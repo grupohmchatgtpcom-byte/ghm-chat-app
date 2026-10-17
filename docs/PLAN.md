@@ -17,6 +17,12 @@ termina con un APK que se instala y se prueba en un teléfono de verdad.
 Sin esto la app no puede hacer nada. Se construye en el repositorio del
 sistema, no aquí.
 
+**Estado (17 oct 2026): hecha en la rama `chat-app-api` del sistema, sin subir
+a producción.** El contrato está en `docs/API.md`. Hay dos decisiones de Marcos:
+- Quien exige dispositivo vinculado entra con el enlace de «Teléfono», que
+  deja a la app como su único teléfono.
+- El chat web sigue para iPhone, PC y quien lo prefiera en Android.
+
 - **Token de dispositivo**: el teléfono se vincula una vez con usuario y
   contraseña y recibe un token. Se guarda cifrado en la base (como una
   contraseña), caduca por inactividad y se puede revocar. El patrón ya existe

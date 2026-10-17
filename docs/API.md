@@ -1,0 +1,100 @@
+# La API del chat para la app (fase 1)
+
+El lado del servidor vive en el repositorio del sistema: `routes/chat_app.php`,
+`App\Http\Middleware\TokenChatApp`, `App\ChatApp\*` y
+`App\Http\Controllers\Api\ChatAppController`. Allí está documentado en
+`docs/modulos.md`, «La API de la app nativa del chat».
+
+- **Base**: `https://sistema.grupohmvenezuela.com/api/chat/v1`
+- **Cabeceras**: `Accept: application/json` siempre, y `Authorization: Bearer
+  <token>` en todo menos `vincular`.
+- **Sin cookies ni CSRF.** La app no guarda ni manda cookies.
+
+## Errores
+
+Todos responden `{"ok": false, "error": "texto para el usuario", "motivo": "…"}`.
+La app decide qué hacer por `motivo`, nunca por el texto:
+
+| motivo | HTTP | Qué hace la app |
+|---|---|---|
+| `credenciales` | 401 | Usuario o contraseña mal: lo dice y deja reintentar |
+| `datos` | 422 | Falta usuario o contraseña |
+| `acceso` | 403 | Inactivo, sin permiso de entrar o sin acceso al chat. Enseña `error`. **No borra el token**: si lo reactivan, el teléfono sigue sirviendo |
+| `requiere_enlace` | 403 | La cuenta exige dispositivo vinculado: pide el enlace de «Teléfono» (pegarlo o escanear el QR que el administrador ve en Usuarios › Dispositivos) y repite `vincular` con `enlace` |
+| `enlace` | 403 | El enlace no es de esta cuenta o ya se usó. Enseña `error` |
+| `token` | 401 | El token ya no vale (cerró sesión, caducó, lo desvincularon). **Borra el token** y vuelve a la pantalla de vincular |
+| `ranura` | 401 | El administrador desvinculó el «Teléfono». Borra el token y pide el enlace nuevo |
+| — | 429 | Demasiados intentos: esperar |
+
+## `POST vincular`
+
+Cuerpo: `usuario`, `contrasena`, `modelo` (p. ej. «Samsung SM-A515F»),
+`version_app`, y `enlace` solo si la cuenta exige dispositivo vinculado. El
+enlace vale entero (`https://…/dispositivo/vincular/<32 hex>`) o solo el token.
+
+```json
+{"ok": true, "token": "ghmc_…", "dispositivo_id": 12, "usuario": {"id": 35, "username": "jperez"}}
+```
+
+- **El token se guarda en el almacén seguro del teléfono** y no vuelve a
+  pedirse la contraseña.
+- Caduca tras 90 días sin uso.
+- Hay como mucho 3 teléfonos por usuario: al vincular el cuarto, sale el
+  menos usado.
+- Límite: 5 intentos por minuto por usuario y 60 por hora por IP.
+
+## `POST desvincular`
+
+Cerrar sesión en la app. El token deja de valer. Si la cuenta exige
+dispositivo, la ranura «Teléfono» queda libre, y para volver a entrar hace
+falta otra vez el enlace.
+
+## `GET arranque`
+
+Lo que la web lleva escrito dentro de la página del chat:
+
+```json
+{
+  "ok": true,
+  "usuario": {"id": 35, "username": "jperez", "nombre": "Juan Pérez"},
+  "perfil": {"id": 35, "nombre": "…", "iniciales": "JP", "color": "#…", "rol": "…", "cargo": "…", "cedula": "…", "telefono": "…", "desde": "…"},
+  "permisos": {"admin": false, "administrar": false, "crear_grupo": true, "crear_privado": true},
+  "herramientas_propias": ["mi_planificacion"],
+  "tiempo_real": {"canal": "usuario:35", "evento": "chat", "escribiendo": "escribiendo", "efecto": "efecto", "url": "https://…/api/chat/v1/tiempo-real"},
+  "servidor": {"ahora": "2026-10-17T10:15:00-04:00", "zona": "America/Caracas"}
+}
+```
+
+- `tiempo_real` es `null` si el servidor no tiene Ably configurado. Entonces
+  solo queda el sondeo.
+- **Las fechas del chat vienen en la hora del negocio, sin zona**
+  (`2026-10-17 10:15:00`). La app las interpreta en `servidor.zona` y usa
+  `servidor.ahora` para corregir el reloj del teléfono al calcular «hace 2 min».
+
+## `GET tiempo-real`
+
+El `TokenRequest` firmado de Ably para el canal propio. Va al `authCallback`
+de `ably_flutter`. El evento `chat` trae `{conv}`: la señal de que hay que
+sondear, no el mensaje.
+
+## `ajax/{acción}` (GET o POST)
+
+**Los mismos endpoints del chat web** (`/chat/ajax/{acción}`), con los mismos
+parámetros y respuestas, pero sin `csrf_token`. La lista completa, con qué hace
+cada uno, está en `docs/INVENTARIO.md`. Los del núcleo:
+
+- `conversaciones`, `poll`, `mensajes`
+- `enviar` (con `cliente_uuid` para no duplicar), `leidos`, `escribiendo`
+- `reaccionar`, `fijar_mensaje`, `eliminar_mensaje`, `reenviar_mensaje`
+- `upload`, `buscar_contactos`, `grupos`, `miembros`, `conv_detalle`
+- `carpetas`, `preferencias`, `menciones`
+
+## `GET archivo/{id}`
+
+Los adjuntos: fotos, videos y documentos. El cargador de imágenes de la app
+manda la cabecera `Authorization`, igual que las demás peticiones.
+
+## Límite de peticiones
+
+300 por minuto por teléfono. El sondeo del chat pide cada 3,5 s, y al abrir se
+precargan 8 chats.
