@@ -50,21 +50,37 @@ sistema, no aquí.
 
 ## Fase 2 — El núcleo (2-3 semanas)
 
-Va en entregas cortas, cada una con su APK para probar en un teléfono:
+Va en entregas cortas, cada una con su APK para probar en un teléfono.
+**Las cinco están hechas** (17 oct 2026, rama `fase-2`, versión 0.2.1):
 
-- **2a — hecha (17 oct 2026, rama `fase-2`)**:
+- **2a**:
   - Vincular el teléfono.
   - La lista de chats: pestañas, no leídos, menciones y archivados.
-  - La conversación: mensajes, fotos, documentos, contactos, fichas con su
-    texto, respuestas citadas y reacciones.
+  - La conversación: mensajes, fotos con visor, documentos, contactos, fichas
+    con su texto, respuestas citadas y reacciones.
   - Enviar texto sin duplicar al reintentar.
-  - El sondeo de la web cada 4-8 s.
-- **2b**: tiempo real, «escribiendo…» y en línea. Ably por SSE sobre `http`, sin
-  el plugin nativo: el token se pide a `tiempo-real` y se cambia en Ably.
-- **2c**: responder, reenviar, reaccionar, fijar, borrar y el menú del mensaje.
-- **2d**: carpetas, archivar, fijar el chat, búsqueda y Nuevo mensaje.
-- **2e**: guardado en el teléfono (abrir al instante) y la cola de envío sin
-  conexión.
+- **2b**: tiempo real por Ably, «escribiendo…» y en línea.
+  - Sin el plugin nativo: el permiso de `tiempo-real` se cambia en Ably por un
+    token y se escucha el canal propio por SSE con `http`.
+  - Con el canal abierto, el sondeo queda de respaldo (15-25 s).
+- **2c**: el menú del mensaje.
+  - Reacciones, responder (también deslizando), reenviar a varios chats,
+    copiar, fijar y eliminar (solo quien administra el chat).
+  - La barra del fijado.
+  - Al sonar el timbre, recargar los últimos 50: así se ven reacciones,
+    fijados y borrados de los demás.
+- **2d**:
+  - Carpetas, igual que la web, con su menú.
+  - Fijar, archivar, silenciar (en la web es un stub) y quitar un chat.
+  - Buscador y «Nuevo mensaje» con «Mis notas».
+- **2e**:
+  - La lista, las carpetas, los últimos 50 mensajes y el arranque se guardan
+    en el teléfono: abre al instante, también sin red.
+  - La cola de envío sin red, con el mismo `cliente_uuid`.
+  - Al cerrar sesión se borra todo lo guardado.
+
+Pendiente de la fase 2: enviar «estoy mirando» para no recibir push en el
+teléfono que tiene el chat abierto (llega con la fase 4, con los avisos).
 
 - Vincular el teléfono; el token en el almacén seguro.
 - Lista de chats con carpetas y no leídos; buscar.
