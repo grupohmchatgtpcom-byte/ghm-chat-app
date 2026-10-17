@@ -1,5 +1,16 @@
 # Plan de la app nativa del chat
 
+> **Dónde quedamos (17 oct 2026).** Marcos lo pausó al terminar la fase 2.
+>
+> - Fases 0, 1 y 2 hechas. La fase 1 está en producción; la fase 2 está en la
+>   rama `fase-2` de este repositorio (versión 0.2.1, sin fundir en `main`).
+> - **Se retoma por la fase 3** (fotos, archivos, emojis y menciones).
+> - Antes de seguir, preguntar cómo fue la prueba del APK 0.2.1. Se vuelve a
+>   sacar de Actions (artefacto `ghm-chat-apk`), o con
+>   `gh workflow run apk.yml --ref fase-2`.
+> - Decisiones pendientes, al final de este archivo; la de la clave de firma
+>   también en el README.
+
 Opción B, todo nativo (17 oct 2026). Estimación total: **4 a 6 meses**.
 
 Las fases van en orden porque cada una se apoya en la anterior. Cada fase
