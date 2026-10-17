@@ -1,11 +1,14 @@
-# Compila el APK en la nube: en la PC de trabajo no hay Flutter, Java ni el kit
-# de Android (decisión del 17 oct 2026). Cada push a main deja el APK como
-# artefacto de la ejecución, para descargarlo y probarlo en un teléfono.
+# Compila en la nube: en la PC de trabajo no hay Flutter, Java ni el kit de
+# Android (decisión del 17 oct 2026).
+#
+# - `revisar` corre en CADA push, de cualquier rama: análisis y pruebas.
+# - `apk` solo en main o pedido a mano («Run workflow» en Actions, eligiendo la
+#   rama): compilar el APK tarda más y gasta minutos del plan gratuito.
 name: APK
 
 on:
   push:
-    branches: [main]
+    branches: ['**']
   pull_request:
   workflow_dispatch:
 
@@ -14,7 +17,27 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  revisar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.35.x
+          cache: true
+
+      - run: flutter pub get
+      # Los avisos de estilo (infos) se enseñan pero no frenan; los errores y
+      # las advertencias, sí.
+      - run: flutter analyze --no-fatal-infos
+      - run: flutter test
+
   apk:
+    needs: revisar
+    if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -31,31 +54,7 @@ jobs:
           flutter-version: 3.35.x
           cache: true
 
-      # Solo la primera vez: genera la carpeta android/ con la plantilla de esta
-      # versión de Flutter y la deja como artefacto («plataforma-android") para
-      # commitearla. Desde entonces se edita a mano (firma, permisos, Firebase).
-      - name: Plataforma Android (solo si falta)
-        run: |
-          if [ ! -d android ]; then
-            flutter create --platforms=android --org com.grupohmvenezuela --project-name chat_ghm .
-            sed -i 's/android:label="chat_ghm"/android:label="GHM Chat"/' android/app/src/main/AndroidManifest.xml
-            echo "GENERADA=1" >> "$GITHUB_ENV"
-          fi
-
-      - name: Guardar la plataforma generada
-        if: env.GENERADA == '1'
-        uses: actions/upload-artifact@v4
-        with:
-          name: plataforma-android
-          path: |
-            android/
-            !android/.gradle/
-            !android/local.properties
-          retention-days: 30
-
       - run: flutter pub get
-      - run: flutter analyze
-      - run: flutter test
 
       # La clave de firma sale de los secretos del repositorio (los pone su
       # dueño en Settings › Secrets and variables › Actions; ver README.md).

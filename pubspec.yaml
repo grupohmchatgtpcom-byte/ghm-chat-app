@@ -4,7 +4,7 @@ publish_to: 'none'
 
 # versión visible + número de compilación. El número SIEMPRE sube: Android no
 # instala encima una compilación con un número menor o igual.
-version: 0.1.0+1
+version: 0.2.0+2
 
 environment:
   sdk: ^3.5.0
@@ -12,6 +12,15 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  # Calendario, menús de copiar/pegar y demás textos del sistema en español.
+  flutter_localizations:
+    sdk: flutter
+  # Las peticiones a la API del sistema (docs/API.md).
+  http: ^1.2.2
+  # El token del teléfono, cifrado con la llave del propio Android.
+  flutter_secure_storage: ^9.2.2
+  # El estado compartido entre pantallas (sesión, lista de chats, chat abierto).
+  provider: ^6.1.2
 
 dev_dependencies:
   flutter_test:

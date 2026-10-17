@@ -1,0 +1,69 @@
+import 'util.dart';
+
+/// Una fila de la lista de chats (`ajax/conversaciones` y `ajax/poll`).
+class Conversacion {
+  Conversacion({
+    required this.id,
+    required this.tipo,
+    required this.esPropia,
+    required this.titulo,
+    required this.subtitulo,
+    required this.otroUsuarioId,
+    required this.enLinea,
+    required this.favorito,
+    required this.archivado,
+    required this.silenciado,
+    required this.noLeidos,
+    required this.menciones,
+    required this.ultimoLeidoId,
+    required this.ultimoMensajeId,
+    required this.ultimoMensajeTexto,
+    required this.fechaUltimoMensaje,
+  });
+
+  factory Conversacion.fromJson(Map<String, dynamic> j) {
+    return Conversacion(
+      id: aInt(j['id']),
+      tipo: aTexto(j['tipo']),
+      esPropia: aBool(j['es_propia']),
+      titulo: aTexto(j['titulo']),
+      subtitulo: aTexto(j['subtitulo']),
+      otroUsuarioId: aInt(j['otro_usuario_id']),
+      enLinea: aBool(j['en_linea']),
+      favorito: aBool(j['favorito']),
+      archivado: aBool(j['archivado']),
+      silenciado: aBool(j['silenciado']),
+      noLeidos: aInt(j['no_leidos']),
+      menciones: aInt(j['menciones']),
+      ultimoLeidoId: aInt(j['ultimo_leido_id']),
+      ultimoMensajeId: aInt(j['ultimo_mensaje_id']),
+      ultimoMensajeTexto: aTexto(j['ultimo_mensaje_texto']),
+      fechaUltimoMensaje: aFecha(j['fecha_ultimo_mensaje'] ?? j['ultimo_mensaje_fecha']),
+    );
+  }
+
+  final int id;
+
+  /// `privada` o `grupo`.
+  final String tipo;
+
+  /// «Tú · Notas personales».
+  final bool esPropia;
+  final String titulo;
+  final String subtitulo;
+
+  /// En una privada, el otro; 0 en un grupo.
+  final int otroUsuarioId;
+  final bool enLinea;
+  final bool favorito;
+  final bool archivado;
+  final bool silenciado;
+  final int noLeidos;
+  final int menciones;
+  final int ultimoLeidoId;
+  final int ultimoMensajeId;
+  final String ultimoMensajeTexto;
+  final DateTime? fechaUltimoMensaje;
+
+  bool get esGrupo => tipo == 'grupo';
+}

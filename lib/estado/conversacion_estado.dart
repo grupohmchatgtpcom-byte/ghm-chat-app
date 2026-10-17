@@ -1,0 +1,183 @@
+import 'package:flutter/foundation.dart';
+
+import '../api/api.dart';
+import '../modelos/conversacion.dart';
+import '../modelos/mensaje.dart';
+import '../modelos/util.dart';
+
+/// Una conversación abierta: sus mensajes, los anteriores al subir, el envío
+/// y los leídos. Los mensajes nuevos le llegan del sondeo de `ChatsEstado`
+/// (`alSondear`), igual que en la web: un solo sondeo para todo.
+class ConversacionEstado extends ChangeNotifier {
+  ConversacionEstado(this.api, this.conversacion, {required this.miId, required this.miNombre});
+
+  final Api api;
+  final Conversacion conversacion;
+  final int miId;
+  final String miNombre;
+
+  int get id => conversacion.id;
+
+  /// En orden cronológico (el más viejo primero).
+  final List<Mensaje> mensajes = [];
+
+  bool cargando = true;
+  bool cargandoAnteriores = false;
+  bool hayMas = false;
+  String? error;
+
+  /// Hasta dónde leyeron los demás: mis mensajes hasta aquí van con ✓✓.
+  int maxLeidoId = 0;
+
+  int _leidoAvisado = 0;
+  int _idLocal = 0;
+  bool _cerrada = false;
+
+  /// El último mensaje que confirmó el servidor: el `desde` del sondeo.
+  int get ultimoIdServidor => mensajes.fold(0, (a, m) => m.id > a ? m.id : a);
+
+  Future<void> cargar() async {
+    cargando = true;
+    error = null;
+    _avisar();
+    try {
+      final r = await api.get('/ajax/mensajes', query: {'conv': '$id', 'limite': '50'});
+      mensajes
+        ..clear()
+        ..addAll(aListaDeMapas(r['mensajes']).map(Mensaje.fromJson));
+      hayMas = aBool(r['hay_mas']);
+      _ponerLeidos(aInt(r['max_leido_id']));
+      await marcarLeido();
+    } on ApiError catch (e) {
+      error = e.mensaje;
+    }
+    cargando = false;
+    _avisar();
+  }
+
+  /// Al llegar arriba: 50 más viejos que el primero que hay.
+  Future<void> cargarAnteriores() async {
+    if (!hayMas || cargandoAnteriores || mensajes.isEmpty) return;
+    final primero = mensajes.where((m) => m.id > 0).fold<int>(0, (a, m) => a == 0 || m.id < a ? m.id : a);
+    if (primero == 0) return;
+    cargandoAnteriores = true;
+    _avisar();
+    try {
+      final r = await api.get('/ajax/mensajes', query: {'conv': '$id', 'cursor': '$primero', 'limite': '50'});
+      final viejos = aListaDeMapas(r['mensajes']).map(Mensaje.fromJson).where((m) => !mensajes.any((x) => x.id == m.id)).toList();
+      mensajes.insertAll(0, viejos);
+      hayMas = aBool(r['hay_mas']);
+    } on ApiError {
+      // Se reintenta al volver a llegar arriba.
+    }
+    cargandoAnteriores = false;
+    _avisar();
+  }
+
+  /// Lo que trajo el sondeo para esta conversación.
+  void alSondear(Map<String, dynamic> r) {
+    final nuevos = aListaDeMapas(r['mensajes']).map(Mensaje.fromJson).toList();
+    if (nuevos.isNotEmpty) {
+      _fusionar(nuevos);
+      marcarLeido();
+    }
+    _ponerLeidos(aInt(r['max_leido_id']));
+    _avisar();
+  }
+
+  /// Envía un texto. Se pinta YA como provisional; el `cliente_uuid` hace que
+  /// un reintento no lo duplique en el servidor.
+  Future<void> enviar(String texto) async {
+    final contenido = texto.trim();
+    if (contenido.isEmpty) return;
+    final provisional = Mensaje.provisional(
+      idLocal: --_idLocal,
+      usuarioId: miId,
+      autorNombre: miNombre,
+      contenido: contenido,
+      clienteUuid: nuevoUuid(),
+    );
+    mensajes.add(provisional);
+    _avisar();
+    await _mandar(provisional);
+  }
+
+  Future<void> reintentar(Mensaje m) async {
+    if (m.estado != EstadoEnvio.fallido) return;
+    m.estado = EstadoEnvio.enviando;
+    m.error = null;
+    _avisar();
+    await _mandar(m);
+  }
+
+  Future<void> _mandar(Mensaje provisional) async {
+    try {
+      final r = await api.post('/ajax/enviar', {
+        'conversacion_id': '$id',
+        'tipo': 'texto',
+        'contenido': provisional.contenido,
+        'cliente_uuid': provisional.clienteUuid ?? nuevoUuid(),
+      });
+      final real = Mensaje.fromJson(aMapa(r['mensaje']));
+      mensajes.remove(provisional);
+      if (real.id > 0 && !mensajes.any((x) => x.id == real.id)) {
+        _fusionar([real]);
+      }
+    } on ApiError catch (e) {
+      provisional
+        ..estado = EstadoEnvio.fallido
+        ..error = e.sinRed ? 'Sin conexión · toca para reintentar' : e.mensaje;
+    }
+    _avisar();
+  }
+
+  /// Le dice al servidor hasta dónde leí (apaga los no leídos de la lista).
+  Future<void> marcarLeido() async {
+    final ultimo = ultimoIdServidor;
+    if (ultimo <= _leidoAvisado) return;
+    _leidoAvisado = ultimo;
+    try {
+      await api.post('/ajax/leidos', {'conversacion_id': '$id', 'mensaje_id': '$ultimo'});
+    } on ApiError {
+      _leidoAvisado = 0;
+    }
+  }
+
+  void _fusionar(List<Mensaje> nuevos) {
+    for (final m in nuevos) {
+      final i = mensajes.indexWhere((x) => x.id == m.id);
+      if (i >= 0) {
+        mensajes[i] = m;
+      } else {
+        mensajes.add(m);
+      }
+    }
+    // Los confirmados por id; los provisionales, al final y en su orden.
+    final confirmados = mensajes.where((m) => !m.esProvisional).toList()..sort((a, b) => a.id.compareTo(b.id));
+    final provisionales = mensajes.where((m) => m.esProvisional).toList();
+    mensajes
+      ..clear()
+      ..addAll(confirmados)
+      ..addAll(provisionales);
+  }
+
+  void _ponerLeidos(int max) {
+    if (max <= 0) return;
+    maxLeidoId = max;
+    for (final m in mensajes) {
+      if (m.esMio && !m.esProvisional && m.id <= max) {
+        m.leido = true;
+      }
+    }
+  }
+
+  void _avisar() {
+    if (!_cerrada) notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _cerrada = true;
+    super.dispose();
+  }
+}
