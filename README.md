@@ -7,7 +7,7 @@ Los iPhone siguen usando el chat web instalado como PWA.
 
 - **Todo nativo** (opción B). La app tiene todo lo que tiene el chat web
   (`/chat`), y nada se abre como página web: la lista, las conversaciones, las
-  fichas, las 16 herramientas, Mi panel y Metas se reescriben en Flutter.
+  fichas, las 15 herramientas, Mi panel y Metas se reescriben en Flutter.
   - El costo de esa decisión: **cada cambio futuro del chat se hace dos veces**,
     en la web y en la app. La lista de control está en `docs/INVENTARIO.md`.
 - **Repositorio propio**, privado, en la cuenta `grupohmchatgtpcom-byte`.

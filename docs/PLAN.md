@@ -29,8 +29,18 @@ sistema, no aquí.
 - **«Teléfonos vinculados»** en la ficha del usuario: modelo, último uso y
   botón Desvincular.
 - Registrar el token de avisos (FCM) de cada teléfono.
-- Lo que hoy devuelve HTML para pintar (fichas, herramientas) necesita su
-  versión en JSON. La lista exacta sale de `docs/INVENTARIO.md`.
+- Un **endpoint de arranque**: hoy la configuración del chat (perfil,
+  permisos, herramientas propias, tiempo real) va escrita dentro de la
+  página, sin JSON (`docs/INVENTARIO.md`, «Arranque»).
+- **Sin Sanctum**: instalar paquetes de composer en producción es de lo más
+  delicado de este servidor. El token se hace a mano, como el de asistencia.
+- **Las rutas que no son del chat** (planificación, rutas, avisos, pedidos,
+  observaciones) también tienen que aceptar el token. Van en un grupo de
+  rutas propio de la app, en su propio archivo (no en `routes/web.php`, el que
+  más se pisa entre ramas), que apunta a **los mismos controladores**.
+  - Riesgo a revisar: los controladores de Ultimate POS leen
+    `session('user.business_id')`. Sin sesión de navegador hay que darles esos
+    valores en cada petición.
 
 ## Fase 2 — El núcleo (2-3 semanas)
 
@@ -44,9 +54,12 @@ sistema, no aquí.
 
 ## Fase 3 — Adjuntos y expresión (~2 semanas)
 
-- Fotos (achicadas antes de subir), archivos y notas de voz.
+- Fotos y videos (achicadas antes de subir), el editor de fotos, documentos y
+  compartir contacto.
 - Emojis como Telegram: el panel, el emoji grande animado y el efecto al tocar.
-- Menciones: @Nombre y @todos.
+- Reacciones y menciones (@Nombre y @todos).
+- **Las notas de voz NO existen en la web** (adjuntar audio falla en el
+  servidor). Si se quieren, son una función nueva en las dos.
 
 ## Fase 4 — Avisos y grupos (1-2 semanas)
 
@@ -60,16 +73,37 @@ sistema, no aquí.
   observación, avisos de las Reglas de notificación…) con sus botones:
   autorizar, verificar, marcar entregado, recibir, devolver…
 - Los hilos de comentarios de cada ficha.
+- **API nueva**: los pasos del pedido son hoy modales HTML del sistema
+  (autorizar con carta de mora, marcar facturado, apartar, verificar, poner en
+  ruta y estatus). Cada uno necesita su endpoint JSON, que llame a la misma
+  lógica de `SalesOrderController`, no a una copia.
 
 ## Fase 6 — Las herramientas (2-3 meses)
 
-Las 16, una por una, empezando por las más usadas. Cada una es una pantalla
-de Flutter que habla con la API del sistema: planificación, panel del equipo,
-cierre de cajas, mi ruta, planificar rutas, pedido, pedido POP, POS, cobro,
-observación, catálogo, solicitud de pago, egreso, presupuesto, asistencia… La
-lista exacta y sus endpoints están en `docs/INVENTARIO.md`.
+Las 15, una por una. Cada una es una pantalla de Flutter que habla con la
+API del sistema. Qué API tiene ya cada una está en `docs/INVENTARIO.md`,
+sección P:
+
+- **Ya tienen API** (solo falta el token): solicitud de pago, egreso,
+  presupuesto, mi planificación, panel del equipo y planificar rutas.
+- **API a medias**: mi ruta (le faltan el POS y el cobro que lleva dentro),
+  observación (le faltan las opciones del formulario) y catálogo (le falta el
+  listado).
+- **API nueva**: cierre de cajas, cobro (CxC2) y asistencia (además del
+  reconocimiento facial, que hoy corre en el navegador).
+- **El POS** (pedido, pedido POP y venta): el más grande y el más delicado, y
+  va **al final**. Las reglas de precio (PD/PM, combos, diferencial,
+  descuentos, `pm_qty`) viven repartidas entre `pos.js` y el servidor.
+  - En la app **el servidor calcula y la app solo muestra**, como la compra
+    por empaque (`App\Compras\LineaCompra`).
+  - Una cuenta de precios hecha en la app cobraría distinto que la web sin
+    que nada avise.
 
 ## Fase 7 — Mi panel y Metas (1-2 semanas)
+
+- Mi panel necesita su API (hoy es una página HTML); los datos ya los arma
+  `App\Chat\MiDashboard`.
+- Metas ya responde en JSON (`/chat/mi-panel/metas/datos`).
 
 ## Fase 8 — Actualizador y descarga (2-3 días)
 
@@ -88,3 +122,7 @@ lista exacta y sus endpoints están en `docs/INVENTARIO.md`.
   hace dos veces. Cuando la app se reparta, el `CLAUDE.md` del sistema tiene
   que decirlo como trampa, igual que las pantallas de gastos que el chat
   copia aparte.
+- **Los fallos de la web** (silenciar que no silencia, el comprobante siempre
+  «protegido», «Ver todos» que no hace nada…; lista en `docs/INVENTARIO.md`):
+  arreglarlos en las dos, o no copiarlos a la app.
+- **Notas de voz**: no existen en la web. ¿Se hacen como función nueva?
