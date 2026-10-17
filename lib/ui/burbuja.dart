@@ -95,12 +95,17 @@ class Burbuja extends StatelessWidget {
       crossAxisAlignment: m.esMio ? CrossAxisAlignment.end : CrossAxisAlignment.start,
       children: [
         GestureDetector(
-          onTap: m.estado == EstadoEnvio.fallido && alReintentar != null ? () => alReintentar!(m) : null,
+          onTap: (m.estado == EstadoEnvio.fallido || m.estado == EstadoEnvio.enCola) && alReintentar != null ? () => alReintentar!(m) : null,
           onLongPress: alMantener == null ? null : () => alMantener!(m),
           child: burbuja,
         ),
         if (m.reacciones.isNotEmpty)
           _Reacciones(reacciones: m.reacciones, alTocar: alTocarReaccion == null ? null : (e) => alTocarReaccion!(m, e)),
+        if (m.estado == EstadoEnvio.enCola)
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+            child: Text('🕒 Sin conexión · se enviará solo', style: TextStyle(fontSize: 11.5, color: Color(0xFFB45309))),
+          ),
         if (m.estado == EstadoEnvio.fallido)
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
@@ -333,6 +338,7 @@ class _Pie extends StatelessWidget {
     if (m.esMio) {
       marca = switch (m.estado) {
         EstadoEnvio.enviando => const Icon(Icons.schedule, size: 14, color: Colors.black45),
+        EstadoEnvio.enCola => const Icon(Icons.schedule, size: 14, color: Color(0xFFB45309)),
         EstadoEnvio.fallido => const Icon(Icons.error_outline, size: 14, color: Color(0xFFB91C1C)),
         EstadoEnvio.enviado => Icon(m.leido ? Icons.done_all : Icons.done, size: 15, color: m.leido ? azulNoLeidos : Colors.black45),
       };

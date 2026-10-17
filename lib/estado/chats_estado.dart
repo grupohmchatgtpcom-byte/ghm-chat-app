@@ -1,12 +1,15 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/widgets.dart';
 
+import '../api/almacen_local.dart';
 import '../api/api.dart';
 import '../api/tiempo_real.dart';
 import '../modelos/carpeta.dart';
 import '../modelos/conversacion.dart';
 import '../modelos/util.dart';
+import 'cola_envio.dart';
 import 'conversacion_estado.dart';
 
 /// La lista de chats y el SONDEO, como en la web (`ajax/poll`): una sola
@@ -18,7 +21,8 @@ import 'conversacion_estado.dart';
 /// INSTANTE y el sondeo fijo se espacia; sin él, se sondea cada 4-8 s. Con la
 /// app en segundo plano no se sondea ni se escucha.
 class ChatsEstado extends ChangeNotifier with WidgetsBindingObserver {
-  ChatsEstado(this.api, {Map<String, dynamic>? tiempoReal, this.observarCicloDeVida = true}) {
+  ChatsEstado(this.api, {Map<String, dynamic>? tiempoReal, this.observarCicloDeVida = true, this.local, this.miId = 0})
+      : cola = ColaEnvio(api, local, miId) {
     if (observarCicloDeVida) {
       WidgetsBinding.instance.addObserver(this);
     }
@@ -35,6 +39,14 @@ class ChatsEstado extends ChangeNotifier with WidgetsBindingObserver {
 
   final Api api;
   final bool observarCicloDeVida;
+
+  /// Lo guardado en el teléfono (lista, carpetas, mensajes, cola). Null en
+  /// pruebas que no lo necesitan.
+  final AlmacenLocal? local;
+  final int miId;
+
+  /// Lo escrito sin red, esperando a que vuelva la señal.
+  final ColaEnvio cola;
 
   List<Conversacion> conversaciones = [];
 
@@ -80,11 +92,27 @@ class ChatsEstado extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<void> cargar() async {
+    // Lo guardado, al instante; la red lo pone al día enseguida.
+    if (conversaciones.isEmpty) {
+      final guardada = _lista(await _leerGuardado('lista'));
+      if (guardada.isNotEmpty) {
+        conversaciones = guardada;
+        totalNoLeidos = conversaciones.fold(0, (a, c) => a + c.noLeidos);
+        cargando = false;
+        _avisar();
+      }
+      if (carpetas.isEmpty) {
+        carpetas = _carpetas(await _leerGuardado('carpetas'));
+      }
+    }
+    await cola.cargar();
     try {
       final r = await api.get('/ajax/conversaciones');
       conversaciones = _lista(r['conversaciones']);
       totalNoLeidos = conversaciones.fold(0, (a, c) => a + c.noLeidos);
       error = null;
+      _guardarLista();
+      vaciarCola();
     } on ApiError catch (e) {
       error = e.sinRed ? 'Sin conexión' : e.mensaje;
     }
@@ -104,6 +132,7 @@ class ChatsEstado extends ChangeNotifier with WidgetsBindingObserver {
     try {
       final r = await api.get('/ajax/carpetas');
       carpetas = _carpetas(r['carpetas']);
+      _guardar('carpetas', r['carpetas']);
       _avisar();
     } on ApiError {
       // Sin carpetas la lista sigue sirviendo: salen todos sueltos.
@@ -130,6 +159,7 @@ class ChatsEstado extends ChangeNotifier with WidgetsBindingObserver {
     try {
       final r = await api.post('/ajax/carpetas', campos);
       carpetas = _carpetas(r['carpetas']);
+      _guardar('carpetas', r['carpetas']);
       _avisar();
       return null;
     } on ApiError catch (e) {
@@ -205,7 +235,10 @@ class ChatsEstado extends ChangeNotifier with WidgetsBindingObserver {
       if (r['sin_cambios'] != true && r['conversaciones'] is List) {
         conversaciones = _lista(r['conversaciones']);
         totalNoLeidos = aInt(r['total_no_leidos']);
+        _guardarLista();
       }
+      // Volvió la señal (o nunca se fue): lo que esperaba en la cola, sale.
+      if (cola.pendientes.isNotEmpty) vaciarCola();
       error = null;
     } on ApiError catch (e) {
       error = e.sinRed ? 'Sin conexión' : e.mensaje;
@@ -267,11 +300,46 @@ class ChatsEstado extends ChangeNotifier with WidgetsBindingObserver {
     if (_enPrimerPlano) {
       _tr?.arrancar();
       sondear();
+      vaciarCola();
     } else {
       _timer?.cancel();
       _tr?.parar();
     }
   }
+
+  /// Manda lo que espera en la cola y avisa al chat abierto de cada uno.
+  Future<void> vaciarCola() async {
+    if (cola.pendientes.isEmpty) return;
+    var alguno = false;
+    await cola.vaciar(
+      alEnviar: (p, real) {
+        alguno = true;
+        final a = abierta;
+        if (a != null && a.id == p.conv) a.confirmarPendiente(p.clienteUuid, real);
+      },
+      alRechazar: (p, error) {
+        final a = abierta;
+        if (a != null && a.id == p.conv) a.rechazarPendiente(p.clienteUuid, error);
+      },
+    );
+    if (alguno) sondear();
+  }
+
+  Future<dynamic> _leerGuardado(String que) async {
+    final crudo = await local?.leer('u${miId}_$que');
+    if (crudo == null) return null;
+    try {
+      return jsonDecode(crudo);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  void _guardar(String que, dynamic datos) {
+    local?.guardar('u${miId}_$que', jsonEncode(datos));
+  }
+
+  void _guardarLista() => _guardar('lista', conversaciones.map((c) => c.toJson()).toList());
 
   List<Conversacion> _lista(dynamic v) => aListaDeMapas(v).map(Conversacion.fromJson).toList();
 

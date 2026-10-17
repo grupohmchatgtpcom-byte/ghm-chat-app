@@ -46,6 +46,8 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
       widget.conversacion,
       miId: app.arranque?.usuarioId ?? 0,
       miNombre: app.arranque?.nombre ?? '',
+      local: widget.chats.local,
+      cola: widget.chats.cola,
     );
     widget.chats.abrir(_estado);
     _estado.cargar();

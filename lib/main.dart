@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:provider/provider.dart';
 
+import 'api/almacen_local.dart';
 import 'estado/app_estado.dart';
 import 'estado/chats_estado.dart';
 import 'pantallas/chats.dart';
@@ -10,7 +11,7 @@ import 'ui/tema.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
-  runApp(ChatGhmApp(estado: AppEstado()..iniciar()));
+  runApp(ChatGhmApp(estado: AppEstado(local: AlmacenEnArchivos())..iniciar()));
 }
 
 /// La app. Recibe el estado ya creado para que las pruebas le pasen uno sin
@@ -88,7 +89,12 @@ class Raiz extends StatelessWidget {
         return _SinRed(alReintentar: estado.reintentar);
       case Fase.lista:
         return ChangeNotifierProvider(
-          create: (_) => ChatsEstado(estado.api, tiempoReal: estado.arranque?.tiempoReal)..cargar(),
+          create: (_) => ChatsEstado(
+            estado.api,
+            tiempoReal: estado.arranque?.tiempoReal,
+            local: estado.local,
+            miId: estado.arranque?.usuarioId ?? 0,
+          )..cargar(),
           child: const ChatsPantalla(),
         );
     }

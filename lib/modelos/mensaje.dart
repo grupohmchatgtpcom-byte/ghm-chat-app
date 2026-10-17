@@ -3,7 +3,9 @@ import 'dart:convert';
 import 'util.dart';
 
 /// Cómo va un mensaje mío que todavía no confirma el servidor.
-enum EstadoEnvio { enviado, enviando, fallido }
+/// `enCola`: sin red; está guardado en el teléfono y sale solo al volver la
+/// señal (`ColaEnvio`).
+enum EstadoEnvio { enviado, enviando, fallido, enCola }
 
 /// El archivo de un mensaje de imagen, video o documento.
 class Adjunto {
@@ -32,6 +34,8 @@ class Adjunto {
   bool get esImagen => mime.startsWith('image/');
   bool get esVideo => mime.startsWith('video/');
 
+  Map<String, dynamic> toJson() => {'id': id, 'nombre': nombre, 'mime': mime, 'tamanio': tamanio, 'ext': ext, 'ancho': ancho, 'alto': alto};
+
   /// «1,2 MB», «340 KB».
   String get tamanioLegible {
     if (tamanio <= 0) return '';
@@ -55,6 +59,8 @@ class RespuestaInfo {
   final String autor;
   final String tipo;
   final String contenido;
+
+  Map<String, dynamic> toJson() => {'id': id, 'autor': autor, 'tipo': tipo, 'contenido': contenido};
 }
 
 class Reaccion {
@@ -71,6 +77,8 @@ class Reaccion {
   final int usuarioId;
   final String usuarioNombre;
   final bool esMio;
+
+  Map<String, dynamic> toJson() => {'emoji': emoji, 'usuario_id': usuarioId, 'usuario_nombre': usuarioNombre, 'es_mio': esMio};
 }
 
 /// La ficha de un mensaje de tipo `accion` (pedido, solicitud de pago,
@@ -90,6 +98,8 @@ class FichaAccion {
   final String entidadTipo;
   final int entidadId;
   final Map<String, dynamic> snapshot;
+
+  Map<String, dynamic> toJson() => {'clave': clave, 'entidad_tipo': entidadTipo, 'entidad_id': entidadId, 'snapshot': snapshot};
 
   /// El nombre del tipo de ficha, para la cabecera de la tarjeta.
   String get titulo => const {
@@ -222,6 +232,27 @@ class Mensaje {
   String? error;
 
   bool get esProvisional => id < 0;
+
+  /// Para guardarlo en el teléfono: las mismas claves que manda el servidor.
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'usuario_id': usuarioId,
+        'autor_nombre': autorNombre,
+        'autor_cargo': autorCargo,
+        'es_mio': esMio,
+        'leido': leido,
+        'fijado': fijado,
+        'reenviado': reenviado,
+        'tipo': tipo,
+        'contenido': contenido,
+        'responde_a': respondeA,
+        'responde_info': respondeInfo?.toJson(),
+        'editado': editado,
+        'fecha': fecha.toIso8601String(),
+        'adjunto': adjunto?.toJson(),
+        'accion': accion?.toJson(),
+        'reacciones': reacciones.map((r) => r.toJson()).toList(),
+      };
   bool get esSistema => tipo == 'sistema' || (usuarioId == 0 && tipo != 'accion');
   bool get esEliminado => tipo == 'eliminado';
 

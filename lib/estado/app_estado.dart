@@ -1,5 +1,8 @@
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 
+import '../api/almacen_local.dart';
 import '../api/api.dart';
 import '../api/sesion.dart';
 import '../config.dart';
@@ -28,7 +31,7 @@ class ResultadoVinculo {
 /// puede hacer). Cuando el servidor dice que el token ya no vale, vuelve a la
 /// pantalla de vincular con el motivo.
 class AppEstado extends ChangeNotifier {
-  AppEstado({Api? api, AlmacenToken? almacen})
+  AppEstado({Api? api, AlmacenToken? almacen, this.local})
       : api = api ?? Api(),
         _almacen = almacen ?? AlmacenSeguro() {
     this.api.alPerderSesion = (e) => _salir(e.mensaje);
@@ -36,6 +39,9 @@ class AppEstado extends ChangeNotifier {
 
   final Api api;
   final AlmacenToken _almacen;
+
+  /// Lo guardado en el teléfono (chats, mensajes, cola). Se borra al salir.
+  final AlmacenLocal? local;
 
   Fase fase = Fase.cargando;
   Arranque? arranque;
@@ -52,7 +58,28 @@ class AppEstado extends ChangeNotifier {
       return;
     }
     api.token = token;
+    // Con el último arranque guardado se entra YA (también sin red) y se pone
+    // al día por detrás; si el token ya no vale, `alPerderSesion` saca.
+    final guardado = await _arranqueGuardado();
+    if (guardado != null) {
+      arranque = guardado;
+      fase = Fase.lista;
+      notifyListeners();
+      await _cargarArranque(enSegundoPlano: true);
+      return;
+    }
     await _cargarArranque();
+  }
+
+  Future<Arranque?> _arranqueGuardado() async {
+    final crudo = await local?.leer('arranque');
+    if (crudo == null) return null;
+    try {
+      final d = jsonDecode(crudo);
+      return d is Map<String, dynamic> ? Arranque.fromJson(d) : null;
+    } catch (_) {
+      return null;
+    }
   }
 
   Future<void> reintentar() async {
@@ -61,13 +88,18 @@ class AppEstado extends ChangeNotifier {
     await _cargarArranque();
   }
 
-  Future<void> _cargarArranque() async {
+  Future<void> _cargarArranque({bool enSegundoPlano = false}) async {
     try {
-      arranque = Arranque.fromJson(await api.get('/arranque'));
+      final j = await api.get('/arranque');
+      arranque = Arranque.fromJson(j);
       fase = Fase.lista;
+      await local?.guardar('arranque', jsonEncode(j));
     } on ApiError catch (e) {
       if (e.sesionPerdida) {
         return; // Ya lo atendió `alPerderSesion`.
+      }
+      if (enSegundoPlano) {
+        return; // Se sigue con lo guardado; el sondeo dirá cuándo vuelve la red.
       }
       // Sin red (o el servidor caído): el token se queda; se reintenta.
       fase = e.sinRed || e.status >= 500 ? Fase.sinRed : Fase.sinSesion;
@@ -112,6 +144,8 @@ class AppEstado extends ChangeNotifier {
 
   Future<void> _salir(String? aviso) async {
     await _almacen.borrar();
+    // Un teléfono que cambia de manos no enseña los chats del anterior.
+    await local?.borrarTodo();
     api.token = null;
     arranque = null;
     avisoSalida = aviso;

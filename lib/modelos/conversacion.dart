@@ -66,4 +66,24 @@ class Conversacion {
   final DateTime? fechaUltimoMensaje;
 
   bool get esGrupo => tipo == 'grupo';
+
+  /// Para guardarla en el teléfono: las mismas claves que manda el servidor.
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'tipo': tipo,
+        'es_propia': esPropia,
+        'titulo': titulo,
+        'subtitulo': subtitulo,
+        'otro_usuario_id': otroUsuarioId,
+        'en_linea': enLinea,
+        'favorito': favorito,
+        'archivado': archivado,
+        'silenciado': silenciado,
+        'no_leidos': noLeidos,
+        'menciones': menciones,
+        'ultimo_leido_id': ultimoLeidoId,
+        'ultimo_mensaje_id': ultimoMensajeId,
+        'ultimo_mensaje_texto': ultimoMensajeTexto,
+        'fecha_ultimo_mensaje': fechaUltimoMensaje?.toIso8601String(),
+      };
 }

@@ -2,22 +2,30 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
+import '../api/almacen_local.dart';
 import '../api/api.dart';
 import '../modelos/conversacion.dart';
 import '../modelos/mensaje.dart';
 import '../modelos/util.dart';
+import 'cola_envio.dart';
 
 /// Una conversación abierta: sus mensajes, los anteriores al subir, el envío,
 /// los leídos y lo que se hace con un mensaje (responder, reaccionar, fijar,
 /// borrar, reenviar). Los mensajes nuevos le llegan del sondeo de
 /// `ChatsEstado` (`alSondear`), igual que en la web: un solo sondeo para todo.
 class ConversacionEstado extends ChangeNotifier {
-  ConversacionEstado(this.api, this.conversacion, {required this.miId, required this.miNombre});
+  ConversacionEstado(this.api, this.conversacion, {required this.miId, required this.miNombre, this.local, this.cola});
 
   final Api api;
   final Conversacion conversacion;
   final int miId;
   final String miNombre;
+
+  /// Los últimos mensajes guardados en el teléfono: el chat abre al instante.
+  final AlmacenLocal? local;
+
+  /// Lo escrito sin red espera aquí y sale solo (la comparte toda la app).
+  final ColaEnvio? cola;
 
   int get id => conversacion.id;
 
@@ -49,21 +57,89 @@ class ConversacionEstado extends ChangeNotifier {
   Future<void> cargar() async {
     cargando = true;
     error = null;
+    // Lo guardado y lo que espera en la cola, al instante.
+    final guardados = await _leerGuardados();
+    if (guardados.isNotEmpty) {
+      mensajes
+        ..clear()
+        ..addAll(guardados);
+      cargando = false;
+    }
+    _sumarPendientes();
     _avisar();
     try {
       final r = await api.get('/ajax/mensajes', query: {'conv': '$id', 'limite': '50'});
+      final provisionales = mensajes.where((m) => m.esProvisional).toList();
       mensajes
         ..clear()
-        ..addAll(aListaDeMapas(r['mensajes']).map(Mensaje.fromJson));
+        ..addAll(aListaDeMapas(r['mensajes']).map(Mensaje.fromJson))
+        ..addAll(provisionales);
       hayMas = aBool(r['hay_mas']);
       fijados = aListaDeMapas(r['mensajes_fijados']).map(MensajeFijado.fromJson).toList();
       _ponerLeidos(aInt(r['max_leido_id']));
+      _guardar();
       await marcarLeido();
     } on ApiError catch (e) {
-      error = e.mensaje;
+      // Con lo guardado en pantalla, el error no tapa nada: el sondeo lo reintenta.
+      if (mensajes.where((m) => !m.esProvisional).isEmpty) error = e.mensaje;
     }
     cargando = false;
     _avisar();
+  }
+
+  /// Lo que espera en la cola para este chat, pintado como provisional «🕒».
+  void _sumarPendientes() {
+    for (final p in cola?.deConversacion(id) ?? const <Pendiente>[]) {
+      if (mensajes.any((m) => m.clienteUuid == p.clienteUuid)) continue;
+      mensajes.add(Mensaje.provisional(
+        idLocal: --_idLocal,
+        usuarioId: miId,
+        autorNombre: miNombre,
+        contenido: p.contenido,
+        clienteUuid: p.clienteUuid,
+        respondeA: p.respondeA,
+      )..estado = EstadoEnvio.enCola);
+    }
+  }
+
+  /// La cola mandó uno de este chat: el provisional pasa a ser el real.
+  void confirmarPendiente(String clienteUuid, Mensaje real) {
+    mensajes.removeWhere((m) => m.esProvisional && m.clienteUuid == clienteUuid);
+    if (real.id > 0 && !mensajes.any((x) => x.id == real.id)) {
+      _fusionar([real]);
+    }
+    _guardar();
+    _avisar();
+  }
+
+  /// El servidor no lo aceptó (sin acceso, chat borrado…): queda en rojo.
+  void rechazarPendiente(String clienteUuid, String error) {
+    for (final m in mensajes.where((m) => m.esProvisional && m.clienteUuid == clienteUuid)) {
+      m
+        ..estado = EstadoEnvio.fallido
+        ..error = error;
+    }
+    _avisar();
+  }
+
+  Future<List<Mensaje>> _leerGuardados() async {
+    final crudo = await local?.leer('u${miId}_conv_$id');
+    if (crudo == null) return const [];
+    try {
+      final d = jsonDecode(crudo);
+      return d is List ? d.whereType<Map<String, dynamic>>().map(Mensaje.fromJson).toList() : const [];
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  /// Los últimos 50 confirmados, para abrir al instante la próxima vez.
+  void _guardar() {
+    final l = local;
+    if (l == null) return;
+    final confirmados = mensajes.where((m) => !m.esProvisional).toList();
+    final ultimos = confirmados.length > 50 ? confirmados.sublist(confirmados.length - 50) : confirmados;
+    l.guardar('u${miId}_conv_$id', jsonEncode(ultimos.map((m) => m.toJson()).toList()));
   }
 
   /// Vuelve a pedir los últimos 50 y los pone al día: reacciones, fijados y
@@ -89,6 +165,7 @@ class ConversacionEstado extends ChangeNotifier {
       }
       fijados = aListaDeMapas(r['mensajes_fijados']).map(MensajeFijado.fromJson).toList();
       _ponerLeidos(aInt(r['max_leido_id']));
+      _guardar();
     } on ApiError {
       // El siguiente toque lo vuelve a intentar.
     }
@@ -120,6 +197,7 @@ class ConversacionEstado extends ChangeNotifier {
     final nuevos = aListaDeMapas(r['mensajes']).map(Mensaje.fromJson).toList();
     if (nuevos.isNotEmpty) {
       _fusionar(nuevos);
+      _guardar();
       marcarLeido();
     }
     _ponerLeidos(aInt(r['max_leido_id']));
@@ -163,7 +241,7 @@ class ConversacionEstado extends ChangeNotifier {
   }
 
   Future<void> reintentar(Mensaje m) async {
-    if (m.estado != EstadoEnvio.fallido) return;
+    if (m.estado != EstadoEnvio.fallido && m.estado != EstadoEnvio.enCola) return;
     m.estado = EstadoEnvio.enviando;
     m.error = null;
     _avisar();
@@ -184,10 +262,26 @@ class ConversacionEstado extends ChangeNotifier {
       if (real.id > 0 && !mensajes.any((x) => x.id == real.id)) {
         _fusionar([real]);
       }
+      final uuid = provisional.clienteUuid;
+      if (uuid != null) await cola?.quitar(uuid);
+      _guardar();
     } on ApiError catch (e) {
-      provisional
-        ..estado = EstadoEnvio.fallido
-        ..error = e.sinRed ? 'Sin conexión' : e.mensaje;
+      final c = cola;
+      if (e.sinRed && c != null && provisional.clienteUuid != null) {
+        // Sin red: a la cola del teléfono; sale solo al volver la señal.
+        provisional.estado = EstadoEnvio.enCola;
+        await c.agregar(Pendiente(
+          conv: id,
+          contenido: provisional.contenido,
+          clienteUuid: provisional.clienteUuid!,
+          respondeA: provisional.respondeA,
+          fecha: provisional.fecha,
+        ));
+      } else {
+        provisional
+          ..estado = EstadoEnvio.fallido
+          ..error = e.sinRed ? 'Sin conexión' : e.mensaje;
+      }
     }
     _avisar();
   }
