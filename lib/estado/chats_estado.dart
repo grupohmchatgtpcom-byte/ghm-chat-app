@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 
 import '../api/api.dart';
 import '../api/tiempo_real.dart';
+import '../modelos/carpeta.dart';
 import '../modelos/conversacion.dart';
 import '../modelos/util.dart';
 import 'conversacion_estado.dart';
@@ -36,6 +37,9 @@ class ChatsEstado extends ChangeNotifier with WidgetsBindingObserver {
   final bool observarCicloDeVida;
 
   List<Conversacion> conversaciones = [];
+
+  /// Las carpetas del usuario, en su orden. Sus chats no salen sueltos.
+  List<Carpeta> carpetas = [];
   int totalNoLeidos = 0;
   Set<int> enLinea = {};
   bool cargando = true;
@@ -88,6 +92,88 @@ class ChatsEstado extends ChangeNotifier with WidgetsBindingObserver {
     _avisar();
     _programar();
     _tr?.arrancar();
+    if (!_carpetasPedidas) {
+      _carpetasPedidas = true;
+      cargarCarpetas();
+    }
+  }
+
+  bool _carpetasPedidas = false;
+
+  Future<void> cargarCarpetas() async {
+    try {
+      final r = await api.get('/ajax/carpetas');
+      carpetas = _carpetas(r['carpetas']);
+      _avisar();
+    } on ApiError {
+      // Sin carpetas la lista sigue sirviendo: salen todos sueltos.
+    }
+  }
+
+  /// La carpeta en la que está un chat, o null.
+  Carpeta? carpetaDe(int conv) => carpetas.where((c) => c.convs.contains(conv)).firstOrNull;
+
+  /// Una acción de carpetas (`crear`, `editar`, `mover`, `eliminar`,
+  /// `agregar`, `quitar`). El servidor devuelve siempre la lista entera.
+  /// Null si salió bien; si no, el motivo.
+  Future<String?> carpeta(String accion, {int carpetaId = 0, String? nombre, String? icono, List<int> convs = const [], int paso = 0}) async {
+    final campos = <String, String>{
+      'accion': accion,
+      if (carpetaId > 0) 'carpeta_id': '$carpetaId',
+      if (nombre != null) 'nombre': nombre,
+      if (icono != null) 'icono': icono,
+      if (paso != 0) 'paso': '$paso',
+    };
+    for (var i = 0; i < convs.length; i++) {
+      campos['conv_ids[$i]'] = '${convs[i]}';
+    }
+    try {
+      final r = await api.post('/ajax/carpetas', campos);
+      carpetas = _carpetas(r['carpetas']);
+      _avisar();
+      return null;
+    } on ApiError catch (e) {
+      return e.mensaje;
+    }
+  }
+
+  /// Fijar, archivar, silenciar o quitar un chat (`ajax/preferencias`). La
+  /// lista se vuelve a pedir: así sale en su sitio y con su marca.
+  Future<String?> preferencia(Conversacion c, String accion, {bool valor = true}) async {
+    try {
+      await api.post('/ajax/preferencias', {
+        'conversacion_id': '${c.id}',
+        'accion': accion,
+        if (accion == 'favorito' || accion == 'archivado') 'valor': valor ? '1' : '0',
+        if (accion == 'silenciar') 'permanente': '1',
+      });
+      await cargar();
+      return null;
+    } on ApiError catch (e) {
+      return e.mensaje;
+    }
+  }
+
+  /// Las personas con las que se puede abrir un chat (sin mí).
+  Future<List<Map<String, dynamic>>> contactos(String busqueda) async {
+    final r = await api.get('/ajax/buscar_contactos', query: {'q': busqueda.trim(), 'con_yo': '0'});
+    return aListaDeMapas(r['contactos']);
+  }
+
+  /// Abre (o crea) el chat privado con alguien; con mi propio id, «Mis
+  /// notas». Devuelve el chat, o el motivo si no se pudo.
+  Future<(Conversacion?, String?)> iniciarCon(int usuarioId, String nombre) async {
+    try {
+      final r = await api.post('/ajax/buscar_contactos', {'iniciar_con': '$usuarioId'});
+      final id = aInt(r['conversacion_id']);
+      if (id <= 0) return (null, 'No se pudo abrir el chat.');
+      await cargar();
+      final c = conversaciones.where((x) => x.id == id).firstOrNull ??
+          Conversacion.fromJson({'id': id, 'tipo': 'privada', 'titulo': nombre, 'otro_usuario_id': usuarioId});
+      return (c, null);
+    } on ApiError catch (e) {
+      return (null, e.mensaje);
+    }
   }
 
   Future<void> sondear() async {
@@ -188,6 +274,8 @@ class ChatsEstado extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   List<Conversacion> _lista(dynamic v) => aListaDeMapas(v).map(Conversacion.fromJson).toList();
+
+  List<Carpeta> _carpetas(dynamic v) => aListaDeMapas(v).map(Carpeta.fromJson).toList()..sort((a, b) => a.orden.compareTo(b.orden));
 
   void _avisar() {
     if (!_cerrado) notifyListeners();
