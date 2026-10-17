@@ -1,0 +1,37 @@
+# Flutter / Dart
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.packages
+.pub-cache/
+.pub/
+build/
+coverage/
+*.iml
+.idea/
+.vscode/
+.DS_Store
+
+# Android
+/android/.gradle/
+/android/captures/
+/android/local.properties
+/android/app/debug
+/android/app/profile
+/android/app/release
+/android/**/GeneratedPluginRegistrant.java
+/android/gradlew
+/android/gradlew.bat
+/android/gradle/wrapper/gradle-wrapper.jar
+
+# LA CLAVE DE FIRMA NUNCA VA AL REPOSITORIO: vive en los secretos de GitHub
+# y en la copia que guarda Grupo HM fuera de aquí. Ver README.md, «La clave de firma».
+*.jks
+*.keystore
+*.p12
+*.pfx
+key.properties
+android/key.properties
+
+# Firebase (llega en la fase 4): el archivo va a los secretos, no aquí.
+google-services.json

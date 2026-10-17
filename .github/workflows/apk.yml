@@ -1,0 +1,66 @@
+# Compila el APK en la nube: en la PC de trabajo no hay Flutter, Java ni el kit
+# de Android (decisión del 17 oct 2026). Cada push a main deja el APK como
+# artefacto de la ejecución, para descargarlo y probarlo en un teléfono.
+name: APK
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.35.x
+          cache: true
+
+      # Solo la primera vez: genera la carpeta android/ con la plantilla de esta
+      # versión de Flutter y la deja como artefacto («plataforma-android") para
+      # commitearla. Desde entonces se edita a mano (firma, permisos, Firebase).
+      - name: Plataforma Android (solo si falta)
+        run: |
+          if [ ! -d android ]; then
+            flutter create --platforms=android --org com.grupohmvenezuela --project-name chat_ghm .
+            sed -i 's/android:label="chat_ghm"/android:label="GHM Chat"/' android/app/src/main/AndroidManifest.xml
+            echo "GENERADA=1" >> "$GITHUB_ENV"
+          fi
+
+      - name: Guardar la plataforma generada
+        if: env.GENERADA == '1'
+        uses: actions/upload-artifact@v4
+        with:
+          name: plataforma-android
+          path: |
+            android/
+            !android/.gradle/
+            !android/local.properties
+          retention-days: 30
+
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test
+
+      - run: flutter build apk --release
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ghm-chat-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
+          retention-days: 30
