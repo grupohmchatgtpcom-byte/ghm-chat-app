@@ -45,7 +45,13 @@ actualizar**: todos tienen que desinstalar y reinstalar como una app nueva.
 - **Grupo HM guarda una copia fuera de GitHub**, con su contraseña, en un sitio
   seguro.
 - Hasta que exista la clave definitiva, el APK sale firmado con la clave de
-  depuración. Sirve para probar, no para repartir.
+  depuración. Sirve para probar, no para repartir. La ejecución lo avisa.
+- Los secretos los pone el **dueño del repositorio** (los colaboradores no
+  pueden): Settings › Secrets and variables › Actions.
+  - `FIRMA_P12_BASE64`: el archivo `.p12` en base64.
+  - `FIRMA_CLAVE`: su contraseña. Solo letras y números: el archivo de
+    propiedades de Gradle lee la barra invertida como escape.
+  - `FIRMA_ALIAS`: el alias de la clave dentro del archivo.
 
 ## Identidad de la app
 

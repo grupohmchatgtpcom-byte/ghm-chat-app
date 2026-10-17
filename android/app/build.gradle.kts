@@ -1,0 +1,69 @@
+import java.io.FileInputStream
+import java.util.Properties
+
+plugins {
+    id("com.android.application")
+    id("kotlin-android")
+    // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
+    id("dev.flutter.flutter-gradle-plugin")
+}
+
+// La clave de firma: `android/key.properties` lo escribe GitHub Actions con los
+// secretos del repositorio y NUNCA se commitea (.gitignore). Sin él, el APK
+// sale con la clave de depuración: sirve para probar, no para repartir.
+val propiedadesFirma = Properties()
+val archivoFirma = rootProject.file("key.properties")
+if (archivoFirma.exists()) {
+    FileInputStream(archivoFirma).use { propiedadesFirma.load(it) }
+}
+
+android {
+    namespace = "com.grupohmvenezuela.chat_ghm"
+    compileSdk = flutter.compileSdkVersion
+    ndkVersion = flutter.ndkVersion
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_11
+        targetCompatibility = JavaVersion.VERSION_11
+    }
+
+    kotlinOptions {
+        jvmTarget = JavaVersion.VERSION_11.toString()
+    }
+
+    defaultConfig {
+        // NO se cambia después de repartir el primer APK: Android lo trataría
+        // como otra app y nadie podría actualizar (ver README.md).
+        applicationId = "com.grupohmvenezuela.chat_ghm"
+        // You can update the following values to match your application needs.
+        // For more information, see: https://flutter.dev/to/review-gradle-config.
+        minSdk = flutter.minSdkVersion
+        targetSdk = flutter.targetSdkVersion
+        versionCode = flutter.versionCode
+        versionName = flutter.versionName
+    }
+
+    signingConfigs {
+        create("release") {
+            // PKCS12: la contraseña de la clave es la misma del almacén.
+            storeFile = propiedadesFirma.getProperty("storeFile")?.let { file(it) }
+            storePassword = propiedadesFirma.getProperty("storePassword")
+            keyAlias = propiedadesFirma.getProperty("keyAlias")
+            keyPassword = propiedadesFirma.getProperty("storePassword")
+        }
+    }
+
+    buildTypes {
+        release {
+            signingConfig = if (archivoFirma.exists()) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
+        }
+    }
+}
+
+flutter {
+    source = "../.."
+}

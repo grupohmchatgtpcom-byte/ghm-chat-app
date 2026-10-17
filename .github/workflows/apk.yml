@@ -57,6 +57,23 @@ jobs:
       - run: flutter analyze
       - run: flutter test
 
+      # La clave de firma sale de los secretos del repositorio (los pone su
+      # dueño en Settings › Secrets and variables › Actions; ver README.md).
+      # Sin ellos el APK sale con la clave de depuración, y la ejecución lo avisa.
+      - name: Clave de firma
+        env:
+          FIRMA_P12_BASE64: ${{ secrets.FIRMA_P12_BASE64 }}
+          FIRMA_CLAVE: ${{ secrets.FIRMA_CLAVE }}
+          FIRMA_ALIAS: ${{ secrets.FIRMA_ALIAS }}
+        run: |
+          if [ -n "$FIRMA_P12_BASE64" ] && [ -n "$FIRMA_CLAVE" ] && [ -n "$FIRMA_ALIAS" ]; then
+            echo "$FIRMA_P12_BASE64" | base64 -d > android/app/firma.p12
+            printf 'storeFile=firma.p12\nstorePassword=%s\nkeyAlias=%s\n' "$FIRMA_CLAVE" "$FIRMA_ALIAS" > android/key.properties
+            echo "APK firmado con la clave definitiva."
+          else
+            echo "::warning::APK firmado con la clave de DEPURACIÓN: sirve para probar, no para repartir."
+          fi
+
       - run: flutter build apk --release
 
       - uses: actions/upload-artifact@v4
