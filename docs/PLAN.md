@@ -50,6 +50,22 @@ sistema, no aquí.
 
 ## Fase 2 — El núcleo (2-3 semanas)
 
+Va en entregas cortas, cada una con su APK para probar en un teléfono:
+
+- **2a — hecha (17 oct 2026, rama `fase-2`)**:
+  - Vincular el teléfono.
+  - La lista de chats: pestañas, no leídos, menciones y archivados.
+  - La conversación: mensajes, fotos, documentos, contactos, fichas con su
+    texto, respuestas citadas y reacciones.
+  - Enviar texto sin duplicar al reintentar.
+  - El sondeo de la web cada 4-8 s.
+- **2b**: tiempo real, «escribiendo…» y en línea. Ably por SSE sobre `http`, sin
+  el plugin nativo: el token se pide a `tiempo-real` y se cambia en Ably.
+- **2c**: responder, reenviar, reaccionar, fijar, borrar y el menú del mensaje.
+- **2d**: carpetas, archivar, fijar el chat, búsqueda y Nuevo mensaje.
+- **2e**: guardado en el teléfono (abrir al instante) y la cola de envío sin
+  conexión.
+
 - Vincular el teléfono; el token en el almacén seguro.
 - Lista de chats con carpetas y no leídos; buscar.
 - Conversación privada y de grupo: enviar, responder, reenviar, editar,
