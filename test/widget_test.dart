@@ -92,7 +92,14 @@ void main() {
     expect(find.text('Ventas Oriente'), findsOneWidget);
     expect(find.text('3'), findsOneWidget);
     expect(find.text('Chats archivados'), findsOneWidget);
-    expect(find.text('Viejo'), findsNothing, reason: 'un archivado sale en la lista principal');
+    // «Viejo» solo sale como nombre DENTRO de la fila de archivados (como la
+    // web), no como un chat suelto de la lista.
+    expect(find.text('Viejo'), findsOneWidget);
+
+    await tester.tap(find.text('Chats archivados'));
+    await tester.pump();
+    expect(find.text('Ventas Oriente'), findsNothing, reason: 'en archivados sale un chat que no lo está');
+    expect(find.text('Viejo'), findsOneWidget);
 
     chats.dispose();
   });
