@@ -153,6 +153,11 @@ class ChatsEstado extends ChangeNotifier with WidgetsBindingObserver {
     switch (t.evento) {
       case 'chat':
         sondear();
+        // En el chat abierto, además, lo que el sondeo no trae: reacciones,
+        // fijados y borrados de los demás en mensajes ya pintados.
+        if (abierta != null && abierta!.id == t.conv) {
+          abierta!.refrescarRecientes();
+        }
       case 'escribiendo':
         final nombre = aTexto(t.datos['n']).trim();
         if (t.conv > 0 && nombre.isNotEmpty) {

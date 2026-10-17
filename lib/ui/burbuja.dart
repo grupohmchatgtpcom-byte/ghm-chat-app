@@ -15,18 +15,44 @@ import 'texto_con_formato.dart';
 /// `renderizarMensaje()`: texto, foto, video, documento, contacto, aviso del
 /// sistema y ficha.
 class Burbuja extends StatelessWidget {
-  const Burbuja({super.key, required this.mensaje, required this.api, required this.esGrupo, this.alReintentar});
+  const Burbuja({
+    super.key,
+    required this.mensaje,
+    required this.api,
+    required this.esGrupo,
+    this.alReintentar,
+    this.alMantener,
+    this.alTocarReaccion,
+  });
 
   final Mensaje mensaje;
   final Api api;
   final bool esGrupo;
   final void Function(Mensaje)? alReintentar;
 
+  /// Pulsación larga: el menú del mensaje.
+  final void Function(Mensaje)? alMantener;
+
+  /// Tocar una reacción la pone o la quita (la mía).
+  final void Function(Mensaje, String emoji)? alTocarReaccion;
+
   @override
   Widget build(BuildContext context) {
     final m = mensaje;
     if (m.esSistema) {
       return _AvisoSistema(texto: m.contenido);
+    }
+    if (m.esEliminado) {
+      return Align(
+        alignment: m.esMio ? Alignment.centerRight : Alignment.centerLeft,
+        child: Container(
+          margin: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+          decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.7), borderRadius: BorderRadius.circular(14)),
+          child: const Text('🚫 Este mensaje fue eliminado',
+              style: TextStyle(fontStyle: FontStyle.italic, color: Colors.black45, fontSize: 14)),
+        ),
+      );
     }
     final ancho = MediaQuery.of(context).size.width;
     final burbuja = Container(
@@ -70,9 +96,11 @@ class Burbuja extends StatelessWidget {
       children: [
         GestureDetector(
           onTap: m.estado == EstadoEnvio.fallido && alReintentar != null ? () => alReintentar!(m) : null,
+          onLongPress: alMantener == null ? null : () => alMantener!(m),
           child: burbuja,
         ),
-        if (m.reacciones.isNotEmpty) _Reacciones(reacciones: m.reacciones),
+        if (m.reacciones.isNotEmpty)
+          _Reacciones(reacciones: m.reacciones, alTocar: alTocarReaccion == null ? null : (e) => alTocarReaccion!(m, e)),
         if (m.estado == EstadoEnvio.fallido)
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
@@ -324,9 +352,10 @@ class _Pie extends StatelessWidget {
 }
 
 class _Reacciones extends StatelessWidget {
-  const _Reacciones({required this.reacciones});
+  const _Reacciones({required this.reacciones, this.alTocar});
 
   final List<Reaccion> reacciones;
+  final void Function(String emoji)? alTocar;
 
   @override
   Widget build(BuildContext context) {
@@ -342,7 +371,9 @@ class _Reacciones extends StatelessWidget {
         spacing: 4,
         children: [
           for (final e in cuentas.entries)
-            Container(
+            GestureDetector(
+              onTap: alTocar == null ? null : () => alTocar!(e.key),
+              child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
               decoration: BoxDecoration(
                 color: mias.contains(e.key) ? azulNoLeidos.withValues(alpha: 0.12) : Colors.white,
@@ -350,6 +381,7 @@ class _Reacciones extends StatelessWidget {
                 border: Border.all(color: mias.contains(e.key) ? azulNoLeidos : const Color(0xFFE2E8F0)),
               ),
               child: Text(e.value > 1 ? '${e.key} ${e.value}' : e.key, style: const TextStyle(fontSize: 13)),
+              ),
             ),
         ],
       ),

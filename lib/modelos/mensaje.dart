@@ -161,7 +161,15 @@ class Mensaje {
 
   /// Un mensaje mío que se pinta YA, antes de que el servidor lo confirme.
   /// Su id es negativo hasta entonces.
-  factory Mensaje.provisional({required int idLocal, required int usuarioId, required String autorNombre, required String contenido, required String clienteUuid}) {
+  factory Mensaje.provisional({
+    required int idLocal,
+    required int usuarioId,
+    required String autorNombre,
+    required String contenido,
+    required String clienteUuid,
+    int? respondeA,
+    RespuestaInfo? respondeInfo,
+  }) {
     return Mensaje(
       id: idLocal,
       usuarioId: usuarioId,
@@ -173,8 +181,8 @@ class Mensaje {
       reenviado: false,
       tipo: 'texto',
       contenido: contenido,
-      respondeA: null,
-      respondeInfo: null,
+      respondeA: respondeA,
+      respondeInfo: respondeInfo,
       editado: false,
       fecha: DateTime.now(),
       adjunto: null,
@@ -193,7 +201,7 @@ class Mensaje {
 
   /// Mío y ya leído por otro (✓✓).
   bool leido;
-  final bool fijado;
+  bool fijado;
   final bool reenviado;
 
   /// texto, imagen, video, documento, contacto, sistema o accion (ficha).
@@ -205,7 +213,9 @@ class Mensaje {
   final DateTime fecha;
   final Adjunto? adjunto;
   final FichaAccion? accion;
-  final List<Reaccion> reacciones;
+
+  /// Se cambia al reaccionar, antes de que confirme el servidor.
+  List<Reaccion> reacciones;
 
   final String? clienteUuid;
   EstadoEnvio estado;
@@ -213,6 +223,38 @@ class Mensaje {
 
   bool get esProvisional => id < 0;
   bool get esSistema => tipo == 'sistema' || (usuarioId == 0 && tipo != 'accion');
+  bool get esEliminado => tipo == 'eliminado';
+
+  /// Lo que se copia, se cita al responder o se enseña en un fijado.
+  String get resumen => switch (tipo) {
+        'imagen' => contenido.trim().isNotEmpty ? '📷 ${contenido.trim()}' : '📷 Foto',
+        'video' => '🎬 Video',
+        'documento' => '📄 ${adjunto?.nombre ?? 'Documento'}',
+        'contacto' => '👤 $nombreContacto',
+        'accion' => '📋 ${accion?.titulo ?? 'Ficha'}',
+        _ => contenido,
+      };
+
+  /// El mismo mensaje, ya borrado: en la pantalla queda el aviso.
+  Mensaje comoEliminado() => Mensaje(
+        id: id,
+        usuarioId: usuarioId,
+        autorNombre: autorNombre,
+        autorCargo: autorCargo,
+        esMio: esMio,
+        leido: leido,
+        fijado: false,
+        reenviado: false,
+        tipo: 'eliminado',
+        contenido: '',
+        respondeA: null,
+        respondeInfo: null,
+        editado: false,
+        fecha: fecha,
+        adjunto: null,
+        accion: null,
+        reacciones: const [],
+      );
 
   /// El nombre de un contacto compartido (`contenido` es un JSON).
   String get nombreContacto {
@@ -224,4 +266,24 @@ class Mensaje {
     } catch (_) {}
     return contenido;
   }
+}
+
+/// Un mensaje fijado de la conversación (`mensajes_fijados`).
+class MensajeFijado {
+  MensajeFijado({required this.id, required this.texto, required this.autor});
+
+  factory MensajeFijado.fromJson(Map<String, dynamic> j) {
+    final tipo = aTexto(j['tipo']);
+    final contenido = aTexto(j['contenido']);
+    final adjunto = aTexto(j['adjunto_nombre']);
+    return MensajeFijado(
+      id: aInt(j['id']),
+      texto: tipo == 'imagen' ? '📷 Foto' : (adjunto.isNotEmpty && contenido.trim().isEmpty ? '📄 $adjunto' : contenido),
+      autor: aTexto(j['autor_nombre']).trim(),
+    );
+  }
+
+  final int id;
+  final String texto;
+  final String autor;
 }
