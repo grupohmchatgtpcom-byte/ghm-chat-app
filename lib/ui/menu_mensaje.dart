@@ -35,8 +35,13 @@ Future<void> mostrarMenuMensaje(
   await showModalBottomSheet<void>(
     context: context,
     showDragHandle: true,
+    // Con `isScrollControlled` la hoja crece lo que necesite, y con el
+    // desplazamiento cabe aunque el teléfono sea pequeño o esté acostado
+    // (sin eso se cortaba por abajo: lo vio la prueba en 800×600).
+    isScrollControlled: true,
     builder: (hoja) => SafeArea(
-      child: Column(
+      child: SingleChildScrollView(
+        child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           Padding(
@@ -124,6 +129,7 @@ Future<void> mostrarMenuMensaje(
               },
             ),
         ],
+        ),
       ),
     ),
   );
