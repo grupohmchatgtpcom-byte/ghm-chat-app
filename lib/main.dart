@@ -88,7 +88,7 @@ class Raiz extends StatelessWidget {
         return _SinRed(alReintentar: estado.reintentar);
       case Fase.lista:
         return ChangeNotifierProvider(
-          create: (_) => ChatsEstado(estado.api)..cargar(),
+          create: (_) => ChatsEstado(estado.api, tiempoReal: estado.arranque?.tiempoReal)..cargar(),
           child: const ChatsPantalla(),
         );
     }

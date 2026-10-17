@@ -138,7 +138,12 @@ class _ChatsPantallaState extends State<ChatsPantalla> {
                               child: Text('No hay chats aquí.', textAlign: TextAlign.center, style: TextStyle(color: Colors.black45)),
                             ),
                           for (final c in visibles)
-                            _FilaChat(conversacion: c, enLinea: c.enLinea || estado.enLinea.contains(c.otroUsuarioId), alTocar: () => _abrir(c)),
+                            _FilaChat(
+                              conversacion: c,
+                              enLinea: c.enLinea || estado.enLinea.contains(c.otroUsuarioId),
+                              escribiendo: estado.escribiendoEn(c.id),
+                              alTocar: () => _abrir(c),
+                            ),
                         ],
                       ),
                     ),
@@ -151,11 +156,14 @@ class _ChatsPantallaState extends State<ChatsPantalla> {
 }
 
 class _FilaChat extends StatelessWidget {
-  const _FilaChat({required this.conversacion, required this.enLinea, required this.alTocar});
+  const _FilaChat({required this.conversacion, required this.enLinea, required this.alTocar, this.escribiendo});
 
   final Conversacion conversacion;
   final bool enLinea;
   final VoidCallback alTocar;
+
+  /// Quién está escribiendo ahí ahora mismo (el timbre de Ably).
+  final String? escribiendo;
 
   @override
   Widget build(BuildContext context) {
@@ -183,8 +191,11 @@ class _FilaChat extends StatelessWidget {
       subtitle: Row(
         children: [
           Expanded(
-            child: Text(sinFormato(c.ultimoMensajeTexto.isNotEmpty ? c.ultimoMensajeTexto : c.subtitulo),
-                maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: sinLeer ? Colors.black87 : Colors.black54)),
+            child: escribiendo != null
+                ? Text(c.esGrupo ? '$escribiendo está escribiendo…' : 'escribiendo…',
+                    maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Color(0xFF16A34A), fontStyle: FontStyle.italic))
+                : Text(sinFormato(c.ultimoMensajeTexto.isNotEmpty ? c.ultimoMensajeTexto : c.subtitulo),
+                    maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: sinLeer ? Colors.black87 : Colors.black54)),
           ),
           if (c.silenciado) const Padding(padding: EdgeInsets.only(left: 4), child: Icon(Icons.volume_off, size: 16, color: Colors.black38)),
           if (c.favorito) const Padding(padding: EdgeInsets.only(left: 4), child: Icon(Icons.push_pin, size: 16, color: Colors.black38)),

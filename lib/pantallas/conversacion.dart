@@ -47,6 +47,8 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
     _texto.addListener(() {
       final hay = _texto.text.trim().isNotEmpty;
       if (hay != _hayTexto) setState(() => _hayTexto = hay);
+      // El otro ve «escribiendo…» (el timbre de Ably), como en la web.
+      if (hay) _estado.avisarEscribiendo();
     });
   }
 
@@ -98,6 +100,11 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
                     ListenableBuilder(
                       listenable: widget.chats,
                       builder: (context, _) {
+                        final quien = widget.chats.escribiendoEn(c.id);
+                        if (quien != null) {
+                          return Text(c.esGrupo ? '$quien está escribiendo…' : 'escribiendo…',
+                              maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, color: Color(0xFFBBF7D0)));
+                        }
                         final enLinea = !c.esGrupo && (widget.chats.enLinea.contains(c.otroUsuarioId));
                         final sub = c.esPropia ? 'Notas personales' : (c.esGrupo ? c.subtitulo : (enLinea ? 'En línea' : c.subtitulo));
                         return Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, color: Colors.white70));

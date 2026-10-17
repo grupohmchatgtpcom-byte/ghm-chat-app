@@ -131,6 +131,22 @@ class ConversacionEstado extends ChangeNotifier {
     _avisar();
   }
 
+  DateTime _ultimoEscribiendo = DateTime(2000);
+
+  /// «Estoy escribiendo», como mucho cada 3 s (como la web). En «Tú» no: no
+  /// hay nadie más que lo vea.
+  Future<void> avisarEscribiendo() async {
+    if (conversacion.esPropia) return;
+    final ahora = DateTime.now();
+    if (ahora.difference(_ultimoEscribiendo) < const Duration(seconds: 3)) return;
+    _ultimoEscribiendo = ahora;
+    try {
+      await api.post('/ajax/escribiendo', {'conversacion_id': '$id'});
+    } on ApiError {
+      // Es un adorno: si no sale, no pasa nada.
+    }
+  }
+
   /// Le dice al servidor hasta dónde leí (apaga los no leídos de la lista).
   Future<void> marcarLeido() async {
     final ultimo = ultimoIdServidor;
