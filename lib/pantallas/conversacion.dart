@@ -15,9 +15,10 @@ import '../ui/menu_mensaje.dart';
 import '../ui/tema.dart';
 import '../ui/texto_con_formato.dart';
 
-/// Una conversación: sus mensajes (los anteriores al llegar arriba), los
-/// separadores de día, el fijado arriba y la caja para escribir. Mantener
-/// pulsado un mensaje abre su menú; deslizarlo a la derecha lo responde.
+/// Una conversación, con el aspecto de la PWA (22 oct 2026): la cabecera blanca con el avatar, el nombre y «cargo ·
+/// ● En línea»; el fondo beige con el dibujo de repuestos y marcas; los separadores de día en pastilla; la banda
+/// «N mensajes no leídos» donde empieza lo nuevo; y la caja de escribir flotante, redonda, con el botón azul de
+/// enviar. Mantener pulsado un mensaje abre su menú anclado a él; deslizarlo a la derecha lo responde.
 class ConversacionPantalla extends StatefulWidget {
   const ConversacionPantalla({super.key, required this.conversacion, required this.chats});
 
@@ -30,6 +31,13 @@ class ConversacionPantalla extends StatefulWidget {
   State<ConversacionPantalla> createState() => _ConversacionPantallaState();
 }
 
+/// Dónde empieza lo no leído (el marcador de la lista).
+class _NoLeidos {
+  const _NoLeidos(this.cuantos);
+
+  final int cuantos;
+}
+
 class _ConversacionPantallaState extends State<ConversacionPantalla> {
   late final ConversacionEstado _estado;
   final _texto = TextEditingController();
@@ -37,10 +45,15 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
   final _scroll = ScrollController();
   bool _hayTexto = false;
 
+  /// Hasta dónde había leído al abrir: lo de después lleva la banda «N mensajes no leídos». Se fija al abrir y no
+  /// se mueve mientras se lee, como la web.
+  late final int _leidoAlAbrir;
+
   @override
   void initState() {
     super.initState();
     final app = context.read<AppEstado>();
+    _leidoAlAbrir = widget.conversacion.noLeidos > 0 ? widget.conversacion.ultimoLeidoId : 0;
     _estado = ConversacionEstado(
       app.api,
       widget.conversacion,
@@ -92,13 +105,15 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
     _foco.requestFocus();
   }
 
-  Future<void> _menu(Mensaje m) async {
+  Future<void> _menu(Mensaje m, Rect ancla) async {
+    HapticFeedback.mediumImpact();
     await mostrarMenuMensaje(
       context,
       mensaje: m,
       estado: _estado,
       puedeBorrar: context.read<AppEstado>().arranque?.administrar ?? false,
       destinos: widget.chats.conversaciones,
+      ancla: ancla,
     );
     if (_estado.respondiendo != null && mounted) {
       _foco.requestFocus();
@@ -123,11 +138,11 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
           children: [
             const Padding(
               padding: EdgeInsets.fromLTRB(16, 0, 16, 8),
-              child: Text('Mensajes fijados', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+              child: Text('Mensajes fijados', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: tinta)),
             ),
             for (final f in fijados)
               ListTile(
-                leading: const Icon(Icons.push_pin, color: azulGhm),
+                leading: const Text('📌', style: TextStyle(fontSize: 20)),
                 title: Text(sinFormato(f.texto), maxLines: 3, overflow: TextOverflow.ellipsis),
                 subtitle: f.autor.isEmpty ? null : Text(f.autor),
               ),
@@ -147,51 +162,64 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
         backgroundColor: fondoChat,
         appBar: AppBar(
           titleSpacing: 0,
+          leading: IconButton(
+            tooltip: 'Volver',
+            icon: const Icon(Icons.arrow_back_rounded, color: gris),
+            onPressed: () => Navigator.of(context).maybePop(),
+          ),
           title: Row(
             children: [
-              Avatar(id: c.id, titulo: c.titulo, radio: 18, icono: c.esPropia ? Icons.bookmark : (c.esGrupo ? Icons.groups : null)),
-              const SizedBox(width: 10),
+              Avatar(id: c.id, titulo: c.titulo, radio: 20, icono: c.esPropia ? Icons.bookmark : (c.esGrupo ? Icons.groups : null)),
+              const SizedBox(width: 11),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(c.titulo, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                    Text(c.titulo, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: tinta)),
                     ListenableBuilder(
                       listenable: widget.chats,
-                      builder: (context, _) {
-                        final quien = widget.chats.escribiendoEn(c.id);
-                        if (quien != null) {
-                          return Text(c.esGrupo ? '$quien está escribiendo…' : 'escribiendo…',
-                              maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, color: Color(0xFFBBF7D0)));
-                        }
-                        final enLinea = !c.esGrupo && (widget.chats.enLinea.contains(c.otroUsuarioId));
-                        final sub = c.esPropia ? 'Notas personales' : (c.esGrupo ? c.subtitulo : (enLinea ? 'En línea' : c.subtitulo));
-                        return Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, color: Colors.white70));
-                      },
+                      builder: (context, _) => _Subtitulo(conversacion: c, chats: widget.chats),
                     ),
                   ],
                 ),
               ),
             ],
           ),
+          actions: [
+            Consumer<ConversacionEstado>(
+              builder: (context, e, _) => PopupMenuButton<String>(
+                icon: const Icon(Icons.more_vert, color: gris),
+                onSelected: (v) {
+                  if (v == 'fijados') _verFijados();
+                },
+                itemBuilder: (_) => [
+                  PopupMenuItem(value: 'fijados', enabled: e.fijados.isNotEmpty, child: Text('📌  Mensajes fijados (${e.fijados.length})')),
+                ],
+              ),
+            ),
+          ],
+          bottom: const PreferredSize(preferredSize: Size.fromHeight(1), child: Divider()),
         ),
-        body: Consumer<ConversacionEstado>(
-          builder: (context, e, _) {
-            return Column(
-              children: [
-                if (e.fijados.isNotEmpty) _BarraFijado(fijado: e.fijados.last, total: e.fijados.length, alTocar: _verFijados),
-                Expanded(child: _lista(e, api, c)),
-                _Caja(
-                  controlador: _texto,
-                  foco: _foco,
-                  hayTexto: _hayTexto,
-                  respondiendo: e.respondiendo,
-                  alCancelarRespuesta: e.cancelarRespuesta,
-                  alEnviar: _enviar,
-                ),
-              ],
-            );
-          },
+        body: DecoratedBox(
+          decoration: decoracionFondoChat,
+          child: Consumer<ConversacionEstado>(
+            builder: (context, e, _) {
+              return Column(
+                children: [
+                  if (e.fijados.isNotEmpty) _BarraFijado(fijado: e.fijados.last, total: e.fijados.length, alTocar: _verFijados),
+                  Expanded(child: _lista(e, api, c)),
+                  _Caja(
+                    controlador: _texto,
+                    foco: _foco,
+                    hayTexto: _hayTexto,
+                    respondiendo: e.respondiendo,
+                    alCancelarRespuesta: e.cancelarRespuesta,
+                    alEnviar: _enviar,
+                  ),
+                ],
+              );
+            },
+          ),
         ),
       ),
     );
@@ -204,9 +232,17 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(e.error!, textAlign: TextAlign.center),
+            Text(e.error!, textAlign: TextAlign.center, style: const TextStyle(color: gris)),
             TextButton(onPressed: e.cargar, child: const Text('Reintentar')),
           ],
+        ),
+      );
+    }
+    if (e.mensajes.isEmpty) {
+      return const Center(
+        child: Padding(
+          padding: EdgeInsets.all(32),
+          child: Text('No hay mensajes aún. ¡Escribe el primero!', textAlign: TextAlign.center, style: TextStyle(color: gris, fontSize: 14)),
         ),
       );
     }
@@ -214,7 +250,7 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
     return ListView.builder(
       controller: _scroll,
       reverse: true,
-      padding: const EdgeInsets.symmetric(vertical: 8),
+      padding: const EdgeInsets.only(top: 8, bottom: 6),
       itemCount: filas.length + (e.cargandoAnteriores ? 1 : 0),
       itemBuilder: (context, i) {
         if (i >= filas.length) {
@@ -222,6 +258,7 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
         }
         final f = filas[i];
         if (f is DateTime) return _Separador(texto: separadorDeDia(f));
+        if (f is _NoLeidos) return _BandaNoLeidos(cuantos: f.cuantos);
         final m = f as Mensaje;
         final burbuja = Burbuja(
           mensaje: m,
@@ -237,18 +274,55 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
     );
   }
 
-  /// Mensajes y separadores de día, del más nuevo al más viejo (la lista va al revés).
+  /// Mensajes, separadores de día y la banda de no leídos, del más nuevo al más viejo (la lista va al revés).
   List<Object> _filas(List<Mensaje> mensajes) {
     final filas = <Object>[];
+    final nuevos = _leidoAlAbrir > 0 ? mensajes.where((m) => m.id > _leidoAlAbrir && !m.esMio && !m.esProvisional).length : 0;
+    var bandaPuesta = false;
     for (var i = mensajes.length - 1; i >= 0; i--) {
       final m = mensajes[i];
       filas.add(m);
       final anterior = i > 0 ? mensajes[i - 1] : null;
+      // La banda va justo encima del primer mensaje que no había leído.
+      if (!bandaPuesta && nuevos > 0 && m.id > _leidoAlAbrir && !m.esProvisional && (anterior == null || anterior.id <= _leidoAlAbrir)) {
+        filas.add(_NoLeidos(nuevos));
+        bandaPuesta = true;
+      }
       if (anterior == null || !mismoDia(anterior.fecha, m.fecha)) {
         filas.add(m.fecha);
       }
     }
     return filas;
+  }
+}
+
+/// «RRHH · ● En línea», «escribiendo…» en verde, «Notas personales» en «Tú» o el subtítulo del grupo.
+class _Subtitulo extends StatelessWidget {
+  const _Subtitulo({required this.conversacion, required this.chats});
+
+  final Conversacion conversacion;
+  final ChatsEstado chats;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = conversacion;
+    const estilo = TextStyle(fontSize: 12, color: gris2);
+    final quien = chats.escribiendoEn(c.id);
+    if (quien != null) {
+      return Text(c.esGrupo ? '$quien está escribiendo…' : 'escribiendo…',
+          maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, color: Color(0xFF16A34A), fontWeight: FontWeight.w600));
+    }
+    if (c.esPropia) return const Text('Notas personales', style: estilo);
+    if (c.esGrupo) return Text(c.subtitulo.isEmpty ? 'Grupo corporativo' : c.subtitulo, maxLines: 1, overflow: TextOverflow.ellipsis, style: estilo);
+    final enLinea = c.enLinea || chats.enLinea.contains(c.otroUsuarioId);
+    return Row(
+      children: [
+        if (c.subtitulo.isNotEmpty) Flexible(child: Text('${c.subtitulo} · ', maxLines: 1, overflow: TextOverflow.ellipsis, style: estilo)),
+        Container(width: 7, height: 7, decoration: BoxDecoration(color: enLinea ? verdeEnLinea : gris2, shape: BoxShape.circle)),
+        const SizedBox(width: 4),
+        Text(enLinea ? 'En línea' : 'Desconectado', style: estilo.copyWith(color: enLinea ? const Color(0xFF16A34A) : gris2)),
+      ],
+    );
   }
 }
 
@@ -296,7 +370,17 @@ class _DeslizarParaResponderState extends State<_DeslizarParaResponder> {
               padding: const EdgeInsets.only(left: 12),
               child: Opacity(
                 opacity: (_dx / _umbral).clamp(0.0, 1.0),
-                child: const CircleAvatar(radius: 14, backgroundColor: Colors.white, child: Icon(Icons.reply, size: 18, color: azulGhm)),
+                // El indicador azul de la web (`chat-swipe-indicator-left`).
+                child: Container(
+                  width: 32,
+                  height: 32,
+                  decoration: const BoxDecoration(
+                    color: pastillaInicio,
+                    shape: BoxShape.circle,
+                    boxShadow: [BoxShadow(color: Color(0x66000000), blurRadius: 12, offset: Offset(0, 4))],
+                  ),
+                  child: const Icon(Icons.reply_rounded, size: 18, color: Colors.white),
+                ),
               ),
             ),
           AnimatedContainer(
@@ -325,18 +409,20 @@ class _BarraFijado extends StatelessWidget {
         onTap: alTocar,
         child: Container(
           padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
-          decoration: const BoxDecoration(border: Border(left: BorderSide(color: azulGhm, width: 3))),
+          decoration: const BoxDecoration(
+            border: Border(left: BorderSide(color: azulPrimario, width: 3), bottom: BorderSide(color: borde)),
+          ),
           child: Row(
             children: [
-              const Icon(Icons.push_pin, size: 18, color: azulGhm),
+              const Text('📌', style: TextStyle(fontSize: 16)),
               const SizedBox(width: 8),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(total > 1 ? 'Mensaje fijado · $total' : 'Mensaje fijado',
-                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: azulGhm)),
-                    Text(sinFormato(fijado.texto), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13)),
+                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: azulPrimario)),
+                    Text(sinFormato(fijado.texto), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, color: tinta2)),
                   ],
                 ),
               ),
@@ -348,6 +434,7 @@ class _BarraFijado extends StatelessWidget {
   }
 }
 
+/// «Hoy», «Ayer», «2 de octubre»: la pastilla gris de la web.
 class _Separador extends StatelessWidget {
   const _Separador({required this.texto});
 
@@ -357,15 +444,43 @@ class _Separador extends StatelessWidget {
   Widget build(BuildContext context) {
     return Center(
       child: Container(
-        margin: const EdgeInsets.symmetric(vertical: 8),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(12)),
-        child: Text(texto, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF475569))),
+        margin: const EdgeInsets.symmetric(vertical: 10),
+        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 3),
+        decoration: BoxDecoration(
+          color: const Color(0xFFF1F5F9),
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(color: borde),
+        ),
+        child: Text(texto, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 0.3, color: tinta2)),
       ),
     );
   }
 }
 
+/// La banda de la web donde empieza lo no leído: una franja gris con «N mensajes no leídos» en blanco.
+class _BandaNoLeidos extends StatelessWidget {
+  const _BandaNoLeidos({required this.cuantos});
+
+  final int cuantos;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      decoration: BoxDecoration(color: const Color(0x3394A3B8), borderRadius: BorderRadius.circular(4)),
+      alignment: Alignment.center,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(999)),
+        child: Text(cuantos == 1 ? '1 mensaje no leído' : '$cuantos mensajes no leídos',
+            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: tinta2)),
+      ),
+    );
+  }
+}
+
+/// La caja de escribir: una pastilla blanca flotante con la caja de texto y el botón azul de enviar, como la web.
 class _Caja extends StatelessWidget {
   const _Caja({
     required this.controlador,
@@ -389,65 +504,87 @@ class _Caja extends StatelessWidget {
     return SafeArea(
       top: false,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (r != null)
-              Container(
-                margin: const EdgeInsets.only(bottom: 4),
-                padding: const EdgeInsets.fromLTRB(10, 6, 4, 6),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(12),
-                  border: const Border(left: BorderSide(color: azulGhm, width: 3)),
+        padding: const EdgeInsets.fromLTRB(12, 4, 12, 10),
+        child: Container(
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(26),
+            border: Border.all(color: borde),
+            boxShadow: sombraSuave,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (r != null)
+                Container(
+                  margin: const EdgeInsets.fromLTRB(10, 8, 6, 0),
+                  padding: const EdgeInsets.fromLTRB(10, 6, 2, 6),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF1F5F9),
+                    borderRadius: BorderRadius.circular(12),
+                    border: const Border(left: BorderSide(color: azulPrimario, width: 3)),
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text('Respondiendo a ${r.esMio ? 'ti' : r.autorNombre}',
+                                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: azulPrimario)),
+                            Text(sinFormato(r.resumen), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, color: tinta2)),
+                          ],
+                        ),
+                      ),
+                      IconButton(tooltip: 'Cancelar', icon: const Icon(Icons.close_rounded, size: 20, color: gris), onPressed: alCancelarRespuesta),
+                    ],
+                  ),
                 ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 6, 4),
                 child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
                     Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text('Respondiendo a ${r.esMio ? 'ti' : r.autorNombre}',
-                              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: azulGhm)),
-                          Text(sinFormato(r.resumen), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13)),
-                        ],
+                      child: TextField(
+                        controller: controlador,
+                        focusNode: foco,
+                        minLines: 1,
+                        maxLines: 5,
+                        textCapitalization: TextCapitalization.sentences,
+                        keyboardType: TextInputType.multiline,
+                        style: const TextStyle(fontSize: 15, color: tinta),
+                        decoration: const InputDecoration(
+                          hintText: 'Escribe un mensaje...',
+                          hintStyle: TextStyle(color: gris2, fontSize: 15),
+                          border: InputBorder.none,
+                          isDense: true,
+                          contentPadding: EdgeInsets.symmetric(vertical: 12),
+                        ),
                       ),
                     ),
-                    IconButton(tooltip: 'Cancelar', icon: const Icon(Icons.close, size: 20), onPressed: alCancelarRespuesta),
+                    const SizedBox(width: 6),
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 3),
+                      child: Material(
+                        color: hayTexto ? azulPrimario : const Color(0xFFCBD5E1),
+                        borderRadius: BorderRadius.circular(10),
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(10),
+                          onTap: hayTexto ? alEnviar : null,
+                          child: const SizedBox(
+                            width: 40,
+                            height: 40,
+                            child: Icon(Icons.send_rounded, color: Colors.white, size: 20, semanticLabel: 'Enviar'),
+                          ),
+                        ),
+                      ),
+                    ),
                   ],
                 ),
               ),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                Expanded(
-                  child: Container(
-                    decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(24)),
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    child: TextField(
-                      controller: controlador,
-                      focusNode: foco,
-                      minLines: 1,
-                      maxLines: 5,
-                      textCapitalization: TextCapitalization.sentences,
-                      keyboardType: TextInputType.multiline,
-                      decoration: const InputDecoration(hintText: 'Escribe un mensaje', border: InputBorder.none),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 6),
-                FloatingActionButton.small(
-                  heroTag: null,
-                  onPressed: hayTexto ? alEnviar : null,
-                  backgroundColor: hayTexto ? azulGhm : const Color(0xFFCBD5E1),
-                  foregroundColor: Colors.white,
-                  elevation: 0,
-                  child: const Icon(Icons.send),
-                ),
-              ],
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

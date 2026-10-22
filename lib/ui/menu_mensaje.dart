@@ -1,23 +1,32 @@
+import 'dart:math';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../estado/conversacion_estado.dart';
 import '../modelos/conversacion.dart';
 import '../modelos/mensaje.dart';
+import '../pantallas/info_mensaje.dart';
 import '../pantallas/reenviar.dart';
+import 'tema.dart';
 import 'texto_con_formato.dart';
 
 /// La barra rápida de reacciones, la misma de la web.
 const reaccionesRapidas = ['👍', '❤️', '✅', '❗', '🔥', '😂', '🙏'];
 
-/// El menú de un mensaje (pulsación larga): reacciones arriba y, debajo,
-/// responder, reenviar, copiar, fijar y —si el rol administra el chat— borrar.
+/// Más emojis para reaccionar (el «⌄» de la barra), hasta que llegue el panel completo de la fase 3.
+const _masReacciones = ['😮', '😢', '👏', '🎉', '💯', '🤝', '👀', '💪', '🙌', '😅', '🤔', '⭐'];
+
+/// El menú de un mensaje (pulsación larga), como la PWA: la barra de reacciones en una pastilla blanca y, debajo,
+/// una tarjeta con «Info. del mensaje», responder, reaccionar, reenviar, fijar, copiar y —si el rol administra el
+/// chat— eliminar. Se ancla a la burbuja ([ancla]): debajo si cabe, si no encima. Sin ancla, abajo en el centro.
 Future<void> mostrarMenuMensaje(
   BuildContext context, {
   required Mensaje mensaje,
   required ConversacionEstado estado,
   required bool puedeBorrar,
   required List<Conversacion> destinos,
+  Rect? ancla,
 }) async {
   final m = mensaje;
   if (m.esProvisional || m.esSistema || m.esEliminado) return;
@@ -32,105 +41,225 @@ Future<void> mostrarMenuMensaje(
   }
 
   final mia = m.reacciones.where((r) => r.esMio).map((r) => r.emoji).firstOrNull;
-  await showModalBottomSheet<void>(
+  await showGeneralDialog<void>(
     context: context,
-    showDragHandle: true,
-    // Con `isScrollControlled` la hoja crece lo que necesite, y con el
-    // desplazamiento cabe aunque el teléfono sea pequeño o esté acostado
-    // (sin eso se cortaba por abajo: lo vio la prueba en 800×600).
-    isScrollControlled: true,
-    builder: (hoja) => SafeArea(
-      child: SingleChildScrollView(
-        child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceAround,
-              children: [
-                for (final e in reaccionesRapidas)
-                  InkWell(
-                    borderRadius: BorderRadius.circular(24),
-                    onTap: () async {
-                      Navigator.pop(hoja);
-                      avisar(await estado.reaccionar(m, e));
-                    },
-                    child: Container(
-                      padding: const EdgeInsets.all(8),
-                      decoration: BoxDecoration(
-                        color: mia == e ? const Color(0xFFDBEAFE) : null,
-                        shape: BoxShape.circle,
-                      ),
-                      child: Text(e, style: const TextStyle(fontSize: 26)),
+    barrierDismissible: true,
+    barrierLabel: 'Cerrar el menú',
+    barrierColor: const Color(0x33000000),
+    transitionDuration: const Duration(milliseconds: 140),
+    transitionBuilder: (context, animacion, secundaria, hijo) => FadeTransition(
+      opacity: CurvedAnimation(parent: animacion, curve: Curves.easeOut),
+      child: ScaleTransition(scale: Tween(begin: 0.96, end: 1.0).animate(CurvedAnimation(parent: animacion, curve: Curves.easeOut)), child: hijo),
+    ),
+    pageBuilder: (dialogo, animacion, secundaria) {
+      void cerrar() => Navigator.of(dialogo).pop();
+      final opciones = <_Opcion>[
+        _Opcion('ℹ️', 'Info. del mensaje', () {
+          cerrar();
+          mostrarInfoMensaje(context, mensaje: m, estado: estado);
+        }),
+        _Opcion('↩️', 'Responder', () {
+          cerrar();
+          estado.responderA(m);
+        }),
+        _Opcion('↪️', 'Reenviar', () {
+          cerrar();
+          navegador.push(MaterialPageRoute<void>(
+            builder: (_) => ReenviarPantalla(conversaciones: destinos, alReenviar: (ids) => estado.reenviar(m, ids)),
+          ));
+        }),
+        _Opcion('📌', m.fijado ? 'Desfijar' : 'Fijar', () async {
+          cerrar();
+          avisar(await estado.fijar(m));
+        }),
+        if (m.tipo != 'accion')
+          _Opcion('📋', 'Copiar', () async {
+            cerrar();
+            await Clipboard.setData(ClipboardData(text: sinFormato(m.resumen)));
+            avisar(null, 'Copiado');
+          }),
+        if (puedeBorrar)
+          _Opcion('🗑️', 'Eliminar para todos', () async {
+            cerrar();
+            final ok = await showDialog<bool>(
+              context: context,
+              builder: (d) => AlertDialog(
+                title: const Text('¿Eliminar este mensaje?'),
+                content: const Text('Se borra para todos los del chat.'),
+                actions: [
+                  TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Cancelar')),
+                  FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('Eliminar')),
+                ],
+              ),
+            );
+            if (ok == true) avisar(await estado.eliminar(m));
+          }, peligro: true),
+      ];
+      return _PanelDelMenu(
+        ancla: ancla,
+        alDerecha: m.esMio,
+        reacciones: _BarraReacciones(
+          elegida: mia,
+          alElegir: (e) async {
+            cerrar();
+            avisar(await estado.reaccionar(m, e));
+          },
+        ),
+        opciones: opciones,
+      );
+    },
+  );
+}
+
+class _Opcion {
+  _Opcion(this.icono, this.texto, this.alTocar, {this.peligro = false});
+
+  final String icono;
+  final String texto;
+  final VoidCallback alTocar;
+  final bool peligro;
+}
+
+/// Coloca la barra de reacciones y la tarjeta junto a la burbuja, dentro de la pantalla.
+class _PanelDelMenu extends StatelessWidget {
+  const _PanelDelMenu({required this.ancla, required this.alDerecha, required this.reacciones, required this.opciones});
+
+  final Rect? ancla;
+  final bool alDerecha;
+  final Widget reacciones;
+  final List<_Opcion> opciones;
+
+  static const _altoBarra = 56.0;
+  static const _altoOpcion = 46.0;
+
+  @override
+  Widget build(BuildContext context) {
+    final mq = MediaQuery.of(context);
+    final pantalla = mq.size;
+    final arriba = mq.padding.top + 8;
+    final abajo = pantalla.height - mq.padding.bottom - 8;
+    final altoPanel = _altoBarra + 8 + opciones.length * _altoOpcion + 12;
+    final anchoTarjeta = min(260.0, pantalla.width - 24);
+
+    final contenido = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: alDerecha ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+      children: [
+        reacciones,
+        const SizedBox(height: 8),
+        Container(
+          width: anchoTarjeta,
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), boxShadow: sombraSuave),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final o in opciones)
+                InkWell(
+                  onTap: o.alTocar,
+                  child: SizedBox(
+                    height: _altoOpcion,
+                    child: Row(
+                      children: [
+                        const SizedBox(width: 18),
+                        SizedBox(width: 26, child: Text(o.icono, style: const TextStyle(fontSize: 18))),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Text(o.texto,
+                              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500, color: o.peligro ? const Color(0xFFB91C1C) : tinta)),
+                        ),
+                      ],
                     ),
                   ),
-              ],
-            ),
-          ),
-          const Divider(),
-          ListTile(
-            leading: const Icon(Icons.reply),
-            title: const Text('Responder'),
-            onTap: () {
-              Navigator.pop(hoja);
-              estado.responderA(m);
-            },
-          ),
-          ListTile(
-            leading: const Icon(Icons.shortcut),
-            title: const Text('Reenviar'),
-            onTap: () {
-              Navigator.pop(hoja);
-              navegador.push(MaterialPageRoute<void>(
-                builder: (_) => ReenviarPantalla(
-                  conversaciones: destinos,
-                  alReenviar: (ids) => estado.reenviar(m, ids),
                 ),
-              ));
-            },
+            ],
           ),
-          if (m.tipo != 'accion')
-            ListTile(
-              leading: const Icon(Icons.copy),
-              title: const Text('Copiar'),
-              onTap: () async {
-                Navigator.pop(hoja);
-                await Clipboard.setData(ClipboardData(text: sinFormato(m.resumen)));
-                avisar(null, 'Copiado');
-              },
-            ),
-          ListTile(
-            leading: Icon(m.fijado ? Icons.push_pin_outlined : Icons.push_pin),
-            title: Text(m.fijado ? 'Desfijar' : 'Fijar'),
-            onTap: () async {
-              Navigator.pop(hoja);
-              avisar(await estado.fijar(m));
-            },
-          ),
-          if (puedeBorrar)
-            ListTile(
-              leading: const Icon(Icons.delete_outline, color: Color(0xFFB91C1C)),
-              title: const Text('Eliminar para todos', style: TextStyle(color: Color(0xFFB91C1C))),
-              onTap: () async {
-                Navigator.pop(hoja);
-                final ok = await showDialog<bool>(
-                  context: context,
-                  builder: (d) => AlertDialog(
-                    title: const Text('¿Eliminar este mensaje?'),
-                    content: const Text('Se borra para todos los del chat.'),
-                    actions: [
-                      TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Cancelar')),
-                      FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('Eliminar')),
-                    ],
-                  ),
-                );
-                if (ok == true) avisar(await estado.eliminar(m));
-              },
-            ),
-        ],
         ),
-      ),
-    ),
-  );
+      ],
+    );
+
+    final a = ancla;
+    double? top;
+    double? bottom;
+    if (a == null || a == Rect.zero) {
+      bottom = mq.padding.bottom + 24;
+    } else if (a.bottom + 6 + altoPanel <= abajo) {
+      top = a.bottom + 6;
+    } else if (a.top - 6 - altoPanel >= arriba) {
+      bottom = pantalla.height - a.top + 6;
+    } else {
+      top = max(arriba, (pantalla.height - altoPanel) / 2);
+    }
+    final sinAncla = a == null || a == Rect.zero;
+    return Stack(
+      children: [
+        Positioned(
+          top: top,
+          bottom: bottom,
+          left: sinAncla ? 12 : (alDerecha ? null : 12),
+          right: sinAncla ? 12 : (alDerecha ? 12 : null),
+          child: sinAncla ? Center(child: contenido) : contenido,
+        ),
+      ],
+    );
+  }
+}
+
+/// La pastilla blanca con las reacciones rápidas y el «⌄» que abre más.
+class _BarraReacciones extends StatefulWidget {
+  const _BarraReacciones({required this.elegida, required this.alElegir});
+
+  final String? elegida;
+  final void Function(String emoji) alElegir;
+
+  @override
+  State<_BarraReacciones> createState() => _BarraReaccionesState();
+}
+
+class _BarraReaccionesState extends State<_BarraReacciones> {
+  bool _mas = false;
+
+  Widget _emoji(String e) => InkWell(
+        borderRadius: BorderRadius.circular(22),
+        onTap: () => widget.alElegir(e),
+        child: Container(
+          width: 40,
+          height: 40,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(color: widget.elegida == e ? const Color(0xFFDBEAFE) : null, shape: BoxShape.circle),
+          child: Text(e, style: const TextStyle(fontSize: 25)),
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final ancho = MediaQuery.of(context).size.width - 24;
+    return Container(
+      constraints: BoxConstraints(maxWidth: ancho),
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(_mas ? 20 : 999), boxShadow: sombraSuave),
+      child: _mas
+          ? Wrap(alignment: WrapAlignment.center, children: [for (final e in [...reaccionesRapidas, ..._masReacciones]) _emoji(e)])
+          : SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (final e in reaccionesRapidas) _emoji(e),
+                  const SizedBox(width: 2),
+                  InkWell(
+                    borderRadius: BorderRadius.circular(18),
+                    onTap: () => setState(() => _mas = true),
+                    child: Container(
+                      width: 34,
+                      height: 34,
+                      decoration: const BoxDecoration(color: Color(0xFFF1F5F9), shape: BoxShape.circle),
+                      child: const Icon(Icons.keyboard_arrow_down_rounded, color: tinta2, semanticLabel: 'Más reacciones'),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+    );
+  }
 }

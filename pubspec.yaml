@@ -4,7 +4,7 @@ publish_to: 'none'
 
 # versión visible + número de compilación. El número SIEMPRE sube: Android no
 # instala encima una compilación con un número menor o igual.
-version: 0.2.1+3
+version: 0.2.2+4
 
 environment:
   sdk: ^3.5.0
@@ -31,3 +31,23 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+
+  # El aspecto de la PWA (22 oct 2026): el fondo de dibujos de la conversación (el mismo de la web) y el logo de la
+  # pantalla de inicio.
+  assets:
+    - assets/fondo_chat.png
+    - assets/logo.png
+
+  # La letra de la web: Inter (licencia OFL en assets/fuentes/LICENSE-Inter.txt).
+  fonts:
+    - family: Inter
+      fonts:
+        - asset: assets/fuentes/Inter-Regular.ttf
+        - asset: assets/fuentes/Inter-Medium.ttf
+          weight: 500
+        - asset: assets/fuentes/Inter-SemiBold.ttf
+          weight: 600
+        - asset: assets/fuentes/Inter-Bold.ttf
+          weight: 700
+        - asset: assets/fuentes/Inter-ExtraBold.ttf
+          weight: 800

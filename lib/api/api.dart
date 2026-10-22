@@ -19,7 +19,12 @@ class ApiError implements Exception {
   /// El token ya no vale: hay que volver a vincular el teléfono.
   bool get sesionPerdida => status == 401 && (motivo == 'token' || motivo == 'ranura');
 
-  bool get sinRed => motivo == 'red';
+  /// Sin red, o el anti-bots del hosting con su página de «verificando tu navegador» en vez de datos: para la app
+  /// es lo mismo. Se conserva todo (la cola, el token, lo guardado) y se reintenta.
+  bool get sinRed => motivo == 'red' || motivo == 'verificacion';
+
+  /// Lo que dice la barra de aviso mientras tanto.
+  String get avisoCorto => motivo == 'verificacion' ? 'El servidor está verificando la conexión' : 'Sin conexión';
 
   @override
   String toString() => mensaje;
@@ -76,6 +81,14 @@ class Api {
   }
 
   Map<String, dynamic> _leer(http.Response r) {
+    // El anti-bots del hosting (Imunify360 WebShield) cambia CUALQUIER respuesta de un teléfono del que desconfía
+    // (sobre todo con datos móviles) por su página «verificando tu navegador»: un 200 con HTML. Se reconoce por el
+    // contenido, nunca por el content-type (`ajax/poll` sale como text/html y es JSON). La app no puede pasar ese
+    // desafío: se trata como sin red, para no sacar mensajes de la cola ni mandar a vincular. Un 5xx en HTML es una
+    // página de error del servidor y sigue siendo eso.
+    if (r.statusCode < 500 && _esPagina(r.bodyBytes)) {
+      throw ApiError(r.statusCode, 'El servidor está verificando la conexión. Se reintenta solo.', 'verificacion');
+    }
     Map<String, dynamic>? cuerpo;
     try {
       final d = jsonDecode(utf8.decode(r.bodyBytes));
@@ -100,5 +113,15 @@ class Api {
       alPerderSesion?.call(error);
     }
     throw error;
+  }
+
+  /// ¿Empieza por `<` (saltando espacios y la marca BOM)? Entonces es una página, no los datos.
+  static bool _esPagina(List<int> bytes) {
+    var i = 0;
+    if (bytes.length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF) i = 3;
+    while (i < bytes.length && (bytes[i] == 0x20 || bytes[i] == 0x09 || bytes[i] == 0x0A || bytes[i] == 0x0D)) {
+      i++;
+    }
+    return i < bytes.length && bytes[i] == 0x3C;
   }
 }

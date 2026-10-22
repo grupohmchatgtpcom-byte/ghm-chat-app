@@ -280,7 +280,7 @@ class ConversacionEstado extends ChangeNotifier {
       } else {
         provisional
           ..estado = EstadoEnvio.fallido
-          ..error = e.sinRed ? 'Sin conexión' : e.mensaje;
+          ..error = e.sinRed ? e.avisoCorto : e.mensaje;
       }
     }
     _avisar();
@@ -351,6 +351,13 @@ class ConversacionEstado extends ChangeNotifier {
     } on ApiError catch (e) {
       return e.mensaje;
     }
+  }
+
+  /// «Info. del mensaje»: quién lo vio y quién no (`ajax/info_mensaje`). Lanza [ApiError] si no se pudo saber (un
+  /// 403 si quien pregunta no estaba en el chat cuando se envió).
+  Future<InfoMensaje> info(Mensaje m) async {
+    final r = await api.get('/ajax/info_mensaje', query: {'mensaje_id': '${m.id}'});
+    return InfoMensaje.fromJson(r);
   }
 
   // ── Escribiendo y leídos ──────────────────────────────────────────────

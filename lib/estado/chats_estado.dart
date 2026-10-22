@@ -114,7 +114,7 @@ class ChatsEstado extends ChangeNotifier with WidgetsBindingObserver {
       _guardarLista();
       vaciarCola();
     } on ApiError catch (e) {
-      error = e.sinRed ? 'Sin conexión' : e.mensaje;
+      error = e.sinRed ? e.avisoCorto : e.mensaje;
     }
     cargando = false;
     _avisar();
@@ -241,7 +241,7 @@ class ChatsEstado extends ChangeNotifier with WidgetsBindingObserver {
       if (cola.pendientes.isNotEmpty) vaciarCola();
       error = null;
     } on ApiError catch (e) {
-      error = e.sinRed ? 'Sin conexión' : e.mensaje;
+      error = e.sinRed ? e.avisoCorto : e.mensaje;
     } finally {
       _sondeando = false;
       _avisar();

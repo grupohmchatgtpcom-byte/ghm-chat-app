@@ -14,12 +14,19 @@ String horaCorta(DateTime f) {
   return '$h:$m ${f.hour < 12 ? 'a. m.' : 'p. m.'}';
 }
 
-/// La hora de una fila de la lista de chats: hoy la hora, ayer «Ayer», esta
-/// semana el día, y antes la fecha corta.
+/// La hora dentro de una burbuja, como la PWA: «04:11 p. m.».
+String horaDeBurbuja(DateTime f) {
+  final h = (f.hour % 12 == 0 ? 12 : f.hour % 12).toString().padLeft(2, '0');
+  final m = f.minute.toString().padLeft(2, '0');
+  return '$h:$m ${f.hour < 12 ? 'a. m.' : 'p. m.'}';
+}
+
+/// La hora de una fila de la lista de chats, como la PWA: hoy la hora en 24 h («17:16»), ayer «Ayer», esta semana
+/// el día, y antes la fecha corta.
 String fechaDeLista(DateTime f, {DateTime? ahora}) {
   final hoy = ahora ?? DateTime.now();
   final dias = _diasEntre(f, hoy);
-  if (dias <= 0) return horaCorta(f);
+  if (dias <= 0) return '${f.hour.toString().padLeft(2, '0')}:${f.minute.toString().padLeft(2, '0')}';
   if (dias == 1) return 'Ayer';
   if (dias < 7) return _dias[f.weekday - 1];
   final yy = (f.year % 100).toString().padLeft(2, '0');

@@ -11,8 +11,17 @@ import '../ui/tema.dart';
 
 /// «Nuevo mensaje»: las personas con las que se puede chatear, en línea
 /// primero, y «Mis notas». Tocar a alguien abre (o crea) el chat privado.
+/// Con [comoPestana] es la pestaña «Contactos» de abajo, como la PWA: sin
+/// flecha de volver, y al abrir un chat la pestaña se queda donde estaba.
 class NuevoMensajePantalla extends StatefulWidget {
-  const NuevoMensajePantalla({super.key, required this.chats, required this.miId, required this.puedeCrearPrivado, required this.alAbrir});
+  const NuevoMensajePantalla({
+    super.key,
+    required this.chats,
+    required this.miId,
+    required this.puedeCrearPrivado,
+    required this.alAbrir,
+    this.comoPestana = false,
+  });
 
   final ChatsEstado chats;
   final int miId;
@@ -20,6 +29,7 @@ class NuevoMensajePantalla extends StatefulWidget {
   /// `chat.create_private` del rol: sin él solo quedan «Mis notas».
   final bool puedeCrearPrivado;
   final void Function(Conversacion c) alAbrir;
+  final bool comoPestana;
 
   @override
   State<NuevoMensajePantalla> createState() => _NuevoMensajePantallaState();
@@ -86,35 +96,67 @@ class _NuevoMensajePantallaState extends State<NuevoMensajePantalla> {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error ?? 'No se pudo abrir el chat.')));
       return;
     }
-    Navigator.of(context).pop();
+    if (!widget.comoPestana) Navigator.of(context).pop();
     widget.alAbrir(c);
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Nuevo mensaje')),
-      body: Column(
-        children: [
-          if (_abriendo) const LinearProgressIndicator(minHeight: 2),
-          if (widget.puedeCrearPrivado)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
-              child: TextField(
-                decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Buscar persona', isDense: true),
-                onChanged: _alEscribir,
+    final cuerpo = Column(
+      children: [
+        if (widget.comoPestana)
+          const Padding(
+            padding: EdgeInsets.fromLTRB(18, 14, 18, 10),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Text('Contactos', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700, letterSpacing: -0.4, color: tinta)),
+            ),
+          ),
+        if (_abriendo) const LinearProgressIndicator(minHeight: 2),
+        if (widget.puedeCrearPrivado)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 6),
+            child: Container(
+              height: 44,
+              decoration: BoxDecoration(color: superficie, borderRadius: BorderRadius.circular(12), border: Border.all(color: borde)),
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: Row(
+                children: [
+                  const Text('🔍', style: TextStyle(fontSize: 15)),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: TextField(
+                      style: const TextStyle(fontSize: 14, color: tinta),
+                      decoration: const InputDecoration(
+                        hintText: 'Buscar persona...',
+                        hintStyle: TextStyle(color: gris2, fontSize: 14),
+                        border: InputBorder.none,
+                        isDense: true,
+                      ),
+                      onChanged: _alEscribir,
+                    ),
+                  ),
+                ],
               ),
             ),
-          ListTile(
-            leading: const CircleAvatar(backgroundColor: azulGhm, foregroundColor: Colors.white, child: Icon(Icons.bookmark)),
-            title: const Text('Mis notas', style: TextStyle(fontWeight: FontWeight.w600)),
-            subtitle: const Text('Un chat solo para ti'),
-            onTap: () => _abrir(widget.miId, 'Tú · Notas personales'),
           ),
-          const Divider(height: 1),
-          Expanded(child: _lista()),
-        ],
-      ),
+        ListTile(
+          leading: const CircleAvatar(radius: 21, backgroundColor: azulGhm, foregroundColor: Colors.white, child: Icon(Icons.bookmark, size: 20)),
+          title: const Text('Mis notas', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14.5, color: tinta)),
+          subtitle: const Text('Un chat solo para ti', style: TextStyle(fontSize: 12.5, color: gris)),
+          onTap: () => _abrir(widget.miId, 'Tú · Notas personales'),
+        ),
+        const Divider(height: 1),
+        Expanded(child: _lista()),
+      ],
+    );
+    if (widget.comoPestana) {
+      return Scaffold(backgroundColor: Colors.white, body: SafeArea(bottom: false, child: cuerpo));
+    }
+    return Scaffold(
+      backgroundColor: Colors.white,
+      appBar: AppBar(title: const Text('Nuevo mensaje'), bottom: const PreferredSize(preferredSize: Size.fromHeight(1), child: Divider())),
+      body: cuerpo,
     );
   }
 
@@ -139,10 +181,10 @@ class _NuevoMensajePantallaState extends State<NuevoMensajePantalla> {
         final cargo = aTexto(p['cargo']);
         final enLinea = aBool(p['en_linea']);
         return ListTile(
-          leading: Avatar(id: id, titulo: nombre, radio: 22, enLinea: enLinea),
-          title: Text(nombre, maxLines: 1, overflow: TextOverflow.ellipsis),
-          subtitle: Text(enLinea ? 'En línea' : cargo, maxLines: 1, overflow: TextOverflow.ellipsis,
-              style: TextStyle(color: enLinea ? const Color(0xFF16A34A) : Colors.black54)),
+          leading: Avatar(id: id, titulo: nombre, radio: 21, enLinea: enLinea),
+          title: Text(nombre, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14.5, color: tinta)),
+          subtitle: Text(enLinea ? 'En línea' : cargo,
+              maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: enLinea ? const Color(0xFF16A34A) : gris)),
           onTap: () => _abrir(id, nombre),
         );
       },

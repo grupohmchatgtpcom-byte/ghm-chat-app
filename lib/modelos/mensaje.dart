@@ -9,7 +9,17 @@ enum EstadoEnvio { enviado, enviando, fallido, enCola }
 
 /// El archivo de un mensaje de imagen, video o documento.
 class Adjunto {
-  Adjunto({required this.id, required this.nombre, required this.mime, required this.tamanio, required this.ext, this.ancho, this.alto});
+  Adjunto({
+    required this.id,
+    required this.nombre,
+    required this.mime,
+    required this.tamanio,
+    required this.ext,
+    this.ancho,
+    this.alto,
+    this.duracionMs,
+    this.onda,
+  });
 
   factory Adjunto.fromJson(Map<String, dynamic> j) => Adjunto(
         id: aInt(j['id']),
@@ -19,6 +29,8 @@ class Adjunto {
         ext: aTexto(j['ext']),
         ancho: j['ancho'] == null ? null : aInt(j['ancho']),
         alto: j['alto'] == null ? null : aInt(j['alto']),
+        duracionMs: j['duracion_ms'] == null ? null : aInt(j['duracion_ms']),
+        onda: aTexto(j['onda']).isEmpty ? null : aTexto(j['onda']),
       );
 
   final int id;
@@ -31,10 +43,37 @@ class Adjunto {
   final int? ancho;
   final int? alto;
 
+  /// Las notas de voz (17 oct 2026): cuánto duran y su onda, 48 barras de 0 a 31 en base 32 (`App\Chat\NotaDeVoz`).
+  final int? duracionMs;
+  final String? onda;
+
   bool get esImagen => mime.startsWith('image/');
   bool get esVideo => mime.startsWith('video/');
 
-  Map<String, dynamic> toJson() => {'id': id, 'nombre': nombre, 'mime': mime, 'tamanio': tamanio, 'ext': ext, 'ancho': ancho, 'alto': alto};
+  /// Las barras de la onda, de 0 a 1. Vacía si el servidor no la tiene.
+  List<double> get barras {
+    final o = onda;
+    if (o == null) return const [];
+    return [for (final c in o.split('')) (int.tryParse(c, radix: 32) ?? 0) / 31];
+  }
+
+  /// «0:42».
+  String get duracionLegible {
+    final s = ((duracionMs ?? 0) / 1000).round();
+    return '${s ~/ 60}:${(s % 60).toString().padLeft(2, '0')}';
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'nombre': nombre,
+        'mime': mime,
+        'tamanio': tamanio,
+        'ext': ext,
+        'ancho': ancho,
+        'alto': alto,
+        'duracion_ms': duracionMs,
+        'onda': onda,
+      };
 
   /// «1,2 MB», «340 KB».
   String get tamanioLegible {
@@ -111,12 +150,82 @@ class FichaAccion {
         'observacion': 'Observación',
         'asistencia': 'Asistencia',
         'asistencia_autorizacion': 'Asistencia',
+        'asistencia_foto': 'Asistencia',
+        'asistencia_aviso': 'Aviso de asistencia',
         'cierre_caja': 'Cierre de caja',
         'visita': 'Visita',
         'ruta': 'Ruta',
         'catalogo': 'Catálogo',
+        'cobro': 'Cobro',
+        'cotizacion': 'Cotización',
       }[entidadTipo] ??
       'Ficha';
+
+  /// De quién o de qué es, en una línea, mientras la ficha no tenga su tarjeta (fase 5). Sale del snapshot: el
+  /// `contenido` de las fichas nuevas (cobro, cotización, aviso de asistencia) es su JSON y no se enseña tal cual.
+  String get lineaPrincipal {
+    for (final k in const ['linea', 'cliente', 'colaborador', 'descripcion', 'titulo']) {
+      final v = _textoDe(snapshot[k]);
+      if (v.isNotEmpty) return v;
+    }
+    return '';
+  }
+
+  /// El folio, el total y el estado, separados por «·».
+  String get lineaDetalle {
+    final partes = <String>[];
+    final folio = _textoDe(snapshot['folio']).isNotEmpty ? _textoDe(snapshot['folio']) : _textoDe(snapshot['numero']);
+    if (folio.isNotEmpty) partes.add(folio);
+    final total = snapshot['total_usd'] ?? snapshot['total'];
+    if (total is num && total > 0) partes.add('\$${formatoMonto(total)}');
+    final estado = _textoDe(snapshot['estado_label']).isNotEmpty ? _textoDe(snapshot['estado_label']) : _textoDe(snapshot['resultado_label']);
+    if (estado.isNotEmpty) partes.add(estado);
+    final titulo = _textoDe(snapshot['titulo']);
+    if (titulo.isNotEmpty && titulo != lineaPrincipal) partes.add(titulo);
+    return partes.join(' · ');
+  }
+
+  static String _textoDe(dynamic v) {
+    if (v is Map) return aTexto(v['nombre'] ?? v['name'] ?? v['titulo']).trim();
+    if (v is List) return '';
+    return aTexto(v).trim();
+  }
+}
+
+/// «1.234,56»: los montos como se escriben en Venezuela.
+String formatoMonto(num n) {
+  final partes = n.abs().toStringAsFixed(2).split('.');
+  final entero = partes[0].replaceAllMapped(RegExp(r'\B(?=(\d{3})+(?!\d))'), (_) => '.');
+  return '${n < 0 ? '-' : ''}$entero,${partes[1]}';
+}
+
+/// Quién vio un mensaje (`ajax/info_mensaje`, 20 oct 2026).
+class PersonaVista {
+  PersonaVista({required this.id, required this.nombre, required this.retirado});
+
+  factory PersonaVista.fromJson(Map<String, dynamic> j) =>
+      PersonaVista(id: aInt(j['id']), nombre: aTexto(j['nombre']).trim(), retirado: aBool(j['retirado']));
+
+  final int id;
+  final String nombre;
+
+  /// Ya no está en el grupo (solo en grupos).
+  final bool retirado;
+}
+
+/// «Info. del mensaje»: quién lo vio y quién no. No hay hora de lectura: «visto» es haber leído hasta ahí.
+class InfoMensaje {
+  InfoMensaje({required this.esGrupo, required this.vistos, required this.sinVer});
+
+  factory InfoMensaje.fromJson(Map<String, dynamic> j) => InfoMensaje(
+        esGrupo: aBool(j['es_grupo']),
+        vistos: aListaDeMapas(j['vistos']).map(PersonaVista.fromJson).toList(),
+        sinVer: aListaDeMapas(j['sin_ver']).map(PersonaVista.fromJson).toList(),
+      );
+
+  final bool esGrupo;
+  final List<PersonaVista> vistos;
+  final List<PersonaVista> sinVer;
 }
 
 /// Un mensaje de `ajax/mensajes`, `ajax/poll` o `ajax/enviar`.
@@ -142,6 +251,7 @@ class Mensaje {
     this.clienteUuid,
     this.estado = EstadoEnvio.enviado,
     this.error,
+    this.sinEscuchar = false,
   });
 
   factory Mensaje.fromJson(Map<String, dynamic> j) {
@@ -166,6 +276,7 @@ class Mensaje {
       adjunto: adj is Map<String, dynamic> ? Adjunto.fromJson(adj) : null,
       accion: acc is Map<String, dynamic> ? FichaAccion.fromJson(acc) : null,
       reacciones: aListaDeMapas(j['reacciones']).map(Reaccion.fromJson).toList(),
+      sinEscuchar: aBool(j['sin_escuchar']),
     );
   }
 
@@ -231,7 +342,13 @@ class Mensaje {
   EstadoEnvio estado;
   String? error;
 
+  /// Una nota de voz de otro que todavía no he escuchado (el punto azul).
+  bool sinEscuchar;
+
   bool get esProvisional => id < 0;
+
+  /// Una nota de voz (`tipo: 'audio'`, 17 oct 2026).
+  bool get esAudio => tipo == 'audio' || (adjunto?.mime.startsWith('audio/') ?? false);
 
   /// Para guardarlo en el teléfono: las mismas claves que manda el servidor.
   Map<String, dynamic> toJson() => {
@@ -252,6 +369,7 @@ class Mensaje {
         'adjunto': adjunto?.toJson(),
         'accion': accion?.toJson(),
         'reacciones': reacciones.map((r) => r.toJson()).toList(),
+        'sin_escuchar': sinEscuchar,
       };
   bool get esSistema => tipo == 'sistema' || (usuarioId == 0 && tipo != 'accion');
   bool get esEliminado => tipo == 'eliminado';
@@ -259,6 +377,7 @@ class Mensaje {
   /// Lo que se copia, se cita al responder o se enseña en un fijado.
   String get resumen => switch (tipo) {
         'imagen' => contenido.trim().isNotEmpty ? '📷 ${contenido.trim()}' : '📷 Foto',
+        'audio' => '🎤 Nota de voz${adjunto?.duracionMs != null ? ' (${adjunto!.duracionLegible})' : ''}',
         'video' => '🎬 Video',
         'documento' => '📄 ${adjunto?.nombre ?? 'Documento'}',
         'contacto' => '👤 $nombreContacto',

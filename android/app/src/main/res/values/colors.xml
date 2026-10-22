@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- El azul de la PWA del chat (`theme_color`). -->
+    <color name="azul_ghm">#00286A</color>
+    <color name="ic_launcher_background">#00286A</color>
+</resources>

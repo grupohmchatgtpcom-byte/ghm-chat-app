@@ -13,14 +13,13 @@ import '../ui/texto_con_formato.dart';
 import 'conversacion.dart';
 import 'nuevo_mensaje.dart';
 
-enum _Filtro { todas, noLeidas, grupos, privados }
+enum _Filtro { todas, noLeidas, grupos, privados, favoritos }
 
-/// La lista de chats, como la web:
+/// La lista de chats, con el aspecto de la PWA (22 oct 2026): «Chat Interno» arriba, el buscador siempre a la vista,
+/// las pastillas Todas / No leídas / Grupos / Privados / ★, las filas con su avatar, la hora y los «••» de su menú, y
+/// el botón azul del lápiz para un mensaje nuevo. Como la web:
 /// - arriba, las carpetas (sus chats ya no salen sueltos) y los archivados;
-/// - pestañas Todas / No leídas / Grupos / Privados y el buscador;
-/// - mantener pulsado un chat abre su menú (fijar, archivar, silenciar,
-///   carpetas, quitar);
-/// - el botón ✏️ abre «Nuevo mensaje».
+/// - mantener pulsado un chat (o tocar sus «••») abre su menú: fijar, archivar, silenciar, carpetas, quitar.
 /// Se pone al día sola con el sondeo y el timbre.
 class ChatsPantalla extends StatefulWidget {
   const ChatsPantalla({super.key});
@@ -33,16 +32,20 @@ class _ChatsPantallaState extends State<ChatsPantalla> {
   _Filtro _filtro = _Filtro.todas;
   bool _verArchivados = false;
   int? _carpetaAbierta;
-  bool _buscando = false;
   String _busqueda = '';
+  final _buscador = TextEditingController();
 
-  bool get _enSubpantalla => _verArchivados || _carpetaAbierta != null || _buscando;
+  bool get _enSubpantalla => _verArchivados || _carpetaAbierta != null;
+
+  @override
+  void dispose() {
+    _buscador.dispose();
+    super.dispose();
+  }
 
   void _volver() => setState(() {
         _verArchivados = false;
         _carpetaAbierta = null;
-        _buscando = false;
-        _busqueda = '';
       });
 
   bool _pasaFiltro(Conversacion c) => switch (_filtro) {
@@ -50,6 +53,7 @@ class _ChatsPantallaState extends State<ChatsPantalla> {
         _Filtro.noLeidas => c.noLeidos > 0 || c.menciones > 0,
         _Filtro.grupos => c.esGrupo,
         _Filtro.privados => !c.esGrupo,
+        _Filtro.favoritos => c.favorito,
       };
 
   void _abrir(Conversacion c) {
@@ -70,21 +74,34 @@ class _ChatsPantallaState extends State<ChatsPantalla> {
     ));
   }
 
-  Future<void> _salir() async {
-    final ok = await showDialog<bool>(
+  void _menuMas(ChatsEstado chats) {
+    showModalBottomSheet<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('¿Cerrar sesión en este teléfono?'),
-        content: const Text('Para volver a entrar tendrás que escribir tu usuario y tu contraseña.'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Cerrar sesión')),
-        ],
+      showDragHandle: true,
+      builder: (hoja) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Text('✏️', style: TextStyle(fontSize: 20)),
+              title: const Text('Nuevo mensaje'),
+              onTap: () {
+                Navigator.pop(hoja);
+                _nuevoMensaje();
+              },
+            ),
+            ListTile(
+              leading: const Text('📁', style: TextStyle(fontSize: 20)),
+              title: const Text('Nueva carpeta'),
+              onTap: () {
+                Navigator.pop(hoja);
+                editarCarpeta(context, chats: chats);
+              },
+            ),
+          ],
+        ),
       ),
     );
-    if (ok == true && mounted) {
-      await context.read<AppEstado>().cerrarSesion();
-    }
   }
 
   Future<void> _menuCarpeta(ChatsEstado chats, Carpeta f) async {
@@ -135,14 +152,13 @@ class _ChatsPantallaState extends State<ChatsPantalla> {
 
     // Qué filas de chat salen según dónde se está.
     final q = _busqueda.trim().toLowerCase();
+    final buscando = q.isNotEmpty && !_enSubpantalla;
     final List<Conversacion> visibles;
-    if (_buscando) {
-      visibles = q.isEmpty
-          ? <Conversacion>[]
-          : todas
-              .where((c) => !c.archivado &&
-                  (c.titulo.toLowerCase().contains(q) || c.subtitulo.toLowerCase().contains(q) || c.ultimoMensajeTexto.toLowerCase().contains(q)))
-              .toList();
+    if (buscando) {
+      visibles = todas
+          .where((c) =>
+              !c.archivado && (c.titulo.toLowerCase().contains(q) || c.subtitulo.toLowerCase().contains(q) || c.ultimoMensajeTexto.toLowerCase().contains(q)))
+          .toList();
     } else if (_verArchivados) {
       visibles = todas.where((c) => c.archivado).toList();
     } else if (carpeta != null) {
@@ -152,6 +168,7 @@ class _ChatsPantallaState extends State<ChatsPantalla> {
     }
     final archivadas = todas.where((c) => c.archivado).toList();
     final enPrincipal = !_enSubpantalla;
+    final conCarpetas = enPrincipal && !buscando && _filtro == _Filtro.todas;
 
     return PopScope(
       canPop: !_enSubpantalla,
@@ -159,147 +176,420 @@ class _ChatsPantallaState extends State<ChatsPantalla> {
         if (!didPop && _enSubpantalla) _volver();
       },
       child: Scaffold(
-        appBar: AppBar(
-          leading: _enSubpantalla ? IconButton(icon: const Icon(Icons.arrow_back), onPressed: _volver) : null,
-          title: _buscando
-              ? TextField(
-                  autofocus: true,
-                  style: const TextStyle(color: Colors.white),
-                  cursorColor: Colors.white,
-                  decoration: const InputDecoration(hintText: 'Buscar chat', hintStyle: TextStyle(color: Colors.white70), border: InputBorder.none),
-                  onChanged: (v) => setState(() => _busqueda = v),
-                )
-              : Text(
-                  _verArchivados ? 'Chats archivados' : (carpeta != null ? '${carpeta.icono} ${carpeta.nombre}' : 'GHM Chat'),
-                  style: const TextStyle(fontWeight: FontWeight.w800),
+        backgroundColor: Colors.white,
+        floatingActionButton: enPrincipal ? _BotonLapiz(alTocar: _nuevoMensaje) : null,
+        body: SafeArea(
+          bottom: false,
+          child: Column(
+            children: [
+              if (enPrincipal)
+                _Cabecera(alTocarMas: () => _menuMas(estado))
+              else
+                _CabeceraSub(
+                  titulo: _verArchivados ? 'Chats archivados' : '${carpeta?.icono ?? ''} ${carpeta?.nombre ?? ''}'.trim(),
+                  alVolver: _volver,
+                  alOpciones: carpeta == null ? null : () => _menuCarpeta(estado, carpeta),
                 ),
-          actions: [
-            if (enPrincipal) IconButton(tooltip: 'Buscar', icon: const Icon(Icons.search), onPressed: () => setState(() => _buscando = true)),
-            if (carpeta != null)
-              IconButton(tooltip: 'Opciones de la carpeta', icon: const Icon(Icons.more_vert), onPressed: () => _menuCarpeta(estado, carpeta)),
-            if (enPrincipal)
-              PopupMenuButton<String>(
-                onSelected: (v) {
-                  if (v == 'carpeta') editarCarpeta(context, chats: estado);
-                  if (v == 'salir') _salir();
-                },
-                itemBuilder: (_) => const [
-                  PopupMenuItem(value: 'carpeta', child: Text('Nueva carpeta')),
-                  PopupMenuItem(value: 'salir', child: Text('Cerrar sesión')),
-                ],
-              ),
-          ],
-        ),
-        floatingActionButton: enPrincipal
-            ? FloatingActionButton(
-                tooltip: 'Nuevo mensaje',
-                backgroundColor: azulGhm,
-                foregroundColor: Colors.white,
-                onPressed: _nuevoMensaje,
-                child: const Icon(Icons.edit),
-              )
-            : null,
-        body: Column(
-          children: [
-            if (estado.error != null)
-              Container(
-                width: double.infinity,
-                color: const Color(0xFFFFFBEB),
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-                child: Text('${estado.error} · reintentando…', style: const TextStyle(color: Color(0xFF92400E), fontSize: 13)),
-              ),
-            if (enPrincipal)
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.fromLTRB(10, 8, 10, 4),
-                child: Row(
-                  children: [
-                    for (final f in _Filtro.values)
-                      Padding(
-                        padding: const EdgeInsets.only(right: 6),
-                        child: ChoiceChip(
-                          label: Text(const {
+              if (enPrincipal)
+                _Buscador(
+                  controlador: _buscador,
+                  alEscribir: (v) => setState(() => _busqueda = v),
+                  alLimpiar: () => setState(() {
+                    _buscador.clear();
+                    _busqueda = '';
+                  }),
+                  alFiltros: () => _menuMas(estado),
+                ),
+              if (enPrincipal && !buscando)
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 6),
+                  child: Row(
+                    children: [
+                      for (final f in _Filtro.values)
+                        _Pastilla(
+                          texto: const {
                             _Filtro.todas: 'Todas',
                             _Filtro.noLeidas: 'No leídas',
                             _Filtro.grupos: 'Grupos',
                             _Filtro.privados: 'Privados',
-                          }[f]!),
-                          selected: _filtro == f,
-                          onSelected: (_) => setState(() => _filtro = f),
+                            _Filtro.favoritos: '⭐',
+                          }[f]!,
+                          elegida: _filtro == f,
+                          alTocar: () => setState(() => _filtro = f),
+                        ),
+                    ],
+                  ),
+                ),
+              if (estado.error != null)
+                Container(
+                  width: double.infinity,
+                  margin: const EdgeInsets.fromLTRB(12, 0, 12, 6),
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                  decoration: BoxDecoration(color: const Color(0xFFFFFBEB), borderRadius: BorderRadius.circular(10), border: Border.all(color: const Color(0xFFFDE68A))),
+                  child: Text('${estado.error} · reintentando…', style: const TextStyle(color: Color(0xFF92400E), fontSize: 12.5)),
+                ),
+              Expanded(
+                child: estado.cargando
+                    ? const Center(child: CircularProgressIndicator())
+                    : RefreshIndicator(
+                        onRefresh: () async {
+                          await estado.cargar();
+                          await estado.cargarCarpetas();
+                        },
+                        child: ListView(
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          padding: const EdgeInsets.only(top: 2, bottom: 96),
+                          children: [
+                            if (conCarpetas)
+                              for (final f in estado.carpetas)
+                                _FilaCarpeta(
+                                  carpeta: f,
+                                  chats: todas.where((c) => f.convs.contains(c.id) && !c.archivado).toList(),
+                                  alTocar: () => setState(() => _carpetaAbierta = f.id),
+                                  alMantener: () => _menuCarpeta(estado, f),
+                                ),
+                            if (conCarpetas && archivadas.isNotEmpty)
+                              _Fila(
+                                avatar: const CircleAvatar(
+                                  radius: 21,
+                                  backgroundColor: Color(0xFFE2E8F0),
+                                  child: Icon(Icons.archive_outlined, color: Color(0xFF475569), size: 20),
+                                ),
+                                titulo: 'Chats archivados',
+                                linea: archivadas.map((c) => c.titulo).take(3).join(', '),
+                                noLeidos: archivadas.fold(0, (a, c) => a + c.noLeidos),
+                                alTocar: () => setState(() => _verArchivados = true),
+                              ),
+                            if (visibles.isEmpty)
+                              Padding(
+                                padding: const EdgeInsets.all(40),
+                                child: Text(
+                                  buscando
+                                      ? 'Ningún chat coincide.'
+                                      : (carpeta != null ? 'Esta carpeta está vacía. Mantén pulsado un chat y elige «Carpetas…».' : 'No hay chats aquí.'),
+                                  textAlign: TextAlign.center,
+                                  style: const TextStyle(color: gris2, fontSize: 13.5),
+                                ),
+                              ),
+                            for (final c in visibles)
+                              _FilaChat(
+                                conversacion: c,
+                                enLinea: c.enLinea || estado.enLinea.contains(c.otroUsuarioId),
+                                escribiendo: estado.escribiendoEn(c.id),
+                                alTocar: () => _abrir(c),
+                                alMantener: () => mostrarMenuChat(
+                                  context,
+                                  chats: estado,
+                                  conversacion: c,
+                                  puedeAdministrar: app.arranque?.administrar ?? false,
+                                  carpetaAbierta: carpeta,
+                                ),
+                              ),
+                          ],
                         ),
                       ),
-                  ],
-                ),
               ),
-            Expanded(
-              child: estado.cargando
-                  ? const Center(child: CircularProgressIndicator())
-                  : RefreshIndicator(
-                      onRefresh: () async {
-                        await estado.cargar();
-                        await estado.cargarCarpetas();
-                      },
-                      child: ListView(
-                        physics: const AlwaysScrollableScrollPhysics(),
-                        padding: const EdgeInsets.only(bottom: 80),
-                        children: [
-                          if (enPrincipal && _filtro == _Filtro.todas)
-                            for (final f in estado.carpetas)
-                              _FilaCarpeta(
-                                carpeta: f,
-                                chats: todas.where((c) => f.convs.contains(c.id) && !c.archivado).toList(),
-                                alTocar: () => setState(() => _carpetaAbierta = f.id),
-                                alMantener: () => _menuCarpeta(estado, f),
-                              ),
-                          if (enPrincipal && archivadas.isNotEmpty && _filtro == _Filtro.todas)
-                            ListTile(
-                              leading: const CircleAvatar(
-                                backgroundColor: Color(0xFFE2E8F0),
-                                child: Icon(Icons.archive_outlined, color: Color(0xFF475569)),
-                              ),
-                              title: const Text('Chats archivados', style: TextStyle(fontWeight: FontWeight.w600)),
-                              subtitle: Text(archivadas.map((c) => c.titulo).take(3).join(', '), maxLines: 1, overflow: TextOverflow.ellipsis),
-                              trailing: _ContadorNoLeidos(n: archivadas.fold(0, (a, c) => a + c.noLeidos)),
-                              onTap: () => setState(() => _verArchivados = true),
-                            ),
-                          if (visibles.isEmpty)
-                            Padding(
-                              padding: const EdgeInsets.all(40),
-                              child: Text(
-                                _buscando
-                                    ? (q.isEmpty ? 'Escribe para buscar.' : 'Ningún chat coincide.')
-                                    : (carpeta != null ? 'Esta carpeta está vacía. Mantén pulsado un chat y elige «Carpetas…».' : 'No hay chats aquí.'),
-                                textAlign: TextAlign.center,
-                                style: const TextStyle(color: Colors.black45),
-                              ),
-                            ),
-                          for (final c in visibles)
-                            _FilaChat(
-                              conversacion: c,
-                              enLinea: c.enLinea || estado.enLinea.contains(c.otroUsuarioId),
-                              escribiendo: estado.escribiendoEn(c.id),
-                              alTocar: () => _abrir(c),
-                              alMantener: () => mostrarMenuChat(
-                                context,
-                                chats: estado,
-                                conversacion: c,
-                                puedeAdministrar: app.arranque?.administrar ?? false,
-                                carpetaAbierta: carpeta,
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
   }
 }
 
-/// Una carpeta en la lista: dos nombres +N, la suma azul de no leídos, la @
-/// si hay menciones y la hora del último mensaje (como la web).
+/// «Chat Interno» y el «+» (nuevo mensaje, nueva carpeta), como la cabecera de la web.
+class _Cabecera extends StatelessWidget {
+  const _Cabecera({required this.alTocarMas});
+
+  final VoidCallback alTocarMas;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(18, 14, 14, 10),
+      child: Row(
+        children: [
+          const Expanded(
+            child: Text('Chat Interno', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700, letterSpacing: -0.4, color: tinta)),
+          ),
+          _BotonCuadrado(icono: Icons.add_rounded, etiqueta: 'Nuevo', alTocar: alTocarMas),
+        ],
+      ),
+    );
+  }
+}
+
+class _CabeceraSub extends StatelessWidget {
+  const _CabeceraSub({required this.titulo, required this.alVolver, this.alOpciones});
+
+  final String titulo;
+  final VoidCallback alVolver;
+  final VoidCallback? alOpciones;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(6, 8, 10, 8),
+      child: Row(
+        children: [
+          IconButton(tooltip: 'Volver', icon: const Icon(Icons.arrow_back_rounded, color: gris), onPressed: alVolver),
+          Expanded(
+            child: Text(titulo, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: tinta)),
+          ),
+          if (alOpciones != null) IconButton(tooltip: 'Opciones de la carpeta', icon: const Icon(Icons.more_vert, color: gris), onPressed: alOpciones),
+        ],
+      ),
+    );
+  }
+}
+
+/// Un botón cuadrado de esquinas redondas, con borde: el «+» y el filtro de la web.
+class _BotonCuadrado extends StatelessWidget {
+  const _BotonCuadrado({required this.icono, required this.etiqueta, required this.alTocar});
+
+  final IconData icono;
+  final String etiqueta;
+  final VoidCallback alTocar;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: superficie,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: const BorderSide(color: borde)),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: alTocar,
+        child: SizedBox(width: 42, height: 42, child: Icon(icono, color: tinta2, size: 22, semanticLabel: etiqueta)),
+      ),
+    );
+  }
+}
+
+/// El buscador de la web: «🔍 Buscar conversaciones...», siempre a la vista, y el botón de filtros a su lado.
+class _Buscador extends StatelessWidget {
+  const _Buscador({required this.controlador, required this.alEscribir, required this.alLimpiar, required this.alFiltros});
+
+  final TextEditingController controlador;
+  final ValueChanged<String> alEscribir;
+  final VoidCallback alLimpiar;
+  final VoidCallback alFiltros;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 14, 8),
+      child: Row(
+        children: [
+          Expanded(
+            child: Container(
+              height: 44,
+              decoration: BoxDecoration(color: superficie, borderRadius: BorderRadius.circular(12), border: Border.all(color: borde)),
+              child: Row(
+                children: [
+                  const SizedBox(width: 12),
+                  const Text('🔍', style: TextStyle(fontSize: 15)),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: TextField(
+                      controller: controlador,
+                      onChanged: alEscribir,
+                      style: const TextStyle(fontSize: 14, color: tinta),
+                      decoration: const InputDecoration(
+                        hintText: 'Buscar conversaciones...',
+                        hintStyle: TextStyle(color: gris2, fontSize: 14),
+                        border: InputBorder.none,
+                        isDense: true,
+                      ),
+                    ),
+                  ),
+                  ListenableBuilder(
+                    listenable: controlador,
+                    builder: (context, _) => controlador.text.isEmpty
+                        ? const SizedBox(width: 8)
+                        : IconButton(tooltip: 'Borrar', icon: const Icon(Icons.close_rounded, size: 18, color: gris), onPressed: alLimpiar),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          _BotonCuadrado(icono: Icons.tune_rounded, etiqueta: 'Filtros', alTocar: alFiltros),
+        ],
+      ),
+    );
+  }
+}
+
+/// Las pastillas de filtro: la elegida en degradado azul con su sombra, las demás solo el texto.
+class _Pastilla extends StatelessWidget {
+  const _Pastilla({required this.texto, required this.elegida, required this.alTocar});
+
+  final String texto;
+  final bool elegida;
+  final VoidCallback alTocar;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(right: 6),
+      child: GestureDetector(
+        onTap: alTocar,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 160),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+          decoration: BoxDecoration(
+            gradient: elegida ? const LinearGradient(colors: [pastillaInicio, pastillaFin], begin: Alignment.topLeft, end: Alignment.bottomRight) : null,
+            borderRadius: BorderRadius.circular(20),
+            boxShadow: elegida ? const [BoxShadow(color: Color(0x400284C7), blurRadius: 6, offset: Offset(0, 2))] : null,
+          ),
+          child: Text(texto, style: TextStyle(fontSize: 13, fontWeight: elegida ? FontWeight.w600 : FontWeight.w500, color: elegida ? Colors.white : gris)),
+        ),
+      ),
+    );
+  }
+}
+
+/// El lápiz de la web: cuadrado redondeado azul, con su sombra.
+class _BotonLapiz extends StatelessWidget {
+  const _BotonLapiz({required this.alTocar});
+
+  final VoidCallback alTocar;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(17),
+        boxShadow: const [BoxShadow(color: Color(0x6B1D4ED8), blurRadius: 20, offset: Offset(0, 8))],
+      ),
+      child: Material(
+        color: azulFuerte,
+        borderRadius: BorderRadius.circular(17),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(17),
+          onTap: alTocar,
+          child: const SizedBox(width: 56, height: 56, child: Icon(Icons.edit_outlined, color: Colors.white, size: 25, semanticLabel: 'Nuevo mensaje')),
+        ),
+      ),
+    );
+  }
+}
+
+/// Una fila de la lista con la forma de la web: avatar de 42, el nombre y la hora arriba, la línea gris abajo y,
+/// a la derecha, el número azul de no leídos.
+class _Fila extends StatelessWidget {
+  const _Fila({
+    required this.avatar,
+    required this.titulo,
+    required this.linea,
+    required this.alTocar,
+    this.alMantener,
+    this.hora,
+    this.noLeidos = 0,
+    this.menciones = 0,
+    this.lineaColor,
+    this.lineaCursiva = false,
+    this.iconos = const [],
+    this.alTocarPuntos,
+  });
+
+  final Widget avatar;
+  final String titulo;
+  final String linea;
+  final VoidCallback alTocar;
+  final VoidCallback? alMantener;
+  final String? hora;
+  final int noLeidos;
+  final int menciones;
+  final Color? lineaColor;
+  final bool lineaCursiva;
+  final List<IconData> iconos;
+  final VoidCallback? alTocarPuntos;
+
+  @override
+  Widget build(BuildContext context) {
+    final sinLeer = noLeidos > 0;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(10),
+        onTap: alTocar,
+        onLongPress: alMantener,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 10, 6, 10),
+          child: Row(
+            children: [
+              avatar,
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(titulo,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(fontSize: 14.5, fontWeight: sinLeer ? FontWeight.w700 : FontWeight.w600, color: tinta)),
+                        ),
+                        if (hora != null)
+                          Text(hora!,
+                              style: TextStyle(fontSize: 11.5, color: sinLeer ? azulFuerte : gris2, fontWeight: sinLeer ? FontWeight.w700 : FontWeight.w400)),
+                        if (alTocarPuntos != null)
+                          InkWell(
+                            borderRadius: BorderRadius.circular(6),
+                            onTap: alTocarPuntos,
+                            child: const Padding(
+                              padding: EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                              child: Text('••', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, letterSpacing: 1, color: gris)),
+                            ),
+                          )
+                        else
+                          const SizedBox(width: 6),
+                      ],
+                    ),
+                    const SizedBox(height: 3),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(linea,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                color: lineaColor ?? (sinLeer ? tinta2 : gris),
+                                fontStyle: lineaCursiva ? FontStyle.italic : FontStyle.normal,
+                                fontWeight: sinLeer && lineaColor == null ? FontWeight.w500 : FontWeight.w400,
+                              )),
+                        ),
+                        for (final i in iconos) Padding(padding: const EdgeInsets.only(left: 4), child: Icon(i, size: 15, color: gris2)),
+                        if (menciones > 0)
+                          Container(
+                            margin: const EdgeInsets.only(left: 4),
+                            width: 20,
+                            height: 20,
+                            alignment: Alignment.center,
+                            decoration: const BoxDecoration(color: azulFuerte, shape: BoxShape.circle),
+                            child: const Text('@', style: TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.w700)),
+                          ),
+                        if (sinLeer) Padding(padding: const EdgeInsets.only(left: 4, right: 4), child: _ContadorNoLeidos(n: noLeidos)),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Una carpeta en la lista: dos nombres +N, la suma azul de no leídos, la @ si hay menciones y la hora del último
+/// mensaje (como la web).
 class _FilaCarpeta extends StatelessWidget {
   const _FilaCarpeta({required this.carpeta, required this.chats, required this.alTocar, required this.alMantener});
 
@@ -316,35 +606,16 @@ class _FilaCarpeta extends StatelessWidget {
     final nombres = ordenados.take(2).map((c) => c.titulo).join(', ');
     final resto = ordenados.length > 2 ? ' +${ordenados.length - 2}' : '';
     final ultima = ordenados.isEmpty ? null : ordenados.first.fechaUltimoMensaje;
-    return ListTile(
-      onTap: alTocar,
-      onLongPress: alMantener,
-      leading: CircleAvatar(
-        radius: 24,
-        backgroundColor: const Color(0xFFE0E7FF),
-        child: Text(carpeta.icono, style: const TextStyle(fontSize: 22)),
-      ),
-      title: Row(
-        children: [
-          Expanded(child: Text(carpeta.nombre, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700))),
-          if (ultima != null)
-            Text(fechaDeLista(ultima), style: TextStyle(fontSize: 12, color: noLeidos > 0 ? azulNoLeidos : Colors.black45)),
-        ],
-      ),
-      subtitle: Row(
-        children: [
-          Expanded(
-            child: Text(chats.isEmpty ? 'Vacía' : '$nombres$resto',
-                maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.black54)),
-          ),
-          if (menciones > 0)
-            const Padding(
-              padding: EdgeInsets.only(left: 4),
-              child: CircleAvatar(radius: 10, backgroundColor: azulNoLeidos, child: Text('@', style: TextStyle(color: Colors.white, fontSize: 12))),
-            ),
-          if (noLeidos > 0) Padding(padding: const EdgeInsets.only(left: 4), child: _ContadorNoLeidos(n: noLeidos)),
-        ],
-      ),
+    return _Fila(
+      avatar: CircleAvatar(radius: 21, backgroundColor: const Color(0xFFE0E7FF), child: Text(carpeta.icono, style: const TextStyle(fontSize: 20))),
+      titulo: carpeta.nombre,
+      linea: chats.isEmpty ? 'Vacía' : '$nombres$resto',
+      hora: ultima == null ? null : fechaDeLista(ultima),
+      noLeidos: noLeidos,
+      menciones: menciones,
+      alTocar: alTocar,
+      alMantener: alMantener,
+      alTocarPuntos: alMantener,
     );
   }
 }
@@ -363,46 +634,28 @@ class _FilaChat extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = conversacion;
-    final sinLeer = c.noLeidos > 0;
-    return ListTile(
-      onTap: alTocar,
-      onLongPress: alMantener,
-      leading: Avatar(
+    final escribe = escribiendo;
+    return _Fila(
+      avatar: Avatar(
         id: c.id,
         titulo: c.titulo,
+        radio: 21,
         icono: c.esPropia ? Icons.bookmark : (c.esGrupo ? Icons.groups : null),
         enLinea: !c.esGrupo && !c.esPropia && enLinea,
       ),
-      title: Row(
-        children: [
-          Expanded(
-            child: Text(c.titulo,
-                maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: sinLeer ? FontWeight.w800 : FontWeight.w600)),
-          ),
-          if (c.fechaUltimoMensaje != null)
-            Text(fechaDeLista(c.fechaUltimoMensaje!),
-                style: TextStyle(fontSize: 12, color: sinLeer ? azulNoLeidos : Colors.black45, fontWeight: sinLeer ? FontWeight.w700 : FontWeight.w400)),
-        ],
-      ),
-      subtitle: Row(
-        children: [
-          Expanded(
-            child: escribiendo != null
-                ? Text(c.esGrupo ? '$escribiendo está escribiendo…' : 'escribiendo…',
-                    maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Color(0xFF16A34A), fontStyle: FontStyle.italic))
-                : Text(sinFormato(c.ultimoMensajeTexto.isNotEmpty ? c.ultimoMensajeTexto : c.subtitulo),
-                    maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: sinLeer ? Colors.black87 : Colors.black54)),
-          ),
-          if (c.silenciado) const Padding(padding: EdgeInsets.only(left: 4), child: Icon(Icons.volume_off, size: 16, color: Colors.black38)),
-          if (c.favorito) const Padding(padding: EdgeInsets.only(left: 4), child: Icon(Icons.push_pin, size: 16, color: Colors.black38)),
-          if (c.menciones > 0)
-            const Padding(
-              padding: EdgeInsets.only(left: 4),
-              child: CircleAvatar(radius: 10, backgroundColor: azulNoLeidos, child: Text('@', style: TextStyle(color: Colors.white, fontSize: 12))),
-            ),
-          if (sinLeer) Padding(padding: const EdgeInsets.only(left: 4), child: _ContadorNoLeidos(n: c.noLeidos)),
-        ],
-      ),
+      titulo: c.titulo,
+      linea: escribe != null
+          ? (c.esGrupo ? '$escribe está escribiendo…' : 'escribiendo…')
+          : sinFormato(c.ultimoMensajeTexto.isNotEmpty ? c.ultimoMensajeTexto : c.subtitulo),
+      lineaColor: escribe != null ? const Color(0xFF16A34A) : null,
+      lineaCursiva: escribe != null,
+      hora: c.fechaUltimoMensaje == null ? null : fechaDeLista(c.fechaUltimoMensaje!),
+      noLeidos: c.noLeidos,
+      menciones: c.menciones,
+      iconos: [if (c.silenciado) Icons.volume_off_rounded, if (c.favorito) Icons.push_pin_rounded],
+      alTocar: alTocar,
+      alMantener: alMantener,
+      alTocarPuntos: alMantener,
     );
   }
 }
@@ -416,11 +669,11 @@ class _ContadorNoLeidos extends StatelessWidget {
   Widget build(BuildContext context) {
     if (n <= 0) return const SizedBox.shrink();
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-      constraints: const BoxConstraints(minWidth: 22),
-      decoration: BoxDecoration(color: azulNoLeidos, borderRadius: BorderRadius.circular(12)),
-      child: Text(n > 999 ? '999+' : '$n',
-          textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700)),
+      padding: const EdgeInsets.symmetric(horizontal: 6),
+      constraints: const BoxConstraints(minWidth: 21, minHeight: 21),
+      alignment: Alignment.center,
+      decoration: BoxDecoration(color: azulFuerte, borderRadius: BorderRadius.circular(11)),
+      child: Text(n > 999 ? '999+' : '$n', textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.w700)),
     );
   }
 }

@@ -5,7 +5,7 @@ import 'package:provider/provider.dart';
 import 'api/almacen_local.dart';
 import 'estado/app_estado.dart';
 import 'estado/chats_estado.dart';
-import 'pantallas/chats.dart';
+import 'pantallas/inicio.dart';
 import 'pantallas/vincular.dart';
 import 'ui/tema.dart';
 
@@ -95,20 +95,121 @@ class Raiz extends StatelessWidget {
             local: estado.local,
             miId: estado.arranque?.usuarioId ?? 0,
           )..cargar(),
-          child: const ChatsPantalla(),
+          child: const InicioPantalla(),
         );
     }
   }
 }
 
-class _Cargando extends StatelessWidget {
+/// La pantalla de inicio, la misma de la PWA (`chat-splash`): el azul de la marca en degradado, el logo con dos
+/// anillos que se abren, «GHM Chat», «GRUPO HM VENEZUELA» y tres puntos que laten abajo.
+class _Cargando extends StatefulWidget {
   const _Cargando();
 
   @override
+  State<_Cargando> createState() => _CargandoState();
+}
+
+class _CargandoState extends State<_Cargando> with TickerProviderStateMixin {
+  late final AnimationController _anillos = AnimationController(vsync: this, duration: const Duration(milliseconds: 1900))..repeat();
+  late final AnimationController _puntos = AnimationController(vsync: this, duration: const Duration(milliseconds: 1200))..repeat();
+
+  @override
+  void dispose() {
+    _anillos.dispose();
+    _puntos.dispose();
+    super.dispose();
+  }
+
+  Widget _anillo(double desfase) => AnimatedBuilder(
+        animation: _anillos,
+        builder: (context, _) {
+          final t = (_anillos.value + desfase) % 1;
+          return Opacity(
+            opacity: (0.6 * (1 - t)).clamp(0.0, 1.0),
+            child: Transform.scale(
+              scale: 1 + 0.6 * t,
+              child: Container(
+                width: 136,
+                height: 136,
+                decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 3)),
+              ),
+            ),
+          );
+        },
+      );
+
+  @override
   Widget build(BuildContext context) {
-    return const Scaffold(
-      backgroundColor: azulGhm,
-      body: Center(child: Icon(Icons.chat_bubble_rounded, size: 72, color: Colors.white)),
+    final abajo = MediaQuery.of(context).padding.bottom;
+    return Scaffold(
+      body: Container(
+        decoration: const BoxDecoration(
+          gradient: RadialGradient(
+            center: Alignment(-0.4, -0.6),
+            radius: 1.3,
+            colors: [Color(0xFF0B3D91), azulGhm, Color(0xFF001A46)],
+            stops: [0, 0.55, 1],
+          ),
+        ),
+        child: Stack(
+          children: [
+            Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  SizedBox(
+                    width: 136,
+                    height: 136,
+                    child: Stack(
+                      alignment: Alignment.center,
+                      clipBehavior: Clip.none,
+                      children: [
+                        _anillo(0),
+                        _anillo(0.5),
+                        DecoratedBox(
+                          decoration: const BoxDecoration(
+                            shape: BoxShape.circle,
+                            boxShadow: [BoxShadow(color: Color(0x73000000), blurRadius: 30, offset: Offset(0, 16))],
+                          ),
+                          child: Image.asset('assets/logo.png', width: 136, height: 136),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 28),
+                  const Text('GHM Chat', style: TextStyle(color: Colors.white, fontSize: 27, fontWeight: FontWeight.w800, letterSpacing: 0.4)),
+                  const SizedBox(height: 6),
+                  const Text('GRUPO HM VENEZUELA', style: TextStyle(color: Color(0xFFB7C8EA), fontSize: 12, letterSpacing: 2.6)),
+                ],
+              ),
+            ),
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 54 + abajo,
+              child: AnimatedBuilder(
+                animation: _puntos,
+                builder: (context, _) => Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    for (var i = 0; i < 3; i++)
+                      Container(
+                        margin: const EdgeInsets.symmetric(horizontal: 4),
+                        width: 8,
+                        height: 8,
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.3 + 0.7 * (1 - (((_puntos.value - i * 0.17) % 1) - 0.5).abs() * 2).clamp(0.0, 1.0)),
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -127,9 +228,12 @@ class _SinRed extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(Icons.wifi_off, size: 56, color: Colors.black38),
+              const Icon(Icons.wifi_off_rounded, size: 56, color: gris2),
               const SizedBox(height: 12),
-              const Text('No hay conexión con el sistema.', textAlign: TextAlign.center, style: TextStyle(fontSize: 16)),
+              const Text('No hay conexión con el sistema.', textAlign: TextAlign.center, style: TextStyle(fontSize: 16, color: tinta)),
+              const SizedBox(height: 4),
+              const Text('Si tienes señal, puede que el servidor esté verificando la conexión: reintenta en un momento.',
+                  textAlign: TextAlign.center, style: TextStyle(fontSize: 13, color: gris)),
               const SizedBox(height: 16),
               FilledButton(onPressed: alReintentar, child: const Text('Reintentar')),
             ],

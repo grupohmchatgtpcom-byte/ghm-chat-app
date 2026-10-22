@@ -11,8 +11,13 @@ void main() {
     expect(horaCorta(DateTime(2026, 10, 17, 12, 30)), '12:30 p. m.');
   });
 
+  test('la hora dentro de la burbuja, como la PWA', () {
+    expect(horaDeBurbuja(DateTime(2026, 10, 17, 16, 11)), '04:11 p. m.');
+    expect(horaDeBurbuja(DateTime(2026, 10, 17, 0, 5)), '12:05 a. m.');
+  });
+
   test('la hora de la lista de chats', () {
-    expect(fechaDeLista(DateTime(2026, 10, 17, 7, 38), ahora: ahora), '7:38 a. m.');
+    expect(fechaDeLista(DateTime(2026, 10, 17, 7, 38), ahora: ahora), '07:38', reason: 'la PWA la pone en 24 h');
     expect(fechaDeLista(DateTime(2026, 10, 16, 23, 59), ahora: ahora), 'Ayer');
     expect(fechaDeLista(DateTime(2026, 10, 13, 9, 0), ahora: ahora), 'martes');
     expect(fechaDeLista(DateTime(2026, 9, 2, 9, 0), ahora: ahora), '02/09/26');
