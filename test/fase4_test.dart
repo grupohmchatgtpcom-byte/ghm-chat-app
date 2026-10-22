@@ -1,4 +1,5 @@
 import 'package:chat_ghm/api/api.dart';
+import 'package:chat_ghm/api/archivos.dart';
 import 'package:chat_ghm/api/avisos_push.dart';
 import 'package:chat_ghm/estado/app_estado.dart';
 import 'package:chat_ghm/estado/chats_estado.dart';
@@ -44,6 +45,9 @@ Map<String, dynamic> detalleGrupoJson() => {
         {'url': 'https://ghm.com/catalogo', 'fecha': '2026-10-22 10:00:00'},
       ],
     };
+
+/// Sin disco: en una prueba de pantalla, la caja de un archivo de verdad no termina nunca (el reloj es de mentira).
+Archivos sinDisco(Api api) => Archivos(api, carpeta: () => Future.error(StateError('sin disco en la prueba')));
 
 Arranque arranqueCon(Map<String, dynamic> permisos) => Arranque.fromJson({
       'usuario': {'id': 3, 'username': 'yo', 'nombre': 'Yo Mismo'},
@@ -91,7 +95,7 @@ void main() {
     testWidgets('la pantalla enseña los miembros y deja agregar a quien administra grupos', (tester) async {
       final api = Api(cliente: MockClient((r) async => respuestaJson(detalleGrupoJson())));
       final chats = ChatsEstado(api, observarCicloDeVida: false);
-      final app = AppEstado(api: api, almacen: AlmacenFalso())..arranque = arranqueCon({'gestionar_grupos': true});
+      final app = AppEstado(api: api, almacen: AlmacenFalso(), archivos: sinDisco(api))..arranque = arranqueCon({'gestionar_grupos': true});
       final c = Conversacion.fromJson(conversacionJson(id: 30, tipo: 'grupo', titulo: 'Ventas Oriente'));
       await tester.pumpWidget(ChangeNotifierProvider.value(
         value: app,
@@ -112,7 +116,7 @@ void main() {
     testWidgets('sin el permiso de grupos no sale «Agregar miembro»', (tester) async {
       final api = Api(cliente: MockClient((r) async => respuestaJson(detalleGrupoJson()..['puede_herramientas'] = false)));
       final chats = ChatsEstado(api, observarCicloDeVida: false);
-      final app = AppEstado(api: api, almacen: AlmacenFalso())..arranque = arranqueCon({});
+      final app = AppEstado(api: api, almacen: AlmacenFalso(), archivos: sinDisco(api))..arranque = arranqueCon({});
       final c = Conversacion.fromJson(conversacionJson(id: 30, tipo: 'grupo', titulo: 'Ventas Oriente'));
       await tester.pumpWidget(ChangeNotifierProvider.value(
         value: app,

@@ -33,17 +33,19 @@ class ResultadoVinculo {
 /// puede hacer). Cuando el servidor dice que el token ya no vale, vuelve a la
 /// pantalla de vincular con el motivo.
 class AppEstado extends ChangeNotifier {
-  AppEstado({Api? api, AlmacenToken? almacen, this.local})
+  AppEstado({Api? api, AlmacenToken? almacen, this.local, Archivos? archivos})
       : api = api ?? Api(),
-        _almacen = almacen ?? AlmacenSeguro() {
+        _almacen = almacen ?? AlmacenSeguro(),
+        _archivos = archivos {
     this.api.alPerderSesion = (e) => _salir(e.mensaje);
   }
 
   final Api api;
   final AlmacenToken _almacen;
 
-  /// Los adjuntos bajados al teléfono (fotos, notas de voz, documentos).
-  late final Archivos archivos = Archivos(api)..preparar();
+  /// Los adjuntos bajados al teléfono (fotos, notas de voz, documentos). Las pruebas pasan uno sin disco.
+  Archivos? _archivos;
+  Archivos get archivos => _archivos ??= Archivos(api)..preparar();
 
   /// Lo guardado en el teléfono (chats, mensajes, cola). Se borra al salir.
   final AlmacenLocal? local;
