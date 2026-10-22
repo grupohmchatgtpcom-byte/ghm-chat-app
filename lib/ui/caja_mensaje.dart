@@ -31,6 +31,7 @@ class CajaMensaje extends StatefulWidget {
     this.miembros = const [],
     this.esGrupo = false,
     this.alAviso,
+    this.alHerramientas,
   });
 
   final TextEditingController controlador;
@@ -56,6 +57,9 @@ class CajaMensaje extends StatefulWidget {
 
   /// Los avisos cortos («Mantén pulsado para grabar»…): la pantalla los enseña abajo.
   final void Function(String texto)? alAviso;
+
+  /// El ⊞ de las herramientas (en los grupos y en «Tú», como la web). Sin él no sale.
+  final VoidCallback? alHerramientas;
 
   @override
   State<CajaMensaje> createState() => _CajaMensajeState();
@@ -321,6 +325,8 @@ class _CajaMensajeState extends State<CajaMensaje> with SingleTickerProviderStat
                             if (grabando)
                               Expanded(child: _Grabando(grabadora: widget.grabadora!, punto: _punto, bloqueado: _voz == _Voz.bloqueado, dx: _dx, alBorrar: () => _terminar(enviar: false)))
                             else ...[
+                              if (widget.alHerramientas != null)
+                                _BotonHerramienta(icono: Icons.grid_view_rounded, etiqueta: 'Herramientas', alTocar: widget.alHerramientas!),
                               _BotonHerramienta(
                                 icono: widget.panelEmojis ? Icons.keyboard_alt_outlined : Icons.emoji_emotions_outlined,
                                 etiqueta: widget.panelEmojis ? 'Teclado' : 'Emojis',

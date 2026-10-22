@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../api/actualizador.dart';
 import '../config.dart';
 import '../estado/app_estado.dart';
 import '../ui/avatar.dart';
@@ -26,6 +27,19 @@ class PerfilPantalla extends StatelessWidget {
     if (ok == true && context.mounted) {
       await context.read<AppEstado>().cerrarSesion();
     }
+  }
+
+  Future<void> _buscarVersion(BuildContext context) async {
+    final app = context.read<AppEstado>();
+    final mensajero = ScaffoldMessenger.of(context);
+    final actualizador = Actualizador(app.api, local: app.local);
+    final v = await actualizador.buscar();
+    if (!context.mounted) return;
+    if (v == null) {
+      mensajero.showSnackBar(const SnackBar(content: Text('Ya tienes la última versión.')));
+      return;
+    }
+    await ofrecerActualizacion(context, actualizador, v);
   }
 
   @override
@@ -73,10 +87,11 @@ class PerfilPantalla extends StatelessWidget {
               decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18), border: Border.all(color: borde)),
               child: Column(
                 children: [
-                  const ListTile(
-                    leading: Text('📱', style: TextStyle(fontSize: 20)),
-                    title: Text('GHM Chat para Android', style: TextStyle(fontWeight: FontWeight.w600, color: tinta)),
-                    subtitle: Text('Versión $versionApp', style: TextStyle(color: gris)),
+                  ListTile(
+                    leading: const Text('📱', style: TextStyle(fontSize: 20)),
+                    title: const Text('GHM Chat para Android', style: TextStyle(fontWeight: FontWeight.w600, color: tinta)),
+                    subtitle: const Text('Versión $versionApp · toca para buscar una nueva', style: TextStyle(color: gris)),
+                    onTap: () => _buscarVersion(context),
                   ),
                   const Divider(height: 1),
                   ListTile(

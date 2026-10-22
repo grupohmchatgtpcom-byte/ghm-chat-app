@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../api/actualizador.dart';
 import '../api/avisos_push.dart';
 import '../estado/app_estado.dart';
 import '../estado/chats_estado.dart';
@@ -38,6 +39,16 @@ class _InicioPantallaState extends State<InicioPantalla> {
     super.initState();
     AvisosPush.instancia.conversacionPedida.addListener(_abrirPedida);
     WidgetsBinding.instance.addPostFrameCallback((_) => _abrirPedida());
+    // Una vez al día, al rato de abrir: ¿hay versión nueva? (fase 8).
+    Future<void>.delayed(const Duration(seconds: 4), _buscarVersion);
+  }
+
+  Future<void> _buscarVersion() async {
+    if (!mounted) return;
+    final app = context.read<AppEstado>();
+    final a = Actualizador(app.api, local: app.local);
+    final v = await a.buscarSiToca();
+    if (v != null && mounted) await ofrecerActualizacion(context, a, v);
   }
 
   @override

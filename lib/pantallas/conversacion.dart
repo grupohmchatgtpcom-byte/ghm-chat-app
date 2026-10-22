@@ -22,6 +22,7 @@ import '../ui/burbuja.dart';
 import '../ui/caja_mensaje.dart';
 import '../ui/emoji_grande.dart';
 import '../ui/fechas.dart';
+import '../ui/herramientas_chat.dart';
 import '../ui/menu_mensaje.dart';
 import '../ui/quien_reacciono.dart';
 import '../ui/tema.dart';
@@ -29,6 +30,7 @@ import '../ui/texto_con_formato.dart';
 import 'elegir_contacto.dart';
 import 'enviar_media.dart';
 import 'info_chat.dart';
+import 'mi_aviso.dart';
 import 'visor_foto.dart';
 
 /// Una conversación, con el aspecto de la PWA (22 oct 2026): la cabecera blanca con el avatar, el nombre y «cargo ·
@@ -486,6 +488,33 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
     if (error != null) _aviso(error);
   }
 
+  /// El ⊞: las herramientas del grupo (o las de «Tú»), las que el servidor dice (`ajax/integraciones`).
+  Future<void> _herramientas() async {
+    setState(() => _panelEmojis = false);
+    final List<Map<String, dynamic>> lista;
+    try {
+      final r = await _estado.api.get('/ajax/integraciones', query: {'conv': '${widget.conversacion.id}'});
+      lista = aListaDeMapas(r['extensiones']);
+    } on ApiError catch (e) {
+      _aviso(e.sinRed ? '${e.avisoCorto}.' : e.mensaje);
+      return;
+    }
+    if (!mounted) return;
+    final elegida = await elegirHerramienta(context, lista);
+    if (elegida == null || !mounted) return;
+    if (elegida.startsWith('!')) {
+      _aviso('Tu rol no puede usar esta herramienta.');
+      return;
+    }
+    switch (elegida) {
+      case 'mi_aviso':
+        await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const MiAvisoPantalla()));
+      default:
+        final h = lista.where((x) => aTexto(x['clave']) == elegida).firstOrNull;
+        _aviso('«${aTexto(h?['titulo'])}» se usa por ahora desde el chat web; llega a la app en las próximas versiones.');
+    }
+  }
+
   /// La nota de otro sin escuchar que viene debajo de [m], para seguir sola (como Telegram).
   Mensaje? _siguienteNotaSinEscuchar(Mensaje m) {
     final i = _estado.mensajes.indexWhere((x) => x.id == m.id);
@@ -618,6 +647,7 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
                         miembros: miembros,
                         esGrupo: c.esGrupo,
                         alAviso: _aviso,
+                        alHerramientas: c.esGrupo || c.esPropia ? _herramientas : null,
                       ),
                   ],
                 );

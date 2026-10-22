@@ -3,6 +3,9 @@
     <!-- La plantilla solo lo pone en debug y profile: sin esto, el APK de
          release no podría hablar con sistema.grupohmvenezuela.com. -->
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- La app se actualiza sola (fase 8): abre el instalador con el APK nuevo que baja del servidor. La primera vez
+         Android pide permitir «instalar apps de este origen». -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
     <!-- Las notas de voz (fase 3). Se pide la primera vez que se mantiene el micrófono. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO"/>
     <!-- `open_filex` los trae para abrir archivos de la memoria compartida; la app solo abre los suyos (los bajados

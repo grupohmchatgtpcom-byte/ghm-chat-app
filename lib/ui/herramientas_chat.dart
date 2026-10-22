@@ -1,0 +1,105 @@
+import 'package:flutter/material.dart';
+
+import '../modelos/util.dart';
+import 'tema.dart';
+
+/// Las herramientas que la app ya hace por sí misma (fase 6, una por una). Las demás se ofrecen igual y dicen que
+/// por ahora se usan desde el chat web.
+const herramientasNativas = {'mi_aviso'};
+
+/// El ⊞ del chat (las herramientas del grupo, o las de «Tú»), como el menú de la web (`ajax/integraciones`): cada
+/// una con su icono y su color. Devuelve la clave elegida, o null.
+Future<String?> elegirHerramienta(BuildContext context, List<Map<String, dynamic>> lista) {
+  return showModalBottomSheet<String>(
+    context: context,
+    showDragHandle: true,
+    isScrollControlled: true,
+    backgroundColor: Colors.white,
+    builder: (hoja) => ConstrainedBox(
+      constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(hoja).height * 0.8),
+      child: SafeArea(
+        top: false,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(20, 0, 20, 10),
+              child: Text('Herramientas', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: tinta)),
+            ),
+            if (lista.isEmpty)
+              const Padding(
+                padding: EdgeInsets.fromLTRB(20, 10, 20, 30),
+                child: Text('Este chat no tiene herramientas.', style: TextStyle(color: gris)),
+              )
+            else
+              Flexible(
+                child: ListView.separated(
+                  shrinkWrap: true,
+                  padding: const EdgeInsets.fromLTRB(14, 0, 14, 16),
+                  itemCount: lista.length,
+                  separatorBuilder: (context, i) => const SizedBox(height: 8),
+                  itemBuilder: (context, i) {
+                    final h = lista[i];
+                    final clave = aTexto(h['clave']);
+                    final puede = h['puede_crear'] != false;
+                    final color = aColor(h['color']) ?? azulPrimario;
+                    final nativa = herramientasNativas.contains(clave);
+                    return Opacity(
+                      opacity: puede ? 1 : 0.55,
+                      child: Material(
+                        color: superficie,
+                        borderRadius: BorderRadius.circular(16),
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(16),
+                          onTap: () => Navigator.of(hoja).pop(puede ? clave : '!$clave'),
+                          child: Padding(
+                            padding: const EdgeInsets.all(12),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Container(
+                                  width: 46,
+                                  height: 46,
+                                  alignment: Alignment.center,
+                                  decoration: BoxDecoration(color: color.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(14)),
+                                  child: Text(aTexto(h['icono']), style: const TextStyle(fontSize: 24)),
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text(aTexto(h['titulo']), style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: tinta)),
+                                      if (aTexto(h['subtitulo']).isNotEmpty)
+                                        Text(aTexto(h['subtitulo']), style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: color)),
+                                      const SizedBox(height: 3),
+                                      Text(aTexto(h['descripcion']), maxLines: 3, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5, color: gris, height: 1.3)),
+                                      if (!puede)
+                                        const Padding(
+                                          padding: EdgeInsets.only(top: 4),
+                                          child: Text('Tu rol no puede usarla.', style: TextStyle(fontSize: 12, color: Color(0xFFB91C1C))),
+                                        )
+                                      else if (!nativa)
+                                        const Padding(
+                                          padding: EdgeInsets.only(top: 4),
+                                          child: Text('Por ahora, desde el chat web.', style: TextStyle(fontSize: 12, color: gris2)),
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
