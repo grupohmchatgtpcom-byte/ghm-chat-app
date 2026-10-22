@@ -83,11 +83,15 @@ class _CajaMensajeState extends State<CajaMensaje> with SingleTickerProviderStat
   double _dy = 0;
   _Mencion? _mencion;
   double _altoTeclado = 280;
-  late final AnimationController _punto = AnimationController(vsync: this, duration: const Duration(milliseconds: 900));
+
+  /// El punto rojo que late mientras se graba. Se crea al montar: creado al vuelo en `dispose`, el ticker pediría
+  /// su `TickerMode` a un elemento que ya se está desmontando.
+  late final AnimationController _punto;
 
   @override
   void initState() {
     super.initState();
+    _punto = AnimationController(vsync: this, duration: const Duration(milliseconds: 900));
     _hayTexto = widget.controlador.text.trim().isNotEmpty;
     widget.controlador.addListener(_alCambiarTexto);
     widget.grabadora?.alLlegarAlTope = _alLlegarAlTope;

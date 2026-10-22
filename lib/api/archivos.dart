@@ -54,7 +54,11 @@ class Archivos {
     final ya = yaGuardado(a);
     if (ya != null) return Future.value(ya);
     if (a.id <= 0) return Future.error(ApiError(0, 'El archivo todavía no está en el servidor.'));
-    return _enCurso[a.id] ??= _bajar(a, alProgreso).whenComplete(() => _enCurso.remove(a.id));
+    // Con llaves: si la función de `whenComplete` devolviera lo quitado (este mismo Future), se esperaría a sí mismo
+    // y la descarga no terminaría nunca.
+    return _enCurso[a.id] ??= _bajar(a, alProgreso).whenComplete(() {
+      _enCurso.remove(a.id);
+    });
   }
 
   Future<File> _bajar(Adjunto a, void Function(double progreso)? alProgreso) async {

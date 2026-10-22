@@ -415,7 +415,8 @@ class Mensaje {
   /// Lo que se copia, se cita al responder o se enseña en un fijado.
   String get resumen => switch (tipo) {
         'imagen' => contenido.trim().isNotEmpty ? '📷 ${contenido.trim()}' : '📷 Foto',
-        'audio' => (adjunto?.esNotaDeVoz ?? true) || (adjunto?.nombre ?? '').isEmpty
+        // Grabada en el chat (su nombre, o la duración que mide el grabador); un audio adjuntado va con su nombre.
+        'audio' => (adjunto?.esNotaDeVoz ?? true) || adjunto?.duracionMs != null || (adjunto?.nombre ?? '').isEmpty
             ? '🎤 Nota de voz${adjunto?.duracionMs != null ? ' (${adjunto!.duracionLegible})' : ''}'
             : '🎵 ${adjunto!.nombre}',
         'video' => '🎬 Video',
