@@ -1,5 +1,10 @@
 # La API del chat para la app (fase 1)
 
+> **Revisar con `docs/CAMBIOS_WEB.md`** (22 oct 2026): los `ajax/*` responden
+> `{ok:false, error}` sin `motivo`; el anti-bots del hosting puede devolver un 200
+> con HTML (o un 415 en archivos); `ajax/poll` sale como `text/html`; y hay
+> endpoints nuevos (`info_mensaje`, `audio_escuchado`, `cobro`, `cotizacion`…).
+
 El lado del servidor vive en el repositorio del sistema: `routes/chat_app.php`,
 `App\Http\Middleware\TokenChatApp`, `App\ChatApp\*` y
 `App\Http\Controllers\Api\ChatAppController`. Allí está documentado en

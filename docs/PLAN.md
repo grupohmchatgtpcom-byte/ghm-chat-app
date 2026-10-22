@@ -10,6 +10,10 @@
 >   `gh workflow run apk.yml --ref fase-2`.
 > - Decisiones pendientes, al final de este archivo; la de la clave de firma
 >   también en el README.
+> - **Del 17 al 22 oct la web del chat ganó mucho**: está todo, por fase, en
+>   `docs/CAMBIOS_WEB.md`. Empezar por su primera sección: tres cosas que ya le
+>   pasan a la 0.2.1 (la página del anti-bots del hosting le hace perder
+>   mensajes, las notas de voz salen como texto y las fichas nuevas como JSON).
 
 Opción B, todo nativo (17 oct 2026). Estimación total: **4 a 6 meses**.
 
@@ -107,8 +111,9 @@ teléfono que tiene el chat abierto (llega con la fase 4, con los avisos).
   compartir contacto.
 - Emojis como Telegram: el panel, el emoji grande animado y el efecto al tocar.
 - Reacciones y menciones (@Nombre y @todos).
-- **Las notas de voz NO existen en la web** (adjuntar audio falla en el
-  servidor). Si se quieren, son una función nueva en las dos.
+- **Las notas de voz como Telegram**: existen en la web desde el 17 oct 2026
+  (grabar manteniendo, cancelar, candado, 5 minutos como máximo). Cómo se
+  suben y se leen, en `docs/CAMBIOS_WEB.md`.
 
 ## Fase 4 — Avisos y grupos (1-2 semanas)
 
@@ -125,13 +130,19 @@ teléfono que tiene el chat abierto (llega con la fase 4, con los avisos).
 - **API nueva**: los pasos del pedido son hoy modales HTML del sistema
   (autorizar con carta de mora, marcar facturado, apartar, verificar, poner en
   ruta y estatus). Cada uno necesita su endpoint JSON, que llame a la misma
-  lógica de `SalesOrderController`, no a una copia.
+  lógica de `SalesOrderController`, no a una copia. **Desde el 22 oct Apartar y
+  Entregar exigen foto** y el servidor no avanza sin ella: ver
+  `docs/CAMBIOS_WEB.md`.
+- Fichas nuevas desde la pausa: cobro, cotización y aviso de asistencia; y la
+  visita cambió (`docs/CAMBIOS_WEB.md`).
 
 ## Fase 6 — Las herramientas (2-3 meses)
 
-Las 15, una por una. Cada una es una pantalla de Flutter que habla con la
-API del sistema. Qué API tiene ya cada una está en `docs/INVENTARIO.md`,
-sección P:
+Las 18 desde el 22 oct (eran 15: se sumaron Cotización, Solicitud de comodato
+y Avisar a RRHH, y Registrar un cobro tiene ya API propia, `ajax/cobro`; ver
+`docs/CAMBIOS_WEB.md`), una por una. Cada una es una pantalla de Flutter que
+habla con la API del sistema. Qué API tenía cada una al pausar está en
+`docs/INVENTARIO.md`, sección P:
 
 - **Ya tienen API** (solo falta el token): solicitud de pago, egreso,
   presupuesto, mi planificación, panel del equipo y planificar rutas.
@@ -152,7 +163,10 @@ sección P:
 
 - Mi panel necesita su API (hoy es una página HTML); los datos ya los arma
   `App\Chat\MiDashboard`.
-- Metas ya responde en JSON (`/chat/mi-panel/metas/datos`).
+- Metas ya responde en JSON (`/chat/mi-panel/metas/datos`), pero desde el 22 oct
+  por período del 21 al 20 (`periodo=AAAA-MM-20`).
+- Mi panel ganó Asistencias de RRHH (con el ranking), el aviso del trabajador
+  con su cola sin señal y el Proceso de facturación: `docs/CAMBIOS_WEB.md`.
 
 ## Fase 8 — Actualizador y descarga (2-3 días)
 
@@ -174,4 +188,8 @@ sección P:
 - **Los fallos de la web** (silenciar que no silencia, el comprobante siempre
   «protegido», «Ver todos» que no hace nada…; lista en `docs/INVENTARIO.md`):
   arreglarlos en las dos, o no copiarlos a la app.
-- **Notas de voz**: no existen en la web. ¿Se hacen como función nueva?
+- ~~**Notas de voz**: no existen en la web.~~ Decidido el 17 oct: como Telegram,
+  hechas en la web.
+- **El anti-bots del hosting** (Imunify360) puede tapar `/api/chat/v1` con su
+  página de verificación. Pedir al hosting que excluya esa ruta; mientras
+  tanto, la app lo trata como sin red (`docs/CAMBIOS_WEB.md`).

@@ -4,6 +4,11 @@ Lo que hace el chat web el 17 oct 2026, leído de la rama `desarrollo-jesus`
 (commit `4b80a6b5`). La app nativa está terminada cuando cada línea de aquí
 tiene su equivalente, o una decisión escrita de no hacerlo.
 
+> **Del 17 al 22 oct la web cambió**: lo nuevo y qué líneas de aquí quedaron
+> viejas (el audio y la «Info. del mensaje», el cobro de la 177, Apartar y
+> Entregar con foto, la visita, las fichas nuevas, Mi panel y Metas) está en
+> `docs/CAMBIOS_WEB.md`, «Lo que este archivo deja viejo en los otros».
+
 **Cómo leer las líneas**:
 - `A:x` es `/chat/ajax/x`, que despacha `ChatController@ajax` a
   `public/chat-module/ajax_x.php` y pide `chat.view` (el Admin pasa siempre).
