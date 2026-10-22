@@ -61,15 +61,97 @@ class Api {
     return _pedir(() => _cliente.post(_uri(ruta), headers: cabeceras, body: campos ?? const <String, String>{}));
   }
 
+  /// Sube un archivo como el `FormData` de la web (`multipart/form-data`, el archivo en [campoArchivo]) y va diciendo
+  /// cuánto lleva, de 0 a 1, para la barra de la burbuja. Espera hasta 5 minutos: un video de 30 MB con datos móviles
+  /// tarda. El tipo lo decide el servidor mirando el contenido (`finfo`), no el nombre.
+  Future<Map<String, dynamic>> subir(
+    String ruta, {
+    required Map<String, String> campos,
+    required File archivo,
+    required String nombre,
+    String campoArchivo = 'archivo',
+    void Function(double progreso)? alProgreso,
+  }) async {
+    final int total;
+    try {
+      total = await archivo.length();
+    } on FileSystemException {
+      throw ApiError(0, 'El archivo ya no está en el teléfono.');
+    }
+    final pedido = http.MultipartRequest('POST', _uri(ruta))
+      ..headers.addAll(cabeceras)
+      ..fields.addAll(campos);
+    var enviados = 0;
+    final contado = archivo.openRead().transform(StreamTransformer<List<int>, List<int>>.fromHandlers(
+      handleData: (trozo, salida) {
+        enviados += trozo.length;
+        if (total > 0) alProgreso?.call((enviados / total).clamp(0.0, 1.0));
+        salida.add(trozo);
+      },
+    ));
+    pedido.files.add(http.MultipartFile(campoArchivo, contado, total, filename: nombre));
+    return _pedir(() async => http.Response.fromStream(await _cliente.send(pedido)), espera: const Duration(minutes: 5));
+  }
+
+  /// Baja un adjunto a [destino] con el token (los del chat no son públicos). Se escribe en un `.parcial` y se
+  /// renombra al acabar: una descarga cortada no deja un archivo roto que luego parezca bueno.
+  Future<File> descargar(String url, File destino, {void Function(double progreso)? alProgreso, int tamanio = 0}) async {
+    final pedido = http.Request('GET', Uri.parse(url))..headers.addAll(cabeceras);
+    final http.StreamedResponse r;
+    try {
+      r = await _cliente.send(pedido).timeout(const Duration(seconds: 30));
+    } on SocketException {
+      throw ApiError(0, 'Sin conexión. Revisa tu internet.', 'red');
+    } on TimeoutException {
+      throw ApiError(0, 'El servidor tardó demasiado. Revisa tu internet.', 'red');
+    } on http.ClientException {
+      throw ApiError(0, 'Sin conexión. Revisa tu internet.', 'red');
+    }
+    if (r.statusCode < 200 || r.statusCode >= 300) {
+      _leer(await http.Response.fromStream(r));
+      throw ApiError(r.statusCode, 'No se pudo bajar el archivo.');
+    }
+    final esHtml = (r.headers['content-type'] ?? '').toLowerCase().startsWith('text/html');
+    final parcial = File('${destino.path}.parcial');
+    final salida = parcial.openWrite();
+    final total = r.contentLength ?? tamanio;
+    var recibidos = 0;
+    var primero = true;
+    try {
+      await for (final trozo in r.stream.timeout(const Duration(seconds: 60))) {
+        // La página del anti-bots también llega con 200 a un archivo: se reconoce por el contenido.
+        if (primero && trozo.isNotEmpty) {
+          primero = false;
+          if (esHtml && _esPagina(trozo)) {
+            throw ApiError(r.statusCode, 'El servidor está verificando la conexión. Se reintenta solo.', 'verificacion');
+          }
+        }
+        salida.add(trozo);
+        recibidos += trozo.length;
+        if (total > 0) alProgreso?.call((recibidos / total).clamp(0.0, 1.0));
+      }
+      await salida.close();
+    } catch (e) {
+      try {
+        await salida.close();
+      } catch (_) {}
+      if (await parcial.exists()) await parcial.delete();
+      if (e is ApiError) rethrow;
+      throw ApiError(0, 'Se cortó la descarga. Revisa tu internet.', 'red');
+    }
+    if (await destino.exists()) await destino.delete();
+    return parcial.rename(destino.path);
+  }
+
   Uri _uri(String ruta, [Map<String, String>? query]) {
     final uri = Uri.parse('$apiBase$ruta');
     return (query == null || query.isEmpty) ? uri : uri.replace(queryParameters: query);
   }
 
-  Future<Map<String, dynamic>> _pedir(Future<http.Response> Function() pedir) async {
+  Future<Map<String, dynamic>> _pedir(Future<http.Response> Function() pedir, {Duration espera = const Duration(seconds: 30)}) async {
     final http.Response r;
     try {
-      r = await pedir().timeout(const Duration(seconds: 30));
+      r = await pedir().timeout(espera);
     } on SocketException {
       throw ApiError(0, 'Sin conexión. Revisa tu internet.', 'red');
     } on TimeoutException {
@@ -86,7 +168,8 @@ class Api {
     // contenido, nunca por el content-type (`ajax/poll` sale como text/html y es JSON). La app no puede pasar ese
     // desafío: se trata como sin red, para no sacar mensajes de la cola ni mandar a vincular. Un 5xx en HTML es una
     // página de error del servidor y sigue siendo eso.
-    if (r.statusCode < 500 && _esPagina(r.bodyBytes)) {
+    // A una subida, el mismo anti-bots no le manda su página: le responde 415 (el servidor del chat no lo usa nunca).
+    if ((r.statusCode < 500 && _esPagina(r.bodyBytes)) || r.statusCode == 415) {
       throw ApiError(r.statusCode, 'El servidor está verificando la conexión. Se reintenta solo.', 'verificacion');
     }
     Map<String, dynamic>? cuerpo;
@@ -106,7 +189,11 @@ class Api {
       r.statusCode,
       texto is String && texto.isNotEmpty
           ? texto
-          : (r.statusCode == 429 ? 'Demasiados intentos. Espera un momento.' : 'El servidor respondió ${r.statusCode}.'),
+          : switch (r.statusCode) {
+              429 => 'Demasiados intentos. Espera un momento.',
+              413 => 'El archivo pesa demasiado para el servidor.',
+              _ => 'El servidor respondió ${r.statusCode}.',
+            },
       cuerpo?['motivo'] is String ? cuerpo!['motivo'] as String : null,
     );
     if (error.sesionPerdida) {

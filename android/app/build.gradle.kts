@@ -37,7 +37,8 @@ android {
         applicationId = "com.grupohmvenezuela.chat_ghm"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
-        minSdk = flutter.minSdkVersion
+        // Android 7.0 o más: lo piden el reproductor de video (24) y el grabador de notas de voz (23).
+        minSdk = maxOf(flutter.minSdkVersion, 24)
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName

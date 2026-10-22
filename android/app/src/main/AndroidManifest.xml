@@ -1,7 +1,16 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
     <!-- La plantilla solo lo pone en debug y profile: sin esto, el APK de
          release no podría hablar con sistema.grupohmvenezuela.com. -->
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- Las notas de voz (fase 3). Se pide la primera vez que se mantiene el micrófono. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+    <!-- `open_filex` los trae para abrir archivos de la memoria compartida; la app solo abre los suyos (los bajados
+         del chat, en su caché, por su FileProvider), así que no hace falta pedirle a nadie ver sus fotos. -->
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" tools:node="remove"/>
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" tools:node="remove"/>
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" tools:node="remove"/>
+    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" tools:node="remove"/>
     <application
         android:label="GHM Chat"
         android:name="${applicationName}"
@@ -43,6 +52,18 @@
         <intent>
             <action android:name="android.intent.action.PROCESS_TEXT"/>
             <data android:mimeType="text/plain"/>
+        </intent>
+        <!-- Para saber si hay en el teléfono una app que abra el documento (PDF, Excel…) antes de intentarlo. -->
+        <intent>
+            <action android:name="android.intent.action.VIEW"/>
+            <data android:mimeType="*/*"/>
+        </intent>
+        <!-- La cámara de la foto y del video (image_picker). -->
+        <intent>
+            <action android:name="android.media.action.IMAGE_CAPTURE"/>
+        </intent>
+        <intent>
+            <action android:name="android.media.action.VIDEO_CAPTURE"/>
         </intent>
     </queries>
 </manifest>

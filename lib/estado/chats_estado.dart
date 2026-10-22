@@ -277,6 +277,11 @@ class ChatsEstado extends ChangeNotifier with WidgetsBindingObserver {
         if (abierta != null && abierta!.id == t.conv) {
           abierta!.refrescarRecientes();
         }
+      case 'efecto':
+        // Tocaron un emoji grande en el privado abierto: aquí se ve el mismo efecto.
+        if (abierta != null && abierta!.id == t.conv) {
+          abierta!.alRecibirEfecto(aInt(t.datos['m']), aInt(t.datos['t']));
+        }
       case 'escribiendo':
         final nombre = aTexto(t.datos['n']).trim();
         if (t.conv > 0 && nombre.isNotEmpty) {

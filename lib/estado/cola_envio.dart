@@ -5,9 +5,16 @@ import '../api/api.dart';
 import '../modelos/mensaje.dart';
 import '../modelos/util.dart';
 
-/// Un texto escrito sin red, guardado en el teléfono hasta que sale.
+/// Un texto (o un contacto compartido) escrito sin red, guardado en el teléfono hasta que sale.
 class Pendiente {
-  Pendiente({required this.conv, required this.contenido, required this.clienteUuid, this.respondeA, required this.fecha});
+  Pendiente({
+    required this.conv,
+    required this.contenido,
+    required this.clienteUuid,
+    this.respondeA,
+    required this.fecha,
+    this.tipo = 'texto',
+  });
 
   factory Pendiente.fromJson(Map<String, dynamic> j) => Pendiente(
         conv: aInt(j['conv']),
@@ -15,6 +22,7 @@ class Pendiente {
         clienteUuid: aTexto(j['cliente_uuid']),
         respondeA: j['responde_a'] == null ? null : aInt(j['responde_a']),
         fecha: aFecha(j['fecha']) ?? DateTime.now(),
+        tipo: aTexto(j['tipo']) == 'contacto' ? 'contacto' : 'texto',
       );
 
   final int conv;
@@ -23,8 +31,17 @@ class Pendiente {
   final int? respondeA;
   final DateTime fecha;
 
-  Map<String, dynamic> toJson() =>
-      {'conv': conv, 'contenido': contenido, 'cliente_uuid': clienteUuid, 'responde_a': respondeA, 'fecha': fecha.toIso8601String()};
+  /// `texto` o `contacto` (el JSON de la persona): los dos únicos que acepta `ajax/enviar`.
+  final String tipo;
+
+  Map<String, dynamic> toJson() => {
+        'conv': conv,
+        'contenido': contenido,
+        'cliente_uuid': clienteUuid,
+        'responde_a': respondeA,
+        'fecha': fecha.toIso8601String(),
+        'tipo': tipo,
+      };
 }
 
 /// La cola de envío, como la de la web (`cliente_uuid`, IndexedDB): lo que se
@@ -88,7 +105,7 @@ class ColaEnvio {
         try {
           final r = await api.post('/ajax/enviar', {
             'conversacion_id': '${p.conv}',
-            'tipo': 'texto',
+            'tipo': p.tipo,
             'contenido': p.contenido,
             'cliente_uuid': p.clienteUuid,
             if (p.respondeA != null) 'responde_a': '${p.respondeA}',

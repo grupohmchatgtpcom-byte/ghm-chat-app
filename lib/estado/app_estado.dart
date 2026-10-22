@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 
 import '../api/almacen_local.dart';
 import '../api/api.dart';
+import '../api/archivos.dart';
 import '../api/sesion.dart';
 import '../config.dart';
 import '../modelos/arranque.dart';
@@ -39,6 +40,9 @@ class AppEstado extends ChangeNotifier {
 
   final Api api;
   final AlmacenToken _almacen;
+
+  /// Los adjuntos bajados al teléfono (fotos, notas de voz, documentos).
+  late final Archivos archivos = Archivos(api)..preparar();
 
   /// Lo guardado en el teléfono (chats, mensajes, cola). Se borra al salir.
   final AlmacenLocal? local;
@@ -146,6 +150,7 @@ class AppEstado extends ChangeNotifier {
     await _almacen.borrar();
     // Un teléfono que cambia de manos no enseña los chats del anterior.
     await local?.borrarTodo();
+    await archivos.borrarTodo();
     api.token = null;
     arranque = null;
     avisoSalida = aviso;

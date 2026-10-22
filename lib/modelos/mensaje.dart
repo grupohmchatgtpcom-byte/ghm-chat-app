@@ -19,6 +19,7 @@ class Adjunto {
     this.alto,
     this.duracionMs,
     this.onda,
+    this.rutaLocal,
   });
 
   factory Adjunto.fromJson(Map<String, dynamic> j) => Adjunto(
@@ -31,6 +32,21 @@ class Adjunto {
         alto: j['alto'] == null ? null : aInt(j['alto']),
         duracionMs: j['duracion_ms'] == null ? null : aInt(j['duracion_ms']),
         onda: aTexto(j['onda']).isEmpty ? null : aTexto(j['onda']),
+        rutaLocal: aTexto(j['ruta_local']).isEmpty ? null : aTexto(j['ruta_local']),
+      );
+
+  /// El que se acaba de mandar desde este teléfono: su archivo sigue aquí y se enseña ese, sin bajarlo otra vez.
+  Adjunto conRutaLocal(String? ruta) => Adjunto(
+        id: id,
+        nombre: nombre,
+        mime: mime,
+        tamanio: tamanio,
+        ext: ext,
+        ancho: ancho,
+        alto: alto,
+        duracionMs: duracionMs,
+        onda: onda,
+        rutaLocal: ruta,
       );
 
   final int id;
@@ -47,7 +63,16 @@ class Adjunto {
   final int? duracionMs;
   final String? onda;
 
+  /// El archivo en este teléfono (lo que se está subiendo, o lo recién mandado). Puede haber desaparecido: quien lo
+  /// use mira que exista y, si no, lo baja.
+  final String? rutaLocal;
+
   bool get esImagen => mime.startsWith('image/');
+  bool get esAudio => mime.startsWith('audio/');
+
+  /// Una nota grabada en el chat (`nota-de-voz-….m4a`), no un audio adjuntado: la web solo le pone el nombre a lo
+  /// segundo.
+  bool get esNotaDeVoz => nombre.startsWith('nota-de-voz');
   bool get esVideo => mime.startsWith('video/');
 
   /// Las barras de la onda, de 0 a 1. Vacía si el servidor no la tiene.
@@ -73,6 +98,7 @@ class Adjunto {
         'alto': alto,
         'duracion_ms': duracionMs,
         'onda': onda,
+        'ruta_local': rutaLocal,
       };
 
   /// «1,2 MB», «340 KB».
@@ -252,6 +278,7 @@ class Mensaje {
     this.estado = EstadoEnvio.enviado,
     this.error,
     this.sinEscuchar = false,
+    this.envio,
   });
 
   factory Mensaje.fromJson(Map<String, dynamic> j) {
@@ -290,6 +317,9 @@ class Mensaje {
     required String clienteUuid,
     int? respondeA,
     RespuestaInfo? respondeInfo,
+    String tipo = 'texto',
+    Adjunto? adjunto,
+    EnvioArchivo? envio,
   }) {
     return Mensaje(
       id: idLocal,
@@ -300,17 +330,18 @@ class Mensaje {
       leido: false,
       fijado: false,
       reenviado: false,
-      tipo: 'texto',
+      tipo: tipo,
       contenido: contenido,
       respondeA: respondeA,
       respondeInfo: respondeInfo,
       editado: false,
       fecha: DateTime.now(),
-      adjunto: null,
+      adjunto: adjunto,
       accion: null,
       reacciones: const [],
       clienteUuid: clienteUuid,
       estado: EstadoEnvio.enviando,
+      envio: envio,
     );
   }
 
@@ -342,8 +373,15 @@ class Mensaje {
   EstadoEnvio estado;
   String? error;
 
-  /// Una nota de voz de otro que todavía no he escuchado (el punto azul).
+  /// Una nota de voz: si es de otro, que no la he escuchado; si es mía, que nadie la ha escuchado todavía (el punto
+  /// azul, como la web).
   bool sinEscuchar;
+
+  /// Lo que se está subiendo (foto, video, documento, nota de voz): se guarda para reintentar sin volver a elegirlo.
+  final EnvioArchivo? envio;
+
+  /// Cuánto lleva subido, de 0 a 1 (null si no se está subiendo).
+  double? progreso;
 
   bool get esProvisional => id < 0;
 
@@ -377,13 +415,41 @@ class Mensaje {
   /// Lo que se copia, se cita al responder o se enseña en un fijado.
   String get resumen => switch (tipo) {
         'imagen' => contenido.trim().isNotEmpty ? '📷 ${contenido.trim()}' : '📷 Foto',
-        'audio' => '🎤 Nota de voz${adjunto?.duracionMs != null ? ' (${adjunto!.duracionLegible})' : ''}',
+        'audio' => (adjunto?.esNotaDeVoz ?? true) || (adjunto?.nombre ?? '').isEmpty
+            ? '🎤 Nota de voz${adjunto?.duracionMs != null ? ' (${adjunto!.duracionLegible})' : ''}'
+            : '🎵 ${adjunto!.nombre}',
         'video' => '🎬 Video',
         'documento' => '📄 ${adjunto?.nombre ?? 'Documento'}',
         'contacto' => '👤 $nombreContacto',
         'accion' => '📋 ${accion?.titulo ?? 'Ficha'}',
         _ => contenido,
       };
+
+  /// El mismo mensaje con otra cita o con su archivo de este teléfono: la respuesta de `ajax/upload` no trae la cita,
+  /// y lo recién mandado se sigue enseñando con el archivo local.
+  Mensaje copiaCon({RespuestaInfo? respondeInfo, int? respondeA, Adjunto? adjunto}) => Mensaje(
+        id: id,
+        usuarioId: usuarioId,
+        autorNombre: autorNombre,
+        autorCargo: autorCargo,
+        esMio: esMio,
+        leido: leido,
+        fijado: fijado,
+        reenviado: reenviado,
+        tipo: tipo,
+        contenido: contenido,
+        respondeA: respondeA ?? this.respondeA,
+        respondeInfo: respondeInfo ?? this.respondeInfo,
+        editado: editado,
+        fecha: fecha,
+        adjunto: adjunto ?? this.adjunto,
+        accion: accion,
+        reacciones: reacciones,
+        clienteUuid: clienteUuid,
+        estado: estado,
+        error: error,
+        sinEscuchar: sinEscuchar,
+      );
 
   /// El mismo mensaje, ya borrado: en la pantalla queda el aviso.
   Mensaje comoEliminado() => Mensaje(
@@ -416,6 +482,103 @@ class Mensaje {
     } catch (_) {}
     return contenido;
   }
+}
+
+/// Un archivo elegido para mandar al chat (`ajax/upload`): una foto, un video, un documento, un audio o una nota de
+/// voz grabada. Se queda en el mensaje provisional para poder reintentar sin volver a elegirlo.
+class EnvioArchivo {
+  EnvioArchivo({
+    required this.ruta,
+    required this.nombre,
+    required this.mime,
+    this.pie = '',
+    this.notaDeVoz = false,
+    this.duracionMs,
+    this.onda,
+    this.ancho,
+    this.alto,
+  });
+
+  final String ruta;
+  final String nombre;
+  final String mime;
+
+  /// El comentario que va con la foto o el video (el `contenido` del mensaje).
+  final String pie;
+
+  /// Grabada con el micrófono del chat: el servidor la toma como audio aunque `finfo` diga video (`nota_voz=1`).
+  final bool notaDeVoz;
+  final int? duracionMs;
+
+  /// 48 barras de 0 a 31 en base 32 (`App\Chat\NotaDeVoz`).
+  final String? onda;
+  final int? ancho;
+  final int? alto;
+
+  /// El tipo de mensaje que va a ser, el mismo que decide `ajax_upload.php`.
+  String get tipo {
+    if (notaDeVoz || mime.startsWith('audio/')) return 'audio';
+    if (mime.startsWith('image/')) return 'imagen';
+    if (mime.startsWith('video/')) return 'video';
+    return 'documento';
+  }
+
+  String get extension {
+    final i = nombre.lastIndexOf('.');
+    return i >= 0 && i < nombre.length - 1 ? nombre.substring(i + 1).toLowerCase() : '';
+  }
+}
+
+/// El tipo de un archivo por su extensión: para la vista previa mientras sube (el que vale lo decide el servidor
+/// mirando el contenido).
+String mimeDeNombre(String nombre) {
+  final i = nombre.lastIndexOf('.');
+  final ext = i >= 0 ? nombre.substring(i + 1).toLowerCase() : '';
+  return const {
+        'jpg': 'image/jpeg',
+        'jpeg': 'image/jpeg',
+        'png': 'image/png',
+        'webp': 'image/webp',
+        'gif': 'image/gif',
+        'heic': 'image/heic',
+        'mp4': 'video/mp4',
+        'mov': 'video/quicktime',
+        'webm': 'video/webm',
+        '3gp': 'video/3gpp',
+        'mkv': 'video/x-matroska',
+        'm4a': 'audio/mp4',
+        'aac': 'audio/aac',
+        'mp3': 'audio/mpeg',
+        'ogg': 'audio/ogg',
+        'opus': 'audio/opus',
+        'wav': 'audio/wav',
+        'pdf': 'application/pdf',
+        'doc': 'application/msword',
+        'docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        'xls': 'application/vnd.ms-excel',
+        'xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        'ppt': 'application/vnd.ms-powerpoint',
+        'pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+        'zip': 'application/zip',
+        'rar': 'application/x-rar-compressed',
+        'txt': 'text/plain',
+        'csv': 'text/csv',
+      }[ext] ??
+      'application/octet-stream';
+}
+
+/// Un miembro de un grupo, para la lista del «@» (`ajax/menciones?accion=miembros`). El nombre es el que el
+/// servidor reconoce al leer la mención (`App\Chat\Menciones::nombre`): se escribe tal cual.
+class Miembro {
+  Miembro({required this.id, required this.nombre, required this.cargo, required this.yo});
+
+  factory Miembro.fromJson(Map<String, dynamic> j) =>
+      Miembro(id: aInt(j['id']), nombre: aTexto(j['nombre']).trim(), cargo: aTexto(j['cargo']), yo: aBool(j['yo']));
+
+  final int id;
+  final String nombre;
+  final String cargo;
+  final bool yo;
 }
 
 /// Un mensaje fijado de la conversación (`mensajes_fijados`).

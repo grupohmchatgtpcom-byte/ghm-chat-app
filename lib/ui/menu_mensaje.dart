@@ -8,14 +8,12 @@ import '../modelos/conversacion.dart';
 import '../modelos/mensaje.dart';
 import '../pantallas/info_mensaje.dart';
 import '../pantallas/reenviar.dart';
+import 'panel_emojis.dart';
 import 'tema.dart';
 import 'texto_con_formato.dart';
 
-/// La barra rápida de reacciones, la misma de la web.
+/// La barra rápida de reacciones, la misma de la web. La «⌄» abre todos los emojis (fase 3).
 const reaccionesRapidas = ['👍', '❤️', '✅', '❗', '🔥', '😂', '🙏'];
-
-/// Más emojis para reaccionar (el «⌄» de la barra), hasta que llegue el panel completo de la fase 3.
-const _masReacciones = ['😮', '😢', '👏', '🎉', '💯', '🤝', '👀', '💪', '🙌', '😅', '🤔', '⭐'];
 
 /// El menú de un mensaje (pulsación larga), como la PWA: la barra de reacciones en una pastilla blanca y, debajo,
 /// una tarjeta con «Info. del mensaje», responder, reaccionar, reenviar, fijar, copiar y —si el rol administra el
@@ -103,6 +101,11 @@ Future<void> mostrarMenuMensaje(
           alElegir: (e) async {
             cerrar();
             avisar(await estado.reaccionar(m, e));
+          },
+          alMas: () async {
+            cerrar();
+            final e = await elegirEmojiParaReaccionar(context);
+            if (e != null) avisar(await estado.reaccionar(m, e));
           },
         ),
         opciones: opciones,
@@ -239,28 +242,22 @@ class _Tarjeta extends StatelessWidget {
   }
 }
 
-/// La pastilla blanca con las reacciones rápidas y el «⌄» que abre más.
-class _BarraReacciones extends StatefulWidget {
-  const _BarraReacciones({required this.elegida, required this.alElegir});
+/// La pastilla blanca con las reacciones rápidas y el «⌄» que abre todos los emojis.
+class _BarraReacciones extends StatelessWidget {
+  const _BarraReacciones({required this.elegida, required this.alElegir, required this.alMas});
 
   final String? elegida;
   final void Function(String emoji) alElegir;
-
-  @override
-  State<_BarraReacciones> createState() => _BarraReaccionesState();
-}
-
-class _BarraReaccionesState extends State<_BarraReacciones> {
-  bool _mas = false;
+  final VoidCallback alMas;
 
   Widget _emoji(String e) => InkWell(
         borderRadius: BorderRadius.circular(22),
-        onTap: () => widget.alElegir(e),
+        onTap: () => alElegir(e),
         child: Container(
           width: 40,
           height: 40,
           alignment: Alignment.center,
-          decoration: BoxDecoration(color: widget.elegida == e ? const Color(0xFFDBEAFE) : null, shape: BoxShape.circle),
+          decoration: BoxDecoration(color: elegida == e ? const Color(0xFFDBEAFE) : null, shape: BoxShape.circle),
           child: Text(e, style: const TextStyle(fontSize: 25)),
         ),
       );
@@ -268,33 +265,34 @@ class _BarraReaccionesState extends State<_BarraReacciones> {
   @override
   Widget build(BuildContext context) {
     final ancho = MediaQuery.of(context).size.width - 24;
+    final propia = elegida != null && !reaccionesRapidas.contains(elegida) ? elegida : null;
     return _Tarjeta(
       anchoMaximo: ancho,
-      radio: _mas ? 20 : 28,
+      radio: 28,
       child: Padding(
         padding: const EdgeInsets.all(6),
-        child: _mas
-            ? Wrap(alignment: WrapAlignment.center, children: [for (final e in [...reaccionesRapidas, ..._masReacciones]) _emoji(e)])
-            : SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    for (final e in reaccionesRapidas) _emoji(e),
-                    const SizedBox(width: 2),
-                    InkWell(
-                      borderRadius: BorderRadius.circular(18),
-                      onTap: () => setState(() => _mas = true),
-                      child: Container(
-                        width: 34,
-                        height: 34,
-                        decoration: const BoxDecoration(color: Color(0xFFF1F5F9), shape: BoxShape.circle),
-                        child: const Icon(Icons.keyboard_arrow_down_rounded, color: tinta2, semanticLabel: 'Más reacciones'),
-                      ),
-                    ),
-                  ],
+        child: SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final e in reaccionesRapidas) _emoji(e),
+              // La mía, si no es de las rápidas: tocarla la quita.
+              if (propia != null) _emoji(propia),
+              const SizedBox(width: 2),
+              InkWell(
+                borderRadius: BorderRadius.circular(18),
+                onTap: alMas,
+                child: Container(
+                  width: 34,
+                  height: 34,
+                  decoration: const BoxDecoration(color: Color(0xFFF1F5F9), shape: BoxShape.circle),
+                  child: const Icon(Icons.keyboard_arrow_down_rounded, color: tinta2, semanticLabel: 'Más reacciones'),
                 ),
               ),
+            ],
+          ),
+        ),
       ),
     );
   }

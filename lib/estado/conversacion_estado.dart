@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
@@ -45,6 +47,15 @@ class ConversacionEstado extends ChangeNotifier {
 
   /// Hasta dónde leyeron los demás: mis mensajes hasta aquí van con ✓✓.
   int maxLeidoId = 0;
+
+  /// Los miembros del grupo, para la lista del «@» y para resaltar las menciones. Vacía en un privado.
+  List<Miembro> miembros = const [];
+
+  /// Los mensajes donde me mencionaron y todavía no he visto (el botón «@»), del más viejo al más nuevo.
+  List<int> mencionesPendientes = [];
+
+  final _efectos = StreamController<({int mensajeId, int toques})>.broadcast();
+  Timer? _esperaMenciones;
 
   int _leidoAvisado = 0;
   int _idLocal = 0;
@@ -98,6 +109,7 @@ class ConversacionEstado extends ChangeNotifier {
         contenido: p.contenido,
         clienteUuid: p.clienteUuid,
         respondeA: p.respondeA,
+        tipo: p.tipo,
       )..estado = EstadoEnvio.enCola);
     }
   }
@@ -199,6 +211,11 @@ class ConversacionEstado extends ChangeNotifier {
       _fusionar(nuevos);
       _guardar();
       marcarLeido();
+      // Una mención que llegó con el chat abierto: el servidor dice si es para mí (el botón «@»).
+      if (conversacion.esGrupo && nuevos.any((m) => !m.esMio && m.contenido.contains('@'))) {
+        _esperaMenciones?.cancel();
+        _esperaMenciones = Timer(const Duration(milliseconds: 350), cargarMencionesPendientes);
+      }
     }
     _ponerLeidos(aInt(r['max_leido_id']));
     _avisar();
@@ -240,19 +257,170 @@ class ConversacionEstado extends ChangeNotifier {
     await _mandar(provisional);
   }
 
+  /// Comparte la ficha de un compañero (`tipo: contacto`, su JSON en `contenido`), como «Adjuntar → Contacto» de la
+  /// web. Sale por la misma puerta que un texto: con su `cliente_uuid`, y a la cola si no hay red.
+  Future<void> enviarContacto({required int id, required String nombre, String cargo = '', String correo = '', String telefono = ''}) async {
+    final contenido = jsonEncode({
+      'contacto_id': id,
+      'nombre': nombre.trim().isEmpty ? 'Colaborador' : nombre.trim(),
+      'cargo': cargo.trim().isEmpty ? 'Usuario' : cargo.trim(),
+      'correo': correo,
+      'telefono': telefono,
+    });
+    final provisional = Mensaje.provisional(
+      idLocal: --_idLocal,
+      usuarioId: miId,
+      autorNombre: miNombre,
+      contenido: contenido,
+      clienteUuid: nuevoUuid(),
+      tipo: 'contacto',
+    );
+    mensajes.add(provisional);
+    _avisar();
+    await _mandar(provisional);
+  }
+
+  /// El tope de `ajax_upload.php`.
+  static const maxBytes = 30 * 1024 * 1024;
+
+  /// Manda un archivo (foto, video, documento, audio o nota de voz). Ver [enviarArchivos].
+  Future<String?> enviarArchivo(EnvioArchivo a) async {
+    final errores = await enviarArchivos([a]);
+    return errores.isEmpty ? null : errores.first;
+  }
+
+  /// Manda varios archivos, como la vista previa de la web: se pintan TODOS ya, con lo que hay en el teléfono, y se
+  /// suben de uno en uno y en orden, cada uno con su barra; el que falla queda en rojo con «Reintentar» y su archivo
+  /// guardado. Solo el primero lleva la respuesta. Devuelve por qué no se pudo ni empezar alguno (pesa de más, ya no
+  /// está en el teléfono).
+  Future<List<String>> enviarArchivos(List<EnvioArchivo> lista) async {
+    final errores = <String>[];
+    final aSubir = <Mensaje>[];
+    for (final a in lista) {
+      final int bytes;
+      try {
+        bytes = await File(a.ruta).length();
+      } on FileSystemException {
+        errores.add('No se pudo leer «${a.nombre}».');
+        continue;
+      }
+      if (bytes > maxBytes) {
+        errores.add('«${a.nombre}» pesa ${(bytes / (1024 * 1024)).toStringAsFixed(1).replaceAll('.', ',')} MB: el máximo es 30 MB.');
+        continue;
+      }
+      final cita = aSubir.isEmpty ? respondiendo : null;
+      if (cita != null) respondiendo = null;
+      final provisional = Mensaje.provisional(
+        idLocal: --_idLocal,
+        usuarioId: miId,
+        autorNombre: miNombre,
+        contenido: a.pie.trim(),
+        clienteUuid: nuevoUuid(),
+        tipo: a.tipo,
+        respondeA: cita?.id,
+        respondeInfo: cita == null ? null : RespuestaInfo(id: cita.id, autor: cita.autorNombre, tipo: cita.tipo, contenido: cita.resumen),
+        adjunto: Adjunto(
+          id: 0,
+          nombre: a.nombre,
+          mime: a.mime,
+          tamanio: bytes,
+          ext: a.extension,
+          ancho: a.ancho,
+          alto: a.alto,
+          duracionMs: a.duracionMs,
+          onda: a.onda,
+          rutaLocal: a.ruta,
+        ),
+        envio: a,
+      );
+      if (a.notaDeVoz) provisional.sinEscuchar = true;
+      provisional.progreso = 0;
+      mensajes.add(provisional);
+      aSubir.add(provisional);
+    }
+    _avisar();
+    for (final m in aSubir) {
+      if (_cerrada || !mensajes.contains(m)) continue;
+      await _subir(m);
+    }
+    return errores;
+  }
+
   Future<void> reintentar(Mensaje m) async {
     if (m.estado != EstadoEnvio.fallido && m.estado != EstadoEnvio.enCola) return;
+    if (m.envio != null) {
+      await _subir(m);
+      return;
+    }
     m.estado = EstadoEnvio.enviando;
     m.error = null;
     _avisar();
     await _mandar(m);
   }
 
+  /// Descarta un archivo que no se pudo subir (la «✕» de la burbuja roja).
+  void descartar(Mensaje m) {
+    if (!m.esProvisional) return;
+    mensajes.remove(m);
+    _avisar();
+  }
+
+  /// Sube por `ajax/upload` con los mismos campos del `FormData` de la web: `conversacion_id`, `contenido` (el pie),
+  /// `responde_a` y, en una nota de voz, `nota_voz=1`, `duracion_ms` y `onda`. No lleva `cliente_uuid` (el servidor
+  /// no lo admite en las subidas), así que no va a la cola: si falla, se reintenta a mano.
+  Future<void> _subir(Mensaje m) async {
+    final a = m.envio;
+    if (a == null) return;
+    m
+      ..estado = EstadoEnvio.enviando
+      ..error = null
+      ..progreso = 0;
+    _avisar();
+    var avisado = 0.0;
+    try {
+      final r = await api.subir(
+        '/ajax/upload',
+        campos: {
+          'conversacion_id': '$id',
+          'contenido': a.pie.trim(),
+          if (m.respondeA != null) 'responde_a': '${m.respondeA}',
+          if (a.notaDeVoz) 'nota_voz': '1',
+          if (a.notaDeVoz && a.duracionMs != null) 'duracion_ms': '${a.duracionMs}',
+          if (a.notaDeVoz && (a.onda ?? '').isNotEmpty) 'onda': a.onda!,
+        },
+        archivo: File(a.ruta),
+        nombre: a.nombre,
+        alProgreso: (p) {
+          m.progreso = p;
+          // Cada 2 % basta: avisar en cada trozo repintaría el chat cientos de veces por foto.
+          if (p - avisado >= 0.02 || p >= 1) {
+            avisado = p;
+            _avisar();
+          }
+        },
+      );
+      var real = Mensaje.fromJson(aMapa(r['mensaje']));
+      // `ajax/upload` no devuelve la cita: se queda la que se veía. Y el archivo sigue en el teléfono: se enseña ese.
+      real = real.copiaCon(respondeInfo: m.respondeInfo, respondeA: m.respondeA, adjunto: real.adjunto?.conRutaLocal(a.ruta));
+      mensajes.remove(m);
+      if (real.id > 0 && !mensajes.any((x) => x.id == real.id)) {
+        _fusionar([real]);
+      }
+      _guardar();
+    } on ApiError catch (e) {
+      m
+        ..estado = EstadoEnvio.fallido
+        ..progreso = null
+        ..error = e.sinRed ? '${e.avisoCorto}: no se envió' : e.mensaje;
+    }
+    _avisar();
+  }
+
   Future<void> _mandar(Mensaje provisional) async {
     try {
       final r = await api.post('/ajax/enviar', {
         'conversacion_id': '$id',
-        'tipo': 'texto',
+        'tipo': provisional.tipo,
         'contenido': provisional.contenido,
         'cliente_uuid': provisional.clienteUuid ?? nuevoUuid(),
         if (provisional.respondeA != null) 'responde_a': '${provisional.respondeA}',
@@ -276,6 +444,7 @@ class ConversacionEstado extends ChangeNotifier {
           clienteUuid: provisional.clienteUuid!,
           respondeA: provisional.respondeA,
           fecha: provisional.fecha,
+          tipo: provisional.tipo,
         ));
       } else {
         provisional
@@ -360,6 +529,83 @@ class ConversacionEstado extends ChangeNotifier {
     return InfoMensaje.fromJson(r);
   }
 
+  // ── Menciones, notas de voz y efectos ─────────────────────────────────
+
+  /// Los miembros (la lista del «@») y las menciones sin ver (el botón «@»). Solo en grupos, como la web.
+  Future<void> cargarMenciones() async {
+    if (!conversacion.esGrupo) return;
+    try {
+      final r = await api.get('/ajax/menciones', query: {'accion': 'miembros', 'conv': '$id'});
+      miembros = aListaDeMapas(r['miembros']).map(Miembro.fromJson).where((m) => m.nombre.isNotEmpty).toList();
+      _avisar();
+    } on ApiError {
+      // Sin la lista, el «@» no sugiere a nadie; la mención escrita a mano vale igual (la lee el servidor).
+    }
+    await cargarMencionesPendientes();
+  }
+
+  Future<void> cargarMencionesPendientes() async {
+    if (!conversacion.esGrupo) return;
+    try {
+      final r = await api.get('/ajax/menciones', query: {'accion': 'pendientes', 'conv': '$id'});
+      final p = r['pendientes'];
+      mencionesPendientes = p is List ? p.map(aInt).where((x) => x > 0).toList() : <int>[];
+      _avisar();
+    } on ApiError {
+      // El botón sale la próxima vez que se abra el grupo.
+    }
+  }
+
+  /// Las menciones que ya se vieron en la pantalla, o a las que llevó el botón: dejan de contar.
+  Future<void> marcarMencionesVistas(Iterable<int> ids) async {
+    final vistas = ids.where(mencionesPendientes.contains).toSet().toList();
+    if (vistas.isEmpty) return;
+    mencionesPendientes = mencionesPendientes.where((x) => !vistas.contains(x)).toList();
+    _avisar();
+    try {
+      await api.post('/ajax/menciones', {
+        'accion': 'visto',
+        'conv': '$id',
+        for (var i = 0; i < vistas.length; i++) 'mensajes[$i]': '${vistas[i]}',
+      });
+    } on ApiError {
+      // Se vuelve a marcar la próxima vez que se vea.
+    }
+  }
+
+  /// La nota de voz de otro, la primera vez que suena: se apaga su punto y se anota (`ajax/audio_escuchado`).
+  Future<void> marcarEscuchada(Mensaje m) async {
+    if (m.esMio || !m.sinEscuchar || m.esProvisional) return;
+    m.sinEscuchar = false;
+    _guardar();
+    _avisar();
+    try {
+      await api.post('/ajax/audio_escuchado', {'mensaje_id': '${m.id}'});
+    } on ApiError {
+      // El punto ya se apagó aquí; en otro teléfono seguirá hasta que se escuche allí.
+    }
+  }
+
+  /// Los toques que hizo el otro en un emoji grande (el timbre `efecto`): la pantalla repite el efecto si lo ve.
+  Stream<({int mensajeId, int toques})> get efectos => _efectos.stream;
+
+  void alRecibirEfecto(int mensajeId, int toques) {
+    if (!_efectos.isClosed && mensajeId > 0) _efectos.add((mensajeId: mensajeId, toques: toques.clamp(1, 3)));
+  }
+
+  /// Tocaron un emoji grande en un chat privado: el otro ve el mismo efecto a la vez, si tiene el chat abierto (el
+  /// servidor solo suena el timbre). Devuelve si lo está viendo y su nombre, para el aviso «Si Fulano tuviera el chat
+  /// abierto…»; null en un grupo, en «Tú» o sin red.
+  Future<({bool viendo, String nombre})?> mandarEfecto(Mensaje m, int toques) async {
+    if (conversacion.esGrupo || conversacion.esPropia || m.esProvisional) return null;
+    try {
+      final r = await api.post('/ajax/efecto', {'conversacion_id': '$id', 'mensaje_id': '${m.id}', 'toques': '${toques.clamp(1, 5)}'});
+      return (viendo: r['viendo'] != false, nombre: aTexto(r['nombre']));
+    } on ApiError {
+      return null;
+    }
+  }
+
   // ── Escribiendo y leídos ──────────────────────────────────────────────
 
   DateTime _ultimoEscribiendo = DateTime(2000);
@@ -394,7 +640,13 @@ class ConversacionEstado extends ChangeNotifier {
     for (final m in nuevos) {
       final i = mensajes.indexWhere((x) => x.id == m.id);
       if (i >= 0) {
-        mensajes[i] = m;
+        // Lo que se mandó desde este teléfono se sigue enseñando con su archivo local, aunque el sondeo lo traiga sin él.
+        final antes = mensajes[i].adjunto;
+        final nuevo = m.adjunto;
+        final local = antes?.rutaLocal;
+        mensajes[i] = (local != null && nuevo != null && nuevo.rutaLocal == null && nuevo.id == antes!.id)
+            ? m.copiaCon(adjunto: nuevo.conRutaLocal(local))
+            : m;
       } else {
         mensajes.add(m);
       }
@@ -425,6 +677,8 @@ class ConversacionEstado extends ChangeNotifier {
   @override
   void dispose() {
     _cerrada = true;
+    _esperaMenciones?.cancel();
+    _efectos.close();
     super.dispose();
   }
 }

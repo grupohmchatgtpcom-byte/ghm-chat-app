@@ -4,7 +4,7 @@ publish_to: 'none'
 
 # versión visible + número de compilación. El número SIEMPRE sube: Android no
 # instala encima una compilación con un número menor o igual.
-version: 0.2.2+4
+version: 0.3.0+5
 
 environment:
   sdk: ^3.5.0
@@ -24,6 +24,28 @@ dependencies:
   # La carpeta privada de la app: lo guardado para abrir al instante y sin red.
   path_provider: ^2.1.4
 
+  # Fase 3 (22 oct 2026): adjuntos y expresión. Las versiones son las últimas que compilan con el Flutter de la CI
+  # (3.35.x): las más nuevas piden Flutter 3.38 o más.
+  # Fotos y videos de la galería y de la cámara, ya achicados por Android.
+  image_picker: ^1.2.2
+  # Documentos y audios de cualquier tipo.
+  file_picker: ^11.0.3
+  # El editor de fotos (dibujar, texto, recortar y girar, emojis, filtros y desenfoque), como el de la web.
+  pro_image_editor: ^12.0.0
+  # Grabar las notas de voz (AAC en m4a, lo que suena en todas partes) y oír las de los demás.
+  record: ^6.2.1
+  just_audio: ^0.10.6
+  # Ver los videos del chat.
+  video_player: ^2.10.1
+  # Abrir un documento con la app del teléfono que lo sepa leer.
+  open_filex: ^5.0.0
+  # El panel de emojis, con nombres en español para buscar.
+  emoji_picker_flutter: ^4.4.0
+  # El emoji grande animado (los Lottie de Noto, los mismos de la web).
+  lottie: ^3.6.0
+  # La lista de mensajes que sabe ir a uno concreto: el buscador, la mención y «ir al final».
+  scrollable_positioned_list: ^0.3.8
+
 dev_dependencies:
   flutter_test:
     sdk: flutter
@@ -37,6 +59,8 @@ flutter:
   assets:
     - assets/fondo_chat.png
     - assets/logo.png
+    # Qué emojis tienen animación y su código de Noto: sale de `public/chat-pwa/emojis.json` del sistema.
+    - assets/emojis_animados.json
 
   # La letra de la web: Inter (licencia OFL en assets/fuentes/LICENSE-Inter.txt).
   fonts:

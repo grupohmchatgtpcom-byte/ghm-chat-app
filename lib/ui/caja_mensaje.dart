@@ -1,0 +1,624 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../estado/grabadora.dart';
+import '../modelos/mensaje.dart';
+import 'avatar.dart';
+import 'panel_emojis.dart';
+import 'tema.dart';
+import 'texto_con_formato.dart';
+
+/// La caja de escribir, como la de la PWA (22 oct 2026) con lo de la fase 3: una pastilla blanca flotante con 😊
+/// (el panel de emojis en el sitio del teclado), la caja de texto, 📎 (adjuntar), 📷 (la cámara) y el botón azul,
+/// que con la caja vacía es el micrófono de las notas de voz, como Telegram (17 oct 2026 en la web): mantener graba,
+/// soltar envía, deslizar a la izquierda cancela y hacia arriba pone el candado (graba sola y el botón pasa a
+/// «enviar»). En un grupo, «@» abre la lista de sus miembros y @todos.
+class CajaMensaje extends StatefulWidget {
+  const CajaMensaje({
+    super.key,
+    required this.controlador,
+    required this.foco,
+    required this.respondiendo,
+    required this.alCancelarRespuesta,
+    required this.alEnviar,
+    required this.panelEmojis,
+    required this.alCambiarPanel,
+    this.puedeAdjuntar = true,
+    this.alAdjuntar,
+    this.alCamara,
+    this.grabadora,
+    this.alNotaDeVoz,
+    this.miembros = const [],
+    this.esGrupo = false,
+    this.alAviso,
+  });
+
+  final TextEditingController controlador;
+  final FocusNode foco;
+  final Mensaje? respondiendo;
+  final VoidCallback alCancelarRespuesta;
+  final VoidCallback alEnviar;
+
+  /// El panel de emojis abierto (lo lleva la pantalla: el «atrás» lo cierra antes de salir).
+  final bool panelEmojis;
+  final ValueChanged<bool> alCambiarPanel;
+
+  /// `chat.send_media` del rol: sin él no salen 📎, 📷 ni el micrófono.
+  final bool puedeAdjuntar;
+  final VoidCallback? alAdjuntar;
+  final VoidCallback? alCamara;
+
+  /// Sin ella no hay micrófono (y el botón es siempre «enviar»).
+  final Grabadora? grabadora;
+  final Future<void> Function(NotaGrabada nota)? alNotaDeVoz;
+  final List<Miembro> miembros;
+  final bool esGrupo;
+
+  /// Los avisos cortos («Mantén pulsado para grabar»…): la pantalla los enseña abajo.
+  final void Function(String texto)? alAviso;
+
+  @override
+  State<CajaMensaje> createState() => _CajaMensajeState();
+}
+
+enum _Voz { nada, pidiendo, grabando, bloqueado }
+
+/// Lo que se está escribiendo tras un «@»: dónde empieza y qué miembros encajan.
+class _Mencion {
+  _Mencion(this.inicio, this.fin, this.items);
+
+  final int inicio;
+  final int fin;
+
+  /// null = @todos.
+  final List<Miembro?> items;
+}
+
+class _CajaMensajeState extends State<CajaMensaje> with SingleTickerProviderStateMixin {
+  bool _hayTexto = false;
+  _Voz _voz = _Voz.nada;
+  bool _pulsado = false;
+  Offset _origen = Offset.zero;
+  double _dx = 0;
+  double _dy = 0;
+  _Mencion? _mencion;
+  double _altoTeclado = 280;
+  late final AnimationController _punto = AnimationController(vsync: this, duration: const Duration(milliseconds: 900));
+
+  @override
+  void initState() {
+    super.initState();
+    _hayTexto = widget.controlador.text.trim().isNotEmpty;
+    widget.controlador.addListener(_alCambiarTexto);
+    widget.grabadora?.alLlegarAlTope = _alLlegarAlTope;
+  }
+
+  @override
+  void didUpdateWidget(CajaMensaje viejo) {
+    super.didUpdateWidget(viejo);
+    if (!identical(viejo.controlador, widget.controlador)) {
+      viejo.controlador.removeListener(_alCambiarTexto);
+      widget.controlador.addListener(_alCambiarTexto);
+    }
+    widget.grabadora?.alLlegarAlTope = _alLlegarAlTope;
+  }
+
+  @override
+  void dispose() {
+    widget.controlador.removeListener(_alCambiarTexto);
+    _punto.dispose();
+    super.dispose();
+  }
+
+  void _alCambiarTexto() {
+    final hay = widget.controlador.text.trim().isNotEmpty;
+    final mencion = _buscarMencion();
+    if (hay != _hayTexto || mencion != null || _mencion != null) {
+      setState(() {
+        _hayTexto = hay;
+        _mencion = mencion;
+      });
+    }
+  }
+
+  // ── Las menciones ──────────────────────────────────────────────────────
+
+  static final _antesDelCursor = RegExp(r'''(^|[\s(¿¡"'])@([^\s@]{0,40})$''');
+
+  _Mencion? _buscarMencion() {
+    if (!widget.esGrupo || widget.miembros.isEmpty) return null;
+    final t = widget.controlador.text;
+    final sel = widget.controlador.selection;
+    if (!sel.isValid || !sel.isCollapsed || sel.baseOffset > t.length) return null;
+    final pos = sel.baseOffset;
+    final m = _antesDelCursor.firstMatch(t.substring(0, pos));
+    if (m == null) return null;
+    final escrito = m.group(2) ?? '';
+    final q = normalNombre(escrito);
+    final otros = widget.miembros.where((x) => !x.yo).toList();
+    bool encaja(Miembro x) {
+      if (q.isEmpty) return true;
+      final n = normalNombre(x.nombre);
+      return n.startsWith(q) || n.split(' ').any((p) => p.startsWith(q));
+    }
+
+    final items = <Miembro?>[
+      if (q.isEmpty || 'todos'.startsWith(q) || 'all'.startsWith(q)) null,
+      ...otros.where(encaja).take(40),
+    ];
+    if (items.isEmpty) return null;
+    return _Mencion(pos - escrito.length - 1, pos, items);
+  }
+
+  void _elegirMencion(Miembro? x) {
+    final m = _mencion;
+    if (m == null) return;
+    final t = widget.controlador.text;
+    final texto = '@${x == null ? 'todos' : x.nombre} ';
+    final fin = m.fin > t.length ? t.length : m.fin;
+    final nuevo = t.replaceRange(m.inicio, fin < m.inicio ? m.inicio : fin, texto);
+    final cursor = m.inicio + texto.length;
+    widget.controlador.value = TextEditingValue(text: nuevo, selection: TextSelection.collapsed(offset: cursor));
+    setState(() => _mencion = null);
+    widget.foco.requestFocus();
+  }
+
+  // ── El panel de emojis ─────────────────────────────────────────────────
+
+  void _alternarPanel() {
+    if (widget.panelEmojis) {
+      widget.alCambiarPanel(false);
+      widget.foco.requestFocus();
+    } else {
+      widget.foco.unfocus();
+      widget.alCambiarPanel(true);
+    }
+  }
+
+  // ── La nota de voz ─────────────────────────────────────────────────────
+
+  void _aviso(String t) => widget.alAviso?.call(t);
+
+  Future<void> _alApoyar(PointerDownEvent e) async {
+    final g = widget.grabadora;
+    if (g == null) return;
+    if (_voz == _Voz.bloqueado) {
+      await _terminar(enviar: true);
+      return;
+    }
+    if (_voz != _Voz.nada) return;
+    _pulsado = true;
+    _origen = e.position;
+    _dx = 0;
+    _dy = 0;
+    setState(() => _voz = _Voz.pidiendo);
+    final p = await g.permiso();
+    if (!mounted) return;
+    if (!p.puede) {
+      setState(() => _voz = _Voz.nada);
+      _aviso('🎤 Sin permiso del micrófono: actívalo en los ajustes del teléfono para mandar notas de voz.');
+      return;
+    }
+    if (p.recienPedido || !_pulsado) {
+      // Soltó mientras Android pedía el permiso: la próxima vez ya graba.
+      setState(() => _voz = _Voz.nada);
+      _aviso('🎤 Listo: mantén pulsado el micrófono para grabar.');
+      return;
+    }
+    final ok = await g.empezar();
+    if (!mounted) return;
+    if (!ok) {
+      setState(() => _voz = _Voz.nada);
+      _aviso('🎤 No se pudo usar el micrófono.');
+      return;
+    }
+    HapticFeedback.mediumImpact();
+    _punto.repeat(reverse: true);
+    setState(() => _voz = _Voz.grabando);
+    // Soltó justo mientras arrancaba.
+    if (!_pulsado) await _alSoltarGrabando();
+  }
+
+  void _alMover(PointerMoveEvent e) {
+    if (_voz != _Voz.grabando) return;
+    final dx = _origen.dx - e.position.dx;
+    final dy = _origen.dy - e.position.dy;
+    setState(() {
+      _dx = dx.clamp(0.0, 140.0);
+      _dy = dy.clamp(0.0, 80.0);
+    });
+    if (dx > 120) {
+      HapticFeedback.heavyImpact();
+      _terminar(enviar: false);
+    } else if (dy > 70) {
+      HapticFeedback.mediumImpact();
+      setState(() {
+        _voz = _Voz.bloqueado;
+        _dx = 0;
+        _dy = 0;
+      });
+    }
+  }
+
+  Future<void> _alSoltar(PointerUpEvent e) async {
+    _pulsado = false;
+    if (_voz == _Voz.grabando) await _alSoltarGrabando();
+  }
+
+  Future<void> _alSoltarGrabando() async {
+    final g = widget.grabadora;
+    if (g == null) return;
+    final corta = g.transcurrido.inMilliseconds < minNotaMs;
+    await _terminar(enviar: !corta);
+    if (corta) _aviso('🎤 Mantén pulsado para grabar; suelta para enviar.');
+  }
+
+  void _alCancelarPuntero(PointerCancelEvent e) {
+    _pulsado = false;
+    if (_voz == _Voz.grabando) _terminar(enviar: false);
+  }
+
+  void _alLlegarAlTope() {
+    if (_voz == _Voz.grabando || _voz == _Voz.bloqueado) {
+      _terminar(enviar: true);
+      _aviso('🎤 Llegaste a 5 minutos: la nota se envió.');
+    }
+  }
+
+  Future<void> _terminar({required bool enviar}) async {
+    final g = widget.grabadora;
+    if (g == null) return;
+    _punto.stop();
+    setState(() {
+      _voz = _Voz.nada;
+      _dx = 0;
+      _dy = 0;
+    });
+    final nota = await g.terminar(enviar: enviar);
+    if (nota != null) await widget.alNotaDeVoz?.call(nota);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final teclado = MediaQuery.viewInsetsOf(context).bottom;
+    if (teclado > 150) _altoTeclado = teclado.clamp(240.0, 380.0);
+    final r = widget.respondiendo;
+    final grabando = _voz == _Voz.grabando || _voz == _Voz.bloqueado;
+    final conMicro = widget.grabadora != null && widget.puedeAdjuntar && (!_hayTexto || grabando);
+    final mencion = _mencion;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (mencion != null && !grabando) _ListaMenciones(items: mencion.items, total: widget.miembros.where((x) => !x.yo).length, alElegir: _elegirMencion),
+        SafeArea(
+          top: false,
+          bottom: !widget.panelEmojis,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(12, 4, 12, 10),
+            child: Stack(
+              clipBehavior: Clip.none,
+              children: [
+                Container(
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(26),
+                    border: Border.all(color: grabando ? const Color(0xFFFCA5A5) : borde),
+                    boxShadow: sombraSuave,
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (r != null && !grabando) _BandaRespuesta(mensaje: r, alCancelar: widget.alCancelarRespuesta),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(4, 4, 6, 4),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            if (grabando)
+                              Expanded(child: _Grabando(grabadora: widget.grabadora!, punto: _punto, bloqueado: _voz == _Voz.bloqueado, dx: _dx, alBorrar: () => _terminar(enviar: false)))
+                            else ...[
+                              _BotonHerramienta(
+                                icono: widget.panelEmojis ? Icons.keyboard_alt_outlined : Icons.emoji_emotions_outlined,
+                                etiqueta: widget.panelEmojis ? 'Teclado' : 'Emojis',
+                                alTocar: _alternarPanel,
+                              ),
+                              Expanded(
+                                child: TextField(
+                                  controller: widget.controlador,
+                                  focusNode: widget.foco,
+                                  minLines: 1,
+                                  maxLines: 5,
+                                  textCapitalization: TextCapitalization.sentences,
+                                  keyboardType: TextInputType.multiline,
+                                  style: const TextStyle(fontSize: 15, color: tinta),
+                                  onTap: () {
+                                    if (widget.panelEmojis) widget.alCambiarPanel(false);
+                                  },
+                                  decoration: const InputDecoration(
+                                    hintText: 'Escribe un mensaje...',
+                                    hintStyle: TextStyle(color: gris2, fontSize: 15),
+                                    border: InputBorder.none,
+                                    isDense: true,
+                                    contentPadding: EdgeInsets.symmetric(vertical: 12, horizontal: 4),
+                                  ),
+                                ),
+                              ),
+                              if (widget.puedeAdjuntar && widget.alAdjuntar != null)
+                                _BotonHerramienta(icono: Icons.attach_file_rounded, etiqueta: 'Adjuntar', alTocar: widget.alAdjuntar!, girado: true),
+                              if (widget.puedeAdjuntar && widget.alCamara != null && !_hayTexto)
+                                _BotonHerramienta(icono: Icons.photo_camera_outlined, etiqueta: 'Cámara', alTocar: widget.alCamara!),
+                            ],
+                            const SizedBox(width: 4),
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 3),
+                              child: conMicro ? _botonMicro() : _botonEnviar(),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                // El candado, encima del micrófono mientras se graba sin soltar: subir el dedo hasta él lo deja grabando.
+                if (_voz == _Voz.grabando)
+                  Positioned(
+                    right: 2,
+                    bottom: 62 + _dy * 0.6,
+                    child: _Candado(cerca: _dy / 70),
+                  ),
+              ],
+            ),
+          ),
+        ),
+        if (widget.panelEmojis && !grabando) PanelEmojis(controlador: widget.controlador, alto: _altoTeclado),
+      ],
+    );
+  }
+
+  Widget _botonEnviar() {
+    return Material(
+      color: _hayTexto ? azulPrimario : const Color(0xFFCBD5E1),
+      borderRadius: BorderRadius.circular(10),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(10),
+        onTap: _hayTexto ? widget.alEnviar : null,
+        child: const SizedBox(width: 40, height: 40, child: Icon(Icons.send_rounded, color: Colors.white, size: 20, semanticLabel: 'Enviar')),
+      ),
+    );
+  }
+
+  Widget _botonMicro() {
+    final grabando = _voz == _Voz.grabando;
+    final bloqueado = _voz == _Voz.bloqueado;
+    return Semantics(
+      button: true,
+      label: bloqueado ? 'Enviar la nota de voz' : 'Mantén pulsado para grabar una nota de voz',
+      child: Listener(
+        onPointerDown: _alApoyar,
+        onPointerMove: _alMover,
+        onPointerUp: _alSoltar,
+        onPointerCancel: _alCancelarPuntero,
+        child: AnimatedScale(
+          scale: grabando ? 1.35 : 1,
+          duration: const Duration(milliseconds: 160),
+          curve: Curves.easeOut,
+          child: Container(
+            width: 40,
+            height: 40,
+            decoration: BoxDecoration(
+              color: grabando ? const Color(0xFFEF4444) : azulPrimario,
+              borderRadius: BorderRadius.circular(grabando ? 20 : 10),
+            ),
+            child: Icon(bloqueado ? Icons.send_rounded : Icons.mic_rounded, color: Colors.white, size: bloqueado ? 20 : 22),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _BotonHerramienta extends StatelessWidget {
+  const _BotonHerramienta({required this.icono, required this.etiqueta, required this.alTocar, this.girado = false});
+
+  final IconData icono;
+  final String etiqueta;
+  final VoidCallback alTocar;
+  final bool girado;
+
+  @override
+  Widget build(BuildContext context) {
+    final i = Icon(icono, color: gris, size: 23);
+    return IconButton(
+      tooltip: etiqueta,
+      visualDensity: VisualDensity.compact,
+      padding: const EdgeInsets.all(6),
+      constraints: const BoxConstraints(minWidth: 38, minHeight: 44),
+      onPressed: alTocar,
+      icon: girado ? Transform.rotate(angle: 0.7, child: i) : i,
+    );
+  }
+}
+
+class _BandaRespuesta extends StatelessWidget {
+  const _BandaRespuesta({required this.mensaje, required this.alCancelar});
+
+  final Mensaje mensaje;
+  final VoidCallback alCancelar;
+
+  @override
+  Widget build(BuildContext context) {
+    final r = mensaje;
+    return Container(
+      margin: const EdgeInsets.fromLTRB(10, 8, 6, 0),
+      padding: const EdgeInsets.fromLTRB(10, 6, 2, 6),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF1F5F9),
+        borderRadius: BorderRadius.circular(12),
+        border: const Border(left: BorderSide(color: azulPrimario, width: 3)),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Respondiendo a ${r.esMio ? 'ti' : r.autorNombre}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: azulPrimario)),
+                Text(sinFormato(r.resumen), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, color: tinta2)),
+              ],
+            ),
+          ),
+          IconButton(tooltip: 'Cancelar', icon: const Icon(Icons.close_rounded, size: 20, color: gris), onPressed: alCancelar),
+        ],
+      ),
+    );
+  }
+}
+
+/// Lo que ocupa la caja mientras se graba: el punto rojo, el tiempo, la onda en vivo y «‹ Desliza para cancelar» (o la
+/// papelera, con el candado puesto).
+class _Grabando extends StatelessWidget {
+  const _Grabando({required this.grabadora, required this.punto, required this.bloqueado, required this.dx, required this.alBorrar});
+
+  final Grabadora grabadora;
+  final Animation<double> punto;
+  final bool bloqueado;
+  final double dx;
+  final VoidCallback alBorrar;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: grabadora,
+      builder: (context, _) {
+        final t = grabadora.transcurrido;
+        final tiempo = '${t.inMinutes}:${(t.inSeconds % 60).toString().padLeft(2, '0')}';
+        final niveles = grabadora.niveles.length > 32 ? grabadora.niveles.sublist(grabadora.niveles.length - 32) : grabadora.niveles;
+        return SizedBox(
+          height: 44,
+          child: Row(
+            children: [
+              if (bloqueado)
+                IconButton(
+                  tooltip: 'Descartar la nota',
+                  onPressed: alBorrar,
+                  icon: const Icon(Icons.delete_outline_rounded, color: Color(0xFFDC2626)),
+                )
+              else
+                const SizedBox(width: 12),
+              FadeTransition(
+                opacity: Tween(begin: 0.25, end: 1.0).animate(punto),
+                child: Container(width: 10, height: 10, decoration: const BoxDecoration(color: Color(0xFFEF4444), shape: BoxShape.circle)),
+              ),
+              const SizedBox(width: 8),
+              Text(tiempo, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: tinta, fontFeatures: [FontFeature.tabularFigures()])),
+              const SizedBox(width: 10),
+              Expanded(
+                child: bloqueado
+                    ? Row(
+                        children: [
+                          for (final v in niveles)
+                            Expanded(
+                              child: Container(
+                                margin: const EdgeInsets.symmetric(horizontal: 0.7),
+                                height: 4 + 24 * v,
+                                decoration: BoxDecoration(color: const Color(0xFFF87171), borderRadius: BorderRadius.circular(2)),
+                              ),
+                            ),
+                        ],
+                      )
+                    : ClipRect(
+                        child: Transform.translate(
+                          offset: Offset(-dx, 0),
+                          child: Opacity(
+                            opacity: (1 - dx / 130).clamp(0.15, 1.0),
+                            child: const Text('‹ Desliza para cancelar', maxLines: 1, overflow: TextOverflow.fade, softWrap: false, style: TextStyle(fontSize: 14, color: gris)),
+                          ),
+                        ),
+                      ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _Candado extends StatelessWidget {
+  const _Candado({required this.cerca});
+
+  /// 0 = el dedo abajo, 1 = ya llega.
+  final double cerca;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 38,
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(19), boxShadow: sombraSuave, border: Border.all(color: borde)),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(cerca > 0.6 ? Icons.lock_rounded : Icons.lock_open_rounded, size: 19, color: cerca > 0.6 ? azulPrimario : gris),
+          const SizedBox(height: 2),
+          const Icon(Icons.keyboard_arrow_up_rounded, size: 18, color: gris2),
+        ],
+      ),
+    );
+  }
+}
+
+/// La lista del «@», encima de la caja: @todos primero y luego los miembros que encajan con lo escrito.
+class _ListaMenciones extends StatelessWidget {
+  const _ListaMenciones({required this.items, required this.total, required this.alElegir});
+
+  final List<Miembro?> items;
+  final int total;
+  final void Function(Miembro? m) alElegir;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: const EdgeInsets.fromLTRB(12, 0, 12, 4),
+      constraints: const BoxConstraints(maxHeight: 220),
+      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), boxShadow: sombraSuave, border: Border.all(color: borde)),
+      child: Material(
+        type: MaterialType.transparency,
+        child: ListView.builder(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          shrinkWrap: true,
+          itemCount: items.length,
+          itemBuilder: (context, i) {
+            final m = items[i];
+            return InkWell(
+              onTap: () => alElegir(m),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                child: Row(
+                  children: [
+                    if (m == null)
+                      const CircleAvatar(radius: 16, backgroundColor: azulPrimario, foregroundColor: Colors.white, child: Text('@', style: TextStyle(fontWeight: FontWeight.w800)))
+                    else
+                      Avatar(id: m.id, titulo: m.nombre, radio: 16),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(m == null ? '@todos' : m.nombre,
+                              maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14, color: tinta)),
+                          Text(m == null ? 'Avisar a todo el grupo ($total)' : m.cargo,
+                              maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, color: gris)),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
