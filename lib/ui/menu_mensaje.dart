@@ -147,32 +147,34 @@ class _PanelDelMenu extends StatelessWidget {
       children: [
         reacciones,
         const SizedBox(height: 8),
-        Container(
-          width: anchoTarjeta,
-          padding: const EdgeInsets.symmetric(vertical: 6),
-          decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), boxShadow: sombraSuave),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (final o in opciones)
-                InkWell(
-                  onTap: o.alTocar,
-                  child: SizedBox(
-                    height: _altoOpcion,
-                    child: Row(
-                      children: [
-                        const SizedBox(width: 18),
-                        SizedBox(width: 26, child: Text(o.icono, style: const TextStyle(fontSize: 18))),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Text(o.texto,
-                              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500, color: o.peligro ? const Color(0xFFB91C1C) : tinta)),
-                        ),
-                      ],
+        _Tarjeta(
+          ancho: anchoTarjeta,
+          radio: 16,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final o in opciones)
+                  InkWell(
+                    onTap: o.alTocar,
+                    child: SizedBox(
+                      height: _altoOpcion,
+                      child: Row(
+                        children: [
+                          const SizedBox(width: 18),
+                          SizedBox(width: 26, child: Text(o.icono, style: const TextStyle(fontSize: 18))),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Text(o.texto,
+                                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500, color: o.peligro ? const Color(0xFFB91C1C) : tinta)),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
-                ),
-            ],
+              ],
+            ),
           ),
         ),
       ],
@@ -191,16 +193,48 @@ class _PanelDelMenu extends StatelessWidget {
       top = max(arriba, (pantalla.height - altoPanel) / 2);
     }
     final sinAncla = a == null || a == Rect.zero;
-    return Stack(
-      children: [
-        Positioned(
-          top: top,
-          bottom: bottom,
-          left: sinAncla ? 12 : (alDerecha ? null : 12),
-          right: sinAncla ? 12 : (alDerecha ? 12 : null),
-          child: sinAncla ? Center(child: contenido) : contenido,
-        ),
-      ],
+    // `showGeneralDialog` no pone un Material debajo, como sí hacen las hojas y los diálogos: sin él, cada InkWell
+    // del menú revienta («No Material widget found») y en el teléfono sale la pantalla gris.
+    return Material(
+      type: MaterialType.transparency,
+      child: Stack(
+        children: [
+          Positioned(
+            top: top,
+            bottom: bottom,
+            left: sinAncla ? 12 : (alDerecha ? null : 12),
+            right: sinAncla ? 12 : (alDerecha ? 12 : null),
+            child: sinAncla ? Center(child: contenido) : contenido,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Una tarjeta blanca con sombra cuyo fondo es un Material, para que el toque de cada opción se vea encima del
+/// blanco y no por debajo.
+class _Tarjeta extends StatelessWidget {
+  const _Tarjeta({required this.radio, required this.child, this.ancho, this.anchoMaximo});
+
+  final double radio;
+  final Widget child;
+  final double? ancho;
+  final double? anchoMaximo;
+
+  @override
+  Widget build(BuildContext context) {
+    final maximo = anchoMaximo;
+    return Container(
+      width: ancho,
+      constraints: maximo == null ? null : BoxConstraints(maxWidth: maximo),
+      decoration: BoxDecoration(borderRadius: BorderRadius.circular(radio), boxShadow: sombraSuave),
+      child: Material(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(radio),
+        clipBehavior: Clip.antiAlias,
+        child: child,
+      ),
     );
   }
 }
@@ -234,32 +268,34 @@ class _BarraReaccionesState extends State<_BarraReacciones> {
   @override
   Widget build(BuildContext context) {
     final ancho = MediaQuery.of(context).size.width - 24;
-    return Container(
-      constraints: BoxConstraints(maxWidth: ancho),
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
-      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(_mas ? 20 : 999), boxShadow: sombraSuave),
-      child: _mas
-          ? Wrap(alignment: WrapAlignment.center, children: [for (final e in [...reaccionesRapidas, ..._masReacciones]) _emoji(e)])
-          : SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  for (final e in reaccionesRapidas) _emoji(e),
-                  const SizedBox(width: 2),
-                  InkWell(
-                    borderRadius: BorderRadius.circular(18),
-                    onTap: () => setState(() => _mas = true),
-                    child: Container(
-                      width: 34,
-                      height: 34,
-                      decoration: const BoxDecoration(color: Color(0xFFF1F5F9), shape: BoxShape.circle),
-                      child: const Icon(Icons.keyboard_arrow_down_rounded, color: tinta2, semanticLabel: 'Más reacciones'),
+    return _Tarjeta(
+      anchoMaximo: ancho,
+      radio: _mas ? 20 : 28,
+      child: Padding(
+        padding: const EdgeInsets.all(6),
+        child: _mas
+            ? Wrap(alignment: WrapAlignment.center, children: [for (final e in [...reaccionesRapidas, ..._masReacciones]) _emoji(e)])
+            : SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    for (final e in reaccionesRapidas) _emoji(e),
+                    const SizedBox(width: 2),
+                    InkWell(
+                      borderRadius: BorderRadius.circular(18),
+                      onTap: () => setState(() => _mas = true),
+                      child: Container(
+                        width: 34,
+                        height: 34,
+                        decoration: const BoxDecoration(color: Color(0xFFF1F5F9), shape: BoxShape.circle),
+                        child: const Icon(Icons.keyboard_arrow_down_rounded, color: tinta2, semanticLabel: 'Más reacciones'),
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),
+      ),
     );
   }
 }

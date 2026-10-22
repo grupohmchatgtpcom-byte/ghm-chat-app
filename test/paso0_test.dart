@@ -17,8 +17,9 @@ import 'package:http/testing.dart';
 import 'apoyo.dart';
 
 /// La página del anti-bots del hosting (Imunify360 WebShield): un 200 con HTML en vez de los datos.
+/// Con su `charset`: sin él, `http.Response` codifica en latin1 y la «…» no cabe.
 http.Response paginaAntiBots() => http.Response('<!DOCTYPE html><html><body>Verificando tu navegador…</body></html>', 200,
-    headers: {'content-type': 'text/html'});
+    headers: {'content-type': 'text/html; charset=utf-8'});
 
 /// Lo que ya le pasaba a la 0.2.1 (`docs/CAMBIOS_WEB.md`, primera sección) y el aspecto de la PWA.
 void main() {
