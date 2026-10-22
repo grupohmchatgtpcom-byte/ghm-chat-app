@@ -9,14 +9,31 @@ import '../ui/avatar.dart';
 import '../ui/tema.dart';
 
 /// «Adjuntar → Contacto», como el modal de compartir de la web: las personas del chat (sin uno mismo), buscando por
-/// nombre. Tocar una pregunta y la devuelve (`id`, `nombre_display`, `cargo`, `correo`, `telefono`).
+/// nombre. Tocar una pregunta y la devuelve (`id`, `nombre_display`, `cargo`, `correo`, `telefono`). También sirve
+/// para «Agregar miembro» de un grupo ([titulo], [pregunta], [boton], y [quitar] los que ya están).
 class ElegirContactoPantalla extends StatefulWidget {
-  const ElegirContactoPantalla({super.key, required this.chats, required this.destino});
+  const ElegirContactoPantalla({
+    super.key,
+    required this.chats,
+    required this.destino,
+    this.titulo = 'Compartir contacto',
+    this.pregunta,
+    this.boton = 'Compartir',
+    this.quitar = const {},
+  });
 
   final ChatsEstado chats;
 
   /// Dónde se va a compartir, para la pregunta.
   final String destino;
+  final String titulo;
+
+  /// El texto de la confirmación, con el nombre elegido. Sin él, el de compartir.
+  final String Function(String nombre)? pregunta;
+  final String boton;
+
+  /// Los que no salen (los que ya están en el grupo).
+  final Set<int> quitar;
 
   @override
   State<ElegirContactoPantalla> createState() => _ElegirContactoPantallaState();
@@ -44,7 +61,7 @@ class _ElegirContactoPantallaState extends State<ElegirContactoPantalla> {
   Future<void> _buscar() async {
     setState(() => _cargando = true);
     try {
-      final lista = await widget.chats.contactos(_q);
+      final lista = (await widget.chats.contactos(_q)).where((p) => !widget.quitar.contains(aInt(p['id']))).toList();
       lista.sort((a, b) => aTexto(a['nombre_display']).toLowerCase().compareTo(aTexto(b['nombre_display']).toLowerCase()));
       if (mounted) {
         setState(() {
@@ -63,11 +80,11 @@ class _ElegirContactoPantallaState extends State<ElegirContactoPantalla> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (d) => AlertDialog(
-        title: const Text('¿Compartir este contacto?'),
-        content: Text('Se manda la ficha de $nombre a ${widget.destino}.'),
+        title: Text(widget.pregunta == null ? '¿Compartir este contacto?' : widget.titulo),
+        content: Text(widget.pregunta?.call(nombre) ?? 'Se manda la ficha de $nombre a ${widget.destino}.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Cancelar')),
-          FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('Compartir')),
+          FilledButton(onPressed: () => Navigator.pop(d, true), child: Text(widget.boton)),
         ],
       ),
     );
@@ -78,7 +95,7 @@ class _ElegirContactoPantallaState extends State<ElegirContactoPantalla> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: Colors.white,
-      appBar: AppBar(title: const Text('Compartir contacto'), bottom: const PreferredSize(preferredSize: Size.fromHeight(1), child: Divider())),
+      appBar: AppBar(title: Text(widget.titulo), bottom: const PreferredSize(preferredSize: Size.fromHeight(1), child: Divider())),
       body: Column(
         children: [
           Padding(

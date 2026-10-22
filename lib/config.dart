@@ -8,4 +8,4 @@ const apiBase = '$servidor/api/chat/v1';
 /// La que se le dice al servidor al vincular (sale en Usuarios › Dispositivos).
 /// La sube el `version:` del pubspec; aquí va a mano porque no se puede leer
 /// sin otro paquete.
-const versionApp = '0.3.0';
+const versionApp = '0.4.0';

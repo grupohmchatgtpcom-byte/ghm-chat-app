@@ -1,0 +1,609 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:provider/provider.dart';
+
+import '../api/api.dart';
+import '../estado/app_estado.dart';
+import '../estado/chats_estado.dart';
+import '../modelos/conversacion.dart';
+import '../modelos/detalle_chat.dart';
+import '../modelos/mensaje.dart';
+import '../modelos/util.dart';
+import '../ui/abrir_archivo.dart';
+import '../ui/avatar.dart';
+import '../ui/imagen_chat.dart';
+import '../ui/tema.dart';
+import 'elegir_contacto.dart';
+import 'herramientas_grupo.dart';
+import 'visor_foto.dart';
+
+/// «Info. del chat», como la de la web (tocar la cabecera de la conversación): en un grupo, su descripción, sus
+/// herramientas y sus miembros (agregar y retirar a quien administra grupos); en un privado, la ficha de la otra
+/// persona; y en los dos lo que se compartió —fotos, archivos y enlaces— y silenciar el chat.
+class InfoChatPantalla extends StatefulWidget {
+  const InfoChatPantalla({super.key, required this.conversacion, required this.chats, required this.alAbrirChat});
+
+  final Conversacion conversacion;
+  final ChatsEstado chats;
+
+  /// Abrir el chat privado con un miembro.
+  final void Function(Conversacion c) alAbrirChat;
+
+  @override
+  State<InfoChatPantalla> createState() => _InfoChatPantallaState();
+}
+
+class _InfoChatPantallaState extends State<InfoChatPantalla> {
+  DetalleChat? _d;
+  String? _error;
+  int _pestana = 0;
+  late bool _silenciado = widget.conversacion.silenciado;
+  late String _titulo = widget.conversacion.titulo;
+
+  @override
+  void initState() {
+    super.initState();
+    _cargar();
+  }
+
+  Future<void> _cargar() async {
+    try {
+      final d = await widget.chats.detalle(widget.conversacion.id);
+      if (mounted) {
+        setState(() {
+          _d = d;
+          _error = null;
+          if (d.titulo.isNotEmpty) _titulo = d.titulo;
+        });
+      }
+    } on ApiError catch (e) {
+      if (mounted) setState(() => _error = e.sinRed ? '${e.avisoCorto}.' : e.mensaje);
+    }
+  }
+
+  void _aviso(String t) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t)));
+
+  Future<void> _editar(DetalleChat d) async {
+    final nombre = TextEditingController(text: _titulo);
+    final descripcion = TextEditingController(text: d.descripcion);
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dlg) => AlertDialog(
+        title: const Text('Editar el grupo'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(controller: nombre, maxLength: 150, textCapitalization: TextCapitalization.sentences, decoration: const InputDecoration(labelText: 'Nombre')),
+            TextField(
+              controller: descripcion,
+              maxLength: 2000,
+              minLines: 2,
+              maxLines: 5,
+              textCapitalization: TextCapitalization.sentences,
+              decoration: const InputDecoration(labelText: 'Descripción (opcional)'),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dlg, false), child: const Text('Cancelar')),
+          FilledButton(onPressed: () => Navigator.pop(dlg, true), child: const Text('Guardar')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    if (nombre.text.trim().isEmpty) {
+      _aviso('El nombre del grupo es obligatorio.');
+      return;
+    }
+    final error = await widget.chats.editarGrupo(d.id, nombre: nombre.text, descripcion: descripcion.text);
+    if (!mounted) return;
+    if (error != null) {
+      _aviso(error);
+      return;
+    }
+    setState(() => _titulo = nombre.text.trim());
+    await _cargar();
+  }
+
+  Future<void> _herramientas(DetalleChat d) async {
+    final cambio = await Navigator.of(context).push<bool>(MaterialPageRoute(
+      builder: (_) => HerramientasGrupoPantalla(chats: widget.chats, conv: d.id, actuales: d.herramientas),
+    ));
+    if (cambio == true) await _cargar();
+  }
+
+  Future<void> _agregar(DetalleChat d) async {
+    final p = await Navigator.of(context).push<Map<String, dynamic>>(MaterialPageRoute(
+      builder: (_) => ElegirContactoPantalla(
+        chats: widget.chats,
+        destino: _titulo,
+        titulo: 'Agregar miembro',
+        pregunta: (n) => '$n podrá leer lo que se escriba en $_titulo desde ahora.',
+        boton: 'Agregar',
+        quitar: {for (final m in d.miembros) m.id},
+      ),
+    ));
+    if (p == null) return;
+    final error = await widget.chats.miembroDelGrupo(d.id, aInt(p['id']), agregar: true);
+    if (!mounted) return;
+    if (error != null) {
+      _aviso(error);
+    } else {
+      _aviso('${aTexto(p['nombre_display']).trim()} ya está en el grupo.');
+    }
+    await _cargar();
+  }
+
+  Future<void> _tocarMiembro(DetalleChat d, MiembroGrupo m) async {
+    if (m.esYo) return;
+    final gestiona = context.read<AppEstado>().arranque?.gestionarGrupos ?? false;
+    final que = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (hoja) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: Avatar(id: m.id, titulo: m.nombre, radio: 18),
+              title: Text(m.nombre, style: const TextStyle(fontWeight: FontWeight.w700)),
+              subtitle: m.cargo.isEmpty ? null : Text(m.cargo),
+            ),
+            const Divider(height: 1),
+            ListTile(leading: const Icon(Icons.chat_bubble_outline_rounded), title: const Text('Enviar mensaje'), onTap: () => Navigator.pop(hoja, 'chat')),
+            if (gestiona)
+              ListTile(
+                leading: const Icon(Icons.person_remove_outlined, color: Color(0xFFB91C1C)),
+                title: const Text('Retirar del grupo', style: TextStyle(color: Color(0xFFB91C1C))),
+                onTap: () => Navigator.pop(hoja, 'retirar'),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (!mounted || que == null) return;
+    if (que == 'chat') {
+      final (c, error) = await widget.chats.iniciarCon(m.id, m.nombre);
+      if (!mounted) return;
+      if (c == null) {
+        _aviso(error ?? 'No se pudo abrir el chat.');
+        return;
+      }
+      widget.alAbrirChat(c);
+      return;
+    }
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dlg) => AlertDialog(
+        title: Text('¿Retirar a ${m.nombre}?'),
+        content: Text('Deja de ver lo que se escriba en $_titulo desde ahora. Lo de antes lo sigue viendo.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dlg, false), child: const Text('Cancelar')),
+          FilledButton(onPressed: () => Navigator.pop(dlg, true), child: const Text('Retirar')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    final error = await widget.chats.miembroDelGrupo(d.id, m.id, agregar: false);
+    if (!mounted) return;
+    if (error != null) _aviso(error);
+    await _cargar();
+  }
+
+  Future<void> _silenciar(bool v) async {
+    setState(() => _silenciado = v);
+    final error = await widget.chats.preferencia(widget.conversacion, v ? 'silenciar' : 'des-silenciar');
+    if (!mounted) return;
+    if (error != null) {
+      setState(() => _silenciado = !v);
+      _aviso(error);
+    }
+  }
+
+  Future<void> _eliminarGrupo(DetalleChat d) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dlg) => AlertDialog(
+        title: Text('¿Eliminar $_titulo?'),
+        content: const Text('El grupo desaparece para todos sus miembros. No se puede deshacer desde la app.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dlg, false), child: const Text('Cancelar')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: const Color(0xFFDC2626)),
+            onPressed: () => Navigator.pop(dlg, true),
+            child: const Text('Eliminar'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    final error = await widget.chats.preferencia(widget.conversacion, 'eliminar');
+    if (!mounted) return;
+    if (error != null) {
+      _aviso(error);
+      return;
+    }
+    Navigator.of(context).popUntil((r) => r.isFirst);
+  }
+
+  void _copiar(String etiqueta, String valor) {
+    Clipboard.setData(ClipboardData(text: valor));
+    _aviso('$etiqueta copiado');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = widget.conversacion;
+    final d = _d;
+    return Scaffold(
+      backgroundColor: superficie,
+      appBar: AppBar(
+        title: Text(c.esGrupo ? 'Info. del grupo' : (c.esPropia ? 'Mis notas' : 'Info. del contacto')),
+        bottom: const PreferredSize(preferredSize: Size.fromHeight(1), child: Divider()),
+      ),
+      body: RefreshIndicator(
+        onRefresh: _cargar,
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(14, 14, 14, 28),
+          children: [
+            _cabecera(c, d),
+            if (d == null && _error == null) const Padding(padding: EdgeInsets.all(30), child: Center(child: CircularProgressIndicator())),
+            if (_error != null && d == null)
+              Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  children: [
+                    Text(_error!, textAlign: TextAlign.center, style: const TextStyle(color: gris)),
+                    TextButton(onPressed: _cargar, child: const Text('Reintentar')),
+                  ],
+                ),
+              ),
+            if (d != null) ...[
+              if (d.esGrupo) ..._delGrupo(d) else ..._delPrivado(d),
+              const SizedBox(height: 12),
+              _compartido(d),
+              const SizedBox(height: 12),
+              _Tarjeta(
+                child: Column(
+                  children: [
+                    if (!c.esPropia)
+                      SwitchListTile(
+                        value: _silenciado,
+                        onChanged: _silenciar,
+                        secondary: const Icon(Icons.notifications_off_outlined, color: gris),
+                        title: const Text('Silenciar notificaciones', style: TextStyle(fontWeight: FontWeight.w600, color: tinta)),
+                        subtitle: const Text('Las menciones te siguen sonando.', style: TextStyle(color: gris, fontSize: 12.5)),
+                      ),
+                    if (d.esGrupo && d.esAdmin) ...[
+                      const Divider(height: 1),
+                      ListTile(
+                        leading: const Icon(Icons.delete_outline_rounded, color: Color(0xFFB91C1C)),
+                        title: const Text('Eliminar el grupo', style: TextStyle(fontWeight: FontWeight.w600, color: Color(0xFFB91C1C))),
+                        onTap: () => _eliminarGrupo(d),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _cabecera(Conversacion c, DetalleChat? d) {
+    String sub;
+    var enLinea = false;
+    if (c.esGrupo) {
+      sub = d == null ? 'Grupo' : (d.miembros.length == 1 ? '1 miembro' : '${d.miembros.length} miembros');
+    } else if (c.esPropia) {
+      sub = 'Un chat solo para ti';
+    } else {
+      final p = d?.persona;
+      enLinea = p != null && aBool(p['en_linea']);
+      sub = [if (p != null && aTexto(p['cargo']).isNotEmpty) aTexto(p['cargo']), if (enLinea) 'En línea'].join(' · ');
+    }
+    return _Tarjeta(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 20, 16, 18),
+        child: Column(
+          children: [
+            Avatar(
+              id: c.esGrupo ? c.id : (c.otroUsuarioId > 0 ? c.otroUsuarioId : c.id),
+              titulo: _titulo,
+              radio: 42,
+              icono: c.esPropia ? Icons.bookmark : (c.esGrupo ? Icons.groups : null),
+              enLinea: enLinea,
+            ),
+            const SizedBox(height: 12),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Flexible(
+                  child: Text(_titulo, textAlign: TextAlign.center, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: tinta)),
+                ),
+                if (d != null && d.esGrupo && d.puedeHerramientas)
+                  IconButton(tooltip: 'Editar el nombre y la descripción', onPressed: () => _editar(d), icon: const Icon(Icons.edit_outlined, size: 20, color: gris)),
+              ],
+            ),
+            if (sub.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 3),
+                child: Text(sub, textAlign: TextAlign.center, style: TextStyle(fontSize: 13.5, color: enLinea ? const Color(0xFF16A34A) : gris)),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  List<Widget> _delGrupo(DetalleChat d) {
+    final gestiona = context.read<AppEstado>().arranque?.gestionarGrupos ?? false;
+    return [
+      if (d.descripcion.trim().isNotEmpty) ...[
+        const SizedBox(height: 12),
+        _Tarjeta(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const _Titulo('Descripción'),
+                const SizedBox(height: 6),
+                Text(d.descripcion, style: const TextStyle(fontSize: 14.5, color: tinta2, height: 1.4)),
+              ],
+            ),
+          ),
+        ),
+      ],
+      const SizedBox(height: 12),
+      _Tarjeta(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 14, 8, 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Expanded(child: _Titulo('Herramientas del grupo')),
+                  if (d.puedeHerramientas) TextButton(onPressed: () => _herramientas(d), child: const Text('Cambiar')),
+                ],
+              ),
+              const SizedBox(height: 4),
+              if (d.herramientas.isEmpty)
+                const Text('Ninguna.', style: TextStyle(color: gris))
+              else
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (final h in d.herramientas)
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                        decoration: BoxDecoration(color: const Color(0xFFEFF6FF), borderRadius: BorderRadius.circular(999), border: Border.all(color: const Color(0xFFBFDBFE))),
+                        child: Text(nombreDeHerramienta(h), style: const TextStyle(fontSize: 12.5, color: azulFuerte, fontWeight: FontWeight.w600)),
+                      ),
+                  ],
+                ),
+              const SizedBox(height: 6),
+              const Text('Se usan desde el chat web por ahora; en la app llegan pronto.', style: TextStyle(fontSize: 12, color: gris2)),
+            ],
+          ),
+        ),
+      ),
+      const SizedBox(height: 12),
+      _Tarjeta(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(padding: const EdgeInsets.fromLTRB(16, 14, 16, 4), child: _Titulo('${d.miembros.length} miembros')),
+            if (gestiona)
+              ListTile(
+                leading: const CircleAvatar(radius: 20, backgroundColor: Color(0xFFDBEAFE), child: Icon(Icons.person_add_alt_1_rounded, color: azulPrimario)),
+                title: const Text('Agregar miembro', style: TextStyle(fontWeight: FontWeight.w600, color: azulPrimario)),
+                onTap: () => _agregar(d),
+              ),
+            for (final m in d.miembros)
+              ListTile(
+                onTap: m.esYo ? null : () => _tocarMiembro(d, m),
+                leading: Avatar(id: m.id, titulo: m.nombre, radio: 20, enLinea: m.enLinea),
+                title: Text(m.esYo ? 'Tú' : m.nombre, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600, color: tinta)),
+                subtitle: m.cargo.isEmpty ? null : Text(m.cargo, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5, color: gris)),
+                trailing: m.esDueno
+                    ? Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                        decoration: BoxDecoration(color: const Color(0xFFF1F5F9), borderRadius: BorderRadius.circular(999)),
+                        child: const Text('Dueño', style: TextStyle(fontSize: 11.5, color: tinta2, fontWeight: FontWeight.w600)),
+                      )
+                    : null,
+              ),
+          ],
+        ),
+      ),
+    ];
+  }
+
+  List<Widget> _delPrivado(DetalleChat d) {
+    final p = d.persona;
+    if (p == null || d.esPropia) return const [];
+    final filas = <(IconData, String, String)>[
+      (Icons.badge_outlined, 'Cargo', aTexto(p['cargo'])),
+      (Icons.credit_card_outlined, 'Cédula', aTexto(p['cedula'])),
+      (Icons.mail_outline_rounded, 'Correo', aTexto(p['correo'])),
+      (Icons.phone_outlined, 'Teléfono', aTexto(p['telefono'])),
+    ].where((f) => f.$3.isNotEmpty && f.$3 != 'No registrado' && f.$3 != 'No registrada').toList();
+    if (filas.isEmpty) return const [];
+    return [
+      const SizedBox(height: 12),
+      _Tarjeta(
+        child: Column(
+          children: [
+            for (final f in filas)
+              ListTile(
+                leading: Icon(f.$1, color: gris),
+                title: Text(f.$3, style: const TextStyle(fontWeight: FontWeight.w600, color: tinta)),
+                subtitle: Text(f.$2, style: const TextStyle(fontSize: 12, color: gris)),
+                trailing: f.$2 == 'Teléfono'
+                    ? IconButton(tooltip: 'Llamar', onPressed: () => abrirEnlace(context, 'tel:${f.$3.replaceAll(RegExp(r'[^0-9+]'), '')}'), icon: const Icon(Icons.call_outlined, color: azulPrimario))
+                    : (f.$2 == 'Correo'
+                        ? IconButton(tooltip: 'Escribir un correo', onPressed: () => abrirEnlace(context, 'mailto:${f.$3}'), icon: const Icon(Icons.email_outlined, color: azulPrimario))
+                        : null),
+                onLongPress: () => _copiar(f.$2, f.$3),
+                onTap: () => _copiar(f.$2, f.$3),
+              ),
+          ],
+        ),
+      ),
+    ];
+  }
+
+  Widget _compartido(DetalleChat d) {
+    final app = context.read<AppEstado>();
+    Widget chip(int i, String texto) {
+      final elegido = _pestana == i;
+      return Padding(
+        padding: const EdgeInsets.only(right: 6),
+        child: ChoiceChip(
+          label: Text(texto),
+          selected: elegido,
+          showCheckmark: false,
+          selectedColor: const Color(0xFFDBEAFE),
+          backgroundColor: Colors.white,
+          side: BorderSide(color: elegido ? azulPrimario : borde),
+          onSelected: (_) => setState(() => _pestana = i),
+        ),
+      );
+    }
+
+    Widget cuerpo;
+    if (_pestana == 0) {
+      cuerpo = d.fotos.isEmpty
+          ? const _Vacio('Todavía no se ha mandado ninguna foto.')
+          : GridView.count(
+              crossAxisCount: 3,
+              mainAxisSpacing: 4,
+              crossAxisSpacing: 4,
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              children: [
+                for (var i = 0; i < d.fotos.length; i++)
+                  GestureDetector(
+                    onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                      builder: (_) => VisorFoto(
+                        fotos: [for (final f in d.fotos) (adjunto: f, pie: '', autor: _titulo)],
+                        inicial: i,
+                        api: app.api,
+                        archivos: app.archivos,
+                      ),
+                    )),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(8),
+                      child: ImagenChat(adjunto: d.fotos[i], api: app.api, archivos: app.archivos, ancho: 120),
+                    ),
+                  ),
+              ],
+            );
+    } else if (_pestana == 1) {
+      cuerpo = d.archivos.isEmpty
+          ? const _Vacio('Todavía no se ha mandado ningún archivo.')
+          : Column(
+              children: [
+                for (final a in d.archivos)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: Container(
+                      width: 40,
+                      height: 40,
+                      decoration: BoxDecoration(color: azulPrimario.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(10)),
+                      child: Icon(_iconoDe(a), color: azulPrimario),
+                    ),
+                    title: Text(a.nombre, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: tinta)),
+                    subtitle: Text([a.ext.toUpperCase(), a.tamanioLegible].where((s) => s.isNotEmpty).join(' · '), style: const TextStyle(fontSize: 12, color: gris)),
+                    onTap: () => abrirArchivo(context, app.archivos, a),
+                  ),
+              ],
+            );
+    } else {
+      cuerpo = d.enlaces.isEmpty
+          ? const _Vacio('Todavía no se ha compartido ningún enlace.')
+          : Column(
+              children: [
+                for (final e in d.enlaces)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.link_rounded, color: azulPrimario),
+                    title: Text(e.url, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13.5, color: azulFuerte)),
+                    onTap: () => abrirEnlace(context, e.url),
+                    onLongPress: () => _copiar('Enlace', e.url),
+                  ),
+              ],
+            );
+    }
+    return _Tarjeta(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const _Titulo('Lo compartido'),
+            const SizedBox(height: 8),
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(children: [chip(0, 'Fotos ${d.fotos.length}'), chip(1, 'Archivos ${d.archivos.length}'), chip(2, 'Enlaces ${d.enlaces.length}')]),
+            ),
+            const SizedBox(height: 10),
+            cuerpo,
+          ],
+        ),
+      ),
+    );
+  }
+
+  static IconData _iconoDe(Adjunto a) {
+    if (a.esVideo) return Icons.movie_outlined;
+    if (a.esAudio) return Icons.headphones_rounded;
+    return switch (a.ext.toLowerCase()) {
+      'pdf' => Icons.picture_as_pdf_rounded,
+      'xls' || 'xlsx' || 'csv' => Icons.table_chart_rounded,
+      _ => Icons.description_outlined,
+    };
+  }
+}
+
+class _Tarjeta extends StatelessWidget {
+  const _Tarjeta({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18), border: Border.all(color: borde)),
+      clipBehavior: Clip.antiAlias,
+      child: Material(type: MaterialType.transparency, child: child),
+    );
+  }
+}
+
+class _Titulo extends StatelessWidget {
+  const _Titulo(this.texto);
+
+  final String texto;
+
+  @override
+  Widget build(BuildContext context) =>
+      Text(texto.toUpperCase(), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800, letterSpacing: 0.6, color: gris));
+}
+
+class _Vacio extends StatelessWidget {
+  const _Vacio(this.texto);
+
+  final String texto;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 14),
+        child: Center(child: Text(texto, style: const TextStyle(color: gris2))),
+      );
+}

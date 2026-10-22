@@ -1,0 +1,75 @@
+import 'package:flutter/material.dart';
+import 'package:open_filex/open_filex.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import '../api/api.dart';
+import '../api/archivos.dart';
+import '../modelos/mensaje.dart';
+import 'tema.dart';
+
+/// Baja un adjunto (una vez, con el token) y lo abre con la app del teléfono que lo sepa leer, con una barra mientras
+/// baja. Para los archivos de «Info. del chat»; la burbuja lleva su propia barra.
+Future<void> abrirArchivo(BuildContext context, Archivos archivos, Adjunto a) async {
+  final mensajero = ScaffoldMessenger.of(context);
+  final progreso = ValueNotifier<double>(0);
+  final navegador = Navigator.of(context, rootNavigator: true);
+  var abierto = true;
+  showDialog<void>(
+    context: context,
+    barrierDismissible: false,
+    builder: (d) => AlertDialog(
+      content: ValueListenableBuilder<double>(
+        valueListenable: progreso,
+        builder: (context, p, _) => Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(a.nombre, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600, color: tinta)),
+            const SizedBox(height: 14),
+            LinearProgressIndicator(value: p > 0 && p < 1 ? p : null, color: azulPrimario, backgroundColor: borde),
+            const SizedBox(height: 8),
+            Text(p > 0 && p < 1 ? 'Bajando… ${(p * 100).round()} %' : 'Abriendo…', style: const TextStyle(fontSize: 12.5, color: gris)),
+          ],
+        ),
+      ),
+    ),
+  ).whenComplete(() => abierto = false);
+  void cerrar() {
+    if (abierto) navegador.pop();
+  }
+
+  try {
+    final f = await archivos.obtener(a, alProgreso: (p) => progreso.value = p);
+    cerrar();
+    final r = await OpenFilex.open(f.path, type: a.mime.isEmpty ? null : a.mime);
+    if (r.type == ResultType.noAppToOpen) {
+      mensajero.showSnackBar(const SnackBar(content: Text('No hay en el teléfono una app que abra este tipo de archivo.')));
+    } else if (r.type != ResultType.done) {
+      mensajero.showSnackBar(SnackBar(content: Text(r.message.isEmpty ? 'No se pudo abrir el archivo.' : r.message)));
+    }
+  } on ApiError catch (e) {
+    cerrar();
+    mensajero.showSnackBar(SnackBar(content: Text(e.sinRed ? '${e.avisoCorto}: el archivo no se pudo bajar.' : e.mensaje)));
+  } catch (_) {
+    cerrar();
+    mensajero.showSnackBar(const SnackBar(content: Text('No se pudo abrir el archivo.')));
+  } finally {
+    progreso.dispose();
+  }
+}
+
+/// Abre un enlace fuera de la app (el navegador, el marcador del teléfono, el correo). Dice si no se pudo.
+Future<void> abrirEnlace(BuildContext context, String url) async {
+  final mensajero = ScaffoldMessenger.of(context);
+  var u = url.trim();
+  if (u.startsWith('www.')) u = 'https://$u';
+  final uri = Uri.tryParse(u);
+  var ok = false;
+  if (uri != null) {
+    try {
+      ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
+    } catch (_) {
+      ok = false;
+    }
+  }
+  if (!ok) mensajero.showSnackBar(const SnackBar(content: Text('No se pudo abrir el enlace.')));
+}

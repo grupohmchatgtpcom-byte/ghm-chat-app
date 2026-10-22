@@ -5,9 +5,11 @@ import 'package:flutter/widgets.dart';
 
 import '../api/almacen_local.dart';
 import '../api/api.dart';
+import '../api/avisos_push.dart';
 import '../api/tiempo_real.dart';
 import '../modelos/carpeta.dart';
 import '../modelos/conversacion.dart';
+import '../modelos/detalle_chat.dart';
 import '../modelos/util.dart';
 import 'cola_envio.dart';
 import 'conversacion_estado.dart';
@@ -184,6 +186,77 @@ class ChatsEstado extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
+  // ── Grupos (fase 4) ────────────────────────────────────────────────────
+
+  /// La información de un chat (`ajax/conv_detalle`): miembros, herramientas, la ficha del otro y lo compartido.
+  Future<DetalleChat> detalle(int conv) async {
+    final r = await api.get('/ajax/conv_detalle', query: {'conv': '$conv'});
+    return DetalleChat.fromJson(r);
+  }
+
+  /// «Nuevo grupo», como la web (`ajax/grupos`, `accion=crear`): quien lo crea queda de dueño y entra solo. Devuelve
+  /// el chat nuevo o el motivo.
+  Future<(Conversacion?, String?)> crearGrupo({
+    required String nombre,
+    String descripcion = '',
+    required List<int> miembros,
+    List<String> herramientas = const [],
+  }) async {
+    try {
+      final r = await api.post('/ajax/grupos', {
+        'accion': 'crear',
+        'nombre': nombre.trim(),
+        'descripcion': descripcion.trim(),
+        for (var i = 0; i < miembros.length; i++) 'miembros[$i]': '${miembros[i]}',
+        for (var i = 0; i < herramientas.length; i++) 'extensiones[$i]': herramientas[i],
+      });
+      final id = aInt(r['conversacion_id']);
+      if (id <= 0) return (null, 'No se pudo crear el grupo.');
+      await cargar();
+      final c = conversaciones.where((x) => x.id == id).firstOrNull ??
+          Conversacion.fromJson({'id': id, 'tipo': 'grupo', 'titulo': nombre.trim()});
+      return (c, null);
+    } on ApiError catch (e) {
+      return (null, e.mensaje);
+    }
+  }
+
+  /// Cambiar el nombre y la descripción (el dueño, quien administra grupos o el Admin; lo comprueba el servidor).
+  Future<String?> editarGrupo(int conv, {required String nombre, String descripcion = ''}) async {
+    try {
+      await api.post('/ajax/grupos', {'accion': 'editar', 'conversacion_id': '$conv', 'nombre': nombre.trim(), 'descripcion': descripcion.trim()});
+      await cargar();
+      return null;
+    } on ApiError catch (e) {
+      return e.mensaje;
+    }
+  }
+
+  /// Las herramientas del grupo: reemplaza la lista entera y el grupo recibe el aviso de lo que quedó.
+  Future<String?> herramientasDelGrupo(int conv, List<String> claves) async {
+    try {
+      await api.post('/ajax/grupos', {
+        'accion': 'herramientas',
+        'conversacion_id': '$conv',
+        for (var i = 0; i < claves.length; i++) 'extensiones[$i]': claves[i],
+      });
+      return null;
+    } on ApiError catch (e) {
+      return e.mensaje;
+    }
+  }
+
+  /// Agregar o retirar a alguien de un grupo (`chat.manage_group`). Retirar cierra su período: deja de ver lo que se
+  /// escriba desde entonces, como en la web.
+  Future<String?> miembroDelGrupo(int conv, int usuarioId, {required bool agregar}) async {
+    try {
+      await api.post('/ajax/miembros', {'conversacion_id': '$conv', 'usuario_id': '$usuarioId', 'accion': agregar ? 'agregar' : 'retirar'});
+      return null;
+    } on ApiError catch (e) {
+      return e.mensaje;
+    }
+  }
+
   /// Las personas con las que se puede abrir un chat (sin mí).
   Future<List<Map<String, dynamic>>> contactos(String busqueda) async {
     final r = await api.get('/ajax/buscar_contactos', query: {'q': busqueda.trim(), 'con_yo': '0'});
@@ -258,6 +331,8 @@ class ChatsEstado extends ChangeNotifier with WidgetsBindingObserver {
   void abrir(ConversacionEstado c) {
     abierta = c;
     _programar();
+    // Su aviso de la bandeja ya no hace falta.
+    AvisosPush.instancia.quitarAvisoDe(c.id);
   }
 
   void cerrar(ConversacionEstado c) {

@@ -1,6 +1,20 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
 import 'tema.dart';
+
+/// Un enlace dentro de un texto: con «http(s)://» o empezando por «www.». La puntuación pegada al final (el punto de
+/// la frase, el paréntesis que lo encierra) no es parte del enlace.
+final _enlace = RegExp(r'(?:https?://|www\.)[^\s<>"]+', caseSensitive: false);
+
+String _sinPuntuacionFinal(String url) {
+  var u = url;
+  while (u.isNotEmpty && '.,;:!?»"\''.contains(u[u.length - 1])) {
+    u = u.substring(0, u.length - 1);
+  }
+  if (u.endsWith(')') && !u.contains('(')) u = u.substring(0, u.length - 1);
+  return u;
+}
 
 /// El mini-markdown del chat web: **negrita** y `código`. Lo demás va tal cual. Las fichas del servidor también vienen
 /// escritas así.
@@ -8,17 +22,50 @@ import 'tema.dart';
 /// En un grupo, además, las menciones (15 oct 2026, `mencResaltar` de la web): «@» + el nombre de un miembro
 /// ([menciones]) o @todos sale en azul, y la mía ([yo]) y @todos, más fuertes. Quién queda mencionado lo decide el
 /// servidor leyendo el texto (`App\Chat\Menciones`): aquí solo se enseña.
-TextSpan textoConFormato(String texto, TextStyle base, {List<String> menciones = const [], String yo = ''}) {
+///
+/// Con [alTocarEnlace], los enlaces salen subrayados y se abren al tocarlos; quien lo pinta guarda los
+/// [reconocedores] que se crean y los libera (`dispose`) al repintar.
+TextSpan textoConFormato(
+  String texto,
+  TextStyle base, {
+  List<String> menciones = const [],
+  String yo = '',
+  void Function(String url)? alTocarEnlace,
+  List<GestureRecognizer>? reconocedores,
+}) {
   final partes = <InlineSpan>[];
   final patron = RegExp(r'\*\*(.+?)\*\*|`([^`]+)`', dotAll: true);
   final buscador = menciones.isEmpty ? null : _BuscadorDeMenciones.de(menciones, yo);
   var desde = 0;
-  void suelto(String t) {
+  void sinEnlaces(String t) {
     if (buscador == null || !t.contains('@')) {
       partes.add(TextSpan(text: t));
     } else {
       partes.addAll(buscador.partir(t));
     }
+  }
+
+  void suelto(String t) {
+    final tocar = alTocarEnlace;
+    if (tocar == null || !(t.contains('http') || t.contains('www.') || t.contains('HTTP') || t.contains('WWW.'))) {
+      sinEnlaces(t);
+      return;
+    }
+    var ult = 0;
+    for (final m in _enlace.allMatches(t)) {
+      final url = _sinPuntuacionFinal(m.group(0)!);
+      if (url.length < 5) continue;
+      if (m.start > ult) sinEnlaces(t.substring(ult, m.start));
+      final r = TapGestureRecognizer()..onTap = () => tocar(url);
+      reconocedores?.add(r);
+      partes.add(TextSpan(
+        text: url,
+        style: const TextStyle(color: azulFuerte, decoration: TextDecoration.underline, decorationColor: azulFuerte),
+        recognizer: r,
+      ));
+      ult = m.start + url.length;
+    }
+    if (ult < t.length) sinEnlaces(t.substring(ult));
   }
 
   for (final m in patron.allMatches(texto)) {

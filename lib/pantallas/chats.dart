@@ -11,6 +11,7 @@ import '../ui/hojas_chats.dart';
 import '../ui/tema.dart';
 import '../ui/texto_con_formato.dart';
 import 'conversacion.dart';
+import 'nuevo_grupo.dart';
 import 'nuevo_mensaje.dart';
 
 enum _Filtro { todas, noLeidas, grupos, privados, favoritos }
@@ -90,6 +91,15 @@ class _ChatsPantallaState extends State<ChatsPantalla> {
                 _nuevoMensaje();
               },
             ),
+            if (context.read<AppEstado>().arranque?.crearGrupo ?? false)
+              ListTile(
+                leading: const Text('👥', style: TextStyle(fontSize: 20)),
+                title: const Text('Nuevo grupo'),
+                onTap: () {
+                  Navigator.pop(hoja);
+                  Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => NuevoGrupoPantalla(chats: chats, alCrear: _abrir)));
+                },
+              ),
             ListTile(
               leading: const Text('📁', style: TextStyle(fontSize: 20)),
               title: const Text('Nueva carpeta'),

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../api/avisos_push.dart';
 import '../estado/app_estado.dart';
 import '../estado/chats_estado.dart';
 import '../modelos/conversacion.dart';
@@ -31,6 +32,37 @@ class InicioPantalla extends StatefulWidget {
 
 class _InicioPantallaState extends State<InicioPantalla> {
   int _actual = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    AvisosPush.instancia.conversacionPedida.addListener(_abrirPedida);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _abrirPedida());
+  }
+
+  @override
+  void dispose() {
+    AvisosPush.instancia.conversacionPedida.removeListener(_abrirPedida);
+    super.dispose();
+  }
+
+  /// Se tocó el aviso de un chat: se abre ese (si la lista todavía no lo tiene, se pide de nuevo).
+  Future<void> _abrirPedida() async {
+    final id = AvisosPush.instancia.conversacionPedida.value;
+    if (id == null || !mounted) return;
+    AvisosPush.instancia.conversacionPedida.value = null;
+    final chats = context.read<ChatsEstado>();
+    var c = chats.conversaciones.where((x) => x.id == id).firstOrNull;
+    if (c == null) {
+      await chats.cargar();
+      if (!mounted) return;
+      c = chats.conversaciones.where((x) => x.id == id).firstOrNull;
+    }
+    if (c == null) return;
+    Navigator.of(context).popUntil((r) => r.isFirst);
+    setState(() => _actual = 0);
+    _abrir(c);
+  }
 
   static const _pestanas = [
     _Pestana(Icons.chat_bubble_outline_rounded, Icons.chat_bubble_rounded, 'Chats'),

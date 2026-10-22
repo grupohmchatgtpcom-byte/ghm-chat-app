@@ -15,6 +15,8 @@ class Arranque {
     required this.crearGrupo,
     required this.crearPrivado,
     this.enviarArchivos = true,
+    this.gestionarGrupos = false,
+    this.gestionaAsistencia = false,
     required this.herramientasPropias,
     required this.tiempoReal,
     required this.horaServidor,
@@ -37,6 +39,8 @@ class Arranque {
       crearPrivado: aBool(permisos['crear_privado']),
       // Un servidor de antes del 22 oct no lo manda: se ofrece y, si el rol no puede, el servidor lo dice.
       enviarArchivos: permisos.containsKey('enviar_archivos') ? aBool(permisos['enviar_archivos']) : true,
+      gestionarGrupos: aBool(permisos['gestionar_grupos']),
+      gestionaAsistencia: aBool(permisos['gestiona_asistencia']),
       herramientasPropias: (j['herramientas_propias'] is List)
           ? (j['herramientas_propias'] as List).map(aTexto).where((s) => s.isNotEmpty).toList()
           : const <String>[],
@@ -62,6 +66,12 @@ class Arranque {
 
   /// Fotos, videos, documentos y notas de voz (`chat.send_media`, `user_puede('chat', 'enviar_archivos')`).
   final bool enviarArchivos;
+
+  /// Agregar y retirar miembros de cualquier grupo (`chat.manage_group`).
+  final bool gestionarGrupos;
+
+  /// «Revisar en Asistencias» en la ficha del aviso de retraso o ausencia (`PermisosDeGestion::puedeEntrar`).
+  final bool gestionaAsistencia;
   final List<String> herramientasPropias;
 
   /// Canal y eventos de Ably; null si el servidor no tiene tiempo real.

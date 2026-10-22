@@ -73,7 +73,23 @@ jobs:
             echo "::warning::APK firmado con la clave de DEPURACIÓN: sirve para probar, no para repartir."
           fi
 
-      - run: flutter build apk --release
+      # Los avisos con la app cerrada (FCM) se encienden con los datos del proyecto de Firebase, que también van en
+      # los secretos (FCM_API_KEY, FCM_APP_ID, FCM_SENDER_ID, FCM_PROJECT_ID). Sin ellos el APK sale sin avisos.
+      - name: Compilar el APK
+        env:
+          FCM_API_KEY: ${{ secrets.FCM_API_KEY }}
+          FCM_APP_ID: ${{ secrets.FCM_APP_ID }}
+          FCM_SENDER_ID: ${{ secrets.FCM_SENDER_ID }}
+          FCM_PROJECT_ID: ${{ secrets.FCM_PROJECT_ID }}
+        run: |
+          if [ -z "$FCM_PROJECT_ID" ]; then
+            echo "::warning::Sin el proyecto de Firebase: el APK sale sin avisos con la app cerrada."
+          fi
+          flutter build apk --release \
+            --dart-define=FCM_API_KEY="$FCM_API_KEY" \
+            --dart-define=FCM_APP_ID="$FCM_APP_ID" \
+            --dart-define=FCM_SENDER_ID="$FCM_SENDER_ID" \
+            --dart-define=FCM_PROJECT_ID="$FCM_PROJECT_ID"
 
       - uses: actions/upload-artifact@v4
         with:

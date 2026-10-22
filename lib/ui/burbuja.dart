@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:open_filex/open_filex.dart';
 
@@ -11,6 +12,7 @@ import '../modelos/util.dart';
 import '../pantallas/video.dart';
 import '../pantallas/visor_foto.dart';
 import 'avatar.dart';
+import 'abrir_archivo.dart';
 import 'emoji_grande.dart';
 import 'emojis.dart';
 import 'fechas.dart';
@@ -314,7 +316,51 @@ class _Contenido extends StatelessWidget {
       case 'accion':
         return _Ficha(mensaje: m);
     }
-    return Text.rich(textoConFormato(m.contenido, base, menciones: menciones, yo: yo));
+    return _TextoMensaje(texto: m.contenido, base: base, menciones: menciones, yo: yo);
+  }
+}
+
+/// El texto de un mensaje, con sus enlaces tocables (se abren en el navegador, como en la web). Es un widget con
+/// estado para liberar los reconocedores de toque de cada enlace al repintarlo.
+class _TextoMensaje extends StatefulWidget {
+  const _TextoMensaje({required this.texto, required this.base, required this.menciones, required this.yo});
+
+  final String texto;
+  final TextStyle base;
+  final List<String> menciones;
+  final String yo;
+
+  @override
+  State<_TextoMensaje> createState() => _TextoMensajeState();
+}
+
+class _TextoMensajeState extends State<_TextoMensaje> {
+  final List<GestureRecognizer> _reconocedores = [];
+
+  void _soltar() {
+    for (final r in _reconocedores) {
+      r.dispose();
+    }
+    _reconocedores.clear();
+  }
+
+  @override
+  void dispose() {
+    _soltar();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    _soltar();
+    return Text.rich(textoConFormato(
+      widget.texto,
+      widget.base,
+      menciones: widget.menciones,
+      yo: widget.yo,
+      alTocarEnlace: (url) => abrirEnlace(context, url),
+      reconocedores: _reconocedores,
+    ));
   }
 }
 

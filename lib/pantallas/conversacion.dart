@@ -28,6 +28,7 @@ import '../ui/tema.dart';
 import '../ui/texto_con_formato.dart';
 import 'elegir_contacto.dart';
 import 'enviar_media.dart';
+import 'info_chat.dart';
 import 'visor_foto.dart';
 
 /// Una conversación, con el aspecto de la PWA (22 oct 2026): la cabecera blanca con el avatar, el nombre y «cargo ·
@@ -265,6 +266,21 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
         ),
       ),
     );
+  }
+
+  /// «Info. del chat» (tocar la cabecera). Escribirle a un miembro deja este chat y abre el suyo.
+  void _abrirInfo() {
+    final nav = Navigator.of(context);
+    nav.push(MaterialPageRoute<void>(
+      builder: (_) => InfoChatPantalla(
+        conversacion: widget.conversacion,
+        chats: widget.chats,
+        alAbrirChat: (c) {
+          nav.popUntil((r) => r.isFirst);
+          nav.push(MaterialPageRoute<void>(builder: (_) => ConversacionPantalla(conversacion: c, chats: widget.chats)));
+        },
+      ),
+    ));
   }
 
   // ── Ir a un mensaje (buscador, menciones, fijados) ─────────────────────
@@ -621,23 +637,27 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
         icon: const Icon(Icons.arrow_back_rounded, color: gris),
         onPressed: () => Navigator.of(context).maybePop(),
       ),
-      title: Row(
-        children: [
-          Avatar(id: c.id, titulo: c.titulo, radio: 20, icono: c.esPropia ? Icons.bookmark : (c.esGrupo ? Icons.groups : null)),
-          const SizedBox(width: 11),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(c.titulo, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: tinta)),
-                ListenableBuilder(
-                  listenable: widget.chats,
-                  builder: (context, _) => _Subtitulo(conversacion: c, chats: widget.chats),
-                ),
-              ],
+      title: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: _abrirInfo,
+        child: Row(
+          children: [
+            Avatar(id: c.id, titulo: c.titulo, radio: 20, icono: c.esPropia ? Icons.bookmark : (c.esGrupo ? Icons.groups : null)),
+            const SizedBox(width: 11),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(c.titulo, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: tinta)),
+                  ListenableBuilder(
+                    listenable: widget.chats,
+                    builder: (context, _) => _Subtitulo(conversacion: c, chats: widget.chats),
+                  ),
+                ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
       actions: [
         IconButton(tooltip: 'Buscar en el chat', icon: const Icon(Icons.search_rounded, color: gris), onPressed: _abrirBuscador),
@@ -647,8 +667,10 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
             onSelected: (v) {
               if (v == 'fijados') _verFijados();
               if (v == 'buscar') _abrirBuscador();
+              if (v == 'info') _abrirInfo();
             },
             itemBuilder: (_) => [
+              PopupMenuItem(value: 'info', child: Text(c.esGrupo ? 'ℹ️  Info. del grupo' : 'ℹ️  Info. del contacto')),
               const PopupMenuItem(value: 'buscar', child: Text('🔍  Buscar en el chat')),
               PopupMenuItem(value: 'fijados', enabled: e.fijados.isNotEmpty, child: Text('📌  Mensajes fijados (${e.fijados.length})')),
             ],

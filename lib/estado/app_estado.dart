@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import '../api/almacen_local.dart';
 import '../api/api.dart';
 import '../api/archivos.dart';
+import '../api/avisos_push.dart';
 import '../api/sesion.dart';
 import '../config.dart';
 import '../modelos/arranque.dart';
@@ -69,6 +70,7 @@ class AppEstado extends ChangeNotifier {
       arranque = guardado;
       fase = Fase.lista;
       notifyListeners();
+      AvisosPush.instancia.iniciar(api);
       await _cargarArranque(enSegundoPlano: true);
       return;
     }
@@ -96,6 +98,7 @@ class AppEstado extends ChangeNotifier {
     try {
       final j = await api.get('/arranque');
       arranque = Arranque.fromJson(j);
+      if (fase != Fase.lista) AvisosPush.instancia.iniciar(api);
       fase = Fase.lista;
       await local?.guardar('arranque', jsonEncode(j));
     } on ApiError catch (e) {
@@ -147,6 +150,7 @@ class AppEstado extends ChangeNotifier {
   }
 
   Future<void> _salir(String? aviso) async {
+    await AvisosPush.instancia.salir();
     await _almacen.borrar();
     // Un teléfono que cambia de manos no enseña los chats del anterior.
     await local?.borrarTodo();
