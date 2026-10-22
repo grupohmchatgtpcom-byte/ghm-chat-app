@@ -143,20 +143,23 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Confirma quién eres'), findsOneWidget, reason: 'una cuenta que no casa con la ficha confirma por quién avisa');
-      await tester.tap(find.text('Sí, soy Lionel Urrieta'));
-      await tester.pump();
+      // Cada control se trae a la vista antes de tocarlo: el botón de abajo tapa lo que queda debajo de la lista.
+      Future<void> tocar(String texto) async {
+        await tester.ensureVisible(find.text(texto));
+        await tester.pump();
+        await tester.tap(find.text(texto));
+        await tester.pump();
+      }
+
+      await tocar('Sí, soy Lionel Urrieta');
       expect(find.text('Elige por qué'), findsOneWidget);
-      await tester.tap(find.text('Transporte'));
-      await tester.pump();
+      await tocar('Transporte');
       expect(find.text('Escribe qué pasó'), findsOneWidget);
-      await tester.tap(find.text('No pasó el autobús'));
-      await tester.pump();
+      await tocar('No pasó el autobús');
       expect(find.text('Enviar aviso a RRHH'), findsOneWidget);
       expect(find.text('Lionel Urrieta · llega tarde · caso transporte'), findsOneWidget);
       // «Después de las 9:00» sale siempre (las medias horas dependen de la hora del teléfono).
-      await tester.scrollUntilVisible(find.text('Después de las 9:00'), 200);
-      await tester.tap(find.text('Después de las 9:00'));
-      await tester.pump();
+      await tocar('Después de las 9:00');
       expect(find.text('Lionel Urrieta · llega tarde (después de las 9:00) · caso transporte'), findsOneWidget);
       expect(find.textContaining('tu entrada queda para que RRHH la apruebe'), findsOneWidget);
     });
