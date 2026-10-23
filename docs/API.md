@@ -103,3 +103,34 @@ manda la cabecera `Authorization`, igual que las demás peticiones.
 
 300 por minuto por teléfono. El sondeo del chat pide cada 3,5 s, y al abrir se
 precargan 8 chats.
+
+## Lo que se montó con el token en las fases 4 a 8 (22 oct 2026)
+
+Fuera de `ajax/*`, las rutas de `routes/chat_app.php` son los **mismos
+métodos** que usa la web, con el token. Lo que escribe fuera de `chat/*` lleva
+además `BloqueoPorCierrePendiente` (423), como en el navegador.
+
+| Para qué | Rutas |
+|---|---|
+| Versión y descarga del APK (fase 8) | `GET version`, `GET descargar` |
+| Avisos con la app cerrada (fase 4) | `POST avisos/registrar` |
+| Mi panel, el aviso propio, Metas y el Proceso (fase 7) | `GET mi-panel/datos`, `GET/POST mi-panel/mi-aviso` (+ `anular`, `deshacer`), `GET mi-panel/metas/inicio` y `/datos`, `GET mi-panel/proceso/inicio`, `/datos` y `/{id}`, `POST mi-panel/proceso/{id}/apartar` y `/entregar` |
+| Asistencias de RRHH y el ranking (fase 7) | `GET mi-panel/asistencias/datos`, `/resumen`, `/ranking/datos`, `/ranking/persona/{id}`; `POST …/avisos`, `…/avisos/{id}/resolver`, `…/faltas`, `…/entradas`, `…/marcas`, `…/sin-salida`, `…/quitar-justificacion`, `…/deshacer` |
+| Las fotos de asistencia | `GET rrhh/uploads/{ruta}` (`urlFotoRrhh` reescribe las de `/uploads/...`) |
+| Los pasos del pedido (fase 5) | `POST sales-order/{id}/authorize`, `/deny`, `/advance-status`, `/apartar`, `/verificar` (piden `X-Requested-With`) |
+| Los comentarios de las fichas (fase 5) | `POST avisos/mios/{tipo}`, `GET avisos/hilos/{tipo}/{id}`, `POST avisos/hilo/{id}/comentar`, `GET avisos/hilo/{id}/anteriores`, `POST avisos/comentario/{id}/reaccionar` |
+| «Pasar a pedido» una cotización | `POST rutas/cotizacion/{id}/a-pedido` |
+| Observación y catálogo (fase 6) | `GET observaciones/escribir`, `POST observaciones/crear`; `GET catalogo/inicio`, `GET catalogo/productos` |
+
+Las herramientas de gastos (`ajax/form_data`, `ajax/ejecutar_integracion`),
+el cobro (`ajax/cobro`) y publicar del catálogo (`ajax/catalogo_publicar`)
+van por `ajax/*`. Lo que no perdonan está en el código de cada pantalla
+(`lib/pantallas/tramite_nuevo.dart`, `cobro_estado.dart`,
+`catalogo_chat.dart`): `payload` con corchetes y nunca como JSON, los montos
+sin separador de miles, `variation_ids` separados por comas.
+
+**Errores de Asistencias**: `{ok:false, codigo, mensaje, sugerencia, persona}`
+con 422/409/403/404. `ApiError.cuerpo` trae la respuesta entera: la hoja de
+una hora enseña el botón de la `sugerencia` («Usar 5:30 pm») y un `conflicto`
+repinta la tarjeta como recibo neutro. Las escrituras de Asistencias van en
+JSON (`Api.postJson`): `fechas` y `versiones` son listas y mapas.

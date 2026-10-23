@@ -9,6 +9,7 @@ import 'package:scrollable_positioned_list/scrollable_positioned_list.dart';
 
 import '../api/almacen_local.dart';
 import '../api/api.dart';
+import '../config.dart';
 import '../estado/app_estado.dart';
 import '../estado/chats_estado.dart';
 import '../estado/comentarios_estado.dart';
@@ -19,6 +20,7 @@ import '../modelos/conversacion.dart';
 import '../modelos/fichas.dart';
 import '../modelos/mensaje.dart';
 import '../modelos/util.dart';
+import '../ui/abrir_archivo.dart';
 import '../ui/adjuntar.dart';
 import '../ui/avatar.dart';
 import '../ui/burbuja.dart';
@@ -572,8 +574,42 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
         if (publicado != null) _alGuardarHerramienta(publicado);
       default:
         final h = lista.where((x) => aTexto(x['clave']) == elegida).firstOrNull;
-        _aviso('«${aTexto(h?['titulo'])}» se usa por ahora desde el chat web; llega a la app en las próximas versiones.');
+        await _herramientaEnLaWeb(aTexto(h?['titulo']));
     }
+  }
+
+  /// Las que aún no son nativas (el POS, la planificación, las rutas, el cierre de cajas, la asistencia con la
+  /// cara): se ofrece este mismo chat en la web (`/chat?conv=`), donde están en el ⊞. La web pide su sesión.
+  Future<void> _herramientaEnLaWeb(String titulo) async {
+    final abrir = await showModalBottomSheet<bool>(
+      context: context,
+      showDragHandle: true,
+      backgroundColor: Colors.white,
+      builder: (h) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text('«$titulo» se usa por ahora desde el chat web', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: tinta)),
+              const SizedBox(height: 8),
+              const Text('Llega a la app en las próximas versiones. Mientras tanto, abre este mismo chat en el navegador y búscala en el ⊞.',
+                  style: TextStyle(fontSize: 14, color: gris, height: 1.4)),
+              const SizedBox(height: 16),
+              FilledButton.icon(
+                onPressed: () => Navigator.of(h).pop(true),
+                style: FilledButton.styleFrom(minimumSize: const Size(0, 50), backgroundColor: azulGhm),
+                icon: const Icon(Icons.open_in_browser_rounded),
+                label: const Text('Abrir el chat web'),
+              ),
+              TextButton(onPressed: () => Navigator.of(h).pop(false), child: const Text('Ahora no')),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (abrir == true && mounted) await abrirEnlace(context, '$servidor/chat?conv=${widget.conversacion.id}');
   }
 
   /// Una herramienta guardó algo y dejó su ficha en el chat: se dice y se trae ya.
