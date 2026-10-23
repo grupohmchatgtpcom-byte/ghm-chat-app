@@ -15,6 +15,7 @@ import 'avatar.dart';
 import 'abrir_archivo.dart';
 import 'emoji_grande.dart';
 import 'emojis.dart';
+import 'ficha_tarjetas.dart';
 import 'fechas.dart';
 import 'imagen_chat.dart';
 import 'tema.dart';
@@ -46,10 +47,15 @@ class Burbuja extends StatelessWidget {
     this.alVerReacciones,
     this.alTocarEmoji,
     this.alVerFoto,
+    this.fichas,
   });
 
   final Mensaje mensaje;
   final Api api;
+
+  /// De dónde son las fichas de esta conversación (fase 5): con él, cada ficha sale con su tarjeta y sus botones;
+  /// sin él (las pruebas viejas), con su cabecera y un resumen.
+  final ContextoFicha? fichas;
 
   /// Ya no decide si sale el nombre: la web lo pone en todo mensaje ajeno.
   final bool esGrupo;
@@ -184,6 +190,7 @@ class Burbuja extends StatelessWidget {
               menciones: menciones,
               yo: yo,
               alVerFoto: alVerFoto,
+              fichas: fichas,
             ),
             Padding(padding: EdgeInsets.fromLTRB(esFoto ? 6 : 0, 0, esFoto ? 6 : 0, esFoto ? 3 : 0), child: _Pie(mensaje: m)),
           ],
@@ -283,6 +290,7 @@ class _Contenido extends StatelessWidget {
     required this.menciones,
     required this.yo,
     required this.alVerFoto,
+    required this.fichas,
   });
 
   final Mensaje mensaje;
@@ -292,6 +300,28 @@ class _Contenido extends StatelessWidget {
   final List<String> menciones;
   final String yo;
   final void Function(Mensaje)? alVerFoto;
+  final ContextoFicha? fichas;
+
+  /// La tarjeta de la ficha, con lo de este mensaje: su número, su fecha y su texto.
+  Widget _ficha(Mensaje m) {
+    final f = m.accion;
+    final b = fichas;
+    if (f == null || b == null) return _Ficha(mensaje: m);
+    return TarjetaFicha(
+      ficha: f,
+      contexto: ContextoFicha(
+        api: b.api,
+        mensajeId: m.id,
+        conv: b.conv,
+        fecha: m.fecha,
+        contenido: m.contenido,
+        comentarios: b.comentarios,
+        alCambiar: b.alCambiar,
+        miId: b.miId,
+        chats: b.chats,
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -314,7 +344,7 @@ class _Contenido extends StatelessWidget {
       case 'contacto':
         return _Contacto(contenido: m.contenido);
       case 'accion':
-        return _Ficha(mensaje: m);
+        return _ficha(m);
     }
     return _TextoMensaje(texto: m.contenido, base: base, menciones: menciones, yo: yo);
   }

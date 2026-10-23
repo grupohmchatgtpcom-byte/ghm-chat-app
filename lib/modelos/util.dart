@@ -19,6 +19,15 @@ bool aBool(dynamic v) {
 
 String aTexto(dynamic v) => v == null ? '' : '$v';
 
+/// Un monto: el PHP lo manda como número o como texto (`"150.00"`, las columnas DECIMAL). Null si no hay nada.
+double? aNumONulo(dynamic v) {
+  if (v is num) return v.toDouble();
+  final s = aTexto(v).trim();
+  return s.isEmpty ? null : double.tryParse(s);
+}
+
+double aNum(dynamic v) => aNumONulo(v) ?? 0;
+
 /// Las fechas del chat llegan en la hora del negocio y sin zona
 /// (`2026-10-17 07:38:13`). Los teléfonos están en el mismo huso, así que se
 /// leen como hora local.

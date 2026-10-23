@@ -1,0 +1,827 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:image_picker/image_picker.dart';
+
+import '../api/api.dart';
+import '../modelos/fichas.dart';
+import '../modelos/util.dart';
+import '../ui/ficha_comun.dart';
+import '../ui/firma.dart';
+import '../ui/tema.dart';
+import 'ficha_pedido.dart';
+import 'visor_imagenes.dart';
+
+/// Los pasos del pedido que se hacen con su pantalla. «Facturar» abre el POS y «Facturado sin factura» es un clic: no
+/// están aquí.
+enum PasoPedido { autorizar, apartar, verificar, ruta, entregar }
+
+/// Un paso del pedido, como la hoja de «Proceso de facturación» de la web (`chat/proceso.blade.php`): los datos salen de
+/// `mi-panel/proceso/{id}` (los únicos que traen el número de cada línea, los choferes y la carta de mora) y cada botón
+/// llama al MISMO método del servidor que la web. El predespacho y la entrega van con su foto, obligatoria, por la
+/// puerta de `mi-panel/proceso/{id}/apartar|entregar`.
+class PasoPedidoPantalla extends StatefulWidget {
+  const PasoPedidoPantalla({super.key, required this.api, required this.paso, required this.pedidoId, required this.folio, this.pedido = const {}});
+
+  final Api api;
+  final PasoPedido paso;
+  final int pedidoId;
+  final String folio;
+
+  /// La ficha del chat, si se abrió desde ella: dirección y chofer de la entrega.
+  final Map<String, dynamic> pedido;
+
+  @override
+  State<PasoPedidoPantalla> createState() => _PasoPedidoPantallaState();
+}
+
+class _PasoPedidoPantallaState extends State<PasoPedidoPantalla> {
+  Map<String, dynamic>? _d;
+  String? _error;
+  bool _ocupado = false;
+  double _progreso = 0;
+
+  /// Lo marcado en cada línea: apartado o correcto. Y la nota de lo que no cuadra.
+  final _marcas = <int, bool>{};
+  final _notasLinea = <int, TextEditingController>{};
+  final _notas = TextEditingController();
+  final _motivoDenegar = TextEditingController();
+  final _motivoCarta = TextEditingController();
+  final _direccion = TextEditingController();
+  final _firma = FirmaControl();
+  final _fotos = <File>[];
+  final _picker = ImagePicker();
+  bool _denegando = false;
+  int? _chofer;
+
+  static const _maxFotos = 4;
+
+  @override
+  void initState() {
+    super.initState();
+    _motivoCarta.addListener(() => setState(() {}));
+    _cargar();
+  }
+
+  @override
+  void dispose() {
+    for (final c in _notasLinea.values) {
+      c.dispose();
+    }
+    _notas.dispose();
+    _motivoDenegar.dispose();
+    _motivoCarta.dispose();
+    _direccion.dispose();
+    _firma.dispose();
+    super.dispose();
+  }
+
+  Future<void> _cargar() async {
+    setState(() => _error = null);
+    try {
+      final r = exigirExito(await widget.api.get('/mi-panel/proceso/${widget.pedidoId}'));
+      if (!mounted) return;
+      for (final l in aListaDeMapas(r['lineas'])) {
+        final id = aInt(l['id']);
+        _marcas[id] = widget.paso == PasoPedido.apartar ? aBool(l['apartado']) : aBool(l['ok']);
+        _notasLinea[id] ??= TextEditingController(text: txt(l, 'nota'));
+      }
+      if (widget.paso == PasoPedido.ruta) _direccion.text = txt(r, 'direccion').isNotEmpty ? txt(r, 'direccion') : txt(widget.pedido, 'direccion');
+      setState(() => _d = r);
+    } on ApiError catch (e) {
+      if (mounted) setState(() => _error = e.sinRed ? '${e.avisoCorto}. Inténtalo de nuevo.' : e.mensaje);
+    }
+  }
+
+  List<Map<String, dynamic>> get _lineas => aListaDeMapas(_d?['lineas']);
+
+  String get _titulo => switch (widget.paso) {
+        PasoPedido.autorizar => 'Aprobar',
+        PasoPedido.apartar => 'Predespacho',
+        PasoPedido.verificar => 'Verificación',
+        PasoPedido.ruta => 'Asignar chofer',
+        PasoPedido.entregar => 'Entrega',
+      };
+
+  /// El paso hecho: el aviso del servidor y de vuelta a la ficha, que se pone al día.
+  Future<void> _hacer(Future<Map<String, dynamic>> Function() pedir, {bool cerrar = true}) async {
+    if (_ocupado) return;
+    setState(() {
+      _ocupado = true;
+      _progreso = 0;
+    });
+    try {
+      final r = exigirExito(await pedir());
+      if (!mounted) return;
+      avisoCorto(context, aTexto(r['msg']).isEmpty ? 'Listo.' : aTexto(r['msg']));
+      if (cerrar) {
+        Navigator.of(context).pop(true);
+        return;
+      }
+    } on ApiError catch (e) {
+      if (mounted) avisoCorto(context, e.sinRed ? '${e.avisoCorto}: no se guardó. Inténtalo de nuevo.' : e.mensaje, mal: true);
+    }
+    if (mounted) setState(() => _ocupado = false);
+  }
+
+  String _lineasJson() {
+    final m = <String, dynamic>{};
+    for (final l in _lineas) {
+      final id = aInt(l['id']);
+      final on = _marcas[id] ?? false;
+      m['$id'] = widget.paso == PasoPedido.apartar ? {'apartado': on ? 1 : 0} : {'ok': on ? 1 : 0, 'nota': on ? '' : (_notasLinea[id]?.text.trim() ?? '')};
+    }
+    return jsonEncode(m);
+  }
+
+  int get _marcadas => _lineas.where((l) => _marcas[aInt(l['id'])] ?? false).length;
+
+  // ── Los botones de cada paso ──
+
+  Future<void> _aprobar() async {
+    final carta = aMapa(_d?['carta']);
+    final campos = <String, String>{};
+    if (carta.isNotEmpty) {
+      final motivo = _motivoCarta.text.trim();
+      if (motivo.length < aInt(carta['motivo_min'])) {
+        avisoCorto(context, 'Escribe el motivo por el que autorizas este pedido: va en la carta.', mal: true);
+        return;
+      }
+      final firma = await _firma.comoDataUrl();
+      if (!mounted) return;
+      if (firma == null) {
+        avisoCorto(context, 'Falta tu firma en el recuadro de la carta.', mal: true);
+        return;
+      }
+      campos['carta_motivo'] = motivo;
+      campos['carta_firma'] = firma;
+    }
+    await _hacer(() => widget.api.post('/sales-order/${widget.pedidoId}/authorize', campos));
+  }
+
+  Future<void> _denegar() async {
+    if (!_denegando) {
+      setState(() => _denegando = true);
+      return;
+    }
+    await _hacer(() => widget.api.post('/sales-order/${widget.pedidoId}/deny', {'motivo': _motivoDenegar.text.trim()}));
+  }
+
+  Future<void> _guardarAvance() =>
+      _hacer(() => widget.api.post('/sales-order/${widget.pedidoId}/apartar', {'lineas': _lineasJson(), 'notas': _notas.text.trim(), 'confirmar': '0'}), cerrar: false);
+
+  Future<void> _confirmarApartado() async {
+    final faltan = _lineas.length - _marcadas;
+    if (faltan > 0) {
+      avisoCorto(context, 'Faltan $faltan producto(s) por marcar como apartados.', mal: true);
+      return;
+    }
+    if (_fotos.isEmpty) {
+      avisoCorto(context, 'Falta la foto del predespacho: es obligatoria.', mal: true);
+      return;
+    }
+    await _hacer(() => widget.api.enviarConFotos(
+          '/mi-panel/proceso/${widget.pedidoId}/apartar',
+          campos: {'lineas': _lineasJson(), 'notas': _notas.text.trim(), 'confirmar': '1'},
+          fotos: _fotos,
+          alProgreso: (p) => setState(() => _progreso = p),
+        ));
+  }
+
+  Future<void> _aprobarSalida() async {
+    final faltan = _lineas.length - _marcadas;
+    if (faltan > 0) {
+      avisoCorto(context, 'Faltan $faltan producto(s) por marcar como correctos. Si no cuadran, devuélvelo al almacén.', mal: true);
+      return;
+    }
+    await _hacer(() => widget.api.post('/sales-order/${widget.pedidoId}/verificar', {'lineas': _lineasJson(), 'notas': _notas.text.trim(), 'decision': 'aprobar'}));
+  }
+
+  Future<void> _devolver() async {
+    if (_notas.text.trim().isEmpty) {
+      avisoCorto(context, 'Escribe la observación para el almacén.', mal: true);
+      return;
+    }
+    await _hacer(() => widget.api.post('/sales-order/${widget.pedidoId}/verificar', {'lineas': _lineasJson(), 'notas': _notas.text.trim(), 'decision': 'rechazar'}));
+  }
+
+  Future<void> _ponerEnRuta() async {
+    if (_chofer == null) {
+      avisoCorto(context, 'Elige el chofer que lo lleva.', mal: true);
+      return;
+    }
+    await _hacer(() => widget.api.post('/sales-order/${widget.pedidoId}/advance-status', {'delivery_person': '$_chofer', 'shipping_address': _direccion.text.trim()}));
+  }
+
+  Future<void> _entregado() async {
+    if (_fotos.isEmpty) {
+      avisoCorto(context, 'Falta la foto de la entrega: es obligatoria.', mal: true);
+      return;
+    }
+    await _hacer(() => widget.api.enviarConFotos(
+          '/mi-panel/proceso/${widget.pedidoId}/entregar',
+          campos: {'notas': _notas.text.trim()},
+          fotos: _fotos,
+          alProgreso: (p) => setState(() => _progreso = p),
+        ));
+  }
+
+  Future<void> _tomarFoto(ImageSource origen) async {
+    final libres = _maxFotos - _fotos.length;
+    if (libres <= 0) {
+      avisoCorto(context, 'Son hasta $_maxFotos fotos.');
+      return;
+    }
+    try {
+      final List<XFile> xs;
+      if (origen == ImageSource.camera) {
+        final x = await _picker.pickImage(source: ImageSource.camera, maxWidth: 1600, maxHeight: 1600, imageQuality: 72);
+        xs = x == null ? const [] : [x];
+      } else {
+        xs = await _picker.pickMultiImage(maxWidth: 1600, maxHeight: 1600, imageQuality: 72, limit: libres > 1 ? libres : null);
+      }
+      if (!mounted || xs.isEmpty) return;
+      setState(() => _fotos.addAll(xs.take(libres).map((x) => File(x.path))));
+    } on PlatformException {
+      if (mounted) avisoCorto(context, 'No se pudo abrir la cámara o la galería.');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: superficie,
+      appBar: AppBar(title: Text('$_titulo · ${widget.folio}')),
+      body: _d == null ? CargandoFicha(error: _error, alReintentar: _error == null ? null : _cargar) : _cuerpo(),
+      bottomNavigationBar: _d == null ? null : _pie(),
+    );
+  }
+
+  Widget _pie() {
+    final carta = aMapa(_d?['carta']);
+    final botones = switch (widget.paso) {
+      PasoPedido.autorizar => [
+          _Boton(texto: _denegando ? 'Confirmar denegar' : 'Denegar', color: const Color(0xFFDC2626), claro: !_denegando, alTocar: _denegar),
+          _Boton(texto: carta.isEmpty ? '✓ Aprobar pedido' : '✓ Autorizar con carta', color: const Color(0xFF16A34A), alTocar: _aprobar),
+        ],
+      PasoPedido.apartar => [
+          _Boton(texto: 'Guardar avance', color: azulPrimario, claro: true, alTocar: _guardarAvance),
+          _Boton(texto: '✓ Confirmar', color: const Color(0xFF16A34A), alTocar: _confirmarApartado),
+        ],
+      PasoPedido.verificar => [
+          _Boton(texto: '↩ Devolver al almacén', color: const Color(0xFFDC2626), claro: true, alTocar: _devolver),
+          _Boton(texto: '✓ Aprobar salida', color: const Color(0xFF16A34A), alTocar: _aprobarSalida),
+        ],
+      PasoPedido.ruta => [_Boton(texto: '🚚 Poner en ruta', color: const Color(0xFF16A34A), alTocar: _ponerEnRuta)],
+      PasoPedido.entregar => [_Boton(texto: '✓ Marcar entregado', color: const Color(0xFF16A34A), alTocar: _entregado)],
+    };
+    return Material(
+      color: Colors.white,
+      elevation: 8,
+      shadowColor: const Color(0x330F172A),
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (_ocupado && _fotos.isNotEmpty && _progreso > 0 && _progreso < 1)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: LinearProgressIndicator(value: _progreso, color: azulPrimario, backgroundColor: borde),
+                ),
+              Row(
+                children: [
+                  for (var i = 0; i < botones.length; i++) ...[
+                    if (i > 0) const SizedBox(width: 10),
+                    Expanded(child: _ocupado ? const _Boton(texto: 'Guardando…', color: gris, alTocar: null) : botones[i]),
+                  ],
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _cuerpo() {
+    final d = _d!;
+    final hijos = <Widget>[_cabecera()];
+    switch (widget.paso) {
+      case PasoPedido.autorizar:
+        hijos.addAll(_autorizar(d));
+      case PasoPedido.apartar:
+        {
+        final devuelto = _devuelto(d);
+        if (devuelto != null) hijos.add(_Aviso(titulo: '↩ Lo devolvió logística${txt(devuelto, 'quien').isEmpty ? '' : ' · ${txt(devuelto, 'quien')}'}', texto: txt(devuelto, 'notas')));
+        hijos
+          ..add(_bloqueLineas(marcar: true))
+          ..add(_zonaFotos('del predespacho'))
+          ..add(_Bloque(child: _campoNotas('Nota para logística (opcional)', _notas)))
+          ..add(_historial(d));
+        }
+      case PasoPedido.verificar:
+        {
+        final fotos = (aMapa(d['fotos'])['apartado'] is List ? aMapa(d['fotos'])['apartado'] as List : const []).map(aTexto).toList();
+        if (fotos.isNotEmpty) hijos.add(_Bloque(titulo: 'Así lo dejó el almacén', child: _Miniaturas(urls: fotos)));
+        hijos
+          ..add(_bloqueLineas(marcar: true, conNota: true))
+          ..add(_Bloque(child: _campoNotas('Observación (obligatoria para devolver)', _notas)))
+          ..add(_historial(d));
+        }
+      case PasoPedido.ruta:
+        {
+        final choferes = aListaDeMapas(d['choferes']);
+        final fotos = (aMapa(d['fotos'])['apartado'] is List ? aMapa(d['fotos'])['apartado'] as List : const []).map(aTexto).toList();
+        hijos.add(_Bloque(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              InputDecorator(
+                decoration: const InputDecoration(labelText: 'Chofer', border: OutlineInputBorder(), contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 4)),
+                child: DropdownButtonHideUnderline(
+                  child: DropdownButton<int>(
+                    value: _chofer,
+                    isExpanded: true,
+                    hint: const Text('Elige quién lo lleva'),
+                    items: [
+                      for (final c in choferes)
+                        DropdownMenuItem(value: aInt(c['id']), child: Text('${txt(c, 'nombre')}${aBool(c['chofer']) ? ' · chofer' : ''}', overflow: TextOverflow.ellipsis)),
+                    ],
+                    onChanged: (v) => setState(() => _chofer = v),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              _campoNotas('Dirección de entrega', _direccion),
+            ],
+          ),
+        ));
+        if (fotos.isNotEmpty) hijos.add(_Bloque(titulo: 'Predespacho', child: _Miniaturas(urls: fotos)));
+        hijos.add(_historial(d));
+        }
+      case PasoPedido.entregar:
+        {
+        final direccion = txt(widget.pedido, 'direccion');
+        final chofer = txt(widget.pedido, 'chofer');
+        hijos
+          ..add(_Bloque(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const MiniEtiqueta('Dirección'),
+                Text(direccion.isEmpty ? 'Sin dirección' : direccion, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: tinta)),
+                if (chofer.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  const MiniEtiqueta('Chofer'),
+                  Text(chofer, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: tinta)),
+                ],
+              ],
+            ),
+          ))
+          ..add(_bloqueLineas(marcar: false))
+          ..add(_zonaFotos('de la entrega'))
+          ..add(_Bloque(child: _campoNotas('Nota de la entrega (opcional)', _notas)));
+        }
+    }
+    return ListView(padding: const EdgeInsets.fromLTRB(14, 14, 14, 24), children: hijos);
+  }
+
+  /// La última devolución de logística, si el pedido volvió al almacén por ella.
+  Map<String, dynamic>? _devuelto(Map<String, dynamic> d) {
+    final h = aListaDeMapas(d['historial']);
+    if (h.isEmpty) return null;
+    final ultimo = h.last;
+    return txt(ultimo, 'etapa') == 'rechazado_logistica' ? ultimo : null;
+  }
+
+  Widget _cabecera() {
+    final p = widget.pedido;
+    final cliente = txt(p, 'cliente');
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(widget.folio, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: azulPedido, fontFamily: 'monospace')),
+          if (cliente.isNotEmpty) Text(cliente, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: tinta)),
+          if (txt(p, 'vendedor').isNotEmpty) Text('👤 ${txt(p, 'vendedor')}', style: const TextStyle(fontSize: 12.5, color: gris)),
+        ],
+      ),
+    );
+  }
+
+  List<Widget> _autorizar(Map<String, dynamic> d) {
+    final mora = aMapa(d['mora']);
+    final carta = aMapa(d['carta']);
+    final resumen = aMapa(d['resumen']);
+    final material = materialDePedido(widget.pedido);
+    return [
+      if (aInt(mora['dias']) > 0)
+        _Aviso(
+          titulo: 'Cliente con deuda vencida',
+          texto: '${aInt(mora['dias'])} día(s) de mora en ${aInt(mora['facturas'])} factura(s), saldo ${usd(mora['saldo'])}.'
+              '${aBool(mora['requiere']) ? ' Supera los ${aInt(mora['umbral'])} días permitidos: lo autoriza quien tiene la autorización especial, o el gerente firmando la carta de exposición de motivos.' : ''}',
+          rojo: aBool(mora['requiere']),
+        ),
+      _bloqueLineas(marcar: false, conPrecio: true),
+      _Bloque(titulo: 'La cuenta', child: TotalesPedido(r: resumen, lineas: _lineas, material: material)),
+      if (txt(resumen, 'nota').isNotEmpty || txt(resumen, 'nota_interna').isNotEmpty)
+        _Bloque(
+          titulo: 'Observación',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (txt(resumen, 'nota').isNotEmpty) Text(txt(resumen, 'nota'), style: const TextStyle(fontSize: 13, color: Color(0xFF334155))),
+              if (txt(resumen, 'nota_interna').isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Text('Interna: ${txt(resumen, 'nota_interna')}', style: const TextStyle(fontSize: 13, color: Color(0xFFB45309))),
+                ),
+            ],
+          ),
+        ),
+      if (carta.isNotEmpty) _carta(carta),
+      if (_denegando) _Bloque(child: _campoNotas('Motivo para denegar (opcional)', _motivoDenegar, enfocar: true)),
+      _historial(d),
+    ];
+  }
+
+  /// La carta de exposición de motivos del cliente en mora: el texto de `CartaMora::texto`, con el motivo que se va
+  /// escribiendo en su sitio, y la firma.
+  Widget _carta(Map<String, dynamic> carta) {
+    final texto = aMapa(carta['texto']);
+    final datos = aMapa(carta['datos']);
+    final motivo = _motivoCarta.text.trim().toUpperCase();
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+      decoration: BoxDecoration(color: const Color(0xFFFFFBEB), borderRadius: BorderRadius.circular(10), border: Border.all(color: const Color(0xFFFCD34D))),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Text('📄 Carta de exposición de motivos', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: Color(0xFF92400E))),
+          const SizedBox(height: 8),
+          Container(
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+            decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(6), border: Border.all(color: const Color(0xFFE5E7EB))),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(txt(datos, 'fecha'), style: const TextStyle(fontSize: 12, color: tinta)),
+                const SizedBox(height: 6),
+                const Center(child: Text('EXPOSICIÓN DE MOTIVOS', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: tinta))),
+                const SizedBox(height: 8),
+                Text(txt(texto, 'intro'), style: const TextStyle(fontSize: 12, height: 1.5, color: tinta)),
+                for (final p in aListaDeMapas(texto['puntos']))
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4, left: 4),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text('-  ', style: TextStyle(fontSize: 12, color: tinta)),
+                        Expanded(
+                          child: aBool(p['motivo'])
+                              ? Text(motivo.isEmpty ? '(aquí va el motivo que escribas abajo)' : motivo,
+                                  style: TextStyle(fontSize: 12, height: 1.5, color: motivo.isEmpty ? gris2 : tinta, fontStyle: motivo.isEmpty ? FontStyle.italic : null))
+                              : Text(txt(p, 'texto'), style: const TextStyle(fontSize: 12, height: 1.5, color: tinta)),
+                        ),
+                      ],
+                    ),
+                  ),
+                if (txt(texto, 'cierre').isNotEmpty)
+                  Padding(padding: const EdgeInsets.only(top: 6), child: Text(txt(texto, 'cierre'), style: const TextStyle(fontSize: 12, height: 1.5, color: tinta))),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _motivoCarta,
+            minLines: 2,
+            maxLines: 5,
+            maxLength: aInt(carta['motivo_max']) > 0 ? aInt(carta['motivo_max']) : 600,
+            textCapitalization: TextCapitalization.sentences,
+            decoration: const InputDecoration(labelText: 'Motivo por el que lo autorizas *', border: OutlineInputBorder(), filled: true, fillColor: Colors.white),
+          ),
+          const SizedBox(height: 4),
+          const Text('Tu firma', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: tinta)),
+          const SizedBox(height: 6),
+          RecuadroFirma(control: _firma),
+        ],
+      ),
+    );
+  }
+
+  Widget _bloqueLineas({required bool marcar, bool conNota = false, bool conPrecio = false}) {
+    final total = _lineas.length;
+    final hechas = _marcadas;
+    final material = materialDePedido(widget.pedido);
+    return _Bloque(
+      titulo: 'Productos',
+      derecha: marcar ? '$hechas de $total' : '$total línea${total == 1 ? '' : 's'}',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (marcar)
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton(
+                onPressed: () => setState(() {
+                  final todo = hechas != total;
+                  for (final l in _lineas) {
+                    _marcas[aInt(l['id'])] = todo;
+                  }
+                }),
+                child: Text(hechas == total ? 'Desmarcar todo' : 'Marcar todo'),
+              ),
+            ),
+          for (var i = 0; i < _lineas.length; i++)
+            FilaProducto(
+              l: _lineas[i],
+              primera: i == 0,
+              material: material,
+              conPrecio: conPrecio,
+              izquierda: marcar ? _Marca(on: _marcas[aInt(_lineas[i]['id'])] ?? false, alTocar: () => setState(() => _marcas[aInt(_lineas[i]['id'])] = !(_marcas[aInt(_lineas[i]['id'])] ?? false))) : null,
+              debajo: conNota && !(_marcas[aInt(_lineas[i]['id'])] ?? false)
+                  ? TextField(
+                      controller: _notasLinea[aInt(_lineas[i]['id'])],
+                      decoration: const InputDecoration(hintText: 'Si no cuadra, qué falta o sobra', isDense: true, border: OutlineInputBorder()),
+                    )
+                  : null,
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _zonaFotos(String de) {
+    return _Bloque(
+      titulo: '📷 Foto $de',
+      derecha: 'obligatoria · hasta $_maxFotos',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (_fotos.isNotEmpty)
+            SizedBox(
+              height: 86,
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                children: [
+                  for (var i = 0; i < _fotos.length; i++)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: Stack(
+                        children: [
+                          GestureDetector(
+                            onTap: () => verImagenes(context, [for (final f in _fotos) FileImage(f)], inicial: i, titulo: 'Foto $de'),
+                            child: ClipRRect(borderRadius: BorderRadius.circular(10), child: Image.file(_fotos[i], width: 80, height: 80, fit: BoxFit.cover)),
+                          ),
+                          Positioned(
+                            right: 2,
+                            top: 2,
+                            child: GestureDetector(
+                              onTap: _ocupado ? null : () => setState(() => _fotos.removeAt(i)),
+                              child: Container(
+                                decoration: const BoxDecoration(color: Color(0xB30F172A), shape: BoxShape.circle),
+                                padding: const EdgeInsets.all(2),
+                                child: const Icon(Icons.close_rounded, size: 16, color: Colors.white),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: FilledButton.icon(
+                  onPressed: _ocupado || _fotos.length >= _maxFotos ? null : () => _tomarFoto(ImageSource.camera),
+                  icon: const Icon(Icons.photo_camera_rounded),
+                  label: Text(_fotos.isEmpty ? 'Tomar foto' : (_fotos.length >= _maxFotos ? 'Ya tienes $_maxFotos' : 'Tomar otra')),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: _ocupado || _fotos.length >= _maxFotos ? null : () => _tomarFoto(ImageSource.gallery),
+                  icon: const Icon(Icons.photo_library_outlined),
+                  label: const Text('Galería'),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _campoNotas(String etiqueta, TextEditingController c, {bool enfocar = false}) {
+    return TextField(
+      controller: c,
+      autofocus: enfocar,
+      minLines: 2,
+      maxLines: 5,
+      maxLength: 500,
+      textCapitalization: TextCapitalization.sentences,
+      decoration: InputDecoration(labelText: etiqueta, border: const OutlineInputBorder(), filled: true, fillColor: Colors.white),
+    );
+  }
+
+  Widget _historial(Map<String, dynamic> d) {
+    final h = aListaDeMapas(d['historial']).reversed.toList();
+    if (h.isEmpty) return const SizedBox.shrink();
+    return _Bloque(
+      titulo: 'Historial',
+      child: Column(
+        children: [
+          for (final e in h)
+            Container(
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: borde))),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SizedBox(width: 82, child: Text(txt(e, 'cuando'), style: const TextStyle(fontSize: 11.5, color: gris2))),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text.rich(TextSpan(
+                          style: const TextStyle(fontSize: 12.5, color: tinta2),
+                          children: [
+                            TextSpan(text: txt(e, 'label'), style: const TextStyle(fontWeight: FontWeight.w700)),
+                            if (txt(e, 'quien').isNotEmpty) TextSpan(text: ' · ${txt(e, 'quien')}'),
+                          ],
+                        )),
+                        if (txt(e, 'notas').isNotEmpty) NotaCitada(txt(e, 'notas')),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Bloque extends StatelessWidget {
+  const _Bloque({required this.child, this.titulo, this.derecha});
+
+  final Widget child;
+  final String? titulo;
+  final String? derecha;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14), border: Border.all(color: borde)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (titulo != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Row(
+                children: [
+                  Expanded(child: Text(titulo!, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: tinta))),
+                  if (derecha != null) Text(derecha!, style: const TextStyle(fontSize: 12, color: gris, fontWeight: FontWeight.w600)),
+                ],
+              ),
+            ),
+          child,
+        ],
+      ),
+    );
+  }
+}
+
+class _Aviso extends StatelessWidget {
+  const _Aviso({required this.titulo, required this.texto, this.rojo = false});
+
+  final String titulo;
+  final String texto;
+  final bool rojo;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = rojo ? const Color(0xFFDC2626) : const Color(0xFFF59E0B);
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+      decoration: BoxDecoration(
+        color: rojo ? const Color(0xFFFEF2F2) : const Color(0xFFFFFBEB),
+        borderRadius: BorderRadius.circular(6),
+        border: Border(left: BorderSide(color: color, width: 4)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('⚠️ $titulo', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: rojo ? const Color(0xFF991B1B) : const Color(0xFF92400E))),
+          if (texto.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 3), child: Text(texto, style: const TextStyle(fontSize: 13, color: tinta2, height: 1.4))),
+        ],
+      ),
+    );
+  }
+}
+
+/// La marca de una línea: apartado o correcto.
+class _Marca extends StatelessWidget {
+  const _Marca({required this.on, required this.alTocar});
+
+  final bool on;
+  final VoidCallback alTocar;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      checked: on,
+      button: true,
+      child: InkWell(
+        onTap: alTocar,
+        borderRadius: BorderRadius.circular(10),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 140),
+          width: 34,
+          height: 34,
+          decoration: BoxDecoration(
+            color: on ? const Color(0xFF16A34A) : Colors.white,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: on ? const Color(0xFF16A34A) : grisClaro, width: 2),
+          ),
+          child: Icon(Icons.check_rounded, size: 20, color: on ? Colors.white : grisClaro),
+        ),
+      ),
+    );
+  }
+}
+
+class _Miniaturas extends StatelessWidget {
+  const _Miniaturas({required this.urls});
+
+  final List<String> urls;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: 86,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        children: [
+          for (var i = 0; i < urls.length; i++)
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: GestureDetector(
+                onTap: () => verImagenes(context, [for (final u in urls) NetworkImage(u)], inicial: i),
+                child: ClipRRect(borderRadius: BorderRadius.circular(10), child: FotoDeRed(u(urls[i]), ancho: 80, alto: 80)),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  static String u(String s) => urlDelSitio(s);
+}
+
+class _Boton extends StatelessWidget {
+  const _Boton({required this.texto, required this.color, required this.alTocar, this.claro = false});
+
+  final String texto;
+  final Color color;
+  final VoidCallback? alTocar;
+  final bool claro;
+
+  @override
+  Widget build(BuildContext context) {
+    final forma = RoundedRectangleBorder(borderRadius: BorderRadius.circular(12));
+    if (claro) {
+      return OutlinedButton(
+        onPressed: alTocar,
+        style: OutlinedButton.styleFrom(
+          foregroundColor: color,
+          side: BorderSide(color: color, width: 1.5),
+          minimumSize: const Size.fromHeight(50),
+          shape: forma,
+        ),
+        child: Text(texto, textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.w800)),
+      );
+    }
+    return FilledButton(
+      onPressed: alTocar,
+      style: FilledButton.styleFrom(backgroundColor: color, minimumSize: const Size.fromHeight(50), shape: forma),
+      child: Text(texto, textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.w800)),
+    );
+  }
+}

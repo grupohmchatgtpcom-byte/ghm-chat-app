@@ -10,10 +10,12 @@ import 'package:scrollable_positioned_list/scrollable_positioned_list.dart';
 import '../api/api.dart';
 import '../estado/app_estado.dart';
 import '../estado/chats_estado.dart';
+import '../estado/comentarios_estado.dart';
 import '../estado/conversacion_estado.dart';
 import '../estado/grabadora.dart';
 import '../estado/reproductor.dart';
 import '../modelos/conversacion.dart';
+import '../modelos/fichas.dart';
 import '../modelos/mensaje.dart';
 import '../modelos/util.dart';
 import '../ui/adjuntar.dart';
@@ -22,6 +24,7 @@ import '../ui/burbuja.dart';
 import '../ui/caja_mensaje.dart';
 import '../ui/emoji_grande.dart';
 import '../ui/fechas.dart';
+import '../ui/ficha_tarjetas.dart';
 import '../ui/herramientas_chat.dart';
 import '../ui/menu_mensaje.dart';
 import '../ui/quien_reacciono.dart';
@@ -97,6 +100,10 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
   bool _avisadoEfecto = false;
   Timer? _esperaMencionesVistas;
 
+  /// Qué fichas de este chat tienen conversación de comentarios para mí (el botón «💬» de cada una).
+  late final ComentariosEstado _comentarios;
+  late final ContextoFicha _fichas;
+
   @override
   void initState() {
     super.initState();
@@ -114,6 +121,15 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
       ..alEscuchar = _estado.marcarEscuchada
       ..siguienteSinEscuchar = _siguienteNotaSinEscuchar;
     if (app.arranque?.enviarArchivos ?? true) _grabadora = Grabadora();
+    _comentarios = ComentariosEstado(app.api);
+    _fichas = ContextoFicha(
+      api: app.api,
+      conv: widget.conversacion.id,
+      comentarios: _comentarios,
+      alCambiar: _estado.refrescarRecientes,
+      miId: app.arranque?.usuarioId ?? 0,
+      chats: widget.chats,
+    );
     widget.chats.abrir(_estado);
     _estado.cargar().then((_) {
       _vistoHasta = _estado.ultimoIdServidor;
@@ -142,6 +158,7 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
     _reproductor.dispose();
     _grabadora?.dispose();
     _estado.dispose();
+    _comentarios.dispose();
     _texto.dispose();
     _foco.dispose();
     _busqueda.dispose();
@@ -149,6 +166,12 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
   }
 
   void _alCambiarEstado() {
+    // Las fichas que llegaron: ¿de cuáles tengo conversación de comentarios? (por lotes, una vez por ficha nueva).
+    _comentarios.ver([
+      for (final m in _estado.mensajes)
+        if (m.accion != null)
+          if (comentariosDe(m.accion!) case final c?) (tipo: c.tipo, id: c.id),
+    ]);
     // Abrir donde empieza lo no leído, una vez, cuando ya están los mensajes (como `colocarAlAbrir` de la web).
     if (!_colocadoAlAbrir && !_estado.cargando && _estado.mensajes.isNotEmpty) {
       _colocadoAlAbrir = true;
@@ -791,6 +814,7 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
           alVerReacciones: (x) => mostrarQuienReacciono(context, x),
           alTocarEmoji: _tocoEmoji,
           alVerFoto: _verFoto,
+          fichas: _fichas,
         );
         if (m.esProvisional || m.esSistema || m.esEliminado) return KeyedSubtree(key: ValueKey('p${m.id}'), child: burbuja);
         return _DeslizarParaResponder(key: ValueKey('m${m.id}'), alResponder: () => _responder(m), child: burbuja);

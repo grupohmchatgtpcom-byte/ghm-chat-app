@@ -30,6 +30,20 @@ class ApiError implements Exception {
   String toString() => mensaje;
 }
 
+/// Los controladores del sistema contestan 200 con `success: 0` y su `msg` cuando no se pudo («Faltan 2 productos por
+/// marcar…»): eso es un error para quien llama, con ese texto. El chat dice `ok: false`.
+Map<String, dynamic> exigirExito(Map<String, dynamic> r) {
+  final exito = r.containsKey('success') ? r['success'] : r['ok'];
+  final bien = exito == true || exito == 1 || exito == '1';
+  if (r.containsKey('success') || r.containsKey('ok')) {
+    if (!bien) {
+      final m = r['msg'] ?? r['error'] ?? r['mensaje'];
+      throw ApiError(200, m is String && m.isNotEmpty ? m : 'No se pudo.');
+    }
+  }
+  return r;
+}
+
 /// El cliente de la API del chat: pone el token en cada petición y convierte
 /// cualquier respuesta en un mapa o en un [ApiError].
 class Api {
@@ -44,8 +58,11 @@ class Api {
   /// desvincularon, caducó…). Lo engancha `AppEstado` para volver a vincular.
   void Function(ApiError error)? alPerderSesion;
 
+  /// `X-Requested-With`, como el `fetch` de la web: los pasos del pedido (`SalesOrderController`) no entran sin ella, y
+  /// ningún otro endpoint del chat la mira.
   Map<String, String> get cabeceras => {
         'Accept': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
         if (token != null) 'Authorization': 'Bearer $token',
       };
 
@@ -90,6 +107,41 @@ class Api {
       },
     ));
     pedido.files.add(http.MultipartFile(campoArchivo, contado, total, filename: nombre));
+    return _pedir(() async => http.Response.fromStream(await _cliente.send(pedido)), espera: const Duration(minutes: 5));
+  }
+
+  /// Manda un formulario con fotos, como el `FormData` de la web (`fotos[]` repetido): el predespacho, la entrega y los
+  /// comentarios de una ficha. Va diciendo cuánto lleva de todo, de 0 a 1.
+  Future<Map<String, dynamic>> enviarConFotos(
+    String ruta, {
+    required Map<String, String> campos,
+    required List<File> fotos,
+    String campo = 'fotos[]',
+    void Function(double progreso)? alProgreso,
+  }) async {
+    final pedido = http.MultipartRequest('POST', _uri(ruta))
+      ..headers.addAll(cabeceras)
+      ..fields.addAll(campos);
+    final tamanios = <int>[];
+    try {
+      for (final f in fotos) {
+        tamanios.add(await f.length());
+      }
+    } on FileSystemException {
+      throw ApiError(0, 'Una de las fotos ya no está en el teléfono.');
+    }
+    final total = tamanios.fold<int>(0, (a, b) => a + b);
+    var enviados = 0;
+    for (var i = 0; i < fotos.length; i++) {
+      final contado = fotos[i].openRead().transform(StreamTransformer<List<int>, List<int>>.fromHandlers(
+        handleData: (trozo, salida) {
+          enviados += trozo.length;
+          if (total > 0) alProgreso?.call((enviados / total).clamp(0.0, 1.0));
+          salida.add(trozo);
+        },
+      ));
+      pedido.files.add(http.MultipartFile(campo, contado, tamanios[i], filename: 'foto${i + 1}.jpg'));
+    }
     return _pedir(() async => http.Response.fromStream(await _cliente.send(pedido)), espera: const Duration(minutes: 5));
   }
 
@@ -184,7 +236,8 @@ class Api {
     if (r.statusCode >= 200 && r.statusCode < 300 && cuerpo != null) {
       return cuerpo;
     }
-    final texto = cuerpo?['error'] ?? cuerpo?['message'];
+    // `error` en el chat, `msg` en los controladores del sistema (pedidos, comentarios), `message` en los de Laravel.
+    final texto = cuerpo?['error'] ?? cuerpo?['msg'] ?? cuerpo?['message'];
     final error = ApiError(
       r.statusCode,
       texto is String && texto.isNotEmpty

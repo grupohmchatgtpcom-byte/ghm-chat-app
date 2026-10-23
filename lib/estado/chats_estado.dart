@@ -327,8 +327,15 @@ class ChatsEstado extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
+  /// Los chats abiertos uno encima de otro (un chat abierto desde una ficha de otro, «Escribirle»): al cerrar el de
+  /// arriba, el de debajo vuelve a ser el del sondeo, y se pone al día de lo que llegó mientras tanto.
+  final _abiertos = <ConversacionEstado>[];
+
   /// Al abrir un chat: pasa a ser el del sondeo.
   void abrir(ConversacionEstado c) {
+    _abiertos
+      ..remove(c)
+      ..add(c);
     abierta = c;
     _programar();
     // Su aviso de la bandeja ya no hace falta.
@@ -336,8 +343,10 @@ class ChatsEstado extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   void cerrar(ConversacionEstado c) {
+    _abiertos.remove(c);
     if (identical(abierta, c)) {
-      abierta = null;
+      abierta = _abiertos.isEmpty ? null : _abiertos.last;
+      abierta?.refrescarRecientes();
     }
     // Lo leído en el chat se ve ya en la lista.
     sondear();

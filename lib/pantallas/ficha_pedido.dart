@@ -1,0 +1,552 @@
+import 'package:flutter/material.dart';
+
+import '../api/api.dart';
+import '../modelos/fichas.dart';
+import '../modelos/util.dart';
+import '../ui/ficha_comun.dart';
+import '../ui/tema.dart';
+import 'comentarios.dart';
+import 'paso_pedido.dart';
+import 'visor_imagenes.dart';
+
+/// Abre la ficha completa de un pedido: por el mensaje que la tiene, o por su número y una conversación de quien mira
+/// (desde un hilo de comentarios, Mi panel o una visita).
+Future<void> abrirFichaPedido(BuildContext context, Api api, {int mensajeId = 0, int pedidoId = 0, int conv = 0, VoidCallback? alCambiar}) async {
+  final cambio = await Navigator.of(context).push<bool>(
+    MaterialPageRoute(builder: (_) => FichaPedidoPantalla(api: api, mensajeId: mensajeId, pedidoId: pedidoId, conv: conv)),
+  );
+  if (cambio == true) alCambiar?.call();
+}
+
+/// La ficha del pedido (`abrirPedidoChat` + `detallePedidoHtml` de la web): el paso en el que va, los datos, «Te toca a
+/// ti» con lo que quien mira puede hacer, los productos, la cuenta, la observación y el historial.
+class FichaPedidoPantalla extends StatefulWidget {
+  const FichaPedidoPantalla({super.key, required this.api, this.mensajeId = 0, this.pedidoId = 0, this.conv = 0});
+
+  final Api api;
+  final int mensajeId;
+  final int pedidoId;
+  final int conv;
+
+  @override
+  State<FichaPedidoPantalla> createState() => _FichaPedidoPantallaState();
+}
+
+class _FichaPedidoPantallaState extends State<FichaPedidoPantalla> {
+  Map<String, dynamic>? _datos;
+  String? _error;
+  bool _cambio = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _cargar();
+  }
+
+  Future<void> _cargar() async {
+    setState(() => _error = null);
+    try {
+      final query = widget.mensajeId > 0
+          ? {'mensaje_id': '${widget.mensajeId}'}
+          : {'pedido_id': '${widget.pedidoId}', 'conv': '${widget.conv}'};
+      final r = exigirExito(await widget.api.get('/ajax/pedido', query: query));
+      if (mounted) setState(() => _datos = r);
+    } on ApiError catch (e) {
+      if (mounted) setState(() => _error = e.sinRed ? '${e.avisoCorto}. Inténtalo de nuevo.' : e.mensaje);
+    }
+  }
+
+  Map<String, dynamic> get _pedido => aMapa(_datos?['pedido']);
+
+  int get _id {
+    final p = _pedido;
+    return aInt(p['pedido_id']) > 0 ? aInt(p['pedido_id']) : widget.pedidoId;
+  }
+
+  /// Lo que se puede hacer sobre el pedido. La web abre aquí los modales del sistema; la app hace cada paso con su
+  /// pantalla, contra los mismos métodos del servidor.
+  Future<void> _accion(Map<String, dynamic> a) async {
+    final clave = txt(a, 'clave');
+    final folio = txt(_pedido, 'folio');
+    final paso = switch (clave) {
+      'autorizar' => PasoPedido.autorizar,
+      'apartar' => PasoPedido.apartar,
+      'verificar' => PasoPedido.verificar,
+      'ruta' => PasoPedido.ruta,
+      'entregado' => PasoPedido.entregar,
+      _ => null,
+    };
+    if (paso != null) {
+      final hecho = await Navigator.of(context).push<bool>(MaterialPageRoute(
+        builder: (_) => PasoPedidoPantalla(api: widget.api, paso: paso, pedidoId: _id, folio: folio, pedido: _pedido),
+      ));
+      if (hecho == true) {
+        _cambio = true;
+        await _cargar();
+      }
+      return;
+    }
+    if (clave == 'procesar') {
+      final si = await showDialog<bool>(
+        context: context,
+        builder: (d) => AlertDialog(
+          title: const Text('Facturado sin factura'),
+          content: Text(txt(a, 'confirm').isEmpty ? '¿Marcar el pedido $folio como facturado sin hacer la factura?' : txt(a, 'confirm')),
+          actions: [
+            TextButton(onPressed: () => Navigator.of(d).pop(false), child: const Text('Cancelar')),
+            FilledButton(onPressed: () => Navigator.of(d).pop(true), child: const Text('Marcar facturado')),
+          ],
+        ),
+      );
+      if (si != true || !mounted) return;
+      try {
+        final r = exigirExito(await widget.api.post('/sales-order/$_id/advance-status'));
+        if (!mounted) return;
+        avisoCorto(context, aTexto(r['msg']).isEmpty ? 'Listo.' : aTexto(r['msg']));
+        _cambio = true;
+        await _cargar();
+      } on ApiError catch (e) {
+        if (mounted) avisoCorto(context, e.sinRed ? '${e.avisoCorto}: no se marcó.' : e.mensaje, mal: true);
+      }
+      return;
+    }
+    if (clave == 'facturar') {
+      avisoCorto(context, 'Facturar abre el POS: por ahora se hace desde el chat web. Llega a la app con el POS.');
+      return;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = _pedido;
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) Navigator.of(context).pop(_cambio);
+      },
+      child: Scaffold(
+        backgroundColor: Colors.white,
+        appBar: AppBar(
+          title: Text(materialDePedido(p)?.nombre ?? 'Pedido'),
+          actions: [IconButton(tooltip: 'Actualizar', onPressed: _cargar, icon: const Icon(Icons.refresh_rounded))],
+        ),
+        body: _datos == null
+            ? CargandoFicha(error: _error, alReintentar: _error == null ? null : _cargar)
+            : RefreshIndicator(onRefresh: _cargar, child: _cuerpo(p)),
+      ),
+    );
+  }
+
+  Widget _cuerpo(Map<String, dynamic> p) {
+    final e = estadoDePedido(p);
+    final mat = materialDePedido(p);
+    final acciones = aListaDeMapas(_datos?['acciones']).where((a) => txt(a, 'clave') != 'estatus').toList();
+    final puedeVer = _datos?['puede_ver'] != false;
+    final lineas = aListaDeMapas(p['lineas']);
+    final historial = aListaDeMapas(p['historial']).reversed.toList();
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(18, 14, 18, 28),
+      children: [
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.start,
+          spacing: 10,
+          runSpacing: 8,
+          children: [
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(txt(p, 'folio'), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: azulPedido, fontFamily: 'monospace')),
+                Text('${txt(p, 'fecha')} · ${txt(p, 'ubicacion')}', style: const TextStyle(fontSize: 12, color: gris)),
+              ],
+            ),
+            Sello('${e.icono} ${e.texto}', e.tono, grande: true),
+          ],
+        ),
+        Padding(padding: const EdgeInsets.only(top: 10, bottom: 14), child: LineaDePasos(paso: aInt(p['paso']), denegado: aBool(p['denegado']))),
+        RejillaDatos(datos: [
+          ('Cliente', txt(p, 'cliente').isEmpty ? '—' : txt(p, 'cliente'), null),
+          ('Vendedor', txt(p, 'vendedor').isEmpty ? '—' : txt(p, 'vendedor'), null),
+          ('Total', usd(p['total']), const Color(0xFF15803D)),
+          if (mat != null) ('${mat.icono} Costo interno (${mat.material})', usd(p['costo_pop']), mat.color),
+          if (txt(p, 'factura').isNotEmpty) ('Factura', txt(p, 'factura'), null),
+          if (txt(p, 'chofer').isNotEmpty) ('Chofer', txt(p, 'chofer'), null),
+          if (txt(p, 'direccion').isNotEmpty) ('Entrega', txt(p, 'direccion'), null),
+        ]),
+        if (acciones.isNotEmpty)
+          Container(
+            margin: const EdgeInsets.only(top: 14),
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+            decoration: BoxDecoration(color: const Color(0xFFFFFBEB), borderRadius: BorderRadius.circular(12), border: Border.all(color: const Color(0xFFFDE68A), width: 1.5)),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const MiniEtiqueta('⚡ Te toca a ti'),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final a in acciones)
+                      FilledButton(
+                        onPressed: () => _accion(a),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: aColor(a['color']) ?? azulPedido,
+                          minimumSize: const Size(0, 44),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                        ),
+                        child: Text('${txt(a, 'icono')} ${txt(a, 'label')}', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800)),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          )
+        else
+          Container(
+            margin: const EdgeInsets.only(top: 14),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            decoration: BoxDecoration(color: superficie, borderRadius: BorderRadius.circular(10), border: Border.all(color: grisClaro)),
+            child: Text(
+              '🔒 En este paso no hay nada que te toque hacer${puedeVer ? '' : ' (no tienes permiso para ver el detalle del pedido)'}.',
+              style: const TextStyle(fontSize: 12.5, color: gris),
+            ),
+          ),
+        if (_id > 0)
+          BotonFicha(
+            texto: '💬 Comentarios del pedido',
+            claro: true,
+            color: azulPrimario,
+            alTocar: () => abrirComentarios(context, widget.api, tipo: 'pedido', id: _id, titulo: 'Pedido ${txt(p, 'folio')}'),
+          ),
+        SeccionFicha('🛍️ Productos (${lineas.length})'),
+        LineasPedido(lineas: lineas, material: mat),
+        _Totales(p: p, lineas: lineas),
+        if (txt(p, 'nota').isNotEmpty || txt(p, 'nota_interna').isNotEmpty) ...[
+          const SeccionFicha('📝 Observación'),
+          if (txt(p, 'nota').isNotEmpty) NotaBloque(texto: txt(p, 'nota')),
+          if (txt(p, 'nota_interna').isNotEmpty) NotaBloque(texto: txt(p, 'nota_interna'), interna: true),
+        ],
+        const SeccionFicha('🕓 Historial'),
+        if (historial.isEmpty)
+          const Text('Sin movimientos todavía.', style: TextStyle(color: gris2, fontSize: 12))
+        else
+          for (final h in historial) _FilaHistorial(h: h),
+      ],
+    );
+  }
+}
+
+class SeccionFicha extends StatelessWidget {
+  const SeccionFicha(this.texto, {super.key});
+
+  final String texto;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 16, bottom: 8),
+      child: Text(texto.toUpperCase(), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: Color(0xFF334155), letterSpacing: 0.5)),
+    );
+  }
+}
+
+/// Los datos del pedido en una rejilla gris (`.ped-det-grid`).
+class RejillaDatos extends StatelessWidget {
+  const RejillaDatos({super.key, required this.datos});
+
+  final List<(String, String, Color?)> datos;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+      decoration: BoxDecoration(color: superficie, borderRadius: BorderRadius.circular(12), border: Border.all(color: borde)),
+      child: LayoutBuilder(
+        builder: (context, caja) {
+          final columnas = caja.maxWidth >= 300 ? 2 : 1;
+          final ancho = (caja.maxWidth - 14 * (columnas - 1)) / columnas;
+          return Wrap(
+            spacing: 14,
+            runSpacing: 10,
+            children: [
+              for (final d in datos)
+                SizedBox(
+                  width: d.$1 == 'Entrega' ? caja.maxWidth : ancho,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      MiniEtiqueta(d.$1),
+                      const SizedBox(height: 2),
+                      Text(d.$2, style: TextStyle(fontSize: 13.5, fontWeight: d.$3 == null ? FontWeight.w700 : FontWeight.w900, color: d.$3 ?? tinta)),
+                    ],
+                  ),
+                ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// Los productos: la foto (que se abre), el nombre, el precio c/u con lo rebajado y el subtotal.
+class LineasPedido extends StatelessWidget {
+  const LineasPedido({super.key, required this.lineas, required this.material});
+
+  final List<Map<String, dynamic>> lineas;
+  final ({String nombre, String icono, Color color, String material})? material;
+
+  @override
+  Widget build(BuildContext context) {
+    if (lineas.isEmpty) {
+      return const Padding(padding: EdgeInsets.all(12), child: Text('Sin productos', textAlign: TextAlign.center, style: TextStyle(color: gris2)));
+    }
+    return Container(
+      decoration: BoxDecoration(borderRadius: BorderRadius.circular(10), border: Border.all(color: borde)),
+      child: Column(
+        children: [
+          for (var i = 0; i < lineas.length; i++) FilaProducto(l: lineas[i], material: material, primera: i == 0),
+        ],
+      ),
+    );
+  }
+}
+
+/// Una línea de producto, en la ficha y en los pasos del pedido.
+class FilaProducto extends StatelessWidget {
+  const FilaProducto({super.key, required this.l, this.material, this.primera = false, this.izquierda, this.debajo, this.conPrecio = true});
+
+  final Map<String, dynamic> l;
+  final ({String nombre, String icono, Color color, String material})? material;
+  final bool primera;
+
+  /// La marca de apartado o de correcto, en los pasos.
+  final Widget? izquierda;
+
+  /// La nota de lo que no cuadra, al verificar.
+  final Widget? debajo;
+  final bool conPrecio;
+
+  @override
+  Widget build(BuildContext context) {
+    final imagen = urlDelSitio(txt(l, 'imagen'));
+    final antes = aNumONulo(l['precio_antes']);
+    final precio = aNumONulo(l['precio']);
+    final sub = [txt(l, 'variante'), if (txt(l, 'sku').isNotEmpty) 'Cód. ${txt(l, 'sku')}'].where((x) => x.isNotEmpty).join(' · ');
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(border: primera ? null : const Border(top: BorderSide(color: rayaSuave))),
+      child: Column(
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (izquierda != null) ...[izquierda!, const SizedBox(width: 8)],
+              GestureDetector(
+                onTap: imagen.isEmpty ? null : () => verImagenes(context, [NetworkImage(imagen)], titulo: txt(l, 'producto')),
+                child: Container(
+                  width: 42,
+                  height: 42,
+                  decoration: BoxDecoration(color: superficie, borderRadius: BorderRadius.circular(8), border: Border.all(color: borde)),
+                  clipBehavior: Clip.antiAlias,
+                  child: imagen.isEmpty
+                      ? const Center(child: Text('📦', style: TextStyle(fontSize: 18)))
+                      : FotoDeRed(imagen, respaldo: const Center(child: Text('📦', style: TextStyle(fontSize: 18)))),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(txt(l, 'producto'), style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: tinta)),
+                    if (sub.isNotEmpty) Text(sub, style: const TextStyle(fontSize: 11.5, color: gris)),
+                    if (conPrecio && precio != null)
+                      Text.rich(TextSpan(
+                        style: const TextStyle(fontSize: 11.5, color: gris),
+                        children: [
+                          if (antes != null)
+                            TextSpan(text: '${usd(antes)} ', style: const TextStyle(decoration: TextDecoration.lineThrough, color: gris2)),
+                          TextSpan(text: '${usd(precio)} c/u'),
+                          if (txt(l, 'descuento').isNotEmpty)
+                            TextSpan(text: '  −${txt(l, 'descuento')}', style: const TextStyle(color: Color(0xFF15803D), fontWeight: FontWeight.w700)),
+                        ],
+                      )),
+                    if (material != null && l['costo'] != null)
+                      Text('costo ${usd(l['costo'])} c/u', style: TextStyle(fontSize: 11.5, color: material!.color)),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Text('${cantidad(l['cantidad'])} ${txt(l, 'unidad')}', style: const TextStyle(fontSize: 12.5, color: tinta2)),
+                  if (conPrecio && l['subtotal'] != null)
+                    Text(usd(l['subtotal']), style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: tinta)),
+                ],
+              ),
+            ],
+          ),
+          if (debajo != null) Padding(padding: const EdgeInsets.only(top: 6), child: debajo!),
+        ],
+      ),
+    );
+  }
+}
+
+/// Subtotal → descuentos → total, y con qué se cerró la negociación (`.ped-tot`).
+class _Totales extends StatelessWidget {
+  const _Totales({required this.p, required this.lineas});
+
+  final Map<String, dynamic> p;
+  final List<Map<String, dynamic>> lineas;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: TotalesPedido(r: p, lineas: lineas, material: materialDePedido(p)),
+    );
+  }
+}
+
+/// La cuenta de un pedido (en la ficha y al autorizar): precio de lista, descuentos, subtotal, impuesto, envío, total.
+class TotalesPedido extends StatelessWidget {
+  const TotalesPedido({super.key, required this.r, required this.lineas, this.material, this.etiquetaTotal = 'Total del pedido'});
+
+  final Map<String, dynamic> r;
+  final List<Map<String, dynamic>> lineas;
+  final ({String nombre, String icono, Color color, String material})? material;
+  final String etiquetaTotal;
+
+  @override
+  Widget build(BuildContext context) {
+    final ahorro = lineas.fold<double>(0, (a, l) => a + aNum(l['ahorro']));
+    Widget fila(String a, String b, {bool grande = false, Color? color, bool ahorroVerde = false}) => Container(
+          padding: EdgeInsets.fromLTRB(2, grande ? 7 : 3, 2, 3),
+          margin: EdgeInsets.only(top: grande ? 4 : 0),
+          decoration: BoxDecoration(border: grande ? const Border(top: BorderSide(color: borde)) : null),
+          child: Row(
+            children: [
+              Expanded(child: Text(a, style: TextStyle(fontSize: grande ? 15 : 13, fontWeight: grande ? FontWeight.w800 : FontWeight.w400, color: color ?? (grande ? tinta : const Color(0xFF475569))))),
+              Text(b,
+                  style: TextStyle(
+                    fontSize: grande ? 15 : 13,
+                    fontWeight: grande || ahorroVerde ? FontWeight.w800 : FontWeight.w400,
+                    color: ahorroVerde ? const Color(0xFF15803D) : (color ?? (grande ? tinta : const Color(0xFF475569))),
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  )),
+            ],
+          ),
+        );
+    final mat = material;
+    final negociacion = aMapa(r['negociacion']);
+    return Container(
+      padding: const EdgeInsets.only(top: 8),
+      decoration: const BoxDecoration(border: Border(top: BorderSide(color: borde))),
+      child: Column(
+        children: [
+          if (mat != null) ...[
+            fila('Al cliente', usd(0), grande: true),
+            if (r['costo_pop'] != null) fila('${mat.icono} Costo interno (no sale en la factura)', usd(r['costo_pop']), color: mat.color),
+          ] else ...[
+            if (ahorro > 0.009) ...[
+              fila('Precio de lista', usd(aNum(r['subtotal']) + ahorro)),
+              fila('Descuentos por producto', '− ${usd(ahorro)}', ahorroVerde: true),
+            ],
+            fila('Subtotal', usd(r['subtotal'])),
+            if (aNum(r['descuento']) > 0.009)
+              fila('Descuento del pedido', '${txt(r, 'descuento_etiqueta').isEmpty ? '' : '${txt(r, 'descuento_etiqueta')} · '}− ${usd(r['descuento'])}', ahorroVerde: true),
+            if (aNum(r['impuesto']) > 0.009) fila('Impuesto', usd(r['impuesto'])),
+            if (aNum(r['envio']) > 0.009) fila('Envío', usd(r['envio'])),
+            fila(etiquetaTotal, usd(r['total']), grande: true),
+          ],
+          if (txt(negociacion, 'base').isNotEmpty) fila('🤝 Negociación', txt(negociacion, 'base')),
+        ],
+      ),
+    );
+  }
+}
+
+class NotaBloque extends StatelessWidget {
+  const NotaBloque({super.key, required this.texto, this.interna = false});
+
+  final String texto;
+  final bool interna;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: 7),
+      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
+      decoration: BoxDecoration(
+        color: interna ? const Color(0xFFFFFBEB) : superficie,
+        borderRadius: BorderRadius.circular(8),
+        border: Border(
+          left: BorderSide(color: interna ? const Color(0xFFB45309) : const Color(0xFF0F766E), width: 3),
+          top: const BorderSide(color: borde),
+          right: const BorderSide(color: borde),
+          bottom: const BorderSide(color: borde),
+        ),
+      ),
+      child: Text.rich(TextSpan(
+        style: const TextStyle(fontSize: 13, color: Color(0xFF334155)),
+        children: [
+          if (interna)
+            const WidgetSpan(
+              alignment: PlaceholderAlignment.middle,
+              child: Padding(
+                padding: EdgeInsets.only(right: 7),
+                child: DecoratedBox(
+                  decoration: BoxDecoration(color: Color(0xFFB45309), borderRadius: BorderRadius.all(Radius.circular(8))),
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 7),
+                    child: Text('INTERNA', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: Colors.white, letterSpacing: 0.4)),
+                  ),
+                ),
+              ),
+            ),
+          TextSpan(text: texto),
+        ],
+      )),
+    );
+  }
+}
+
+class _FilaHistorial extends StatelessWidget {
+  const _FilaHistorial({required this.h});
+
+  final Map<String, dynamic> h;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: borde))),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(width: 96, child: Text(txt(h, 'fecha'), style: const TextStyle(fontSize: 11.5, color: gris2))),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text.rich(TextSpan(
+                  style: const TextStyle(fontSize: 12.5, color: tinta2),
+                  children: [
+                    TextSpan(text: txt(h, 'label'), style: const TextStyle(fontWeight: FontWeight.w700)),
+                    TextSpan(text: ' · ${txt(h, 'usuario')}'),
+                  ],
+                )),
+                if (txt(h, 'notas').isNotEmpty) NotaCitada(txt(h, 'notas')),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

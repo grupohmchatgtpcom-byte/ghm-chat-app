@@ -1,0 +1,579 @@
+import 'package:flutter/material.dart';
+
+import '../estado/comentarios_estado.dart';
+import '../modelos/fichas.dart';
+import '../modelos/util.dart';
+import 'tema.dart';
+
+// Las piezas de las fichas del chat (fase 5): la caja, la cabecera, los sellos, la línea de los pasos del pedido y los
+// botones. Las medidas son las de `.ped-card` y sus vecinas en `chat/index.blade.php`.
+
+const azulPedido = Color(0xFF1D4ED8);
+const rayaSuave = Color(0xFFF1F5F9);
+const grisClaro = Color(0xFFCBD5E1);
+
+/// La caja blanca de una ficha, dentro de la burbuja.
+class CajaFicha extends StatelessWidget {
+  const CajaFicha({
+    super.key,
+    required this.child,
+    this.padding = const EdgeInsets.fromLTRB(14, 12, 14, 12),
+    this.recortar = false,
+    this.apagada = false,
+  });
+
+  final Widget child;
+  final EdgeInsets padding;
+
+  /// Las que llevan una barra de color o una foto arriba (observación, asistencia, cierre, visita).
+  final bool recortar;
+
+  /// Una ruta ya cerrada: se queda como historial, pero se ve que ya no vale.
+  final bool apagada;
+
+  @override
+  Widget build(BuildContext context) {
+    return Opacity(
+      opacity: apagada ? 0.72 : 1,
+      child: Container(
+        width: double.infinity,
+        clipBehavior: recortar ? Clip.antiAlias : Clip.none,
+        padding: padding,
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: apagada ? grisClaro : borde, width: 1.5),
+          boxShadow: const [BoxShadow(color: Color(0x0D000000), blurRadius: 10, offset: Offset(0, 3))],
+        ),
+        child: child,
+      ),
+    );
+  }
+}
+
+/// La cabecera: el icono y el nombre del tipo, el sello a la derecha y la raya de debajo.
+class CabeceraFicha extends StatelessWidget {
+  const CabeceraFicha({super.key, required this.icono, required this.titulo, required this.color, this.sello});
+
+  final String icono;
+  final String titulo;
+  final Color color;
+  final Widget? sello;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.only(bottom: 8),
+      margin: const EdgeInsets.only(bottom: 8),
+      decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: rayaSuave))),
+      child: Row(
+        children: [
+          Text(icono, style: const TextStyle(fontSize: 16)),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(titulo, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: color)),
+          ),
+          if (sello != null) ...[
+            const SizedBox(width: 6),
+            ConstrainedBox(constraints: const BoxConstraints(maxWidth: 170), child: sello!),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Un sello de estado, la pastilla con borde (`.ped-badge`).
+class Sello extends StatelessWidget {
+  const Sello(this.texto, this.tono, {super.key, this.grande = false});
+
+  final String texto;
+  final Tono tono;
+  final bool grande;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: grande ? const EdgeInsets.symmetric(horizontal: 11, vertical: 5) : const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      decoration: BoxDecoration(color: tono.fondo, borderRadius: BorderRadius.circular(12), border: Border.all(color: tono.borde)),
+      child: Text(
+        texto,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(fontSize: grande ? 12 : 10, fontWeight: FontWeight.w800, letterSpacing: 0.3, color: tono.letra),
+      ),
+    );
+  }
+}
+
+/// Una pastilla sin borde (los sellos de la visita, las chips de la ficha).
+class Pastilla extends StatelessWidget {
+  const Pastilla(this.texto, {super.key, required this.fondo, required this.letra, this.grande = false});
+
+  final String texto;
+  final Color fondo;
+  final Color letra;
+  final bool grande;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: grande ? const EdgeInsets.symmetric(horizontal: 10, vertical: 4) : const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(color: fondo, borderRadius: BorderRadius.circular(999)),
+      child: Text(texto, style: TextStyle(fontSize: grande ? 11.5 : 10.5, fontWeight: FontWeight.w800, color: letra, height: 1.3)),
+    );
+  }
+}
+
+/// La etiqueta pequeña en mayúsculas (`.ped-mini-lbl`).
+class MiniEtiqueta extends StatelessWidget {
+  const MiniEtiqueta(this.texto, {super.key, this.color = gris});
+
+  final String texto;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Text(texto.toUpperCase(), style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: color, letterSpacing: 0.5));
+  }
+}
+
+/// La línea de los siete pasos del pedido (`pedidoTimelineHtml`): ✓ en lo hecho, el anillo en el actual y la raya que
+/// los une. Denegado: solo el primero, en rojo. [compacta] es la de la burbuja, sin nombres y con «Paso 3 de 7 ·
+/// Facturado» debajo.
+class LineaDePasos extends StatelessWidget {
+  const LineaDePasos({super.key, required this.paso, required this.denegado, this.compacta = false, this.etiquetas = pasosPedido});
+
+  final int paso;
+  final bool denegado;
+  final bool compacta;
+  final List<String> etiquetas;
+
+  static const _rojo = Color(0xFFB91C1C);
+
+  bool _hecho(int n) => denegado ? n == 1 : n < paso;
+  bool _actual(int n) => !denegado && n == paso;
+
+  @override
+  Widget build(BuildContext context) {
+    final d = compacta ? 18.0 : 22.0;
+    final pasos = etiquetas.length;
+    Color raya(int n) => !denegado && (_hecho(n) || _actual(n)) ? azulPedido : borde;
+    final fila = Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (var n = 1; n <= pasos; n++)
+          Expanded(
+            child: Column(
+              children: [
+                SizedBox(
+                  height: d,
+                  child: Row(
+                    children: [
+                      Expanded(child: Container(height: 2, color: n > 1 ? raya(n) : Colors.transparent)),
+                      Container(
+                        width: d,
+                        height: d,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: _hecho(n) ? (denegado ? _rojo : azulPedido) : Colors.white,
+                          border: Border.all(
+                            color: _hecho(n) ? (denegado ? _rojo : azulPedido) : (_actual(n) ? azulPedido : grisClaro),
+                            width: 2,
+                          ),
+                          boxShadow: _actual(n) ? [BoxShadow(color: azulPedido.withValues(alpha: 0.18), spreadRadius: 4)] : null,
+                        ),
+                        child: Text(
+                          _hecho(n) ? '✓' : '$n',
+                          style: TextStyle(
+                            fontSize: compacta ? 9 : 10,
+                            fontWeight: FontWeight.w800,
+                            height: 1,
+                            color: _hecho(n) ? Colors.white : (_actual(n) ? azulPedido : gris2),
+                          ),
+                        ),
+                      ),
+                      Expanded(child: Container(height: 2, color: n < pasos ? raya(n + 1) : Colors.transparent)),
+                    ],
+                  ),
+                ),
+                if (!compacta)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        etiquetas[n - 1],
+                        maxLines: 1,
+                        style: TextStyle(
+                          fontSize: 9.5,
+                          fontWeight: FontWeight.w700,
+                          color: _hecho(n) || _actual(n) ? (denegado ? _rojo : azulPedido) : gris2,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+      ],
+    );
+    if (!compacta) return fila;
+    final actual = denegado ? '⛔ Denegado' : (paso >= 1 && paso <= pasos ? 'Paso $paso de $pasos · ${etiquetas[paso - 1]}' : 'Sin etapa');
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(padding: const EdgeInsets.only(top: 6, bottom: 4), child: fila),
+        Padding(
+          padding: const EdgeInsets.only(top: 2, bottom: 6),
+          child: Text(actual, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: denegado ? _rojo : azulPedido)),
+        ),
+      ],
+    );
+  }
+}
+
+/// La caja gris del total (`.ped-total-fila`): lo de la izquierda y lo de la derecha.
+class CajaTotal extends StatelessWidget {
+  const CajaTotal({super.key, required this.izquierda, this.derecha, this.centrar = false});
+
+  final Widget izquierda;
+  final Widget? derecha;
+  final bool centrar;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: const EdgeInsets.symmetric(vertical: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(color: superficie, borderRadius: BorderRadius.circular(10), border: Border.all(color: borde, width: 1.5)),
+      child: Row(
+        crossAxisAlignment: centrar ? CrossAxisAlignment.center : CrossAxisAlignment.end,
+        children: [
+          Expanded(child: izquierda),
+          if (derecha != null) ...[const SizedBox(width: 8), derecha!],
+        ],
+      ),
+    );
+  }
+}
+
+/// Un dato con su etiqueta encima (el total, los productos).
+class DatoFicha extends StatelessWidget {
+  const DatoFicha({super.key, required this.etiqueta, required this.valor, this.color = tinta, this.tamanio = 13.5, this.derecha = false, this.debajo});
+
+  final String etiqueta;
+  final String valor;
+  final Color color;
+  final double tamanio;
+  final bool derecha;
+  final String? debajo;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: derecha ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        MiniEtiqueta(etiqueta),
+        const SizedBox(height: 1),
+        Text(valor, style: TextStyle(fontSize: tamanio, fontWeight: FontWeight.w900, color: color, fontFeatures: const [FontFeature.tabularFigures()])),
+        if (debajo != null && debajo!.isNotEmpty) MiniEtiqueta(debajo!),
+      ],
+    );
+  }
+}
+
+/// El primer producto y cuántos más (`.ped-item`).
+class PrimerProducto extends StatelessWidget {
+  const PrimerProducto({super.key, required this.icono, required this.nombre, required this.total});
+
+  final String icono;
+  final String nombre;
+  final int total;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(color: superficie, borderRadius: BorderRadius.circular(8), border: Border.all(color: borde)),
+      child: Row(
+        children: [
+          Text(icono, style: const TextStyle(fontSize: 13)),
+          const SizedBox(width: 6),
+          Expanded(child: Text(nombre, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: tinta))),
+          if (total > 1) ...[
+            const SizedBox(width: 6),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+              decoration: BoxDecoration(color: const Color(0xFFE0F2FE), borderRadius: BorderRadius.circular(6), border: Border.all(color: const Color(0xFFBAE6FD))),
+              child: Text('+${total - 1} más', style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, color: Color(0xFF0369A1))),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Una nota citada con su raya naranja (`.ped-nota`).
+class NotaCitada extends StatelessWidget {
+  const NotaCitada(this.texto, {super.key});
+
+  final String texto;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(top: 4),
+      padding: const EdgeInsets.fromLTRB(8, 4, 8, 4),
+      decoration: const BoxDecoration(
+        color: Color(0xFFFFF7ED),
+        border: Border(left: BorderSide(color: Color(0xFFFDBA74), width: 3)),
+        borderRadius: BorderRadius.only(topRight: Radius.circular(6), bottomRight: Radius.circular(6)),
+      ),
+      child: Text('“$texto”', style: const TextStyle(fontSize: 11.5, color: Color(0xFF7C2D12), height: 1.35)),
+    );
+  }
+}
+
+/// Los datos de abajo del nombre, separados (`.ped-datos`): «📍 Tienda · 👤 Vendedor · 📅 Fecha».
+class DatosFicha extends StatelessWidget {
+  const DatosFicha(this.partes, {super.key});
+
+  final List<String> partes;
+
+  @override
+  Widget build(BuildContext context) {
+    return Wrap(
+      spacing: 10,
+      runSpacing: 4,
+      children: [
+        for (final p in partes.where((x) => x.trim().isNotEmpty))
+          Text(p, style: const TextStyle(fontSize: 11, color: gris, fontWeight: FontWeight.w600)),
+      ],
+    );
+  }
+}
+
+/// El botón grande de la ficha (`.ped-btn-ver`): lleno, o con borde si es el secundario.
+class BotonFicha extends StatelessWidget {
+  const BotonFicha({super.key, required this.texto, required this.alTocar, this.color = azulPedido, this.claro = false});
+
+  final String texto;
+  final VoidCallback? alTocar;
+  final Color color;
+  final bool claro;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(8),
+          boxShadow: claro ? null : [BoxShadow(color: color.withValues(alpha: 0.25), blurRadius: 6, offset: const Offset(0, 2))],
+        ),
+        child: Material(
+          color: claro ? Colors.white : color,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8), side: claro ? BorderSide(color: color) : BorderSide.none),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(8),
+            onTap: alTocar,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 40),
+              child: Center(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                  child: Text(
+                    texto,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: claro ? color : Colors.white, fontSize: 12.5, fontWeight: FontWeight.w800),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// «💬 Comentar», o los que hablaron, cuántos comentarios y cuántos nuevos (`.ped-btn-coment`). En naranja si hay algo
+/// sin leer: se apaga al abrir la conversación.
+class BotonComentarios extends StatelessWidget {
+  const BotonComentarios({super.key, required this.info, required this.alTocar});
+
+  final InfoComentarios info;
+  final VoidCallback alTocar;
+
+  @override
+  Widget build(BuildContext context) {
+    final nuevo = info.sinLeer > 0;
+    final color = nuevo ? const Color(0xFF9A3412) : azulPrimario;
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: Material(
+        color: nuevo ? const Color(0xFFFFF7ED) : Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(8),
+          side: BorderSide(color: nuevo ? const Color(0xFFFDBA74) : azulPrimario),
+        ),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(8),
+          onTap: alTocar,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 40),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: info.conteo <= 0
+                    ? [Text('💬 Comentar', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: color))]
+                    : [
+                        if (info.autores.isNotEmpty) ...[_Pila(autores: info.autores), const SizedBox(width: 7)],
+                        Flexible(
+                          child: Text(
+                            '${info.conteo} comentario${info.conteo == 1 ? '' : 's'}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: color),
+                          ),
+                        ),
+                        if (nuevo)
+                          Container(
+                            margin: const EdgeInsets.only(left: 6),
+                            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1),
+                            decoration: BoxDecoration(color: const Color(0xFFEA580C), borderRadius: BorderRadius.circular(9)),
+                            child: Text('${info.sinLeer} nuevo${info.sinLeer == 1 ? '' : 's'}',
+                                style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: Colors.white)),
+                          ),
+                        Text('  ›', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: color)),
+                      ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Los últimos que comentaron, superpuestos.
+class _Pila extends StatelessWidget {
+  const _Pila({required this.autores});
+
+  final List<({int id, String nombre})> autores;
+
+  @override
+  Widget build(BuildContext context) {
+    final lista = autores.take(3).toList();
+    return SizedBox(
+      width: 19.0 + 12.0 * (lista.length - 1),
+      height: 19,
+      child: Stack(
+        children: [
+          for (var i = 0; i < lista.length; i++)
+            Positioned(
+              left: 12.0 * i,
+              child: Container(
+                width: 19,
+                height: 19,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: colorDeNombre(lista[i].id, lista[i].nombre),
+                  border: Border.all(color: Colors.white, width: 1.5),
+                ),
+                child: Text(inicialesDe(lista[i].nombre).characters.first,
+                    style: const TextStyle(fontSize: 9.5, fontWeight: FontWeight.w800, color: Colors.white, height: 1)),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Una foto de la web (los productos, la visita, la observación): con un hueco gris mientras baja y, si no llega
+/// (sin red, el anti-bots), [respaldo] o un icono, nunca el error de Flutter.
+class FotoDeRed extends StatelessWidget {
+  const FotoDeRed(this.url, {super.key, this.alto, this.ancho, this.fit = BoxFit.cover, this.cabeceras, this.respaldo});
+
+  final String url;
+  final double? alto;
+  final double? ancho;
+  final BoxFit fit;
+  final Map<String, String>? cabeceras;
+  final Widget? respaldo;
+
+  @override
+  Widget build(BuildContext context) {
+    final hueco = respaldo ??
+        Container(
+          height: alto,
+          width: ancho,
+          color: const Color(0xFFE2E8F0),
+          alignment: Alignment.center,
+          child: const Icon(Icons.image_not_supported_outlined, color: gris2, size: 22),
+        );
+    if (url.isEmpty) return hueco;
+    return Image.network(
+      url,
+      height: alto,
+      width: ancho,
+      fit: fit,
+      headers: cabeceras,
+      gaplessPlayback: true,
+      frameBuilder: (context, child, frame, sincronica) => frame == null && !sincronica
+          ? Container(height: alto, width: ancho, color: const Color(0xFFE2E8F0))
+          : child,
+      errorBuilder: (context, error, pila) => hueco,
+    );
+  }
+}
+
+/// La ventana de una ficha mientras carga, o el error con «Reintentar».
+class CargandoFicha extends StatelessWidget {
+  const CargandoFicha({super.key, this.error, this.alReintentar});
+
+  final String? error;
+  final VoidCallback? alReintentar;
+
+  @override
+  Widget build(BuildContext context) {
+    if (error == null) {
+      return const Center(child: Padding(padding: EdgeInsets.all(40), child: CircularProgressIndicator()));
+    }
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(28),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text('⚠️', style: TextStyle(fontSize: 30)),
+            const SizedBox(height: 8),
+            Text(error!, textAlign: TextAlign.center, style: const TextStyle(color: Color(0xFFB91C1C), fontSize: 14, height: 1.4)),
+            if (alReintentar != null) ...[
+              const SizedBox(height: 14),
+              OutlinedButton(onPressed: alReintentar, child: const Text('Reintentar')),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Un aviso corto abajo, como los del chat.
+void avisoCorto(BuildContext context, String texto, {bool mal = false}) {
+  ScaffoldMessenger.maybeOf(context)
+    ?..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(content: Text(texto), backgroundColor: mal ? const Color(0xFF991B1B) : null));
+}
+
+/// Del mapa de la ficha, el texto ya sin espacios.
+String txt(Map<String, dynamic> m, String k) => aTexto(m[k]).trim();
