@@ -1,0 +1,1694 @@
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:flutter/material.dart';
+
+import '../api/api.dart';
+import '../modelos/fichas.dart';
+import '../modelos/mensaje.dart' show formatoMonto;
+import '../modelos/util.dart';
+import '../ui/abrir_archivo.dart';
+import '../ui/ficha_comun.dart';
+import '../ui/tema.dart';
+import 'ficha_pedido.dart';
+import 'visita_nueva.dart';
+import 'visor_imagenes.dart';
+
+/// «Mis clientes» (`rutas/chat?vista=mi`, fase 6): la ruta del día, la cartera con sus filtros (y armarse la ruta de
+/// hoy con ella), la ruta asignada, la ficha de cada cliente y lo que uno pidió o cobró. Contra los MISMOS endpoints
+/// de `rutas/chat`; la visita va en `visita_nueva.dart`.
+Future<void> abrirMisClientes(BuildContext context, Api api, {required int conv}) {
+  return Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => MisClientesPantalla(api: api, conv: conv)));
+}
+
+const _verde = Color(0xFF13753C);
+const _ambar = Color(0xFF93540A);
+const _rojo = Color(0xFFB42318);
+const _azul = Color(0xFF1D4ED8);
+
+const _diasLargos = ['lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado', 'domingo'];
+const _mesesCortos = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+const _mesesLargos = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+
+DateTime? _fecha(String ymd) {
+  final m = RegExp(r'^(\d{4})-(\d{2})-(\d{2})').firstMatch(ymd);
+  return m == null ? null : DateTime.utc(int.parse(m.group(1)!), int.parse(m.group(2)!), int.parse(m.group(3)!), 12);
+}
+
+String _ymd(DateTime d) => '${d.year}-${'${d.month}'.padLeft(2, '0')}-${'${d.day}'.padLeft(2, '0')}';
+
+/// «22 oct 2026».
+String fechaRuta(String ymd) {
+  final d = _fecha(ymd);
+  return d == null ? ymd : '${d.day} ${_mesesCortos[d.month - 1]} ${d.year}';
+}
+
+/// «Hoy», «Mañana», «Ayer» o «jueves 22 de octubre», contra el hoy del servidor.
+String diaRelativo(String ymd, String hoy) {
+  final d = _fecha(ymd);
+  final h = _fecha(hoy);
+  if (d == null || h == null) return ymd;
+  return switch (d.difference(h).inDays) {
+    0 => 'Hoy',
+    1 => 'Mañana',
+    -1 => 'Ayer',
+    _ => '${_diasLargos[d.weekday - 1]} ${d.day} de ${_mesesLargos[d.month - 1]}',
+  };
+}
+
+/// El número de WhatsApp de un móvil venezolano (`App\Rutas\Telefono::whatsapp`), o null si es un fijo.
+String? whatsappDe(String telefono) {
+  final d = telefono.replaceAll(RegExp(r'\D'), '');
+  String? n;
+  if (d.length == 12 && d.startsWith('58')) {
+    n = d;
+  } else if (d.length == 11 && d.startsWith('0')) {
+    n = '58${d.substring(1)}';
+  } else if (d.length == 10 && d.startsWith('4')) {
+    n = '58$d';
+  }
+  return n != null && const ['412', '414', '416', '422', '424', '426'].contains(n.substring(2, 5)) ? n : null;
+}
+
+String _plata(dynamic n, String moneda) => '$moneda ${formatoMonto(aNum(n))}';
+
+const _resultados = {
+  'cobro': ('💵 Cobró', _verde),
+  'no_estaba': ('🚫 No estaba', _rojo),
+  'reagendar': ('📅 Reagendar', _ambar),
+  'otro': ('📌 Otro', gris),
+};
+
+const _etiquetasFiltro = {
+  'todos': 'Todos',
+  'asignados': 'Asignados',
+  'con_deuda': 'Con deuda',
+  'sin_deuda': 'Sin deuda',
+  'visitados': 'Visitados',
+  'pendientes': 'Pendientes',
+  'por_vencer': 'Por vencer (4 días o menos)',
+  'vencidos_1': 'Vencidos (1 día o más)',
+  'vencidos_5': 'Vencidos: justo 5 días',
+  'vencidos_15': 'Vencidos: justo 15 días',
+  'vencidos_30': 'Vencidos +30 días',
+  'vencidos_60': 'Vencidos +60 días',
+  'vencidos_90': 'Vencidos +90 días',
+  'vencidos_120': 'Vencidos +120 días',
+};
+
+const _motivos = {'no_estaba': 'No estaba', 'reagendar': 'Reagendado', 'cobro': 'Cobró', 'otro': 'Otro'};
+
+String _plural(int n, String uno, String varios) => n == 1 ? uno : varios;
+
+const _sinVisita = {'': 'Sin visitar: todos', 'mas_1_mes': 'Última visita hace +1 mes', 'mas_3_meses': 'Hace +3 meses', 'mas_6_meses': 'Hace +6 meses', 'nunca': 'Nunca visitados'};
+
+class MisClientesPantalla extends StatefulWidget {
+  const MisClientesPantalla({super.key, required this.api, required this.conv});
+
+  final Api api;
+  final int conv;
+
+  @override
+  State<MisClientesPantalla> createState() => _MisClientesPantallaState();
+}
+
+class _MisClientesPantallaState extends State<MisClientesPantalla> with SingleTickerProviderStateMixin {
+  late final TabController _tabs = TabController(length: 3, vsync: this)..addListener(_alCambiarPestana);
+  Map<String, dynamic>? _inicio;
+  String? _error;
+
+  // Hoy
+  String _fechaHoy = '';
+  Map<String, dynamic>? _mi;
+  bool _cargandoMi = false;
+  int _vendedor = 0;
+
+  // Clientes
+  final _clientes = <Map<String, dynamic>>[];
+  Map<String, dynamic>? _conteos;
+  String _filtro = 'todos';
+  String _sinVisitaSel = '';
+  final _buscar = TextEditingController();
+  Timer? _espera;
+  int _pagina = 1;
+  bool _hayMas = false;
+  bool _cargandoClientes = false;
+  double? _deudaTotal;
+  bool _armando = false;
+  final _elegidos = <int>[];
+  bool _enviando = false;
+
+  // Asignada
+  Map<String, dynamic>? _asignada;
+
+  @override
+  void initState() {
+    super.initState();
+    _cargarInicio();
+  }
+
+  @override
+  void dispose() {
+    _tabs.dispose();
+    _buscar.dispose();
+    _espera?.cancel();
+    super.dispose();
+  }
+
+  void _alCambiarPestana() {
+    if (_tabs.indexIsChanging) return;
+    if (_tabs.index == 1 && _conteos == null && !_cargandoClientes) _cargarClientes(reiniciar: true);
+    if (_tabs.index == 2 && _asignada == null) _cargarAsignada();
+    setState(() {});
+  }
+
+  Future<void> _cargarInicio() async {
+    try {
+      final r = exigirExito(await widget.api.get('/rutas/chat/inicio'));
+      if (!mounted) return;
+      setState(() {
+        _inicio = r;
+        _fechaHoy = aTexto(r['hoy']);
+        _error = null;
+      });
+      _cargarMi();
+    } on ApiError catch (e) {
+      if (mounted) setState(() => _error = e.status == 403 ? 'Tu rol no tiene rutas.' : (e.sinRed ? '${e.avisoCorto}. Inténtalo de nuevo.' : e.mensaje));
+    }
+  }
+
+  String get _hoy => aTexto(_inicio?['hoy']);
+  bool get _puedeArmar => aBool(_inicio?['puede_armar']);
+
+  Future<void> _cargarMi() async {
+    setState(() => _cargandoMi = true);
+    try {
+      final r = exigirExito(await widget.api.get('/rutas/chat/mi-ruta', query: {'fecha': _fechaHoy, if (_vendedor > 0) 'vendedor_id': '$_vendedor'}));
+      if (!mounted) return;
+      setState(() {
+        _mi = r;
+        _vendedor = aInt(r['vendedor_id']);
+        _cargandoMi = false;
+      });
+    } on ApiError catch (e) {
+      if (!mounted) return;
+      setState(() => _cargandoMi = false);
+      avisoCorto(context, e.sinRed ? 'Sin conexión: no se pudo cargar la ruta.' : e.mensaje, mal: true);
+    }
+  }
+
+  Future<void> _cargarClientes({bool reiniciar = false}) async {
+    if (reiniciar) {
+      _pagina = 1;
+    }
+    setState(() => _cargandoClientes = true);
+    try {
+      final r = exigirExito(await widget.api.get('/rutas/chat/mis-clientes', query: {
+        'filtro': _filtro,
+        if (_sinVisitaSel.isNotEmpty) 'sin_visita': _sinVisitaSel,
+        if (_buscar.text.trim().isNotEmpty) 'buscar': _buscar.text.trim(),
+        'pagina': '$_pagina',
+        if (_vendedor > 0) 'vendedor_id': '$_vendedor',
+      }));
+      if (!mounted) return;
+      setState(() {
+        if (reiniciar) _clientes.clear();
+        _clientes.addAll(aListaDeMapas(r['clientes']));
+        if (r['conteos'] is Map) _conteos = aMapa(r['conteos']);
+        _hayMas = aBool(r['hay_mas']);
+        _deudaTotal = r['deuda_total'] == null ? null : aNum(r['deuda_total']);
+        _cargandoClientes = false;
+      });
+    } on ApiError catch (e) {
+      if (!mounted) return;
+      setState(() => _cargandoClientes = false);
+      avisoCorto(context, e.sinRed ? 'Sin conexión: no se pudieron cargar tus clientes.' : e.mensaje, mal: true);
+    }
+  }
+
+  Future<void> _cargarAsignada() async {
+    try {
+      final r = exigirExito(await widget.api.get('/rutas/chat/ruta-asignada', query: {if (_vendedor > 0) 'vendedor_id': '$_vendedor'}));
+      if (mounted) setState(() => _asignada = r);
+    } on ApiError catch (e) {
+      if (mounted) avisoCorto(context, e.sinRed ? 'Sin conexión.' : e.mensaje, mal: true);
+    }
+  }
+
+  Future<void> _armar() async {
+    if (_elegidos.isEmpty) return;
+    setState(() => _enviando = true);
+    try {
+      final campos = <String, String>{for (var i = 0; i < _elegidos.length; i++) 'contactos[$i]': '${_elegidos[i]}'};
+      final r = exigirExito(await widget.api.post('/rutas/mi-ruta/armar', campos));
+      if (!mounted) return;
+      avisoCorto(context, aTexto(r['msg']));
+      setState(() {
+        _armando = false;
+        _elegidos.clear();
+        _enviando = false;
+        _fechaHoy = _hoy;
+      });
+      _tabs.index = 0;
+      _cargarMi();
+    } on ApiError catch (e) {
+      if (!mounted) return;
+      setState(() => _enviando = false);
+      avisoCorto(context, e.sinRed ? 'No se pudo armar la ruta.' : e.mensaje, mal: true);
+    }
+  }
+
+  Future<void> _visitar(int cliente, {int parada = 0, int ruta = 0}) async {
+    var p = parada, r = ruta;
+    // Desde la cartera: si el cliente está pendiente en MI ruta de hoy, la visita cierra esa parada y marca la llegada
+    // (lo mismo que hace `paradaDeHoy` en el servidor, que sin la ruta no sabría a qué ruta apuntar la llegada).
+    final mi = _mi;
+    if (p == 0 && mi != null && aTexto(mi['fecha']) == _hoy && aInt(mi['vendedor_id']) == aInt(aMapa(_inicio?['yo'])['id']) && mi['ruta'] is Map) {
+      final deHoy = aMapa(mi['ruta']);
+      for (final x in aListaDeMapas(deHoy['paradas'])) {
+        if (aInt(x['contact_id']) == cliente && aTexto(x['estado']) == 'pendiente') {
+          p = aInt(x['id']);
+          r = aInt(deHoy['id']);
+          break;
+        }
+      }
+    }
+    final guardada = await abrirVisita(context, widget.api, cliente: cliente, parada: p, ruta: r, conv: widget.conv);
+    if (guardada != true || !mounted) return;
+    _cargarMi();
+    if (_asignada != null) _cargarAsignada();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final i = _inicio;
+    return Scaffold(
+      backgroundColor: superficie,
+      appBar: AppBar(
+        backgroundColor: Colors.white,
+        surfaceTintColor: Colors.white,
+        foregroundColor: tinta,
+        titleSpacing: 0,
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(aTexto(aMapa(i?['yo'])['nombre']).isEmpty ? 'Mis clientes' : aTexto(aMapa(i?['yo'])['nombre']), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+            Text(const ['Ruta del día', 'Mis clientes', 'Ruta asignada'][_tabs.index], style: const TextStyle(fontSize: 12.5, color: gris)),
+          ],
+        ),
+        actions: [
+          TextButton.icon(
+            onPressed: i == null ? null : () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => MisPedidosPantalla(api: widget.api, conv: widget.conv))),
+            icon: const Text('🧾'),
+            label: const Text('Pedidos'),
+          ),
+        ],
+        bottom: TabBar(
+          controller: _tabs,
+          labelColor: azulGhm,
+          indicatorColor: azulGhm,
+          unselectedLabelColor: gris,
+          tabs: const [Tab(text: '🗺️ Hoy'), Tab(text: '👥 Clientes'), Tab(text: '📌 Asignada')],
+        ),
+      ),
+      body: i == null
+          ? CargandoFicha(error: _error, alReintentar: _error == null ? null : _cargarInicio)
+          : TabBarView(controller: _tabs, children: [_hoyTab(), _clientesTab(), _asignadaTab()]),
+      bottomNavigationBar: _armando && _tabs.index == 1
+          ? SafeArea(
+              top: false,
+              child: Container(
+                padding: const EdgeInsets.fromLTRB(14, 8, 14, 12),
+                decoration: const BoxDecoration(color: Colors.white, border: Border(top: BorderSide(color: borde))),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(_elegidos.isEmpty ? 'Toca los clientes' : (_elegidos.length == 1 ? '1 elegido' : '${_elegidos.length} elegidos'),
+                          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: tinta)),
+                    ),
+                    TextButton(onPressed: () => setState(() {
+                          _armando = false;
+                          _elegidos.clear();
+                        }), child: const Text('Cancelar')),
+                    FilledButton(
+                      onPressed: _elegidos.isEmpty || _enviando ? null : _armar,
+                      style: FilledButton.styleFrom(backgroundColor: azulGhm),
+                      child: Text(_enviando ? 'Armando…' : 'Armar'),
+                    ),
+                  ],
+                ),
+              ),
+            )
+          : null,
+    );
+  }
+
+  // ── Hoy ──
+
+  Widget _hoyTab() {
+    final d = _mi;
+    final hoy = _hoy;
+    final esHoy = _fechaHoy == hoy;
+    return RefreshIndicator(
+      onRefresh: _cargarMi,
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(14, 10, 14, 24),
+        children: [
+          Row(
+            children: [
+              IconButton(
+                onPressed: () {
+                  _fechaHoy = _ymd((_fecha(_fechaHoy) ?? DateTime.now()).subtract(const Duration(days: 1)));
+                  _cargarMi();
+                },
+                icon: const Icon(Icons.chevron_left_rounded),
+              ),
+              Expanded(
+                child: GestureDetector(
+                  onTap: () {
+                    _fechaHoy = hoy;
+                    _cargarMi();
+                  },
+                  child: Column(
+                    children: [
+                      Text(diaRelativo(_fechaHoy, hoy), textAlign: TextAlign.center, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: tinta)),
+                      Text('${fechaRuta(_fechaHoy)}${esHoy ? '' : ' · toca para volver a hoy'}', textAlign: TextAlign.center, style: const TextStyle(fontSize: 12, color: gris)),
+                    ],
+                  ),
+                ),
+              ),
+              IconButton(
+                onPressed: () {
+                  _fechaHoy = _ymd((_fecha(_fechaHoy) ?? DateTime.now()).add(const Duration(days: 1)));
+                  _cargarMi();
+                },
+                icon: const Icon(Icons.chevron_right_rounded),
+              ),
+            ],
+          ),
+          if (d != null && aBool(d['elige_vendedor']) && aListaDeMapas(d['vendedores']).isNotEmpty)
+            Container(
+              margin: const EdgeInsets.only(bottom: 10),
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(12), border: Border.all(color: borde)),
+              child: DropdownButtonHideUnderline(
+                child: DropdownButton<int>(
+                  value: aListaDeMapas(d['vendedores']).any((v) => aInt(v['id']) == _vendedor) ? _vendedor : null,
+                  isExpanded: true,
+                  items: [for (final v in aListaDeMapas(d['vendedores'])) DropdownMenuItem(value: aInt(v['id']), child: Text(aTexto(v['nombre'])))],
+                  onChanged: (v) {
+                    if (v == null) return;
+                    setState(() {
+                      _vendedor = v;
+                      _conteos = null;
+                      _asignada = null;
+                    });
+                    _cargarMi();
+                  },
+                ),
+              ),
+            ),
+          if (_cargandoMi && d == null) const CargandoFicha() else if (d != null) ..._paradas(d),
+        ],
+      ),
+    );
+  }
+
+  List<Widget> _paradas(Map<String, dynamic> d) {
+    final r = d['ruta'] is Map ? aMapa(d['ruta']) : null;
+    if (r == null) {
+      return [
+        _Vacio(
+          icono: '🗓️',
+          titulo: 'Sin ruta para ${diaRelativo(_fechaHoy, _hoy).toLowerCase()}',
+          texto: aBool(d['puede_planificar']) ? 'Puedes armarla desde «Planificar».' : (_puedeArmar ? 'Ármala desde «Clientes» con «📌 Armar ruta».' : 'Tu gerente todavía no te la planificó.'),
+        ),
+      ];
+    }
+    final paradas = aListaDeMapas(r['paradas']);
+    final total = aInt(r['total']);
+    final visitados = aInt(r['visitados']);
+    final pct = total == 0 ? 0 : (visitados * 100 / total).round();
+    final pendientes = paradas.where((p) => aTexto(p['estado']) == 'pendiente').toList();
+    final destinos = pendientes.map((p) => aTexto(p['destino'])).where((x) => x.isNotEmpty).toList();
+    String? mapa;
+    if (destinos.length >= 2) {
+      final paso = destinos.sublist(0, destinos.length - 1).take(9).join('|');
+      mapa = 'https://www.google.com/maps/dir/?api=1&destination=${Uri.encodeComponent(destinos.last)}&waypoints=${Uri.encodeComponent(paso)}&travelmode=driving';
+    } else if (destinos.length == 1) {
+      mapa = 'https://www.google.com/maps/dir/?api=1&destination=${Uri.encodeComponent(destinos.first)}&travelmode=driving';
+    }
+    final estado = aTexto(r['estado']);
+    final puedeEvaluar = aBool(d['puede_evaluar']);
+    return [
+      Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), border: Border.all(color: borde)),
+        child: Row(
+          children: [
+            SizedBox(
+              width: 76,
+              height: 76,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  CircularProgressIndicator(value: pct / 100, strokeWidth: 8, color: _verde, backgroundColor: const Color(0xFFEEF1F5)),
+                  Center(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text('$pct%', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: tinta)),
+                        const Text('VISITADO', style: TextStyle(fontSize: 8, fontWeight: FontWeight.w800, color: gris)),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Row(
+                children: [
+                  Expanded(child: _Cifra(valor: '$visitados', titulo: 'visitados', color: _verde)),
+                  const SizedBox(width: 8),
+                  Expanded(child: _Cifra(valor: '${total - visitados}', titulo: 'pendientes', color: _ambar)),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+      const SizedBox(height: 10),
+      Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), border: Border.all(color: borde)),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Expanded(child: Text('🛣️ ${aTexto(r['nombre'])}', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: tinta))),
+                Pastilla(
+                  const {'pendiente': 'Pendiente', 'en_progreso': 'En progreso', 'completada': 'Completada'}[estado] ?? estado,
+                  fondo: estado == 'completada' ? const Color(0xFFE7F6ED) : (estado == 'en_progreso' ? const Color(0xFFFFF4E2) : const Color(0xFFF1F5F9)),
+                  letra: estado == 'completada' ? _verde : (estado == 'en_progreso' ? _ambar : gris),
+                ),
+              ],
+            ),
+            Text('👤 ${aTexto(r['vendedor'])}${aTexto(r['notas']).isEmpty ? '' : ' · 📝 ${aTexto(r['notas'])}'}', style: const TextStyle(fontSize: 12.5, color: gris)),
+            if (mapa != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: OutlinedButton(onPressed: () => abrirEnlace(context, mapa!), child: Text('🗺️ Ver en el mapa lo que falta (${destinos.length})')),
+              ),
+          ],
+        ),
+      ),
+      if (!puedeEvaluar)
+        const Padding(
+          padding: EdgeInsets.only(top: 10),
+          child: Text('Tu rol no puede registrar visitas: ves la ruta, pero no puedes iniciar una.', style: TextStyle(fontSize: 13, color: _ambar)),
+        ),
+      const SizedBox(height: 10),
+      for (final p in paradas) _parada(p, aInt(r['id']), puedeEvaluar),
+    ];
+  }
+
+  Widget _parada(Map<String, dynamic> p, int rutaId, bool puedeEvaluar) {
+    final visitada = aTexto(p['estado']) == 'visitado';
+    final res = _resultados[aTexto(p['resultado'])];
+    final destino = aTexto(p['destino']);
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14), border: Border.all(color: visitada ? const Color(0xFFBBE5C8) : borde)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: 28,
+                height: 28,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(color: visitada ? _verde : azulGhm, shape: BoxShape.circle),
+                child: Text('${aInt(p['orden'])}', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: Colors.white)),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: InkWell(
+                  onTap: aInt(p['contact_id']) > 0 ? () => abrirFichaCliente(context, widget.api, aInt(p['contact_id']), conv: widget.conv, alVisitar: () => _visitar(aInt(p['contact_id']), parada: aInt(p['id']), ruta: rutaId)) : null,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(aTexto(p['nombre']), style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: tinta)),
+                      if (aTexto(p['direccion']).isNotEmpty)
+                        Text.rich(TextSpan(children: [
+                          TextSpan(text: '📍 ${aTexto(p['direccion'])} '),
+                          if (destino.isNotEmpty)
+                            WidgetSpan(
+                              child: GestureDetector(
+                                onTap: () => abrirEnlace(context, 'https://www.google.com/maps/search/?api=1&query=${Uri.encodeComponent(destino)}'),
+                                child: const Text('Mapa', style: TextStyle(fontSize: 12.5, color: _azul, fontWeight: FontWeight.w700)),
+                              ),
+                            ),
+                        ]), style: const TextStyle(fontSize: 12.5, color: gris)),
+                      if (aTexto(p['mobile']).isNotEmpty)
+                        GestureDetector(
+                          onTap: () => abrirEnlace(context, 'tel:${aTexto(p['mobile'])}'),
+                          child: Text('📞 ${aTexto(p['mobile'])}', style: const TextStyle(fontSize: 12.5, color: _azul)),
+                        ),
+                      const SizedBox(height: 4),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        children: [
+                          visitada
+                              ? Pastilla('✅ Visitado${aTexto(p['hora_visita']).isEmpty ? '' : ' ${aTexto(p['hora_visita'])}'}', fondo: const Color(0xFFE7F6ED), letra: _verde)
+                              : const Pastilla('Pendiente', fondo: Color(0xFFF1F5F9), letra: gris),
+                          if (aTexto(p['hora_llegada']).isNotEmpty) Pastilla('🕒 Llegaste ${aTexto(p['hora_llegada'])}', fondo: const Color(0xFFE9EFF9), letra: _azul),
+                          if (visitada && res != null) Pastilla(res.$1, fondo: res.$2.withValues(alpha: 0.1), letra: res.$2),
+                        ],
+                      ),
+                      if (aTexto(p['nota']).isNotEmpty)
+                        Padding(padding: const EdgeInsets.only(top: 4), child: Text('“${aTexto(p['nota'])}”', style: const TextStyle(fontSize: 12.5, fontStyle: FontStyle.italic, color: tinta2))),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+          if (puedeEvaluar && aInt(p['contact_id']) > 0)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: visitada
+                  ? OutlinedButton(onPressed: () => _visitar(aInt(p['contact_id']), parada: aInt(p['id']), ruta: rutaId), child: const Text('🔁 Visitar de nuevo'))
+                  : FilledButton(
+                      onPressed: () => _visitar(aInt(p['contact_id']), parada: aInt(p['id']), ruta: rutaId),
+                      style: FilledButton.styleFrom(backgroundColor: azulGhm),
+                      child: const Text('🚀 Iniciar visita'),
+                    ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  // ── Clientes ──
+
+  Widget _clientesTab() {
+    final conteos = _conteos ?? const <String, dynamic>{};
+    final sinVisita = aMapa(conteos['sin_visita']);
+    return Column(
+      children: [
+        Container(
+          color: Colors.white,
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+          child: Column(
+            children: [
+              TextField(
+                controller: _buscar,
+                onChanged: (_) {
+                  _espera?.cancel();
+                  _espera = Timer(const Duration(milliseconds: 350), () => _cargarClientes(reiniciar: true));
+                },
+                decoration: InputDecoration(
+                  hintText: 'Buscar por nombre, teléfono o RIF…',
+                  prefixIcon: const Icon(Icons.search_rounded),
+                  isDense: true,
+                  filled: true,
+                  fillColor: superficie,
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: _Selector(
+                      valor: _filtro,
+                      opciones: [for (final e in _etiquetasFiltro.entries) (e.key, conteos.containsKey(e.key) ? '${e.value} (${aInt(conteos[e.key])})' : e.value)],
+                      alElegir: (v) {
+                        setState(() => _filtro = v);
+                        _cargarClientes(reiniciar: true);
+                      },
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: _Selector(
+                      valor: _sinVisitaSel,
+                      opciones: [for (final e in _sinVisita.entries) (e.key, sinVisita.containsKey(e.key) ? '${e.value} (${aInt(sinVisita[e.key])})' : e.value)],
+                      alElegir: (v) {
+                        setState(() => _sinVisitaSel = v);
+                        _cargarClientes(reiniciar: true);
+                      },
+                    ),
+                  ),
+                ],
+              ),
+              if (_puedeArmar)
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton(
+                    onPressed: () => setState(() {
+                      _armando = !_armando;
+                      _elegidos.clear();
+                    }),
+                    child: Text(_armando ? '✕ Dejar' : '📌 Armar ruta'),
+                  ),
+                ),
+              if (_filtro == 'con_deuda' && _deudaTotal != null)
+                Text('${_clientes.length} clientes deben · ${usd(_deudaTotal)}', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: _rojo)),
+            ],
+          ),
+        ),
+        Expanded(
+          child: RefreshIndicator(
+            onRefresh: () => _cargarClientes(reiniciar: true),
+            child: _clientes.isEmpty && !_cargandoClientes
+                ? ListView(children: [
+                    _Vacio(icono: '👥', titulo: 'Ningún cliente aquí', texto: _buscar.text.trim().isNotEmpty ? 'Prueba con otra búsqueda.' : 'Con este filtro no hay ninguno.'),
+                  ])
+                : ListView.builder(
+                    padding: const EdgeInsets.fromLTRB(12, 8, 12, 24),
+                    itemCount: _clientes.length + 1,
+                    itemBuilder: (context, i) {
+                      if (i == _clientes.length) {
+                        if (_cargandoClientes) return const Padding(padding: EdgeInsets.all(16), child: Center(child: CircularProgressIndicator()));
+                        if (!_hayMas) return const SizedBox.shrink();
+                        return TextButton(
+                          onPressed: () {
+                            _pagina++;
+                            _cargarClientes();
+                          },
+                          child: const Text('Ver más'),
+                        );
+                      }
+                      return _filaCliente(_clientes[i]);
+                    },
+                  ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _filaCliente(Map<String, dynamic> c) {
+    final id = aInt(c['id']);
+    final elegido = _elegidos.contains(id);
+    final asignado = aBool(c['asignado']);
+    final deuda = aNum(c['deuda']);
+    final dias = c['dias_sin_visitar'];
+    final wa = whatsappDe(aTexto(c['mobile']));
+    final alerta = aInt(_inicio?['dias_alerta']) > 0 ? aInt(_inicio?['dias_alerta']) : 15;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Material(
+        color: elegido ? const Color(0xFFE9EFF9) : Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: BorderSide(color: elegido ? azulGhm : (asignado ? const Color(0xFF93C5FD) : borde), width: elegido ? 2 : 1)),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(14),
+          onTap: () {
+            if (_armando) {
+              setState(() => elegido ? _elegidos.remove(id) : _elegidos.add(id));
+            } else {
+              abrirFichaCliente(context, widget.api, id, conv: widget.conv, alVisitar: () => _visitar(id));
+            }
+          },
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    if (_armando) Padding(padding: const EdgeInsets.only(right: 8), child: Icon(elegido ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded, color: elegido ? azulGhm : gris2)),
+                    Expanded(child: Text(aTexto(c['nombre']), maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: tinta))),
+                  ],
+                ),
+                if (aTexto(c['direccion']).isNotEmpty) Text('📍 ${aTexto(c['direccion'])}', maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5, color: gris)),
+                if (aTexto(c['mobile']).isNotEmpty)
+                  Row(
+                    children: [
+                      GestureDetector(onTap: () => abrirEnlace(context, 'tel:${aTexto(c['mobile'])}'), child: Text('📞 ${aTexto(c['mobile'])}', style: const TextStyle(fontSize: 12.5, color: _azul))),
+                      if (wa != null) ...[
+                        const SizedBox(width: 10),
+                        GestureDetector(onTap: () => abrirEnlace(context, 'https://wa.me/$wa'), child: const Text('✆ WhatsApp', style: TextStyle(fontSize: 12.5, color: _verde, fontWeight: FontWeight.w700))),
+                      ],
+                    ],
+                  ),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  children: [
+                    if (asignado) const Pastilla('📌 Asignado', fondo: Color(0xFFE9EFF9), letra: _azul),
+                    if (aBool(c['con_deuda']))
+                      GestureDetector(
+                        onTap: () => _verDeuda(id, aTexto(c['nombre'])),
+                        child: Pastilla('💰 Debe ${usd(deuda)} · ver', fondo: const Color(0xFFFDEEED), letra: _rojo),
+                      ),
+                    if (aBool(c['con_deuda']) && aInt(c['dias_vencidos']) > 0)
+                      Pastilla(
+                        '🔴 ${aInt(c['dias_vencidos'])} ${_plural(aInt(c['dias_vencidos']), 'día vencido', 'días vencidos')}${aTexto(c['factura_vencida']).isEmpty ? '' : ' · ${aTexto(c['factura_vencida'])}'}',
+                        fondo: const Color(0xFFFDEEED),
+                        letra: _rojo,
+                      ),
+                    if (aBool(c['pendiente'])) const Pastilla('⏰ Pendiente', fondo: Color(0xFFFFF4E2), letra: _ambar),
+                    if (asignado)
+                      dias == null
+                          ? const Pastilla('🔴 Nunca visitado', fondo: Color(0xFFFDEEED), letra: _rojo)
+                          : Pastilla('${aInt(dias) >= alerta ? '🔴' : '🕒'} ${aInt(dias)} días sin visitar',
+                              fondo: aInt(dias) >= alerta ? const Color(0xFFFDEEED) : const Color(0xFFF1F5F9), letra: aInt(dias) >= alerta ? _rojo : gris),
+                    if (aBool(c['pendiente_entrega'])) const Pastilla('🚚 Falta dirección de entrega', fondo: Color(0xFFFFF4E2), letra: _ambar),
+                    if (aTexto(c['ultima_visita']).isNotEmpty) Pastilla('✅ ${fechaRuta(aTexto(c['ultima_visita']))}', fondo: const Color(0xFFE7F6ED), letra: _verde),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _verDeuda(int cliente, String nombre) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      backgroundColor: Colors.white,
+      builder: (_) => _HojaDeuda(api: widget.api, cliente: cliente, nombre: nombre),
+    );
+  }
+
+  // ── Asignada ──
+
+  Widget _asignadaTab() {
+    final a = _asignada;
+    if (a == null) return const CargandoFicha();
+    final rutas = aListaDeMapas(a['rutas']);
+    final puedeEvaluar = aBool(a['puede_evaluar']);
+    return RefreshIndicator(
+      onRefresh: _cargarAsignada,
+      child: rutas.isEmpty
+          ? ListView(children: const [_Vacio(icono: '📌', titulo: 'No tienes ruta asignada', texto: 'Tu gerente todavía no te ha asignado clientes con una frecuencia de visita.')])
+          : ListView(
+              padding: const EdgeInsets.fromLTRB(14, 10, 14, 24),
+              children: [for (final r in rutas) ..._rutaAsignada(r, puedeEvaluar)],
+            ),
+    );
+  }
+
+  List<Widget> _rutaAsignada(Map<String, dynamic> r, bool puedeEvaluar) {
+    const orden = {'vencido': 0, 'hoy': 1, 'pronto': 2, 'al_dia': 3};
+    final clientes = aListaDeMapas(r['clientes'])
+      ..sort((a, b) {
+        final c = (orden[aTexto(a['ciclo'])] ?? 9).compareTo(orden[aTexto(b['ciclo'])] ?? 9);
+        return c != 0 ? c : aInt(a['dias']).compareTo(aInt(b['dias']));
+      });
+    final intervalo = aInt(r['intervalo_dias']) > 0 ? aInt(r['intervalo_dias']) : 7;
+    final unidad = switch (intervalo) { 7 => ('semana', 'semanas'), 15 => ('quincena', 'quincenas'), 30 => ('mes', 'meses'), _ => ('visita', 'visitas') };
+    return [
+      Container(
+        margin: const EdgeInsets.only(bottom: 8),
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(color: const Color(0xFFE9EFF9), borderRadius: BorderRadius.circular(14)),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('📌 ${aTexto(r['nombre'])}', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: tinta)),
+            Text.rich(
+              TextSpan(children: [
+                TextSpan(text: 'Cada $intervalo ${_plural(intervalo, 'día', 'días')} · ${aInt(r['total'])} ${_plural(aInt(r['total']), 'cliente', 'clientes')}'),
+                if (aInt(r['vencidos']) > 0)
+                  TextSpan(text: ' · ${aInt(r['vencidos'])} ${_plural(aInt(r['vencidos']), 'vencido', 'vencidos')}', style: const TextStyle(fontWeight: FontWeight.w800, color: _rojo)),
+              ]),
+              style: const TextStyle(fontSize: 12.5, color: tinta2),
+            ),
+            if (aTexto(r['notas']).isNotEmpty) Text('📝 ${aTexto(r['notas'])}', style: const TextStyle(fontSize: 12.5, color: gris)),
+          ],
+        ),
+      ),
+      for (final c in clientes) _clienteAsignado(c, aInt(r['id']), unidad, puedeEvaluar),
+      const SizedBox(height: 10),
+    ];
+  }
+
+  Widget _clienteAsignado(Map<String, dynamic> c, int rutaId, (String, String) unidad, bool puedeEvaluar) {
+    final ciclo = aTexto(c['ciclo']);
+    final dias = aInt(c['dias']);
+    final (texto, color) = switch (ciclo) {
+      'vencido' => ('⏰ Vencido hace ${dias.abs()} d', _rojo),
+      'hoy' => ('📍 Toca hoy', _azul),
+      'pronto' => ('🔔 Pronto · en $dias d', _ambar),
+      _ => ('✅ Al día · en $dias d', _verde),
+    };
+    final perdidos = aInt(c['perdidos']);
+    final resultado = aTexto(c['resultado']);
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14), border: Border.all(color: borde)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          InkWell(
+            onTap: () => abrirFichaCliente(context, widget.api, aInt(c['contact_id']), conv: widget.conv, alVisitar: () => _visitar(aInt(c['contact_id']), parada: aInt(c['id']), ruta: rutaId)),
+            child: Text(aTexto(c['nombre']), style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: tinta)),
+          ),
+          if (aTexto(c['direccion']).isNotEmpty) Text('📍 ${aTexto(c['direccion'])}', style: const TextStyle(fontSize: 12.5, color: gris)),
+          if (aTexto(c['mobile']).isNotEmpty)
+            GestureDetector(
+              onTap: () => abrirEnlace(context, 'tel:${aTexto(c['mobile'])}'),
+              child: Text('📞 ${aTexto(c['mobile'])}', style: const TextStyle(fontSize: 12.5, color: _azul)),
+            ),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 6,
+            runSpacing: 4,
+            children: [
+              Pastilla(texto, fondo: color.withValues(alpha: 0.1), letra: color),
+              if (perdidos > 0) Pastilla('🔁 $perdidos ${perdidos == 1 ? unidad.$1 : unidad.$2} sin visitar', fondo: const Color(0xFFFDEEED), letra: _rojo),
+              aTexto(c['ultima_visita']).isEmpty
+                  ? const Pastilla('Sin visitar', fondo: Color(0xFFF1F5F9), letra: gris)
+                  : Pastilla('✅ ${fechaRuta(aTexto(c['ultima_visita']))}', fondo: const Color(0xFFE7F6ED), letra: _verde),
+            ],
+          ),
+          if (ciclo == 'vencido' && (resultado == 'no_estaba' || resultado == 'reagendar'))
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text('↩️ ${_motivos[resultado]}${aTexto(c['nota']).isEmpty ? '' : ': ${aTexto(c['nota'])}'}', style: const TextStyle(fontSize: 12.5, color: _ambar)),
+            ),
+          // Al que ya se visitó se le puede repasar el historial; y se visita desde aquí igual que desde la ruta del día:
+          // es la misma parada (`ruta_clientes`) y el mismo asistente.
+          if (aTexto(c['ultima_visita']).isNotEmpty && aInt(c['contact_id']) > 0)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: OutlinedButton(onPressed: () => verHistorialCliente(context, widget.api, aInt(c['contact_id']), aTexto(c['nombre'])), child: const Text('📋 Ver historial de visitas')),
+            ),
+          if (puedeEvaluar && aInt(c['contact_id']) > 0)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: ciclo == 'al_dia'
+                  ? OutlinedButton(
+                      onPressed: () => _visitar(aInt(c['contact_id']), parada: aInt(c['id']), ruta: rutaId),
+                      child: Text(aTexto(c['ultima_visita']).isEmpty ? '🚀 Iniciar visita' : '🔁 Visitar de nuevo'),
+                    )
+                  : FilledButton(
+                      onPressed: () => _visitar(aInt(c['contact_id']), parada: aInt(c['id']), ruta: rutaId),
+                      style: FilledButton.styleFrom(backgroundColor: azulGhm),
+                      child: Text(aTexto(c['ultima_visita']).isEmpty ? '🚀 Iniciar visita' : '🔁 Visitar de nuevo'),
+                    ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Selector extends StatelessWidget {
+  const _Selector({required this.valor, required this.opciones, required this.alElegir});
+
+  final String valor;
+  final List<(String, String)> opciones;
+  final ValueChanged<String> alElegir;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10),
+      decoration: BoxDecoration(color: superficie, borderRadius: BorderRadius.circular(10)),
+      child: DropdownButtonHideUnderline(
+        child: DropdownButton<String>(
+          value: opciones.any((o) => o.$1 == valor) ? valor : null,
+          isExpanded: true,
+          style: const TextStyle(fontSize: 13, color: tinta),
+          items: [for (final o in opciones) DropdownMenuItem(value: o.$1, child: Text(o.$2, maxLines: 1, overflow: TextOverflow.ellipsis))],
+          onChanged: (v) {
+            if (v != null) alElegir(v);
+          },
+        ),
+      ),
+    );
+  }
+}
+
+class _Cifra extends StatelessWidget {
+  const _Cifra({required this.valor, required this.titulo, required this.color});
+
+  final String valor;
+  final String titulo;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 10),
+      decoration: BoxDecoration(color: color.withValues(alpha: 0.08), borderRadius: BorderRadius.circular(12)),
+      child: Column(
+        children: [
+          Text(valor, style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: color)),
+          Text(titulo, style: const TextStyle(fontSize: 12, color: gris)),
+        ],
+      ),
+    );
+  }
+}
+
+class _Vacio extends StatelessWidget {
+  const _Vacio({required this.icono, required this.titulo, required this.texto});
+
+  final String icono;
+  final String titulo;
+  final String texto;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 40, 20, 20),
+      child: Column(
+        children: [
+          Text(icono, style: const TextStyle(fontSize: 40)),
+          const SizedBox(height: 8),
+          Text(titulo, textAlign: TextAlign.center, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: tinta)),
+          const SizedBox(height: 4),
+          Text(texto, textAlign: TextAlign.center, style: const TextStyle(fontSize: 13.5, color: gris, height: 1.4)),
+        ],
+      ),
+    );
+  }
+}
+
+// ── La ficha del cliente ──
+
+Future<void> abrirFichaCliente(BuildContext context, Api api, int cliente, {int conv = 0, VoidCallback? alVisitar}) {
+  return Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => FichaClientePantalla(api: api, cliente: cliente, conv: conv, alVisitar: alVisitar)));
+}
+
+/// La ficha de un cliente de la cartera (`chatFichaCliente`): el resumen, la cuenta, las visitas y el material POP.
+class FichaClientePantalla extends StatefulWidget {
+  const FichaClientePantalla({super.key, required this.api, required this.cliente, this.conv = 0, this.alVisitar});
+
+  final Api api;
+  final int cliente;
+  final int conv;
+  final VoidCallback? alVisitar;
+
+  @override
+  State<FichaClientePantalla> createState() => _FichaClientePantallaState();
+}
+
+class _FichaClientePantallaState extends State<FichaClientePantalla> {
+  Map<String, dynamic>? _f;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _cargar();
+  }
+
+  Future<void> _cargar() async {
+    try {
+      final r = exigirExito(await widget.api.get('/rutas/chat/ficha/${widget.cliente}'));
+      if (mounted) setState(() => _f = r);
+    } on ApiError catch (e) {
+      if (mounted) setState(() => _error = e.sinRed ? '${e.avisoCorto}. Inténtalo de nuevo.' : e.mensaje);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final f = _f;
+    final c = aMapa(f?['cliente']);
+    return DefaultTabController(
+      length: 4,
+      child: Scaffold(
+        backgroundColor: superficie,
+        appBar: AppBar(
+          backgroundColor: Colors.white,
+          surfaceTintColor: Colors.white,
+          foregroundColor: tinta,
+          title: Text(aTexto(c['nombre']).isEmpty ? 'Cliente' : aTexto(c['nombre']), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+          bottom: const TabBar(
+            isScrollable: true,
+            labelColor: azulGhm,
+            indicatorColor: azulGhm,
+            unselectedLabelColor: gris,
+            tabs: [Tab(text: '📋 Resumen'), Tab(text: '💰 Cuenta'), Tab(text: '🗺️ Visitas'), Tab(text: '📣 POP')],
+          ),
+        ),
+        body: f == null
+            ? CargandoFicha(error: _error, alReintentar: _error == null ? null : _cargar)
+            : TabBarView(
+                children: [
+                  _resumen(f),
+                  _cuenta(f),
+                  _HistorialVisitas(api: widget.api, cliente: widget.cliente),
+                  _pop(f),
+                ],
+              ),
+      ),
+    );
+  }
+
+  Widget _resumen(Map<String, dynamic> f) {
+    final c = aMapa(f['cliente']);
+    final moneda = aTexto(f['moneda']).isEmpty ? '\$' : aTexto(f['moneda']);
+    final deuda = aNum(f['deuda']);
+    final dias = f['dias_sin_visitar'];
+    final tel = aTexto(c['telefono']);
+    final wa = whatsappDe(tel);
+    // Las filas de la web (`panelResumen`): la que no tiene valor no sale.
+    final filas = <(String, String, Color?)>[
+      if (aTexto(c['contacto']).isNotEmpty) ('Cliente', aTexto(c['contacto']), null),
+      if (aTexto(c['rif']).isNotEmpty) ('RIF', aTexto(c['rif']), null),
+      if (tel.isNotEmpty) ('Teléfono', tel, null),
+      if (aTexto(c['correo']).isNotEmpty) ('Correo', aTexto(c['correo']), null),
+      if (aTexto(c['direccion']).isNotEmpty) ('Dirección', aTexto(c['direccion']), null),
+      aTexto(c['vendedor']).isEmpty ? ('Vendedor', 'Sin vendedor', gris) : ('Vendedor', aTexto(c['vendedor']), null),
+      aTexto(f['ultima_visita']).isEmpty
+          ? ('Última visita', 'Nunca visitado', gris)
+          : (
+              'Última visita',
+              '${fechaRuta(aTexto(f['ultima_visita']))}${dias == null ? '' : ' · hace ${aInt(dias)} ${_plural(aInt(dias), 'día', 'días')}'}',
+              dias != null && aInt(dias) >= 15 ? _rojo : null,
+            ),
+      deuda > 0.01 ? ('Debe', _plata(deuda, moneda), _rojo) : ('Debe', 'Nada pendiente', _verde),
+      if (c['tiene_ubicacion'] != true) ('Ubicación', 'Sin dirección fija guardada', gris),
+      if (aTexto(c['entrega']).isEmpty) ('Entrega', 'Falta la dirección de entrega', gris),
+    ];
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(14, 14, 14, 24),
+      children: [
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            if (widget.alVisitar != null)
+              FilledButton(
+                onPressed: () {
+                  Navigator.of(context).pop();
+                  widget.alVisitar!();
+                },
+                style: FilledButton.styleFrom(backgroundColor: azulGhm),
+                child: const Text('🗺️ Iniciar visita'),
+              ),
+            if (tel.isNotEmpty) OutlinedButton(onPressed: () => abrirEnlace(context, 'tel:$tel'), child: const Text('📞 Llamar')),
+            if (wa != null) OutlinedButton(onPressed: () => abrirEnlace(context, 'https://wa.me/$wa'), child: const Text('✆ WhatsApp')),
+            if (aTexto(c['mapa']).isNotEmpty) OutlinedButton(onPressed: () => abrirEnlace(context, aTexto(c['mapa'])), child: const Text('📍 Cómo llegar')),
+          ],
+        ),
+        const SizedBox(height: 12),
+        Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), border: Border.all(color: borde)),
+          child: Column(
+            children: [
+              for (final x in filas)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 5),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      SizedBox(width: 100, child: Text(x.$1, style: const TextStyle(fontSize: 13, color: gris))),
+                      Expanded(child: Text(x.$2, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: x.$3 ?? tinta))),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// UNA fila por documento, como la web (`panelCuenta`): lo que complementa a una factura —abonos, notas de crédito,
+  /// devoluciones— se ve al abrirla.
+  Widget _cuenta(Map<String, dynamic> f) {
+    final docs = aListaDeMapas(f['documentos']);
+    final moneda = aTexto(f['moneda']).isEmpty ? '\$' : aTexto(f['moneda']);
+    if (docs.isEmpty) return ListView(children: const [_Vacio(icono: '✅', titulo: 'Sin facturas', texto: 'Este cliente no tiene facturas.')]);
+    final pendientes = docs.where((x) => aNum(x['saldo']) > 0).length;
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(14, 14, 14, 24),
+      children: [
+        Text(pendientes == 0 ? 'Sin facturas pendientes' : 'Por cobrar · ${_plata(f['deuda'], moneda)} en $pendientes ${_plural(pendientes, 'factura', 'facturas')}',
+            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: tinta)),
+        const Text('Toca una factura para ver sus abonos y notas de crédito.', style: TextStyle(fontSize: 12.5, color: gris)),
+        const SizedBox(height: 10),
+        for (final x in docs)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Material(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(14),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(14),
+                onTap: aInt(x['tx']) > 0 ? () => verDocumento(context, widget.api, aInt(x['tx'])) : null,
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(child: Text('${aTexto(x['tipo'])} ${aTexto(x['numero'])} ›', style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: tinta))),
+                          Text(_plata(x['total'], moneda), style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: tinta)),
+                        ],
+                      ),
+                      Text.rich(
+                        TextSpan(children: [
+                          TextSpan(text: '📅 ${fechaRuta(aTexto(x['fecha']))}'),
+                          if (aInt(x['dias_vencidos']) > 0)
+                            TextSpan(
+                              text: ' · 🔴 ${aInt(x['dias_vencidos'])} ${_plural(aInt(x['dias_vencidos']), 'día vencida', 'días vencida')}',
+                              style: const TextStyle(fontWeight: FontWeight.w700, color: _rojo),
+                            ),
+                        ]),
+                        style: const TextStyle(fontSize: 12.5, color: gris),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        aNum(x['saldo']) > 0
+                            ? 'Faltan ${_plata(x['saldo'], moneda)} por pagar${aNum(x['abonado']) > 0 ? ' · abonado ${_plata(x['abonado'], moneda)}' : ''}'
+                            : '✅ Pagada',
+                        style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: aNum(x['saldo']) > 0 ? _rojo : _verde),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _pop(Map<String, dynamic> f) {
+    final pop = aListaDeMapas(f['pop']);
+    if (pop.isEmpty) return ListView(children: const [_Vacio(icono: '📣', titulo: 'Sin material POP', texto: 'A este cliente no se le ha entregado material POP.')]);
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(14, 14, 14, 24),
+      children: [
+        const Text('Material entregado', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: tinta)),
+        const SizedBox(height: 8),
+        for (final p in pop)
+          Container(
+            margin: const EdgeInsets.only(bottom: 8),
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14), border: Border.all(color: borde)),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('${cantidad(p['cantidad'])} × ${aTexto(p['articulo'])}', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: tinta)),
+                Text([fechaErp(aTexto(p['fecha'])), aTexto(p['motivo']), aTexto(p['nota'])].where((x) => x.isNotEmpty).join(' · '), style: const TextStyle(fontSize: 12.5, color: gris)),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+/// Las visitas de un cliente (`chatHistorialCliente`), con sus fotos y lo que salió de cada una.
+class _HistorialVisitas extends StatefulWidget {
+  const _HistorialVisitas({required this.api, required this.cliente});
+
+  final Api api;
+  final int cliente;
+
+  @override
+  State<_HistorialVisitas> createState() => _HistorialVisitasState();
+}
+
+class _HistorialVisitasState extends State<_HistorialVisitas> with AutomaticKeepAliveClientMixin {
+  Map<String, dynamic>? _d;
+  String? _error;
+
+  @override
+  bool get wantKeepAlive => true;
+
+  @override
+  void initState() {
+    super.initState();
+    _cargar();
+  }
+
+  Future<void> _cargar() async {
+    try {
+      final r = exigirExito(await widget.api.get('/rutas/chat/historial/${widget.cliente}'));
+      if (mounted) setState(() => _d = r);
+    } on ApiError catch (e) {
+      if (mounted) setState(() => _error = e.sinRed ? 'Sin conexión.' : e.mensaje);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    final d = _d;
+    if (d == null) return CargandoFicha(error: _error, alReintentar: _error == null ? null : _cargar);
+    final visitas = aListaDeMapas(d['visitas']);
+    if (visitas.isEmpty) return ListView(children: const [_Vacio(icono: '🗺️', titulo: 'Sin visitas', texto: 'Todavía no se le ha visitado.')]);
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(14, 14, 14, 24),
+      children: [for (final v in visitas) _TarjetaVisita(v: v)],
+    );
+  }
+}
+
+class _TarjetaVisita extends StatelessWidget {
+  const _TarjetaVisita({required this.v});
+
+  final Map<String, dynamic> v;
+
+  @override
+  Widget build(BuildContext context) {
+    final fotos = aListaDeMapas(v['fotos']);
+    final pedidos = aListaDeMapas(v['pedidos']);
+    // El porcentaje solo dice algo si la visita se evaluó (`total_puntos`); el color lo pone el servidor.
+    final pct = aInt(v['total_puntos']) > 0 ? aInt(v['porcentaje']) : null;
+    final color = aColor(v['color']) ?? gris;
+    final perdidas = aInt(v['fotos_perdidas']);
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14), border: Border.all(color: borde)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(child: Text('${fechaErp(aTexto(v['fecha']))}${aTexto(v['hora']).isEmpty ? '' : ' · ${aTexto(v['hora'])}'}', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: tinta))),
+              if (pct != null) Text('$pct%', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: color)),
+            ],
+          ),
+          Text(
+            '${aTexto(v['quien']).isEmpty ? 'Sin nombre' : aTexto(v['quien'])}${perdidas > 0 ? ' · 📷 $perdidas ${perdidas == 1 ? 'foto ya no está' : 'fotos ya no están'} en el servidor' : ''}',
+            style: const TextStyle(fontSize: 12.5, color: gris),
+          ),
+          if (aTexto(v['observacion']).isNotEmpty) Padding(padding: const EdgeInsets.only(top: 4), child: Text(aTexto(v['observacion']), style: const TextStyle(fontSize: 13, color: tinta2))),
+          if (fotos.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: SizedBox(
+                height: 64,
+                child: ListView(
+                  scrollDirection: Axis.horizontal,
+                  children: [
+                    for (var i = 0; i < fotos.length; i++)
+                      Padding(
+                        padding: const EdgeInsets.only(right: 6),
+                        child: GestureDetector(
+                          onTap: () => verImagenes(context, [for (final f in fotos) NetworkImage(aTexto(f['url']))], inicial: i, titulo: 'Visita · ${fechaErp(aTexto(v['fecha']))}'),
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(8),
+                            child: Image.network(aTexto(fotos[i]['url']), width: 64, height: 64, fit: BoxFit.cover, errorBuilder: (_, __, ___) => Container(width: 64, height: 64, color: const Color(0xFFEEF1F5), child: const Icon(Icons.broken_image_outlined, color: gris2))),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          if (pedidos.isEmpty)
+            const Padding(padding: EdgeInsets.only(top: 6), child: Text('No se le tomó pedido ni se le cobró en esta visita.', style: TextStyle(fontSize: 12, color: gris)))
+          else
+            for (final p in pedidos)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(
+                  '${const {'pedido': '🛒', 'cotizacion': '📄', 'cobro': '💵'}[aTexto(p['tipo'])] ?? '•'} ${aTexto(p['folio'])}${p['monto'] == null ? '' : ' · ${usd(p['monto'])}'}${aTexto(p['estado']).isEmpty ? '' : ' · ${aTexto(p['estado'])}'}',
+                  style: const TextStyle(fontSize: 12.5, color: tinta2),
+                ),
+              ),
+        ],
+      ),
+    );
+  }
+}
+
+Future<void> verHistorialCliente(BuildContext context, Api api, int cliente, String nombre) {
+  return Navigator.of(context).push(MaterialPageRoute<void>(
+    builder: (_) => Scaffold(
+      backgroundColor: superficie,
+      appBar: AppBar(backgroundColor: Colors.white, surfaceTintColor: Colors.white, foregroundColor: tinta, title: Text(nombre, maxLines: 1, overflow: TextOverflow.ellipsis)),
+      body: _HistorialVisitas(api: api, cliente: cliente),
+    ),
+  ));
+}
+
+class _HojaDeuda extends StatefulWidget {
+  const _HojaDeuda({required this.api, required this.cliente, required this.nombre});
+
+  final Api api;
+  final int cliente;
+  final String nombre;
+
+  @override
+  State<_HojaDeuda> createState() => _HojaDeudaState();
+}
+
+class _HojaDeudaState extends State<_HojaDeuda> {
+  Map<String, dynamic>? _d;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.api.get('/rutas/chat/deuda/${widget.cliente}').then((r) {
+      if (mounted) setState(() => _d = exigirExito(r));
+    }).catchError((Object e) {
+      if (mounted) setState(() => _error = e is ApiError ? e.mensaje : 'No se pudo abrir.');
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final d = _d;
+    final facturas = aListaDeMapas(d?['facturas']);
+    final moneda = aTexto(d?['moneda']).isEmpty ? '\$' : aTexto(d?['moneda']);
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.8),
+      child: d == null
+          ? CargandoFicha(error: _error)
+          : ListView(
+              shrinkWrap: true,
+              padding: const EdgeInsets.fromLTRB(18, 0, 18, 24),
+              children: [
+                Text(widget.nombre, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: tinta)),
+                Text(facturas.isEmpty ? 'Sin saldo pendiente' : 'Debe ${_plata(d['total'], moneda)} en ${facturas.length} documento${facturas.length == 1 ? '' : 's'}',
+                    style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: _rojo)),
+                const SizedBox(height: 10),
+                for (final x in facturas)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text('${aTexto(x['tipo'])} ${aTexto(x['numero'])}'),
+                    subtitle: Text('${fechaErp(aTexto(x['fecha']))}${aInt(x['dias_vencidos']) > 0 ? ' · ${aInt(x['dias_vencidos'])} días vencida' : ''}'),
+                    trailing: Text(_plata(x['saldo'], moneda), style: const TextStyle(fontWeight: FontWeight.w800)),
+                    onTap: aInt(x['id']) > 0 ? () => verDocumento(context, widget.api, aInt(x['id'])) : null,
+                  ),
+              ],
+            ),
+    );
+  }
+}
+
+/// Un documento (factura o pedido) de la cartera (`chatDocumento`): lo pedido o facturado, lo abonado y su historia.
+Future<void> verDocumento(BuildContext context, Api api, int transaccion) {
+  return showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    showDragHandle: true,
+    backgroundColor: Colors.white,
+    builder: (_) => _HojaDocumento(api: api, transaccion: transaccion),
+  );
+}
+
+class _HojaDocumento extends StatefulWidget {
+  const _HojaDocumento({required this.api, required this.transaccion});
+
+  final Api api;
+  final int transaccion;
+
+  @override
+  State<_HojaDocumento> createState() => _HojaDocumentoState();
+}
+
+class _HojaDocumentoState extends State<_HojaDocumento> {
+  Map<String, dynamic>? _d;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.api.get('/rutas/chat/documento/${widget.transaccion}').then((r) {
+      if (mounted) setState(() => _d = exigirExito(r));
+    }).catchError((Object e) {
+      if (mounted) setState(() => _error = e is ApiError ? e.mensaje : 'No se pudo abrir.');
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final d = _d;
+    final doc = aMapa(d?['documento']);
+    final lineas = aListaDeMapas(d?['lineas']);
+    final pagos = aListaDeMapas(d?['pagos']);
+    final pasos = aListaDeMapas(d?['pasos']);
+    final esPedido = aBool(doc['es_pedido']);
+    final moneda = aTexto(d?['moneda']).isEmpty ? '\$' : aTexto(d?['moneda']);
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.88),
+      child: d == null
+          ? CargandoFicha(error: _error)
+          : ListView(
+              shrinkWrap: true,
+              padding: const EdgeInsets.fromLTRB(18, 0, 18, 24),
+              children: [
+                Text('${aTexto(doc['tipo'])} ${aTexto(doc['numero'])}', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: tinta)),
+                Text([aTexto(aMapa(d['cliente'])['nombre']), aTexto(doc['sede']), fechaErp(aTexto(doc['fecha']))].where((x) => x.isNotEmpty).join(' · '), style: const TextStyle(fontSize: 12.5, color: gris)),
+                if (pasos.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  for (final p in pasos)
+                    Row(
+                      children: [
+                        Icon(p['hecho'] == true ? Icons.check_circle_rounded : (p['actual'] == true ? Icons.radio_button_checked_rounded : Icons.radio_button_unchecked_rounded),
+                            size: 18, color: p['hecho'] == true ? _verde : (p['actual'] == true ? azulGhm : gris2)),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text('${aTexto(p['label'])}${aTexto(p['fecha']).isEmpty ? '' : ' · ${fechaErp(aTexto(p['fecha']))}'}${aTexto(p['quien']).isEmpty ? '' : ' · ${aTexto(p['quien'])}'}',
+                              style: const TextStyle(fontSize: 13, color: tinta2)),
+                        ),
+                      ],
+                    ),
+                ] else if (aTexto(doc['estado']).isNotEmpty)
+                  Padding(padding: const EdgeInsets.only(top: 6), child: Text(aTexto(doc['estado']), style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: tinta2))),
+                const SizedBox(height: 12),
+                Text(esPedido ? 'Lo que se pidió' : 'Lo que se facturó', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: tinta)),
+                for (final l in lineas)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(aTexto(l['producto']), style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: tinta)),
+                              Text('${cantidad(l['cantidad'])} ${aTexto(l['unidad'])} × ${_plata(l['precio'], moneda)}', style: const TextStyle(fontSize: 12, color: gris)),
+                            ],
+                          ),
+                        ),
+                        Text(_plata(l['subtotal'], moneda), style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700)),
+                      ],
+                    ),
+                  ),
+                const Divider(height: 18),
+                _FilaTotal('Total', _plata(doc['total'], moneda), fuerte: true),
+                _FilaTotal('Abonado', _plata(doc['abonado'], moneda)),
+                _FilaTotal(aNum(doc['saldo']) > 0.004 ? 'Saldo' : 'Sin saldo', aNum(doc['saldo']) > 0.004 ? _plata(doc['saldo'], moneda) : '✅'),
+                if (pagos.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  const Text('Qué se ha abonado', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: tinta)),
+                  for (final p in pagos)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 3),
+                      child: Text(
+                        '${fechaErp(aTexto(p['fecha']))} · ${aTexto(p['metodo'])}${aTexto(p['referencia']).isEmpty ? '' : ' · ${aTexto(p['referencia'])}'} · ${p['devolucion'] == true ? '−' : ''}${_plata(p['monto'], moneda)}',
+                        style: const TextStyle(fontSize: 12.5, color: tinta2),
+                      ),
+                    ),
+                ],
+              ],
+            ),
+    );
+  }
+}
+
+class _FilaTotal extends StatelessWidget {
+  const _FilaTotal(this.titulo, this.valor, {this.fuerte = false});
+
+  final String titulo;
+  final String valor;
+  final bool fuerte;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = TextStyle(fontSize: fuerte ? 15 : 13.5, fontWeight: fuerte ? FontWeight.w800 : FontWeight.w500, color: tinta);
+    return Padding(padding: const EdgeInsets.symmetric(vertical: 2), child: Row(children: [Expanded(child: Text(titulo, style: s)), Text(valor, style: s)]));
+  }
+}
+
+// ── Mis pedidos ──
+
+/// «🧾 Pedidos» (`chatMisPedidos`): los pedidos y cobros que uno registró, con sus pasos.
+class MisPedidosPantalla extends StatefulWidget {
+  const MisPedidosPantalla({super.key, required this.api, required this.conv});
+
+  final Api api;
+  final int conv;
+
+  @override
+  State<MisPedidosPantalla> createState() => _MisPedidosPantallaState();
+}
+
+class _MisPedidosPantallaState extends State<MisPedidosPantalla> {
+  String _filtro = 'en_curso';
+  Map<String, dynamic>? _d;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _cargar();
+  }
+
+  Future<void> _cargar() async {
+    try {
+      final r = exigirExito(await widget.api.get('/rutas/chat/mis-pedidos', query: {'filtro': _filtro}));
+      if (mounted) setState(() => _d = r);
+    } on ApiError catch (e) {
+      if (mounted) setState(() => _error = e.sinRed ? 'Sin conexión.' : e.mensaje);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final d = _d;
+    final conteos = aMapa(d?['conteos']);
+    final items = aListaDeMapas(d?['items']);
+    final moneda = aTexto(d?['moneda']).isEmpty ? '\$' : aTexto(d?['moneda']);
+    return Scaffold(
+      backgroundColor: superficie,
+      appBar: AppBar(backgroundColor: Colors.white, surfaceTintColor: Colors.white, foregroundColor: tinta, title: const Text('Mis pedidos')),
+      body: d == null
+          ? CargandoFicha(error: _error, alReintentar: _error == null ? null : _cargar)
+          : RefreshIndicator(
+              onRefresh: _cargar,
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(14, 10, 14, 24),
+                children: [
+                  Wrap(
+                    spacing: 6,
+                    children: [
+                      for (final f in const [('en_curso', 'En curso'), ('terminados', 'Terminados'), ('todos', 'Todos')])
+                        ChoiceChip(
+                          label: Text('${f.$2} (${aInt(conteos[f.$1])})'),
+                          selected: _filtro == f.$1,
+                          onSelected: (_) {
+                            setState(() => _filtro = f.$1);
+                            _cargar();
+                          },
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  if (items.isEmpty) _Vacio(icono: '🧾', titulo: 'Nada por aquí', texto: _filtro == 'en_curso' ? 'No tienes pedidos ni cobros en curso.' : 'No hay nada con este filtro.'),
+                  for (final x in items)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Material(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(14),
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(14),
+                          onTap: () {
+                            if (aTexto(x['clase']) == 'pedido') {
+                              abrirFichaPedido(context, widget.api, pedidoId: aInt(x['id']), conv: widget.conv, alCambiar: _cargar);
+                            } else {
+                              _verCobro(x, moneda);
+                            }
+                          },
+                          child: Padding(
+                            padding: const EdgeInsets.all(12),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Text('${aTexto(x['icono'])} ${aTexto(x['folio'])}', style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: tinta)),
+                                    const Spacer(),
+                                    Text(_plata(x['monto'], moneda), style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: tinta)),
+                                  ],
+                                ),
+                                Text('${aTexto(x['cliente'])} · ${fechaErp(aTexto(x['fecha']))}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5, color: gris)),
+                                const SizedBox(height: 6),
+                                Row(
+                                  children: [
+                                    Pastilla(aTexto(x['estado']), fondo: aBool(x['en_curso']) ? const Color(0xFFE9EFF9) : const Color(0xFFE7F6ED), letra: aBool(x['en_curso']) ? _azul : _verde),
+                                    const SizedBox(width: 8),
+                                    for (final p in aListaDeMapas(x['pasos']))
+                                      Container(
+                                        width: 9,
+                                        height: 9,
+                                        margin: const EdgeInsets.only(right: 4),
+                                        decoration: BoxDecoration(
+                                          shape: BoxShape.circle,
+                                          color: p['hecho'] == true ? _verde : (p['actual'] == true ? azulGhm : const Color(0xFFE2E8F0)),
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+    );
+  }
+
+  void _verCobro(Map<String, dynamic> x, String moneda) {
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      backgroundColor: Colors.white,
+      builder: (_) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(18, 0, 18, 18),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('💵 Cobro ${aTexto(x['folio'])} · ${_plata(x['monto'], moneda)}', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: tinta)),
+              Text(aTexto(x['cliente']), style: const TextStyle(fontSize: 13, color: gris)),
+              const SizedBox(height: 10),
+              const Text('En qué va', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: tinta)),
+              for (final p in aListaDeMapas(x['pasos']))
+                Text('${p['hecho'] == true ? '✅' : (p['actual'] == true ? '🔵' : '⚪')} ${aTexto(p['label'])}', style: const TextStyle(fontSize: 13.5, color: tinta2)),
+              const SizedBox(height: 8),
+              for (final f in [
+                ('Banco', aTexto(x['banco'])),
+                ('Referencia', aTexto(x['referencia'])),
+                ('Factura', aTexto(x['factura'])),
+                ('Al registrarlo', aTexto(x['observacion'])),
+                ('Al verificarlo', aTexto(x['nota_verificacion'])),
+                ('Al procesarlo', aTexto(x['nota_procesado'])),
+              ])
+                if (f.$2.isNotEmpty) Text('${f.$1}: ${f.$2}', style: const TextStyle(fontSize: 13, color: tinta2)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Distancia en metros entre dos puntos (la fórmula de la web, `metrosAlCliente`).
+int metrosEntre(double lat1, double lon1, double lat2, double lon2) {
+  const radio = 6371000.0;
+  const r = math.pi / 180;
+  final dLat = (lat2 - lat1) * r;
+  final dLon = (lon2 - lon1) * r;
+  final h = math.pow(math.sin(dLat / 2), 2) + math.cos(lat1 * r) * math.cos(lat2 * r) * math.pow(math.sin(dLon / 2), 2);
+  return (2 * radio * math.asin(math.min(1, math.sqrt(h)))).round();
+}

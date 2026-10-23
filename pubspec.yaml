@@ -4,7 +4,7 @@ publish_to: 'none'
 
 # versión visible + número de compilación. El número SIEMPRE sube: Android no
 # instala encima una compilación con un número menor o igual.
-version: 0.5.0+7
+version: 0.6.0+8
 
 environment:
   sdk: ^3.5.0
@@ -52,6 +52,8 @@ dependencies:
   firebase_core: ^5.0.0
   firebase_messaging: ^17.0.0
   url_launcher: ^6.3.2
+  # Fase 6: la ubicación del teléfono para la visita a un cliente, que sin ella no se puede hacer (como en la web).
+  geolocator: ^14.1.2
 
   # Fase 5: compartir el enlace público del catálogo o de la cotización por donde el teléfono sepa (WhatsApp, Telegram,
   # correo…), la hoja de compartir de Android.

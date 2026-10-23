@@ -8,6 +8,10 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
     <!-- Las notas de voz (fase 3). Se pide la primera vez que se mantiene el micrófono. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+    <!-- La visita a un cliente (fase 6) se registra con el lugar donde se hace: sin la ubicación no se puede hacer. Se
+         pide al empezar la primera visita. -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
     <!-- `open_filex` los trae para abrir archivos de la memoria compartida; la app solo abre los suyos (los bajados
          del chat, en su caché, por su FileProvider), así que no hace falta pedirle a nadie ver sus fotos. -->
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" tools:node="remove"/>
