@@ -1,0 +1,1732 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:image_picker/image_picker.dart';
+
+import '../api/almacen_local.dart';
+import '../api/api.dart';
+import '../estado/chats_estado.dart';
+import '../estado/cobro_estado.dart';
+import '../modelos/fichas.dart';
+import '../modelos/mensaje.dart';
+import '../modelos/util.dart';
+import '../ui/ficha_comun.dart';
+import 'cobro_mis.dart';
+import 'visor_imagenes.dart';
+
+// Los colores de la herramienta en la web (`.cob` de `chat-cobro.js`): el azul de la marca, la tinta, el gris suave
+// de las líneas, el fondo gris azulado y los tres tonos de aviso.
+const cobAzul = Color(0xFF00286A);
+const cobAzulT = Color(0xFFE9EFF9);
+const cobTinta = Color(0xFF0F172A);
+const cobTexto = Color(0xFF334155);
+const cobSuave = Color(0xFF556274);
+const cobLinea = Color(0xFFE2E7EF);
+const cobLineaF = Color(0xFFCFD7E3);
+const cobFondo = Color(0xFFF4F6FA);
+const cobVerde = Color(0xFF13753C);
+const cobVerdeT = Color(0xFFE7F6ED);
+const cobAmbar = Color(0xFF93540A);
+const cobAmbarT = Color(0xFFFFF4E2);
+const cobRojo = Color(0xFFB42318);
+const cobRojoT = Color(0xFFFDEEED);
+
+/// «$1.234,56».
+String cobUsd(num n) => '\$${formatoMonto(n)}';
+
+/// «dd/mm» de una fecha `YYYY-MM-DD…`.
+String cobDiaMes(String iso) {
+  final p = iso.length >= 10 ? iso.substring(0, 10).split('-') : const <String>[];
+  return p.length == 3 ? '${p[2]}/${p[1]}' : iso;
+}
+
+/// Abre «Registrar un cobro» desde un chat ([conv]: el grupo donde queda la ficha; 0, en «Tú»).
+Future<void> abrirCobro(BuildContext context, {required Api api, required AlmacenLocal local, required int miId, int conv = 0, ChatsEstado? chats}) {
+  return Navigator.of(context).push(MaterialPageRoute<void>(
+    builder: (_) => CobroPantalla(api: api, local: local, miId: miId, conv: conv, chats: chats),
+  ));
+}
+
+/// «Registrar un cobro» (`chat-cobro.js`): foto del comprobante, cliente, cuánto y cómo pagó, la cuenta y la referencia
+/// (o los billetes), qué facturas paga, y revisar y enviar a cobranza. El servidor valida todo otra vez al guardar.
+class CobroPantalla extends StatefulWidget {
+  const CobroPantalla({super.key, required this.api, required this.local, required this.miId, this.conv = 0, this.chats});
+
+  final Api api;
+  final AlmacenLocal local;
+  final int miId;
+  final int conv;
+  final ChatsEstado? chats;
+
+  @override
+  State<CobroPantalla> createState() => _CobroPantallaState();
+}
+
+class _CobroPantallaState extends State<CobroPantalla> {
+  late final CobroEstado _e = CobroEstado(api: widget.api, local: widget.local, miId: widget.miId, conv: widget.conv);
+  int _paso = 1;
+  final _pila = <int>[];
+  final _buscar = TextEditingController();
+  final _monto = TextEditingController();
+  final _otraTasa = TextEditingController();
+  final _ref = TextEditingController();
+  final _iva = TextEditingController();
+  final _nota = TextEditingController();
+  final _montoFactura = TextEditingController();
+  final _picker = ImagePicker();
+  Timer? _esperaBuscar;
+  String? _editando;
+  bool _editandoIva = false;
+  bool _abriendo = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _e.addListener(_alCambiar);
+    _abrir();
+  }
+
+  @override
+  void dispose() {
+    _e.removeListener(_alCambiar);
+    _e.dispose();
+    _esperaBuscar?.cancel();
+    for (final c in [_buscar, _monto, _otraTasa, _ref, _iva, _nota, _montoFactura]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  void _alCambiar() {
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _abrir() async {
+    final hayBorrador = await _e.iniciar();
+    if (!mounted) return;
+    if (hayBorrador) {
+      final seguir = await showDialog<bool>(
+        context: context,
+        barrierDismissible: false,
+        builder: (d) => AlertDialog(
+          title: const Text('Tienes un cobro a medias'),
+          content: const Text('Lo dejaste sin enviar. ¿Lo sigues o empiezas otro?'),
+          actions: [
+            TextButton(onPressed: () => Navigator.of(d).pop(false), child: const Text('Empezar otro')),
+            FilledButton(onPressed: () => Navigator.of(d).pop(true), style: FilledButton.styleFrom(backgroundColor: cobAzul), child: const Text('Seguir')),
+          ],
+        ),
+      );
+      if (seguir == true) {
+        await _e.seguirBorrador();
+      } else {
+        await _e.descartarBorrador();
+      }
+    }
+    _monto.text = _e.monto;
+    _ref.text = _e.ref;
+    _iva.text = _e.iva;
+    _nota.text = _e.nota;
+    if (mounted) setState(() => _abriendo = false);
+  }
+
+  void _ir(int paso) {
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _pila.add(_paso);
+      _paso = paso;
+    });
+    if (paso == 4) _e.bancoPorDefecto();
+    if (paso == 6) _e.revisar();
+  }
+
+  void _siguiente() {
+    final pasos = _e.pasos;
+    final i = pasos.indexOf(_paso);
+    if (i >= 0 && i < pasos.length - 1) _ir(pasos[i + 1]);
+  }
+
+  /// «Corregir»: vuelve a ese paso, quitando de la pila lo que viene después.
+  void _saltarA(int paso) {
+    setState(() {
+      while (_pila.isNotEmpty && _pila.last >= paso) {
+        _pila.removeLast();
+      }
+      _paso = paso;
+    });
+  }
+
+  bool _atras() {
+    if (_e.enviado != null || _pila.isEmpty) return true;
+    setState(() => _paso = _pila.removeLast());
+    return false;
+  }
+
+  void _aviso(String t, {bool mal = false}) => avisoCorto(context, t, mal: mal);
+
+  // ── Las fotos ──
+
+  Future<void> _camara({bool efectivo = false}) async {
+    try {
+      final x = await _picker.pickImage(source: ImageSource.camera, maxWidth: 1600, maxHeight: 1600, imageQuality: 60);
+      if (x == null || !mounted) return;
+      if (efectivo) await _e.efectivoBs();
+      final aviso = _e.agregarFotos([File(x.path)]);
+      if (aviso != null && mounted) _aviso(aviso, mal: true);
+    } on PlatformException {
+      if (mounted) _aviso('No se pudo abrir la cámara.', mal: true);
+    }
+  }
+
+  Future<void> _galeria() async {
+    try {
+      final libres = _e.maxFotos - _e.fotos.length;
+      if (libres <= 0) {
+        _aviso('Como máximo ${_e.maxFotos} fotos.');
+        return;
+      }
+      final xs = await _picker.pickMultiImage(maxWidth: 1600, maxHeight: 1600, imageQuality: 60, limit: libres > 1 ? libres : null);
+      if (xs.isEmpty || !mounted) return;
+      final aviso = _e.agregarFotos(xs.map((x) => File(x.path)).toList());
+      if (aviso != null) _aviso(aviso, mal: true);
+    } on PlatformException {
+      if (mounted) _aviso('No se pudo abrir la galería.', mal: true);
+    }
+  }
+
+  Future<void> _pdf() async {
+    try {
+      final r = await FilePicker.pickFiles(type: FileType.custom, allowedExtensions: const ['pdf'], allowMultiple: false);
+      final ruta = r?.files.firstOrNull?.path;
+      if (ruta == null || !mounted) return;
+      final aviso = _e.agregarFotos([File(ruta)]);
+      if (aviso != null) _aviso(aviso, mal: true);
+    } on PlatformException {
+      if (mounted) _aviso('No se pudo abrir el selector de archivos.', mal: true);
+    }
+  }
+
+  void _verFotos(int i) {
+    final imagenes = [for (final f in _e.fotos.where((f) => !f.path.toLowerCase().endsWith('.pdf'))) FileImage(f)];
+    if (imagenes.isEmpty) return;
+    verImagenes(context, imagenes, inicial: i, titulo: 'Comprobante');
+  }
+
+  // ── Pintar ──
+
+  @override
+  Widget build(BuildContext context) {
+    final enviado = _e.enviado;
+    return PopScope(
+      canPop: _e.enviado != null || _pila.isEmpty,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _atras();
+      },
+      child: Scaffold(
+        backgroundColor: cobFondo,
+        body: SafeArea(
+          child: _e.error != null
+              ? Column(
+                  children: [
+                    Align(alignment: Alignment.centerLeft, child: IconButton(onPressed: () => Navigator.of(context).maybePop(), icon: const Icon(Icons.close_rounded))),
+                    Expanded(child: CargandoFicha(error: _e.error, alReintentar: _abrir)),
+                  ],
+                )
+              : _abriendo || _e.cargando
+                  ? const CargandoFicha()
+                  : enviado != null
+                  ? _Enviado(e: _e, r: enviado, alOtro: _otroDelCliente, alNuevo: _nuevo, alMisCobros: _misCobros)
+                  : Column(
+                      children: [
+                        _cabecera(),
+                        Expanded(child: _cuerpo()),
+                        _pie(),
+                      ],
+                    ),
+        ),
+      ),
+    );
+  }
+
+  void _otroDelCliente() {
+    _e.nuevo(mismoCliente: true);
+    _limpiarCampos();
+    setState(() {
+      _pila.clear();
+      _paso = 1;
+    });
+  }
+
+  void _nuevo() {
+    _e.nuevo();
+    _limpiarCampos();
+    setState(() {
+      _pila.clear();
+      _paso = 1;
+    });
+  }
+
+  void _limpiarCampos() {
+    _monto.clear();
+    _ref.clear();
+    _iva.clear();
+    _nota.clear();
+    _buscar.clear();
+    _otraTasa.clear();
+  }
+
+  Future<void> _misCobros() => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => MisCobrosPantalla(estado: _e, chats: widget.chats)));
+
+  Widget _cabecera() {
+    final pasos = _e.pasos;
+    final i = pasos.indexOf(_paso);
+    final titulo = _paso == 4 ? (_e.metodo == 'transferencia' ? '¿A qué cuenta entró?' : 'Los billetes') : (titulosCobro[_paso] ?? '');
+    final sub = _paso <= 2 || _e.cliente == null ? 'Paso ${i + 1} de ${pasos.length}' : _e.cliente!.nombre;
+    final primera = _e.fotos.where((f) => !f.path.toLowerCase().endsWith('.pdf')).firstOrNull;
+    return Container(
+      color: Colors.white,
+      padding: const EdgeInsets.fromLTRB(4, 4, 14, 12),
+      child: Column(
+        children: [
+          Row(
+            children: [
+              IconButton(
+                onPressed: () {
+                  if (_atras()) Navigator.of(context).maybePop();
+                },
+                icon: Icon(_pila.isEmpty ? Icons.close_rounded : Icons.arrow_back_rounded, color: cobTinta),
+              ),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(titulo, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: cobTinta)),
+                    Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, color: cobSuave)),
+                  ],
+                ),
+              ),
+              if (_paso >= 2 && primera != null)
+                GestureDetector(
+                  onTap: () => _verFotos(0),
+                  child: ClipRRect(borderRadius: BorderRadius.circular(9), child: Image.file(primera, width: 40, height: 40, fit: BoxFit.cover)),
+                ),
+            ],
+          ),
+          Padding(
+            padding: const EdgeInsets.only(left: 12, top: 4),
+            child: Row(
+              children: [
+                for (var n = 0; n < pasos.length; n++) ...[
+                  if (n > 0) const SizedBox(width: 4),
+                  Expanded(
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 250),
+                      height: 4,
+                      decoration: BoxDecoration(color: n <= i ? cobAzul : cobLinea, borderRadius: BorderRadius.circular(4)),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _cuerpo() {
+    return switch (_paso) {
+      1 => _paso1(),
+      2 => _paso2(),
+      3 => _paso3(),
+      4 => _paso4(),
+      5 => _paso5(),
+      _ => _paso6(),
+    };
+  }
+
+  Widget _pie() {
+    final Widget contenido;
+    switch (_paso) {
+      case 1:
+        contenido = _BotonCob(texto: 'Siguiente', alTocar: _e.fotos.isEmpty ? null : _siguiente);
+      case 2:
+        return const SizedBox.shrink();
+      case 3:
+        contenido = _BotonCob(
+          texto: 'Siguiente',
+          extra: _e.puedeSeguirDelPaso3 ? cobUsd(_e.totalUsd) : null,
+          alTocar: _e.puedeSeguirDelPaso3 ? _siguiente : null,
+        );
+      case 4:
+        contenido = _BotonCob(texto: 'Siguiente', alTocar: _e.puedeSeguirDelPaso4 ? _siguiente : null);
+      case 5:
+        if (_e.facturas.where((f) => f.elegible).isEmpty) return const SizedBox.shrink();
+        final r = _e.reparto;
+        if (_e.preguntarSobrante) {
+          contenido = Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Text('Sobran ${cobUsd(r.sobra)}. ¿Quedan a favor del cliente?',
+                    textAlign: TextAlign.center, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: cobTinta)),
+              ),
+              Row(
+                children: [
+                  Expanded(
+                    child: _BotonCob(
+                      texto: 'No, sin asignar',
+                      secundario: true,
+                      alTocar: () {
+                        _e.sobrante = '0';
+                        _e.cambio();
+                      },
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: _BotonCob(
+                      texto: 'Sí, a favor',
+                      alTocar: () {
+                        _e.sobrante = '1';
+                        _e.cambio();
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          );
+        } else {
+          contenido = Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (r.sobra >= 0.005 && _e.sobrante != null)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Text('Sobran ${cobUsd(r.sobra)} · ${_e.sobrante == '1' ? 'a favor del cliente' : 'sin asignar'} · ',
+                          style: const TextStyle(fontSize: 13, color: cobSuave)),
+                      GestureDetector(
+                        onTap: () {
+                          _e.sobrante = null;
+                          _e.cambio();
+                        },
+                        child: const Text('Cambiar', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: cobAzul)),
+                      ),
+                    ],
+                  ),
+                ),
+              _BotonCob(texto: 'Revisar y enviar', alTocar: r.rep.isEmpty || _e.ivaDemasiado ? null : _siguiente),
+            ],
+          );
+        }
+      default:
+        final rev = _e.revision;
+        final bloqueado = rev == null || _e.errores.isNotEmpty || (rev['bloqueos'] is List && (rev['bloqueos'] as List).isNotEmpty);
+        contenido = _BotonCob(
+          texto: _e.enviando ? 'Enviando…' : 'Enviar a cobranza',
+          alTocar: bloqueado || _e.enviando || _e.revisando ? null : _enviar,
+        );
+    }
+    return Container(
+      padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
+      decoration: const BoxDecoration(color: Colors.white, border: Border(top: BorderSide(color: cobLinea))),
+      child: contenido,
+    );
+  }
+
+  Future<void> _enviar() async {
+    _e.nota = _nota.text;
+    final error = await _e.enviar();
+    if (error == null || !mounted) return;
+    _aviso(error, mal: true);
+    // Lo que el servidor rechazó sale otra vez en la lista, con su «Corregir».
+    if (!error.startsWith('Sin conexión')) _e.revisar();
+  }
+
+  // ── Paso 1 ──
+
+  Widget _paso1() {
+    final fotos = _e.fotos;
+    if (fotos.isEmpty) {
+      return ListView(
+        padding: const EdgeInsets.fromLTRB(18, 24, 18, 24),
+        children: [
+          Center(
+            child: Container(
+              width: 76,
+              height: 76,
+              decoration: const BoxDecoration(color: cobAzulT, shape: BoxShape.circle),
+              child: const Icon(Icons.receipt_long_rounded, size: 36, color: cobAzul),
+            ),
+          ),
+          const SizedBox(height: 14),
+          const Text('Toma la foto del pago', textAlign: TextAlign.center, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: cobTinta)),
+          const SizedBox(height: 6),
+          const Text('La foto o el PDF del comprobante. Cobranza la revisa antes de aplicar el pago.',
+              textAlign: TextAlign.center, style: TextStyle(fontSize: 14.5, color: cobSuave, height: 1.4)),
+          const SizedBox(height: 22),
+          _BotonCob(texto: 'Tomar foto', icono: Icons.photo_camera_rounded, alTocar: () => _camara()),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(child: _BotonCob(texto: 'Galería', icono: Icons.photo_library_rounded, secundario: true, alTocar: _galeria)),
+              const SizedBox(width: 10),
+              Expanded(child: _BotonCob(texto: 'PDF', icono: Icons.picture_as_pdf_rounded, secundario: true, alTocar: _pdf)),
+            ],
+          ),
+          const SizedBox(height: 22),
+          _ListaCob(children: [
+            _FilaCob(
+              icono: Icons.payments_rounded,
+              titulo: 'Efectivo en Bs',
+              sub: 'Toma la foto de los billetes o del recibo',
+              alTocar: () => _camara(efectivo: true),
+            ),
+            _FilaCob(icono: Icons.history_rounded, titulo: 'Mis cobros', sub: 'Lo que has registrado y en qué va', alTocar: _misCobros),
+          ]),
+        ],
+      );
+    }
+    final pesa = fotos.fold<int>(0, (a, f) => a + (f.existsSync() ? f.lengthSync() : 0));
+    final primera = fotos.first;
+    final esPdf = primera.path.toLowerCase().endsWith('.pdf');
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(14, 14, 14, 24),
+      children: [
+        GestureDetector(
+          onTap: esPdf ? null : () => _verFotos(0),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(16),
+            child: Container(
+              height: 300,
+              color: Colors.black,
+              child: esPdf
+                  ? const Center(child: Icon(Icons.picture_as_pdf_rounded, size: 72, color: Colors.white))
+                  : Image.file(primera, fit: BoxFit.contain, width: double.infinity),
+            ),
+          ),
+        ),
+        const SizedBox(height: 10),
+        SizedBox(
+          height: 70,
+          child: ListView(
+            scrollDirection: Axis.horizontal,
+            children: [
+              for (var i = 0; i < fotos.length; i++)
+                Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: Stack(
+                    children: [
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(10),
+                        child: fotos[i].path.toLowerCase().endsWith('.pdf')
+                            ? Container(width: 64, height: 64, color: cobAzulT, child: const Icon(Icons.picture_as_pdf_rounded, color: cobAzul))
+                            : Image.file(fotos[i], width: 64, height: 64, fit: BoxFit.cover),
+                      ),
+                      Positioned(
+                        right: 2,
+                        top: 2,
+                        child: GestureDetector(
+                          onTap: () => _e.quitarFoto(i),
+                          child: Container(
+                            padding: const EdgeInsets.all(2),
+                            decoration: const BoxDecoration(color: Color(0xB30F172A), shape: BoxShape.circle),
+                            child: const Icon(Icons.close_rounded, size: 15, color: Colors.white),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        ),
+        Text('${fotos.length} de ${_e.maxFotos} · ${_peso(pesa)}', style: const TextStyle(fontSize: 13, color: cobSuave)),
+        if (fotos.length < _e.maxFotos) ...[
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(child: _BotonCob(texto: 'Cámara', icono: Icons.photo_camera_rounded, secundario: true, alTocar: () => _camara())),
+              const SizedBox(width: 8),
+              Expanded(child: _BotonCob(texto: 'Galería', icono: Icons.photo_library_rounded, secundario: true, alTocar: _galeria)),
+              const SizedBox(width: 8),
+              Expanded(child: _BotonCob(texto: 'PDF', icono: Icons.picture_as_pdf_rounded, secundario: true, alTocar: _pdf)),
+            ],
+          ),
+        ],
+      ],
+    );
+  }
+
+  static String _peso(int b) => b >= 1048576 ? '${formatoMonto(b / 1048576).replaceFirst(RegExp(r'0$'), '')} MB' : '${(b / 1024).round()} KB';
+
+  // ── Paso 2 ──
+
+  Widget _paso2() {
+    final q = _buscar.text.trim();
+    final buscando = q.length >= 2;
+    final lista = buscando ? _e.resultados : _e.recientes;
+    final conDeuda = lista.where((c) => c.deuda > 0.01).toList();
+    final alDia = lista.where((c) => c.deuda <= 0.01).toList();
+    final c = _e.cliente;
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(14, 12, 14, 6),
+          child: TextField(
+            controller: _buscar,
+            autofocus: c == null,
+            textInputAction: TextInputAction.search,
+            onChanged: (t) {
+              _esperaBuscar?.cancel();
+              setState(() {});
+              _esperaBuscar = Timer(const Duration(milliseconds: 350), () => _e.buscar(t));
+            },
+            style: const TextStyle(fontSize: 16),
+            decoration: InputDecoration(
+              hintText: 'Nombre, RIF, código o teléfono',
+              prefixIcon: const Icon(Icons.search_rounded),
+              filled: true,
+              fillColor: Colors.white,
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
+            ),
+          ),
+        ),
+        if (c != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 0, 14, 6),
+            child: Material(
+              color: cobAzulT,
+              borderRadius: BorderRadius.circular(14),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(14),
+                onTap: _siguiente,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 10, 10, 10),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.check_circle_rounded, color: cobAzul),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text('Cliente elegido', style: TextStyle(fontSize: 12, color: cobSuave)),
+                            Text(c.nombre, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: cobTinta)),
+                          ],
+                        ),
+                      ),
+                      const Text('Seguir ›', style: TextStyle(fontWeight: FontWeight.w700, color: cobAzul)),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        Expanded(
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(14, 4, 14, 24),
+            children: [
+              if (buscando) ...[
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(4, 6, 4, 6),
+                  child: Text(_e.buscando ? 'Buscando…' : (lista.length == 1 ? '1 cliente' : '${lista.length} clientes'),
+                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: cobSuave)),
+                ),
+                if (!_e.buscando && lista.isEmpty)
+                  const _VacioCob(texto: 'Ningún cliente de tu cartera se llama así.')
+                else
+                  _ListaCob(children: [for (final x in lista) _FilaCliente(c: x, alTocar: () => _elegir(x))]),
+              ] else ...[
+                if (conDeuda.isEmpty) const _VacioCob(texto: 'Nadie de tu cartera debe ahora. Escribe el nombre del cliente.'),
+                if (conDeuda.isNotEmpty) ...[
+                  _TituloCob('Con deuda: ${conDeuda.length}'),
+                  _ListaCob(children: [for (final x in conDeuda) _FilaCliente(c: x, alTocar: () => _elegir(x))]),
+                ],
+                if (alDia.isNotEmpty) ...[
+                  const _TituloCob('Cobrados hace poco · al día'),
+                  _ListaCob(children: [for (final x in alDia) _FilaCliente(c: x, alTocar: () => _elegir(x))]),
+                ],
+              ],
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Future<void> _elegir(ClienteCobro c) async {
+    FocusScope.of(context).unfocus();
+    final error = await _e.elegirCliente(c);
+    if (!mounted) return;
+    if (error != null) {
+      _aviso(error, mal: true);
+      return;
+    }
+    _ir(3);
+  }
+
+  // ── Paso 3 ──
+
+  Widget _paso3() {
+    final e = _e;
+    final hoy = e.hoy;
+    final ayer = e.ayer;
+    final fechaFija = e.esEfectivo && !e.esCobranza;
+    final eq = e.esBs
+        ? (e.montoNumero > 0 ? (e.tasa > 0 ? '${bolivares(e.montoNumero)} = ${cobUsd(e.totalUsd)}' : 'elige la tasa') : 'Se puede pegar desde el mensaje del banco.')
+        : (e.montoNumero > 0 ? cobUsd(e.montoNumero) : 'Se puede pegar desde el mensaje del banco.');
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(14, 14, 14, 24),
+      children: [
+        const _TituloCob('Cómo pagó'),
+        LayoutBuilder(builder: (context, caja) {
+          final ancho = (caja.maxWidth - 8) / 2;
+          return Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final m in metodosCobro)
+                SizedBox(
+                  width: ancho,
+                  child: _Tile(
+                    texto: m.texto,
+                    icono: _iconoMetodo(m.metodo, m.divisa),
+                    activa: e.metodo == m.metodo && e.divisa == m.divisa,
+                    alTocar: () => e.elegirMetodo(m.metodo, m.divisa),
+                  ),
+                ),
+            ],
+          );
+        }),
+        const SizedBox(height: 16),
+        const _TituloCob('Cuánto pagó'),
+        Container(
+          height: 64,
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), border: Border.all(color: cobLinea, width: 1.5)),
+          child: Row(
+            children: [
+              Text(e.esBs || e.metodo == null ? 'Bs' : '\$', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: cobSuave)),
+              const SizedBox(width: 10),
+              Expanded(
+                child: TextField(
+                  controller: _monto,
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  textAlign: TextAlign.right,
+                  style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w700, color: cobTinta, fontFeatures: [FontFeature.tabularFigures()]),
+                  decoration: const InputDecoration(border: InputBorder.none, hintText: '0,00'),
+                  onChanged: (t) {
+                    e.monto = t;
+                    e.cambio();
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+        Padding(padding: const EdgeInsets.only(top: 6, left: 4), child: Text(eq, style: const TextStyle(fontSize: 13, color: cobSuave))),
+        if (e.esBs) ...[
+          const SizedBox(height: 16),
+          const _TituloCob('Tasa'),
+          Row(
+            children: [
+              for (final t in ['bcv', 'usdt', if (e.esCobranza) 'otra']) ...[
+                if (t != 'bcv') const SizedBox(width: 8),
+                Expanded(child: _tileTasa(t)),
+              ],
+            ],
+          ),
+          for (final t in ['bcv', 'usdt'])
+            if (e.tasas[t] != null && !e.tasas[t]!.ok && e.tasas[t]!.motivo.isNotEmpty)
+              _AlertaCob(texto: e.tasas[t]!.motivo, tono: 'ambar'),
+          if (e.tasaTipo == 'otra')
+            Container(
+              height: 52,
+              margin: const EdgeInsets.only(top: 10),
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), border: Border.all(color: cobLinea, width: 1.5)),
+              child: TextField(
+                controller: _otraTasa,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                textAlign: TextAlign.right,
+                style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: cobTinta),
+                decoration: const InputDecoration(border: InputBorder.none, hintText: 'Bs por \$'),
+                onChanged: e.ponerOtraTasa,
+              ),
+            ),
+        ],
+        const SizedBox(height: 16),
+        const _TituloCob('Fecha del pago'),
+        _Segmento(
+          opciones: [
+            ('hoy', 'Hoy', cobDiaMes(hoy), true),
+            ('ayer', 'Ayer', cobDiaMes(ayer), !fechaFija),
+            ('otra', 'Otra', e.otraFecha && e.fecha != hoy && e.fecha != ayer ? cobDiaMes(e.fecha) : '', !fechaFija),
+          ],
+          actual: e.otraFecha ? 'otra' : (e.fecha == ayer ? 'ayer' : 'hoy'),
+          alElegir: (v) async {
+            if (v == 'hoy') {
+              e.otraFecha = false;
+              await e.ponerFecha(hoy);
+            } else if (v == 'ayer') {
+              e.otraFecha = false;
+              await e.ponerFecha(ayer);
+            } else {
+              final ini = DateTime.tryParse(e.minima) ?? DateTime.now().subtract(const Duration(days: 7));
+              final fin = DateTime.tryParse(hoy) ?? DateTime.now();
+              final actual = DateTime.tryParse(e.fecha) ?? fin;
+              final d = await showDatePicker(
+                context: context,
+                firstDate: ini,
+                lastDate: fin,
+                initialDate: actual.isBefore(ini) ? ini : (actual.isAfter(fin) ? fin : actual),
+              );
+              if (d == null) return;
+              e.otraFecha = true;
+              await e.ponerFecha('${d.year}-${'${d.month}'.padLeft(2, '0')}-${'${d.day}'.padLeft(2, '0')}');
+            }
+          },
+        ),
+        Padding(
+          padding: const EdgeInsets.only(top: 6, left: 4),
+          child: Text(fechaFija ? 'El efectivo va con la fecha de hoy.' : 'Hasta el ${cobDiaMes(e.minima)}. Más viejo, por CxC2.',
+              style: const TextStyle(fontSize: 13, color: cobSuave)),
+        ),
+      ],
+    );
+  }
+
+  Widget _tileTasa(String t) {
+    final e = _e;
+    final tasa = e.tasas[t];
+    final activa = e.tasaTipo == t;
+    final valor = t == 'otra' ? 'la que digas' : (tasa == null ? '—' : formatoMonto(tasa.valor));
+    final habilitada = t == 'otra' || (tasa != null && tasa.ok);
+    return Opacity(
+      opacity: habilitada ? 1 : 0.42,
+      child: Material(
+        color: activa ? cobAzulT : Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: BorderSide(color: activa ? cobAzul : cobLinea, width: activa ? 2 : 1.5)),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(14),
+          onTap: habilitada ? () => e.elegirTasa(t) : null,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
+            child: Column(
+              children: [
+                Text(t.toUpperCase(), style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: activa ? cobAzul : cobTexto)),
+                Text(valor, style: const TextStyle(fontSize: 13, color: cobSuave, fontFeatures: [FontFeature.tabularFigures()])),
+                if (e.tasaHabitual == t) const Text('habitual', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: cobVerde)),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  static IconData _iconoMetodo(String m, String? d) => switch ((m, d)) {
+        ('transferencia', _) => Icons.phone_android_rounded,
+        ('efectivo_bs', _) => Icons.payments_rounded,
+        (_, 'dolares') => Icons.attach_money_rounded,
+        (_, 'binance') => Icons.toll_rounded,
+        (_, 'zelle') => Icons.send_rounded,
+        _ => Icons.account_balance_rounded,
+      };
+
+  // ── Paso 4 ──
+
+  Widget _paso4() {
+    final e = _e;
+    if (e.metodo == 'transferencia') {
+      final bancos = e.bancos;
+      final faltan = e.ref.length < 6;
+      return ListView(
+        padding: const EdgeInsets.fromLTRB(14, 14, 14, 24),
+        children: [
+          const _TituloCob('La cuenta donde entró'),
+          if (bancos.isEmpty)
+            const _AlertaCob(texto: 'No tienes cuentas asignadas en CxC2 › Bancos. Pídeselas a cobranza.', tono: 'rojo')
+          else
+            _ListaCob(children: [
+              for (final b in bancos)
+                InkWell(
+                  onTap: () {
+                    e.banco = b;
+                    e.cambio();
+                  },
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                    child: Row(
+                      children: [
+                        Icon(e.banco == b ? Icons.radio_button_checked_rounded : Icons.radio_button_off_rounded, color: e.banco == b ? cobAzul : cobLineaF),
+                        const SizedBox(width: 12),
+                        Expanded(child: Text(b, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: cobTinta))),
+                      ],
+                    ),
+                  ),
+                ),
+            ]),
+          const SizedBox(height: 16),
+          const _TituloCob('Referencia'),
+          Container(
+            height: 60,
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), border: Border.all(color: cobLinea, width: 1.5)),
+            child: Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _ref,
+                    keyboardType: TextInputType.number,
+                    inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(12)],
+                    style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700, letterSpacing: 1, color: cobTinta, fontFeatures: [FontFeature.tabularFigures()]),
+                    decoration: const InputDecoration(border: InputBorder.none, hintText: '000000'),
+                    onChanged: (t) {
+                      e.ref = t;
+                      e.cambio();
+                    },
+                  ),
+                ),
+                Text('${e.ref.length}/12', style: const TextStyle(fontSize: 13, color: cobSuave)),
+              ],
+            ),
+          ),
+          if (e.ref.isNotEmpty && faltan)
+            Padding(
+              padding: const EdgeInsets.only(top: 6, left: 4),
+              child: Text('Faltan dígitos: son de 6 a 12 (van ${e.ref.length}).', style: const TextStyle(fontSize: 13, color: cobRojo)),
+            ),
+        ],
+      );
+    }
+    // Dólares en efectivo: los billetes, que tienen que sumar el pago.
+    final suma = e.sumaBilletes;
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(14, 14, 14, 24),
+      children: [
+        _ListaCob(children: [
+          for (final b in e.valoresBilletes)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              child: Row(
+                children: [
+                  Container(
+                    width: 64,
+                    padding: const EdgeInsets.symmetric(vertical: 6),
+                    decoration: BoxDecoration(color: cobVerdeT, borderRadius: BorderRadius.circular(8)),
+                    child: Text('\$$b', textAlign: TextAlign.center, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: cobVerde)),
+                  ),
+                  const Spacer(),
+                  IconButton.outlined(
+                    onPressed: (e.billetes[b] ?? 0) > 0
+                        ? () {
+                            e.billetes[b] = (e.billetes[b] ?? 0) - 1;
+                            e.cambio();
+                          }
+                        : null,
+                    icon: const Icon(Icons.remove_rounded),
+                  ),
+                  SizedBox(
+                    width: 44,
+                    child: Text('${e.billetes[b] ?? 0}', textAlign: TextAlign.center, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: cobTinta)),
+                  ),
+                  IconButton.filled(
+                    style: IconButton.styleFrom(backgroundColor: cobAzul),
+                    onPressed: () {
+                      e.billetes[b] = (e.billetes[b] ?? 0) + 1;
+                      e.cambio();
+                    },
+                    icon: const Icon(Icons.add_rounded),
+                  ),
+                ],
+              ),
+            ),
+        ]),
+        Padding(
+          padding: const EdgeInsets.only(top: 10),
+          child: Text('Suman ${cobUsd(suma)} de ${cobUsd(e.montoNumero)}',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: (suma - e.montoNumero).abs() < 0.005 && suma > 0 ? cobVerde : cobTexto)),
+        ),
+      ],
+    );
+  }
+
+  // ── Paso 5 ──
+
+  Widget _paso5() {
+    final e = _e;
+    final facturas = e.facturas;
+    if (facturas.where((f) => f.elegible).isEmpty) {
+      return const _VacioCob(texto: 'Sin facturas pendientes. Un cobro sin factura se registra en CxC2.', grande: true);
+    }
+    final r = e.reparto;
+    final repartido = r.rep.fold<double>(0, (a, x) => a + x.monto);
+    final total = e.paraFacturas;
+    final porNumero = {for (final x in r.rep) x.numero: x.monto};
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(14, 14, 14, 24),
+      children: [
+        Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), boxShadow: _sombra),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Pagó ${cobUsd(e.totalUsd)}', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: cobTinta)),
+              if (e.conIva && e.ivaUsd > 0) Text('IVA ${cobUsd(e.ivaUsd)} · para facturas ${cobUsd(total)}', style: const TextStyle(fontSize: 13, color: cobSuave)),
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(6),
+                  child: LinearProgressIndicator(value: total > 0 ? (repartido / total).clamp(0.0, 1.0) : 0, minHeight: 6, color: cobVerde, backgroundColor: cobLinea),
+                ),
+              ),
+              Text(
+                r.rep.isEmpty ? 'Todavía no elegiste ninguna factura' : (r.sobra < 0.005 ? 'Repartido completo' : 'Repartido ${cobUsd(repartido)} · quedan ${cobUsd(r.sobra)}'),
+                style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: r.rep.isNotEmpty && r.sobra < 0.005 ? cobVerde : cobTexto),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        for (final f in facturas) _tarjetaFactura(f, porNumero[f.numero]),
+        const SizedBox(height: 6),
+        _Casilla(
+          valor: e.conIva,
+          titulo: 'El pago incluye IVA',
+          sub: 'Esa parte no se abona a la factura, como en CxC2.',
+          alCambiar: (v) {
+            e.conIva = v;
+            if (!v) {
+              e.iva = '';
+              _iva.clear();
+            }
+            _editandoIva = v;
+            e.sobrante = null;
+            e.cambio();
+          },
+        ),
+        if (e.conIva)
+          _editandoIva || e.ivaUsd <= 0
+              ? Row(
+                  children: [
+                    Expanded(
+                      child: Container(
+                        height: 52,
+                        padding: const EdgeInsets.symmetric(horizontal: 14),
+                        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14), border: Border.all(color: cobLinea, width: 1.5)),
+                        child: Row(
+                          children: [
+                            const Text('\$', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: cobSuave)),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: TextField(
+                                controller: _iva,
+                                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                                textAlign: TextAlign.right,
+                                style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+                                decoration: const InputDecoration(border: InputBorder.none, hintText: '0,00'),
+                                onChanged: (t) => e.iva = t,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    FilledButton(
+                      onPressed: () {
+                        setState(() => _editandoIva = false);
+                        e.sobrante = null;
+                        e.cambio();
+                      },
+                      style: FilledButton.styleFrom(backgroundColor: cobAzul, minimumSize: const Size(0, 52)),
+                      child: const Text('Listo'),
+                    ),
+                  ],
+                )
+              : Padding(
+                  padding: const EdgeInsets.only(left: 4, bottom: 6),
+                  child: Row(
+                    children: [
+                      Text('IVA incluido ${cobUsd(e.ivaUsd)} · ', style: const TextStyle(fontSize: 14, color: cobTexto)),
+                      GestureDetector(
+                        onTap: () => setState(() => _editandoIva = true),
+                        child: const Text('Cambiar', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: cobAzul)),
+                      ),
+                    ],
+                  ),
+                ),
+        if (e.ivaDemasiado) const _AlertaCob(texto: 'El IVA no puede ser todo el pago: a las facturas no les llegaría nada.', tono: 'rojo'),
+        _Casilla(
+          valor: e.pagoConDescuento,
+          titulo: 'El cliente pagó con descuento: avisar a cobranza',
+          alCambiar: (v) {
+            e.pagoConDescuento = v;
+            e.cambio();
+          },
+        ),
+      ],
+    );
+  }
+
+  Widget _tarjetaFactura(FacturaCobro f, double? monto) {
+    final marcada = monto != null;
+    final queda = marcada ? r2(f.disponible - monto) : 0.0;
+    final habilitada = f.elegible;
+    final editando = _editando == f.numero;
+    final vence = f.diasVencida > 0 ? 'vencida ${f.diasVencida} d' : (f.vence.isEmpty ? '' : 'vence ${cobDiaMes(f.vence)}');
+    return Opacity(
+      opacity: habilitada || marcada ? 1 : 0.5,
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 8),
+        decoration: BoxDecoration(
+          color: marcada ? cobAzulT : Colors.white,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: marcada ? cobAzul : cobLinea, width: marcada ? 2 : 1.5),
+        ),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(14),
+          onTap: habilitada || marcada ? () => _e.marcar(f.numero) : null,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(marcada ? Icons.check_box_rounded : Icons.check_box_outline_blank_rounded, color: marcada ? cobAzul : cobLineaF),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(f.numero, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: cobTinta)),
+                          Text.rich(TextSpan(
+                            style: const TextStyle(fontSize: 12.5, color: cobSuave),
+                            children: [
+                              TextSpan(text: f.fecha),
+                              if (vence.isNotEmpty)
+                                TextSpan(text: ' · $vence', style: TextStyle(color: f.diasVencida > 0 ? cobRojo : cobSuave, fontWeight: f.diasVencida > 0 ? FontWeight.w700 : null)),
+                            ],
+                          )),
+                        ],
+                      ),
+                    ),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Text(cobUsd(marcada ? monto : f.saldo), style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: cobTinta)),
+                        Text(
+                          marcada ? (queda > 0.004 ? 'queda ${cobUsd(queda)}' : 'completa') : (f.disponible > 0.004 ? 'saldo' : 'ya cubierta'),
+                          style: const TextStyle(fontSize: 12, color: cobSuave),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+                if (f.yaReportado > 0.004 || f.desc2 > 0.004 || f.ambigua)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6, left: 34),
+                    child: Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      children: [
+                        if (f.yaReportado > 0.004) Pastilla('${cobUsd(f.yaReportado)} ya reportado', fondo: cobAmbarT, letra: cobAmbar),
+                        if (f.desc2 > 0.004)
+                          f.reservaDesc2
+                              ? Pastilla('Desc.2 ${cobUsd(f.desc2)} · se descuenta al procesar', fondo: cobVerdeT, letra: cobVerde)
+                              : Pastilla('Desc.2 ${cobUsd(f.desc2)} · no aplica, hay vencidas', fondo: const Color(0xFFEEF1F5), letra: cobSuave),
+                        if (f.ambigua) const Pastilla('Número repetido: regístrala en CxC2', fondo: cobRojoT, letra: cobRojo),
+                      ],
+                    ),
+                  ),
+                if (editando)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8, left: 34),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: _montoFactura,
+                            autofocus: true,
+                            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                            decoration: const InputDecoration(prefixText: '\$ ', isDense: true, border: OutlineInputBorder()),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        FilledButton(
+                          style: FilledButton.styleFrom(backgroundColor: cobAzul),
+                          onPressed: () {
+                            _e.ponerMonto(f.numero, _montoFactura.text);
+                            setState(() => _editando = null);
+                          },
+                          child: const Text('Listo'),
+                        ),
+                      ],
+                    ),
+                  )
+                else
+                  Padding(
+                    padding: const EdgeInsets.only(left: 26),
+                    child: Row(
+                      children: [
+                        if (marcada)
+                          TextButton(
+                            onPressed: () => setState(() {
+                              _editando = f.numero;
+                              _montoFactura.text = formatoMonto(monto);
+                            }),
+                            child: const Text('Cambiar monto'),
+                          ),
+                        if (!f.ambigua)
+                          TextButton(
+                            onPressed: () => verFacturaCobro(context, _e, f.numero),
+                            child: const Text('Ver qué compró'),
+                          ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  // ── Paso 6 ──
+
+  Widget _paso6() {
+    final e = _e;
+    final r = e.reparto;
+    final rev = e.revision;
+    final metodo = metodosCobro.where((m) => m.metodo == e.metodo && m.divisa == e.divisa).firstOrNull;
+    final como = e.metodo == 'transferencia' ? 'Transferencia a ${e.banco ?? ''}' : (metodo?.texto ?? '');
+    final filas = <(String, String)>[
+      ('Cómo pagó', como),
+      if (e.ivaUsd > 0) ('IVA incluido', '${cobUsd(e.ivaUsd)} · no se abona a la factura'),
+      if (e.metodo == 'transferencia') ('Referencia', e.ref),
+      ('Fecha del pago', cobDiaMes(e.fecha)),
+      if (r.sobra >= 0.005) ('Sobran', '${cobUsd(r.sobra)} · ${e.sobrante == '1' ? 'a favor del cliente' : 'sin asignar'}'),
+      ('Comprobante', '${e.fotos.length} foto${e.fotos.length == 1 ? '' : 's'}'),
+      if (e.pagoConDescuento) ('Aviso', 'Pagó con descuento'),
+      if (rev != null && aTexto(rev['vendedor']).isNotEmpty) ('Comisiona', aTexto(rev['vendedor'])),
+    ];
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(14, 14, 14, 24),
+      children: [
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), boxShadow: _sombra),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(e.cliente?.nombre ?? '', style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700, color: cobTinta)),
+              const SizedBox(height: 2),
+              Text(cobUsd(e.totalUsd), style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w800, color: cobTinta, fontFeatures: [FontFeature.tabularFigures()])),
+              if (e.esBs) Text('${bolivares(e.montoNumero)} · ${(e.tasaTipo ?? '').toUpperCase()} ${formatoMonto(e.tasa)}', style: const TextStyle(fontSize: 13, color: cobSuave)),
+              const Divider(height: 22),
+              for (final f in filas)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      SizedBox(width: 118, child: Text(f.$1, style: const TextStyle(fontSize: 13.5, color: cobSuave))),
+                      Expanded(child: Text(f.$2, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: f.$1 == 'Aviso' ? cobAmbar : cobTinta))),
+                    ],
+                  ),
+                ),
+              const Divider(height: 22),
+              for (final x in r.rep)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 3),
+                  child: Row(
+                    children: [
+                      Expanded(child: Text('Factura ${x.numero}', style: const TextStyle(fontSize: 14, color: cobTexto))),
+                      Text(cobUsd(x.monto), style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: cobTinta)),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        TextField(
+          controller: _nota,
+          minLines: 2,
+          maxLines: 4,
+          maxLength: 500,
+          textCapitalization: TextCapitalization.sentences,
+          onChanged: (t) => e.nota = t,
+          decoration: InputDecoration(
+            labelText: 'Nota para cobranza (opcional)',
+            filled: true,
+            fillColor: Colors.white,
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
+          ),
+        ),
+        if (e.revisando) const Padding(padding: EdgeInsets.all(12), child: Center(child: CircularProgressIndicator()))
+        else ...[
+          for (final err in e.errores.entries)
+            _AlertaCob(
+              texto: err.value,
+              tono: 'rojo',
+              accion: (pasoDelError[err.key] ?? 6) < 6 ? ('Corregir', () => _saltarA(pasoDelError[err.key]!)) : null,
+            ),
+          if (rev != null && e.errores.isEmpty) ...[
+            for (final b in (rev['bloqueos'] is List ? rev['bloqueos'] as List : const [])) _AlertaCob(texto: aTexto(b), tono: 'rojo'),
+            for (final a in (rev['avisos'] is List ? rev['avisos'] as List : const [])) _AlertaCob(texto: aTexto(a), tono: 'ambar'),
+            if ((rev['bloqueos'] is! List || (rev['bloqueos'] as List).isEmpty) && (rev['avisos'] is! List || (rev['avisos'] as List).isEmpty) && rev['sin_red'] != true)
+              const _AlertaCob(texto: 'Todo en orden. Cobranza lo verá así.', tono: 'verde'),
+          ],
+          if (e.errores.isNotEmpty)
+            Align(alignment: Alignment.centerRight, child: TextButton(onPressed: e.revisar, child: const Text('Revisar otra vez'))),
+        ],
+      ],
+    );
+  }
+}
+
+const _sombra = [BoxShadow(color: Color(0x0D0F172A), blurRadius: 2, offset: Offset(0, 1)), BoxShadow(color: Color(0x0F0F172A), blurRadius: 14, offset: Offset(0, 4))];
+
+/// La pantalla de «enviado»: el número del cobro, a quién se avisó y dónde quedó la ficha.
+class _Enviado extends StatelessWidget {
+  const _Enviado({required this.e, required this.r, required this.alOtro, required this.alNuevo, required this.alMisCobros});
+
+  final CobroEstado e;
+  final Map<String, dynamic> r;
+  final VoidCallback alOtro;
+  final VoidCallback alNuevo;
+  final VoidCallback alMisCobros;
+
+  @override
+  Widget build(BuildContext context) {
+    final ficha = aMapa(r['ficha']);
+    final en = aMapa(r['ficha_en']);
+    final avisados = aInt(r['avisados']);
+    final linea = avisados > 0
+        ? 'Se avisó a cobranza ($avisados ${avisados == 1 ? 'persona' : 'personas'}).'
+        : (aBool(r['ya_estaba'])
+            ? 'Ya estaba registrado: no se duplicó.'
+            : (aBool(en['grupo']) ? 'Ya lo ven los del grupo.' : 'Ninguna regla avisa a cobranza todavía: avísale tú.'));
+    final donde = aBool(en['grupo'])
+        ? 'La ficha quedó en el grupo «${aTexto(en['nombre'])}»: ahí todos ven cuándo lo verifican y lo procesan, y pueden comentarlo.'
+        : 'La ficha quedó en tu chat «Tú»: ahí ves cuándo lo verifican y lo procesan.';
+    return Column(
+      children: [
+        Expanded(
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(20, 40, 20, 20),
+            children: [
+              Center(
+                child: Container(
+                  width: 84,
+                  height: 84,
+                  decoration: const BoxDecoration(color: cobVerdeT, shape: BoxShape.circle),
+                  child: const Icon(Icons.check_rounded, size: 50, color: cobVerde),
+                ),
+              ),
+              const SizedBox(height: 16),
+              Text('Cobro #${aInt(r['id'])} enviado', textAlign: TextAlign.center, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: cobTinta)),
+              const SizedBox(height: 6),
+              Text(linea, textAlign: TextAlign.center, style: const TextStyle(fontSize: 15, color: cobTexto)),
+              const SizedBox(height: 18),
+              Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), boxShadow: _sombra),
+                child: Column(
+                  children: [
+                    Text(cobUsd(aNum(ficha['total_usd'])), style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w800, color: cobTinta)),
+                    Text(aTexto(aMapa(ficha['cliente'])['nombre']), textAlign: TextAlign.center, style: const TextStyle(fontSize: 14, color: cobSuave)),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 14),
+              Text(donde, textAlign: TextAlign.center, style: const TextStyle(fontSize: 13.5, color: cobSuave, height: 1.4)),
+              const SizedBox(height: 18),
+              _ListaCob(children: [
+                if (e.cliente != null) _FilaCob(icono: Icons.replay_rounded, titulo: 'Otro de este cliente', sub: e.cliente!.nombre, alTocar: alOtro),
+                _FilaCob(icono: Icons.history_rounded, titulo: 'Mis cobros', sub: 'Lo que has registrado y en qué va', alTocar: alMisCobros),
+              ]),
+            ],
+          ),
+        ),
+        Container(
+          padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
+          decoration: const BoxDecoration(color: Colors.white, border: Border(top: BorderSide(color: cobLinea))),
+          child: Row(
+            children: [
+              Expanded(child: _BotonCob(texto: 'Listo', secundario: true, alTocar: () => Navigator.of(context).pop())),
+              const SizedBox(width: 8),
+              Expanded(child: _BotonCob(texto: 'Nuevo cobro', alTocar: alNuevo)),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+// ── Piezas ──
+
+class _BotonCob extends StatelessWidget {
+  const _BotonCob({required this.texto, required this.alTocar, this.secundario = false, this.icono, this.extra});
+
+  final String texto;
+  final VoidCallback? alTocar;
+  final bool secundario;
+  final IconData? icono;
+  final String? extra;
+
+  @override
+  Widget build(BuildContext context) {
+    final apagado = alTocar == null;
+    final fondo = apagado ? const Color(0xFFD9DFE8) : (secundario ? Colors.white : cobAzul);
+    final letra = apagado ? const Color(0xFF76839A) : (secundario ? cobAzul : Colors.white);
+    return Material(
+      color: fondo,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: secundario && !apagado ? const BorderSide(color: cobLineaF, width: 1.5) : BorderSide.none),
+      elevation: !apagado && !secundario ? 2 : 0,
+      shadowColor: const Color(0x4D00286A),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: alTocar,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 50),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 18),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                if (icono != null) ...[Icon(icono, color: letra, size: 20), const SizedBox(width: 8)],
+                Flexible(child: Text(texto, textAlign: TextAlign.center, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: letra))),
+                if (extra != null) ...[
+                  const SizedBox(width: 12),
+                  Container(width: 1, height: 22, color: const Color(0x47FFFFFF)),
+                  const SizedBox(width: 12),
+                  Text(extra!, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: letra, fontFeatures: const [FontFeature.tabularFigures()])),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ListaCob extends StatelessWidget {
+  const _ListaCob({required this.children});
+
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14), boxShadow: _sombra),
+      child: Column(
+        children: [
+          for (var i = 0; i < children.length; i++) ...[
+            if (i > 0) const Divider(height: 1, color: cobLinea),
+            children[i],
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _FilaCob extends StatelessWidget {
+  const _FilaCob({required this.icono, required this.titulo, required this.sub, required this.alTocar});
+
+  final IconData icono;
+  final String titulo;
+  final String sub;
+  final VoidCallback alTocar;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: alTocar,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+          child: Row(
+            children: [
+              Container(
+                width: 38,
+                height: 38,
+                decoration: BoxDecoration(color: cobAzulT, borderRadius: BorderRadius.circular(11)),
+                child: Icon(icono, color: cobAzul, size: 20),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(titulo, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: cobTinta)),
+                    Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, color: cobSuave)),
+                  ],
+                ),
+              ),
+              const Icon(Icons.chevron_right_rounded, color: Color(0xFF9AA6B8)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _FilaCliente extends StatelessWidget {
+  const _FilaCliente({required this.c, required this.alTocar});
+
+  final ClienteCobro c;
+  final VoidCallback alTocar;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: alTocar,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+          child: Row(
+            children: [
+              Container(
+                width: 40,
+                height: 40,
+                alignment: Alignment.center,
+                decoration: const BoxDecoration(color: cobAzulT, shape: BoxShape.circle),
+                child: Text(inicialesDe(c.nombre), style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: cobAzul)),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(c.nombre, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: cobTinta)),
+                    if (c.sub.isNotEmpty) Text(c.sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, color: cobSuave)),
+                    if (c.enRevision > 0)
+                      Text('${cobUsd(c.enRevision)} en revisión', style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: cobAmbar)),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: c.deuda > 0.01
+                    ? [
+                        Text(cobUsd(c.deuda), style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: cobTinta, fontFeatures: [FontFeature.tabularFigures()])),
+                        const Text('debe', style: TextStyle(fontSize: 12, color: cobSuave)),
+                      ]
+                    : [const Text('Al día', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: cobVerde))],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _Tile extends StatelessWidget {
+  const _Tile({required this.texto, required this.icono, required this.activa, required this.alTocar});
+
+  final String texto;
+  final IconData icono;
+  final bool activa;
+  final VoidCallback alTocar;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: activa ? cobAzulT : Colors.white,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: BorderSide(color: activa ? cobAzul : cobLinea, width: activa ? 2 : 1.5)),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: alTocar,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 60),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+            child: Row(
+              children: [
+                Container(
+                  width: 34,
+                  height: 34,
+                  decoration: BoxDecoration(color: activa ? cobAzul : cobFondo, borderRadius: BorderRadius.circular(10)),
+                  child: Icon(icono, size: 19, color: activa ? Colors.white : cobTexto),
+                ),
+                const SizedBox(width: 10),
+                Expanded(child: Text(texto, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: cobTinta, height: 1.25))),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _Segmento extends StatelessWidget {
+  const _Segmento({required this.opciones, required this.actual, required this.alElegir});
+
+  /// clave, texto, el dato de debajo y si se puede elegir.
+  final List<(String, String, String, bool)> opciones;
+  final String actual;
+  final ValueChanged<String> alElegir;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(color: const Color(0xFFE7EBF2), borderRadius: BorderRadius.circular(14)),
+      child: Row(
+        children: [
+          for (final o in opciones)
+            Expanded(
+              child: Opacity(
+                opacity: o.$4 ? 1 : 0.45,
+                child: GestureDetector(
+                  onTap: o.$4 ? () => alElegir(o.$1) : null,
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 160),
+                    constraints: const BoxConstraints(minHeight: 46),
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: o.$1 == actual ? Colors.white : Colors.transparent,
+                      borderRadius: BorderRadius.circular(10),
+                      boxShadow: o.$1 == actual ? const [BoxShadow(color: Color(0x140F172A), blurRadius: 8, offset: Offset(0, 2))] : null,
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(o.$2, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: o.$1 == actual ? cobAzul : cobTexto)),
+                        if (o.$3.isNotEmpty) Text(o.$3, style: const TextStyle(fontSize: 11.5, color: cobSuave)),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Casilla extends StatelessWidget {
+  const _Casilla({required this.valor, required this.titulo, required this.alCambiar, this.sub});
+
+  final bool valor;
+  final String titulo;
+  final String? sub;
+  final ValueChanged<bool> alCambiar;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: () => alCambiar(!valor),
+      borderRadius: BorderRadius.circular(12),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(valor ? Icons.check_box_rounded : Icons.check_box_outline_blank_rounded, color: valor ? cobAzul : cobLineaF),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(titulo, style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600, color: cobTinta)),
+                  if (sub != null) Text(sub!, style: const TextStyle(fontSize: 12.5, color: cobSuave)),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _AlertaCob extends StatelessWidget {
+  const _AlertaCob({required this.texto, required this.tono, this.accion});
+
+  final String texto;
+
+  /// `rojo`, `ambar` o `verde`.
+  final String tono;
+  final (String, VoidCallback)? accion;
+
+  @override
+  Widget build(BuildContext context) {
+    final (fondo, letra) = switch (tono) {
+      'rojo' => (cobRojoT, cobRojo),
+      'verde' => (cobVerdeT, cobVerde),
+      _ => (cobAmbarT, cobAmbar),
+    };
+    final a = accion;
+    return Container(
+      margin: const EdgeInsets.only(top: 10),
+      padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
+      decoration: BoxDecoration(color: fondo, borderRadius: BorderRadius.circular(12)),
+      child: Row(
+        children: [
+          Expanded(child: Text(texto, style: TextStyle(fontSize: 13.5, color: letra, fontWeight: FontWeight.w600, height: 1.35))),
+          if (a != null) TextButton(onPressed: a.$2, child: Text(a.$1, style: TextStyle(color: letra, fontWeight: FontWeight.w800))),
+        ],
+      ),
+    );
+  }
+}
+
+class _TituloCob extends StatelessWidget {
+  const _TituloCob(this.texto);
+
+  final String texto;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 4, 4, 8),
+      child: Text(texto, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: cobSuave, letterSpacing: 0.2)),
+    );
+  }
+}
+
+class _VacioCob extends StatelessWidget {
+  const _VacioCob({required this.texto, this.grande = false});
+
+  final String texto;
+  final bool grande;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.fromLTRB(24, grande ? 60 : 24, 24, 24),
+      child: Text(texto, textAlign: TextAlign.center, style: const TextStyle(fontSize: 14.5, color: cobSuave, height: 1.4)),
+    );
+  }
+}

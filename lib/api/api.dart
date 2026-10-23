@@ -117,6 +117,7 @@ class Api {
     required Map<String, String> campos,
     required List<File> fotos,
     String campo = 'fotos[]',
+    List<String>? nombres,
     void Function(double progreso)? alProgreso,
   }) async {
     final pedido = http.MultipartRequest('POST', _uri(ruta))
@@ -140,7 +141,8 @@ class Api {
           salida.add(trozo);
         },
       ));
-      pedido.files.add(http.MultipartFile(campo, contado, tamanios[i], filename: 'foto${i + 1}.jpg'));
+      final nombre = nombres != null && i < nombres.length && nombres[i].isNotEmpty ? nombres[i] : 'foto${i + 1}.jpg';
+      pedido.files.add(http.MultipartFile(campo, contado, tamanios[i], filename: nombre));
     }
     return _pedir(() async => http.Response.fromStream(await _cliente.send(pedido)), espera: const Duration(minutes: 5));
   }

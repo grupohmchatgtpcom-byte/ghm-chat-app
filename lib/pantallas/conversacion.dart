@@ -7,6 +7,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 import 'package:scrollable_positioned_list/scrollable_positioned_list.dart';
 
+import '../api/almacen_local.dart';
 import '../api/api.dart';
 import '../estado/app_estado.dart';
 import '../estado/chats_estado.dart';
@@ -30,6 +31,7 @@ import '../ui/menu_mensaje.dart';
 import '../ui/quien_reacciono.dart';
 import '../ui/tema.dart';
 import '../ui/texto_con_formato.dart';
+import 'cobro.dart';
 import 'elegir_contacto.dart';
 import 'enviar_media.dart';
 import 'info_chat.dart';
@@ -532,6 +534,20 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
     switch (elegida) {
       case 'mi_aviso':
         await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const MiAvisoPantalla()));
+      case 'cobro':
+        final app = context.read<AppEstado>();
+        final c = widget.conversacion;
+        await abrirCobro(
+          context,
+          api: _estado.api,
+          local: app.local ?? AlmacenEnMemoria(),
+          miId: app.arranque?.usuarioId ?? 0,
+          // La ficha queda en el grupo desde el que se abrió; desde «Tú», en «Tú».
+          conv: c.esGrupo ? c.id : 0,
+          chats: widget.chats,
+        );
+        // La ficha nueva (en este grupo o en «Tú») llega con el sondeo; se adelanta.
+        unawaited(_estado.refrescarRecientes());
       default:
         final h = lista.where((x) => aTexto(x['clave']) == elegida).firstOrNull;
         _aviso('«${aTexto(h?['titulo'])}» se usa por ahora desde el chat web; llega a la app en las próximas versiones.');

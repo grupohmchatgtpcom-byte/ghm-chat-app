@@ -124,6 +124,48 @@ String urlFotoRrhh(String foto) {
   return m == null ? urlDelSitio(foto) : '$apiBase/rrhh/uploads/${m.group(1)}';
 }
 
+/// El comprobante de un cobro (`ajax/cobro?accion=foto`, que pregunta `puedeVer`): las fotos en el visor; un PDF, al
+/// teléfono y con la app que lo abra. Lo usan la ficha del cobro y su detalle en «Mis cobros».
+Future<void> verComprobanteCobro(BuildContext context, Api api, int id, int total) async {
+  final mensajero = ScaffoldMessenger.of(context);
+  final navegador = Navigator.of(context);
+  try {
+    final imagenes = <ImageProvider>[];
+    for (var n = 0; n < (total <= 0 ? 1 : total); n++) {
+      final r = exigirExito(await api.get('/ajax/cobro', query: {'accion': 'foto', 'id': '$id', 'n': '$n'}));
+      final bytes = base64Decode(aTexto(r['datos']));
+      final tipo = aTexto(r['tipo']);
+      if (!tipo.startsWith('image/')) {
+        final carpeta = await getTemporaryDirectory();
+        final f = File('${carpeta.path}/cobro_${id}_$n.${tipo.contains('pdf') ? 'pdf' : 'bin'}');
+        await f.writeAsBytes(bytes, flush: true);
+        await OpenFilex.open(f.path, type: tipo);
+        return;
+      }
+      imagenes.add(MemoryImage(bytes));
+    }
+    if (imagenes.isNotEmpty) {
+      await navegador.push(MaterialPageRoute<void>(builder: (_) => VisorImagenes(imagenes: imagenes, titulo: 'Comprobante · Cobro #$id')));
+    }
+  } on ApiError catch (e) {
+    mensajero.showSnackBar(SnackBar(content: Text(e.sinRed ? '${e.avisoCorto}: el comprobante no se pudo bajar.' : e.mensaje)));
+  } on FormatException {
+    mensajero.showSnackBar(const SnackBar(content: Text('El comprobante llegó dañado.')));
+  }
+}
+
+/// «Escribirle» a quien registró algo: su chat directo (`ajax/buscar_contactos` lo crea si no existe).
+Future<void> escribirleA(BuildContext context, Api api, ChatsEstado? chats, int usuario) async {
+  final mensajero = ScaffoldMessenger.of(context);
+  try {
+    final r = exigirExito(await api.post('/ajax/buscar_contactos', {'iniciar_con': '$usuario'}));
+    final conv = aInt(r['conversacion_id']);
+    if (conv > 0 && chats != null && context.mounted) await abrirConversacionPorId(context, chats, conv);
+  } on ApiError catch (e) {
+    mensajero.showSnackBar(SnackBar(content: Text(e.sinRed ? '${e.avisoCorto}.' : e.mensaje)));
+  }
+}
+
 class _Folio extends StatelessWidget {
   const _Folio(this.texto, {this.grande = false});
 
@@ -1341,49 +1383,9 @@ class _CobroState extends State<_Cobro> {
     }
   }
 
-  Future<void> _verComprobante(int total) async {
-    final api = widget.c.api;
-    final id = _id;
-    final mensajero = ScaffoldMessenger.of(context);
-    final navegador = Navigator.of(context);
-    try {
-      final imagenes = <ImageProvider>[];
-      for (var n = 0; n < (total <= 0 ? 1 : total); n++) {
-        final r = exigirExito(await api.get('/ajax/cobro', query: {'accion': 'foto', 'id': '$id', 'n': '$n'}));
-        final bytes = base64Decode(aTexto(r['datos']));
-        final tipo = aTexto(r['tipo']);
-        if (!tipo.startsWith('image/')) {
-          // Un PDF: al teléfono y con la app que lo abra.
-          final carpeta = await getTemporaryDirectory();
-          final f = File('${carpeta.path}/cobro_${id}_$n.${tipo.contains('pdf') ? 'pdf' : 'bin'}');
-          await f.writeAsBytes(bytes, flush: true);
-          await OpenFilex.open(f.path, type: tipo);
-          return;
-        }
-        imagenes.add(MemoryImage(bytes));
-      }
-      if (imagenes.isNotEmpty) {
-        await navegador.push(MaterialPageRoute<void>(builder: (_) => VisorImagenes(imagenes: imagenes, titulo: 'Comprobante · Cobro #$id')));
-      }
-    } on ApiError catch (e) {
-      mensajero.showSnackBar(SnackBar(content: Text(e.sinRed ? '${e.avisoCorto}: el comprobante no se pudo bajar.' : e.mensaje)));
-    } on FormatException {
-      mensajero.showSnackBar(const SnackBar(content: Text('El comprobante llegó dañado.')));
-    }
-  }
+  Future<void> _verComprobante(int total) => verComprobanteCobro(context, widget.c.api, _id, total);
 
-  Future<void> _escribirle(int usuario) async {
-    final api = widget.c.api;
-    final mensajero = ScaffoldMessenger.of(context);
-    try {
-      final r = exigirExito(await api.post('/ajax/buscar_contactos', {'iniciar_con': '$usuario'}));
-      final conv = aInt(r['conversacion_id']);
-      final chats = widget.c.chats;
-      if (conv > 0 && chats != null && mounted) await abrirConversacionPorId(context, chats, conv);
-    } on ApiError catch (e) {
-      mensajero.showSnackBar(SnackBar(content: Text(e.sinRed ? '${e.avisoCorto}.' : e.mensaje)));
-    }
-  }
+  Future<void> _escribirle(int usuario) => escribirleA(context, widget.c.api, widget.c.chats, usuario);
 
   @override
   Widget build(BuildContext context) {

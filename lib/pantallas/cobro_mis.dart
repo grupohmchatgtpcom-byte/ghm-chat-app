@@ -1,0 +1,981 @@
+import 'package:flutter/material.dart';
+
+import '../api/api.dart';
+import '../estado/chats_estado.dart';
+import '../estado/cobro_estado.dart';
+import '../modelos/fichas.dart';
+import '../modelos/mensaje.dart';
+import '../modelos/util.dart';
+import '../ui/ficha_comun.dart';
+import '../ui/ficha_tarjetas.dart';
+import 'cobro.dart';
+import 'comentarios.dart';
+
+/// El color de cada estado del cobro, como los chips de la web (`.cob-chip[data-e]`).
+(Color, Color) tonoEstadoCobro(String e) => switch (e) {
+      'verificado' => (cobAzulT, cobAzul),
+      'procesado' => (cobVerdeT, cobVerde),
+      'anulado' => (const Color(0xFFEEF1F5), cobSuave),
+      'borrado' => (cobRojoT, cobRojo),
+      _ => (cobAmbarT, cobAmbar),
+    };
+
+String etiquetaEstadoCobro(String e) =>
+    const {'registrado': 'Registrado', 'verificado': 'Verificado', 'procesado': 'Procesado', 'anulado': 'Anulado', 'borrado': 'Borrado'}[e] ?? 'Registrado';
+
+class _ChipEstado extends StatelessWidget {
+  const _ChipEstado(this.estado, {this.texto});
+
+  final String estado;
+  final String? texto;
+
+  @override
+  Widget build(BuildContext context) {
+    final (fondo, letra) = tonoEstadoCobro(estado);
+    return Pastilla(texto ?? etiquetaEstadoCobro(estado), fondo: fondo, letra: letra);
+  }
+}
+
+/// «Mis cobros» (`misCobros` de la web): lo que registré en 30 días y lo que la cobranza cargó de mis clientes.
+class MisCobrosPantalla extends StatefulWidget {
+  const MisCobrosPantalla({super.key, required this.estado, this.chats});
+
+  final CobroEstado estado;
+  final ChatsEstado? chats;
+
+  @override
+  State<MisCobrosPantalla> createState() => _MisCobrosPantallaState();
+}
+
+class _MisCobrosPantallaState extends State<MisCobrosPantalla> {
+  String _pestana = 'mios';
+  Map<String, dynamic>? _datos;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _cargar();
+  }
+
+  Future<void> _cargar() async {
+    try {
+      final d = await widget.estado.misCobros();
+      if (!mounted) return;
+      setState(() {
+        _datos = d;
+        _error = null;
+      });
+    } on ApiError catch (e) {
+      if (!mounted) return;
+      setState(() => _error = e.sinRed ? '${e.avisoCorto}. Inténtalo de nuevo.' : e.mensaje);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final d = _datos;
+    final lista = d == null ? const <Map<String, dynamic>>[] : aListaDeMapas(_pestana == 'mios' ? d['mios'] : d['de_mis_clientes']);
+    return Scaffold(
+      backgroundColor: cobFondo,
+      appBar: AppBar(
+        backgroundColor: Colors.white,
+        surfaceTintColor: Colors.white,
+        foregroundColor: cobTinta,
+        titleSpacing: 0,
+        title: const Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Mis cobros', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+            Text('Últimos 30 días', style: TextStyle(fontSize: 13, color: cobSuave)),
+          ],
+        ),
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(62),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 0, 14, 10),
+            child: _Pestanas(
+              actual: _pestana,
+              alElegir: (p) => setState(() => _pestana = p),
+              opciones: const [('mios', 'Míos', ''), ('clientes', 'De mis clientes', 'por el dpto. de CxC')],
+            ),
+          ),
+        ),
+      ),
+      body: RefreshIndicator(
+        onRefresh: _cargar,
+        child: _error != null && d == null
+            ? ListView(children: [CargandoFicha(error: _error, alReintentar: _cargar)])
+            : d == null
+                ? const CargandoFicha()
+                : lista.isEmpty
+                    ? ListView(
+                        children: [
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(30, 70, 30, 30),
+                            child: Column(
+                              children: [
+                                const Icon(Icons.receipt_long_rounded, size: 46, color: Color(0xFF9AA6B8)),
+                                const SizedBox(height: 10),
+                                Text(
+                                  _pestana == 'clientes'
+                                      ? 'El dpto. de CxC no ha registrado cobros de tus clientes en los últimos 30 días.'
+                                      : 'No hay cobros en los últimos 30 días.',
+                                  textAlign: TextAlign.center,
+                                  style: const TextStyle(fontSize: 14.5, color: cobSuave, height: 1.4),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      )
+                    : ListView.separated(
+                        padding: const EdgeInsets.fromLTRB(14, 12, 14, 24),
+                        itemCount: lista.length,
+                        separatorBuilder: (context, i) => const SizedBox(height: 8),
+                        itemBuilder: (context, i) => _FilaMio(
+                          x: lista[i],
+                          conQuien: _pestana == 'clientes',
+                          alTocar: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                            builder: (_) => DetalleCobroPantalla(estado: widget.estado, id: aInt(lista[i]['id']), chats: widget.chats),
+                          )),
+                        ),
+                      ),
+      ),
+    );
+  }
+}
+
+class _FilaMio extends StatelessWidget {
+  const _FilaMio({required this.x, required this.conQuien, required this.alTocar});
+
+  final Map<String, dynamic> x;
+  final bool conQuien;
+  final VoidCallback alTocar;
+
+  @override
+  Widget build(BuildContext context) {
+    final meta = [
+      '#${aInt(x['id'])}',
+      fechaErp(aTexto(x['fecha'])),
+      if (aTexto(x['factura']).isNotEmpty) aTexto(x['factura']),
+      if (conQuien && aTexto(x['registro']).isNotEmpty) aTexto(x['registro']),
+    ].join(' · ');
+    final nota = aTexto(x['nota']);
+    return Material(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: alTocar,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Text(aTexto(x['cliente']),
+                        maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: cobTinta)),
+                  ),
+                  const SizedBox(width: 8),
+                  _ChipEstado(aTexto(x['estado'])),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Row(
+                children: [
+                  Text(cobUsd(aNum(x['total_usd'])), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: cobTinta, fontFeatures: [FontFeature.tabularFigures()])),
+                  const SizedBox(width: 10),
+                  Expanded(child: Text(meta, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5, color: cobSuave))),
+                  const Text('Ver detalle', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: cobAzul)),
+                  const Icon(Icons.chevron_right_rounded, size: 18, color: cobAzul),
+                ],
+              ),
+              if (nota.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Text('«$nota»', maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, fontStyle: FontStyle.italic, color: cobTexto)),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// El detalle de un cobro (`detalle` de la web): el recibo, su línea de tiempo (quién dio cada paso, cuándo y qué
+/// anotó), el pago, las facturas con «Ver qué compró», el comprobante y la conversación con la cobranza.
+class DetalleCobroPantalla extends StatefulWidget {
+  const DetalleCobroPantalla({super.key, required this.estado, required this.id, this.chats});
+
+  final CobroEstado estado;
+  final int id;
+  final ChatsEstado? chats;
+
+  @override
+  State<DetalleCobroPantalla> createState() => _DetalleCobroPantallaState();
+}
+
+class _DetalleCobroPantallaState extends State<DetalleCobroPantalla> {
+  Map<String, dynamic>? _s;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _cargar();
+  }
+
+  Future<void> _cargar() async {
+    try {
+      final s = await widget.estado.detalle(widget.id);
+      if (!mounted) return;
+      setState(() {
+        _s = s;
+        _error = null;
+      });
+    } on ApiError catch (e) {
+      if (!mounted) return;
+      setState(() => _error = e.sinRed ? '${e.avisoCorto}. Inténtalo de nuevo.' : e.mensaje);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = _s;
+    final cliente = s == null ? const <String, dynamic>{} : aMapa(s['cliente']);
+    return Scaffold(
+      backgroundColor: cobFondo,
+      appBar: AppBar(
+        backgroundColor: Colors.white,
+        surfaceTintColor: Colors.white,
+        foregroundColor: cobTinta,
+        titleSpacing: 0,
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Cobro #${widget.id}', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+            Text(aTexto(cliente['nombre']).isEmpty ? 'Detalle del cobro' : aTexto(cliente['nombre']),
+                maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, color: cobSuave)),
+          ],
+        ),
+      ),
+      body: s == null
+          ? CargandoFicha(error: _error, alReintentar: _error == null ? null : _cargar)
+          : RefreshIndicator(onRefresh: _cargar, child: _cuerpo(s)),
+      bottomNavigationBar: s == null ? null : _pie(s),
+    );
+  }
+
+  Widget _cuerpo(Map<String, dynamic> s) {
+    if (s['existe'] == false) {
+      return ListView(
+        children: const [
+          Padding(
+            padding: EdgeInsets.fromLTRB(30, 80, 30, 30),
+            child: Column(
+              children: [
+                Icon(Icons.delete_outline_rounded, size: 48, color: Color(0xFF9AA6B8)),
+                SizedBox(height: 10),
+                Text('Ya no está en CxC2', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: cobTinta)),
+                SizedBox(height: 4),
+                Text('Este cobro se borró en CxC2.', style: TextStyle(fontSize: 14, color: cobSuave)),
+              ],
+            ),
+          ),
+        ],
+      );
+    }
+    final estado = aTexto(s['estado']);
+    final cliente = aMapa(s['cliente']);
+    final montoBs = aNumONulo(s['monto_bs']);
+    final tasaTipo = aTexto(s['tasa_tipo']);
+    final tasa = montoBs != null && montoBs > 0 ? '${tasaTipo.isEmpty ? 'Tasa' : tasaTipo.toUpperCase()} ${formatoMonto(aNum(s['tasa']))}' : '';
+    final pasos = aListaDeMapas(s['pasos']);
+    final facturas = aListaDeMapas(s['facturas']);
+    final fotos = aInt(s['fotos']);
+    final aprobado = s['aprobado'] is Map ? aMapa(s['aprobado']) : null;
+    final reporto = aMapa(s['reporto']);
+    final queFalta = aTexto(s['que_falta']);
+    final datos = <(String, String, String?)>[
+      ('Cómo pagó', '${aTexto(s['metodo_label'])}${aTexto(s['banco']).isNotEmpty ? ' a ${aTexto(s['banco'])}' : ''}', null),
+      if (aTexto(s['ref']).isNotEmpty) ('Referencia', aTexto(s['ref']), null),
+      ('Fecha del pago', fechaErp(aTexto(s['fecha_pago'])), null),
+      if (tasa.isNotEmpty) ('Tasa', tasa, null),
+      if (aNum(s['iva_usd']) > 0) ('IVA incluido', cobUsd(aNum(s['iva_usd'])), 'no se abona a la factura'),
+      if (aTexto(s['vendedor']).isNotEmpty) ('Comisiona', aTexto(s['vendedor']), null),
+      if (aTexto(reporto['nombre']).isNotEmpty) ('Lo registró', aTexto(reporto['nombre']), s['del_chat'] == true ? 'desde el chat' : null),
+      if (s['anticipo_exceso'] == true) ('Lo que sobra', 'A favor del cliente', null),
+    ];
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(14, 14, 14, 24),
+      children: [
+        _Caja(
+          child: Column(
+            children: [
+              _ChipEstado(estado, texto: aTexto(s['estado_label']).isEmpty ? null : aTexto(s['estado_label'])),
+              const SizedBox(height: 8),
+              Text(cobUsd(aNum(s['total_usd'])), style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w800, color: cobTinta, fontFeatures: [FontFeature.tabularFigures()])),
+              if (montoBs != null && montoBs > 0) Text('${bolivares(montoBs)} · $tasa', style: const TextStyle(fontSize: 13, color: cobSuave)),
+              const SizedBox(height: 4),
+              Text(aTexto(cliente['nombre']), textAlign: TextAlign.center, style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600, color: cobTexto)),
+            ],
+          ),
+        ),
+        const _Etiqueta('Estatus'),
+        _Caja(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (var i = 0; i < pasos.length; i++) _PasoLinea(p: pasos[i], ultimo: i == pasos.length - 1),
+              if (estado == 'anulado')
+                const _Aviso(texto: 'Este cobro está anulado en CxC2.', fondo: Color(0xFFEEF1F5), letra: cobSuave, icono: Icons.block_rounded)
+              else if (queFalta.isNotEmpty)
+                _Aviso(
+                  texto: queFalta,
+                  fondo: estado == 'procesado' ? cobVerdeT : cobAmbarT,
+                  letra: estado == 'procesado' ? cobVerde : cobAmbar,
+                  icono: estado == 'procesado' ? Icons.check_circle_rounded : Icons.schedule_rounded,
+                ),
+              if (aprobado != null)
+                _Aviso(
+                  texto: 'Aprobado${aTexto(aprobado['quien']).isNotEmpty ? ' por ${aTexto(aprobado['quien'])}' : ''}'
+                      '${aTexto(aprobado['fecha']).isNotEmpty ? ' el ${fechaErp(aTexto(aprobado['fecha']))}' : ''}.',
+                  fondo: cobAzulT,
+                  letra: cobAzul,
+                  icono: Icons.verified_rounded,
+                ),
+            ],
+          ),
+        ),
+        const _Etiqueta('El pago'),
+        _Caja(
+          child: Column(
+            children: [
+              for (final d in datos)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 5),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      SizedBox(width: 118, child: Text(d.$1, style: const TextStyle(fontSize: 13.5, color: cobSuave))),
+                      Expanded(
+                        child: Text.rich(TextSpan(
+                          text: d.$2,
+                          style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: cobTinta),
+                          children: [
+                            if (d.$3 != null) TextSpan(text: '  ${d.$3}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w400, color: cobSuave)),
+                          ],
+                        )),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        ),
+        if (s['pago_con_descuento'] == true)
+          const _Aviso(texto: 'El cliente dice que pagó con descuento.', fondo: cobAmbarT, letra: cobAmbar, icono: Icons.warning_amber_rounded),
+        if (facturas.isNotEmpty) ...[
+          _Etiqueta(facturas.length == 1 ? 'La factura' : '${facturas.length} facturas'),
+          _Caja(
+            relleno: EdgeInsets.zero,
+            child: Column(
+              children: [
+                for (var i = 0; i < facturas.length; i++) ...[
+                  if (i > 0) const Divider(height: 1, color: cobLinea),
+                  _FacturaDelCobro(
+                    f: facturas[i],
+                    alVer: aInt(cliente['id']) > 0
+                        ? () => verFacturaCobro(context, widget.estado, aTexto(facturas[i]['numero']), contacto: aInt(cliente['id']))
+                        : null,
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
+        if (fotos > 0) ...[
+          const _Etiqueta('Comprobante'),
+          Material(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(14),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(14),
+              onTap: () => verComprobanteCobro(context, widget.estado.api, widget.id, fotos),
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 46,
+                      height: 46,
+                      decoration: BoxDecoration(color: cobAzulT, borderRadius: BorderRadius.circular(12)),
+                      child: const Icon(Icons.image_rounded, color: cobAzul),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(fotos == 1 ? '1 foto' : '$fotos fotos', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: cobTinta)),
+                          const Text('Toca para verlo en grande', style: TextStyle(fontSize: 13, color: cobSuave)),
+                        ],
+                      ),
+                    ),
+                    const Icon(Icons.open_in_full_rounded, color: cobSuave),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget? _pie(Map<String, dynamic> s) {
+    if (s['existe'] == false) return null;
+    final hilo = s['hilo'] is Map ? aMapa(s['hilo']) : null;
+    final reporto = aMapa(s['reporto']);
+    final escribir = aInt(reporto['id']) > 0 && aInt(reporto['id']) != widget.estado.miId;
+    if (hilo == null && !escribir) return null;
+    final nombre = aTexto(aMapa(s['cliente'])['nombre']);
+    final nuevos = hilo == null ? 0 : aInt(hilo['sin_leer']);
+    final comentarios = hilo == null ? 0 : aInt(hilo['comentarios']);
+    return SafeArea(
+      top: false,
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
+        decoration: const BoxDecoration(color: Colors.white, border: Border(top: BorderSide(color: cobLinea))),
+        child: Row(
+          children: [
+            if (hilo != null)
+              Expanded(
+                child: FilledButton.icon(
+                  style: FilledButton.styleFrom(backgroundColor: nuevos > 0 ? const Color(0xFFDC2626) : cobAzul, minimumSize: const Size(0, 48)),
+                  onPressed: () async {
+                    await abrirComentarios(context, widget.estado.api, tipo: 'cobro', id: widget.id, titulo: 'Cobro #${widget.id}${nombre.isEmpty ? '' : ' · $nombre'}');
+                    _cargar();
+                  },
+                  icon: const Icon(Icons.forum_rounded, size: 19),
+                  label: Text(nuevos > 0 ? 'Comentarios · $nuevos nuevo${nuevos == 1 ? '' : 's'}' : (comentarios > 0 ? 'Comentarios ($comentarios)' : 'Comentar')),
+                ),
+              ),
+            if (hilo != null && escribir) const SizedBox(width: 8),
+            if (escribir)
+              Expanded(
+                child: OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(foregroundColor: cobAzul, minimumSize: const Size(0, 48), side: const BorderSide(color: cobLineaF)),
+                  onPressed: () => escribirleA(context, widget.estado.api, widget.chats, aInt(reporto['id'])),
+                  icon: const Icon(Icons.chat_bubble_outline_rounded, size: 19),
+                  label: const Text('Escribirle'),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _PasoLinea extends StatelessWidget {
+  const _PasoLinea({required this.p, required this.ultimo});
+
+  final Map<String, dynamic> p;
+  final bool ultimo;
+
+  @override
+  Widget build(BuildContext context) {
+    final hecho = p['hecho'] == true;
+    final actual = p['actual'] == true;
+    final fecha = aTexto(p['fecha']);
+    final quien = aTexto(p['quien']);
+    final sub = fecha.isNotEmpty
+        ? '${fechaErp(fecha)}${quien.isNotEmpty ? ' · $quien' : ''}'
+        : (hecho ? (quien.isEmpty ? 'Hecho' : quien) : (actual ? 'En este paso' : 'Pendiente'));
+    final nota = aTexto(p['nota']);
+    final color = hecho ? cobVerde : (actual ? cobAzul : cobLineaF);
+    return IntrinsicHeight(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SizedBox(
+            width: 26,
+            child: Column(
+              children: [
+                Container(
+                  width: 20,
+                  height: 20,
+                  margin: const EdgeInsets.only(top: 2),
+                  decoration: BoxDecoration(
+                    color: hecho ? cobVerde : Colors.white,
+                    shape: BoxShape.circle,
+                    border: Border.all(color: color, width: 2),
+                  ),
+                  child: hecho ? const Icon(Icons.check_rounded, size: 13, color: Colors.white) : null,
+                ),
+                if (!ultimo) Expanded(child: Container(width: 2, color: hecho ? cobVerde : cobLinea)),
+              ],
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Padding(
+              padding: EdgeInsets.only(bottom: ultimo ? 4 : 14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(aTexto(p['label']), style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: hecho || actual ? cobTinta : cobSuave)),
+                  Text(sub, style: const TextStyle(fontSize: 12.5, color: cobSuave)),
+                  if (nota.isNotEmpty)
+                    Container(
+                      margin: const EdgeInsets.only(top: 6),
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                      decoration: BoxDecoration(color: cobFondo, borderRadius: BorderRadius.circular(9)),
+                      child: Text(nota, style: const TextStyle(fontSize: 13, color: cobTexto)),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _FacturaDelCobro extends StatelessWidget {
+  const _FacturaDelCobro({required this.f, required this.alVer});
+
+  final Map<String, dynamic> f;
+  final VoidCallback? alVer;
+
+  @override
+  Widget build(BuildContext context) {
+    final monto = aNumONulo(f['monto']);
+    final saldo = aNumONulo(f['saldo']);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 10, 8, 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(child: Text(aTexto(f['numero']), style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600, color: cobTinta))),
+              if (monto != null) Text(cobUsd(monto), style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: cobTinta)),
+              const SizedBox(width: 6),
+            ],
+          ),
+          Row(
+            children: [
+              if (f['pagada'] == true)
+                const Pastilla('Quedó pagada', fondo: cobVerdeT, letra: cobVerde)
+              else if (saldo != null)
+                Pastilla('Le quedan ${cobUsd(saldo)}', fondo: cobAmbarT, letra: cobAmbar),
+              const Spacer(),
+              if (alVer != null)
+                TextButton.icon(
+                  onPressed: alVer,
+                  icon: const Icon(Icons.shopping_bag_outlined, size: 17),
+                  label: const Text('Ver qué compró'),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Caja extends StatelessWidget {
+  const _Caja({required this.child, this.relleno = const EdgeInsets.all(16)});
+
+  final Widget child;
+  final EdgeInsets relleno;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      clipBehavior: Clip.antiAlias,
+      padding: relleno,
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        boxShadow: const [BoxShadow(color: Color(0x0D0F172A), blurRadius: 2, offset: Offset(0, 1)), BoxShadow(color: Color(0x0F0F172A), blurRadius: 14, offset: Offset(0, 4))],
+      ),
+      child: child,
+    );
+  }
+}
+
+class _Etiqueta extends StatelessWidget {
+  const _Etiqueta(this.texto);
+
+  final String texto;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 18, 4, 8),
+      child: Text(texto, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: cobSuave, letterSpacing: 0.2)),
+    );
+  }
+}
+
+class _Aviso extends StatelessWidget {
+  const _Aviso({required this.texto, required this.fondo, required this.letra, required this.icono});
+
+  final String texto;
+  final Color fondo;
+  final Color letra;
+  final IconData icono;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: const EdgeInsets.only(top: 10),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(color: fondo, borderRadius: BorderRadius.circular(12)),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icono, size: 19, color: letra),
+          const SizedBox(width: 8),
+          Expanded(child: Text(texto, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: letra, height: 1.35))),
+        ],
+      ),
+    );
+  }
+}
+
+/// Las pestañas de la herramienta, con su aclaración debajo («De mis clientes / por el dpto. de CxC»).
+class _Pestanas extends StatelessWidget {
+  const _Pestanas({required this.opciones, required this.actual, required this.alElegir});
+
+  final List<(String, String, String)> opciones;
+  final String actual;
+  final ValueChanged<String> alElegir;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(color: const Color(0xFFE7EBF2), borderRadius: BorderRadius.circular(14)),
+      child: Row(
+        children: [
+          for (final o in opciones)
+            Expanded(
+              child: GestureDetector(
+                onTap: () => alElegir(o.$1),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 160),
+                  height: 44,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: o.$1 == actual ? Colors.white : Colors.transparent,
+                    borderRadius: BorderRadius.circular(10),
+                    boxShadow: o.$1 == actual ? const [BoxShadow(color: Color(0x140F172A), blurRadius: 8, offset: Offset(0, 2))] : null,
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(o.$2, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: o.$1 == actual ? cobAzul : cobTexto)),
+                      if (o.$3.isNotEmpty) Text(o.$3, style: const TextStyle(fontSize: 11, color: cobSuave)),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// «Ver qué compró» (`verFactura` de la web): las cifras, los productos y los movimientos de una factura de la
+/// cartera, en una hoja desde abajo.
+Future<void> verFacturaCobro(BuildContext context, CobroEstado e, String numero, {int? contacto}) {
+  final cid = contacto ?? e.cliente?.id ?? 0;
+  return showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    showDragHandle: true,
+    backgroundColor: Colors.white,
+    builder: (hoja) => _HojaFactura(estado: e, contacto: cid, numero: numero),
+  );
+}
+
+class _HojaFactura extends StatefulWidget {
+  const _HojaFactura({required this.estado, required this.contacto, required this.numero});
+
+  final CobroEstado estado;
+  final int contacto;
+  final String numero;
+
+  @override
+  State<_HojaFactura> createState() => _HojaFacturaState();
+}
+
+class _HojaFacturaState extends State<_HojaFactura> {
+  static final _cache = <String, Map<String, dynamic>>{};
+  Map<String, dynamic>? _d;
+  String? _error;
+  bool _productos = true;
+
+  String get _clave => '${widget.contacto}:${widget.numero}';
+
+  @override
+  void initState() {
+    super.initState();
+    _d = _cache[_clave];
+    if (_d == null) _cargar();
+  }
+
+  Future<void> _cargar() async {
+    try {
+      final d = await widget.estado.factura(widget.contacto, widget.numero);
+      _cache[_clave] = d;
+      if (mounted) setState(() => _d = d);
+    } on ApiError catch (e) {
+      if (mounted) setState(() => _error = e.sinRed ? '${e.avisoCorto}: no se pudo abrir la factura.' : e.mensaje);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final d = _d;
+    final f = d == null ? const <String, dynamic>{} : aMapa(d['factura']);
+    final lineas = d == null ? const <Map<String, dynamic>>[] : aListaDeMapas(d['lineas']);
+    final movs = d == null ? const <Map<String, dynamic>>[] : aListaDeMapas(d['movimientos']);
+    final sub = [fechaErp(aTexto(f['fecha'])), aTexto(f['ubicacion']), aTexto(f['vendedor'])].where((x) => x.isNotEmpty).join(' · ');
+    final pagada = aNum(f['saldo']) <= 0.005;
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.85),
+      child: SafeArea(
+        top: false,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(18, 0, 18, 10),
+              child: Row(
+                children: [
+                  Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(color: cobAzulT, borderRadius: BorderRadius.circular(11)),
+                    child: const Icon(Icons.receipt_rounded, color: cobAzul),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('Factura ${widget.numero}', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: cobTinta)),
+                        if (sub.isNotEmpty) Text(sub, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5, color: cobSuave)),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            if (d == null)
+              CargandoFicha(error: _error, alReintentar: _error == null ? null : _cargar)
+            else
+              Flexible(
+                child: ListView(
+                  shrinkWrap: true,
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 18),
+                  children: [
+                    Row(
+                      children: [
+                        _Cifra(titulo: 'Total', valor: cobUsd(aNum(f['total']))),
+                        const SizedBox(width: 8),
+                        _Cifra(titulo: 'Pagado', valor: cobUsd(aNum(f['pagado']))),
+                        const SizedBox(width: 8),
+                        _Cifra(titulo: pagada ? 'Estado' : 'Debe', valor: pagada ? 'Pagada' : cobUsd(aNum(f['saldo'])), tono: pagada ? cobVerde : cobRojo),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    _Pestanas(
+                      actual: _productos ? 'prod' : 'mov',
+                      alElegir: (p) => setState(() => _productos = p == 'prod'),
+                      opciones: [
+                        ('prod', 'Productos', lineas.isEmpty ? '' : '${lineas.length}'),
+                        ('mov', 'Movimientos', movs.isEmpty ? '' : '${movs.length}'),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    ...(_productos ? _panelProductos(f, lineas) : _panelMovimientos(movs)),
+                    if (aTexto(f['notas']).isNotEmpty)
+                      Container(
+                        margin: const EdgeInsets.only(top: 12),
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(color: cobFondo, borderRadius: BorderRadius.circular(12)),
+                        child: Text(aTexto(f['notas']), style: const TextStyle(fontSize: 13, color: cobTexto)),
+                      ),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+List<Widget> _panelProductos(Map<String, dynamic> f, List<Map<String, dynamic>> lineas) {
+  if (lineas.isEmpty) {
+    return const [
+      Padding(
+        padding: EdgeInsets.all(24),
+        child: Text('Esta factura no trae sus productos.', textAlign: TextAlign.center, style: TextStyle(color: cobSuave)),
+      ),
+    ];
+  }
+  return [
+    for (final l in lineas) _LineaFactura(l: l),
+    const Divider(height: 18),
+    if (aNum(f['descuento']) > 0) _Total('Descuento', '−${cobUsd(aNum(f['descuento']))}'),
+    if (aNum(f['impuesto']) > 0) _Total('Impuesto', cobUsd(aNum(f['impuesto']))),
+    if (aNum(f['envio']) > 0) _Total('Envío', cobUsd(aNum(f['envio']))),
+    _Total('Total', cobUsd(aNum(f['total'])), fuerte: true),
+  ];
+}
+
+List<Widget> _panelMovimientos(List<Map<String, dynamic>> movs) {
+  if (movs.isEmpty) {
+    return const [
+      Padding(
+        padding: EdgeInsets.all(24),
+        child: Text('Sin movimientos.', textAlign: TextAlign.center, style: TextStyle(color: cobSuave)),
+      ),
+    ];
+  }
+  return [for (final m in movs) _Movimiento(m: m)];
+}
+
+class _Cifra extends StatelessWidget {
+  const _Cifra({required this.titulo, required this.valor, this.tono = cobTinta});
+
+  final String titulo;
+  final String valor;
+  final Color tono;
+
+  @override
+  Widget build(BuildContext context) {
+    return Expanded(
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
+        decoration: BoxDecoration(color: cobFondo, borderRadius: BorderRadius.circular(12)),
+        child: Column(
+          children: [
+            Text(titulo, style: const TextStyle(fontSize: 12, color: cobSuave)),
+            const SizedBox(height: 2),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(valor, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: tono, fontFeatures: const [FontFeature.tabularFigures()])),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _LineaFactura extends StatelessWidget {
+  const _LineaFactura({required this.l});
+
+  final Map<String, dynamic> l;
+
+  @override
+  Widget build(BuildContext context) {
+    final descuento = aNum(l['descuento']);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(aTexto(l['producto']), style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: cobTinta)),
+                Text(
+                  [
+                    if (aTexto(l['codigo']).isNotEmpty) aTexto(l['codigo']),
+                    '${cantidad(l['cantidad'])}${aTexto(l['unidad']).isNotEmpty ? ' ${aTexto(l['unidad'])}' : ''} × ${cobUsd(aNum(l['precio']))}',
+                    if (descuento > 0) 'desc. ${cobUsd(descuento)}',
+                  ].join(' · '),
+                  style: const TextStyle(fontSize: 12.5, color: cobSuave),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 10),
+          Text(cobUsd(aNum(l['subtotal'])), style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: cobTinta, fontFeatures: [FontFeature.tabularFigures()])),
+        ],
+      ),
+    );
+  }
+}
+
+class _Total extends StatelessWidget {
+  const _Total(this.titulo, this.valor, {this.fuerte = false});
+
+  final String titulo;
+  final String valor;
+  final bool fuerte;
+
+  @override
+  Widget build(BuildContext context) {
+    final estilo = TextStyle(fontSize: fuerte ? 15.5 : 13.5, fontWeight: fuerte ? FontWeight.w800 : FontWeight.w500, color: fuerte ? cobTinta : cobTexto);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Row(children: [Expanded(child: Text(titulo, style: estilo)), Text(valor, style: estilo)]),
+    );
+  }
+}
+
+class _Movimiento extends StatelessWidget {
+  const _Movimiento({required this.m});
+
+  final Map<String, dynamic> m;
+
+  @override
+  Widget build(BuildContext context) {
+    // Como la web (`movimientosHtml`): lo que baja la deuda en verde con «−», lo que la sube con «+».
+    final signo = aInt(m['signo']);
+    final color = signo < 0 ? cobVerde : (signo > 0 ? cobRojo : cobSuave);
+    final monto = aNum(m['monto']).abs();
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 7),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(aTexto(m['titulo']), style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: cobTinta)),
+                Text(
+                  [fechaErp(aTexto(m['fecha'])), aTexto(m['detalle'])].where((x) => x.isNotEmpty).join(' · '),
+                  style: const TextStyle(fontSize: 12.5, color: cobSuave),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 10),
+          if (monto > 0.004)
+            Text('${signo < 0 ? '−' : (signo > 0 ? '+' : '')}${cobUsd(monto)}', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: color)),
+        ],
+      ),
+    );
+  }
+}
