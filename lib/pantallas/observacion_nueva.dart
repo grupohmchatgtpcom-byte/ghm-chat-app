@@ -355,7 +355,7 @@ class _Etiqueta extends StatelessWidget {
 class _Lista<T> extends StatelessWidget {
   const _Lista({required this.valor, required this.opciones, required this.alElegir});
 
-  final T valor;
+  final T? valor;
   final List<(T, String)> opciones;
   final ValueChanged<T> alElegir;
 
