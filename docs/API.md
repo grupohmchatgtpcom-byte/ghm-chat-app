@@ -121,6 +121,7 @@ además `BloqueoPorCierrePendiente` (423), como en el navegador.
 | Los comentarios de las fichas (fase 5) | `POST avisos/mios/{tipo}`, `GET avisos/hilos/{tipo}/{id}`, `POST avisos/hilo/{id}/comentar`, `GET avisos/hilo/{id}/anteriores`, `POST avisos/comentario/{id}/reaccionar` |
 | «Pasar a pedido» una cotización | `POST rutas/cotizacion/{id}/a-pedido` |
 | Observación y catálogo (fase 6) | `GET observaciones/escribir`, `POST observaciones/crear`; `GET catalogo/inicio`, `GET catalogo/productos` |
+| Mi planificación y Panel del equipo (fase 6) | `GET planificacion/chat/inicio`, `/datos`, `/equipo`; `POST planificacion/tareas`, `/dia`, `tareas/{id}` (`_method` PUT o DELETE), `tareas/{id}/estado`, `/fijar`, `/posponer`, `/observaciones`, `tareas/{id}/subtareas`, `subtareas/{id}` (PUT o DELETE), `subtareas/{id}/estado`, `/posponer`, `/observaciones`, `series/{id}/ocurrencias` |
 
 Las herramientas de gastos (`ajax/form_data`, `ajax/ejecutar_integracion`),
 el cobro (`ajax/cobro`) y publicar del catálogo (`ajax/catalogo_publicar`)
@@ -128,6 +129,13 @@ van por `ajax/*`. Lo que no perdonan está en el código de cada pantalla
 (`lib/pantallas/tramite_nuevo.dart`, `cobro_estado.dart`,
 `catalogo_chat.dart`): `payload` con corchetes y nunca como JSON, los montos
 sin separador de miles, `variation_ids` separados por comas.
+
+**Planificación**: los `usuario_id` son de `sigeh_usuarios` (el `yo.id` del
+inicio o los `miembros[].id` del equipo), nunca de `users`. Editar borra lo que
+no se manda, y nada es idempotente (completar otra vez cobra otra vez el
+retraso; posponer cuesta 10 puntos cada vez): no se reintenta solo. Un fallo
+del negocio llega como 200 con `success: 0` (`exigirExito` lo convierte en
+error).
 
 **Errores de Asistencias**: `{ok:false, codigo, mensaje, sugerencia, persona}`
 con 422/409/403/404. `ApiError.cuerpo` trae la respuesta entera: la hoja de
