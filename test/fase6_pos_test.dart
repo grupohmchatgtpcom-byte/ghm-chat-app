@@ -113,7 +113,7 @@ void main() {
     expect(cuerpo['conv'], 40);
     expect(cuerpo['nota'], 'Para la vitrina');
     expect(cuerpo['lineas'], [
-      {'variation_id': 501, 'cantidad': 2.0},
+      {'variation_id': 501, 'cantidad': 2.0, 'editada': true},
     ]);
     expect(envio.body.contains('price'), isFalse, reason: 'el teléfono nunca manda un precio');
     expect(devuelto, 'Pedido registrado correctamente.');
@@ -151,5 +151,146 @@ void main() {
     await tester.tap(find.text('Enviar solicitud'));
     await tester.pumpAndSettle();
     expect(find.text('Elige el cliente.'), findsOneWidget);
+  });
+
+  testWidgets('el pedido enseña lo que calcula el servidor y manda solo lo que eligió el vendedor', (tester) async {
+    tester.view.physicalSize = const Size(1170, 2532);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    final carritos = <Map<String, dynamic>>[];
+    http.Request? guardado;
+    final api = Api(cliente: MockClient((r) async {
+      final p = r.url.path;
+      if (p.endsWith('/pos/inicio')) {
+        return respuestaJson({
+          'success': true,
+          'tipo': 'pedido',
+          'nombre': 'Nuevo pedido',
+          'ubicaciones': [
+            {'id': 19, 'nombre': 'GHMOIL'},
+          ],
+          'ubicacion': 19,
+          'negociacion': {'visible': true, 'condicion': 'contado', 'moneda': 'divisa'},
+          'puede_descuento': true,
+          'puede_dias': false,
+        });
+      }
+      if (p.endsWith('/pos/productos')) {
+        return respuestaJson({
+          'success': true,
+          'productos': [
+            {
+              'variation_id': 700,
+              'nombre': 'Aceite 20W50',
+              'sku': 'A-1',
+              'tipo': 'single',
+              'precios': [
+                {'tipo': 'pd1', 'nombre': 'TIENDAS', 'monto': 2},
+                {'tipo': 'pm1', 'nombre': 'MAYOR', 'monto': 10},
+              ],
+            },
+          ],
+        });
+      }
+      if (p.endsWith('/pos/clientes')) {
+        return respuestaJson([
+          {'id': 77, 'text': 'ZZ Bodega (GHM-1)'},
+        ]);
+      }
+      if (p.endsWith('/pos/carrito')) {
+        final b = jsonDecode(r.body) as Map<String, dynamic>;
+        carritos.add(b);
+        final l = (b['lineas'] as List).first as Map<String, dynamic>;
+        final pm = l['tipo_precio'] == 'pm1';
+        final precio = pm ? 10.0 : 2.0;
+        final cantidad = (l['cantidad'] as num).toDouble();
+        final pedido = ((b['descuento_pct'] ?? 0) as num).toDouble();
+        final pct = pedido > 40 ? 40.0 : pedido;
+        final subtotal = precio * cantidad;
+        return respuestaJson({
+          'success': true,
+          'lineas': [
+            {
+              'variation_id': 700,
+              'cantidad': cantidad,
+              'precio': precio,
+              'precio_lista': precio,
+              'total': subtotal,
+              'tipo_precio': pm ? 'pm1' : 'pd1',
+              'origen': pm ? 'elegido' : 'fila',
+              'opciones': [
+                {'tipo': 'pd1', 'clase': 'detal', 'nombre': 'TIENDAS', 'precio': 2, 'elegido': false},
+                {'tipo': 'pm1', 'clase': 'mayor', 'nombre': 'MAYOR', 'precio': 10, 'elegido': pm},
+              ],
+              'empaques': [],
+            },
+          ],
+          'errores': [],
+          'descuento': {'puede': true, 'pedido': pedido, 'pct': pct, 'tope': 40, 'monto': subtotal * pct / 100},
+          'negociacion_pct': 40,
+          'subtotal': subtotal,
+          'total': subtotal * (1 - pct / 100),
+        });
+      }
+      guardado = r;
+      return respuestaJson({'success': true, 'msg': 'Pedido registrado correctamente.'});
+    }));
+    String? devuelto;
+    await tester.pumpWidget(MaterialApp(
+      home: Builder(
+        builder: (context) => Scaffold(
+          body: TextButton(
+            onPressed: () async => devuelto = await Navigator.of(context).push(
+              MaterialPageRoute<String>(builder: (_) => PosSolicitudPantalla(api: api, tipo: 'pedido', conv: 40, espera: Duration.zero)),
+            ),
+            child: const Text('abrir'),
+          ),
+        ),
+      ),
+    ));
+    await tester.tap(find.text('abrir'));
+    await tester.pumpAndSettle();
+    expect(find.text('Nuevo pedido'), findsOneWidget);
+    expect(find.text('TIENDAS \$2,00'), findsOneWidget, reason: 'la tarjeta rotula los precios del usuario');
+
+    await tester.tap(find.byTooltip('Añadir'));
+    await tester.pumpAndSettle();
+    expect(find.text('Total \$2,00'), findsOneWidget, reason: 'el total que calculó el servidor');
+
+    await tester.tap(find.text('Elegir el cliente'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('ZZ Bodega (GHM-1)'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Revisar y enviar'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('MAYOR \$10,00'));
+    await tester.pumpAndSettle();
+    expect(carritos.last['lineas'], [
+      {'variation_id': 700, 'cantidad': 1.0, 'tipo_precio': 'pm1'},
+    ]);
+    expect(find.text('\$10,00 c/u  ·  \$10,00'), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField).at(0), '50');
+    await tester.pumpAndSettle();
+    expect(carritos.last['descuento_pct'], 50);
+    expect(find.text('Se aplica 40 %: es lo más que permite esta negociación.'), findsOneWidget);
+    expect(find.text('\$6,00'), findsOneWidget, reason: 'el total con el 40 %');
+
+    await tester.tap(find.text('Agendar pedido'));
+    await tester.pumpAndSettle();
+    final cuerpo = jsonDecode(guardado!.body) as Map<String, dynamic>;
+    expect(guardado!.url.path, endsWith('/pos/guardar'));
+    expect(cuerpo['tipo'], 'pedido');
+    expect(cuerpo['contact_id'], 77);
+    expect(cuerpo['condicion'], 'contado');
+    expect(cuerpo['moneda'], 'divisa');
+    expect(cuerpo['descuento_pct'], 50);
+    expect(cuerpo['conv'], 40);
+    expect(cuerpo['lineas'], [
+      {'variation_id': 700, 'cantidad': 1.0, 'tipo_precio': 'pm1'},
+    ]);
+    expect(guardado!.body.contains('precio'), isFalse, reason: 'el teléfono no manda precios');
+    expect(devuelto, 'Pedido registrado correctamente.');
   });
 }

@@ -588,6 +588,11 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
         // La ficha de cada visita queda en este chat (`chat_conv`), o en «Tú» si aquí no cabe.
         await abrirMisClientes(context, _estado.api, conv: widget.conversacion.id);
         unawaited(_estado.refrescarRecientes());
+      case 'pedido':
+        // El carrito lo calcula el servidor (`pos/carrito`) y lo guarda el `store()` del POS, que pone mora,
+        // autorización y la ficha en este chat.
+        final agendado = await abrirPedidoPos(context, api: _estado.api, conv: widget.conversacion.id);
+        if (agendado != null) _alGuardarHerramienta(agendado);
       case 'pedido_pop' || 'pedido_comodato':
         // La guarda el `store()` del POS, que deja su ficha en este chat (`PedidosChat::desdePos`).
         final enviada = await abrirSolicitudMaterial(
@@ -606,8 +611,8 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
     }
   }
 
-  /// Las que aún no son nativas (el nuevo pedido, la cotización, vender y la asistencia con la cara): se ofrece este
-  /// mismo chat en la web (`/chat?conv=`), donde están en el ⊞. La web pide su sesión.
+  /// Las que aún no son nativas (la cotización, vender y la asistencia con la cara): se ofrece este mismo chat en la web
+  /// (`/chat?conv=`), donde están en el ⊞. La web pide su sesión.
   Future<void> _herramientaEnLaWeb(String titulo) async {
     final abrir = await showModalBottomSheet<bool>(
       context: context,
