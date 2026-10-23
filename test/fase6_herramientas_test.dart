@@ -58,6 +58,14 @@ Widget lanzador(Future<void> Function(BuildContext context) abrir) => MaterialAp
       home: Builder(builder: (context) => Scaffold(body: Center(child: TextButton(onPressed: () => abrir(context), child: const Text('abrir'))))),
     );
 
+/// Escribe en el campo de esa etiqueta, bajando la lista hasta él (los de abajo no se construyen hasta verse).
+Future<void> escribir(WidgetTester tester, String etiqueta, String texto) async {
+  final f = find.widgetWithText(TextField, etiqueta);
+  await tester.scrollUntilVisible(f, 200, scrollable: find.byType(Scrollable).first);
+  await tester.enterText(f, texto);
+  await tester.pump();
+}
+
 /// Toca algo que puede quedar tapado por el pie fijo.
 Future<void> tocar(WidgetTester tester, Finder f) async {
   await tester.ensureVisible(f);
@@ -117,14 +125,14 @@ void main() {
       await tocar(tester, find.text('Enviar solicitud de pago'));
       expect(find.text('El nombre del proveedor es obligatorio.'), findsOneWidget);
 
-      await tester.enterText(find.widgetWithText(TextField, 'Nombre o razón social *'), 'repuestos oriente c.a.');
+      await escribir(tester, 'Nombre o razón social *', 'repuestos oriente c.a.');
       await tester.pumpAndSettle();
       expect(find.text('✓ Proveedor registrado: se completan sus datos.'), findsOneWidget);
       expect(find.text('04141234567'), findsWidgets, reason: 'su teléfono y el del pago móvil');
 
-      await tester.enterText(find.widgetWithText(TextField, 'Descripción *'), 'Filtro de aceite');
-      await tester.enterText(find.widgetWithText(TextField, 'Cantidad'), '2');
-      await tester.enterText(find.widgetWithText(TextField, 'Precio unitario (\$)'), '12,50');
+      await escribir(tester, 'Descripción *', 'Filtro de aceite');
+      await escribir(tester, 'Cantidad', '2');
+      await escribir(tester, 'Precio unitario (\$)', '12,50');
       await tester.pumpAndSettle();
       expect(find.text('Total del ítem: \$25,00'), findsOneWidget);
 
@@ -157,8 +165,8 @@ void main() {
       await tester.tap(find.text('abrir'));
       await tester.pumpAndSettle();
       expect(find.text('Proveedor (opcional)'), findsOneWidget);
-      await tester.enterText(find.widgetWithText(TextField, 'Descripción *'), 'Cauchos 205');
-      await tester.enterText(find.widgetWithText(TextField, 'Precio unitario (\$)'), '80');
+      await escribir(tester, 'Descripción *', 'Cauchos 205');
+      await escribir(tester, 'Precio unitario (\$)', '80');
       await tester.pumpAndSettle();
       await tocar(tester, find.text('Guardar borrador'));
       final cuerpo = utf8.decode(pedidos.last.bodyBytes, allowMalformed: true);
@@ -183,22 +191,22 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Tasa diaria operativa: 36,50 Bs/\$'), findsOneWidget);
 
-      await tester.enterText(find.widgetWithText(TextField, 'Descripción *'), 'Pago de internet');
-      await tester.enterText(find.widgetWithText(TextField, 'Monto en Bs *'), '1.500,00');
+      await escribir(tester, 'Descripción *', 'Pago de internet');
+      await escribir(tester, 'Monto en Bs *', '1.500,00');
       await tester.pumpAndSettle();
-      await tocar(tester, find.text('Registrar egreso'));
+      await tocar(tester, find.widgetWithText(FilledButton, 'Registrar egreso'));
       expect(find.text('Selecciona una categoría de gasto.'), findsOneWidget);
 
       await tocar(tester, find.byType(DropdownButton<String>).first);
       await tester.tap(find.text('Servicios').last);
       await tester.pumpAndSettle();
-      await tocar(tester, find.text('Registrar egreso'));
+      await tocar(tester, find.widgetWithText(FilledButton, 'Registrar egreso'));
       expect(find.text('Selecciona el banco: sin él, el movimiento no entra en el saldo de ninguna cuenta.'), findsOneWidget);
 
       await tocar(tester, find.byType(DropdownButton<int>).first);
       await tester.tap(find.text('Banesco 0134').last);
       await tester.pumpAndSettle();
-      await tocar(tester, find.text('Registrar egreso'));
+      await tocar(tester, find.widgetWithText(FilledButton, 'Registrar egreso'));
       expect(resultado, 'Egreso guardado exitosamente en Gastos y Flujo de Caja');
 
       final cuerpo = utf8.decode(pedidos.last.bodyBytes, allowMalformed: true);
