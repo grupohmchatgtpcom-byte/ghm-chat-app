@@ -123,6 +123,9 @@ además `BloqueoPorCierrePendiente` (423), como en el navegador.
 | Observación y catálogo (fase 6) | `GET observaciones/escribir`, `POST observaciones/crear`; `GET catalogo/inicio`, `GET catalogo/productos` |
 | Cierre de cajas (fase 6), sin el bloqueo a propósito | `GET caja-tienda/chat/lista` (`?ver=recibidos&desde=&hasta=`), `GET caja-tienda/chat/cierres/{id}`, `POST caja-tienda/chat/cierres/{id}` (JSON: `accion`, `ok[]`, `rechazados[]`, `observacion`, `conv`) |
 | Mi planificación y Panel del equipo (fase 6) | `GET planificacion/chat/inicio`, `/datos`, `/equipo`; `POST planificacion/tareas`, `/dia`, `tareas/{id}` (`_method` PUT o DELETE), `tareas/{id}/estado`, `/fijar`, `/posponer`, `/observaciones`, `tareas/{id}/subtareas`, `subtareas/{id}` (PUT o DELETE), `subtareas/{id}/estado`, `/posponer`, `/observaciones`, `series/{id}/ocurrencias` |
+| Mis clientes (fase 6) | `GET rutas/chat/inicio`, `/mi-ruta` (`?fecha=&vendedor_id=`), `/mis-clientes` (`?filtro=&sin_visita=&buscar=&pagina=`), `/ruta-asignada`, `/calendario`, `/mis-pedidos` (`?filtro=`), `/ficha/{cliente}`, `/historial/{cliente}`, `/deuda/{cliente}`, `/documento/{transaccion}`; `POST rutas/mi-ruta/armar` (`contactos[]`) |
+| La visita (fase 6) | `GET rutas/evaluar/{cliente}/datos` (`?parada=`); `POST rutas/evaluar/{cliente}` (multipart: `tipo`, `checklist_json`, `latitud`, `longitud`, `fotos[]`, `obs_factura[]`, `resultado`, `nota_visita`, `observacion`, `confirmo_ubicacion`, `guardar_ubicacion`, `es_entrega`, `link_entrega`, `parada_id`, `chat_conv`); `POST …/factura/{factura}/observacion`, `…/descuento-especial`; `POST rutas/planificadas/{ruta}/clientes/{parada}/llegada` |
+| Planificar rutas (fase 6) | `GET rutas/chat/planificar` (`?desde=&hasta=&ruta=`), `GET rutas/search-contacto` (`?term=&gerente_id=&excluir[]=`); `POST rutas/planificadas` (`_method` PUT o DELETE en `rutas/planificadas/{id}`), `POST rutas/planificadas/{id}/activa` |
 
 Las herramientas de gastos (`ajax/form_data`, `ajax/ejecutar_integracion`),
 el cobro (`ajax/cobro`) y publicar del catálogo (`ajax/catalogo_publicar`)
@@ -130,6 +133,16 @@ van por `ajax/*`. Lo que no perdonan está en el código de cada pantalla
 (`lib/pantallas/tramite_nuevo.dart`, `cobro_estado.dart`,
 `catalogo_chat.dart`): `payload` con corchetes y nunca como JSON, los montos
 sin separador de miles, `variation_ids` separados por comas.
+
+**La visita**: el `checklist_json` tiene la forma de `recoger()` de la web y
+el servidor lo vuelve a mirar (`Visita::faltantes`, `puntuar`,
+`preguntaFacturaVencida`): lo arma `VisitaEstado.recoger()` y lo fija
+`test/fase6_rutas_test.dart`. Sin ubicación o sin foto, 422. El pedido, la
+solicitud de POP y el cobro de la visita se hacen en el navegador (`url_pedido`,
+`url_pedido_pop`, `url_cobro`): quedan atados a la visita por cliente, usuario
+y mes (`PedidoDeVisita::sellar`), y al volver a la app se releen los
+`comprobantes`. La llegada pide la ruta de la parada: desde la cartera solo se
+conoce si el cliente está pendiente en la ruta de hoy.
 
 **Planificación**: los `usuario_id` son de `sigeh_usuarios` (el `yo.id` del
 inicio o los `miembros[].id` del equipo), nunca de `users`. Editar borra lo que

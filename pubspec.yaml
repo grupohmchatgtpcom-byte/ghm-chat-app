@@ -53,7 +53,8 @@ dependencies:
   firebase_messaging: ^17.0.0
   url_launcher: ^6.3.2
   # Fase 6: la ubicación del teléfono para la visita a un cliente, que sin ella no se puede hacer (como en la web).
-  geolocator: ^14.1.2
+  # Desde la 14.0.3 trae package_info_plus 10, que pide Dart 3.10: la CI tiene el 3.9.
+  geolocator: ^14.0.2
 
   # Fase 5: compartir el enlace público del catálogo o de la cotización por donde el teléfono sepa (WhatsApp, Telegram,
   # correo…), la hoja de compartir de Android.

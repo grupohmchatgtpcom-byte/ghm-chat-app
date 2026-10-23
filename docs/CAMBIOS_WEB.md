@@ -43,7 +43,7 @@ Las rutas de `public/chat-module/` se llaman desde la app como `/api/chat/v1/aja
 
 ## Resumen
 
-La última columna dice dónde quedó en la app (22 oct 2026, rama `fases-6-7`, versión 0.5.0).
+La última columna dice dónde quedó en la app (22 oct 2026, rama `fases-6-7`, versión 0.6.0).
 
 | Qué | Desde | Fase | API para la app | En la app |
 |---|---|---|---|---|
@@ -57,8 +57,10 @@ La última columna dice dónde quedó en la app (22 oct 2026, rama `fases-6-7`, 
 | «Escribir una observación»: la ficha queda en el chat | 20 oct | 5 y 6 | `observaciones/escribir` y `/crear` con token | hecho |
 | Solicitud de pago, presupuesto y egreso | — | 6 | `ajax/form_data` y `ajax/ejecutar_integracion` | hecho |
 | Publicar del catálogo | — | 6 | `catalogo/inicio`, `/productos` y `ajax/catalogo_publicar` | hecho |
-| «Cierre de cajas»: el soporte antes de marcar el monto | 20 oct | 6 | rutas web | en la web (la app ofrece abrir ese chat en el navegador) |
-| «Mis clientes»: visita con foto, paso a paso, «sí estaba» | 20-22 oct | 5 y 6 | la ficha sí; la visita, rutas web | la ficha; la visita, en la web |
+| «Cierre de cajas»: el soporte antes de marcar el monto | 20 oct | 6 | `caja-tienda/chat/*` con token | hecho |
+| «Mis clientes»: visita con foto, paso a paso, «sí estaba» | 20-22 oct | 5 y 6 | `rutas/chat/*` y `rutas/evaluar/*` con token | hecho; el pedido y el cobro de la visita, en el navegador |
+| «Mi planificación» y «Panel del equipo» | — | 6 | `planificacion/chat/*` con token | hecho |
+| «Planificar rutas» | — | 6 | `rutas/chat/planificar`, `rutas/search-contacto` y `rutas/planificadas` con token | hecho |
 | «Avisar a RRHH», marcada a todos | 22 oct | 6 | `mi-panel/mi-aviso` con token | hecho |
 | «Asistencias» de RRHH en Mi panel, con el ranking | 20-22 oct | 7 | `mi-panel/asistencias/*` con token | hecho |
 | El aviso del trabajador en Mi panel, con su cola sin señal | 20-22 oct | 7 | `mi-panel/mi-aviso` con token | hecho |
@@ -419,8 +421,9 @@ token del teléfono llamando a la MISMA lógica, no a una copia:
   tarjeta**, que hoy solo viaja dentro del HTML; `/chat/mi-panel/metas/datos`; `/chat/mi-panel/proceso/*`; y
   `/chat/token`, que usa la cola del aviso. El `csrfValido` de Asistencias, Mi aviso y Proceso ya acepta el token.
 - **Las fotos de asistencia**: `GET /uploads/{ruta}` (`rrhh.archivo`, con su permiso), con la miniatura `?mini=1`.
-- **Herramientas** (fase 6): `/caja-tienda/chat/*`, `/rutas/evaluar/*` y `/rutas/cotizacion/{t}/a-pedido`,
-  `/observaciones/chat` (las opciones del formulario en JSON) y `/observaciones/crear`. El POS, al final.
+- **Herramientas** (fase 6): ya están todas con token salvo el POS (nuevo pedido, POP, comodato, cotización y
+  vender) y la asistencia con la cara, que siguen en la web. Lo que se montó y cómo, en `API.md`, «Lo que se montó
+  con el token en las fases 4 a 8».
 - **El `arranque`** (`Arranque::para`) no trae `gestiona_asistencia`, de la que depende «Revisar en Asistencias».
 
 Ya aceptan el token: `ajax/cobro`, `ajax/cotizacion`, `ajax/visita`, `ajax/pedido`, `ajax/info_mensaje`,
