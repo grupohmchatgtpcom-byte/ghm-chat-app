@@ -6,7 +6,6 @@ import '../modelos/mensaje.dart';
 import '../modelos/util.dart';
 import '../ui/ficha_comun.dart';
 import '../ui/tema.dart';
-import 'asistencias_hojas.dart';
 
 // «Ranking de asistencia» (`chat/asistencias_ranking.blade.php`, §4 del mapa): la lista del día, la semana o el mes
 // y la de cada persona, contra `ranking/datos` y `ranking/persona/{id}`. Los puntos, el nivel y el puesto los da el
