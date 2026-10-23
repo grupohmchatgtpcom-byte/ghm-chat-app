@@ -420,4 +420,37 @@ void main() {
     expect(campos.containsKey('_method'), isFalse);
     expect(find.text('abrir'), findsOneWidget, reason: 'al guardar se cierra el asistente');
   });
+
+  testWidgets('el calendario de visitas abre en el último día con algo y cuenta la semana entera', (tester) async {
+    tester.view.physicalSize = const Size(1170, 2532);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    final api = Api(cliente: MockClient((r) async => respuestaJson({
+          'success': true,
+          'vendedor_id': 7,
+          'desde': '2026-10-01',
+          'hasta': '2026-10-31',
+          'hoy': '2026-10-22',
+          'dias': {
+            '2026-10-20': [
+              {'contact_id': 55, 'nombre': 'ZZ Bodega La Esquina', 'direccion': '', 'mobile': '', 'hora': '09:15', 'resultado': 'cobro', 'nota': ''},
+            ],
+          },
+          'pendientes': {
+            '2026-10-21': [
+              {'contact_id': 56, 'nombre': 'ZZ Ferretería', 'direccion': '', 'mobile': '', 'estado': 'pendiente'},
+            ],
+          },
+        })));
+    await tester.pumpWidget(MaterialApp(home: CalendarioVisitasPantalla(api: api, vendedorId: 7)));
+    await tester.pumpAndSettle();
+    expect(find.text('⏳ ZZ Ferretería'), findsOneWidget, reason: 'hoy no tiene nada: abre en el día con algo más reciente');
+    expect(find.text('✅ ZZ Bodega La Esquina'), findsNothing);
+
+    await tester.tap(find.text('Semana'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('✅ 1 visitada · ⏳ 1 sin visitar'), findsOneWidget);
+    expect(find.text('✅ ZZ Bodega La Esquina'), findsOneWidget);
+    expect(find.text('📅 20 oct 2026 · 🕒 09:15 · 💵 Cobró'), findsOneWidget);
+  });
 }

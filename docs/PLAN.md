@@ -1,19 +1,24 @@
 # Plan de la app nativa del chat
 
-> **Dónde quedamos (17 oct 2026).** Marcos lo pausó al terminar la fase 2.
+> **Dónde quedamos (22 oct 2026).** Escritas todas las fases, del paso 0 a la
+> 8, en la rama `fases-6-7` (versión 0.6.0, build 8; sin fundir en `main`).
 >
-> - Fases 0, 1 y 2 hechas. La fase 1 está en producción; la fase 2 está en la
->   rama `fase-2` de este repositorio (versión 0.2.1, sin fundir en `main`).
-> - **Se retoma por la fase 3** (fotos, archivos, emojis y menciones).
-> - Antes de seguir, preguntar cómo fue la prueba del APK 0.2.1. Se vuelve a
->   sacar de Actions (artefacto `ghm-chat-apk`), o con
->   `gh workflow run apk.yml --ref fase-2`.
-> - Decisiones pendientes, al final de este archivo; la de la clave de firma
->   también en el README.
-> - **Del 17 al 22 oct la web del chat ganó mucho**: está todo, por fase, en
->   `docs/CAMBIOS_WEB.md`. Empezar por su primera sección: tres cosas que ya le
->   pasan a la 0.2.1 (la página del anti-bots del hosting le hace perder
->   mensajes, las notas de voz salen como texto y las fichas nuevas como JSON).
+> - Cada push pasa el análisis y las pruebas de la CI, pero **nada se ha
+>   probado aún en un teléfono**. El APK sale de Actions (artefacto
+>   `ghm-chat-apk`) o con `gh workflow run apk.yml --ref fases-6-7`.
+> - **Necesita el sistema nuevo**: las rutas con token de las fases 4 a 8 son
+>   commits de la rama `desarrollo-jesus` del sistema, sin subir ni desplegar.
+>   Contra la producción de hoy funciona lo que va por `ajax/*` (el chat, los
+>   adjuntos, las fichas, el cobro, los trámites de gastos y publicar del
+>   catálogo); lo demás contesta 404.
+> - Nativas: las 18 herramientas menos la familia del POS (nuevo pedido,
+>   solicitud de POP y de comodato, crear una cotización y vender) y la
+>   asistencia con la cara, que se abren en la web. Dentro de la visita, el
+>   pedido y el cobro también se hacen en el navegador.
+> - Lo que falta: probar en un teléfono, fundir en `main`, el POS (al final, y
+>   con el servidor calculando) y las decisiones de abajo (clave de firma,
+>   proyecto de Firebase, cuándo se reparte).
+> - Lo que la web gane de aquí en adelante, en `docs/CAMBIOS_WEB.md`.
 
 Opción B, todo nativo (17 oct 2026). Estimación total: **4 a 6 meses**.
 

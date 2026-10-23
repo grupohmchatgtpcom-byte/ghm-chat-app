@@ -791,14 +791,26 @@ class _MisClientesPantallaState extends State<MisClientesPantalla> with SingleTi
     if (a == null) return const CargandoFicha();
     final rutas = aListaDeMapas(a['rutas']);
     final puedeEvaluar = aBool(a['puede_evaluar']);
+    // «¿A quién visité el martes pasado?»: el calendario se mira desde aquí, haya ruta o no.
+    final calendario = Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: OutlinedButton(
+        onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+          builder: (_) => CalendarioVisitasPantalla(api: widget.api, vendedorId: _vendedor),
+        )),
+        child: const Text('📅 Ver el calendario de visitas'),
+      ),
+    );
     return RefreshIndicator(
       onRefresh: _cargarAsignada,
-      child: rutas.isEmpty
-          ? ListView(children: const [_Vacio(icono: '📌', titulo: 'No tienes ruta asignada', texto: 'Tu gerente todavía no te ha asignado clientes con una frecuencia de visita.')])
-          : ListView(
-              padding: const EdgeInsets.fromLTRB(14, 10, 14, 24),
-              children: [for (final r in rutas) ..._rutaAsignada(r, puedeEvaluar)],
-            ),
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(14, 10, 14, 24),
+        children: [
+          calendario,
+          if (rutas.isEmpty) const _Vacio(icono: '📌', titulo: 'No tienes ruta asignada', texto: 'Tu gerente todavía no te ha asignado clientes con una frecuencia de visita.'),
+          for (final r in rutas) ..._rutaAsignada(r, puedeEvaluar),
+        ],
+      ),
     );
   }
 
@@ -977,6 +989,237 @@ class _Vacio extends StatelessWidget {
           const SizedBox(height: 4),
           Text(texto, textAlign: TextAlign.center, style: const TextStyle(fontSize: 13.5, color: gris, height: 1.4)),
         ],
+      ),
+    );
+  }
+}
+
+// ── El calendario de visitas ──
+
+/// El calendario de visitas (`abrirCalendario`): un mes con lo visitado y lo que quedó sin visitar cada día, y debajo
+/// la lista del día o de la semana elegida. Se pide por mes (`rutas/chat/calendario`).
+class CalendarioVisitasPantalla extends StatefulWidget {
+  const CalendarioVisitasPantalla({super.key, required this.api, this.vendedorId = 0});
+
+  final Api api;
+  final int vendedorId;
+
+  @override
+  State<CalendarioVisitasPantalla> createState() => _CalendarioVisitasPantallaState();
+}
+
+class _CalendarioVisitasPantallaState extends State<CalendarioVisitasPantalla> {
+  DateTime _mes = DateTime(DateTime.now().year, DateTime.now().month);
+  String _hoy = _ymd(DateTime.now());
+  Map<String, dynamic> _dias = {};
+  Map<String, dynamic> _pendientes = {};
+  String? _sel;
+  bool _semana = false;
+  bool _cargando = true;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _cargar();
+  }
+
+  Future<void> _cargar() async {
+    setState(() {
+      _cargando = true;
+      _error = null;
+    });
+    try {
+      final r = exigirExito(await widget.api.get('/rutas/chat/calendario', query: {
+        'desde': _ymd(_mes),
+        if (widget.vendedorId > 0) 'vendedor_id': '${widget.vendedorId}',
+      }));
+      if (!mounted) return;
+      setState(() {
+        _dias = aMapa(r['dias']);
+        _pendientes = aMapa(r['pendientes']);
+        if (aTexto(r['hoy']).isNotEmpty) _hoy = aTexto(r['hoy']);
+        _cargando = false;
+        // Al abrir, hoy si tiene algo; si no, el día con algo más reciente, que es lo que se viene a mirar.
+        bool tiene(String? x) => x != null && (_dias.containsKey(x) || _pendientes.containsKey(x));
+        final conAlgo = {..._dias.keys, ..._pendientes.keys}.toList()..sort();
+        _sel = tiene(_sel) ? _sel : (tiene(_hoy) ? _hoy : (conAlgo.isNotEmpty ? conAlgo.last : _hoy));
+      });
+    } on ApiError catch (e) {
+      if (mounted) {
+        setState(() {
+          _cargando = false;
+          _error = e.sinRed ? 'Sin conexión.' : e.mensaje;
+        });
+      }
+    }
+  }
+
+  /// Los días que abarca lo elegido: uno, o los siete de su semana (de lunes a domingo).
+  List<String> get _rango {
+    final base = _fecha(_sel ?? _hoy) ?? DateTime.now();
+    if (!_semana) return [_ymd(base)];
+    final lunes = base.subtract(Duration(days: base.weekday - 1));
+    return [for (var i = 0; i < 7; i++) _ymd(lunes.add(Duration(days: i)))];
+  }
+
+  void _moverMes(int n) {
+    _mes = DateTime(_mes.year, _mes.month + n);
+    _cargar();
+  }
+
+  String _cuenta(int visitas, int faltan) {
+    if (visitas == 0 && faltan == 0) return 'sin nada planificado';
+    return [
+      if (visitas > 0) '✅ $visitas ${_plural(visitas, 'visitada', 'visitadas')}',
+      if (faltan > 0) '⏳ $faltan sin visitar',
+    ].join(' · ');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final rango = _rango;
+    final visitas = [
+      for (final d in rango)
+        for (final v in aListaDeMapas(_dias[d])) {'dia': d, ...v},
+    ];
+    final faltan = [
+      for (final d in rango)
+        for (final v in aListaDeMapas(_pendientes[d])) {'dia': d, ...v},
+    ];
+    final mes = _mesesLargos[_mes.month - 1];
+    final titulo = _semana ? 'Semana del ${fechaRuta(rango.first)} al ${fechaRuta(rango.last)}' : '${diaRelativo(rango.first, _hoy)} · ${fechaRuta(rango.first)}';
+    return Scaffold(
+      backgroundColor: superficie,
+      appBar: AppBar(backgroundColor: Colors.white, surfaceTintColor: Colors.white, foregroundColor: tinta, title: const Text('Calendario de visitas')),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(12, 8, 12, 24),
+        children: [
+          Row(
+            children: [
+              IconButton(tooltip: 'Mes anterior', onPressed: () => _moverMes(-1), icon: const Icon(Icons.chevron_left_rounded)),
+              Expanded(
+                child: Text('${mes[0].toUpperCase()}${mes.substring(1)} ${_mes.year}',
+                    textAlign: TextAlign.center, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: tinta)),
+              ),
+              IconButton(tooltip: 'Mes siguiente', onPressed: () => _moverMes(1), icon: const Icon(Icons.chevron_right_rounded)),
+            ],
+          ),
+          Center(
+            child: SegmentedButton<bool>(
+              segments: const [ButtonSegment(value: false, label: Text('Día')), ButtonSegment(value: true, label: Text('Semana'))],
+              selected: {_semana},
+              showSelectedIcon: false,
+              onSelectionChanged: (s) => setState(() {
+                _semana = s.first;
+                _sel ??= _hoy;
+              }),
+            ),
+          ),
+          const SizedBox(height: 10),
+          if (_cargando)
+            const CargandoFicha()
+          else if (_error != null)
+            CargandoFicha(error: _error, alReintentar: _cargar)
+          else ...[
+            _rejilla(rango),
+            const SizedBox(height: 12),
+            Text('$titulo — ${_cuenta(visitas.length, faltan.length)}', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: tinta)),
+            const SizedBox(height: 8),
+            for (final v in visitas) _visitada(v),
+            for (final v in faltan)
+              Container(
+                margin: const EdgeInsets.only(bottom: 8),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(color: const Color(0xFFFFFBF2), borderRadius: BorderRadius.circular(12), border: Border.all(color: const Color(0xFFF3D9A4))),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text('⏳ ${aTexto(v['nombre'])}', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: _ambar)),
+                    Text('${_semana ? '📅 ${fechaRuta(aTexto(v['dia']))} · ' : ''}Estaba en la ruta y no se visitó', style: const TextStyle(fontSize: 12.5, color: gris)),
+                  ],
+                ),
+              ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _visitada(Map<String, dynamic> v) {
+    final res = _resultados[aTexto(v['resultado'])];
+    final datos = [
+      if (_semana) '📅 ${fechaRuta(aTexto(v['dia']))}',
+      if (aTexto(v['hora']).isNotEmpty) '🕒 ${aTexto(v['hora'])}',
+      if (res != null) res.$1,
+    ];
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(12), border: Border.all(color: borde)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text('✅ ${aTexto(v['nombre'])}', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: tinta)),
+          if (datos.isNotEmpty) Text(datos.join(' · '), style: const TextStyle(fontSize: 12.5, color: gris)),
+          if (aTexto(v['nota']).isNotEmpty) Text('“${aTexto(v['nota'])}”', style: const TextStyle(fontSize: 12.5, fontStyle: FontStyle.italic, color: tinta2)),
+          if (aInt(v['contact_id']) > 0)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton(
+                onPressed: () => verHistorialCliente(context, widget.api, aInt(v['contact_id']), aTexto(v['nombre'])),
+                child: const Text('📋 Ver historial de visitas'),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _rejilla(List<String> rango) {
+    final hueco = DateTime(_mes.year, _mes.month, 1).weekday - 1;
+    final cuantos = DateTime(_mes.year, _mes.month + 1, 0).day;
+    return GridView.count(
+      crossAxisCount: 7,
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      mainAxisSpacing: 4,
+      crossAxisSpacing: 4,
+      childAspectRatio: 0.8,
+      children: [
+        for (final d in const ['L', 'M', 'M', 'J', 'V', 'S', 'D'])
+          Center(child: Text(d, style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: gris))),
+        for (var i = 0; i < hueco; i++) const SizedBox.shrink(),
+        for (var n = 1; n <= cuantos; n++) _celda(_ymd(DateTime(_mes.year, _mes.month, n)), n, rango),
+      ],
+    );
+  }
+
+  Widget _celda(String iso, int n, List<String> rango) {
+    final hechas = aListaDeMapas(_dias[iso]).length;
+    final faltan = aListaDeMapas(_pendientes[iso]).length;
+    final elegida = rango.contains(iso);
+    final esHoy = iso == _hoy;
+    return Material(
+      color: elegida ? const Color(0xFFE9EFF9) : Colors.white,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(10),
+        side: BorderSide(color: elegida ? azulGhm : (esHoy ? _azul : borde), width: elegida || esHoy ? 1.5 : 1),
+      ),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(10),
+        onTap: () => setState(() => _sel = iso),
+        child: Padding(
+          padding: const EdgeInsets.all(3),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Text('$n', style: TextStyle(fontSize: 13, fontWeight: esHoy ? FontWeight.w900 : FontWeight.w600, color: tinta)),
+              if (hechas > 0) Text('✅$hechas', style: const TextStyle(fontSize: 9.5, color: _verde)),
+              if (faltan > 0) Text('⏳$faltan', style: const TextStyle(fontSize: 9.5, color: _ambar)),
+            ],
+          ),
+        ),
       ),
     );
   }
