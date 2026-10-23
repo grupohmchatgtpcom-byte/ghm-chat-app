@@ -11,6 +11,7 @@ import '../modelos/mensaje.dart';
 import '../modelos/util.dart';
 import '../ui/abrir_archivo.dart';
 import '../ui/avatar.dart';
+import '../ui/herramientas_chat.dart';
 import '../ui/imagen_chat.dart';
 import '../ui/tema.dart';
 import 'elegir_contacto.dart';
@@ -386,8 +387,14 @@ class _InfoChatPantallaState extends State<InfoChatPantalla> {
                       ),
                   ],
                 ),
-              const SizedBox(height: 6),
-              const Text('Se usan desde el chat web por ahora; en la app llegan pronto.', style: TextStyle(fontSize: 12, color: gris2)),
+              // Solo se nombran las que aún no son nativas (el POS y la asistencia con la cara).
+              if (d.herramientas.any((h) => !herramientasNativas.contains(h))) ...[
+                const SizedBox(height: 6),
+                Text(
+                  '${[for (final h in d.herramientas) if (!herramientasNativas.contains(h)) nombreDeHerramienta(h)].join(', ')}: por ahora, desde el chat web.',
+                  style: const TextStyle(fontSize: 12, color: gris2),
+                ),
+              ],
             ],
           ),
         ),

@@ -21,6 +21,7 @@ import '../pantallas/ficha_pedido.dart';
 import '../pantallas/ficha_tramite.dart';
 import '../pantallas/ficha_visita.dart';
 import '../pantallas/mi_aviso.dart';
+import '../pantallas/mis_clientes.dart';
 import '../pantallas/visor_imagenes.dart';
 import '../pantallas/abrir_chat.dart';
 import '../pantallas/asistencias.dart';
@@ -1717,7 +1718,8 @@ class _Ruta extends StatelessWidget {
             texto: '🗺️ ${cerrada ? 'Ver mi ruta actual' : 'Ver mi ruta'} ↗',
             color: azulPrimario,
             claro: cerrada,
-            alTocar: () => avisoCorto(context, '«Mi ruta» se usa por ahora desde el chat web; llega a la app en las próximas versiones.'),
+            // En la pestaña Asignada de «Mis clientes»: la que está vigente, aunque esta ficha sea de una ya cerrada.
+            alTocar: () => abrirMisClientes(context, c.api, conv: c.conv, pestana: 2),
           ),
         ],
       ),

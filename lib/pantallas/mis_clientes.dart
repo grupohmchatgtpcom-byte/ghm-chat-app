@@ -17,8 +17,8 @@ import 'visor_imagenes.dart';
 /// «Mis clientes» (`rutas/chat?vista=mi`, fase 6): la ruta del día, la cartera con sus filtros (y armarse la ruta de
 /// hoy con ella), la ruta asignada, la ficha de cada cliente y lo que uno pidió o cobró. Contra los MISMOS endpoints
 /// de `rutas/chat`; la visita va en `visita_nueva.dart`.
-Future<void> abrirMisClientes(BuildContext context, Api api, {required int conv}) {
-  return Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => MisClientesPantalla(api: api, conv: conv)));
+Future<void> abrirMisClientes(BuildContext context, Api api, {required int conv, int pestana = 0}) {
+  return Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => MisClientesPantalla(api: api, conv: conv, pestana: pestana)));
 }
 
 const _verde = Color(0xFF13753C);
@@ -103,17 +103,20 @@ String _plural(int n, String uno, String varios) => n == 1 ? uno : varios;
 const _sinVisita = {'': 'Sin visitar: todos', 'mas_1_mes': 'Última visita hace +1 mes', 'mas_3_meses': 'Hace +3 meses', 'mas_6_meses': 'Hace +6 meses', 'nunca': 'Nunca visitados'};
 
 class MisClientesPantalla extends StatefulWidget {
-  const MisClientesPantalla({super.key, required this.api, required this.conv});
+  const MisClientesPantalla({super.key, required this.api, required this.conv, this.pestana = 0});
 
   final Api api;
   final int conv;
+
+  /// 0 Hoy, 1 Clientes, 2 Asignada: la ficha «Ruta asignada» del chat abre en la suya.
+  final int pestana;
 
   @override
   State<MisClientesPantalla> createState() => _MisClientesPantallaState();
 }
 
 class _MisClientesPantallaState extends State<MisClientesPantalla> with SingleTickerProviderStateMixin {
-  late final TabController _tabs = TabController(length: 3, vsync: this)..addListener(_alCambiarPestana);
+  late final TabController _tabs = TabController(length: 3, vsync: this, initialIndex: widget.pestana.clamp(0, 2))..addListener(_alCambiarPestana);
   Map<String, dynamic>? _inicio;
   String? _error;
 
@@ -172,6 +175,9 @@ class _MisClientesPantallaState extends State<MisClientesPantalla> with SingleTi
         _error = null;
       });
       _cargarMi();
+      // La pestaña con la que se abrió no pasa por `_alCambiarPestana`.
+      if (_tabs.index == 1) _cargarClientes(reiniciar: true);
+      if (_tabs.index == 2) _cargarAsignada();
     } on ApiError catch (e) {
       if (mounted) setState(() => _error = e.status == 403 ? 'Tu rol no tiene rutas.' : (e.sinRed ? '${e.avisoCorto}. Inténtalo de nuevo.' : e.mensaje));
     }
