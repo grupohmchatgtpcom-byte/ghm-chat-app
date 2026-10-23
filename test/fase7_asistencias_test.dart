@@ -230,7 +230,7 @@ void main() {
       }));
       await tester.pumpWidget(MaterialApp(home: AsistenciasPantalla(api: api)));
       await tester.pumpAndSettle();
-      expect(find.text('Llegadas por aprobar'), findsOneWidget);
+      expect(find.textContaining('Llegadas por aprobar'), findsOneWidget, reason: 'el título del grupo con su número');
       expect(find.text('Lionel Urrieta'), findsOneWidget);
       expect(find.text('Llegó tarde'), findsOneWidget);
       expect(find.text('1'), findsWidgets, reason: 'el número de la pestaña');
