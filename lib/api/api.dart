@@ -277,6 +277,9 @@ class Api {
       final d = jsonDecode(utf8.decode(r.bodyBytes));
       if (d is Map<String, dynamic>) {
         cuerpo = d;
+      } else if (d is List) {
+        // Hay endpoints de la web que contestan una lista suelta (la búsqueda de clientes del POS): llega en `lista`.
+        cuerpo = {'lista': d};
       }
     } catch (_) {
       // Una página de error del servidor (HTML): se queda sin cuerpo.

@@ -44,6 +44,7 @@ import 'mis_clientes.dart';
 import 'observacion_nueva.dart';
 import 'planificacion.dart';
 import 'planificar_rutas.dart';
+import 'pos_solicitud.dart';
 import 'tramite_nuevo.dart';
 import 'visor_foto.dart';
 
@@ -587,6 +588,15 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
         // La ficha de cada visita queda en este chat (`chat_conv`), o en «Tú» si aquí no cabe.
         await abrirMisClientes(context, _estado.api, conv: widget.conversacion.id);
         unawaited(_estado.refrescarRecientes());
+      case 'pedido_pop' || 'pedido_comodato':
+        // La guarda el `store()` del POS, que deja su ficha en este chat (`PedidosChat::desdePos`).
+        final enviada = await abrirSolicitudMaterial(
+          context,
+          api: _estado.api,
+          tipo: elegida == 'pedido_comodato' ? 'comodato' : 'pop',
+          conv: widget.conversacion.id,
+        );
+        if (enviada != null) _alGuardarHerramienta(enviada);
       case 'planificar_rutas':
         // La ruta nueva le llega al vendedor como mensaje en su chat (`RutasChat::publicar`), desde el servidor.
         await abrirPlanificarRutas(context, _estado.api);
@@ -596,8 +606,8 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
     }
   }
 
-  /// Las que aún no son nativas (el POS y sus pedidos, la cotización y la asistencia con la cara): se ofrece este mismo
-  /// chat en la web (`/chat?conv=`), donde están en el ⊞. La web pide su sesión.
+  /// Las que aún no son nativas (el nuevo pedido, la cotización, vender y la asistencia con la cara): se ofrece este
+  /// mismo chat en la web (`/chat?conv=`), donde están en el ⊞. La web pide su sesión.
   Future<void> _herramientaEnLaWeb(String titulo) async {
     final abrir = await showModalBottomSheet<bool>(
       context: context,
