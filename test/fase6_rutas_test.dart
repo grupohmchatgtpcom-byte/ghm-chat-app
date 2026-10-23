@@ -50,6 +50,7 @@ Map<String, dynamic> datosVisitaJson({List<Map<String, dynamic>>? plantilla, Lis
       'url_pedido_pop': null,
       'url_cobro': 'https://sistema.example.com/cxc2?embedded=1&contact_id=55',
       'parada_id': 321,
+      'parada_ruta_id': 900,
       'comprobantes': [],
       'max_fotos': 4,
       'descuento_especial': null,
@@ -172,7 +173,8 @@ void main() {
       if (r.url.path.endsWith('/llegada')) return respuestaJson({'success': true, 'hora': '09:10'});
       return respuestaJson(datosVisitaJson());
     }));
-    await tester.pumpWidget(MaterialApp(home: VisitaPantalla(api: api, cliente: 55, parada: 321, ruta: 900, conv: 40, leerGps: gpsBien)));
+    // Sin `ruta`: la de la parada la dice el servidor (`parada_ruta_id`), como al abrirla desde «Asignada».
+    await tester.pumpWidget(MaterialApp(home: VisitaPantalla(api: api, cliente: 55, parada: 321, conv: 40, leerGps: gpsBien)));
     await tester.pumpAndSettle();
     expect(find.text('📍 ¿Estás en la ubicación de este cliente?'), findsOneWidget);
     expect(find.text('Contesta para continuar'), findsOneWidget);

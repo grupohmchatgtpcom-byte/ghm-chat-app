@@ -167,7 +167,10 @@ class VisitaEstado extends ChangeNotifier {
 
   final Api api;
   final int clienteId;
-  final int rutaId;
+
+  /// La ruta de la parada, para marcar la llegada. La dice el servidor (`parada_ruta_id`): desde «Asignada» no es la
+  /// del día. Lo que pase quien abre la visita queda solo de respaldo.
+  int rutaId;
   final int conv;
   final LeerGps _leerGps;
 
@@ -216,6 +219,7 @@ class VisitaEstado extends ChangeNotifier {
       final d = exigirExito(await api.get('/rutas/evaluar/$clienteId/datos', query: {if (paradaId > 0) 'parada': '$paradaId'}));
       datos = d;
       paradaId = aInt(d['parada_id']) > 0 ? aInt(d['parada_id']) : paradaId;
+      if (aInt(d['parada_ruta_id']) > 0) rutaId = aInt(d['parada_ruta_id']);
       cats = [
         for (final c in aListaDeMapas(d['plantilla'])) CategoriaVisita(aTexto(c['nombre']), [for (final i in aListaDeMapas(c['items'])) ItemVisita.desde(i)]),
       ];
