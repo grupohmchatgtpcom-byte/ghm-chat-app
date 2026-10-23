@@ -29,15 +29,18 @@ void main() {
     expect(await Actualizador(Api(cliente: MockClient((_) async => respuestaJson({'error': 'x'}, 500)))).buscar(), isNull);
   });
 
-  test('solo pregunta una vez al día', () async {
-    var preguntas = 0;
-    final api = Api(cliente: MockClient((r) async {
-      preguntas++;
-      return respuestaJson({'ok': true, 'hay': false});
-    }));
+  test('«Más tarde» la deja 3 horas; la obligatoria sale siempre', () async {
+    var obligatoria = false;
+    final api = Api(cliente: MockClient((r) async => respuestaJson(
+        {'ok': true, 'hay': true, 'version': '9.9.9', 'build': buildApp + 1, 'notas': '', 'obligatoria': obligatoria, 'tamanio': 0})));
     final a = Actualizador(api, local: AlmacenEnMemoria());
-    await a.buscarSiToca();
-    await a.buscarSiToca();
-    expect(preguntas, 1);
+    final t0 = DateTime(2026, 10, 23, 9);
+    final v = await a.paraOfrecer(ahora: t0);
+    expect(v, isNotNull);
+    await a.aplazar(v!, ahora: t0);
+    expect(await a.paraOfrecer(ahora: t0.add(const Duration(hours: 1))), isNull, reason: 'aplazada hace una hora');
+    expect(await a.paraOfrecer(ahora: t0.add(const Duration(hours: 4))), isNotNull, reason: 'pasaron las 3 horas');
+    obligatoria = true;
+    expect(await a.paraOfrecer(ahora: t0.add(const Duration(minutes: 5))), isNotNull, reason: 'la obligatoria no se aplaza');
   });
 }

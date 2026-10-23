@@ -2,9 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../api/actualizador.dart';
+import '../api/novedades.dart';
 import '../config.dart';
 import '../estado/app_estado.dart';
 import '../ui/avatar.dart';
+import '../ui/tarjeta_version.dart';
 import '../ui/tema.dart';
 
 /// La pestaña «Perfil»: quién eres en el chat (tu avatar, tu nombre, tu cargo y tu usuario), la versión de la app y
@@ -39,7 +41,17 @@ class PerfilPantalla extends StatelessWidget {
       mensajero.showSnackBar(const SnackBar(content: Text('Ya tienes la última versión.')));
       return;
     }
-    await ofrecerActualizacion(context, actualizador, v);
+    await mostrarActualizacion(context, actualizador, v);
+  }
+
+  Future<void> _novedades(BuildContext context) async {
+    final e = await Novedades.deEstaVersion();
+    if (!context.mounted) return;
+    if (e == null) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Esta versión no trae notas.')));
+      return;
+    }
+    await mostrarNovedades(context, [e]);
   }
 
   @override
@@ -92,6 +104,13 @@ class PerfilPantalla extends StatelessWidget {
                     title: const Text('GHM Chat para Android', style: TextStyle(fontWeight: FontWeight.w600, color: tinta)),
                     subtitle: const Text('Versión $versionApp · toca para buscar una nueva', style: TextStyle(color: gris)),
                     onTap: () => _buscarVersion(context),
+                  ),
+                  const Divider(height: 1),
+                  ListTile(
+                    leading: const Text('🎉', style: TextStyle(fontSize: 20)),
+                    title: const Text('Novedades de esta versión', style: TextStyle(fontWeight: FontWeight.w600, color: tinta)),
+                    subtitle: const Text('Lo que trae la $versionApp', style: TextStyle(color: gris)),
+                    onTap: () => _novedades(context),
                   ),
                   const Divider(height: 1),
                   ListTile(

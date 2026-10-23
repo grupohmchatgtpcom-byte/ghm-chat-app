@@ -1,16 +1,17 @@
 # Plan de la app nativa del chat
 
 > **Dónde quedamos (23 oct 2026).** Escritas todas las fases, del paso 0 a la
-> 8, en la rama `fases-6-7` (versión 0.6.0, build 8; sin fundir en `main`).
+> 8, en la rama `fases-6-7` (versión 0.7.0, build 9; sin fundir en `main`).
+> El servidor está en producción desde las 16:11 y la clave de firma
+> definitiva existe: la app se actualiza sola con su tarjeta, como Xuper
+> (`README.md`, «Publicar una versión»).
 >
 > - Cada push pasa el análisis y las pruebas de la CI, pero **nada se ha
 >   probado aún en un teléfono**. El APK sale de Actions (artefacto
 >   `ghm-chat-apk`) o con `gh workflow run apk.yml --ref fases-6-7`.
-> - **Necesita el sistema nuevo**: las rutas con token de las fases 4 a 8 son
->   commits de la rama `desarrollo-jesus` del sistema, sin subir ni desplegar.
->   Contra la producción de hoy funciona lo que va por `ajax/*` (el chat, los
->   adjuntos, las fichas, el cobro, los trámites de gastos y publicar del
->   catálogo); lo demás contesta 404.
+> - **El sistema ya está**: las rutas con token de las fases 4 a 8 y el POS se
+>   desplegaron el 23 oct 2026 a las 16:11 (`docs/entorno-despliegue.md` del
+>   sistema).
 > - Nativas: las 18 herramientas menos la asistencia con la cara, que se abre
 >   en la web. Las cinco del POS (solicitud de POP y de comodato, nuevo pedido,
 >   cotización y vender) desde el 23 oct, con el servidor calculando cada

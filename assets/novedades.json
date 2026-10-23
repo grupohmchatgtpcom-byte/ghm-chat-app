@@ -1,0 +1,15 @@
+[
+  {
+    "version": "0.7.0",
+    "build": 9,
+    "fecha": "2026-10-23",
+    "novedades": [
+      {"emoji": "🧾", "titulo": "Vender desde el chat", "texto": "Abre tu caja y cobra en dólares y en bolívares; el sistema calcula la tasa y lo que falta, y te da la factura."},
+      {"emoji": "🛒", "titulo": "Pedidos y cotizaciones", "texto": "Arma el pedido con los precios de tu tienda: el sistema los calcula igual que en la web."},
+      {"emoji": "🎁", "titulo": "Solicitud de POP y de comodato", "texto": "Pide material POP o equipos en comodato sin salir del chat."},
+      {"emoji": "📍", "titulo": "Mis clientes y la visita", "texto": "Tu ruta, la visita con foto y ubicación, y planificar las rutas del equipo."},
+      {"emoji": "📋", "titulo": "Planificación, cajas y asistencias", "texto": "Tus tareas, el panel del equipo, el cierre de cajas y las asistencias, todo dentro de la app."},
+      {"emoji": "🔄", "titulo": "La app se actualiza sola", "texto": "Cuando haya una versión nueva te avisamos aquí mismo: un toque y listo."}
+    ]
+  }
+]

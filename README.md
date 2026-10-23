@@ -24,9 +24,10 @@ Los iPhone siguen usando el chat web instalado como PWA.
 
 ## Compilar
 
-Cada push a `main` compila. El APK queda como artefacto `ghm-chat-apk` de la
-ejecución, en la pestaña **Actions** del repositorio. Se descarga, se pasa al
-teléfono y se instala.
+Cada push a `main` (o lanzarlo a mano, «Run workflow») compila. El APK queda
+como artefacto `ghm-chat-apk` de la ejecución, en la pestaña **Actions** del
+repositorio. Para repartirlo no hace falta bajarlo: se publica con
+`tools/publicar.py` (abajo) y los teléfonos se actualizan solos.
 
 Antes del APK corren `flutter analyze` y `flutter test`: si fallan, no hay APK.
 
@@ -44,14 +45,44 @@ actualizar**: todos tienen que desinstalar y reinstalar como una app nueva.
   de GitHub del repositorio.
 - **Grupo HM guarda una copia fuera de GitHub**, con su contraseña, en un sitio
   seguro.
-- Hasta que exista la clave definitiva, el APK sale firmado con la clave de
-  depuración. Sirve para probar, no para repartir. La ejecución lo avisa.
+- **La definitiva existe desde el 23 oct 2026** (alias `ghmchat`, PKCS12): está
+  en los tres secretos de abajo y su copia, con la contraseña y la huella, en
+  `Documentos › GHM Chat - clave de firma` del puesto de Informática. Esa
+  carpeta hay que guardarla también en otro sitio. Sin los secretos, el APK
+  sale con la clave de depuración (sirve para probar, no para repartir), la
+  ejecución lo avisa y `tools/publicar.py` se niega a publicarlo.
 - Los secretos los pone el **dueño del repositorio** (los colaboradores no
   pueden): Settings › Secrets and variables › Actions.
   - `FIRMA_P12_BASE64`: el archivo `.p12` en base64.
   - `FIRMA_CLAVE`: su contraseña. Solo letras y números: el archivo de
     propiedades de Gradle lee la barra invertida como escape.
   - `FIRMA_ALIAS`: el alias de la clave dentro del archivo.
+
+## Publicar una versión (la app se actualiza sola)
+
+Los teléfonos preguntan al abrir la app (y al volver a ella, como mucho cada
+media hora) qué versión se reparte (`GET version`). Si hay una más nueva sale
+su tarjeta: lo que trae, «Actualizar ahora» con la barra de la descarga, y el
+instalador de Android. «Más tarde» la deja 3 horas; con `--obligatoria` no se
+puede cerrar. La primera vez que se abre la versión nueva sale «Esto es lo
+nuevo».
+
+1. Subir la versión **en los dos sitios**: `version:` del `pubspec.yaml`
+   (`0.8.0+10`: la compilación, tras el «+», siempre crece) y `versionApp` /
+   `buildApp` de `lib/config.dart`.
+2. Escribir lo nuevo en `assets/novedades.json`: una entrada con esa versión y
+   esa compilación, y cada novedad con su `emoji`, `titulo` y `texto`, en el
+   idioma de quien la usa. De ahí salen las dos tarjetas.
+3. Commit y push.
+4. `python tools/publicar.py` dice qué publicaría (lanza la compilación del APK
+   de ese commit si no la hay y comprueba que salió con la clave definitiva).
+   `python tools/publicar.py --aplicar` la publica: es escribir en producción,
+   con el OK de quien manda. Usa UNA conexión SSH.
+
+**La primera instalación** de un teléfono: en su navegador, con la sesión del
+sistema abierta, `https://sistema.grupohmvenezuela.com/chat/app/descargar`
+(baja la versión publicada). Android pedirá permitir instalar desde el
+navegador. Desde ahí, se actualiza sola.
 
 ## Identidad de la app
 

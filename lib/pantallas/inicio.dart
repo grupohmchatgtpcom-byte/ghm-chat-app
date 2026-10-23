@@ -3,11 +3,13 @@ import 'package:provider/provider.dart';
 
 import '../api/actualizador.dart';
 import '../api/avisos_push.dart';
+import '../api/novedades.dart';
 import '../config.dart';
 import '../estado/app_estado.dart';
 import '../estado/chats_estado.dart';
 import '../modelos/conversacion.dart';
 import '../ui/abrir_archivo.dart';
+import '../ui/tarjeta_version.dart';
 import '../ui/tema.dart';
 import 'chats.dart';
 import 'conversacion.dart';
@@ -36,28 +38,60 @@ class InicioPantalla extends StatefulWidget {
   State<InicioPantalla> createState() => _InicioPantallaState();
 }
 
-class _InicioPantallaState extends State<InicioPantalla> {
+class _InicioPantallaState extends State<InicioPantalla> with WidgetsBindingObserver {
   int _actual = 0;
+
+  /// Las tarjetas de las versiones (`ui/tarjeta_version.dart`): cuándo se preguntó por última vez y si hay una abierta.
+  DateTime? _consultada;
+  bool _tarjetaAbierta = false;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     AvisosPush.instancia.conversacionPedida.addListener(_abrirPedida);
     WidgetsBinding.instance.addPostFrameCallback((_) => _abrirPedida());
-    // Una vez al día, al rato de abrir: ¿hay versión nueva? (fase 8).
-    Future<void>.delayed(const Duration(seconds: 4), _buscarVersion);
+    // Al rato de abrir, como Xuper: lo nuevo si se acaba de actualizar y luego, ¿hay versión nueva? (fase 8).
+    Future<void>.delayed(const Duration(seconds: 3), _alAbrir);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Al volver a la app, otra vez, sin preguntarle al servidor más de una vez cada media hora.
+    final c = _consultada;
+    if (state == AppLifecycleState.resumed && c != null && DateTime.now().difference(c) >= Actualizador.entreConsultas) {
+      _buscarVersion();
+    }
+  }
+
+  Future<void> _alAbrir() async {
+    if (!mounted) return;
+    final app = context.read<AppEstado>();
+    final local = app.local;
+    final nuevas = local == null ? const <EntradaNovedades>[] : await Novedades.pendientes(local);
+    if (nuevas.isNotEmpty && mounted && !_tarjetaAbierta) {
+      _tarjetaAbierta = true;
+      await mostrarNovedades(context, nuevas);
+      _tarjetaAbierta = false;
+    }
+    await _buscarVersion();
   }
 
   Future<void> _buscarVersion() async {
-    if (!mounted) return;
+    if (!mounted || _tarjetaAbierta) return;
     final app = context.read<AppEstado>();
     final a = Actualizador(app.api, local: app.local);
-    final v = await a.buscarSiToca();
-    if (v != null && mounted) await ofrecerActualizacion(context, a, v);
+    _consultada = DateTime.now();
+    final v = await a.paraOfrecer();
+    if (v == null || !mounted || _tarjetaAbierta) return;
+    _tarjetaAbierta = true;
+    await mostrarActualizacion(context, a, v);
+    _tarjetaAbierta = false;
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     AvisosPush.instancia.conversacionPedida.removeListener(_abrirPedida);
     super.dispose();
   }

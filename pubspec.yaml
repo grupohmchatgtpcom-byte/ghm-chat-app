@@ -4,7 +4,7 @@ publish_to: 'none'
 
 # versión visible + número de compilación. El número SIEMPRE sube: Android no
 # instala encima una compilación con un número menor o igual.
-version: 0.6.0+8
+version: 0.7.0+9
 
 environment:
   sdk: ^3.5.0
@@ -75,6 +75,8 @@ flutter:
     - assets/logo.png
     # Qué emojis tienen animación y su código de Noto: sale de `public/chat-pwa/emojis.json` del sistema.
     - assets/emojis_animados.json
+    # Lo nuevo de cada versión (la tarjeta «Esto es lo nuevo» y, por `tools/publicar.py`, las notas del servidor).
+    - assets/novedades.json
 
   # La letra de la web: Inter (licencia OFL en assets/fuentes/LICENSE-Inter.txt).
   fonts:
