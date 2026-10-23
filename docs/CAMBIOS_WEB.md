@@ -55,6 +55,7 @@ La última columna dice dónde quedó en la app (22 oct 2026, rama `fases-6-7`, 
 | «Cotización» y «Pasar a pedido» | 20 oct | 6 (con el POS, al final) | `pos/*` con token; la ficha por `ajax/*` | hecho (23 oct, sin descuentos por línea) |
 | «Solicitud de POP» y «Solicitud de comodato» | 20 oct | 6 (con el POS, al final) | `pos/*` con token | hecho (23 oct) |
 | «Nuevo pedido» del chat | — | 6 (con el POS, al final) | `pos/*` con token | hecho (23 oct, sin descuentos por línea) |
+| «POS (vender)»: caja, cobro en $ y Bs, factura | — | 6 (con el POS, al final) | `pos/*` y `pos/caja` con token | hecho (23 oct; sin saldo a favor ni Desc. 2) |
 | «Escribir una observación»: la ficha queda en el chat | 20 oct | 5 y 6 | `observaciones/escribir` y `/crear` con token | hecho |
 | Solicitud de pago, presupuesto y egreso | — | 6 | `ajax/form_data` y `ajax/ejecutar_integracion` | hecho |
 | Publicar del catálogo | — | 6 | `catalogo/inicio`, `/productos` y `ajax/catalogo_publicar` | hecho |

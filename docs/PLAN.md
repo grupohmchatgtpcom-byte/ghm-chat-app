@@ -11,13 +11,14 @@
 >   Contra la producción de hoy funciona lo que va por `ajax/*` (el chat, los
 >   adjuntos, las fichas, el cobro, los trámites de gastos y publicar del
 >   catálogo); lo demás contesta 404.
-> - Nativas: las 18 herramientas menos «Vender» y la asistencia con la cara,
->   que se abren en la web. Del POS ya son nativos la solicitud de POP y la de
->   comodato, el nuevo pedido y la cotización (23 oct), con el servidor
->   calculando cada precio (`docs/API.md`, «El POS»), pero sin los descuentos
->   por línea. Dentro de la visita, el pedido y el cobro siguen en el navegador.
-> - Lo que falta: probar en un teléfono, fundir en `main`, «Vender» y los
->   descuentos por línea del pedido, y las decisiones de abajo (clave de firma,
+> - Nativas: las 18 herramientas menos la asistencia con la cara, que se abre
+>   en la web. Las cinco del POS (solicitud de POP y de comodato, nuevo pedido,
+>   cotización y vender) desde el 23 oct, con el servidor calculando cada
+>   precio y cada cobro (`docs/API.md`, «El POS» y «Vender»); sin los
+>   descuentos por línea, el saldo a favor como pago ni el Desc. 2. Dentro de
+>   la visita, el pedido y el cobro siguen en el navegador.
+> - Lo que falta: probar en un teléfono, fundir en `main`, esos descuentos si
+>   hacen falta en la calle, y las decisiones de abajo (clave de firma,
 >   proyecto de Firebase, cuándo se reparte).
 > - Lo que la web gane de aquí en adelante, en `docs/CAMBIOS_WEB.md`.
 

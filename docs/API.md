@@ -126,7 +126,7 @@ además `BloqueoPorCierrePendiente` (423), como en el navegador.
 | Mis clientes (fase 6) | `GET rutas/chat/inicio`, `/mi-ruta` (`?fecha=&vendedor_id=`), `/mis-clientes` (`?filtro=&sin_visita=&buscar=&pagina=`), `/ruta-asignada`, `/calendario`, `/mis-pedidos` (`?filtro=`), `/ficha/{cliente}`, `/historial/{cliente}`, `/deuda/{cliente}`, `/documento/{transaccion}`; `POST rutas/mi-ruta/armar` (`contactos[]`) |
 | La visita (fase 6) | `GET rutas/evaluar/{cliente}/datos` (`?parada=`); `POST rutas/evaluar/{cliente}` (multipart: `tipo`, `checklist_json`, `latitud`, `longitud`, `fotos[]`, `obs_factura[]`, `resultado`, `nota_visita`, `observacion`, `confirmo_ubicacion`, `guardar_ubicacion`, `es_entrega`, `link_entrega`, `parada_id`, `chat_conv`); `POST …/factura/{factura}/observacion`, `…/descuento-especial`; `POST rutas/planificadas/{ruta}/clientes/{parada}/llegada` |
 | Planificar rutas (fase 6) | `GET rutas/chat/planificar` (`?desde=&hasta=&ruta=`), `GET rutas/search-contacto` (`?term=&gerente_id=&excluir[]=`); `POST rutas/planificadas` (`_method` PUT o DELETE en `rutas/planificadas/{id}`), `POST rutas/planificadas/{id}/activa` |
-| El POS: solicitud de POP y de comodato, nuevo pedido y cotización (fase 6) | `GET pos/inicio` (`?tipo=pop\|comodato\|pedido\|cotizacion`), `GET pos/productos` (`?location_id=&term=&page=&tipo=`, siempre con `formato=json`), `GET pos/clientes` (`?q=`); `POST pos/carrito` (JSON, solo calcula), `POST pos/guardar` (JSON) |
+| El POS: solicitud de POP y de comodato, nuevo pedido, cotización y vender (fase 6) | `GET pos/inicio` (`?tipo=pop\|comodato\|pedido\|cotizacion\|venta`), `GET pos/productos` (`?location_id=&term=&page=&tipo=`, siempre con `formato=json`), `GET pos/clientes` (`?q=`); `POST pos/carrito` (JSON, solo calcula), `POST pos/guardar` (JSON), `POST pos/caja` (`location_id`, `monto`: abre la caja) |
 
 Las herramientas de gastos (`ajax/form_data`, `ajax/ejecutar_integracion`),
 el cobro (`ajax/cobro`) y publicar del catálogo (`ajax/catalogo_publicar`)
@@ -157,7 +157,24 @@ carrito (`App\PosApp\Carrito`) y arma el formulario del POS
 (`puede`, `tope`: `null` es sin tope), `subtotal` y `total`: la pantalla pinta
 eso y nunca suma por su cuenta. La solicitud de POP y la de comodato van a 0 y
 enseñan el costo (el PD1). Fuera por ahora: los descuentos por línea
-(Descuento por producto y Desc. 2) y «Vender», que siguen en la web.
+(Descuento por producto y Desc. 2).
+
+**Vender**: es el carrito del pedido más el cobro (`App\PosApp\Cobro`). La
+app manda `pagos[]` con `metodo` y `monto` **en la moneda del método** (Bs si
+el método es en Bs: tarjeta, transferencia, Bs efectivo, biopago, pago móvil,
+los dos bancos nuevos), más `referencia` y `punto_venta_id` cuando el método
+los pide, y `anticipo` si lo de más queda como saldo del cliente. `pos/carrito`
+con `tipo=venta` devuelve además `cobro`: la `tasa` de la venta (la mezcla de
+`get_tasa_efectiva` si el usuario tiene BCV y USDT), cada pago en `usd`,
+`pagado`, `faltante`, `sobrante`, `estado`, los `metodos` y `puntos` de la
+tienda, `bloqueos[]` (lo que `store()` rechazaría) y `avisos[]`. Guardar manda
+también la `tasa` que se vio y contesta 409 con `codigo`: `sin_caja` (abrirla
+con `pos/caja`), `tasa` (cambió: revisar los Bs) o `stock` (vende más de lo
+que hay: reenviar con `confirmar_stock`); el cuerpo trae el carrito nuevo. Sin
+respuesta tras enviar NO se reintenta solo: la venta pudo quedar registrada.
+Una venta no deja ficha en el grupo; devuelve `venta` (`id`, `folio`, `total`,
+`url` de la factura pública). El saldo a favor como método de pago y el Desc. 2
+de pronto pago siguen en la web.
 
 **Planificación**: los `usuario_id` son de `sigeh_usuarios` (el `yo.id` del
 inicio o los `miembros[].id` del equipo), nunca de `users`. Editar borra lo que
