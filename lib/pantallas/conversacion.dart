@@ -134,6 +134,7 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
       alCambiar: _estado.refrescarRecientes,
       miId: app.arranque?.usuarioId ?? 0,
       chats: widget.chats,
+      gestionaAsistencia: app.arranque?.gestionaAsistencia ?? false,
     );
     widget.chats.abrir(_estado);
     _estado.cargar().then((_) {

@@ -319,6 +319,7 @@ class _Contenido extends StatelessWidget {
         alCambiar: b.alCambiar,
         miId: b.miId,
         chats: b.chats,
+        gestionaAsistencia: b.gestionaAsistencia,
       ),
     );
   }

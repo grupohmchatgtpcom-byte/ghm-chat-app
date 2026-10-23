@@ -23,6 +23,7 @@ import '../pantallas/ficha_visita.dart';
 import '../pantallas/mi_aviso.dart';
 import '../pantallas/visor_imagenes.dart';
 import '../pantallas/abrir_chat.dart';
+import '../pantallas/asistencias.dart';
 import 'abrir_archivo.dart';
 import 'ficha_comun.dart';
 import 'tema.dart';
@@ -42,6 +43,7 @@ class ContextoFicha {
     this.alCambiar,
     this.miId = 0,
     this.chats,
+    this.gestionaAsistencia = false,
   });
 
   final Api api;
@@ -61,6 +63,10 @@ class ContextoFicha {
   /// La lista de chats, para abrir otro desde la ficha («Escribirle»). Va pasada a mano: su `Provider` vive dentro
   /// de la pantalla de inicio, y una pantalla abierta encima no lo alcanza.
   final ChatsEstado? chats;
+
+  /// Quien gestiona la asistencia (`permisos.gestiona_asistencia` del arranque): la ficha de un aviso le ofrece
+  /// «Revisar en Asistencias».
+  final bool gestionaAsistencia;
 }
 
 /// La tarjeta de una ficha según su tipo, como la pinta la web.
@@ -973,6 +979,14 @@ class _AvisoAsistencia extends StatelessWidget {
                     tono: t.tono,
                     tenue: tenue,
                     alTocar: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const MiAvisoPantalla())),
+                  )
+                else if (!propia && c.gestionaAsistencia && !c.enHilo && aInt(a['colaborador_id']) > 0)
+                  // A RRHH: ese día en «El día», con la hoja de esa persona abierta (el enlace de la web).
+                  _BotonAviso(
+                    texto: 'Revisar en Asistencias ›',
+                    tono: t.tono,
+                    tenue: tenue,
+                    alTocar: () => abrirAsistencias(context, c.api, fecha: fecha, persona: aInt(a['colaborador_id'])),
                   ),
                 _Comentar(ficha: ficha, c: c),
               ],

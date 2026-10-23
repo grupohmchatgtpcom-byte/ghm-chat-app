@@ -1,0 +1,879 @@
+import 'package:flutter/material.dart';
+
+import '../api/api.dart';
+import '../estado/asistencias_estado.dart';
+import '../modelos/mensaje.dart';
+import '../modelos/util.dart';
+import '../ui/ficha_comun.dart';
+import '../ui/tema.dart';
+import 'asistencias_hojas.dart';
+
+// «Ranking de asistencia» (`chat/asistencias_ranking.blade.php`, §4 del mapa): la lista del día, la semana o el mes
+// y la de cada persona, contra `ranking/datos` y `ranking/persona/{id}`. Los puntos, el nivel y el puesto los da el
+// servidor (`RankingAsistencia`); aquí solo se pintan. No se sondea: cuesta medio segundo por mes y persona.
+
+const _bueno = Color(0xFF0CA30C);
+const _regular = Color(0xFFFAB219);
+const _malo = Color(0xFFD03B3B);
+
+Color colorNivel(String tono) => switch (tono) {
+      'verde' => _bueno,
+      'ambar' => _regular,
+      'rojo' => _malo,
+      _ => gris2,
+    };
+
+Future<void> abrirRanking(BuildContext context, AsistenciasEstado e, {String periodo = 'mes', String fecha = ''}) {
+  return Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => RankingPantalla(e: e, periodo: periodo, fecha: fecha)));
+}
+
+Future<void> abrirRankingPersona(BuildContext context, AsistenciasEstado e, int colaborador, String nombre, {String periodo = 'mes', String fecha = ''}) {
+  return Navigator.of(context).push(MaterialPageRoute<void>(
+    builder: (_) => RankingPersonaPantalla(e: e, colaborador: colaborador, nombre: nombre, periodo: periodo, fecha: fecha),
+  ));
+}
+
+/// El ‹ título › del período, con «hasta hoy» cuando el período sigue abierto.
+class _Periodo extends StatelessWidget {
+  const _Periodo({required this.periodo, required this.d, required this.alPeriodo, required this.alFecha});
+
+  final String periodo;
+  final Map<String, dynamic>? d;
+  final ValueChanged<String> alPeriodo;
+  final ValueChanged<String> alFecha;
+
+  @override
+  Widget build(BuildContext context) {
+    final d = this.d;
+    final anterior = aTexto(d?['anterior']);
+    final siguiente = aTexto(d?['siguiente']);
+    final hasta = aTexto(d?['hasta']);
+    final hoy = aTexto(d?['hoy']);
+    final abierto = hasta.isNotEmpty && hoy.isNotEmpty && hasta.compareTo(hoy) > 0;
+    return Container(
+      color: Colors.white,
+      padding: const EdgeInsets.fromLTRB(12, 6, 12, 10),
+      child: Column(
+        children: [
+          SegmentedButton<String>(
+            segments: const [
+              ButtonSegment(value: 'dia', label: Text('Día')),
+              ButtonSegment(value: 'semana', label: Text('Semana')),
+              ButtonSegment(value: 'mes', label: Text('Mes')),
+            ],
+            selected: {periodo},
+            showSelectedIcon: false,
+            onSelectionChanged: (s) => alPeriodo(s.first),
+          ),
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              IconButton(onPressed: anterior.isEmpty ? null : () => alFecha(anterior), icon: const Icon(Icons.chevron_left_rounded)),
+              Expanded(
+                child: Column(
+                  children: [
+                    Text(aTexto(d?['titulo']), textAlign: TextAlign.center, style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800, color: tinta)),
+                    if (abierto) const Text('hasta hoy', style: TextStyle(fontSize: 12, color: gris)),
+                  ],
+                ),
+              ),
+              IconButton(onPressed: siguiente.isEmpty ? null : () => alFecha(siguiente), icon: const Icon(Icons.chevron_right_rounded)),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class RankingPantalla extends StatefulWidget {
+  const RankingPantalla({super.key, required this.e, this.periodo = 'mes', this.fecha = ''});
+
+  final AsistenciasEstado e;
+  final String periodo;
+  final String fecha;
+
+  @override
+  State<RankingPantalla> createState() => _RankingPantallaState();
+}
+
+class _RankingPantallaState extends State<RankingPantalla> {
+  late String _periodo = widget.periodo;
+
+  /// El día «foco»: al cambiar de período se queda ese día, no el comienzo del período.
+  late String _foco = widget.fecha;
+  Map<String, dynamic>? _d;
+  String? _error;
+  bool _cargando = false;
+  final _buscar = TextEditingController();
+  bool _verSin = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _cargar();
+  }
+
+  @override
+  void dispose() {
+    _buscar.dispose();
+    super.dispose();
+  }
+
+  Future<void> _cargar() async {
+    setState(() {
+      _cargando = true;
+      _error = null;
+    });
+    try {
+      final d = exigirExito(await widget.e.api.get('/mi-panel/asistencias/ranking/datos', query: {'periodo': _periodo, if (_foco.isNotEmpty) 'fecha': _foco}));
+      if (!mounted) return;
+      setState(() {
+        _d = d;
+        _cargando = false;
+      });
+    } on ApiError catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _cargando = false;
+        _error = e.sinRed ? '${e.avisoCorto}. Inténtalo de nuevo.' : e.mensaje;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final d = _d;
+    final q = textoBusqueda(_buscar.text);
+    final filas = aListaDeMapas(d?['filas']).where((f) => q.isEmpty || q.every((t) => aTexto(f['busqueda']).contains(t))).toList();
+    final sin = aListaDeMapas(d?['sin_contar']);
+    return Scaffold(
+      backgroundColor: superficie,
+      appBar: AppBar(
+        backgroundColor: Colors.white,
+        surfaceTintColor: Colors.white,
+        foregroundColor: tinta,
+        title: const Text('Ranking de asistencia', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+        actions: [IconButton(tooltip: 'Actualizar', onPressed: _cargando ? null : _cargar, icon: const Icon(Icons.refresh_rounded))],
+      ),
+      body: Column(
+        children: [
+          _Periodo(
+            periodo: _periodo,
+            d: d,
+            alPeriodo: (p) {
+              _periodo = p;
+              _cargar();
+            },
+            alFecha: (f) {
+              _foco = f;
+              _cargar();
+            },
+          ),
+          if (_cargando) const LinearProgressIndicator(minHeight: 2),
+          Expanded(
+            child: d == null
+                ? CargandoFicha(error: _error, alReintentar: _error == null ? null : _cargar)
+                : RefreshIndicator(
+                    onRefresh: _cargar,
+                    child: ListView(
+                      padding: const EdgeInsets.fromLTRB(14, 12, 14, 24),
+                      children: [
+                        _Resumen(r: aMapa(d['resumen'])),
+                        const SizedBox(height: 12),
+                        TextField(
+                          controller: _buscar,
+                          onChanged: (_) => setState(() {}),
+                          decoration: InputDecoration(
+                            hintText: 'Buscar por nombre, cargo o empresa',
+                            prefixIcon: const Icon(Icons.search_rounded),
+                            isDense: true,
+                            filled: true,
+                            fillColor: Colors.white,
+                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: borde)),
+                            enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: borde)),
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        if (filas.isEmpty)
+                          const Padding(padding: EdgeInsets.all(24), child: Text('Nadie coincide con esa búsqueda.', textAlign: TextAlign.center, style: TextStyle(color: gris))),
+                        for (final f in filas)
+                          _FilaRanking(
+                            f: f,
+                            periodo: _periodo,
+                            alTocar: () => abrirRankingPersona(context, widget.e, aInt(f['colaborador_id']), aTexto(f['nombre']), periodo: _periodo, fecha: aTexto(d['fecha'])),
+                          ),
+                        if (sin.isNotEmpty) ...[
+                          const SizedBox(height: 8),
+                          InkWell(
+                            onTap: () => setState(() => _verSin = !_verSin),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
+                              child: Row(
+                                children: [
+                                  Icon(_verSin ? Icons.expand_less_rounded : Icons.expand_more_rounded, color: gris),
+                                  const SizedBox(width: 6),
+                                  Expanded(
+                                    child: Text('${sin.length} ${sin.length == 1 ? 'persona' : 'personas'} sin días que contar (justificado o pendiente)',
+                                        style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: gris)),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                          if (_verSin)
+                            for (final s in sin)
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(34, 2, 4, 6),
+                                child: Text(
+                                  '${aTexto(s['nombre'])} · ${[if (aInt(s['justificadas']) > 0) '${aInt(s['justificadas'])} justificadas', if (aInt(s['pendientes']) > 0) '${aInt(s['pendientes'])} pendientes'].join(' · ')}',
+                                  style: const TextStyle(fontSize: 13, color: tinta2),
+                                ),
+                              ),
+                        ],
+                        const SizedBox(height: 16),
+                        const Text(
+                          'Cómo se calcula. Cada día de lunes a sábado vale 6 puntos: la entrada antes de las 7:30 suma 3, de 7:30 a 8:00 suma 2 y '
+                          'después, 1; la salida después de las 5:30 pm suma 3, de 5:00 a 5:30 suma 2 y antes de las 5:00, 1 (si salió y volvió, '
+                          'cuenta la salida final). Una falta injustificada cuenta 0 de 6, y un día sin salida, solo la entrada. No cuentan domingos, '
+                          'feriados ni lo justificado; hoy, mientras no sale, vale solo la entrada. 80 % o más es Excelente, 55 % o más Regular, y '
+                          'menos, Deficiente.',
+                          style: TextStyle(fontSize: 12, color: gris, height: 1.45),
+                        ),
+                      ],
+                    ),
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Las palabras de la búsqueda, sin tildes ni puntos entre cifras (como `persona.busqueda`).
+List<String> textoBusqueda(String q) {
+  const de = 'áéíóúüñ';
+  const a = 'aeiouun';
+  final b = StringBuffer();
+  for (final r in q.toLowerCase().runes) {
+    final c = String.fromCharCode(r);
+    final i = de.indexOf(c);
+    b.write(i >= 0 ? a[i] : c);
+  }
+  return b.toString().replaceAllMapped(RegExp(r'(\d)\.(?=\d)'), (m) => m.group(1)!).split(RegExp(r'\s+')).where((x) => x.isNotEmpty).toList();
+}
+
+class _Resumen extends StatelessWidget {
+  const _Resumen({required this.r});
+
+  final Map<String, dynamic> r;
+
+  @override
+  Widget build(BuildContext context) {
+    final promedio = r['promedio'] == null ? null : aInt(r['promedio']);
+    final ex = aInt(r['excelentes']);
+    final re = aInt(r['regulares']);
+    final de = aInt(r['deficientes']);
+    final total = ex + re + de;
+    final tono = promedio == null ? '' : (promedio >= 80 ? 'verde' : (promedio >= 55 ? 'ambar' : 'rojo'));
+    final nivel = promedio == null ? '' : (promedio >= 80 ? 'Excelente' : (promedio >= 55 ? 'Regular' : 'Deficiente'));
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), border: Border.all(color: borde)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Text(promedio == null ? '—' : '$promedio %', style: const TextStyle(fontSize: 32, fontWeight: FontWeight.w800, color: tinta, fontFeatures: [FontFeature.tabularFigures()])),
+              const SizedBox(width: 10),
+              if (nivel.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: Pastilla('Promedio · $nivel', fondo: colorNivel(tono).withValues(alpha: 0.14), letra: tono == 'ambar' ? const Color(0xFF93540A) : colorNivel(tono)),
+                ),
+            ],
+          ),
+          Text(
+            '${aInt(r['personas'])} personas · ${aInt(r['faltas'])} faltas injustificadas · ${aInt(r['tardes'])} tardanzas',
+            style: const TextStyle(fontSize: 13, color: gris),
+          ),
+          if (total > 0) ...[
+            const SizedBox(height: 12),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(6),
+              child: SizedBox(
+                height: 10,
+                child: Row(
+                  children: [
+                    if (ex > 0) Expanded(flex: ex, child: Container(color: _bueno)),
+                    if (ex > 0 && (re > 0 || de > 0)) const SizedBox(width: 2),
+                    if (re > 0) Expanded(flex: re, child: Container(color: _regular)),
+                    if (re > 0 && de > 0) const SizedBox(width: 2),
+                    if (de > 0) Expanded(flex: de, child: Container(color: _malo)),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 14,
+              runSpacing: 4,
+              children: [
+                _Leyenda(color: _bueno, texto: '$ex excelentes'),
+                _Leyenda(color: _regular, texto: '$re regulares'),
+                _Leyenda(color: _malo, texto: '$de deficientes'),
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _Leyenda extends StatelessWidget {
+  const _Leyenda({required this.color, required this.texto});
+
+  final Color color;
+  final String texto;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(width: 10, height: 10, decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(3))),
+        const SizedBox(width: 5),
+        Text(texto, style: const TextStyle(fontSize: 12.5, color: tinta2)),
+      ],
+    );
+  }
+}
+
+class _FilaRanking extends StatelessWidget {
+  const _FilaRanking({required this.f, required this.periodo, required this.alTocar});
+
+  final Map<String, dynamic> f;
+  final String periodo;
+  final VoidCallback alTocar;
+
+  @override
+  Widget build(BuildContext context) {
+    final pct = f['pct'] == null ? null : aNum(f['pct']);
+    final tono = aTexto(f['tono']);
+    final posicion = aInt(f['posicion']);
+    final dia = aMapa(f['dia']);
+    final linea = periodo == 'dia' && dia.isNotEmpty
+        ? (aTexto(dia['tipo']) == 'falta'
+            ? 'Falta injustificada'
+            : [
+                if (aTexto(dia['entrada_txt']).isNotEmpty) 'Entró ${aTexto(dia['entrada_txt'])}',
+                if (aTexto(dia['salida_dia_txt']).isNotEmpty) 'salió ${aTexto(dia['salida_dia_txt'])}',
+                if (aTexto(dia['pausa']).isNotEmpty) 'salió y volvió',
+              ].join(' · '))
+        : '${aInt(f['trabajados'])} días · ${aInt(f['faltas'])} faltas · ${aInt(f['tardes'])} tardanzas';
+    final medalla = switch (posicion) {
+      1 => const Color(0xFFE6B422),
+      2 => const Color(0xFFA7B1BD),
+      3 => const Color(0xFFC77B3B),
+      _ => null,
+    };
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Material(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(14),
+          onTap: alTocar,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(10, 10, 12, 10),
+            child: Row(
+              children: [
+                SizedBox(
+                  width: 30,
+                  child: Center(
+                    child: medalla == null
+                        ? Text(posicion > 0 ? '$posicion' : '', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: gris))
+                        : Container(
+                            width: 26,
+                            height: 26,
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(color: medalla, shape: BoxShape.circle),
+                            child: Text('$posicion', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: Colors.white)),
+                          ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                CircleAvatar(
+                  radius: 19,
+                  backgroundColor: const Color(0xFFE9EFF9),
+                  child: Text(aTexto(f['iniciales']), style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: azulGhm)),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(aTexto(f['nombre']), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: tinta)),
+                      Text([aTexto(f['cargo']), aTexto(f['empresa'])].where((x) => x.isNotEmpty).join(' · '),
+                          maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, color: gris)),
+                      const SizedBox(height: 5),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(4),
+                        child: LinearProgressIndicator(
+                          value: pct == null ? 0 : (pct < 2 ? 2 : pct) / 100,
+                          minHeight: 5,
+                          color: colorNivel(tono),
+                          backgroundColor: const Color(0xFFEEF1F5),
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(linea, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, color: tinta2)),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Text(pct == null ? '—' : '${pct.round()} %', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: tinta, fontFeatures: [FontFeature.tabularFigures()])),
+                    Text(aTexto(f['nivel']), style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: tono == 'ambar' ? const Color(0xFF93540A) : colorNivel(tono))),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ── La de una persona ──
+
+class RankingPersonaPantalla extends StatefulWidget {
+  const RankingPersonaPantalla({super.key, required this.e, required this.colaborador, required this.nombre, this.periodo = 'mes', this.fecha = ''});
+
+  final AsistenciasEstado e;
+  final int colaborador;
+  final String nombre;
+  final String periodo;
+  final String fecha;
+
+  @override
+  State<RankingPersonaPantalla> createState() => _RankingPersonaPantallaState();
+}
+
+class _RankingPersonaPantallaState extends State<RankingPersonaPantalla> {
+  late String _periodo = widget.periodo;
+  late String _foco = widget.fecha;
+  Map<String, dynamic>? _d;
+  String? _error;
+  bool _cargando = false;
+  Map<String, dynamic>? _diaTocado;
+
+  @override
+  void initState() {
+    super.initState();
+    _cargar();
+  }
+
+  Future<void> _cargar() async {
+    setState(() {
+      _cargando = true;
+      _error = null;
+      _diaTocado = null;
+    });
+    try {
+      final d = exigirExito(await widget.e.api.get('/mi-panel/asistencias/ranking/persona/${widget.colaborador}', query: {'periodo': _periodo, if (_foco.isNotEmpty) 'fecha': _foco}));
+      if (!mounted) return;
+      setState(() {
+        _d = d;
+        _cargando = false;
+      });
+    } on ApiError catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _cargando = false;
+        _error = e.sinRed ? '${e.avisoCorto}. Inténtalo de nuevo.' : e.mensaje;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final d = _d;
+    return Scaffold(
+      backgroundColor: superficie,
+      appBar: AppBar(
+        backgroundColor: Colors.white,
+        surfaceTintColor: Colors.white,
+        foregroundColor: tinta,
+        titleSpacing: 0,
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('Su asistencia', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+            Text(widget.nombre, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5, color: gris)),
+          ],
+        ),
+      ),
+      body: Column(
+        children: [
+          _Periodo(
+            periodo: _periodo,
+            d: d,
+            alPeriodo: (p) {
+              _periodo = p;
+              _cargar();
+            },
+            alFecha: (f) {
+              _foco = f;
+              _cargar();
+            },
+          ),
+          if (_cargando) const LinearProgressIndicator(minHeight: 2),
+          Expanded(
+            child: d == null
+                ? CargandoFicha(error: _error, alReintentar: _error == null ? null : _cargar)
+                : RefreshIndicator(onRefresh: _cargar, child: _cuerpo(d)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _cuerpo(Map<String, dynamic> d) {
+    final p = aMapa(d['persona']);
+    final dias = aListaDeMapas(d['dias']);
+    final pct = p['pct'] == null ? null : aNum(p['pct']);
+    final tono = aTexto(p['tono']);
+    final esDia = _periodo == 'dia';
+    final dia = esDia && dias.isNotEmpty ? dias.first : const <String, dynamic>{};
+    final puesto = p['posicion'] == null ? '' : 'Puesto ${aInt(p['posicion'])} de ${aInt(p['de'])}';
+    final String detalle;
+    if (esDia) {
+      final tipo = aTexto(dia['tipo']);
+      detalle = tipo == 'trabajo' || tipo == 'falta'
+          ? '${tipo == 'falta' ? 'Falta injustificada · ' : ''}$puesto este día${dia['parcial'] == true ? ' · todavía no sale: cuenta solo la entrada' : ''}'
+          : '${aTexto(dia['motivo']).isNotEmpty ? aTexto(dia['motivo']) : aTexto(dia['estado_txt'])}: no cuenta para el ranking.';
+    } else {
+      detalle = [
+        if (puesto.isNotEmpty) puesto,
+        '${aInt(p['puntos'])} de ${aInt(p['max'])} puntos',
+        if (aInt(p['sin_salida']) > 0) '${aInt(p['sin_salida'])} días sin salida',
+        if (aInt(p['justificadas']) > 0) '${aInt(p['justificadas'])} días justificados (no cuentan)',
+      ].join(' · ');
+    }
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 24),
+      children: [
+        Container(
+          padding: const EdgeInsets.all(18),
+          decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), border: Border.all(color: borde)),
+          child: Column(
+            children: [
+              Text(
+                esDia ? '${aInt(dia['pts'])} de ${aInt(dia['max'])}' : (pct == null ? '—' : '${pct.round()} %'),
+                style: const TextStyle(fontSize: 34, fontWeight: FontWeight.w800, color: tinta, fontFeatures: [FontFeature.tabularFigures()]),
+              ),
+              if (aTexto(p['nivel']).isNotEmpty)
+                Pastilla(aTexto(p['nivel']), fondo: colorNivel(tono).withValues(alpha: 0.14), letra: tono == 'ambar' ? const Color(0xFF93540A) : colorNivel(tono)),
+              const SizedBox(height: 8),
+              Text(detalle, textAlign: TextAlign.center, style: const TextStyle(fontSize: 13, color: gris, height: 1.35)),
+            ],
+          ),
+        ),
+        if (esDia && dia.isNotEmpty) ...[
+          const _Titulo('Sus marcas'),
+          _Caja(
+            children: [
+              _FilaDato('Entrada', aTexto(dia['entrada_txt']).isEmpty ? '—' : aTexto(dia['entrada_txt']), dia['pts_e'] == null ? '' : '${aInt(dia['pts_e'])} de 3'),
+              if (aTexto(dia['pausa']).isNotEmpty) _FilaDato('Pausa', aTexto(dia['pausa']), ''),
+              _FilaDato('Salida', aTexto(dia['salida_dia_txt']).isEmpty ? '—' : aTexto(dia['salida_dia_txt']), dia['pts_s'] == null ? '' : '${aInt(dia['pts_s'])} de 3'),
+              if (aNum(dia['extras']) >= 0.25) _FilaDato('Extra', '${formatoMonto(aNum(dia['extras'])).replaceFirst(RegExp(r',?0+$'), '')} h', ''),
+            ],
+          ),
+        ],
+        if (!esDia) ...[
+          const SizedBox(height: 12),
+          GridView.count(
+            crossAxisCount: 3,
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            mainAxisSpacing: 8,
+            crossAxisSpacing: 8,
+            childAspectRatio: 1.15,
+            children: [
+              _Kpi(valor: '${aInt(p['trabajados'])}', titulo: 'días trabajados', sub: 'de ${aInt(p['trabajados']) + aInt(p['faltas'])}'),
+              _Kpi(valor: '${aInt(p['faltas'])}', titulo: 'faltas injustificadas', alerta: aInt(p['faltas']) > 0),
+              _Kpi(valor: '${aInt(p['tardes'])}', titulo: 'tardanzas', sub: 'desde las 7:30'),
+              _Kpi(valor: aTexto(p['entrada_media_txt']).isEmpty ? '—' : aTexto(p['entrada_media_txt']), titulo: 'entrada promedio'),
+              _Kpi(valor: '${aInt(p['tempranas'])}', titulo: 'salidas antes de las 5:00'),
+              _Kpi(valor: '${formatoMonto(aNum(p['extras'])).replaceFirst(RegExp(r',?0+$'), '')} h', titulo: 'extra después de las 5:30'),
+            ],
+          ),
+        ],
+        if (_periodo == 'mes' && dias.isNotEmpty) ...[
+          const _Titulo('El mes'),
+          _Calendario(dias: dias, alTocar: (x) => setState(() => _diaTocado = x)),
+          if (_diaTocado != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 8, left: 4),
+              child: Text(_lineaDia(_diaTocado!), style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: tinta)),
+            ),
+        ],
+        if (!esDia) ...[
+          const _Titulo('Entradas y salidas'),
+          _Caja(
+            children: [
+              _Barras(titulo: 'Entradas', n: aMapa(p['entradas']), etiquetas: const ['antes de 7:30', '7:30 – 8:00', 'después de 8:00']),
+              const SizedBox(height: 12),
+              _Barras(titulo: 'Salidas', n: aMapa(p['salidas']), etiquetas: const ['después de 5:30', '5:00 – 5:30', 'antes de 5:00']),
+            ],
+          ),
+          const _Titulo('Día a día'),
+          _Caja(
+            children: [
+              for (final x in dias.where((x) => aTexto(x['tipo']) != 'futuro'))
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 5),
+                  child: Row(
+                    children: [
+                      SizedBox(width: 56, child: Text(aTexto(x['dia_txt']), style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: tinta2))),
+                      Expanded(child: Text(_lineaDia(x), maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, color: tinta2))),
+                      Text(
+                        aTexto(x['tipo']) == 'trabajo' || aTexto(x['tipo']) == 'falta' ? '${aInt(x['pts'])}/${aInt(x['max'])}' : '',
+                        style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: _colorDia(x), fontFeatures: const [FontFeature.tabularFigures()]),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ],
+    );
+  }
+
+  static String _lineaDia(Map<String, dynamic> x) {
+    final tipo = aTexto(x['tipo']);
+    if (tipo == 'falta') return 'Falta injustificada';
+    if (tipo == 'justificado') return aTexto(x['estado_txt']).isEmpty ? 'Justificado (no cuenta)' : '${aTexto(x['estado_txt'])} (no cuenta)';
+    if (tipo == 'pendiente') return 'Pendiente de revisar';
+    if (tipo == 'no_cuenta') return aTexto(x['motivo']).isEmpty ? 'No cuenta' : aTexto(x['motivo']);
+    if (tipo == 'futuro') return 'Todavía no llega';
+    final e = aTexto(x['entrada_txt']);
+    final s = aTexto(x['salida_dia_txt']);
+    return [
+      '${e.isEmpty ? '—' : e} → ${s.isEmpty ? (x['parcial'] == true ? 'aún no sale' : 'sin salida') : s}',
+      if (aTexto(x['pausa']).isNotEmpty) 'salió y volvió',
+      if (x['tarde'] == true) 'tarde',
+    ].join(' · ');
+  }
+
+  static Color _colorDia(Map<String, dynamic> x) {
+    final tipo = aTexto(x['tipo']);
+    if (tipo == 'falta') return _malo;
+    final max = aInt(x['max']);
+    final pts = aInt(x['pts']);
+    if (max <= 0) return gris;
+    if (pts >= max) return _bueno;
+    return pts / max >= 0.66 ? const Color(0xFFB7791F) : _malo;
+  }
+}
+
+class _Calendario extends StatelessWidget {
+  const _Calendario({required this.dias, required this.alTocar});
+
+  final List<Map<String, dynamic>> dias;
+  final ValueChanged<Map<String, dynamic>> alTocar;
+
+  @override
+  Widget build(BuildContext context) {
+    final primero = dias.isEmpty ? 1 : (aInt(dias.first['dow']) > 0 ? aInt(dias.first['dow']) : 1);
+    final celdas = <Widget>[
+      for (final d in const ['L', 'M', 'M', 'J', 'V', 'S', 'D'])
+        Center(child: Text(d, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: gris))),
+      for (var i = 1; i < primero; i++) const SizedBox.shrink(),
+      for (final x in dias) _celda(x),
+    ];
+    return Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), border: Border.all(color: borde)),
+      child: GridView.count(
+        crossAxisCount: 7,
+        shrinkWrap: true,
+        physics: const NeverScrollableScrollPhysics(),
+        mainAxisSpacing: 4,
+        crossAxisSpacing: 4,
+        childAspectRatio: 0.82,
+        children: celdas,
+      ),
+    );
+  }
+
+  Widget _celda(Map<String, dynamic> x) {
+    final tipo = aTexto(x['tipo']);
+    final max = aInt(x['max']);
+    final pts = aInt(x['pts']);
+    final (Color fondo, Color letra, String texto) = switch (tipo) {
+      'falta' => (const Color(0xFFFDEEED), _malo, 'Falta'),
+      'justificado' => (const Color(0xFFE9EFF9), const Color(0xFF1D4ED8), 'Just.'),
+      'pendiente' => (const Color(0xFFFFF4E2), const Color(0xFF93540A), '…'),
+      'trabajo' when max > 0 && pts >= max => (const Color(0xFFE7F6ED), _bueno, '$pts/$max'),
+      'trabajo' when max > 0 && pts / max >= 0.66 => (const Color(0xFFFFF7E0), const Color(0xFFB7791F), '$pts/$max'),
+      'trabajo' => (const Color(0xFFFDEEED), _malo, '$pts/$max'),
+      _ => (const Color(0xFFF4F6FA), gris2, ''),
+    };
+    final futuro = tipo == 'futuro';
+    return GestureDetector(
+      onTap: futuro ? null : () => alTocar(x),
+      child: Container(
+        decoration: BoxDecoration(
+          color: fondo,
+          borderRadius: BorderRadius.circular(8),
+          border: x['hoy'] == true ? Border.all(color: azulGhm, width: 1.6) : null,
+        ),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Text('${aInt(x['num'])}', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: futuro ? gris2 : tinta)),
+            if (texto.isNotEmpty) Text(texto, style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: letra)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _Barras extends StatelessWidget {
+  const _Barras({required this.titulo, required this.n, required this.etiquetas});
+
+  final String titulo;
+
+  /// `{"3": n, "2": n, "1": n}` (claves de texto, como las manda PHP).
+  final Map<String, dynamic> n;
+  final List<String> etiquetas;
+
+  @override
+  Widget build(BuildContext context) {
+    final v = [aInt(n['3']), aInt(n['2']), aInt(n['1'])];
+    final colores = [_bueno, _regular, _malo];
+    final total = v.fold<int>(0, (a, b) => a + b);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(titulo, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: tinta)),
+        const SizedBox(height: 6),
+        if (total == 0)
+          const Text('Sin días que contar.', style: TextStyle(fontSize: 12.5, color: gris))
+        else ...[
+          ClipRRect(
+            borderRadius: BorderRadius.circular(6),
+            child: SizedBox(
+              height: 12,
+              child: Row(
+                children: [
+                  for (var i = 0; i < 3; i++)
+                    if (v[i] > 0) ...[
+                      if (v.take(i).any((x) => x > 0)) const SizedBox(width: 2),
+                      Expanded(flex: v[i], child: Container(color: colores[i])),
+                    ],
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 12,
+            runSpacing: 4,
+            children: [for (var i = 0; i < 3; i++) _Leyenda(color: colores[i], texto: '${v[i]} ${etiquetas[i]}')],
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _Kpi extends StatelessWidget {
+  const _Kpi({required this.valor, required this.titulo, this.sub = '', this.alerta = false});
+
+  final String valor;
+  final String titulo;
+  final String sub;
+  final bool alerta;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14), border: Border.all(color: borde)),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(valor, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: alerta ? _malo : tinta, fontFeatures: const [FontFeature.tabularFigures()])),
+          ),
+          Text(titulo, textAlign: TextAlign.center, maxLines: 2, style: const TextStyle(fontSize: 11, color: gris, height: 1.2)),
+          if (sub.isNotEmpty) Text(sub, style: const TextStyle(fontSize: 10.5, color: gris2)),
+        ],
+      ),
+    );
+  }
+}
+
+class _Titulo extends StatelessWidget {
+  const _Titulo(this.texto);
+
+  final String texto;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 18, 4, 8),
+      child: Text(texto, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: tinta)),
+    );
+  }
+}
+
+class _Caja extends StatelessWidget {
+  const _Caja({required this.children});
+
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), border: Border.all(color: borde)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children),
+    );
+  }
+}
+
+class _FilaDato extends StatelessWidget {
+  const _FilaDato(this.titulo, this.valor, this.nota);
+
+  final String titulo;
+  final String valor;
+  final String nota;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 5),
+      child: Row(
+        children: [
+          SizedBox(width: 80, child: Text(titulo, style: const TextStyle(fontSize: 13.5, color: gris))),
+          Expanded(child: Text(valor, style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: tinta))),
+          if (nota.isNotEmpty) Text(nota, style: const TextStyle(fontSize: 12.5, color: gris)),
+        ],
+      ),
+    );
+  }
+}

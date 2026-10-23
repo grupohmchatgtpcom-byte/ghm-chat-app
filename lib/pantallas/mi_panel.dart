@@ -14,6 +14,7 @@ import '../ui/ficha_comun.dart';
 import '../ui/tema.dart';
 import 'comentarios.dart';
 import 'ficha_pedido.dart';
+import 'asistencias.dart';
 import 'metas.dart';
 import 'mi_aviso.dart';
 import 'proceso.dart';
@@ -202,7 +203,7 @@ class _Botones extends StatelessWidget {
         numero: a == null ? null : aInt(a['por_revisar']),
         pastilla: a == null ? null : txt(a, 'llegadas_txt'),
         debajo: a == null ? 'Abrir para ver el día' : txt(a, 'linea'),
-        alTocar: () => avisoCorto(context, 'Asistencias de RRHH se usa por ahora desde el chat web.'),
+        alTocar: () => abrirAsistencias(context, api),
       ));
     }
     if (p.ve('pedidos')) {
