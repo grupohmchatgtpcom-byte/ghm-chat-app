@@ -1,0 +1,872 @@
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import '../api/api.dart';
+import '../config.dart';
+import '../estado/app_estado.dart';
+import '../estado/comentarios_estado.dart';
+import '../modelos/fichas.dart';
+import '../modelos/mensaje.dart';
+import '../modelos/mi_panel.dart';
+import '../modelos/util.dart';
+import '../ui/abrir_archivo.dart';
+import '../ui/ficha_comun.dart';
+import '../ui/tema.dart';
+import 'comentarios.dart';
+import 'ficha_pedido.dart';
+import 'metas.dart';
+import 'mi_aviso.dart';
+import 'proceso.dart';
+
+/// Pide Mi panel (`mi-panel/datos`, los mismos datos de la página de la web), con los filtros de los pedidos.
+Future<MiPanel> pedirMiPanel(Api api, [Map<String, String> filtros = const {}]) async {
+  final r = exigirExito(await api.get('/mi-panel/datos', query: filtros.isEmpty ? null : filtros));
+  return MiPanel.fromJson(r);
+}
+
+/// La pestaña «Dashboard» (Mi panel), como la de la PWA: «Hola, X», el aviso del trabajador si hoy le toca, y un
+/// botón por cada cosa que su ROL deja ver (`MiDashboard::secciones`), con su número. Cada uno abre su lista.
+class MiPanelPantalla extends StatefulWidget {
+  const MiPanelPantalla({super.key, this.vez = 0});
+
+  /// Sube cada vez que se vuelve a la pestaña: entonces se pone al día.
+  final int vez;
+
+  @override
+  State<MiPanelPantalla> createState() => _MiPanelPantallaState();
+}
+
+class _MiPanelPantallaState extends State<MiPanelPantalla> {
+  MiPanel? _panel;
+  String? _error;
+  bool _cargando = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _cargar();
+  }
+
+  @override
+  void didUpdateWidget(covariant MiPanelPantalla old) {
+    super.didUpdateWidget(old);
+    if (old.vez != widget.vez) _cargar();
+  }
+
+  Future<void> _cargar() async {
+    if (_cargando) return;
+    setState(() {
+      _cargando = true;
+      _error = null;
+    });
+    try {
+      final p = await pedirMiPanel(context.read<AppEstado>().api);
+      if (mounted) setState(() => _panel = p);
+    } on ApiError catch (e) {
+      if (mounted) setState(() => _error = e.sinRed ? '${e.avisoCorto}. Desliza hacia abajo para reintentar.' : e.mensaje);
+    }
+    if (mounted) setState(() => _cargando = false);
+  }
+
+  /// Abre una pantalla del panel y, al volver, lo pone al día (lo hecho allí cambia los números).
+  Future<void> _abrir(Widget pantalla) async {
+    await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => pantalla));
+    if (mounted) _cargar();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final app = context.watch<AppEstado>();
+    final p = _panel;
+    final nombre = (app.arranque?.nombre ?? '').split(' ').first;
+    return Scaffold(
+      backgroundColor: superficie,
+      appBar: AppBar(title: const Text('Mi panel'), backgroundColor: superficie),
+      body: RefreshIndicator(
+        onRefresh: _cargar,
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(14, 6, 14, 30),
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(2, 2, 2, 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('Hola,', style: TextStyle(fontSize: 13, color: gris)),
+                  Text(nombre.isEmpty ? '—' : nombre, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: tinta)),
+                ],
+              ),
+            ),
+            if (p == null)
+              (_error == null ? const CargandoFicha() : CargandoFicha(error: _error, alReintentar: _cargar))
+            else ...[
+              if (p.miAviso != null) _TarjetaAviso(aviso: p.miAviso!, alTocar: () => _abrir(const MiAvisoPantalla())),
+              _Botones(panel: p, abrir: _abrir),
+              if (!p.puedeMetas && !p.secciones.values.any((v) => v) && p.miAviso == null)
+                const Padding(
+                  padding: EdgeInsets.all(24),
+                  child: Text('Tu rol todavía no tiene nada que mostrar aquí.', textAlign: TextAlign.center, style: TextStyle(color: gris, fontSize: 14)),
+                ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// El aviso de hoy del trabajador, en corto: lo que dice `MiAviso` y un toque para abrirlo.
+class _TarjetaAviso extends StatelessWidget {
+  const _TarjetaAviso({required this.aviso, required this.alTocar});
+
+  final Map<String, dynamic> aviso;
+  final VoidCallback alTocar;
+
+  @override
+  Widget build(BuildContext context) {
+    final controles = (aviso['controles'] is List ? aviso['controles'] as List : const []).map(aTexto).toList();
+    final sello = aMapa(aviso['sello']);
+    final invitar = controles.contains('voy_tarde') || controles.contains('no_voy');
+    final compacta = aBool(aviso['compacta']);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Material(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(18),
+          onTap: alTocar,
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(16, 14, 12, 14),
+            decoration: BoxDecoration(borderRadius: BorderRadius.circular(18), border: Border.all(color: const Color(0xFFE7E9EC))),
+            child: Row(
+              children: [
+                Container(
+                  width: 42,
+                  height: 42,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(color: const Color(0xFFCCFBF1), borderRadius: BorderRadius.circular(13)),
+                  child: const Text('🕒', style: TextStyle(fontSize: 21)),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(compacta ? '¿Llegas tarde o no puedes venir hoy?' : txt(aviso, 'titulo'),
+                          style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: tinta, height: 1.3)),
+                      if (!compacta && txt(aviso, 'texto').isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 3),
+                          child: Text(txt(aviso, 'texto'), maxLines: 3, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, color: Color(0xFF475569))),
+                        ),
+                      if (txt(sello, 'texto').isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 6),
+                          child: Pastilla(txt(sello, 'texto'), fondo: const Color(0xFFF1F5F9), letra: const Color(0xFF334155)),
+                        ),
+                      Padding(
+                        padding: const EdgeInsets.only(top: 6),
+                        child: Text(invitar ? 'Avisar a RRHH ›' : 'Ver mi aviso ›', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: Color(0xFF0F766E))),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Los botones del inicio, de dos en dos: Metas y logros a lo ancho, con su color.
+class _Botones extends StatelessWidget {
+  const _Botones({required this.panel, required this.abrir});
+
+  final MiPanel panel;
+  final Future<void> Function(Widget) abrir;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = panel;
+    final api = context.read<AppEstado>().api;
+    final cuadros = <Widget>[];
+    if (p.ve('asistencias')) {
+      final a = p.asistencias;
+      cuadros.add(_Cuadro(
+        icono: '🕒',
+        fondo: const Color(0xFFCCFBF1),
+        titulo: 'Asistencias',
+        numero: a == null ? null : aInt(a['por_revisar']),
+        pastilla: a == null ? null : txt(a, 'llegadas_txt'),
+        debajo: a == null ? 'Abrir para ver el día' : txt(a, 'linea'),
+        alTocar: () => avisoCorto(context, 'Asistencias de RRHH se usa por ahora desde el chat web.'),
+      ));
+    }
+    if (p.ve('pedidos')) {
+      cuadros.add(_Cuadro(
+        icono: '📦',
+        fondo: const Color(0xFFDBEAFE),
+        titulo: p.conFiltros ? 'Pedidos' : 'Mis pedidos',
+        numero: p.pedidos.length,
+        pastilla: p.porAutorizar > 0 ? '${p.porAutorizar} por autorizar' : (p.porHacer > 0 ? '${p.porHacer} por hacer' : null),
+        alTocar: () => abrir(PedidosDelPanelPantalla(api: api, inicial: p)),
+      ));
+    }
+    if (p.ve('solicitudes')) {
+      cuadros.add(_Cuadro(
+        icono: '💰',
+        fondo: const Color(0xFFDCFCE7),
+        titulo: 'Solicitudes de pago',
+        numero: p.solicitudes.length,
+        alTocar: () => abrir(DocumentosDelPanelPantalla(
+          titulo: 'Solicitudes de pago',
+          documentos: p.solicitudes,
+          vacio: 'No has pedido ningún pago todavía.',
+          enlace: p.puedeSolicitar ? ('💰 Ir a Solicitudes de pago', '/gastos/solicitudes-pago') : null,
+        )),
+      ));
+    }
+    if (p.ve('presupuestos')) {
+      cuadros.add(_Cuadro(
+        icono: '📋',
+        fondo: const Color(0xFFFEF3C7),
+        titulo: 'Presupuestos',
+        numero: p.presupuestos.length,
+        alTocar: () => abrir(DocumentosDelPanelPantalla(
+          titulo: 'Presupuestos',
+          documentos: p.presupuestos,
+          vacio: 'No tienes presupuestos sin enviar.',
+          enlace: p.puedePresupuestar ? ('📋 Ir a Presupuestos de compra', '/gastos/presupuestos') : null,
+        )),
+      ));
+    }
+    if (p.ve('descuentos')) {
+      cuadros.add(_Cuadro(
+        icono: '🏷️',
+        fondo: const Color(0xFFFCE7F3),
+        titulo: 'Solicitudes de descuento',
+        numero: p.descuentos.length,
+        alTocar: () => abrir(DescuentosPantalla(descuentos: p.descuentos)),
+      ));
+    }
+    if (p.ve('proceso')) {
+      cuadros.add(_Cuadro(
+        icono: '🧭',
+        fondo: const Color(0xFFE0E7FF),
+        titulo: 'Proceso de facturación',
+        numero: p.procesoPorHacer,
+        alTocar: () => abrir(ProcesoPantalla(api: api)),
+      ));
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (p.puedeMetas)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: _Metas(alTocar: () => abrir(MetasPantalla(api: api))),
+          ),
+        LayoutBuilder(
+          builder: (context, caja) {
+            final ancho = (caja.maxWidth - 10) / 2;
+            return Wrap(
+              spacing: 10,
+              runSpacing: 10,
+              children: [for (final c in cuadros) SizedBox(width: ancho, child: c)],
+            );
+          },
+        ),
+      ],
+    );
+  }
+}
+
+class _Metas extends StatelessWidget {
+  const _Metas({required this.alTocar});
+
+  final VoidCallback alTocar;
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(18),
+        gradient: const LinearGradient(colors: [Color(0xFF4F46E5), Color(0xFF6D28D9), Color(0xFF9333EA)], stops: [0, 0.55, 1], begin: Alignment.topLeft, end: Alignment.bottomRight),
+        boxShadow: const [BoxShadow(color: Color(0x474F46E5), blurRadius: 22, offset: Offset(0, 10))],
+      ),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(18),
+          onTap: alTocar,
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Row(
+              children: [
+                Container(
+                  width: 50,
+                  height: 50,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(color: const Color(0x33FFFFFF), borderRadius: BorderRadius.circular(13)),
+                  child: const Text('🏆', style: TextStyle(fontSize: 26)),
+                ),
+                const SizedBox(width: 12),
+                const Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Metas y logros', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: Colors.white)),
+                      Text('Tus metas, el ranking y tus clientes nuevos', style: TextStyle(fontSize: 12.5, color: Color(0xD9FFFFFF))),
+                    ],
+                  ),
+                ),
+                const Text('›', style: TextStyle(fontSize: 26, color: Color(0xCCFFFFFF))),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Un cuadro del inicio: icono con su color, el número a la derecha, el título y la pastilla morada.
+class _Cuadro extends StatelessWidget {
+  const _Cuadro({required this.icono, required this.fondo, required this.titulo, required this.alTocar, this.numero, this.pastilla, this.debajo});
+
+  final String icono;
+  final Color fondo;
+  final String titulo;
+  final int? numero;
+  final String? pastilla;
+  final String? debajo;
+  final VoidCallback alTocar;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(18),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(18),
+        onTap: alTocar,
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 118),
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: const Color(0xFFE7E9EC)),
+            boxShadow: const [BoxShadow(color: Color(0x0D11111A), blurRadius: 2, offset: Offset(0, 1))],
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    width: 42,
+                    height: 42,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(color: fondo, borderRadius: BorderRadius.circular(13)),
+                    child: Text(icono, style: const TextStyle(fontSize: 21)),
+                  ),
+                  const Spacer(),
+                  if (numero != null) Text('$numero', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: tinta)),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Text(titulo, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: tinta, height: 1.2)),
+              if (pastilla != null && pastilla!.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Pastilla(pastilla!, fondo: const Color(0xFFEDE9FE), letra: const Color(0xFF6D28D9)),
+                ),
+              if (debajo != null && debajo!.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Text(debajo!, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11.5, color: gris)),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// El sello de un pedido en las listas del panel (`db-sello`): rojo denegado, ámbar mora, verde entregado, gris sin
+/// etapa, azul en camino.
+Tono tonoDelPedido(PedidoDelPanel p) {
+  if (p.denegado) return tonoRojo;
+  if (p.estado == 'pending_auth_mora') return tonoAmbar;
+  if (p.paso >= 7) return tonoVerde;
+  if (p.paso == 0) return tonoGris;
+  return tonoAzul;
+}
+
+/// Los pedidos de Mi panel: los míos o, con equipo o pasos, sus filtros —Míos / Mi equipo / Por hacer, período,
+/// vendedor y las chips de estado o de paso—, como la web. Cada fila abre la ficha del pedido.
+class PedidosDelPanelPantalla extends StatefulWidget {
+  const PedidosDelPanelPantalla({super.key, required this.api, required this.inicial});
+
+  final Api api;
+  final MiPanel inicial;
+
+  @override
+  State<PedidosDelPanelPantalla> createState() => _PedidosDelPanelPantallaState();
+}
+
+class _PedidosDelPanelPantallaState extends State<PedidosDelPanelPantalla> {
+  late MiPanel _p = widget.inicial;
+  late final ComentariosEstado _comentarios = ComentariosEstado(widget.api);
+  bool _cargando = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _verComentarios();
+  }
+
+  @override
+  void dispose() {
+    _comentarios.dispose();
+    super.dispose();
+  }
+
+  void _verComentarios() => _comentarios.ver([for (final x in _p.pedidos) (tipo: 'pedido', id: x.id)]);
+
+  /// Cambia un filtro: lo demás que ya estaba elegido se conserva, como los enlaces de la web.
+  Future<void> _filtrar(Map<String, String?> cambia) async {
+    final f = <String, String?>{
+      'alcance': _p.alcance,
+      'estado': _p.estado,
+      'periodo': _p.periodo,
+      'vendedor': _p.vendedor > 0 ? '${_p.vendedor}' : null,
+      'paso': _p.paso != 'todos' ? _p.paso : null,
+      ...cambia,
+    };
+    setState(() => _cargando = true);
+    try {
+      final p = await pedirMiPanel(widget.api, {
+        for (final e in f.entries)
+          if (e.value != null && e.value!.isNotEmpty) e.key: e.value!,
+      });
+      if (!mounted) return;
+      setState(() => _p = p);
+      _verComentarios();
+    } on ApiError catch (e) {
+      if (mounted) avisoCorto(context, e.sinRed ? '${e.avisoCorto}.' : e.mensaje, mal: true);
+    }
+    if (mounted) setState(() => _cargando = false);
+  }
+
+  Future<void> _abrir(PedidoDelPanel x) async {
+    await abrirFichaPedido(context, widget.api, pedidoId: x.id, conv: _p.convPropia);
+    if (mounted) _filtrar(const {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = _p;
+    return Scaffold(
+      backgroundColor: superficie,
+      appBar: AppBar(
+        title: Text(p.conFiltros ? 'Pedidos' : 'Mis pedidos'),
+        backgroundColor: superficie,
+        bottom: _cargando ? const PreferredSize(preferredSize: Size.fromHeight(2), child: LinearProgressIndicator(minHeight: 2)) : null,
+      ),
+      body: RefreshIndicator(
+        onRefresh: () => _filtrar(const {}),
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(14, 8, 14, 30),
+          children: [
+            if (p.conFiltros) _filtros(p),
+            if (p.pedidos.isEmpty)
+              Padding(
+                padding: const EdgeInsets.all(28),
+                child: Text(
+                  p.alcance == 'por_hacer'
+                      ? 'No hay pedidos esperando por ti.'
+                      : (p.conFiltros ? 'No hay pedidos con estos filtros.' : 'Todavía no has hecho ningún pedido.'),
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: gris, fontSize: 14),
+                ),
+              )
+            else
+              for (final x in p.pedidos) _FilaPedido(p: x, panel: p, comentarios: _comentarios, alTocar: () => _abrir(x), api: widget.api),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _filtros(MiPanel p) {
+    final admin = aBool(p.filtros['admin']);
+    final segmentos = <(String, String)>[
+      ('mios', 'Míos'),
+      if (aBool(p.filtros['equipo'])) ('equipo', admin ? 'Todos' : 'Mi equipo'),
+      if (aBool(p.filtros['bandeja'])) ('por_hacer', 'Por hacer${p.porHacer > 0 ? ' · ${p.porHacer}' : ''}'),
+    ];
+    final chips = <Widget>[];
+    if (p.alcance == 'por_hacer') {
+      final pasos = p.pasosDeMiRol;
+      if (pasos.length > 1) {
+        chips.add(_Chip(texto: 'Todos', n: p.porHacer, activo: p.paso == 'todos', morado: false, alTocar: () => _filtrar({'paso': null})));
+      }
+      for (final paso in pasos) {
+        chips.add(_Chip(
+          texto: p.porHacerPasos[paso] ?? paso,
+          n: p.porPaso[paso] ?? 0,
+          activo: paso == p.paso || pasos.length == 1,
+          morado: true,
+          alTocar: () => _filtrar({'paso': paso}),
+        ));
+      }
+    } else if (aBool(p.filtros['equipo'])) {
+      for (final e in p.estados.entries) {
+        chips.add(_Chip(
+          texto: e.value,
+          n: p.conteos[e.key] ?? 0,
+          activo: e.key == p.estado,
+          morado: e.key == 'por_autorizar',
+          alTocar: () => _filtrar({'estado': e.key}),
+        ));
+      }
+    }
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            padding: const EdgeInsets.all(3),
+            decoration: BoxDecoration(color: borde, borderRadius: BorderRadius.circular(12)),
+            child: Row(
+              children: [
+                for (final s in segmentos)
+                  Expanded(
+                    child: GestureDetector(
+                      onTap: () => _filtrar({'alcance': s.$1, if (s.$1 != 'equipo') 'vendedor': null, if (s.$1 != 'por_hacer') 'paso': null}),
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 160),
+                        padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
+                        decoration: BoxDecoration(
+                          color: p.alcance == s.$1 ? Colors.white : Colors.transparent,
+                          borderRadius: BorderRadius.circular(9),
+                          boxShadow: p.alcance == s.$1 ? const [BoxShadow(color: Color(0x1F0F172A), blurRadius: 2, offset: Offset(0, 1))] : null,
+                        ),
+                        child: Text(
+                          s.$2,
+                          textAlign: TextAlign.center,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: p.alcance == s.$1 ? tinta : const Color(0xFF475569)),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          if (p.alcance != 'por_hacer')
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Row(
+                children: [
+                  if (p.alcance == 'equipo')
+                    Expanded(
+                      child: _Selector<int>(
+                        valor: p.vendedor,
+                        opciones: [(0, 'Todos los vendedores'), for (final e in p.vendedores.entries) (e.key, e.value)],
+                        alCambiar: (v) => _filtrar({'vendedor': v == 0 ? null : '$v'}),
+                      ),
+                    ),
+                  if (p.alcance == 'equipo') const SizedBox(width: 8),
+                  Expanded(
+                    child: _Selector<String>(
+                      valor: p.periodo,
+                      opciones: [for (final e in p.periodos.entries) (e.key, e.value)],
+                      alCambiar: (v) => _filtrar({'periodo': v}),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          if (chips.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Wrap(spacing: 6, runSpacing: 6, children: chips),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Selector<T> extends StatelessWidget {
+  const _Selector({required this.valor, required this.opciones, required this.alCambiar});
+
+  final T valor;
+  final List<(T, String)> opciones;
+  final ValueChanged<T> alCambiar;
+
+  @override
+  Widget build(BuildContext context) {
+    final hay = opciones.any((o) => o.$1 == valor);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10),
+      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(10), border: Border.all(color: borde)),
+      child: DropdownButtonHideUnderline(
+        child: DropdownButton<T>(
+          value: hay ? valor : null,
+          isExpanded: true,
+          style: const TextStyle(fontSize: 13.5, color: tinta),
+          items: [for (final o in opciones) DropdownMenuItem<T>(value: o.$1, child: Text(o.$2, overflow: TextOverflow.ellipsis))],
+          onChanged: (v) {
+            if (v != null) alCambiar(v);
+          },
+        ),
+      ),
+    );
+  }
+}
+
+class _Chip extends StatelessWidget {
+  const _Chip({required this.texto, required this.n, required this.activo, required this.morado, required this.alTocar});
+
+  final String texto;
+  final int n;
+  final bool activo;
+  final bool morado;
+  final VoidCallback alTocar;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = morado ? const Color(0xFF6D28D9) : azulPrimario;
+    return Material(
+      color: activo ? color : Colors.white,
+      shape: StadiumBorder(side: BorderSide(color: activo ? color : borde)),
+      child: InkWell(
+        customBorder: const StadiumBorder(),
+        onTap: alTocar,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+          child: Text.rich(TextSpan(
+            style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: activo ? Colors.white : const Color(0xFF334155)),
+            children: [TextSpan(text: texto), TextSpan(text: '  $n', style: const TextStyle(fontWeight: FontWeight.w900))],
+          )),
+        ),
+      ),
+    );
+  }
+}
+
+class _FilaPedido extends StatelessWidget {
+  const _FilaPedido({required this.p, required this.panel, required this.comentarios, required this.alTocar, required this.api});
+
+  final PedidoDelPanel p;
+  final MiPanel panel;
+  final ComentariosEstado comentarios;
+  final VoidCallback alTocar;
+  final Api api;
+
+  @override
+  Widget build(BuildContext context) {
+    final tono = tonoDelPedido(p);
+    final conVendedor = (panel.alcance == 'equipo' || panel.alcance == 'por_hacer') && p.vendedor.isNotEmpty;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Material(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onTap: alTocar,
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
+            decoration: BoxDecoration(borderRadius: BorderRadius.circular(12), border: Border.all(color: const Color(0xFFE7E9EC))),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.baseline,
+                  textBaseline: TextBaseline.alphabetic,
+                  children: [
+                    Expanded(child: Text(p.folio, style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: tinta))),
+                    Text(usd(p.total), style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: tinta, fontFeatures: [FontFeature.tabularFigures()])),
+                  ],
+                ),
+                Padding(padding: const EdgeInsets.only(top: 3), child: Text(p.cliente, style: const TextStyle(fontSize: 12.5, color: gris))),
+                if (conVendedor) Padding(padding: const EdgeInsets.only(top: 2), child: Text('👤 ${p.vendedor}', style: const TextStyle(fontSize: 12, color: gris))),
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Row(
+                    children: [
+                      Flexible(child: Sello(p.estadoLabel, tono)),
+                      const Spacer(),
+                      Text(panel.conFiltros ? p.hace : '', style: const TextStyle(fontSize: 11.5, color: gris)),
+                    ],
+                  ),
+                ),
+                if (p.paso > 0 || p.denegado)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 12),
+                    child: LineaDePasos(paso: p.paso, denegado: p.denegado, etiquetas: [for (var n = 1; n <= 7; n++) panel.pasos[n] ?? pasosPedido[n - 1]]),
+                  ),
+                Row(
+                  children: [
+                    ListenableBuilder(
+                      listenable: comentarios,
+                      builder: (context, _) {
+                        final info = comentarios.de('pedido', p.id);
+                        if (info == null) return const SizedBox.shrink();
+                        return TextButton(
+                          onPressed: () async {
+                            await abrirComentarios(context, api, tipo: 'pedido', id: p.id, titulo: 'Pedido ${p.folio}');
+                            await comentarios.repasar();
+                          },
+                          child: Text(info.sinLeer > 0 ? '💬 ${info.sinLeer} nuevo${info.sinLeer == 1 ? '' : 's'}' : '💬 Comentarios',
+                              style: TextStyle(color: info.sinLeer > 0 ? const Color(0xFFEA580C) : azulPrimario, fontWeight: FontWeight.w700)),
+                        );
+                      },
+                    ),
+                    const Spacer(),
+                    const Text('Ver completo ›', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: azulPrimario)),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Las solicitudes de pago o los presupuestos: son la misma tabla y se pintan igual (`_db_presupuesto`).
+class DocumentosDelPanelPantalla extends StatelessWidget {
+  const DocumentosDelPanelPantalla({super.key, required this.titulo, required this.documentos, required this.vacio, this.enlace});
+
+  final String titulo;
+  final List<DocumentoDelPanel> documentos;
+  final String vacio;
+
+  /// El texto y la ruta del sistema (se abre en el navegador).
+  final (String, String)? enlace;
+
+  static Tono tonoDe(String estado) => switch (estado) {
+        'aprobado' || 'ejecutado' => tonoVerde,
+        'rechazado' => tonoRojo,
+        'en_observacion' || 'en_espera' => tonoAmbar,
+        'solicitado' => tonoAzul,
+        _ => tonoGris,
+      };
+
+  @override
+  Widget build(BuildContext context) {
+    final e = enlace;
+    return Scaffold(
+      backgroundColor: superficie,
+      appBar: AppBar(title: Text(titulo), backgroundColor: superficie),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(14, 8, 14, 30),
+        children: [
+          if (e != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: OutlinedButton(onPressed: () => abrirEnlace(context, '$servidor${e.$2}'), child: Text(e.$1)),
+            ),
+          if (documentos.isEmpty)
+            Padding(padding: const EdgeInsets.all(28), child: Text(vacio, textAlign: TextAlign.center, style: const TextStyle(color: gris, fontSize: 14)))
+          else
+            for (final d in documentos)
+              _Fila(
+                titulo: d.titulo,
+                monto: usd(d.total),
+                sub: d.proveedor,
+                sello: Sello(d.estadoLabel, tonoDe(d.estado)),
+                fecha: d.fecha,
+              ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Las autorizaciones de descuento que pedí y en qué quedaron.
+class DescuentosPantalla extends StatelessWidget {
+  const DescuentosPantalla({super.key, required this.descuentos});
+
+  final List<DescuentoDelPanel> descuentos;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: superficie,
+      appBar: AppBar(title: const Text('Solicitudes de descuento'), backgroundColor: superficie),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(14, 8, 14, 30),
+        children: [
+          if (descuentos.isEmpty)
+            const Padding(
+              padding: EdgeInsets.all(28),
+              child: Text('No has pedido ningún descuento especial.', textAlign: TextAlign.center, style: TextStyle(color: gris, fontSize: 14)),
+            )
+          else
+            for (final d in descuentos)
+              _Fila(
+                titulo: 'Autorizó ${d.aprobador}',
+                monto: '${formatoMonto(d.descuento2).replaceFirst(RegExp(r',?0+$'), '')}%',
+                sub: d.factura.isEmpty ? '' : 'Usada en la factura ${d.factura}',
+                sello: switch (d.estado) {
+                  'usada' => const Sello('Usada', tonoVerde),
+                  'caducada' => const Sello('Caducada sin usar', tonoGris),
+                  _ => const Sello('Vigente', tonoAmbar),
+                },
+                fecha: d.cuando,
+              ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Fila extends StatelessWidget {
+  const _Fila({required this.titulo, required this.monto, required this.sub, required this.sello, required this.fecha});
+
+  final String titulo;
+  final String monto;
+  final String sub;
+  final Widget sello;
+  final String fecha;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(12), border: Border.all(color: const Color(0xFFE7E9EC))),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(child: Text(titulo, style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: tinta))),
+              const SizedBox(width: 8),
+              Text(monto, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: tinta, fontFeatures: [FontFeature.tabularFigures()])),
+            ],
+          ),
+          if (sub.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 3), child: Text(sub, style: const TextStyle(fontSize: 12.5, color: gris))),
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Row(children: [Flexible(child: sello), const Spacer(), Text(fecha, style: const TextStyle(fontSize: 11.5, color: gris))]),
+          ),
+        ],
+      ),
+    );
+  }
+}

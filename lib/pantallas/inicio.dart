@@ -3,27 +3,32 @@ import 'package:provider/provider.dart';
 
 import '../api/actualizador.dart';
 import '../api/avisos_push.dart';
+import '../config.dart';
 import '../estado/app_estado.dart';
 import '../estado/chats_estado.dart';
 import '../modelos/conversacion.dart';
+import '../ui/abrir_archivo.dart';
 import '../ui/tema.dart';
 import 'chats.dart';
 import 'conversacion.dart';
+import 'mi_panel.dart';
 import 'nuevo_mensaje.dart';
 import 'perfil.dart';
 
-/// Una pestaña de la barra de abajo.
+/// Una pestaña de la barra de abajo. [enlace]: no es una pestaña, abre esa página del sistema en el navegador (como
+/// «Sistema» de la PWA, que abre el ERP en otra pestaña).
 class _Pestana {
-  const _Pestana(this.icono, this.iconoActivo, this.texto);
+  const _Pestana(this.icono, this.iconoActivo, this.texto, {this.enlace});
 
   final IconData icono;
   final IconData iconoActivo;
   final String texto;
+  final String? enlace;
 }
 
-/// La app ya dentro, con la barra de pestañas de la PWA abajo (22 oct 2026): Chats, Contactos y Perfil. La pestaña
-/// elegida lleva su icono sobre una pastilla azul clara y el texto en azul; Chats, la suma de lo no leído.
-/// «Atrás» desde otra pestaña vuelve a Chats antes de salir de la app.
+/// La app ya dentro, con la barra de pestañas de la PWA abajo (22 oct 2026): Chats, Contactos, Dashboard (Mi panel),
+/// Sistema y Perfil. La pestaña elegida lleva su icono sobre una pastilla azul clara y el texto en azul; Chats, la
+/// suma de lo no leído. «Atrás» desde otra pestaña vuelve a Chats antes de salir de la app.
 class InicioPantalla extends StatefulWidget {
   const InicioPantalla({super.key});
 
@@ -78,8 +83,28 @@ class _InicioPantallaState extends State<InicioPantalla> {
   static const _pestanas = [
     _Pestana(Icons.chat_bubble_outline_rounded, Icons.chat_bubble_rounded, 'Chats'),
     _Pestana(Icons.people_alt_outlined, Icons.people_alt_rounded, 'Contactos'),
+    _Pestana(Icons.settings_outlined, Icons.settings_rounded, 'Dashboard'),
+    _Pestana(Icons.grid_view_outlined, Icons.grid_view_rounded, 'Sistema', enlace: '$servidor/home'),
     _Pestana(Icons.account_circle_outlined, Icons.account_circle_rounded, 'Perfil'),
   ];
+
+  /// Mi panel se pide al abrir su pestaña por primera vez, no al arrancar, y se pone al día cada vez que se vuelve a
+  /// ella ([_vecesPanel]).
+  final _visitadas = <int>{0};
+  int _vecesPanel = 0;
+
+  void _elegir(int i) {
+    final enlace = _pestanas[i].enlace;
+    if (enlace != null) {
+      abrirEnlace(context, enlace);
+      return;
+    }
+    setState(() {
+      if (i == 2 && _actual != 2) _vecesPanel++;
+      _visitadas.add(i);
+      _actual = i;
+    });
+  }
 
   void _abrir(Conversacion c) {
     final chats = context.read<ChatsEstado>();
@@ -109,6 +134,9 @@ class _InicioPantallaState extends State<InicioPantalla> {
               alAbrir: _abrir,
               comoPestana: true,
             ),
+            if (_visitadas.contains(2)) MiPanelPantalla(vez: _vecesPanel) else const SizedBox.shrink(),
+            // «Sistema» abre el navegador: su sitio en la pila no se ve nunca.
+            const SizedBox.shrink(),
             const PerfilPantalla(),
           ],
         ),
@@ -116,7 +144,7 @@ class _InicioPantallaState extends State<InicioPantalla> {
           pestanas: _pestanas,
           actual: _actual,
           sinLeer: sinLeer,
-          alElegir: (i) => setState(() => _actual = i),
+          alElegir: _elegir,
         ),
       ),
     );

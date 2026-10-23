@@ -1,0 +1,202 @@
+import 'util.dart';
+
+/// Un pedido de la lista de Mi panel (`MiDashboard::pedidos`, con su estado de `Etapas::estadoDe`).
+class PedidoDelPanel {
+  PedidoDelPanel({
+    required this.id,
+    required this.folio,
+    required this.cliente,
+    required this.vendedor,
+    required this.total,
+    required this.hace,
+    required this.estado,
+    required this.estadoLabel,
+    required this.paso,
+    required this.denegado,
+  });
+
+  factory PedidoDelPanel.fromJson(Map<String, dynamic> j) => PedidoDelPanel(
+        id: aInt(j['id']),
+        folio: aTexto(j['folio']),
+        cliente: aTexto(j['cliente']),
+        vendedor: aTexto(j['vendedor']),
+        total: aNum(j['total']),
+        hace: aTexto(j['hace']),
+        estado: aTexto(j['estado']),
+        estadoLabel: aTexto(j['estado_label']),
+        paso: aInt(j['paso']),
+        denegado: aBool(j['denegado']),
+      );
+
+  final int id;
+  final String folio;
+  final String cliente;
+  final String vendedor;
+  final double total;
+  final String hace;
+  final String estado;
+  final String estadoLabel;
+
+  /// De 1 (Solicitado) a 7 (Entregado); 0 si está denegado.
+  final int paso;
+  final bool denegado;
+}
+
+/// Una solicitud de pago o un presupuesto (son la misma fila: los separa el estado).
+class DocumentoDelPanel {
+  DocumentoDelPanel({
+    required this.id,
+    required this.titulo,
+    required this.proveedor,
+    required this.total,
+    required this.estado,
+    required this.estadoLabel,
+    required this.fecha,
+  });
+
+  factory DocumentoDelPanel.fromJson(Map<String, dynamic> j) => DocumentoDelPanel(
+        id: aInt(j['id']),
+        titulo: aTexto(j['titulo']),
+        proveedor: aTexto(j['proveedor']),
+        total: aNum(j['total']),
+        estado: aTexto(j['estado']),
+        estadoLabel: aTexto(j['estado_label']),
+        fecha: aTexto(j['fecha']),
+      );
+
+  final int id;
+  final String titulo;
+  final String proveedor;
+  final double total;
+
+  /// `solicitado`, `aprobado`, `rechazado`… (el color del sello, `_db_presupuesto`).
+  final String estado;
+  final String estadoLabel;
+  final String fecha;
+}
+
+/// Una autorización de descuento pedida (`MiDashboard::descuentos`).
+class DescuentoDelPanel {
+  DescuentoDelPanel({required this.id, required this.aprobador, required this.descuento1, required this.descuento2, required this.cuando, required this.factura, required this.estado});
+
+  factory DescuentoDelPanel.fromJson(Map<String, dynamic> j) => DescuentoDelPanel(
+        id: aInt(j['id']),
+        aprobador: aTexto(j['aprobador']),
+        descuento1: aNum(j['descuento_1']),
+        descuento2: aNum(j['descuento_2']),
+        cuando: aTexto(j['cuando']),
+        factura: aTexto(j['factura']),
+        estado: aTexto(j['estado']),
+      );
+
+  final int id;
+  final String aprobador;
+  final double descuento1;
+  final double descuento2;
+  final String cuando;
+  final String factura;
+
+  /// `vigente`, `usada` o `caducada`.
+  final String estado;
+}
+
+/// Mi panel entero (`GET mi-panel/datos`, lo mismo que la vista de la web).
+class MiPanel {
+  MiPanel({
+    required this.secciones,
+    required this.pedidos,
+    required this.filtros,
+    required this.solicitudes,
+    required this.presupuestos,
+    required this.descuentos,
+    required this.asistencias,
+    required this.miAviso,
+    required this.convPropia,
+    required this.pasos,
+    required this.procesoPorHacer,
+    required this.porHacerPasos,
+    required this.estados,
+    required this.periodos,
+    required this.puedeSolicitar,
+    required this.puedePresupuestar,
+    required this.puedeMetas,
+  });
+
+  factory MiPanel.fromJson(Map<String, dynamic> j) {
+    final d = aMapa(j['datos']);
+    Map<String, String> etiquetas(dynamic v) {
+      final m = aMapa(v);
+      return {for (final e in m.entries) e.key: e.value is Map ? aTexto((e.value as Map)['label']) : aTexto(e.value)};
+    }
+
+    final pasos = aMapa(j['pasos']);
+    return MiPanel(
+      secciones: {for (final e in aMapa(d['secciones']).entries) e.key: aBool(e.value)},
+      pedidos: aListaDeMapas(d['pedidos']).map(PedidoDelPanel.fromJson).toList(),
+      filtros: aMapa(d['filtros']),
+      solicitudes: aListaDeMapas(d['solicitudes']).map(DocumentoDelPanel.fromJson).toList(),
+      presupuestos: aListaDeMapas(d['presupuestos']).map(DocumentoDelPanel.fromJson).toList(),
+      descuentos: aListaDeMapas(d['descuentos']).map(DescuentoDelPanel.fromJson).toList(),
+      asistencias: d['asistencias'] is Map<String, dynamic> ? d['asistencias'] as Map<String, dynamic> : null,
+      miAviso: d['mi_aviso'] is Map<String, dynamic> ? d['mi_aviso'] as Map<String, dynamic> : null,
+      convPropia: aInt(j['conv_propia']),
+      pasos: {for (final e in pasos.entries) aInt(e.key): aTexto(aMapa(e.value)['label'])},
+      procesoPorHacer: aInt(j['proceso_por_hacer']),
+      porHacerPasos: etiquetas(j['por_hacer_pasos']),
+      estados: etiquetas(j['estados_pedido']),
+      periodos: etiquetas(j['periodos_pedido']),
+      puedeSolicitar: aBool(j['puede_solicitar']),
+      puedePresupuestar: aBool(j['puede_presupuestar']),
+      puedeMetas: aBool(j['puede_metas']),
+    );
+  }
+
+  final Map<String, bool> secciones;
+  final List<PedidoDelPanel> pedidos;
+
+  /// alcance (mios / equipo / por_hacer), estado, periodo, vendedor, vendedores, pasos, paso, por_paso, por_hacer,
+  /// por_autorizar, conteos, equipo, bandeja.
+  final Map<String, dynamic> filtros;
+  final List<DocumentoDelPanel> solicitudes;
+  final List<DocumentoDelPanel> presupuestos;
+  final List<DescuentoDelPanel> descuentos;
+
+  /// La tarjeta de RRHH: por_revisar, llegadas_txt, linea…
+  final Map<String, dynamic>? asistencias;
+
+  /// La tarjeta del aviso del trabajador (la de `MiAviso::de`), o null si hoy no le toca.
+  final Map<String, dynamic>? miAviso;
+
+  /// Su chat «Tú»: para abrir un pedido desde el panel hace falta una conversación suya.
+  final int convPropia;
+
+  /// 1 → «Solicitado» … 7 → «Entregado».
+  final Map<int, String> pasos;
+  final int procesoPorHacer;
+  final Map<String, String> porHacerPasos;
+  final Map<String, String> estados;
+  final Map<String, String> periodos;
+
+  /// El enlace a Solicitudes de pago y a Presupuestos del sistema (el permiso de ver o crear).
+  final bool puedeSolicitar;
+  final bool puedePresupuestar;
+  final bool puedeMetas;
+
+  bool ve(String seccion) => secciones[seccion] ?? false;
+
+  // Los filtros de los pedidos, ya leídos.
+  bool get conFiltros => aBool(filtros['equipo']) || aBool(filtros['bandeja']);
+  String get alcance => aTexto(filtros['alcance']).isEmpty ? 'mios' : aTexto(filtros['alcance']);
+  String get estado => aTexto(filtros['estado']).isEmpty ? 'todos' : aTexto(filtros['estado']);
+  String get periodo => aTexto(filtros['periodo']).isEmpty ? 'todo' : aTexto(filtros['periodo']);
+  String get paso => aTexto(filtros['paso']).isEmpty ? 'todos' : aTexto(filtros['paso']);
+  int get vendedor => aInt(filtros['vendedor']);
+  int get porAutorizar => aInt(filtros['por_autorizar']);
+  int get porHacer => aInt(filtros['por_hacer']);
+  List<String> get pasosDeMiRol => (filtros['pasos'] is List ? filtros['pasos'] as List : const []).map(aTexto).toList();
+  Map<String, int> get porPaso => {for (final e in aMapa(filtros['por_paso']).entries) e.key: aInt(e.value)};
+  Map<String, int> get conteos => {for (final e in aMapa(filtros['conteos']).entries) e.key: aInt(e.value)};
+
+  /// Los vendedores de su equipo, para el filtro (id → nombre).
+  Map<int, String> get vendedores => {for (final e in aMapa(filtros['vendedores']).entries) aInt(e.key): aTexto(e.value)};
+}

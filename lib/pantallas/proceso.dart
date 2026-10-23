@@ -1,0 +1,578 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+
+import '../api/api.dart';
+import '../modelos/fichas.dart';
+import '../modelos/util.dart';
+import '../ui/abrir_archivo.dart';
+import '../ui/ficha_comun.dart';
+import '../ui/tema.dart';
+import 'comentarios.dart';
+import 'ficha_pedido.dart';
+import 'paso_pedido.dart';
+import 'visor_imagenes.dart';
+
+/// Lo que hace el botón principal de cada pedido, según su paso (`ACCION` de la web).
+const _textoAccion = {
+  'autorizar': 'Revisar y aprobar',
+  'autorizar_con_carta': 'Aprobar con carta (mora)',
+  'facturar': '🧾 Facturar',
+  'apartar': '📦 Preparar predespacho',
+  'verificar': '🔍 Verificar',
+  'ruta': '🚚 Asignar chofer',
+  'entregar': '📷 Marcar entregado',
+};
+
+/// Y quién lo hace, para quien solo mira.
+const _quien = {
+  'pending_auth': 'el gerente',
+  'pending_auth_mora': 'el gerente (cliente en mora)',
+  'ordered': 'facturación',
+  'processed': 'el almacén',
+  'apartado': 'logística',
+  'verificado': 'logística',
+  'ruta': 'el chofer',
+};
+
+/// «Proceso de facturación» de Mi panel (`chat/proceso.blade.php`): los cinco pasos del pedido —solicitados,
+/// facturación, predespacho, verificación y ruta— con lo que espera en cada uno, y cada pedido con el botón de su paso.
+/// Las fotos del predespacho y de la entrega van con la pantalla del paso.
+class ProcesoPantalla extends StatefulWidget {
+  const ProcesoPantalla({super.key, required this.api});
+
+  final Api api;
+
+  @override
+  State<ProcesoPantalla> createState() => _ProcesoPantallaState();
+}
+
+class _ProcesoPantallaState extends State<ProcesoPantalla> {
+  Map<String, dynamic>? _inicio;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _cargar();
+  }
+
+  Future<void> _cargar() async {
+    setState(() => _error = null);
+    try {
+      final r = exigirExito(await widget.api.get('/mi-panel/proceso/inicio'));
+      if (mounted) setState(() => _inicio = r);
+    } on ApiError catch (e) {
+      if (mounted) setState(() => _error = e.sinRed ? '${e.avisoCorto}. Inténtalo de nuevo.' : e.mensaje);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final i = _inicio;
+    return Scaffold(
+      backgroundColor: superficie,
+      appBar: AppBar(title: const Text('Proceso de facturación'), backgroundColor: superficie),
+      body: i == null
+          ? CargandoFicha(error: _error, alReintentar: _error == null ? null : _cargar)
+          : RefreshIndicator(
+              onRefresh: _cargar,
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(14, 8, 14, 30),
+                children: [
+                  const Padding(
+                    padding: EdgeInsets.only(bottom: 12),
+                    child: Text('El pedido paso a paso: elige un paso para ver lo que espera y hacer lo tuyo.', style: TextStyle(fontSize: 13, color: gris)),
+                  ),
+                  LayoutBuilder(builder: (context, caja) {
+                    final pasos = aListaDeMapas(i['pasos']);
+                    final conteos = aMapa(i['conteos']);
+                    final ancho = (caja.maxWidth - 10) / 2;
+                    return Wrap(
+                      spacing: 10,
+                      runSpacing: 10,
+                      children: [
+                        for (var n = 0; n < pasos.length; n++)
+                          SizedBox(
+                            width: n == pasos.length - 1 && pasos.length.isOdd ? caja.maxWidth : ancho,
+                            child: _BotonPaso(
+                              numero: n + 1,
+                              paso: pasos[n],
+                              conteo: aMapa(conteos[txt(pasos[n], 'clave')]),
+                              alTocar: () async {
+                                await Navigator.of(context).push(MaterialPageRoute<void>(
+                                  builder: (_) => ProcesoPasoPantalla(api: widget.api, paso: pasos[n], inicio: i),
+                                ));
+                                if (mounted) _cargar();
+                              },
+                            ),
+                          ),
+                      ],
+                    );
+                  }),
+                ],
+              ),
+            ),
+    );
+  }
+}
+
+class _BotonPaso extends StatelessWidget {
+  const _BotonPaso({required this.numero, required this.paso, required this.conteo, required this.alTocar});
+
+  final int numero;
+  final Map<String, dynamic> paso;
+  final Map<String, dynamic> conteo;
+  final VoidCallback alTocar;
+
+  @override
+  Widget build(BuildContext context) {
+    final vistas = aListaDeMapas(paso['vistas']);
+    final n = vistas.isEmpty ? 0 : aInt(conteo[txt(vistas.first, 'clave')]);
+    final devueltos = aInt(conteo['devueltos']);
+    final tono = aColor(paso['tono']) ?? azulPrimario;
+    return Material(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(18),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(18),
+        onTap: alTocar,
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 124),
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(borderRadius: BorderRadius.circular(18), border: Border.all(color: const Color(0xFFE7E9EC))),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      Container(
+                        width: 44,
+                        height: 44,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(color: aColor(paso['fondo']) ?? const Color(0xFFE0E7FF), borderRadius: BorderRadius.circular(13)),
+                        child: Text(txt(paso, 'ico'), style: const TextStyle(fontSize: 21)),
+                      ),
+                      Positioned(
+                        left: -5,
+                        top: -5,
+                        child: Container(
+                          width: 19,
+                          height: 19,
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(color: tono, shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 2)),
+                          child: Text('$numero', style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: Colors.white)),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const Spacer(),
+                  Text('$n', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: n > 0 ? tinta : gris2)),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Text(txt(paso, 'titulo'), style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: tono)),
+              Text(txt(paso, 'ayuda'), style: const TextStyle(fontSize: 12, color: gris, height: 1.3)),
+              if (devueltos > 0)
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Pastilla('↩ $devueltos devuelto${devueltos == 1 ? '' : 's'}', fondo: const Color(0xFFFEE2E2), letra: const Color(0xFFB91C1C)),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Un paso: sus vistas (por hacer, hechos…), la búsqueda, el filtro de fecha y los pedidos de 40 en 40.
+class ProcesoPasoPantalla extends StatefulWidget {
+  const ProcesoPasoPantalla({super.key, required this.api, required this.paso, required this.inicio});
+
+  final Api api;
+  final Map<String, dynamic> paso;
+  final Map<String, dynamic> inicio;
+
+  @override
+  State<ProcesoPasoPantalla> createState() => _ProcesoPasoPantallaState();
+}
+
+class _ProcesoPasoPantallaState extends State<ProcesoPasoPantalla> {
+  late String _vista = aListaDeMapas(widget.paso['vistas']).isEmpty ? '' : txt(aListaDeMapas(widget.paso['vistas']).first, 'clave');
+  String _periodo = 'todo';
+  DateTimeRange? _rango;
+  final _buscar = TextEditingController();
+  Timer? _esperaBuscar;
+  final _pedidos = <Map<String, dynamic>>[];
+  bool _hayMas = false;
+  bool _cargando = false;
+  String? _error;
+  Map<String, dynamic> _conteos = const {};
+  int _pedido = 0;
+
+  String get _clave => txt(widget.paso, 'clave');
+  int get _conv => aInt(widget.inicio['conv_propia']);
+
+  @override
+  void initState() {
+    super.initState();
+    _conteos = aMapa(widget.inicio['conteos']);
+    _cargar();
+  }
+
+  @override
+  void dispose() {
+    _esperaBuscar?.cancel();
+    _buscar.dispose();
+    super.dispose();
+  }
+
+  String _iso(DateTime d) => '${d.year}-${'${d.month}'.padLeft(2, '0')}-${'${d.day}'.padLeft(2, '0')}';
+
+  Future<void> _cargar({bool mas = false}) async {
+    final mia = ++_pedido;
+    setState(() {
+      _cargando = true;
+      _error = null;
+    });
+    try {
+      final r = exigirExito(await widget.api.get('/mi-panel/proceso/datos', query: {
+        'paso': _clave,
+        'vista': _vista,
+        'desde': '${mas ? _pedidos.length : 0}',
+        'periodo': _periodo,
+        if (_buscar.text.trim().isNotEmpty) 'buscar': _buscar.text.trim(),
+        if (_periodo == 'rango' && _rango != null) ...{'fecha_desde': _iso(_rango!.start), 'fecha_hasta': _iso(_rango!.end)},
+      }));
+      if (!mounted || mia != _pedido) return;
+      setState(() {
+        if (!mas) _pedidos.clear();
+        _pedidos.addAll(aListaDeMapas(r['pedidos']));
+        _hayMas = aBool(r['hay_mas']);
+        _conteos = r['conteos_vista'] is Map<String, dynamic> ? r['conteos_vista'] as Map<String, dynamic> : aMapa(r['conteos']);
+      });
+    } on ApiError catch (e) {
+      if (mounted && mia == _pedido) setState(() => _error = e.sinRed ? '${e.avisoCorto}. Inténtalo de nuevo.' : e.mensaje);
+    }
+    if (mounted && mia == _pedido) setState(() => _cargando = false);
+  }
+
+  Future<void> _elegirPeriodo(String p) async {
+    if (p == 'rango') {
+      final hoy = DateTime.now();
+      final r = await showDateRangePicker(
+        context: context,
+        firstDate: DateTime(hoy.year - 2),
+        lastDate: hoy,
+        initialDateRange: _rango ?? DateTimeRange(start: hoy.subtract(const Duration(days: 7)), end: hoy),
+      );
+      if (r == null) return;
+      _rango = r;
+    }
+    setState(() => _periodo = p);
+    _cargar();
+  }
+
+  Future<void> _accion(String a, Map<String, dynamic> p) async {
+    if (a == 'facturar') {
+      avisoCorto(context, 'Facturar abre el POS: por ahora se hace desde el chat web.');
+      return;
+    }
+    if (a == 'sin_factura') {
+      final si = await showDialog<bool>(
+        context: context,
+        builder: (d) => AlertDialog(
+          title: const Text('Facturado sin factura'),
+          content: Text('¿Marcar el pedido ${txt(p, 'folio')} como facturado sin hacer la factura?'),
+          actions: [
+            TextButton(onPressed: () => Navigator.of(d).pop(false), child: const Text('Cancelar')),
+            FilledButton(onPressed: () => Navigator.of(d).pop(true), child: const Text('Marcar facturado')),
+          ],
+        ),
+      );
+      if (si != true || !mounted) return;
+      try {
+        final r = exigirExito(await widget.api.post('/sales-order/${aInt(p['id'])}/advance-status'));
+        if (mounted) avisoCorto(context, txt(r, 'msg').isEmpty ? 'Listo.' : txt(r, 'msg'));
+        _cargar();
+      } on ApiError catch (e) {
+        if (mounted) avisoCorto(context, e.sinRed ? '${e.avisoCorto}: no se marcó.' : e.mensaje, mal: true);
+      }
+      return;
+    }
+    final paso = switch (a) {
+      'autorizar' || 'autorizar_con_carta' => PasoPedido.autorizar,
+      'apartar' => PasoPedido.apartar,
+      'verificar' => PasoPedido.verificar,
+      'ruta' => PasoPedido.ruta,
+      'entregar' => PasoPedido.entregar,
+      _ => null,
+    };
+    if (paso == null) return;
+    final hecho = await Navigator.of(context).push<bool>(MaterialPageRoute(
+      builder: (_) => PasoPedidoPantalla(api: widget.api, paso: paso, pedidoId: aInt(p['id']), folio: txt(p, 'folio'), pedido: p),
+    ));
+    if (hecho == true) _cargar();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final vistas = aListaDeMapas(widget.paso['vistas']);
+    final periodos = aListaDeMapas(widget.inicio['periodos']);
+    final contar = aMapa(_conteos[_clave]);
+    final vista = vistas.where((v) => txt(v, 'clave') == _vista).firstOrNull ?? const <String, dynamic>{};
+    return Scaffold(
+      backgroundColor: superficie,
+      appBar: AppBar(
+        title: Text('${txt(widget.paso, 'ico')} ${txt(widget.paso, 'titulo')}'),
+        backgroundColor: superficie,
+        bottom: _cargando ? const PreferredSize(preferredSize: Size.fromHeight(2), child: LinearProgressIndicator(minHeight: 2)) : null,
+      ),
+      body: RefreshIndicator(
+        onRefresh: _cargar,
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(14, 8, 14, 30),
+          children: [
+            if (vistas.length > 1)
+              Container(
+                padding: const EdgeInsets.all(3),
+                margin: const EdgeInsets.only(bottom: 10),
+                decoration: BoxDecoration(color: borde, borderRadius: BorderRadius.circular(12)),
+                child: Row(
+                  children: [
+                    for (final v in vistas)
+                      Expanded(
+                        child: GestureDetector(
+                          onTap: () {
+                            setState(() => _vista = txt(v, 'clave'));
+                            _cargar();
+                          },
+                          child: AnimatedContainer(
+                            duration: const Duration(milliseconds: 160),
+                            padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
+                            decoration: BoxDecoration(color: txt(v, 'clave') == _vista ? Colors.white : Colors.transparent, borderRadius: BorderRadius.circular(9)),
+                            child: Text(
+                              '${txt(v, 'nombre')}${aBool(v['hecho']) || contar[txt(v, 'clave')] == null ? '' : ' · ${aInt(contar[txt(v, 'clave')])}'}',
+                              textAlign: TextAlign.center,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: txt(v, 'clave') == _vista ? tinta : const Color(0xFF475569)),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            TextField(
+              controller: _buscar,
+              textInputAction: TextInputAction.search,
+              onChanged: (_) {
+                _esperaBuscar?.cancel();
+                _esperaBuscar = Timer(const Duration(milliseconds: 350), _cargar);
+              },
+              decoration: InputDecoration(
+                hintText: 'Buscar por folio o cliente',
+                prefixIcon: const Icon(Icons.search_rounded),
+                isDense: true,
+                filled: true,
+                fillColor: Colors.white,
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: borde)),
+                enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: borde)),
+              ),
+            ),
+            SizedBox(
+              height: 44,
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.only(top: 8),
+                children: [
+                  for (final p in periodos)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 6),
+                      child: ChoiceChip(
+                        label: Text(txt(p, 'clave') == 'rango' && _periodo == 'rango' && _rango != null
+                            ? '${_rango!.start.day}/${_rango!.start.month} – ${_rango!.end.day}/${_rango!.end.month}'
+                            : txt(p, 'nombre')),
+                        selected: _periodo == txt(p, 'clave'),
+                        onSelected: (_) => _elegirPeriodo(txt(p, 'clave')),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 8),
+            if (_error != null && _pedidos.isEmpty)
+              CargandoFicha(error: _error, alReintentar: _cargar)
+            else if (_pedidos.isEmpty && !_cargando)
+              Padding(
+                padding: const EdgeInsets.all(28),
+                child: Text(
+                  _buscar.text.trim().isNotEmpty
+                      ? 'Ningún pedido de «${txt(vista, 'nombre')}» con «${_buscar.text.trim()}».'
+                      : (_periodo != 'todo'
+                          ? 'No hay pedidos de esa fecha en «${txt(vista, 'nombre')}».'
+                          : (aBool(vista['hecho'])
+                              ? 'Nada todavía. Aquí salen los de los últimos ${aInt(widget.inicio['dias_hechos'])} días.'
+                              : 'Todo al día: no hay pedidos esperando en «${txt(vista, 'nombre')}».')),
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: gris, fontSize: 14),
+                ),
+              )
+            else ...[
+              for (final p in _pedidos)
+                _PedidoDelProceso(
+                  p: p,
+                  enRuta: _clave == 'ruta',
+                  alAccion: (a) => _accion(a, p),
+                  alFicha: () async {
+                    await abrirFichaPedido(context, widget.api, pedidoId: aInt(p['id']), conv: _conv);
+                    if (mounted) _cargar();
+                  },
+                  alComentar: () => abrirComentarios(context, widget.api, tipo: 'pedido', id: aInt(p['id']), titulo: 'Pedido ${txt(p, 'folio')}'),
+                ),
+              if (_hayMas)
+                OutlinedButton(onPressed: _cargando ? null : () => _cargar(mas: true), child: const Text('Ver más pedidos')),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _PedidoDelProceso extends StatelessWidget {
+  const _PedidoDelProceso({required this.p, required this.enRuta, required this.alAccion, required this.alFicha, required this.alComentar});
+
+  final Map<String, dynamic> p;
+  final bool enRuta;
+  final void Function(String accion) alAccion;
+  final VoidCallback alFicha;
+  final VoidCallback alComentar;
+
+  @override
+  Widget build(BuildContext context) {
+    final acciones = (p['acciones'] is List ? p['acciones'] as List : const []).map(aTexto).toList();
+    final principal = acciones.where((a) => a != 'sin_factura').firstOrNull;
+    final tipo = txt(p, 'tipo');
+    final devuelto = p['devuelto'] is Map<String, dynamic> ? p['devuelto'] as Map<String, dynamic> : null;
+    final fotos = aMapa(p['fotos']);
+    final estado = txt(p, 'estado');
+    final sellos = <Widget>[
+      if (tipo == 'pop') const Pastilla('🎁 POP · no se cobra', fondo: Color(0xFFF3E8FF), letra: Color(0xFF6D28D9)),
+      if (tipo == 'comodato') const Pastilla('🤝 Comodato · no se cobra', fondo: Color(0xFFCCFBF1), letra: Color(0xFF0F766E)),
+      if (aBool(p['mora'])) const Pastilla('⚠ Cliente en mora', fondo: Color(0xFFFEE2E2), letra: Color(0xFFB91C1C)),
+      if (txt(p, 'chofer').isNotEmpty) Pastilla('👤 ${txt(p, 'chofer')}', fondo: const Color(0xFFF1F5F9), letra: const Color(0xFF475569)),
+      if (txt(p, 'factura').isNotEmpty) Pastilla('🧾 ${txt(p, 'factura')}', fondo: const Color(0xFFDCFCE7), letra: const Color(0xFF15803D)),
+    ];
+    final mapa = txt(p, 'mapa');
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14), border: Border.all(color: const Color(0xFFE7E9EC))),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(child: Text(txt(p, 'folio'), style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: tinta))),
+              if (tipo.isNotEmpty)
+                const Pastilla('0 al cliente', fondo: Color(0xFFF1F5F9), letra: Color(0xFF475569))
+              else
+                Text(usd(p['total']), style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: tinta, fontFeatures: [FontFeature.tabularFigures()])),
+            ],
+          ),
+          Padding(padding: const EdgeInsets.only(top: 2), child: Text(txt(p, 'cliente'), style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: tinta2))),
+          Text([txt(p, 'vendedor'), txt(p, 'hace'), txt(p, 'estado_label')].where((x) => x.isNotEmpty).join(' · '), style: const TextStyle(fontSize: 12, color: gris)),
+          if (enRuta && txt(p, 'direccion').isNotEmpty) Text('📍 ${txt(p, 'direccion')}', style: const TextStyle(fontSize: 12, color: gris)),
+          if (sellos.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8), child: Wrap(spacing: 6, runSpacing: 6, children: sellos)),
+          if (devuelto != null)
+            Container(
+              width: double.infinity,
+              margin: const EdgeInsets.only(top: 8),
+              padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+              decoration: BoxDecoration(color: const Color(0xFFFFFBEB), borderRadius: BorderRadius.circular(8), border: Border.all(color: const Color(0xFFFDE68A))),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '↩ Devuelto por logística${txt(devuelto, 'quien').isEmpty ? '' : ' · ${txt(devuelto, 'quien')}'}${txt(devuelto, 'cuando').isEmpty ? '' : ' · ${txt(devuelto, 'cuando')}'}',
+                    style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: Color(0xFF92400E)),
+                  ),
+                  if (txt(devuelto, 'notas').isNotEmpty) Text(txt(devuelto, 'notas'), style: const TextStyle(fontSize: 12.5, color: tinta2)),
+                  if (txt(devuelto, 'diferencias').isNotEmpty) Text('Diferencias: ${txt(devuelto, 'diferencias')}', style: const TextStyle(fontSize: 11.5, color: gris)),
+                ],
+              ),
+            ),
+          _Fotos(urls: (fotos['apartado'] is List ? fotos['apartado'] as List : const []).map(aTexto).toList(), etiqueta: 'Predespacho'),
+          _Fotos(urls: (fotos['entregado'] is List ? fotos['entregado'] as List : const []).map(aTexto).toList(), etiqueta: 'Entrega'),
+          if (principal == null && _quien[estado] != null)
+            Padding(padding: const EdgeInsets.only(top: 6), child: Text('Lo hace ${_quien[estado]}.', style: const TextStyle(fontSize: 12, color: gris, fontStyle: FontStyle.italic))),
+          Padding(
+            padding: const EdgeInsets.only(top: 10),
+            child: Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                if (principal != null)
+                  FilledButton(
+                    onPressed: () => alAccion(principal),
+                    style: FilledButton.styleFrom(minimumSize: const Size(0, 40), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10))),
+                    child: Text(principal == 'apartar' && devuelto != null ? '📦 Volver a preparar' : (_textoAccion[principal] ?? principal)),
+                  ),
+                if (acciones.contains('sin_factura'))
+                  OutlinedButton(onPressed: () => alAccion('sin_factura'), child: const Text('Facturado sin factura')),
+                OutlinedButton(onPressed: alComentar, child: const Text('💬 Comentar')),
+                OutlinedButton(onPressed: alFicha, child: const Text('Ficha')),
+                if (mapa.isNotEmpty && const ['verificado', 'ruta', 'despachado', 'completed'].contains(estado))
+                  OutlinedButton(onPressed: () => abrirEnlace(context, mapa), child: const Text('📍 Mapa')),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Fotos extends StatelessWidget {
+  const _Fotos({required this.urls, required this.etiqueta});
+
+  final List<String> urls;
+  final String etiqueta;
+
+  @override
+  Widget build(BuildContext context) {
+    if (urls.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          MiniEtiqueta(etiqueta),
+          const SizedBox(height: 4),
+          SizedBox(
+            height: 64,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              children: [
+                for (var i = 0; i < urls.length; i++)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: GestureDetector(
+                      onTap: () => verImagenes(context, [for (final u in urls) NetworkImage(u)], inicial: i, titulo: etiqueta),
+                      child: ClipRRect(borderRadius: BorderRadius.circular(8), child: FotoDeRed(urls[i], ancho: 64, alto: 64)),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
