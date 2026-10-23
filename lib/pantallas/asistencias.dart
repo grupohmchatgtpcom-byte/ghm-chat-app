@@ -539,7 +539,12 @@ class _ReciboState extends State<_Recibo> {
   void initState() {
     super.initState();
     final hasta = widget.r.hasta;
-    if (widget.r.puedeDeshacer && hasta != null) _fin = Timer(hasta.difference(DateTime.now()), () => mounted ? setState(() {}) : null);
+    if (widget.r.puedeDeshacer && hasta != null) {
+      // Al vencer, el «Deshacer» se va solo.
+      _fin = Timer(hasta.difference(DateTime.now()), () {
+        if (mounted) setState(() {});
+      });
+    }
   }
 
   @override

@@ -43,23 +43,27 @@ Las rutas de `public/chat-module/` se llaman desde la app como `/api/chat/v1/aja
 
 ## Resumen
 
-| Qué | Desde | Fase | API para la app |
-|---|---|---|---|
-| Notas de voz como Telegram | 17 oct | 3 | `ajax/upload` y `ajax/audio_escuchado`: aceptan el token |
-| «Info. del mensaje»: quién lo vio | 20 oct | 2 (acciones del mensaje) | `ajax/info_mensaje`: acepta el token |
-| La foto de cada producto en la ficha del pedido | 17 oct | 5 | `ajax/pedido`: acepta el token |
-| Fichas nuevas: cobro, cotización, aviso de asistencia, visita completa | 17-22 oct | 5 | casi todas por `ajax/*` con token; los comentarios no |
-| «Registrar un cobro», herramienta propia | 17-20 oct | 6 | `ajax/cobro`: acepta el token |
-| «Cotización» y «Pasar a pedido» | 20 oct | 6 (con el POS, al final) | la ficha sí; crear usa el POS web |
-| «Solicitud de POP» y «Solicitud de comodato» | 20 oct | 6 (con el POS, al final) | usa el POS web |
-| «Escribir una observación»: la ficha queda en el chat | 20 oct | 5 y 6 | rutas web |
-| «Cierre de cajas»: el soporte antes de marcar el monto | 20 oct | 6 | rutas web |
-| «Mis clientes»: visita con foto, paso a paso, «sí estaba» | 20-22 oct | 5 y 6 | la ficha sí; la visita, rutas web |
-| «Avisar a RRHH», marcada a todos | 22 oct | 6 | rutas web (`/chat/mi-panel/mi-aviso`) |
-| «Asistencias» de RRHH en Mi panel, con el ranking | 20-22 oct | 7 | rutas web (`/chat/mi-panel/asistencias`) |
-| El aviso del trabajador en Mi panel, con su cola sin señal | 20-22 oct | 7 | rutas web |
-| Metas y logros por período 21 → 20 | 22 oct | 7 | cambió el JSON (`periodo`) |
-| «Proceso de facturación» en Mi panel | 22 oct | 7 (y 5: pasos del pedido) | rutas web |
+La última columna dice dónde quedó en la app (22 oct 2026, rama `fases-6-7`, versión 0.5.0).
+
+| Qué | Desde | Fase | API para la app | En la app |
+|---|---|---|---|---|
+| Notas de voz como Telegram | 17 oct | 3 | `ajax/upload` y `ajax/audio_escuchado`: aceptan el token | hecho |
+| «Info. del mensaje»: quién lo vio | 20 oct | 2 (acciones del mensaje) | `ajax/info_mensaje`: acepta el token | hecho |
+| La foto de cada producto en la ficha del pedido | 17 oct | 5 | `ajax/pedido`: acepta el token | hecho |
+| Fichas nuevas: cobro, cotización, aviso de asistencia, visita completa | 17-22 oct | 5 | `ajax/*` y `avisos/*` con token | hecho |
+| «Registrar un cobro», herramienta propia | 17-20 oct | 6 | `ajax/cobro`: acepta el token | hecho, con Mis cobros |
+| «Cotización» y «Pasar a pedido» | 20 oct | 6 (con el POS, al final) | la ficha sí; crear usa el POS web | la ficha y «Pasar a pedido»; crearla, en la web |
+| «Solicitud de POP» y «Solicitud de comodato» | 20 oct | 6 (con el POS, al final) | usa el POS web | en la web |
+| «Escribir una observación»: la ficha queda en el chat | 20 oct | 5 y 6 | `observaciones/escribir` y `/crear` con token | hecho |
+| Solicitud de pago, presupuesto y egreso | — | 6 | `ajax/form_data` y `ajax/ejecutar_integracion` | hecho |
+| Publicar del catálogo | — | 6 | `catalogo/inicio`, `/productos` y `ajax/catalogo_publicar` | hecho |
+| «Cierre de cajas»: el soporte antes de marcar el monto | 20 oct | 6 | rutas web | en la web (la app ofrece abrir ese chat en el navegador) |
+| «Mis clientes»: visita con foto, paso a paso, «sí estaba» | 20-22 oct | 5 y 6 | la ficha sí; la visita, rutas web | la ficha; la visita, en la web |
+| «Avisar a RRHH», marcada a todos | 22 oct | 6 | `mi-panel/mi-aviso` con token | hecho |
+| «Asistencias» de RRHH en Mi panel, con el ranking | 20-22 oct | 7 | `mi-panel/asistencias/*` con token | hecho |
+| El aviso del trabajador en Mi panel, con su cola sin señal | 20-22 oct | 7 | `mi-panel/mi-aviso` con token | hecho |
+| Metas y logros por período 21 → 20 | 22 oct | 7 | `mi-panel/metas/*` | hecho |
+| «Proceso de facturación» en Mi panel | 22 oct | 7 (y 5: pasos del pedido) | `mi-panel/proceso/*` | hecho |
 
 ---
 

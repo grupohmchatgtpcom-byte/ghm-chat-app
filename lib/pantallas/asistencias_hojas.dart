@@ -1429,7 +1429,11 @@ class _FichaPersonaState extends State<_FichaPersona> {
       }
     });
     _reloj?.cancel();
-    if (r.puedeDeshacer) _reloj = Timer(r.deshacerHasta!.difference(DateTime.now()), () => mounted ? setState(() {}) : null);
+    if (r.puedeDeshacer) {
+      _reloj = Timer(r.deshacerHasta!.difference(DateTime.now()), () {
+        if (mounted) setState(() {});
+      });
+    }
     widget.e.cargar(silencioso: true);
   }
 
