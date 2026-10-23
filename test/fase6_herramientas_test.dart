@@ -197,6 +197,8 @@ void main() {
       await tocar(tester, find.widgetWithText(FilledButton, 'Registrar egreso'));
       expect(find.text('Selecciona una categoría de gasto.'), findsOneWidget);
 
+      // La categoría está arriba: al escribir el monto la lista bajó y ya no está construida.
+      await tester.scrollUntilVisible(find.text('Categoría *'), -200, scrollable: find.byType(Scrollable).first);
       await tocar(tester, find.byType(DropdownButton<String>).first);
       await tester.tap(find.text('Servicios').last);
       await tester.pumpAndSettle();
