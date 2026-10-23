@@ -35,3 +35,6 @@ android/key.properties
 
 # Firebase (llega en la fase 4): el archivo va a los secretos, no aquí.
 google-services.json
+
+# La caché de Python de tools/.
+__pycache__/
