@@ -1,6 +1,6 @@
 # Plan de la app nativa del chat
 
-> **Dónde quedamos (22 oct 2026).** Escritas todas las fases, del paso 0 a la
+> **Dónde quedamos (23 oct 2026).** Escritas todas las fases, del paso 0 a la
 > 8, en la rama `fases-6-7` (versión 0.6.0, build 8; sin fundir en `main`).
 >
 > - Cada push pasa el análisis y las pruebas de la CI, pero **nada se ha
@@ -11,12 +11,13 @@
 >   Contra la producción de hoy funciona lo que va por `ajax/*` (el chat, los
 >   adjuntos, las fichas, el cobro, los trámites de gastos y publicar del
 >   catálogo); lo demás contesta 404.
-> - Nativas: las 18 herramientas menos la familia del POS (nuevo pedido,
->   solicitud de POP y de comodato, crear una cotización y vender) y la
->   asistencia con la cara, que se abren en la web. Dentro de la visita, el
->   pedido y el cobro también se hacen en el navegador.
-> - Lo que falta: probar en un teléfono, fundir en `main`, el POS (al final, y
->   con el servidor calculando) y las decisiones de abajo (clave de firma,
+> - Nativas: las 18 herramientas menos «Vender» y la asistencia con la cara,
+>   que se abren en la web. Del POS ya son nativos la solicitud de POP y la de
+>   comodato, el nuevo pedido y la cotización (23 oct), con el servidor
+>   calculando cada precio (`docs/API.md`, «El POS»), pero sin los descuentos
+>   por línea. Dentro de la visita, el pedido y el cobro siguen en el navegador.
+> - Lo que falta: probar en un teléfono, fundir en `main`, «Vender» y los
+>   descuentos por línea del pedido, y las decisiones de abajo (clave de firma,
 >   proyecto de Firebase, cuándo se reparte).
 > - Lo que la web gane de aquí en adelante, en `docs/CAMBIOS_WEB.md`.
 

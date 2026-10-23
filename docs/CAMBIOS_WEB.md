@@ -52,8 +52,9 @@ La última columna dice dónde quedó en la app (22 oct 2026, rama `fases-6-7`, 
 | La foto de cada producto en la ficha del pedido | 17 oct | 5 | `ajax/pedido`: acepta el token | hecho |
 | Fichas nuevas: cobro, cotización, aviso de asistencia, visita completa | 17-22 oct | 5 | `ajax/*` y `avisos/*` con token | hecho |
 | «Registrar un cobro», herramienta propia | 17-20 oct | 6 | `ajax/cobro`: acepta el token | hecho, con Mis cobros |
-| «Cotización» y «Pasar a pedido» | 20 oct | 6 (con el POS, al final) | la ficha sí; crear usa el POS web | la ficha y «Pasar a pedido»; crearla, en la web |
-| «Solicitud de POP» y «Solicitud de comodato» | 20 oct | 6 (con el POS, al final) | usa el POS web | en la web |
+| «Cotización» y «Pasar a pedido» | 20 oct | 6 (con el POS, al final) | `pos/*` con token; la ficha por `ajax/*` | hecho (23 oct, sin descuentos por línea) |
+| «Solicitud de POP» y «Solicitud de comodato» | 20 oct | 6 (con el POS, al final) | `pos/*` con token | hecho (23 oct) |
+| «Nuevo pedido» del chat | — | 6 (con el POS, al final) | `pos/*` con token | hecho (23 oct, sin descuentos por línea) |
 | «Escribir una observación»: la ficha queda en el chat | 20 oct | 5 y 6 | `observaciones/escribir` y `/crear` con token | hecho |
 | Solicitud de pago, presupuesto y egreso | — | 6 | `ajax/form_data` y `ajax/ejecutar_integracion` | hecho |
 | Publicar del catálogo | — | 6 | `catalogo/inicio`, `/productos` y `ajax/catalogo_publicar` | hecho |
@@ -267,7 +268,8 @@ con los mismos campos que su formulario: la cobranza lo procesa en CxC2 como sie
   y la guarda como un pedido normal (mora, etapas, avisos y ficha). Exige que siga pendiente, que la pase quien la
   hizo y pueda hacer pedidos, y el mismo cliente. El precio es el de hoy, con un aviso si cambió.
 - Permiso: `pos.cotizacion` y además `so.create` o `sell.create` (`HerramientasPersonales::puedeCotizar`).
-- Usa el POS: va con el POS, al final de la fase 6. Prueba: `ChatHerramientaCotizacionTest`.
+- En la app (23 oct): la misma pantalla del nuevo pedido, que guarda con `status = quotation` y `modo_chat =
+  cotizacion` (`PosAppController::guardarPedido`). Pruebas: `ChatHerramientaCotizacionTest`, `ChatAppPosPedidoTest`.
 
 ### «Solicitud de POP» y «Solicitud de comodato» (`pedido_pop`, `pedido_comodato`, 20 oct)
 
@@ -277,7 +279,8 @@ con los mismos campos que su formulario: la cobranza lo procesa en CxC2 como sie
 - POS web: `pos/create?sale_type=sales_order&sub_type=pop|comodato&chat=CONV`. Permisos `so.crear_pop` y
   `so.crear_comodato`. Cada una lleva solo productos de su tipo. Al facturar la de comodato, el POS crea su fila en
   Comodatos (fuera de CxC).
-- Usa el POS: al final de la fase 6. Pruebas: `PedidoPopTest`, `PedidoComodatoTest`.
+- En la app (23 oct): `pos/*` con `tipo=pop|comodato` y `FormularioPos::material`, a 0 con el costo a la vista.
+  Pruebas: `PedidoPopTest`, `PedidoComodatoTest`, `ChatAppPosTest`.
 
 ### «Escribir una observación» (`observacion`, 20 oct)
 

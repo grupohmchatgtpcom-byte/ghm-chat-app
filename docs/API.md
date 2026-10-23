@@ -126,6 +126,7 @@ además `BloqueoPorCierrePendiente` (423), como en el navegador.
 | Mis clientes (fase 6) | `GET rutas/chat/inicio`, `/mi-ruta` (`?fecha=&vendedor_id=`), `/mis-clientes` (`?filtro=&sin_visita=&buscar=&pagina=`), `/ruta-asignada`, `/calendario`, `/mis-pedidos` (`?filtro=`), `/ficha/{cliente}`, `/historial/{cliente}`, `/deuda/{cliente}`, `/documento/{transaccion}`; `POST rutas/mi-ruta/armar` (`contactos[]`) |
 | La visita (fase 6) | `GET rutas/evaluar/{cliente}/datos` (`?parada=`); `POST rutas/evaluar/{cliente}` (multipart: `tipo`, `checklist_json`, `latitud`, `longitud`, `fotos[]`, `obs_factura[]`, `resultado`, `nota_visita`, `observacion`, `confirmo_ubicacion`, `guardar_ubicacion`, `es_entrega`, `link_entrega`, `parada_id`, `chat_conv`); `POST …/factura/{factura}/observacion`, `…/descuento-especial`; `POST rutas/planificadas/{ruta}/clientes/{parada}/llegada` |
 | Planificar rutas (fase 6) | `GET rutas/chat/planificar` (`?desde=&hasta=&ruta=`), `GET rutas/search-contacto` (`?term=&gerente_id=&excluir[]=`); `POST rutas/planificadas` (`_method` PUT o DELETE en `rutas/planificadas/{id}`), `POST rutas/planificadas/{id}/activa` |
+| El POS: solicitud de POP y de comodato, nuevo pedido y cotización (fase 6) | `GET pos/inicio` (`?tipo=pop\|comodato\|pedido\|cotizacion`), `GET pos/productos` (`?location_id=&term=&page=&tipo=`, siempre con `formato=json`), `GET pos/clientes` (`?q=`); `POST pos/carrito` (JSON, solo calcula), `POST pos/guardar` (JSON) |
 
 Las herramientas de gastos (`ajax/form_data`, `ajax/ejecutar_integracion`),
 el cobro (`ajax/cobro`) y publicar del catálogo (`ajax/catalogo_publicar`)
@@ -143,6 +144,20 @@ solicitud de POP y el cobro de la visita se hacen en el navegador (`url_pedido`,
 y mes (`PedidoDeVisita::sellar`), y al volver a la app se releen los
 `comprobantes`. La llegada pide la ruta de la parada: desde la cartera solo se
 conoce si el cliente está pendiente en la ruta de hoy.
+
+**El POS: el teléfono no manda precios.** `SellPosController::store()` graba el
+precio que le llega, así que la app solo manda qué producto, cuántos, qué PD o
+PM eligió (`tipo_precio`), si es caja o bulto (`empaque`) y si la cantidad la
+tocó la persona (`editada`, para el paso solo al precio mayor). El servidor
+pinta la fila con el mismo código que la del POS web (`App\PosApp\Fila`, que
+fija `ChatAppPosFilaTest` contra el HTML de `sale_pos/product_row`), suma el
+carrito (`App\PosApp\Carrito`) y arma el formulario del POS
+(`App\PosApp\FormularioPos`). `pos/carrito` contesta `lineas[]` con
+`precio`, `total`, `opciones[]` y `empaques[]`, más `errores[]`, `descuento`
+(`puede`, `tope`: `null` es sin tope), `subtotal` y `total`: la pantalla pinta
+eso y nunca suma por su cuenta. La solicitud de POP y la de comodato van a 0 y
+enseñan el costo (el PD1). Fuera por ahora: los descuentos por línea
+(Descuento por producto y Desc. 2) y «Vender», que siguen en la web.
 
 **Planificación**: los `usuario_id` son de `sigeh_usuarios` (el `yo.id` del
 inicio o los `miembros[].id` del equipo), nunca de `users`. Editar borra lo que
