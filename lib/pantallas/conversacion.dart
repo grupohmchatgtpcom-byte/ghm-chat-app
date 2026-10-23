@@ -40,6 +40,7 @@ import 'enviar_media.dart';
 import 'info_chat.dart';
 import 'mi_aviso.dart';
 import 'observacion_nueva.dart';
+import 'planificacion.dart';
 import 'tramite_nuevo.dart';
 import 'visor_foto.dart';
 
@@ -572,6 +573,9 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
       case 'catalogo':
         final publicado = await abrirCatalogoChat(context, api: _estado.api, conv: widget.conversacion.id);
         if (publicado != null) _alGuardarHerramienta(publicado);
+      case 'mi_planificacion' || 'panel_equipo':
+        // Lo que se asigna o se cumple llega a los chats «Tú» por el servidor: aquí no hay ficha que traer.
+        await abrirPlanificacion(context, _estado.api, equipo: elegida == 'panel_equipo');
       default:
         final h = lista.where((x) => aTexto(x['clave']) == elegida).firstOrNull;
         await _herramientaEnLaWeb(aTexto(h?['titulo']));
