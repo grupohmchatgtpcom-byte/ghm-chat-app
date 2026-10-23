@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:chat_ghm/api/api.dart';
+import 'package:chat_ghm/estado/pos_estado.dart';
 import 'package:chat_ghm/pantallas/pos_solicitud.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -10,6 +11,26 @@ import 'package:http/testing.dart';
 import 'apoyo.dart';
 
 void main() {
+  test('la cotización pide el carrito y guarda con su tipo (el permiso es el de cotizar)', () async {
+    final cuerpos = <String, Map<String, dynamic>>{};
+    final api = Api(cliente: MockClient((r) async {
+      cuerpos[r.url.path.split('/').last] = jsonDecode(r.body) as Map<String, dynamic>;
+      return respuestaJson({'success': true, 'lineas': [], 'total': 6, 'msg': 'Cotización guardada'});
+    }));
+    final e = PosEstado(api: api, tipo: 'cotizacion', espera: Duration.zero)
+      ..ubicacion = 3
+      ..cliente = {'id': 77};
+    e.lineas.add(LineaPos(ProductoPos.desde({'variation_id': 700, 'nombre': 'Aceite'}), 3));
+    await e.recalcular();
+    expect(cuerpos['carrito']?['tipo'], 'cotizacion');
+    expect(await e.guardar(), 'Cotización guardada');
+    expect(cuerpos['guardar']?['tipo'], 'cotizacion');
+    expect(cuerpos['guardar']?['lineas'], [
+      {'variation_id': 700, 'cantidad': 3.0},
+    ]);
+    e.dispose();
+  });
+
   testWidgets('la Solicitud de POP: el catálogo con su costo, el cliente y enviar sin mandar ningún precio', (tester) async {
     tester.view.physicalSize = const Size(1170, 2532);
     tester.view.devicePixelRatio = 3;

@@ -86,7 +86,7 @@ class PosEstado extends ChangeNotifier {
 
   final Api api;
 
-  /// `pop`, `comodato` o `pedido`.
+  /// `pop`, `comodato`, `pedido` o `cotizacion`.
   final String tipo;
   final int conv;
 
@@ -128,7 +128,9 @@ class PosEstado extends ChangeNotifier {
   bool get cambiaUbicacion => aBool(inicio?['cambia_ubicacion']);
   String get nombreUbicacion => aTexto(ubicaciones.where((u) => aInt(u['id']) == ubicacion).firstOrNull?['nombre']);
   bool get esMaterial => tipo == 'pop' || tipo == 'comodato';
-  bool get esPedido => tipo == 'pedido';
+  /// El pedido y la cotización: los dos con el carrito que calcula el servidor.
+  bool get esPedido => tipo == 'pedido' || tipo == 'cotizacion';
+  bool get esCotizacion => tipo == 'cotizacion';
   bool get negociacionVisible => aBool(aMapa(inicio?['negociacion'])['visible']);
   bool get puedeDescuento => aBool(inicio?['puede_descuento']);
   bool get puedeDias => aBool(inicio?['puede_dias']);
@@ -283,6 +285,7 @@ class PosEstado extends ChangeNotifier {
   }
 
   Map<String, dynamic> _cabecera() => {
+        'tipo': tipo,
         'location_id': ubicacion,
         if (cliente != null) 'contact_id': aInt(cliente!['id']),
         'condicion': condicion,
@@ -329,14 +332,13 @@ class PosEstado extends ChangeNotifier {
     notifyListeners();
     try {
       final r = exigirExito(await api.postJson('/pos/guardar', {
-        'tipo': tipo,
         ..._cabecera(),
         'contact_id': aInt(cliente?['id']),
         'lineas': [for (final l in lineas) l.paraServidor()],
         if (nota.trim().isNotEmpty) 'nota': nota.trim(),
         if (conv > 0) 'conv': conv,
       }));
-      return aTexto(r['msg']).isEmpty ? (esPedido ? 'Pedido registrado.' : 'Solicitud registrada.') : aTexto(r['msg']);
+      return aTexto(r['msg']).isEmpty ? (esCotizacion ? 'Cotización guardada.' : (esPedido ? 'Pedido registrado.' : 'Solicitud registrada.')) : aTexto(r['msg']);
     } finally {
       guardando = false;
       notifyListeners();

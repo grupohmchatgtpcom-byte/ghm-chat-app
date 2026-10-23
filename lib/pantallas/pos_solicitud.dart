@@ -24,6 +24,12 @@ Future<String?> abrirPedidoPos(BuildContext context, {required Api api, int conv
   return Navigator.of(context).push(MaterialPageRoute<String>(builder: (_) => PosSolicitudPantalla(api: api, tipo: 'pedido', conv: conv)));
 }
 
+/// La cotización: el mismo carrito del pedido; `store()` la deja en borrador como cotización y su ficha, con el enlace
+/// para mandársela al cliente, queda en el grupo.
+Future<String?> abrirCotizacionPos(BuildContext context, {required Api api, int conv = 0}) {
+  return Navigator.of(context).push(MaterialPageRoute<String>(builder: (_) => PosSolicitudPantalla(api: api, tipo: 'cotizacion', conv: conv)));
+}
+
 const _violeta = Color(0xFF7C3AED);
 const _verdeAzul = Color(0xFF0F766E);
 const _rojo = Color(0xFFB42318);
@@ -57,9 +63,14 @@ class _PosSolicitudPantallaState extends State<PosSolicitudPantalla> {
   final _buscar = TextEditingController();
   Timer? _espera;
 
-  Color get _color => switch (widget.tipo) { 'comodato' => _verdeAzul, 'pedido' => azulGhm, _ => _violeta };
+  Color get _color => switch (widget.tipo) { 'comodato' => _verdeAzul, 'pedido' || 'cotizacion' => azulGhm, _ => _violeta };
 
-  String get _titulo => switch (widget.tipo) { 'comodato' => 'Solicitud de comodato', 'pedido' => 'Nuevo pedido', _ => 'Solicitud de POP' };
+  String get _titulo => switch (widget.tipo) {
+        'comodato' => 'Solicitud de comodato',
+        'pedido' => 'Nuevo pedido',
+        'cotizacion' => 'Cotización',
+        _ => 'Solicitud de POP',
+      };
 
   @override
   void initState() {
@@ -721,7 +732,7 @@ class _RevisarState extends State<_Revisar> {
           child: FilledButton(
             onPressed: _e.guardando || _e.lineas.isEmpty ? null : _enviar,
             style: FilledButton.styleFrom(backgroundColor: widget.color, minimumSize: const Size.fromHeight(46)),
-            child: Text(_e.guardando ? '⏳ Enviando…' : (_e.esPedido ? 'Agendar pedido' : 'Enviar solicitud')),
+            child: Text(_e.guardando ? '⏳ Enviando…' : (_e.esCotizacion ? 'Guardar cotización' : (_e.esPedido ? 'Agendar pedido' : 'Enviar solicitud'))),
           ),
         ),
       ),

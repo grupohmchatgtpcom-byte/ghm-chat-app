@@ -593,6 +593,10 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
         // autorización y la ficha en este chat.
         final agendado = await abrirPedidoPos(context, api: _estado.api, conv: widget.conversacion.id);
         if (agendado != null) _alGuardarHerramienta(agendado);
+      case 'cotizacion':
+        // Su ficha, con el enlace público para mandársela al cliente, queda en este grupo (`CotizacionesChat`).
+        final cotizada = await abrirCotizacionPos(context, api: _estado.api, conv: widget.conversacion.id);
+        if (cotizada != null) _alGuardarHerramienta(cotizada);
       case 'pedido_pop' || 'pedido_comodato':
         // La guarda el `store()` del POS, que deja su ficha en este chat (`PedidosChat::desdePos`).
         final enviada = await abrirSolicitudMaterial(
@@ -611,7 +615,7 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
     }
   }
 
-  /// Las que aún no son nativas (la cotización, vender y la asistencia con la cara): se ofrece este mismo chat en la web
+  /// Las que aún no son nativas (vender y la asistencia con la cara): se ofrece este mismo chat en la web
   /// (`/chat?conv=`), donde están en el ⊞. La web pide su sesión.
   Future<void> _herramientaEnLaWeb(String titulo) async {
     final abrir = await showModalBottomSheet<bool>(
