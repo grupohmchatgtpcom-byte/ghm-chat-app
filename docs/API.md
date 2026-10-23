@@ -121,6 +121,7 @@ además `BloqueoPorCierrePendiente` (423), como en el navegador.
 | Los comentarios de las fichas (fase 5) | `POST avisos/mios/{tipo}`, `GET avisos/hilos/{tipo}/{id}`, `POST avisos/hilo/{id}/comentar`, `GET avisos/hilo/{id}/anteriores`, `POST avisos/comentario/{id}/reaccionar` |
 | «Pasar a pedido» una cotización | `POST rutas/cotizacion/{id}/a-pedido` |
 | Observación y catálogo (fase 6) | `GET observaciones/escribir`, `POST observaciones/crear`; `GET catalogo/inicio`, `GET catalogo/productos` |
+| Cierre de cajas (fase 6), sin el bloqueo a propósito | `GET caja-tienda/chat/lista` (`?ver=recibidos&desde=&hasta=`), `GET caja-tienda/chat/cierres/{id}`, `POST caja-tienda/chat/cierres/{id}` (JSON: `accion`, `ok[]`, `rechazados[]`, `observacion`, `conv`) |
 | Mi planificación y Panel del equipo (fase 6) | `GET planificacion/chat/inicio`, `/datos`, `/equipo`; `POST planificacion/tareas`, `/dia`, `tareas/{id}` (`_method` PUT o DELETE), `tareas/{id}/estado`, `/fijar`, `/posponer`, `/observaciones`, `tareas/{id}/subtareas`, `subtareas/{id}` (PUT o DELETE), `subtareas/{id}/estado`, `/posponer`, `/observaciones`, `series/{id}/ocurrencias` |
 
 Las herramientas de gastos (`ajax/form_data`, `ajax/ejecutar_integracion`),

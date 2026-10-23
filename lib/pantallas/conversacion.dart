@@ -34,6 +34,7 @@ import '../ui/quien_reacciono.dart';
 import '../ui/tema.dart';
 import '../ui/texto_con_formato.dart';
 import 'catalogo_chat.dart';
+import 'cierre_cajas.dart';
 import 'cobro.dart';
 import 'elegir_contacto.dart';
 import 'enviar_media.dart';
@@ -573,6 +574,10 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
       case 'catalogo':
         final publicado = await abrirCatalogoChat(context, api: _estado.api, conv: widget.conversacion.id);
         if (publicado != null) _alGuardarHerramienta(publicado);
+      case 'cierre_cajas':
+        // La ficha de lo recibido o devuelto queda en este chat si tiene la herramienta, y en el «Tú» del cajero.
+        final revisado = await abrirCierreCajas(context, api: _estado.api, conv: widget.conversacion.id);
+        if (revisado != null) _alGuardarHerramienta(revisado);
       case 'mi_planificacion' || 'panel_equipo':
         // Lo que se asigna o se cumple llega a los chats «Tú» por el servidor: aquí no hay ficha que traer.
         await abrirPlanificacion(context, _estado.api, equipo: elegida == 'panel_equipo');
