@@ -61,6 +61,7 @@ La última columna dice dónde quedó en la app (22 oct 2026, rama `fases-6-7`, 
 | Publicar del catálogo | — | 6 | `catalogo/inicio`, `/productos` y `ajax/catalogo_publicar` | hecho |
 | «Cierre de cajas»: el soporte antes de marcar el monto | 20 oct | 6 | `caja-tienda/chat/*` con token | hecho |
 | «Mis clientes»: visita con foto, paso a paso, «sí estaba» | 20-22 oct | 5 y 6 | `rutas/chat/*` y `rutas/evaluar/*` con token | hecho; el pedido y el cobro de la visita, en el navegador |
+| «Mis clientes» → Cuenta: el estado de cuenta en PDF (facturas pendientes y pagadas con sus abonos) | 23 oct | 6 | `GET rutas/chat/ficha/{cliente}/estado-cuenta` (`RutaController::chatEstadoCuenta`): solo en `routes/web.php`, aún no en `chat_app.php` ni en producción | pendiente: falta la ruta con token y el botón en la pestaña Cuenta |
 | «Mi planificación» y «Panel del equipo» | — | 6 | `planificacion/chat/*` con token | hecho |
 | «Planificar rutas» | — | 6 | `rutas/chat/planificar`, `rutas/search-contacto` y `rutas/planificadas` con token | hecho |
 | «Avisar a RRHH», marcada a todos | 22 oct | 6 | `mi-panel/mi-aviso` con token | hecho |
