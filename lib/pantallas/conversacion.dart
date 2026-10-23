@@ -597,6 +597,10 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
         // Su ficha, con el enlace público para mandársela al cliente, queda en este grupo (`CotizacionesChat`).
         final cotizada = await abrirCotizacionPos(context, api: _estado.api, conv: widget.conversacion.id);
         if (cotizada != null) _alGuardarHerramienta(cotizada);
+      case 'pos':
+        // Una venta no deja ficha en el grupo (como en la web): solo el aviso con su factura.
+        final vendida = await abrirVentaPos(context, api: _estado.api);
+        if (vendida != null) _alGuardarHerramienta(vendida);
       case 'pedido_pop' || 'pedido_comodato':
         // La guarda el `store()` del POS, que deja su ficha en este chat (`PedidosChat::desdePos`).
         final enviada = await abrirSolicitudMaterial(

@@ -12,6 +12,9 @@ import '../modelos/util.dart';
 /// - La Solicitud de POP y la de comodato van a 0 para el cliente: la app solo enseña el costo (el PD1).
 /// - El pedido enseña el carrito que calcula `pos/carrito` (`App\PosApp\Carrito`): cada línea como la dejaría el POS
 ///   web, la negociación y el descuento ya recortado a su tope. Se vuelve a pedir a cada cambio.
+/// - La venta es ese carrito más el cobro (`App\PosApp\Cobro`): la app manda qué métodos y cuánto escribió el cajero (en
+///   Bs si el método es en Bs) y el servidor dice cuánto vale cada pago en $, qué falta o sobra y qué no dejaría pasar
+///   `store()`. Sin caja abierta no se vende: se abre aquí mismo (`pos/caja`).
 
 /// Una tarjeta del catálogo (`App\PosApp\Catalogo`, la de `product_list.blade.php`).
 class ProductoPos {
@@ -81,12 +84,29 @@ class LineaPos {
       };
 }
 
+/// Un pago de la venta, como lo escribe el cajero: el monto en Bs si el método es en Bs, en $ si no.
+class PagoPos {
+  PagoPos(this.metodo, {this.monto});
+
+  String metodo;
+  double? monto;
+  String referencia = '';
+  int? puntoVentaId;
+
+  Map<String, dynamic> paraServidor() => {
+        'metodo': metodo,
+        'monto': monto ?? 0,
+        if (referencia.trim().isNotEmpty) 'referencia': referencia.trim(),
+        if (puntoVentaId != null) 'punto_venta_id': puntoVentaId,
+      };
+}
+
 class PosEstado extends ChangeNotifier {
   PosEstado({required this.api, required this.tipo, this.conv = 0, this.espera = const Duration(milliseconds: 400)});
 
   final Api api;
 
-  /// `pop`, `comodato`, `pedido` o `cotizacion`.
+  /// `pop`, `comodato`, `pedido`, `cotizacion` o `venta`.
   final String tipo;
   final int conv;
 
@@ -123,14 +143,40 @@ class PosEstado extends ChangeNotifier {
   Timer? _temporizador;
   int _calculo = 0;
 
+  // La venta: los pagos, si lo de más queda como saldo del cliente y la venta hecha.
+  final pagos = <PagoPos>[];
+  bool anticipo = false;
+  bool abriendoCaja = false;
+  Map<String, dynamic>? ventaHecha;
+
   String get nombre => aTexto(inicio?['nombre']);
   List<Map<String, dynamic>> get ubicaciones => aListaDeMapas(inicio?['ubicaciones']);
   bool get cambiaUbicacion => aBool(inicio?['cambia_ubicacion']);
   String get nombreUbicacion => aTexto(ubicaciones.where((u) => aInt(u['id']) == ubicacion).firstOrNull?['nombre']);
   bool get esMaterial => tipo == 'pop' || tipo == 'comodato';
-  /// El pedido y la cotización: los dos con el carrito que calcula el servidor.
+  /// El pedido y la cotización.
   bool get esPedido => tipo == 'pedido' || tipo == 'cotizacion';
   bool get esCotizacion => tipo == 'cotizacion';
+  bool get esVenta => tipo == 'venta';
+
+  /// Los tres con el carrito que calcula el servidor.
+  bool get conCarrito => esPedido || esVenta;
+
+  /// La caja del usuario (`abierta`, `ubicacion`, `desde`): sin ella no se vende.
+  Map<String, dynamic> get caja => aMapa(inicio?['caja']);
+  bool get cajaAbierta => !esVenta || aBool(caja['abierta']);
+
+  /// El cobro que calculó el servidor con el carrito (`pagos`, `pagado`, `faltante`, `bloqueos`…).
+  Map<String, dynamic> get cobro => aMapa(carrito?['cobro']);
+  List<Map<String, dynamic>> get metodos => aListaDeMapas(cobro['metodos']);
+  List<Map<String, dynamic>> get puntos => aListaDeMapas(cobro['puntos']);
+  Map<String, dynamic>? metodoDe(String clave) => metodos.where((m) => aTexto(m['clave']) == clave).firstOrNull;
+
+  /// El pago tal como lo calculó el servidor (`usd`, `tasa`), o null si aún no llegó o no cuenta (monto 0).
+  Map<String, dynamic>? pagoCalculado(PagoPos p) {
+    final i = pagos.indexOf(p);
+    return aListaDeMapas(cobro['pagos']).where((c) => aInt(c['indice']) == i).firstOrNull;
+  }
   bool get negociacionVisible => aBool(aMapa(inicio?['negociacion'])['visible']);
   bool get puedeDescuento => aBool(inicio?['puede_descuento']);
   bool get puedeDias => aBool(inicio?['puede_dias']);
@@ -151,6 +197,8 @@ class PosEstado extends ChangeNotifier {
       final r = exigirExito(await api.get('/pos/inicio', query: {'tipo': tipo}));
       inicio = r;
       ubicacion = aInt(r['ubicacion']);
+      // La venta arranca con el cliente genérico, como el POS.
+      if (esVenta && cliente == null && r['cliente_generico'] != null) cliente = aMapa(r['cliente_generico']);
       final n = aMapa(r['negociacion']);
       if (aTexto(n['condicion']).isNotEmpty) condicion = aTexto(n['condicion']);
       if (aTexto(n['moneda']).isNotEmpty) moneda = aTexto(n['moneda']);
@@ -176,7 +224,8 @@ class PosEstado extends ChangeNotifier {
         'formato': 'json',
         'location_id': '$ubicacion',
         'term': t.trim(),
-        'is_sales_order': '1',
+        // Un pedido enseña también lo que no tiene stock; una venta, lo que se puede vender.
+        if (!esVenta) 'is_sales_order': '1',
         if (aTexto(inicio?['parametro']).isNotEmpty) aTexto(inicio?['parametro']): '1',
         'page': '${mas ? pagina + 1 : 1}',
       }));
@@ -200,10 +249,70 @@ class PosEstado extends ChangeNotifier {
     if (id == ubicacion) return;
     ubicacion = id;
     lineas.clear();
-    cliente = null;
+    cliente = esVenta && inicio?['cliente_generico'] != null ? aMapa(inicio!['cliente_generico']) : null;
     carrito = null;
+    // Los métodos de pago y los puntos de venta son de cada tienda.
+    pagos.clear();
     notifyListeners();
     await buscar(termino);
+  }
+
+  /// «Abrir caja» (`pos/caja`): la tienda y el efectivo con que arranca. Lanza [ApiError] con su motivo.
+  Future<void> abrirCaja(int tienda, double monto) async {
+    abriendoCaja = true;
+    notifyListeners();
+    try {
+      final r = exigirExito(await api.postJson('/pos/caja', {'location_id': tienda, 'monto': monto}));
+      inicio = {...?inicio, 'caja': aMapa(r['caja'])};
+      if (tienda != ubicacion) {
+        await cambiarUbicacion(tienda);
+      }
+    } finally {
+      abriendoCaja = false;
+      notifyListeners();
+    }
+  }
+
+  /// Un pago nuevo con lo que falta, en la moneda del método (el POS lo rellena igual al abrir el cobro).
+  void agregarPago(String metodo) {
+    pagos.add(PagoPos(metodo, monto: _loQueFalta(metodo)));
+    if (metodoDe(metodo)?['pide_punto'] == true && puntos.isNotEmpty) pagos.last.puntoVentaId = aInt(puntos.first['id']);
+    _cambioDelCarrito();
+  }
+
+  double? _loQueFalta(String metodo) {
+    final falta = aNum(cobro['faltante']);
+    if (carrito == null || falta <= 0) return null;
+    final enBs = metodoDe(metodo)?['en_bs'] == true;
+    final v = enBs ? falta * aNum(cobro['tasa']) : falta;
+    return (v * 100).round() / 100;
+  }
+
+  /// Cambiar el método vacía el monto, como el POS: la cifra estaba en la otra moneda.
+  void cambiarMetodo(PagoPos p, String metodo) {
+    if (p.metodo == metodo) return;
+    p.metodo = metodo;
+    p.monto = null;
+    p.referencia = '';
+    p.puntoVentaId = metodoDe(metodo)?['pide_punto'] == true && puntos.isNotEmpty ? aInt(puntos.first['id']) : null;
+    _cambioDelCarrito();
+  }
+
+  void cambiarPago(PagoPos p, {double? monto, bool borrarMonto = false, String? referencia, int? punto}) {
+    if (monto != null || borrarMonto) p.monto = monto;
+    if (referencia != null) p.referencia = referencia;
+    if (punto != null) p.puntoVentaId = punto;
+    _cambioDelCarrito();
+  }
+
+  void quitarPago(PagoPos p) {
+    pagos.remove(p);
+    _cambioDelCarrito();
+  }
+
+  void cambiarAnticipo(bool v) {
+    anticipo = v;
+    _cambioDelCarrito();
   }
 
   void elegirCliente(Map<String, dynamic> c) {
@@ -271,13 +380,14 @@ class PosEstado extends ChangeNotifier {
 
   void cambio() => notifyListeners();
 
-  /// En un pedido, cada cambio vuelve a pedir el carrito al servidor (tras [espera], para no pedir en cada toque).
+  /// En un pedido o una venta, cada cambio vuelve a pedir el carrito al servidor (tras [espera], para no pedir en cada
+  /// toque).
   void _cambioDelCarrito() {
-    if (esPedido && lineas.isNotEmpty) {
+    if (conCarrito && lineas.isNotEmpty) {
       calculando = true;
       _temporizador?.cancel();
       _temporizador = Timer(espera, recalcular);
-    } else if (esPedido) {
+    } else if (conCarrito) {
       carrito = null;
       calculando = false;
     }
@@ -292,11 +402,14 @@ class PosEstado extends ChangeNotifier {
         'moneda': moneda,
         if (dias != null) 'dias': dias,
         if (descuentoPct > 0) 'descuento_pct': descuentoPct,
+        if (esVenta) 'pagos': [for (final p in pagos) p.paraServidor()],
+        if (esVenta && anticipo) 'anticipo': true,
       };
 
-  /// El carrito del pedido, calculado por el servidor (`pos/carrito`).
+  /// El carrito del pedido o de la venta, calculado por el servidor (`pos/carrito`); en la venta, con su cobro.
   Future<void> recalcular() async {
-    if (!esPedido || lineas.isEmpty) return;
+    if (!conCarrito || lineas.isEmpty) return;
+    _temporizador?.cancel();
     final n = ++_calculo;
     final enviadas = List<LineaPos>.of(lineas);
     calculando = true;
@@ -305,11 +418,7 @@ class PosEstado extends ChangeNotifier {
     try {
       final r = exigirExito(await api.postJson('/pos/carrito', {..._cabecera(), 'lineas': [for (final l in enviadas) l.paraServidor()]}));
       if (n != _calculo) return;
-      carrito = r;
-      final calc = aListaDeMapas(r['lineas']);
-      for (var i = 0; i < enviadas.length && i < calc.length; i++) {
-        enviadas[i].calculada = calc[i];
-      }
+      _aplicar(r, enviadas);
     } on ApiError catch (e) {
       if (n != _calculo) return;
       errorCarrito = e.sinRed ? 'Sin conexión: no se pudo calcular el pedido.' : e.mensaje;
@@ -320,11 +429,49 @@ class PosEstado extends ChangeNotifier {
     }
   }
 
+  void _aplicar(Map<String, dynamic> r, List<LineaPos> enviadas) {
+    carrito = r;
+    final calc = aListaDeMapas(r['lineas']);
+    for (var i = 0; i < enviadas.length && i < calc.length; i++) {
+      enviadas[i].calculada = calc[i];
+    }
+  }
+
   List<String> faltantes() => [
         if (cliente == null) 'Elige el cliente.',
         if (lineas.isEmpty) 'Añade al menos un producto.',
-        if (esPedido) ...[for (final l in lineas) if (aTexto(l.calculada?['error']).isNotEmpty) '${l.producto.nombre}: ${aTexto(l.calculada!['error'])}'],
+        if (conCarrito) ...[for (final l in lineas) if (aTexto(l.calculada?['error']).isNotEmpty) '${l.producto.nombre}: ${aTexto(l.calculada!['error'])}'],
       ];
+
+  /// Finaliza la venta (`pos/guardar` con `tipo = venta`). Devuelve la factura (`venta`: id, folio, total, url).
+  ///
+  /// Lanza [ApiError] con el motivo; con un 409 (`codigo`: `tasa`, `stock` o `sin_caja`) el cuerpo trae el carrito
+  /// y el cobro nuevos, que quedan aplicados para que la pantalla los enseñe.
+  Future<Map<String, dynamic>> finalizarVenta({bool confirmarStock = false}) async {
+    guardando = true;
+    notifyListeners();
+    final enviadas = List<LineaPos>.of(lineas);
+    try {
+      final r = exigirExito(await api.postJson('/pos/guardar', {
+        ..._cabecera(),
+        'contact_id': aInt(cliente?['id']),
+        'lineas': [for (final l in enviadas) l.paraServidor()],
+        if (cobro['tasa'] != null) 'tasa': aNum(cobro['tasa']),
+        if (confirmarStock) 'confirmar_stock': true,
+        if (nota.trim().isNotEmpty) 'nota': nota.trim(),
+      }));
+      ventaHecha = aMapa(r['venta']);
+      return ventaHecha!;
+    } on ApiError catch (e) {
+      final c = e.cuerpo;
+      if (c != null && c['carrito'] is Map) _aplicar(aMapa(c['carrito']), enviadas);
+      if (c != null && c['caja'] is Map) inicio = {...?inicio, 'caja': aMapa(c['caja'])};
+      rethrow;
+    } finally {
+      guardando = false;
+      notifyListeners();
+    }
+  }
 
   /// Guarda. Devuelve el mensaje del servidor; lanza [ApiError] con su motivo.
   Future<String> guardar() async {

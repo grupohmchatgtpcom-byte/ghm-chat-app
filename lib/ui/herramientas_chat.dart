@@ -5,7 +5,7 @@ import 'tema.dart';
 
 /// Las herramientas que la app ya hace por sí misma (fase 6, una por una). Las demás se ofrecen igual y dicen que
 /// por ahora se usan desde el chat web.
-const herramientasNativas = {'mi_aviso', 'cobro', 'solicitud_pago', 'presupuesto', 'egreso', 'observacion', 'catalogo', 'mi_planificacion', 'panel_equipo', 'cierre_cajas', 'mi_ruta', 'planificar_rutas', 'pedido_pop', 'pedido_comodato', 'pedido', 'cotizacion'};
+const herramientasNativas = {'mi_aviso', 'cobro', 'solicitud_pago', 'presupuesto', 'egreso', 'observacion', 'catalogo', 'mi_planificacion', 'panel_equipo', 'cierre_cajas', 'mi_ruta', 'planificar_rutas', 'pedido_pop', 'pedido_comodato', 'pedido', 'cotizacion', 'pos'};
 
 /// El ⊞ del chat (las herramientas del grupo, o las de «Tú»), como el menú de la web (`ajax/integraciones`): cada
 /// una con su icono y su color. Devuelve la clave elegida, o null.

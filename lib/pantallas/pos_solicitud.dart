@@ -8,6 +8,7 @@ import '../modelos/fichas.dart';
 import '../modelos/util.dart';
 import '../ui/ficha_comun.dart';
 import '../ui/tema.dart';
+import 'pos_cobro.dart';
 
 /// El POS de la app (fase 6): la Solicitud de POP y la de comodato (`pedido_pop`, `pedido_comodato`) y el Nuevo
 /// pedido (`pedido`). La tienda, el cliente, los productos, revisar y enviar; lo guarda el `store()` del POS, que deja
@@ -30,7 +31,14 @@ Future<String?> abrirCotizacionPos(BuildContext context, {required Api api, int 
   return Navigator.of(context).push(MaterialPageRoute<String>(builder: (_) => PosSolicitudPantalla(api: api, tipo: 'cotizacion', conv: conv)));
 }
 
+/// «POS (vender)»: el carrito del pedido más el cobro (`pos_cobro.dart`), con la caja abierta. Una venta no deja ficha
+/// en el grupo, como en la web.
+Future<String?> abrirVentaPos(BuildContext context, {required Api api}) {
+  return Navigator.of(context).push(MaterialPageRoute<String>(builder: (_) => PosSolicitudPantalla(api: api, tipo: 'venta')));
+}
+
 const _violeta = Color(0xFF7C3AED);
+const _ambar = Color(0xFFB45309);
 const _verdeAzul = Color(0xFF0F766E);
 const _rojo = Color(0xFFB42318);
 const _azulPd = Color(0xFF1D4ED8);
@@ -63,12 +71,13 @@ class _PosSolicitudPantallaState extends State<PosSolicitudPantalla> {
   final _buscar = TextEditingController();
   Timer? _espera;
 
-  Color get _color => switch (widget.tipo) { 'comodato' => _verdeAzul, 'pedido' || 'cotizacion' => azulGhm, _ => _violeta };
+  Color get _color => switch (widget.tipo) { 'comodato' => _verdeAzul, 'pedido' || 'cotizacion' => azulGhm, 'venta' => _ambar, _ => _violeta };
 
   String get _titulo => switch (widget.tipo) {
         'comodato' => 'Solicitud de comodato',
         'pedido' => 'Nuevo pedido',
         'cotizacion' => 'Cotización',
+        'venta' => 'Vender',
         _ => 'Solicitud de POP',
       };
 
@@ -168,6 +177,8 @@ class _PosSolicitudPantallaState extends State<PosSolicitudPantalla> {
         ),
         body: !cargado
             ? CargandoFicha(error: _e.error, alReintentar: _e.error == null ? null : _e.cargar)
+            : !_e.cajaAbierta
+            ? _AbrirCaja(estado: _e, color: _color)
             : Column(
                 children: [
                   Container(
@@ -247,13 +258,17 @@ class _PosSolicitudPantallaState extends State<PosSolicitudPantalla> {
                             Text('${_e.lineas.length} ${_e.lineas.length == 1 ? 'producto' : 'productos'} · ${_cantidad(_e.unidades)} uds',
                                 style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: tinta)),
                             Text(
-                              _e.esPedido ? (_e.total == null ? 'Calculando…' : 'Total ${usd(_e.total)}') : 'Costo interno ${usd(_e.costoTotal)}',
+                              _e.conCarrito ? (_e.total == null ? 'Calculando…' : 'Total ${usd(_e.total)}') : 'Costo interno ${usd(_e.costoTotal)}',
                               style: const TextStyle(fontSize: 12.5, color: gris),
                             ),
                           ],
                         ),
                       ),
-                      FilledButton(onPressed: _revisar, style: FilledButton.styleFrom(backgroundColor: _color), child: const Text('Revisar y enviar')),
+                      FilledButton(
+                        onPressed: _revisar,
+                        style: FilledButton.styleFrom(backgroundColor: _color),
+                        child: Text(_e.esVenta ? 'Revisar y cobrar' : 'Revisar y enviar'),
+                      ),
                     ],
                   ),
                 ),
@@ -300,6 +315,92 @@ class _PosSolicitudPantallaState extends State<PosSolicitudPantalla> {
           alCambiar: (n) => l == null ? _e.agregar(p, n) : _e.cambiarCantidad(l, n),
         );
       },
+    );
+  }
+}
+
+/// Sin caja abierta no se vende (`SellPosController::create` manda a `cash-register/create`): la tienda y el efectivo
+/// con que arranca, y se abre aquí mismo.
+class _AbrirCaja extends StatefulWidget {
+  const _AbrirCaja({required this.estado, required this.color});
+
+  final PosEstado estado;
+  final Color color;
+
+  @override
+  State<_AbrirCaja> createState() => _AbrirCajaState();
+}
+
+class _AbrirCajaState extends State<_AbrirCaja> {
+  final _monto = TextEditingController();
+  late int _tienda = widget.estado.ubicacion;
+  String? _error;
+
+  @override
+  void dispose() {
+    _monto.dispose();
+    super.dispose();
+  }
+
+  Future<void> _abrir() async {
+    final t = _monto.text.trim().replaceAll('.', '').replaceAll(',', '.');
+    final monto = t.isEmpty ? 0.0 : double.tryParse(t);
+    if (monto == null || monto < 0) {
+      setState(() => _error = 'Escribe el efectivo con que abres la caja (o déjalo vacío).');
+      return;
+    }
+    setState(() => _error = null);
+    try {
+      await widget.estado.abrirCaja(_tienda, monto);
+    } on ApiError catch (e) {
+      if (mounted) setState(() => _error = e.sinRed ? 'Sin conexión: no se abrió la caja.' : e.mensaje);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final e = widget.estado;
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(18, 28, 18, 24),
+      children: [
+        Icon(Icons.point_of_sale_rounded, size: 52, color: widget.color),
+        const SizedBox(height: 12),
+        const Text('Tu caja está cerrada', textAlign: TextAlign.center, style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: tinta)),
+        const SizedBox(height: 6),
+        const Text(
+          'Para vender hay que abrirla, como en el POS: elige la tienda y escribe el efectivo con que empiezas.',
+          textAlign: TextAlign.center,
+          style: TextStyle(fontSize: 14, color: gris),
+        ),
+        const SizedBox(height: 22),
+        if (e.ubicaciones.length > 1) ...[
+          const Text('Tienda', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: tinta2)),
+          const SizedBox(height: 6),
+          DropdownButtonFormField<int>(
+            value: _tienda,
+            isExpanded: true,
+            decoration: _decoracion(''),
+            items: [for (final u in e.ubicaciones) DropdownMenuItem(value: aInt(u['id']), child: Text(aTexto(u['nombre']), overflow: TextOverflow.ellipsis))],
+            onChanged: e.cambiaUbicacion ? (v) => setState(() => _tienda = v ?? _tienda) : null,
+          ),
+          const SizedBox(height: 14),
+        ],
+        const Text('Efectivo inicial', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: tinta2)),
+        const SizedBox(height: 6),
+        TextField(
+          controller: _monto,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          decoration: _decoracion('0,00').copyWith(prefixText: r'$ '),
+          onSubmitted: (_) => _abrir(),
+        ),
+        if (_error != null) Padding(padding: const EdgeInsets.only(top: 10), child: Text(_error!, style: const TextStyle(color: _rojo, fontWeight: FontWeight.w600))),
+        const SizedBox(height: 18),
+        FilledButton(
+          onPressed: e.abriendoCaja ? null : _abrir,
+          style: FilledButton.styleFrom(backgroundColor: widget.color, minimumSize: const Size.fromHeight(48)),
+          child: Text(e.abriendoCaja ? '⏳ Abriendo…' : 'Abrir caja'),
+        ),
+      ],
     );
   }
 }
@@ -628,7 +729,7 @@ class _RevisarState extends State<_Revisar> {
     super.initState();
     _e.addListener(_alCambiar);
     // Después del primer cuadro: avisar a la pantalla de debajo mientras se construye esta no se puede.
-    if (_e.esPedido && _e.carrito == null) WidgetsBinding.instance.addPostFrameCallback((_) => _e.recalcular());
+    if (_e.conCarrito && _e.carrito == null) WidgetsBinding.instance.addPostFrameCallback((_) => _e.recalcular());
   }
 
   @override
@@ -645,7 +746,7 @@ class _RevisarState extends State<_Revisar> {
   }
 
   Future<void> _enviar() async {
-    if (_e.esPedido && (_e.calculando || _e.carrito == null)) {
+    if (_e.conCarrito && (_e.calculando || _e.carrito == null)) {
       await _e.recalcular();
     }
     final faltan = _e.faltantes();
@@ -654,6 +755,12 @@ class _RevisarState extends State<_Revisar> {
       return;
     }
     setState(() => _errores = const []);
+    if (_e.esVenta) {
+      // La venta sigue en el cobro; vuelve con el mensaje si se finalizó.
+      final msg = await Navigator.of(context).push(MaterialPageRoute<String>(builder: (_) => PosCobroPantalla(estado: _e, color: widget.color)));
+      if (msg != null && mounted) Navigator.of(context).pop(msg);
+      return;
+    }
     try {
       final msg = await _e.guardar();
       if (mounted) Navigator.of(context).pop(msg);
@@ -667,7 +774,12 @@ class _RevisarState extends State<_Revisar> {
     final carrito = _e.carrito;
     return Scaffold(
       backgroundColor: superficie,
-      appBar: AppBar(backgroundColor: Colors.white, surfaceTintColor: Colors.white, foregroundColor: tinta, title: const Text('Revisar y enviar')),
+      appBar: AppBar(
+        backgroundColor: Colors.white,
+        surfaceTintColor: Colors.white,
+        foregroundColor: tinta,
+        title: Text(_e.esVenta ? 'Revisar la venta' : 'Revisar y enviar'),
+      ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(14, 12, 14, 24),
         children: [
@@ -702,14 +814,14 @@ class _RevisarState extends State<_Revisar> {
             ),
           ),
           const SizedBox(height: 12),
-          for (final l in _e.lineas) _e.esPedido ? _LineaPedido(estado: _e, linea: l) : _lineaMaterial(l),
+          for (final l in _e.lineas) _e.conCarrito ? _LineaPedido(estado: _e, linea: l) : _lineaMaterial(l),
           if (_e.lineas.isEmpty) const Text('No hay productos: vuelve atrás y elige alguno.', style: TextStyle(color: gris)),
           if (_e.esMaterial)
             Padding(
               padding: const EdgeInsets.only(top: 4),
               child: Text('Costo interno total ${usd(_e.costoTotal)} · para el cliente vale 0', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: tinta2)),
             ),
-          if (_e.esPedido) ..._negociacionYTotales(carrito),
+          if (_e.conCarrito) ..._negociacionYTotales(carrito),
           const SizedBox(height: 14),
           const Text('Nota (opcional)', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: tinta2)),
           const SizedBox(height: 6),
@@ -719,7 +831,7 @@ class _RevisarState extends State<_Revisar> {
             maxLines: 4,
             maxLength: 1000,
             textCapitalization: TextCapitalization.sentences,
-            decoration: _decoracion(_e.esPedido ? 'Entrega, condiciones…' : 'Para qué es, dónde va…'),
+            decoration: _decoracion(_e.esVenta ? 'Sale en la factura…' : (_e.esPedido ? 'Entrega, condiciones…' : 'Para qué es, dónde va…')),
             onChanged: (t) => _e.nota = t,
           ),
         ],
@@ -732,7 +844,11 @@ class _RevisarState extends State<_Revisar> {
           child: FilledButton(
             onPressed: _e.guardando || _e.lineas.isEmpty ? null : _enviar,
             style: FilledButton.styleFrom(backgroundColor: widget.color, minimumSize: const Size.fromHeight(46)),
-            child: Text(_e.guardando ? '⏳ Enviando…' : (_e.esCotizacion ? 'Guardar cotización' : (_e.esPedido ? 'Agendar pedido' : 'Enviar solicitud'))),
+            child: Text(_e.guardando
+                ? '⏳ Enviando…'
+                : (_e.esVenta
+                    ? (_e.total == null ? 'Cobrar' : 'Cobrar ${usd(_e.total)}')
+                    : (_e.esCotizacion ? 'Guardar cotización' : (_e.esPedido ? 'Agendar pedido' : 'Enviar solicitud')))),
           ),
         ),
       ),
@@ -914,6 +1030,8 @@ class _LineaPedido extends StatelessWidget {
                       ),
                     if (aTexto(c?['origen']) == 'auto_mayor')
                       const Text('Precio mayor por la cantidad', style: TextStyle(fontSize: 12, color: _verdePm, fontWeight: FontWeight.w600)),
+                    if (aTexto(c?['aviso_stock']).isNotEmpty)
+                      Text(aTexto(c!['aviso_stock']), style: const TextStyle(fontSize: 12, color: Color(0xFF93540A), fontWeight: FontWeight.w600)),
                   ],
                 ),
               ),

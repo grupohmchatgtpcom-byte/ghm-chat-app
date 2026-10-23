@@ -387,7 +387,7 @@ class _InfoChatPantallaState extends State<InfoChatPantalla> {
                       ),
                   ],
                 ),
-              // Solo se nombran las que aún no son nativas (vender y la asistencia con la cara).
+              // Solo se nombran las que aún no son nativas (la asistencia con la cara).
               if (d.herramientas.any((h) => !herramientasNativas.contains(h))) ...[
                 const SizedBox(height: 6),
                 Text(
