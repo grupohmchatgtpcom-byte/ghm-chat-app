@@ -324,6 +324,9 @@ void main() {
       expect(find.text('Escribirle'), findsNothing, reason: 'lo registró uno mismo');
 
       await tester.scrollUntilVisible(find.text('Ver qué compró'), 200, scrollable: find.byType(Scrollable).first);
+      // Construido no es a la vista: el pie de «Comentarios» lo taparía.
+      await tester.ensureVisible(find.text('Ver qué compró'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Ver qué compró'));
       await tester.pumpAndSettle();
       expect(find.text('Factura 0001'), findsOneWidget);

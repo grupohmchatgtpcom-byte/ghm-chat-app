@@ -31,11 +31,14 @@ import '../ui/menu_mensaje.dart';
 import '../ui/quien_reacciono.dart';
 import '../ui/tema.dart';
 import '../ui/texto_con_formato.dart';
+import 'catalogo_chat.dart';
 import 'cobro.dart';
 import 'elegir_contacto.dart';
 import 'enviar_media.dart';
 import 'info_chat.dart';
 import 'mi_aviso.dart';
+import 'observacion_nueva.dart';
+import 'tramite_nuevo.dart';
 import 'visor_foto.dart';
 
 /// Una conversación, con el aspecto de la PWA (22 oct 2026): la cabecera blanca con el avatar, el nombre y «cargo ·
@@ -548,10 +551,35 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
         );
         // La ficha nueva (en este grupo o en «Tú») llega con el sondeo; se adelanta.
         unawaited(_estado.refrescarRecientes());
+      case 'solicitud_pago' || 'presupuesto' || 'egreso':
+        final herramienta = lista.where((x) => aTexto(x['clave']) == elegida).firstOrNull;
+        final tramite = await abrirTramiteNuevo(
+          context,
+          api: _estado.api,
+          clave: elegida,
+          conv: widget.conversacion.id,
+          titulo: aTexto(herramienta?['titulo']),
+          icono: aTexto(herramienta?['icono']),
+        );
+        // El egreso no hace sonar el timbre: sin esto, su ficha no saldría hasta el siguiente sondeo.
+        if (tramite != null) _alGuardarHerramienta(tramite);
+      case 'observacion':
+        final observacion = await abrirObservacionNueva(context, api: _estado.api, conv: widget.conversacion.id);
+        if (observacion != null) _alGuardarHerramienta(observacion);
+      case 'catalogo':
+        final publicado = await abrirCatalogoChat(context, api: _estado.api, conv: widget.conversacion.id);
+        if (publicado != null) _alGuardarHerramienta(publicado);
       default:
         final h = lista.where((x) => aTexto(x['clave']) == elegida).firstOrNull;
         _aviso('«${aTexto(h?['titulo'])}» se usa por ahora desde el chat web; llega a la app en las próximas versiones.');
     }
+  }
+
+  /// Una herramienta guardó algo y dejó su ficha en el chat: se dice y se trae ya.
+  void _alGuardarHerramienta(String texto) {
+    if (!mounted) return;
+    _aviso(texto);
+    unawaited(_estado.refrescarRecientes());
   }
 
   /// La nota de otro sin escuchar que viene debajo de [m], para seguir sola (como Telegram).

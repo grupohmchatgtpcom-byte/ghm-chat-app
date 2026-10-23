@@ -82,6 +82,9 @@ class _CobroPantallaState extends State<CobroPantalla> {
   bool _editandoIva = false;
   bool _abriendo = true;
 
+  /// Mientras sale «Tienes un cobro a medias», detrás no gira nada.
+  bool _preguntando = false;
+
   @override
   void initState() {
     super.initState();
@@ -108,6 +111,7 @@ class _CobroPantallaState extends State<CobroPantalla> {
     final hayBorrador = await _e.iniciar();
     if (!mounted) return;
     if (hayBorrador) {
+      setState(() => _preguntando = true);
       final seguir = await showDialog<bool>(
         context: context,
         barrierDismissible: false,
@@ -130,7 +134,12 @@ class _CobroPantallaState extends State<CobroPantalla> {
     _ref.text = _e.ref;
     _iva.text = _e.iva;
     _nota.text = _e.nota;
-    if (mounted) setState(() => _abriendo = false);
+    if (mounted) {
+      setState(() {
+        _abriendo = false;
+        _preguntando = false;
+      });
+    }
   }
 
   void _ir(int paso) {
@@ -236,7 +245,7 @@ class _CobroPantallaState extends State<CobroPantalla> {
                   ],
                 )
               : _abriendo || _e.cargando
-                  ? const CargandoFicha()
+                  ? (_preguntando ? const SizedBox.shrink() : const CargandoFicha())
                   : enviado != null
                   ? _Enviado(e: _e, r: enviado, alOtro: _otroDelCliente, alNuevo: _nuevo, alMisCobros: _misCobros)
                   : Column(

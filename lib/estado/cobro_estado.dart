@@ -6,44 +6,15 @@ import 'package:flutter/foundation.dart';
 
 import '../api/almacen_local.dart';
 import '../api/api.dart';
+import '../modelos/montos.dart';
 import '../modelos/util.dart';
+
+export '../modelos/montos.dart';
 
 // «Registrar un cobro» (fase 6, 22 oct 2026): el asistente de `public/chat-cobro.js` contra el MISMO endpoint
 // (`ajax/cobro`), que valida y guarda con `CobroDelChat` y el `store` de CxC2. Las reglas que el servidor no repite
 // (el reparto sugerido, la reserva del Desc.2) son las de la web, copiadas tal cual: `leerMonto`, `calcularReparto` y
 // `elegidasAlMarcar`.
-
-/// Redondeo a céntimos como `r2` de la web (`Math.round((n + EPSILON) * 100) / 100`).
-double r2(double n) => ((n + 2.220446049250313e-16) * 100).round() / 100;
-
-/// Lo que se teclea o se pega: «117.512,23», «117512,23», «117,512.23» o «20.000» (miles, como se escribe aquí). El
-/// último separador que aparece es el decimal; con solo comas, una es decimal y varias son miles; con solo puntos,
-/// varios o tres cifras detrás son miles. Copia exacta de `leerMonto` de la web: si no, «1.500» serían 1,5 $.
-double leerMonto(String? txt) {
-  var s = (txt ?? '').replaceAll(RegExp(r'[^\d.,]'), '');
-  if (s.isEmpty) return 0;
-  final coma = s.lastIndexOf(',');
-  final punto = s.lastIndexOf('.');
-  if (coma >= 0 && punto >= 0) {
-    final dec = coma > punto ? ',' : '.';
-    s = s.split(dec == ',' ? '.' : ',').join().replaceFirst(dec, '.');
-  } else if (coma >= 0) {
-    final p = s.split(',');
-    s = p.length > 2 ? p.join() : '${p[0]}.${p[1]}';
-  } else if (punto >= 0) {
-    final p = s.split('.');
-    if (p.length > 2 || p[1].length == 3) s = p.join();
-  }
-  final n = double.tryParse(s);
-  return n != null && n.isFinite && n > 0 ? r2(n) : 0;
-}
-
-/// Un número para el servidor: con punto, sin miles y a lo sumo 4 decimales (`CobroDelChat::numero`). El `toString`
-/// de Dart puede dar `0.30000000000000004`, que el servidor no acepta.
-String numeroParaServidor(double n, [int decimales = 2]) {
-  final t = n.toStringAsFixed(decimales);
-  return t.contains('.') ? t.replaceFirst(RegExp(r'0+$'), '').replaceFirst(RegExp(r'\.$'), '') : t;
-}
 
 /// Las seis formas de pago del chat. `metodo` es lo que se manda; con divisa, además `tipo_divisa`.
 const metodosCobro = <({String metodo, String? divisa, String texto})>[

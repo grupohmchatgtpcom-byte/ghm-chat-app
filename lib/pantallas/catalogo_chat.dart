@@ -1,0 +1,610 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../api/api.dart';
+import '../modelos/fichas.dart';
+import '../modelos/util.dart';
+import '../ui/ficha_comun.dart';
+import '../ui/tema.dart';
+
+/// Lo que devuelve: el texto para el aviso al publicar, o null si se cerró sin publicar.
+Future<String?> abrirCatalogoChat(BuildContext context, {required Api api, required int conv}) {
+  return Navigator.of(context).push<String>(MaterialPageRoute<String>(builder: (_) => CatalogoChatPantalla(api: api, conv: conv)));
+}
+
+/// Cuántos productos lleva una ficha como mucho (`CatalogoChat::MAX_ITEMS`).
+const maxProductosCatalogo = 30;
+
+/// «Catálogo» (fase 6, 22 oct 2026): el catálogo del almacén con sus precios, para elegir productos y publicarlos en
+/// el chat, como el iframe de la web en modo chat (`catalogo?embedded=1&chat=`). Las opciones (almacenes, tipos de
+/// precio, categorías) salen de `catalogo/inicio`, el listado del MISMO `catalogo/productos` y la ficha la publica
+/// `ajax/catalogo_publicar`, con `variation_ids` separados por comas (una lista da un 500).
+class CatalogoChatPantalla extends StatefulWidget {
+  const CatalogoChatPantalla({super.key, required this.api, required this.conv});
+
+  final Api api;
+  final int conv;
+
+  @override
+  State<CatalogoChatPantalla> createState() => _CatalogoChatPantallaState();
+}
+
+class _CatalogoChatPantallaState extends State<CatalogoChatPantalla> {
+  Map<String, dynamic>? _inicio;
+  String? _errorInicio;
+  int? _loc;
+  String? _pdt;
+  String? _pmt;
+  String _vista = 'ambos';
+  int? _categoria;
+  bool _conStock = true;
+  bool _promo = false;
+  final _buscar = TextEditingController();
+  Timer? _espera;
+
+  final _productos = <Map<String, dynamic>>[];
+  int _pagina = 0;
+  int _ultima = 1;
+  int _total = 0;
+  bool _cargando = false;
+  String? _error;
+  int _pedido = 0;
+  String _labelDetal = '';
+  String _labelMayor = '';
+  final _scroll = ScrollController();
+
+  /// Lo elegido, en el orden en que se tocó (así sale en la ficha).
+  final _elegidos = <int, Map<String, dynamic>>{};
+  bool _publicando = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _scroll.addListener(_alDesplazar);
+    _cargarInicio();
+  }
+
+  @override
+  void dispose() {
+    _espera?.cancel();
+    _buscar.dispose();
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  void _alDesplazar() {
+    if (_scroll.position.pixels > _scroll.position.maxScrollExtent - 600 && !_cargando && _pagina < _ultima) _cargarProductos();
+  }
+
+  Future<void> _cargarInicio([int? loc]) async {
+    setState(() => _errorInicio = null);
+    try {
+      final d = exigirExito(await widget.api.get('/catalogo/inicio', query: {if (loc != null) 'location_id': '$loc'}));
+      if (!mounted) return;
+      setState(() {
+        _inicio = d;
+        _loc = aInt(d['location_id']);
+        _pdt = aTexto(d['price_detal_type']).isEmpty ? null : aTexto(d['price_detal_type']);
+        _pmt = aTexto(d['price_mayor_type']).isEmpty ? null : aTexto(d['price_mayor_type']);
+        _categoria = null;
+      });
+      _reiniciar();
+    } on ApiError catch (e) {
+      if (mounted) setState(() => _errorInicio = e.status == 403 ? (e.mensaje.contains('almac') ? e.mensaje : 'Tu rol no puede usar el catálogo.') : e.mensaje);
+    }
+  }
+
+  Map<String, dynamic> get _ubicacion => aListaDeMapas(_inicio?['ubicaciones']).where((u) => aInt(u['id']) == _loc).firstOrNull ?? const {};
+  List<Map<String, dynamic>> get _tiposDetal => aListaDeMapas(_ubicacion['detal']);
+  List<Map<String, dynamic>> get _tiposMayor => aListaDeMapas(_ubicacion['mayor']);
+
+  void _reiniciar() {
+    _productos.clear();
+    _pagina = 0;
+    _ultima = 1;
+    _total = 0;
+    _error = null;
+    _cargarProductos();
+  }
+
+  Map<String, String> get _filtros => {
+        'location_id': '${_loc ?? ''}',
+        if (_pdt != null) 'price_detal_type': _pdt!,
+        if (_pmt != null) 'price_mayor_type': _pmt!,
+        'price_view': _vista,
+      };
+
+  Future<void> _cargarProductos() async {
+    if (_loc == null) return;
+    final mio = ++_pedido;
+    setState(() => _cargando = true);
+    try {
+      final r = await widget.api.get('/catalogo/productos', query: {
+        ..._filtros,
+        'search': _buscar.text.trim(),
+        if (_categoria != null) 'category_ids': '$_categoria',
+        'stock_filter': _conStock ? 'con' : '',
+        'promo': _promo ? '1' : '',
+        'per_page': '50',
+        'page': '${_pagina + 1}',
+      });
+      if (!mounted || mio != _pedido) return;
+      setState(() {
+        _productos.addAll(aListaDeMapas(r['data']));
+        _pagina = aInt(r['current_page']);
+        _ultima = aInt(r['last_page']);
+        _total = aInt(r['total']);
+        _labelDetal = aTexto(r['label_detal']);
+        _labelMayor = aTexto(r['label_mayor']);
+        _cargando = false;
+      });
+    } on ApiError catch (e) {
+      if (!mounted || mio != _pedido) return;
+      setState(() {
+        _cargando = false;
+        _error = e.sinRed ? '${e.avisoCorto}. Inténtalo de nuevo.' : e.mensaje;
+      });
+    }
+  }
+
+  void _alterar(Map<String, dynamic> p) {
+    final id = aInt(p['id']);
+    setState(() {
+      if (_elegidos.containsKey(id)) {
+        _elegidos.remove(id);
+      } else if (_elegidos.length >= maxProductosCatalogo) {
+        avisoCorto(context, 'Una ficha lleva como mucho $maxProductosCatalogo productos.');
+      } else {
+        _elegidos[id] = p;
+      }
+    });
+  }
+
+  Future<void> _publicar() async {
+    final nota = TextEditingController();
+    final enviar = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      backgroundColor: Colors.white,
+      builder: (h) => Padding(
+        padding: EdgeInsets.fromLTRB(18, 0, 18, 18 + MediaQuery.viewInsetsOf(h).bottom),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(_elegidos.length == 1 ? 'Publicar 1 producto' : 'Publicar ${_elegidos.length} productos',
+                style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: tinta)),
+            const SizedBox(height: 4),
+            Text('${aTexto(_ubicacion['nombre'])} · ${_vista == 'detal' ? 'solo detal' : (_vista == 'mayor' ? 'solo mayor' : 'detal y mayor')}',
+                style: const TextStyle(fontSize: 13.5, color: gris)),
+            const SizedBox(height: 14),
+            TextField(
+              controller: nota,
+              maxLines: 3,
+              minLines: 2,
+              inputFormatters: [LengthLimitingTextInputFormatter(300)],
+              textCapitalization: TextCapitalization.sentences,
+              decoration: InputDecoration(
+                labelText: 'Una nota para el grupo (opcional)',
+                filled: true,
+                fillColor: superficie,
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+              ),
+            ),
+            const SizedBox(height: 14),
+            FilledButton.icon(
+              onPressed: () => Navigator.of(h).pop(true),
+              style: FilledButton.styleFrom(minimumSize: const Size(0, 50), backgroundColor: azulGhm),
+              icon: const Icon(Icons.send_rounded, size: 19),
+              label: const Text('Publicar en el chat', style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700)),
+            ),
+          ],
+        ),
+      ),
+    );
+    final texto = nota.text.trim();
+    nota.dispose();
+    if (enviar != true || !mounted) return;
+    setState(() => _publicando = true);
+    try {
+      final r = exigirExito(await widget.api.post('/ajax/catalogo_publicar', {
+        'conversacion_id': '${widget.conv}',
+        ..._filtros,
+        // Separados por comas: el servidor no acepta una lista.
+        'variation_ids': _elegidos.keys.join(','),
+        if (texto.isNotEmpty) 'nota': texto,
+      }));
+      if (!mounted) return;
+      final n = aInt(r['total']);
+      Navigator.of(context).pop(n == 1 ? '🏷️ Producto publicado en el chat' : '🏷️ $n productos publicados en el chat');
+    } on ApiError catch (e) {
+      if (!mounted) return;
+      setState(() => _publicando = false);
+      avisoCorto(context, e.sinRed ? 'Sin conexión: no se publicó.' : e.mensaje, mal: true);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final inicio = _inicio;
+    return Scaffold(
+      backgroundColor: superficie,
+      appBar: AppBar(
+        backgroundColor: Colors.white,
+        surfaceTintColor: Colors.white,
+        foregroundColor: tinta,
+        titleSpacing: 0,
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('Catálogo', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+            if (inicio != null)
+              Text(
+                _total == 1 ? '${aTexto(_ubicacion['nombre'])} · 1 producto' : '${aTexto(_ubicacion['nombre'])} · ${formatoEntero(_total)} productos',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 12.5, color: gris),
+              ),
+          ],
+        ),
+      ),
+      body: inicio == null
+          ? CargandoFicha(error: _errorInicio, alReintentar: _errorInicio == null ? null : () => _cargarInicio())
+          : Column(
+              children: [
+                _filtrosArriba(),
+                Expanded(child: _rejilla()),
+              ],
+            ),
+      bottomNavigationBar: _elegidos.isEmpty
+          ? null
+          : SafeArea(
+              top: false,
+              child: Container(
+                padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
+                decoration: const BoxDecoration(color: Colors.white, border: Border(top: BorderSide(color: borde))),
+                child: Row(
+                  children: [
+                    TextButton(onPressed: _publicando ? null : () => setState(_elegidos.clear), child: const Text('Quitar todo')),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: FilledButton.icon(
+                        onPressed: _publicando ? null : _publicar,
+                        style: FilledButton.styleFrom(minimumSize: const Size(0, 50), backgroundColor: azulGhm),
+                        icon: const Icon(Icons.send_rounded, size: 19),
+                        label: Text(_publicando ? 'Publicando…' : 'Enviar ${_elegidos.length} al chat', style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700)),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+    );
+  }
+
+  Widget _filtrosArriba() {
+    final ubicaciones = aListaDeMapas(_inicio?['ubicaciones']);
+    final categorias = aListaDeMapas(_inicio?['categorias']);
+    final hayDos = _tiposDetal.isNotEmpty && _tiposMayor.isNotEmpty;
+    return Container(
+      color: Colors.white,
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _buscar,
+                  textInputAction: TextInputAction.search,
+                  onChanged: (_) {
+                    _espera?.cancel();
+                    _espera = Timer(const Duration(milliseconds: 400), _reiniciar);
+                  },
+                  decoration: InputDecoration(
+                    hintText: 'Buscar por nombre o código',
+                    prefixIcon: const Icon(Icons.search_rounded),
+                    isDense: true,
+                    filled: true,
+                    fillColor: superficie,
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
+                  ),
+                ),
+              ),
+              if (ubicaciones.length > 1) ...[
+                const SizedBox(width: 8),
+                PopupMenuButton<int>(
+                  tooltip: 'Almacén',
+                  onSelected: (id) {
+                    if (id == _loc) return;
+                    setState(_elegidos.clear);
+                    _cargarInicio(id);
+                  },
+                  itemBuilder: (_) => [
+                    for (final u in ubicaciones)
+                      CheckedPopupMenuItem<int>(value: aInt(u['id']), checked: aInt(u['id']) == _loc, child: Text(aTexto(u['nombre']))),
+                  ],
+                  child: Container(
+                    height: 44,
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    decoration: BoxDecoration(color: superficie, borderRadius: BorderRadius.circular(12)),
+                    child: const Row(children: [Icon(Icons.warehouse_rounded, size: 19, color: azulGhm), Icon(Icons.arrow_drop_down_rounded, color: gris)]),
+                  ),
+                ),
+              ],
+            ],
+          ),
+          const SizedBox(height: 8),
+          SizedBox(
+            height: 36,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              children: [
+                if (hayDos) ...[
+                  for (final v in const [('ambos', 'Detal y mayor'), ('detal', 'Detal'), ('mayor', 'Mayor')])
+                    _Chip(
+                      texto: v.$2,
+                      activa: _vista == v.$1,
+                      alTocar: () {
+                        setState(() => _vista = v.$1);
+                        _reiniciar();
+                      },
+                    ),
+                  const _Separador(),
+                ],
+                _Chip(
+                  texto: 'Con existencia',
+                  activa: _conStock,
+                  icono: Icons.inventory_2_outlined,
+                  alTocar: () {
+                    setState(() => _conStock = !_conStock);
+                    _reiniciar();
+                  },
+                ),
+                _Chip(
+                  texto: 'Promociones',
+                  activa: _promo,
+                  icono: Icons.local_offer_outlined,
+                  alTocar: () {
+                    setState(() => _promo = !_promo);
+                    _reiniciar();
+                  },
+                ),
+                if (categorias.isNotEmpty) const _Separador(),
+                for (final c in categorias)
+                  _Chip(
+                    texto: aTexto(c['nombre']),
+                    activa: _categoria == aInt(c['id']),
+                    alTocar: () {
+                      setState(() => _categoria = _categoria == aInt(c['id']) ? null : aInt(c['id']));
+                      _reiniciar();
+                    },
+                  ),
+              ],
+            ),
+          ),
+          if (_tiposDetal.length > 1 || _tiposMayor.length > 1)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Row(
+                children: [
+                  if (_tiposDetal.length > 1 && _vista != 'mayor')
+                    Expanded(child: _tipoPrecio('Detal', _tiposDetal, _pdt, (k) => _pdt = k)),
+                  if (_tiposDetal.length > 1 && _tiposMayor.length > 1 && _vista == 'ambos') const SizedBox(width: 8),
+                  if (_tiposMayor.length > 1 && _vista != 'detal')
+                    Expanded(child: _tipoPrecio('Mayor', _tiposMayor, _pmt, (k) => _pmt = k)),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _tipoPrecio(String titulo, List<Map<String, dynamic>> tipos, String? actual, void Function(String) poner) {
+    return PopupMenuButton<String>(
+      onSelected: (k) {
+        setState(() => poner(k));
+        _reiniciar();
+      },
+      itemBuilder: (_) => [
+        for (final t in tipos) CheckedPopupMenuItem<String>(value: aTexto(t['k']), checked: aTexto(t['k']) == actual, child: Text(aTexto(t['label']))),
+      ],
+      child: Container(
+        height: 36,
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        decoration: BoxDecoration(color: superficie, borderRadius: BorderRadius.circular(10)),
+        child: Row(
+          children: [
+            Text('$titulo: ', style: const TextStyle(fontSize: 12.5, color: gris)),
+            Expanded(
+              child: Text(aTexto(tipos.where((t) => aTexto(t['k']) == actual).firstOrNull?['label'] ?? actual ?? ''),
+                  maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: tinta)),
+            ),
+            const Icon(Icons.arrow_drop_down_rounded, color: gris),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _rejilla() {
+    if (_productos.isEmpty) {
+      if (_cargando) return const CargandoFicha();
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(30),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(_error != null ? Icons.cloud_off_rounded : Icons.search_off_rounded, size: 44, color: gris2),
+              const SizedBox(height: 10),
+              Text(_error ?? 'Ningún producto con esos filtros.', textAlign: TextAlign.center, style: const TextStyle(fontSize: 14.5, color: gris)),
+              if (_error != null) TextButton(onPressed: _reiniciar, child: const Text('Reintentar')),
+            ],
+          ),
+        ),
+      );
+    }
+    return RefreshIndicator(
+      onRefresh: () async => _reiniciar(),
+      child: GridView.builder(
+        controller: _scroll,
+        padding: const EdgeInsets.fromLTRB(12, 12, 12, 24),
+        gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: 220, mainAxisSpacing: 10, crossAxisSpacing: 10, childAspectRatio: 0.62),
+        itemCount: _productos.length + (_pagina < _ultima ? 1 : 0),
+        itemBuilder: (context, i) {
+          if (i >= _productos.length) return const Center(child: Padding(padding: EdgeInsets.all(16), child: CircularProgressIndicator(strokeWidth: 2.5)));
+          final p = _productos[i];
+          return _TarjetaProducto(
+            p: p,
+            elegido: _elegidos.containsKey(aInt(p['id'])),
+            labelDetal: _labelDetal,
+            labelMayor: _labelMayor,
+            alTocar: () => _alterar(p),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _TarjetaProducto extends StatelessWidget {
+  const _TarjetaProducto({required this.p, required this.elegido, required this.labelDetal, required this.labelMayor, required this.alTocar});
+
+  final Map<String, dynamic> p;
+  final bool elegido;
+  final String labelDetal;
+  final String labelMayor;
+  final VoidCallback alTocar;
+
+  @override
+  Widget build(BuildContext context) {
+    final nombre = [aTexto(p['product_name']), if (aTexto(p['type']) == 'variable' && aTexto(p['variation_name']).isNotEmpty) aTexto(p['variation_name'])].join(' - ');
+    final detal = aNumONulo(p['price_detal']);
+    final mayor = aNumONulo(p['price_mayor']);
+    final stock = aNum(p['stock']);
+    final imagen = aTexto(p['image_url']);
+    return Material(
+      color: Colors.white,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: BorderSide(color: elegido ? azulGhm : borde, width: elegido ? 2.2 : 1)),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: alTocar,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  Container(
+                    color: const Color(0xFFF1F5F9),
+                    child: imagen.isEmpty
+                        ? const Icon(Icons.image_outlined, size: 40, color: gris2)
+                        : Image.network(imagen, fit: BoxFit.contain, errorBuilder: (_, __, ___) => const Icon(Icons.image_outlined, size: 40, color: gris2)),
+                  ),
+                  if (aInt(p['es_promocion']) == 1)
+                    const Positioned(left: 6, top: 6, child: Pastilla('Promo', fondo: Color(0xFFFFF4E2), letra: Color(0xFF93540A))),
+                  Positioned(
+                    right: 6,
+                    top: 6,
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 150),
+                      width: 26,
+                      height: 26,
+                      decoration: BoxDecoration(
+                        color: elegido ? azulGhm : Colors.white.withValues(alpha: 0.9),
+                        shape: BoxShape.circle,
+                        border: Border.all(color: elegido ? azulGhm : grisClaro, width: 1.5),
+                      ),
+                      child: elegido ? const Icon(Icons.check_rounded, size: 17, color: Colors.white) : null,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(nombre, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: tinta, height: 1.25)),
+                  if (aTexto(p['sub_sku']).isNotEmpty)
+                    Text(aTexto(p['sub_sku']), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11.5, color: gris)),
+                  const SizedBox(height: 4),
+                  if (detal != null) _Precio(etiqueta: labelDetal.isEmpty ? 'Detal' : labelDetal, valor: usd(detal)),
+                  if (mayor != null) _Precio(etiqueta: labelMayor.isEmpty ? 'Mayor' : labelMayor, valor: usd(mayor)),
+                  Text(stock > 0 ? 'Existencia: ${cantidad(stock)}' : 'Sin existencia',
+                      style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: stock > 0 ? const Color(0xFF13753C) : const Color(0xFFB42318))),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _Precio extends StatelessWidget {
+  const _Precio({required this.etiqueta, required this.valor});
+
+  final String etiqueta;
+  final String valor;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Expanded(child: Text(etiqueta, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11.5, color: gris))),
+        Text(valor, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: azulGhm)),
+      ],
+    );
+  }
+}
+
+class _Chip extends StatelessWidget {
+  const _Chip({required this.texto, required this.activa, required this.alTocar, this.icono});
+
+  final String texto;
+  final bool activa;
+  final VoidCallback alTocar;
+  final IconData? icono;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(right: 6),
+      child: Material(
+        color: activa ? azulGhm : superficie,
+        shape: StadiumBorder(side: BorderSide(color: activa ? azulGhm : borde)),
+        child: InkWell(
+          customBorder: const StadiumBorder(),
+          onTap: alTocar,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (icono != null) ...[Icon(icono, size: 15, color: activa ? Colors.white : gris), const SizedBox(width: 5)],
+                Text(texto, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: activa ? Colors.white : tinta2)),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _Separador extends StatelessWidget {
+  const _Separador();
+
+  @override
+  Widget build(BuildContext context) => Container(width: 1, margin: const EdgeInsets.fromLTRB(4, 8, 10, 8), color: borde);
+}

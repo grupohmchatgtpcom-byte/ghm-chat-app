@@ -1,0 +1,357 @@
+import 'dart:convert';
+
+import 'package:chat_ghm/api/api.dart';
+import 'package:chat_ghm/pantallas/catalogo_chat.dart';
+import 'package:chat_ghm/pantallas/observacion_nueva.dart';
+import 'package:chat_ghm/pantallas/tramite_nuevo.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+
+import 'apoyo.dart';
+
+/// El valor de un campo de un `multipart/form-data` (con o sin las cabeceras de texto UTF-8 que pone `http`).
+String? campo(String cuerpo, String nombre) {
+  final m = RegExp('name="${RegExp.escape(nombre)}"(?:\\r\\n[^\\r\\n]+)*\\r\\n\\r\\n(.*?)\\r\\n--', dotAll: true).firstMatch(cuerpo);
+  return m?.group(1);
+}
+
+Map<String, dynamic> formData() => {
+      'ok': true,
+      'clave': 'solicitud_pago',
+      'usuario': {'id': 3, 'nombre': 'Ana Pérez', 'email': 'ana@example.com', 'rol': 'Solicitante'},
+      'fecha_hoy_iso': '2026-10-22',
+      'fecha_hoy_fmt': '22/10/2026',
+      'tasa_bcv': 36.5,
+      'tiene_tasa_hoy': true,
+      'categorias': [
+        {'id': 3, 'nombre': 'Servicios', 'color': '#000'},
+      ],
+      'gastos_fijos': [],
+      'cuentas_propias': [
+        {'id': 2, 'nombre': 'Banesco 0134', 'numero_cuenta': '0134', 'titular': 'GHM', 'moneda': 'VES'},
+      ],
+      'bancos_nacionales': [],
+      'productos': [],
+      'proveedores': [
+        {
+          'proveedor_id': 45,
+          'proveedor_nombre': 'Repuestos Oriente C.A.',
+          'proveedor_telefono': '04141234567',
+          'proveedor_documento': 'J-12345678-9',
+          'proveedor_direccion': 'Maturín',
+          'pm_banco': 'Banesco',
+          'pm_cedula': 'V-1234567',
+          'pm_telefono': '04141234567',
+          'transf_banco': null,
+          'transf_cuenta': null,
+          'transf_titular': null,
+          'transf_cedula': null,
+          'transf_tipo_cuenta': null,
+        },
+      ],
+    };
+
+/// Un botón «abrir» que empuja la pantalla, como el ⊞ del chat: al guardar, la pantalla se cierra y devuelve su texto.
+Widget lanzador(Future<void> Function(BuildContext context) abrir) => MaterialApp(
+      home: Builder(builder: (context) => Scaffold(body: Center(child: TextButton(onPressed: () => abrir(context), child: const Text('abrir'))))),
+    );
+
+/// Toca algo que puede quedar tapado por el pie fijo.
+Future<void> tocar(WidgetTester tester, Finder f) async {
+  await tester.ensureVisible(f);
+  await tester.pumpAndSettle();
+  await tester.tap(f);
+  await tester.pumpAndSettle();
+}
+
+void main() {
+  group('Las cuentas de los gastos', () {
+    test('la comisión del pago móvil: 0,3 % y como mínimo Bs 2', () {
+      expect(comisionEgreso(1000), 3.0);
+      expect(comisionEgreso(100), 2.0);
+      expect(comisionEgreso(0), 0);
+    });
+
+    test('cada forma de pago manda su monto en su campo', () {
+      final porClave = {for (final f in formasEgreso) f.clave: f};
+      expect(porClave['transferencia']!.cuenta, 'cuenta_bancaria_id');
+      expect(porClave['pago_movil']!.monto, 'monto_pm');
+      expect(porClave['pago_movil']!.comision, isTrue);
+      expect(porClave['zelle']!.usd, isTrue);
+      expect(porClave['zelle']!.tasa, isNull);
+      expect(porClave['bs_efectivo']!.cuenta, isNull, reason: 'el efectivo no sale de ninguna cuenta');
+    });
+
+    test('buscar no mira tildes ni mayúsculas', () {
+      expect(textoPlano('Ferretería ÑANDÚ '), 'ferreteria nandu');
+    });
+  });
+
+  group('Solicitud de pago y presupuesto', () {
+    testWidgets('el proveedor registrado completa sus datos y la solicitud sale con corchetes', (tester) async {
+      final pedidos = <http.Request>[];
+      final api = Api(cliente: MockClient((r) async {
+        pedidos.add(r);
+        if (r.url.path.endsWith('/ajax/form_data')) return respuestaJson(formData());
+        return respuestaJson({'ok': true, 'mensaje_id': 9, 'solicitud_id': 5, 'mensaje': 'Solicitud de pago registrada exitosamente y publicada en el chat.'});
+      }));
+      String? resultado;
+      await tester.pumpWidget(MaterialApp(
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: Center(
+              child: TextButton(
+                onPressed: () async => resultado = await abrirTramiteNuevo(context, api: api, clave: 'solicitud_pago', conv: 77, titulo: 'Solicitud de pago'),
+                child: const Text('abrir'),
+              ),
+            ),
+          ),
+        ),
+      ));
+      await tester.tap(find.text('abrir'));
+      await tester.pumpAndSettle();
+      expect(find.text('Ana Pérez · 22/10/2026'), findsOneWidget);
+
+      await tocar(tester, find.text('Enviar solicitud de pago'));
+      expect(find.text('El nombre del proveedor es obligatorio.'), findsOneWidget);
+
+      await tester.enterText(find.widgetWithText(TextField, 'Nombre o razón social *'), 'repuestos oriente c.a.');
+      await tester.pumpAndSettle();
+      expect(find.text('✓ Proveedor registrado: se completan sus datos.'), findsOneWidget);
+      expect(find.text('04141234567'), findsWidgets, reason: 'su teléfono y el del pago móvil');
+
+      await tester.enterText(find.widgetWithText(TextField, 'Descripción *'), 'Filtro de aceite');
+      await tester.enterText(find.widgetWithText(TextField, 'Cantidad'), '2');
+      await tester.enterText(find.widgetWithText(TextField, 'Precio unitario (\$)'), '12,50');
+      await tester.pumpAndSettle();
+      expect(find.text('Total del ítem: \$25,00'), findsOneWidget);
+
+      await tocar(tester, find.text('Enviar solicitud de pago'));
+      expect(resultado, 'Solicitud de pago registrada exitosamente y publicada en el chat.');
+
+      final envio = pedidos.last;
+      final cuerpo = utf8.decode(envio.bodyBytes, allowMalformed: true);
+      expect(envio.url.path, endsWith('/ajax/ejecutar_integracion'));
+      expect(campo(cuerpo, 'clave_integracion'), 'solicitud_pago');
+      expect(campo(cuerpo, 'conversacion_id'), '77');
+      expect(campo(cuerpo, 'payload[proveedor_id]'), '45');
+      expect(campo(cuerpo, 'payload[proveedor_telefono]'), '04141234567');
+      expect(campo(cuerpo, 'payload[metodo_bancario]'), 'pago_movil');
+      expect(campo(cuerpo, 'payload[pm_banco]'), 'Banesco');
+      expect(campo(cuerpo, 'payload[transf_banco]'), isNull, reason: 'solo los datos del método elegido');
+      expect(campo(cuerpo, 'payload[items][0][descripcion]'), 'Filtro de aceite');
+      expect(campo(cuerpo, 'payload[items][0][cantidad]'), '2');
+      expect(campo(cuerpo, 'payload[items][0][precio_unitario]'), '12.5', reason: 'sin coma: el servidor leería «12,50» bien, pero «1.234,56» no');
+    });
+
+    testWidgets('el presupuesto se puede guardar como borrador sin proveedor', (tester) async {
+      final pedidos = <http.Request>[];
+      final api = Api(cliente: MockClient((r) async {
+        pedidos.add(r);
+        if (r.url.path.endsWith('/ajax/form_data')) return respuestaJson(formData());
+        return respuestaJson({'ok': true, 'mensaje_id': 9, 'presupuesto_id': 6, 'mensaje': 'Presupuesto registrado exitosamente y publicado en el chat.'});
+      }));
+      await tester.pumpWidget(lanzador((c) => abrirTramiteNuevo(c, api: api, clave: 'presupuesto', conv: 77)));
+      await tester.tap(find.text('abrir'));
+      await tester.pumpAndSettle();
+      expect(find.text('Proveedor (opcional)'), findsOneWidget);
+      await tester.enterText(find.widgetWithText(TextField, 'Descripción *'), 'Cauchos 205');
+      await tester.enterText(find.widgetWithText(TextField, 'Precio unitario (\$)'), '80');
+      await tester.pumpAndSettle();
+      await tocar(tester, find.text('Guardar borrador'));
+      final cuerpo = utf8.decode(pedidos.last.bodyBytes, allowMalformed: true);
+      expect(campo(cuerpo, 'clave_integracion'), 'presupuesto');
+      expect(campo(cuerpo, 'payload[accion]'), 'borrador');
+      expect(campo(cuerpo, 'payload[enviar_ahora]'), '0');
+      expect(campo(cuerpo, 'payload[titulo]'), 'Presupuesto');
+    });
+  });
+
+  group('Egreso', () {
+    testWidgets('pide la categoría y manda el monto y la cuenta en los campos de su forma de pago', (tester) async {
+      final pedidos = <http.Request>[];
+      final api = Api(cliente: MockClient((r) async {
+        pedidos.add(r);
+        if (r.url.path.endsWith('/ajax/form_data')) return respuestaJson(formData());
+        return respuestaJson({'ok': true, 'mensaje_id': 9, 'gasto_id': 7, 'mensaje': 'Egreso guardado exitosamente en Gastos y Flujo de Caja'});
+      }));
+      String? resultado;
+      await tester.pumpWidget(lanzador((c) async => resultado = await abrirTramiteNuevo(c, api: api, clave: 'egreso', conv: 77)));
+      await tester.tap(find.text('abrir'));
+      await tester.pumpAndSettle();
+      expect(find.text('Tasa diaria operativa: 36,50 Bs/\$'), findsOneWidget);
+
+      await tester.enterText(find.widgetWithText(TextField, 'Descripción *'), 'Pago de internet');
+      await tester.enterText(find.widgetWithText(TextField, 'Monto en Bs *'), '1.500,00');
+      await tester.pumpAndSettle();
+      await tocar(tester, find.text('Registrar egreso'));
+      expect(find.text('Selecciona una categoría de gasto.'), findsOneWidget);
+
+      await tocar(tester, find.byType(DropdownButton<String>).first);
+      await tester.tap(find.text('Servicios').last);
+      await tester.pumpAndSettle();
+      await tocar(tester, find.text('Registrar egreso'));
+      expect(find.text('Selecciona el banco: sin él, el movimiento no entra en el saldo de ninguna cuenta.'), findsOneWidget);
+
+      await tocar(tester, find.byType(DropdownButton<int>).first);
+      await tester.tap(find.text('Banesco 0134').last);
+      await tester.pumpAndSettle();
+      await tocar(tester, find.text('Registrar egreso'));
+      expect(resultado, 'Egreso guardado exitosamente en Gastos y Flujo de Caja');
+
+      final cuerpo = utf8.decode(pedidos.last.bodyBytes, allowMalformed: true);
+      expect(campo(cuerpo, 'clave_integracion'), 'egreso');
+      expect(campo(cuerpo, 'payload[fecha]'), '2026-10-22');
+      expect(campo(cuerpo, 'payload[categoria_id]'), '3');
+      expect(campo(cuerpo, 'payload[forma_pago]'), 'transferencia');
+      expect(campo(cuerpo, 'payload[cuenta_bancaria_id]'), '2');
+      expect(campo(cuerpo, 'payload[total_bs_tr]'), '1500');
+      expect(campo(cuerpo, 'payload[tasa_tr]'), '36.5');
+      expect(campo(cuerpo, 'payload[observacion]'), '', reason: 'en singular, no como la solicitud');
+    });
+  });
+
+  group('Observación', () {
+    testWidgets('un tipo con orígenes los exige, y sale con su ficha en el chat', (tester) async {
+      final pedidos = <http.Request>[];
+      final api = Api(cliente: MockClient((r) async {
+        pedidos.add(r);
+        if (r.url.path.endsWith('/observaciones/escribir')) {
+          return respuestaJson({
+            'success': true,
+            'tipos': [
+              {
+                'id': 4,
+                'nombre': 'Mantenimiento',
+                'descripcion': 'Lo que se rompe en la tienda',
+                'origenes': [
+                  {'id': 8, 'nombre': 'GHM Maturín'},
+                ],
+                'categorias': [],
+              },
+            ],
+            'prioridades': {'alta': 'Alta', 'media': 'Media', 'baja': 'Baja'},
+            'max_fotos': 4,
+            'ubicaciones': [
+              {'id': 8, 'nombre': 'GHM Maturín'},
+              {'id': 9, 'nombre': 'GHM Oil'},
+            ],
+          });
+        }
+        return respuestaJson({'success': true, 'id': 31, 'ficha_en': 'el grupo «Tienda Maturín»'});
+      }));
+      String? resultado;
+      await tester.pumpWidget(MaterialApp(
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: TextButton(onPressed: () async => resultado = await abrirObservacionNueva(context, api: api, conv: 77), child: const Text('abrir')),
+          ),
+        ),
+      ));
+      await tester.tap(find.text('abrir'));
+      await tester.pumpAndSettle();
+      expect(find.text('Lo que se rompe en la tienda'), findsOneWidget);
+      expect(find.text('Origen *'), findsOneWidget);
+      expect(find.text('Sin origen'), findsNothing, reason: 'el servidor lo rechazaría');
+
+      await tester.enterText(find.byType(TextField), 'La santamaría no baja');
+      await tocar(tester, find.text('Enviar observación'));
+      expect(find.text('Elige el origen: este tipo lo pide.'), findsOneWidget);
+
+      await tocar(tester, find.byType(DropdownButton<int?>).first);
+      await tester.tap(find.text('GHM Maturín').last);
+      await tester.pumpAndSettle();
+      await tocar(tester, find.text('Alta'));
+      await tocar(tester, find.text('Enviar observación'));
+      expect(resultado, 'Observación enviada. Ya les llegó a quienes corresponde. Su ficha quedó en el grupo «Tienda Maturín».');
+
+      final cuerpo = utf8.decode(pedidos.last.bodyBytes, allowMalformed: true);
+      expect(pedidos.last.url.path, endsWith('/observaciones/crear'));
+      expect(campo(cuerpo, 'tipo_id'), '4');
+      expect(campo(cuerpo, 'location_id'), '8');
+      expect(campo(cuerpo, 'prioridad'), 'alta');
+      expect(campo(cuerpo, 'desde_chat'), '1');
+      expect(campo(cuerpo, 'conversacion_id'), '77');
+    });
+  });
+
+  group('Catálogo', () {
+    testWidgets('se eligen productos y se publican con los ids separados por comas', (tester) async {
+      final pedidos = <http.Request>[];
+      final api = Api(cliente: MockClient((r) async {
+        pedidos.add(r);
+        if (r.url.path.endsWith('/catalogo/inicio')) {
+          return respuestaJson({
+            'success': true,
+            'ubicaciones': [
+              {
+                'id': 8,
+                'nombre': 'GHM Maturín',
+                'detal': [
+                  {'k': 'pd1', 'label': 'Precio detal'},
+                ],
+                'mayor': [
+                  {'k': 'pm1', 'label': 'Precio mayor'},
+                ],
+              },
+            ],
+            'location_id': 8,
+            'price_detal_type': 'pd1',
+            'price_mayor_type': 'pm1',
+            'categorias': [
+              {'id': 1, 'nombre': 'Aceites'},
+            ],
+            'marcas': [],
+            'label_detal': 'Precio detal',
+            'label_mayor': 'Precio mayor',
+          });
+        }
+        if (r.url.path.endsWith('/catalogo/productos')) {
+          return respuestaJson({
+            'data': [
+              {'id': 101, 'sub_sku': 'AC-1', 'product_name': 'Aceite 20W50', 'type': 'single', 'es_promocion': 0, 'stock': '5.0000', 'image_url': '', 'price_detal': 12.5, 'price_mayor': 10},
+              {'id': 102, 'sub_sku': 'FI-2', 'product_name': 'Filtro de aire', 'type': 'single', 'es_promocion': 1, 'stock': '0', 'image_url': '', 'price_detal': 7, 'price_mayor': null},
+            ],
+            'current_page': 1,
+            'last_page': 1,
+            'total': 2,
+            'label_detal': 'Precio detal',
+            'label_mayor': 'Precio mayor',
+          });
+        }
+        return respuestaJson({'ok': true, 'mensaje_id': 50, 'total': 2});
+      }));
+      String? resultado;
+      await tester.pumpWidget(MaterialApp(
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: TextButton(onPressed: () async => resultado = await abrirCatalogoChat(context, api: api, conv: 77), child: const Text('abrir')),
+          ),
+        ),
+      ));
+      await tester.tap(find.text('abrir'));
+      await tester.pumpAndSettle();
+      expect(find.text('GHM Maturín · 2 productos'), findsOneWidget);
+      expect(find.text('Aceite 20W50'), findsOneWidget);
+      expect(find.text('Sin existencia'), findsOneWidget);
+      final listado = pedidos.lastWhere((r) => r.url.path.endsWith('/catalogo/productos'));
+      expect(listado.url.queryParameters['stock_filter'], 'con', reason: 'como la web: por defecto, lo que tiene existencia');
+
+      await tester.tap(find.text('Aceite 20W50'));
+      await tester.tap(find.text('Filtro de aire'));
+      await tester.pumpAndSettle();
+      await tocar(tester, find.text('Enviar 2 al chat'));
+      await tocar(tester, find.text('Publicar en el chat'));
+      expect(resultado, '🏷️ 2 productos publicados en el chat');
+
+      final publicar = pedidos.last;
+      expect(publicar.url.path, endsWith('/ajax/catalogo_publicar'));
+      expect(publicar.bodyFields['variation_ids'], '101,102');
+      expect(publicar.bodyFields['conversacion_id'], '77');
+      expect(publicar.bodyFields['location_id'], '8');
+      expect(publicar.bodyFields['price_view'], 'ambos');
+    });
+  });
+}

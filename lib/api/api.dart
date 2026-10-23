@@ -3,18 +3,22 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:http/http.dart' as http;
+import 'package:http_parser/http_parser.dart';
 
 import '../config.dart';
 
 /// Un error de la API, con el `motivo` que manda el servidor (`docs/API.md`).
 /// La app decide qué hacer por el motivo, nunca por el texto.
 class ApiError implements Exception {
-  ApiError(this.status, this.mensaje, [this.motivo]);
+  ApiError(this.status, this.mensaje, [this.motivo, this.cuerpo]);
 
   /// 0 cuando ni siquiera hubo respuesta (sin red).
   final int status;
   final String mensaje;
   final String? motivo;
+
+  /// La respuesta entera, cuando la hubo: Asistencias manda ahí su `codigo`, la `sugerencia` y la `persona` al día.
+  final Map<String, dynamic>? cuerpo;
 
   /// El token ya no vale: hay que volver a vincular el teléfono.
   bool get sesionPerdida => status == 401 && (motivo == 'token' || motivo == 'ranura');
@@ -76,6 +80,48 @@ class Api {
   /// POST de formulario (`application/x-www-form-urlencoded`), como la web.
   Future<Map<String, dynamic>> post(String ruta, [Map<String, String>? campos]) {
     return _pedir(() => _cliente.post(_uri(ruta), headers: cabeceras, body: campos ?? const <String, String>{}));
+  }
+
+  /// POST con el cuerpo en JSON, como el `fetch` de Asistencias: listas y mapas viajan tal cual (`fechas`,
+  /// `versiones`). Sin el `Content-Type`, Laravel no lo lee y todos los campos llegan vacíos.
+  Future<Map<String, dynamic>> postJson(String ruta, Map<String, dynamic> datos) {
+    return _pedir(() => _cliente.post(
+          _uri(ruta),
+          headers: {...cabeceras, 'Content-Type': 'application/json; charset=utf-8'},
+          body: jsonEncode(datos),
+        ));
+  }
+
+  /// Un formulario `multipart/form-data`, como el `FormData` de la web, con un archivo opcional y SU tipo: el chat
+  /// guarda en `chat_adjuntos.mime_type` el que diga la parte sin mirarlo, y sin él quedaría como
+  /// `application/octet-stream`.
+  Future<Map<String, dynamic>> formulario(
+    String ruta, {
+    required Map<String, String> campos,
+    File? archivo,
+    String campoArchivo = 'archivo',
+    String? nombre,
+    String? tipo,
+  }) async {
+    final pedido = http.MultipartRequest('POST', _uri(ruta))
+      ..headers.addAll(cabeceras)
+      ..fields.addAll(campos);
+    if (archivo != null) {
+      final int total;
+      try {
+        total = await archivo.length();
+      } on FileSystemException {
+        throw ApiError(0, 'El archivo ya no está en el teléfono.');
+      }
+      pedido.files.add(http.MultipartFile(
+        campoArchivo,
+        archivo.openRead(),
+        total,
+        filename: nombre ?? archivo.uri.pathSegments.last,
+        contentType: tipo == null ? null : MediaType.parse(tipo),
+      ));
+    }
+    return _pedir(() async => http.Response.fromStream(await _cliente.send(pedido)), espera: const Duration(minutes: 2));
   }
 
   /// Sube un archivo como el `FormData` de la web (`multipart/form-data`, el archivo en [campoArchivo]) y va diciendo
@@ -238,8 +284,9 @@ class Api {
     if (r.statusCode >= 200 && r.statusCode < 300 && cuerpo != null) {
       return cuerpo;
     }
-    // `error` en el chat, `msg` en los controladores del sistema (pedidos, comentarios), `message` en los de Laravel.
-    final texto = cuerpo?['error'] ?? cuerpo?['msg'] ?? cuerpo?['message'];
+    // `error` en el chat, `msg` en los controladores del sistema (pedidos, comentarios), `mensaje` en Asistencias y
+    // `message` en los de Laravel.
+    final texto = cuerpo?['error'] ?? cuerpo?['msg'] ?? cuerpo?['mensaje'] ?? cuerpo?['message'];
     final error = ApiError(
       r.statusCode,
       texto is String && texto.isNotEmpty
@@ -250,6 +297,7 @@ class Api {
               _ => 'El servidor respondió ${r.statusCode}.',
             },
       cuerpo?['motivo'] is String ? cuerpo!['motivo'] as String : null,
+      cuerpo,
     );
     if (error.sesionPerdida) {
       alPerderSesion?.call(error);
