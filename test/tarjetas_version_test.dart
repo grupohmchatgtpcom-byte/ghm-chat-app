@@ -150,8 +150,24 @@ void main() {
   });
 
   testWidgets('«Esto es lo nuevo» tras actualizar, con las versiones saltadas', (tester) async {
-    final todas = await Novedades.todas(bundle: _historial);
-    final pendientes = todas.where((e) => e.build <= 9).toList();
+    // Hechas aquí y no leídas de [_historial]: su lectura quedó guardada en una prueba anterior, fuera del reloj
+    // falso de las pruebas de pantalla, y esperarla aquí no termina nunca.
+    final pendientes = [
+      EntradaNovedades.desdeJson({
+        'version': '0.7.0',
+        'build': 9,
+        'novedades': [
+          {'emoji': '🧾', 'titulo': 'Vender desde el chat', 'texto': 'Cobra en dólares y en bolívares.'},
+        ],
+      }),
+      EntradaNovedades.desdeJson({
+        'version': '0.6.0',
+        'build': 8,
+        'novedades': [
+          {'emoji': '🛒', 'titulo': 'Pedidos'},
+        ],
+      }),
+    ];
     await _abrir(tester, (c) => mostrarNovedades(c, pendientes, conAnimacion: false));
 
     expect(find.text('ACTUALIZADA'), findsOneWidget);
