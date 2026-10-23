@@ -290,7 +290,9 @@ void main() {
     expect(cuerpo['lineas'], [
       {'variation_id': 700, 'cantidad': 1.0, 'tipo_precio': 'pm1'},
     ]);
-    expect(guardado!.body.contains('precio'), isFalse, reason: 'el teléfono no manda precios');
+    // `tipo_precio` dice CUÁL de los precios del servidor se eligió; un precio sería uno de estos campos.
+    expect(RegExp(r'"(precio|precio_lista|unit_price[a-z_]*|total|final_total|monto)"').hasMatch(guardado!.body), isFalse,
+        reason: 'el teléfono no manda precios');
     expect(devuelto, 'Pedido registrado correctamente.');
   });
 }
