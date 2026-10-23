@@ -205,6 +205,7 @@ void main() {
       await tocar(tester, find.widgetWithText(FilledButton, 'Registrar egreso'));
       expect(find.text('Selecciona el banco: sin él, el movimiento no entra en el saldo de ninguna cuenta.'), findsOneWidget);
 
+      await tester.scrollUntilVisible(find.byType(DropdownButton<int>), 200, scrollable: find.byType(Scrollable).first);
       await tocar(tester, find.byType(DropdownButton<int>).first);
       await tester.tap(find.text('Banesco 0134').last);
       await tester.pumpAndSettle();
