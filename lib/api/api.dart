@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:http_parser/http_parser.dart';
 
 import '../config.dart';
+import 'cliente_http.dart';
 
 /// Un error de la API, con el `motivo` que manda el servidor (`docs/API.md`).
 /// La app decide qué hacer por el motivo, nunca por el texto.
@@ -51,7 +52,7 @@ Map<String, dynamic> exigirExito(Map<String, dynamic> r) {
 /// El cliente de la API del chat: pone el token en cada petición y convierte
 /// cualquier respuesta en un mapa o en un [ApiError].
 class Api {
-  Api({http.Client? cliente}) : _cliente = cliente ?? http.Client();
+  Api({http.Client? cliente}) : _cliente = cliente ?? clienteHttp();
 
   final http.Client _cliente;
 

@@ -4,7 +4,7 @@ publish_to: 'none'
 
 # versión visible + número de compilación. El número SIEMPRE sube: Android no
 # instala encima una compilación con un número menor o igual.
-version: 0.7.0+9
+version: 0.7.1+10
 
 environment:
   sdk: ^3.5.0
@@ -17,6 +17,8 @@ dependencies:
     sdk: flutter
   # Las peticiones a la API del sistema (docs/API.md).
   http: ^1.2.2
+  # Las peticiones por Cronet (el motor de red de Chrome): HTTP/2 y QUIC, una conexión que se reutiliza (24 oct 2026).
+  cronet_http: ^1.4.0
   # El tipo de cada archivo de un formulario (el chat guarda el que diga la parte, sin mirarlo). Ya venía con http.
   http_parser: ^4.0.2
   # El token del teléfono, cifrado con la llave del propio Android.

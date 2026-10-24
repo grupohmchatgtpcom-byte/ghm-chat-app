@@ -249,9 +249,14 @@ class ConversacionEstado extends ChangeNotifier {
 
   /// Envía un texto (respondiendo a [respondiendo], si hay). Se pinta YA como
   /// provisional; el `cliente_uuid` hace que un reintento no lo duplique.
+  /// Lo último que se mandó desde aquí: el timbre de ese mensaje es nuestro propio eco y no hace falta repasar nada.
+  DateTime _ultimoEnvio = DateTime(2000);
+  bool get recienEnviado => DateTime.now().difference(_ultimoEnvio) < const Duration(seconds: 4);
+
   Future<void> enviar(String texto) async {
     final contenido = texto.trim();
     if (contenido.isEmpty) return;
+    _ultimoEnvio = DateTime.now();
     final cita = respondiendo;
     respondiendo = null;
     final provisional = Mensaje.provisional(
@@ -296,6 +301,7 @@ class ConversacionEstado extends ChangeNotifier {
 
   /// Manda un archivo (foto, video, documento, audio o nota de voz). Ver [enviarArchivos].
   Future<String?> enviarArchivo(EnvioArchivo a) async {
+    _ultimoEnvio = DateTime.now();
     final errores = await enviarArchivos([a]);
     return errores.isEmpty ? null : errores.first;
   }
@@ -545,7 +551,7 @@ class ConversacionEstado extends ChangeNotifier {
   /// Los miembros (la lista del «@», solo en grupos) y las menciones sin ver (el botón «@»), como la web
   /// (`mencionesAlAbrir`): las de los comentarios de las fichas pueden estar en cualquier chat, también en «Tú».
   Future<void> cargarMenciones() async {
-    if (conversacion.esGrupo) {
+    Future<void> miembrosDelGrupo() async {
       try {
         final r = await api.get('/ajax/menciones', query: {'accion': 'miembros', 'conv': '$id'});
         miembros = aListaDeMapas(r['miembros']).map(Miembro.fromJson).where((m) => m.nombre.isNotEmpty).toList();
@@ -554,7 +560,9 @@ class ConversacionEstado extends ChangeNotifier {
         // Sin la lista, el «@» no sugiere a nadie; la mención escrita a mano vale igual (la lee el servidor).
       }
     }
-    await cargarMencionesPendientes();
+
+    // Las dos a la vez: no hace falta esperar la una para pedir la otra.
+    await Future.wait([if (conversacion.esGrupo) miembrosDelGrupo(), cargarMencionesPendientes()]);
   }
 
   /// Fuera de un grupo solo hay menciones en comentarios: se piden si la lista dice que hay ([forzar]).

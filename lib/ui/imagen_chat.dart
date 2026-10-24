@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -10,6 +11,10 @@ import 'tema.dart';
 /// Una foto del chat. Si ya está en el teléfono (la recién mandada, o una que ya se vio) se pinta al instante; si no, se
 /// baja una vez con el token y se guarda ([Archivos]): no gasta datos cada vez que se abre el chat y se ve sin señal.
 /// Se decodifica al tamaño en que se pinta, no al de la foto: un chat con cien fotos no se come la memoria.
+///
+/// Pintada pequeña (una burbuja, la cuadrícula de la info del chat) se baja la MINIATURA (24 oct 2026); el visor, a
+/// pantalla completa, la original. Si una descarga falla se reintenta sola una vez antes de enseñar «Toca para
+/// reintentar».
 class ImagenChat extends StatefulWidget {
   const ImagenChat({super.key, required this.adjunto, required this.api, this.archivos, this.ancho, this.fit = BoxFit.cover});
 
@@ -30,6 +35,17 @@ class ImagenChat extends StatefulWidget {
 class _ImagenChatState extends State<ImagenChat> {
   File? _archivo;
   bool _fallo = false;
+  bool _reintentada = false;
+  Timer? _reintento;
+
+  /// Pintada pequeña: basta la miniatura.
+  bool get _mini => (widget.ancho ?? 9999) <= 320 && widget.adjunto.id > 0;
+
+  @override
+  void dispose() {
+    _reintento?.cancel();
+    super.dispose();
+  }
 
   @override
   void initState() {
@@ -50,16 +66,25 @@ class _ImagenChatState extends State<ImagenChat> {
   void _cargar() {
     final a = widget.archivos;
     if (a == null) return;
-    final ya = a.yaGuardado(widget.adjunto);
+    final ya = _mini ? a.yaGuardadaMini(widget.adjunto) : a.yaGuardado(widget.adjunto);
     if (ya != null) {
       _archivo = ya;
       return;
     }
     if (widget.adjunto.id <= 0) return;
-    a.obtener(widget.adjunto).then((f) {
+    (_mini ? a.obtenerMini(widget.adjunto) : a.obtener(widget.adjunto)).then((f) {
       if (mounted) setState(() => _archivo = f);
     }, onError: (Object _) {
-      if (mounted) setState(() => _fallo = true);
+      if (!mounted) return;
+      // Una vez sola, a los 2 s: casi siempre es un corte de un momento.
+      if (!_reintentada) {
+        _reintentada = true;
+        _reintento = Timer(const Duration(seconds: 2), () {
+          if (mounted) _cargar();
+        });
+        return;
+      }
+      setState(() => _fallo = true);
     });
   }
 

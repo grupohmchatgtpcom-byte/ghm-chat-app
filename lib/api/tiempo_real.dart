@@ -57,8 +57,14 @@ Stream<Map<String, dynamic>> eventosSse(Stream<String> lineas) async* {
 /// 3. Se escucha `realtime.ably.io/sse` con ese token.
 ///
 /// Si se corta, se reconecta solo (esperas crecientes). El token dura como
-/// mucho una hora: antes de que venza se reconecta con otro. Con la app en
-/// segundo plano no se escucha: los avisos llegan por push (fase 4).
+/// mucho una hora: se reutiliza mientras valga (reconectar no pide otro) y,
+/// antes de que venza, se renueva sin espera. Con la app en segundo plano no
+/// se escucha: los avisos llegan por push (fase 4).
+///
+/// Cada intento lleva su número (24 oct 2026): si mientras esperaba la red se
+/// paró o empezó otro, el viejo cierra lo suyo y se va. Antes un parar y
+/// arrancar seguidos (volver de la cámara) dejaba dos conexiones: cada aviso
+/// llegaba dos veces y, al morir la huérfana, se llevaba la buena.
 class TiempoReal {
   TiempoReal(this.api, {required this.canal, http.Client? cliente}) : _cliente = cliente ?? http.Client();
 
@@ -71,14 +77,21 @@ class TiempoReal {
 
   /// Con el canal abierto el sondeo se espacia (como la web).
   bool conectado = false;
+
+  /// Al conectarse o cortarse. Al conectarse, quien escucha pregunta en el acto: lo que llegó durante el corte no
+  /// sonó (la web hace lo mismo).
   void Function()? alCambiarEstado;
 
   bool _activo = false;
+  int _intento = 0;
   StreamSubscription<Map<String, dynamic>>? _escucha;
   Timer? _reintento;
   Timer? _vigilante;
   DateTime _ultimaSenal = DateTime.now();
   int _fallos = 0;
+
+  /// El token de Ably mientras valga (dura una hora): reconectar no vuelve a pedirlo.
+  (String, DateTime)? _tokenVigente;
 
   Future<void> arrancar() async {
     if (_activo) return;
@@ -88,6 +101,7 @@ class TiempoReal {
 
   void parar() {
     _activo = false;
+    _intento++;
     _reintento?.cancel();
     _vigilante?.cancel();
     _escucha?.cancel();
@@ -102,9 +116,15 @@ class TiempoReal {
 
   Future<void> _conectar() async {
     if (!_activo) return;
-    _escucha?.cancel();
+    final este = ++_intento;
+    _reintento?.cancel();
+    _vigilante?.cancel();
+    await _escucha?.cancel();
+    _escucha = null;
+    bool sigue() => _activo && este == _intento;
     try {
       final token = await _token();
+      if (!sigue()) return;
       final uri = Uri.https('realtime.ably.io', '/sse', {
         'v': '1.2',
         'channels': canal,
@@ -113,33 +133,56 @@ class TiempoReal {
       });
       final pedido = http.Request('GET', uri)..headers['Accept'] = 'text/event-stream';
       final r = await _cliente.send(pedido);
+      if (!sigue()) {
+        // Se paró o empezó otro intento mientras se esperaba: esta conexión sobra.
+        unawaited(r.stream.listen((_) {}).cancel());
+        return;
+      }
       if (r.statusCode != 200) {
+        // 401: el token ya no vale; el siguiente intento pide otro.
+        if (r.statusCode == 401) _tokenVigente = null;
+        unawaited(r.stream.listen((_) {}).cancel());
         throw ApiError(r.statusCode, 'El tiempo real respondió ${r.statusCode}.');
       }
       _fallos = 0;
       _ultimaSenal = DateTime.now();
-      _ponerConectado(true);
       final lineas = r.stream.transform(utf8.decoder).transform(const LineSplitter()).map((l) {
         _ultimaSenal = DateTime.now();
         return l;
       });
-      _escucha = eventosSse(lineas).listen(_alEvento, onDone: _alCortarse, onError: (_) => _alCortarse());
-      // Antes de que venza el token, otro: Ably cierra el canal al vencer.
+      _escucha = eventosSse(lineas).listen(
+        (m) {
+          if (este == _intento) _alEvento(m);
+        },
+        onDone: () => _alCortarse(este),
+        onError: (_) => _alCortarse(este),
+      );
+      _ponerConectado(true);
+      // Antes de que venza el token, otro, sin espera: Ably cierra el canal al vencer.
       final vence = token.$2.subtract(const Duration(minutes: 2));
-      _vigilante?.cancel();
       _vigilante = Timer.periodic(const Duration(seconds: 15), (_) {
-        final callado = DateTime.now().difference(_ultimaSenal) > const Duration(seconds: 45);
-        if (callado || DateTime.now().isAfter(vence)) {
-          _alCortarse();
+        if (este != _intento) return;
+        if (DateTime.now().isAfter(vence)) {
+          _tokenVigente = null;
+          _conectar();
+        } else if (DateTime.now().difference(_ultimaSenal) > const Duration(seconds: 45)) {
+          _alCortarse(este);
         }
       });
     } catch (_) {
-      _alCortarse();
+      if (sigue()) _alCortarse(este);
     }
   }
 
-  /// El permiso del sistema, cambiado en Ably por un token: (token, vence).
+  /// El token de Ably: el que ya hay si le queda tiempo, o uno nuevo.
   Future<(String, DateTime)> _token() async {
+    final t = _tokenVigente;
+    if (t != null && DateTime.now().isBefore(t.$2.subtract(const Duration(minutes: 3)))) return t;
+    return _tokenVigente = await _tokenNuevo();
+  }
+
+  /// El permiso del sistema, cambiado en Ably por un token: (token, vence).
+  Future<(String, DateTime)> _tokenNuevo() async {
     final pedido = await api.get('/tiempo-real');
     final nombreClave = aTexto(pedido['keyName']);
     final r = await _cliente.post(
@@ -159,8 +202,9 @@ class TiempoReal {
 
   void _alEvento(Map<String, dynamic> m) {
     if (m['_evento'] == 'error') {
-      // 40142 = token vencido: se reconecta con otro.
-      _alCortarse();
+      // 40142 = token vencido: se reconecta en el acto con otro.
+      _tokenVigente = null;
+      _conectar();
       return;
     }
     final nombre = aTexto(m['name']);
@@ -178,7 +222,9 @@ class TiempoReal {
     if (!_toques.isClosed) _toques.add(Toque(nombre, datos));
   }
 
-  void _alCortarse() {
+  void _alCortarse(int intento) {
+    // El aviso de un intento viejo (su conexión ya se dio por perdida) no corta el que vale.
+    if (intento != _intento) return;
     _vigilante?.cancel();
     _escucha?.cancel();
     _escucha = null;

@@ -32,7 +32,12 @@ class ChatsEstado extends ChangeNotifier with WidgetsBindingObserver {
     if (canal.isNotEmpty) {
       _tr = TiempoReal(api, canal: canal)
         ..alCambiarEstado = () {
-          _programar();
+          // Al conectarse se pregunta en el acto: lo que llegó durante el corte no sonó (la web, igual).
+          if (_tr?.conectado ?? false) {
+            sondear();
+          } else {
+            _programar();
+          }
           _avisar();
         };
       _toques = _tr!.toques.listen(_alToque);
@@ -76,6 +81,12 @@ class ChatsEstado extends ChangeNotifier with WidgetsBindingObserver {
   Timer? _timer;
   bool _sondeando = false;
   bool _otroSondeo = false;
+
+  /// Sonó el timbre del chat abierto: si el sondeo no trae mensajes nuevos, fue una reacción, un fijado o un borrado,
+  /// y entonces sí se repasan sus últimos mensajes (24 oct 2026: antes se repasaban a cada aviso, también por los
+  /// mensajes nuevos, que ya trae el sondeo).
+  bool _toqueDelAbierto = false;
+  Timer? _repaso;
   bool _enPrimerPlano = true;
   bool _cerrado = false;
 
@@ -157,6 +168,8 @@ class ChatsEstado extends ChangeNotifier with WidgetsBindingObserver {
         carpetas = _carpetas(await _leerGuardado('carpetas'));
       }
     }
+    // El tiempo real arranca a la vez que la lista, no después: el primer aviso no espera a que llegue.
+    _tr?.arrancar();
     await cola.cargar();
     try {
       final r = await api.get('/ajax/conversaciones');
@@ -339,6 +352,8 @@ class ChatsEstado extends ChangeNotifier with WidgetsBindingObserver {
     _sondeando = true;
     _timer?.cancel();
     final a = abierta;
+    final porToque = _toqueDelAbierto;
+    _toqueDelAbierto = false;
     try {
       final r = await api.get('/ajax/poll', query: {
         'vis': '1',
@@ -354,9 +369,18 @@ class ChatsEstado extends ChangeNotifier with WidgetsBindingObserver {
       }
       if (a != null && identical(a, abierta) && aInt(r['conversacion_id']) == a.id) {
         a.alSondear(r);
+        final trajo = aListaDeMapas(r['mensajes']);
         // Quien mandó el mensaje ya no está escribiendo.
-        for (final m in aListaDeMapas(r['mensajes'])) {
+        for (final m in trajo) {
           dejoDeEscribir(a.id, aInt(m['usuario_id']));
+        }
+        // El timbre sonó y no hay mensajes nuevos: una reacción, un fijado o un borrado de otro. No por el eco de lo
+        // que uno acaba de mandar.
+        if (porToque && trajo.isEmpty && !a.recienEnviado) {
+          _repaso?.cancel();
+          _repaso = Timer(const Duration(milliseconds: 1200), () {
+            if (identical(abierta, a)) a.refrescarRecientes();
+          });
         }
       }
       if (r['sin_cambios'] != true && r['conversaciones'] is List) {
@@ -414,12 +438,10 @@ class ChatsEstado extends ChangeNotifier with WidgetsBindingObserver {
   void _alToque(Toque t) {
     switch (t.evento) {
       case 'chat':
+        // Lo que el sondeo no trae (reacciones, fijados y borrados en mensajes ya pintados) se repasa solo si el
+        // sondeo vuelve sin mensajes nuevos (`sondear`).
+        if (abierta != null && abierta!.id == t.conv) _toqueDelAbierto = true;
         sondear();
-        // En el chat abierto, además, lo que el sondeo no trae: reacciones,
-        // fijados y borrados de los demás en mensajes ya pintados.
-        if (abierta != null && abierta!.id == t.conv) {
-          abierta!.refrescarRecientes();
-        }
       case 'efecto':
         // Tocaron un emoji grande en el privado abierto: aquí se ve el mismo efecto.
         if (abierta != null && abierta!.id == t.conv) {
@@ -444,14 +466,22 @@ class ChatsEstado extends ChangeNotifier with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    _enPrimerPlano = state == AppLifecycleState.resumed;
-    if (_enPrimerPlano) {
-      _tr?.arrancar();
-      sondear();
-      vaciarCola();
-    } else {
-      _timer?.cancel();
-      _tr?.parar();
+    switch (state) {
+      case AppLifecycleState.resumed:
+        _enPrimerPlano = true;
+        _tr?.arrancar();
+        sondear();
+        vaciarCola();
+      case AppLifecycleState.inactive:
+        // Un momento tapada (la cortina de avisos, un diálogo del sistema): sigue escuchando. Antes se cortaba el
+        // tiempo real y, al volver, el primer mensaje esperaba al siguiente sondeo.
+        break;
+      case AppLifecycleState.paused:
+      case AppLifecycleState.hidden:
+      case AppLifecycleState.detached:
+        _enPrimerPlano = false;
+        _timer?.cancel();
+        _tr?.parar();
     }
   }
 
@@ -501,6 +531,7 @@ class ChatsEstado extends ChangeNotifier with WidgetsBindingObserver {
   void dispose() {
     _cerrado = true;
     _timer?.cancel();
+    _repaso?.cancel();
     _relojEscribiendo?.cancel();
     _toques?.cancel();
     _tr?.cerrar();
