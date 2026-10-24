@@ -8,6 +8,11 @@
         "emoji": "🔔",
         "titulo": "Avisos con la app cerrada",
         "texto": "Te llegan los mensajes aunque no tengas la app abierta; al tocar el aviso se abre ese chat. Acepta el permiso de avisos la primera vez."
+      },
+      {
+        "emoji": "🕒",
+        "titulo": "Tomar asistencia ya no se queda «Preparando»",
+        "texto": "Dice en qué paso va y, si algo falla, dónde; sin tarjeta gráfica sigue funcionando, un poco más lento."
       }
     ]
   },

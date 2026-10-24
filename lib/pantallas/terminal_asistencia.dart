@@ -277,6 +277,13 @@ class _TerminalAsistenciaPantallaState extends State<TerminalAsistenciaPantalla>
     if (mounted) setState(() => _aviso = r == null ? ('Sigue sin conexión: subirán solas cuando vuelva.', _ambar) : (r, r.startsWith('No se pudo') ? _rojo : _verde));
   }
 
+  /// Con qué calcula el reconocimiento: sin tarjeta gráfica tarda unos segundos más por foto.
+  String get _conQue => switch (_m.calculo) {
+        'webgl' => '',
+        '' => '',
+        _ => ' · sin tarjeta gráfica (más lento)',
+      };
+
   /// El color y el icono del aviso que va sobre la cámara.
   (Color, IconData) get _estiloFase => switch (_etapa != null ? 'pantalla' : _m.fase) {
         'pantalla' || 'analizando' => (azulPrimario, Icons.hourglass_top_rounded),
@@ -297,10 +304,10 @@ class _TerminalAsistenciaPantallaState extends State<TerminalAsistenciaPantalla>
         : fallo != null
             ? (fallo, _rojo)
             : !m.listo
-                ? (m.progreso < 1 ? 'Bajando el reconocimiento (${(m.progreso * 100).round()} %)…' : 'Preparando el reconocimiento…', gris)
+                ? (m.progreso < 1 ? 'Bajando el reconocimiento (${(m.progreso * 100).round()} %)…' : m.aviso, gris)
                 : _e.sinRed
-                    ? ('Sin conexión · ${_e.padron.length} personas guardadas', _ambar)
-                    : ('Listo · ${_e.padron.length} personas', _verde);
+                    ? ('Sin conexión · ${_e.padron.length} personas guardadas$_conQue', _ambar)
+                    : ('Listo · ${_e.padron.length} personas$_conQue', _verde);
     final sinCamara = m.fase == 'sin_camara';
     final (colorFase, iconoFase) = _estiloFase;
     return Scaffold(

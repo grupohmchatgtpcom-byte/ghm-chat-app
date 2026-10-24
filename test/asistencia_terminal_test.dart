@@ -36,6 +36,8 @@ class _MotorFalso extends MotorDeRostros {
   @override
   String get aviso => 'Buscando un rostro…';
   @override
+  String get calculo => 'webgl';
+  @override
   Future<void> preparar(Map<String, dynamic> motor) async {}
   @override
   Future<void> pausar() async {}

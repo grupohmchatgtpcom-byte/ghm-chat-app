@@ -31,8 +31,11 @@ abstract class MotorDeRostros extends ChangeNotifier {
   /// `sin_camara` (no arrancó: queda la foto de la cámara del teléfono).
   String get fase;
 
-  /// Lo que se le dice a la persona («Acércate un poco a la cámara»…).
+  /// Lo que se le dice a la persona («Acércate un poco a la cámara»…). Mientras se prepara, en qué paso va.
   String get aviso;
+
+  /// Con qué calcula: `webgl` (la tarjeta gráfica) o `cpu` (el procesador, más lento). Vacío hasta que arranca.
+  String get calculo;
 
   /// Cada foto con rostro que toma el motor. Al tomarla se pausa: el terminal lo reanuda al terminar.
   CapturaDeRostro? alCapturar;
@@ -90,6 +93,7 @@ class MotorFaceApi extends MotorDeRostros {
   double _progreso = 0;
   String _fase = 'preparando';
   String _aviso = 'Preparando el reconocimiento…';
+  String _calculo = '';
   bool _frontal = true;
 
   @override
@@ -102,6 +106,8 @@ class MotorFaceApi extends MotorDeRostros {
   String get fase => _fase;
   @override
   String get aviso => _aviso;
+  @override
+  String get calculo => _calculo;
 
   @override
   Widget vista() {
@@ -132,12 +138,15 @@ class MotorFaceApi extends MotorDeRostros {
       await w.setNavigationDelegate(NavigationDelegate(onPageFinished: (_) {
         if (!cargada.isCompleted) cargada.complete();
       }));
+      _estado('preparando', 'Preparando: la página del reconocimiento…');
       await w.loadHtmlString(_pagina, baseUrl: _origen);
-      await cargada.future.timeout(const Duration(seconds: 20));
+      await cargada.future.timeout(const Duration(seconds: 20), onTimeout: () => throw 'no cargó la página del reconocimiento');
+      _estado('preparando', 'Preparando: face-api…');
       await w.runJavaScript(await File('${_dir!.path}/face-api.min.js').readAsString());
       _arranque = Completer<void>();
       await w.runJavaScript('__arrancar()');
-      await _arranque!.future.timeout(const Duration(seconds: 120));
+      // Cada paso de la página tiene su propio límite y dice dónde se quedó; esto es solo por si la página muere.
+      await _arranque!.future.timeout(const Duration(minutes: 5));
       _listo = true;
       await encenderCamara();
     } on ApiError catch (e) {
@@ -191,6 +200,7 @@ class MotorFaceApi extends MotorDeRostros {
       case 'archivo':
         unawaited(_servir(aInt(m['id']), aTexto(m['url'])));
       case 'listo':
+        _calculo = aTexto(m['backend']);
         if (!(_arranque?.isCompleted ?? true)) _arranque!.complete();
       case 'error':
         if (!(_arranque?.isCompleted ?? true)) _arranque!.completeError(aTexto(m['error']));
@@ -354,24 +364,48 @@ class MotorFaceApi extends MotorDeRostros {
   var listo = false, pausado = true, ocupado = false, estable = 0, flujo = null, frontal = true, ultimo = '';
   function estado(fase, texto) { var k = fase + '|' + texto; if (k === ultimo) return; ultimo = k; avisar({ tipo: 'estado', fase: fase, aviso: texto }); }
 
+  // Cada paso con su límite: si se queda, se dice DÓNDE, en vez de girar para siempre (0.7.6 se quedaba en «Preparando»).
+  function conTiempo(promesa, segundos, paso) {
+    return Promise.race([promesa, new Promise(function (_, rej) {
+      setTimeout(function () { rej(new Error('se quedó en «' + paso + '» más de ' + segundos + ' s')); }, segundos * 1000);
+    })]);
+  }
+  // El motor de cálculo, elegido a mano: la tarjeta gráfica (WebGL) y, si no se puede, el procesador. NUNCA WebAssembly:
+  // el bundle lo trae, pero sus archivos no están en el teléfono y su arranque se quedaba esperándolos.
+  async function elegirMotor() {
+    var tf = faceapi.tf;
+    try { if (await tf.setBackend('webgl')) { await tf.ready(); return 'webgl'; } } catch (e) {}
+    try { if (await tf.setBackend('cpu')) { await tf.ready(); return 'cpu'; } } catch (e) {}
+    return tf.getBackend ? String(tf.getBackend()) : '';
+  }
+  // La primera pasada de cada red compila sus programas y tarda: mejor ahora que con la primera cara.
+  async function calentar() {
+    var t = document.createElement('canvas'); t.width = 160; t.height = 160;
+    await faceapi.detectSingleFace(t, new faceapi.TinyFaceDetectorOptions({ inputSize: 224, scoreThreshold: 0.5 }));
+    await faceapi.nets.faceLandmark68Net.detectLandmarks(t);
+    await faceapi.computeFaceDescriptor(t);
+  }
+  var calculo = '';
   window.__arrancar = async function () {
+    var paso = '';
     try {
+      paso = 'motor de cálculo'; estado('preparando', 'Preparando: motor de cálculo…');
+      calculo = await conTiempo(elegirMotor(), 30, paso);
       faceapi.env.monkeyPatch({ fetch: fetchPuente });
-      await faceapi.nets.tinyFaceDetector.loadFromUri('modelos');
-      await faceapi.nets.faceLandmark68Net.loadFromUri('modelos');
-      await faceapi.nets.faceRecognitionNet.loadFromUri('modelos');
-      // Calentar la tarjeta gráfica: la primera pasada de cada red compila sus programas y tarda.
-      try {
-        var t = document.createElement('canvas'); t.width = 160; t.height = 160;
-        await faceapi.detectSingleFace(t, new faceapi.TinyFaceDetectorOptions({ inputSize: 224, scoreThreshold: 0.5 }));
-        await faceapi.nets.faceLandmark68Net.detectLandmarks(t);
-        await faceapi.computeFaceDescriptor(t);
-      } catch (e) {}
+      paso = 'detector de rostros'; estado('preparando', 'Preparando: detector de rostros (1 de 3)…');
+      await conTiempo(faceapi.nets.tinyFaceDetector.loadFromUri('modelos'), 60, paso);
+      paso = 'puntos de la cara'; estado('preparando', 'Preparando: puntos de la cara (2 de 3)…');
+      await conTiempo(faceapi.nets.faceLandmark68Net.loadFromUri('modelos'), 60, paso);
+      paso = 'reconocimiento'; estado('preparando', 'Preparando: reconocimiento (3 de 3)…');
+      await conTiempo(faceapi.nets.faceRecognitionNet.loadFromUri('modelos'), 90, paso);
+      paso = 'calentando';
+      estado('preparando', calculo === 'webgl' ? 'Preparando: calentando la tarjeta gráfica…' : 'Preparando: sin tarjeta gráfica, el primer cálculo tarda…');
+      try { await conTiempo(calentar(), 90, paso); } catch (e) {}
       listo = true;
-      avisar({ tipo: 'listo', backend: faceapi.tf && faceapi.tf.getBackend ? faceapi.tf.getBackend() : '' });
+      avisar({ tipo: 'listo', backend: calculo });
       setTimeout(ciclo, 200);
     } catch (e) {
-      avisar({ tipo: 'error', error: String((e && e.message) || e) });
+      avisar({ tipo: 'error', error: String((e && e.message) || e) + ' [' + (calculo || 'sin motor') + ']' });
     }
   };
 
@@ -429,7 +463,7 @@ class MotorFaceApi extends MotorDeRostros {
       }
     } catch (e) {}
     ocupado = false;
-    setTimeout(ciclo, 120);
+    setTimeout(ciclo, calculo === 'webgl' ? 120 : 450);
   }
 
   async function uno(fuente, tam) {
@@ -449,7 +483,7 @@ class MotorFaceApi extends MotorDeRostros {
       var tal = document.createElement('canvas'); tal.width = w; tal.height = h;
       tal.getContext('2d').drawImage(video, 0, 0);
       var a = await uno(frontal ? espejo : tal);
-      var b = a ? await uno(frontal ? tal : espejo) : null;
+      var b = a && calculo === 'webgl' ? await uno(frontal ? tal : espejo) : null;
       if (!a) {
         ocupado = false; pausado = false; estable = 0;
         estado('buscando', 'No se leyó bien el rostro. Mira de frente a la cámara');
