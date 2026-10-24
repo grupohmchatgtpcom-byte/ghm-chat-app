@@ -800,7 +800,11 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
           }
         },
         child: AnnotatedRegion<SystemUiOverlayStyle>(
-          value: SystemUiOverlayStyle.dark.copyWith(statusBarColor: Colors.transparent),
+          value: SystemUiOverlayStyle.dark.copyWith(
+            statusBarColor: Colors.transparent,
+            systemNavigationBarColor: tgFondo[1],
+            systemNavigationBarIconBrightness: Brightness.light,
+          ),
           child: Scaffold(
             backgroundColor: tgFondo[3],
             body: Consumer<ConversacionEstado>(

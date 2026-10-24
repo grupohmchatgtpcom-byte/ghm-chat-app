@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../api/actualizador.dart';
@@ -183,7 +184,14 @@ class _InicioPantallaState extends State<InicioPantalla> with WidgetsBindingObse
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop && _actual != 0) setState(() => _actual = 0);
       },
-      child: Scaffold(
+      // Iconos oscuros arriba y abajo: la entrada negra los deja blancos y, sin esto, se quedan así sobre el blanco.
+      child: AnnotatedRegion<SystemUiOverlayStyle>(
+        value: SystemUiOverlayStyle.dark.copyWith(
+          statusBarColor: Colors.transparent,
+          systemNavigationBarColor: Colors.white,
+          systemNavigationBarIconBrightness: Brightness.dark,
+        ),
+        child: Scaffold(
         backgroundColor: Colors.white,
         extendBody: true,
         body: IndexedStack(
@@ -209,6 +217,7 @@ class _InicioPantallaState extends State<InicioPantalla> with WidgetsBindingObse
           sinLeer: sinLeer,
           alElegir: _elegir,
         ),
+      ),
       ),
     );
   }

@@ -245,6 +245,10 @@ class _GestoVolverState extends State<_GestoVolver> {
     return Listener(
       behavior: HitTestBehavior.translucent,
       onPointerDown: (e) {
+        // No desde la caja de escribir de abajo: ahí el dedo graba notas de voz y mueve el cursor.
+        final mq = MediaQuery.of(context);
+        final abajo = mq.size.height - mq.viewInsets.bottom - mq.padding.bottom - 84;
+        if (e.position.dy > abajo) return;
         if (widget.ruta._sePuedeDeslizar) _arrastre.addPointer(e);
       },
       child: widget.child,
