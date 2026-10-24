@@ -1,5 +1,17 @@
 [
   {
+    "version": "0.7.7",
+    "build": 16,
+    "fecha": "2026-10-24",
+    "novedades": [
+      {
+        "emoji": "🔔",
+        "titulo": "Avisos con la app cerrada",
+        "texto": "Te llegan los mensajes aunque no tengas la app abierta; al tocar el aviso se abre ese chat. Acepta el permiso de avisos la primera vez."
+      }
+    ]
+  },
+  {
     "version": "0.7.6",
     "build": 15,
     "fecha": "2026-10-24",
