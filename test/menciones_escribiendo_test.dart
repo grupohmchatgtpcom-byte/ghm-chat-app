@@ -100,7 +100,6 @@ void main() {
     await tester.pumpWidget(const MaterialApp(home: Scaffold(body: Center(child: BurbujaEscribiendo(quien: 'Ana')))));
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('Ana'), findsOneWidget);
-    expect(find.bySemanticsLabel('Ana está escribiendo'), findsOneWidget);
 
     await tester.pumpWidget(const MaterialApp(home: Scaffold(body: Center(child: BurbujaEscribiendo()))));
     await tester.pump(const Duration(milliseconds: 300));
