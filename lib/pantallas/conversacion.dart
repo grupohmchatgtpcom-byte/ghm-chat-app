@@ -28,12 +28,14 @@ import '../ui/caja_mensaje.dart';
 import '../ui/emoji_grande.dart';
 import '../ui/escribiendo.dart';
 import '../ui/fechas.dart';
+import '../ui/fondo_telegram.dart';
 import '../ui/ficha_tarjetas.dart';
 import '../ui/herramientas_chat.dart';
 import '../ui/menu_mensaje.dart';
 import '../ui/quien_reacciono.dart';
 import '../ui/tema.dart';
 import '../ui/texto_con_formato.dart';
+import '../ui/transiciones.dart';
 import 'catalogo_chat.dart';
 import 'cierre_cajas.dart';
 import 'cobro.dart';
@@ -51,10 +53,13 @@ import 'terminal_asistencia.dart';
 import 'tramite_nuevo.dart';
 import 'visor_foto.dart';
 
-/// Una conversación, con el aspecto de la PWA (22 oct 2026): la cabecera blanca con el avatar, el nombre y «cargo ·
-/// ● En línea»; el fondo beige con el dibujo de repuestos y marcas; los separadores de día en pastilla; la banda
-/// «N mensajes no leídos» donde empieza lo nuevo; y la caja de escribir flotante. Mantener pulsado un mensaje abre su
-/// menú anclado a él; deslizarlo a la derecha lo responde.
+/// Una conversación, como en Telegram para Android (24 oct 2026, solo la app; la web sigue como estaba): su fondo de
+/// verdes con el dibujo encima; la cabecera en pastillas flotantes (volver, el chat con su avatar y «N miembros» o
+/// «en línea», y el «⋮»), por debajo de las cuales pasan los mensajes; la barra del mensaje fijado; los mensajes de
+/// una misma persona juntos, con su nombre de color en la primera burbuja y su avatar en la última (en un grupo); los
+/// días y los avisos en pastillas de servicio; y la caja de escribir con el botón redondo. Lo que llega mientras se
+/// mira entra con una animación. Mantener pulsado un mensaje abre su menú; deslizarlo a la IZQUIERDA lo responde, y
+/// deslizar la pantalla a la derecha vuelve a la lista (`RutaChat`).
 ///
 /// Fase 3: fotos, videos, documentos, contactos y notas de voz; el panel de emojis; las menciones; el buscador del
 /// chat; y los botones flotantes de la web, «ir al final» (con lo nuevo que hay debajo) y «@» (a donde me mencionaron).
@@ -109,6 +114,20 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
   // «Ir al final»: se ve al subir, con lo nuevo que llegó debajo desde entonces.
   bool _lejosDelFinal = false;
   int _vistoHasta = 0;
+
+  /// Las tandas de mensajes seguidos de una misma persona (de `_filasDe`): quién va primero y quién último.
+  Map<int, ({bool primero, bool ultimo})> _tandas = const {};
+
+  /// El id de cada persona por su nombre, para pintar las citas de su color.
+  Map<String, int> _idsPorNombre = const {};
+
+  /// Hasta qué mensaje había al abrir: lo que llegue después entra animado (una vez: [_animados]).
+  int _maxIdAlCargar = -1;
+  final _nuevos = <int>{};
+  final _animados = <int>{};
+
+  /// Qué mensaje fijado enseña la barra (0 = el más reciente); tocarla va a él y pasa al anterior, como Telegram.
+  int _fijadoVisto = 0;
 
   // Los toques a un emoji grande se juntan un segundo antes de mandarlos, como Telegram.
   final Map<int, ({int n, Timer t})> _toques = {};
@@ -194,6 +213,14 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
     if (!_colocadoAlAbrir && !_estado.cargando && _estado.mensajes.isNotEmpty) {
       _colocadoAlAbrir = true;
       WidgetsBinding.instance.addPostFrameCallback((_) => _irALaBanda());
+    }
+    // Lo que llega desde que se abrió (de otros, o lo que acabo de mandar) entra con su animación.
+    if (_maxIdAlCargar < 0) {
+      if (!_estado.cargando) _maxIdAlCargar = _estado.ultimoIdServidor;
+    } else {
+      for (final m in _estado.mensajes) {
+        if (m.esProvisional || (!m.esMio && m.id > _maxIdAlCargar)) _nuevos.add(m.id);
+      }
     }
     if (!_lejosDelFinal) _vistoHasta = _estado.ultimoIdServidor;
   }
@@ -311,16 +338,24 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
     );
   }
 
+  void _tocarFijado() {
+    final fijados = _estado.fijados;
+    if (fijados.isEmpty) return;
+    final k = _fijadoVisto % fijados.length;
+    _irAMensaje(fijados[fijados.length - 1 - k].id);
+    setState(() => _fijadoVisto = (k + 1) % fijados.length);
+  }
+
   /// «Info. del chat» (tocar la cabecera). Escribirle a un miembro deja este chat y abre el suyo.
   void _abrirInfo() {
     final nav = Navigator.of(context);
-    nav.push(MaterialPageRoute<void>(
+    nav.push(RutaChat<void>(
       builder: (_) => InfoChatPantalla(
         conversacion: widget.conversacion,
         chats: widget.chats,
         alAbrirChat: (c) {
           nav.popUntil((r) => r.isFirst);
-          nav.push(MaterialPageRoute<void>(builder: (_) => ConversacionPantalla(conversacion: c, chats: widget.chats)));
+          nav.push(RutaChat<void>(builder: (_) => ConversacionPantalla(conversacion: c, chats: widget.chats)));
         },
       ),
     ));
@@ -751,6 +786,7 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
     final c = widget.conversacion;
     final app = context.read<AppEstado>();
     final api = app.api;
+    final arriba = MediaQuery.paddingOf(context).top;
     return ChangeNotifierProvider.value(
       value: _estado,
       child: PopScope(
@@ -763,97 +799,150 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
             _cerrarBuscador();
           }
         },
-        child: Scaffold(
-          backgroundColor: fondoChat,
-          appBar: _buscando ? _barraBuscador() : _barra(c),
-          body: DecoratedBox(
-            decoration: decoracionFondoChat,
-            child: Consumer<ConversacionEstado>(
+        child: AnnotatedRegion<SystemUiOverlayStyle>(
+          value: SystemUiOverlayStyle.dark.copyWith(statusBarColor: Colors.transparent),
+          child: Scaffold(
+            backgroundColor: tgFondo[3],
+            body: Consumer<ConversacionEstado>(
               builder: (context, e, _) {
                 final miembros = e.miembros;
                 final yo = miembros.where((m) => m.yo).map((m) => m.nombre).firstOrNull ?? '';
                 final nombres = [for (final m in miembros) m.nombre];
-                return Column(
+                final hayFijado = e.fijados.isNotEmpty && !_buscando;
+                // Lo que tapan arriba la cabecera flotante y la barra del fijado: la lista empieza debajo.
+                final altoArriba = arriba + 60 + (hayFijado ? 58 : 0);
+                return Stack(
+                  fit: StackFit.expand,
                   children: [
-                    if (e.fijados.isNotEmpty && !_buscando) _BarraFijado(fijado: e.fijados.last, total: e.fijados.length, alTocar: _verFijados),
-                    Expanded(
-                      child: Stack(
-                        children: [
-                          // La burbuja de «escribiendo» va abajo a la izquierda, fuera de la lista (no le corre las
-                          // filas a «ir a la mención» ni al buscador), y la lista sube lo justo para dejarle sitio.
-                          Positioned.fill(
-                            child: ListenableBuilder(
-                              listenable: widget.chats,
-                              builder: (context, _) => _lista(e, api, app, c, nombres, yo,
-                                  abajo: widget.chats.quienesEscriben(c.id).isEmpty ? 6 : (c.esGrupo ? 64 : 48)),
-                            ),
+                    const FondoTelegram(),
+                    Column(
+                      children: [
+                        Expanded(
+                          child: Stack(
+                            children: [
+                              // La burbuja de «escribiendo» va abajo a la izquierda, fuera de la lista (no le corre las
+                              // filas a «ir a la mención» ni al buscador), y la lista sube lo justo para dejarle sitio.
+                              Positioned.fill(
+                                child: ListenableBuilder(
+                                  listenable: widget.chats,
+                                  builder: (context, _) => _lista(e, api, app, c, nombres, yo,
+                                      arriba: altoArriba, abajo: widget.chats.quienesEscriben(c.id).isEmpty ? 6 : (c.esGrupo ? 64 : 48)),
+                                ),
+                              ),
+                              Positioned(
+                                left: 10,
+                                bottom: 6,
+                                child: ListenableBuilder(
+                                  listenable: widget.chats,
+                                  builder: (context, _) {
+                                    final quien = widget.chats.quienEscribeCorto(c.id);
+                                    return AnimatedSwitcher(
+                                      duration: const Duration(milliseconds: 160),
+                                      child: quien == null
+                                          ? const SizedBox.shrink()
+                                          : BurbujaEscribiendo(key: const ValueKey('escribiendo'), quien: c.esGrupo ? quien : null),
+                                    );
+                                  },
+                                ),
+                              ),
+                              Positioned(
+                                right: 12,
+                                bottom: 10,
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    AnimatedScale(
+                                      scale: e.totalMenciones > 0 ? 1 : 0.6,
+                                      duration: const Duration(milliseconds: 200),
+                                      curve: tgSalida,
+                                      child: AnimatedOpacity(
+                                        opacity: e.totalMenciones > 0 ? 1 : 0,
+                                        duration: const Duration(milliseconds: 160),
+                                        child: IgnorePointer(
+                                          ignoring: e.totalMenciones == 0,
+                                          child: _BotonFlotante(
+                                            etiqueta: 'Ir a donde te mencionaron',
+                                            numero: e.totalMenciones,
+                                            alTocar: _irALaMencion,
+                                            child: const Text('@', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w600, color: tgIconoGris, height: 1)),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(height: 10),
+                                    AnimatedScale(
+                                      scale: _lejosDelFinal ? 1 : 0.6,
+                                      duration: const Duration(milliseconds: 200),
+                                      curve: tgSalida,
+                                      child: AnimatedOpacity(
+                                        opacity: _lejosDelFinal ? 1 : 0,
+                                        duration: const Duration(milliseconds: 160),
+                                        child: IgnorePointer(
+                                          ignoring: !_lejosDelFinal,
+                                          child: _BotonFlotante(
+                                            etiqueta: 'Ir al final',
+                                            numero: e.mensajes.where((m) => m.id > _vistoHasta && !m.esMio && !m.esProvisional).length,
+                                            alTocar: _alFinal,
+                                            child: const Icon(Icons.keyboard_arrow_down_rounded, color: tgIconoGris, size: 32),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
                           ),
-                          Positioned(
-                            left: 10,
-                            bottom: 6,
-                            child: ListenableBuilder(
-                              listenable: widget.chats,
-                              builder: (context, _) {
-                                final quien = widget.chats.quienEscribeCorto(c.id);
-                                return AnimatedSwitcher(
-                                  duration: const Duration(milliseconds: 160),
-                                  child: quien == null
-                                      ? const SizedBox.shrink()
-                                      : BurbujaEscribiendo(key: const ValueKey('escribiendo'), quien: c.esGrupo ? quien : null),
-                                );
-                              },
-                            ),
+                        ),
+                        if (!_buscando)
+                          CajaMensaje(
+                            controlador: _texto,
+                            foco: _foco,
+                            respondiendo: e.respondiendo,
+                            alCancelarRespuesta: e.cancelarRespuesta,
+                            alEnviar: _enviar,
+                            panelEmojis: _panelEmojis,
+                            alCambiarPanel: (v) => setState(() => _panelEmojis = v),
+                            puedeAdjuntar: app.arranque?.enviarArchivos ?? true,
+                            alAdjuntar: _adjuntar,
+                            alCamara: _camara,
+                            grabadora: _grabadora,
+                            alNotaDeVoz: _alNotaDeVoz,
+                            miembros: miembros,
+                            esGrupo: c.esGrupo,
+                            alAviso: _aviso,
+                            alHerramientas: c.esGrupo || c.esPropia ? _herramientas : null,
                           ),
-                          Positioned(
-                            right: 14,
-                            bottom: 10,
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                if (e.totalMenciones > 0)
-                                  _BotonFlotante(
-                                    etiqueta: 'Ir a donde te mencionaron',
-                                    numero: e.totalMenciones,
-                                    fondo: naranjaMencion,
-                                    borde: naranjaMencionBorde,
-                                    colorNumero: naranjaMencionNumero,
-                                    alTocar: _irALaMencion,
-                                    child: const Text('@', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: Colors.white)),
-                                  ),
-                                if (_lejosDelFinal) ...[
-                                  const SizedBox(height: 10),
-                                  _BotonFlotante(
-                                    etiqueta: 'Ir al final',
-                                    numero: e.mensajes.where((m) => m.id > _vistoHasta && !m.esMio && !m.esProvisional).length,
-                                    alTocar: _alFinal,
-                                    child: const Icon(Icons.keyboard_arrow_down_rounded, color: gris, size: 30),
-                                  ),
-                                ],
-                              ],
+                      ],
+                    ),
+                    // La cabecera y el fijado flotan sobre los mensajes, que pasan por debajo.
+                    Positioned(
+                      top: 0,
+                      left: 0,
+                      right: 0,
+                      child: Padding(
+                        padding: EdgeInsets.only(top: arriba),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            AnimatedSwitcher(
+                              duration: const Duration(milliseconds: 180),
+                              child: _buscando
+                                  ? KeyedSubtree(key: const ValueKey('buscador'), child: _cabeceraBuscador())
+                                  : KeyedSubtree(key: const ValueKey('cabecera'), child: _cabecera(c, e)),
                             ),
-                          ),
-                        ],
+                            if (hayFijado)
+                              _BarraFijado(
+                                fijado: e.fijados[e.fijados.length - 1 - _fijadoVisto % e.fijados.length],
+                                numero: e.fijados.length - _fijadoVisto % e.fijados.length,
+                                total: e.fijados.length,
+                                alTocar: _tocarFijado,
+                                alVerTodos: _verFijados,
+                              ),
+                          ],
+                        ),
                       ),
                     ),
-                    if (!_buscando)
-                      CajaMensaje(
-                        controlador: _texto,
-                        foco: _foco,
-                        respondiendo: e.respondiendo,
-                        alCancelarRespuesta: e.cancelarRespuesta,
-                        alEnviar: _enviar,
-                        panelEmojis: _panelEmojis,
-                        alCambiarPanel: (v) => setState(() => _panelEmojis = v),
-                        puedeAdjuntar: app.arranque?.enviarArchivos ?? true,
-                        alAdjuntar: _adjuntar,
-                        alCamara: _camara,
-                        grabadora: _grabadora,
-                        alNotaDeVoz: _alNotaDeVoz,
-                        miembros: miembros,
-                        esGrupo: c.esGrupo,
-                        alAviso: _aviso,
-                        alHerramientas: c.esGrupo || c.esPropia ? _herramientas : null,
-                      ),
                   ],
                 );
               },
@@ -864,122 +953,183 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
     );
   }
 
-  PreferredSizeWidget _barra(Conversacion c) {
-    return AppBar(
-      titleSpacing: 0,
-      leading: IconButton(
-        tooltip: 'Volver',
-        icon: const Icon(Icons.arrow_back_rounded, color: gris),
-        onPressed: () => Navigator.of(context).maybePop(),
-      ),
-      title: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: _abrirInfo,
+  /// La cabecera de Telegram en pastillas: volver, el chat (tocarlo abre su información) y el «⋮».
+  Widget _cabecera(Conversacion c, ConversacionEstado e) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
+      child: SizedBox(
+        height: 48,
         child: Row(
           children: [
-            Avatar(id: c.id, titulo: c.titulo, radio: 20, icono: c.esPropia ? Icons.bookmark : (c.esGrupo ? Icons.groups : null)),
-            const SizedBox(width: 11),
+            _Circulo(
+              etiqueta: 'Volver',
+              alTocar: () => Navigator.of(context).maybePop(),
+              child: const Icon(Icons.arrow_back_rounded, color: tgNombre, size: 24),
+            ),
+            const SizedBox(width: 6),
             Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(c.titulo, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: tinta)),
-                  ListenableBuilder(
-                    listenable: widget.chats,
-                    builder: (context, _) => _Subtitulo(conversacion: c, chats: widget.chats),
-                  ),
+              child: _Cristal(
+                alTocar: _abrirInfo,
+                child: Row(
+                  children: [
+                    const SizedBox(width: 5),
+                    Avatar(
+                      id: c.esGrupo || c.otroUsuarioId == 0 ? c.id : c.otroUsuarioId,
+                      titulo: c.titulo,
+                      radio: 19,
+                      icono: c.esPropia ? Icons.bookmark_rounded : null,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(c.titulo,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: tgNombre, height: 1.2)),
+                          ListenableBuilder(
+                            listenable: widget.chats,
+                            builder: (context, _) => _Subtitulo(conversacion: c, chats: widget.chats, miembros: e.miembros.length),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(width: 6),
+            Container(
+              width: 48,
+              height: 48,
+              decoration: _Cristal.decoracion(redondo: true),
+              child: PopupMenuButton<String>(
+                tooltip: 'Más',
+                padding: EdgeInsets.zero,
+                icon: const Icon(Icons.more_vert_rounded, color: tgNombre),
+                position: PopupMenuPosition.under,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                onSelected: (v) {
+                  if (v == 'fijados') _verFijados();
+                  if (v == 'buscar') _abrirBuscador();
+                  if (v == 'info') _abrirInfo();
+                },
+                itemBuilder: (_) => [
+                  PopupMenuItem(value: 'info', child: Text(c.esGrupo ? 'ℹ️  Info. del grupo' : 'ℹ️  Info. del contacto')),
+                  const PopupMenuItem(value: 'buscar', child: Text('🔍  Buscar en el chat')),
+                  PopupMenuItem(value: 'fijados', enabled: e.fijados.isNotEmpty, child: Text('📌  Mensajes fijados (${e.fijados.length})')),
                 ],
               ),
             ),
           ],
         ),
       ),
-      actions: [
-        IconButton(tooltip: 'Buscar en el chat', icon: const Icon(Icons.search_rounded, color: gris), onPressed: _abrirBuscador),
-        Consumer<ConversacionEstado>(
-          builder: (context, e, _) => PopupMenuButton<String>(
-            icon: const Icon(Icons.more_vert, color: gris),
-            onSelected: (v) {
-              if (v == 'fijados') _verFijados();
-              if (v == 'buscar') _abrirBuscador();
-              if (v == 'info') _abrirInfo();
-            },
-            itemBuilder: (_) => [
-              PopupMenuItem(value: 'info', child: Text(c.esGrupo ? 'ℹ️  Info. del grupo' : 'ℹ️  Info. del contacto')),
-              const PopupMenuItem(value: 'buscar', child: Text('🔍  Buscar en el chat')),
-              PopupMenuItem(value: 'fijados', enabled: e.fijados.isNotEmpty, child: Text('📌  Mensajes fijados (${e.fijados.length})')),
-            ],
-          ),
-        ),
-      ],
-      bottom: const PreferredSize(preferredSize: Size.fromHeight(1), child: Divider()),
     );
   }
 
-  PreferredSizeWidget _barraBuscador() {
+  Widget _cabeceraBuscador() {
     final n = _coincidencias.length;
     final hay = _busqueda.text.trim().isNotEmpty;
-    return AppBar(
-      titleSpacing: 0,
-      leading: IconButton(tooltip: 'Cerrar el buscador', icon: const Icon(Icons.arrow_back_rounded, color: gris), onPressed: _cerrarBuscador),
-      title: TextField(
-        controller: _busqueda,
-        autofocus: true,
-        textInputAction: TextInputAction.search,
-        style: const TextStyle(fontSize: 15.5, color: tinta),
-        decoration: const InputDecoration(hintText: 'Buscar en este chat...', hintStyle: TextStyle(color: gris2), border: InputBorder.none),
-        onChanged: _buscar,
-        onSubmitted: (_) => _navegar(-1),
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
+      child: SizedBox(
+        height: 48,
+        child: Row(
+          children: [
+            _Circulo(etiqueta: 'Cerrar el buscador', alTocar: _cerrarBuscador, child: const Icon(Icons.arrow_back_rounded, color: tgNombre)),
+            const SizedBox(width: 6),
+            Expanded(
+              child: _Cristal(
+                child: Row(
+                  children: [
+                    const SizedBox(width: 16),
+                    Expanded(
+                      child: TextField(
+                        controller: _busqueda,
+                        autofocus: true,
+                        textInputAction: TextInputAction.search,
+                        cursorColor: tgAzul,
+                        style: const TextStyle(fontSize: 16, color: tgNombre),
+                        decoration: const InputDecoration(
+                          hintText: 'Buscar en este chat',
+                          hintStyle: TextStyle(color: tgHora),
+                          border: InputBorder.none,
+                          isDense: true,
+                        ),
+                        onChanged: _buscar,
+                        onSubmitted: (_) => _navegar(-1),
+                      ),
+                    ),
+                    if (hay) Text(n == 0 ? 'Sin resultados' : '${_indice + 1} de $n', style: const TextStyle(fontSize: 13, color: tgHora)),
+                    IconButton(
+                      tooltip: 'Anterior',
+                      visualDensity: VisualDensity.compact,
+                      onPressed: n > 1 ? () => _navegar(-1) : null,
+                      icon: const Icon(Icons.keyboard_arrow_up_rounded, color: tgIconoGris),
+                    ),
+                    IconButton(
+                      tooltip: 'Siguiente',
+                      visualDensity: VisualDensity.compact,
+                      onPressed: n > 1 ? () => _navegar(1) : null,
+                      icon: const Icon(Icons.keyboard_arrow_down_rounded, color: tgIconoGris),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
-      actions: [
-        if (hay)
-          Center(
-            child: Text(n == 0 ? 'Sin resultados' : '${_indice + 1} de $n', style: const TextStyle(fontSize: 12.5, color: gris)),
-          ),
-        IconButton(tooltip: 'Anterior', onPressed: n > 1 ? () => _navegar(-1) : null, icon: const Icon(Icons.keyboard_arrow_up_rounded)),
-        IconButton(tooltip: 'Siguiente', onPressed: n > 1 ? () => _navegar(1) : null, icon: const Icon(Icons.keyboard_arrow_down_rounded)),
-      ],
-      bottom: const PreferredSize(preferredSize: Size.fromHeight(1), child: Divider()),
     );
   }
 
-  Widget _lista(ConversacionEstado e, Api api, AppEstado app, Conversacion c, List<String> nombres, String yo, {double abajo = 6}) {
-    if (e.cargando) return const Center(child: CircularProgressIndicator());
+  int _idDeAutor(String autor) => _idsPorNombre[autor] ?? 0;
+
+  Widget _lista(ConversacionEstado e, Api api, AppEstado app, Conversacion c, List<String> nombres, String yo, {double arriba = 8, double abajo = 6}) {
+    if (e.cargando) return const Center(child: CircularProgressIndicator(color: Colors.white));
     if (e.error != null && e.mensajes.isEmpty) {
       return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(e.error!, textAlign: TextAlign.center, style: const TextStyle(color: gris)),
-            TextButton(onPressed: e.cargar, child: const Text('Reintentar')),
-          ],
+        child: _Servicio(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(e.error!, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 14)),
+              TextButton(onPressed: e.cargar, style: TextButton.styleFrom(foregroundColor: Colors.white), child: const Text('Reintentar')),
+            ],
+          ),
         ),
       );
     }
     if (e.mensajes.isEmpty) {
       return const Center(
-        child: Padding(
-          padding: EdgeInsets.all(32),
-          child: Text('No hay mensajes aún. ¡Escribe el primero!', textAlign: TextAlign.center, style: TextStyle(color: gris, fontSize: 14)),
+        child: _Servicio(
+          child: Padding(
+            padding: EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+            child: Text('No hay mensajes aún.\n¡Escribe el primero!', textAlign: TextAlign.center, style: TextStyle(color: Colors.white, fontSize: 14.5, height: 1.4)),
+          ),
         ),
       );
     }
-    final filas = _filasDe(e.mensajes);
+    final filas = _filasDe(e.mensajes, miId: app.arranque?.usuarioId ?? 0, miNombre: app.arranque?.nombre ?? '');
     _filas = filas;
     return ScrollablePositionedList.builder(
       itemScrollController: _items,
       itemPositionsListener: _posiciones,
       reverse: true,
-      padding: EdgeInsets.only(top: 8, bottom: abajo),
+      padding: EdgeInsets.only(top: arriba, bottom: abajo),
       itemCount: filas.length + (e.cargandoAnteriores ? 1 : 0),
       itemBuilder: (context, i) {
         if (i >= filas.length) {
-          return const Padding(padding: EdgeInsets.all(12), child: Center(child: CircularProgressIndicator(strokeWidth: 2)));
+          return const Padding(padding: EdgeInsets.all(12), child: Center(child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)));
         }
         final f = filas[i];
         if (f is DateTime) return _Separador(texto: separadorDeDia(f));
         if (f is _NoLeidos) return _BandaNoLeidos(cuantos: f.cuantos);
         final m = f as Mensaje;
+        final t = _tandas[m.id];
         final burbuja = Burbuja(
           mensaje: m,
           api: api,
@@ -997,17 +1147,47 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
           alTocarEmoji: _tocoEmoji,
           alVerFoto: _verFoto,
           fichas: _fichas,
+          primero: t?.primero ?? true,
+          ultimo: t?.ultimo ?? true,
+          conAvatar: c.esGrupo,
+          idDeAutor: _idDeAutor,
         );
-        if (m.esProvisional || m.esSistema || m.esEliminado) return KeyedSubtree(key: ValueKey('p${m.id}'), child: burbuja);
-        return _DeslizarParaResponder(key: ValueKey('m${m.id}'), alResponder: () => _responder(m), child: burbuja);
+        Widget hijo = m.esProvisional || m.esSistema || m.esEliminado
+            ? burbuja
+            : _DeslizarParaResponder(alResponder: () => _responder(m), child: burbuja);
+        if (_nuevos.contains(m.id)) hijo = _Entrada(id: m.id, hechos: _animados, mia: m.esMio, child: hijo);
+        return KeyedSubtree(key: ValueKey(m.esProvisional ? 'p${m.id}' : 'm${m.id}'), child: hijo);
       },
     );
   }
 
-  /// Mensajes, separadores de día y la banda de no leídos, del más nuevo al más viejo (la lista va al revés).
-  List<Object> _filasDe(List<Mensaje> mensajes) {
+  /// Mensajes, separadores de día y la banda de no leídos, del más nuevo al más viejo (la lista va al revés). De paso,
+  /// las tandas: mensajes seguidos de la misma persona, el mismo día y con menos de 10 minutos entre uno y otro, que
+  /// Telegram junta (nombre en el primero, cola y avatar en el último).
+  List<Object> _filasDe(List<Mensaje> mensajes, {required int miId, required String miNombre}) {
     final filas = <Object>[];
     final nuevos = _leidoAlAbrir > 0 ? mensajes.where((m) => m.id > _leidoAlAbrir && !m.esMio && !m.esProvisional).length : 0;
+    bool bandaEntre(Mensaje a, Mensaje b) => nuevos > 0 && !b.esProvisional && b.id > _leidoAlAbrir && a.id <= _leidoAlAbrir;
+    bool seJuntan(Mensaje a, Mensaje b) =>
+        !a.esSistema &&
+        !b.esSistema &&
+        a.esMio == b.esMio &&
+        a.usuarioId == b.usuarioId &&
+        mismoDia(a.fecha, b.fecha) &&
+        b.fecha.difference(a.fecha).inMinutes.abs() < 10 &&
+        !bandaEntre(a, b);
+    final tandas = <int, ({bool primero, bool ultimo})>{};
+    final ids = <String, int>{if (miNombre.isNotEmpty && miId > 0) miNombre: miId};
+    for (var i = 0; i < mensajes.length; i++) {
+      final m = mensajes[i];
+      final antes = i > 0 ? mensajes[i - 1] : null;
+      final despues = i + 1 < mensajes.length ? mensajes[i + 1] : null;
+      tandas[m.id] = (primero: antes == null || !seJuntan(antes, m), ultimo: despues == null || !seJuntan(m, despues));
+      if (m.usuarioId > 0 && m.autorNombre.isNotEmpty) ids[m.autorNombre] = m.usuarioId;
+    }
+    _tandas = tandas;
+    _idsPorNombre = ids;
+
     var bandaPuesta = false;
     for (var i = mensajes.length - 1; i >= 0; i--) {
       final m = mensajes[i];
@@ -1026,25 +1206,141 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
   }
 }
 
-/// Los botones redondos sobre la lista, a la derecha: «@» (naranja, como la web) e «ir al final», con su número.
+/// Lo flotante de la cabecera: blanco casi opaco, redondo y con una sombra corta, como las pastillas de Telegram.
+class _Cristal extends StatelessWidget {
+  const _Cristal({required this.child, this.alTocar});
+
+  final Widget child;
+  final VoidCallback? alTocar;
+
+  static BoxDecoration decoracion({bool redondo = false}) => BoxDecoration(
+        color: const Color(0xF7FFFFFF),
+        borderRadius: redondo ? null : BorderRadius.circular(24),
+        shape: redondo ? BoxShape.circle : BoxShape.rectangle,
+        boxShadow: const [BoxShadow(color: Color(0x1F000000), blurRadius: 12, offset: Offset(0, 2))],
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: decoracion(),
+      clipBehavior: Clip.antiAlias,
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(onTap: alTocar, child: SizedBox.expand(child: child)),
+      ),
+    );
+  }
+}
+
+class _Circulo extends StatelessWidget {
+  const _Circulo({required this.etiqueta, required this.alTocar, required this.child});
+
+  final String etiqueta;
+  final VoidCallback alTocar;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      label: etiqueta,
+      child: Container(
+        width: 48,
+        height: 48,
+        decoration: _Cristal.decoracion(redondo: true),
+        clipBehavior: Clip.antiAlias,
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(onTap: alTocar, child: Center(child: child)),
+        ),
+      ),
+    );
+  }
+}
+
+/// La pastilla de servicio de Telegram (los días, los avisos, «no hay mensajes»): verde oscuro transparente.
+class _Servicio extends StatelessWidget {
+  const _Servicio({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(color: tgServicio, borderRadius: BorderRadius.circular(14)),
+      child: child,
+    );
+  }
+}
+
+/// Un mensaje que llega mientras se mira: sube desde abajo, crece un poco y aparece (una sola vez: si se va de la
+/// pantalla y vuelve, ya no). Con «menos movimiento» en el teléfono, aparece sin más.
+class _Entrada extends StatefulWidget {
+  const _Entrada({required this.id, required this.hechos, required this.mia, required this.child});
+
+  final int id;
+  final Set<int> hechos;
+  final bool mia;
+  final Widget child;
+
+  @override
+  State<_Entrada> createState() => _EntradaState();
+}
+
+class _EntradaState extends State<_Entrada> with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 320));
+  late final Animation<double> _curva = CurvedAnimation(parent: _c, curve: tgSalida);
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.hechos.add(widget.id)) {
+      _c.forward();
+    } else {
+      _c.value = 1;
+    }
+  }
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (MediaQuery.disableAnimationsOf(context)) return widget.child;
+    return AnimatedBuilder(
+      animation: _curva,
+      child: widget.child,
+      builder: (context, hijo) {
+        final v = _curva.value;
+        return Opacity(
+          opacity: v.clamp(0.0, 1.0),
+          child: Transform.translate(
+            offset: Offset(0, (1 - v) * 22),
+            child: Transform.scale(
+              scale: 0.92 + 0.08 * v,
+              alignment: widget.mia ? Alignment.bottomRight : Alignment.bottomLeft,
+              child: hijo,
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// Los botones redondos sobre la lista, a la derecha: «@» e «ir al final», blancos con su contador azul (Telegram).
 class _BotonFlotante extends StatelessWidget {
-  const _BotonFlotante({
-    required this.etiqueta,
-    required this.numero,
-    required this.alTocar,
-    required this.child,
-    this.fondo = Colors.white,
-    this.borde,
-    this.colorNumero = azulNoLeidos,
-  });
+  const _BotonFlotante({required this.etiqueta, required this.numero, required this.alTocar, required this.child});
 
   final String etiqueta;
   final int numero;
   final VoidCallback alTocar;
   final Widget child;
-  final Color fondo;
-  final Color? borde;
-  final Color colorNumero;
 
   @override
   Widget build(BuildContext context) {
@@ -1054,27 +1350,33 @@ class _BotonFlotante extends StatelessWidget {
       child: Stack(
         clipBehavior: Clip.none,
         children: [
-          Material(
-            color: fondo,
-            shape: CircleBorder(side: borde == null ? BorderSide.none : BorderSide(color: borde!)),
-            elevation: 3,
-            shadowColor: const Color(0x33000000),
-            child: InkWell(
-              customBorder: const CircleBorder(),
-              onTap: alTocar,
-              child: SizedBox(width: 44, height: 44, child: Center(child: child)),
+          Container(
+            width: 46,
+            height: 46,
+            decoration: const BoxDecoration(
+              color: Colors.white,
+              shape: BoxShape.circle,
+              boxShadow: [BoxShadow(color: Color(0x2E000000), blurRadius: 8, offset: Offset(0, 2))],
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: Material(
+              type: MaterialType.transparency,
+              child: InkWell(onTap: alTocar, child: Center(child: child)),
             ),
           ),
           if (numero > 0)
             Positioned(
-              top: -6,
-              right: -4,
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 5),
-                constraints: const BoxConstraints(minWidth: 20, minHeight: 20),
-                alignment: Alignment.center,
-                decoration: BoxDecoration(color: colorNumero, borderRadius: BorderRadius.circular(10), border: Border.all(color: Colors.white, width: borde == null ? 1.5 : 2)),
-                child: Text(numero > 99 ? '99+' : '$numero', style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700)),
+              top: -7,
+              left: 0,
+              right: 0,
+              child: Center(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  constraints: const BoxConstraints(minWidth: 22, minHeight: 22),
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(color: tgAzul, borderRadius: BorderRadius.circular(11)),
+                  child: Text(numero > 999 ? '999+' : '$numero', style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700, height: 1)),
+                ),
               ),
             ),
         ],
@@ -1083,41 +1385,38 @@ class _BotonFlotante extends StatelessWidget {
   }
 }
 
-/// «RRHH · ● En línea», «escribiendo…» en verde, «Notas personales» en «Tú» o el subtítulo del grupo.
+/// «N miembros» (o «Ana escribe…») en un grupo; en un privado, «en línea» en azul o su cargo; «Notas personales» en
+/// «Tú».
 class _Subtitulo extends StatelessWidget {
-  const _Subtitulo({required this.conversacion, required this.chats});
+  const _Subtitulo({required this.conversacion, required this.chats, required this.miembros});
 
   final Conversacion conversacion;
   final ChatsEstado chats;
+  final int miembros;
 
   @override
   Widget build(BuildContext context) {
     final c = conversacion;
-    const estilo = TextStyle(fontSize: 12, color: gris2);
+    const estilo = TextStyle(fontSize: 13.5, color: tgHora, height: 1.2);
     final escribe = chats.textoEscribiendo(c);
     if (escribe != null) {
-      return Text(escribe,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: const TextStyle(fontSize: 12, color: Color(0xFF16A34A), fontWeight: FontWeight.w600, fontStyle: FontStyle.italic));
+      return Text(escribe, maxLines: 1, overflow: TextOverflow.ellipsis, style: estilo.copyWith(color: tgAzulTexto));
     }
     if (c.esPropia) return const Text('Notas personales', style: estilo);
-    if (c.esGrupo) return Text(c.subtitulo.isEmpty ? 'Grupo corporativo' : c.subtitulo, maxLines: 1, overflow: TextOverflow.ellipsis, style: estilo);
+    if (c.esGrupo) {
+      final texto = miembros > 0 ? (miembros == 1 ? '1 miembro' : '$miembros miembros') : (c.subtitulo.isEmpty ? 'Grupo' : c.subtitulo);
+      return Text(texto, maxLines: 1, overflow: TextOverflow.ellipsis, style: estilo);
+    }
     final enLinea = c.enLinea || chats.enLinea.contains(c.otroUsuarioId);
-    return Row(
-      children: [
-        if (c.subtitulo.isNotEmpty) Flexible(child: Text('${c.subtitulo} · ', maxLines: 1, overflow: TextOverflow.ellipsis, style: estilo)),
-        Container(width: 7, height: 7, decoration: BoxDecoration(color: enLinea ? verdeEnLinea : gris2, shape: BoxShape.circle)),
-        const SizedBox(width: 4),
-        Text(enLinea ? 'En línea' : 'Desconectado', style: estilo.copyWith(color: enLinea ? const Color(0xFF16A34A) : gris2)),
-      ],
-    );
+    if (enLinea) return Text('en línea', style: estilo.copyWith(color: tgAzulTexto));
+    return Text(c.subtitulo.isNotEmpty ? c.subtitulo : 'desconectado', maxLines: 1, overflow: TextOverflow.ellipsis, style: estilo);
   }
 }
 
-/// Deslizar un mensaje hacia la derecha lo responde, como en WhatsApp y Telegram.
+/// Deslizar un mensaje hacia la IZQUIERDA lo responde, como en Telegram (hacia la derecha se vuelve atrás). Asoma la
+/// flecha en un círculo a la derecha y, al pasar el punto, un toque en la mano.
 class _DeslizarParaResponder extends StatefulWidget {
-  const _DeslizarParaResponder({super.key, required this.alResponder, required this.child});
+  const _DeslizarParaResponder({required this.alResponder, required this.child});
 
   final VoidCallback alResponder;
   final Widget child;
@@ -1131,49 +1430,59 @@ class _DeslizarParaResponderState extends State<_DeslizarParaResponder> {
   double _dx = 0;
   bool _avisado = false;
 
+  void _soltar() {
+    if (-_dx >= _umbral) widget.alResponder();
+    setState(() {
+      _dx = 0;
+      _avisado = false;
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
+    final avance = (-_dx / _umbral).clamp(0.0, 1.0);
+    return RawGestureDetector(
       behavior: HitTestBehavior.translucent,
-      onHorizontalDragUpdate: (d) {
-        setState(() => _dx = (_dx + d.delta.dx).clamp(0.0, _umbral * 1.4));
-        if (_dx >= _umbral && !_avisado) {
-          // Un toque en la mano al pasar el punto: ya responde.
-          _avisado = true;
-          HapticFeedback.lightImpact();
-        }
+      gestures: {
+        ArrastreHacia: GestureRecognizerFactoryWithHandlers<ArrastreHacia>(
+          () => ArrastreHacia(-1, debugOwner: this),
+          (r) => r
+            ..onUpdate = (d) {
+              setState(() => _dx = (_dx + d.delta.dx).clamp(-_umbral * 1.4, 0.0));
+              if (-_dx >= _umbral && !_avisado) {
+                _avisado = true;
+                HapticFeedback.lightImpact();
+              }
+            }
+            ..onEnd = (_) => _soltar()
+            ..onCancel = () => setState(() {
+                  _dx = 0;
+                  _avisado = false;
+                }),
+        ),
       },
-      onHorizontalDragEnd: (_) {
-        if (_dx >= _umbral) widget.alResponder();
-        setState(() {
-          _dx = 0;
-          _avisado = false;
-        });
-      },
-      onHorizontalDragCancel: () => setState(() => _dx = 0),
       child: Stack(
-        alignment: Alignment.centerLeft,
+        alignment: Alignment.centerRight,
         children: [
-          if (_dx > 8)
+          if (_dx < -6)
             Padding(
-              padding: const EdgeInsets.only(left: 12),
+              padding: const EdgeInsets.only(right: 18),
               child: Opacity(
-                opacity: (_dx / _umbral).clamp(0.0, 1.0),
-                // El indicador azul de la web (`chat-swipe-indicator-left`).
-                child: Container(
-                  width: 32,
-                  height: 32,
-                  decoration: const BoxDecoration(
-                    color: pastillaInicio,
-                    shape: BoxShape.circle,
-                    boxShadow: [BoxShadow(color: Color(0x66000000), blurRadius: 12, offset: Offset(0, 4))],
+                opacity: avance,
+                child: Transform.scale(
+                  scale: 0.6 + 0.4 * avance,
+                  child: Container(
+                    width: 34,
+                    height: 34,
+                    decoration: const BoxDecoration(color: tgServicio, shape: BoxShape.circle),
+                    child: const Icon(Icons.reply_rounded, size: 20, color: Colors.white),
                   ),
-                  child: const Icon(Icons.reply_rounded, size: 18, color: Colors.white),
                 ),
               ),
             ),
           AnimatedContainer(
-            duration: Duration(milliseconds: _dx == 0 ? 180 : 0),
+            duration: Duration(milliseconds: _dx == 0 ? 240 : 0),
+            curve: tgSalida,
             transform: Matrix4.translationValues(_dx, 0, 0),
             child: widget.child,
           ),
@@ -1183,39 +1492,83 @@ class _DeslizarParaResponderState extends State<_DeslizarParaResponder> {
   }
 }
 
+/// La barra del mensaje fijado de Telegram, flotando bajo la cabecera: la raya azul partida en tantos trozos como
+/// fijados (hasta 4), «Mensaje fijado #N» y su texto. Tocarla va a ese mensaje y enseña el anterior; el icono de la
+/// derecha abre la lista de todos.
 class _BarraFijado extends StatelessWidget {
-  const _BarraFijado({required this.fijado, required this.total, required this.alTocar});
+  const _BarraFijado({required this.fijado, required this.numero, required this.total, required this.alTocar, required this.alVerTodos});
 
   final MensajeFijado fijado;
+  final int numero;
   final int total;
   final VoidCallback alTocar;
+  final VoidCallback alVerTodos;
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: Colors.white,
-      child: InkWell(
-        onTap: alTocar,
-        child: Container(
-          padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
-          decoration: const BoxDecoration(
-            border: Border(left: BorderSide(color: azulPrimario, width: 3), bottom: BorderSide(color: borde)),
-          ),
-          child: Row(
-            children: [
-              const Text('📌', style: TextStyle(fontSize: 16)),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(total > 1 ? 'Mensaje fijado · $total' : 'Mensaje fijado',
-                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: azulPrimario)),
-                    Text(sinFormato(fijado.texto), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, color: tinta2)),
-                  ],
+    final trozos = total.clamp(1, 4);
+    // Cuál de los trozos se ilumina: el que toca, contando desde el más viejo, dentro de la ventana de 4.
+    final elegido = trozos == 1 ? 0 : ((numero - 1) % trozos);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(8, 0, 8, 6),
+      child: Container(
+        height: 52,
+        decoration: _Cristal.decoracion().copyWith(borderRadius: BorderRadius.circular(16)),
+        clipBehavior: Clip.antiAlias,
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            onTap: alTocar,
+            child: Row(
+              children: [
+                const SizedBox(width: 12),
+                SizedBox(
+                  width: 2.5,
+                  height: 36,
+                  child: Column(
+                    children: [
+                      for (var i = 0; i < trozos; i++)
+                        Expanded(
+                          child: AnimatedContainer(
+                            duration: const Duration(milliseconds: 200),
+                            margin: EdgeInsets.only(top: i == 0 ? 0 : 1.5),
+                            decoration: BoxDecoration(
+                              color: i == elegido ? tgAzul : tgAzul.withValues(alpha: 0.3),
+                              borderRadius: BorderRadius.circular(2),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
                 ),
-              ),
-            ],
+                const SizedBox(width: 10),
+                Expanded(
+                  child: AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 200),
+                    transitionBuilder: (hijo, a) => FadeTransition(
+                      opacity: a,
+                      child: SlideTransition(position: Tween(begin: const Offset(0, 0.25), end: Offset.zero).animate(a), child: hijo),
+                    ),
+                    child: Column(
+                      key: ValueKey(fijado.id),
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(total > 1 ? 'Mensaje fijado #$numero' : 'Mensaje fijado',
+                            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: tgAzulTexto, height: 1.2)),
+                        Text(sinFormato(fijado.texto),
+                            maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14.5, color: tgNombre, height: 1.25)),
+                      ],
+                    ),
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Todos los mensajes fijados',
+                  onPressed: alVerTodos,
+                  icon: const Icon(Icons.format_list_bulleted_rounded, color: tgIconoGris, size: 22),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -1223,7 +1576,7 @@ class _BarraFijado extends StatelessWidget {
   }
 }
 
-/// «Hoy», «Ayer», «2 de octubre»: la pastilla gris de la web.
+/// «Hoy», «Ayer», «2 de octubre»: la pastilla de servicio de Telegram.
 class _Separador extends StatelessWidget {
   const _Separador({required this.texto});
 
@@ -1232,21 +1585,17 @@ class _Separador extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Center(
-      child: Container(
-        margin: const EdgeInsets.symmetric(vertical: 10),
-        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 3),
-        decoration: BoxDecoration(
-          color: const Color(0xFFF1F5F9),
-          borderRadius: BorderRadius.circular(999),
-          border: Border.all(color: borde),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        child: _Servicio(
+          child: Text(texto, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500, color: Colors.white, height: 1.25)),
         ),
-        child: Text(texto, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 0.3, color: tinta2)),
       ),
     );
   }
 }
 
-/// La banda de la web donde empieza lo no leído: una franja gris con «N mensajes no leídos» en blanco.
+/// La banda de Telegram donde empieza lo no leído: blanca, de lado a lado, con «Mensajes no leídos» en azul.
 class _BandaNoLeidos extends StatelessWidget {
   const _BandaNoLeidos({required this.cuantos});
 
@@ -1255,16 +1604,12 @@ class _BandaNoLeidos extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      margin: const EdgeInsets.symmetric(vertical: 8),
       padding: const EdgeInsets.symmetric(vertical: 6),
-      decoration: BoxDecoration(color: const Color(0x3394A3B8), borderRadius: BorderRadius.circular(4)),
+      color: const Color(0xF2FFFFFF),
       alignment: Alignment.center,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(999)),
-        child: Text(cuantos == 1 ? '1 mensaje no leído' : '$cuantos mensajes no leídos',
-            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: tinta2)),
-      ),
+      child: Text(cuantos == 1 ? '1 mensaje no leído' : '$cuantos mensajes no leídos',
+          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: tgTextoBandaNoLeidos)),
     );
   }
 }

@@ -120,6 +120,6 @@ void main() {
     expect(find.textContaining('equipo'), findsOneWidget);
     expect(find.text('📋 Pedido #33'), findsOneWidget);
     expect(find.text('Ana creó el grupo'), findsOneWidget);
-    expect(find.text('Ana Pérez'), findsNWidgets(2), reason: 'en un grupo, cada burbuja ajena lleva el nombre');
+    expect(find.text('Ana Pérez'), findsNWidgets(2), reason: 'en un grupo, la primera burbuja de cada tanda ajena lleva el nombre');
   });
 }

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../estado/chats_estado.dart';
 import '../ui/ficha_comun.dart';
+import '../ui/transiciones.dart';
 import 'conversacion.dart';
 
 /// Abre un chat por su número (el que devuelve `ajax/buscar_contactos` al «Escribirle» desde una ficha). Si la lista
@@ -18,5 +19,5 @@ Future<void> abrirConversacionPorId(BuildContext context, ChatsEstado chats, int
     return;
   }
   final conv = c;
-  await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => ConversacionPantalla(conversacion: conv, chats: chats)));
+  await Navigator.of(context).push(RutaChat<void>(builder: (_) => ConversacionPantalla(conversacion: conv, chats: chats)));
 }

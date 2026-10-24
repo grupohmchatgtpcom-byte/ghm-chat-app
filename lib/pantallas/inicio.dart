@@ -14,6 +14,7 @@ import '../modelos/conversacion.dart';
 import '../ui/abrir_archivo.dart';
 import '../ui/tarjeta_version.dart';
 import '../ui/tema.dart';
+import '../ui/transiciones.dart';
 import 'chats.dart';
 import 'conversacion.dart';
 import 'mi_panel.dart';
@@ -31,9 +32,10 @@ class _Pestana {
   final String? enlace;
 }
 
-/// La app ya dentro, con la barra de pestañas de la PWA abajo (22 oct 2026): Chats, Contactos, Dashboard (Mi panel),
-/// Sistema y Perfil. La pestaña elegida lleva su icono sobre una pastilla azul clara y el texto en azul; Chats, la
-/// suma de lo no leído. «Atrás» desde otra pestaña vuelve a Chats antes de salir de la app.
+/// La app ya dentro, con las pestañas abajo: Chats, Contactos, Dashboard (Mi panel), Sistema y Perfil. Desde el
+/// 24 oct 2026 la barra es la de Telegram: una pastilla blanca que flota sobre la lista (la lista pasa por debajo), la
+/// pestaña elegida con su fondo azul claro y Chats con la suma de lo no leído. «Atrás» desde otra pestaña vuelve a
+/// Chats antes de salir de la app.
 class InicioPantalla extends StatefulWidget {
   const InicioPantalla({super.key});
 
@@ -161,7 +163,7 @@ class _InicioPantallaState extends State<InicioPantalla> with WidgetsBindingObse
 
   void _abrir(Conversacion c) {
     final chats = context.read<ChatsEstado>();
-    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => ConversacionPantalla(conversacion: c, chats: chats)));
+    Navigator.of(context).push(RutaChat<void>(builder: (_) => ConversacionPantalla(conversacion: c, chats: chats)));
   }
 
   @override
@@ -169,6 +171,13 @@ class _InicioPantallaState extends State<InicioPantalla> with WidgetsBindingObse
     final app = context.watch<AppEstado>();
     final chats = context.watch<ChatsEstado>();
     final sinLeer = chats.conversaciones.where((c) => !c.archivado && !c.silenciado).fold(0, (a, c) => a + c.noLeidos);
+    // Lo que ocupa la barra flotante: las demás pestañas se quedan encima de ella; la de Chats pasa por debajo.
+    final altoBarra = _BarraPestanas.alto + MediaQuery.paddingOf(context).bottom;
+    Widget sobreLaBarra(Widget hijo) => MediaQuery.removePadding(
+          context: context,
+          removeBottom: true,
+          child: Padding(padding: EdgeInsets.only(bottom: altoBarra), child: hijo),
+        );
     return PopScope(
       canPop: _actual == 0,
       onPopInvokedWithResult: (didPop, _) {
@@ -176,21 +185,22 @@ class _InicioPantallaState extends State<InicioPantalla> with WidgetsBindingObse
       },
       child: Scaffold(
         backgroundColor: Colors.white,
+        extendBody: true,
         body: IndexedStack(
           index: _actual,
           children: [
             const ChatsPantalla(),
-            NuevoMensajePantalla(
+            sobreLaBarra(NuevoMensajePantalla(
               chats: chats,
               miId: app.arranque?.usuarioId ?? 0,
               puedeCrearPrivado: app.arranque?.crearPrivado ?? false,
               alAbrir: _abrir,
               comoPestana: true,
-            ),
-            if (_visitadas.contains(2)) MiPanelPantalla(vez: _vecesPanel) else const SizedBox.shrink(),
+            )),
+            if (_visitadas.contains(2)) sobreLaBarra(MiPanelPantalla(vez: _vecesPanel)) else const SizedBox.shrink(),
             // «Sistema» abre el navegador: su sitio en la pila no se ve nunca.
             const SizedBox.shrink(),
-            const PerfilPantalla(),
+            sobreLaBarra(const PerfilPantalla()),
           ],
         ),
         bottomNavigationBar: _BarraPestanas(
@@ -204,6 +214,8 @@ class _InicioPantallaState extends State<InicioPantalla> with WidgetsBindingObse
   }
 }
 
+/// La barra de Telegram: una pastilla blanca con sombra que flota a 10 puntos del borde, y la pestaña elegida con un
+/// fondo azul claro que se desliza de una a otra.
 class _BarraPestanas extends StatelessWidget {
   const _BarraPestanas({required this.pestanas, required this.actual, required this.sinLeer, required this.alElegir});
 
@@ -212,64 +224,106 @@ class _BarraPestanas extends StatelessWidget {
   final int sinLeer;
   final ValueChanged<int> alElegir;
 
+  /// Lo que ocupa sin contar la barra de Android: la pastilla (62) y su margen de abajo (10).
+  static const double alto = 72;
+
   @override
   Widget build(BuildContext context) {
-    return Container(
-      decoration: const BoxDecoration(color: Colors.white, border: Border(top: BorderSide(color: borde))),
-      child: SafeArea(
-        top: false,
-        child: SizedBox(
-          height: 64,
-          child: Row(
-            children: [
-              for (var i = 0; i < pestanas.length; i++)
-                Expanded(
-                  child: InkWell(
-                    onTap: () => alElegir(i),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Stack(
-                          clipBehavior: Clip.none,
-                          children: [
-                            AnimatedContainer(
-                              duration: const Duration(milliseconds: 180),
-                              width: 56,
-                              height: 30,
-                              decoration: BoxDecoration(
-                                color: i == actual ? const Color(0xFFDBEAFE) : Colors.transparent,
-                                borderRadius: BorderRadius.circular(16),
-                              ),
-                              child: Icon(i == actual ? pestanas[i].iconoActivo : pestanas[i].icono, size: 23, color: i == actual ? azulPrimario : gris),
-                            ),
-                            if (i == 0 && sinLeer > 0)
-                              Positioned(
-                                right: 4,
-                                top: -3,
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 5),
-                                  constraints: const BoxConstraints(minWidth: 18, minHeight: 18),
-                                  alignment: Alignment.center,
-                                  decoration: BoxDecoration(
-                                    color: const Color(0xFFEF4444),
-                                    borderRadius: BorderRadius.circular(9),
-                                    border: Border.all(color: Colors.white, width: 1.5),
-                                  ),
-                                  child: Text(sinLeer > 99 ? '99+' : '$sinLeer',
-                                      style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w700)),
-                                ),
-                              ),
-                          ],
-                        ),
-                        const SizedBox(height: 3),
-                        Text(pestanas[i].texto,
-                            style: TextStyle(fontSize: 11, fontWeight: FontWeight.w500, color: i == actual ? azulPrimario : gris)),
-                      ],
-                    ),
-                  ),
+    final sistema = MediaQuery.paddingOf(context).bottom;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(14, 0, 14, 10 + sistema),
+      child: Container(
+        height: 62,
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(31),
+          boxShadow: const [
+            BoxShadow(color: Color(0x1F000000), blurRadius: 24, offset: Offset(0, 6)),
+            BoxShadow(color: Color(0x0A000000), blurRadius: 2, offset: Offset(0, 1)),
+          ],
+        ),
+        padding: const EdgeInsets.all(5),
+        child: LayoutBuilder(
+          builder: (context, caja) {
+            final ancho = caja.maxWidth / pestanas.length;
+            return Stack(
+              children: [
+                // El fondo de la elegida, que se desliza con una curva de movimiento.
+                AnimatedPositioned(
+                  duration: const Duration(milliseconds: 320),
+                  curve: tgMovimiento,
+                  left: ancho * actual,
+                  top: 0,
+                  bottom: 0,
+                  width: ancho,
+                  child: DecoratedBox(decoration: BoxDecoration(color: const Color(0xFFE6F2FD), borderRadius: BorderRadius.circular(26))),
                 ),
-            ],
-          ),
+                Row(
+                  children: [
+                    for (var i = 0; i < pestanas.length; i++)
+                      Expanded(
+                        child: Semantics(
+                          button: true,
+                          selected: i == actual,
+                          label: pestanas[i].texto,
+                          child: GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTap: () => alElegir(i),
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Stack(
+                                  clipBehavior: Clip.none,
+                                  children: [
+                                    AnimatedSwitcher(
+                                      duration: const Duration(milliseconds: 180),
+                                      child: Icon(
+                                        i == actual ? pestanas[i].iconoActivo : pestanas[i].icono,
+                                        key: ValueKey(i == actual),
+                                        size: 24,
+                                        color: i == actual ? tgAzulTexto : tgIconoGris,
+                                      ),
+                                    ),
+                                    if (i == 0 && sinLeer > 0)
+                                      Positioned(
+                                        left: 14,
+                                        top: -5,
+                                        child: Container(
+                                          padding: const EdgeInsets.symmetric(horizontal: 5),
+                                          constraints: const BoxConstraints(minWidth: 19, minHeight: 19),
+                                          alignment: Alignment.center,
+                                          decoration: BoxDecoration(
+                                            color: tgAzul,
+                                            borderRadius: BorderRadius.circular(10),
+                                            border: Border.all(color: Colors.white, width: 1.5),
+                                          ),
+                                          child: Text(sinLeer > 999 ? '999+' : '$sinLeer',
+                                              style: const TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w700, height: 1.1)),
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  pestanas[i].texto,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: i == actual ? FontWeight.w600 : FontWeight.w500,
+                                    color: i == actual ? tgAzulTexto : tgIconoGris,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ],
+            );
+          },
         ),
       ),
     );

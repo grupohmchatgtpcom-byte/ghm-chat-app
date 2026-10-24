@@ -71,7 +71,7 @@ void main() {
     chats.dispose();
   });
 
-  testWidgets('los chats de una carpeta salen dentro de ella, no sueltos', (tester) async {
+  testWidgets('una carpeta es una pestaña con solo sus chats; «Todos los chats» los lleva todos (Telegram)', (tester) async {
     final api = Api(cliente: MockClient((r) async {
       if (r.url.path.endsWith('/ajax/carpetas')) {
         return respuestaJson({'ok': true, 'carpetas': [_carpeta(4, 'Rutas', [2])]});
@@ -92,15 +92,15 @@ void main() {
       child: const MaterialApp(home: ChatsPantalla()),
     ));
 
-    expect(find.text('Rutas'), findsOneWidget);
+    expect(find.text('Rutas'), findsOneWidget, reason: 'la carpeta es una pestaña de arriba');
     expect(find.text('Ventas Oriente'), findsOneWidget);
-    expect(find.text('Chofer Luis'), findsOneWidget, reason: 'en la fila de la carpeta, como nombre');
-    expect(find.text('4'), findsOneWidget, reason: 'la suma azul de la carpeta');
+    expect(find.text('Chofer Luis'), findsOneWidget, reason: 'en «Todos los chats» salen también los de las carpetas');
+    expect(find.text('4'), findsOneWidget, reason: 'su contador en la fila; las pestañas cuentan chats sin leer, no mensajes');
 
     await tester.tap(find.text('Rutas'));
-    await tester.pump();
-    expect(find.text('Ventas Oriente'), findsNothing);
-    expect(find.text('🚚 Rutas'), findsOneWidget);
+    await tester.pumpAndSettle();
+    expect(find.text('Ventas Oriente'), findsNothing, reason: 'dentro de la carpeta, solo sus chats');
+    expect(find.text('Chofer Luis'), findsOneWidget);
 
     chats.dispose();
   });

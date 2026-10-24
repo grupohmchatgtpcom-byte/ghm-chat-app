@@ -21,10 +21,11 @@ import 'imagen_chat.dart';
 import 'tema.dart';
 import 'texto_con_formato.dart';
 
-/// Un mensaje de la conversación, según su tipo, con el aspecto de la PWA (22 oct 2026): la burbuja ajena blanca con
-/// borde gris y la mía azul claro, esquinas de 11 con la punta de 2 hacia quien habla, el nombre de quien escribe
-/// ENCIMA de la burbuja (en cada mensaje ajeno, también en un privado, con su color de Telegram) y la hora
-/// «04:11 p. m.» con las palomitas abajo a la derecha. Es lo que la web hace en `crearElementoBurbuja()`.
+/// Un mensaje de la conversación, según su tipo, como en Telegram para Android (24 oct 2026, solo la app): la burbuja
+/// mía verde clara y la ajena blanca, con esquinas grandes, más pequeñas del lado de quien habla cuando sus mensajes
+/// van seguidos, y la cola curva en el último de la tanda ([primero], [ultimo]). En un grupo, el nombre de quien
+/// escribe va DENTRO de la burbuja y solo en la primera de su tanda, con su color de Telegram, y su avatar a la
+/// izquierda de la última ([conAvatar]). La hora y las palomitas van dentro, al final de la última línea si caben.
 ///
 /// Desde la fase 3: las fotos salen del teléfono si ya están (o se bajan una vez), los videos y documentos se abren,
 /// las notas de voz suenan ([reproductor]), los mensajes de solo 1 a 3 emojis salen en grande y sin burbuja, las
@@ -48,6 +49,10 @@ class Burbuja extends StatelessWidget {
     this.alTocarEmoji,
     this.alVerFoto,
     this.fichas,
+    this.primero = true,
+    this.ultimo = true,
+    this.conAvatar = false,
+    this.idDeAutor,
   });
 
   final Mensaje mensaje;
@@ -57,7 +62,7 @@ class Burbuja extends StatelessWidget {
   /// sin él (las pruebas viejas), con su cabecera y un resumen.
   final ContextoFicha? fichas;
 
-  /// Ya no decide si sale el nombre: la web lo pone en todo mensaje ajeno.
+  /// En un grupo, lo ajeno lleva el nombre de quien lo escribió (en un privado no hace falta, como en Telegram).
   final bool esGrupo;
 
   /// Los adjuntos bajados al teléfono. Sin él (las pruebas), las fotos se piden a la red y los archivos no se abren.
@@ -72,7 +77,7 @@ class Burbuja extends StatelessWidget {
   /// Mi nombre tal como me mencionan: esa mención (y @todos) va más fuerte.
   final String yo;
 
-  /// El buscador llegó a este mensaje: se ilumina un momento.
+  /// El buscador llegó a este mensaje: su fila se ilumina un momento.
   final bool resaltada;
 
   final void Function(Mensaje)? alReintentar;
@@ -95,8 +100,18 @@ class Burbuja extends StatelessWidget {
   /// Tocaron una foto: el visor con todas las del chat. Sin él, solo esa.
   final void Function(Mensaje)? alVerFoto;
 
-  static const _radio = Radius.circular(11);
-  static const _punta = Radius.circular(2);
+  /// El primero de una tanda seguida de la misma persona (lleva el nombre en un grupo) y el último (la cola y el
+  /// avatar). Sin la conversación alrededor (las pruebas), cada mensaje va solo: los dos.
+  final bool primero;
+  final bool ultimo;
+
+  /// En un grupo, lo ajeno deja a la izquierda el sitio del avatar (que solo sale en el último de la tanda).
+  final bool conAvatar;
+
+  /// El id de una persona por su nombre (de los mensajes cargados), para pintar la cita de su color.
+  final int Function(String autor)? idDeAutor;
+
+  static const _tiposConArchivo = ['imagen', 'video', 'documento'];
 
   @override
   Widget build(BuildContext context) {
@@ -104,31 +119,19 @@ class Burbuja extends StatelessWidget {
     if (m.esSistema) {
       return _AvisoSistema(texto: m.contenido);
     }
-    if (m.esEliminado) {
-      return Align(
-        alignment: m.esMio ? Alignment.centerRight : Alignment.centerLeft,
-        child: Container(
-          margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 3),
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-          decoration: BoxDecoration(
-            color: Colors.white.withValues(alpha: 0.8),
-            borderRadius: const BorderRadius.all(_radio),
-            border: Border.all(color: borde),
-          ),
-          child: const Text('🚫 Este mensaje fue eliminado', style: TextStyle(fontStyle: FontStyle.italic, color: gris, fontSize: 13.5)),
-        ),
-      );
-    }
     final ancho = MediaQuery.sizeOf(context).width;
     final ficha = m.tipo == 'accion';
     // Una ficha sin autor la publica el sistema: la web la firma «🤖 Sistema ERP».
     final delSistema = ficha && m.usuarioId == 0;
-    final nombre = m.esMio ? '' : (delSistema ? '🤖 Sistema ERP' : m.autorNombre);
-    final emojis = m.tipo == 'texto' ? contarSoloEmojis(m.contenido) : 0;
+    final nombre = m.esMio || !primero || m.esEliminado ? '' : (delSistema ? '🤖 Sistema ERP' : (esGrupo ? m.autorNombre : ''));
+    final colorNombre = delSistema ? tgAzulTexto : colorDeNombre(m.usuarioId, m.autorNombre);
+    final emojis = m.tipo == 'texto' && !m.esEliminado ? contarSoloEmojis(m.contenido) : 0;
+    final avatar = conAvatar && !m.esMio;
+    final maximo = ancho * (ficha ? 0.88 : 0.8) - (avatar ? 44 : 0);
 
     final Widget burbuja;
     if (emojis > 0) {
-      // Solo emojis: en grande, sin fondo, con la hora en una pastilla oscura (`.chat-bubble.es-emoji` de la web).
+      // Solo emojis: en grande, sin fondo, con la hora en una pastilla oscura (como Telegram).
       burbuja = Column(
         crossAxisAlignment: m.esMio ? CrossAxisAlignment.end : CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
@@ -136,9 +139,9 @@ class Burbuja extends StatelessWidget {
           if (m.respondeInfo != null)
             Container(
               constraints: BoxConstraints(maxWidth: ancho * 0.7),
-              padding: const EdgeInsets.all(4),
-              decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(8), boxShadow: sombraSuave),
-              child: _Cita(info: m.respondeInfo!),
+              padding: const EdgeInsets.fromLTRB(6, 5, 6, 1),
+              decoration: BoxDecoration(color: m.esMio ? tgBurbujaMia : tgBurbujaOtro, borderRadius: BorderRadius.circular(12)),
+              child: _Cita(info: m.respondeInfo!, mia: m.esMio, idDeAutor: idDeAutor),
             ),
           EmojiGrande(
             texto: m.contenido.trim(),
@@ -148,41 +151,31 @@ class Burbuja extends StatelessWidget {
             alTocar: alTocarEmoji == null || m.esProvisional ? null : () => alTocarEmoji!(m),
           ),
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1),
-            decoration: BoxDecoration(color: const Color(0x6B0F172A), borderRadius: BorderRadius.circular(10)),
+            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+            decoration: BoxDecoration(color: tgServicio, borderRadius: BorderRadius.circular(10)),
             child: _Pie(mensaje: m, claro: true),
           ),
         ],
       );
     } else {
-      final esFoto = m.tipo == 'imagen' && m.adjunto != null;
-      burbuja = AnimatedContainer(
-        duration: const Duration(milliseconds: 300),
-        constraints: BoxConstraints(maxWidth: ancho * (ficha ? 0.86 : 0.78)),
-        padding: esFoto ? const EdgeInsets.all(3) : const EdgeInsets.fromLTRB(10, 8, 10, 6),
-        decoration: BoxDecoration(
-          color: resaltada ? const Color(0xFFFEF3C7) : (m.esMio ? burbujaMia : burbujaOtro),
-          border: Border.all(color: resaltada ? const Color(0xFFF59E0B) : (m.esMio ? bordeBurbujaMia : borde)),
-          borderRadius: BorderRadius.only(
-            topLeft: _radio,
-            topRight: _radio,
-            bottomLeft: m.esMio ? _radio : _punta,
-            bottomRight: m.esMio ? _punta : _radio,
-          ),
-          boxShadow: const [BoxShadow(color: Color(0x0A000000), blurRadius: 2, offset: Offset(0, 1))],
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (m.reenviado)
-              Padding(
-                padding: EdgeInsets.fromLTRB(esFoto ? 6 : 0, esFoto ? 4 : 0, 0, 3),
-                child: const Text('↪️ Reenviado', style: TextStyle(fontSize: 11.5, fontStyle: FontStyle.italic, color: gris)),
-              ),
-            if (m.respondeInfo != null)
-              Padding(padding: EdgeInsets.all(esFoto ? 4 : 0), child: _Cita(info: m.respondeInfo!)),
-            _Contenido(
+      final esFoto = m.tipo == 'imagen' && m.adjunto != null && !m.esEliminado;
+      final esTexto = m.esEliminado ||
+          (!m.esAudio && !(_tiposConArchivo.contains(m.tipo) && m.adjunto != null) && m.tipo != 'contacto' && m.tipo != 'accion');
+      final conReacciones = m.reacciones.isNotEmpty;
+      final anchoPie = _Pie.ancho(context, m);
+      // La hora va encima de la foto (en una pastilla) si no tiene pie de foto; en un texto, al final de su última
+      // línea; en lo demás, en su propia línea abajo a la derecha.
+      final horaSobreFoto = esFoto && m.contenido.trim().isEmpty && !conReacciones;
+      final horaEnLinea = esTexto && !conReacciones;
+      final Widget contenido = m.esEliminado
+          ? Text.rich(
+              TextSpan(children: [
+                const TextSpan(text: '🚫 Este mensaje fue eliminado'),
+                WidgetSpan(child: SizedBox(width: anchoPie + 10, height: 10)),
+              ]),
+              style: const TextStyle(fontStyle: FontStyle.italic, color: tgMensaje, fontSize: 15),
+            )
+          : _Contenido(
               mensaje: m,
               api: api,
               archivos: archivos,
@@ -191,94 +184,237 @@ class Burbuja extends StatelessWidget {
               yo: yo,
               alVerFoto: alVerFoto,
               fichas: fichas,
+              espacioHora: horaEnLinea ? anchoPie + 10 : 0,
+            );
+      final columna = ConstrainedBox(
+        constraints: BoxConstraints(minWidth: anchoPie + (esFoto ? 12 : 0)),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (nombre.isNotEmpty)
+              Padding(
+                padding: EdgeInsets.fromLTRB(esFoto ? 7 : 0, esFoto ? 3 : 0, esFoto ? 7 : 0, 2),
+                child: Text(nombre,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600, color: colorNombre, height: 1.25)),
+              ),
+            if (m.reenviado)
+              Padding(
+                padding: EdgeInsets.fromLTRB(esFoto ? 7 : 0, esFoto ? 3 : 0, 0, 3),
+                child: Text('Reenviado',
+                    style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500, color: m.esMio ? tgCitaMia : tgReenviado)),
+              ),
+            if (m.respondeInfo != null)
+              Padding(padding: EdgeInsets.all(esFoto ? 4 : 0), child: _Cita(info: m.respondeInfo!, mia: m.esMio, idDeAutor: idDeAutor)),
+            contenido,
+            if (conReacciones)
+              Padding(
+                padding: EdgeInsets.fromLTRB(esFoto ? 5 : 0, 6, anchoPie + 10, esFoto ? 4 : 1),
+                child: _Reacciones(
+                  reacciones: m.reacciones,
+                  mia: m.esMio,
+                  alTocar: alTocarReaccion == null ? null : (e) => alTocarReaccion!(m, e),
+                  alMantener: alVerReacciones == null ? null : () => alVerReacciones!(m),
+                ),
+              )
+            else if (!horaEnLinea && !horaSobreFoto)
+              const SizedBox(height: 17),
+          ],
+        ),
+      );
+      burbuja = Container(
+        constraints: BoxConstraints(maxWidth: maximo),
+        padding: esFoto ? const EdgeInsets.all(3) : const EdgeInsets.fromLTRB(10, 6, 10, 6),
+        decoration: ShapeDecoration(
+          color: m.esMio ? tgBurbujaMia : tgBurbujaOtro,
+          shape: FormaBurbuja(mia: m.esMio, cola: ultimo, juntoArriba: !primero, juntoAbajo: !ultimo),
+          shadows: const [BoxShadow(color: Color(0x26000000), blurRadius: 1.2, offset: Offset(0, 0.8))],
+        ),
+        child: Stack(
+          children: [
+            columna,
+            Positioned(
+              right: horaSobreFoto ? 7 : (esFoto ? 6 : 0),
+              bottom: horaSobreFoto ? 7 : (esFoto ? 3 : 0),
+              child: horaSobreFoto
+                  ? Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2.5),
+                      decoration: BoxDecoration(color: const Color(0x73000000), borderRadius: BorderRadius.circular(9)),
+                      child: _Pie(mensaje: m, claro: true),
+                    )
+                  : _Pie(mensaje: m),
             ),
-            Padding(padding: EdgeInsets.fromLTRB(esFoto ? 6 : 0, 0, esFoto ? 6 : 0, esFoto ? 3 : 0), child: _Pie(mensaje: m)),
           ],
         ),
       );
     }
 
     final puedeReintentar = (m.estado == EstadoEnvio.fallido || m.estado == EstadoEnvio.enCola) && alReintentar != null;
-    return Column(
-      crossAxisAlignment: m.esMio ? CrossAxisAlignment.end : CrossAxisAlignment.start,
-      children: [
-        if (nombre.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(15, 6, 12, 2),
-            child: Text(
-              nombre,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: delSistema ? FontWeight.w800 : FontWeight.w600,
-                color: delSistema ? const Color(0xFF38BDF8) : colorDeNombre(m.usuarioId, m.autorNombre),
+    Widget fila = Builder(
+      builder: (ctx) => GestureDetector(
+        // Una foto o un archivo fallido se reintenta con su botón; lo demás, tocando la burbuja.
+        onTap: puedeReintentar && m.envio == null ? () => alReintentar!(m) : null,
+        onLongPress: alMantener == null
+            ? null
+            : () {
+                final caja = ctx.findRenderObject();
+                final rect = caja is RenderBox && caja.hasSize ? caja.localToGlobal(Offset.zero) & caja.size : Rect.zero;
+                alMantener!(m, rect);
+              },
+        child: burbuja,
+      ),
+    );
+    if (avatar) {
+      fila = Row(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          SizedBox(
+            width: 36,
+            child: ultimo ? Avatar(id: delSistema ? 0 : m.usuarioId, titulo: delSistema ? 'Sistema ERP' : m.autorNombre, radio: 18) : null,
+          ),
+          const SizedBox(width: 8),
+          Flexible(child: fila),
+        ],
+      );
+    }
+
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 300),
+      color: resaltada ? tgSeleccion : const Color(0x00000000),
+      padding: EdgeInsets.fromLTRB(m.esMio ? 48 : (avatar ? 8 : 15), primero ? 5 : 1.5, m.esMio ? 15 : 48, ultimo ? 3 : 1.5),
+      child: Column(
+        crossAxisAlignment: m.esMio ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+        children: [
+          fila,
+          if (m.estado == EstadoEnvio.enCola)
+            const Padding(
+              padding: EdgeInsets.only(top: 3),
+              child: Text('🕒 Sin conexión · se enviará solo', style: TextStyle(fontSize: 11.5, color: Color(0xFF7C5A12))),
+            ),
+          if (m.estado == EstadoEnvio.fallido && m.envio == null)
+            Padding(
+              padding: const EdgeInsets.only(top: 3),
+              child: Text('⚠️ ${m.error ?? 'No se envió'} · toca para reintentar', style: const TextStyle(fontSize: 11.5, color: Color(0xFFB91C1C))),
+            ),
+          if (m.estado == EstadoEnvio.fallido && m.envio != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: Wrap(
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 4,
+                children: [
+                  Text('⚠️ ${m.error ?? 'No se envió'}', style: const TextStyle(fontSize: 11.5, color: Color(0xFFB91C1C))),
+                  if (alReintentar != null)
+                    TextButton(
+                      onPressed: () => alReintentar!(m),
+                      style: TextButton.styleFrom(visualDensity: VisualDensity.compact, padding: const EdgeInsets.symmetric(horizontal: 8)),
+                      child: const Text('Reintentar'),
+                    ),
+                  if (alDescartar != null)
+                    TextButton(
+                      onPressed: () => alDescartar!(m),
+                      style: TextButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        foregroundColor: gris,
+                      ),
+                      child: const Text('Descartar'),
+                    ),
+                ],
               ),
             ),
-          ),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
-          child: Builder(
-            builder: (ctx) => GestureDetector(
-              // Una foto o un archivo fallido se reintenta con su botón; lo demás, tocando la burbuja.
-              onTap: puedeReintentar && m.envio == null ? () => alReintentar!(m) : null,
-              onLongPress: alMantener == null
-                  ? null
-                  : () {
-                      final caja = ctx.findRenderObject();
-                      final rect = caja is RenderBox && caja.hasSize ? caja.localToGlobal(Offset.zero) & caja.size : Rect.zero;
-                      alMantener!(m, rect);
-                    },
-              child: burbuja,
-            ),
-          ),
-        ),
-        if (m.reacciones.isNotEmpty)
-          _Reacciones(
-            reacciones: m.reacciones,
-            alTocar: alTocarReaccion == null ? null : (e) => alTocarReaccion!(m, e),
-            alMantener: alVerReacciones == null ? null : () => alVerReacciones!(m),
-          ),
-        if (m.estado == EstadoEnvio.enCola)
-          const Padding(
-            padding: EdgeInsets.symmetric(horizontal: 14, vertical: 2),
-            child: Text('🕒 Sin conexión · se enviará solo', style: TextStyle(fontSize: 11.5, color: Color(0xFFB45309))),
-          ),
-        if (m.estado == EstadoEnvio.fallido && m.envio == null)
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
-            child: Text('⚠️ ${m.error ?? 'No se envió'} · toca para reintentar', style: const TextStyle(fontSize: 11.5, color: Color(0xFFB91C1C))),
-          ),
-        if (m.estado == EstadoEnvio.fallido && m.envio != null)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(14, 2, 10, 2),
-            child: Wrap(
-              crossAxisAlignment: WrapCrossAlignment.center,
-              spacing: 4,
-              children: [
-                Text('⚠️ ${m.error ?? 'No se envió'}', style: const TextStyle(fontSize: 11.5, color: Color(0xFFB91C1C))),
-                if (alReintentar != null)
-                  TextButton(
-                    onPressed: () => alReintentar!(m),
-                    style: TextButton.styleFrom(visualDensity: VisualDensity.compact, padding: const EdgeInsets.symmetric(horizontal: 8)),
-                    child: const Text('Reintentar'),
-                  ),
-                if (alDescartar != null)
-                  TextButton(
-                    onPressed: () => alDescartar!(m),
-                    style: TextButton.styleFrom(
-                      visualDensity: VisualDensity.compact,
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
-                      foregroundColor: gris,
-                    ),
-                    child: const Text('Descartar'),
-                  ),
-              ],
-            ),
-          ),
-      ],
+        ],
+      ),
     );
   }
+}
+
+/// La forma de la burbuja de Telegram: esquinas de 17, de 6 del lado de quien habla donde un mensaje se junta con el
+/// siguiente o el anterior de la misma persona, y la cola curva abajo en el último de la tanda (a la izquierda en lo
+/// ajeno, a la derecha en lo mío). La cola se sale 7 puntos de la caja: por eso las filas dejan ese margen.
+class FormaBurbuja extends ShapeBorder {
+  const FormaBurbuja({required this.mia, this.cola = true, this.juntoArriba = false, this.juntoAbajo = false});
+
+  final bool mia;
+  final bool cola;
+  final bool juntoArriba;
+  final bool juntoAbajo;
+
+  static const grande = 17.0;
+  static const chica = 6.0;
+
+  @override
+  EdgeInsetsGeometry get dimensions => EdgeInsets.zero;
+
+  @override
+  Path getInnerPath(Rect rect, {TextDirection? textDirection}) => getOuterPath(rect, textDirection: textDirection);
+
+  @override
+  Path getOuterPath(Rect rect, {TextDirection? textDirection}) {
+    final w = rect.width;
+    final h = rect.height;
+    final tope = h / 2;
+    double radio(double r) => r > tope ? tope : r;
+    // Del lado de quien habla: arriba y abajo; del otro lado, siempre grandes.
+    final arriba = radio(juntoArriba ? chica : grande);
+    final abajo = radio(juntoAbajo ? chica : grande);
+    final otro = radio(grande);
+    // Se dibuja como si fuera ajena (quien habla a la izquierda) y, si es mía, se refleja: el sentido de los arcos
+    // también se da la vuelta.
+    Offset punto(double x, double y) => Offset(rect.left + (mia ? w - x : x), rect.top + y);
+    final horario = !mia;
+    final inicio = punto(arriba, 0);
+    final camino = Path()..moveTo(inicio.dx, inicio.dy);
+    void linea(double x, double y) {
+      final o = punto(x, y);
+      camino.lineTo(o.dx, o.dy);
+    }
+
+    void arco(double x, double y, double r) {
+      final o = punto(x, y);
+      camino.arcToPoint(o, radius: Radius.circular(r), clockwise: horario);
+    }
+
+    void curva(double cx, double cy, double x, double y) {
+      final c = punto(cx, cy);
+      final o = punto(x, y);
+      camino.quadraticBezierTo(c.dx, c.dy, o.dx, o.dy);
+    }
+
+    linea(w - otro, 0);
+    arco(w, otro, otro);
+    linea(w, h - otro);
+    arco(w - otro, h, otro);
+    if (cola) {
+      final alto = (h - arriba).clamp(4.0, 15.0);
+      linea(-4, h);
+      curva(-7.5, h, -6, h - 2.2);
+      curva(-0.5, h - 6.5, 0, h - alto);
+    } else {
+      linea(abajo, h);
+      arco(0, h - abajo, abajo);
+    }
+    linea(0, arriba);
+    arco(arriba, 0, arriba);
+    camino.close();
+    return camino;
+  }
+
+  @override
+  void paint(Canvas canvas, Rect rect, {TextDirection? textDirection}) {}
+
+  @override
+  ShapeBorder scale(double t) => this;
+
+  @override
+  bool operator ==(Object other) =>
+      other is FormaBurbuja && other.mia == mia && other.cola == cola && other.juntoArriba == juntoArriba && other.juntoAbajo == juntoAbajo;
+
+  @override
+  int get hashCode => Object.hash(mia, cola, juntoArriba, juntoAbajo);
 }
 
 class _Contenido extends StatelessWidget {
@@ -291,6 +427,7 @@ class _Contenido extends StatelessWidget {
     required this.yo,
     required this.alVerFoto,
     required this.fichas,
+    this.espacioHora = 0,
   });
 
   final Mensaje mensaje;
@@ -301,6 +438,10 @@ class _Contenido extends StatelessWidget {
   final String yo;
   final void Function(Mensaje)? alVerFoto;
   final ContextoFicha? fichas;
+
+  /// El hueco al final del texto donde va la hora (la burbuja la pinta encima): si no cabe en la última línea, el
+  /// hueco salta a una línea nueva y la hora con él.
+  final double espacioHora;
 
   /// La tarjeta de la ficha, con lo de este mensaje: su número, su fecha y su texto.
   Widget _ficha(Mensaje m) {
@@ -327,7 +468,7 @@ class _Contenido extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final m = mensaje;
-    final base = TextStyle(fontSize: 14, color: m.esMio ? tinta : tinta2, height: 1.35);
+    const base = TextStyle(fontSize: 15.5, color: Color(0xFF000000), height: 1.3);
     final adj = m.adjunto;
     if (m.esAudio && adj != null) {
       return _NotaDeVoz(mensaje: m, reproductor: reproductor, pie: m.contenido);
@@ -347,19 +488,20 @@ class _Contenido extends StatelessWidget {
       case 'accion':
         return _ficha(m);
     }
-    return _TextoMensaje(texto: m.contenido, base: base, menciones: menciones, yo: yo);
+    return _TextoMensaje(texto: m.contenido, base: base, menciones: menciones, yo: yo, espacioHora: espacioHora);
   }
 }
 
 /// El texto de un mensaje, con sus enlaces tocables (se abren en el navegador, como en la web). Es un widget con
 /// estado para liberar los reconocedores de toque de cada enlace al repintarlo.
 class _TextoMensaje extends StatefulWidget {
-  const _TextoMensaje({required this.texto, required this.base, required this.menciones, required this.yo});
+  const _TextoMensaje({required this.texto, required this.base, required this.menciones, required this.yo, this.espacioHora = 0});
 
   final String texto;
   final TextStyle base;
   final List<String> menciones;
   final String yo;
+  final double espacioHora;
 
   @override
   State<_TextoMensaje> createState() => _TextoMensajeState();
@@ -384,14 +526,16 @@ class _TextoMensajeState extends State<_TextoMensaje> {
   @override
   Widget build(BuildContext context) {
     _soltar();
-    return Text.rich(textoConFormato(
+    final texto = textoConFormato(
       widget.texto,
       widget.base,
       menciones: widget.menciones,
       yo: widget.yo,
       alTocarEnlace: (url) => abrirEnlace(context, url),
       reconocedores: _reconocedores,
-    ));
+    );
+    if (widget.espacioHora <= 0) return Text.rich(texto);
+    return Text.rich(TextSpan(children: [texto, WidgetSpan(child: SizedBox(width: widget.espacioHora, height: 12))]));
   }
 }
 
@@ -487,8 +631,8 @@ class _Foto extends StatelessWidget {
         ),
         if (pie.trim().isNotEmpty)
           Padding(
-            padding: const EdgeInsets.fromLTRB(6, 5, 6, 0),
-            child: Text.rich(textoConFormato(pie, const TextStyle(fontSize: 14, color: tinta2, height: 1.35))),
+            padding: const EdgeInsets.fromLTRB(7, 5, 7, 0),
+            child: Text.rich(textoConFormato(pie, const TextStyle(fontSize: 15.5, color: Color(0xFF000000), height: 1.3))),
           ),
       ],
     );
@@ -590,8 +734,8 @@ class _NotaDeVoz extends StatelessWidget {
     final progresoBajada = r?.progresoBajada ?? 0;
     final fraccion = r?.fraccionDe(m) ?? 0;
     final barras = barrasDeNota(adj.onda, m.id);
-    final colorVacia = m.esMio ? const Color(0xFF93C5FD) : const Color(0xFFCBD5E1);
-    const colorLlena = azulPrimario;
+    final colorVacia = m.esMio ? const Color(0xFFB7E2A6) : const Color(0xFFCADDEE);
+    final colorLlena = m.esMio ? const Color(0xFF78C272) : tgAzul;
     final String tiempo;
     if (r != null && actual && (r.posicion > Duration.zero || sonando)) {
       tiempo = _hora(r.posicion);
@@ -633,9 +777,9 @@ class _NotaDeVoz extends StatelessWidget {
               child: GestureDetector(
                 onTap: tocar,
                 child: Container(
-                  width: 40,
-                  height: 40,
-                  decoration: const BoxDecoration(color: azulPrimario, shape: BoxShape.circle),
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(color: m.esMio ? const Color(0xFF78C272) : tgAzul, shape: BoxShape.circle),
                   alignment: Alignment.center,
                   child: bajando
                       ? SizedBox(
@@ -684,12 +828,12 @@ class _NotaDeVoz extends StatelessWidget {
                 Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text(tiempo, style: const TextStyle(fontSize: 11.5, color: gris, fontFeatures: [FontFeature.tabularFigures()])),
+                    Text(tiempo, style: TextStyle(fontSize: 12, color: m.esMio ? tgHoraMia : tgHoraOtro, fontFeatures: const [FontFeature.tabularFigures()])),
                     if (m.sinEscuchar) ...[
                       const SizedBox(width: 5),
                       Tooltip(
                         message: m.esMio ? 'Nadie la ha escuchado todavía' : 'Sin escuchar',
-                        child: Container(width: 7, height: 7, decoration: const BoxDecoration(color: azulPrimario, shape: BoxShape.circle)),
+                        child: Container(width: 7, height: 7, decoration: BoxDecoration(color: m.esMio ? const Color(0xFF78C272) : tgAzul, shape: BoxShape.circle)),
                       ),
                     ],
                     const SizedBox(width: 8),
@@ -942,9 +1086,11 @@ class _Ficha extends StatelessWidget {
 }
 
 class _Cita extends StatelessWidget {
-  const _Cita({required this.info});
+  const _Cita({required this.info, required this.mia, this.idDeAutor});
 
   final RespuestaInfo info;
+  final bool mia;
+  final int Function(String autor)? idDeAutor;
 
   @override
   Widget build(BuildContext context) {
@@ -956,114 +1102,154 @@ class _Cita extends StatelessWidget {
       'contacto' => '👤 Contacto',
       _ => sinFormato(info.contenido),
     };
+    // Como Telegram: en lo mío, verde; en lo ajeno, del color de quien escribió lo citado.
+    final color = mia ? tgCitaMia : colorDeNombre(idDeAutor?.call(info.autor) ?? 0, info.autor);
     return Container(
       margin: const EdgeInsets.only(bottom: 5),
-      padding: const EdgeInsets.fromLTRB(8, 4, 8, 4),
-      decoration: BoxDecoration(
-        color: const Color(0x0D0F172A),
-        borderRadius: BorderRadius.circular(6),
-        border: const Border(left: BorderSide(color: azulPrimario, width: 3)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(color: color.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(6)),
+      child: Stack(
         children: [
-          Text(info.autor.isEmpty ? 'Mensaje' : info.autor, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12, color: azulPrimario)),
-          Text(texto, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5, color: tinta2)),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(10, 4, 8, 5),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(info.autor.isEmpty ? 'Mensaje' : info.autor,
+                    maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5, color: color)),
+                Text(texto, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14, color: Color(0xFF000000))),
+              ],
+            ),
+          ),
+          Positioned(left: 0, top: 0, bottom: 0, width: 3, child: ColoredBox(color: color)),
         ],
       ),
     );
   }
 }
 
-/// La hora y, en lo mío, cómo va: el reloj mientras sale, ✓ enviado y ✓✓ azul cuando ya lo leyeron. [claro]: en
-/// blanco, sobre la pastilla oscura del emoji grande.
+/// La hora y, en lo mío, cómo va: el reloj mientras sale, ✓ enviado y ✓✓ cuando ya lo leyeron (verdes, como
+/// Telegram). [claro]: en blanco, sobre una foto o el emoji grande.
 class _Pie extends StatelessWidget {
   const _Pie({required this.mensaje, this.claro = false});
 
   final Mensaje mensaje;
   final bool claro;
 
+  static const _estilo = TextStyle(fontFamily: 'Inter', fontSize: 12, height: 1.1);
+
+  static String _texto(Mensaje m) => '${m.editado ? 'editado ' : ''}${horaDeBurbuja(m.fecha)}';
+
+  /// Lo que ocupa (para dejarle su hueco al final del texto).
+  static double ancho(BuildContext context, Mensaje m) {
+    final tp = TextPainter(
+      text: TextSpan(text: _texto(m), style: _estilo),
+      textDirection: TextDirection.ltr,
+      textScaler: MediaQuery.textScalerOf(context),
+      maxLines: 1,
+    )..layout();
+    final w = tp.width;
+    tp.dispose();
+    return w + (m.esMio ? 20 : 0);
+  }
+
   @override
   Widget build(BuildContext context) {
     final m = mensaje;
-    final colorHora = claro ? Colors.white : gris;
+    final colorHora = claro ? Colors.white : (m.esMio ? tgHoraMia : tgHoraOtro);
+    final colorMarca = claro ? Colors.white : tgPalomitas;
     Widget? marca;
     if (m.esMio) {
       marca = switch (m.estado) {
-        EstadoEnvio.enviando => Icon(Icons.schedule, size: 12, color: claro ? Colors.white : gris2),
-        EstadoEnvio.enCola => const Icon(Icons.schedule, size: 12, color: Color(0xFFB45309)),
-        EstadoEnvio.fallido => const Icon(Icons.error_outline, size: 13, color: Color(0xFFB91C1C)),
-        EstadoEnvio.enviado => Text(m.leido ? '✓✓' : '✓',
-            style: TextStyle(
-              fontSize: 11.5,
-              fontWeight: FontWeight.w700,
-              letterSpacing: -2,
-              height: 1,
-              color: claro ? Colors.white : (m.leido ? checkLeido : gris2),
-            )),
+        EstadoEnvio.enviando => Icon(Icons.schedule_rounded, size: 13, color: colorHora),
+        EstadoEnvio.enCola => const Icon(Icons.schedule_rounded, size: 13, color: Color(0xFFB45309)),
+        EstadoEnvio.fallido => const Icon(Icons.error_outline_rounded, size: 14, color: Color(0xFFB91C1C)),
+        EstadoEnvio.enviado => Icon(m.leido ? Icons.done_all_rounded : Icons.done_rounded, size: 16, color: colorMarca),
       };
     }
-    return Align(
-      alignment: Alignment.centerRight,
-      widthFactor: 1,
-      child: Padding(
-        padding: EdgeInsets.only(top: claro ? 0 : 3),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (m.editado) Text('editado · ', style: TextStyle(fontSize: 10, color: colorHora)),
-            Text(horaDeBurbuja(m.fecha), style: TextStyle(fontSize: 10, color: colorHora)),
-            if (marca != null) ...[const SizedBox(width: 4), marca],
-          ],
-        ),
-      ),
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(_texto(m), style: _estilo.copyWith(color: colorHora)),
+        if (marca != null) ...[const SizedBox(width: 3), marca],
+      ],
     );
   }
 }
 
+/// Las reacciones DENTRO de la burbuja, como Telegram: cada emoji en su pastilla con, si son pocos, las caras de
+/// quienes la pusieron (si no, cuántos). La que puse yo va rellena.
 class _Reacciones extends StatelessWidget {
-  const _Reacciones({required this.reacciones, this.alTocar, this.alMantener});
+  const _Reacciones({required this.reacciones, required this.mia, this.alTocar, this.alMantener});
 
   final List<Reaccion> reacciones;
+  final bool mia;
   final void Function(String emoji)? alTocar;
   final VoidCallback? alMantener;
 
   @override
   Widget build(BuildContext context) {
-    final cuentas = <String, int>{};
-    final mias = <String>{};
+    final grupos = <String, List<Reaccion>>{};
     for (final r in reacciones) {
-      cuentas[r.emoji] = (cuentas[r.emoji] ?? 0) + 1;
-      if (r.esMio) mias.add(r.emoji);
+      (grupos[r.emoji] ??= []).add(r);
     }
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(14, 1, 14, 2),
-      child: Wrap(
-        spacing: 4,
-        runSpacing: 4,
-        children: [
-          for (final e in cuentas.entries)
-            GestureDetector(
+    final fondo = mia ? const Color(0xFFD5F2C6) : const Color(0xFFE6F1FC);
+    final fondoMio = mia ? const Color(0xFF6DBE5B) : tgAzul;
+    final colorTexto = mia ? tgCitaMia : tgAzulTexto;
+    return Wrap(
+      spacing: 5,
+      runSpacing: 5,
+      children: [
+        for (final e in grupos.entries)
+          Builder(builder: (context) {
+            final mio = e.value.any((r) => r.esMio);
+            final caras = e.value.length <= 3;
+            return GestureDetector(
               onTap: alTocar == null ? null : () => alTocar!(e.key),
               onLongPress: alMantener,
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                decoration: BoxDecoration(
-                  color: mias.contains(e.key) ? const Color(0xFFEFF6FF) : Colors.white,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: mias.contains(e.key) ? azulPrimario : borde),
-                  boxShadow: const [BoxShadow(color: Color(0x0A000000), blurRadius: 2, offset: Offset(0, 1))],
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 200),
+                height: 28,
+                padding: const EdgeInsets.only(left: 7, right: 6),
+                decoration: BoxDecoration(color: mio ? fondoMio : fondo, borderRadius: BorderRadius.circular(14)),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(e.key, style: const TextStyle(fontSize: 15, height: 1.1)),
+                    const SizedBox(width: 4),
+                    if (caras)
+                      SizedBox(
+                        width: 20.0 + (e.value.length - 1) * 13,
+                        height: 20,
+                        child: Stack(
+                          children: [
+                            for (var i = 0; i < e.value.length; i++)
+                              Positioned(
+                                left: i * 13.0,
+                                child: Container(
+                                  padding: const EdgeInsets.all(1),
+                                  decoration: BoxDecoration(color: mio ? fondoMio : fondo, shape: BoxShape.circle),
+                                  child: Avatar(id: e.value[i].usuarioId, titulo: e.value[i].usuarioNombre, radio: 9),
+                                ),
+                              ),
+                          ],
+                        ),
+                      )
+                    else
+                      Text('${e.value.length}', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: mio ? Colors.white : colorTexto)),
+                  ],
                 ),
-                child: Text(e.value > 1 ? '${e.key} ${e.value}' : e.key, style: const TextStyle(fontSize: 13)),
               ),
-            ),
-        ],
-      ),
+            );
+          }),
+      ],
     );
   }
 }
 
-/// Los avisos del sistema («Ana creó el grupo»): la misma pastilla gris de la web.
+/// Los avisos del sistema («Ana creó el grupo»): la pastilla de servicio de Telegram, verde oscuro transparente sobre
+/// el fondo y la letra blanca.
 class _AvisoSistema extends StatelessWidget {
   const _AvisoSistema({required this.texto});
 
@@ -1073,14 +1259,10 @@ class _AvisoSistema extends StatelessWidget {
   Widget build(BuildContext context) {
     return Center(
       child: Container(
-        margin: const EdgeInsets.symmetric(horizontal: 24, vertical: 6),
-        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 4),
-        decoration: BoxDecoration(
-          color: const Color(0xFFF1F5F9),
-          borderRadius: BorderRadius.circular(999),
-          border: Border.all(color: borde),
-        ),
-        child: Text(sinFormato(texto), textAlign: TextAlign.center, style: const TextStyle(fontSize: 12, color: Color(0xFF475569))),
+        margin: const EdgeInsets.symmetric(horizontal: 32, vertical: 6),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+        decoration: BoxDecoration(color: tgServicio, borderRadius: BorderRadius.circular(13)),
+        child: Text(sinFormato(texto), textAlign: TextAlign.center, style: const TextStyle(fontSize: 13.5, color: Colors.white, fontWeight: FontWeight.w500, height: 1.3)),
       ),
     );
   }

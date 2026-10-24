@@ -1,5 +1,32 @@
 [
   {
+    "version": "0.8.0",
+    "build": 18,
+    "fecha": "2026-10-24",
+    "novedades": [
+      {
+        "emoji": "✈️",
+        "titulo": "El chat, como Telegram",
+        "texto": "Burbujas con su cola, los mensajes de cada persona juntos con su nombre de color y su foto en los grupos, la hora dentro de la burbuja y el fondo verde con dibujos."
+      },
+      {
+        "emoji": "📁",
+        "titulo": "Pestañas arriba en la lista",
+        "texto": "Todos los chats, tus carpetas, No leídas, Grupos y Privados: tócalas o desliza la lista de lado para cambiar."
+      },
+      {
+        "emoji": "👉",
+        "titulo": "Desliza para volver y para responder",
+        "texto": "Desliza el chat hacia la derecha desde cualquier punto para volver a la lista, y un mensaje hacia la izquierda para responderlo."
+      },
+      {
+        "emoji": "📌",
+        "titulo": "Mensaje fijado arriba",
+        "texto": "Toca la barra del fijado para ir a él; si hay varios, cada toque te lleva al anterior."
+      }
+    ]
+  },
+  {
     "version": "0.7.8",
     "build": 17,
     "fecha": "2026-10-24",

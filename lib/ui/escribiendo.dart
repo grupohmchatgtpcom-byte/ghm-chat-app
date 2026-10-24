@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import 'burbuja.dart';
 import 'tema.dart';
 
 /// La burbuja de «escribiendo» del chat (24 oct 2026), la de la web (`pintarEscribiendo`, `.chat-escribiendo`): tres
@@ -52,20 +53,16 @@ class _BurbujaEscribiendoState extends State<BurbujaEscribiendo> with SingleTick
           if (quien != null && quien.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(left: 3, bottom: 2),
-              child: Text(quien, style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: Color(0xFF60A5FA))),
+              child: Text(quien, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: Colors.white, shadows: [Shadow(color: Color(0x66000000), blurRadius: 3)])),
             ),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 11),
-            decoration: BoxDecoration(
-              color: burbujaOtro,
-              border: Border.all(color: borde),
-              borderRadius: const BorderRadius.only(
-                topLeft: Radius.circular(11),
-                topRight: Radius.circular(11),
-                bottomRight: Radius.circular(11),
-                bottomLeft: Radius.circular(2),
-              ),
-              boxShadow: const [BoxShadow(color: Color(0x1A000000), blurRadius: 2, offset: Offset(0, 1))],
+            // La burbuja blanca de Telegram, con su cola.
+            margin: const EdgeInsets.only(left: 7),
+            decoration: const ShapeDecoration(
+              color: tgBurbujaOtro,
+              shape: FormaBurbuja(mia: false),
+              shadows: [BoxShadow(color: Color(0x26000000), blurRadius: 1.2, offset: Offset(0, 0.8))],
             ),
             child: AnimatedBuilder(
               animation: _ciclo,
