@@ -69,6 +69,8 @@ La última columna dice dónde quedó en la app (22 oct 2026, rama `fases-6-7`, 
 | El aviso del trabajador en Mi panel, con su cola sin señal | 20-22 oct | 7 | `mi-panel/mi-aviso` con token | hecho |
 | Metas y logros por período 21 → 20 | 22 oct | 7 | `mi-panel/metas/*` | hecho |
 | «Proceso de facturación» en Mi panel | 22 oct | 7 (y 5: pasos del pedido) | `mi-panel/proceso/*` | hecho |
+| «Nuevo ingreso» con soportes (1 a 4), herramienta `ingreso` del chat | 24 oct | 6 | en la web es un iframe a `/gastos/registrar-ingreso/chat?conv=<id>` | pendiente: hoy la app la manda a la web (`_herramientaEnLaWeb`) |
+| Los soportes en grande en las fichas del flujo de caja (gasto) y del cobro: mosaico tipo álbum (1, 2, 3, 4 y «+N») y visor al tocar | 24 oct (`dfe0187f`, sin desplegar) | 5 | el comprobante del cobro también como imagen: `GET /chat/cobro/{id}/comprobante/{n}` (`CobrosChat::puedeVer`); `ajax/cobro?accion=foto` sigue igual | pendiente |
 
 ---
 
