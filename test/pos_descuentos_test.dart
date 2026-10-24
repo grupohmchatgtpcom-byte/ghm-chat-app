@@ -182,6 +182,9 @@ void main() {
     ]);
     expect(find.text('Se aplica 5 %: es lo más que permite este producto.'), findsOneWidget);
     expect(find.textContaining('Desc. 2 pronto pago: \$8,00'), findsOneWidget);
+    // Los totales van debajo: la lista no los construye hasta bajar.
+    await tester.scrollUntilVisible(find.text('Si paga a tiempo (Desc. 2)'), 200,
+        scrollable: find.descendant(of: find.byType(ListView), matching: find.byType(Scrollable)).first);
     expect(find.text('Si paga a tiempo (Desc. 2)'), findsOneWidget);
     expect(find.text('\$87,00'), findsOneWidget, reason: '95 menos los 8 del pronto pago');
   });
