@@ -92,9 +92,14 @@ if r is None:
         sys.exit('No apareció la ejecución del flujo «APK».')
 if r['status'] != 'completed':
     print(f'Esperando la ejecución {r["databaseId"]}…')
-    subprocess.run(['gh', 'run', 'watch', str(r['databaseId']), '-R', REPO, '--exit-status'], cwd=APP, capture_output=True)
-    r = next(x for x in json.loads(sh('gh', 'run', 'list', '-R', REPO, '--workflow', 'apk.yml', '--commit', commit,
-                                        '--json', 'databaseId,event,status,conclusion', '--limit', '20')) if x['databaseId'] == r['databaseId'])
+    # `gh run watch` a veces vuelve antes de que acabe (un corte de la API, 24 oct 2026): se sigue mirando hasta que
+    # la ejecución diga «completed».
+    while r['status'] != 'completed':
+        subprocess.run(['gh', 'run', 'watch', str(r['databaseId']), '-R', REPO, '--exit-status'], cwd=APP, capture_output=True)
+        r = next(x for x in json.loads(sh('gh', 'run', 'list', '-R', REPO, '--workflow', 'apk.yml', '--commit', commit,
+                                            '--json', 'databaseId,event,status,conclusion', '--limit', '20')) if x['databaseId'] == r['databaseId'])
+        if r['status'] != 'completed':
+            time.sleep(15)
 if r['conclusion'] != 'success':
     sys.exit(f'La ejecución {r["databaseId"]} terminó en «{r["conclusion"]}».')
 registro = sh('gh', 'run', 'view', str(r['databaseId']), '-R', REPO, '--log')
