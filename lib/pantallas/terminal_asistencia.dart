@@ -47,6 +47,9 @@ class _TerminalAsistenciaPantallaState extends State<TerminalAsistenciaPantalla>
   final _picker = ImagePicker();
   Timer? _reintento;
   bool _ocupado = false;
+
+  /// La ruedita del botón: mientras se analiza o se registra, no mientras se elige la marca.
+  bool _girando = false;
   String? _ultimo;
 
   /// El aviso de la última acción: texto y color.
@@ -89,6 +92,7 @@ class _TerminalAsistenciaPantallaState extends State<TerminalAsistenciaPantalla>
     if (_ocupado) return;
     setState(() {
       _ocupado = true;
+      _girando = true;
       _aviso = null;
     });
     try {
@@ -116,15 +120,26 @@ class _TerminalAsistenciaPantallaState extends State<TerminalAsistenciaPantalla>
         return;
       }
       if (!mounted) return;
-      setState(() => _aviso = null);
+      setState(() {
+        _aviso = null;
+        _girando = false;
+      });
       final tipo = await _confirmar(r, dia, foto);
       if (tipo == null || !mounted) return;
-      setState(() => _aviso = ('Registrando…', gris));
+      setState(() {
+        _aviso = ('Registrando…', gris);
+        _girando = true;
+      });
       final res = await _e.marcar(r, tipo, foto);
       _ultimo = res.mensaje;
       if (mounted) setState(() => _aviso = (res.mensaje, !res.ok ? _rojo : (res.encolada || res.pendiente ? _ambar : _verde)));
     } finally {
-      if (mounted) setState(() => _ocupado = false);
+      if (mounted) {
+        setState(() {
+          _ocupado = false;
+          _girando = false;
+        });
+      }
     }
   }
 
@@ -288,7 +303,7 @@ class _TerminalAsistenciaPantallaState extends State<TerminalAsistenciaPantalla>
             FilledButton.icon(
               onPressed: listo && !_ocupado ? _tomar : null,
               style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(60), backgroundColor: azulGhm),
-              icon: _ocupado
+              icon: _girando
                   ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white))
                   : const Icon(Icons.photo_camera_rounded, size: 26),
               label: const Text('Tomar la foto', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),

@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
-import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 
@@ -168,7 +167,7 @@ class TerminalAsistencia extends ChangeNotifier {
       }
     }
     await contarCola();
-    if (!sinRed) unawaited(subirCola());
+    if (!sinRed) await subirCola();
   }
 
   static Object? _json(String? t) {

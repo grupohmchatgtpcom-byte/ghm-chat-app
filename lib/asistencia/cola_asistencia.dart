@@ -195,6 +195,8 @@ class ColaAsistencia {
       }
     } on ApiError catch (e) {
       rechazos.add(e.mensaje);
+    } on FileSystemException {
+      // Sin la carpeta no hay nada que subir; lo que estuviera se queda para la próxima.
     } finally {
       _subiendo = false;
     }
