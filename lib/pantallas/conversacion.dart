@@ -47,6 +47,7 @@ import 'observacion_nueva.dart';
 import 'planificacion.dart';
 import 'planificar_rutas.dart';
 import 'pos_solicitud.dart';
+import 'terminal_asistencia.dart';
 import 'tramite_nuevo.dart';
 import 'visor_foto.dart';
 
@@ -640,13 +641,18 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
       case 'planificar_rutas':
         // La ruta nueva le llega al vendedor como mensaje en su chat (`RutasChat::publicar`), desde el servidor.
         await abrirPlanificarRutas(context, _estado.api);
+      case 'asistencia':
+        // Cada marca sale en este grupo con su foto (`AsistenciaTerminalController::publicarEnChat`); la tomada sin
+        // señal, cuando sube.
+        final marcada = await abrirTerminalAsistencia(context, api: _estado.api, conv: widget.conversacion.id);
+        if (marcada != null) _alGuardarHerramienta(marcada);
       default:
         final h = lista.where((x) => aTexto(x['clave']) == elegida).firstOrNull;
         await _herramientaEnLaWeb(aTexto(h?['titulo']));
     }
   }
 
-  /// Las que aún no son nativas (vender y la asistencia con la cara): se ofrece este mismo chat en la web
+  /// Las que aún no son nativas (una herramienta nueva de la web que la app no conoce): se ofrece este mismo chat en la web
   /// (`/chat?conv=`), donde están en el ⊞. La web pide su sesión.
   Future<void> _herramientaEnLaWeb(String titulo) async {
     final abrir = await showModalBottomSheet<bool>(

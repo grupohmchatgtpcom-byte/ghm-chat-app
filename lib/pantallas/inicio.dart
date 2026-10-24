@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../api/actualizador.dart';
 import '../api/avisos_push.dart';
 import '../api/novedades.dart';
+import '../asistencia/cola_asistencia.dart';
 import '../config.dart';
 import '../estado/app_estado.dart';
 import '../estado/chats_estado.dart';
@@ -62,6 +65,21 @@ class _InicioPantallaState extends State<InicioPantalla> with WidgetsBindingObse
     if (state == AppLifecycleState.resumed && c != null && DateTime.now().difference(c) >= Actualizador.entreConsultas) {
       _buscarVersion();
     }
+    if (state == AppLifecycleState.resumed) unawaited(_subirAsistencia());
+  }
+
+  /// Las marcas de asistencia tomadas sin señal suben solas al abrir la app y al volver a ella (0.7.3), aunque nadie
+  /// abra «Tomar asistencia»; su mensaje sale en el grupo al subir.
+  Future<void> _subirAsistencia() async {
+    if (!mounted) return;
+    final app = context.read<AppEstado>();
+    final yo = app.arranque?.usuarioId ?? 0;
+    if (yo <= 0) return;
+    try {
+      await ColaAsistencia().subir(app.api, yo);
+    } catch (_) {
+      // Sin la carpeta (o sin señal) se queda todo donde está: la próxima vez.
+    }
   }
 
   Future<void> _alAbrir() async {
@@ -75,6 +93,7 @@ class _InicioPantallaState extends State<InicioPantalla> with WidgetsBindingObse
       _tarjetaAbierta = false;
     }
     await _buscarVersion();
+    await _subirAsistencia();
   }
 
   Future<void> _buscarVersion() async {

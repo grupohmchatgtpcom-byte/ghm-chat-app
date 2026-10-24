@@ -1,5 +1,22 @@
 [
   {
+    "version": "0.7.3",
+    "build": 12,
+    "fecha": "2026-10-24",
+    "novedades": [
+      {
+        "emoji": "🕒",
+        "titulo": "Tomar asistencia, en la app",
+        "texto": "La foto con la cámara del teléfono y el rostro se reconoce aquí mismo, como en el terminal."
+      },
+      {
+        "emoji": "📴",
+        "titulo": "También sin señal",
+        "texto": "La marca queda con la hora del servidor, sube sola cuando vuelve el internet y su mensaje sale en el grupo."
+      }
+    ]
+  },
+  {
     "version": "0.7.2",
     "build": 11,
     "fecha": "2026-10-24",

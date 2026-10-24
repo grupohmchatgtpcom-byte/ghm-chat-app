@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../api/actualizador.dart';
+import '../asistencia/cola_asistencia.dart';
 import '../api/novedades.dart';
 import '../config.dart';
 import '../estado/app_estado.dart';
@@ -15,11 +16,20 @@ class PerfilPantalla extends StatelessWidget {
   const PerfilPantalla({super.key});
 
   Future<void> _salir(BuildContext context) async {
+    // Las marcas de asistencia tomadas sin señal suben con la cuenta de quien las tomó: se avisa si queda alguna.
+    var sinSubir = 0;
+    try {
+      sinSubir = (await ColaAsistencia().pendientes(operador: context.read<AppEstado>().arranque?.usuarioId ?? 0)).length;
+    } catch (_) {}
+    if (!context.mounted) return;
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('¿Cerrar sesión en este teléfono?'),
-        content: const Text('Para volver a entrar tendrás que escribir tu usuario y tu contraseña.'),
+        content: Text(sinSubir > 0
+            ? 'Tienes $sinSubir ${sinSubir == 1 ? 'marca de asistencia' : 'marcas de asistencia'} sin subir: no se subirán hasta que vuelvas a '
+                'entrar con tu cuenta en este teléfono. Para volver a entrar tendrás que escribir tu usuario y tu contraseña.'
+            : 'Para volver a entrar tendrás que escribir tu usuario y tu contraseña.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
           FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Cerrar sesión')),

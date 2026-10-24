@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.os.SystemClock
 import android.provider.Settings
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -15,6 +16,7 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         crearCanalDeMensajes()
+        relojDelArranque(flutterEngine)
         // Quitar de la bandeja el aviso de un chat al abrirlo (el servidor lo pone con la etiqueta «conv-N», y FCM
         // lo muestra con el id 0), y todos al cerrar sesión.
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "ghm.chat/avisos")
@@ -56,6 +58,33 @@ class MainActivity : FlutterActivity() {
                             startActivity(ajuste)
                         }
                         resultado.success(null)
+                    }
+                    else -> resultado.notImplemented()
+                }
+            }
+    }
+
+    /**
+     * El reloj del arranque para la asistencia sin conexión (24 oct 2026): lo que cuenta desde que se encendió el
+     * teléfono, aunque duerma, y que nadie mueve a mano; y cuántas veces se ha encendido, para saber si volvió a
+     * empezar. Con él la app lleva la hora del servidor sin señal (`lib/asistencia/reloj_servidor.dart`).
+     */
+    private fun relojDelArranque(flutterEngine: FlutterEngine) {
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "ghm.chat/reloj")
+            .setMethodCallHandler { llamada, resultado ->
+                when (llamada.method) {
+                    "arranque" -> {
+                        // BOOT_COUNT es de Android 7; antes, 0 (la app nota el reinicio porque el reloj vuelve atrás).
+                        val arranques = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                            try {
+                                Settings.Global.getInt(contentResolver, Settings.Global.BOOT_COUNT)
+                            } catch (e: Exception) {
+                                0
+                            }
+                        } else {
+                            0
+                        }
+                        resultado.success(mapOf("transcurrido" to SystemClock.elapsedRealtime(), "arranques" to arranques))
                     }
                     else -> resultado.notImplemented()
                 }
