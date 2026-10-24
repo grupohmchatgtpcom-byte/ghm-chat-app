@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:chat_ghm/api/actualizador.dart';
 import 'package:chat_ghm/api/almacen_local.dart';

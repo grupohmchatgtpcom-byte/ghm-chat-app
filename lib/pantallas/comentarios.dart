@@ -352,6 +352,7 @@ class _ComentariosPantallaState extends State<ComentariosPantalla> {
       filas.add(_Burbuja(
         c: c,
         mio: c.usuarioId == _hilo.yo,
+        menciones: _hilo.nombres,
         alMantener: c.id > 0 ? () => _menu(c) : null,
         alTocarReaccion: c.id > 0 ? (e) => _reaccionar(c, e) : null,
         alVerFotos: (i) => verImagenes(context, [for (final f in c.fotos) NetworkImage(f)], inicial: i, titulo: c.autor),
@@ -501,10 +502,13 @@ class _ComentariosPantallaState extends State<ComentariosPantalla> {
 }
 
 class _Burbuja extends StatelessWidget {
-  const _Burbuja({required this.c, required this.mio, this.alMantener, this.alTocarReaccion, required this.alVerFotos});
+  const _Burbuja({required this.c, required this.mio, this.menciones = const [], this.alMantener, this.alTocarReaccion, required this.alVerFotos});
 
   final Comentario c;
   final bool mio;
+
+  /// Los nombres de quienes reciben el documento: sus menciones salen resaltadas.
+  final List<String> menciones;
   final VoidCallback? alMantener;
   final void Function(String emoji)? alTocarReaccion;
   final void Function(int i) alVerFotos;
@@ -578,7 +582,7 @@ class _Burbuja extends StatelessWidget {
                     ),
                   if (c.texto.trim().isNotEmpty)
                     Text.rich(textoConFormato(c.texto, const TextStyle(fontSize: 14, color: tinta2, height: 1.35),
-                        menciones: _hilo.nombres, yo: context.read<AppEstado>().arranque?.nombre ?? '')),
+                        menciones: menciones, yo: context.read<AppEstado>().arranque?.nombre ?? '')),
                   Align(
                     alignment: Alignment.centerRight,
                     widthFactor: 1,
