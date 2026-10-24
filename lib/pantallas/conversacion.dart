@@ -1454,7 +1454,9 @@ class _DeslizarParaResponderState extends State<_DeslizarParaResponder> {
                 HapticFeedback.lightImpact();
               }
             }
-            ..onEnd = (_) => _soltar()
+            ..onEnd = (_) {
+              _soltar();
+            }
             ..onCancel = () => setState(() {
                   _dx = 0;
                   _avisado = false;

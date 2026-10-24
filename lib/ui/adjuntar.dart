@@ -29,13 +29,14 @@ Future<QueAdjuntar?> elegirQueAdjuntar(BuildContext context) {
   );
 }
 
+/// Los colores de Telegram para adjuntar (`key_chat_attach*Background`): galería azul, audio rojo, contacto amarillo.
 const _opciones = <(IconData, String, Color, QueAdjuntar)>[
-  (Icons.photo_library_rounded, 'Fotos y videos', Color(0xFF0EA5E9), QueAdjuntar.galeria),
-  (Icons.photo_camera_rounded, 'Cámara', Color(0xFFEC4899), QueAdjuntar.camara),
-  (Icons.videocam_rounded, 'Grabar video', Color(0xFFEF4444), QueAdjuntar.video),
-  (Icons.description_rounded, 'Documento', Color(0xFFA855F7), QueAdjuntar.documento),
-  (Icons.headphones_rounded, 'Audio', Color(0xFFF97316), QueAdjuntar.audio),
-  (Icons.person_rounded, 'Contacto', Color(0xFF06B6D4), QueAdjuntar.contacto),
+  (Icons.photo_library_rounded, 'Galería', Color(0xFF459DF5), QueAdjuntar.galeria),
+  (Icons.photo_camera_rounded, 'Cámara', Color(0xFF3FA9EF), QueAdjuntar.camara),
+  (Icons.videocam_rounded, 'Video', Color(0xFFE8743B), QueAdjuntar.video),
+  (Icons.insert_drive_file_rounded, 'Archivo', Color(0xFF5AA8EF), QueAdjuntar.documento),
+  (Icons.headphones_rounded, 'Música', Color(0xFFEB6060), QueAdjuntar.audio),
+  (Icons.person_rounded, 'Contacto', Color(0xFFF2C04B), QueAdjuntar.contacto),
 ];
 
 class _Opcion extends StatelessWidget {
@@ -61,11 +62,11 @@ class _Opcion extends StatelessWidget {
               Container(
                 width: 56,
                 height: 56,
-                decoration: BoxDecoration(color: color.withValues(alpha: 0.12), shape: BoxShape.circle),
-                child: Icon(icono, color: color, size: 27),
+                decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+                child: Icon(icono, color: Colors.white, size: 27),
               ),
               const SizedBox(height: 7),
-              Text(texto, textAlign: TextAlign.center, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: tinta2)),
+              Text(texto, textAlign: TextAlign.center, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: tgMensaje)),
             ],
           ),
         ),

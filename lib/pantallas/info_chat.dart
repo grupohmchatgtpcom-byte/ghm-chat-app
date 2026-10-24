@@ -236,11 +236,14 @@ class _InfoChatPantallaState extends State<InfoChatPantalla> {
   Widget build(BuildContext context) {
     final c = widget.conversacion;
     final d = _d;
+    // El perfil de Telegram (24 oct 2026): fondo gris claro, el avatar grande arriba sin tarjeta y lo demás en
+    // tarjetas blancas.
     return Scaffold(
-      backgroundColor: superficie,
+      backgroundColor: _fondo,
       appBar: AppBar(
-        title: Text(c.esGrupo ? 'Info. del grupo' : (c.esPropia ? 'Mis notas' : 'Info. del contacto')),
-        bottom: const PreferredSize(preferredSize: Size.fromHeight(1), child: Divider()),
+        backgroundColor: _fondo,
+        title: Text(c.esGrupo ? 'Info. del grupo' : (c.esPropia ? 'Mis notas' : 'Info. del contacto'),
+            style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600, color: tgNombre)),
       ),
       body: RefreshIndicator(
         onRefresh: _cargar,
@@ -303,38 +306,56 @@ class _InfoChatPantallaState extends State<InfoChatPantalla> {
     } else {
       final p = d?.persona;
       enLinea = p != null && aBool(p['en_linea']);
-      sub = [if (p != null && aTexto(p['cargo']).isNotEmpty) aTexto(p['cargo']), if (enLinea) 'En línea'].join(' · ');
+      sub = enLinea ? 'en línea' : (p != null && aTexto(p['cargo']).isNotEmpty ? aTexto(p['cargo']) : '');
     }
-    return _Tarjeta(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 20, 16, 18),
-        child: Column(
-          children: [
-            Avatar(
-              id: c.esGrupo ? c.id : (c.otroUsuarioId > 0 ? c.otroUsuarioId : c.id),
-              titulo: _titulo,
-              radio: 42,
-              icono: c.esPropia ? Icons.bookmark : (c.esGrupo ? Icons.groups : null),
-              enLinea: enLinea,
-            ),
-            const SizedBox(height: 12),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Flexible(
-                  child: Text(_titulo, textAlign: TextAlign.center, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: tinta)),
-                ),
-                if (d != null && d.esGrupo && d.puedeHerramientas)
-                  IconButton(tooltip: 'Editar el nombre y la descripción', onPressed: () => _editar(d), icon: const Icon(Icons.edit_outlined, size: 20, color: gris)),
-              ],
-            ),
-            if (sub.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.only(top: 3),
-                child: Text(sub, textAlign: TextAlign.center, style: TextStyle(fontSize: 13.5, color: enLinea ? const Color(0xFF16A34A) : gris)),
+    final telefono = aTexto(d?.persona?['telefono']).replaceAll(RegExp(r'[^0-9+]'), '');
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(2, 4, 2, 0),
+      child: Column(
+        children: [
+          Avatar(
+            id: c.esGrupo ? c.id : (c.otroUsuarioId > 0 ? c.otroUsuarioId : c.id),
+            titulo: _titulo,
+            radio: 50,
+            icono: c.esPropia ? Icons.bookmark_rounded : null,
+          ),
+          const SizedBox(height: 14),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Flexible(
+                child: Text(_titulo, textAlign: TextAlign.center, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w600, color: tgNombre)),
               ),
-          ],
-        ),
+              if (d != null && d.esGrupo && d.puedeHerramientas)
+                IconButton(tooltip: 'Editar el nombre y la descripción', onPressed: () => _editar(d), icon: const Icon(Icons.edit_outlined, size: 20, color: tgIconoGris)),
+            ],
+          ),
+          if (sub.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: Text(sub, textAlign: TextAlign.center, style: TextStyle(fontSize: 14.5, color: enLinea ? tgAzulTexto : tgHora)),
+            ),
+          const SizedBox(height: 18),
+          // Los botones de Telegram bajo el nombre: volver al chat, silenciar y, en un privado con teléfono, llamar.
+          Row(
+            children: [
+              _Accion(icono: Icons.chat_bubble_outline_rounded, texto: 'Mensaje', alTocar: () => Navigator.of(context).maybePop()),
+              if (!c.esPropia) ...[
+                const SizedBox(width: 8),
+                _Accion(
+                  icono: _silenciado ? Icons.notifications_off_outlined : Icons.notifications_none_rounded,
+                  texto: _silenciado ? 'Activar' : 'Silenciar',
+                  alTocar: () => _silenciar(!_silenciado),
+                ),
+              ],
+              if (!c.esGrupo && telefono.isNotEmpty) ...[
+                const SizedBox(width: 8),
+                _Accion(icono: Icons.call_outlined, texto: 'Llamar', alTocar: () => abrirEnlace(context, 'tel:$telefono')),
+              ],
+            ],
+          ),
+          const SizedBox(height: 4),
+        ],
       ),
     );
   }
@@ -407,8 +428,8 @@ class _InfoChatPantallaState extends State<InfoChatPantalla> {
             Padding(padding: const EdgeInsets.fromLTRB(16, 14, 16, 4), child: _Titulo('${d.miembros.length} miembros')),
             if (gestiona)
               ListTile(
-                leading: const CircleAvatar(radius: 20, backgroundColor: Color(0xFFDBEAFE), child: Icon(Icons.person_add_alt_1_rounded, color: azulPrimario)),
-                title: const Text('Agregar miembro', style: TextStyle(fontWeight: FontWeight.w600, color: azulPrimario)),
+                leading: const SizedBox(width: 40, child: Icon(Icons.person_add_alt_1_rounded, color: tgAzulTexto)),
+                title: const Text('Agregar miembro', style: TextStyle(fontWeight: FontWeight.w600, color: tgAzulTexto)),
                 onTap: () => _agregar(d),
               ),
             for (final m in d.miembros)
@@ -470,15 +491,17 @@ class _InfoChatPantallaState extends State<InfoChatPantalla> {
     Widget chip(int i, String texto) {
       final elegido = _pestana == i;
       return Padding(
-        padding: const EdgeInsets.only(right: 6),
-        child: ChoiceChip(
-          label: Text(texto),
-          selected: elegido,
-          showCheckmark: false,
-          selectedColor: const Color(0xFFDBEAFE),
-          backgroundColor: Colors.white,
-          side: BorderSide(color: elegido ? azulPrimario : borde),
-          onSelected: (_) => setState(() => _pestana = i),
+        padding: const EdgeInsets.only(right: 4),
+        child: GestureDetector(
+          onTap: () => setState(() => _pestana = i),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 200),
+            curve: tgSalida,
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+            decoration: BoxDecoration(color: elegido ? const Color(0xFFE6F2FD) : Colors.transparent, borderRadius: BorderRadius.circular(18)),
+            child: Text(texto,
+                style: TextStyle(fontSize: 14.5, fontWeight: elegido ? FontWeight.w600 : FontWeight.w500, color: elegido ? tgAzulTexto : tgIconoGris)),
+          ),
         ),
       );
     }
@@ -578,6 +601,41 @@ class _InfoChatPantallaState extends State<InfoChatPantalla> {
   }
 }
 
+const _fondo = Color(0xFFF0F2F5);
+
+/// Un botón de los de debajo del nombre: tarjeta blanca con el icono azul y el texto.
+class _Accion extends StatelessWidget {
+  const _Accion({required this.icono, required this.texto, required this.alTocar});
+
+  final IconData icono;
+  final String texto;
+  final VoidCallback alTocar;
+
+  @override
+  Widget build(BuildContext context) {
+    return Expanded(
+      child: Material(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(14),
+          onTap: alTocar,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 10),
+            child: Column(
+              children: [
+                Icon(icono, color: tgAzulTexto, size: 24),
+                const SizedBox(height: 4),
+                Text(texto, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: tgAzulTexto)),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _Tarjeta extends StatelessWidget {
   const _Tarjeta({required this.child});
 
@@ -586,7 +644,7 @@ class _Tarjeta extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18), border: Border.all(color: borde)),
+      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16)),
       clipBehavior: Clip.antiAlias,
       child: Material(type: MaterialType.transparency, child: child),
     );
