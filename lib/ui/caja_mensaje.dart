@@ -297,7 +297,7 @@ class _CajaMensajeState extends State<CajaMensaje> with SingleTickerProviderStat
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (mencion != null && !grabando) _ListaMenciones(items: mencion.items, total: widget.miembros.where((x) => !x.yo).length, alElegir: _elegirMencion),
+        if (mencion != null && !grabando) ListaMenciones(items: mencion.items, total: widget.miembros.where((x) => !x.yo).length, alElegir: _elegirMencion),
         SafeArea(
           top: false,
           bottom: !widget.panelEmojis,
@@ -578,9 +578,10 @@ class _Candado extends StatelessWidget {
   }
 }
 
-/// La lista del «@», encima de la caja: @todos primero y luego los miembros que encajan con lo escrito.
-class _ListaMenciones extends StatelessWidget {
-  const _ListaMenciones({required this.items, required this.total, required this.alElegir});
+/// La lista del «@», encima de la caja: @todos primero (un `null`) y luego los miembros que encajan con lo escrito.
+/// También la de los comentarios de las fichas, que no tiene @todos.
+class ListaMenciones extends StatelessWidget {
+  const ListaMenciones({super.key, required this.items, required this.total, required this.alElegir});
 
   final List<Miembro?> items;
   final int total;

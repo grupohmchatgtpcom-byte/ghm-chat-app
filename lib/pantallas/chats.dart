@@ -286,7 +286,7 @@ class _ChatsPantallaState extends State<ChatsPantalla> {
                               _FilaChat(
                                 conversacion: c,
                                 enLinea: c.enLinea || estado.enLinea.contains(c.otroUsuarioId),
-                                escribiendo: estado.escribiendoEn(c.id),
+                                escribiendo: estado.textoEscribiendo(c),
                                 alTocar: () => _abrir(c),
                                 alMantener: () => mostrarMenuChat(
                                   context,
@@ -575,14 +575,22 @@ class _Fila extends StatelessWidget {
                               )),
                         ),
                         for (final i in iconos) Padding(padding: const EdgeInsets.only(left: 4), child: Icon(i, size: 15, color: gris2)),
+                        // La «@» naranja con cuántas menciones sin ver, delante del contador azul (la web,
+                        // `insigniaMenciones`).
                         if (menciones > 0)
                           Container(
-                            margin: const EdgeInsets.only(left: 4),
-                            width: 20,
+                            margin: const EdgeInsets.only(left: 6),
                             height: 20,
+                            padding: const EdgeInsets.symmetric(horizontal: 7),
                             alignment: Alignment.center,
-                            decoration: const BoxDecoration(color: azulFuerte, shape: BoxShape.circle),
-                            child: const Text('@', style: TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.w700)),
+                            decoration: BoxDecoration(color: naranjaMencion, borderRadius: BorderRadius.circular(999)),
+                            child: Text.rich(
+                              TextSpan(children: [
+                                const TextSpan(text: '@', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w900)),
+                                TextSpan(text: menciones > 99 ? '99+' : '$menciones'),
+                              ]),
+                              style: const TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.w800, height: 1.1),
+                            ),
                           ),
                         if (sinLeer) Padding(padding: const EdgeInsets.only(left: 4, right: 4), child: _ContadorNoLeidos(n: noLeidos)),
                       ],
@@ -654,9 +662,7 @@ class _FilaChat extends StatelessWidget {
         enLinea: !c.esGrupo && !c.esPropia && enLinea,
       ),
       titulo: c.titulo,
-      linea: escribe != null
-          ? (c.esGrupo ? '$escribe está escribiendo…' : 'escribiendo…')
-          : sinFormato(c.ultimoMensajeTexto.isNotEmpty ? c.ultimoMensajeTexto : c.subtitulo),
+      linea: escribe ?? sinFormato(c.ultimoMensajeTexto.isNotEmpty ? c.ultimoMensajeTexto : c.subtitulo),
       lineaColor: escribe != null ? const Color(0xFF16A34A) : null,
       lineaCursiva: escribe != null,
       hora: c.fechaUltimoMensaje == null ? null : fechaDeLista(c.fechaUltimoMensaje!),

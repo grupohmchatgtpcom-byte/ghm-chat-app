@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 
 import '../api/api.dart';
+import '../modelos/mensaje.dart';
 import '../modelos/util.dart';
 
 /// Lo que dice el botón de comentarios de una ficha: cuántos hay, cuántos no he leído y quién habló último.
@@ -158,6 +159,11 @@ class HiloEstado extends ChangeNotifier {
   String? error;
   int yo = 0;
 
+  /// A quién se puede mencionar en esta conversación: quienes reciben el documento (`?personas=1`, 23 oct 2026). Sus
+  /// nombres resaltan las menciones y llenan la lista del «@». No hay @todos en los comentarios.
+  List<Miembro> personas = const [];
+  List<String> get nombres => [for (final p in personas) p.nombre];
+
   /// La ficha del documento (el mismo snapshot que el chat pinta en los grupos), o null si no me toca verla.
   Map<String, dynamic>? ficha;
   String titulo = '';
@@ -188,8 +194,14 @@ class HiloEstado extends ChangeNotifier {
       _avisar();
     }
     try {
-      final r = await api.get('/avisos/hilos/$tipo/$entidad');
+      final r = await api.get('/avisos/hilos/$tipo/$entidad', query: personas.isEmpty ? const {'personas': '1'} : null);
       yo = aInt(r['yo']);
+      if (r['personas'] is List) {
+        personas = [
+          for (final p in aListaDeMapas(r['personas']))
+            if (aTexto(p['nombre']).trim().isNotEmpty) Miembro(id: aInt(p['id']), nombre: aTexto(p['nombre']).trim(), cargo: aTexto(p['cargo']), yo: aInt(p['id']) == yo),
+        ];
+      }
       final doc = aMapa(r['documento']);
       ficha = doc['ficha'] is Map<String, dynamic> ? doc['ficha'] as Map<String, dynamic> : null;
       titulo = aTexto(doc['titulo']).trim();

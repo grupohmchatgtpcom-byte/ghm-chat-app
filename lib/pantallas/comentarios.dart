@@ -12,11 +12,13 @@ import '../modelos/fichas.dart';
 import '../modelos/mensaje.dart';
 import '../modelos/util.dart';
 import '../ui/abrir_archivo.dart';
+import '../ui/caja_mensaje.dart';
 import '../ui/ficha_comun.dart';
 import '../ui/ficha_tarjetas.dart';
 import '../ui/fechas.dart';
 import '../ui/panel_emojis.dart';
 import '../ui/tema.dart';
+import '../ui/texto_con_formato.dart';
 import 'visor_imagenes.dart';
 
 /// Abre la conversación de comentarios de un documento (las Reglas de notificación: pedido, observación, asistencia,
@@ -48,6 +50,9 @@ class _ComentariosPantallaState extends State<ComentariosPantalla> {
   int _vistos = -1;
   bool _enviando = false;
 
+  /// La mención que se está escribiendo: desde dónde hasta dónde va y a quién puede ser.
+  ({int inicio, int fin, List<Miembro> items})? _mencion;
+
   static const _maxFotos = 4;
 
   @override
@@ -55,6 +60,40 @@ class _ComentariosPantallaState extends State<ComentariosPantalla> {
     super.initState();
     _hilo.addListener(_alCambiar);
     _hilo.cargar();
+    _texto.addListener(_buscarMencion);
+  }
+
+  // ── Las menciones (23 oct 2026, como la web: `comentMencDetectar`) ─────
+
+  static final _antesDelCursor = RegExp(r'''(^|[\s(¿¡"'])@([^\s@]{0,40})$''');
+
+  void _buscarMencion() {
+    final t = _texto.text;
+    final sel = _texto.selection;
+    ({int inicio, int fin, List<Miembro> items})? nueva;
+    if (_hilo.personas.isNotEmpty && sel.isValid && sel.isCollapsed && sel.baseOffset <= t.length) {
+      final m = _antesDelCursor.firstMatch(t.substring(0, sel.baseOffset));
+      if (m != null) {
+        final escrito = m.group(2) ?? '';
+        final q = normalNombre(escrito);
+        final items = [
+          for (final p in _hilo.personas)
+            if (!p.yo && (q.isEmpty || normalNombre(p.nombre).startsWith(q) || normalNombre(p.nombre).split(' ').any((x) => x.startsWith(q)))) p,
+        ].take(40).toList();
+        if (items.isNotEmpty) nueva = (inicio: sel.baseOffset - escrito.length - 1, fin: sel.baseOffset, items: items);
+      }
+    }
+    if (nueva != _mencion && mounted) setState(() => _mencion = nueva);
+  }
+
+  void _elegirMencion(Miembro? p) {
+    final m = _mencion;
+    if (m == null || p == null) return;
+    final t = _texto.text;
+    final texto = '@${p.nombre} ';
+    final fin = m.fin > t.length ? t.length : m.fin;
+    _texto.value = TextEditingValue(text: t.replaceRange(m.inicio, fin < m.inicio ? m.inicio : fin, texto), selection: TextSelection.collapsed(offset: m.inicio + texto.length));
+    setState(() => _mencion = null);
   }
 
   @override
@@ -418,6 +457,7 @@ class _ComentariosPantallaState extends State<ComentariosPantalla> {
                     ],
                   ),
                 ),
+              if (_mencion != null) ListaMenciones(items: _mencion!.items, total: _mencion!.items.length, alElegir: _elegirMencion),
               Row(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
@@ -536,7 +576,9 @@ class _Burbuja extends StatelessWidget {
                         ],
                       ),
                     ),
-                  if (c.texto.trim().isNotEmpty) Text(c.texto, style: const TextStyle(fontSize: 14, color: tinta2, height: 1.35)),
+                  if (c.texto.trim().isNotEmpty)
+                    Text.rich(textoConFormato(c.texto, const TextStyle(fontSize: 14, color: tinta2, height: 1.35),
+                        menciones: _hilo.nombres, yo: context.read<AppEstado>().arranque?.nombre ?? '')),
                   Align(
                     alignment: Alignment.centerRight,
                     widthFactor: 1,

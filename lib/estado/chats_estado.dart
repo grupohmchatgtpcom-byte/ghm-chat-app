@@ -66,8 +66,11 @@ class ChatsEstado extends ChangeNotifier with WidgetsBindingObserver {
 
   TiempoReal? _tr;
   StreamSubscription<Toque>? _toques;
-  final Map<int, (String, DateTime)> _escribiendo = {};
-  Timer? _limpiarEscribiendo;
+
+  /// Quién escribe en cada chat: conversación → usuario → (nombre, hasta cuándo). Varias personas a la vez, como la
+  /// web (`ESCRIBIENDO`); cada aviso dura 6 s y un reloj de 1 s quita los vencidos mientras quede alguien.
+  final Map<int, Map<int, (String, DateTime)>> _escribiendo = {};
+  Timer? _relojEscribiendo;
 
   String _hash = '';
   Timer? _timer;
@@ -86,11 +89,58 @@ class ChatsEstado extends ChangeNotifier with WidgetsBindingObserver {
     return abierta != null ? const Duration(seconds: 4) : const Duration(seconds: 8);
   }
 
-  /// «Ana está escribiendo…» en ese chat, o null.
-  String? escribiendoEn(int conv) {
-    final e = _escribiendo[conv];
-    if (e == null || DateTime.now().isAfter(e.$2)) return null;
-    return e.$1;
+  /// Quiénes escriben ahora en ese chat (sus nombres).
+  List<String> quienesEscriben(int conv) {
+    final ahora = DateTime.now();
+    return [for (final e in (_escribiendo[conv] ?? const <int, (String, DateTime)>{}).values) if (ahora.isBefore(e.$2)) e.$1];
+  }
+
+  /// Lo que dice la lista y la cabecera, como la web (`textoEscribiendo`): «escribiendo…» en un privado; en un grupo,
+  /// «Ana está escribiendo…» (el primer nombre) o «3 personas están escribiendo…». Null si nadie.
+  String? textoEscribiendo(Conversacion c) {
+    final q = quienesEscriben(c.id);
+    if (q.isEmpty) return null;
+    if (!c.esGrupo) return 'escribiendo…';
+    return q.length == 1 ? '${_primerNombre(q.first)} está escribiendo…' : '${q.length} personas están escribiendo…';
+  }
+
+  /// Lo que va encima de la burbuja de los tres puntos en un grupo: «Ana» o «3 personas». Null si nadie.
+  String? quienEscribeCorto(int conv) {
+    final q = quienesEscriben(conv);
+    if (q.isEmpty) return null;
+    return q.length == 1 ? _primerNombre(q.first) : '${q.length} personas';
+  }
+
+  static String _primerNombre(String n) => n.trim().split(RegExp(r'\s+')).first;
+
+  /// Llegó su mensaje: deja de escribir (la web lo quita igual, sin esperar los 6 s).
+  void dejoDeEscribir(int conv, int usuario) {
+    if (_escribiendo[conv]?.remove(usuario) != null) _avisar();
+  }
+
+  void _relojDeEscribiendo() {
+    if (_relojEscribiendo?.isActive ?? false) return;
+    _relojEscribiendo = Timer.periodic(const Duration(seconds: 1), (t) {
+      final ahora = DateTime.now();
+      var cambio = false;
+      for (final quienes in _escribiendo.values) {
+        final antes = quienes.length;
+        quienes.removeWhere((_, e) => !ahora.isBefore(e.$2));
+        cambio = cambio || quienes.length != antes;
+      }
+      _escribiendo.removeWhere((_, quienes) => quienes.isEmpty);
+      if (_escribiendo.isEmpty) t.cancel();
+      if (cambio) _avisar();
+    });
+  }
+
+  /// Las menciones sin ver de ese chat, al día en la lista en cuanto el chat abierto las marca vistas (la web,
+  /// `mencAlDiaEnLaLista`), sin esperar al siguiente sondeo.
+  void ponerMenciones(int conv, int n) {
+    final i = conversaciones.indexWhere((x) => x.id == conv);
+    if (i < 0 || conversaciones[i].menciones == n) return;
+    conversaciones = [...conversaciones]..[i] = Conversacion.fromJson({...conversaciones[i].toJson(), 'menciones': n});
+    _avisar();
   }
 
   Future<void> cargar() async {
@@ -304,11 +354,20 @@ class ChatsEstado extends ChangeNotifier with WidgetsBindingObserver {
       }
       if (a != null && identical(a, abierta) && aInt(r['conversacion_id']) == a.id) {
         a.alSondear(r);
+        // Quien mandó el mensaje ya no está escribiendo.
+        for (final m in aListaDeMapas(r['mensajes'])) {
+          dejoDeEscribir(a.id, aInt(m['usuario_id']));
+        }
       }
       if (r['sin_cambios'] != true && r['conversaciones'] is List) {
         conversaciones = _lista(r['conversaciones']);
         totalNoLeidos = aInt(r['total_no_leidos']);
         _guardarLista();
+        // Una mención en un comentario no trae mensaje: si la lista dice más de las que tiene el botón «@», se piden.
+        if (a != null && identical(a, abierta)) {
+          final c = conversaciones.where((x) => x.id == a.id).firstOrNull;
+          if (c != null) a.siLaListaTraeMas(c.menciones);
+        }
       }
       // Volvió la señal (o nunca se fue): lo que esperaba en la cola, sale.
       if (cola.pendientes.isNotEmpty) vaciarCola();
@@ -368,11 +427,11 @@ class ChatsEstado extends ChangeNotifier with WidgetsBindingObserver {
         }
       case 'escribiendo':
         final nombre = aTexto(t.datos['n']).trim();
-        if (t.conv > 0 && nombre.isNotEmpty) {
-          _escribiendo[t.conv] = (nombre, DateTime.now().add(const Duration(seconds: 6)));
+        final usuario = aInt(t.datos['u']);
+        if (t.conv > 0 && nombre.isNotEmpty && usuario != miId) {
+          (_escribiendo[t.conv] ??= {})[usuario] = (nombre, DateTime.now().add(const Duration(seconds: 6)));
           _avisar();
-          _limpiarEscribiendo?.cancel();
-          _limpiarEscribiendo = Timer(const Duration(seconds: 6, milliseconds: 200), _avisar);
+          _relojDeEscribiendo();
         }
     }
   }
@@ -442,7 +501,7 @@ class ChatsEstado extends ChangeNotifier with WidgetsBindingObserver {
   void dispose() {
     _cerrado = true;
     _timer?.cancel();
-    _limpiarEscribiendo?.cancel();
+    _relojEscribiendo?.cancel();
     _toques?.cancel();
     _tr?.cerrar();
     if (observarCicloDeVida) {

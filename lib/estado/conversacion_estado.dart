@@ -54,6 +54,16 @@ class ConversacionEstado extends ChangeNotifier {
   /// Los mensajes donde me mencionaron y todavía no he visto (el botón «@»), del más viejo al más nuevo.
   List<int> mencionesPendientes = [];
 
+  /// Las menciones sin ver en los comentarios de las fichas de este chat (`ajax/menciones` → `comentarios`): a qué
+  /// mensaje (la ficha) ir y qué documento abrir. Cuentan en el botón «@» después de las de los mensajes.
+  List<({int mensajeId, String tipo, int entidad, int n})> mencionesComentarios = [];
+
+  /// Lo que dice el botón «@» (la web, `mencTotal`).
+  int get totalMenciones => mencionesPendientes.length + mencionesComentarios.fold(0, (a, x) => a + x.n);
+
+  /// Para que la lista de chats baje su «@» en el acto (`ChatsEstado.ponerMenciones`).
+  void Function(int quedan)? alCambiarMenciones;
+
   final _efectos = StreamController<({int mensajeId, int toques})>.broadcast();
   Timer? _esperaMenciones;
 
@@ -213,6 +223,7 @@ class ConversacionEstado extends ChangeNotifier {
       marcarLeido();
       // Una mención que llegó con el chat abierto: el servidor dice si es para mí (el botón «@»).
       if (conversacion.esGrupo && nuevos.any((m) => !m.esMio && m.contenido.contains('@'))) {
+        // (las de los comentarios no traen mensaje: las pide `siLaListaTraeMas`)
         _esperaMenciones?.cancel();
         _esperaMenciones = Timer(const Duration(milliseconds: 350), cargarMencionesPendientes);
       }
@@ -531,29 +542,55 @@ class ConversacionEstado extends ChangeNotifier {
 
   // ── Menciones, notas de voz y efectos ─────────────────────────────────
 
-  /// Los miembros (la lista del «@») y las menciones sin ver (el botón «@»). Solo en grupos, como la web.
+  /// Los miembros (la lista del «@», solo en grupos) y las menciones sin ver (el botón «@»), como la web
+  /// (`mencionesAlAbrir`): las de los comentarios de las fichas pueden estar en cualquier chat, también en «Tú».
   Future<void> cargarMenciones() async {
-    if (!conversacion.esGrupo) return;
-    try {
-      final r = await api.get('/ajax/menciones', query: {'accion': 'miembros', 'conv': '$id'});
-      miembros = aListaDeMapas(r['miembros']).map(Miembro.fromJson).where((m) => m.nombre.isNotEmpty).toList();
-      _avisar();
-    } on ApiError {
-      // Sin la lista, el «@» no sugiere a nadie; la mención escrita a mano vale igual (la lee el servidor).
+    if (conversacion.esGrupo) {
+      try {
+        final r = await api.get('/ajax/menciones', query: {'accion': 'miembros', 'conv': '$id'});
+        miembros = aListaDeMapas(r['miembros']).map(Miembro.fromJson).where((m) => m.nombre.isNotEmpty).toList();
+        _avisar();
+      } on ApiError {
+        // Sin la lista, el «@» no sugiere a nadie; la mención escrita a mano vale igual (la lee el servidor).
+      }
     }
     await cargarMencionesPendientes();
   }
 
-  Future<void> cargarMencionesPendientes() async {
-    if (!conversacion.esGrupo) return;
+  /// Fuera de un grupo solo hay menciones en comentarios: se piden si la lista dice que hay ([forzar]).
+  Future<void> cargarMencionesPendientes({bool forzar = false}) async {
+    if (!conversacion.esGrupo && conversacion.menciones <= 0 && !forzar) return;
     try {
       final r = await api.get('/ajax/menciones', query: {'accion': 'pendientes', 'conv': '$id'});
       final p = r['pendientes'];
-      mencionesPendientes = p is List ? p.map(aInt).where((x) => x > 0).toList() : <int>[];
-      _avisar();
+      mencionesPendientes = conversacion.esGrupo && p is List ? p.map(aInt).where((x) => x > 0).toList() : <int>[];
+      mencionesComentarios = [
+        for (final c in aListaDeMapas(r['comentarios']))
+          if (aTexto(c['tipo']).isNotEmpty && aInt(c['entidad']) > 0)
+            (mensajeId: aInt(c['mensaje_id']), tipo: aTexto(c['tipo']), entidad: aInt(c['entidad']), n: aInt(c['n']) > 0 ? aInt(c['n']) : 1),
+      ];
+      _avisarMenciones();
     } on ApiError {
-      // El botón sale la próxima vez que se abra el grupo.
+      // El botón sale la próxima vez que se abra el chat.
     }
+  }
+
+  /// El sondeo trae para este chat más menciones de las que tiene el botón (una en un comentario, que no trae
+  /// mensaje): se vuelven a pedir (la web, `mencSiLaListaTraeMas`).
+  void siLaListaTraeMas(int menciones) {
+    if (menciones > totalMenciones) cargarMencionesPendientes(forzar: true);
+  }
+
+  /// Se abrieron los comentarios de esa ficha: el servidor ya las marcó vistas al abrirlos; aquí se quitan del botón.
+  void comentariosVistos(String tipo, int entidad) {
+    final antes = mencionesComentarios.length;
+    mencionesComentarios = mencionesComentarios.where((x) => !(x.tipo == tipo && x.entidad == entidad)).toList();
+    if (mencionesComentarios.length != antes) _avisarMenciones();
+  }
+
+  void _avisarMenciones() {
+    alCambiarMenciones?.call(totalMenciones);
+    _avisar();
   }
 
   /// Las menciones que ya se vieron en la pantalla, o a las que llevó el botón: dejan de contar.
@@ -561,7 +598,7 @@ class ConversacionEstado extends ChangeNotifier {
     final vistas = ids.where(mencionesPendientes.contains).toSet().toList();
     if (vistas.isEmpty) return;
     mencionesPendientes = mencionesPendientes.where((x) => !vistas.contains(x)).toList();
-    _avisar();
+    _avisarMenciones();
     try {
       await api.post('/ajax/menciones', {
         'accion': 'visto',

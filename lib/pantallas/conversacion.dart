@@ -26,6 +26,7 @@ import '../ui/avatar.dart';
 import '../ui/burbuja.dart';
 import '../ui/caja_mensaje.dart';
 import '../ui/emoji_grande.dart';
+import '../ui/escribiendo.dart';
 import '../ui/fechas.dart';
 import '../ui/ficha_tarjetas.dart';
 import '../ui/herramientas_chat.dart';
@@ -36,6 +37,7 @@ import '../ui/texto_con_formato.dart';
 import 'catalogo_chat.dart';
 import 'cierre_cajas.dart';
 import 'cobro.dart';
+import 'comentarios.dart';
 import 'elegir_contacto.dart';
 import 'enviar_media.dart';
 import 'info_chat.dart';
@@ -144,6 +146,8 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
       gestionaAsistencia: app.arranque?.gestionaAsistencia ?? false,
     );
     widget.chats.abrir(_estado);
+    // La «@» de la lista baja en cuanto aquí se ven las menciones.
+    _estado.alCambiarMenciones = (n) => widget.chats.ponerMenciones(widget.conversacion.id, n);
     _estado.cargar().then((_) {
       _vistoHasta = _estado.ultimoIdServidor;
     });
@@ -348,13 +352,36 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
     return true;
   }
 
+  /// Primero las menciones de los mensajes y después las de los comentarios de las fichas: va a la ficha y abre sus
+  /// comentarios (la web, `mencIrALaSiguiente` y `mencIrAFichaComentada`).
   Future<void> _irALaMencion() async {
     final pend = _estado.mencionesPendientes;
-    if (pend.isEmpty) return;
-    final id = pend.first;
-    await _irAMensaje(id);
-    await _estado.marcarMencionesVistas([id]);
+    if (pend.isNotEmpty) {
+      final id = pend.first;
+      await _irAMensaje(id);
+      await _estado.marcarMencionesVistas([id]);
+      return;
+    }
+    final f = _estado.mencionesComentarios.firstOrNull;
+    if (f == null) return;
+    if (f.mensajeId > 0) await _irAMensaje(f.mensajeId);
+    _estado.comentariosVistos(f.tipo, f.entidad);
+    if (!mounted) return;
+    await abrirComentarios(context, _estado.api, tipo: f.tipo, id: f.entidad, titulo: '${_nombreDeFicha(f.tipo)} #${f.entidad}');
   }
+
+  static String _nombreDeFicha(String tipo) => const {
+        'pedido': 'Pedido',
+        'cobro': 'Cobro',
+        'observacion': 'Observación',
+        'cierre_caja': 'Cierre de caja',
+        'gasto': 'Movimiento de caja',
+        'presupuesto': 'Presupuesto',
+        'asistencia': 'Asistencia',
+        'asistencia_aviso': 'Aviso de asistencia',
+        'precios_dia': 'Precios del día',
+      }[tipo] ??
+      'Documento';
 
   // ── El buscador ────────────────────────────────────────────────────────
 
@@ -746,19 +773,46 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
                     Expanded(
                       child: Stack(
                         children: [
-                          Positioned.fill(child: _lista(e, api, app, c, nombres, yo)),
+                          // La burbuja de «escribiendo» va abajo a la izquierda, fuera de la lista (no le corre las
+                          // filas a «ir a la mención» ni al buscador), y la lista sube lo justo para dejarle sitio.
+                          Positioned.fill(
+                            child: ListenableBuilder(
+                              listenable: widget.chats,
+                              builder: (context, _) => _lista(e, api, app, c, nombres, yo,
+                                  abajo: widget.chats.quienesEscriben(c.id).isEmpty ? 6 : (c.esGrupo ? 64 : 48)),
+                            ),
+                          ),
+                          Positioned(
+                            left: 10,
+                            bottom: 6,
+                            child: ListenableBuilder(
+                              listenable: widget.chats,
+                              builder: (context, _) {
+                                final quien = widget.chats.quienEscribeCorto(c.id);
+                                return AnimatedSwitcher(
+                                  duration: const Duration(milliseconds: 160),
+                                  child: quien == null
+                                      ? const SizedBox.shrink()
+                                      : BurbujaEscribiendo(key: const ValueKey('escribiendo'), quien: c.esGrupo ? quien : null),
+                                );
+                              },
+                            ),
+                          ),
                           Positioned(
                             right: 14,
                             bottom: 10,
                             child: Column(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                if (e.mencionesPendientes.isNotEmpty)
+                                if (e.totalMenciones > 0)
                                   _BotonFlotante(
                                     etiqueta: 'Ir a donde te mencionaron',
-                                    numero: e.mencionesPendientes.length > 1 ? e.mencionesPendientes.length : 0,
+                                    numero: e.totalMenciones,
+                                    fondo: naranjaMencion,
+                                    borde: naranjaMencionBorde,
+                                    colorNumero: naranjaMencionNumero,
                                     alTocar: _irALaMencion,
-                                    child: const Text('@', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: azulPrimario)),
+                                    child: const Text('@', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: Colors.white)),
                                   ),
                                 if (_lejosDelFinal) ...[
                                   const SizedBox(height: 10),
@@ -883,7 +937,7 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
     );
   }
 
-  Widget _lista(ConversacionEstado e, Api api, AppEstado app, Conversacion c, List<String> nombres, String yo) {
+  Widget _lista(ConversacionEstado e, Api api, AppEstado app, Conversacion c, List<String> nombres, String yo, {double abajo = 6}) {
     if (e.cargando) return const Center(child: CircularProgressIndicator());
     if (e.error != null && e.mensajes.isEmpty) {
       return Center(
@@ -910,7 +964,7 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
       itemScrollController: _items,
       itemPositionsListener: _posiciones,
       reverse: true,
-      padding: const EdgeInsets.only(top: 8, bottom: 6),
+      padding: EdgeInsets.only(top: 8, bottom: abajo),
       itemCount: filas.length + (e.cargandoAnteriores ? 1 : 0),
       itemBuilder: (context, i) {
         if (i >= filas.length) {
@@ -966,14 +1020,25 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
   }
 }
 
-/// Los botones redondos sobre la lista, a la derecha: «@» y «ir al final», con su número.
+/// Los botones redondos sobre la lista, a la derecha: «@» (naranja, como la web) e «ir al final», con su número.
 class _BotonFlotante extends StatelessWidget {
-  const _BotonFlotante({required this.etiqueta, required this.numero, required this.alTocar, required this.child});
+  const _BotonFlotante({
+    required this.etiqueta,
+    required this.numero,
+    required this.alTocar,
+    required this.child,
+    this.fondo = Colors.white,
+    this.borde,
+    this.colorNumero = azulNoLeidos,
+  });
 
   final String etiqueta;
   final int numero;
   final VoidCallback alTocar;
   final Widget child;
+  final Color fondo;
+  final Color? borde;
+  final Color colorNumero;
 
   @override
   Widget build(BuildContext context) {
@@ -984,8 +1049,8 @@ class _BotonFlotante extends StatelessWidget {
         clipBehavior: Clip.none,
         children: [
           Material(
-            color: Colors.white,
-            shape: const CircleBorder(),
+            color: fondo,
+            shape: CircleBorder(side: borde == null ? BorderSide.none : BorderSide(color: borde!)),
             elevation: 3,
             shadowColor: const Color(0x33000000),
             child: InkWell(
@@ -1002,7 +1067,7 @@ class _BotonFlotante extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(horizontal: 5),
                 constraints: const BoxConstraints(minWidth: 20, minHeight: 20),
                 alignment: Alignment.center,
-                decoration: BoxDecoration(color: azulNoLeidos, borderRadius: BorderRadius.circular(10), border: Border.all(color: Colors.white, width: 1.5)),
+                decoration: BoxDecoration(color: colorNumero, borderRadius: BorderRadius.circular(10), border: Border.all(color: Colors.white, width: borde == null ? 1.5 : 2)),
                 child: Text(numero > 99 ? '99+' : '$numero', style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700)),
               ),
             ),
@@ -1023,10 +1088,12 @@ class _Subtitulo extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = conversacion;
     const estilo = TextStyle(fontSize: 12, color: gris2);
-    final quien = chats.escribiendoEn(c.id);
-    if (quien != null) {
-      return Text(c.esGrupo ? '$quien está escribiendo…' : 'escribiendo…',
-          maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, color: Color(0xFF16A34A), fontWeight: FontWeight.w600));
+    final escribe = chats.textoEscribiendo(c);
+    if (escribe != null) {
+      return Text(escribe,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(fontSize: 12, color: Color(0xFF16A34A), fontWeight: FontWeight.w600, fontStyle: FontStyle.italic));
     }
     if (c.esPropia) return const Text('Notas personales', style: estilo);
     if (c.esGrupo) return Text(c.subtitulo.isEmpty ? 'Grupo corporativo' : c.subtitulo, maxLines: 1, overflow: TextOverflow.ellipsis, style: estilo);

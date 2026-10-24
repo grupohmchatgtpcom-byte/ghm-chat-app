@@ -38,6 +38,11 @@ const burbujaOtro = Colors.white;
 /// Las palomitas de leído (✓✓) sobre la burbuja azul.
 const checkLeido = Color(0xFF3B82F6);
 
+/// Las menciones sin ver (24 oct 2026, la «@» naranja de la web: `.chat-badge-mencion` y el botón «@» del chat).
+const naranjaMencion = Color(0xFFF97316);
+const naranjaMencionBorde = Color(0xFFEA580C);
+const naranjaMencionNumero = Color(0xFFC2410C);
+
 /// El color del nombre de cada persona en las burbujas: los siete de Telegram (`colorDeNombre` de la web), fijos
 /// por usuario.
 const _coloresNombre = [
