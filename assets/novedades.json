@@ -1,5 +1,17 @@
 [
   {
+    "version": "0.7.5",
+    "build": 14,
+    "fecha": "2026-10-24",
+    "novedades": [
+      {
+        "emoji": "📄",
+        "titulo": "El catálogo en PDF, como archivo",
+        "texto": "«Compartir el PDF» le manda al cliente el archivo del catálogo por WhatsApp o por donde quieras, no un enlace."
+      }
+    ]
+  },
+  {
     "version": "0.7.4",
     "build": 13,
     "fecha": "2026-10-24",

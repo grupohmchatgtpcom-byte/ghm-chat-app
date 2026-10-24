@@ -1765,6 +1765,9 @@ class _Catalogo extends StatelessWidget {
       sub: donde.isEmpty ? 'Enlace público, se ve sin entrar al sistema' : donde,
       texto: '${pdf ? 'PDF del catálogo' : 'Catálogo de productos'}${donde.isEmpty ? '' : ' de $donde'}',
       abrir: pdf ? '👁️ Ver PDF' : '🔗 Abrir catálogo',
+      // El PDF va como ARCHIVO, como en la web (24 oct 2026): al cliente le llega el catálogo, no un enlace que abrir.
+      pdf: pdf ? c.api : null,
+      nombrePdf: 'Catalogo${donde.isEmpty ? '' : ' $donde'}.pdf',
     );
   }
 
@@ -1864,8 +1867,11 @@ class _Catalogo extends StatelessWidget {
 }
 
 /// La hoja de compartir un enlace público (el catálogo, la cotización): abrirlo, mandarlo por donde el teléfono
-/// sepa (WhatsApp, Telegram, correo…) o copiarlo. Se comparte el ENLACE, nunca el archivo: siempre al día y sin bajar
-/// un PDF que el servidor compone en cada petición.
+/// sepa (WhatsApp, Telegram, correo…) o copiarlo.
+///
+/// Con [pdf] (la API con que bajarlo), lo primero es mandar el PDF como ARCHIVO (24 oct 2026, Marcos: que al cliente
+/// le llegue el catálogo, no un enlace), como hace la web; el enlace queda debajo. El PDF ya pesa poco: lleva
+/// miniaturas de las fotos (`CatalogoUbicacionUtil`).
 Future<void> mostrarCompartir(
   BuildContext context, {
   required String url,
@@ -1873,11 +1879,15 @@ Future<void> mostrarCompartir(
   required String sub,
   required String texto,
   required String abrir,
+  Api? pdf,
+  String nombrePdf = 'documento.pdf',
 }) {
+  var preparando = false;
   return showModalBottomSheet<void>(
     context: context,
     showDragHandle: true,
-    builder: (hoja) => SafeArea(
+    builder: (hoja) => StatefulBuilder(
+      builder: (hoja, repintar) => SafeArea(
       top: false,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
@@ -1888,12 +1898,38 @@ Future<void> mostrarCompartir(
             Text(titulo, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: tinta)),
             Text(sub, style: const TextStyle(fontSize: 13, color: gris)),
             const SizedBox(height: 14),
+            if (pdf != null) ...[
+              FilledButton.icon(
+                onPressed: preparando
+                    ? null
+                    : () async {
+                        repintar(() => preparando = true);
+                        final error = await compartirPdf(pdf, url, nombrePdf, texto);
+                        if (!hoja.mounted) return;
+                        repintar(() => preparando = false);
+                        if (error == null) {
+                          Navigator.of(hoja).pop();
+                        } else {
+                          avisoCorto(hoja, error);
+                        }
+                      },
+                style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52), backgroundColor: const Color(0xFF15803D)),
+                icon: preparando
+                    ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2.4, color: Colors.white))
+                    : const Icon(Icons.picture_as_pdf_rounded),
+                label: Text(preparando ? 'Preparando el PDF…' : '📤 Compartir el PDF'),
+              ),
+              const SizedBox(height: 8),
+            ],
             FilledButton(
               onPressed: () {
                 Navigator.of(hoja).pop();
                 abrirEnlace(context, url);
               },
-              style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+              style: pdf != null
+                  ? FilledButton.styleFrom(minimumSize: const Size.fromHeight(48), backgroundColor: Colors.white, foregroundColor: azulGhm,
+                      side: const BorderSide(color: borde))
+                  : FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
               child: Text(abrir),
             ),
             const SizedBox(height: 8),
@@ -1922,7 +1958,24 @@ Future<void> mostrarCompartir(
         ),
       ),
     ),
+    ),
   );
+}
+
+/// Baja el PDF de [url] y lo manda como archivo con la hoja de compartir de Android. Devuelve el motivo si no se pudo.
+Future<String?> compartirPdf(Api api, String url, String nombre, String texto) async {
+  try {
+    final carpeta = await getTemporaryDirectory();
+    final limpio = nombre.replaceAll(RegExp(r'[\\/:*?"<>|]'), ' ').replaceAll(RegExp(r'\s+'), ' ').trim();
+    final f = File('${carpeta.path}/$limpio');
+    await api.descargar(url, f);
+    await SharePlus.instance.share(ShareParams(files: [XFile(f.path, mimeType: 'application/pdf')], text: texto, subject: texto));
+    return null;
+  } on ApiError catch (e) {
+    return e.sinRed ? '${e.avisoCorto}: no se pudo bajar el PDF.' : e.mensaje;
+  } catch (_) {
+    return 'No se pudo compartir el PDF.';
+  }
 }
 
 // ── Trámites: solicitud de pago, presupuesto, egreso ──
