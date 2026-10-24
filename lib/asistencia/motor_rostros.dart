@@ -35,8 +35,10 @@ abstract class MotorDeRostros extends ChangeNotifier {
 ///
 /// Los archivos se bajan del servidor una vez (unos 8 MB, solo en los teléfonos que toman asistencia) a la carpeta
 /// privada de la app, y el WebView los pide por un puente (`Motor` → `__parte`/`__fin`): una página cargada desde la
-/// app no puede leer archivos con `fetch`, así que face-api usa el `fetch` del puente (`env.monkeyPatch`). Con eso
-/// reconoce sin señal, como el navegador con su service worker.
+/// app no puede leer archivos con `fetch`. El puente sustituye el `fetch` de la VENTANA, no solo el de face-api
+/// (`env.monkeyPatch`): el manifiesto lo pide face-api, pero los pesos (`.bin`) los pide TensorFlow con el de la
+/// ventana, y con una dirección relativa en esta página revienta («Failed to parse URL», 24 oct 2026, en el
+/// teléfono). Con eso reconoce sin señal, como el navegador con su service worker.
 class MotorFaceApi extends MotorDeRostros {
   MotorFaceApi(this.api);
 
@@ -207,11 +209,17 @@ class MotorFaceApi extends MotorDeRostros {
     for (var i = 0; i < s.length; i++) u[i] = s.charCodeAt(i);
     return u;
   }
-  async function fetchPuente(url) {
+  var fetchVentana = window.fetch ? window.fetch.bind(window) : null;
+  // Del motor es todo lo que no va a la red ni es un dato en línea: los modelos («modelos/…»).
+  function delMotor(url) { return !/^(https?|data|blob):/i.test(url); }
+  async function fetchPuente(entrada, opciones) {
+    var url = entrada && typeof entrada === 'object' && 'url' in entrada ? String(entrada.url) : String(entrada);
+    if (!delMotor(url) && fetchVentana) return fetchVentana(entrada, opciones);
     var u = bytes(await pedir(url));
-    var json = String(url).split('?')[0].endsWith('.json');
+    var json = url.split('?')[0].endsWith('.json');
     return new Response(u, { status: 200, headers: { 'Content-Type': json ? 'application/json' : 'application/octet-stream' } });
   }
+  window.fetch = fetchPuente;
   window.__arrancar = async function () {
     try {
       faceapi.env.monkeyPatch({ fetch: fetchPuente });

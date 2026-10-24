@@ -8,6 +8,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.SystemClock
 import android.provider.Settings
+import android.view.WindowManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -51,6 +52,15 @@ class MainActivity : FlutterActivity() {
                     "puede" -> resultado.success(
                         Build.VERSION.SDK_INT < Build.VERSION_CODES.O || packageManager.canRequestPackageInstalls()
                     )
+                    // Mientras baja la versión nueva: apagada, Android corta la red de la app (24 oct 2026).
+                    "pantalla" -> {
+                        if (llamada.argument<Boolean>("encendida") == true) {
+                            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                        } else {
+                            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                        }
+                        resultado.success(null)
+                    }
                     "ajustes" -> {
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                             val ajuste = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName"))

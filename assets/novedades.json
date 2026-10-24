@@ -1,5 +1,22 @@
 [
   {
+    "version": "0.7.4",
+    "build": 13,
+    "fecha": "2026-10-24",
+    "novedades": [
+      {
+        "emoji": "🕒",
+        "titulo": "Tomar asistencia, arreglado",
+        "texto": "El reconocimiento del rostro ya arranca; si algo falla, «Reintentar» lo vuelve a intentar."
+      },
+      {
+        "emoji": "⬇️",
+        "titulo": "Actualizaciones que no se cortan",
+        "texto": "La pantalla no se apaga mientras baja, no se cierra sin querer y, si se va la señal, sigue desde donde iba."
+      }
+    ]
+  },
+  {
     "version": "0.7.3",
     "build": 12,
     "fecha": "2026-10-24",

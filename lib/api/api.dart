@@ -196,8 +196,15 @@ class Api {
 
   /// Baja un adjunto a [destino] con el token (los del chat no son públicos). Se escribe en un `.parcial` y se
   /// renombra al acabar: una descarga cortada no deja un archivo roto que luego parezca bueno.
-  Future<File> descargar(String url, File destino, {void Function(double progreso)? alProgreso, int tamanio = 0}) async {
+  ///
+  /// Con [continuar], lo ya bajado en el `.parcial` se conserva si se corta, y la siguiente vez se pide solo lo que
+  /// falta (`Range`); si el servidor no sabe dar trozos (contesta 200), empieza de cero. Lo usa la actualización
+  /// de la app: 77 MB por datos se cortan, y empezar de nuevo cada vez no acababa nunca.
+  Future<File> descargar(String url, File destino, {void Function(double progreso)? alProgreso, int tamanio = 0, bool continuar = false}) async {
+    final parcial = File('${destino.path}.parcial');
+    final yaBajado = continuar && await parcial.exists() ? await parcial.length() : 0;
     final pedido = http.Request('GET', Uri.parse(url))..headers.addAll(cabeceras);
+    if (yaBajado > 0) pedido.headers['Range'] = 'bytes=$yaBajado-';
     final http.StreamedResponse r;
     try {
       r = await _cliente.send(pedido).timeout(const Duration(seconds: 30));
@@ -208,15 +215,20 @@ class Api {
     } on http.ClientException {
       throw ApiError(0, 'Sin conexión. Revisa tu internet.', 'red');
     }
+    if (r.statusCode == 416 && yaBajado > 0) {
+      // Ya estaba entero: el servidor no tiene más que dar.
+      if (await destino.exists()) await destino.delete();
+      return parcial.rename(destino.path);
+    }
     if (r.statusCode < 200 || r.statusCode >= 300) {
       _leer(await http.Response.fromStream(r));
       throw ApiError(r.statusCode, 'No se pudo bajar el archivo.');
     }
     final esHtml = (r.headers['content-type'] ?? '').toLowerCase().startsWith('text/html');
-    final parcial = File('${destino.path}.parcial');
-    final salida = parcial.openWrite();
-    final total = r.contentLength ?? tamanio;
-    var recibidos = 0;
+    final sigue = r.statusCode == 206 && yaBajado > 0;
+    final salida = parcial.openWrite(mode: sigue ? FileMode.append : FileMode.write);
+    final total = sigue ? yaBajado + (r.contentLength ?? (tamanio - yaBajado)) : (r.contentLength ?? tamanio);
+    var recibidos = sigue ? yaBajado : 0;
     var primero = true;
     try {
       await for (final trozo in r.stream.timeout(const Duration(seconds: 60))) {
@@ -236,7 +248,8 @@ class Api {
       try {
         await salida.close();
       } catch (_) {}
-      if (await parcial.exists()) await parcial.delete();
+      // La página del anti-bots no es parte del archivo: esa sí se tira.
+      if ((!continuar || e is ApiError) && await parcial.exists()) await parcial.delete();
       if (e is ApiError) rethrow;
       throw ApiError(0, 'Se cortó la descarga. Revisa tu internet.', 'red');
     }

@@ -104,14 +104,30 @@ class Actualizador {
 
   Future<File> _archivo(VersionPublicada v) async => File('${(await getTemporaryDirectory()).path}/ghm-chat-${v.version}.apk');
 
+  /// Cuántas veces se reintenta sola una descarga cortada, siguiendo desde donde iba.
+  static const reintentos = 6;
+
   /// Baja el APK (con su barra) y abre el instalador. Devuelve el motivo si no se pudo, o null.
-  Future<String?> instalar(VersionPublicada v, {void Function(double progreso)? alProgreso}) async {
+  ///
+  /// Si la red se corta, sigue SOLA desde lo ya bajado (`Range`), hasta [reintentos] veces; lo bajado se queda en el
+  /// teléfono, así que tocar «Reintentar» (o volver a la app) también sigue desde ahí. Mientras baja, la pantalla no se
+  /// apaga: apagada, Android corta la red de la app y la descarga se caía (24 oct 2026).
+  Future<String?> instalar(VersionPublicada v, {void Function(double progreso)? alProgreso, Duration espera = const Duration(seconds: 3)}) async {
+    await pantallaEncendida(true);
     try {
       var f = await yaBajado(v);
       if (f == null) {
         f = await _archivo(v);
         if (await f.exists()) await f.delete();
-        await api.descargar('$apiBase/descargar', f, alProgreso: alProgreso, tamanio: v.tamanio);
+        for (var intento = 1;; intento++) {
+          try {
+            await api.descargar('$apiBase/descargar', f, alProgreso: alProgreso, tamanio: v.tamanio, continuar: true);
+            break;
+          } on ApiError catch (e) {
+            if (!e.sinRed || intento >= reintentos) rethrow;
+            await Future<void>.delayed(espera);
+          }
+        }
         if (v.tamanio > 0 && await f.length() != v.tamanio) {
           await f.delete();
           return 'La descarga llegó incompleta. Inténtalo de nuevo.';
@@ -120,10 +136,19 @@ class Actualizador {
       alProgreso?.call(1);
       return await abrirInstalador(f);
     } on ApiError catch (e) {
-      return e.sinRed ? '${e.avisoCorto}: no se pudo bajar la versión nueva.' : e.mensaje;
+      return e.sinRed ? '${e.avisoCorto}: la descarga se cortó. Lo bajado se guardó: «Reintentar» sigue desde ahí.' : e.mensaje;
     } catch (_) {
       return 'No se pudo bajar la versión nueva.';
+    } finally {
+      await pantallaEncendida(false);
     }
+  }
+
+  /// Que la pantalla no se apague (mientras baja la versión nueva). En las pruebas no hay Android: no hace nada.
+  Future<void> pantallaEncendida(bool si) async {
+    try {
+      await _canal.invokeMethod<void>('pantalla', {'encendida': si});
+    } catch (_) {}
   }
 
   /// El instalador de Android con el APK bajado. Devuelve el motivo si no se abrió, o null.

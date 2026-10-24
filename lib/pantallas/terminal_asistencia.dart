@@ -309,7 +309,7 @@ class _TerminalAsistenciaPantallaState extends State<TerminalAsistenciaPantalla>
               label: const Text('Tomar la foto', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
             ),
             if (_aviso != null) _Banda(_aviso!.$1, _aviso!.$2),
-            if (_e.error != null && !_e.cargando)
+            if ((_e.error != null || m.error != null) && !_e.cargando)
               Padding(
                 padding: const EdgeInsets.only(top: 10),
                 child: OutlinedButton.icon(onPressed: () => _e.cargar(), icon: const Icon(Icons.refresh_rounded), label: const Text('Reintentar')),

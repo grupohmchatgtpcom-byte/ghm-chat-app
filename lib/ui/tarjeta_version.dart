@@ -34,11 +34,12 @@ Future<T?> _tarjeta<T>(BuildContext context, {required bool cerrable, required W
   );
 }
 
-/// La tarjeta de la versión nueva. Con [Actualizador.aplazar] si se deja para más tarde.
+/// La tarjeta de la versión nueva. Con [Actualizador.aplazar] si se deja para más tarde. No se cierra tocando fuera:
+/// se cerraba sin querer a media descarga (24 oct 2026); para dejarla está «Más tarde».
 Future<void> mostrarActualizacion(BuildContext context, Actualizador a, VersionPublicada v) {
   return _tarjeta<void>(
     context,
-    cerrable: !v.obligatoria,
+    cerrable: false,
     builder: (_) => PopScope(canPop: !v.obligatoria, child: TarjetaActualizacion(actualizador: a, version: v)),
   );
 }
@@ -229,15 +230,22 @@ class _TarjetaActualizacionState extends State<TarjetaActualizacion> with Widget
     super.dispose();
   }
 
-  /// Al volver de los ajustes de Android con el permiso dado, sigue sola.
+  /// Al volver de los ajustes de Android con el permiso dado, sigue sola; y al volver a la app después de que la
+  /// descarga se cortara, también (sigue desde lo ya bajado).
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed && _paso == _Paso.sinPermiso) {
+    if (state != AppLifecycleState.resumed) return;
+    if (_paso == _Paso.sinPermiso) {
       widget.actualizador.puedeInstalar().then((si) {
         if (si && mounted && _paso == _Paso.sinPermiso) _actualizar();
       });
+    } else if (_paso == _Paso.error && _cortada) {
+      _actualizar();
     }
   }
+
+  /// Que el último error fue la red: al volver a la app se sigue sola.
+  bool _cortada = false;
 
   Future<void> _actualizar() async {
     if (!await widget.actualizador.puedeInstalar()) {
@@ -256,6 +264,7 @@ class _TarjetaActualizacionState extends State<TarjetaActualizacion> with Widget
     setState(() {
       _paso = e == null ? _Paso.instalador : _Paso.error;
       _error = e;
+      _cortada = e != null && e.contains('se cortó');
     });
   }
 
@@ -273,7 +282,11 @@ class _TarjetaActualizacionState extends State<TarjetaActualizacion> with Widget
 
   @override
   Widget build(BuildContext context) {
-    final novedades = _v.novedades;
+    // Mientras baja, «atrás» no la cierra: se perdía la descarga.
+    return PopScope(canPop: !_v.obligatoria && _paso != _Paso.bajando, child: _marco(_v.novedades));
+  }
+
+  Widget _marco(List<Novedad> novedades) {
     return _Marco(
       hijos: [
         _Cabecera(
@@ -347,7 +360,10 @@ class _TarjetaActualizacionState extends State<TarjetaActualizacion> with Widget
                   Text(_mb, style: const TextStyle(fontSize: 12.5, color: gris, fontFeatures: [FontFeature.tabularFigures()])),
               ],
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 6),
+            const Text('La pantalla se queda encendida mientras baja. Si se corta la señal, sigue sola desde donde iba.',
+                style: TextStyle(fontSize: 12, color: gris, height: 1.35)),
+            const SizedBox(height: 14),
           ],
         );
       case _Paso.sinPermiso:
