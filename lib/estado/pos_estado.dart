@@ -71,6 +71,10 @@ class LineaPos {
   /// Que cambió la cantidad después de añadirla: en la web, solo entonces corre el paso solo a precio mayor.
   bool editada = false;
 
+  /// El «Dto %» escrito en la línea (descuento por producto; null = el automático) y su «Dto 2 %» (cliente especial).
+  double? dtoPct;
+  double? dto2Pct;
+
   /// La línea como la calculó el servidor (`pos/carrito`), o null mientras no ha llegado.
   Map<String, dynamic>? calculada;
 
@@ -81,6 +85,8 @@ class LineaPos {
         if (empaque != null) 'empaque': empaque,
         if (editada) 'editada': true,
         if (nota.trim().isNotEmpty) 'nota': nota.trim(),
+        if (dtoPct != null) 'dto_pct': dtoPct,
+        if (dto2Pct != null) 'dto2_pct': dto2Pct,
       };
 }
 
@@ -137,6 +143,21 @@ class PosEstado extends ChangeNotifier {
   String moneda = 'divisa';
   int? dias;
   double descuentoPct = 0;
+
+  /// El panel de descuentos (`App\PosApp\Descuentos`, el de la web): el modo (`ninguno`, `producto`, `general`; null =
+  /// sin elegir, arranca como la web), «Descuento: ON», el Desc.1 general y el Desc.2 (null = el de la ficha del
+  /// cliente). El modo lo puede cambiar el servidor (Contado + BCV pasa a general, el cliente especial también) y la
+  /// app se queda con el que devuelve, como las casillas del POS web.
+  String? modoDescuento;
+  bool automatico = false;
+  double? desc1Pct;
+  double? desc2Pct;
+
+  /// Cuántas veces se cambió el cliente y cuántas ya vio el servidor: el cliente especial cambia el modo solo al
+  /// elegirlo (`especialDelCliente`).
+  int _clientesElegidos = 0;
+  int _clientesVistos = 0;
+
   Map<String, dynamic>? carrito;
   bool calculando = false;
   String? errorCarrito;
@@ -178,6 +199,9 @@ class PosEstado extends ChangeNotifier {
     return aListaDeMapas(cobro['pagos']).where((c) => aInt(c['indice']) == i).firstOrNull;
   }
   bool get negociacionVisible => aBool(aMapa(inicio?['negociacion'])['visible']);
+
+  /// El panel de descuentos como lo calculó el servidor (`modos`, `modo`, `desc1`, `especial`, `pronto_pago`…).
+  Map<String, dynamic> get descuentos => aMapa(carrito?['descuentos']);
   bool get puedeDescuento => aBool(inicio?['puede_descuento']);
   bool get puedeDias => aBool(inicio?['puede_dias']);
   double get unidades => lineas.fold<double>(0, (a, l) => a + l.cantidad);
@@ -315,7 +339,15 @@ class PosEstado extends ChangeNotifier {
     _cambioDelCarrito();
   }
 
+  /// Otro cliente: su Desc.2 vuelve al de su ficha y el «Dto 2 %» de cada línea se olvida, como en la web.
   void elegirCliente(Map<String, dynamic> c) {
+    if (aInt(c['id']) != aInt(cliente?['id'])) {
+      _clientesElegidos++;
+      desc2Pct = null;
+      for (final l in lineas) {
+        l.dto2Pct = null;
+      }
+    }
     cliente = c;
     _cambioDelCarrito();
   }
@@ -378,6 +410,49 @@ class PosEstado extends ChangeNotifier {
     _cambioDelCarrito();
   }
 
+  /// Otra casilla de modo (`cambiarModo` de la web): lo escrito en las líneas se olvida y, fuera de general, el Desc.1.
+  void cambiarModoDescuento(String modo) {
+    if (modo == (modoDescuento ?? aTexto(descuentos['modo']))) return;
+    modoDescuento = modo;
+    _olvidarLoEscrito(modo);
+    _cambioDelCarrito();
+  }
+
+  void _olvidarLoEscrito(String modo) {
+    for (final l in lineas) {
+      l.dtoPct = null;
+      l.dto2Pct = null;
+    }
+    if (modo != 'general') desc1Pct = null;
+  }
+
+  void cambiarAutomatico(bool v) {
+    automatico = v;
+    _cambioDelCarrito();
+  }
+
+  void cambiarDesc1(double? pct) {
+    desc1Pct = pct;
+    _cambioDelCarrito();
+  }
+
+  void cambiarDesc2(double? pct) {
+    desc2Pct = pct;
+    _cambioDelCarrito();
+  }
+
+  /// El «Dto %» de una línea; vacío (null) = vuelve al automático.
+  void cambiarDto(LineaPos l, double? pct) {
+    l.dtoPct = pct;
+    _cambioDelCarrito();
+  }
+
+  /// El «Dto 2 %» de una línea (cliente especial, por producto).
+  void cambiarDto2(LineaPos l, double? pct) {
+    l.dto2Pct = pct;
+    _cambioDelCarrito();
+  }
+
   void cambio() => notifyListeners();
 
   /// En un pedido o una venta, cada cambio vuelve a pedir el carrito al servidor (tras [espera], para no pedir en cada
@@ -402,6 +477,11 @@ class PosEstado extends ChangeNotifier {
         'moneda': moneda,
         if (dias != null) 'dias': dias,
         if (descuentoPct > 0) 'descuento_pct': descuentoPct,
+        if (modoDescuento != null) 'descuento_modo': modoDescuento,
+        if (_clientesElegidos != _clientesVistos) 'cliente_nuevo': true,
+        if (automatico) 'automatico': true,
+        if (desc1Pct != null) 'desc1_pct': desc1Pct,
+        if (desc2Pct != null) 'desc2_pct': desc2Pct,
         if (esVenta) 'pagos': [for (final p in pagos) p.paraServidor()],
         if (esVenta && anticipo) 'anticipo': true,
       };
@@ -412,12 +492,14 @@ class PosEstado extends ChangeNotifier {
     _temporizador?.cancel();
     final n = ++_calculo;
     final enviadas = List<LineaPos>.of(lineas);
+    final clientes = _clientesElegidos;
     calculando = true;
     errorCarrito = null;
     notifyListeners();
     try {
       final r = exigirExito(await api.postJson('/pos/carrito', {..._cabecera(), 'lineas': [for (final l in enviadas) l.paraServidor()]}));
       if (n != _calculo) return;
+      _clientesVistos = clientes;
       _aplicar(r, enviadas);
     } on ApiError catch (e) {
       if (n != _calculo) return;
@@ -434,6 +516,13 @@ class PosEstado extends ChangeNotifier {
     final calc = aListaDeMapas(r['lineas']);
     for (var i = 0; i < enviadas.length && i < calc.length; i++) {
       enviadas[i].calculada = calc[i];
+    }
+    // El modo en que quedó el panel: si el servidor lo cambió (Contado + BCV, el cliente especial), lo escrito con el
+    // modo anterior se olvida, como cuando la web marca la casilla sola.
+    final modo = aTexto(aMapa(r['descuentos'])['modo']);
+    if (modo.isNotEmpty) {
+      if (modoDescuento != null && modo != modoDescuento) _olvidarLoEscrito(modo);
+      modoDescuento = modo;
     }
   }
 

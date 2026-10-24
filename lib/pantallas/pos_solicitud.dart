@@ -936,6 +936,7 @@ class _RevisarState extends State<_Revisar> {
           ],
         ),
       ],
+      _PanelDescuentos(estado: _e),
       const SizedBox(height: 12),
       Container(
         padding: const EdgeInsets.all(12),
@@ -943,7 +944,13 @@ class _RevisarState extends State<_Revisar> {
         child: Column(
           children: [
             _Total('Subtotal', carrito == null ? '—' : usd(carrito['subtotal'])),
-            if (_e.puedeDescuento)
+            // En «Descuento general» el descuento va por línea y el de la factura queda en 0, como en la web.
+            if (_e.puedeDescuento && aBool(d['en_general']))
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 4),
+                child: Text('Descuento de la factura: en descuento general va por línea, así que queda en 0.', style: TextStyle(fontSize: 12.5, color: gris)),
+              )
+            else if (_e.puedeDescuento)
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 4),
                 child: Row(
@@ -969,17 +976,232 @@ class _RevisarState extends State<_Revisar> {
                   ],
                 ),
               ),
-            if (_e.puedeDescuento && aNum(d['pedido']) > aNum(d['pct']) + 0.001)
+            if (_e.puedeDescuento && !aBool(d['en_general']) && aNum(d['pedido']) > aNum(d['pct']) + 0.001)
               Align(
                 alignment: Alignment.centerLeft,
                 child: Text('Se aplica ${_pct(aNum(d['pct']))}: es lo más que permite esta negociación.', style: const TextStyle(fontSize: 12, color: Color(0xFF93540A))),
               ),
             const Divider(height: 18),
             _Total(_e.calculando ? 'Total (calculando…)' : 'Total', carrito == null ? '—' : usd(carrito['total']), fuerte: true),
+            if (carrito != null && aNum(aMapa(_e.descuentos['pronto_pago'])['monto']) > 0)
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Row(
+                  children: [
+                    const Expanded(child: Text('Si paga a tiempo (Desc. 2)', style: TextStyle(fontSize: 13, color: _verdePm, fontWeight: FontWeight.w600))),
+                    Text(
+                      usd(aNum(carrito['total']) - aNum(aMapa(_e.descuentos['pronto_pago'])['monto'])),
+                      style: const TextStyle(fontSize: 13, color: _verdePm, fontWeight: FontWeight.w700),
+                    ),
+                  ],
+                ),
+              ),
           ],
         ),
       ),
     ];
+  }
+}
+
+/// El panel de descuentos del POS web (`descuento_panel`), con lo que calculó el servidor (`App\PosApp\Descuentos`):
+/// el modo, «Descuento automático», el Desc.1 general y el Desc.2 de pronto pago del cliente especial.
+class _PanelDescuentos extends StatelessWidget {
+  const _PanelDescuentos({required this.estado});
+
+  final PosEstado estado;
+
+  static const _nombres = {'ninguno': 'Ninguno', 'producto': 'Por producto', 'general': 'General'};
+
+  @override
+  Widget build(BuildContext context) {
+    final d = estado.descuentos;
+    if (!aBool(d['visible'])) return const SizedBox.shrink();
+    final modos = [for (final m in (d['modos'] is List ? d['modos'] as List : const [])) aTexto(m)];
+    final modo = aTexto(d['modo']);
+    final auto = aMapa(d['automatico']);
+    final d1 = aMapa(d['desc1']);
+    final esp = aMapa(d['especial']);
+    final prontoPago = aNum(aMapa(d['pronto_pago'])['monto']);
+    final excepciones = [for (final x in (d['excepciones'] is List ? d['excepciones'] as List : const [])) aTexto(x)];
+    const nota = TextStyle(fontSize: 12.5, color: gris);
+    return Container(
+      margin: const EdgeInsets.only(top: 12),
+      padding: const EdgeInsets.fromLTRB(12, 6, 12, 12),
+      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14), border: Border.all(color: borde)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.sell_outlined, size: 18, color: _ambar),
+              const SizedBox(width: 6),
+              const Expanded(child: Text('Descuentos', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: tinta2))),
+              if (aBool(auto['puede'])) ...[
+                const Text('Automático', style: TextStyle(fontSize: 12.5, color: gris)),
+                Switch(value: estado.automatico, onChanged: estado.cambiarAutomatico),
+              ] else
+                const SizedBox(height: 40),
+            ],
+          ),
+          if (modos.isNotEmpty)
+            SegmentedButton<String>(
+              segments: [for (final m in modos) ButtonSegment(value: m, label: Text(_nombres[m] ?? m))],
+              selected: {modos.contains(modo) ? modo : modos.first},
+              showSelectedIcon: false,
+              onSelectionChanged: (s) => estado.cambiarModoDescuento(s.first),
+            ),
+          if (aBool(d['forzado']))
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text('Contado + BCV: descuento general, hasta ${_pct(aNum(d1['tope']))} (el descuento del vendedor del día).', style: nota),
+            ),
+          if (modo == 'producto')
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(
+                estado.automatico
+                    ? 'Los productos con descuento de su marca o propio ya lo llevan; en cada uno puedes escribir otro, hasta su máximo.'
+                    : 'Escribe el Dto % en cada producto, hasta su máximo.',
+                style: nota,
+              ),
+            ),
+          if (modo == 'general') ...[
+            if (aBool(d1['visible']))
+              _FilaPct(
+                titulo: 'Desc. 1',
+                detalle: 'máx. ${_pct(aNum(d1['tope']))}${aBool(d1['del_dia']) ? ' del día' : ''}',
+                valor: estado.desc1Pct == null ? null : aNum(d1['pct']),
+                alCambiar: estado.cambiarDesc1,
+              ),
+            if (aBool(esp['activo']))
+              _FilaPct(
+                titulo: 'Desc. 2 pronto pago',
+                detalle: 'máx. ${_pct(aNum(esp['tope']))} · cliente especial',
+                valor: aNum(esp['pct']),
+                alCambiar: estado.cambiarDesc2,
+                color: _verdePm,
+              ),
+            if (aNum(d['general_pct']) > 0)
+              Padding(padding: const EdgeInsets.only(top: 4), child: Text('Aplicado por línea: ${_pct(aNum(d['general_pct']))}', style: nota)),
+            if (excepciones.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(
+                  'Sin descuento general (mantienen el de su marca o el del producto): ${excepciones.join(' · ')}',
+                  style: const TextStyle(fontSize: 12, color: _rojo),
+                ),
+              ),
+          ],
+          if (aBool(esp['marcado']) && !aBool(esp['activo']))
+            const Padding(
+              padding: EdgeInsets.only(top: 6),
+              child: Text('Cliente con descuento especial: es a tasa BCV, en divisas no aplica.', style: nota),
+            ),
+          if (prontoPago > 0)
+            Container(
+              margin: const EdgeInsets.only(top: 8),
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(color: const Color(0xFFE8F5EC), borderRadius: BorderRadius.circular(10)),
+              child: Text(
+                'Desc. 2 pronto pago: ${usd(prontoPago)}. No rebaja la factura: se descuenta al cobrar si paga a tiempo'
+                '${estado.esVenta ? ' (en caja puede pagar el total menos este monto)' : ''}.',
+                style: const TextStyle(fontSize: 12.5, color: _verdePm, fontWeight: FontWeight.w600),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Un % del panel: su título, su máximo y el campo.
+class _FilaPct extends StatelessWidget {
+  const _FilaPct({required this.titulo, required this.detalle, required this.valor, required this.alCambiar, this.color = tinta});
+
+  final String titulo;
+  final String detalle;
+  final double? valor;
+  final ValueChanged<double?> alCambiar;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(titulo, style: TextStyle(fontSize: 14, color: color, fontWeight: FontWeight.w600)),
+                Text(detalle, style: const TextStyle(fontSize: 12, color: gris)),
+              ],
+            ),
+          ),
+          _CampoPct(valor: valor, alCambiar: alCambiar, ancho: 84),
+        ],
+      ),
+    );
+  }
+}
+
+/// Un campo de %: lo que se escribe va al servidor; al salir del campo enseña lo que de verdad se aplicó (el servidor
+/// lo recorta a su máximo, como la casilla de la web). Vacío = null.
+class _CampoPct extends StatefulWidget {
+  const _CampoPct({required this.valor, required this.alCambiar, this.ancho = 70});
+
+  final double? valor;
+  final ValueChanged<double?> alCambiar;
+  final double ancho;
+
+  @override
+  State<_CampoPct> createState() => _CampoPctState();
+}
+
+class _CampoPctState extends State<_CampoPct> {
+  late final _ctl = TextEditingController(text: _texto(widget.valor));
+  final _foco = FocusNode();
+
+  static String _texto(double? v) => v == null ? '' : _cantidad(v);
+
+  @override
+  void initState() {
+    super.initState();
+    _foco.addListener(() {
+      if (!_foco.hasFocus && mounted) setState(() => _ctl.text = _texto(widget.valor));
+    });
+  }
+
+  @override
+  void didUpdateWidget(covariant _CampoPct antes) {
+    super.didUpdateWidget(antes);
+    if (!_foco.hasFocus && antes.valor != widget.valor) _ctl.text = _texto(widget.valor);
+  }
+
+  @override
+  void dispose() {
+    _ctl.dispose();
+    _foco.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: widget.ancho,
+      child: TextField(
+        controller: _ctl,
+        focusNode: _foco,
+        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+        textAlign: TextAlign.end,
+        decoration: _decoracion('0').copyWith(suffixText: '%'),
+        onChanged: (t) {
+          final s = t.trim().replaceAll(',', '.');
+          widget.alCambiar(s.isEmpty ? null : double.tryParse(s));
+        },
+      ),
+    );
   }
 }
 
@@ -1061,6 +1283,83 @@ class _LineaPedido extends StatelessWidget {
                     ),
                 ],
               ),
+            ),
+          if (c != null && error.isEmpty) _DescuentoLinea(estado: estado, linea: l, calc: c),
+        ],
+      ),
+    );
+  }
+}
+
+/// El descuento de la línea (`product_row`): la casilla «Dto %» en modo por producto, su «Dto 2 %» con cliente especial,
+/// el descuento de marca o propio que ya lleva y, en general, la excepción.
+class _DescuentoLinea extends StatelessWidget {
+  const _DescuentoLinea({required this.estado, required this.linea, required this.calc});
+
+  final PosEstado estado;
+  final LineaPos linea;
+  final Map<String, dynamic> calc;
+
+  @override
+  Widget build(BuildContext context) {
+    final d = estado.descuentos;
+    final modo = aTexto(d['modo']);
+    final dto = aMapa(calc['dto']);
+    final dto2 = aMapa(calc['dto2']);
+    final casilla = aBool(dto['casilla']);
+    final casilla2 = aBool(dto2['casilla']);
+    final propio = aNum(dto['propio']);
+    final deProducto = aTexto(dto['origen']) == 'producto';
+    final lleva = aNum(aMapa(calc['descuento'])['monto']);
+    final etiqueta = modo == 'producto' && aBool(aMapa(d['automatico'])['activo']) && propio > 0;
+    final excepcion = modo == 'general' && aBool(dto['excepcion']);
+    if (!casilla && !casilla2 && !etiqueta && !excepcion) return const SizedBox.shrink();
+    const detalle = TextStyle(fontSize: 12, color: gris);
+    return Padding(
+      padding: const EdgeInsets.only(top: 8, right: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (etiqueta)
+            Text(
+              'Desc. ${deProducto ? 'del producto' : 'marca ${aTexto(calc['marca'])}'}: ${_pct(propio)}',
+              style: const TextStyle(fontSize: 12, color: Color(0xFF92400E), fontWeight: FontWeight.w600),
+            ),
+          if (excepcion)
+            Text(
+              'No aplica el ${_pct(aNum(d['general_pct']))} general: ${deProducto ? 'el producto' : aTexto(calc['marca'])} tiene ${_pct(lleva)}',
+              style: const TextStyle(fontSize: 12, color: _rojo, fontWeight: FontWeight.w600),
+            ),
+          if (casilla || casilla2)
+            Wrap(
+              spacing: 16,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                if (casilla)
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Text('Dto ', style: TextStyle(fontSize: 13, color: tinta2, fontWeight: FontWeight.w600)),
+                      _CampoPct(valor: aBool(dto['manual']) || aNum(dto['pct']) > 0 ? aNum(dto['pct']) : null, alCambiar: (v) => estado.cambiarDto(linea, v)),
+                      Text('  máx. ${_pct(aNum(dto['tope']))}', style: detalle),
+                    ],
+                  ),
+                if (casilla2)
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Text('Dto 2 ', style: TextStyle(fontSize: 13, color: _verdePm, fontWeight: FontWeight.w600)),
+                      _CampoPct(valor: linea.dto2Pct == null && aNum(dto2['pct']) <= 0 ? null : aNum(dto2['pct']), alCambiar: (v) => estado.cambiarDto2(linea, v)),
+                      Text('  máx. ${_pct(aNum(dto2['tope']))}', style: detalle),
+                    ],
+                  ),
+              ],
+            ),
+          if (casilla && (linea.dtoPct ?? 0) > aNum(dto['pct']) + 0.001)
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: Text('Se aplica ${_pct(aNum(dto['pct']))}: es lo más que permite este producto.', style: const TextStyle(fontSize: 12, color: Color(0xFF93540A))),
             ),
         ],
       ),

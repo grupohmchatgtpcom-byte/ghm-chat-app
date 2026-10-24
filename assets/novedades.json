@@ -1,5 +1,22 @@
 [
   {
+    "version": "0.7.2",
+    "build": 11,
+    "fecha": "2026-10-24",
+    "novedades": [
+      {
+        "emoji": "🏷️",
+        "titulo": "Descuentos como en el POS",
+        "texto": "Por producto o general, el automático de la marca y el «Dto %» de cada producto, con los mismos máximos de la web."
+      },
+      {
+        "emoji": "🤝",
+        "titulo": "Cliente especial",
+        "texto": "Su Desc. 2 de pronto pago: no rebaja la factura y en la caja cobras el total menos ese monto."
+      }
+    ]
+  },
+  {
     "version": "0.7.1",
     "build": 10,
     "fecha": "2026-10-24",
