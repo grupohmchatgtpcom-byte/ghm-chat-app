@@ -421,7 +421,8 @@ class ChatsEstado extends ChangeNotifier with WidgetsBindingObserver {
       ..add(c);
     abierta = c;
     _programar();
-    // Su aviso de la bandeja ya no hace falta.
+    // Su aviso de la bandeja ya no hace falta, ni avisar de él mientras se mira.
+    AvisosPush.instancia.convAbierta = c.id;
     AvisosPush.instancia.quitarAvisoDe(c.id);
   }
 
@@ -430,6 +431,7 @@ class ChatsEstado extends ChangeNotifier with WidgetsBindingObserver {
     if (identical(abierta, c)) {
       abierta = _abiertos.isEmpty ? null : _abiertos.last;
       abierta?.refrescarRecientes();
+      AvisosPush.instancia.convAbierta = abierta?.id ?? 0;
     }
     // Lo leído en el chat se ve ya en la lista.
     sondear();

@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- El azul de la PWA del chat (`theme_color`). -->
+    <!-- El azul de la PWA del chat (`theme_color`): la app por dentro sigue siendo azul. -->
     <color name="azul_ghm">#00286A</color>
-    <color name="ic_launcher_background">#00286A</color>
+    <!-- El icono y el arranque de la app nativa van en negro (24 oct 2026): así no se confunde con la web, que es azul. -->
+    <color name="negro_app">#111113</color>
+    <color name="ic_launcher_background">#111113</color>
 </resources>

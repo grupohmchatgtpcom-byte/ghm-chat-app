@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- La pantalla de arranque nativa, antes de que pinte Flutter: el azul de la marca con el logo, como la de la PWA. -->
+<!-- La pantalla de arranque nativa, antes de que pinte Flutter: negra, con el logo en gris y blanco (24 oct 2026). -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:drawable="@color/azul_ghm" />
+    <item android:drawable="@color/negro_app" />
     <item>
         <bitmap android:gravity="center" android:src="@drawable/splash_logo" />
     </item>

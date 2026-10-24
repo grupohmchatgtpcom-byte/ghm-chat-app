@@ -1,0 +1,377 @@
+import 'dart:convert';
+import 'dart:ui' show Color, DartPluginRegistrant;
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:http/http.dart' as http;
+
+import '../modelos/util.dart';
+import 'api.dart';
+import 'sesion.dart';
+
+/// Un mensaje dentro del aviso de un chat: quién y qué.
+@immutable
+class LineaDeAviso {
+  const LineaDeAviso(this.autor, this.texto, this.hora);
+
+  final String autor;
+  final String texto;
+  final DateTime hora;
+}
+
+/// Lo que manda el servidor a la app que arma su caja (`App\Chat\PushApp::mensaje`, desde la 0.7.8): solo textos.
+@immutable
+class AvisoDeMensaje {
+  const AvisoDeMensaje({
+    required this.tipo,
+    required this.conv,
+    required this.mensaje,
+    required this.noLeidos,
+    required this.titulo,
+    required this.cuerpo,
+    required this.autor,
+    required this.texto,
+    required this.grupo,
+  });
+
+  factory AvisoDeMensaje.desde(Map<String, dynamic> d) => AvisoDeMensaje(
+        tipo: aTexto(d['tipo']).isEmpty ? 'mensaje' : aTexto(d['tipo']),
+        conv: aInt(d['conv']),
+        mensaje: aInt(d['mensaje']),
+        noLeidos: aInt(d['no_leidos']),
+        titulo: aTexto(d['titulo']),
+        cuerpo: aTexto(d['cuerpo']),
+        autor: aTexto(d['autor']),
+        texto: aTexto(d['texto']),
+        grupo: aTexto(d['grupo']) == '1',
+      );
+
+  /// `mensaje` o `sync` (ya se leyó en otro sitio: el aviso de ese chat sobra).
+  final String tipo;
+  final int conv;
+  final int mensaje;
+  final int noLeidos;
+
+  /// El nombre del grupo, o la persona en un privado.
+  final String titulo;
+
+  /// El texto armado de siempre («Ana: hola» en un grupo), por si faltan los sueltos.
+  final String cuerpo;
+  final String autor;
+  final String texto;
+  final bool grupo;
+
+  /// Quién lo dijo: en un privado, la persona del título.
+  String get quien => autor.isNotEmpty ? autor : (grupo ? '' : titulo);
+
+  /// Qué dijo.
+  String get que => texto.isNotEmpty ? texto : cuerpo;
+
+  /// La línea del aviso plegado y del paquete: en un grupo con quién delante, como WhatsApp.
+  String get linea => grupo && quien.isNotEmpty ? '$quien: $que' : que;
+}
+
+/// Los mensajes del aviso de un chat con el nuevo al final: como mucho [maximo] (los más viejos se caen, como en
+/// WhatsApp; el número del paquete los sigue contando).
+List<LineaDeAviso> conElNuevo(List<LineaDeAviso> antes, LineaDeAviso nuevo, {int maximo = 7}) {
+  final todas = [...antes, nuevo];
+  return todas.length <= maximo ? todas : todas.sublist(todas.length - maximo);
+}
+
+/// La línea de abajo del paquete: «5 mensajes de 3 chats».
+String resumenDelPaquete(int mensajes, int chats) {
+  final m = mensajes == 1 ? '1 mensaje' : '$mensajes mensajes';
+  if (chats <= 1) return m;
+  return '$m de $chats chats';
+}
+
+/// Lo que va en el `payload` de cada aviso (el plugin solo guarda un texto): el chat, el último mensaje enseñado y
+/// cuántos lleva, para no repetir uno que FCM entregue dos veces y para contar en el paquete.
+String cargaDelAviso(int conv, int mensaje, int cuantos) => jsonEncode({'conv': conv, 'mensaje': mensaje, 'n': cuantos});
+
+Map<String, dynamic> leerCarga(String? carga) {
+  if (carga == null || carga.isEmpty) return const {};
+  try {
+    final d = jsonDecode(carga);
+    return d is Map<String, dynamic> ? d : const {};
+  } catch (_) {
+    return const {};
+  }
+}
+
+/// «Responder» o «Marcar como leído» tocado en un aviso con la app cerrada: lo atiende un motor aparte, sin pantalla
+/// (`flutter_local_notifications`). Tiene que ser de primer nivel y con la marca, o Android no lo encuentra.
+@pragma('vm:entry-point')
+Future<void> respuestaEnSegundoPlano(NotificationResponse r) async {
+  DartPluginRegistrant.ensureInitialized();
+  await BandejaAvisos.atender(r);
+}
+
+/// La caja de avisos como la de WhatsApp (24 oct 2026). Desde la 0.7.8 el servidor manda solo DATOS y la app arma:
+///
+///  - Un aviso por chat con sus mensajes juntos y quién dijo cada uno (el estilo «mensajes» de Android); el siguiente
+///    del mismo chat se suma al que ya estaba.
+///  - Todos los chats en un paquete («GHM Chat · 5 mensajes de 3 chats»), que se abre para ver cada uno.
+///  - «Responder» desde el propio aviso y «Marcar como leído», sin abrir la app.
+///
+/// Corre en la app y en el motor de los avisos con la app cerrada: no guarda nada en memoria que haga falta después;
+/// lo que ya estaba en la caja se lee de la propia caja de Android.
+class BandejaAvisos {
+  BandejaAvisos._();
+
+  static final _plugin = FlutterLocalNotificationsPlugin();
+
+  /// El canal que crea `MainActivity` (con sonido y que se ve encima).
+  static const _canal = 'mensajes';
+  static const _nombreCanal = 'Mensajes del chat';
+  static const _grupo = 'com.grupohmvenezuela.chat_ghm.MENSAJES';
+
+  /// El id del paquete. Los de cada chat son el id de su conversación: el plugin arma con él el «abrir» de cada aviso,
+  /// y con uno igual para todos, tocar un chat abriría el del último que llegó.
+  static const idPaquete = 1 << 26;
+  static const _azul = Color(0xFF00286A);
+
+  /// El dueño del teléfono, en el estilo «mensajes» de Android.
+  static const _yo = Person(name: 'Tú', key: 'yo');
+
+  static bool _listo = false;
+
+  /// Lo que hace la app al tocar el aviso de un chat (abrirlo). Fuera de la app, nada: Android ya la abre.
+  static void Function(int conv)? _alTocar;
+
+  static AndroidFlutterLocalNotificationsPlugin? get _android =>
+      _plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
+
+  /// Prepara el plugin. En la app, con lo que hace al tocar un aviso.
+  static Future<void> preparar({void Function(int conv)? alTocar}) async {
+    if (alTocar != null) _alTocar = alTocar;
+    if (_listo) return;
+    await _plugin.initialize(
+      settings: const InitializationSettings(android: AndroidInitializationSettings('ic_notificacion')),
+      onDidReceiveNotificationResponse: atender,
+      onDidReceiveBackgroundNotificationResponse: respuestaEnSegundoPlano,
+    );
+    _listo = true;
+  }
+
+  /// El chat cuyo aviso abrió la app (con la app cerrada del todo). 0 si no la abrió un aviso.
+  static Future<int> lanzadaPor() async {
+    try {
+      final d = await _plugin.getNotificationAppLaunchDetails();
+      if (d == null || !d.didNotificationLaunchApp) return 0;
+      final r = d.notificationResponse;
+      if (r == null || (r.actionId ?? '').isNotEmpty) return 0;
+      return aInt(leerCarga(r.payload)['conv']);
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  /// Un aviso del servidor. [convAbierta]: el chat que se está mirando, que no se avisa.
+  static Future<void> recibir(Map<String, dynamic> datos, {int convAbierta = 0}) async {
+    final a = AvisoDeMensaje.desde(datos);
+    if (a.conv <= 0) return;
+    try {
+      await preparar();
+      if (a.tipo == 'sync') {
+        await quitar(a.conv);
+        return;
+      }
+      if (a.tipo != 'mensaje' || a.conv == convAbierta) return;
+
+      // Lo que ya estaba en la caja de este chat, si la persona no lo quitó: se le suma el nuevo.
+      var antes = <LineaDeAviso>[];
+      var ultimo = 0;
+      var cuantos = 0;
+      for (final n in await _plugin.getActiveNotifications()) {
+        if (n.id != a.conv) continue;
+        final carga = leerCarga(n.payload);
+        ultimo = aInt(carga['mensaje']);
+        cuantos = aInt(carga['n']);
+        try {
+          final estilo = await _android?.getActiveNotificationMessagingStyle(id: a.conv);
+          antes = [for (final m in estilo?.messages ?? const <Message>[]) LineaDeAviso(m.person?.name ?? '', m.text, m.timestamp)];
+        } catch (_) {
+          // Sin el estilo de antes (otro Android): el aviso empieza con este mensaje.
+        }
+      }
+      // FCM puede entregar el mismo dos veces.
+      if (a.mensaje > 0 && a.mensaje <= ultimo) return;
+
+      final lineas = conElNuevo(antes, LineaDeAviso(a.quien, a.que, DateTime.now()));
+      await _plugin.show(
+        id: a.conv,
+        title: a.titulo,
+        body: a.linea,
+        payload: cargaDelAviso(a.conv, a.mensaje, (cuantos > 0 ? cuantos : antes.length) + 1),
+        notificationDetails: NotificationDetails(
+          android: AndroidNotificationDetails(
+            _canal,
+            _nombreCanal,
+            importance: Importance.high,
+            priority: Priority.high,
+            icon: 'ic_notificacion',
+            color: _azul,
+            category: AndroidNotificationCategory.message,
+            groupKey: _grupo,
+            number: a.noLeidos > 0 ? a.noLeidos : null,
+            styleInformation: MessagingStyleInformation(
+              _yo,
+              conversationTitle: a.grupo ? a.titulo : null,
+              groupConversation: a.grupo,
+              messages: [
+                for (final l in lineas) Message(l.texto, l.hora, Person(name: l.autor.isEmpty ? a.titulo : l.autor, key: 'p-${l.autor}')),
+              ],
+            ),
+            actions: const [
+              AndroidNotificationAction(
+                'responder',
+                'Responder',
+                inputs: [AndroidNotificationActionInput(label: 'Escribe un mensaje')],
+                semanticAction: SemanticAction.reply,
+              ),
+              AndroidNotificationAction('leido', 'Marcar como leído', semanticAction: SemanticAction.markAsRead),
+            ],
+          ),
+        ),
+      );
+      await _rehacerPaquete();
+    } catch (e) {
+      debugPrint('Avisos: no se pudo armar el aviso: $e');
+    }
+  }
+
+  /// El paquete con todos los chats: una línea por chat y cuántos mensajes son. Sin chats, se quita.
+  static Future<void> _rehacerPaquete() async {
+    final chats = [
+      for (final n in await _plugin.getActiveNotifications())
+        if ((n.id ?? 0) > 0 && n.id != idPaquete && aInt(leerCarga(n.payload)['conv']) > 0) n,
+    ];
+    if (chats.isEmpty) {
+      await _plugin.cancel(id: idPaquete);
+      return;
+    }
+    var mensajes = 0;
+    for (final n in chats) {
+      final c = aInt(leerCarga(n.payload)['n']);
+      mensajes += c > 0 ? c : 1;
+    }
+    final resumen = resumenDelPaquete(mensajes, chats.length);
+    await _plugin.show(
+      id: idPaquete,
+      title: 'GHM Chat',
+      body: resumen,
+      notificationDetails: NotificationDetails(
+        android: AndroidNotificationDetails(
+          _canal,
+          _nombreCanal,
+          importance: Importance.high,
+          priority: Priority.high,
+          icon: 'ic_notificacion',
+          color: _azul,
+          category: AndroidNotificationCategory.message,
+          groupKey: _grupo,
+          setAsGroupSummary: true,
+          // Suena el aviso del chat, no el paquete: si no, dos sonidos por mensaje.
+          groupAlertBehavior: GroupAlertBehavior.children,
+          onlyAlertOnce: true,
+          styleInformation: InboxStyleInformation(
+            [for (final n in chats) '${n.title ?? ''}: ${n.body ?? ''}'],
+            contentTitle: 'GHM Chat',
+            summaryText: resumen,
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Quita el aviso de un chat (se abrió, o se leyó en otro sitio) y rehace el paquete.
+  static Future<void> quitar(int conv) async {
+    try {
+      await preparar();
+      await _plugin.cancel(id: conv);
+      await _rehacerPaquete();
+    } catch (_) {
+      // Sin el plugin (pruebas) no pasa nada.
+    }
+  }
+
+  /// Al cerrar sesión: fuera todos.
+  static Future<void> quitarTodos() async {
+    try {
+      await preparar();
+      await _plugin.cancelAll();
+    } catch (_) {}
+  }
+
+  /// Un aviso tocado o uno de sus botones, en la app o con ella cerrada.
+  static Future<void> atender(NotificationResponse r) async {
+    final carga = leerCarga(r.payload);
+    final conv = aInt(carga['conv']);
+    if (conv <= 0) return;
+    switch (r.actionId) {
+      case 'responder':
+        final texto = (r.input ?? '').trim();
+        if (texto.isNotEmpty) await _responder(conv, aInt(carga['mensaje']), texto);
+      case 'leido':
+        await _marcarLeido(conv, aInt(carga['mensaje']));
+      default:
+        _alTocar?.call(conv);
+    }
+  }
+
+  /// La API con el token del teléfono, para los botones con la app cerrada (sin Cronet: es otro motor).
+  static Future<Api?> _api() async {
+    final token = await AlmacenSeguro().leer();
+    if (token == null || token.isEmpty) return null;
+    return Api(cliente: http.Client())..token = token;
+  }
+
+  static Future<void> _responder(int conv, int mensaje, String texto) async {
+    final api = await _api();
+    if (api == null) return;
+    try {
+      await api.post('/ajax/enviar', {'conversacion_id': '$conv', 'tipo': 'texto', 'contenido': texto, 'cliente_uuid': nuevoUuid()});
+      // Quien responde ya lo leyó.
+      if (mensaje > 0) await api.post('/ajax/leidos', {'conversacion_id': '$conv', 'mensaje_id': '$mensaje'});
+      await quitar(conv);
+    } on ApiError catch (e) {
+      await _noSeEnvio(conv, texto, e.sinRed ? 'Sin conexión.' : e.mensaje);
+    }
+  }
+
+  static Future<void> _marcarLeido(int conv, int mensaje) async {
+    await quitar(conv);
+    if (mensaje <= 0) return;
+    final api = await _api();
+    if (api == null) return;
+    try {
+      await api.post('/ajax/leidos', {'conversacion_id': '$conv', 'mensaje_id': '$mensaje'});
+    } on ApiError {
+      // Sin red: al abrir la app el chat sale sin leer, que es lo que es.
+    }
+  }
+
+  /// La respuesta no salió: se dice en el aviso del chat, con lo que escribió, para no perderlo.
+  static Future<void> _noSeEnvio(int conv, String texto, String motivo) async {
+    await _plugin.show(
+      id: conv,
+      title: 'No se envió tu respuesta',
+      body: '«$texto» · $motivo Toca para abrir el chat.',
+      payload: cargaDelAviso(conv, 0, 1),
+      notificationDetails: NotificationDetails(
+        android: AndroidNotificationDetails(
+          _canal,
+          _nombreCanal,
+          importance: Importance.high,
+          priority: Priority.high,
+          icon: 'ic_notificacion',
+          color: _azul,
+          groupKey: _grupo,
+          styleInformation: BigTextStyleInformation('«$texto»\n$motivo Toca para abrir el chat.'),
+        ),
+      ),
+    );
+    await _rehacerPaquete();
+  }
+}

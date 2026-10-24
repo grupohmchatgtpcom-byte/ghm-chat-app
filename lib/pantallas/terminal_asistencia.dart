@@ -57,6 +57,9 @@ class _TerminalAsistenciaPantallaState extends State<TerminalAsistenciaPantalla>
   /// Lo que hace la pantalla con una foto ya tomada («Verificando qué marca le toca…»); manda sobre el aviso del motor.
   String? _etapa;
 
+  /// La hoja de Entrada / Salida está abierta: se espera a la persona, no se está cargando nada (sin el círculo).
+  bool _eligiendo = false;
+
   /// El aviso de la última acción: texto y color.
   (String, Color)? _aviso;
 
@@ -145,8 +148,14 @@ class _TerminalAsistenciaPantallaState extends State<TerminalAsistenciaPantalla>
       setState(() {
         _etapa = '${r.persona!.nombreCompleto}: elige la marca';
         _aviso = null;
+        _eligiendo = true;
       });
-      final tipo = await _confirmar(r, dia, foto);
+      final String? tipo;
+      try {
+        tipo = await _confirmar(r, dia, foto);
+      } finally {
+        if (mounted) setState(() => _eligiendo = false);
+      }
       if (tipo == null || !mounted) {
         await _seguir(Duration.zero);
         return;
@@ -379,7 +388,9 @@ class _TerminalAsistenciaPantallaState extends State<TerminalAsistenciaPantalla>
                             decoration: BoxDecoration(color: colorFase.withValues(alpha: 0.92), borderRadius: BorderRadius.circular(14)),
                             child: Row(
                               children: [
-                                if (_etapa != null || m.fase == 'analizando')
+                                if (_eligiendo)
+                                  const Icon(Icons.touch_app_rounded, color: Colors.white, size: 20)
+                                else if (_etapa != null || m.fase == 'analizando')
                                   const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2.4, color: Colors.white))
                                 else
                                   Icon(iconoFase, color: Colors.white, size: 20),

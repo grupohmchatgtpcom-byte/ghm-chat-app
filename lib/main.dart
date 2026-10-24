@@ -1,8 +1,11 @@
+import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:provider/provider.dart';
 
 import 'api/almacen_local.dart';
+import 'api/avisos_push.dart';
 import 'estado/app_estado.dart';
 import 'estado/chats_estado.dart';
 import 'pantallas/inicio.dart';
@@ -11,6 +14,8 @@ import 'ui/tema.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  // Los avisos con la app cerrada los atiende un motor aparte, que tiene que estar dicho antes de arrancar.
+  if (AvisosPush.configurado) FirebaseMessaging.onBackgroundMessage(avisoEnSegundoPlano);
   runApp(ChatGhmApp(estado: AppEstado(local: AlmacenEnArchivos())..iniciar()));
 }
 
@@ -101,8 +106,9 @@ class Raiz extends StatelessWidget {
   }
 }
 
-/// La pantalla de inicio, la misma de la PWA (`chat-splash`): el azul de la marca en degradado, el logo con dos
-/// anillos que se abren, «GHM Chat», «GRUPO HM VENEZUELA» y tres puntos que laten abajo.
+/// La pantalla de entrada (24 oct 2026): negra y quieta, para que la app nativa no se confunda con la web, que es azul.
+/// El logo en gris y blanco entra una sola vez —un fundido y una escala mínima, con una curva de salida—, debajo el
+/// nombre y, abajo, una línea fina que va y viene mientras carga. Con «menos movimiento» en el teléfono, sin animar.
 class _Cargando extends StatefulWidget {
   const _Cargando();
 
@@ -111,107 +117,111 @@ class _Cargando extends StatefulWidget {
 }
 
 class _CargandoState extends State<_Cargando> with TickerProviderStateMixin {
-  late final AnimationController _anillos = AnimationController(vsync: this, duration: const Duration(milliseconds: 1900))..repeat();
-  late final AnimationController _puntos = AnimationController(vsync: this, duration: const Duration(milliseconds: 1200))..repeat();
+  static const _fondo = Color(0xFF111113);
+  static const _salida = Cubic(0.23, 1, 0.32, 1);
+
+  late final AnimationController _entrada = AnimationController(vsync: this, duration: const Duration(milliseconds: 650));
+  late final AnimationController _linea = AnimationController(vsync: this, duration: const Duration(milliseconds: 1400));
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final quieto = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    if (quieto) {
+      _entrada.value = 1;
+      _linea.stop();
+    } else {
+      if (_entrada.value == 0 && !_entrada.isAnimating) _entrada.forward();
+      if (!_linea.isAnimating) _linea.repeat();
+    }
+  }
 
   @override
   void dispose() {
-    _anillos.dispose();
-    _puntos.dispose();
+    _entrada.dispose();
+    _linea.dispose();
     super.dispose();
   }
-
-  Widget _anillo(double desfase) => AnimatedBuilder(
-        animation: _anillos,
-        builder: (context, _) {
-          final t = (_anillos.value + desfase) % 1;
-          return Opacity(
-            opacity: (0.6 * (1 - t)).clamp(0.0, 1.0),
-            child: Transform.scale(
-              scale: 1 + 0.6 * t,
-              child: Container(
-                width: 136,
-                height: 136,
-                decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 3)),
-              ),
-            ),
-          );
-        },
-      );
 
   @override
   Widget build(BuildContext context) {
     final abajo = MediaQuery.of(context).padding.bottom;
-    return Scaffold(
-      body: Container(
-        decoration: const BoxDecoration(
-          gradient: RadialGradient(
-            center: Alignment(-0.4, -0.6),
-            radius: 1.3,
-            colors: [Color(0xFF0B3D91), azulGhm, Color(0xFF001A46)],
-            stops: [0, 0.55, 1],
+    final logo = CurvedAnimation(parent: _entrada, curve: _salida);
+    final texto = CurvedAnimation(parent: _entrada, curve: const Interval(0.25, 1, curve: _salida));
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.light.copyWith(statusBarColor: Colors.transparent, systemNavigationBarColor: _fondo),
+      child: Scaffold(
+        backgroundColor: _fondo,
+        body: DecoratedBox(
+          decoration: const BoxDecoration(
+            gradient: RadialGradient(center: Alignment(0, -0.3), radius: 0.85, colors: [Color(0xFF1B1B1F), _fondo]),
           ),
-        ),
-        child: Stack(
-          children: [
-            Center(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  SizedBox(
-                    width: 136,
-                    height: 136,
-                    child: Stack(
-                      alignment: Alignment.center,
-                      clipBehavior: Clip.none,
-                      children: [
-                        _anillo(0),
-                        _anillo(0.5),
-                        DecoratedBox(
-                          decoration: const BoxDecoration(
-                            shape: BoxShape.circle,
-                            boxShadow: [BoxShadow(color: Color(0x73000000), blurRadius: 30, offset: Offset(0, 16))],
-                          ),
-                          child: Image.asset('assets/logo.png', width: 136, height: 136),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 28),
-                  const Text('GHM Chat', style: TextStyle(color: Colors.white, fontSize: 27, fontWeight: FontWeight.w800, letterSpacing: 0.4)),
-                  const SizedBox(height: 6),
-                  const Text('GRUPO HM VENEZUELA', style: TextStyle(color: Color(0xFFB7C8EA), fontSize: 12, letterSpacing: 2.6)),
-                ],
-              ),
-            ),
-            Positioned(
-              left: 0,
-              right: 0,
-              bottom: 54 + abajo,
-              child: AnimatedBuilder(
-                animation: _puntos,
-                builder: (context, _) => Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
+          child: Stack(
+            children: [
+              Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    for (var i = 0; i < 3; i++)
-                      Container(
-                        margin: const EdgeInsets.symmetric(horizontal: 4),
-                        width: 8,
-                        height: 8,
-                        decoration: BoxDecoration(
-                          color: Colors.white.withValues(alpha: 0.3 + 0.7 * (1 - (((_puntos.value - i * 0.17) % 1) - 0.5).abs() * 2).clamp(0.0, 1.0)),
-                          shape: BoxShape.circle,
-                        ),
+                    AnimatedBuilder(
+                      animation: logo,
+                      builder: (_, hijo) => Opacity(
+                        opacity: logo.value,
+                        child: Transform.translate(offset: Offset(0, 8 * (1 - logo.value)), child: Transform.scale(scale: 0.96 + 0.04 * logo.value, child: hijo)),
                       ),
+                      child: Image.asset('assets/logo_negro.png', width: 104, height: 104),
+                    ),
+                    const SizedBox(height: 26),
+                    FadeTransition(
+                      opacity: texto,
+                      child: const Column(
+                        children: [
+                          Text('GHM Chat', style: TextStyle(color: Color(0xFFF4F4F5), fontSize: 24, fontWeight: FontWeight.w700, letterSpacing: 0.2)),
+                          SizedBox(height: 6),
+                          Text('GRUPO HM VENEZUELA', style: TextStyle(color: Color(0xFF6E6E76), fontSize: 11, letterSpacing: 3.2)),
+                        ],
+                      ),
+                    ),
                   ],
                 ),
               ),
-            ),
-          ],
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 56 + abajo,
+                child: Center(
+                  child: SizedBox(
+                    width: 72,
+                    height: 2,
+                    child: AnimatedBuilder(animation: _linea, builder: (_, __) => CustomPaint(painter: _LineaDeCarga(_linea.value))),
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
   }
+}
+
+/// Una línea fina con un tramo claro que la recorre: el «cargando» sin ruido.
+class _LineaDeCarga extends CustomPainter {
+  _LineaDeCarga(this.t);
+
+  final double t;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final r = Radius.circular(size.height);
+    canvas.drawRRect(RRect.fromRectAndRadius(Offset.zero & size, r), Paint()..color = const Color(0xFF26262B));
+    final ancho = size.width * 0.38;
+    final x = (size.width + ancho) * Curves.easeInOut.transform(t) - ancho;
+    final tramo = Rect.fromLTWH(x, 0, ancho, size.height).intersect(Offset.zero & size);
+    if (tramo.width > 0) canvas.drawRRect(RRect.fromRectAndRadius(tramo, r), Paint()..color = const Color(0xFFB4B4BC));
+  }
+
+  @override
+  bool shouldRepaint(_LineaDeCarga viejo) => viejo.t != t;
 }
 
 class _SinRed extends StatelessWidget {

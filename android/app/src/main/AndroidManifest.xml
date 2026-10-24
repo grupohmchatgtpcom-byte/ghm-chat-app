@@ -59,6 +59,10 @@
         <meta-data
             android:name="com.google.firebase.messaging.default_notification_color"
             android:resource="@color/azul_ghm" />
+        <!-- «Responder» y «Marcar como leído» de los avisos con la app cerrada (BandejaAvisos, 24 oct 2026). -->
+        <receiver
+            android:exported="false"
+            android:name="com.dexterous.flutterlocalnotifications.ActionBroadcastReceiver" />
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data

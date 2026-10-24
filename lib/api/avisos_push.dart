@@ -1,16 +1,28 @@
 import 'dart:async';
+import 'dart:ui' show DartPluginRegistrant;
 
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import '../config.dart';
 import '../modelos/util.dart';
 import 'api.dart';
+import 'bandeja_avisos.dart';
+
+/// Un aviso con la app en el fondo o cerrada: lo atiende un motor aparte, sin pantalla, y arma la caja
+/// ([BandejaAvisos]). De primer nivel y con la marca, o Android no lo encuentra (lo registra `main`).
+@pragma('vm:entry-point')
+Future<void> avisoEnSegundoPlano(RemoteMessage m) async {
+  DartPluginRegistrant.ensureInitialized();
+  await BandejaAvisos.recibir(m.data);
+}
 
 /// Los avisos con la app cerrada (Firebase Cloud Messaging, fase 4 de `docs/PLAN.md`, 22 oct 2026). Los manda el
-/// servidor (`App\Chat\PushApp`) como la PWA: uno por chat, que el siguiente mensaje del mismo chat reemplaza, y al
-/// tocarlo se abre ese chat.
+/// servidor (`App\Chat\PushApp`) y, desde la 0.7.8, solo con DATOS: la caja la arma la app como WhatsApp
+/// ([BandejaAvisos]), con los mensajes de cada chat juntos y todos los chats en un paquete. Al tocarlo se abre ese chat.
+/// La versión va al registrar el token: así sabe el servidor qué forma de aviso mandarle a este teléfono.
 ///
 /// Solo se enciende si el APK se compiló con los datos del proyecto de Firebase (`--dart-define`, los ponen los
 /// secretos de GitHub: `docs/PLAN.md`, fase 4). Sin ellos la app funciona igual, sin avisos con la app cerrada: Grupo
@@ -34,10 +46,14 @@ class AvisosPush {
   /// El chat que hay que abrir porque se tocó su aviso (lo escucha la pantalla de inicio).
   final ValueNotifier<int?> conversacionPedida = ValueNotifier<int?>(null);
 
+  /// El chat que se está mirando (lo pone `ChatsEstado`): con la app abierta, de ese no se avisa.
+  int convAbierta = 0;
+
   bool _iniciado = false;
   Api? _api;
   StreamSubscription<String>? _refresco;
   StreamSubscription<RemoteMessage>? _abiertos;
+  StreamSubscription<RemoteMessage>? _enPrimerPlano;
 
   /// Al entrar (ya con el token del teléfono): pide permiso para avisar, registra el token de Firebase y escucha los
   /// avisos tocados. No lanza: sin Firebase, sin permiso o sin red, la app sigue sin avisos.
@@ -52,6 +68,11 @@ class AvisosPush {
         _iniciado = true;
         _abiertos = FirebaseMessaging.onMessageOpenedApp.listen(_alTocar);
         _refresco = FirebaseMessaging.instance.onTokenRefresh.listen(_registrar);
+        // Con la app delante el servidor casi nunca avisa (el sondeo la marca vista), pero si llega uno, de otro chat.
+        _enPrimerPlano = FirebaseMessaging.onMessage.listen((m) => unawaited(BandejaAvisos.recibir(m.data, convAbierta: convAbierta)));
+        await BandejaAvisos.preparar(alTocar: (conv) => conversacionPedida.value = conv);
+        final lanzada = await BandejaAvisos.lanzadaPor();
+        if (lanzada > 0) conversacionPedida.value = lanzada;
       }
       final m = FirebaseMessaging.instance;
       // Android 13 o más pregunta si se pueden enseñar avisos; antes, ya se puede.
@@ -69,7 +90,7 @@ class AvisosPush {
     final api = _api;
     if (api == null) return;
     try {
-      await api.post('/avisos/registrar', {'fcm_token': token});
+      await api.post('/avisos/registrar', {'fcm_token': token, 'version_app': versionApp});
     } on ApiError catch (e) {
       debugPrint('Avisos: el servidor no guardó el token: ${e.mensaje}');
     }
@@ -84,10 +105,12 @@ class AvisosPush {
   Future<void> quitarAvisoDe(int conv) async {
     if (!configurado) return;
     try {
+      // El de la versión de antes, que pintaba Android con la etiqueta.
       await _canal.invokeMethod<void>('quitar', {'etiqueta': 'conv-$conv'});
     } catch (_) {
       // Sin el canal (pruebas) no pasa nada.
     }
+    await BandejaAvisos.quitar(conv);
   }
 
   /// Al cerrar sesión: este teléfono deja de recibir avisos de esa cuenta (el servidor ya revocó el token).
@@ -98,11 +121,13 @@ class AvisosPush {
       await FirebaseMessaging.instance.deleteToken();
       await _canal.invokeMethod<void>('quitarTodos');
     } catch (_) {}
+    await BandejaAvisos.quitarTodos();
   }
 
   @visibleForTesting
   void detener() {
     _refresco?.cancel();
     _abiertos?.cancel();
+    _enPrimerPlano?.cancel();
   }
 }

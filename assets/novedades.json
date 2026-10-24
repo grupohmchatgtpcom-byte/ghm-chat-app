@@ -1,5 +1,27 @@
 [
   {
+    "version": "0.7.8",
+    "build": 17,
+    "fecha": "2026-10-24",
+    "novedades": [
+      {
+        "emoji": "⚡",
+        "titulo": "Tomar asistencia, sin esperas",
+        "texto": "La cámara abre al momento y, si la tarjeta gráfica del teléfono es lenta, sigue con el procesador sin quedarse «calentando»."
+      },
+      {
+        "emoji": "💬",
+        "titulo": "Avisos como WhatsApp",
+        "texto": "Los mensajes de cada chat juntos en su aviso, todos los chats en un paquete, y «Responder» o «Marcar como leído» sin abrir la app."
+      },
+      {
+        "emoji": "🖤",
+        "titulo": "GHM Chat, ahora en negro",
+        "texto": "Icono y pantalla de entrada nuevos, para no confundir la app con el sistema web."
+      }
+    ]
+  },
+  {
     "version": "0.7.7",
     "build": 16,
     "fecha": "2026-10-24",

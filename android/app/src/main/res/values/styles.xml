@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Mientras arranca: el azul de la marca con el logo (`launch_background`). -->
+    <!-- Mientras arranca: el negro de la app con su logo (`launch_background`). -->
     <style name="LaunchTheme" parent="@android:style/Theme.Light.NoTitleBar">
         <item name="android:windowBackground">@drawable/launch_background</item>
     </style>
-    <!-- Detrás de Flutter, el mismo azul: sin destello blanco entre la pantalla de arranque y la de la app. -->
+    <!-- Detrás de Flutter, el mismo negro: sin destello entre la pantalla de arranque y la de entrada. -->
     <style name="NormalTheme" parent="@android:style/Theme.Light.NoTitleBar">
-        <item name="android:windowBackground">@color/azul_ghm</item>
+        <item name="android:windowBackground">@color/negro_app</item>
     </style>
 </resources>
