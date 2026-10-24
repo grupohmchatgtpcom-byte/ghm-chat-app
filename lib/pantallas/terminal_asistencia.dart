@@ -28,40 +28,48 @@ Future<String?> abrirTerminalAsistencia(BuildContext context, {required Api api,
 const _verde = Color(0xFF15803D);
 const _ambar = Color(0xFF93540A);
 const _rojo = Color(0xFFB42318);
+const _fondoCamara = Color(0xFF0B1220);
 
-/// La foto, quién es, qué marca le toca y registrarla. Con o sin señal: sin ella la marca se guarda con la hora del
-/// servidor y sube sola (`TerminalAsistencia`).
+/// La cámara abierta, quién es, qué marca le toca y registrarla (0.7.6). Con o sin señal: sin ella la marca se guarda
+/// con la hora del servidor y sube sola (`TerminalAsistencia`).
+///
+/// La cámara va DENTRO de la pantalla, como el terminal web: el motor busca la cara en vivo, dice lo que pasa
+/// («Acércate», «No te muevas», «Analizando») y toma la foto solo cuando la cara se queda quieta. Si la cámara no
+/// arranca ahí (sin permiso, o el teléfono no la da al WebView), queda la cámara del teléfono.
 class TerminalAsistenciaPantalla extends StatefulWidget {
   const TerminalAsistenciaPantalla({super.key, required this.estado, this.tomarFoto});
 
   final TerminalAsistencia estado;
 
-  /// La cámara; las pruebas ponen una foto.
+  /// La cámara del teléfono, si la de la pantalla no arrancó; las pruebas ponen una foto.
   final Future<Uint8List?> Function()? tomarFoto;
 
   @override
   State<TerminalAsistenciaPantalla> createState() => _TerminalAsistenciaPantallaState();
 }
 
-class _TerminalAsistenciaPantallaState extends State<TerminalAsistenciaPantalla> {
+class _TerminalAsistenciaPantallaState extends State<TerminalAsistenciaPantalla> with WidgetsBindingObserver {
   final _picker = ImagePicker();
   Timer? _reintento;
   bool _ocupado = false;
-
-  /// La ruedita del botón: mientras se analiza o se registra, no mientras se elige la marca.
-  bool _girando = false;
   String? _ultimo;
+
+  /// Lo que hace la pantalla con una foto ya tomada («Verificando qué marca le toca…»); manda sobre el aviso del motor.
+  String? _etapa;
 
   /// El aviso de la última acción: texto y color.
   (String, Color)? _aviso;
 
   TerminalAsistencia get _e => widget.estado;
+  MotorDeRostros get _m => _e.motor;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _e.addListener(_alCambiar);
-    _e.motor.addListener(_alCambiar);
+    _m.addListener(_alCambiar);
+    _m.alCapturar = (d, foto) => unawaited(_procesar(d, foto));
     unawaited(_e.cargar());
     // Mientras haya marcas esperando, se reintenta solo cada minuto y medio.
     _reintento = Timer.periodic(const Duration(seconds: 90), (_) async {
@@ -73,74 +81,106 @@ class _TerminalAsistenciaPantallaState extends State<TerminalAsistenciaPantalla>
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _reintento?.cancel();
+    _m.alCapturar = null;
+    unawaited(_m.apagarCamara());
     _e.removeListener(_alCambiar);
-    _e.motor.removeListener(_alCambiar);
+    _m.removeListener(_alCambiar);
     super.dispose();
+  }
+
+  /// La cámara se suelta al irse la app al fondo (otra app podría necesitarla) y se vuelve a abrir al volver.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused) {
+      unawaited(_m.apagarCamara());
+    } else if (state == AppLifecycleState.resumed && _m.listo && !_ocupado) {
+      unawaited(_m.encenderCamara());
+    }
   }
 
   void _alCambiar() {
     if (mounted) setState(() {});
   }
 
-  Future<Uint8List?> _camara() async {
-    final x = await _picker.pickImage(source: ImageSource.camera, preferredCameraDevice: CameraDevice.front, maxWidth: 960, maxHeight: 960, imageQuality: 85);
-    return x?.readAsBytes();
+  void _etapaYaviso(String? etapa, [(String, Color)? aviso]) {
+    if (!mounted) return;
+    setState(() {
+      _etapa = etapa;
+      if (aviso != null) _aviso = aviso;
+    });
   }
 
-  Future<void> _tomar() async {
+  /// Vuelve a buscar caras después de un rato (para leer el aviso de lo que pasó).
+  Future<void> _seguir([Duration espera = const Duration(milliseconds: 2500)]) async {
+    await Future<void>.delayed(espera);
+    if (!mounted) return;
+    setState(() => _etapa = null);
+    await _m.reanudar();
+  }
+
+  /// Una foto con rostro (la tomó el motor solo, o la cámara del teléfono): quién es, qué toca, confirmar y marcar.
+  Future<void> _procesar(List<List<double>> descriptores, Uint8List foto) async {
     if (_ocupado) return;
-    setState(() {
-      _ocupado = true;
-      _girando = true;
-      _aviso = null;
-    });
+    _ocupado = true;
     try {
-      final foto = await (widget.tomarFoto ?? _camara)();
-      if (foto == null || !mounted) return;
-      setState(() => _aviso = ('Analizando el rostro…', gris));
-      final List<List<double>> descriptores;
-      try {
-        descriptores = await _e.motor.analizar(foto);
-      } catch (e) {
-        if (mounted) setState(() => _aviso = ('$e', _rojo));
-        return;
-      }
+      _etapaYaviso('Reconociendo…');
       final r = _e.reconocer(descriptores);
       if (r.persona == null) {
-        if (mounted) setState(() => _aviso = (r.motivo ?? 'No se reconoció.', _rojo));
+        _etapaYaviso(null, (r.motivo ?? 'No se reconoció.', _rojo));
+        await _seguir();
         return;
       }
-      setState(() => _aviso = ('Verificando qué marca le toca…', gris));
+      _etapaYaviso('Verificando qué marca le toca a ${r.persona!.nombre}…', null);
       final EstadoDelDia dia;
       try {
         dia = await _e.estadoDe(r.persona!);
       } on ApiError catch (e) {
-        if (mounted) setState(() => _aviso = ('No se pudo saber qué marca le toca a ${r.persona!.nombre}: ${e.mensaje}', _rojo));
+        _etapaYaviso(null, ('No se pudo saber qué marca le toca a ${r.persona!.nombre}: ${e.mensaje}', _rojo));
+        await _seguir();
         return;
       }
       if (!mounted) return;
       setState(() {
+        _etapa = '${r.persona!.nombreCompleto}: elige la marca';
         _aviso = null;
-        _girando = false;
       });
       final tipo = await _confirmar(r, dia, foto);
-      if (tipo == null || !mounted) return;
-      setState(() {
-        _aviso = ('Registrando…', gris);
-        _girando = true;
-      });
+      if (tipo == null || !mounted) {
+        await _seguir(Duration.zero);
+        return;
+      }
+      _etapaYaviso('Registrando…');
       final res = await _e.marcar(r, tipo, foto);
       _ultimo = res.mensaje;
-      if (mounted) setState(() => _aviso = (res.mensaje, !res.ok ? _rojo : (res.encolada || res.pendiente ? _ambar : _verde)));
+      _etapaYaviso(null, (res.mensaje, !res.ok ? _rojo : (res.encolada || res.pendiente ? _ambar : _verde)));
+      await _seguir(const Duration(seconds: 3));
     } finally {
-      if (mounted) {
-        setState(() {
-          _ocupado = false;
-          _girando = false;
-        });
-      }
+      _ocupado = false;
     }
+  }
+
+  /// La cámara del teléfono, si la de la pantalla no arrancó.
+  Future<void> _conLaCamaraDelTelefono() async {
+    final foto = widget.tomarFoto != null
+        ? await widget.tomarFoto!()
+        : await (await _picker.pickImage(source: ImageSource.camera, preferredCameraDevice: CameraDevice.front, maxWidth: 960, maxHeight: 960, imageQuality: 85))
+            ?.readAsBytes();
+    if (foto == null || !mounted) return;
+    _etapaYaviso('Analizando el rostro…');
+    final List<List<double>> d;
+    try {
+      d = await _m.analizar(foto);
+    } catch (e) {
+      _etapaYaviso(null, ('$e', _rojo));
+      return;
+    }
+    if (d.isEmpty) {
+      _etapaYaviso(null, ('No se detectó ningún rostro. Intenta con mejor luz o acércate.', _rojo));
+      return;
+    }
+    await _procesar(d, foto);
   }
 
   /// Quién es y qué marca toca, para confirmar (el modal del terminal web).
@@ -160,7 +200,10 @@ class _TerminalAsistenciaPantallaState extends State<TerminalAsistenciaPantalla>
             children: [
               Row(
                 children: [
-                  ClipRRect(borderRadius: BorderRadius.circular(14), child: Image.memory(foto, width: 84, height: 84, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const SizedBox(width: 84, height: 84))),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(14),
+                    child: Image.memory(foto, width: 84, height: 84, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const SizedBox(width: 84, height: 84)),
+                  ),
                   const SizedBox(width: 14),
                   Expanded(
                     child: Column(
@@ -234,45 +277,60 @@ class _TerminalAsistenciaPantallaState extends State<TerminalAsistenciaPantalla>
     if (mounted) setState(() => _aviso = r == null ? ('Sigue sin conexión: subirán solas cuando vuelva.', _ambar) : (r, r.startsWith('No se pudo') ? _rojo : _verde));
   }
 
+  /// El color y el icono del aviso que va sobre la cámara.
+  (Color, IconData) get _estiloFase => switch (_etapa != null ? 'pantalla' : _m.fase) {
+        'pantalla' || 'analizando' => (azulPrimario, Icons.hourglass_top_rounded),
+        'detectado' => (const Color(0xFF16A34A), Icons.center_focus_strong_rounded),
+        'lejos' => (const Color(0xFFD97706), Icons.zoom_in_rounded),
+        'sin_camara' => (_rojo, Icons.no_photography_outlined),
+        'pausa' => (const Color(0xFF16A34A), Icons.check_circle_rounded),
+        _ => (const Color(0xFF334155), Icons.face_rounded),
+      };
+
   @override
   Widget build(BuildContext context) {
-    final m = _e.motor;
+    final m = _m;
     final listo = !_e.cargando && _e.error == null && m.listo;
+    final fallo = _e.error ?? m.error;
     final (estadoTexto, estadoColor) = _e.cargando
         ? ('Cargando los rostros…', gris)
-        : _e.error != null
-            ? (_e.error!, _rojo)
-            : m.error != null
-                ? (m.error!, _rojo)
-                : !m.listo
-                    ? (m.progreso < 1 ? 'Bajando el reconocimiento (${(m.progreso * 100).round()} %)…' : 'Preparando el reconocimiento…', gris)
-                    : _e.sinRed
-                        ? ('Sin conexión · ${_e.padron.length} personas guardadas', _ambar)
-                        : ('Listo · ${_e.padron.length} personas', _verde);
+        : fallo != null
+            ? (fallo, _rojo)
+            : !m.listo
+                ? (m.progreso < 1 ? 'Bajando el reconocimiento (${(m.progreso * 100).round()} %)…' : 'Preparando el reconocimiento…', gris)
+                : _e.sinRed
+                    ? ('Sin conexión · ${_e.padron.length} personas guardadas', _ambar)
+                    : ('Listo · ${_e.padron.length} personas', _verde);
+    final sinCamara = m.fase == 'sin_camara';
+    final (colorFase, iconoFase) = _estiloFase;
     return Scaffold(
-        backgroundColor: superficie,
-        appBar: AppBar(
-          backgroundColor: Colors.white,
-          surfaceTintColor: Colors.white,
-          foregroundColor: tinta,
-          title: const Text('Tomar asistencia'),
-          leading: BackButton(onPressed: () => Navigator.of(context).pop(_ultimo)),
-        ),
-        body: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
+      backgroundColor: superficie,
+      appBar: AppBar(
+        backgroundColor: Colors.white,
+        surfaceTintColor: Colors.white,
+        foregroundColor: tinta,
+        title: const Text('Tomar asistencia'),
+        leading: BackButton(onPressed: () => Navigator.of(context).pop(_ultimo)),
+      ),
+      body: SafeArea(
+        top: false,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Row(
-              children: [
-                Icon(listo ? Icons.check_circle_rounded : (_e.error != null || m.error != null ? Icons.error_outline_rounded : Icons.hourglass_top_rounded),
-                    size: 18, color: estadoColor),
-                const SizedBox(width: 8),
-                Expanded(child: Text(estadoTexto, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: estadoColor))),
-              ],
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+              child: Row(
+                children: [
+                  Icon(listo ? Icons.check_circle_rounded : (fallo != null ? Icons.error_outline_rounded : Icons.hourglass_top_rounded), size: 18, color: estadoColor),
+                  const SizedBox(width: 8),
+                  Expanded(child: Text(estadoTexto, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: estadoColor))),
+                ],
+              ),
             ),
             if (_e.enCola > 0)
               Container(
-                margin: const EdgeInsets.only(top: 12),
-                padding: const EdgeInsets.fromLTRB(12, 10, 6, 10),
+                margin: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+                padding: const EdgeInsets.fromLTRB(12, 8, 6, 8),
                 decoration: BoxDecoration(color: const Color(0xFFFFF4E0), borderRadius: BorderRadius.circular(12)),
                 child: Row(
                   children: [
@@ -288,36 +346,93 @@ class _TerminalAsistenciaPantallaState extends State<TerminalAsistenciaPantalla>
                   ],
                 ),
               ),
-            const SizedBox(height: 28),
-            Center(
-              child: Container(
-                width: 132,
-                height: 132,
-                decoration: BoxDecoration(color: azulGhm.withValues(alpha: 0.08), shape: BoxShape.circle),
-                child: const Icon(Icons.face_retouching_natural_rounded, size: 64, color: azulGhm),
+            // La cámara con su recuadro (dentro del WebView del motor) y, encima, lo que está pasando.
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(22),
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      const ColoredBox(color: _fondoCamara),
+                      m.vista(),
+                      if (!listo && fallo == null)
+                        Center(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const SizedBox(width: 34, height: 34, child: CircularProgressIndicator(strokeWidth: 3, color: Colors.white)),
+                              const SizedBox(height: 14),
+                              Text(estadoTexto, textAlign: TextAlign.center, style: const TextStyle(fontSize: 14, color: Colors.white, fontWeight: FontWeight.w600)),
+                            ],
+                          ),
+                        ),
+                      if (listo)
+                        Positioned(
+                          left: 12,
+                          right: 12,
+                          bottom: 12,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                            decoration: BoxDecoration(color: colorFase.withValues(alpha: 0.92), borderRadius: BorderRadius.circular(14)),
+                            child: Row(
+                              children: [
+                                Icon(iconoFase, color: Colors.white, size: 20),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Text(_etapa ?? m.aviso,
+                                      style: const TextStyle(fontSize: 14.5, color: Colors.white, fontWeight: FontWeight.w700, height: 1.3)),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
               ),
             ),
-            const SizedBox(height: 18),
-            const Text('Mira a la cámara, con buena luz y sin nadie más en la foto.', textAlign: TextAlign.center, style: TextStyle(fontSize: 14, color: gris)),
-            const SizedBox(height: 18),
-            FilledButton.icon(
-              onPressed: listo && !_ocupado ? _tomar : null,
-              style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(60), backgroundColor: azulGhm),
-              icon: _girando
-                  ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white))
-                  : const Icon(Icons.photo_camera_rounded, size: 26),
-              label: const Text('Tomar la foto', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+            if (_aviso != null) Padding(padding: const EdgeInsets.symmetric(horizontal: 16), child: _Banda(_aviso!.$1, _aviso!.$2)),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+              child: fallo != null && !_e.cargando
+                  ? OutlinedButton.icon(
+                      onPressed: () => _e.cargar(),
+                      style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(52)),
+                      icon: const Icon(Icons.refresh_rounded),
+                      label: const Text('Reintentar'),
+                    )
+                  : sinCamara
+                      ? FilledButton.icon(
+                          onPressed: listo && !_ocupado ? _conLaCamaraDelTelefono : null,
+                          style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(56), backgroundColor: azulGhm),
+                          icon: const Icon(Icons.photo_camera_rounded),
+                          label: const Text('Tomar la foto con la cámara del teléfono', style: TextStyle(fontWeight: FontWeight.w800)),
+                        )
+                      : Row(
+                          children: [
+                            OutlinedButton.icon(
+                              onPressed: listo && !_ocupado ? () => _m.voltear() : null,
+                              style: OutlinedButton.styleFrom(minimumSize: const Size(0, 52)),
+                              icon: const Icon(Icons.cameraswitch_rounded),
+                              label: const Text('Voltear'),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: FilledButton.icon(
+                                onPressed: listo && !_ocupado && _etapa == null ? () => _m.tomarAhora() : null,
+                                style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52), backgroundColor: azulGhm),
+                                icon: const Icon(Icons.photo_camera_rounded),
+                                label: const Text('Tomar ahora', style: TextStyle(fontWeight: FontWeight.w800)),
+                              ),
+                            ),
+                          ],
+                        ),
             ),
-            if (_aviso != null) _Banda(_aviso!.$1, _aviso!.$2),
-            if ((_e.error != null || m.error != null) && !_e.cargando)
-              Padding(
-                padding: const EdgeInsets.only(top: 10),
-                child: OutlinedButton.icon(onPressed: () => _e.cargar(), icon: const Icon(Icons.refresh_rounded), label: const Text('Reintentar')),
-              ),
-            // El motor del reconocimiento: invisible, pero tiene que estar en la pantalla para correr.
-            Align(alignment: Alignment.centerLeft, child: m.vista()),
           ],
         ),
+      ),
     );
   }
 }

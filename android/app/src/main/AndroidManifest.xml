@@ -8,6 +8,10 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
     <!-- Las notas de voz (fase 3). Se pide la primera vez que se mantiene el micrófono. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+    <!-- «Tomar asistencia» (0.7.6): la cámara va dentro de la pantalla, en el WebView del reconocimiento. Se pide al
+         abrir el terminal la primera vez. -->
+    <uses-permission android:name="android.permission.CAMERA"/>
+    <uses-feature android:name="android.hardware.camera" android:required="false"/>
     <!-- La visita a un cliente (fase 6) se registra con el lugar donde se hace: sin la ubicación no se puede hacer. Se
          pide al empezar la primera visita. -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>

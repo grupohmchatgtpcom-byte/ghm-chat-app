@@ -1,9 +1,11 @@
 package com.grupohmvenezuela.chat_ghm
 
+import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.SystemClock
@@ -18,6 +20,7 @@ class MainActivity : FlutterActivity() {
         super.configureFlutterEngine(flutterEngine)
         crearCanalDeMensajes()
         relojDelArranque(flutterEngine)
+        permisoDeCamara(flutterEngine)
         // Quitar de la bandeja el aviso de un chat al abrirlo (el servidor lo pone con la etiqueta «conv-N», y FCM
         // lo muestra con el id 0), y todos al cerrar sesión.
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "ghm.chat/avisos")
@@ -99,6 +102,43 @@ class MainActivity : FlutterActivity() {
                     else -> resultado.notImplemented()
                 }
             }
+    }
+
+    /** El pedido del permiso de la cámara que espera respuesta (uno a la vez). */
+    private var pedidoCamara: MethodChannel.Result? = null
+
+    /**
+     * El permiso de la cámara para «Tomar asistencia» (24 oct 2026): la cámara va DENTRO de la pantalla, en el
+     * WebView del reconocimiento, y la página solo la recibe si la app ya tiene el permiso de Android.
+     */
+    private fun permisoDeCamara(flutterEngine: FlutterEngine) {
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "ghm.chat/camara")
+            .setMethodCallHandler { llamada, resultado ->
+                when (llamada.method) {
+                    "pedir" -> {
+                        if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+                            resultado.success(true)
+                        } else {
+                            pedidoCamara?.success(false)
+                            pedidoCamara = resultado
+                            requestPermissions(arrayOf(Manifest.permission.CAMERA), PEDIDO_CAMARA)
+                        }
+                    }
+                    else -> resultado.notImplemented()
+                }
+            }
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == PEDIDO_CAMARA) {
+            pedidoCamara?.success(grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED)
+            pedidoCamara = null
+        }
+    }
+
+    companion object {
+        private const val PEDIDO_CAMARA = 4711
     }
 
     /** El canal «Mensajes» de los avisos del chat (con sonido y que se ve encima), el que pide el servidor. */

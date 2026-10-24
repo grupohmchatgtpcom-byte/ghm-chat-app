@@ -3,15 +3,23 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:webview_flutter/webview_flutter.dart';
+import 'package:webview_flutter_android/webview_flutter_android.dart';
 
 import '../api/api.dart';
 import '../modelos/util.dart';
 
-/// Lo que el terminal necesita del reconocimiento: prepararse, sacar el descriptor de una foto y su vista (el
-/// WebView invisible, que tiene que estar en la pantalla para que el motor corra). Las pruebas ponen uno falso.
+/// Una foto que tomó el motor con un rostro: sus descriptores (en espejo y tal cual) y la foto en JPEG.
+typedef CapturaDeRostro = void Function(List<List<double>> descriptores, Uint8List foto);
+
+/// Lo que el terminal necesita del reconocimiento. Las pruebas ponen uno falso.
+///
+/// Desde la 0.7.6 la cámara vive DENTRO de la pantalla (`vista`), como el terminal web: el motor busca la cara en
+/// vivo, dice qué está pasando ([fase], [aviso]) y, cuando la cara se queda quieta, toma la foto solo y la entrega
+/// por [alCapturar]. Si la cámara no arranca, queda [analizar] con una foto de la cámara del teléfono.
 abstract class MotorDeRostros extends ChangeNotifier {
   bool get listo;
   String? get error;
@@ -19,30 +27,58 @@ abstract class MotorDeRostros extends ChangeNotifier {
   /// Lo bajado de face-api y sus modelos la primera vez (0 a 1).
   double get progreso;
 
-  /// Que estén los archivos (los baja si faltan, con señal) y que arranque el motor. Lanza [ApiError] o un texto.
+  /// Qué está haciendo la cámara: `preparando`, `buscando`, `lejos`, `detectado`, `analizando`, `pausa` o
+  /// `sin_camara` (no arrancó: queda la foto de la cámara del teléfono).
+  String get fase;
+
+  /// Lo que se le dice a la persona («Acércate un poco a la cámara»…).
+  String get aviso;
+
+  /// Cada foto con rostro que toma el motor. Al tomarla se pausa: el terminal lo reanuda al terminar.
+  CapturaDeRostro? alCapturar;
+
+  /// Que estén los archivos (los baja si faltan, con señal), que arranque el motor y que se abra la cámara.
   Future<void> preparar(Map<String, dynamic> motor);
 
-  /// Los descriptores del rostro de la foto —tal cual y en espejo, porque el terminal web guarda las caras como se
-  /// ven en la pantalla— o una lista vacía si no hay rostro.
+  Future<void> pausar();
+  Future<void> reanudar();
+
+  /// Tomar la foto ya, sin esperar a que la cara se quede quieta.
+  Future<void> tomarAhora();
+
+  /// Cambiar entre la cámara de delante y la de atrás.
+  Future<void> voltear();
+
+  /// Apagar la cámara (la app se va al fondo) y volver a encenderla.
+  Future<void> apagarCamara();
+  Future<void> encenderCamara();
+
+  /// Los descriptores del rostro de una foto (la de la cámara del teléfono, si la de la pantalla no arrancó).
   Future<List<List<double>>> analizar(Uint8List jpeg);
 
   Widget vista();
 }
 
-/// El reconocimiento en el teléfono (0.7.3): el MISMO face-api del terminal web (`@vladmandic/face-api` 1.7.15) con
-/// sus tres modelos, dentro de un WebView invisible. Tiene que ser el mismo: el padrón son descriptores de face-api, y
-/// otro motor daría otros números que no casarían con nadie.
+/// El reconocimiento en el teléfono: el MISMO face-api del terminal web (`@vladmandic/face-api` 1.7.15) con sus tres
+/// modelos, en un WebView. Tiene que ser el mismo: el padrón son descriptores de face-api, y otro motor daría otros
+/// números que no casarían con nadie.
 ///
-/// Los archivos se bajan del servidor una vez (unos 8 MB, solo en los teléfonos que toman asistencia) a la carpeta
-/// privada de la app, y el WebView los pide por un puente (`Motor` → `__parte`/`__fin`): una página cargada desde la
-/// app no puede leer archivos con `fetch`. El puente sustituye el `fetch` de la VENTANA, no solo el de face-api
-/// (`env.monkeyPatch`): el manifiesto lo pide face-api, pero los pesos (`.bin`) los pide TensorFlow con el de la
-/// ventana, y con una dirección relativa en esta página revienta («Failed to parse URL», 24 oct 2026, en el
-/// teléfono). Con eso reconoce sin señal, como el navegador con su service worker.
+/// - **El WebView está a la vista y con la cámara** (24 oct 2026). En la 0.7.3 era un WebView de 1 × 1 escondido y
+///   Android no le daba la tarjeta gráfica: un análisis pasaba del minuto («tardó demasiado», en el teléfono). Visible,
+///   face-api corre con WebGL como en el navegador, y la persona ve el recuadro y lo que pasa.
+/// - **La página tiene una dirección https inventada** ([_origen]): la cámara (`getUserMedia`) solo existe en una
+///   página segura. Nada se pide a esa dirección: todo lo del motor pasa por el puente.
+/// - **El puente** (`Motor` → `__parte`/`__fin`): los archivos se bajan del servidor una vez (unos 8 MB, solo en los
+///   teléfonos que toman asistencia) y el WebView los pide al teléfono. Sustituye el `fetch` de la VENTANA, no solo
+///   el de face-api: los pesos (`.bin`) los pide TensorFlow con el de la ventana («Failed to parse URL», 0.7.3).
+/// - **El permiso de la cámara** lo pide Android (`ghm.chat/camara`) y la página lo recibe (`onPermissionRequest`).
 class MotorFaceApi extends MotorDeRostros {
   MotorFaceApi(this.api);
 
   final Api api;
+
+  static const _origen = 'https://terminal.ghm.local/';
+  static const _canalCamara = MethodChannel('ghm.chat/camara');
 
   WebViewController? _web;
   Directory? _dir;
@@ -52,6 +88,9 @@ class MotorFaceApi extends MotorDeRostros {
   bool _listo = false;
   String? _error;
   double _progreso = 0;
+  String _fase = 'preparando';
+  String _aviso = 'Preparando el reconocimiento…';
+  bool _frontal = true;
 
   @override
   bool get listo => _listo;
@@ -59,11 +98,15 @@ class MotorFaceApi extends MotorDeRostros {
   String? get error => _error;
   @override
   double get progreso => _progreso;
+  @override
+  String get fase => _fase;
+  @override
+  String get aviso => _aviso;
 
   @override
   Widget vista() {
     final w = _web;
-    return SizedBox(width: 1, height: 1, child: w == null ? const SizedBox.shrink() : WebViewWidget(controller: w));
+    return w == null ? const SizedBox.shrink() : WebViewWidget(controller: w);
   }
 
   @override
@@ -72,29 +115,38 @@ class MotorFaceApi extends MotorDeRostros {
     _error = null;
     try {
       await _bajarArchivos(motor);
-      final w = WebViewController();
+      _fase = 'preparando';
+      _aviso = 'Preparando el reconocimiento…';
+      final w = WebViewController(onPermissionRequest: (pedido) => pedido.grant());
       _web = w;
       notifyListeners(); // la vista entra en la pantalla
       final cargada = Completer<void>();
       await w.setJavaScriptMode(JavaScriptMode.unrestricted);
+      await w.setBackgroundColor(const Color(0xFF0B1220));
+      final android = w.platform;
+      if (android is AndroidWebViewController) {
+        // El video de la cámara arranca solo, sin que haya que tocarlo.
+        await android.setMediaPlaybackRequiresUserGesture(false);
+      }
       await w.addJavaScriptChannel('Motor', onMessageReceived: (m) => _alMensaje(m.message));
       await w.setNavigationDelegate(NavigationDelegate(onPageFinished: (_) {
         if (!cargada.isCompleted) cargada.complete();
       }));
-      await w.loadHtmlString(_pagina);
+      await w.loadHtmlString(_pagina, baseUrl: _origen);
       await cargada.future.timeout(const Duration(seconds: 20));
       await w.runJavaScript(await File('${_dir!.path}/face-api.min.js').readAsString());
       _arranque = Completer<void>();
       await w.runJavaScript('__arrancar()');
       await _arranque!.future.timeout(const Duration(seconds: 120));
       _listo = true;
+      await encenderCamara();
     } on ApiError catch (e) {
       _error = e.sinRed
           ? 'Para reconocer rostros sin señal, abre «Tomar asistencia» una vez con internet: hay que bajar el reconocimiento.'
           : e.mensaje;
       rethrow;
     } on TimeoutException {
-      _error = 'El reconocimiento tardó demasiado en arrancar. Cierra y vuelve a abrir «Tomar asistencia».';
+      _error = 'El reconocimiento tardó demasiado en arrancar. Toca «Reintentar».';
       throw _error!;
     } catch (e) {
       _error = 'No arrancó el reconocimiento: $e';
@@ -126,6 +178,13 @@ class MotorFaceApi extends MotorDeRostros {
     }
   }
 
+  void _estado(String fase, String aviso) {
+    if (fase == _fase && aviso == _aviso) return;
+    _fase = fase;
+    _aviso = aviso;
+    notifyListeners();
+  }
+
   void _alMensaje(String texto) {
     final m = aMapa(_decodificar(texto));
     switch (aTexto(m['tipo'])) {
@@ -135,6 +194,17 @@ class MotorFaceApi extends MotorDeRostros {
         if (!(_arranque?.isCompleted ?? true)) _arranque!.complete();
       case 'error':
         if (!(_arranque?.isCompleted ?? true)) _arranque!.completeError(aTexto(m['error']));
+      case 'estado':
+        _estado(aTexto(m['fase']), aTexto(m['aviso']));
+      case 'captura':
+        final foto = _bytes(aTexto(m['foto']));
+        final d = _descriptores(m['descriptores']);
+        if (foto != null && d.isNotEmpty) {
+          _estado('pausa', 'Rostro capturado');
+          alCapturar?.call(d, foto);
+        } else {
+          unawaited(reanudar());
+        }
       case 'rostro':
         final c = _pendientes.remove(aInt(m['id']));
         if (c == null) return;
@@ -142,10 +212,20 @@ class MotorFaceApi extends MotorDeRostros {
           c.completeError(aTexto(m['error']));
           return;
         }
-        c.complete([
-          for (final d in (m['descriptores'] is List ? m['descriptores'] as List : const []))
-            if (d is List && d.length == 128) [for (final x in d) aNum(x)],
-        ]);
+        c.complete(_descriptores(m['descriptores']));
+    }
+  }
+
+  static List<List<double>> _descriptores(Object? lista) => [
+        for (final d in (lista is List ? lista : const []))
+          if (d is List && d.length == 128) [for (final x in d) aNum(x)],
+      ];
+
+  static Uint8List? _bytes(String b64) {
+    try {
+      return b64.isEmpty ? null : base64Decode(b64);
+    } catch (_) {
+      return null;
     }
   }
 
@@ -175,6 +255,48 @@ class MotorFaceApi extends MotorDeRostros {
     await w.runJavaScript('__fin($id)');
   }
 
+  Future<void> _js(String codigo) async {
+    try {
+      await _web?.runJavaScript(codigo);
+    } catch (_) {}
+  }
+
+  @override
+  Future<void> pausar() => _js('__pausar()');
+
+  @override
+  Future<void> reanudar() async {
+    _estado('buscando', 'Buscando un rostro…');
+    await _js('__reanudar()');
+  }
+
+  @override
+  Future<void> tomarAhora() => _js('__tomarAhora()');
+
+  @override
+  Future<void> voltear() async {
+    _frontal = !_frontal;
+    await encenderCamara();
+  }
+
+  @override
+  Future<void> apagarCamara() => _js('__apagar()');
+
+  /// El permiso de Android primero; la página pide la cámara después y lo recibe solo.
+  @override
+  Future<void> encenderCamara() async {
+    if (!_listo) return;
+    var permitido = false;
+    try {
+      permitido = await _canalCamara.invokeMethod<bool>('pedir') ?? false;
+    } catch (_) {}
+    if (!permitido) {
+      _estado('sin_camara', 'Sin permiso de cámara: actívalo en Ajustes › Apps › GHM Chat › Permisos, o usa la cámara del teléfono.');
+      return;
+    }
+    await _js('__camara(${_frontal ? 'true' : 'false'})');
+  }
+
   @override
   Future<List<List<double>>> analizar(Uint8List jpeg) async {
     final w = _web;
@@ -189,20 +311,27 @@ class MotorFaceApi extends MotorDeRostros {
     });
   }
 
-  /// La página del motor: el puente de archivos, el arranque de los tres modelos y el análisis de una foto, con los
-  /// mismos ajustes del terminal web (`asistencia/terminal.blade.php`, `analizarCanvas`).
-  static const _pagina = r'''<!doctype html><html><head><meta charset="utf-8"></head><body><script>
+  /// La página del motor: la cámara con el recuadro, el puente de archivos, el arranque de los tres modelos (con un
+  /// calentamiento, para que la primera cara no espere a que se compile la tarjeta gráfica) y el análisis, con los
+  /// mismos ajustes del terminal web (`asistencia/terminal.blade.php`, `analizarCanvas`): la cara se lee en el lienzo
+  /// EN ESPEJO, como allá, y también tal cual.
+  static const _pagina = r'''<!doctype html><html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<style>
+  html, body { margin: 0; height: 100%; background: #0b1220; overflow: hidden; }
+  #v, #c { position: absolute; inset: 0; width: 100%; height: 100%; }
+  #v { object-fit: cover; }
+  .espejo { transform: scaleX(-1); }
+</style></head><body><video id="v" autoplay playsinline muted></video><canvas id="c"></canvas><script>
 (function () {
   var pend = {}, n = 0;
   window.__parte = function (id, t) { if (pend[id]) pend[id].partes.push(t); };
   window.__fin = function (id) { var p = pend[id]; delete pend[id]; if (p) p.res(p.partes.join('')); };
   window.__falla = function (id, e) { var p = pend[id]; delete pend[id]; if (p) p.rej(new Error(e)); };
+  function avisar(o) { Motor.postMessage(JSON.stringify(o)); }
   function pedir(url) {
     var id = ++n;
-    return new Promise(function (res, rej) {
-      pend[id] = { res: res, rej: rej, partes: [] };
-      Motor.postMessage(JSON.stringify({ tipo: 'archivo', id: id, url: String(url) }));
-    });
+    return new Promise(function (res, rej) { pend[id] = { res: res, rej: rej, partes: [] }; avisar({ tipo: 'archivo', id: id, url: String(url) }); });
   }
   function bytes(b64) {
     var s = atob(b64), u = new Uint8Array(s.length);
@@ -210,8 +339,8 @@ class MotorFaceApi extends MotorDeRostros {
     return u;
   }
   var fetchVentana = window.fetch ? window.fetch.bind(window) : null;
-  // Del motor es todo lo que no va a la red ni es un dato en línea: los modelos («modelos/…»).
-  function delMotor(url) { return !/^(https?|data|blob):/i.test(url); }
+  // Del motor es lo que no va a la red (los modelos, «modelos/…») y lo de la dirección inventada de esta página.
+  function delMotor(url) { return url.indexOf('terminal.ghm.local') >= 0 || !/^(https?|data|blob):/i.test(url); }
   async function fetchPuente(entrada, opciones) {
     var url = entrada && typeof entrada === 'object' && 'url' in entrada ? String(entrada.url) : String(entrada);
     if (!delMotor(url) && fetchVentana) return fetchVentana(entrada, opciones);
@@ -220,22 +349,123 @@ class MotorFaceApi extends MotorDeRostros {
     return new Response(u, { status: 200, headers: { 'Content-Type': json ? 'application/json' : 'application/octet-stream' } });
   }
   window.fetch = fetchPuente;
+
+  var video = document.getElementById('v'), lienzo = document.getElementById('c');
+  var listo = false, pausado = true, ocupado = false, estable = 0, flujo = null, frontal = true, ultimo = '';
+  function estado(fase, texto) { var k = fase + '|' + texto; if (k === ultimo) return; ultimo = k; avisar({ tipo: 'estado', fase: fase, aviso: texto }); }
+
   window.__arrancar = async function () {
     try {
       faceapi.env.monkeyPatch({ fetch: fetchPuente });
       await faceapi.nets.tinyFaceDetector.loadFromUri('modelos');
       await faceapi.nets.faceLandmark68Net.loadFromUri('modelos');
       await faceapi.nets.faceRecognitionNet.loadFromUri('modelos');
-      Motor.postMessage(JSON.stringify({ tipo: 'listo', backend: faceapi.tf && faceapi.tf.getBackend ? faceapi.tf.getBackend() : '' }));
+      // Calentar la tarjeta gráfica: la primera pasada de cada red compila sus programas y tarda.
+      try {
+        var t = document.createElement('canvas'); t.width = 160; t.height = 160;
+        await faceapi.detectSingleFace(t, new faceapi.TinyFaceDetectorOptions({ inputSize: 224, scoreThreshold: 0.5 }));
+        await faceapi.nets.faceLandmark68Net.detectLandmarks(t);
+        await faceapi.computeFaceDescriptor(t);
+      } catch (e) {}
+      listo = true;
+      avisar({ tipo: 'listo', backend: faceapi.tf && faceapi.tf.getBackend ? faceapi.tf.getBackend() : '' });
+      setTimeout(ciclo, 200);
     } catch (e) {
-      Motor.postMessage(JSON.stringify({ tipo: 'error', error: String((e && e.message) || e) }));
+      avisar({ tipo: 'error', error: String((e && e.message) || e) });
     }
   };
-  async function uno(fuente) {
-    var det = await faceapi.detectSingleFace(fuente, new faceapi.TinyFaceDetectorOptions({ inputSize: 512, scoreThreshold: 0.4 })).withFaceLandmarks().withFaceDescriptor();
+
+  window.__apagar = function () {
+    pausado = true;
+    if (flujo) { flujo.getTracks().forEach(function (t) { t.stop(); }); flujo = null; }
+  };
+  window.__camara = async function (delante) {
+    window.__apagar();
+    frontal = !!delante;
+    estado('preparando', 'Abriendo la cámara…');
+    try {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('sin getUserMedia');
+      flujo = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: frontal ? 'user' : 'environment', width: { ideal: 640 }, height: { ideal: 480 } } });
+      video.srcObject = flujo;
+      await video.play();
+      video.className = lienzo.className = frontal ? 'espejo' : '';
+      estable = 0; pausado = false;
+      estado('buscando', 'Buscando un rostro…');
+    } catch (e) {
+      estado('sin_camara', 'No se pudo abrir la cámara aquí (' + ((e && e.name) || e) + '). Usa la cámara del teléfono.');
+    }
+  };
+  window.__pausar = function () { pausado = true; };
+  window.__reanudar = function () { estable = 0; pausado = false; estado('buscando', 'Buscando un rostro…'); };
+  window.__tomarAhora = function () { if (listo && flujo && !ocupado) { pausado = true; capturar(); } };
+
+  function dibujar(det, color) {
+    var cw = lienzo.clientWidth, ch = lienzo.clientHeight;
+    if (lienzo.width !== cw) lienzo.width = cw;
+    if (lienzo.height !== ch) lienzo.height = ch;
+    var c = lienzo.getContext('2d');
+    c.clearRect(0, 0, cw, ch);
+    if (!det || !video.videoWidth) return;
+    // El video llena la caja como «cover»: la misma cuenta para pasar la cara a la pantalla.
+    var vw = video.videoWidth, vh = video.videoHeight, k = Math.max(cw / vw, ch / vh);
+    var dx = (cw - vw * k) / 2, dy = (ch - vh * k) / 2, b = det.box;
+    c.strokeStyle = color; c.lineWidth = 4; c.lineJoin = 'round';
+    c.strokeRect(b.x * k + dx, b.y * k + dy, b.width * k, b.height * k);
+  }
+
+  async function ciclo() {
+    if (pausado || ocupado || !listo || !flujo || video.readyState < 2) { setTimeout(ciclo, 200); return; }
+    ocupado = true;
+    try {
+      var det = await faceapi.detectSingleFace(video, new faceapi.TinyFaceDetectorOptions({ inputSize: 224, scoreThreshold: 0.5 }));
+      if (pausado) { dibujar(null); }
+      else if (!det) { estable = 0; dibujar(null); estado('buscando', 'Buscando un rostro…'); }
+      else if (det.box.width < video.videoWidth * 0.2) { estable = 0; dibujar(det, '#fbbf24'); estado('lejos', 'Acércate un poco a la cámara'); }
+      else {
+        estable++;
+        dibujar(det, '#22c55e');
+        estado('detectado', 'Rostro detectado: no te muevas');
+        if (estable >= 3) { estable = 0; pausado = true; ocupado = false; await capturar(); }
+      }
+    } catch (e) {}
+    ocupado = false;
+    setTimeout(ciclo, 120);
+  }
+
+  async function uno(fuente, tam) {
+    var det = await faceapi.detectSingleFace(fuente, new faceapi.TinyFaceDetectorOptions({ inputSize: tam || 416, scoreThreshold: 0.4 })).withFaceLandmarks().withFaceDescriptor();
     if (!det) det = await faceapi.detectSingleFace(fuente, new faceapi.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: 0.35 })).withFaceLandmarks().withFaceDescriptor();
     return det ? Array.from(det.descriptor) : null;
   }
+
+  // La foto de la cámara: en espejo (como el terminal web y como se ve) y tal cual.
+  async function capturar() {
+    ocupado = true;
+    estado('analizando', 'Analizando el rostro…');
+    try {
+      var w = video.videoWidth, h = video.videoHeight;
+      var espejo = document.createElement('canvas'); espejo.width = w; espejo.height = h;
+      var e = espejo.getContext('2d'); e.translate(w, 0); e.scale(-1, 1); e.drawImage(video, 0, 0);
+      var tal = document.createElement('canvas'); tal.width = w; tal.height = h;
+      tal.getContext('2d').drawImage(video, 0, 0);
+      var a = await uno(frontal ? espejo : tal);
+      var b = a ? await uno(frontal ? tal : espejo) : null;
+      if (!a) {
+        ocupado = false; pausado = false; estable = 0;
+        estado('buscando', 'No se leyó bien el rostro. Mira de frente a la cámara');
+        return;
+      }
+      dibujar(null);
+      var foto = (frontal ? espejo : tal).toDataURL('image/jpeg', 0.85).split(',')[1];
+      avisar({ tipo: 'captura', descriptores: [a, b].filter(Boolean), foto: foto });
+    } catch (err) {
+      pausado = false;
+      estado('buscando', 'No se pudo analizar: ' + ((err && err.message) || err));
+    }
+    ocupado = false;
+  }
+
+  // Una foto suelta (la de la cámara del teléfono, si la de aquí no arrancó).
   window.__analizar = async function (id, b64) {
     try {
       var img = new Image();
@@ -246,11 +476,11 @@ class MotorFaceApi extends MotorDeRostros {
       tal.getContext('2d').drawImage(img, 0, 0);
       var espejo = document.createElement('canvas'); espejo.width = w; espejo.height = h;
       var e = espejo.getContext('2d'); e.translate(w, 0); e.scale(-1, 1); e.drawImage(img, 0, 0);
-      var a = await uno(tal);
-      var b = a ? await uno(espejo) : null;
-      Motor.postMessage(JSON.stringify({ tipo: 'rostro', id: id, descriptores: [a, b].filter(Boolean) }));
+      var a = await uno(tal, 512);
+      var b = a ? await uno(espejo, 512) : null;
+      avisar({ tipo: 'rostro', id: id, descriptores: [a, b].filter(Boolean) });
     } catch (err) {
-      Motor.postMessage(JSON.stringify({ tipo: 'rostro', id: id, error: String((err && err.message) || err) }));
+      avisar({ tipo: 'rostro', id: id, error: String((err && err.message) || err) });
     }
   };
 })();

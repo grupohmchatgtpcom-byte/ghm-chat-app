@@ -22,6 +22,9 @@ class _MotorFalso extends MotorDeRostros {
 
   List<List<double>> descriptores;
 
+  /// Cuántas veces se volvió a buscar caras (el terminal lo pide al terminar con una foto).
+  int reanudado = 0;
+
   @override
   bool get listo => true;
   @override
@@ -29,7 +32,23 @@ class _MotorFalso extends MotorDeRostros {
   @override
   double get progreso => 1;
   @override
+  String get fase => 'buscando';
+  @override
+  String get aviso => 'Buscando un rostro…';
+  @override
   Future<void> preparar(Map<String, dynamic> motor) async {}
+  @override
+  Future<void> pausar() async {}
+  @override
+  Future<void> reanudar() async => reanudado++;
+  @override
+  Future<void> tomarAhora() async => alCapturar?.call(descriptores, Uint8List.fromList(base64Decode(_jpeg)));
+  @override
+  Future<void> voltear() async {}
+  @override
+  Future<void> apagarCamara() async {}
+  @override
+  Future<void> encenderCamara() async {}
   @override
   Future<List<List<double>>> analizar(Uint8List jpeg) async => descriptores;
   @override
@@ -206,24 +225,30 @@ void main() {
     expect(con.enCola, 0);
   });
 
-  testWidgets('la pantalla: la foto, quién es, la marca que toca y el aviso', (tester) async {
+  testWidgets('la pantalla: la cámara toma la foto sola, quién es, la marca que toca y el aviso', (tester) async {
     final marcas = <Map<String, dynamic>>[];
     final t = terminal(servidor(marcas: marcas), cola: _ColaEnMemoria());
-    await tester.pumpWidget(MaterialApp(
-      home: TerminalAsistenciaPantalla(estado: t, tomarFoto: () async => Uint8List.fromList(base64Decode(_jpeg))),
-    ));
+    await tester.pumpWidget(MaterialApp(home: TerminalAsistenciaPantalla(estado: t)));
     await tester.pumpAndSettle();
     expect(find.text('Listo · 2 personas'), findsOneWidget);
+    expect(find.text('Buscando un rostro…'), findsOneWidget, reason: 'lo que dice la cámara, sobre ella');
+    expect(find.text('Voltear'), findsOneWidget);
 
-    await tester.tap(find.text('Tomar la foto'));
+    // El motor ve una cara quieta y toma la foto (aquí, el botón «Tomar ahora» del motor falso).
+    await tester.tap(find.text('Tomar ahora'));
     await tester.pumpAndSettle();
     expect(find.text('Ana Pérez'), findsOneWidget);
     expect(find.text('✓ Reconocimiento confiable'), findsOneWidget);
 
     await tester.tap(find.text('Entrada'));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump();
     expect(marcas.single['tipo'], 'entrada');
     expect(find.text('✅ Entrada registrada'), findsOneWidget);
+    // Al rato vuelve a buscar caras para la siguiente persona.
+    await tester.pump(const Duration(seconds: 4));
+    await tester.pumpAndSettle();
+    expect((t.motor as _MotorFalso).reanudado, 1);
   });
 }
 

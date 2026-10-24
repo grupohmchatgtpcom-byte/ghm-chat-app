@@ -1,5 +1,22 @@
 [
   {
+    "version": "0.7.6",
+    "build": 15,
+    "fecha": "2026-10-24",
+    "novedades": [
+      {
+        "emoji": "📷",
+        "titulo": "La cámara, abierta en «Tomar asistencia»",
+        "texto": "Te ves en la pantalla con un recuadro en la cara y te va diciendo qué pasa; cuando te quedas quieto, toma la foto solo."
+      },
+      {
+        "emoji": "⚡",
+        "titulo": "Reconoce en un momento",
+        "texto": "Ya no tarda ni se queda esperando: el reconocimiento corre con la tarjeta gráfica del teléfono."
+      }
+    ]
+  },
+  {
     "version": "0.7.5",
     "build": 14,
     "fecha": "2026-10-24",
