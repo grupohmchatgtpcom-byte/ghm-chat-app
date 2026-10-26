@@ -1,5 +1,22 @@
 [
   {
+    "version": "0.8.5",
+    "build": 23,
+    "fecha": "2026-10-26",
+    "novedades": [
+      {
+        "emoji": "✅",
+        "titulo": "La asistencia ya no se queda «analizando»",
+        "texto": "Encontramos la falla de fondo: un ajuste del reconocimiento rompía la forma de preparar la foto y el análisis se quedaba esperando para siempre. Ya está corregida, y si algo fallara, ahora lo dice en vez de quedarse girando."
+      },
+      {
+        "emoji": "🎯",
+        "titulo": "Te compara igual que cuando te registraron",
+        "texto": "La foto se analiza exactamente como en el registro de los rostros, así que te reconoce mejor y a la primera."
+      }
+    ]
+  },
+  {
     "version": "0.8.4",
     "build": 22,
     "fecha": "2026-10-26",

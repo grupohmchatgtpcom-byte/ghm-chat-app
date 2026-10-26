@@ -80,14 +80,18 @@ abstract class MotorDeRostros extends ChangeNotifier {
 /// modelos, en un WebView. Tiene que ser el mismo: el padrón son descriptores de face-api, y otro motor daría otros
 /// números que no casarían con nadie.
 ///
-/// - **Todo el cálculo es con tensores y WebAssembly, nunca con la tarjeta gráfica** (0.8.4, 26 oct 2026). Dentro del
-///   WebView de una app, la GPU va lentísima: el WebGL de face-api no terminaba de calentar en 45 s y cada lectura de
-///   un lienzo acelerado (lo que face-api hace varias veces por análisis cuando la entrada es un lienzo) esperaba a la
-///   GPU; un análisis pasaba de 40-120 s en un teléfono que en Chrome tarda 10 s. Ahora la página lee UN cuadro de la
-///   cámara a un lienzo de procesador (`willReadFrequently`) y desde ahí todo son tensores: en una PC, 0,2-0,3 s por
-///   análisis completo. Lo que mide (la prueba de velocidad al arrancar y cada análisis) queda en [diagnostico].
-/// - **El detector, a varios tamaños**: con la cara cerca de la cámara, el tamaño grande no la ve (la foto del usuario:
-///   0,82 a 224 y 0,12 a 512); se usa el tamaño donde la cara se ve más clara.
+/// - **El entorno de face-api va COMPLETO en `monkeyPatch`** (0.8.5, 26 oct 2026). Con solo `{ fetch }`, face-api
+///   crea sus lienzos con `new HTMLCanvasElement()`, que el navegador prohíbe («Illegal constructor»), y como sus
+///   tareas (`detectSingleFace…`) tienen un `then` que no atiende los errores, el análisis se quedaba esperando para
+///   siempre: esa era la causa de «se quedó en analizar» de la 0.7.3 a la 0.8.3, no la tarjeta gráfica. Por eso cada
+///   tarea de face-api se espera con `.run()`: un error se dice en vez de colgar.
+/// - **WebAssembly y lienzos de procesador, nunca la tarjeta gráfica**: los lienzos llevan `willReadFrequently` desde
+///   el primer `getContext`, porque dentro del WebView de una app leer un lienzo acelerado espera a la GPU. Lo que
+///   mide (la prueba de velocidad al arrancar y cada análisis) queda en [diagnostico].
+/// - **La receta del registro del padrón**: la foto es un lienzo al tamaño de la cámara y face-api la analiza a 512
+///   primero, como `biometria/registrar`; sobre el mismo cuadro, el descriptor sale IGUAL al del registro (con
+///   tensores, la 0.8.4, se movía 0,075 de mediana). Con la cara muy cerca, 512 no la ve (la foto del usuario: 0,82
+///   a 224 y 0,12 a 512): entonces, el tamaño donde se ve más clara.
 /// - **La orientación de la foto**: el padrón se enroló con la cámara TAL CUAL (`biometria/registrar` analiza el
 ///   `<video>` sin voltear), así que el descriptor es el de la foto sin espejo; el del espejo se calcula solo si el
 ///   terminal lo pide ([otraOrientacion]), con el mismo recorte de dlib que usa face-api.
@@ -458,7 +462,7 @@ class MotorFaceApi extends MotorDeRostros {
   var PASOS = 6;
   var diag = {};            // lo que se enseña en «Detalles técnicos»
   var tiempos = {};         // cuánto tardó cada red en el último análisis
-  var ultimaCaptura = null; // { id, tensor, det }: la última foto con rostro (como tensor), para su otra orientación
+  var ultimaCaptura = null; // { id, lienzo, det }: la última foto con rostro, para su otra orientación
   var nCaptura = 0;
   var recibidos = {};       // las fotos que manda la app en trozos (la de la cámara del teléfono)
   function estado(fase, texto, paso) {
@@ -524,14 +528,43 @@ class MotorFaceApi extends MotorDeRostros {
   }
   function aTensor(img) { return faceapi.tf.browser.fromPixels(img, 3); }
 
-  // La foto que se guarda, como se ve en pantalla (en espejo con la cámara de delante), del cuadro recién leído.
-  function fotoJpeg(c, espejo) {
-    medida(fotoL, c.w, c.h);
+  // El cuadro de la FOTO: un lienzo de procesador nuevo, al tamaño de la cámara (como el registro del padrón, que
+  // analiza el <video> sin achicarlo), leído UNA vez. Ese lienzo es la entrada de face-api: así usa la misma receta
+  // con que se registró el padrón (imageToSquare y extractFaces, que redimensionan con el lienzo) y, por ser de
+  // procesador, ninguna lectura espera a la GPU. Con tensores la receta cambia y el descriptor se mueve (mediana
+  // 0,075, medido en 18 cuadros: la investigación del 26 oct 2026).
+  function cuadroLienzo() {
+    var vw = video.videoWidth, vh = video.videoHeight;
+    var k = Math.min(1, 1280 / Math.max(vw, vh)); // tope, por si la cámara diera algo enorme
+    var l = lienzoCpu();
+    medida(l, Math.max(1, Math.round(vw * k)), Math.max(1, Math.round(vh * k)));
+    l.x.drawImage(video, 0, 0, l.c.width, l.c.height);
+    return l;
+  }
+
+  // La foto que se guarda, como se ve en pantalla (en espejo con la cámara de delante).
+  function fotoJpeg(l, espejo) {
+    medida(fotoL, l.c.width, l.c.height);
     fotoL.x.save();
-    if (espejo) { fotoL.x.translate(c.w, 0); fotoL.x.scale(-1, 1); }
-    fotoL.x.drawImage(grab.c, 0, 0);
+    if (espejo) { fotoL.x.translate(l.c.width, 0); fotoL.x.scale(-1, 1); }
+    fotoL.x.drawImage(l.c, 0, 0);
     fotoL.x.restore();
     return fotoL.c.toDataURL('image/jpeg', 0.85).split(',')[1];
+  }
+
+  // Una vuelta fija de cálculo en JS: si el teléfono va lento de verdad, aquí se ve (en una PC, 40-130 ms).
+  function sonda() {
+    var t = ahora(), x = 1;
+    for (var i = 0; i < 30000000; i++) x = (Math.imul(x, 1103515245) + 12345) | 0;
+    diag.sonda_js_ms = redondo(ahora() - t);
+    return x;
+  }
+  // El mayor hueco del hilo de JS durante un análisis: un temporizador cada 100 ms que no puede saltar mientras algo
+  // bloquea. Huecos de segundos = algo espera (la GPU, un trabajo viejo); solo cálculo = huecos de décimas.
+  function vigia() {
+    var ultimoTic = ahora(), max = 0;
+    var id = setInterval(function () { var t = ahora(); if (t - ultimoTic > max) max = t - ultimoTic; ultimoTic = t; }, 100);
+    return function () { clearInterval(id); var t = ahora(); if (t - ultimoTic > max) max = t - ultimoTic; diag.latido_max_ms = redondo(max); };
   }
 
   // WebAssembly con SIMD: sus dos archivos van dentro de la app y llegan por el puente (`_servir`); sin hilos, que el
@@ -564,7 +597,16 @@ class MotorFaceApi extends MotorDeRostros {
   }
 
   async function cargarModelos() {
-    faceapi.env.monkeyPatch({ fetch: fetchPuente });
+    // El entorno de face-api COMPLETO. Con solo `{ fetch }`, monkeyPatch cambia la creación de lienzos por
+    // `new HTMLCanvasElement()`, que el navegador prohíbe («Illegal constructor»), y desde ahí cada análisis que
+    // necesita un lienzo se colgaba para siempre (la causa de «se quedó en analizar» de la 0.7.3 a la 0.8.3, hallada
+    // el 26 oct 2026 en un Chromium con una cámara falsa).
+    faceapi.env.monkeyPatch({
+      Canvas: HTMLCanvasElement, Image: HTMLImageElement, ImageData: ImageData, Video: HTMLVideoElement,
+      createCanvasElement: function () { return document.createElement('canvas'); },
+      createImageElement: function () { return document.createElement('img'); },
+      fetch: fetchPuente,
+    });
     estado('preparando', 'Preparando: detector de rostros…', 2);
     await conTiempo(faceapi.nets.tinyFaceDetector.loadFromUri('modelos'), 60, 'detector de rostros');
     estado('preparando', 'Preparando: puntos de la cara…', 3);
@@ -574,12 +616,13 @@ class MotorFaceApi extends MotorDeRostros {
   }
 
   // La primera pasada de cada red prepara su cálculo: se hace ahora, con imágenes vacías, y se mide. Es la velocidad
-  // de verdad de este teléfono (en una PC, menos de medio segundo entre las tres).
+  // de verdad de este teléfono (en una PC, alrededor de un segundo entre las tres). El detector, a 512: el tamaño con
+  // que se analiza la foto (su primera pasada a 512 es la más cara, y así no le toca a la primera persona).
   async function probarVelocidad() {
     var tf = faceapi.tf, t;
     var vacio = tf.zeros([240, 320, 3], 'int32'), cara = tf.zeros([150, 150, 3], 'int32');
     try {
-      t = ahora(); await faceapi.nets.tinyFaceDetector.locateFaces(vacio, new faceapi.TinyFaceDetectorOptions({ inputSize: 224, scoreThreshold: 0.4 }));
+      t = ahora(); await faceapi.nets.tinyFaceDetector.locateFaces(vacio, new faceapi.TinyFaceDetectorOptions({ inputSize: 512, scoreThreshold: 0.4 }));
       diag.prueba_deteccion_ms = redondo(ahora() - t);
       t = ahora(); await faceapi.nets.faceLandmark68Net.detectLandmarks(cara);
       diag.prueba_puntos_ms = redondo(ahora() - t);
@@ -598,6 +641,7 @@ class MotorFaceApi extends MotorDeRostros {
       cronometrar(faceapi.nets.faceRecognitionNet, 'computeFaceDescriptor', 'descriptor');
       await cargarModelos();
       estado('preparando', 'Preparando: probando la velocidad del teléfono…', 5);
+      sonda();
       try { await conTiempo(probarVelocidad(), 120, 'probar la velocidad'); }
       catch (e) { diag.prueba = String((e && e.message) || e); }
       tiempos = {};
@@ -681,7 +725,7 @@ class MotorFaceApi extends MotorDeRostros {
       var leer = ahora() - tg;
       diag.cuadro_vivo_ms = redondo(leer);
       t = aTensor(c.img);
-      var d = await conTiempo(faceapi.detectSingleFace(t, new faceapi.TinyFaceDetectorOptions({ inputSize: 160, scoreThreshold: 0.5 })), 30, 'buscar el rostro');
+      var d = await conTiempo(faceapi.detectSingleFace(t, new faceapi.TinyFaceDetectorOptions({ inputSize: 160, scoreThreshold: 0.5 })).run(), 30, 'buscar el rostro');
       var det = d ? d.forSize(video.videoWidth, video.videoHeight) : null;
       if (pausado || capturando) { dibujar(null); }
       else if (!det) {
@@ -709,14 +753,15 @@ class MotorFaceApi extends MotorDeRostros {
     setTimeout(ciclo, calculo === 'cpu' ? 800 : 400);
   }
 
-  // El detector a varios tamaños, quedándose con la cara más clara: con la cara cerca de la cámara, el tamaño grande
-  // NO la ve (la foto del usuario: 0,82 a 224, 0,40 a 320 y 0,12 a 512, el que usaba el terminal web).
-  var TAMANOS = [224, 320, 416, 160, 512];
-  async function mejorTamano(fuente) {
+  // El detector: primero a 512 con 0,4, como el registro del padrón (biometria y registrar) y el terminal web, para
+  // que el recorte de la cara sea el mismo. Con la cara cerca de la cámara, 512 NO la ve (la foto del usuario: 0,12 a
+  // 512 y 0,82 a 224): entonces, el tamaño donde se ve más clara.
+  var RESPALDO = [224, 320, 416, 160, 608];
+  async function mejorTamano(fuente, tamanos) {
     var mejor = null;
-    for (var i = 0; i < TAMANOS.length; i++) {
-      var d = await faceapi.detectSingleFace(fuente, new faceapi.TinyFaceDetectorOptions({ inputSize: TAMANOS[i], scoreThreshold: 0.3 }));
-      if (d && (!mejor || d.score > mejor.score)) mejor = { tam: TAMANOS[i], score: d.score };
+    for (var i = 0; i < tamanos.length; i++) {
+      var d = await faceapi.detectSingleFace(fuente, new faceapi.TinyFaceDetectorOptions({ inputSize: tamanos[i], scoreThreshold: 0.3 })).run();
+      if (d && (!mejor || d.score > mejor.score)) mejor = { tam: tamanos[i], score: d.score };
       if (mejor && mejor.score >= 0.7) break; // ya es clara: no hace falta probar más
     }
     return mejor;
@@ -725,11 +770,14 @@ class MotorFaceApi extends MotorDeRostros {
   async function analizarCon(fuente, m) {
     diag.deteccion_en = m.tam + ' (' + m.score.toFixed(2) + ')';
     return faceapi.detectSingleFace(fuente, new faceapi.TinyFaceDetectorOptions({ inputSize: m.tam, scoreThreshold: Math.max(0.05, Math.min(0.3, m.score - 0.02)) }))
-      .withFaceLandmarks().withFaceDescriptor();
+      .withFaceLandmarks().withFaceDescriptor().run();
   }
-  // El rostro de un tensor, con sus puntos y su descriptor, al tamaño donde la cara se ve más clara.
+  // El rostro de un lienzo, con sus puntos y su descriptor: 512 primero y, si no, el tamaño más claro.
   async function uno(fuente) {
-    var m = await mejorTamano(fuente);
+    var det = await faceapi.detectSingleFace(fuente, new faceapi.TinyFaceDetectorOptions({ inputSize: 512, scoreThreshold: 0.4 }))
+      .withFaceLandmarks().withFaceDescriptor().run();
+    if (det) { diag.deteccion_en = '512 (' + det.detection.score.toFixed(2) + ')'; return det; }
+    var m = await mejorTamano(fuente, RESPALDO);
     if (!m) { diag.deteccion_en = 'ninguno'; return null; }
     return analizarCon(fuente, m);
   }
@@ -741,18 +789,16 @@ class MotorFaceApi extends MotorDeRostros {
     return ojos / 12 < boca / 20;
   }
   // El mismo rostro en espejo, sin volver a buscarlo: el recorte de dlib (el que usa face-api para el descriptor),
-  // volteado, y solo la red del descriptor.
-  async function descriptorEspejo(tensor, det) {
-    var tf = faceapi.tf;
+  // volteado en otro lienzo de procesador, y solo la red del descriptor.
+  async function descriptorEspejo(lienzo, det) {
     var caja = det.landmarks.align(null, { useDlibAlignment: true });
-    var caras = await faceapi.extractFaceTensors(tensor, [caja]);
+    var caras = await faceapi.extractFaces(lienzo, [caja]);
     if (!caras || !caras.length) return null;
-    var esp = tf.reverse(caras[0], 1);
-    caras.forEach(function (x) { x.dispose(); });
-    try {
-      var d = await faceapi.nets.faceRecognitionNet.computeFaceDescriptor(esp);
-      return d ? Array.from(d) : null;
-    } finally { esp.dispose(); }
+    var c = caras[0], e = lienzoCpu();
+    medida(e, c.width, c.height);
+    e.x.translate(c.width, 0); e.x.scale(-1, 1); e.x.drawImage(c, 0, 0);
+    var d = await faceapi.nets.faceRecognitionNet.computeFaceDescriptor(e.c);
+    return d ? Array.from(d) : null;
   }
   function limite() { return calculo === 'cpu' ? 180 : 90; }
   function anotarTiempos(t0) {
@@ -768,14 +814,11 @@ class MotorFaceApi extends MotorDeRostros {
       if (s >= 2) estado('analizando', texto + ' ' + s + ' s', 0);
     }, 1000);
   }
-  function guardarCaptura(c) {
-    if (ultimaCaptura && ultimaCaptura.tensor) ultimaCaptura.tensor.dispose();
-    ultimaCaptura = c;
-  }
+  function guardarCaptura(c) { ultimaCaptura = c; }
 
-  // La foto de la cámara: UN cuadro leído a 640, y de ahí todo con tensores. El descriptor sale de la foto TAL CUAL,
-  // que es como se enroló el padrón (`biometria/registrar` analiza el <video> sin voltear); el espejo, solo si el
-  // terminal lo pide (`__espejo`). Mientras se analiza, la cámara queda quieta.
+  // La foto de la cámara: UN cuadro a un lienzo de procesador, y face-api con la receta del registro. El descriptor
+  // sale de la foto TAL CUAL, que es como se enroló el padrón (`biometria/registrar` analiza el <video> sin voltear);
+  // el espejo, solo si el terminal lo pide (`__espejo`). Mientras se analiza, la cámara queda quieta.
   async function capturar() {
     if (capturando) return;
     capturando = true;
@@ -784,17 +827,16 @@ class MotorFaceApi extends MotorDeRostros {
     var t0 = ahora();
     estado('analizando', 'Analizando el rostro…', 0);
     var cuenta = contar(t0, 'Analizando el rostro…');
-    var tensor = null;
+    var fin = vigia();
     try {
       var tg = ahora();
-      var c = cuadro(640);
+      var cap = cuadroLienzo();
       diag.cuadro_ms = redondo(ahora() - tg);
       diag.camara = video.videoWidth + '×' + video.videoHeight;
-      var foto = fotoJpeg(c, frontal);
+      var foto = fotoJpeg(cap, frontal);
       try { video.pause(); } catch (e) {}
-      tensor = aTensor(c.img);
       tiempos = {};
-      var det = await conTiempo(uno(tensor), limite(), 'analizar');
+      var det = await conTiempo(uno(cap.c), limite(), 'analizar');
       anotarTiempos(t0);
       if (!det) {
         diag.resultado = 'sin rostro en la foto';
@@ -804,8 +846,7 @@ class MotorFaceApi extends MotorDeRostros {
         return;
       }
       var id = ++nCaptura;
-      guardarCaptura({ id: id, tensor: tensor, det: det });
-      tensor = null; // se queda en `ultimaCaptura` para el espejo
+      guardarCaptura({ id: id, lienzo: cap.c, det: det }); // se queda para el espejo
       diag.resultado = 'rostro leído';
       informar();
       dibujar(null);
@@ -819,7 +860,7 @@ class MotorFaceApi extends MotorDeRostros {
       estado('buscando', 'No se pudo analizar: ' + msg, 0);
     } finally {
       clearInterval(cuenta);
-      if (tensor) tensor.dispose();
+      fin();
       capturando = false;
       try { if (flujo && video.paused) video.play(); } catch (e) {}
     }
@@ -835,7 +876,7 @@ class MotorFaceApi extends MotorDeRostros {
         var t0 = ahora();
         estado('analizando', 'Comparando con la otra orientación…', 0);
         cuenta = contar(t0, 'Comparando con la otra orientación…');
-        u.espejo = await conTiempo(descriptorEspejo(u.tensor, u.det), limite(), 'espejo');
+        u.espejo = await conTiempo(descriptorEspejo(u.lienzo, u.det), limite(), 'espejo');
         diag.espejo_ms = redondo(ahora() - t0);
         informar();
       }
@@ -848,51 +889,59 @@ class MotorFaceApi extends MotorDeRostros {
   };
 
   // Una foto de la cámara del teléfono: la app la decodifica y manda sus números RGB en trozos (`__datos`); aquí solo
-  // se arma el tensor. Si no hay cara, se prueba girada (la orientación de la foto pudo quedar mal).
+  // se pasa a un lienzo de procesador. Si no hay cara, se prueba girada (la orientación de la foto pudo quedar mal).
   window.__datos = function (id, parte) { (recibidos[id] = recibidos[id] || []).push(parte); };
-  function girar(tensor, cuartos) {
-    var tf = faceapi.tf;
-    return tf.tidy(function () {
-      if (cuartos === 2) return tf.reverse(tensor, [0, 1]);
-      var tr = tf.transpose(tensor, [1, 0, 2]);
-      return cuartos === 1 ? tf.reverse(tr, 1) : tf.reverse(tr, 0);
-    });
+  // Un lienzo de procesador girado `cuartos` cuartos de vuelta en el sentido del reloj.
+  function girar(l, cuartos) {
+    var w = l.c.width, h = l.c.height, r = lienzoCpu();
+    if (cuartos % 2) medida(r, h, w); else medida(r, w, h);
+    if (cuartos === 1) { r.x.translate(h, 0); r.x.rotate(Math.PI / 2); }
+    else if (cuartos === 2) { r.x.translate(w, h); r.x.rotate(Math.PI); }
+    else if (cuartos === 3) { r.x.translate(0, w); r.x.rotate(-Math.PI / 2); }
+    r.x.drawImage(l.c, 0, 0);
+    return r;
+  }
+  // El giro de la foto donde la cara se ve más clara con esos tamaños del detector; null si en ninguno aparece. El
+  // primero que «encuentra» algo puede ser la cara de cabeza (la prueba del 26 oct 2026): por eso se mira la claridad.
+  async function elegirGiro(l, tamanos) {
+    var mejor = null, orden = [0, 3, 1, 2];
+    for (var g = 0; g < orden.length; g++) {
+      var cand = orden[g] === 0 ? l : girar(l, orden[g]);
+      var m = await conTiempo(mejorTamano(cand.c, tamanos), limite(), 'buscar el rostro');
+      if (m && (!mejor || m.score > mejor.m.score)) mejor = { cuartos: orden[g], l: cand, m: m };
+      if (mejor && mejor.m.score >= 0.7) break; // clara: no hace falta girar más
+    }
+    return mejor;
   }
   window.__analizarRGB = async function (id, w, h) {
     var t0 = ahora();
-    var tensor = null;
     delete diag.giro;
     estado('analizando', 'Analizando el rostro…', 0);
     var cuenta = contar(t0, 'Analizando el rostro…');
+    var fin = vigia();
     try {
       var rgb = bytes((recibidos[id] || []).join(''));
       delete recibidos[id];
       if (rgb.length !== w * h * 3) throw new Error('la foto llegó incompleta');
-      tensor = faceapi.tf.tensor3d(rgb, [h, w, 3], 'int32');
+      // A un lienzo de procesador, para usar la receta del registro.
+      var l = lienzoCpu();
+      medida(l, w, h);
+      var img = l.x.createImageData(w, h), px = img.data;
+      for (var i = 0, j = 0; i < rgb.length; i += 3, j += 4) { px[j] = rgb[i]; px[j + 1] = rgb[i + 1]; px[j + 2] = rgb[i + 2]; px[j + 3] = 255; }
+      l.x.putImageData(img, 0, 0);
       tiempos = {};
-      // La foto pudo quedar girada (la orientación del EXIF): se busca la cara en los giros y se usa el giro donde se
-      // ve más clara. El primero que «encuentra» algo puede ser la cara de cabeza (la prueba del 26 oct 2026).
-      var mejor = null, orden = [0, 3, 1, 2];
-      for (var g = 0; g < orden.length; g++) {
-        var cand = orden[g] === 0 ? tensor : girar(tensor, orden[g]);
-        var m = await conTiempo(mejorTamano(cand), limite(), 'buscar el rostro');
-        if (m && (!mejor || m.score > mejor.m.score)) {
-          if (mejor && mejor.t !== tensor) mejor.t.dispose();
-          mejor = { cuartos: orden[g], t: cand, m: m };
-        } else if (cand !== tensor) cand.dispose();
-        if (mejor && mejor.m.score >= 0.7) break; // clara: no hace falta girar más
-      }
-      var det = null;
+      // La foto pudo quedar girada (la orientación del EXIF): el giro se elige con los tamaños rápidos del detector y,
+      // si en ninguno aparece la cara (una cara chica en la foto), con los grandes. En ese giro, la receta del registro.
+      var mejor = await elegirGiro(l, [224, 320]) || await elegirGiro(l, [416, 512, 608, 160]);
+      var det = null, final = null;
       if (mejor) {
-        if (mejor.t !== tensor) { tensor.dispose(); tensor = mejor.t; }
-        det = await conTiempo(analizarCon(tensor, mejor.m), limite(), 'analizar');
+        final = mejor.l;
+        det = await conTiempo(uno(final.c), limite(), 'analizar');
         // Si con ese giro la cara quedó de cabeza, media vuelta más.
         if (det && !derecha(det)) {
-          var vuelta = girar(tensor, 2);
-          tensor.dispose();
-          tensor = vuelta;
+          final = girar(final, 2);
           mejor.cuartos = (mejor.cuartos + 2) % 4;
-          det = await conTiempo(uno(tensor), limite(), 'analizar');
+          det = await conTiempo(uno(final.c), limite(), 'analizar');
         }
         if (det && mejor.cuartos) diag.giro = mejor.cuartos * 90 + '°';
       }
@@ -905,8 +954,7 @@ class MotorFaceApi extends MotorDeRostros {
         return;
       }
       var idc = ++nCaptura;
-      guardarCaptura({ id: idc, tensor: tensor, det: det });
-      tensor = null;
+      guardarCaptura({ id: idc, lienzo: final.c, det: det });
       diag.resultado = 'rostro leído (foto del teléfono)';
       informar();
       avisar({ tipo: 'rostro', id: id, descriptores: [Array.from(det.descriptor)], captura: idc });
@@ -917,7 +965,7 @@ class MotorFaceApi extends MotorDeRostros {
       avisar({ tipo: 'rostro', id: id, error: String((err && err.message) || err) });
     } finally {
       clearInterval(cuenta);
-      if (tensor) tensor.dispose();
+      fin();
     }
   };
 })();
