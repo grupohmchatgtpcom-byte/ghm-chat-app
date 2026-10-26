@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 
@@ -129,10 +130,17 @@ class _TerminalAsistenciaPantallaState extends State<TerminalAsistenciaPantalla>
     _ocupado = true;
     try {
       _etapaYaviso('Reconociendo…');
-      final r = _e.reconocer(descriptores);
+      var r = _e.reconocer(descriptores);
+      if (r.persona == null && r.cercana != null) {
+        // La misma foto en espejo, si el motor la da: el padrón se enroló tal cual (`biometria.js`) pero el
+        // terminal web reconoce en espejo, y hay enrolamientos de las dos épocas.
+        _etapaYaviso('Comparando con la otra orientación…');
+        final mas = await _m.otraOrientacion();
+        if (mas.isNotEmpty) r = _e.reconocer([...descriptores, ...mas]);
+      }
       if (r.persona == null) {
         _etapaYaviso(null, (r.motivo ?? 'No se reconoció.', _rojo));
-        await _seguir();
+        await _seguir(const Duration(seconds: 4));
         return;
       }
       _etapaYaviso('Verificando qué marca le toca a ${r.persona!.nombre}…', null);
@@ -300,16 +308,63 @@ class _TerminalAsistenciaPantallaState extends State<TerminalAsistenciaPantalla>
     if (mounted) setState(() => _aviso = r == null ? ('Sigue sin conexión: subirán solas cuando vuelva.', _ambar) : (r, r.startsWith('No se pudo') ? _rojo : _verde));
   }
 
-  /// Con qué calcula el reconocimiento: sin tarjeta gráfica tarda unos segundos más por foto.
+  /// Con qué calcula el reconocimiento: con la tarjeta gráfica tarda segundos; sin ella, bastante más.
   String get _conQue => switch (_m.calculo) {
-        'webgl' || 'wasm' => '',
-        '' => '',
-        _ => ' · sin tarjeta gráfica (más lento)',
+        'webgl' => ' · tarjeta gráfica',
+        'wasm' => ' · WebAssembly',
+        'cpu' => ' · procesador (lento)',
+        _ => '',
       };
+
+  /// Lo que el motor midió (qué teléfono, qué tarjeta gráfica, cuánto tardó cada red), para mandarlo tal cual.
+  Future<void> _detalles() async {
+    final d = _m.diagnostico;
+    final texto = [for (final e in d.entries) '${e.key}: ${e.value}'].join('\n');
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      builder: (h) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text('Detalles técnicos del reconocimiento', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: tinta)),
+              const SizedBox(height: 4),
+              const Text('Qué motor usa este teléfono y cuánto tardó cada paso del último análisis.', style: TextStyle(fontSize: 13, color: gris, height: 1.35)),
+              const SizedBox(height: 12),
+              Flexible(
+                child: SingleChildScrollView(
+                  child: SelectableText(texto.isEmpty ? 'Todavía no hay datos.' : texto,
+                      style: const TextStyle(fontSize: 12.5, fontFamily: 'monospace', color: tinta2, height: 1.45)),
+                ),
+              ),
+              const SizedBox(height: 12),
+              FilledButton.icon(
+                onPressed: texto.isEmpty
+                    ? null
+                    : () async {
+                        await Clipboard.setData(ClipboardData(text: texto));
+                        if (h.mounted) Navigator.of(h).pop();
+                      },
+                style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+                icon: const Icon(Icons.copy_rounded),
+                label: const Text('Copiar para enviarlo'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 
   /// El color y el icono del aviso que va sobre la cámara.
   (Color, IconData) get _estiloFase => switch (_etapa != null ? 'pantalla' : _m.fase) {
         'pantalla' || 'analizando' => (azulPrimario, Icons.hourglass_top_rounded),
+        'preparando' => (const Color(0xFF334155), Icons.hourglass_top_rounded),
         'detectado' => (const Color(0xFF16A34A), Icons.center_focus_strong_rounded),
         'lejos' => (const Color(0xFFD97706), Icons.zoom_in_rounded),
         'sin_camara' => (_rojo, Icons.no_photography_outlined),
@@ -459,13 +514,25 @@ class _TerminalAsistenciaPantallaState extends State<TerminalAsistenciaPantalla>
                           ],
                         ),
             ),
-            if (fallo == null && !sinCamara && listo)
+            if (fallo == null && listo)
               Padding(
                 padding: const EdgeInsets.only(bottom: 10),
-                child: TextButton.icon(
-                  onPressed: _ocupado ? null : _conLaCamaraDelTelefono,
-                  icon: const Icon(Icons.photo_camera_outlined, size: 18),
-                  label: const Text('¿No toma la foto? Usa la cámara del teléfono'),
+                child: Wrap(
+                  alignment: WrapAlignment.center,
+                  children: [
+                    if (!sinCamara)
+                      TextButton.icon(
+                        onPressed: _ocupado ? null : _conLaCamaraDelTelefono,
+                        icon: const Icon(Icons.photo_camera_outlined, size: 18),
+                        label: const Text('¿No toma la foto? Usa la cámara del teléfono'),
+                      ),
+                    if (m.diagnostico.isNotEmpty)
+                      TextButton.icon(
+                        onPressed: _detalles,
+                        icon: const Icon(Icons.info_outline_rounded, size: 18),
+                        label: const Text('Detalles técnicos'),
+                      ),
+                  ],
                 ),
               ),
           ],

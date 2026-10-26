@@ -1,5 +1,27 @@
 [
   {
+    "version": "0.8.3",
+    "build": 21,
+    "fecha": "2026-10-26",
+    "novedades": [
+      {
+        "emoji": "🕒",
+        "titulo": "Asistencia con la tarjeta gráfica del teléfono",
+        "texto": "El reconocimiento ya puede usar la tarjeta gráfica como lo hace Chrome (antes se quedaba sin ella y tardaba más de 40 s). La primera vez prepara la tarjeta unos segundos; después es cuestión de segundos."
+      },
+      {
+        "emoji": "🪞",
+        "titulo": "La foto se compara en las dos orientaciones",
+        "texto": "Primero tal cual, como se registraron los rostros; si no reconoce, en espejo. Y si no te reconoce, te dice cuánto faltó."
+      },
+      {
+        "emoji": "ℹ️",
+        "titulo": "«Detalles técnicos» en Tomar asistencia",
+        "texto": "Abajo de la cámara: qué motor usa este teléfono y cuánto tardó cada paso. Si algo falla, cópialo y mándalo."
+      }
+    ]
+  },
+  {
     "version": "0.8.2",
     "build": 20,
     "fecha": "2026-10-26",

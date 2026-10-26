@@ -12,7 +12,8 @@ import 'package:webview_flutter_android/webview_flutter_android.dart';
 import '../api/api.dart';
 import '../modelos/util.dart';
 
-/// Una foto que tomó el motor con un rostro: sus descriptores (en espejo y tal cual) y la foto en JPEG.
+/// Una foto que tomó el motor con un rostro: sus descriptores (tal cual y, si el motor es rápido, en espejo) y la
+/// foto en JPEG.
 typedef CapturaDeRostro = void Function(List<List<double>> descriptores, Uint8List foto);
 
 /// Lo que el terminal necesita del reconocimiento. Las pruebas ponen uno falso.
@@ -34,12 +35,15 @@ abstract class MotorDeRostros extends ChangeNotifier {
   /// Lo que se le dice a la persona («Acércate un poco a la cámara»…). Mientras se prepara, en qué paso va.
   String get aviso;
 
-  /// Con qué calcula: `wasm` (WebAssembly, lo normal desde la 0.8.2), `webgl` (la tarjeta gráfica) o `cpu` (el
-  /// procesador, el más lento). Vacío hasta que arranca.
+  /// Con qué calcula: `webgl` (la tarjeta gráfica, como el navegador), `wasm` (WebAssembly) o `cpu` (el procesador,
+  /// el más lento). Vacío hasta que arranca.
   String get calculo;
 
   /// Cuánto lleva la preparación (0 a 1), para la barra; null cuando ya está lista.
   double? get avance;
+
+  /// Lo que el motor sabe del teléfono y de lo que tardó cada paso (para «Detalles técnicos»). Vacío si no hay.
+  Map<String, dynamic> get diagnostico => const {};
 
   /// Cada foto con rostro que toma el motor. Al tomarla se pausa: el terminal lo reanuda al terminar.
   CapturaDeRostro? alCapturar;
@@ -63,6 +67,10 @@ abstract class MotorDeRostros extends ChangeNotifier {
   /// Los descriptores del rostro de una foto (la de la cámara del teléfono, si la de la pantalla no arrancó).
   Future<List<List<double>>> analizar(Uint8List jpeg);
 
+  /// El mismo rostro de la última foto, en espejo: lo pide el terminal cuando la primera orientación no reconoció
+  /// a nadie (el padrón mezcla enrolamientos). Vacío si no hay foto o el motor no lo da.
+  Future<List<List<double>>> otraOrientacion() async => const [];
+
   Widget vista();
 }
 
@@ -70,15 +78,23 @@ abstract class MotorDeRostros extends ChangeNotifier {
 /// modelos, en un WebView. Tiene que ser el mismo: el padrón son descriptores de face-api, y otro motor daría otros
 /// números que no casarían con nadie.
 ///
-/// - **El WebView está a la vista y con la cámara** (24 oct 2026). En la 0.7.3 era un WebView de 1 × 1 escondido y
-///   Android no le daba la tarjeta gráfica: un análisis pasaba del minuto («tardó demasiado», en el teléfono). Visible,
-///   face-api corre con WebGL como en el navegador, y la persona ve el recuadro y lo que pasa.
+/// - **El WebView está a la vista, con la cámara y en composición híbrida** (26 oct 2026). En la 0.7.3 era un
+///   WebView de 1 × 1 escondido y Android no le daba la tarjeta gráfica: un análisis pasaba del minuto. Visible pero
+///   dibujado como textura (el modo por defecto de `webview_flutter`), el WebGL de este WebView seguía saliendo por
+///   software: «calentando la tarjeta gráfica» sin fin en la 0.7.7 y más de 40 s por análisis con WebAssembly en la
+///   0.8.2, mientras Chrome en el mismo teléfono lo hace en segundos. Como vista Android de verdad
+///   (`displayWithHybridComposition`), el WebView tiene la misma tarjeta gráfica que Chrome.
+/// - **El motor se elige midiendo** (`elegirMotor`): la tarjeta gráfica si es de verdad (no SwiftShader) y contesta
+///   rápido; si no, WebAssembly; si no, el procesador. Lo medido queda en [diagnostico] («Detalles técnicos»).
 /// - **La página tiene una dirección https inventada** ([_origen]): la cámara (`getUserMedia`) solo existe en una
 ///   página segura. Nada se pide a esa dirección: todo lo del motor pasa por el puente.
 /// - **El puente** (`Motor` → `__parte`/`__fin`): los archivos se bajan del servidor una vez (unos 8 MB, solo en los
 ///   teléfonos que toman asistencia) y el WebView los pide al teléfono. Sustituye el `fetch` de la VENTANA, no solo
 ///   el de face-api: los pesos (`.bin`) los pide TensorFlow con el de la ventana («Failed to parse URL», 0.7.3).
 /// - **El permiso de la cámara** lo pide Android (`ghm.chat/camara`) y la página lo recibe (`onPermissionRequest`).
+/// - **La orientación de la foto**: el padrón se enroló con la cámara TAL CUAL (`public/js/biometria.js`, sin
+///   espejo), así que el descriptor que va primero es el de la foto sin espejo; el del espejo (el que analiza el
+///   terminal web) va de ayuda, al momento con tarjeta gráfica y a pedido ([otraOrientacion]) sin ella.
 class MotorFaceApi extends MotorDeRostros {
   MotorFaceApi(this.api);
 
@@ -100,6 +116,10 @@ class MotorFaceApi extends MotorDeRostros {
   String _calculo = '';
   double? _avance = 0;
   bool _frontal = true;
+  Map<String, dynamic> _diag = const {};
+
+  /// La última foto con rostro que leyó la página (su número allá), para pedir su espejo.
+  int _ultimaCaptura = 0;
 
   @override
   bool get listo => _listo;
@@ -115,11 +135,21 @@ class MotorFaceApi extends MotorDeRostros {
   String get calculo => _calculo;
   @override
   double? get avance => _listo ? null : _avance;
+  @override
+  Map<String, dynamic> get diagnostico => _diag;
 
   @override
   Widget vista() {
     final w = _web;
-    return w == null ? const SizedBox.shrink() : WebViewWidget(controller: w);
+    if (w == null) return const SizedBox.shrink();
+    final p = w.platform;
+    if (p is AndroidWebViewController) {
+      // Composición híbrida: una vista Android de verdad, con la tarjeta gráfica del teléfono (ver arriba).
+      return WebViewWidget.fromPlatformCreationParams(
+        params: AndroidWebViewWidgetCreationParams(controller: p, displayWithHybridComposition: true),
+      );
+    }
+    return WebViewWidget(controller: w);
   }
 
   @override
@@ -215,10 +245,14 @@ class MotorFaceApi extends MotorDeRostros {
         if (aInt(m['pasos']) > 0 && aInt(m['paso']) > 0) _avance = aInt(m['paso']) / aInt(m['pasos']);
         _estado(aTexto(m['fase']), aTexto(m['aviso']));
       case 'motor':
-        // La tarjeta gráfica no respondió y la página siguió con el procesador.
+        // La tarjeta gráfica no respondió y la página siguió con otro motor.
         _calculo = aTexto(m['backend']);
         notifyListeners();
+      case 'diagnostico':
+        _diag = aMapa(m['datos']);
+        notifyListeners();
       case 'captura':
+        _ultimaCaptura = aInt(m['id']);
         final foto = _bytes(aTexto(m['foto']));
         final d = _descriptores(m['descriptores']);
         if (foto != null && d.isNotEmpty) {
@@ -228,6 +262,7 @@ class MotorFaceApi extends MotorDeRostros {
           unawaited(reanudar());
         }
       case 'rostro':
+        if (aInt(m['captura']) > 0) _ultimaCaptura = aInt(m['captura']);
         final c = _pendientes.remove(aInt(m['id']));
         if (c == null) return;
         if (aTexto(m['error']).isNotEmpty) {
@@ -340,16 +375,32 @@ class MotorFaceApi extends MotorDeRostros {
     final c = Completer<List<List<double>>>();
     _pendientes[id] = c;
     await w.runJavaScript("__analizar($id,'${base64Encode(jpeg)}')");
-    return c.future.timeout(const Duration(seconds: 60), onTimeout: () {
+    return c.future.timeout(const Duration(minutes: 3), onTimeout: () {
       _pendientes.remove(id);
       throw 'El reconocimiento tardó demasiado. Toma la foto otra vez.';
     });
   }
 
-  /// La página del motor: la cámara con el recuadro, el puente de archivos, el arranque de los tres modelos (con un
-  /// calentamiento, para que la primera cara no espere a que se compile la tarjeta gráfica) y el análisis, con los
-  /// mismos ajustes del terminal web (`asistencia/terminal.blade.php`, `analizarCanvas`): la cara se lee en el lienzo
-  /// EN ESPEJO, como allá, y también tal cual.
+  @override
+  Future<List<List<double>>> otraOrientacion() async {
+    final w = _web;
+    if (!_listo || w == null || _ultimaCaptura <= 0) return const [];
+    final id = ++_n;
+    final c = Completer<List<List<double>>>();
+    _pendientes[id] = c;
+    await w.runJavaScript('__espejo($id,$_ultimaCaptura)');
+    try {
+      return await c.future.timeout(const Duration(minutes: 2));
+    } catch (_) {
+      _pendientes.remove(id);
+      return const [];
+    }
+  }
+
+  /// La página del motor: la cámara con el recuadro, el puente de archivos, la elección del motor midiendo, el
+  /// arranque de los tres modelos (con la tarjeta gráfica, un calentamiento antes de la primera cara) y el análisis,
+  /// con los mismos ajustes del terminal web (`asistencia/terminal.blade.php`, `analizarCanvas`). Cada paso dice
+  /// cuánto tardó (`diagnostico`).
   static const _pagina = r'''<!doctype html><html><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
 <style>
@@ -392,12 +443,21 @@ class MotorFaceApi extends MotorDeRostros {
   window.fetch = fetchPuente;
 
   var video = document.getElementById('v'), lienzo = document.getElementById('c');
-  var listo = false, pausado = true, detectando = false, capturando = false, cambiando = false, estable = 0, flujo = null, frontal = true, ultimo = '', calculo = '';
+  var listo = false, pausado = true, detectando = false, capturando = false, cambiando = false, calentando = false;
+  var estable = 0, flujo = null, frontal = true, ultimo = '', calculo = '';
   var PASOS = 5;
+  var diag = {};            // lo que se enseña en «Detalles técnicos»
+  var tiempos = {};         // cuánto tardó cada red en el último análisis
+  var ultimaCaptura = null; // { id, lienzo, det, espejo }: la última foto con rostro, para su otra orientación
+  var nCaptura = 0;
   function estado(fase, texto, paso) {
     var k = fase + '|' + texto; if (k === ultimo) return; ultimo = k;
     avisar({ tipo: 'estado', fase: fase, aviso: texto, paso: paso || 0, pasos: PASOS });
   }
+  function informar() { avisar({ tipo: 'diagnostico', datos: diag }); }
+  function ahora() { return performance.now(); }
+  function redondo(ms) { return Math.round(ms); }
+  function dormir(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
   video.addEventListener('playing', function () { video.classList.add('vivo'); });
 
   // Cada paso con su límite: si se queda, se dice DÓNDE, en vez de girar para siempre.
@@ -407,41 +467,95 @@ class MotorFaceApi extends MotorDeRostros {
     })]);
   }
 
+  // Un cronómetro sobre cada red, para saber en cuál se va el tiempo (si el método no existe, no se mide y ya).
+  function cronometrar(obj, nombre, etiqueta) {
+    if (!obj || typeof obj[nombre] !== 'function') return;
+    var f = obj[nombre];
+    obj[nombre] = async function () {
+      var t = ahora();
+      try { return await f.apply(obj, arguments); }
+      finally { tiempos[etiqueta] = (tiempos[etiqueta] || 0) + (ahora() - t); }
+    };
+  }
+
+  function datosDelTelefono() {
+    var ua = navigator.userAgent || '', m;
+    diag.navegador = (m = ua.match(/Chrome\/([\d.]+)/)) ? 'Chrome ' + m[1] : ua.slice(0, 60);
+    diag.android = (m = ua.match(/Android ([\d.]+)/)) ? m[1] : '?';
+    diag.telefono = (m = ua.match(/Android [^;)]*; ([^;)]+?)(?: Build|\))/)) ? m[1] : '?';
+    diag.nucleos = navigator.hardwareConcurrency || 0;
+    diag.memoria_gb = navigator.deviceMemory || '?';
+    try {
+      diag.simd = WebAssembly.validate(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 10, 1, 8, 0, 65, 0, 253, 15, 253, 98, 11]));
+    } catch (e) { diag.simd = false; }
+    diag.hilos = typeof SharedArrayBuffer !== 'undefined' && !!self.crossOriginIsolated;
+  }
+
+  // Qué tarjeta gráfica ve este WebView. «SwiftShader» es la de software de Chrome: con ella face-api tarda minutos.
+  function infoWebGL() {
+    try {
+      var c = document.createElement('canvas');
+      var gl = c.getContext('webgl2') || c.getContext('webgl');
+      if (!gl) return 'sin WebGL';
+      var ext = gl.getExtension('WEBGL_debug_renderer_info');
+      var r = ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
+      var soltar = gl.getExtension('WEBGL_lose_context'); if (soltar) soltar.loseContext();
+      return String(r || 'desconocida');
+    } catch (e) { return 'error: ' + ((e && e.message) || e); }
+  }
+  function graficaPorSoftware(r) { return /swiftshader|llvmpipe|softpipe|software/i.test(r); }
+
   // La tarjeta gráfica prepara un programa por cada operación la primera vez, y dentro de un WebView eso puede tardar
   // minutos («calentando» sin fin en la 0.7.7). Con las formas como parámetros, prepara muchos menos.
   try { faceapi.tf.env().set('WEBGL_USE_SHAPES_UNIFORMS', true); } catch (e) {}
 
-  // ¿Responde rápido la tarjeta gráfica? Una convolución pequeña con su lectura: en un teléfono que va bien son
-  // décimas de segundo. Si tarda o no contesta, el procesador, que no necesita calentar nada.
-  async function webglRapida() {
-    var tf = faceapi.tf;
-    if (!(await tf.setBackend('webgl'))) return false;
-    await tf.ready();
-    var t0 = performance.now();
+  // ¿Cuánto tarda una convolución pequeña con su lectura? En un teléfono que va bien son décimas de segundo.
+  async function medir() {
+    var tf = faceapi.tf, t0 = ahora();
     var x = tf.randomNormal([1, 96, 96, 3]), k = tf.randomNormal([3, 3, 3, 16]);
     var y = tf.relu(tf.conv2d(x, k, 1, 'same'));
     await y.data();
     tf.dispose([x, k, y]);
-    return performance.now() - t0 < 2500;
+    return ahora() - t0;
   }
-  // WebAssembly primero (26 oct 2026): con el procesador, un análisis pasaba de 45 s en un teléfono normal. Sus dos
-  // archivos van dentro de la app y llegan por el puente (`_servir`); sin hilos, que el WebView no los permite.
+  async function probarWebGL() {
+    var tf = faceapi.tf;
+    if (!(await tf.setBackend('webgl'))) return -1;
+    await tf.ready();
+    return medir();
+  }
+  // WebAssembly: sus dos archivos van dentro de la app y llegan por el puente (`_servir`); sin hilos, que el WebView
+  // no los permite (hace falta aislar la página, y esta vive de un `loadHtmlString`).
   async function probarWasm() {
     var tf = faceapi.tf;
-    if (typeof tf.setWasmPaths !== 'function') return false;
+    if (typeof tf.setWasmPaths !== 'function') return -1;
     try { tf.env().set('WASM_HAS_MULTITHREAD_SUPPORT', false); } catch (e) {}
     tf.setWasmPaths('https://terminal.ghm.local/wasm/');
-    if (!(await tf.setBackend('wasm'))) return false;
+    if (!(await tf.setBackend('wasm'))) return -1;
     await tf.ready();
-    var x = tf.randomNormal([1, 64, 64, 3]), k = tf.randomNormal([3, 3, 3, 8]);
-    var y = tf.conv2d(x, k, 1, 'same');
-    await y.data();
-    tf.dispose([x, k, y]);
-    return true;
+    try { diag.wasm_simd = !!(await tf.env().getAsync('WASM_HAS_SIMD_SUPPORT')); } catch (e) {}
+    return medir();
   }
+  // El motor se elige midiendo: la tarjeta gráfica si es de verdad y contesta en menos de 2,5 s (en Chrome, en este
+  // mismo teléfono, es lo que usa el terminal web); si no, WebAssembly; si no, el procesador.
   async function elegirMotor() {
-    try { if (await conTiempo(probarWasm(), 25, 'preparar WebAssembly')) return 'wasm'; } catch (e) {}
-    try { if (await conTiempo(webglRapida(), 8, 'probar la tarjeta gráfica')) return 'webgl'; } catch (e) {}
+    datosDelTelefono();
+    diag.webgl = infoWebGL();
+    var hayGrafica = !/^sin WebGL|^error/.test(diag.webgl) && !graficaPorSoftware(diag.webgl);
+    if (hayGrafica) {
+      try {
+        var ms = await conTiempo(probarWebGL(), 8, 'probar la tarjeta gráfica');
+        diag.webgl_ms = ms < 0 ? 'no arrancó' : redondo(ms);
+        if (ms >= 0 && ms < 2500) return 'webgl';
+      } catch (e) { diag.webgl_ms = 'se quedó'; }
+    } else {
+      diag.webgl_ms = 'no se usa';
+    }
+    try {
+      var ms2 = await conTiempo(probarWasm(), 25, 'preparar WebAssembly');
+      diag.wasm_ms = ms2 < 0 ? 'no arrancó' : redondo(ms2);
+      if (ms2 >= 0) return 'wasm';
+    } catch (e) { diag.wasm_ms = 'se quedó'; }
     await faceapi.tf.setBackend('cpu');
     await faceapi.tf.ready();
     return 'cpu';
@@ -457,42 +571,70 @@ class MotorFaceApi extends MotorDeRostros {
     await conTiempo(faceapi.nets.faceRecognitionNet.loadFromUri('modelos'), 90, 'reconocimiento');
   }
 
-  // La tarjeta gráfica no respondió: el procesador, con los modelos cargados otra vez (los de la tarjeta se quedan
-  // donde están; leerlos de vuelta podría colgarse igual).
-  async function alProcesador() {
-    if (calculo === 'cpu') return;
+  // Cambiar de motor con los modelos cargados otra vez en el nuevo (los de la tarjeta gráfica se quedan donde están;
+  // leerlos de vuelta podría colgarse igual). De la tarjeta gráfica se pasa a WebAssembly, y solo sin él al procesador.
+  async function cambiarMotor(nuevo, motivo) {
+    if (cambiando) return;
     cambiando = true;
     try {
-      calculo = 'cpu';
-      await faceapi.tf.setBackend('cpu');
-      await faceapi.tf.ready();
+      if (nuevo === 'wasm' && calculo !== 'wasm') {
+        var ms = -1;
+        try { ms = await conTiempo(probarWasm(), 25, 'preparar WebAssembly'); } catch (e) {}
+        diag.wasm_ms = ms < 0 ? 'no arrancó' : redondo(ms);
+        if (ms < 0) nuevo = 'cpu';
+      }
+      if (nuevo === calculo) return;
+      if (nuevo === 'cpu') { await faceapi.tf.setBackend('cpu'); await faceapi.tf.ready(); }
+      calculo = nuevo;
+      diag.motor = nuevo;
+      diag.cambios = (diag.cambios ? diag.cambios + '; ' : '') + motivo + ' → ' + nuevo;
       await cargarModelos(true);
-      avisar({ tipo: 'motor', backend: 'cpu' });
+      avisar({ tipo: 'motor', backend: nuevo });
+      informar();
     } finally { cambiando = false; }
   }
 
-  // La primera pasada de cada red prepara sus programas: mejor con la cámara ya abierta que con la primera cara.
+  function opcionesVivo() { return new faceapi.TinyFaceDetectorOptions({ inputSize: calculo === 'webgl' ? 224 : 160, scoreThreshold: 0.5 }); }
+
+  // La primera pasada de cada red prepara sus programas en la tarjeta gráfica (la primera vez, 10-30 s; después
+  // quedan guardados en el teléfono): mejor ahora, con la cámara ya abierta, que con la primera cara. Con los tamaños
+  // de verdad, para que luego no haya que preparar más.
   async function calentar() {
-    var t = document.createElement('canvas'); t.width = 160; t.height = 160;
-    await faceapi.detectSingleFace(t, new faceapi.TinyFaceDetectorOptions({ inputSize: 160, scoreThreshold: 0.5 }));
-    await faceapi.nets.faceLandmark68Net.detectLandmarks(t);
-    await faceapi.computeFaceDescriptor(t);
+    var t0 = ahora();
+    var t = document.createElement('canvas'); t.width = 320; t.height = 240;
+    await faceapi.detectSingleFace(t, opcionesVivo());
+    await faceapi.detectSingleFace(t, new faceapi.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: 0.4 }));
+    var cara = document.createElement('canvas'); cara.width = 150; cara.height = 150;
+    await faceapi.nets.faceLandmark68Net.detectLandmarks(cara);
+    await faceapi.computeFaceDescriptor(cara);
+    diag.calentar_ms = redondo(ahora() - t0);
   }
 
   window.__arrancar = async function () {
     try {
       estado('preparando', 'Preparando: motor de cálculo…', 1);
       calculo = await elegirMotor();
+      diag.motor = calculo;
+      cronometrar(faceapi.nets.tinyFaceDetector, 'locateFaces', 'deteccion');
+      cronometrar(faceapi.nets.faceLandmark68Net, 'detectLandmarks', 'puntos');
+      cronometrar(faceapi.nets.faceRecognitionNet, 'computeFaceDescriptor', 'descriptor');
       await cargarModelos(false);
       estado('preparando', 'Abriendo la cámara…', 5);
       listo = true;
       avisar({ tipo: 'listo', backend: calculo });
+      informar();
       setTimeout(ciclo, 200);
-      // Se calienta en segundo plano, con la cámara ya abierta. Si la tarjeta gráfica no termina en 25 s, procesador.
-      (async function () {
-        try { await conTiempo(calentar(), calculo === 'webgl' ? 25 : 60, 'calentar'); }
-        catch (e) { if (calculo === 'webgl') { try { await alProcesador(); } catch (e2) {} } }
-      })();
+      // Solo la tarjeta gráfica necesita calentar; si no termina en 45 s, se sigue con WebAssembly. WebAssembly y el
+      // procesador no preparan nada, y una pasada de más solo les quitaría tiempo.
+      if (calculo === 'webgl') {
+        calentando = true;
+        estado('preparando', 'Preparando la tarjeta gráfica (solo la primera vez tarda)…', 5);
+        try { await conTiempo(calentar(), 45, 'calentar'); }
+        catch (e) { diag.calentar_ms = 'se quedó'; await cambiarMotor('wasm', 'la tarjeta gráfica no terminó de prepararse'); }
+        calentando = false;
+        informar();
+        if (flujo && !capturando) { pausado = false; estable = 0; estado('buscando', 'Mira a la cámara', 0); }
+      }
     } catch (e) {
       avisar({ tipo: 'error', error: String((e && e.message) || e) + ' [' + (calculo || 'sin motor') + ']' });
     }
@@ -515,24 +657,25 @@ class MotorFaceApi extends MotorDeRostros {
       video.className = lienzo.className = frontal ? 'espejo' : '';
       if (!video.paused) video.classList.add('vivo');
       estable = 0; pausado = false;
-      estado('buscando', 'Mira a la cámara', 0);
+      if (calentando) estado('preparando', 'Preparando la tarjeta gráfica (solo la primera vez tarda)…', 5);
+      else estado('buscando', 'Mira a la cámara', 0);
     } catch (e) {
       estado('sin_camara', 'No se pudo abrir la cámara aquí (' + ((e && e.name) || e) + '). Usa la cámara del teléfono.', 0);
     }
   };
   window.__pausar = function () { pausado = true; };
   window.__reanudar = function () { estable = 0; pausado = false; estado('buscando', 'Mira a la cámara', 0); };
-  // «Tomar ahora» responde SIEMPRE: si todavía no se puede, lo dice; si se está pasando al procesador, espera a que
-  // termine y toma la foto. Nunca espera a la detección en vivo (que puede estar colgada en la tarjeta gráfica).
+  // «Tomar ahora» responde SIEMPRE: si todavía no se puede, lo dice; si se está calentando la tarjeta gráfica o
+  // cambiando de motor, espera a que termine y toma la foto. Nunca espera a la detección en vivo.
   window.__tomarAhora = function () {
     if (capturando) return;
     if (!listo) { estado('preparando', 'Todavía se está preparando el reconocimiento: un momento…', 0); return; }
     if (!flujo) { estado('sin_camara', 'La cámara no está abierta. Usa la cámara del teléfono.', 0); return; }
     pausado = true;
-    if (!cambiando) { capturar(); return; }
-    estado('analizando', 'Un momento: cambiando al procesador…', 0);
+    if (!cambiando && !calentando) { capturar(); return; }
+    estado('analizando', calentando ? 'Un momento: terminando de preparar la tarjeta gráfica…' : 'Un momento: cambiando de motor…', 0);
     var espera = setInterval(function () {
-      if (cambiando) return;
+      if (cambiando || calentando) return;
       clearInterval(espera);
       capturar();
     }, 300);
@@ -559,16 +702,15 @@ class MotorFaceApi extends MotorDeRostros {
     c.stroke();
   }
 
-  // La detección en vivo, con su límite: si la tarjeta gráfica no contesta en 6 s, se sigue con el procesador (antes
-  // se quedaba esperando para siempre y con ella la foto automática y «Tomar ahora»).
+  // La detección en vivo, solo para encuadrar: pequeña y con su límite. Si la tarjeta gráfica no contesta en 6 s, se
+  // sigue con WebAssembly (antes se quedaba esperando para siempre y con ella la foto automática y «Tomar ahora»).
+  // Nunca corre a la vez que un análisis: pelearían por el mismo procesador.
   async function ciclo() {
-    if (pausado || detectando || capturando || cambiando || !listo || !flujo || video.readyState < 2) { setTimeout(ciclo, 200); return; }
+    if (pausado || detectando || capturando || cambiando || calentando || !listo || !flujo || video.readyState < 2) { setTimeout(ciclo, 200); return; }
     detectando = true;
     var tomar = false;
     try {
-      var det = await conTiempo(
-        faceapi.detectSingleFace(video, new faceapi.TinyFaceDetectorOptions({ inputSize: calculo === 'cpu' ? 160 : 224, scoreThreshold: 0.5 })),
-        calculo === 'webgl' ? 6 : 12, 'buscar el rostro');
+      var det = await conTiempo(faceapi.detectSingleFace(video, opcionesVivo()), calculo === 'webgl' ? 6 : (calculo === 'wasm' ? 20 : 30), 'buscar el rostro');
       if (pausado || capturando) { dibujar(null); }
       else if (!det) { estable = 0; dibujar(null); estado('buscando', 'Mira a la cámara', 0); }
       else if (det.box.width < video.videoWidth * 0.2) { estable = 0; dibujar(det, '#fbbf24'); estado('lejos', 'Acércate un poco', 0); }
@@ -583,60 +725,126 @@ class MotorFaceApi extends MotorDeRostros {
         if (estable >= 3) { estable = 0; pausado = true; tomar = true; }
       }
     } catch (e) {
-      if (calculo === 'webgl') { try { await alProcesador(); } catch (e2) {} }
+      if (calculo === 'webgl') { detectando = false; try { await cambiarMotor('wasm', 'la tarjeta gráfica no contestó buscando el rostro'); } catch (e2) {} }
     }
     detectando = false;
     if (tomar && !capturando) await capturar();
-    setTimeout(ciclo, calculo === 'cpu' ? 350 : 150);
+    setTimeout(ciclo, calculo === 'webgl' ? 150 : (calculo === 'wasm' ? 350 : 500));
   }
 
+  // El rostro de una imagen, con sus puntos y su descriptor. La cara ya viene grande (el recuadro en vivo la pide
+  // entre el 20 % y el 62 % del ancho): 320 basta y cuesta la mitad que 512; si no la encuentra, 512, el tamaño del
+  // terminal web.
   async function uno(fuente) {
-    var det = await faceapi.detectSingleFace(fuente, new faceapi.TinyFaceDetectorOptions({ inputSize: 512, scoreThreshold: 0.4 })).withFaceLandmarks().withFaceDescriptor();
-    if (!det) det = await faceapi.detectSingleFace(fuente, new faceapi.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: 0.35 })).withFaceLandmarks().withFaceDescriptor();
-    return det ? Array.from(det.descriptor) : null;
+    diag.deteccion_en = '320';
+    var det = await faceapi.detectSingleFace(fuente, new faceapi.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: 0.4 })).withFaceLandmarks().withFaceDescriptor();
+    if (!det) {
+      diag.deteccion_en = '320 y 512';
+      det = await faceapi.detectSingleFace(fuente, new faceapi.TinyFaceDetectorOptions({ inputSize: 512, scoreThreshold: 0.35 })).withFaceLandmarks().withFaceDescriptor();
+    }
+    return det || null;
+  }
+  // El mismo rostro en espejo, sin volver a buscarlo: el recorte alineado, volteado, y solo la red del descriptor.
+  async function descriptorEspejo(fuente, det) {
+    var caras = await faceapi.extractFaces(fuente, [det.alignedRect]);
+    if (!caras || !caras.length) return null;
+    var c = caras[0], e = document.createElement('canvas'); e.width = c.width; e.height = c.height;
+    var g = e.getContext('2d'); g.translate(e.width, 0); g.scale(-1, 1); g.drawImage(c, 0, 0);
+    var d = await faceapi.computeFaceDescriptor(e);
+    return d ? Array.from(d) : null;
+  }
+  function limite() { return calculo === 'webgl' ? 25 : (calculo === 'wasm' ? 120 : 180); }
+  function anotarTiempos(t0) {
+    diag.analisis_ms = redondo(ahora() - t0);
+    diag.deteccion_ms = redondo(tiempos.deteccion || 0);
+    diag.puntos_ms = redondo(tiempos.puntos || 0);
+    diag.descriptor_ms = redondo(tiempos.descriptor || 0);
+  }
+  // Mientras se analiza, cuántos segundos van: que se vea que avanza.
+  function contar(t0) {
+    return setInterval(function () {
+      var s = Math.round((ahora() - t0) / 1000);
+      if (s >= 3) estado('analizando', 'Analizando el rostro… ' + s + ' s' + (calculo === 'webgl' ? '' : ' (sin tarjeta gráfica)'), 0);
+    }, 1000);
   }
 
-  // La foto de la cámara: en espejo (como el terminal web y como se ve) y, con tarjeta gráfica, también tal cual. Si
-  // la tarjeta gráfica se cuelga analizando, se sigue con el procesador y se repite sola.
+  // La foto de la cámara. El descriptor sale de la foto TAL CUAL, que es como se enroló el padrón (`biometria.js`);
+  // el del espejo (el que analiza el terminal web) va de ayuda: aquí mismo con tarjeta gráfica, y si no, cuando el
+  // terminal lo pida (`__espejo`). La foto que se guarda va como se ve en pantalla (en espejo con la cámara de delante).
   async function capturar() {
     if (capturando) return;
     capturando = true;
+    // La detección en vivo que esté a medias termina primero: las dos pelean por el mismo procesador.
+    for (var i = 0; detectando && i < 100; i++) await dormir(50);
+    var t0 = ahora();
     estado('analizando', 'Analizando el rostro…', 0);
+    var cuenta = contar(t0);
     try {
       var w = video.videoWidth, h = video.videoHeight;
-      var espejo = document.createElement('canvas'); espejo.width = w; espejo.height = h;
-      var e = espejo.getContext('2d'); e.translate(w, 0); e.scale(-1, 1); e.drawImage(video, 0, 0);
+      diag.camara = w + '×' + h;
       var tal = document.createElement('canvas'); tal.width = w; tal.height = h;
       tal.getContext('2d').drawImage(video, 0, 0);
-      var principal = frontal ? espejo : tal, otra = frontal ? tal : espejo;
-      var a;
+      var espejo = document.createElement('canvas'); espejo.width = w; espejo.height = h;
+      var e = espejo.getContext('2d'); e.translate(w, 0); e.scale(-1, 1); e.drawImage(video, 0, 0);
+      tiempos = {};
+      var det;
       try {
-        a = await conTiempo(uno(principal), calculo === 'webgl' ? 20 : (calculo === 'wasm' ? 40 : 90), 'analizar');
+        det = await conTiempo(uno(tal), limite(), 'analizar');
       } catch (err) {
         if (calculo !== 'webgl') throw err;
-        estado('analizando', 'La tarjeta gráfica no responde: sigo con el procesador…', 0);
-        await alProcesador();
-        a = await conTiempo(uno(principal), 90, 'analizar');
+        estado('analizando', 'La tarjeta gráfica no responde: sigo sin ella…', 0);
+        await cambiarMotor('wasm', 'la tarjeta gráfica no contestó analizando');
+        tiempos = {};
+        det = await conTiempo(uno(tal), limite(), 'analizar');
       }
-      // La otra orientación solo si el motor es rápido: es una ayuda, no hace falta (el terminal web no la usa).
-      var b = a && calculo !== 'cpu' ? await conTiempo(uno(otra), 12, 'analizar').catch(function () { return null; }) : null;
-      if (!a) {
-        capturando = false; pausado = false; estable = 0;
+      anotarTiempos(t0);
+      if (!det) {
+        diag.resultado = 'sin rostro en la foto';
+        informar();
+        pausado = false; estable = 0;
         estado('buscando', 'No se leyó bien el rostro: mira de frente a la cámara', 0);
         return;
       }
+      var a = Array.from(det.descriptor);
+      var b = calculo === 'webgl' ? await conTiempo(descriptorEspejo(tal, det), 12, 'espejo').catch(function () { return null; }) : null;
+      var id = ++nCaptura;
+      ultimaCaptura = { id: id, lienzo: tal, det: det, espejo: b };
+      diag.resultado = 'rostro leído' + (b ? ' (y su espejo)' : '');
+      informar();
       dibujar(null);
-      var foto = principal.toDataURL('image/jpeg', 0.85).split(',')[1];
-      avisar({ tipo: 'captura', descriptores: [a, b].filter(Boolean), foto: foto });
+      var foto = (frontal ? espejo : tal).toDataURL('image/jpeg', 0.85).split(',')[1];
+      avisar({ tipo: 'captura', id: id, descriptores: [a, b].filter(Boolean), foto: foto });
     } catch (err) {
       pausado = false;
-      estado('buscando', 'No se pudo analizar: ' + ((err && err.message) || err), 0);
+      var msg = String((err && err.message) || err);
+      diag.resultado = 'error: ' + msg;
+      anotarTiempos(t0);
+      informar();
+      estado('buscando', 'No se pudo analizar: ' + msg, 0);
+    } finally {
+      clearInterval(cuenta);
+      capturando = false;
     }
-    capturando = false;
   }
+
+  // La otra orientación de la última foto, si el terminal no reconoció con la primera.
+  window.__espejo = async function (pedido, idCaptura) {
+    try {
+      var u = ultimaCaptura;
+      if (!u || u.id !== idCaptura) throw new Error('esa foto ya no está');
+      if (!u.espejo) {
+        estado('analizando', 'Comparando con la otra orientación…', 0);
+        u.espejo = await conTiempo(descriptorEspejo(u.lienzo, u.det), limite(), 'espejo');
+      }
+      avisar({ tipo: 'rostro', id: pedido, descriptores: u.espejo ? [u.espejo] : [] });
+    } catch (err) {
+      avisar({ tipo: 'rostro', id: pedido, error: String((err && err.message) || err) });
+    }
+  };
 
   // Una foto suelta (la de la cámara del teléfono, si la de aquí no arrancó).
   window.__analizar = async function (id, b64) {
+    var t0 = ahora();
     try {
       var img = new Image();
       img.src = 'data:image/jpeg;base64,' + b64;
@@ -644,12 +852,25 @@ class MotorFaceApi extends MotorDeRostros {
       var w = img.naturalWidth, h = img.naturalHeight;
       var tal = document.createElement('canvas'); tal.width = w; tal.height = h;
       tal.getContext('2d').drawImage(img, 0, 0);
-      var espejo = document.createElement('canvas'); espejo.width = w; espejo.height = h;
-      var e = espejo.getContext('2d'); e.translate(w, 0); e.scale(-1, 1); e.drawImage(img, 0, 0);
-      var a = await conTiempo(uno(tal), calculo === 'webgl' ? 20 : (calculo === 'wasm' ? 40 : 90), 'analizar');
-      var b = a && calculo !== 'cpu' ? await conTiempo(uno(espejo), 12, 'analizar').catch(function () { return null; }) : null;
-      avisar({ tipo: 'rostro', id: id, descriptores: [a, b].filter(Boolean) });
+      tiempos = {};
+      var det = await conTiempo(uno(tal), limite(), 'analizar');
+      anotarTiempos(t0);
+      if (!det) {
+        diag.resultado = 'sin rostro en la foto del teléfono';
+        informar();
+        avisar({ tipo: 'rostro', id: id, descriptores: [] });
+        return;
+      }
+      var a = Array.from(det.descriptor);
+      var b = calculo === 'webgl' ? await conTiempo(descriptorEspejo(tal, det), 12, 'espejo').catch(function () { return null; }) : null;
+      ultimaCaptura = { id: ++nCaptura, lienzo: tal, det: det, espejo: b };
+      diag.resultado = 'rostro leído (foto del teléfono)' + (b ? ' (y su espejo)' : '');
+      informar();
+      avisar({ tipo: 'rostro', id: id, descriptores: [a, b].filter(Boolean), captura: ultimaCaptura.id });
     } catch (err) {
+      diag.resultado = 'error: ' + String((err && err.message) || err);
+      anotarTiempos(t0);
+      informar();
       avisar({ tipo: 'rostro', id: id, error: String((err && err.message) || err) });
     }
   };

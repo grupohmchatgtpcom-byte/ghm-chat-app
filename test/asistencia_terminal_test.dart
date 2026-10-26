@@ -22,6 +22,10 @@ class _MotorFalso extends MotorDeRostros {
 
   List<List<double>> descriptores;
 
+  /// El rostro en espejo, si el terminal lo pide al no reconocer con [descriptores]; y cuántas veces lo pidió.
+  List<List<double>> espejo = const [];
+  int espejoPedido = 0;
+
   /// Cuántas veces se volvió a buscar caras (el terminal lo pide al terminar con una foto).
   int reanudado = 0;
 
@@ -55,6 +59,12 @@ class _MotorFalso extends MotorDeRostros {
   Future<void> encenderCamara() async {}
   @override
   Future<List<List<double>>> analizar(Uint8List jpeg) async => descriptores;
+  @override
+  Future<List<List<double>>> otraOrientacion() async {
+    espejoPedido++;
+    return espejo;
+  }
+
   @override
   Widget vista() => const SizedBox.shrink();
 }
@@ -149,8 +159,13 @@ void main() {
     expect(ana.persona?.nombre, 'Ana');
     expect(ana.confiable, isTrue, reason: 'distancia 0,226');
 
-    expect(t.reconocer([_vector(0.2)]).persona, isNull, reason: 'a 1,1 de las dos: nadie');
-    expect(t.reconocer([]).motivo, contains('No se detectó'));
+    final nadie = t.reconocer([_vector(0.2)]);
+    expect(nadie.persona, isNull, reason: 'a 1,1 de las dos: nadie');
+    expect(nadie.motivo, contains('El más parecido quedó a 1,13; se acepta hasta 0,54'), reason: 'dice cuánto faltó');
+    expect(nadie.cercana, closeTo(1.13, 0.01));
+    final sinRostro = t.reconocer([]);
+    expect(sinRostro.motivo, contains('No se detectó'));
+    expect(sinRostro.cercana, isNull);
     final espejo = t.reconocer([_vector(0.9), _vector(0.29)]);
     expect(espejo.persona?.nombre, 'Beto', reason: 'la foto tal cual no reconoce; en espejo sí');
     expect(espejo.descriptor, _vector(0.29), reason: 'al servidor va el descriptor que reconoció');
@@ -164,7 +179,37 @@ void main() {
       return respuestaJson([_persona(1, 'Ana', 0.1), _persona(3, 'Ada', 0.14)]);
     }));
     await t.cargar();
-    expect(t.reconocer([_vector(0.12)]).persona, isNull);
+    final r = t.reconocer([_vector(0.12)]);
+    expect(r.persona, isNull);
+    expect(r.motivo, contains('Dos personas del padrón se parecen demasiado'));
+  });
+
+  testWidgets('si la foto tal cual no reconoce, se pide su espejo al motor y se reconoce con él', (tester) async {
+    final marcas = <Map<String, dynamic>>[];
+    final t = terminal(servidor(marcas: marcas), cola: _ColaEnMemoria());
+    final motor = t.motor as _MotorFalso;
+    // Tal cual queda a 1,1 de todos; en espejo es Beto.
+    motor.descriptores = [_vector(0.2)];
+    motor.espejo = [_vector(0.29)];
+    await tester.pumpWidget(MaterialApp(home: TerminalAsistenciaPantalla(estado: t)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Tomar ahora'));
+    await tester.pumpAndSettle();
+    expect(motor.espejoPedido, 1);
+    expect(find.text('Beto Pérez'), findsOneWidget);
+    await tester.tap(find.text('Entrada'));
+    await tester.pump();
+    await tester.pump();
+    expect(marcas.single['descriptor'], _vector(0.29), reason: 'al servidor va el descriptor que reconoció');
+
+    // Si ni el espejo reconoce, el aviso dice cuánto faltó y no se vuelve a pedir otra cosa.
+    motor.espejo = [_vector(0.95)];
+    await tester.pump(const Duration(seconds: 4));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Tomar ahora'));
+    await tester.pumpAndSettle();
+    expect(motor.espejoPedido, 2);
+    expect(find.textContaining('El más parecido quedó a 1,13'), findsOneWidget);
   });
 
   test('la hora del servidor: el sello más lo que contó el arranque; tras reiniciar, la del teléfono', () async {

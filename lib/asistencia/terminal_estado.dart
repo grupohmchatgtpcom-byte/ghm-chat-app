@@ -27,8 +27,10 @@ class PersonaPadron {
 
 /// Quién es la de la foto: la persona y su distancia, o por qué no se reconoció.
 class Reconocimiento {
-  Reconocimiento.de(this.persona, this.distancia, this.descriptor, {required this.confiable}) : motivo = null;
-  Reconocimiento.no(this.motivo)
+  Reconocimiento.de(this.persona, this.distancia, this.descriptor, {required this.confiable})
+      : motivo = null,
+        cercana = null;
+  Reconocimiento.no(this.motivo, {this.cercana})
       : persona = null,
         distancia = double.infinity,
         descriptor = const [],
@@ -36,6 +38,9 @@ class Reconocimiento {
 
   final PersonaPadron? persona;
   final double distancia;
+
+  /// Sin reconocer: a qué distancia quedó la persona más parecida del padrón (null si no se detectó rostro).
+  final double? cercana;
 
   /// El descriptor con que se reconoció: el servidor lo vuelve a comprobar contra el de esa persona.
   final List<double> descriptor;
@@ -197,6 +202,8 @@ class TerminalAsistencia extends ChangeNotifier {
     if (candidatos.isEmpty) return Reconocimiento.no('No se detectó ningún rostro. Intenta con mejor luz o acércate.');
     if (padron.isEmpty) return Reconocimiento.no('No hay rostros registrados para reconocer.');
     Reconocimiento? mejor;
+    var masCerca = double.infinity;
+    var huboAmbiguo = false;
     for (final d in candidatos) {
       var menor = double.infinity, segunda = double.infinity;
       PersonaPadron? quien;
@@ -215,10 +222,20 @@ class TerminalAsistencia extends ChangeNotifier {
         }
       }
       final ambiguo = segunda.isFinite && (segunda - menor) < margen;
+      if (menor < masCerca) masCerca = menor;
+      if (quien != null && menor <= umbral && ambiguo) huboAmbiguo = true;
       if (quien == null || menor > umbral || ambiguo) continue;
       if (mejor == null || menor < mejor.distancia) mejor = Reconocimiento.de(quien, menor, d, confiable: menor <= confiable);
     }
-    return mejor ?? Reconocimiento.no('Rostro no reconocido con suficiente confianza. Intenta con mejor luz y sin personas alrededor.');
+    if (mejor != null) return mejor;
+    // Decir cuánto faltó: un 0,58 es «casi» (luz, ángulo); un 0,9 es otra persona o un padrón sin esta.
+    final lejos = !masCerca.isFinite
+        ? ''
+        : huboAmbiguo
+            ? ' Dos personas del padrón se parecen demasiado a este rostro.'
+            : ' El más parecido quedó a ${masCerca.toStringAsFixed(2).replaceFirst('.', ',')}; se acepta hasta ${umbral.toStringAsFixed(2).replaceFirst('.', ',')}.';
+    return Reconocimiento.no('Rostro no reconocido con suficiente confianza.$lejos Intenta con mejor luz y sin personas alrededor.',
+        cercana: masCerca.isFinite ? masCerca : null);
   }
 
   static double _distancia(List<double> a, Float64List b) {
