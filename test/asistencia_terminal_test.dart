@@ -210,6 +210,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(motor.espejoPedido, 2);
     expect(find.textContaining('El más parecido quedó a 1,13'), findsOneWidget);
+    // Al rato vuelve a buscar caras (el temporizador tiene que vencer antes de cerrar la prueba).
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    expect(motor.reanudado, 2);
   });
 
   test('la hora del servidor: el sello más lo que contó el arranque; tras reiniciar, la del teléfono', () async {
@@ -279,7 +283,7 @@ void main() {
     final t = terminal(servidor(marcas: marcas), cola: _ColaEnMemoria());
     await tester.pumpWidget(MaterialApp(home: TerminalAsistenciaPantalla(estado: t)));
     await tester.pumpAndSettle();
-    expect(find.text('Listo · 2 personas'), findsOneWidget);
+    expect(find.text('Listo · 2 personas · tarjeta gráfica'), findsOneWidget, reason: 'dice con qué calcula');
     expect(find.text('Buscando un rostro…'), findsOneWidget, reason: 'lo que dice la cámara, sobre ella');
     expect(find.text('Voltear'), findsOneWidget);
 
