@@ -151,7 +151,7 @@ class _ElegirContactoPantallaState extends State<ElegirContactoPantalla> {
         final p = _gente[i];
         final nombre = aTexto(p['nombre_display']).trim();
         return ListTile(
-          leading: Avatar(id: aInt(p['id']), titulo: nombre, radio: 21),
+          leading: Avatar(id: aInt(p['id']), titulo: nombre, radio: 21, foto: aTexto(p['foto']), usuarioId: aInt(p['id'])),
           title: Text(nombre, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14.5, color: tinta)),
           subtitle: Text(aTexto(p['cargo']), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5, color: gris)),
           onTap: () => _elegir(p),

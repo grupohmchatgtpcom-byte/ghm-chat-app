@@ -282,7 +282,7 @@ class Burbuja extends StatelessWidget {
         children: [
           SizedBox(
             width: 36,
-            child: ultimo ? Avatar(id: delSistema ? 0 : m.usuarioId, titulo: delSistema ? 'Sistema ERP' : m.autorNombre, radio: 18) : null,
+            child: ultimo ? Avatar(id: delSistema ? 0 : m.usuarioId, titulo: delSistema ? 'Sistema ERP' : m.autorNombre, radio: 18, usuarioId: delSistema ? null : m.usuarioId) : null,
           ),
           const SizedBox(width: 8),
           Flexible(child: fila),
@@ -1036,7 +1036,7 @@ class _Contacto extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Avatar(id: id, titulo: nombre, radio: 20),
+        Avatar(id: id, titulo: nombre, radio: 20, usuarioId: id),
         const SizedBox(width: 10),
         Flexible(
           child: Column(
@@ -1248,7 +1248,7 @@ class _Reacciones extends StatelessWidget {
                                 child: Container(
                                   padding: const EdgeInsets.all(1),
                                   decoration: BoxDecoration(color: mio ? fondoMio : fondo, shape: BoxShape.circle),
-                                  child: Avatar(id: e.value[i].usuarioId, titulo: e.value[i].usuarioNombre, radio: 9),
+                                  child: Avatar(id: e.value[i].usuarioId, titulo: e.value[i].usuarioNombre, radio: 9, usuarioId: e.value[i].usuarioId),
                                 ),
                               ),
                           ],

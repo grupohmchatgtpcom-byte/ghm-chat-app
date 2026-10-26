@@ -45,6 +45,7 @@ class MiembroGrupo {
     required this.rolGrupo,
     required this.esYo,
     required this.enLinea,
+    this.foto = '',
   });
 
   factory MiembroGrupo.fromJson(Map<String, dynamic> j) => MiembroGrupo(
@@ -55,6 +56,7 @@ class MiembroGrupo {
         rolGrupo: aTexto(j['rol_grupo']),
         esYo: aBool(j['es_yo']),
         enLinea: aBool(j['en_linea']),
+        foto: aTexto(j['foto']),
       );
 
   final int id;
@@ -66,6 +68,9 @@ class MiembroGrupo {
   final String rolGrupo;
   final bool esYo;
   final bool enLinea;
+
+  /// Su foto (la de su usuario del sistema); vacía si no tiene.
+  final String foto;
 
   bool get esDueno => rolGrupo == 'propietario';
 }
@@ -98,6 +103,8 @@ class DetalleChat {
     required this.fotos,
     required this.archivos,
     required this.enlaces,
+    this.foto = '',
+    this.puedeFoto = false,
   });
 
   factory DetalleChat.fromJson(Map<String, dynamic> j) {
@@ -116,6 +123,9 @@ class DetalleChat {
       fotos: aListaDeMapas(j['multimedia']).map(_adjuntoDe).toList(),
       archivos: aListaDeMapas(j['archivos']).map(_adjuntoDe).toList(),
       enlaces: aListaDeMapas(j['enlaces']).map(EnlaceCompartido.fromJson).toList(),
+      // La del grupo, o la de la otra persona en un privado.
+      foto: aTexto(j['tipo']) == 'grupo' ? aTexto(j['foto_url']) : aTexto(j['usuario'] is Map ? (j['usuario'] as Map)['foto'] : null),
+      puedeFoto: aBool(j['puede_foto']),
     );
   }
 
@@ -152,4 +162,10 @@ class DetalleChat {
   final List<Adjunto> fotos;
   final List<Adjunto> archivos;
   final List<EnlaceCompartido> enlaces;
+
+  /// La foto del grupo (o de la otra persona en un privado); vacía si no tiene.
+  final String foto;
+
+  /// Puede cambiar la foto del grupo: la misma regla que el nombre (`Fotos::puedeEditarGrupo`).
+  final bool puedeFoto;
 }

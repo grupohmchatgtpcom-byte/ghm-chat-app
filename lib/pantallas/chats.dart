@@ -374,7 +374,7 @@ class _Cabecera extends StatelessWidget {
       child: Row(
         children: [
           const SizedBox(width: 14),
-          if (nombre.isNotEmpty) ...[Avatar(id: miId, titulo: nombre, radio: 17), const SizedBox(width: 12)],
+          if (nombre.isNotEmpty) ...[Avatar(id: miId, titulo: nombre, radio: 17, usuarioId: miId), const SizedBox(width: 12)],
           const Expanded(
             child: Text('GHM Chat', style: TextStyle(fontSize: 21, fontWeight: FontWeight.w700, color: tgAzulTexto, letterSpacing: -0.2)),
           ),
@@ -930,6 +930,8 @@ class _FilaChat extends StatelessWidget {
         radio: 27,
         icono: c.esPropia ? Icons.bookmark_rounded : null,
         enLinea: !c.esGrupo && !c.esPropia && enLinea,
+        foto: c.esPropia ? null : c.foto,
+        usuarioId: c.esGrupo || c.esPropia ? null : c.otroUsuarioId,
       ),
       titulo: c.titulo,
       iconosTitulo: [if (c.silenciado) Icons.volume_off_rounded],

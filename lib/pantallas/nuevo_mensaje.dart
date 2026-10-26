@@ -181,7 +181,7 @@ class _NuevoMensajePantallaState extends State<NuevoMensajePantalla> {
         final cargo = aTexto(p['cargo']);
         final enLinea = aBool(p['en_linea']);
         return ListTile(
-          leading: Avatar(id: id, titulo: nombre, radio: 21, enLinea: enLinea),
+          leading: Avatar(id: id, titulo: nombre, radio: 21, enLinea: enLinea, usuarioId: id),
           title: Text(nombre, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14.5, color: tinta)),
           subtitle: Text(enLinea ? 'En línea' : cargo,
               maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: enLinea ? const Color(0xFF16A34A) : gris)),

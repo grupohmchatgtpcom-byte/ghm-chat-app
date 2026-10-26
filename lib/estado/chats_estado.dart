@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import '../api/almacen_local.dart';
 import '../api/api.dart';
 import '../api/avisos_push.dart';
+import '../api/fotos.dart';
 import '../api/tiempo_real.dart';
 import '../modelos/carpeta.dart';
 import '../modelos/conversacion.dart';
@@ -363,6 +364,8 @@ class ChatsEstado extends ChangeNotifier with WidgetsBindingObserver {
         if (a != null) 'leido': '${a.maxLeidoId}',
       });
       _hash = aTexto(r['hash']);
+      // Alguien cambió su foto (o la de un grupo): se vuelve a pedir el mapa de fotos.
+      FotosDeGente.instancia.revisarFirma(aTexto(r['fotos_firma']), api);
       final presencia = aMapa(r['presencia']);
       if (presencia['en_linea'] is List) {
         enLinea = (presencia['en_linea'] as List).map(aInt).toSet();

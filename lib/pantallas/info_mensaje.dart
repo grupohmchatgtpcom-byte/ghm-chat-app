@@ -137,7 +137,7 @@ class _Lista extends StatelessWidget {
             padding: const EdgeInsets.symmetric(vertical: 5),
             child: Row(
               children: [
-                Avatar(id: p.id, titulo: p.nombre, radio: 16),
+                Avatar(id: p.id, titulo: p.nombre, radio: 16, usuarioId: p.id),
                 const SizedBox(width: 10),
                 Expanded(child: Text(p.nombre, style: const TextStyle(fontSize: 14, color: tinta))),
                 if (p.retirado)

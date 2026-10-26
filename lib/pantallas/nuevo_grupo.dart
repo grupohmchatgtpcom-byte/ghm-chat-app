@@ -154,7 +154,7 @@ class _NuevoGrupoPantallaState extends State<NuevoGrupoPantalla> {
                             Stack(
                               clipBehavior: Clip.none,
                               children: [
-                                Avatar(id: aInt(p['id']), titulo: aTexto(p['nombre_display']), radio: 22),
+                                Avatar(id: aInt(p['id']), titulo: aTexto(p['nombre_display']), radio: 22, foto: aTexto(p['foto']), usuarioId: aInt(p['id'])),
                                 const Positioned(
                                   right: -3,
                                   bottom: -3,
@@ -228,7 +228,7 @@ class _NuevoGrupoPantallaState extends State<NuevoGrupoPantalla> {
         final elegido = _elegidos.containsKey(id);
         return ListTile(
           onTap: () => _alternar(p),
-          leading: Avatar(id: id, titulo: nombre, radio: 21, enLinea: aBool(p['en_linea'])),
+          leading: Avatar(id: id, titulo: nombre, radio: 21, enLinea: aBool(p['en_linea']), foto: aTexto(p['foto']), usuarioId: id),
           title: Text(nombre, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14.5, color: tinta)),
           subtitle: Text(aTexto(p['cargo']), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5, color: gris)),
           trailing: AnimatedContainer(

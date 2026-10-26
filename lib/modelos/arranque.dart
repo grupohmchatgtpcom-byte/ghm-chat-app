@@ -86,6 +86,9 @@ class Arranque {
 
   Color? get color => aColor(perfil['color']);
 
+  /// La foto propia (la del usuario del sistema), o vacía.
+  String get foto => aTexto(perfil['foto']);
+
   String get cargo {
     final c = aTexto(perfil['cargo']);
     return c.isNotEmpty ? c : aTexto(perfil['rol']);

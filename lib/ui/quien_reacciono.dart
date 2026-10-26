@@ -83,7 +83,7 @@ class _QuienReaccionoState extends State<_QuienReacciono> {
                 itemBuilder: (context, i) {
                   final r = lista[i];
                   return ListTile(
-                    leading: Avatar(id: r.usuarioId, titulo: r.usuarioNombre, radio: 18),
+                    leading: Avatar(id: r.usuarioId, titulo: r.usuarioNombre, radio: 18, usuarioId: r.usuarioId),
                     title: Text(r.esMio ? 'Tú' : r.usuarioNombre.trim(), style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600, color: tinta)),
                     trailing: Text(r.emoji, style: const TextStyle(fontSize: 22)),
                   );

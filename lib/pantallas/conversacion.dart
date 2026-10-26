@@ -1122,6 +1122,8 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
                       titulo: c.titulo,
                       radio: 19,
                       icono: c.esPropia ? Icons.bookmark_rounded : null,
+                      foto: c.esPropia ? null : c.foto,
+                      usuarioId: c.esGrupo || c.esPropia ? null : c.otroUsuarioId,
                     ),
                     const SizedBox(width: 10),
                     Expanded(

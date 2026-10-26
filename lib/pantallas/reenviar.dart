@@ -60,7 +60,7 @@ class _ReenviarPantallaState extends State<ReenviarPantalla> {
                     onChanged: _enviando
                         ? null
                         : (v) => setState(() => v == true ? _elegidos.add(c.id) : _elegidos.remove(c.id)),
-                    secondary: Avatar(id: c.id, titulo: c.titulo, radio: 20, icono: c.esPropia ? Icons.bookmark : (c.esGrupo ? Icons.groups : null)),
+                    secondary: Avatar(id: c.id, titulo: c.titulo, radio: 20, icono: c.esPropia ? Icons.bookmark : (c.esGrupo ? Icons.groups : null), foto: c.esPropia ? null : c.foto, usuarioId: c.esGrupo || c.esPropia ? null : c.otroUsuarioId),
                     title: Text(c.titulo, maxLines: 1, overflow: TextOverflow.ellipsis),
                     subtitle: Text(c.esGrupo ? 'Grupo' : (c.esPropia ? 'Tus notas' : 'Privado'), style: const TextStyle(fontSize: 12)),
                   ),

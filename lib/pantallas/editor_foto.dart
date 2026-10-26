@@ -35,6 +35,53 @@ Future<String?> editarFoto(BuildContext context, String ruta) async {
   return destino.path;
 }
 
+/// La foto de perfil o de un grupo (26 oct 2026): el editor se abre directo en el RECORTE, redondo y cuadrado (1:1),
+/// como Telegram; solo se puede girar. Sale un JPG de 720 px (el tamaño con que la guarda el servidor). Devuelve la
+/// ruta de la foto recortada, o null si se cerró sin aceptar.
+Future<String?> recortarFotoDePerfil(BuildContext context, String ruta) async {
+  Uint8List? hecha;
+  final llave = GlobalKey<editor.ProImageEditorState>();
+  await Navigator.of(context).push(MaterialPageRoute<void>(
+    builder: (pantalla) => editor.ProImageEditor.file(
+      File(ruta),
+      key: llave,
+      configs: _configuracionPerfil,
+      callbacks: editor.ProImageEditorCallbacks(
+        onImageEditingComplete: (bytes) async {
+          hecha = bytes;
+        },
+        onCloseEditor: (_) {
+          if (Navigator.of(pantalla).canPop()) Navigator.of(pantalla).pop();
+        },
+        // Directo al recorte: es lo único que se hace con una foto de perfil.
+        mainEditorCallbacks: editor.MainEditorCallbacks(onAfterViewInit: () => llave.currentState?.openCropRotateEditor()),
+      ),
+    ),
+  ));
+  final bytes = hecha;
+  if (bytes == null || bytes.isEmpty) return null;
+  final dir = await getTemporaryDirectory();
+  final destino = File('${dir.path}/foto-perfil-${DateTime.now().millisecondsSinceEpoch}.jpg');
+  await destino.writeAsBytes(bytes, flush: true);
+  return destino.path;
+}
+
+const _configuracionPerfil = editor.ProImageEditorConfigs(
+  i18n: _espanol,
+  imageGeneration: editor.ImageGenerationConfigs(
+    outputFormat: editor.OutputFormat.jpg,
+    jpegQuality: 88,
+    maxOutputSize: Size(720, 720),
+  ),
+  mainEditor: editor.MainEditorConfigs(tools: [editor.SubEditorMode.cropRotate]),
+  cropRotateEditor: editor.CropRotateEditorConfigs(
+    initAspectRatio: 1,
+    aspectRatios: [editor.AspectRatioItem(text: '1:1', value: 1)],
+    initialCropMode: editor.CropMode.oval,
+    tools: [editor.CropRotateTool.rotate],
+  ),
+);
+
 const _configuracion = editor.ProImageEditorConfigs(
   i18n: _espanol,
   imageGeneration: editor.ImageGenerationConfigs(

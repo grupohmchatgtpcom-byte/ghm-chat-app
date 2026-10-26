@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../api/api.dart';
+import '../api/fotos.dart';
 import '../estado/app_estado.dart';
 import '../estado/chats_estado.dart';
 import '../modelos/conversacion.dart';
@@ -11,6 +14,7 @@ import '../modelos/mensaje.dart';
 import '../modelos/util.dart';
 import '../ui/abrir_archivo.dart';
 import '../ui/avatar.dart';
+import '../ui/foto_de_perfil.dart';
 import '../ui/herramientas_chat.dart';
 import '../ui/imagen_chat.dart';
 import '../ui/tema.dart';
@@ -41,6 +45,10 @@ class _InfoChatPantallaState extends State<InfoChatPantalla> {
   late bool _silenciado = widget.conversacion.silenciado;
   late String _titulo = widget.conversacion.titulo;
 
+  /// La foto que se ve: la del detalle, o la de la lista mientras llega; null tras quitarla aquí.
+  String? _foto;
+  bool _subiendoFoto = false;
+
   @override
   void initState() {
     super.initState();
@@ -55,6 +63,7 @@ class _InfoChatPantallaState extends State<InfoChatPantalla> {
           _d = d;
           _error = null;
           if (d.titulo.isNotEmpty) _titulo = d.titulo;
+          _foto = d.foto;
         });
       }
     } on ApiError catch (e) {
@@ -63,6 +72,36 @@ class _InfoChatPantallaState extends State<InfoChatPantalla> {
   }
 
   void _aviso(String t) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t)));
+
+  /// La foto del grupo (26 oct 2026): galería o cámara con el recorte redondo, o quitarla.
+  Future<void> _cambiarFotoGrupo(DetalleChat d) async {
+    final r = await elegirFotoRedonda(context, puedeQuitar: (_foto ?? '').isNotEmpty);
+    if (r == null || !mounted) return;
+    setState(() => _subiendoFoto = true);
+    try {
+      final servicio = ServicioFotos(widget.chats.api);
+      final archivo = r.archivo;
+      final nueva = r.accion == AccionFoto.quitar || archivo == null ? await servicio.quitarDeGrupo(d.id) : await servicio.ponerDeGrupo(d.id, archivo);
+      if (!mounted) return;
+      setState(() => _foto = nueva ?? '');
+      _aviso(nueva == null ? 'Foto del grupo quitada.' : 'Foto del grupo actualizada.');
+      // La lista la trae en el siguiente sondeo (el cambio deja un mensaje en el grupo).
+      unawaited(widget.chats.cargar());
+    } on ApiError catch (e) {
+      if (mounted) _aviso(e.mensaje);
+    } finally {
+      if (mounted) setState(() => _subiendoFoto = false);
+    }
+  }
+
+  /// Tocar la foto: la del grupo en grande, o las de la persona (deslizar para ver las anteriores).
+  void _verFoto(Conversacion c, String foto) {
+    if (c.esGrupo) {
+      verFotoDeGrupo(context, foto, _titulo);
+    } else if (c.otroUsuarioId > 0) {
+      verFotosDePerfil(context, widget.chats.api, c.otroUsuarioId, _titulo);
+    }
+  }
 
   Future<void> _editar(DetalleChat d) async {
     final nombre = TextEditingController(text: _titulo);
@@ -146,7 +185,7 @@ class _InfoChatPantallaState extends State<InfoChatPantalla> {
           mainAxisSize: MainAxisSize.min,
           children: [
             ListTile(
-              leading: Avatar(id: m.id, titulo: m.nombre, radio: 18),
+              leading: Avatar(id: m.id, titulo: m.nombre, radio: 18, foto: m.foto, usuarioId: m.id),
               title: Text(m.nombre, style: const TextStyle(fontWeight: FontWeight.w700)),
               subtitle: m.cargo.isEmpty ? null : Text(m.cargo),
             ),
@@ -296,6 +335,44 @@ class _InfoChatPantallaState extends State<InfoChatPantalla> {
     );
   }
 
+  /// El avatar grande: con foto se toca para verla; en un grupo, el dueño tiene la cámara sobre el borde.
+  Widget _avatarGrande(Conversacion c, DetalleChat? d) {
+    final foto = c.esPropia ? '' : (_foto ?? c.foto);
+    final avatar = Avatar(
+      id: c.esGrupo ? c.id : (c.otroUsuarioId > 0 ? c.otroUsuarioId : c.id),
+      titulo: _titulo,
+      radio: 50,
+      icono: c.esPropia ? Icons.bookmark_rounded : null,
+      foto: foto.isEmpty ? null : foto,
+      usuarioId: c.esGrupo || c.esPropia || _foto != null ? null : c.otroUsuarioId,
+    );
+    final grupo = d != null && d.esGrupo && d.puedeFoto ? d : null;
+    return SizedBox(
+      width: 108,
+      height: 104,
+      child: Stack(
+        alignment: Alignment.topCenter,
+        children: [
+          GestureDetector(onTap: foto.isEmpty ? null : () => _verFoto(c, foto), child: avatar),
+          if (_subiendoFoto)
+            const Positioned(
+              top: 0,
+              child: SizedBox(
+                width: 100,
+                height: 100,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(shape: BoxShape.circle, color: Color(0x73020617)),
+                  child: Center(child: SizedBox(width: 30, height: 30, child: CircularProgressIndicator(strokeWidth: 3, color: Colors.white))),
+                ),
+              ),
+            ),
+          if (grupo != null)
+            Positioned(right: 0, bottom: 0, child: BotonCamara(alTocar: _subiendoFoto ? () {} : () => _cambiarFotoGrupo(grupo))),
+        ],
+      ),
+    );
+  }
+
   Widget _cabecera(Conversacion c, DetalleChat? d) {
     String sub;
     var enLinea = false;
@@ -313,12 +390,7 @@ class _InfoChatPantallaState extends State<InfoChatPantalla> {
       padding: const EdgeInsets.fromLTRB(2, 4, 2, 0),
       child: Column(
         children: [
-          Avatar(
-            id: c.esGrupo ? c.id : (c.otroUsuarioId > 0 ? c.otroUsuarioId : c.id),
-            titulo: _titulo,
-            radio: 50,
-            icono: c.esPropia ? Icons.bookmark_rounded : null,
-          ),
+          _avatarGrande(c, d),
           const SizedBox(height: 14),
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
@@ -435,7 +507,7 @@ class _InfoChatPantallaState extends State<InfoChatPantalla> {
             for (final m in d.miembros)
               ListTile(
                 onTap: m.esYo ? null : () => _tocarMiembro(d, m),
-                leading: Avatar(id: m.id, titulo: m.nombre, radio: 20, enLinea: m.enLinea),
+                leading: Avatar(id: m.id, titulo: m.nombre, radio: 20, enLinea: m.enLinea, foto: m.foto, usuarioId: m.id),
                 title: Text(m.esYo ? 'Tú' : m.nombre, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600, color: tinta)),
                 subtitle: m.cargo.isEmpty ? null : Text(m.cargo, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5, color: gris)),
                 trailing: m.esDueno

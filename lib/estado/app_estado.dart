@@ -6,6 +6,7 @@ import '../api/almacen_local.dart';
 import '../api/api.dart';
 import '../api/archivos.dart';
 import '../api/avisos_push.dart';
+import '../api/fotos.dart';
 import '../api/sesion.dart';
 import '../config.dart';
 import '../modelos/arranque.dart';
@@ -38,6 +39,8 @@ class AppEstado extends ChangeNotifier {
         _almacen = almacen ?? AlmacenSeguro(),
         _archivos = archivos {
     this.api.alPerderSesion = (e) => _salir(e.mensaje);
+    // Las fotos de perfil y de grupo se bajan con la misma sesión.
+    CacheFotos.api = this.api;
   }
 
   final Api api;

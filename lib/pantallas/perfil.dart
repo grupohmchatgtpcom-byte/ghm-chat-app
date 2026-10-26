@@ -84,7 +84,7 @@ class PerfilPantalla extends StatelessWidget {
               decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18), border: Border.all(color: borde)),
               child: Column(
                 children: [
-                  Avatar(id: a?.usuarioId ?? 0, titulo: nombre, radio: 40, color: a?.color),
+                  Avatar(id: a?.usuarioId ?? 0, titulo: nombre, radio: 40, color: a?.color, foto: (a?.foto ?? '').isEmpty ? null : a?.foto, usuarioId: a?.usuarioId),
                   const SizedBox(height: 12),
                   Text(nombre, textAlign: TextAlign.center, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w700, color: tinta)),
                   if ((a?.cargo ?? '').isNotEmpty)

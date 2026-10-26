@@ -644,7 +644,7 @@ class ListaMenciones extends StatelessWidget {
                     if (m == null)
                       const CircleAvatar(radius: 16, backgroundColor: azulPrimario, foregroundColor: Colors.white, child: Text('@', style: TextStyle(fontWeight: FontWeight.w800)))
                     else
-                      Avatar(id: m.id, titulo: m.nombre, radio: 16),
+                      Avatar(id: m.id, titulo: m.nombre, radio: 16, usuarioId: m.id),
                     const SizedBox(width: 10),
                     Expanded(
                       child: Column(
