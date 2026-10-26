@@ -8,6 +8,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 import 'package:scrollable_positioned_list/scrollable_positioned_list.dart';
 
+import '../api/accesos_directos.dart';
 import '../api/almacen_local.dart';
 import '../api/api.dart';
 import '../config.dart';
@@ -409,6 +410,12 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
     final k = _fijadoVisto % fijados.length;
     _irAMensaje(fijados[fijados.length - 1 - k].id);
     setState(() => _fijadoVisto = (k + 1) % fijados.length);
+  }
+
+  /// «Crear acceso directo» (⋮): el chat en la pantalla de inicio del teléfono, con su foto.
+  Future<void> _crearAcceso() async {
+    final mensaje = await AccesosDirectos.crear(widget.conversacion);
+    if (mounted) _aviso(mensaje);
   }
 
   /// «Info. del chat» (tocar la cabecera). Escribirle a un miembro deja este chat y abre el suyo.
@@ -1167,11 +1174,13 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
                   if (v == 'fijados') _verFijados();
                   if (v == 'buscar') _abrirBuscador();
                   if (v == 'info') _abrirInfo();
+                  if (v == 'acceso') _crearAcceso();
                 },
                 itemBuilder: (_) => [
                   PopupMenuItem(value: 'info', child: Text(c.esGrupo ? 'ℹ️  Info. del grupo' : 'ℹ️  Info. del contacto')),
                   const PopupMenuItem(value: 'buscar', child: Text('🔍  Buscar en el chat')),
                   PopupMenuItem(value: 'fijados', enabled: e.fijados.isNotEmpty, child: Text('📌  Mensajes fijados (${e.fijados.length})')),
+                  if (!c.esPropia) const PopupMenuItem(value: 'acceso', child: Text('📲  Crear acceso directo')),
                 ],
               ),
             ),

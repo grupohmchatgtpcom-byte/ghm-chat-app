@@ -6,6 +6,11 @@ import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.pm.ShortcutInfo
+import android.content.pm.ShortcutManager
+import android.graphics.BitmapFactory
+import android.graphics.drawable.Icon
+import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
 import android.os.SystemClock
@@ -13,6 +18,7 @@ import android.provider.Settings
 import android.view.WindowManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
@@ -21,6 +27,8 @@ class MainActivity : FlutterActivity() {
         crearCanalDeMensajes()
         relojDelArranque(flutterEngine)
         permisoDeCamara(flutterEngine)
+        accesosDirectos(flutterEngine)
+        tonos(flutterEngine)
         // Quitar de la bandeja el aviso de un chat al abrirlo (el servidor lo pone con la etiqueta «conv-N», y FCM
         // lo muestra con el id 0), y todos al cerrar sesión.
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "ghm.chat/avisos")
@@ -139,6 +147,150 @@ class MainActivity : FlutterActivity() {
 
     companion object {
         private const val PEDIDO_CAMARA = 4711
+        private const val PEDIDO_TONO = 4712
+        private const val EXTRA_CONV = "ghm_conv"
+    }
+
+    /** El canal de los accesos directos: avisa a Dart cuando un acceso abre la app que ya estaba abierta. */
+    private var accesos: MethodChannel? = null
+
+    /**
+     * Los accesos directos de un chat en la pantalla de inicio (26 oct 2026, como Telegram): «crear» pide a Android
+     * fijar uno con la foto del chat; tocarlo abre la app en ese chat («inicial» si estaba cerrada, «abrir» si no).
+     */
+    private fun accesosDirectos(flutterEngine: FlutterEngine) {
+        val canal = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "ghm.chat/accesos")
+        accesos = canal
+        canal.setMethodCallHandler { llamada, resultado ->
+            when (llamada.method) {
+                "crear" -> resultado.success(crearAcceso(llamada))
+                "inicial" -> {
+                    val conv = convDe(intent)
+                    intent?.removeExtra(EXTRA_CONV)
+                    resultado.success(conv)
+                }
+                else -> resultado.notImplemented()
+            }
+        }
+    }
+
+    private fun convDe(i: Intent?): Int = i?.getIntExtra(EXTRA_CONV, 0) ?: 0
+
+    /** «ok» (Android lo fija), «ya» (estaba: se pone al día) o «no_soportado». */
+    private fun crearAcceso(llamada: MethodCall): String {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return "no_soportado"
+        val gestor = getSystemService(ShortcutManager::class.java) ?: return "no_soportado"
+        val conv = llamada.argument<Number>("conv")?.toInt() ?: return "no_soportado"
+        val titulo = (llamada.argument<String>("titulo") ?: "").ifBlank { "Chat" }
+        val abrir = Intent(this, MainActivity::class.java).apply {
+            action = Intent.ACTION_VIEW
+            putExtra(EXTRA_CONV, conv)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        }
+        val id = "conv_$conv"
+        val datos = ShortcutInfo.Builder(this, id)
+            .setShortLabel(titulo.take(24))
+            .setLongLabel(titulo.take(60))
+            .setIntent(abrir)
+        val png = llamada.argument<ByteArray>("icono")
+        if (png != null) {
+            BitmapFactory.decodeByteArray(png, 0, png.size)?.let { datos.setIcon(Icon.createWithAdaptiveBitmap(it)) }
+        }
+        return try {
+            val acceso = datos.build()
+            if (gestor.pinnedShortcuts.any { it.id == id }) {
+                gestor.updateShortcuts(listOf(acceso))
+                "ya"
+            } else if (gestor.isRequestPinShortcutSupported && gestor.requestPinShortcut(acceso, null)) {
+                "ok"
+            } else {
+                "no_soportado"
+            }
+        } catch (e: Exception) {
+            "no_soportado"
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val conv = convDe(intent)
+        if (conv > 0) {
+            intent.removeExtra(EXTRA_CONV)
+            accesos?.invokeMethod("abrir", conv)
+        }
+    }
+
+    /** El pedido del selector de sonidos que espera respuesta (uno a la vez). */
+    private var pedidoTono: MethodChannel.Result? = null
+
+    /**
+     * El sonido de los avisos de un chat (26 oct 2026): el selector de sonidos de Android, con «Predeterminado» y
+     * «Ninguno». Contesta {uri, nombre} (uri vacía = ninguno), {predeterminado}, {cancelado} o {error}.
+     */
+    private fun tonos(flutterEngine: FlutterEngine) {
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "ghm.chat/tonos")
+            .setMethodCallHandler { llamada, resultado ->
+                when (llamada.method) {
+                    "elegir" -> {
+                        pedidoTono?.success(mapOf("cancelado" to true))
+                        pedidoTono = resultado
+                        val actual = llamada.argument<String>("actual")
+                        val marcado: Uri? = when {
+                            actual == null -> Settings.System.DEFAULT_NOTIFICATION_URI
+                            actual.isEmpty() -> null
+                            else -> Uri.parse(actual)
+                        }
+                        val elegir = Intent(RingtoneManager.ACTION_RINGTONE_PICKER).apply {
+                            putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_NOTIFICATION)
+                            putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, llamada.argument<String>("titulo") ?: "Sonido de notificación")
+                            putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
+                            putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, true)
+                            putExtra(RingtoneManager.EXTRA_RINGTONE_DEFAULT_URI, Settings.System.DEFAULT_NOTIFICATION_URI)
+                            putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, marcado)
+                        }
+                        try {
+                            startActivityForResult(elegir, PEDIDO_TONO)
+                        } catch (e: Exception) {
+                            pedidoTono = null
+                            resultado.success(mapOf("error" to "Este teléfono no tiene el selector de sonidos."))
+                        }
+                    }
+                    else -> resultado.notImplemented()
+                }
+            }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun tonoElegido(datos: Intent?): Uri? =
+        if (Build.VERSION.SDK_INT >= 33) {
+            datos?.getParcelableExtra(RingtoneManager.EXTRA_RINGTONE_PICKED_URI, Uri::class.java)
+        } else {
+            datos?.getParcelableExtra<Uri>(RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
+        }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != PEDIDO_TONO) return
+        val r = pedidoTono ?: return
+        pedidoTono = null
+        if (resultCode != RESULT_OK) {
+            r.success(mapOf("cancelado" to true))
+            return
+        }
+        val uri = tonoElegido(data)
+        when {
+            uri == null -> r.success(mapOf("uri" to "", "nombre" to "Ninguno"))
+            uri == Settings.System.DEFAULT_NOTIFICATION_URI -> r.success(mapOf("predeterminado" to true))
+            else -> {
+                val nombre = try {
+                    RingtoneManager.getRingtone(this, uri)?.getTitle(this)
+                } catch (e: Exception) {
+                    null
+                }
+                r.success(mapOf("uri" to uri.toString(), "nombre" to (nombre ?: "Sonido")))
+            }
+        }
     }
 
     /** El canal «Mensajes» de los avisos del chat (con sonido y que se ve encima), el que pide el servidor. */

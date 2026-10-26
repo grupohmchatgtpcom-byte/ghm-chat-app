@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
+import '../api/accesos_directos.dart';
 import '../api/actualizador.dart';
 import '../api/avisos_push.dart';
 import '../api/novedades.dart';
@@ -58,6 +59,8 @@ class _InicioPantallaState extends State<InicioPantalla> with WidgetsBindingObse
     WidgetsBinding.instance.addObserver(this);
     AvisosPush.instancia.conversacionPedida.addListener(_abrirPedida);
     WidgetsBinding.instance.addPostFrameCallback((_) => _abrirPedida());
+    // El acceso directo de un chat que abrió la app (y los que se toquen con ella abierta) piden ese chat igual.
+    AccesosDirectos.escuchar();
     // Al rato de abrir, como Xuper: lo nuevo si se acaba de actualizar y luego, ¿hay versión nueva? (fase 8).
     Future<void>.delayed(const Duration(seconds: 3), _alAbrir);
   }

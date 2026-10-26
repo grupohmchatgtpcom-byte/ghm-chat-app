@@ -4,8 +4,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
+import '../api/accesos_directos.dart';
 import '../api/api.dart';
+import '../api/bandeja_avisos.dart';
 import '../api/fotos.dart';
+import '../api/tonos.dart';
 import '../estado/app_estado.dart';
 import '../estado/chats_estado.dart';
 import '../modelos/conversacion.dart';
@@ -44,6 +47,9 @@ class _InfoChatPantallaState extends State<InfoChatPantalla> {
   String? _error;
   int _pestana = 0;
   late bool _silenciado = widget.conversacion.silenciado;
+
+  /// El sonido de los avisos de este chat en el teléfono; null = el de siempre.
+  TonoDeChat? _tono;
   late String _titulo = widget.conversacion.titulo;
 
   /// La foto que se ve: la del detalle, o la de la lista mientras llega; null tras quitarla aquí.
@@ -54,6 +60,7 @@ class _InfoChatPantallaState extends State<InfoChatPantalla> {
   void initState() {
     super.initState();
     _cargar();
+    _leerTono();
   }
 
   Future<void> _cargar() async {
@@ -231,6 +238,31 @@ class _InfoChatPantallaState extends State<InfoChatPantalla> {
     await _cargar();
   }
 
+  Future<void> _leerTono() async {
+    final t = await TonosDeChats.instancia.de(widget.conversacion.id);
+    if (mounted) setState(() => _tono = t);
+  }
+
+  /// «Sonido de notificación»: el selector de Android, con «Predeterminado» y «Ninguno».
+  Future<void> _elegirTono() async {
+    final e = await TonosDeChats.elegir(titulo: 'Sonido de «$_titulo»', actual: _tono);
+    if (!mounted) return;
+    if (e.error != null) {
+      _aviso(e.error!);
+      return;
+    }
+    if (!e.hayCambio) return;
+    final viejo = await TonosDeChats.instancia.poner(widget.conversacion.id, e.tono);
+    await BandejaAvisos.borrarCanal(viejo);
+    if (!mounted) return;
+    setState(() => _tono = e.tono);
+  }
+
+  Future<void> _crearAcceso() async {
+    final mensaje = await AccesosDirectos.crear(widget.conversacion);
+    if (mounted) _aviso(mensaje);
+  }
+
   Future<void> _silenciar(bool v) async {
     setState(() => _silenciado = v);
     final error = await widget.chats.preferencia(widget.conversacion, v ? 'silenciar' : 'des-silenciar');
@@ -287,6 +319,23 @@ class _InfoChatPantallaState extends State<InfoChatPantalla> {
         backgroundColor: _fondo,
         title: Text(c.esGrupo ? 'Info. del grupo' : (c.esPropia ? 'Mis notas' : 'Info. del contacto'),
             style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600, color: pal.tgNombre)),
+        actions: [
+          PopupMenuButton<String>(
+            tooltip: 'Más',
+            icon: Icon(Icons.more_vert_rounded, color: pal.tgIconoGris),
+            position: PopupMenuPosition.under,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+            onSelected: (v) {
+              if (v == 'acceso') _crearAcceso();
+            },
+            itemBuilder: (_) => const [
+              PopupMenuItem(
+                value: 'acceso',
+                child: Row(children: [Icon(Icons.add_to_home_screen_rounded, size: 22), SizedBox(width: 16), Text('Crear acceso directo')]),
+              ),
+            ],
+          ),
+        ],
       ),
       body: RefreshIndicator(
         onRefresh: _cargar,
@@ -321,6 +370,18 @@ class _InfoChatPantallaState extends State<InfoChatPantalla> {
                         title: Text('Silenciar notificaciones', style: TextStyle(fontWeight: FontWeight.w600, color: pal.tinta)),
                         subtitle: Text('Las menciones te siguen sonando.', style: TextStyle(color: pal.gris, fontSize: 12.5)),
                       ),
+                    if (!c.esPropia) ...[
+                      const Divider(height: 1),
+                      ListTile(
+                        leading: Icon(Icons.music_note_outlined, color: pal.gris),
+                        title: Text('Sonido de notificación', style: TextStyle(fontWeight: FontWeight.w600, color: pal.tinta)),
+                        subtitle: Text(
+                          '${TonosDeChats.nombreDe(_tono)} · solo en este teléfono',
+                          style: TextStyle(color: pal.gris, fontSize: 12.5),
+                        ),
+                        onTap: _elegirTono,
+                      ),
+                    ],
                     if (d.esGrupo && d.esAdmin) ...[
                       const Divider(height: 1),
                       ListTile(

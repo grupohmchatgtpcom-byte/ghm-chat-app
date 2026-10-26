@@ -8,6 +8,7 @@ import 'package:http/http.dart' as http;
 import '../modelos/util.dart';
 import 'api.dart';
 import 'sesion.dart';
+import 'tonos.dart';
 
 /// Un mensaje dentro del aviso de un chat: quién y qué.
 @immutable
@@ -199,6 +200,10 @@ class BandejaAvisos {
       if (a.mensaje > 0 && a.mensaje <= ultimo) return;
 
       final lineas = conElNuevo(antes, LineaDeAviso(a.quien, a.que, DateTime.now()));
+      // Un chat con su propio tono va por su canal (en Android el sonido es del canal); el archivo se vuelve a leer
+      // porque la app pudo cambiarlo mientras este motor seguía vivo.
+      final tono = await TonosDeChats.instancia.de(a.conv, fresco: true);
+      final canalPropio = TonosDeChats.canalDe(a.conv, tono);
       await _plugin.show(
         id: a.conv,
         title: a.titulo,
@@ -206,8 +211,11 @@ class BandejaAvisos {
         payload: cargaDelAviso(a.conv, a.mensaje, (cuantos > 0 ? cuantos : antes.length) + 1),
         notificationDetails: NotificationDetails(
           android: AndroidNotificationDetails(
-            _canal,
-            _nombreCanal,
+            canalPropio ?? _canal,
+            canalPropio == null ? _nombreCanal : 'Mensajes de «${a.titulo}»',
+            channelDescription: canalPropio == null ? null : 'El sonido elegido para este chat',
+            playSound: !(tono?.mudo ?? false),
+            sound: tono == null || tono.mudo ? null : UriAndroidNotificationSound(tono.uri),
             importance: Importance.high,
             priority: Priority.high,
             icon: 'ic_notificacion',
@@ -283,6 +291,16 @@ class BandejaAvisos {
         ),
       ),
     );
+  }
+
+  /// Borra el canal de un chat que cambió de tono (lo devuelve [TonosDeChats.poner]); el siguiente aviso crea el nuevo.
+  static Future<void> borrarCanal(String? id) async {
+    if (id == null) return;
+    try {
+      await _android?.deleteNotificationChannel(channelId: id);
+    } catch (_) {
+      // Sin Android (pruebas): nada.
+    }
   }
 
   /// Quita el aviso de un chat (se abrió, o se leyó en otro sitio) y rehace el paquete.
