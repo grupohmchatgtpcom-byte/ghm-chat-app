@@ -1096,6 +1096,7 @@ class _Fila extends StatelessWidget {
           ],
         ),
       ),
+      ),
     );
   }
 }
