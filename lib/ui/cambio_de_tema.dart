@@ -42,7 +42,9 @@ Offset? centroDe(BuildContext context) {
 
 class _CapaCambioDeTemaState extends State<CapaCambioDeTema> with SingleTickerProviderStateMixin {
   final _limite = GlobalKey();
-  late final _anim = AnimationController(vsync: this, duration: const Duration(milliseconds: 460));
+  /// Se crea al primer cambio: crearlo en `dispose` (si nunca se usó) busca el TickerMode de un árbol que ya no existe.
+  AnimationController? _animacion;
+  AnimationController get _anim => _animacion ??= AnimationController(vsync: this, duration: const Duration(milliseconds: 460));
   ui.Image? _foto;
   Offset _centro = Offset.zero;
   double _radioMax = 0;
@@ -57,7 +59,7 @@ class _CapaCambioDeTemaState extends State<CapaCambioDeTema> with SingleTickerPr
   @override
   void dispose() {
     if (_capa == this) _capa = null;
-    _anim.dispose();
+    _animacion?.dispose();
     _foto?.dispose();
     super.dispose();
   }

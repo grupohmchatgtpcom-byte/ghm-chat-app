@@ -32,7 +32,13 @@ class _AlmacenamientoPantallaState extends State<AlmacenamientoPantalla> {
   }
 
   Future<void> _medir() async {
-    final m = await Almacenamiento.medir();
+    Map<String, int> m;
+    try {
+      m = await Almacenamiento.medir();
+    } catch (_) {
+      // Sin acceso a la caché del teléfono: cero, en vez de quedarse cargando.
+      m = {for (final c in Almacenamiento.categorias) c: 0};
+    }
     if (mounted) setState(() => _uso = m);
   }
 
