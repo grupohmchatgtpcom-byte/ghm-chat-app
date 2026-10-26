@@ -106,9 +106,20 @@ registro = sh('gh', 'run', 'view', str(r['databaseId']), '-R', REPO, '--log')
 if 'APK firmado con la clave definitiva.' not in registro:
     sys.exit('Ese APK salió con la clave de DEPURACIÓN: Android no lo instalaría encima. Revisa los secretos FIRMA_*.')
 
-tmp = tempfile.mkdtemp(prefix='ghm-apk-')
-sh('gh', 'run', 'download', str(r['databaseId']), '-R', REPO, '-n', 'ghm-chat-apk', '-D', tmp)
-apk = os.path.join(tmp, 'app-release.apk')
+# La descarga de GitHub (unos 80 MB) se corta a veces con la red de aquí (26 oct 2026, dos veces seguidas): se
+# reintenta, cada vez en una carpeta limpia.
+apk = None
+for intento in range(1, 7):
+    tmp = tempfile.mkdtemp(prefix='ghm-apk-')
+    d = subprocess.run(['gh', 'run', 'download', str(r['databaseId']), '-R', REPO, '-n', 'ghm-chat-apk', '-D', tmp],
+                       cwd=APP, capture_output=True)
+    if d.returncode == 0 and os.path.exists(os.path.join(tmp, 'app-release.apk')):
+        apk = os.path.join(tmp, 'app-release.apk')
+        break
+    print(f'  la descarga del APK se cortó (intento {intento} de 6): {d.stderr.decode(errors="replace").strip()[:160]}')
+    time.sleep(10 * intento)
+if apk is None:
+    sys.exit('No se pudo bajar el APK de GitHub: revisa la conexión y vuelve a intentarlo.')
 datos = open(apk, 'rb').read()
 archivo = f'ghm-chat-{version}.apk'
 json_version = json.dumps({'version': version, 'build': build, 'archivo': archivo, 'notas': notas, 'obligatoria': obligatoria},
