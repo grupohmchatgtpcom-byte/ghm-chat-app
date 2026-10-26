@@ -184,6 +184,19 @@ void main() {
     expect(r.motivo, contains('Dos personas del padrón se parecen demasiado'));
   });
 
+  testWidgets('la foto del teléfono se decodifica a RGB en el orden que espera la página (rojo, verde, azul)', (tester) async {
+    // Un BMP de 2 × 1: un punto rojo y uno azul (BMP guarda azul, verde, rojo, y rellena la fila hasta 4 bytes).
+    final bmp = Uint8List.fromList([
+      0x42, 0x4D, 62, 0, 0, 0, 0, 0, 0, 0, 54, 0, 0, 0, //
+      40, 0, 0, 0, 2, 0, 0, 0, 1, 0, 0, 0, 1, 0, 24, 0, 0, 0, 0, 0, 8, 0, 0, 0, 0x13, 0x0B, 0, 0, 0x13, 0x0B, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+      0, 0, 255, 255, 0, 0, 0, 0,
+    ]);
+    final r = await tester.runAsync(() => rgbDeFoto(bmp));
+    expect(r, isNotNull);
+    expect((r!.ancho, r.alto), (2, 1));
+    expect(r.rgb, [255, 0, 0, 0, 0, 255], reason: 'tres números por punto, sin el alfa y sin invertir los colores');
+  });
+
   testWidgets('si la foto tal cual no reconoce, se pide su espejo al motor y se reconoce con él', (tester) async {
     final marcas = <Map<String, dynamic>>[];
     final t = terminal(servidor(marcas: marcas), cola: _ColaEnMemoria());

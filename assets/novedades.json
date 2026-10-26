@@ -1,5 +1,27 @@
 [
   {
+    "version": "0.8.4",
+    "build": 22,
+    "fecha": "2026-10-26",
+    "novedades": [
+      {
+        "emoji": "🕒",
+        "titulo": "La asistencia, en segundos",
+        "texto": "El reconocimiento ya no usa la tarjeta gráfica dentro de la app, que era donde se trababa: lee la cámara una vez y calcula con el procesador. Al abrirla prueba la velocidad del teléfono y luego cada foto se analiza en pocos segundos."
+      },
+      {
+        "emoji": "🎯",
+        "titulo": "Reconoce mejor de cerca",
+        "texto": "Busca la cara a varios tamaños y la compara tal cual, como se registraron los rostros. Si la foto de la cámara del teléfono llega girada, la endereza sola."
+      },
+      {
+        "emoji": "🏷️",
+        "titulo": "Los descuentos de CxC, como descuento",
+        "texto": "Un descuento o una nota de crédito o débito ya no se ve como un cobro: lleva su sello, el monto en negativo y qué hace con la factura."
+      }
+    ]
+  },
+  {
     "version": "0.8.3",
     "build": 21,
     "fecha": "2026-10-26",
