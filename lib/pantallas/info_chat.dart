@@ -331,7 +331,7 @@ class _InfoChatPantallaState extends State<InfoChatPantalla> {
             itemBuilder: (_) => const [
               PopupMenuItem(
                 value: 'acceso',
-                child: Row(children: [Icon(Icons.add_to_home_screen_rounded, size: 22), SizedBox(width: 16), Text('Crear acceso directo')]),
+                child: Row(children: [Icon(Icons.add_to_home_screen_rounded, size: 22), SizedBox(width: 16), Flexible(child: Text('Crear acceso directo', overflow: TextOverflow.ellipsis))]),
               ),
             ],
           ),
