@@ -77,6 +77,32 @@ void main() {
     expect(find.text('Abrir Flujo de Caja ↗'), findsOneWidget);
   });
 
+  testWidgets('el catálogo dice la presentación y, con ella, el stock en cajas (`CatalogoChat`, 24 oct)', (tester) async {
+    Future<void> pintar(Map<String, dynamic> item) => tester.pumpWidget(MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: TarjetaFicha(
+                ficha: FichaAccion.fromJson({
+                  'clave': 'catalogo',
+                  'entidad_tipo': 'catalogo',
+                  'entidad_id': 0,
+                  'snapshot': {'vista': 'ambos', 'ubicacion': 'GHMOIL', 'usuario_nombre': 'Ana', 'total': 1, 'items': [item]},
+                }),
+                contexto: ContextoFicha(api: Api()),
+              ),
+            ),
+          ),
+        ));
+
+    await pintar({'nombre': 'Aceite 20W50', 'sku': 'AC-20', 'stock': 12, 'presentacion': '1x6', 'mayor': 10, 'detal': 12, 'imagen': ''});
+    expect(find.text('Presentación: 1x6'), findsOneWidget);
+    expect(find.text('Stock: 12 cajas'), findsOneWidget);
+
+    await pintar({'nombre': 'Filtro', 'sku': 'FI-1', 'stock': 3, 'mayor': 5, 'imagen': ''});
+    expect(find.textContaining('Presentación'), findsNothing);
+    expect(find.text('Stock: 3'), findsOneWidget, reason: 'sin presentación, unidades, como siempre');
+  });
+
   test('un soporte es PDF por su dirección', () {
     expect(esPdf('/uploads/x/comp.PDF'), isTrue);
     expect(esPdf('/uploads/x/comp.pdf?v=2'), isTrue);

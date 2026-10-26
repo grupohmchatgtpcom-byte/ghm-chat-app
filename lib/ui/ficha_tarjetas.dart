@@ -1736,6 +1736,9 @@ class _Ruta extends StatelessWidget {
 
 // ── Catálogo ──
 
+/// « cajas» tras el stock de un producto con presentación: en esa ubicación `qty_available` está en cajas.
+String _enCajas(Map<String, dynamic> it, num stock) => txt(it, 'presentacion').isEmpty ? '' : (stock == 1 ? ' caja' : ' cajas');
+
 class _Catalogo extends StatelessWidget {
   const _Catalogo({required this.ficha, required this.c});
 
@@ -1797,8 +1800,14 @@ class _Catalogo extends StatelessWidget {
           const SizedBox(height: 8),
           Text(txt(it, 'nombre'), textAlign: TextAlign.center, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: tinta, height: 1.3)),
           Text('${txt(it, 'sku')}${txt(it, 'marca').isEmpty ? '' : ' · ${txt(it, 'marca')}'}', style: const TextStyle(fontSize: 11, color: gris)),
+          // «1x6» donde la ubicación cuenta por caja: ahí el stock son cajas (`CatalogoChat`, 24 oct 2026).
+          if (txt(it, 'presentacion').isNotEmpty)
+            Text.rich(
+              TextSpan(children: [const TextSpan(text: 'Presentación: '), TextSpan(text: txt(it, 'presentacion'), style: const TextStyle(fontWeight: FontWeight.w700))]),
+              style: const TextStyle(fontSize: 11.5, color: tinta2),
+            ),
           Padding(padding: const EdgeInsets.only(top: 6), child: Wrap(spacing: 8, runSpacing: 4, alignment: WrapAlignment.center, children: _precios(it, s))),
-          Pastilla(stock > 0 ? 'Stock: ${cantidad(stock)}' : 'Sin stock',
+          Pastilla(stock > 0 ? 'Stock: ${cantidad(stock)}${_enCajas(it, stock)}' : 'Sin stock',
               fondo: stock > 0 ? const Color(0xFFDCFCE7) : const Color(0xFFFEE2E2), letra: stock > 0 ? const Color(0xFF15803D) : const Color(0xFFB91C1C)),
           if (txt(it, 'ficha').isNotEmpty)
             TextButton(
@@ -1826,7 +1835,8 @@ class _Catalogo extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(txt(it, 'nombre'), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: tinta)),
+                        Text('${txt(it, 'nombre')}${txt(it, 'presentacion').isEmpty ? '' : ' · ${txt(it, 'presentacion')}'}',
+                            maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: tinta)),
                         Wrap(spacing: 8, children: _precios(it, s)),
                       ],
                     ),
