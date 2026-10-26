@@ -6,6 +6,7 @@ import '../asistencia/cola_asistencia.dart';
 import '../api/novedades.dart';
 import '../config.dart';
 import '../estado/app_estado.dart';
+import '../ui/apariencia.dart';
 import '../ui/avatar.dart';
 import '../ui/tarjeta_version.dart';
 import '../ui/tema.dart';
@@ -69,28 +70,28 @@ class PerfilPantalla extends StatelessWidget {
     final a = context.watch<AppEstado>().arranque;
     final nombre = a?.nombre ?? '';
     return Scaffold(
-      backgroundColor: superficie,
+      backgroundColor: pal.superficie,
       body: SafeArea(
         bottom: false,
         child: ListView(
           padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
           children: [
-            const Padding(
+            Padding(
               padding: EdgeInsets.fromLTRB(2, 0, 0, 14),
-              child: Text('Perfil', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700, letterSpacing: -0.4, color: tinta)),
+              child: Text('Perfil', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700, letterSpacing: -0.4, color: pal.tinta)),
             ),
             Container(
               padding: const EdgeInsets.all(20),
-              decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18), border: Border.all(color: borde)),
+              decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18), border: Border.all(color: pal.borde)),
               child: Column(
                 children: [
                   Avatar(id: a?.usuarioId ?? 0, titulo: nombre, radio: 40, color: a?.color, foto: (a?.foto ?? '').isEmpty ? null : a?.foto, usuarioId: a?.usuarioId),
                   const SizedBox(height: 12),
-                  Text(nombre, textAlign: TextAlign.center, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w700, color: tinta)),
+                  Text(nombre, textAlign: TextAlign.center, style: TextStyle(fontSize: 19, fontWeight: FontWeight.w700, color: pal.tinta)),
                   if ((a?.cargo ?? '').isNotEmpty)
                     Padding(
                       padding: const EdgeInsets.only(top: 3),
-                      child: Text(a!.cargo, textAlign: TextAlign.center, style: const TextStyle(fontSize: 13.5, color: gris)),
+                      child: Text(a!.cargo, textAlign: TextAlign.center, style: TextStyle(fontSize: 13.5, color: pal.gris)),
                     ),
                   if ((a?.username ?? '').isNotEmpty)
                     Padding(
@@ -98,7 +99,7 @@ class PerfilPantalla extends StatelessWidget {
                       child: Container(
                         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
                         decoration: BoxDecoration(color: const Color(0xFFF1F5F9), borderRadius: BorderRadius.circular(999)),
-                        child: Text('@${a!.username}', style: const TextStyle(fontSize: 12.5, color: tinta2, fontWeight: FontWeight.w600)),
+                        child: Text('@${a!.username}', style: TextStyle(fontSize: 12.5, color: pal.tinta2, fontWeight: FontWeight.w600)),
                       ),
                     ),
                 ],
@@ -106,27 +107,27 @@ class PerfilPantalla extends StatelessWidget {
             ),
             const SizedBox(height: 14),
             Container(
-              decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18), border: Border.all(color: borde)),
+              decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18), border: Border.all(color: pal.borde)),
               child: Column(
                 children: [
                   ListTile(
                     leading: const Text('📱', style: TextStyle(fontSize: 20)),
-                    title: const Text('GHM Chat para Android', style: TextStyle(fontWeight: FontWeight.w600, color: tinta)),
-                    subtitle: const Text('Versión $versionApp · toca para buscar una nueva', style: TextStyle(color: gris)),
+                    title: Text('GHM Chat para Android', style: TextStyle(fontWeight: FontWeight.w600, color: pal.tinta)),
+                    subtitle: Text('Versión $versionApp · toca para buscar una nueva', style: TextStyle(color: pal.gris)),
                     onTap: () => _buscarVersion(context),
                   ),
                   const Divider(height: 1),
                   ListTile(
                     leading: const Text('🎉', style: TextStyle(fontSize: 20)),
-                    title: const Text('Novedades de esta versión', style: TextStyle(fontWeight: FontWeight.w600, color: tinta)),
-                    subtitle: const Text('Lo que trae la $versionApp', style: TextStyle(color: gris)),
+                    title: Text('Novedades de esta versión', style: TextStyle(fontWeight: FontWeight.w600, color: pal.tinta)),
+                    subtitle: Text('Lo que trae la $versionApp', style: TextStyle(color: pal.gris)),
                     onTap: () => _novedades(context),
                   ),
                   const Divider(height: 1),
                   ListTile(
                     leading: const Text('🚪', style: TextStyle(fontSize: 20)),
                     title: const Text('Cerrar sesión', style: TextStyle(fontWeight: FontWeight.w600, color: Color(0xFFB91C1C))),
-                    subtitle: const Text('Desvincula este teléfono de tu cuenta.', style: TextStyle(color: gris)),
+                    subtitle: Text('Desvincula este teléfono de tu cuenta.', style: TextStyle(color: pal.gris)),
                     onTap: () => _salir(context),
                   ),
                 ],

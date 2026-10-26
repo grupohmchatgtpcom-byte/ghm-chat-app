@@ -10,12 +10,15 @@ import 'estado/app_estado.dart';
 import 'estado/chats_estado.dart';
 import 'pantallas/inicio.dart';
 import 'pantallas/vincular.dart';
+import 'ui/apariencia.dart';
 import 'ui/tema.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
   // Los avisos con la app cerrada los atiende un motor aparte, que tiene que estar dicho antes de arrancar.
   if (AvisosPush.configurado) FirebaseMessaging.onBackgroundMessage(avisoEnSegundoPlano);
+  // Modo nocturno, tema, texto y esquinas: se aplican en cuanto se leen (repintando la app).
+  Apariencia.instancia.cargar();
   runApp(ChatGhmApp(estado: AppEstado(local: AlmacenEnArchivos())..iniciar()));
 }
 

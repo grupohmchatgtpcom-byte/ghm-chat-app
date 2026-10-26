@@ -11,6 +11,7 @@ import '../modelos/mensaje.dart';
 import '../modelos/util.dart';
 import '../pantallas/video.dart';
 import '../pantallas/visor_foto.dart';
+import 'apariencia.dart';
 import 'avatar.dart';
 import 'abrir_archivo.dart';
 import 'emoji_grande.dart';
@@ -132,7 +133,7 @@ class Burbuja extends StatelessWidget {
     // Una ficha sin autor la publica el sistema: la web la firma «🤖 Sistema ERP».
     final delSistema = ficha && m.usuarioId == 0;
     final nombre = m.esMio || !primero || m.esEliminado ? '' : (delSistema ? '🤖 Sistema ERP' : (esGrupo ? m.autorNombre : ''));
-    final colorNombre = delSistema ? tgAzulTexto : colorDeNombre(m.usuarioId, m.autorNombre);
+    final colorNombre = delSistema ? pal.tgAzulTexto : colorDeNombre(m.usuarioId, m.autorNombre);
     final emojis = m.tipo == 'texto' && !m.esEliminado ? contarSoloEmojis(m.contenido) : 0;
     final avatar = conAvatar && !m.esMio;
     final maximo = ancho * (ficha ? 0.88 : 0.8) - (avatar ? 44 : 0);
@@ -148,7 +149,7 @@ class Burbuja extends StatelessWidget {
             Container(
               constraints: BoxConstraints(maxWidth: ancho * 0.7),
               padding: const EdgeInsets.fromLTRB(6, 5, 6, 1),
-              decoration: BoxDecoration(color: m.esMio ? tgBurbujaMia : tgBurbujaOtro, borderRadius: BorderRadius.circular(12)),
+              decoration: BoxDecoration(color: m.esMio ? pal.tgBurbujaMia : pal.tgBurbujaOtro, borderRadius: BorderRadius.circular(12)),
               child: _Cita(info: m.respondeInfo!, mia: m.esMio, idDeAutor: idDeAutor, alTocar: alTocarCita),
             ),
           EmojiGrande(
@@ -160,7 +161,7 @@ class Burbuja extends StatelessWidget {
           ),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-            decoration: BoxDecoration(color: tgServicio, borderRadius: BorderRadius.circular(10)),
+            decoration: BoxDecoration(color: pal.tgServicio, borderRadius: BorderRadius.circular(10)),
             child: _Pie(mensaje: m, claro: true),
           ),
         ],
@@ -181,7 +182,7 @@ class Burbuja extends StatelessWidget {
                 const TextSpan(text: '🚫 Este mensaje fue eliminado'),
                 WidgetSpan(child: SizedBox(width: anchoPie + 10, height: 10)),
               ]),
-              style: const TextStyle(fontStyle: FontStyle.italic, color: tgMensaje, fontSize: 15),
+              style: TextStyle(fontStyle: FontStyle.italic, color: pal.tgMensaje, fontSize: 15),
             )
           : _Contenido(
               mensaje: m,
@@ -213,7 +214,7 @@ class Burbuja extends StatelessWidget {
               Padding(
                 padding: EdgeInsets.fromLTRB(esFoto ? 7 : 0, esFoto ? 3 : 0, 0, 3),
                 child: Text('Reenviado',
-                    style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500, color: m.esMio ? tgCitaMia : tgReenviado)),
+                    style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500, color: m.esMio ? pal.tgCitaMia : pal.tgReenviado)),
               ),
             if (m.respondeInfo != null)
               Padding(padding: EdgeInsets.all(esFoto ? 4 : 0), child: _Cita(info: m.respondeInfo!, mia: m.esMio, idDeAutor: idDeAutor, alTocar: alTocarCita)),
@@ -237,8 +238,8 @@ class Burbuja extends StatelessWidget {
         constraints: BoxConstraints(maxWidth: maximo),
         padding: esFoto ? const EdgeInsets.all(3) : const EdgeInsets.fromLTRB(10, 6, 10, 6),
         decoration: ShapeDecoration(
-          color: m.esMio ? tgBurbujaMia : tgBurbujaOtro,
-          shape: FormaBurbuja(mia: m.esMio, cola: ultimo, juntoArriba: !primero, juntoAbajo: !ultimo),
+          color: m.esMio ? pal.tgBurbujaMia : pal.tgBurbujaOtro,
+          shape: FormaBurbuja(mia: m.esMio, cola: ultimo, juntoArriba: !primero, juntoAbajo: !ultimo, esquinas: Apariencia.instancia.esquinas),
           shadows: const [BoxShadow(color: Color(0x1F000000), offset: Offset(0, 1))],
         ),
         child: Stack(
@@ -293,7 +294,7 @@ class Burbuja extends StatelessWidget {
     return AnimatedContainer(
       duration: const Duration(milliseconds: 300),
       width: double.infinity,
-      color: resaltada ? tgSeleccion : const Color(0x00000000),
+      color: resaltada ? pal.tgSeleccion : const Color(0x00000000),
       padding: EdgeInsets.fromLTRB(m.esMio ? 48 : (avatar ? 8 : 15), primero ? 5 : 1.5, m.esMio ? 15 : 48, ultimo ? 3 : 1.5),
       child: Column(
         crossAxisAlignment: m.esMio ? CrossAxisAlignment.end : CrossAxisAlignment.start,
@@ -329,7 +330,7 @@ class Burbuja extends StatelessWidget {
                       style: TextButton.styleFrom(
                         visualDensity: VisualDensity.compact,
                         padding: const EdgeInsets.symmetric(horizontal: 8),
-                        foregroundColor: gris,
+                        foregroundColor: pal.gris,
                       ),
                       child: const Text('Descartar'),
                     ),
@@ -346,12 +347,15 @@ class Burbuja extends StatelessWidget {
 /// siguiente o el anterior de la misma persona, y la cola curva abajo en el último de la tanda (a la izquierda en lo
 /// ajeno, a la derecha en lo mío). La cola se sale 7 puntos de la caja: por eso las filas dejan ese margen.
 class FormaBurbuja extends ShapeBorder {
-  const FormaBurbuja({required this.mia, this.cola = true, this.juntoArriba = false, this.juntoAbajo = false});
+  const FormaBurbuja({required this.mia, this.cola = true, this.juntoArriba = false, this.juntoAbajo = false, this.esquinas});
 
   final bool mia;
   final bool cola;
   final bool juntoArriba;
   final bool juntoAbajo;
+
+  /// «Esquinas de los mensajes» de los ajustes (26 oct 2026); sin ella, las de Telegram.
+  final double? esquinas;
 
   static const grande = 17.0;
   static const chica = 6.0;
@@ -369,9 +373,11 @@ class FormaBurbuja extends ShapeBorder {
     final tope = h / 2;
     double radio(double r) => r > tope ? tope : r;
     // Del lado de quien habla: arriba y abajo; del otro lado, siempre grandes.
-    final arriba = radio(juntoArriba ? chica : grande);
-    final abajo = radio(juntoAbajo ? chica : grande);
-    final otro = radio(grande);
+    final g = esquinas ?? grande;
+    final c = g < chica ? g : chica;
+    final arriba = radio(juntoArriba ? c : g);
+    final abajo = radio(juntoAbajo ? c : g);
+    final otro = radio(g);
     // Se dibuja como si fuera ajena (quien habla a la izquierda) y, si es mía, se refleja: el sentido de los arcos
     // también se da la vuelta.
     Offset punto(double x, double y) => Offset(rect.left + (mia ? w - x : x), rect.top + y);
@@ -480,7 +486,8 @@ class _Contenido extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final m = mensaje;
-    const base = TextStyle(fontSize: 15.5, color: Color(0xFF000000), height: 1.3);
+    // El tamaño y el color los manda la apariencia («Tamaño del texto del mensaje», modo nocturno).
+    final base = TextStyle(fontSize: Apariencia.instancia.tamanoTexto - 0.5, color: pal.texto, height: 1.3);
     final adj = m.adjunto;
     if (m.esAudio && adj != null) {
       return _NotaDeVoz(mensaje: m, reproductor: reproductor, pie: m.contenido);
@@ -572,11 +579,11 @@ class _Subiendo extends StatelessWidget {
             width: 120,
             child: ClipRRect(
               borderRadius: BorderRadius.circular(2),
-              child: LinearProgressIndicator(value: p > 0 ? p : null, minHeight: 3, backgroundColor: const Color(0x220F172A), color: azulPrimario),
+              child: LinearProgressIndicator(value: p > 0 ? p : null, minHeight: 3, backgroundColor: const Color(0x220F172A), color: pal.azulPrimario),
             ),
           ),
           const SizedBox(width: 6),
-          Text(p >= 1 ? 'Guardando…' : 'Subiendo ${(p * 100).round()} %', style: const TextStyle(fontSize: 11, color: gris)),
+          Text(p >= 1 ? 'Guardando…' : 'Subiendo ${(p * 100).round()} %', style: TextStyle(fontSize: 11, color: pal.gris)),
         ],
       ),
     );
@@ -646,7 +653,7 @@ class _Foto extends StatelessWidget {
         if (pie.trim().isNotEmpty)
           Padding(
             padding: const EdgeInsets.fromLTRB(7, 5, 7, 0),
-            child: Text.rich(textoConFormato(pie, const TextStyle(fontSize: 15.5, color: Color(0xFF000000), height: 1.3))),
+            child: Text.rich(textoConFormato(pie, TextStyle(fontSize: Apariencia.instancia.tamanoTexto - 0.5, color: pal.texto, height: 1.3))),
           ),
       ],
     );
@@ -715,7 +722,7 @@ class _Video extends StatelessWidget {
         if (pie.trim().isNotEmpty)
           Padding(
             padding: const EdgeInsets.only(top: 5),
-            child: Text.rich(textoConFormato(pie, const TextStyle(fontSize: 14, color: tinta2, height: 1.35))),
+            child: Text.rich(textoConFormato(pie, TextStyle(fontSize: 14, color: pal.tinta2, height: 1.35))),
           ),
       ],
     );
@@ -749,7 +756,7 @@ class _NotaDeVoz extends StatelessWidget {
     final fraccion = r?.fraccionDe(m) ?? 0;
     final barras = barrasDeNota(adj.onda, m.id);
     final colorVacia = m.esMio ? const Color(0xFFB7E2A6) : const Color(0xFFCADDEE);
-    final colorLlena = m.esMio ? const Color(0xFF78C272) : tgAzul;
+    final colorLlena = m.esMio ? const Color(0xFF78C272) : pal.tgAzul;
     final String tiempo;
     if (r != null && actual && (r.posicion > Duration.zero || sonando)) {
       tiempo = _hora(r.posicion);
@@ -780,7 +787,7 @@ class _NotaDeVoz extends StatelessWidget {
         if (!adj.esNotaDeVoz && adj.nombre.isNotEmpty)
           Padding(
             padding: const EdgeInsets.only(bottom: 4),
-            child: Text('🎵 ${adj.nombre}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5, color: tinta2)),
+            child: Text('🎵 ${adj.nombre}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: pal.tinta2)),
           ),
         Row(
           mainAxisSize: MainAxisSize.min,
@@ -793,7 +800,7 @@ class _NotaDeVoz extends StatelessWidget {
                 child: Container(
                   width: 44,
                   height: 44,
-                  decoration: BoxDecoration(color: m.esMio ? const Color(0xFF78C272) : tgAzul, shape: BoxShape.circle),
+                  decoration: BoxDecoration(color: m.esMio ? const Color(0xFF78C272) : pal.tgAzul, shape: BoxShape.circle),
                   alignment: Alignment.center,
                   child: bajando
                       ? SizedBox(
@@ -842,12 +849,12 @@ class _NotaDeVoz extends StatelessWidget {
                 Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text(tiempo, style: TextStyle(fontSize: 12, color: m.esMio ? tgHoraMia : tgHoraOtro, fontFeatures: const [FontFeature.tabularFigures()])),
+                    Text(tiempo, style: TextStyle(fontSize: 12, color: m.esMio ? pal.tgHoraMia : pal.tgHoraOtro, fontFeatures: const [FontFeature.tabularFigures()])),
                     if (m.sinEscuchar) ...[
                       const SizedBox(width: 5),
                       Tooltip(
                         message: m.esMio ? 'Nadie la ha escuchado todavía' : 'Sin escuchar',
-                        child: Container(width: 7, height: 7, decoration: BoxDecoration(color: m.esMio ? const Color(0xFF78C272) : tgAzul, shape: BoxShape.circle)),
+                        child: Container(width: 7, height: 7, decoration: BoxDecoration(color: m.esMio ? const Color(0xFF78C272) : pal.tgAzul, shape: BoxShape.circle)),
                       ),
                     ],
                     const SizedBox(width: 8),
@@ -857,7 +864,7 @@ class _NotaDeVoz extends StatelessWidget {
                         child: Container(
                           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
                           decoration: BoxDecoration(color: const Color(0x140F172A), borderRadius: BorderRadius.circular(8)),
-                          child: Text(textoVelocidad(r.velocidad), style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: tinta2)),
+                          child: Text(textoVelocidad(r.velocidad), style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: pal.tinta2)),
                         ),
                       ),
                   ],
@@ -870,7 +877,7 @@ class _NotaDeVoz extends StatelessWidget {
         if (pie.trim().isNotEmpty)
           Padding(
             padding: const EdgeInsets.only(top: 5),
-            child: Text.rich(textoConFormato(pie, const TextStyle(fontSize: 14, color: tinta2, height: 1.35))),
+            child: Text.rich(textoConFormato(pie, TextStyle(fontSize: 14, color: pal.tinta2, height: 1.35))),
           ),
       ],
     );
@@ -923,7 +930,7 @@ class _ArchivoState extends State<_Archivo> {
         'doc' || 'docx' || 'txt' => (Icons.description_rounded, const Color(0xFF2563EB)),
         'ppt' || 'pptx' => (Icons.slideshow_rounded, const Color(0xFFEA580C)),
         'zip' || 'rar' => (Icons.folder_zip_rounded, const Color(0xFF7C3AED)),
-        _ => (Icons.insert_drive_file_rounded, azulPrimario),
+        _ => (Icons.insert_drive_file_rounded, pal.azulPrimario),
       };
 
   Future<void> _abrir() async {
@@ -989,14 +996,14 @@ class _ArchivoState extends State<_Archivo> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(adj.nombre, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5, color: tinta)),
+                    Text(adj.nombre, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5, color: pal.tinta)),
                     Text(
                       [
                         adj.ext.toUpperCase(),
                         adj.tamanioLegible,
                         if (bajando != null) 'Bajando…' else if (!yaEsta && adj.id > 0) 'Toca para abrir',
                       ].where((s) => s.isNotEmpty).join(' · '),
-                      style: const TextStyle(fontSize: 12, color: gris),
+                      style: TextStyle(fontSize: 12, color: pal.gris),
                     ),
                   ],
                 ),
@@ -1008,7 +1015,7 @@ class _ArchivoState extends State<_Archivo> {
         if (widget.pie.trim().isNotEmpty)
           Padding(
             padding: const EdgeInsets.only(top: 5),
-            child: Text.rich(textoConFormato(widget.pie, const TextStyle(fontSize: 14, color: tinta2, height: 1.35))),
+            child: Text.rich(textoConFormato(widget.pie, TextStyle(fontSize: 14, color: pal.tinta2, height: 1.35))),
           ),
       ],
     );
@@ -1042,8 +1049,8 @@ class _Contacto extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(nombre, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14, color: tinta)),
-              if (cargo.isNotEmpty) Text(cargo, style: const TextStyle(fontSize: 12, color: gris)),
+              Text(nombre, style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14, color: pal.tinta)),
+              if (cargo.isNotEmpty) Text(cargo, style: TextStyle(fontSize: 12, color: pal.gris)),
             ],
           ),
         ),
@@ -1073,26 +1080,26 @@ class _Ficha extends StatelessWidget {
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
           margin: const EdgeInsets.only(bottom: 6),
-          decoration: BoxDecoration(color: azulPrimario.withValues(alpha: 0.08), borderRadius: BorderRadius.circular(6)),
+          decoration: BoxDecoration(color: pal.azulPrimario.withValues(alpha: 0.08), borderRadius: BorderRadius.circular(6)),
           child: Text('📋 ${f?.titulo ?? 'Ficha'}${(f?.entidadId ?? 0) > 0 ? ' #${f!.entidadId}' : ''}',
               style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5, color: azulGhm)),
         ),
         if (!esJson && crudo.isNotEmpty)
           Text.rich(
-            textoConFormato(crudo, const TextStyle(fontSize: 14, color: tinta2, height: 1.35)),
+            textoConFormato(crudo, TextStyle(fontSize: 14, color: pal.tinta2, height: 1.35)),
             maxLines: 14,
             overflow: TextOverflow.ellipsis,
           )
         else ...[
           if (principal.isNotEmpty)
-            Text(principal, maxLines: 3, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: tinta2, height: 1.3)),
+            Text(principal, maxLines: 3, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: pal.tinta2, height: 1.3)),
           if (detalle.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(top: 2),
-              child: Text(detalle, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5, color: gris)),
+              child: Text(detalle, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: pal.gris)),
             ),
           if (principal.isEmpty && detalle.isEmpty)
-            const Text('Ábrela en el chat web para ver el detalle.', style: TextStyle(fontSize: 12.5, color: gris)),
+            Text('Ábrela en el chat web para ver el detalle.', style: TextStyle(fontSize: 12.5, color: pal.gris)),
         ],
       ],
     );
@@ -1118,7 +1125,7 @@ class _Cita extends StatelessWidget {
       _ => sinFormato(info.contenido),
     };
     // Como Telegram: en lo mío, verde; en lo ajeno, del color de quien escribió lo citado.
-    final color = mia ? tgCitaMia : colorDeNombre(idDeAutor?.call(info.autor) ?? 0, info.autor);
+    final color = mia ? pal.tgCitaMia : colorDeNombre(idDeAutor?.call(info.autor) ?? 0, info.autor);
     final tocar = alTocar;
     final cita = Container(
       margin: const EdgeInsets.only(bottom: 5),
@@ -1134,7 +1141,7 @@ class _Cita extends StatelessWidget {
               children: [
                 Text(info.autor.isEmpty ? 'Mensaje' : info.autor,
                     maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5, color: color)),
-                Text(texto, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14, color: Color(0xFF000000))),
+                Text(texto, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14, color: pal.texto)),
               ],
             ),
           ),
@@ -1175,8 +1182,8 @@ class _Pie extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final m = mensaje;
-    final colorHora = claro ? Colors.white : (m.esMio ? tgHoraMia : tgHoraOtro);
-    final colorMarca = claro ? Colors.white : tgPalomitas;
+    final colorHora = claro ? Colors.white : (m.esMio ? pal.tgHoraMia : pal.tgHoraOtro);
+    final colorMarca = claro ? Colors.white : pal.tgPalomitas;
     Widget? marca;
     if (m.esMio) {
       marca = switch (m.estado) {
@@ -1213,8 +1220,8 @@ class _Reacciones extends StatelessWidget {
       (grupos[r.emoji] ??= []).add(r);
     }
     final fondo = mia ? const Color(0xFFD5F2C6) : const Color(0xFFE6F1FC);
-    final fondoMio = mia ? const Color(0xFF6DBE5B) : tgAzul;
-    final colorTexto = mia ? tgCitaMia : tgAzulTexto;
+    final fondoMio = mia ? const Color(0xFF6DBE5B) : pal.tgAzul;
+    final colorTexto = mia ? pal.tgCitaMia : pal.tgAzulTexto;
     return Wrap(
       spacing: 5,
       runSpacing: 5,
@@ -1279,7 +1286,7 @@ class _AvisoSistema extends StatelessWidget {
       child: Container(
         margin: const EdgeInsets.symmetric(horizontal: 32, vertical: 6),
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-        decoration: BoxDecoration(color: tgServicio, borderRadius: BorderRadius.circular(13)),
+        decoration: BoxDecoration(color: pal.tgServicio, borderRadius: BorderRadius.circular(13)),
         child: Text(sinFormato(texto), textAlign: TextAlign.center, style: const TextStyle(fontSize: 13.5, color: Colors.white, fontWeight: FontWeight.w500, height: 1.3)),
       ),
     );

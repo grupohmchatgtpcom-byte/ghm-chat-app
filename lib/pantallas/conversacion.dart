@@ -23,6 +23,7 @@ import '../modelos/mensaje.dart';
 import '../modelos/util.dart';
 import '../ui/abrir_archivo.dart';
 import '../ui/adjuntar.dart';
+import '../ui/apariencia.dart';
 import '../ui/avatar.dart';
 import '../ui/burbuja.dart';
 import '../ui/caja_mensaje.dart';
@@ -382,9 +383,9 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
         child: ListView(
           shrinkWrap: true,
           children: [
-            const Padding(
+            Padding(
               padding: EdgeInsets.fromLTRB(16, 0, 16, 8),
-              child: Text('Mensajes fijados', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: tinta)),
+              child: Text('Mensajes fijados', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: pal.tinta)),
             ),
             for (final f in fijados)
               ListTile(
@@ -813,7 +814,7 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
     final abrir = await showModalBottomSheet<bool>(
       context: context,
       showDragHandle: true,
-      backgroundColor: Colors.white,
+      backgroundColor: pal.fondo,
       builder: (h) => SafeArea(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
@@ -821,10 +822,10 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text('«$titulo» se usa por ahora desde el chat web', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: tinta)),
+              Text('«$titulo» se usa por ahora desde el chat web', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: pal.tinta)),
               const SizedBox(height: 8),
-              const Text('Llega a la app en las próximas versiones. Mientras tanto, abre este mismo chat en el navegador y búscala en el ⊞.',
-                  style: TextStyle(fontSize: 14, color: gris, height: 1.4)),
+              Text('Llega a la app en las próximas versiones. Mientras tanto, abre este mismo chat en el navegador y búscala en el ⊞.',
+                  style: TextStyle(fontSize: 14, color: pal.gris, height: 1.4)),
               const SizedBox(height: 16),
               FilledButton.icon(
                 onPressed: () => Navigator.of(h).pop(true),
@@ -901,8 +902,11 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
     _aviso('Si ${primero.isEmpty ? 'la otra persona' : primero} tuviera el chat abierto, también vería esta animación.');
   }
 
+  // Las pantallas del chat salen con el modo (diurno o nocturno): sus barras, menús y diálogos también.
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => TemaDelChat(child: Builder(builder: _construir));
+
+  Widget _construir(BuildContext context) {
     final c = widget.conversacion;
     final app = context.read<AppEstado>();
     final api = app.api;
@@ -922,11 +926,11 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
         child: AnnotatedRegion<SystemUiOverlayStyle>(
           value: SystemUiOverlayStyle.dark.copyWith(
             statusBarColor: Colors.transparent,
-            systemNavigationBarColor: tgFondo[1],
+            systemNavigationBarColor: pal.tgFondo[1],
             systemNavigationBarIconBrightness: Brightness.light,
           ),
           child: Scaffold(
-            backgroundColor: tgFondo[3],
+            backgroundColor: pal.tgFondo[3],
             body: Consumer<ConversacionEstado>(
               builder: (context, e, _) {
                 final miembros = e.miembros;
@@ -989,7 +993,7 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
                                             etiqueta: 'Ir a donde te mencionaron',
                                             numero: e.totalMenciones,
                                             alTocar: _irALaMencion,
-                                            child: const Text('@', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w600, color: tgIconoGris, height: 1)),
+                                            child: Text('@', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w600, color: pal.tgIconoGris, height: 1)),
                                           ),
                                         ),
                                       ),
@@ -1008,7 +1012,7 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
                                             etiqueta: 'Ir al final',
                                             numero: e.mensajes.where((m) => m.id > _vistoHasta && !m.esMio && !m.esProvisional).length,
                                             alTocar: _alFinal,
-                                            child: const Icon(Icons.keyboard_arrow_down_rounded, color: tgIconoGris, size: 32),
+                                            child: Icon(Icons.keyboard_arrow_down_rounded, color: pal.tgIconoGris, size: 32),
                                           ),
                                         ),
                                       ),
@@ -1108,7 +1112,7 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
             _Circulo(
               etiqueta: 'Volver',
               alTocar: () => Navigator.of(context).maybePop(),
-              child: const Icon(Icons.arrow_back_rounded, color: tgNombre, size: 24),
+              child: Icon(Icons.arrow_back_rounded, color: pal.tgNombre, size: 24),
             ),
             const SizedBox(width: 6),
             Expanded(
@@ -1135,7 +1139,7 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
                           Text(c.titulo,
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: tgNombre, height: 1.2)),
+                              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: pal.tgNombre, height: 1.2)),
                           ListenableBuilder(
                             listenable: widget.chats,
                             builder: (context, _) => _Subtitulo(conversacion: c, chats: widget.chats, miembros: e.miembros.length),
@@ -1156,7 +1160,7 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
               child: PopupMenuButton<String>(
                 tooltip: 'Más',
                 padding: EdgeInsets.zero,
-                icon: const Icon(Icons.more_vert_rounded, color: tgNombre),
+                icon: Icon(Icons.more_vert_rounded, color: pal.tgNombre),
                 position: PopupMenuPosition.under,
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                 onSelected: (v) {
@@ -1186,7 +1190,7 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
         constraints: const BoxConstraints(minHeight: 48),
         child: Row(
           children: [
-            _Circulo(etiqueta: 'Cerrar el buscador', alTocar: _cerrarBuscador, child: const Icon(Icons.arrow_back_rounded, color: tgNombre)),
+            _Circulo(etiqueta: 'Cerrar el buscador', alTocar: _cerrarBuscador, child: Icon(Icons.arrow_back_rounded, color: pal.tgNombre)),
             const SizedBox(width: 6),
             Expanded(
               child: _Cristal(
@@ -1198,11 +1202,11 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
                         controller: _busqueda,
                         autofocus: true,
                         textInputAction: TextInputAction.search,
-                        cursorColor: tgAzul,
-                        style: const TextStyle(fontSize: 16, color: tgNombre),
-                        decoration: const InputDecoration(
+                        cursorColor: pal.tgAzul,
+                        style: TextStyle(fontSize: 16, color: pal.tgNombre),
+                        decoration: InputDecoration(
                           hintText: 'Buscar en este chat',
-                          hintStyle: TextStyle(color: tgHora),
+                          hintStyle: TextStyle(color: pal.tgHora),
                           border: InputBorder.none,
                           isDense: true,
                         ),
@@ -1210,18 +1214,18 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
                         onSubmitted: (_) => _navegar(-1),
                       ),
                     ),
-                    if (hay) Text(n == 0 ? 'Sin resultados' : '${_indice + 1} de $n', style: const TextStyle(fontSize: 13, color: tgHora)),
+                    if (hay) Text(n == 0 ? 'Sin resultados' : '${_indice + 1} de $n', style: TextStyle(fontSize: 13, color: pal.tgHora)),
                     IconButton(
                       tooltip: 'Anterior',
                       visualDensity: VisualDensity.compact,
                       onPressed: n > 1 ? () => _navegar(-1) : null,
-                      icon: const Icon(Icons.keyboard_arrow_up_rounded, color: tgIconoGris),
+                      icon: Icon(Icons.keyboard_arrow_up_rounded, color: pal.tgIconoGris),
                     ),
                     IconButton(
                       tooltip: 'Siguiente',
                       visualDensity: VisualDensity.compact,
                       onPressed: n > 1 ? () => _navegar(1) : null,
-                      icon: const Icon(Icons.keyboard_arrow_down_rounded, color: tgIconoGris),
+                      icon: Icon(Icons.keyboard_arrow_down_rounded, color: pal.tgIconoGris),
                     ),
                   ],
                 ),
@@ -1376,7 +1380,7 @@ class _Cristal extends StatelessWidget {
   final VoidCallback? alTocar;
 
   static BoxDecoration decoracion({bool redondo = false}) => BoxDecoration(
-        color: const Color(0xF7FFFFFF),
+        color: pal.vidrio,
         borderRadius: redondo ? null : BorderRadius.circular(24),
         shape: redondo ? BoxShape.circle : BoxShape.rectangle,
         boxShadow: const [BoxShadow(color: Color(0x1F000000), blurRadius: 12, offset: Offset(0, 2))],
@@ -1439,7 +1443,7 @@ class _Servicio extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-      decoration: BoxDecoration(color: tgServicio, borderRadius: BorderRadius.circular(14)),
+      decoration: BoxDecoration(color: pal.tgServicio, borderRadius: BorderRadius.circular(14)),
       child: child,
     );
   }
@@ -1523,10 +1527,10 @@ class _BotonFlotante extends StatelessWidget {
           Container(
             width: 46,
             height: 46,
-            decoration: const BoxDecoration(
-              color: Colors.white,
+            decoration: BoxDecoration(
+              color: pal.vidrio,
               shape: BoxShape.circle,
-              boxShadow: [BoxShadow(color: Color(0x2E000000), blurRadius: 8, offset: Offset(0, 2))],
+              boxShadow: const [BoxShadow(color: Color(0x2E000000), blurRadius: 8, offset: Offset(0, 2))],
             ),
             clipBehavior: Clip.antiAlias,
             child: Material(
@@ -1544,7 +1548,7 @@ class _BotonFlotante extends StatelessWidget {
                   padding: const EdgeInsets.symmetric(horizontal: 6),
                   constraints: const BoxConstraints(minWidth: 22, minHeight: 22),
                   alignment: Alignment.center,
-                  decoration: BoxDecoration(color: tgAzul, borderRadius: BorderRadius.circular(11)),
+                  decoration: BoxDecoration(color: pal.tgAzul, borderRadius: BorderRadius.circular(11)),
                   child: Text(numero > 999 ? '999+' : '$numero', style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700, height: 1)),
                 ),
               ),
@@ -1567,10 +1571,10 @@ class _Subtitulo extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = conversacion;
-    const estilo = TextStyle(fontSize: 13.5, color: tgHora, height: 1.2);
+    final estilo = TextStyle(fontSize: 13.5, color: pal.tgHora, height: 1.2);
     final escribe = chats.textoEscribiendo(c);
     if (escribe != null) {
-      return Text(escribe, maxLines: 1, overflow: TextOverflow.ellipsis, style: estilo.copyWith(color: tgAzulTexto));
+      return Text(escribe, maxLines: 1, overflow: TextOverflow.ellipsis, style: estilo.copyWith(color: pal.tgAzulTexto));
     }
     if (c.esPropia) return const Text('Notas personales', style: estilo);
     if (c.esGrupo) {
@@ -1578,7 +1582,7 @@ class _Subtitulo extends StatelessWidget {
       return Text(texto, maxLines: 1, overflow: TextOverflow.ellipsis, style: estilo);
     }
     final enLinea = c.enLinea || chats.enLinea.contains(c.otroUsuarioId);
-    if (enLinea) return Text('en línea', style: estilo.copyWith(color: tgAzulTexto));
+    if (enLinea) return Text('en línea', style: estilo.copyWith(color: pal.tgAzulTexto));
     return Text(c.subtitulo.isNotEmpty ? c.subtitulo : 'desconectado', maxLines: 1, overflow: TextOverflow.ellipsis, style: estilo);
   }
 }
@@ -1646,7 +1650,7 @@ class _DeslizarParaResponderState extends State<_DeslizarParaResponder> {
                   child: Container(
                     width: 34,
                     height: 34,
-                    decoration: const BoxDecoration(color: tgServicio, shape: BoxShape.circle),
+                    decoration: BoxDecoration(color: pal.tgServicio, shape: BoxShape.circle),
                     child: const Icon(Icons.reply_rounded, size: 20, color: Colors.white),
                   ),
                 ),
@@ -1705,7 +1709,7 @@ class _BarraFijado extends StatelessWidget {
                             duration: const Duration(milliseconds: 200),
                             margin: EdgeInsets.only(top: i == 0 ? 0 : 1.5),
                             decoration: BoxDecoration(
-                              color: i == elegido ? tgAzul : tgAzul.withValues(alpha: 0.3),
+                              color: i == elegido ? pal.tgAzul : pal.tgAzul.withValues(alpha: 0.3),
                               borderRadius: BorderRadius.circular(2),
                             ),
                           ),
@@ -1727,9 +1731,9 @@ class _BarraFijado extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(total > 1 ? 'Mensaje fijado #$numero' : 'Mensaje fijado',
-                            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: tgAzulTexto, height: 1.2)),
+                            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: pal.tgAzulTexto, height: 1.2)),
                         Text(sinFormato(fijado.texto),
-                            maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14.5, color: tgNombre, height: 1.25)),
+                            maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14.5, color: pal.tgNombre, height: 1.25)),
                       ],
                     ),
                   ),
@@ -1737,7 +1741,7 @@ class _BarraFijado extends StatelessWidget {
                 IconButton(
                   tooltip: 'Todos los mensajes fijados',
                   onPressed: alVerTodos,
-                  icon: const Icon(Icons.format_list_bulleted_rounded, color: tgIconoGris, size: 22),
+                  icon: Icon(Icons.format_list_bulleted_rounded, color: pal.tgIconoGris, size: 22),
                 ),
               ],
             ),
@@ -1778,10 +1782,10 @@ class _BandaNoLeidos extends StatelessWidget {
     return Container(
       margin: const EdgeInsets.symmetric(vertical: 8),
       padding: const EdgeInsets.symmetric(vertical: 6),
-      color: const Color(0xF2FFFFFF),
+      color: pal.vidrio,
       alignment: Alignment.center,
       child: Text(cuantos == 1 ? '1 mensaje no leído' : '$cuantos mensajes no leídos',
-          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: tgTextoBandaNoLeidos)),
+          style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: pal.tgTextoBandaNoLeidos)),
     );
   }
 }

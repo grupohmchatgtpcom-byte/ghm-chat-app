@@ -6,6 +6,7 @@ import '../api/api.dart';
 import '../estado/chats_estado.dart';
 import '../modelos/conversacion.dart';
 import '../modelos/util.dart';
+import '../ui/apariencia.dart';
 import '../ui/avatar.dart';
 import '../ui/tema.dart';
 
@@ -105,11 +106,11 @@ class _NuevoMensajePantallaState extends State<NuevoMensajePantalla> {
     final cuerpo = Column(
       children: [
         if (widget.comoPestana)
-          const Padding(
+          Padding(
             padding: EdgeInsets.fromLTRB(18, 14, 18, 10),
             child: Align(
               alignment: Alignment.centerLeft,
-              child: Text('Contactos', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700, letterSpacing: -0.4, color: tinta)),
+              child: Text('Contactos', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700, letterSpacing: -0.4, color: pal.tinta)),
             ),
           ),
         if (_abriendo) const LinearProgressIndicator(minHeight: 2),
@@ -118,7 +119,7 @@ class _NuevoMensajePantallaState extends State<NuevoMensajePantalla> {
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 6),
             child: Container(
               height: 44,
-              decoration: BoxDecoration(color: superficie, borderRadius: BorderRadius.circular(12), border: Border.all(color: borde)),
+              decoration: BoxDecoration(color: pal.superficie, borderRadius: BorderRadius.circular(12), border: Border.all(color: pal.borde)),
               padding: const EdgeInsets.symmetric(horizontal: 12),
               child: Row(
                 children: [
@@ -126,10 +127,10 @@ class _NuevoMensajePantallaState extends State<NuevoMensajePantalla> {
                   const SizedBox(width: 8),
                   Expanded(
                     child: TextField(
-                      style: const TextStyle(fontSize: 14, color: tinta),
-                      decoration: const InputDecoration(
+                      style: TextStyle(fontSize: 14, color: pal.tinta),
+                      decoration: InputDecoration(
                         hintText: 'Buscar persona...',
-                        hintStyle: TextStyle(color: gris2, fontSize: 14),
+                        hintStyle: TextStyle(color: pal.gris2, fontSize: 14),
                         border: InputBorder.none,
                         isDense: true,
                       ),
@@ -142,8 +143,8 @@ class _NuevoMensajePantallaState extends State<NuevoMensajePantalla> {
           ),
         ListTile(
           leading: const CircleAvatar(radius: 21, backgroundColor: azulGhm, foregroundColor: Colors.white, child: Icon(Icons.bookmark, size: 20)),
-          title: const Text('Mis notas', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14.5, color: tinta)),
-          subtitle: const Text('Un chat solo para ti', style: TextStyle(fontSize: 12.5, color: gris)),
+          title: Text('Mis notas', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14.5, color: pal.tinta)),
+          subtitle: Text('Un chat solo para ti', style: TextStyle(fontSize: 12.5, color: pal.gris)),
           onTap: () => _abrir(widget.miId, 'Tú · Notas personales'),
         ),
         const Divider(height: 1),
@@ -151,12 +152,14 @@ class _NuevoMensajePantallaState extends State<NuevoMensajePantalla> {
       ],
     );
     if (widget.comoPestana) {
-      return Scaffold(backgroundColor: Colors.white, body: SafeArea(bottom: false, child: cuerpo));
+      return TemaDelChat(child: Scaffold(backgroundColor: pal.fondo, body: SafeArea(bottom: false, child: cuerpo)));
     }
-    return Scaffold(
-      backgroundColor: Colors.white,
-      appBar: AppBar(title: const Text('Nuevo mensaje'), bottom: const PreferredSize(preferredSize: Size.fromHeight(1), child: Divider())),
-      body: cuerpo,
+    return TemaDelChat(
+      child: Scaffold(
+        backgroundColor: pal.fondo,
+        appBar: AppBar(title: const Text('Nuevo mensaje'), bottom: const PreferredSize(preferredSize: Size.fromHeight(1), child: Divider())),
+        body: cuerpo,
+      ),
     );
   }
 
@@ -182,9 +185,9 @@ class _NuevoMensajePantallaState extends State<NuevoMensajePantalla> {
         final enLinea = aBool(p['en_linea']);
         return ListTile(
           leading: Avatar(id: id, titulo: nombre, radio: 21, enLinea: enLinea, usuarioId: id),
-          title: Text(nombre, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14.5, color: tinta)),
+          title: Text(nombre, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14.5, color: pal.tinta)),
           subtitle: Text(enLinea ? 'En línea' : cargo,
-              maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: enLinea ? const Color(0xFF16A34A) : gris)),
+              maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: enLinea ? const Color(0xFF16A34A) : pal.gris)),
           onTap: () => _abrir(id, nombre),
         );
       },

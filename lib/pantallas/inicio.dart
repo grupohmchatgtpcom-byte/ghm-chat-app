@@ -13,6 +13,7 @@ import '../estado/app_estado.dart';
 import '../estado/chats_estado.dart';
 import '../modelos/conversacion.dart';
 import '../ui/abrir_archivo.dart';
+import '../ui/apariencia.dart';
 import '../ui/tarjeta_version.dart';
 import '../ui/tema.dart';
 import '../ui/transiciones.dart';
@@ -186,13 +187,14 @@ class _InicioPantallaState extends State<InicioPantalla> with WidgetsBindingObse
       },
       // Iconos oscuros arriba y abajo: la entrada negra los deja blancos y, sin esto, se quedan así sobre el blanco.
       child: AnnotatedRegion<SystemUiOverlayStyle>(
-        value: SystemUiOverlayStyle.dark.copyWith(
+        value: (pal.nocturno ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark).copyWith(
           statusBarColor: Colors.transparent,
-          systemNavigationBarColor: Colors.white,
-          systemNavigationBarIconBrightness: Brightness.dark,
+          systemNavigationBarColor: pal.barra,
+          systemNavigationBarIconBrightness: pal.nocturno ? Brightness.light : Brightness.dark,
         ),
+        child: TemaDelChat(
         child: Scaffold(
-        backgroundColor: Colors.white,
+        backgroundColor: pal.fondo,
         extendBody: true,
         body: IndexedStack(
           index: _actual,
@@ -205,7 +207,10 @@ class _InicioPantallaState extends State<InicioPantalla> with WidgetsBindingObse
               alAbrir: _abrir,
               comoPestana: true,
             )),
-            if (_visitadas.contains(2)) sobreLaBarra(MiPanelPantalla(vez: _vecesPanel)) else const SizedBox.shrink(),
+            if (_visitadas.contains(2))
+              sobreLaBarra(Theme(data: temaGhm(), child: ColoredBox(color: Colors.white, child: MiPanelPantalla(vez: _vecesPanel))))
+            else
+              const SizedBox.shrink(),
             // «Sistema» abre el navegador: su sitio en la pila no se ve nunca.
             const SizedBox.shrink(),
             sobreLaBarra(const PerfilPantalla()),
@@ -217,6 +222,7 @@ class _InicioPantallaState extends State<InicioPantalla> with WidgetsBindingObse
           sinLeer: sinLeer,
           alElegir: _elegir,
         ),
+      ),
       ),
       ),
     );
@@ -244,7 +250,7 @@ class _BarraPestanas extends StatelessWidget {
       child: Container(
         height: 62,
         decoration: BoxDecoration(
-          color: Colors.white,
+          color: pal.nocturno ? pal.tarjeta : Colors.white,
           borderRadius: BorderRadius.circular(31),
           boxShadow: const [
             BoxShadow(color: Color(0x1F000000), blurRadius: 24, offset: Offset(0, 6)),
@@ -265,7 +271,7 @@ class _BarraPestanas extends StatelessWidget {
                   top: 0,
                   bottom: 0,
                   width: ancho,
-                  child: DecoratedBox(decoration: BoxDecoration(color: const Color(0xFFE6F2FD), borderRadius: BorderRadius.circular(26))),
+                  child: DecoratedBox(decoration: BoxDecoration(color: pal.seleccion, borderRadius: BorderRadius.circular(26))),
                 ),
                 Row(
                   children: [
@@ -290,7 +296,7 @@ class _BarraPestanas extends StatelessWidget {
                                         i == actual ? pestanas[i].iconoActivo : pestanas[i].icono,
                                         key: ValueKey(i == actual),
                                         size: 24,
-                                        color: i == actual ? tgAzulTexto : tgIconoGris,
+                                        color: i == actual ? pal.tgAzulTexto : pal.tgIconoGris,
                                       ),
                                     ),
                                     if (i == 0 && sinLeer > 0)
@@ -302,9 +308,9 @@ class _BarraPestanas extends StatelessWidget {
                                           constraints: const BoxConstraints(minWidth: 19, minHeight: 19),
                                           alignment: Alignment.center,
                                           decoration: BoxDecoration(
-                                            color: tgAzul,
+                                            color: pal.tgAzul,
                                             borderRadius: BorderRadius.circular(10),
-                                            border: Border.all(color: Colors.white, width: 1.5),
+                                            border: Border.all(color: pal.nocturno ? pal.tarjeta : Colors.white, width: 1.5),
                                           ),
                                           child: Text(sinLeer > 999 ? '999+' : '$sinLeer',
                                               style: const TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w700, height: 1.1)),
@@ -320,7 +326,7 @@ class _BarraPestanas extends StatelessWidget {
                                   style: TextStyle(
                                     fontSize: 11,
                                     fontWeight: i == actual ? FontWeight.w600 : FontWeight.w500,
-                                    color: i == actual ? tgAzulTexto : tgIconoGris,
+                                    color: i == actual ? pal.tgAzulTexto : pal.tgIconoGris,
                                   ),
                                 ),
                               ],

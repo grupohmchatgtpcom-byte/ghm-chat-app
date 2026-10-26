@@ -1,0 +1,487 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:ui' as ui;
+
+import 'package:flutter/material.dart';
+import 'package:path_provider/path_provider.dart';
+
+import 'tema.dart';
+import 'tema.dart' as tm;
+
+/// La apariencia del chat (26 oct 2026, «Ajustes de chats» como Telegram): modo diurno o nocturno (o el del
+/// teléfono), el tema de colores, el tamaño del texto de los mensajes y las esquinas de las burbujas.
+///
+/// - **Solo las pantallas del CHAT cambian** (la lista, la conversación, la información del chat, contactos, nuevo
+///   grupo, perfil y ajustes). Leen sus colores de [pal] y se envuelven en [TemaDelChat]. Las herramientas (POS,
+///   cobro, fichas, Mi panel) siguen con sus colores de siempre, claros: son pantallas aparte, como los
+///   mini-programas de Telegram, y tienen cientos de colores fijos.
+/// - **[pal] no es una constante**: un widget que la use no puede ser `const`. Al cambiar, [reconstruirTodo] vuelve a
+///   construir toda la app (los `const` no se reconstruyen, por eso no lo son).
+/// - Se guarda en su propio archivo (`apariencia.json`), no en el almacén del chat: cerrar sesión no la borra.
+class Apariencia extends ChangeNotifier with WidgetsBindingObserver {
+  Apariencia._();
+
+  static final instancia = Apariencia._();
+
+  /// `diurno`, `nocturno` o `sistema` (el del teléfono, «Modo nocturno automático»).
+  String _modo = 'diurno';
+  int _tema = 0;
+  double _tamanoTexto = 16;
+  double _esquinas = 17;
+  bool _cargada = false;
+
+  String get modo => _modo;
+  int get tema => _tema;
+  double get tamanoTexto => _tamanoTexto;
+  double get esquinas => _esquinas;
+  bool get automatico => _modo == 'sistema';
+
+  bool get nocturno => _modo == 'nocturno' || (_modo == 'sistema' && ui.PlatformDispatcher.instance.platformBrightness == Brightness.dark);
+
+  TemaChat get temaChat => temasChat[_tema.clamp(0, temasChat.length - 1)];
+
+  Paleta? _paleta;
+  Paleta get paleta => _paleta ??= Paleta.de(temaChat, nocturno);
+
+  ThemeData? _material;
+
+  /// El tema de Material de las pantallas del chat (barras, menús, hojas y diálogos que abren).
+  ThemeData get temaMaterial => _material ??= _temaMaterial(paleta, nocturno);
+
+  static const tamanoMinimo = 12.0;
+  static const tamanoMaximo = 24.0;
+  static const esquinasMinimas = 4.0;
+  static const esquinasMaximas = 20.0;
+
+  Future<void> cargar() async {
+    if (_cargada) return;
+    _cargada = true;
+    WidgetsBinding.instance.addObserver(this);
+    try {
+      final f = await _archivo();
+      if (await f.exists()) {
+        final j = jsonDecode(await f.readAsString());
+        if (j is Map) {
+          final m = '${j['modo'] ?? ''}';
+          if (const ['diurno', 'nocturno', 'sistema'].contains(m)) _modo = m;
+          _tema = (j['tema'] is int ? j['tema'] as int : 0).clamp(0, temasChat.length - 1);
+          _tamanoTexto = ((j['texto'] as num?)?.toDouble() ?? 16).clamp(tamanoMinimo, tamanoMaximo);
+          _esquinas = ((j['esquinas'] as num?)?.toDouble() ?? 17).clamp(esquinasMinimas, esquinasMaximas);
+        }
+      }
+    } catch (_) {
+      // Un archivo roto vale lo de fábrica.
+    }
+    _recalcular();
+  }
+
+  static Future<File> _archivo() async => File('${(await getApplicationSupportDirectory()).path}/apariencia.json');
+
+  Future<void> _guardar() async {
+    try {
+      await (await _archivo()).writeAsString(jsonEncode({'modo': _modo, 'tema': _tema, 'texto': _tamanoTexto, 'esquinas': _esquinas}));
+    } catch (_) {}
+  }
+
+  void _recalcular() {
+    _paleta = null;
+    _material = null;
+    notifyListeners();
+    reconstruirTodo();
+  }
+
+  void ponerModo(String m) {
+    if (m == _modo) return;
+    _modo = m;
+    _guardar();
+    _recalcular();
+  }
+
+  /// Diurno ↔ nocturno (el botón de la lista y de los ajustes). Desde «automático», pasa al contrario del de ahora.
+  void alternar() => ponerModo(nocturno ? 'diurno' : 'nocturno');
+
+  void ponerTema(int i) {
+    if (i == _tema || i < 0 || i >= temasChat.length) return;
+    _tema = i;
+    _guardar();
+    _recalcular();
+  }
+
+  void ponerTamanoTexto(double v) {
+    final n = v.roundToDouble().clamp(tamanoMinimo, tamanoMaximo);
+    if (n == _tamanoTexto) return;
+    _tamanoTexto = n;
+    _guardar();
+    notifyListeners();
+    reconstruirTodo();
+  }
+
+  void ponerEsquinas(double v) {
+    final n = v.roundToDouble().clamp(esquinasMinimas, esquinasMaximas);
+    if (n == _esquinas) return;
+    _esquinas = n;
+    _guardar();
+    notifyListeners();
+    reconstruirTodo();
+  }
+
+  /// El teléfono cambió de claro a oscuro: en «automático», la app lo sigue.
+  @override
+  void didChangePlatformBrightness() {
+    if (_modo == 'sistema') _recalcular();
+  }
+
+  @visibleForTesting
+  void reiniciar() {
+    _modo = 'diurno';
+    _tema = 0;
+    _tamanoTexto = 16;
+    _esquinas = 17;
+    _paleta = null;
+    _material = null;
+  }
+}
+
+/// Los colores de las pantallas del chat, ahora mismo (ver [Apariencia]).
+Paleta get pal => Apariencia.instancia.paleta;
+
+/// Vuelve a construir toda la app (tras cambiar el modo, el tema, el texto o las esquinas). Los widgets que leen [pal]
+/// no son `const`, así que se repintan con los colores nuevos.
+void reconstruirTodo() {
+  final raiz = WidgetsBinding.instance.rootElement;
+  if (raiz == null) return;
+  void marcar(Element e) {
+    e.markNeedsBuild();
+    e.visitChildren(marcar);
+  }
+
+  raiz.visitChildren(marcar);
+}
+
+/// Un tema de colores, como las tarjetas de Telegram: el acento, la burbuja propia y el fondo del chat.
+class TemaChat {
+  const TemaChat({
+    required this.nombre,
+    required this.emoji,
+    required this.acento,
+    required this.burbujaMia,
+    required this.horaMia,
+    required this.citaMia,
+    required this.fondo,
+  });
+
+  final String nombre;
+  final String emoji;
+  final Color acento;
+  final Color burbujaMia;
+
+  /// La hora, las palomitas y la cita dentro de la burbuja propia (van con su color).
+  final Color horaMia;
+  final Color citaMia;
+
+  /// Los cuatro colores del degradado del fondo del chat ([tgFondo]).
+  final List<Color> fondo;
+}
+
+const temasChat = <TemaChat>[
+  TemaChat(nombre: 'Clásico', emoji: '🌿', acento: tgAzul, burbujaMia: tgBurbujaMia, horaMia: tgHoraMia, citaMia: tgCitaMia, fondo: tgFondo),
+  TemaChat(
+    nombre: 'Océano',
+    emoji: '🌊',
+    acento: Color(0xFF2E8BE6),
+    burbujaMia: Color(0xFFDCEEFF),
+    horaMia: Color(0xFF4F8CC9),
+    citaMia: Color(0xFF2E7BC8),
+    fondo: [Color(0xFFB9D8F2), Color(0xFF6FA8DC), Color(0xFFC7E3F7), Color(0xFF8BB8E8)],
+  ),
+  TemaChat(
+    nombre: 'Atardecer',
+    emoji: '🌅',
+    acento: Color(0xFFE8742C),
+    burbujaMia: Color(0xFFFFE9D6),
+    horaMia: Color(0xFFC07A45),
+    citaMia: Color(0xFFD9671F),
+    fondo: [Color(0xFFF6D5A8), Color(0xFFE8A07A), Color(0xFFF3C79B), Color(0xFFE3936E)],
+  ),
+  TemaChat(
+    nombre: 'Lavanda',
+    emoji: '💜',
+    acento: Color(0xFF8E5BD6),
+    burbujaMia: Color(0xFFEDE3FF),
+    horaMia: Color(0xFF8C6CC2),
+    citaMia: Color(0xFF7D4CC8),
+    fondo: [Color(0xFFD9C8F2), Color(0xFFB18BE0), Color(0xFFE3D5F7), Color(0xFFA77FD9)],
+  ),
+  TemaChat(
+    nombre: 'Rosa',
+    emoji: '🌸',
+    acento: Color(0xFFE0508A),
+    burbujaMia: Color(0xFFFFE0EC),
+    horaMia: Color(0xFFC4668D),
+    citaMia: Color(0xFFD13F7A),
+    fondo: [Color(0xFFF6C8DA), Color(0xFFE58FB1), Color(0xFFF9D5E3), Color(0xFFDF85A8)],
+  ),
+  TemaChat(
+    nombre: 'Menta',
+    emoji: '🪴',
+    acento: Color(0xFF1E9E8F),
+    burbujaMia: Color(0xFFDDF4F1),
+    horaMia: Color(0xFF4A9E93),
+    citaMia: Color(0xFF178F81),
+    fondo: [Color(0xFFC9E3DF), Color(0xFF8CC5BD), Color(0xFFD7ECE8), Color(0xFF7FBDB3)],
+  ),
+];
+
+/// Los colores de las pantallas del chat. Los nombres son los de `tema.dart` (lo que reemplazan), para que una
+/// pantalla pase de `tinta` a `pal.tinta` sin cambiar de significado.
+class Paleta {
+  const Paleta({
+    required this.nocturno,
+    required this.fondo,
+    required this.barra,
+    required this.tarjeta,
+    required this.tinta,
+    required this.tinta2,
+    required this.gris,
+    required this.gris2,
+    required this.borde,
+    required this.superficie,
+    required this.rayaSuave,
+    required this.azulPrimario,
+    required this.azulFuerte,
+    required this.tgAzul,
+    required this.tgAzulTexto,
+    required this.tgNombre,
+    required this.tgMensaje,
+    required this.tgHora,
+    required this.tgContadorSilenciado,
+    required this.tgIconoGris,
+    required this.tgFijado,
+    required this.tgBurbujaMia,
+    required this.tgBurbujaOtro,
+    required this.tgHoraMia,
+    required this.tgHoraOtro,
+    required this.tgPalomitas,
+    required this.tgCitaMia,
+    required this.tgReenviado,
+    required this.tgSeleccion,
+    required this.tgIconosCaja,
+    required this.tgTextoBandaNoLeidos,
+    required this.tgServicio,
+    required this.tgFondo,
+    required this.patron,
+    required this.seleccion,
+    required this.vidrio,
+    required this.fondoAgrupado,
+    required this.texto,
+  });
+
+  factory Paleta.de(TemaChat t, bool noche) {
+    if (!noche) {
+      return Paleta(
+        nocturno: false,
+        fondo: Colors.white,
+        barra: Colors.white,
+        tarjeta: Colors.white,
+        tinta: tm.tinta,
+        tinta2: tm.tinta2,
+        gris: tm.gris,
+        gris2: tm.gris2,
+        borde: tm.borde,
+        superficie: tm.superficie,
+        rayaSuave: const Color(0xFFF1F5F9),
+        azulPrimario: t.acento == tm.tgAzul ? tm.azulPrimario : t.acento,
+        azulFuerte: t.acento == tm.tgAzul ? tm.azulFuerte : _mezcla(t.acento, Colors.black, 0.18),
+        tgAzul: t.acento,
+        tgAzulTexto: t.acento == tm.tgAzul ? tm.tgAzulTexto : _mezcla(t.acento, Colors.black, 0.1),
+        tgNombre: tm.tgNombre,
+        tgMensaje: tm.tgMensaje,
+        tgHora: tm.tgHora,
+        tgContadorSilenciado: tm.tgContadorSilenciado,
+        tgIconoGris: tm.tgIconoGris,
+        tgFijado: tm.tgFijado,
+        tgBurbujaMia: t.burbujaMia,
+        tgBurbujaOtro: tm.tgBurbujaOtro,
+        tgHoraMia: t.horaMia,
+        tgHoraOtro: tm.tgHoraOtro,
+        tgPalomitas: t.acento == tm.tgAzul ? tm.tgPalomitas : t.horaMia,
+        tgCitaMia: t.citaMia,
+        tgReenviado: t.acento == tm.tgAzul ? tm.tgReenviado : t.citaMia,
+        tgSeleccion: tm.tgSeleccion,
+        tgIconosCaja: tm.tgIconosCaja,
+        tgTextoBandaNoLeidos: t.acento == tm.tgAzul ? tm.tgTextoBandaNoLeidos : t.acento,
+        tgServicio: tm.tgServicio,
+        tgFondo: t.fondo,
+        patron: t.acento == tm.tgAzul ? const Color(0xFF24452B) : _mezcla(t.fondo[1], Colors.black, 0.62),
+        seleccion: const Color(0xFFE6F2FD),
+        vidrio: const Color(0xF7FFFFFF),
+        fondoAgrupado: const Color(0xFFF0F2F5),
+        texto: const Color(0xFF000000),
+      );
+    }
+    // El nocturno de Telegram: azul pizarra, sin negro puro (cansa menos y deja ver las capas).
+    const base = Color(0xFF0E1621);
+    final acentoNoche = _mezcla(t.acento, Colors.white, 0.18);
+    return Paleta(
+      nocturno: true,
+      fondo: const Color(0xFF17212B),
+      barra: const Color(0xFF17212B),
+      tarjeta: const Color(0xFF1E2A36),
+      tinta: const Color(0xFFF5F7FA),
+      tinta2: const Color(0xFFDDE3E9),
+      gris: const Color(0xFF8D9BA8),
+      gris2: const Color(0xFF6D7F8F),
+      borde: const Color(0xFF0F1923),
+      superficie: const Color(0xFF242F3D),
+      rayaSuave: const Color(0xFF1C2733),
+      azulPrimario: acentoNoche,
+      azulFuerte: _mezcla(t.acento, Colors.white, 0.05),
+      tgAzul: acentoNoche,
+      tgAzulTexto: acentoNoche,
+      tgNombre: const Color(0xFFF5F7FA),
+      tgMensaje: const Color(0xFF7E8E9D),
+      tgHora: const Color(0xFF6D7F8F),
+      tgContadorSilenciado: const Color(0xFF3E546A),
+      tgIconoGris: const Color(0xFF7E8E9D),
+      tgFijado: const Color(0xFF6D7F8F),
+      tgBurbujaMia: _mezcla(t.acento, base, 0.6),
+      tgBurbujaOtro: const Color(0xFF182533),
+      tgHoraMia: _mezcla(t.acento, Colors.white, 0.45),
+      tgHoraOtro: const Color(0xFF6D7F8F),
+      tgPalomitas: _mezcla(t.acento, Colors.white, 0.45),
+      tgCitaMia: _mezcla(t.acento, Colors.white, 0.35),
+      tgReenviado: _mezcla(t.acento, Colors.white, 0.35),
+      tgSeleccion: const Color(0x334FA3F7),
+      tgIconosCaja: const Color(0xFF7E8E9D),
+      tgTextoBandaNoLeidos: acentoNoche,
+      tgServicio: const Color(0x991E2C3A),
+      tgFondo: [for (final c in t.fondo) _mezcla(c, base, 0.84)],
+      patron: const Color(0x40FFFFFF),
+      seleccion: const Color(0xFF2B5278),
+      vidrio: const Color(0xF21E2A36),
+      fondoAgrupado: const Color(0xFF0E1621),
+      texto: const Color(0xFFF5F7FA),
+    );
+  }
+
+  static Color _mezcla(Color a, Color b, double t) => Color.lerp(a, b, t)!;
+
+  final bool nocturno;
+
+  /// El fondo de las pantallas (blanco de día) y de las barras.
+  final Color fondo;
+  final Color barra;
+
+  /// Lo que va encima del fondo: tarjetas, hojas, la burbuja ajena de las pantallas que no son el chat.
+  final Color tarjeta;
+
+  final Color tinta;
+  final Color tinta2;
+  final Color gris;
+  final Color gris2;
+  final Color borde;
+  final Color superficie;
+  final Color rayaSuave;
+  final Color azulPrimario;
+  final Color azulFuerte;
+  final Color tgAzul;
+  final Color tgAzulTexto;
+  final Color tgNombre;
+  final Color tgMensaje;
+  final Color tgHora;
+  final Color tgContadorSilenciado;
+  final Color tgIconoGris;
+  final Color tgFijado;
+  final Color tgBurbujaMia;
+  final Color tgBurbujaOtro;
+  final Color tgHoraMia;
+  final Color tgHoraOtro;
+  final Color tgPalomitas;
+  final Color tgCitaMia;
+  final Color tgReenviado;
+  final Color tgSeleccion;
+  final Color tgIconosCaja;
+  final Color tgTextoBandaNoLeidos;
+  final Color tgServicio;
+  final List<Color> tgFondo;
+
+  /// El tinte del dibujo del fondo del chat (`fondo_chat.png`).
+  final Color patron;
+
+  /// El fondo de lo elegido (la pestaña de la barra, el chip de la carpeta).
+  final Color seleccion;
+
+  /// Lo que flota sobre el chat (la fecha, el botón de bajar): casi opaco.
+  final Color vidrio;
+
+  /// El fondo gris de las pantallas por grupos (ajustes, información del chat).
+  final Color fondoAgrupado;
+
+  /// El texto de los mensajes (negro de día, como Telegram).
+  final Color texto;
+}
+
+ThemeData _temaMaterial(Paleta p, bool noche) {
+  final base = temaGhm();
+  if (!noche) {
+    return base.copyWith(
+      colorScheme: base.colorScheme.copyWith(primary: p.azulPrimario),
+      progressIndicatorTheme: ProgressIndicatorThemeData(color: p.tgAzul),
+    );
+  }
+  final esquema = ColorScheme.fromSeed(seedColor: p.tgAzul, brightness: Brightness.dark).copyWith(
+    primary: p.azulPrimario,
+    surface: p.fondo,
+    onSurface: p.tinta,
+    surfaceContainerHighest: p.superficie,
+    outlineVariant: p.rayaSuave,
+  );
+  return ThemeData(
+    useMaterial3: true,
+    brightness: Brightness.dark,
+    colorScheme: esquema,
+    fontFamily: 'Inter',
+    pageTransitionsTheme: base.pageTransitionsTheme,
+    scaffoldBackgroundColor: p.fondo,
+    canvasColor: p.fondo,
+    dividerColor: p.rayaSuave,
+    dividerTheme: DividerThemeData(color: p.rayaSuave, space: 1, thickness: 1),
+    appBarTheme: AppBarTheme(
+      backgroundColor: p.barra,
+      foregroundColor: p.tinta,
+      elevation: 0,
+      scrolledUnderElevation: 0,
+      surfaceTintColor: Colors.transparent,
+      titleTextStyle: TextStyle(fontFamily: 'Inter', fontSize: 17, fontWeight: FontWeight.w700, color: p.tinta),
+    ),
+    listTileTheme: ListTileThemeData(textColor: p.tinta, iconColor: p.gris),
+    iconTheme: IconThemeData(color: p.gris),
+    popupMenuTheme: PopupMenuThemeData(color: p.tarjeta, surfaceTintColor: Colors.transparent, textStyle: TextStyle(color: p.tinta)),
+    bottomSheetTheme: BottomSheetThemeData(
+      backgroundColor: p.fondo,
+      surfaceTintColor: Colors.transparent,
+      dragHandleColor: p.gris2,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+    ),
+    filledButtonTheme: base.filledButtonTheme,
+    dialogTheme: DialogThemeData(backgroundColor: p.tarjeta, surfaceTintColor: Colors.transparent),
+    snackBarTheme: base.snackBarTheme,
+    inputDecorationTheme: InputDecorationTheme(hintStyle: TextStyle(color: p.gris2)),
+    switchTheme: SwitchThemeData(
+      thumbColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? Colors.white : p.gris),
+      trackColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? p.azulPrimario : p.superficie),
+    ),
+    progressIndicatorTheme: ProgressIndicatorThemeData(color: p.tgAzul),
+  );
+}
+
+/// Envuelve una pantalla del chat con el tema de Material del modo actual: sus barras, menús, hojas y diálogos
+/// salen nocturnos con ella. Las herramientas que se abren desde aquí son rutas aparte y no lo heredan.
+class TemaDelChat extends StatelessWidget {
+  const TemaDelChat({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Theme(data: Apariencia.instancia.temaMaterial, child: child);
+}

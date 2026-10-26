@@ -13,6 +13,7 @@ import '../modelos/detalle_chat.dart';
 import '../modelos/mensaje.dart';
 import '../modelos/util.dart';
 import '../ui/abrir_archivo.dart';
+import '../ui/apariencia.dart';
 import '../ui/avatar.dart';
 import '../ui/foto_de_perfil.dart';
 import '../ui/herramientas_chat.dart';
@@ -271,8 +272,11 @@ class _InfoChatPantallaState extends State<InfoChatPantalla> {
     _aviso('$etiqueta copiado');
   }
 
+  // Las pantallas del chat salen con el modo (diurno o nocturno): sus barras, menús y diálogos también.
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => TemaDelChat(child: Builder(builder: _construir));
+
+  Widget _construir(BuildContext context) {
     final c = widget.conversacion;
     final d = _d;
     // El perfil de Telegram (24 oct 2026): fondo gris claro, el avatar grande arriba sin tarjeta y lo demás en
@@ -282,7 +286,7 @@ class _InfoChatPantallaState extends State<InfoChatPantalla> {
       appBar: AppBar(
         backgroundColor: _fondo,
         title: Text(c.esGrupo ? 'Info. del grupo' : (c.esPropia ? 'Mis notas' : 'Info. del contacto'),
-            style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600, color: tgNombre)),
+            style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600, color: pal.tgNombre)),
       ),
       body: RefreshIndicator(
         onRefresh: _cargar,
@@ -296,7 +300,7 @@ class _InfoChatPantallaState extends State<InfoChatPantalla> {
                 padding: const EdgeInsets.all(24),
                 child: Column(
                   children: [
-                    Text(_error!, textAlign: TextAlign.center, style: const TextStyle(color: gris)),
+                    Text(_error!, textAlign: TextAlign.center, style: TextStyle(color: pal.gris)),
                     TextButton(onPressed: _cargar, child: const Text('Reintentar')),
                   ],
                 ),
@@ -313,9 +317,9 @@ class _InfoChatPantallaState extends State<InfoChatPantalla> {
                       SwitchListTile(
                         value: _silenciado,
                         onChanged: _silenciar,
-                        secondary: const Icon(Icons.notifications_off_outlined, color: gris),
-                        title: const Text('Silenciar notificaciones', style: TextStyle(fontWeight: FontWeight.w600, color: tinta)),
-                        subtitle: const Text('Las menciones te siguen sonando.', style: TextStyle(color: gris, fontSize: 12.5)),
+                        secondary: Icon(Icons.notifications_off_outlined, color: pal.gris),
+                        title: Text('Silenciar notificaciones', style: TextStyle(fontWeight: FontWeight.w600, color: pal.tinta)),
+                        subtitle: Text('Las menciones te siguen sonando.', style: TextStyle(color: pal.gris, fontSize: 12.5)),
                       ),
                     if (d.esGrupo && d.esAdmin) ...[
                       const Divider(height: 1),
@@ -396,16 +400,16 @@ class _InfoChatPantallaState extends State<InfoChatPantalla> {
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Flexible(
-                child: Text(_titulo, textAlign: TextAlign.center, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w600, color: tgNombre)),
+                child: Text(_titulo, textAlign: TextAlign.center, style: TextStyle(fontSize: 22, fontWeight: FontWeight.w600, color: pal.tgNombre)),
               ),
               if (d != null && d.esGrupo && d.puedeHerramientas)
-                IconButton(tooltip: 'Editar el nombre y la descripción', onPressed: () => _editar(d), icon: const Icon(Icons.edit_outlined, size: 20, color: tgIconoGris)),
+                IconButton(tooltip: 'Editar el nombre y la descripción', onPressed: () => _editar(d), icon: Icon(Icons.edit_outlined, size: 20, color: pal.tgIconoGris)),
             ],
           ),
           if (sub.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(top: 2),
-              child: Text(sub, textAlign: TextAlign.center, style: TextStyle(fontSize: 14.5, color: enLinea ? tgAzulTexto : tgHora)),
+              child: Text(sub, textAlign: TextAlign.center, style: TextStyle(fontSize: 14.5, color: enLinea ? pal.tgAzulTexto : pal.tgHora)),
             ),
           const SizedBox(height: 18),
           // Los botones de Telegram bajo el nombre: volver al chat, silenciar y, en un privado con teléfono, llamar.
@@ -445,7 +449,7 @@ class _InfoChatPantallaState extends State<InfoChatPantalla> {
               children: [
                 const _Titulo('Descripción'),
                 const SizedBox(height: 6),
-                Text(d.descripcion, style: const TextStyle(fontSize: 14.5, color: tinta2, height: 1.4)),
+                Text(d.descripcion, style: TextStyle(fontSize: 14.5, color: pal.tinta2, height: 1.4)),
               ],
             ),
           ),
@@ -466,7 +470,7 @@ class _InfoChatPantallaState extends State<InfoChatPantalla> {
               ),
               const SizedBox(height: 4),
               if (d.herramientas.isEmpty)
-                const Text('Ninguna.', style: TextStyle(color: gris))
+                Text('Ninguna.', style: TextStyle(color: pal.gris))
               else
                 Wrap(
                   spacing: 6,
@@ -476,7 +480,7 @@ class _InfoChatPantallaState extends State<InfoChatPantalla> {
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                         decoration: BoxDecoration(color: const Color(0xFFEFF6FF), borderRadius: BorderRadius.circular(999), border: Border.all(color: const Color(0xFFBFDBFE))),
-                        child: Text(nombreDeHerramienta(h), style: const TextStyle(fontSize: 12.5, color: azulFuerte, fontWeight: FontWeight.w600)),
+                        child: Text(nombreDeHerramienta(h), style: TextStyle(fontSize: 12.5, color: pal.azulFuerte, fontWeight: FontWeight.w600)),
                       ),
                   ],
                 ),
@@ -485,7 +489,7 @@ class _InfoChatPantallaState extends State<InfoChatPantalla> {
                 const SizedBox(height: 6),
                 Text(
                   '${[for (final h in d.herramientas) if (!herramientasNativas.contains(h)) nombreDeHerramienta(h)].join(', ')}: por ahora, desde el chat web.',
-                  style: const TextStyle(fontSize: 12, color: gris2),
+                  style: TextStyle(fontSize: 12, color: pal.gris2),
                 ),
               ],
             ],
@@ -500,21 +504,21 @@ class _InfoChatPantallaState extends State<InfoChatPantalla> {
             Padding(padding: const EdgeInsets.fromLTRB(16, 14, 16, 4), child: _Titulo('${d.miembros.length} miembros')),
             if (gestiona)
               ListTile(
-                leading: const SizedBox(width: 40, child: Icon(Icons.person_add_alt_1_rounded, color: tgAzulTexto)),
-                title: const Text('Agregar miembro', style: TextStyle(fontWeight: FontWeight.w600, color: tgAzulTexto)),
+                leading: SizedBox(width: 40, child: Icon(Icons.person_add_alt_1_rounded, color: pal.tgAzulTexto)),
+                title: Text('Agregar miembro', style: TextStyle(fontWeight: FontWeight.w600, color: pal.tgAzulTexto)),
                 onTap: () => _agregar(d),
               ),
             for (final m in d.miembros)
               ListTile(
                 onTap: m.esYo ? null : () => _tocarMiembro(d, m),
                 leading: Avatar(id: m.id, titulo: m.nombre, radio: 20, enLinea: m.enLinea, foto: m.foto, usuarioId: m.id),
-                title: Text(m.esYo ? 'Tú' : m.nombre, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600, color: tinta)),
-                subtitle: m.cargo.isEmpty ? null : Text(m.cargo, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5, color: gris)),
+                title: Text(m.esYo ? 'Tú' : m.nombre, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w600, color: pal.tinta)),
+                subtitle: m.cargo.isEmpty ? null : Text(m.cargo, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: pal.gris)),
                 trailing: m.esDueno
                     ? Container(
                         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                        decoration: BoxDecoration(color: const Color(0xFFF1F5F9), borderRadius: BorderRadius.circular(999)),
-                        child: const Text('Dueño', style: TextStyle(fontSize: 11.5, color: tinta2, fontWeight: FontWeight.w600)),
+                        decoration: BoxDecoration(color: pal.superficie, borderRadius: BorderRadius.circular(999)),
+                        child: Text('Dueño', style: TextStyle(fontSize: 11.5, color: pal.tinta2, fontWeight: FontWeight.w600)),
                       )
                     : null,
               ),
@@ -541,13 +545,13 @@ class _InfoChatPantallaState extends State<InfoChatPantalla> {
           children: [
             for (final f in filas)
               ListTile(
-                leading: Icon(f.$1, color: gris),
-                title: Text(f.$3, style: const TextStyle(fontWeight: FontWeight.w600, color: tinta)),
-                subtitle: Text(f.$2, style: const TextStyle(fontSize: 12, color: gris)),
+                leading: Icon(f.$1, color: pal.gris),
+                title: Text(f.$3, style: TextStyle(fontWeight: FontWeight.w600, color: pal.tinta)),
+                subtitle: Text(f.$2, style: TextStyle(fontSize: 12, color: pal.gris)),
                 trailing: f.$2 == 'Teléfono'
-                    ? IconButton(tooltip: 'Llamar', onPressed: () => abrirEnlace(context, 'tel:${f.$3.replaceAll(RegExp(r'[^0-9+]'), '')}'), icon: const Icon(Icons.call_outlined, color: azulPrimario))
+                    ? IconButton(tooltip: 'Llamar', onPressed: () => abrirEnlace(context, 'tel:${f.$3.replaceAll(RegExp(r'[^0-9+]'), '')}'), icon: Icon(Icons.call_outlined, color: pal.azulPrimario))
                     : (f.$2 == 'Correo'
-                        ? IconButton(tooltip: 'Escribir un correo', onPressed: () => abrirEnlace(context, 'mailto:${f.$3}'), icon: const Icon(Icons.email_outlined, color: azulPrimario))
+                        ? IconButton(tooltip: 'Escribir un correo', onPressed: () => abrirEnlace(context, 'mailto:${f.$3}'), icon: Icon(Icons.email_outlined, color: pal.azulPrimario))
                         : null),
                 onLongPress: () => _copiar(f.$2, f.$3),
                 onTap: () => _copiar(f.$2, f.$3),
@@ -570,9 +574,9 @@ class _InfoChatPantallaState extends State<InfoChatPantalla> {
             duration: const Duration(milliseconds: 200),
             curve: tgSalida,
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-            decoration: BoxDecoration(color: elegido ? const Color(0xFFE6F2FD) : Colors.transparent, borderRadius: BorderRadius.circular(18)),
+            decoration: BoxDecoration(color: elegido ? pal.seleccion : Colors.transparent, borderRadius: BorderRadius.circular(18)),
             child: Text(texto,
-                style: TextStyle(fontSize: 14.5, fontWeight: elegido ? FontWeight.w600 : FontWeight.w500, color: elegido ? tgAzulTexto : tgIconoGris)),
+                style: TextStyle(fontSize: 14.5, fontWeight: elegido ? FontWeight.w600 : FontWeight.w500, color: elegido ? pal.tgAzulTexto : pal.tgIconoGris)),
           ),
         ),
       );
@@ -617,11 +621,11 @@ class _InfoChatPantallaState extends State<InfoChatPantalla> {
                     leading: Container(
                       width: 40,
                       height: 40,
-                      decoration: BoxDecoration(color: azulPrimario.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(10)),
-                      child: Icon(_iconoDe(a), color: azulPrimario),
+                      decoration: BoxDecoration(color: pal.azulPrimario.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(10)),
+                      child: Icon(_iconoDe(a), color: pal.azulPrimario),
                     ),
-                    title: Text(a.nombre, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: tinta)),
-                    subtitle: Text([a.ext.toUpperCase(), a.tamanioLegible].where((s) => s.isNotEmpty).join(' · '), style: const TextStyle(fontSize: 12, color: gris)),
+                    title: Text(a.nombre, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: pal.tinta)),
+                    subtitle: Text([a.ext.toUpperCase(), a.tamanioLegible].where((s) => s.isNotEmpty).join(' · '), style: TextStyle(fontSize: 12, color: pal.gris)),
                     onTap: () => abrirArchivo(context, app.archivos, a),
                   ),
               ],
@@ -634,8 +638,8 @@ class _InfoChatPantallaState extends State<InfoChatPantalla> {
                 for (final e in d.enlaces)
                   ListTile(
                     contentPadding: EdgeInsets.zero,
-                    leading: const Icon(Icons.link_rounded, color: azulPrimario),
-                    title: Text(e.url, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13.5, color: azulFuerte)),
+                    leading: Icon(Icons.link_rounded, color: pal.azulPrimario),
+                    title: Text(e.url, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13.5, color: pal.azulFuerte)),
                     onTap: () => abrirEnlace(context, e.url),
                     onLongPress: () => _copiar('Enlace', e.url),
                   ),
@@ -673,7 +677,7 @@ class _InfoChatPantallaState extends State<InfoChatPantalla> {
   }
 }
 
-const _fondo = Color(0xFFF0F2F5);
+Color get _fondo => pal.fondoAgrupado;
 
 /// Un botón de los de debajo del nombre: tarjeta blanca con el icono azul y el texto.
 class _Accion extends StatelessWidget {
@@ -696,9 +700,9 @@ class _Accion extends StatelessWidget {
             padding: const EdgeInsets.symmetric(vertical: 10),
             child: Column(
               children: [
-                Icon(icono, color: tgAzulTexto, size: 24),
+                Icon(icono, color: pal.tgAzulTexto, size: 24),
                 const SizedBox(height: 4),
-                Text(texto, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: tgAzulTexto)),
+                Text(texto, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: pal.tgAzulTexto)),
               ],
             ),
           ),
@@ -730,7 +734,7 @@ class _Titulo extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) =>
-      Text(texto.toUpperCase(), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800, letterSpacing: 0.6, color: gris));
+      Text(texto.toUpperCase(), style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, letterSpacing: 0.6, color: pal.gris));
 }
 
 class _Vacio extends StatelessWidget {
@@ -741,6 +745,6 @@ class _Vacio extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
         padding: const EdgeInsets.symmetric(vertical: 14),
-        child: Center(child: Text(texto, style: const TextStyle(color: gris2))),
+        child: Center(child: Text(texto, style: TextStyle(color: pal.gris2))),
       );
 }

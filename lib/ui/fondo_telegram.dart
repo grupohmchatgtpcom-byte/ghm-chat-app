@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'apariencia.dart';
 import 'tema.dart';
 
 /// El fondo de la conversación como el de Telegram (24 oct 2026, solo la app): su degradado libre de cuatro verdes
@@ -19,7 +20,7 @@ class FondoTelegram extends StatelessWidget {
             gradient: LinearGradient(
               begin: Alignment.topCenter,
               end: Alignment.bottomCenter,
-              colors: [tgFondo[2], tgFondo[3], tgFondo[1]],
+              colors: [pal.tgFondo[2], pal.tgFondo[3], pal.tgFondo[1]],
               stops: const [0, 0.55, 1],
             ),
           ),
@@ -30,7 +31,7 @@ class FondoTelegram extends StatelessWidget {
             gradient: RadialGradient(
               center: const Alignment(-0.9, -0.85),
               radius: 1.05,
-              colors: [tgFondo[0].withValues(alpha: 0.95), tgFondo[0].withValues(alpha: 0)],
+              colors: [pal.tgFondo[0].withValues(alpha: 0.95), pal.tgFondo[0].withValues(alpha: 0)],
             ),
           ),
         ),
@@ -39,7 +40,7 @@ class FondoTelegram extends StatelessWidget {
             gradient: RadialGradient(
               center: const Alignment(0.95, 0.25),
               radius: 0.9,
-              colors: [tgFondo[2].withValues(alpha: 0.75), tgFondo[2].withValues(alpha: 0)],
+              colors: [pal.tgFondo[2].withValues(alpha: 0.75), pal.tgFondo[2].withValues(alpha: 0)],
             ),
           ),
         ),
@@ -48,20 +49,20 @@ class FondoTelegram extends StatelessWidget {
             gradient: RadialGradient(
               center: const Alignment(-0.85, 0.95),
               radius: 0.95,
-              colors: [tgFondo[1].withValues(alpha: 0.7), tgFondo[1].withValues(alpha: 0)],
+              colors: [pal.tgFondo[1].withValues(alpha: 0.7), pal.tgFondo[1].withValues(alpha: 0)],
             ),
           ),
         ),
         // El dibujo, en mosaicos de 420 puntos, teñido de verde oscuro.
-        const DecoratedBox(
+        DecoratedBox(
           decoration: BoxDecoration(
             image: DecorationImage(
-              image: AssetImage('assets/fondo_chat.png'),
+              image: const AssetImage('assets/fondo_chat.png'),
               repeat: ImageRepeat.repeat,
               scale: 1024 / 420,
               opacity: 0.5,
               alignment: Alignment.topLeft,
-              colorFilter: ColorFilter.mode(Color(0xFF24452B), BlendMode.srcIn),
+              colorFilter: ColorFilter.mode(pal.patron, BlendMode.srcIn),
             ),
           ),
         ),

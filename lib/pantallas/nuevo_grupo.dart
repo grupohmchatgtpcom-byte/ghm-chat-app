@@ -7,6 +7,7 @@ import '../estado/chats_estado.dart';
 import '../modelos/conversacion.dart';
 import '../modelos/detalle_chat.dart';
 import '../modelos/util.dart';
+import '../ui/apariencia.dart';
 import '../ui/avatar.dart';
 import '../ui/tema.dart';
 
@@ -94,8 +95,11 @@ class _NuevoGrupoPantallaState extends State<NuevoGrupoPantalla> {
     widget.alCrear(c);
   }
 
+  // Las pantallas del chat salen con el modo (diurno o nocturno): sus barras, menús y diálogos también.
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => TemaDelChat(child: Builder(builder: _construir));
+
+  Widget _construir(BuildContext context) {
     return PopScope(
       canPop: _paso == 0,
       onPopInvokedWithResult: (hecho, _) {
@@ -109,13 +113,13 @@ class _NuevoGrupoPantallaState extends State<NuevoGrupoPantalla> {
             children: [
               Text(_paso == 0 ? 'Agregar miembros' : 'Nuevo grupo'),
               Text(_paso == 0 ? '${_elegidos.length} elegidos' : '${_elegidos.length + 1} miembros contigo',
-                  style: const TextStyle(fontSize: 12, color: gris, fontWeight: FontWeight.w500)),
+                  style: TextStyle(fontSize: 12, color: pal.gris, fontWeight: FontWeight.w500)),
             ],
           ),
           bottom: const PreferredSize(preferredSize: Size.fromHeight(1), child: Divider()),
         ),
         floatingActionButton: FloatingActionButton(
-          backgroundColor: azulPrimario,
+          backgroundColor: pal.azulPrimario,
           foregroundColor: Colors.white,
           onPressed: _creando
               ? null
@@ -155,16 +159,16 @@ class _NuevoGrupoPantallaState extends State<NuevoGrupoPantalla> {
                               clipBehavior: Clip.none,
                               children: [
                                 Avatar(id: aInt(p['id']), titulo: aTexto(p['nombre_display']), radio: 22, foto: aTexto(p['foto']), usuarioId: aInt(p['id'])),
-                                const Positioned(
+                                Positioned(
                                   right: -3,
                                   bottom: -3,
-                                  child: CircleAvatar(radius: 9, backgroundColor: gris2, child: Icon(Icons.close_rounded, size: 12, color: Colors.white)),
+                                  child: CircleAvatar(radius: 9, backgroundColor: pal.gris2, child: Icon(Icons.close_rounded, size: 12, color: Colors.white)),
                                 ),
                               ],
                             ),
                             const SizedBox(height: 4),
                             Text(aTexto(p['nombre_display']).split(' ').first,
-                                maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11.5, color: tinta2)),
+                                maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11.5, color: pal.tinta2)),
                           ],
                         ),
                       ),
@@ -178,15 +182,15 @@ class _NuevoGrupoPantallaState extends State<NuevoGrupoPantalla> {
           child: Container(
             height: 44,
             padding: const EdgeInsets.symmetric(horizontal: 12),
-            decoration: BoxDecoration(color: superficie, borderRadius: BorderRadius.circular(12), border: Border.all(color: borde)),
+            decoration: BoxDecoration(color: pal.superficie, borderRadius: BorderRadius.circular(12), border: Border.all(color: pal.borde)),
             child: Row(
               children: [
                 const Text('🔍', style: TextStyle(fontSize: 15)),
                 const SizedBox(width: 8),
                 Expanded(
                   child: TextField(
-                    style: const TextStyle(fontSize: 14, color: tinta),
-                    decoration: const InputDecoration(hintText: 'Buscar persona...', hintStyle: TextStyle(color: gris2), border: InputBorder.none, isDense: true),
+                    style: TextStyle(fontSize: 14, color: pal.tinta),
+                    decoration: InputDecoration(hintText: 'Buscar persona...', hintStyle: TextStyle(color: pal.gris2), border: InputBorder.none, isDense: true),
                     onChanged: (v) {
                       _q = v;
                       _espera?.cancel();
@@ -211,13 +215,13 @@ class _NuevoGrupoPantallaState extends State<NuevoGrupoPantalla> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(_error!, textAlign: TextAlign.center, style: const TextStyle(color: gris)),
+            Text(_error!, textAlign: TextAlign.center, style: TextStyle(color: pal.gris)),
             TextButton(onPressed: _buscar, child: const Text('Reintentar')),
           ],
         ),
       );
     }
-    if (_gente.isEmpty) return const Center(child: Text('Nadie con ese nombre.', style: TextStyle(color: gris)));
+    if (_gente.isEmpty) return Center(child: Text('Nadie con ese nombre.', style: TextStyle(color: pal.gris)));
     return ListView.builder(
       padding: const EdgeInsets.only(bottom: 90),
       itemCount: _gente.length,
@@ -229,16 +233,16 @@ class _NuevoGrupoPantallaState extends State<NuevoGrupoPantalla> {
         return ListTile(
           onTap: () => _alternar(p),
           leading: Avatar(id: id, titulo: nombre, radio: 21, enLinea: aBool(p['en_linea']), foto: aTexto(p['foto']), usuarioId: id),
-          title: Text(nombre, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14.5, color: tinta)),
-          subtitle: Text(aTexto(p['cargo']), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5, color: gris)),
+          title: Text(nombre, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14.5, color: pal.tinta)),
+          subtitle: Text(aTexto(p['cargo']), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: pal.gris)),
           trailing: AnimatedContainer(
             duration: const Duration(milliseconds: 150),
             width: 24,
             height: 24,
             decoration: BoxDecoration(
               shape: BoxShape.circle,
-              color: elegido ? azulPrimario : Colors.transparent,
-              border: Border.all(color: elegido ? azulPrimario : gris2, width: 2),
+              color: elegido ? pal.azulPrimario : Colors.transparent,
+              border: Border.all(color: elegido ? pal.azulPrimario : pal.gris2, width: 2),
             ),
             child: elegido ? const Icon(Icons.check_rounded, size: 16, color: Colors.white) : null,
           ),
@@ -268,9 +272,9 @@ class _NuevoGrupoPantallaState extends State<NuevoGrupoPantalla> {
           decoration: const InputDecoration(labelText: 'Descripción (opcional)', border: OutlineInputBorder()),
         ),
         const SizedBox(height: 10),
-        const Text('HERRAMIENTAS DEL GRUPO', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, letterSpacing: 0.6, color: gris)),
+        Text('HERRAMIENTAS DEL GRUPO', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, letterSpacing: 0.6, color: pal.gris)),
         const SizedBox(height: 4),
-        const Text('Las que salen en su ⊞. Se pueden cambiar después.', style: TextStyle(fontSize: 12.5, color: gris2)),
+        Text('Las que salen en su ⊞. Se pueden cambiar después.', style: TextStyle(fontSize: 12.5, color: pal.gris2)),
         const SizedBox(height: 8),
         Wrap(
           spacing: 8,
@@ -283,7 +287,7 @@ class _NuevoGrupoPantallaState extends State<NuevoGrupoPantalla> {
                 showCheckmark: false,
                 selectedColor: const Color(0xFFDBEAFE),
                 backgroundColor: Colors.white,
-                side: BorderSide(color: _herramientas.contains(h.$1) ? azulPrimario : borde),
+                side: BorderSide(color: _herramientas.contains(h.$1) ? pal.azulPrimario : pal.borde),
                 onSelected: (v) => setState(() => v ? _herramientas.add(h.$1) : _herramientas.remove(h.$1)),
               ),
           ],

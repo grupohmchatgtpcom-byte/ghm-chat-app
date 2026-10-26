@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import '../estado/grabadora.dart';
 import '../modelos/mensaje.dart';
+import 'apariencia.dart';
 import 'avatar.dart';
 import 'panel_emojis.dart';
 import 'tema.dart';
@@ -354,14 +355,14 @@ class _CajaMensajeState extends State<CajaMensaje> with SingleTickerProviderStat
                                         maxLines: 6,
                                         textCapitalization: TextCapitalization.sentences,
                                         keyboardType: TextInputType.multiline,
-                                        cursorColor: tgAzul,
-                                        style: const TextStyle(fontSize: 16.5, color: tgNombre, height: 1.3),
+                                        cursorColor: pal.tgAzul,
+                                        style: TextStyle(fontSize: 16.5, color: pal.tgNombre, height: 1.3),
                                         onTap: () {
                                           if (widget.panelEmojis) widget.alCambiarPanel(false);
                                         },
                                         decoration: const InputDecoration(
                                           hintText: 'Mensaje',
-                                          hintStyle: TextStyle(color: Color(0xFF9EA4AA), fontSize: 16.5),
+                                          hintStyle: TextStyle(color: pal.gris2, fontSize: 16.5),
                                           border: InputBorder.none,
                                           isDense: true,
                                           contentPadding: EdgeInsets.symmetric(vertical: 13, horizontal: 4),
@@ -416,8 +417,8 @@ class _CajaMensajeState extends State<CajaMensaje> with SingleTickerProviderStat
         child: Container(
           width: 48,
           height: 48,
-          decoration: const BoxDecoration(
-            color: tgAzul,
+          decoration: BoxDecoration(
+            color: pal.tgAzul,
             shape: BoxShape.circle,
             boxShadow: [BoxShadow(color: Color(0x33229AF0), blurRadius: 10, offset: Offset(0, 3))],
           ),
@@ -448,8 +449,8 @@ class _CajaMensajeState extends State<CajaMensaje> with SingleTickerProviderStat
           child: Container(
             width: 48,
             height: 48,
-            decoration: const BoxDecoration(
-              color: tgAzul,
+            decoration: BoxDecoration(
+              color: pal.tgAzul,
               shape: BoxShape.circle,
               boxShadow: [BoxShadow(color: Color(0x33229AF0), blurRadius: 10, offset: Offset(0, 3))],
             ),
@@ -471,7 +472,7 @@ class _BotonHerramienta extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final i = Icon(icono, color: tgIconosCaja, size: 25);
+    final i = Icon(icono, color: pal.tgIconosCaja, size: 25);
     return IconButton(
       tooltip: etiqueta,
       visualDensity: VisualDensity.compact,
@@ -496,9 +497,9 @@ class _BandaRespuesta extends StatelessWidget {
       margin: const EdgeInsets.fromLTRB(10, 8, 6, 0),
       padding: const EdgeInsets.fromLTRB(10, 6, 2, 6),
       decoration: BoxDecoration(
-        color: const Color(0xFFF1F5F9),
+        color: pal.superficie,
         borderRadius: BorderRadius.circular(12),
-        border: const Border(left: BorderSide(color: tgAzul, width: 3)),
+        border: Border(left: BorderSide(color: pal.tgAzul, width: 3)),
       ),
       child: Row(
         children: [
@@ -506,12 +507,12 @@ class _BandaRespuesta extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('Respondiendo a ${r.esMio ? 'ti' : r.autorNombre}', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: tgAzulTexto)),
-                Text(sinFormato(r.resumen), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, color: tinta2)),
+                Text('Respondiendo a ${r.esMio ? 'ti' : r.autorNombre}', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: pal.tgAzulTexto)),
+                Text(sinFormato(r.resumen), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: pal.tinta2)),
               ],
             ),
           ),
-          IconButton(tooltip: 'Cancelar', icon: const Icon(Icons.close_rounded, size: 20, color: gris), onPressed: alCancelar),
+          IconButton(tooltip: 'Cancelar', icon: Icon(Icons.close_rounded, size: 20, color: pal.gris), onPressed: alCancelar),
         ],
       ),
     );
@@ -554,7 +555,7 @@ class _Grabando extends StatelessWidget {
                 child: Container(width: 10, height: 10, decoration: const BoxDecoration(color: Color(0xFFEF4444), shape: BoxShape.circle)),
               ),
               const SizedBox(width: 8),
-              Text(tiempo, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: tinta, fontFeatures: [FontFeature.tabularFigures()])),
+              Text(tiempo, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: pal.tinta, fontFeatures: [FontFeature.tabularFigures()])),
               const SizedBox(width: 10),
               Expanded(
                 child: bloqueado
@@ -575,7 +576,7 @@ class _Grabando extends StatelessWidget {
                           offset: Offset(-dx, 0),
                           child: Opacity(
                             opacity: (1 - dx / 130).clamp(0.15, 1.0),
-                            child: const Text('‹ Desliza para cancelar', maxLines: 1, overflow: TextOverflow.fade, softWrap: false, style: TextStyle(fontSize: 14, color: gris)),
+                            child: Text('‹ Desliza para cancelar', maxLines: 1, overflow: TextOverflow.fade, softWrap: false, style: TextStyle(fontSize: 14, color: pal.gris)),
                           ),
                         ),
                       ),
@@ -599,13 +600,13 @@ class _Candado extends StatelessWidget {
     return Container(
       width: 38,
       padding: const EdgeInsets.symmetric(vertical: 8),
-      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(19), boxShadow: sombraSuave, border: Border.all(color: borde)),
+      decoration: BoxDecoration(color: pal.tarjeta, borderRadius: BorderRadius.circular(19), boxShadow: sombraSuave, border: Border.all(color: pal.borde)),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(cerca > 0.6 ? Icons.lock_rounded : Icons.lock_open_rounded, size: 19, color: cerca > 0.6 ? azulPrimario : gris),
+          Icon(cerca > 0.6 ? Icons.lock_rounded : Icons.lock_open_rounded, size: 19, color: cerca > 0.6 ? pal.azulPrimario : pal.gris),
           const SizedBox(height: 2),
-          const Icon(Icons.keyboard_arrow_up_rounded, size: 18, color: gris2),
+          Icon(Icons.keyboard_arrow_up_rounded, size: 18, color: pal.gris2),
         ],
       ),
     );
@@ -626,7 +627,7 @@ class ListaMenciones extends StatelessWidget {
     return Container(
       margin: const EdgeInsets.fromLTRB(12, 0, 12, 4),
       constraints: const BoxConstraints(maxHeight: 220),
-      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), boxShadow: sombraSuave, border: Border.all(color: borde)),
+      decoration: BoxDecoration(color: pal.tarjeta, borderRadius: BorderRadius.circular(16), boxShadow: sombraSuave, border: Border.all(color: pal.borde)),
       child: Material(
         type: MaterialType.transparency,
         child: ListView.builder(
@@ -642,7 +643,7 @@ class ListaMenciones extends StatelessWidget {
                 child: Row(
                   children: [
                     if (m == null)
-                      const CircleAvatar(radius: 16, backgroundColor: azulPrimario, foregroundColor: Colors.white, child: Text('@', style: TextStyle(fontWeight: FontWeight.w800)))
+                      CircleAvatar(radius: 16, backgroundColor: pal.azulPrimario, foregroundColor: Colors.white, child: Text('@', style: TextStyle(fontWeight: FontWeight.w800)))
                     else
                       Avatar(id: m.id, titulo: m.nombre, radio: 16, usuarioId: m.id),
                     const SizedBox(width: 10),
@@ -651,9 +652,9 @@ class ListaMenciones extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(m == null ? '@todos' : m.nombre,
-                              maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14, color: tinta)),
+                              maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14, color: pal.tinta)),
                           Text(m == null ? 'Avisar a todo el grupo ($total)' : m.cargo,
-                              maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, color: gris)),
+                              maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: pal.gris)),
                         ],
                       ),
                     ),

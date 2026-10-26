@@ -5,6 +5,7 @@ import '../estado/app_estado.dart';
 import '../estado/chats_estado.dart';
 import '../modelos/carpeta.dart';
 import '../modelos/conversacion.dart';
+import '../ui/apariencia.dart';
 import '../ui/avatar.dart';
 import '../ui/fechas.dart';
 import '../ui/hojas_chats.dart';
@@ -202,7 +203,7 @@ class _ChatsPantallaState extends State<ChatsPantalla> {
         );
 
     Widget lista(List<Widget> filas, {String vacio = 'No hay chats aquí.'}) => RefreshIndicator(
-          color: tgAzul,
+          color: pal.tgAzul,
           onRefresh: () => _refrescar(estado),
           child: ListView(
             physics: const AlwaysScrollableScrollPhysics(),
@@ -211,7 +212,7 @@ class _ChatsPantallaState extends State<ChatsPantalla> {
                 ? [
                     Padding(
                       padding: const EdgeInsets.fromLTRB(32, 64, 32, 32),
-                      child: Text(vacio, textAlign: TextAlign.center, style: const TextStyle(color: tgMensaje, fontSize: 14.5)),
+                      child: Text(vacio, textAlign: TextAlign.center, style: TextStyle(color: pal.tgMensaje, fontSize: 14.5)),
                     ),
                   ]
                 : filas,
@@ -220,7 +221,7 @@ class _ChatsPantallaState extends State<ChatsPantalla> {
 
     final Widget cuerpo;
     if (estado.cargando) {
-      cuerpo = const Center(child: CircularProgressIndicator(color: tgAzul));
+      cuerpo = Center(child: CircularProgressIndicator(color: pal.tgAzul));
     } else {
       final archivadas = todas.where((c) => c.archivado).toList();
       // Las pestañas se quedan montadas debajo de la búsqueda y de los archivados: al volver siguen donde estaban.
@@ -269,7 +270,7 @@ class _ChatsPantallaState extends State<ChatsPantalla> {
         fit: StackFit.expand,
         children: [
           Offstage(offstage: encima != null, child: TickerMode(enabled: encima == null, child: paginas)),
-          if (encima != null) Positioned.fill(child: ColoredBox(color: Colors.white, child: encima)),
+          if (encima != null) Positioned.fill(child: ColoredBox(color: pal.fondo, child: encima)),
         ],
       );
     }
@@ -285,7 +286,7 @@ class _ChatsPantallaState extends State<ChatsPantalla> {
         }
       },
       child: Scaffold(
-        backgroundColor: Colors.white,
+        backgroundColor: pal.fondo,
         body: Stack(
           fit: StackFit.expand,
           children: [
@@ -375,13 +376,13 @@ class _Cabecera extends StatelessWidget {
         children: [
           const SizedBox(width: 14),
           if (nombre.isNotEmpty) ...[Avatar(id: miId, titulo: nombre, radio: 17, usuarioId: miId), const SizedBox(width: 12)],
-          const Expanded(
-            child: Text('GHM Chat', style: TextStyle(fontSize: 21, fontWeight: FontWeight.w700, color: tgAzulTexto, letterSpacing: -0.2)),
+          Expanded(
+            child: Text('GHM Chat', style: TextStyle(fontSize: 21, fontWeight: FontWeight.w700, color: pal.tgAzulTexto, letterSpacing: -0.2)),
           ),
-          IconButton(tooltip: 'Buscar', onPressed: alBuscar, icon: const Icon(Icons.search_rounded, color: tgIconoGris, size: 25)),
+          IconButton(tooltip: 'Buscar', onPressed: alBuscar, icon: Icon(Icons.search_rounded, color: pal.tgIconoGris, size: 25)),
           PopupMenuButton<String>(
             tooltip: 'Más',
-            icon: const Icon(Icons.more_vert_rounded, color: tgIconoGris),
+            icon: Icon(Icons.more_vert_rounded, color: pal.tgIconoGris),
             position: PopupMenuPosition.under,
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
             onSelected: alElegir,
@@ -408,9 +409,9 @@ class _OpcionMenu extends StatelessWidget {
   Widget build(BuildContext context) {
     return Row(
       children: [
-        Icon(icono, color: tgIconoGris, size: 22),
+        Icon(icono, color: pal.tgIconoGris, size: 22),
         const SizedBox(width: 16),
-        Text(texto, style: const TextStyle(fontSize: 15, color: tgNombre)),
+        Text(texto, style: TextStyle(fontSize: 15, color: pal.tgNombre)),
       ],
     );
   }
@@ -429,16 +430,16 @@ class _CabeceraBuscador extends StatelessWidget {
       height: 56,
       child: Row(
         children: [
-          IconButton(tooltip: 'Cerrar la búsqueda', onPressed: alCerrar, icon: const Icon(Icons.arrow_back_rounded, color: tgIconoGris)),
+          IconButton(tooltip: 'Cerrar la búsqueda', onPressed: alCerrar, icon: Icon(Icons.arrow_back_rounded, color: pal.tgIconoGris)),
           Expanded(
             child: TextField(
               controller: controlador,
               autofocus: true,
               onChanged: alEscribir,
               textInputAction: TextInputAction.search,
-              style: const TextStyle(fontSize: 17, color: tgNombre),
-              cursorColor: tgAzul,
-              decoration: const InputDecoration(hintText: 'Buscar', hintStyle: TextStyle(color: tgHora, fontSize: 17), border: InputBorder.none),
+              style: TextStyle(fontSize: 17, color: pal.tgNombre),
+              cursorColor: pal.tgAzul,
+              decoration: InputDecoration(hintText: 'Buscar', hintStyle: TextStyle(color: pal.tgHora, fontSize: 17), border: InputBorder.none),
             ),
           ),
           ListenableBuilder(
@@ -447,7 +448,7 @@ class _CabeceraBuscador extends StatelessWidget {
                 ? const SizedBox(width: 12)
                 : IconButton(
                     tooltip: 'Borrar',
-                    icon: const Icon(Icons.close_rounded, color: tgIconoGris),
+                    icon: Icon(Icons.close_rounded, color: pal.tgIconoGris),
                     onPressed: () {
                       controlador.clear();
                       alEscribir('');
@@ -473,13 +474,13 @@ class _CabeceraSub extends StatelessWidget {
       height: 56,
       child: Row(
         children: [
-          IconButton(tooltip: 'Volver', icon: const Icon(Icons.arrow_back_rounded, color: tgIconoGris), onPressed: alVolver),
+          IconButton(tooltip: 'Volver', icon: Icon(Icons.arrow_back_rounded, color: pal.tgIconoGris), onPressed: alVolver),
           const SizedBox(width: 6),
           Expanded(
-            child: Text(titulo, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w700, color: tgNombre)),
+            child: Text(titulo, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 19, fontWeight: FontWeight.w700, color: pal.tgNombre)),
           ),
           if (alOpciones != null)
-            IconButton(tooltip: 'Opciones de la carpeta', icon: const Icon(Icons.more_vert_rounded, color: tgIconoGris), onPressed: alOpciones),
+            IconButton(tooltip: 'Opciones de la carpeta', icon: Icon(Icons.more_vert_rounded, color: pal.tgIconoGris), onPressed: alOpciones),
         ],
       ),
     );
@@ -576,7 +577,7 @@ class _BarraPestanasState extends State<_BarraPestanas> {
                   return Positioned.fromRect(
                     rect: r,
                     child: DecoratedBox(
-                      decoration: BoxDecoration(color: const Color(0xFFE6F2FD), borderRadius: BorderRadius.circular(18)),
+                      decoration: BoxDecoration(color: pal.seleccion, borderRadius: BorderRadius.circular(18)),
                     ),
                   );
                 },
@@ -612,7 +613,7 @@ class _Chip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = elegida ? tgAzulTexto : tgIconoGris;
+    final color = elegida ? pal.tgAzulTexto : pal.tgIconoGris;
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: alTocar,
@@ -635,7 +636,7 @@ class _Chip extends StatelessWidget {
                 constraints: const BoxConstraints(minWidth: 19),
                 padding: const EdgeInsets.symmetric(horizontal: 5),
                 alignment: Alignment.center,
-                decoration: BoxDecoration(color: elegida ? tgAzul : tgContadorSilenciado, borderRadius: BorderRadius.circular(10)),
+                decoration: BoxDecoration(color: elegida ? pal.tgAzul : pal.tgContadorSilenciado, borderRadius: BorderRadius.circular(10)),
                 child: Text(contador > 99 ? '99+' : '$contador', style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: Colors.white, height: 1)),
               ),
             ],
@@ -676,8 +677,8 @@ class _BotonLapizState extends State<_BotonLapiz> {
           child: Container(
             width: 58,
             height: 58,
-            decoration: const BoxDecoration(
-              color: tgAzul,
+            decoration: BoxDecoration(
+              color: pal.tgAzul,
               shape: BoxShape.circle,
               boxShadow: [BoxShadow(color: Color(0x4D229AF0), blurRadius: 16, offset: Offset(0, 6))],
             ),
@@ -712,7 +713,7 @@ class _FilaArchivados extends StatelessWidget {
         archivadas.map((c) => c.titulo).take(3).join(', '),
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
-        style: const TextStyle(fontSize: 15, color: tgMensaje),
+        style: TextStyle(fontSize: 15, color: pal.tgMensaje),
       ),
       derecha: sinLeer > 0 ? _Contador(n: sinLeer, silenciado: true) : null,
     );
@@ -744,12 +745,12 @@ class _FilaCarpeta extends StatelessWidget {
         width: 54,
         height: 54,
         alignment: Alignment.center,
-        decoration: const BoxDecoration(color: Color(0xFFE6F2FD), shape: BoxShape.circle),
+        decoration: BoxDecoration(color: pal.seleccion, shape: BoxShape.circle),
         child: Text(carpeta.icono.isEmpty ? '📁' : carpeta.icono, style: const TextStyle(fontSize: 25)),
       ),
       titulo: carpeta.nombre,
       hora: ultima == null ? null : fechaDeLista(ultima),
-      linea: Text(chats.isEmpty ? 'Vacía' : '$nombres$resto', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 15, color: tgMensaje)),
+      linea: Text(chats.isEmpty ? 'Vacía' : '$nombres$resto', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 15, color: pal.tgMensaje)),
       derecha: noLeidos > 0 || menciones > 0
           ? Row(
               mainAxisSize: MainAxisSize.min,
@@ -760,7 +761,7 @@ class _FilaCarpeta extends StatelessWidget {
                     height: 22,
                     margin: EdgeInsets.only(right: noLeidos > 0 ? 5 : 0),
                     alignment: Alignment.center,
-                    decoration: const BoxDecoration(color: tgAzul, shape: BoxShape.circle),
+                    decoration: BoxDecoration(color: pal.tgAzul, shape: BoxShape.circle),
                     child: const Text('@', style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w700, height: 1)),
                   ),
                 if (noLeidos > 0) _Contador(n: noLeidos, silenciado: false),
@@ -822,17 +823,17 @@ class _Fila extends StatelessWidget {
                               for (final i in iconosTitulo)
                                 WidgetSpan(
                                   alignment: PlaceholderAlignment.middle,
-                                  child: Padding(padding: const EdgeInsets.only(left: 4), child: Icon(i, size: 15, color: tgContadorSilenciado)),
+                                  child: Padding(padding: const EdgeInsets.only(left: 4), child: Icon(i, size: 15, color: pal.tgContadorSilenciado)),
                                 ),
                             ]),
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: tgNombre, letterSpacing: -0.1, height: 1.25),
+                            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: pal.tgNombre, letterSpacing: -0.1, height: 1.25),
                           ),
                         ),
                         const SizedBox(width: 8),
                         if (antesDeLaHora != null) Padding(padding: const EdgeInsets.only(top: 2), child: antesDeLaHora!),
-                        if (hora != null) Padding(padding: const EdgeInsets.only(top: 2), child: Text(hora!, style: const TextStyle(fontSize: 13, color: tgHora))),
+                        if (hora != null) Padding(padding: const EdgeInsets.only(top: 2), child: Text(hora!, style: TextStyle(fontSize: 13, color: pal.tgHora))),
                       ],
                     ),
                     const SizedBox(height: 4),
@@ -888,16 +889,16 @@ class _FilaChat extends StatelessWidget {
     final v = vistaPrevia(c);
     final Widget linea;
     if (escribe != null) {
-      linea = Text(escribe, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 15, color: tgAzulTexto));
+      linea = Text(escribe, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 15, color: pal.tgAzulTexto));
     } else {
       linea = Text.rich(
         TextSpan(children: [
-          if (v.autor != null) TextSpan(text: '${v.autor}: ', style: const TextStyle(color: tgAzulTexto)),
+          if (v.autor != null) TextSpan(text: '${v.autor}: ', style: TextStyle(color: pal.tgAzulTexto)),
           TextSpan(text: v.texto),
         ]),
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
-        style: const TextStyle(fontSize: 15, color: tgMensaje),
+        style: TextStyle(fontSize: 15, color: pal.tgMensaje),
       );
     }
     final Widget? derecha;
@@ -911,14 +912,14 @@ class _FilaChat extends StatelessWidget {
               height: 22,
               margin: EdgeInsets.only(right: c.noLeidos > 0 ? 5 : 0),
               alignment: Alignment.center,
-              decoration: const BoxDecoration(color: tgAzul, shape: BoxShape.circle),
+              decoration: BoxDecoration(color: pal.tgAzul, shape: BoxShape.circle),
               child: const Text('@', style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w700, height: 1)),
             ),
           if (c.noLeidos > 0) _Contador(n: c.noLeidos, silenciado: c.silenciado),
         ],
       );
     } else if (c.favorito) {
-      derecha = Transform.rotate(angle: 0.6, child: const Icon(Icons.push_pin_rounded, size: 18, color: tgFijado));
+      derecha = Transform.rotate(angle: 0.6, child: Icon(Icons.push_pin_rounded, size: 18, color: pal.tgFijado));
     } else {
       derecha = null;
     }
@@ -963,7 +964,7 @@ class _Contador extends StatelessWidget {
       constraints: const BoxConstraints(minWidth: 22),
       padding: const EdgeInsets.symmetric(horizontal: 6.5),
       alignment: Alignment.center,
-      decoration: BoxDecoration(color: silenciado ? tgContadorSilenciado : tgAzul, borderRadius: BorderRadius.circular(11)),
+      decoration: BoxDecoration(color: silenciado ? pal.tgContadorSilenciado : pal.tgAzul, borderRadius: BorderRadius.circular(11)),
       child: Text(n > 9999 ? '9999+' : '$n', style: const TextStyle(color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.w700, height: 1)),
     );
   }
