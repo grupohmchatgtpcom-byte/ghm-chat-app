@@ -302,7 +302,7 @@ class _TerminalAsistenciaPantallaState extends State<TerminalAsistenciaPantalla>
 
   /// Con qué calcula el reconocimiento: sin tarjeta gráfica tarda unos segundos más por foto.
   String get _conQue => switch (_m.calculo) {
-        'webgl' => '',
+        'webgl' || 'wasm' => '',
         '' => '',
         _ => ' · sin tarjeta gráfica (más lento)',
       };

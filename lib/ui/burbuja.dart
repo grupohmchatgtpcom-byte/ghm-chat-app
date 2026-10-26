@@ -53,6 +53,7 @@ class Burbuja extends StatelessWidget {
     this.ultimo = true,
     this.conAvatar = false,
     this.idDeAutor,
+    this.alTocarCita,
   });
 
   final Mensaje mensaje;
@@ -111,6 +112,9 @@ class Burbuja extends StatelessWidget {
   /// El id de una persona por su nombre (de los mensajes cargados), para pintar la cita de su color.
   final int Function(String autor)? idDeAutor;
 
+  /// Tocar la cita de lo respondido lleva a ese mensaje (como en la web).
+  final void Function(int mensajeId)? alTocarCita;
+
   static const _tiposConArchivo = ['imagen', 'video', 'documento'];
 
   @override
@@ -141,7 +145,7 @@ class Burbuja extends StatelessWidget {
               constraints: BoxConstraints(maxWidth: ancho * 0.7),
               padding: const EdgeInsets.fromLTRB(6, 5, 6, 1),
               decoration: BoxDecoration(color: m.esMio ? tgBurbujaMia : tgBurbujaOtro, borderRadius: BorderRadius.circular(12)),
-              child: _Cita(info: m.respondeInfo!, mia: m.esMio, idDeAutor: idDeAutor),
+              child: _Cita(info: m.respondeInfo!, mia: m.esMio, idDeAutor: idDeAutor, alTocar: alTocarCita),
             ),
           EmojiGrande(
             texto: m.contenido.trim(),
@@ -207,7 +211,7 @@ class Burbuja extends StatelessWidget {
                     style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500, color: m.esMio ? tgCitaMia : tgReenviado)),
               ),
             if (m.respondeInfo != null)
-              Padding(padding: EdgeInsets.all(esFoto ? 4 : 0), child: _Cita(info: m.respondeInfo!, mia: m.esMio, idDeAutor: idDeAutor)),
+              Padding(padding: EdgeInsets.all(esFoto ? 4 : 0), child: _Cita(info: m.respondeInfo!, mia: m.esMio, idDeAutor: idDeAutor, alTocar: alTocarCita)),
             contenido,
             if (conReacciones)
               Padding(
@@ -283,6 +287,7 @@ class Burbuja extends StatelessWidget {
 
     return AnimatedContainer(
       duration: const Duration(milliseconds: 300),
+      width: double.infinity,
       color: resaltada ? tgSeleccion : const Color(0x00000000),
       padding: EdgeInsets.fromLTRB(m.esMio ? 48 : (avatar ? 8 : 15), primero ? 5 : 1.5, m.esMio ? 15 : 48, ultimo ? 3 : 1.5),
       child: Column(
@@ -1086,11 +1091,12 @@ class _Ficha extends StatelessWidget {
 }
 
 class _Cita extends StatelessWidget {
-  const _Cita({required this.info, required this.mia, this.idDeAutor});
+  const _Cita({required this.info, required this.mia, this.idDeAutor, this.alTocar});
 
   final RespuestaInfo info;
   final bool mia;
   final int Function(String autor)? idDeAutor;
+  final void Function(int mensajeId)? alTocar;
 
   @override
   Widget build(BuildContext context) {
@@ -1104,7 +1110,8 @@ class _Cita extends StatelessWidget {
     };
     // Como Telegram: en lo mío, verde; en lo ajeno, del color de quien escribió lo citado.
     final color = mia ? tgCitaMia : colorDeNombre(idDeAutor?.call(info.autor) ?? 0, info.autor);
-    return Container(
+    final tocar = alTocar;
+    final cita = Container(
       margin: const EdgeInsets.only(bottom: 5),
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(color: color.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(6)),
@@ -1126,6 +1133,8 @@ class _Cita extends StatelessWidget {
         ],
       ),
     );
+    if (tocar == null || info.id <= 0) return cita;
+    return GestureDetector(behavior: HitTestBehavior.opaque, onTap: () => tocar(info.id), child: cita);
   }
 }
 

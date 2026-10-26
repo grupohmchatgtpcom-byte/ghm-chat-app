@@ -34,7 +34,8 @@ abstract class MotorDeRostros extends ChangeNotifier {
   /// Lo que se le dice a la persona («Acércate un poco a la cámara»…). Mientras se prepara, en qué paso va.
   String get aviso;
 
-  /// Con qué calcula: `webgl` (la tarjeta gráfica) o `cpu` (el procesador). Vacío hasta que arranca.
+  /// Con qué calcula: `wasm` (WebAssembly, lo normal desde la 0.8.2), `webgl` (la tarjeta gráfica) o `cpu` (el
+  /// procesador, el más lento). Vacío hasta que arranca.
   String get calculo;
 
   /// Cuánto lleva la preparación (0 a 1), para la barra; null cuando ya está lista.
@@ -263,12 +264,25 @@ class MotorFaceApi extends MotorDeRostros {
     final w = _web;
     if (w == null) return;
     final nombre = url.split('?').first.split('/').last;
-    final f = File('${_dir?.path}/$nombre');
-    if (!await f.exists()) {
-      await w.runJavaScript("__falla($id,'no está $nombre')");
-      return;
+    final Uint8List datos;
+    if (nombre.endsWith('.wasm')) {
+      // El motor WebAssembly va dentro de la app (`assets/wasm`): no hace falta bajarlo.
+      try {
+        final b = await rootBundle.load('assets/wasm/$nombre');
+        datos = b.buffer.asUint8List(b.offsetInBytes, b.lengthInBytes);
+      } catch (_) {
+        await w.runJavaScript("__falla($id,'no está $nombre')");
+        return;
+      }
+    } else {
+      final f = File('${_dir?.path}/$nombre');
+      if (!await f.exists()) {
+        await w.runJavaScript("__falla($id,'no está $nombre')");
+        return;
+      }
+      datos = await f.readAsBytes();
     }
-    final b64 = base64Encode(await f.readAsBytes());
+    final b64 = base64Encode(datos);
     const trozo = 512 * 1024;
     for (var i = 0; i < b64.length; i += trozo) {
       await w.runJavaScript("__parte($id,'${b64.substring(i, i + trozo > b64.length ? b64.length : i + trozo)}')");
@@ -371,8 +385,9 @@ class MotorFaceApi extends MotorDeRostros {
     var url = entrada && typeof entrada === 'object' && 'url' in entrada ? String(entrada.url) : String(entrada);
     if (!delMotor(url) && fetchVentana) return fetchVentana(entrada, opciones);
     var u = bytes(await pedir(url));
-    var json = url.split('?')[0].endsWith('.json');
-    return new Response(u, { status: 200, headers: { 'Content-Type': json ? 'application/json' : 'application/octet-stream' } });
+    var limpia = url.split('?')[0];
+    var tipo = limpia.endsWith('.json') ? 'application/json' : (limpia.endsWith('.wasm') ? 'application/wasm' : 'application/octet-stream');
+    return new Response(u, { status: 200, headers: { 'Content-Type': tipo } });
   }
   window.fetch = fetchPuente;
 
@@ -409,8 +424,23 @@ class MotorFaceApi extends MotorDeRostros {
     tf.dispose([x, k, y]);
     return performance.now() - t0 < 2500;
   }
-  // NUNCA WebAssembly: el bundle lo trae, pero sus archivos no están en el teléfono y su arranque se quedaba esperando.
+  // WebAssembly primero (26 oct 2026): con el procesador, un análisis pasaba de 45 s en un teléfono normal. Sus dos
+  // archivos van dentro de la app y llegan por el puente (`_servir`); sin hilos, que el WebView no los permite.
+  async function probarWasm() {
+    var tf = faceapi.tf;
+    if (typeof tf.setWasmPaths !== 'function') return false;
+    try { tf.env().set('WASM_HAS_MULTITHREAD_SUPPORT', false); } catch (e) {}
+    tf.setWasmPaths('https://terminal.ghm.local/wasm/');
+    if (!(await tf.setBackend('wasm'))) return false;
+    await tf.ready();
+    var x = tf.randomNormal([1, 64, 64, 3]), k = tf.randomNormal([3, 3, 3, 8]);
+    var y = tf.conv2d(x, k, 1, 'same');
+    await y.data();
+    tf.dispose([x, k, y]);
+    return true;
+  }
   async function elegirMotor() {
+    try { if (await conTiempo(probarWasm(), 25, 'preparar WebAssembly')) return 'wasm'; } catch (e) {}
     try { if (await conTiempo(webglRapida(), 8, 'probar la tarjeta gráfica')) return 'webgl'; } catch (e) {}
     await faceapi.tf.setBackend('cpu');
     await faceapi.tf.ready();
@@ -537,11 +567,15 @@ class MotorFaceApi extends MotorDeRostros {
     var tomar = false;
     try {
       var det = await conTiempo(
-        faceapi.detectSingleFace(video, new faceapi.TinyFaceDetectorOptions({ inputSize: calculo === 'webgl' ? 224 : 160, scoreThreshold: 0.5 })),
+        faceapi.detectSingleFace(video, new faceapi.TinyFaceDetectorOptions({ inputSize: calculo === 'cpu' ? 160 : 224, scoreThreshold: 0.5 })),
         calculo === 'webgl' ? 6 : 12, 'buscar el rostro');
       if (pausado || capturando) { dibujar(null); }
       else if (!det) { estable = 0; dibujar(null); estado('buscando', 'Mira a la cámara', 0); }
       else if (det.box.width < video.videoWidth * 0.2) { estable = 0; dibujar(det, '#fbbf24'); estado('lejos', 'Acércate un poco', 0); }
+      // Demasiado cerca: la cara cortada da otro descriptor y no se reconoce (26 oct 2026, la foto del usuario).
+      else if (det.box.width > video.videoWidth * 0.62 || det.box.y < video.videoHeight * 0.02 || det.box.y + det.box.height > video.videoHeight * 0.98) {
+        estable = 0; dibujar(det, '#fbbf24'); estado('lejos', 'Aléjate un poco: que se vea toda la cara', 0);
+      }
       else {
         estable++;
         dibujar(det, '#4ade80');
@@ -553,13 +587,12 @@ class MotorFaceApi extends MotorDeRostros {
     }
     detectando = false;
     if (tomar && !capturando) await capturar();
-    setTimeout(ciclo, calculo === 'webgl' ? 120 : 350);
+    setTimeout(ciclo, calculo === 'cpu' ? 350 : 150);
   }
 
   async function uno(fuente) {
-    var tam = calculo === 'webgl' ? 416 : 320;
-    var det = await faceapi.detectSingleFace(fuente, new faceapi.TinyFaceDetectorOptions({ inputSize: tam, scoreThreshold: 0.4 })).withFaceLandmarks().withFaceDescriptor();
-    if (!det) det = await faceapi.detectSingleFace(fuente, new faceapi.TinyFaceDetectorOptions({ inputSize: 224, scoreThreshold: 0.35 })).withFaceLandmarks().withFaceDescriptor();
+    var det = await faceapi.detectSingleFace(fuente, new faceapi.TinyFaceDetectorOptions({ inputSize: 512, scoreThreshold: 0.4 })).withFaceLandmarks().withFaceDescriptor();
+    if (!det) det = await faceapi.detectSingleFace(fuente, new faceapi.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: 0.35 })).withFaceLandmarks().withFaceDescriptor();
     return det ? Array.from(det.descriptor) : null;
   }
 
@@ -578,14 +611,15 @@ class MotorFaceApi extends MotorDeRostros {
       var principal = frontal ? espejo : tal, otra = frontal ? tal : espejo;
       var a;
       try {
-        a = await conTiempo(uno(principal), calculo === 'webgl' ? 20 : 45, 'analizar');
+        a = await conTiempo(uno(principal), calculo === 'webgl' ? 20 : (calculo === 'wasm' ? 40 : 90), 'analizar');
       } catch (err) {
         if (calculo !== 'webgl') throw err;
         estado('analizando', 'La tarjeta gráfica no responde: sigo con el procesador…', 0);
         await alProcesador();
-        a = await conTiempo(uno(principal), 45, 'analizar');
+        a = await conTiempo(uno(principal), 90, 'analizar');
       }
-      var b = a && calculo === 'webgl' ? await conTiempo(uno(otra), 15, 'analizar').catch(function () { return null; }) : null;
+      // La otra orientación solo si el motor es rápido: es una ayuda, no hace falta (el terminal web no la usa).
+      var b = a && calculo !== 'cpu' ? await conTiempo(uno(otra), 12, 'analizar').catch(function () { return null; }) : null;
       if (!a) {
         capturando = false; pausado = false; estable = 0;
         estado('buscando', 'No se leyó bien el rostro: mira de frente a la cámara', 0);
@@ -612,8 +646,8 @@ class MotorFaceApi extends MotorDeRostros {
       tal.getContext('2d').drawImage(img, 0, 0);
       var espejo = document.createElement('canvas'); espejo.width = w; espejo.height = h;
       var e = espejo.getContext('2d'); e.translate(w, 0); e.scale(-1, 1); e.drawImage(img, 0, 0);
-      var a = await conTiempo(uno(tal), calculo === 'webgl' ? 20 : 45, 'analizar');
-      var b = a && calculo === 'webgl' ? await uno(espejo) : null;
+      var a = await conTiempo(uno(tal), calculo === 'webgl' ? 20 : (calculo === 'wasm' ? 40 : 90), 'analizar');
+      var b = a && calculo !== 'cpu' ? await conTiempo(uno(espejo), 12, 'analizar').catch(function () { return null; }) : null;
       avisar({ tipo: 'rostro', id: id, descriptores: [a, b].filter(Boolean) });
     } catch (err) {
       avisar({ tipo: 'rostro', id: id, error: String((err && err.message) || err) });

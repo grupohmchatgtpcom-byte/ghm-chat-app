@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
@@ -129,6 +130,27 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
   /// Qué mensaje fijado enseña la barra (0 = el más reciente); tocarla va a él y pasa al anterior, como Telegram.
   int _fijadoVisto = 0;
 
+  /// La banda «N mensajes no leídos» se va como en la web: al escribir, al enviar, al bajar uno mismo hasta el final
+  /// y, si lo nuevo ya se ve abajo, a los pocos segundos (26 oct 2026: se quedaba para siempre).
+  bool _bandaFuera = false;
+  Timer? _quitarBanda;
+
+  /// La fecha de lo que se ve, flotando arriba mientras se desliza («Hoy», «Ayer», «2 de octubre»), como la web.
+  String _fechaFlotante = '';
+  bool _verFecha = false;
+  Timer? _ocultarFecha;
+
+  void _sacarBandaEn(Duration espera) {
+    _quitarBanda?.cancel();
+    _quitarBanda = Timer(espera, _sacarBanda);
+  }
+
+  void _sacarBanda() {
+    _quitarBanda?.cancel();
+    if (_bandaFuera || !mounted) return;
+    setState(() => _bandaFuera = true);
+  }
+
   /// Lo que ocupa de verdad lo que flota arriba (la cabecera crece si el nombre va en dos líneas): la lista empieza
   /// debajo.
   final _llaveArriba = GlobalKey();
@@ -188,8 +210,11 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
     _posiciones.itemPositions.addListener(_alMoverLista);
     _efectos = _estado.efectos.listen((e) => EmojiGrande.repetir(e.mensajeId, e.toques));
     _texto.addListener(() {
-      // El otro ve «escribiendo…» (el timbre de Ably), como en la web.
-      if (_texto.text.trim().isNotEmpty) _estado.avisarEscribiendo();
+      // El otro ve «escribiendo…» (el timbre de Ably), como en la web; y la banda de no leídos ya sobra.
+      if (_texto.text.trim().isNotEmpty) {
+        _estado.avisarEscribiendo();
+        _sacarBanda();
+      }
     });
   }
 
@@ -203,6 +228,8 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
     }
     _apagarResaltado?.cancel();
     _esperaMencionesVistas?.cancel();
+    _quitarBanda?.cancel();
+    _ocultarFecha?.cancel();
     widget.chats.cerrar(_estado);
     _reproductor.dispose();
     _grabadora?.dispose();
@@ -257,9 +284,32 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
     if (maximo >= _filas.length - 4) _estado.cargarAnteriores();
     final lejos = minimo > 2;
     if (lejos != _lejosDelFinal) {
+      // Bajó él mismo hasta el final: lo nuevo ya se vio.
+      if (!lejos && _lejosDelFinal) _sacarBandaEn(const Duration(milliseconds: 800));
       setState(() => _lejosDelFinal = lejos);
     }
-    if (!lejos) _vistoHasta = _estado.ultimoIdServidor;
+    if (!lejos) {
+      _vistoHasta = _estado.ultimoIdServidor;
+      if (!_bandaFuera && !(_quitarBanda?.isActive ?? false)) _sacarBandaEn(const Duration(seconds: 4));
+    } else {
+      _quitarBanda?.cancel();
+    }
+    // La fecha de lo más viejo que se ve, para la pastilla que flota arriba al deslizar.
+    if (maximo < _filas.length) {
+      DateTime? f;
+      for (var i = maximo; i >= 0 && f == null; i--) {
+        final x = _filas[i];
+        if (x is Mensaje) {
+          f = x.fecha;
+        } else if (x is DateTime) {
+          f = x;
+        }
+      }
+      if (f != null) {
+        final t = separadorDeDia(f);
+        if (t != _fechaFlotante) setState(() => _fechaFlotante = t);
+      }
+    }
     // Las menciones que ya están en pantalla quedan vistas.
     final pendientes = _estado.mencionesPendientes;
     if (pendientes.isNotEmpty) {
@@ -293,6 +343,7 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
     if (t.trim().isEmpty) return;
     _texto.clear();
     _estado.enviar(t);
+    _sacarBanda();
     _alFinal();
   }
 
@@ -968,6 +1019,24 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
                           ),
                       ],
                     ),
+                    // La fecha de lo que se ve, mientras se desliza.
+                    Positioned(
+                      top: altoArriba + 6,
+                      left: 0,
+                      right: 0,
+                      child: IgnorePointer(
+                        child: Center(
+                          child: AnimatedOpacity(
+                            opacity: _verFecha && _fechaFlotante.isNotEmpty ? 1 : 0,
+                            duration: const Duration(milliseconds: 180),
+                            child: _Servicio(
+                              child: Text(_fechaFlotante,
+                                  style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500, color: Colors.white, height: 1.25)),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
                     // La cabecera y el fijado flotan sobre los mensajes, que pasan por debajo.
                     Positioned(
                       top: 0,
@@ -1170,7 +1239,19 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
     }
     final filas = _filasDe(e.mensajes, miId: app.arranque?.usuarioId ?? 0, miNombre: app.arranque?.nombre ?? '');
     _filas = filas;
-    return ScrollablePositionedList.builder(
+    return NotificationListener<UserScrollNotification>(
+      onNotification: (n) {
+        _ocultarFecha?.cancel();
+        if (n.direction == ScrollDirection.idle) {
+          _ocultarFecha = Timer(const Duration(milliseconds: 1400), () {
+            if (mounted) setState(() => _verFecha = false);
+          });
+        } else if (!_verFecha) {
+          setState(() => _verFecha = true);
+        }
+        return false;
+      },
+      child: ScrollablePositionedList.builder(
       itemScrollController: _items,
       itemPositionsListener: _posiciones,
       reverse: true,
@@ -1206,6 +1287,7 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
           ultimo: t?.ultimo ?? true,
           conAvatar: c.esGrupo,
           idDeAutor: _idDeAutor,
+          alTocarCita: (id) => _irAMensaje(id),
         );
         Widget hijo = m.esProvisional || m.esSistema || m.esEliminado
             ? burbuja
@@ -1213,6 +1295,7 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
         if (_nuevos.contains(m.id)) hijo = _Entrada(id: m.id, hechos: _animados, mia: m.esMio, child: hijo);
         return KeyedSubtree(key: ValueKey(m.esProvisional ? 'p${m.id}' : 'm${m.id}'), child: hijo);
       },
+      ),
     );
   }
 
@@ -1221,7 +1304,7 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
   /// Telegram junta (nombre en el primero, cola y avatar en el último).
   List<Object> _filasDe(List<Mensaje> mensajes, {required int miId, required String miNombre}) {
     final filas = <Object>[];
-    final nuevos = _leidoAlAbrir > 0 ? mensajes.where((m) => m.id > _leidoAlAbrir && !m.esMio && !m.esProvisional).length : 0;
+    final nuevos = _leidoAlAbrir > 0 && !_bandaFuera ? mensajes.where((m) => m.id > _leidoAlAbrir && !m.esMio && !m.esProvisional).length : 0;
     bool bandaEntre(Mensaje a, Mensaje b) => nuevos > 0 && !b.esProvisional && b.id > _leidoAlAbrir && a.id <= _leidoAlAbrir;
     bool seJuntan(Mensaje a, Mensaje b) =>
         !a.esSistema &&

@@ -89,6 +89,10 @@ flutter:
     - assets/emojis_animados.json
     # Lo nuevo de cada versión (la tarjeta «Esto es lo nuevo» y, por `tools/publicar.py`, las notas del servidor).
     - assets/novedades.json
+    # El motor WebAssembly de TensorFlow 4.22.0 (el que trae el face-api del servidor): para «Tomar asistencia» en los
+    # teléfonos sin buena tarjeta gráfica (26 oct 2026). Iguales a los de npm `@tensorflow/tfjs-backend-wasm@4.22.0`.
+    - assets/wasm/tfjs-backend-wasm.wasm
+    - assets/wasm/tfjs-backend-wasm-simd.wasm
 
   # La letra de la web: Inter (licencia OFL en assets/fuentes/LICENSE-Inter.txt).
   fonts:
