@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
@@ -10,6 +11,8 @@ import '../api/fotos.dart';
 import '../api/sesion.dart';
 import '../config.dart';
 import '../modelos/arranque.dart';
+import '../modelos/cuentas.dart';
+import '../modelos/util.dart';
 
 /// En qué está la app: comprobando el token guardado, sin teléfono vinculado,
 /// sin red al arrancar, o lista para chatear.
@@ -38,7 +41,7 @@ class AppEstado extends ChangeNotifier {
       : api = api ?? Api(),
         _almacen = almacen ?? AlmacenSeguro(),
         _archivos = archivos {
-    this.api.alPerderSesion = (e) => _salir(e.mensaje);
+    this.api.alPerderSesion = _alPerderSesion;
     // Las fotos de perfil y de grupo se bajan con la misma sesión.
     CacheFotos.api = this.api;
   }
@@ -59,6 +62,155 @@ class AppEstado extends ChangeNotifier {
   /// Por qué se volvió a la pantalla de vincular (desvinculado, caducado…).
   String? avisoSalida;
 
+  // ── Cambiar de cuenta (26 oct 2026): el Admin entra en la de otro del negocio y la app es esa persona ──────────
+
+  /// La cuenta en la que está el Admin ahora; null = en la suya (la «Principal»).
+  CuentaSuplantada? suplantada;
+
+  /// El token del teléfono (el de la cuenta del Admin) mientras está en otra.
+  String? _tokenPrincipal;
+
+  /// Sube con cada cambio de cuenta: la raíz rehace los chats con ella y cierra lo que hubiera abierto.
+  int generacion = 0;
+
+  /// Lo que hay que decir al volver SOLO a la cuenta propia (la otra se cerró, caducó o dejó de poder entrarse).
+  String? avisoCuenta;
+
+  /// Las últimas cuentas en que entró (sin token: solo para tenerlas a un toque en «Cuentas»).
+  List<UsuarioDeCuenta> recientes = [];
+
+  bool _volviendo = false;
+
+  bool get enOtraCuenta => suplantada != null;
+
+  /// Dentro de otra cuenta, un 401 es de ESA cuenta: se vuelve a la propia. Si la propia tampoco vale, el siguiente
+  /// 401 ya llega con su token y saca del todo, como siempre.
+  void _alPerderSesion(ApiError e) {
+    if (suplantada != null) {
+      unawaited(_volver(avisarServidor: false, aviso: e.mensaje));
+      return;
+    }
+    unawaited(_salir(e.mensaje));
+  }
+
+  void _ponerCuenta(CuentaSuplantada? c) {
+    suplantada = c;
+    AvisosPush.instancia.enOtraCuenta = c != null;
+  }
+
+  /// La lista de personas en cuya cuenta puede entrar, con el token del teléfono del Admin.
+  Future<ListaDeCuentas> buscarCuentas(String texto) async {
+    final principal = _tokenPrincipal ?? api.token ?? '';
+    final r = await api.getCon(principal, '/cuentas/usuarios', query: {if (texto.trim().isNotEmpty) 'q': texto.trim()});
+    return ListaDeCuentas.fromJson(r);
+  }
+
+  /// Entra en la cuenta de [u]: desde ahí la app es esa persona (lee, escribe y marca como leído por ella; el
+  /// servidor lo anota a nombre del Admin). Devuelve el error, o null.
+  Future<String?> entrarEnCuenta(UsuarioDeCuenta u) async {
+    if (suplantada?.usuario.id == u.id) return null;
+    // Desde otra cuenta no se encadena: primero se vuelve a la propia.
+    if (suplantada != null) await _volver(avisarServidor: true, recargar: false);
+    final principal = api.token;
+    if (principal == null) return 'No hay sesión en este teléfono.';
+    final Map<String, dynamic> r;
+    try {
+      r = await api.post('/cuentas/entrar', {'usuario_id': '${u.id}'});
+    } on ApiError catch (e) {
+      return e.mensaje;
+    }
+    final token = aTexto(r['token']);
+    if (token.isEmpty) return 'El servidor no devolvió la sesión de esa cuenta.';
+    final quien = UsuarioDeCuenta.fromJson(aMapa(r['usuario']));
+    final cuenta = CuentaSuplantada(
+      token: token,
+      usuario: quien.id > 0 ? quien : u,
+      dispositivoId: aInt(r['dispositivo_id']),
+      desde: DateTime.now(),
+    );
+    // Primero su arranque: hasta tenerlo, la app sigue entera en la cuenta del Admin.
+    final Map<String, dynamic> j;
+    try {
+      j = await api.getCon(token, '/arranque');
+    } on ApiError catch (e) {
+      try {
+        await api.post('/cuentas/salir', {'dispositivo_id': '${cuenta.dispositivoId}'});
+      } catch (_) {}
+      return e.mensaje;
+    }
+    _tokenPrincipal = principal;
+    await _almacen.guardarCuenta(jsonEncode(cuenta.toJson()));
+    _ponerCuenta(cuenta);
+    api.token = token;
+    arranque = Arranque.fromJson(j);
+    await local?.guardar(_claveArranque, jsonEncode(j));
+    await _recordar(cuenta.usuario);
+    avisoCuenta = null;
+    generacion++;
+    notifyListeners();
+    return null;
+  }
+
+  /// «Volver a mi cuenta»: cierra la sesión dentro de la otra (en el servidor también) y la app vuelve a ser el Admin.
+  Future<void> volverAMiCuenta() => _volver(avisarServidor: true);
+
+  Future<void> _volver({required bool avisarServidor, String? aviso, bool recargar = true}) async {
+    if (suplantada == null || _volviendo) return;
+    _volviendo = true;
+    try {
+      if (avisarServidor) {
+        try {
+          await api.post('/cuentas/salir');
+        } catch (_) {
+          // Sin red: la sesión de allá caduca sola, y el teléfono deja de usarla ya.
+        }
+      }
+      await _almacen.guardarCuenta(null);
+      _ponerCuenta(null);
+      api.token = _tokenPrincipal ?? await _almacen.leer();
+      _tokenPrincipal = null;
+      avisoCuenta = aviso;
+      arranque = await _arranqueGuardado() ?? arranque;
+      generacion++;
+      notifyListeners();
+      if (recargar) await _cargarArranque(enSegundoPlano: true);
+    } finally {
+      _volviendo = false;
+    }
+  }
+
+  /// Ya se dijo el aviso de la cuenta.
+  void avisoCuentaVisto() => avisoCuenta = null;
+
+  /// El arranque de cada cuenta se guarda aparte: el del Admin no se pisa con el de la cuenta en la que entró.
+  String get _claveArranque => suplantada == null ? 'arranque' : 'arranque_cuenta';
+
+  Future<void> _recordar(UsuarioDeCuenta u) async {
+    recientes = [u, ...recientes.where((x) => x.id != u.id)].take(5).toList();
+    await local?.guardar('cuentas_recientes', jsonEncode([for (final x in recientes) x.toJson()]));
+  }
+
+  Future<void> _leerRecientes() async {
+    try {
+      final d = jsonDecode(await local?.leer('cuentas_recientes') ?? '[]');
+      if (d is List) recientes = [for (final x in d) if (x is Map<String, dynamic>) UsuarioDeCuenta.fromJson(x)];
+    } catch (_) {
+      recientes = [];
+    }
+  }
+
+  Future<CuentaSuplantada?> _cuentaGuardada() async {
+    try {
+      final crudo = await _almacen.leerCuenta();
+      if (crudo == null || crudo.isEmpty) return null;
+      final d = jsonDecode(crudo);
+      final c = d is Map<String, dynamic> ? CuentaSuplantada.fromJson(d) : null;
+      return c != null && c.valida ? c : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// Al abrir: con token guardado, pide el arranque; sin él, a vincular.
   Future<void> iniciar() async {
     final token = await _almacen.leer();
@@ -68,6 +220,14 @@ class AppEstado extends ChangeNotifier {
       return;
     }
     api.token = token;
+    await _leerRecientes();
+    // Si se cerró la app dentro de otra cuenta, se vuelve a ella.
+    final cuenta = await _cuentaGuardada();
+    if (cuenta != null) {
+      _tokenPrincipal = token;
+      _ponerCuenta(cuenta);
+      api.token = cuenta.token;
+    }
     // Con el último arranque guardado se entra YA (también sin red) y se pone
     // al día por detrás; si el token ya no vale, `alPerderSesion` saca.
     final guardado = await _arranqueGuardado();
@@ -83,7 +243,7 @@ class AppEstado extends ChangeNotifier {
   }
 
   Future<Arranque?> _arranqueGuardado() async {
-    final crudo = await local?.leer('arranque');
+    final crudo = await local?.leer(_claveArranque);
     if (crudo == null) return null;
     try {
       final d = jsonDecode(crudo);
@@ -105,7 +265,7 @@ class AppEstado extends ChangeNotifier {
       arranque = Arranque.fromJson(j);
       if (fase != Fase.lista) AvisosPush.instancia.iniciar(api);
       fase = Fase.lista;
-      await local?.guardar('arranque', jsonEncode(j));
+      await local?.guardar(_claveArranque, jsonEncode(j));
     } on ApiError catch (e) {
       if (e.sesionPerdida) {
         return; // Ya lo atendió `alPerderSesion`.
@@ -144,8 +304,9 @@ class AppEstado extends ChangeNotifier {
     }
   }
 
-  /// Cerrar sesión en este teléfono: el servidor revoca el token.
+  /// Cerrar sesión en este teléfono: el servidor revoca el token (y, con él, las cuentas en que entró el Admin).
   Future<void> cerrarSesion() async {
+    if (suplantada != null) await _volver(avisarServidor: true, recargar: false);
     try {
       await api.post('/desvincular');
     } catch (_) {
@@ -157,6 +318,10 @@ class AppEstado extends ChangeNotifier {
   Future<void> _salir(String? aviso) async {
     await AvisosPush.instancia.salir();
     await _almacen.borrar();
+    await _almacen.guardarCuenta(null);
+    _ponerCuenta(null);
+    _tokenPrincipal = null;
+    recientes = [];
     // Un teléfono que cambia de manos no enseña los chats del anterior.
     await local?.borrarTodo();
     await archivos.borrarTodo();

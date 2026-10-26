@@ -21,8 +21,9 @@ class ApiError implements Exception {
   /// La respuesta entera, cuando la hubo: Asistencias manda ahí su `codigo`, la `sugerencia` y la `persona` al día.
   final Map<String, dynamic>? cuerpo;
 
-  /// El token ya no vale: hay que volver a vincular el teléfono.
-  bool get sesionPerdida => status == 401 && (motivo == 'token' || motivo == 'ranura');
+  /// El token ya no vale: hay que volver a vincular el teléfono (o, dentro de la cuenta de otro, volver a la propia:
+  /// `suplantacion`, 26 oct 2026).
+  bool get sesionPerdida => status == 401 && (motivo == 'token' || motivo == 'ranura' || motivo == 'suplantacion');
 
   /// Sin red, o el anti-bots del hosting con su página de «verificando tu navegador» en vez de datos: para la app
   /// es lo mismo. Se conserva todo (la cola, el token, lo guardado) y se reintenta.
@@ -66,11 +67,13 @@ class Api {
   /// `X-Requested-With`, como el `fetch` de la web: los pasos del pedido (`SalesOrderController`) no entran sin ella, y
   /// ningún otro endpoint del chat la mira. `X-App-Version` (desde la 0.8.2): el servidor solo le da a la app lo que
   /// esta versión sabe atender, como los botones de deshacer un pedido (`TokenChatApp::versionAlMenos`).
-  Map<String, String> get cabeceras => {
+  Map<String, String> get cabeceras => _cabecerasCon(token);
+
+  Map<String, String> _cabecerasCon(String? t) => {
         'Accept': 'application/json',
         'X-Requested-With': 'XMLHttpRequest',
         'X-App-Version': versionApp,
-        if (token != null) 'Authorization': 'Bearer $token',
+        if (t != null) 'Authorization': 'Bearer $t',
       };
 
   /// La dirección de un adjunto. Se pide con [cabeceras]: sin el token, 401.
@@ -78,6 +81,12 @@ class Api {
 
   Future<Map<String, dynamic>> get(String ruta, {Map<String, String>? query}) {
     return _pedir(() => _cliente.get(_uri(ruta, query), headers: cabeceras));
+  }
+
+  /// Un GET con OTRO token que el de ahora: la lista de cuentas se pide con el del teléfono del Admin aunque esté
+  /// dentro de otra (26 oct 2026). Su 401 no saca de nada: es de un token que no es el de la sesión.
+  Future<Map<String, dynamic>> getCon(String otroToken, String ruta, {Map<String, String>? query}) {
+    return _pedir(() => _cliente.get(_uri(ruta, query), headers: _cabecerasCon(otroToken)), usado: otroToken);
   }
 
   /// POST de formulario (`application/x-www-form-urlencoded`), como la web.
@@ -264,7 +273,13 @@ class Api {
     return (query == null || query.isEmpty) ? uri : uri.replace(queryParameters: query);
   }
 
-  Future<Map<String, dynamic>> _pedir(Future<http.Response> Function() pedir, {Duration espera = const Duration(seconds: 30)}) async {
+  Future<Map<String, dynamic>> _pedir(
+    Future<http.Response> Function() pedir, {
+    Duration espera = const Duration(seconds: 30),
+    String? usado,
+  }) async {
+    // El token con que sale: si al volver ya es otro (se cambió de cuenta mientras iba), su 401 no es de esta sesión.
+    final conToken = usado ?? token;
     final http.Response r;
     try {
       r = await pedir().timeout(espera);
@@ -275,10 +290,10 @@ class Api {
     } on http.ClientException {
       throw ApiError(0, 'Sin conexión. Revisa tu internet.', 'red');
     }
-    return _leer(r);
+    return _leer(r, conToken);
   }
 
-  Map<String, dynamic> _leer(http.Response r) {
+  Map<String, dynamic> _leer(http.Response r, [String? conToken]) {
     // El anti-bots del hosting (Imunify360 WebShield) cambia CUALQUIER respuesta de un teléfono del que desconfía
     // (sobre todo con datos móviles) por su página «verificando tu navegador»: un 200 con HTML. Se reconoce por el
     // contenido, nunca por el content-type (`ajax/poll` sale como text/html y es JSON). La app no puede pasar ese
@@ -318,7 +333,7 @@ class Api {
       cuerpo?['motivo'] is String ? cuerpo!['motivo'] as String : null,
       cuerpo,
     );
-    if (error.sesionPerdida) {
+    if (error.sesionPerdida && (conToken == null || conToken == token)) {
       alPerderSesion?.call(error);
     }
     throw error;

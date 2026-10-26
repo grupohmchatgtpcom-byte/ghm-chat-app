@@ -11,18 +11,20 @@ import '../ui/apariencia.dart';
 import '../ui/tarjeta_version.dart';
 import 'ajustes_chats.dart';
 import 'almacenamiento_pantalla.dart';
+import 'cuentas.dart';
 
 /// «Ajustes» (26 oct 2026, como Telegram): se abre desde el botón del Perfil. Arriba la cuenta, luego los ajustes de
 /// chats, datos y almacenamiento, y la versión de la app y cerrar sesión. Sale con el modo (diurno o nocturno).
 class AjustesPantalla extends StatelessWidget {
   const AjustesPantalla({super.key, this.cuentas});
 
-  /// El bloque «Cuentas» (cambiar de cuenta, para los Admin): lo pone quien sabe de cuentas.
+  /// El bloque «Cuentas» (cambiar de cuenta, para los Admin); sin él, [BloqueCuentas].
   final Widget? cuentas;
 
   @override
   Widget build(BuildContext context) {
-    final bloqueCuentas = cuentas;
+    final bloqueCuentas = cuentas ?? const BloqueCuentas();
+    final otra = context.watch<AppEstado>().suplantada;
     return TemaDelChat(
       child: Scaffold(
         backgroundColor: pal.fondoAgrupado,
@@ -30,7 +32,7 @@ class AjustesPantalla extends StatelessWidget {
         body: ListView(
           padding: const EdgeInsets.fromLTRB(14, 8, 14, 28),
           children: [
-            if (bloqueCuentas != null) bloqueCuentas,
+            bloqueCuentas,
             GrupoAjustes(
               hijos: [
                 FilaAjuste(
@@ -77,10 +79,10 @@ class AjustesPantalla extends StatelessWidget {
             GrupoAjustes(
               hijos: [
                 FilaAjuste(
-                  icono: Icons.logout_rounded,
+                  icono: otra == null ? Icons.logout_rounded : Icons.keyboard_return_rounded,
                   color: const Color(0xFFE5534B),
-                  titulo: 'Cerrar sesión',
-                  subtitulo: 'Desvincula este teléfono de tu cuenta',
+                  titulo: otra == null ? 'Cerrar sesión' : 'Volver a mi cuenta',
+                  subtitulo: otra == null ? 'Desvincula este teléfono de tu cuenta' : 'Sales de la cuenta de ${otra.usuario.nombre}',
                   peligro: true,
                   alTocar: () => cerrarSesion(context),
                 ),
@@ -140,7 +142,7 @@ class CuentaPantalla extends StatelessWidget {
                 FilaAjuste(
                   icono: Icons.logout_rounded,
                   color: const Color(0xFFE5534B),
-                  titulo: 'Cerrar sesión',
+                  titulo: context.watch<AppEstado>().enOtraCuenta ? 'Volver a mi cuenta' : 'Cerrar sesión',
                   peligro: true,
                   alTocar: () => cerrarSesion(context),
                 ),
@@ -290,8 +292,15 @@ Future<void> verNovedades(BuildContext context) async {
   await mostrarNovedades(context, [e]);
 }
 
-/// Cerrar la sesión de este teléfono (avisa si quedan marcas de asistencia sin subir).
+/// Cerrar la sesión de este teléfono (avisa si quedan marcas de asistencia sin subir). Dentro de la cuenta de otro,
+/// en cambio, se vuelve a la propia: el teléfono sigue con la sesión del Admin.
 Future<void> cerrarSesion(BuildContext context) async {
+  final app = context.read<AppEstado>();
+  if (app.enOtraCuenta) {
+    Navigator.of(context).popUntil((r) => r.isFirst);
+    await app.volverAMiCuenta();
+    return;
+  }
   var sinSubir = 0;
   try {
     sinSubir = (await ColaAsistencia().pendientes(operador: context.read<AppEstado>().arranque?.usuarioId ?? 0)).length;

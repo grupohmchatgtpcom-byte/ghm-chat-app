@@ -12,6 +12,7 @@ import 'estado/chats_estado.dart';
 import 'pantallas/inicio.dart';
 import 'pantallas/vincular.dart';
 import 'ui/apariencia.dart';
+import 'ui/banda_de_cuenta.dart';
 import 'ui/cambio_de_tema.dart';
 import 'ui/tema.dart';
 
@@ -39,6 +40,7 @@ class ChatGhmApp extends StatefulWidget {
 class _ChatGhmAppState extends State<ChatGhmApp> {
   final _navegador = GlobalKey<NavigatorState>();
   Fase? _faseAnterior;
+  int _generacion = 0;
 
   @override
   void initState() {
@@ -54,12 +56,16 @@ class _ChatGhmAppState extends State<ChatGhmApp> {
 
   /// Si se pierde la sesión con un chat abierto, se cierra todo lo que haya
   /// encima: si no, el chat se quedaría tapando la pantalla de vincular.
+  ///
+  /// Igual al cambiar de cuenta: lo abierto era de la otra persona.
   void _alCambiarFase() {
     final fase = widget.estado.fase;
-    if (fase != _faseAnterior && fase != Fase.lista) {
+    final otraCuenta = widget.estado.generacion != _generacion;
+    if ((fase != _faseAnterior && fase != Fase.lista) || otraCuenta) {
       _navegador.currentState?.popUntil((r) => r.isFirst);
     }
     _faseAnterior = fase;
+    _generacion = widget.estado.generacion;
   }
 
   @override
@@ -79,7 +85,8 @@ class _ChatGhmAppState extends State<ChatGhmApp> {
           GlobalCupertinoLocalizations.delegate,
         ],
         // El cambio de modo con el círculo que crece (ui/cambio_de_tema.dart): por encima de todo lo navegable.
-        builder: (context, hijo) => CapaCambioDeTema(child: hijo ?? const SizedBox.shrink()),
+        // Y, dentro de la cuenta de otro, la banda ámbar «Estás en la cuenta de…» por encima de todas las pantallas.
+        builder: (context, hijo) => CapaCambioDeTema(child: BandaDeCuenta(child: hijo ?? const SizedBox.shrink())),
         home: const Raiz(),
       ),
     );
@@ -101,7 +108,9 @@ class Raiz extends StatelessWidget {
       case Fase.sinRed:
         return _SinRed(alReintentar: estado.reintentar);
       case Fase.lista:
+        // Una cuenta nueva (cambiar de cuenta) es otra lista de chats entera: la clave la rehace.
         return ChangeNotifierProvider(
+          key: ValueKey('chats-${estado.generacion}'),
           create: (_) => ChatsEstado(
             estado.api,
             tiempoReal: estado.arranque?.tiempoReal,

@@ -24,6 +24,14 @@ class AlmacenFalso implements AlmacenToken {
 
   @override
   Future<void> borrar() async => token = null;
+
+  String? cuenta;
+
+  @override
+  Future<String?> leerCuenta() async => cuenta;
+
+  @override
+  Future<void> guardarCuenta(String? datos) async => cuenta = datos;
 }
 
 /// Un mensaje con la forma de `ajax/mensajes` (`docs/API.md`).

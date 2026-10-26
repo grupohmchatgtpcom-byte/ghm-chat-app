@@ -49,6 +49,10 @@ class AvisosPush {
   /// El chat que se está mirando (lo pone `ChatsEstado`): con la app abierta, de ese no se avisa.
   int convAbierta = 0;
 
+  /// El Admin está dentro de otra cuenta (lo pone `AppEstado`): el token de Firebase no se manda con ese token, o
+  /// se le quitaría a la fila del teléfono del Admin, que es la que sigue recibiendo sus avisos.
+  bool enOtraCuenta = false;
+
   bool _iniciado = false;
   Api? _api;
   StreamSubscription<String>? _refresco;
@@ -88,7 +92,7 @@ class AvisosPush {
 
   Future<void> _registrar(String token) async {
     final api = _api;
-    if (api == null) return;
+    if (api == null || enOtraCuenta) return;
     try {
       await api.post('/avisos/registrar', {'fcm_token': token, 'version_app': versionApp});
     } on ApiError catch (e) {

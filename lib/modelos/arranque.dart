@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'cuentas.dart';
 import 'util.dart';
 
 /// Lo que devuelve `GET arranque`: quién es, qué le deja hacer su rol y cómo
@@ -21,6 +22,8 @@ class Arranque {
     required this.tiempoReal,
     required this.horaServidor,
     required this.zona,
+    this.puedeCambiarCuenta = false,
+    this.suplantadaPor,
   });
 
   factory Arranque.fromJson(Map<String, dynamic> j) {
@@ -28,6 +31,8 @@ class Arranque {
     final permisos = aMapa(j['permisos']);
     final servidor = aMapa(j['servidor']);
     final tr = j['tiempo_real'];
+    final cuenta = aMapa(j['cuenta']);
+    final por = aMapa(cuenta['suplantada_por']);
     return Arranque(
       usuarioId: aInt(usuario['id']),
       username: aTexto(usuario['username']),
@@ -47,6 +52,8 @@ class Arranque {
       tiempoReal: tr is Map<String, dynamic> ? tr : null,
       horaServidor: DateTime.tryParse(aTexto(servidor['ahora'])),
       zona: aTexto(servidor['zona']),
+      puedeCambiarCuenta: aBool(cuenta['puede_cambiar']),
+      suplantadaPor: aInt(por['id']) > 0 ? UsuarioDeCuenta.fromJson(por) : null,
     );
   }
 
@@ -78,6 +85,12 @@ class Arranque {
   final Map<String, dynamic>? tiempoReal;
   final DateTime? horaServidor;
   final String zona;
+
+  /// Entrar en la cuenta de otro (26 oct 2026): solo el Admin del negocio y desde SU cuenta (`cuenta.puede_cambiar`).
+  final bool puedeCambiarCuenta;
+
+  /// Con la sesión dentro de otra cuenta: el Admin que entró. Null en la cuenta propia.
+  final UsuarioDeCuenta? suplantadaPor;
 
   String get iniciales {
     final i = aTexto(perfil['iniciales']);

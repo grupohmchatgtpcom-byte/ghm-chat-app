@@ -61,6 +61,7 @@ class _InicioPantallaState extends State<InicioPantalla> with WidgetsBindingObse
     WidgetsBinding.instance.addPostFrameCallback((_) => _abrirPedida());
     // El acceso directo de un chat que abrió la app (y los que se toquen con ella abierta) piden ese chat igual.
     AccesosDirectos.escuchar();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _avisoDeCuenta());
     // Al rato de abrir, como Xuper: lo nuevo si se acaba de actualizar y luego, ¿hay versión nueva? (fase 8).
     Future<void>.delayed(const Duration(seconds: 3), _alAbrir);
   }
@@ -122,10 +123,27 @@ class _InicioPantallaState extends State<InicioPantalla> with WidgetsBindingObse
     super.dispose();
   }
 
+  /// Se volvió sola a la cuenta propia (la otra se cerró o caducó): se dice por qué.
+  void _avisoDeCuenta() {
+    if (!mounted) return;
+    final app = context.read<AppEstado>();
+    final aviso = app.avisoCuenta;
+    if (aviso == null) return;
+    app.avisoCuentaVisto();
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Volviste a tu cuenta. $aviso')));
+  }
+
   /// Se tocó el aviso de un chat: se abre ese (si la lista todavía no lo tiene, se pide de nuevo).
   Future<void> _abrirPedida() async {
     final id = AvisosPush.instancia.conversacionPedida.value;
     if (id == null || !mounted) return;
+    // Los avisos (y los accesos directos) son del teléfono del Admin: dentro de otra cuenta, primero se vuelve a la
+    // suya. La pantalla de inicio se rehace con la cuenta y la nueva abre el chat, que sigue pedido.
+    final app = context.read<AppEstado>();
+    if (app.enOtraCuenta) {
+      await app.volverAMiCuenta();
+      return;
+    }
     AvisosPush.instancia.conversacionPedida.value = null;
     final chats = context.read<ChatsEstado>();
     var c = chats.conversaciones.where((x) => x.id == id).firstOrNull;
