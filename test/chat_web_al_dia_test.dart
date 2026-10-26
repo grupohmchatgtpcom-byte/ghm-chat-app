@@ -7,6 +7,9 @@ import 'package:chat_ghm/ui/texto_con_formato.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/testing.dart';
+
+import 'apoyo.dart';
 
 /// Lo que la web del chat ganó y la app trae desde la 0.8.2 (26 oct 2026).
 void main() {
@@ -101,6 +104,50 @@ void main() {
     await pintar({'nombre': 'Filtro', 'sku': 'FI-1', 'stock': 3, 'mayor': 5, 'imagen': ''});
     expect(find.textContaining('Presentación'), findsNothing);
     expect(find.text('Stock: 3'), findsOneWidget, reason: 'sin presentación, unidades, como siempre');
+  });
+
+  testWidgets('un descuento de CxC2 llega por la ficha del cobro y se ve como descuento, no como un pago', (tester) async {
+    final s = {
+      'id': 55,
+      'existe': true,
+      'clase': 'descuento',
+      'clase_label': 'Descuento',
+      'descuento_tipo': 'general',
+      'estado': 'verificado',
+      'estado_label': 'Verificado',
+      'cliente': {'id': 5, 'nombre': 'Inversiones Delta'},
+      'metodo_label': 'Pago móvil',
+      'banco': 'Banesco',
+      'monto_bs': 0,
+      'tasa': 0,
+      'total_usd': 120,
+      'ref': '',
+      'fecha_pago': '2026-10-26',
+      'facturas': [
+        {'numero': 'F-9', 'monto': 120},
+      ],
+      'reporto': {'id': 8, 'nombre': 'Luis Gómez'},
+      'registrado_en': '2026-10-26 12:00:00',
+      'verificado': {'por': 'Ana Ruiz', 'fecha': '2026-10-26 12:30:00', 'nota': ''},
+      'procesado': null,
+      'fotos': 0,
+    };
+    final api = Api(cliente: MockClient((r) async => respuestaJson({'ok': true, 'cobros': {'55': s}, 'puede_cxc2': false})));
+    final ficha = FichaAccion.fromJson({'clave': 'cobro', 'entidad_tipo': 'cobro', 'entidad_id': 55, 'snapshot': s});
+    expect(ficha.titulo, 'Descuento');
+    expect(comentariosDe(ficha)?.titulo, 'Descuento #55 · Inversiones Delta');
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(body: SingleChildScrollView(child: TarjetaFicha(ficha: ficha, contexto: ContextoFicha(api: api, mensajeId: 5, miId: 3)))),
+    ));
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump();
+    expect(find.text('Descuento #55'), findsOneWidget);
+    expect(find.text('Descuento · no es un pago'), findsOneWidget);
+    expect(find.text('− \$120,00'), findsOneWidget, reason: 'con el «−»: baja la deuda, no es dinero que entra');
+    expect(find.text('Descuento general · pedido el 26/10'), findsOneWidget);
+    expect(find.text('Baja la factura al procesarlo: no es un pago.'), findsOneWidget);
+    expect(find.textContaining('Pago móvil'), findsNothing, reason: 'un descuento no tiene método ni referencia');
+    await tester.pumpWidget(const SizedBox());
   });
 
   test('un soporte es PDF por su dirección', () {

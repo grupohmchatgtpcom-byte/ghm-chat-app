@@ -1412,6 +1412,8 @@ class _CobroState extends State<_Cobro> {
     final s = _frescos[id]?.snap ?? widget.ficha.snapshot;
     final estado = txt(s, 'estado').isEmpty ? 'registrado' : txt(s, 'estado');
     final tono = tonoDeCobro(estado);
+    final clase = claseCxc2(s);
+    final cl = _clasesCxc2[clase]!;
     const suave = Color(0xFF556274);
     const texto = Color(0xFF334155);
     const verde = Color(0xFF13753C);
@@ -1472,7 +1474,9 @@ class _CobroState extends State<_Cobro> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _CabeceraCobro(id: id, etiqueta: txt(s, 'estado_label').isEmpty ? estado : txt(s, 'estado_label'), tono: tono),
+            _CabeceraCobro(id: id, etiqueta: txt(s, 'estado_label').isEmpty ? estado : txt(s, 'estado_label'), tono: tono, clase: clase),
+            // Un descuento o una nota de CxC2 llega por aquí también (las Reglas de «Cobro»): su sello dice qué es.
+            if (clase != 'cobro') Padding(padding: const EdgeInsets.only(bottom: 6), child: Sello(cl.sello, tonoAmbar)),
             // Los comprobantes en grande (24 oct 2026, como la web); en el hilo de comentarios, solo el botón.
             if (fotos > 0 && !widget.c.enHilo)
               GaleriaComprobantesCobro(api: widget.c.api, id: id, fotos: fotos, alVerTodos: () => _verComprobante(fotos)),
@@ -1482,7 +1486,8 @@ class _CobroState extends State<_Cobro> {
               crossAxisAlignment: WrapCrossAlignment.end,
               spacing: 10,
               children: [
-                Text(usd(s['total_usd']), style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: tinta, fontFeatures: [FontFeature.tabularFigures()])),
+                Text('${clase == 'descuento' ? '− ' : ''}${usd(s['total_usd'])}',
+                    style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: tinta, fontFeatures: [FontFeature.tabularFigures()])),
                 if (aNum(s['monto_bs']) > 0)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 3),
@@ -1490,8 +1495,20 @@ class _CobroState extends State<_Cobro> {
                   ),
               ],
             ),
-            _LineaCobro('${txt(s, 'metodo_label')}${txt(s, 'banco').isEmpty ? '' : ' a ${txt(s, 'banco')}'}${tasa.isEmpty ? '' : ' · $tasa'}'),
-            _LineaCobro('${txt(s, 'ref').isEmpty ? '' : 'Ref ${txt(s, 'ref')} · '}pagó el ${diaMes(txt(s, 'fecha_pago'))}'),
+            if (clase == 'cobro') ...[
+              _LineaCobro('${txt(s, 'metodo_label')}${txt(s, 'banco').isEmpty ? '' : ' a ${txt(s, 'banco')}'}${tasa.isEmpty ? '' : ' · $tasa'}'),
+              _LineaCobro('${txt(s, 'ref').isEmpty ? '' : 'Ref ${txt(s, 'ref')} · '}pagó el ${diaMes(txt(s, 'fecha_pago'))}'),
+            ] else ...[
+              // Un descuento o una nota no tiene método ni referencia: qué es y qué hace con la factura (como la web).
+              _LineaCobro(
+                  '${clase == 'descuento' ? (txt(s, 'descuento_tipo') == 'producto' ? 'Descuento por producto' : 'Descuento general') : cl.nombre} · pedido el ${diaMes(txt(s, 'fecha_pago'))}'),
+              _LineaCobro(
+                clase == 'descuento'
+                    ? 'Baja la factura al procesarlo: no es un pago.'
+                    : (clase == 'nc' ? 'Abona a la factura al procesarla.' : 'Sube la deuda de la factura al procesarla.'),
+                color: const Color(0xFF93540A),
+              ),
+            ],
             if (lineaFacturas.isNotEmpty) _LineaCobro(lineaFacturas),
             if (aNum(s['iva_usd']) > 0) _LineaCobro('Incluye IVA ${usd(s['iva_usd'])} · no va a la factura'),
             if (aBool(s['anticipo_exceso'])) const _LineaCobro('Lo que sobra queda a favor del cliente'),
@@ -1561,15 +1578,29 @@ class _CobroState extends State<_Cobro> {
   }
 }
 
+/// Cobro, descuento o nota de CxC2 (`CobrosChat::clase`, 26 oct 2026): cómo se llama, su sello y su icono. Los cuatro
+/// llegan por las mismas Reglas de «Cobro»; sin esto, un descuento aprobado parecía un cobro (`CLASES_CXC2` de la web).
+const _clasesCxc2 = <String, ({String nombre, String sello, IconData icono})>{
+  'cobro': (nombre: 'Cobro', sello: '', icono: Icons.receipt_long_rounded),
+  'descuento': (nombre: 'Descuento', sello: 'Descuento · no es un pago', icono: Icons.sell_rounded),
+  'nc': (nombre: 'Nota de crédito', sello: 'Nota de crédito', icono: Icons.description_rounded),
+  'nd': (nombre: 'Nota de débito', sello: 'Nota de débito', icono: Icons.description_rounded),
+};
+
+/// La clase del registro que trae la ficha; un valor raro (o ninguno, las fichas viejas) es un cobro.
+String claseCxc2(Map<String, dynamic> s) => _clasesCxc2.containsKey(txt(s, 'clase')) ? txt(s, 'clase') : 'cobro';
+
 class _CabeceraCobro extends StatelessWidget {
-  const _CabeceraCobro({required this.id, required this.etiqueta, required this.tono});
+  const _CabeceraCobro({required this.id, required this.etiqueta, required this.tono, this.clase = 'cobro'});
 
   final int id;
   final String etiqueta;
   final Tono tono;
+  final String clase;
 
   @override
   Widget build(BuildContext context) {
+    final cl = _clasesCxc2[clase] ?? _clasesCxc2['cobro']!;
     return Padding(
       padding: const EdgeInsets.only(bottom: 4),
       child: Row(
@@ -1578,10 +1609,10 @@ class _CabeceraCobro extends StatelessWidget {
             width: 28,
             height: 28,
             decoration: BoxDecoration(color: const Color(0xFFE9EFF9), borderRadius: BorderRadius.circular(9)),
-            child: const Icon(Icons.receipt_long_rounded, size: 16, color: azulGhm),
+            child: Icon(cl.icono, size: 16, color: azulGhm),
           ),
           const SizedBox(width: 8),
-          Expanded(child: Text('Cobro #$id', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: Color(0xFF334155)))),
+          Expanded(child: Text('${cl.nombre} #$id', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: Color(0xFF334155)))),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
             decoration: BoxDecoration(color: tono.fondo, borderRadius: BorderRadius.circular(999)),

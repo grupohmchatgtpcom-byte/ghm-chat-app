@@ -1,7 +1,7 @@
 import 'mensaje.dart';
 import 'util.dart';
 
-/// Las herramientas que se le pueden poner a un grupo: las 19 de `CHAT_HERRAMIENTAS_VALIDAS` (`chat_helpers.php`),
+/// Las herramientas que se le pueden poner a un grupo: las 20 de `CHAT_HERRAMIENTAS_VALIDAS` (`chat_helpers.php`),
 /// con el icono y el nombre de la web (`ajax_integraciones.php`). Abrirlas desde la app llega en la fase 6; aquí sirven
 /// para crear el grupo y cambiar las suyas.
 const herramientasDeGrupo = <(String clave, String icono, String nombre)>[
@@ -17,6 +17,7 @@ const herramientasDeGrupo = <(String clave, String icono, String nombre)>[
   ('mi_ruta', '🗺️', 'Mis clientes'),
   ('planificar_rutas', '🧭', 'Planificar rutas'),
   ('cobro', '💵', 'Registrar un cobro'),
+  ('descuento', '🏷️', 'Solicitar descuento'),
   ('solicitud_pago', '💰', 'Solicitud de pago'),
   ('egreso', '💳', 'Egreso'),
   ('ingreso', '💰', 'Nuevo ingreso'),

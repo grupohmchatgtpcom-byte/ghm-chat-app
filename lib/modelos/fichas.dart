@@ -71,7 +71,8 @@ TipoFicha tipoDeFicha(FichaAccion f) {
       ),
     TipoFicha.avisoAsistencia => (tipo: 'asistencia_aviso', id: id, titulo: '${t('colaborador').isEmpty ? 'Aviso' : t('colaborador')} · ${t('fecha')}'),
     TipoFicha.cierreCaja => (tipo: 'cierre_caja', id: id, titulo: 'Cierre #$id${t('tiendas').isEmpty ? '' : ' · ${t('tiendas')}'}'),
-    TipoFicha.cobro => (tipo: 'cobro', id: id, titulo: 'Cobro #$id${cliente.isEmpty ? '' : ' · $cliente'}'),
+    // Un descuento o una nota de CxC2 llega como «cobro» con su `clase_label` (26 oct 2026).
+    TipoFicha.cobro => (tipo: 'cobro', id: id, titulo: '${t('clase_label').isEmpty ? 'Cobro' : t('clase_label')} #$id${cliente.isEmpty ? '' : ' · $cliente'}'),
     TipoFicha.movimiento => (
         tipo: 'gasto',
         id: id,

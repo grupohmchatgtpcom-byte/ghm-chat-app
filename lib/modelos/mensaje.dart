@@ -166,8 +166,11 @@ class FichaAccion {
 
   Map<String, dynamic> toJson() => {'clave': clave, 'entidad_tipo': entidadTipo, 'entidad_id': entidadId, 'snapshot': snapshot};
 
-  /// El nombre del tipo de ficha, para la cabecera de la tarjeta.
-  String get titulo => const {
+  /// El nombre del tipo de ficha, para la cabecera de la tarjeta. Un registro de CxC2 dice el suyo —cobro, descuento o
+  /// nota— en `clase_label` (26 oct 2026).
+  String get titulo => entidadTipo == 'cobro' && aTexto(snapshot['clase_label']).isNotEmpty
+      ? aTexto(snapshot['clase_label'])
+      : const {
         'pedido': 'Pedido',
         'solicitud_pago': 'Solicitud de pago',
         'presupuesto': 'Presupuesto',
