@@ -159,16 +159,17 @@ class _VistaPrevia extends StatelessWidget {
           alignment: Alignment.centerRight,
           child: Text(h, style: TextStyle(fontSize: 11.5, color: mia ? pal.tgHoraMia : pal.tgHoraOtro)),
         );
-    return SizedBox(
-      height: 168,
+    // Crece con el texto: con la letra más grande, las dos burbujas no caben en un alto fijo.
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 168),
       child: Stack(
-        fit: StackFit.expand,
+        alignment: Alignment.center,
         children: [
-          const FondoTelegram(),
+          const Positioned.fill(child: FondoTelegram()),
           Padding(
             padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),
             child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
+              mainAxisSize: MainAxisSize.min,
               children: [
                 burbuja(mia: false, hijos: [
                   Container(

@@ -88,6 +88,7 @@ void main() {
   });
 
   testWidgets('Ajustes de chats: vista previa, temas y el modo nocturno', (t) async {
+    final semantica = t.ensureSemantics();
     await t.pumpWidget(const MaterialApp(home: AjustesChatsPantalla()));
     await t.pump();
     expect(find.text('Tamaño del texto del mensaje'), findsOneWidget);
@@ -103,6 +104,15 @@ void main() {
     await t.pump();
     expect(Apariencia.instancia.nocturno, isTrue);
     expect(find.text('Cambiar al modo diurno'), findsOneWidget);
+    semantica.dispose();
+  });
+
+  testWidgets('con la letra más grande, la vista previa crece y no se desborda', (t) async {
+    Apariencia.instancia.ponerTamanoTexto(Apariencia.tamanoMaximo);
+    await t.pumpWidget(const MaterialApp(home: AjustesChatsPantalla()));
+    await t.pump();
+    expect(t.takeException(), isNull);
+    expect(find.text('Es de mañana en Tokio 😎'), findsOneWidget);
   });
 
   testWidgets('Datos y almacenamiento enseña la caché y el plazo para conservar', (t) async {
