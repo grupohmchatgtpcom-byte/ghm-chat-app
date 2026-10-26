@@ -1,7 +1,9 @@
 import 'package:chat_ghm/api/api.dart';
 import 'package:chat_ghm/api/fotos.dart';
 import 'package:chat_ghm/modelos/conversacion.dart';
+import 'package:chat_ghm/estado/asistencias_estado.dart';
 import 'package:chat_ghm/modelos/detalle_chat.dart';
+import 'package:chat_ghm/pantallas/asistencias_ranking.dart';
 import 'package:chat_ghm/ui/avatar.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -95,6 +97,15 @@ void main() {
 
     await t.pumpWidget(const MaterialApp(home: Scaffold(body: Avatar(id: 7, titulo: 'Ana Pérez'))));
     expect(find.byType(FotoDeAvatar), findsNothing);
+  });
+
+  testWidgets('el ranking de asistencia pinta la foto del colaborador y, sin ella, sus iniciales', (t) async {
+    final e = AsistenciasEstado(Api(cliente: MockClient((_) async => respuestaJson({'ok': true}))));
+    await t.pumpWidget(MaterialApp(home: Scaffold(body: FotoColaborador(e: e, foto: '', iniciales: 'JR'))));
+    expect(find.text('JR'), findsOneWidget);
+    expect(find.byType(Image), findsNothing);
+    await t.pumpWidget(MaterialApp(home: Scaffold(body: FotoColaborador(e: e, foto: '/uploads/biometria_facial/facial_118_1.jpg?mini=1', iniciales: 'JR'))));
+    expect(find.byType(Image), findsOneWidget, reason: 'con foto, la foto (y las iniciales si no carga)');
   });
 
   testWidgets('el avatar de una persona busca su foto en el mapa y se repinta cuando llega', (t) async {

@@ -6,6 +6,7 @@ import '../modelos/mensaje.dart';
 import '../modelos/util.dart';
 import '../ui/ficha_comun.dart';
 import '../ui/tema.dart';
+import 'asistencias_hojas.dart';
 
 // «Ranking de asistencia» (`chat/asistencias_ranking.blade.php`, §4 del mapa): la lista del día, la semana o el mes
 // y la de cada persona, contra `ranking/datos` y `ranking/persona/{id}`. Los puntos, el nivel y el puesto los da el
@@ -198,6 +199,7 @@ class _RankingPantallaState extends State<RankingPantalla> {
                           const Padding(padding: EdgeInsets.all(24), child: Text('Nadie coincide con esa búsqueda.', textAlign: TextAlign.center, style: TextStyle(color: gris))),
                         for (final f in filas)
                           _FilaRanking(
+                            e: widget.e,
                             f: f,
                             periodo: _periodo,
                             alTocar: () => abrirRankingPersona(context, widget.e, aInt(f['colaborador_id']), aTexto(f['nombre']), periodo: _periodo, fecha: aTexto(d['fecha'])),
@@ -352,8 +354,9 @@ class _Leyenda extends StatelessWidget {
 }
 
 class _FilaRanking extends StatelessWidget {
-  const _FilaRanking({required this.f, required this.periodo, required this.alTocar});
+  const _FilaRanking({required this.e, required this.f, required this.periodo, required this.alTocar});
 
+  final AsistenciasEstado e;
   final Map<String, dynamic> f;
   final String periodo;
   final VoidCallback alTocar;
@@ -406,11 +409,7 @@ class _FilaRanking extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 6),
-                CircleAvatar(
-                  radius: 19,
-                  backgroundColor: const Color(0xFFE9EFF9),
-                  child: Text(aTexto(f['iniciales']), style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: azulGhm)),
-                ),
+                FotoColaborador(e: e, foto: aTexto(f['foto']), iniciales: aTexto(f['iniciales']), radio: 19),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Column(
@@ -575,6 +574,9 @@ class _RankingPersonaPantallaState extends State<RankingPersonaPantalla> {
           decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), border: Border.all(color: borde)),
           child: Column(
             children: [
+              // Su foto (la del registro facial más reciente, 26 oct 2026), como la cabecera de la web.
+              FotoColaborador(e: widget.e, foto: aTexto(p['foto']), iniciales: aTexto(p['iniciales']).isNotEmpty ? aTexto(p['iniciales']) : inicialesDe(widget.nombre), radio: 38),
+              const SizedBox(height: 10),
               Text(
                 esDia ? '${aInt(dia['pts'])} de ${aInt(dia['max'])}' : (pct == null ? '—' : '${pct.round()} %'),
                 style: const TextStyle(fontSize: 34, fontWeight: FontWeight.w800, color: tinta, fontFeatures: [FontFeature.tabularFigures()]),
@@ -873,6 +875,40 @@ class _FilaDato extends StatelessWidget {
           if (nota.isNotEmpty) Text(nota, style: const TextStyle(fontSize: 12.5, color: gris)),
         ],
       ),
+    );
+  }
+}
+
+/// La foto de un colaborador en el ranking (26 oct 2026, Marcos): la miniatura del registro facial más reciente, que
+/// sirve el servidor con permiso (`rrhh/uploads`, con el token). Sin foto —no tiene registro o quien mira no puede
+/// ver esa carpeta— o si no carga, las iniciales de antes.
+class FotoColaborador extends StatelessWidget {
+  const FotoColaborador({super.key, required this.e, required this.foto, required this.iniciales, this.radio = 19});
+
+  final AsistenciasEstado e;
+  final String foto;
+  final String iniciales;
+  final double radio;
+
+  @override
+  Widget build(BuildContext context) {
+    final letras = Text(iniciales, style: TextStyle(fontSize: radio * 0.68, fontWeight: FontWeight.w800, color: azulGhm));
+    return Container(
+      width: radio * 2,
+      height: radio * 2,
+      alignment: Alignment.center,
+      decoration: const BoxDecoration(color: Color(0xFFE9EFF9), shape: BoxShape.circle),
+      clipBehavior: Clip.antiAlias,
+      child: foto.isEmpty
+          ? letras
+          : Image(
+              image: fotoAsistencia(e, foto),
+              width: radio * 2,
+              height: radio * 2,
+              fit: BoxFit.cover,
+              gaplessPlayback: true,
+              errorBuilder: (context, error, pila) => letras,
+            ),
     );
   }
 }
