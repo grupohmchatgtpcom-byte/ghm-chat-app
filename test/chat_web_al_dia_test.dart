@@ -1,0 +1,85 @@
+import 'package:chat_ghm/api/api.dart';
+import 'package:chat_ghm/modelos/fichas.dart';
+import 'package:chat_ghm/modelos/mensaje.dart';
+import 'package:chat_ghm/ui/ficha_tarjetas.dart';
+import 'package:chat_ghm/ui/galeria_soportes.dart';
+import 'package:chat_ghm/ui/texto_con_formato.dart';
+import 'package:flutter/gestures.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+/// Lo que la web del chat ganó y la app trae desde la 0.8.2 (26 oct 2026).
+void main() {
+  test('el número de un pedido en un aviso se toca y lleva a su ficha; otro código, no', () {
+    final tocados = <String>[];
+    final reconocedores = <GestureRecognizer>[];
+    final s = textoConFormato(
+      '✅ **Ana** autorizó el pedido `2026/0271` de JUAN. Código `ABC`.',
+      const TextStyle(),
+      alTocarPedido: tocados.add,
+      reconocedores: reconocedores,
+    );
+    final partes = s.children!.cast<TextSpan>();
+    final folio = partes.singleWhere((p) => p.text == '2026/0271');
+    expect(folio.recognizer, isA<TapGestureRecognizer>());
+    (folio.recognizer! as TapGestureRecognizer).onTap!();
+    expect(tocados, ['2026/0271']);
+    expect(partes.singleWhere((p) => p.text == 'ABC').recognizer, isNull, reason: 'solo lo que va tras «pedido »');
+    expect(partes.map((p) => p.text).join(), '✅ Ana autorizó el pedido 2026/0271 de JUAN. Código ABC.');
+    for (final r in reconocedores) {
+      r.dispose();
+    }
+  });
+
+  testWidgets('la ficha de un egreso como en la web: soporte, monto ámbar con «−», detalle y el Flujo de Caja', (tester) async {
+    final ficha = FichaAccion.fromJson({
+      'clave': 'gasto',
+      'entidad_tipo': 'gasto',
+      'entidad_id': 102417,
+      'snapshot': {
+        'formato': 'movimiento',
+        'id': 102417,
+        'tipo': 'Egreso',
+        'entra': false,
+        'titulo': 'Egreso registrado',
+        'emoji': '💸',
+        'color_cab': '#b45309',
+        'fecha': '24/10/2026',
+        'origen': 'Flujo de Caja',
+        'descripcion': 'Suministro de Combustible Hilux 58 Lts',
+        'monto': r'Bs 26.278,60 ($ 29,65)',
+        'categoria': 'VEHICULOS',
+        'cuenta': 'BDV · VES',
+        'forma_pago': 'Pago móvil',
+        'referencia': '7786037918',
+        'tasa': '886,23',
+        'registro': 'Deimar Meneses',
+        'quien': 'Deimar Meneses',
+        'cuando': '24/10/2026 5:11 pm',
+        'link': '/gastos/flujo-caja',
+        'soporte': '/uploads/gastos_comprobantes/2026-10/comp_1.jpg',
+        'soportes': ['/uploads/gastos_comprobantes/2026-10/comp_1.jpg'],
+      },
+    });
+    expect(tipoDeFicha(ficha), TipoFicha.movimiento);
+    expect(comentariosDe(ficha)?.tipo, 'gasto', reason: 'su hilo es el del gasto, como la web');
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(body: SingleChildScrollView(child: TarjetaFicha(ficha: ficha, contexto: ContextoFicha(api: Api())))),
+    ));
+    expect(find.text('💸 EGRESO REGISTRADO'), findsOneWidget);
+    expect(find.text('Suministro de Combustible Hilux 58 Lts'), findsOneWidget);
+    expect(find.text('Egreso · 24/10/2026 · #102417 · Flujo de Caja'), findsOneWidget);
+    final monto = tester.widget<Text>(find.text(r'− Bs 26.278,60 ($ 29,65)'));
+    expect(monto.style?.color, const Color(0xFFB45309), reason: 'lo que sale, en ámbar (`.mvc-monto.sale`)');
+    expect(find.text('VEHICULOS'), findsOneWidget);
+    expect(find.text('7786037918'), findsOneWidget);
+    expect(find.byType(GaleriaSoportes), findsOneWidget);
+    expect(find.text('Abrir Flujo de Caja ↗'), findsOneWidget);
+  });
+
+  test('un soporte es PDF por su dirección', () {
+    expect(esPdf('/uploads/x/comp.PDF'), isTrue);
+    expect(esPdf('/uploads/x/comp.pdf?v=2'), isTrue);
+    expect(esPdf('/uploads/x/comp.jpg'), isFalse);
+  });
+}

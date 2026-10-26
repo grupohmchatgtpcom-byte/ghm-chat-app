@@ -64,10 +64,12 @@ class Api {
   void Function(ApiError error)? alPerderSesion;
 
   /// `X-Requested-With`, como el `fetch` de la web: los pasos del pedido (`SalesOrderController`) no entran sin ella, y
-  /// ningún otro endpoint del chat la mira.
+  /// ningún otro endpoint del chat la mira. `X-App-Version` (desde la 0.8.2): el servidor solo le da a la app lo que
+  /// esta versión sabe atender, como los botones de deshacer un pedido (`TokenChatApp::versionAlMenos`).
   Map<String, String> get cabeceras => {
         'Accept': 'application/json',
         'X-Requested-With': 'XMLHttpRequest',
+        'X-App-Version': versionApp,
         if (token != null) 'Authorization': 'Bearer $token',
       };
 

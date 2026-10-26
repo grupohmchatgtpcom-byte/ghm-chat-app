@@ -511,7 +511,14 @@ class _PedidoDelProceso extends StatelessWidget {
           _Fotos(urls: (fotos['apartado'] is List ? fotos['apartado'] as List : const []).map(aTexto).toList(), etiqueta: 'Predespacho'),
           _Fotos(urls: (fotos['entregado'] is List ? fotos['entregado'] as List : const []).map(aTexto).toList(), etiqueta: 'Entrega'),
           if (principal == null && _quien[estado] != null)
-            Padding(padding: const EdgeInsets.only(top: 6), child: Text('Lo hace ${_quien[estado]}.', style: const TextStyle(fontSize: 12, color: gris, fontStyle: FontStyle.italic))),
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(
+                // Un POP en ruta lo entrega el vendedor que lo pidió (26 oct 2026).
+                'Lo hace ${estado == 'ruta' && tipo == 'pop' ? 'el vendedor que lo pidió' : _quien[estado]}.',
+                style: const TextStyle(fontSize: 12, color: gris, fontStyle: FontStyle.italic),
+              ),
+            ),
           Padding(
             padding: const EdgeInsets.only(top: 10),
             child: Wrap(
@@ -522,7 +529,9 @@ class _PedidoDelProceso extends StatelessWidget {
                   FilledButton(
                     onPressed: () => alAccion(principal),
                     style: FilledButton.styleFrom(minimumSize: const Size(0, 40), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10))),
-                    child: Text(principal == 'apartar' && devuelto != null ? '📦 Volver a preparar' : (_textoAccion[principal] ?? principal)),
+                    child: Text(principal == 'apartar' && devuelto != null
+                        ? '📦 Volver a preparar'
+                        : (principal == 'ruta' && tipo == 'pop' ? '🎁 Entregar al vendedor' : (_textoAccion[principal] ?? principal))),
                   ),
                 if (acciones.contains('sin_factura'))
                   OutlinedButton(onPressed: () => alAccion('sin_factura'), child: const Text('Facturado sin factura')),

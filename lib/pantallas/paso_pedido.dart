@@ -8,6 +8,7 @@ import 'package:image_picker/image_picker.dart';
 import '../api/api.dart';
 import '../modelos/fichas.dart';
 import '../modelos/util.dart';
+import '../ui/abrir_archivo.dart';
 import '../ui/ficha_comun.dart';
 import '../ui/firma.dart';
 import '../ui/tema.dart';
@@ -88,7 +89,13 @@ class _PasoPedidoPantallaState extends State<PasoPedidoPantalla> {
         _marcas[id] = widget.paso == PasoPedido.apartar ? aBool(l['apartado']) : aBool(l['ok']);
         _notasLinea[id] ??= TextEditingController(text: txt(l, 'nota'));
       }
-      if (widget.paso == PasoPedido.ruta) _direccion.text = txt(r, 'direccion').isNotEmpty ? txt(r, 'direccion') : txt(widget.pedido, 'direccion');
+      if (widget.paso == PasoPedido.ruta) {
+        // Desde el 26 oct 2026 el servidor da la ubicación GUARDADA (`entrega`), o ninguna y entonces se pide la de
+        // Google Maps: la fiscal ya no vale para salir en ruta (`App\Pedidos\Entrega::alPonerEnRuta`).
+        _direccion.text = r.containsKey('entrega')
+            ? txt(aMapa(r['entrega']), 'guardada')
+            : (txt(r, 'direccion').isNotEmpty ? txt(r, 'direccion') : txt(widget.pedido, 'direccion'));
+      }
       setState(() => _d = r);
     } on ApiError catch (e) {
       if (mounted) setState(() => _error = e.sinRed ? '${e.avisoCorto}. Inténtalo de nuevo.' : e.mensaje);
@@ -97,11 +104,15 @@ class _PasoPedidoPantallaState extends State<PasoPedidoPantalla> {
 
   List<Map<String, dynamic>> get _lineas => aListaDeMapas(_d?['lineas']);
 
+  /// Un pedido de material POP: no lo lleva un chofer, se le entrega al vendedor que lo pidió y él lo marca entregado
+  /// (26 oct 2026, `App\Pedidos\Entrega`). Lo dicen el detalle (`pop_vendedor`), la lista (`tipo`) o la ficha (`pop`).
+  bool get _esPop => txt(_d ?? const {}, 'pop_vendedor').isNotEmpty || txt(widget.pedido, 'tipo') == 'pop' || aBool(widget.pedido['pop']);
+
   String get _titulo => switch (widget.paso) {
         PasoPedido.autorizar => 'Aprobar',
         PasoPedido.apartar => 'Predespacho',
         PasoPedido.verificar => 'Verificación',
-        PasoPedido.ruta => 'Asignar chofer',
+        PasoPedido.ruta => _esPop ? 'Entregar al vendedor' : 'Asignar chofer',
         PasoPedido.entregar => 'Entrega',
       };
 
@@ -208,11 +219,33 @@ class _PasoPedidoPantallaState extends State<PasoPedidoPantalla> {
   }
 
   Future<void> _ponerEnRuta() async {
-    if (_chofer == null) {
+    // Un POP no lleva chofer: el servidor lo pone a nombre del vendedor que lo pidió.
+    final pop = txt(_d ?? const {}, 'pop_vendedor').isNotEmpty;
+    if (!pop && _chofer == null) {
       avisoCorto(context, 'Elige el chofer que lo lleva.', mal: true);
       return;
     }
-    await _hacer(() => widget.api.post('/sales-order/${widget.pedidoId}/advance-status', {'delivery_person': '$_chofer', 'shipping_address': _direccion.text.trim()}));
+    final direccion = _direccion.text.trim();
+    if (direccion.isEmpty) {
+      avisoCorto(context, 'Falta la ubicación de entrega: pega el enlace de Google Maps de donde recibe el cliente.', mal: true);
+      return;
+    }
+    await _hacer(() => widget.api.post('/sales-order/${widget.pedidoId}/advance-status', {
+          'delivery_person': pop ? '' : '$_chofer',
+          'shipping_address': direccion,
+        }));
+  }
+
+  /// El enlace que se copió en Google Maps (Compartir → Copiar enlace).
+  Future<void> _pegarUbicacion() async {
+    final d = await Clipboard.getData(Clipboard.kTextPlain);
+    final t = (d?.text ?? '').trim();
+    if (!mounted) return;
+    if (t.isEmpty) {
+      avisoCorto(context, 'No hay nada copiado. En Google Maps: Compartir → Copiar enlace.');
+      return;
+    }
+    setState(() => _direccion.text = t);
   }
 
   Future<void> _entregado() async {
@@ -274,7 +307,7 @@ class _PasoPedidoPantallaState extends State<PasoPedidoPantalla> {
           _Boton(texto: '↩ Devolver al almacén', color: const Color(0xFFDC2626), claro: true, alTocar: _devolver),
           _Boton(texto: '✓ Aprobar salida', color: const Color(0xFF16A34A), alTocar: _aprobarSalida),
         ],
-      PasoPedido.ruta => [_Boton(texto: '🚚 Poner en ruta', color: const Color(0xFF16A34A), alTocar: _ponerEnRuta)],
+      PasoPedido.ruta => [_Boton(texto: _esPop ? '🎁 Entregar al vendedor' : '🚚 Poner en ruta', color: const Color(0xFF16A34A), alTocar: _ponerEnRuta)],
       PasoPedido.entregar => [_Boton(texto: '✓ Marcar entregado', color: const Color(0xFF16A34A), alTocar: _entregado)],
     };
     return Material(
@@ -337,11 +370,33 @@ class _PasoPedidoPantallaState extends State<PasoPedidoPantalla> {
         {
         final choferes = aListaDeMapas(d['choferes']);
         final fotos = (aMapa(d['fotos'])['apartado'] is List ? aMapa(d['fotos'])['apartado'] as List : const []).map(aTexto).toList();
+        final popVendedor = txt(d, 'pop_vendedor');
+        final entrega = aMapa(d['entrega']);
+        // Sin `entrega` (un servidor anterior al 26 oct 2026), la dirección de siempre, en texto.
+        final pideMaps = d.containsKey('entrega') && txt(entrega, 'guardada').isEmpty;
         hijos.add(_Bloque(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              InputDecorator(
+              if (popVendedor.isNotEmpty)
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFDF4FF),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: const Color(0xFFF5D0FE)),
+                  ),
+                  child: Text.rich(
+                    TextSpan(children: [
+                      const TextSpan(text: '🎁 Material POP: se le entrega a '),
+                      TextSpan(text: popVendedor, style: const TextStyle(fontWeight: FontWeight.w800)),
+                      const TextSpan(text: ', el vendedor que lo pidió. Él lo lleva al cliente y lo marca entregado con las fotos.'),
+                    ]),
+                    style: const TextStyle(fontSize: 13.5, color: Color(0xFF86198F), height: 1.35),
+                  ),
+                )
+              else
+                InputDecorator(
                 decoration: const InputDecoration(labelText: 'Chofer', border: OutlineInputBorder(), contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 4)),
                 child: DropdownButtonHideUnderline(
                   child: DropdownButton<int>(
@@ -357,7 +412,63 @@ class _PasoPedidoPantallaState extends State<PasoPedidoPantalla> {
                 ),
               ),
               const SizedBox(height: 12),
-              _campoNotas('Dirección de entrega', _direccion),
+              if (!pideMaps) ...[
+                _campoNotas(d.containsKey('entrega') ? 'Ubicación de entrega · guardada del cliente' : 'Dirección de entrega', _direccion),
+                if (txt(entrega, 'mapa').isNotEmpty)
+                  OutlinedButton.icon(
+                    onPressed: () => abrirEnlace(context, txt(entrega, 'mapa')),
+                    icon: const Icon(Icons.place_rounded, size: 18),
+                    label: const Text('Ver en el mapa'),
+                  ),
+              ] else ...[
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  margin: const EdgeInsets.only(bottom: 12),
+                  decoration: BoxDecoration(color: const Color(0xFFFFF7ED), borderRadius: BorderRadius.circular(12), border: Border.all(color: const Color(0xFFFED7AA))),
+                  child: const Text(
+                    'Este cliente no tiene guardada su ubicación de entrega. Pega el enlace de Google Maps de donde recibe.',
+                    style: TextStyle(fontSize: 13.5, color: Color(0xFF9A3412), height: 1.35),
+                  ),
+                ),
+                TextField(
+                  controller: _direccion,
+                  keyboardType: TextInputType.url,
+                  maxLength: 500,
+                  autocorrect: false,
+                  decoration: InputDecoration(
+                    labelText: 'Enlace de Google Maps',
+                    hintText: 'https://maps.app.goo.gl/…  o  latitud,longitud',
+                    border: const OutlineInputBorder(),
+                    filled: true,
+                    fillColor: Colors.white,
+                    suffixIcon: IconButton(tooltip: 'Pegar', onPressed: _pegarUbicacion, icon: const Icon(Icons.content_paste_rounded)),
+                  ),
+                ),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    OutlinedButton.icon(
+                      onPressed: () => abrirEnlace(context, txt(entrega, 'buscar').isEmpty ? 'https://www.google.com/maps' : txt(entrega, 'buscar')),
+                      icon: const Icon(Icons.search_rounded, size: 18),
+                      label: const Text('Buscar en Google Maps'),
+                    ),
+                    if (txt(entrega, 'visita').isNotEmpty)
+                      OutlinedButton.icon(
+                        onPressed: () => setState(() => _direccion.text = txt(entrega, 'visita')),
+                        icon: const Icon(Icons.place_rounded, size: 18),
+                        label: const Text('Es donde se le visita'),
+                      ),
+                  ],
+                ),
+                const Padding(
+                  padding: EdgeInsets.only(top: 6),
+                  child: Text(
+                    'En Google Maps: busca el sitio → Compartir → Copiar enlace, y pégalo aquí. Quedará guardado en el cliente.',
+                    style: TextStyle(fontSize: 12, color: gris, height: 1.35),
+                  ),
+                ),
+              ],
             ],
           ),
         ));
@@ -377,7 +488,7 @@ class _PasoPedidoPantallaState extends State<PasoPedidoPantalla> {
                 Text(direccion.isEmpty ? 'Sin dirección' : direccion, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: tinta)),
                 if (chofer.isNotEmpty) ...[
                   const SizedBox(height: 8),
-                  const MiniEtiqueta('Chofer'),
+                  MiniEtiqueta(_esPop ? 'Lo entrega (vendedor)' : 'Chofer'),
                   Text(chofer, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: tinta)),
                 ],
               ],

@@ -27,6 +27,7 @@ import '../pantallas/abrir_chat.dart';
 import '../pantallas/asistencias.dart';
 import 'abrir_archivo.dart';
 import 'ficha_comun.dart';
+import 'galeria_soportes.dart';
 import 'tema.dart';
 
 /// De dónde es una ficha: la API, el mensaje y la conversación que la tienen (0 dentro de una conversación de
@@ -89,6 +90,7 @@ class TarjetaFicha extends StatelessWidget {
       TipoFicha.cierreCaja => _CierreCaja(ficha: ficha, c: contexto),
       TipoFicha.cobro => _Cobro(ficha: ficha, c: contexto),
       TipoFicha.ruta => _Ruta(ficha: ficha, c: contexto),
+      TipoFicha.movimiento => _Movimiento(ficha: ficha, c: contexto),
       TipoFicha.catalogo => _Catalogo(ficha: ficha, c: contexto),
       TipoFicha.tramite => _Tramite(ficha: ficha, c: contexto),
     };
@@ -268,6 +270,8 @@ class _Pedido extends StatelessWidget {
             sello: Sello('${e.icono} ${e.texto}', e.tono),
           ),
           _Folio(txt(s, 'folio').isEmpty ? '#$id' : txt(s, 'folio')),
+          if (aBool(s['eliminacion_pendiente']))
+            const Padding(padding: EdgeInsets.only(bottom: 6), child: Sello('🗑️ Eliminación solicitada', tonoRojo)),
           LineaDePasos(paso: aInt(s['paso']), denegado: aBool(s['denegado']), compacta: true),
           _Cliente(txt(s, 'cliente')),
           DatosFicha([
@@ -1449,7 +1453,7 @@ class _CobroState extends State<_Cobro> {
     final soyQuienReporta = aInt(reporto['id']) == widget.c.miId && widget.c.miId > 0;
     final fotos = aInt(s['fotos']);
     final botones = <Widget>[
-      if (fotos > 0) _BotonCobro(icono: Icons.attach_file_rounded, texto: 'Comprobante', alTocar: () => _verComprobante(fotos)),
+      if (fotos > 0 && widget.c.enHilo) _BotonCobro(icono: Icons.attach_file_rounded, texto: 'Comprobante', alTocar: () => _verComprobante(fotos)),
       if (_puedeCxc2 == true) _BotonCobro(icono: Icons.open_in_new_rounded, texto: 'Abrir en CxC2', alTocar: () => abrirEnlace(context, '$servidor/cxc2/$id')),
       if (!soyQuienReporta && aInt(reporto['id']) > 0)
         _BotonCobro(icono: Icons.chat_bubble_outline_rounded, texto: 'Escribirle', alTocar: () => _escribirle(aInt(reporto['id']))),
@@ -1469,6 +1473,9 @@ class _CobroState extends State<_Cobro> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             _CabeceraCobro(id: id, etiqueta: txt(s, 'estado_label').isEmpty ? estado : txt(s, 'estado_label'), tono: tono),
+            // Los comprobantes en grande (24 oct 2026, como la web); en el hilo de comentarios, solo el botón.
+            if (fotos > 0 && !widget.c.enHilo)
+              GaleriaComprobantesCobro(api: widget.c.api, id: id, fotos: fotos, alVerTodos: () => _verComprobante(fotos)),
             Text(txt(cliente, 'nombre'), maxLines: 3, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700, color: tinta)),
             const SizedBox(height: 2),
             Wrap(
@@ -2147,6 +2154,200 @@ class _Tramite extends StatelessWidget {
               entidadTipo: ficha.entidadTipo.isEmpty ? ficha.clave : ficha.entidadTipo,
               entidadId: ficha.entidadId,
               alCambiar: c.alCambiar,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Un movimiento del flujo de caja, IGUAL que la web (`renderizarTarjetaMovimientoCaja` y su CSS `.ccj-*`/`.mvc-*`,
+/// 23-24 oct 2026; el usuario mandó la captura de un egreso): la cabecera de su color («💸 EGRESO REGISTRADO»), los
+/// soportes en grande, qué fue, «Egreso · fecha · #id · origen», el monto (verde si entra, ámbar si sale), lo que
+/// cambió, el detalle en filas (la etiqueta a la izquierda y el valor a la derecha, en negrita), la observación y quién
+/// y cuándo con «Abrir Flujo de Caja ↗».
+class _Movimiento extends StatelessWidget {
+  const _Movimiento({required this.ficha, required this.c});
+
+  final FichaAccion ficha;
+  final ContextoFicha c;
+
+  static const _letra = Color(0xFF1E293B);
+  static const _gris = Color(0xFF64748B);
+  static const _oscuro = Color(0xFF0F172A);
+  static const _raya = Color(0xFFEEF2F7);
+
+  @override
+  Widget build(BuildContext context) {
+    final s = ficha.snapshot;
+    final id = aInt(s['id']) > 0 ? aInt(s['id']) : ficha.entidadId;
+    final entra = aBool(s['entra']);
+    final eliminado = aBool(s['eliminado']);
+    // Las fichas viejas solo traen `soporte`.
+    final lista = [for (final x in (s['soportes'] is List ? s['soportes'] as List : const [])) aTexto(x)].where((u) => u.isNotEmpty).toList();
+    final urls = lista.isNotEmpty ? lista : [if (txt(s, 'soporte').isNotEmpty) txt(s, 'soporte')];
+    final soportes = [
+      for (final u in urls)
+        Soporte(
+          imagen: esPdf(u) ? null : NetworkImage(urlDelSitio(u)),
+          pdf: esPdf(u),
+          alAbrirAparte: () => abrirEnlace(context, urlDelSitio(u)),
+        ),
+    ];
+    final cambios = aListaDeMapas(s['cambios']);
+    final detalle = <(String, String)>[
+      ('Categoría', txt(s, 'categoria')),
+      ('Cuenta', txt(s, 'cuenta')),
+      ('Forma de pago', txt(s, 'forma_pago')),
+      ('Referencia', txt(s, 'referencia')),
+      ('Beneficiario', txt(s, 'beneficiario')),
+      ('Tasa', txt(s, 'tasa')),
+      ('Registró', txt(s, 'registro')),
+    ].where((d) => d.$2.isNotEmpty).toList();
+    final sub = [txt(s, 'tipo'), txt(s, 'fecha'), if (id > 0) '#$id', txt(s, 'origen')].where((x) => x.isNotEmpty).join(' · ');
+
+    // `.ccj-fila`: una raya fina arriba, la etiqueta que se estira y el valor en negrita a la derecha.
+    Widget fila(String et, Widget valor) => Container(
+          padding: const EdgeInsets.symmetric(vertical: 3.5),
+          decoration: const BoxDecoration(border: Border(top: BorderSide(color: _raya))),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(child: Text(et, style: const TextStyle(fontSize: 12.5, color: _letra))),
+              const SizedBox(width: 8),
+              Flexible(child: Align(alignment: Alignment.centerRight, child: valor)),
+            ],
+          ),
+        );
+    const estiloValor = TextStyle(fontSize: 12.5, color: _letra, fontWeight: FontWeight.w700, fontFeatures: [FontFeature.tabularFigures()]);
+    // `.ccj-sec`.
+    Widget seccion(String t) => Padding(
+          padding: const EdgeInsets.only(top: 10, bottom: 3),
+          child: Text(t.toUpperCase(), style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, color: _gris, letterSpacing: 0.3)),
+        );
+
+    return Container(
+      width: double.infinity,
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xFFE2E8F0), width: 1.5),
+        boxShadow: const [BoxShadow(color: Color(0x0D000000), blurRadius: 10, offset: Offset(0, 3))],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // `.ccj-cab`.
+          Container(
+            color: aColor(s['color_cab']) ?? const Color(0xFF334155),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+            child: Text(
+              '${txt(s, 'emoji').isEmpty ? '🧾' : txt(s, 'emoji')} ${(txt(s, 'titulo').isEmpty ? 'Movimiento de caja' : txt(s, 'titulo')).toUpperCase()}',
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w800, letterSpacing: 0.3),
+            ),
+          ),
+          // `.ccj-cuerpo` (un borrado se ve algo apagado).
+          Opacity(
+            opacity: eliminado ? 0.85 : 1,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(13, 10, 13, 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  GaleriaSoportes(soportes: soportes),
+                  Text(
+                    txt(s, 'descripcion').isEmpty ? 'Movimiento #$id' : txt(s, 'descripcion'),
+                    style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: _oscuro, height: 1.3),
+                  ),
+                  if (sub.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 1), child: Text(sub, style: const TextStyle(fontSize: 12, color: _gris))),
+                  // `.mvc-monto`: verde si entra, ámbar si sale.
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Text(
+                      '${entra ? '+' : '−'} ${txt(s, 'monto')}',
+                      style: TextStyle(
+                        fontSize: 19.5,
+                        fontWeight: FontWeight.w900,
+                        height: 1.15,
+                        color: entra ? const Color(0xFF15803D) : const Color(0xFFB45309),
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ),
+                  if (eliminado)
+                    Container(
+                      margin: const EdgeInsets.only(top: 8),
+                      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 2),
+                      decoration: BoxDecoration(color: const Color(0xFFFEE2E2), borderRadius: BorderRadius.circular(999)),
+                      child: const Text('Eliminado', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: Color(0xFF991B1B))),
+                    ),
+                  if (cambios.isNotEmpty) ...[
+                    seccion('Lo que cambió'),
+                    for (final x in cambios)
+                      fila(
+                        txt(x, 'que'),
+                        Text.rich(
+                          TextSpan(children: [
+                            TextSpan(
+                              text: txt(x, 'antes').isEmpty ? '—' : txt(x, 'antes'),
+                              style: const TextStyle(decoration: TextDecoration.lineThrough, color: Color(0xFF94A3B8), fontWeight: FontWeight.w600),
+                            ),
+                            TextSpan(text: ' → ${txt(x, 'despues').isEmpty ? '—' : txt(x, 'despues')}'),
+                          ]),
+                          textAlign: TextAlign.right,
+                          style: estiloValor,
+                        ),
+                      ),
+                  ],
+                  if (detalle.isNotEmpty) ...[
+                    seccion('Detalle'),
+                    for (final d in detalle) fila(d.$1, Text(d.$2, textAlign: TextAlign.right, style: estiloValor)),
+                  ],
+                  if (txt(s, 'observacion').isNotEmpty)
+                    Container(
+                      width: double.infinity,
+                      margin: const EdgeInsets.only(top: 8),
+                      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF8FAFC),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: const Color(0xFFE2E8F0)),
+                      ),
+                      child: Text('📝 ${txt(s, 'observacion')}', style: const TextStyle(fontSize: 12.5, color: _letra)),
+                    ),
+                  // `.ccj-pie`: quién (en negrita), cuándo y el enlace al Flujo de Caja.
+                  if (txt(s, 'quien').isNotEmpty || txt(s, 'cuando').isNotEmpty || txt(s, 'link').isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 9),
+                      child: Text.rich(
+                        TextSpan(children: [
+                          if (txt(s, 'quien').isNotEmpty) ...[
+                            TextSpan(text: txt(s, 'quien'), style: const TextStyle(fontWeight: FontWeight.w700, color: _oscuro)),
+                            const TextSpan(text: ' · '),
+                          ],
+                          TextSpan(text: txt(s, 'cuando')),
+                          if (txt(s, 'link').isNotEmpty) ...[
+                            const TextSpan(text: ' · '),
+                            WidgetSpan(
+                              alignment: PlaceholderAlignment.baseline,
+                              baseline: TextBaseline.alphabetic,
+                              child: GestureDetector(
+                                onTap: () => abrirEnlace(context, urlDelSitio(txt(s, 'link'))),
+                                child: const Text('Abrir Flujo de Caja ↗', style: TextStyle(fontSize: 12, color: Color(0xFF2563EB), fontWeight: FontWeight.w600)),
+                              ),
+                            ),
+                          ],
+                        ]),
+                        style: const TextStyle(fontSize: 12, color: _gris, height: 1.4),
+                      ),
+                    ),
+                  _Comentar(ficha: ficha, c: c),
+                ],
+              ),
             ),
           ),
         ],

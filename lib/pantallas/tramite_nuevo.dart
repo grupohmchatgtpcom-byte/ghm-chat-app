@@ -25,6 +25,10 @@ import '../ui/tema.dart';
 // - la clave va en `clave_integracion`: sin ella, el servidor lo toma por un egreso;
 // - los montos van sin separador de miles (lee «1.234,56» como 1,234): por eso `numeroParaServidor`;
 // - la foto de un ítem va en base64 (`foto_base64`) y el comprobante del egreso en `archivo_soporte`, con su tipo.
+//
+// «Nuevo ingreso» (26 oct 2026) guarda por otro lado: en la web es la pantalla de Flujo de caja dentro del chat
+// (`gastos/partials/form_ingreso`), así que va al MISMO `storeIngreso` (`gastos/registrar-ingreso`, con `desde_chat`),
+// con los campos de la forma de pago del egreso SIN corchetes y sus soportes, de 1 a 4, en `soportes[]`.
 
 /// Lo que devuelve: el texto del servidor al guardarlo, o null si se cerró sin guardar.
 Future<String?> abrirTramiteNuevo(
@@ -67,6 +71,96 @@ const formasEgreso = <FormaEgreso>[
   (clave: 'cashea', texto: 'Cashea', cuenta: null, cuentaTexto: '', monto: 'monto_usd_fp', tasa: null, usd: true, comision: false, faltaMonto: 'Ingresa el monto en USD (\$).'),
   (clave: 'otros', texto: 'Otros', cuenta: null, cuentaTexto: '', monto: 'total_bs_ot', tasa: 'tasa_ot', usd: false, comision: false, faltaMonto: 'Ingresa el total en Bs.'),
 ];
+
+/// Las del ingreso (`sel_forma_pago` de `form_ingreso`): las mismas claves y campos que el egreso, sin la
+/// transferencia a otros bancos ni el punto y sin comisión. La cuenta es el banco DESTINO y no se exige: el
+/// `storeIngreso` de producción la dejó opcional (24 oct 2026, Marcos).
+const formasIngreso = <FormaEgreso>[
+  (clave: 'transferencia', texto: 'Transferencia bancaria', cuenta: 'cuenta_bancaria_id', cuentaTexto: 'Banco destino', monto: 'total_bs_tr', tasa: 'tasa_tr', usd: false, comision: false, faltaMonto: 'El monto en Bs debe ser mayor a 0.'),
+  (clave: 'pago_movil', texto: 'Pago móvil', cuenta: 'pm_cuenta_id', cuentaTexto: 'Banco destino', monto: 'monto_pm', tasa: 'tasa_pm', usd: false, comision: false, faltaMonto: 'El monto en Bs debe ser mayor a 0.'),
+  (clave: 'bs_efectivo', texto: 'Bs efectivo', cuenta: null, cuentaTexto: '', monto: 'efectivo_bs', tasa: 'tasa_bs_ef', usd: false, comision: false, faltaMonto: 'El monto en Bs debe ser mayor a 0.'),
+  (clave: 'divisas', texto: '\$ efectivo', cuenta: null, cuentaTexto: '', monto: 'monto_divisas', tasa: null, usd: true, comision: false, faltaMonto: 'El monto en USD debe ser mayor a 0.'),
+  (clave: 'zelle', texto: 'Zelle', cuenta: null, cuentaTexto: '', monto: 'monto_usd_fp', tasa: null, usd: true, comision: false, faltaMonto: 'El monto en USD debe ser mayor a 0.'),
+  (clave: 'banesco_panama', texto: 'Banesco Panamá', cuenta: null, cuentaTexto: '', monto: 'monto_usd_fp', tasa: null, usd: true, comision: false, faltaMonto: 'El monto en USD debe ser mayor a 0.'),
+  (clave: 'binance', texto: 'Binance', cuenta: null, cuentaTexto: '', monto: 'monto_usd_fp', tasa: null, usd: true, comision: false, faltaMonto: 'El monto en USD debe ser mayor a 0.'),
+  (clave: 'cashea', texto: 'Cashea', cuenta: null, cuentaTexto: '', monto: 'monto_usd_fp', tasa: null, usd: true, comision: false, faltaMonto: 'El monto en USD debe ser mayor a 0.'),
+  (clave: 'otros', texto: 'Otros', cuenta: null, cuentaTexto: '', monto: 'total_bs_ot', tasa: 'tasa_ot', usd: false, comision: false, faltaMonto: 'El monto en Bs debe ser mayor a 0.'),
+];
+
+/// Los campos de `form_ingreso`, tal cual los lee `storeIngreso` (sin corchetes, a diferencia del egreso). Los montos
+/// van sin miles (`numeroParaServidor`): el servidor lee «1.234,56» como 1,234. Si hay tasa del día, usa esa y no la
+/// que se manda.
+Map<String, String> camposDeIngreso({
+  required FormaEgreso forma,
+  required int conv,
+  required String fecha,
+  required String categoria,
+  String categoriaNueva = '',
+  required String descripcion,
+  String referencia = '',
+  String observacion = '',
+  int? cuenta,
+  required double monto,
+  double tasa = 0,
+}) {
+  final campoCuenta = forma.cuenta;
+  final campoTasa = forma.tasa;
+  return {
+    'desde_chat': '1',
+    // Su ficha queda en este chat (el grupo, si tiene la herramienta; si no, «Tú»): `IngresoDelChat::dejarFicha`.
+    'conversacion_id': '$conv',
+    'fecha': fecha,
+    'categoria_id': categoria,
+    'categoria_otro_nombre': categoria == 'otro' ? categoriaNueva : '',
+    'descripcion': descripcion,
+    'referencia': referencia,
+    'observacion': observacion,
+    'forma_pago': forma.clave,
+    if (campoCuenta != null) campoCuenta: cuenta?.toString() ?? '',
+    forma.monto: numeroParaServidor(monto),
+    if (campoTasa != null) campoTasa: tasa > 0 ? numeroParaServidor(tasa, 4) : '0',
+  };
+}
+
+/// Los soportes del ingreso, como `GastosUtil::guardarSoportes`: de 1 a 4, cada uno de hasta 10 MB y, entre todos,
+/// por debajo de los 32 MB de `post_max_size` (pasado eso PHP tira el envío ENTERO sin decir nada).
+const maxSoportesIngreso = 4;
+const maxBytesSoporteIngreso = 10 * 1048576;
+const maxBytesSoportesIngreso = 30 * 1048576;
+
+/// Un soporte del ingreso listo para subir. El servidor decide el tipo por la EXTENSIÓN del nombre
+/// (`COMPROBANTE_EXT`): por eso la lleva aparte, sacada de lo que el archivo ES, no de cómo se llamaba.
+class SoporteIngreso {
+  const SoporteIngreso(this.archivo, this.extension);
+
+  final File archivo;
+  final String extension;
+
+  bool get pdf => extension == 'pdf';
+}
+
+/// La extensión que de verdad tiene una foto, por sus primeros bytes: JPEG, PNG o WEBP, o null si no es ninguna. El
+/// selector de fotos achica y vuelve a guardar la imagen (casi siempre en JPEG) pero conserva el nombre de la
+/// original, que puede ser un `.heic` que el servidor rechazaría.
+Future<String?> extensionDeImagen(File f) async {
+  final List<int> b;
+  try {
+    final archivo = await f.open();
+    try {
+      b = await archivo.read(12);
+    } finally {
+      await archivo.close();
+    }
+  } on FileSystemException {
+    return null;
+  }
+  if (b.length >= 3 && b[0] == 0xFF && b[1] == 0xD8 && b[2] == 0xFF) return 'jpg';
+  if (b.length >= 4 && b[0] == 0x89 && b[1] == 0x50 && b[2] == 0x4E && b[3] == 0x47) return 'png';
+  if (b.length >= 12 && b[0] == 0x52 && b[1] == 0x49 && b[2] == 0x46 && b[3] == 0x46 && b[8] == 0x57 && b[9] == 0x45 && b[10] == 0x42 && b[11] == 0x50) {
+    return 'webp';
+  }
+  return null;
+}
 
 /// La comisión del pago móvil y de la transferencia a otros bancos: 0,3 %, como mínimo Bs 2 (la misma cuenta que el
 /// servidor; aquí solo se enseña).
@@ -129,7 +223,7 @@ class TramiteNuevoPantalla extends StatefulWidget {
 
   final Api api;
 
-  /// `solicitud_pago`, `presupuesto` o `egreso`.
+  /// `solicitud_pago`, `presupuesto`, `egreso` o `ingreso`.
   final String clave;
   final int conv;
   final String titulo;
@@ -180,7 +274,14 @@ class _TramiteNuevoPantallaState extends State<TramiteNuevoPantalla> {
   String _soporteNombre = '';
   String _soporteTipo = '';
 
+  // ── Ingreso: los campos del egreso de arriba, más estos ──
+  final _montoUsd = TextEditingController();
+  String _origenMonto = 'bs';
+  final _soportes = <SoporteIngreso>[];
+  double? _progreso;
+
   bool get _esEgreso => widget.clave == 'egreso';
+  bool get _esIngreso => widget.clave == 'ingreso';
   bool get _esPresupuesto => widget.clave == 'presupuesto';
 
   @override
@@ -193,7 +294,7 @@ class _TramiteNuevoPantallaState extends State<TramiteNuevoPantalla> {
   @override
   void dispose() {
     _focoProv.removeListener(_repintar);
-    for (final c in [_provNombre, _provDoc, _provTel, _provDir, _pmBanco, _pmCedula, _pmTel, _trBanco, _trCuenta, _trTitular, _trCedula, _obs, _catOtro, _desc, _ref, _monto, _tasa, _obsEgreso]) {
+    for (final c in [_provNombre, _provDoc, _provTel, _provDir, _pmBanco, _pmCedula, _pmTel, _trBanco, _trCuenta, _trTitular, _trCedula, _obs, _catOtro, _desc, _ref, _monto, _tasa, _obsEgreso, _montoUsd]) {
       c.dispose();
     }
     _focoProv.dispose();
@@ -230,13 +331,15 @@ class _TramiteNuevoPantallaState extends State<TramiteNuevoPantalla> {
   List<Map<String, dynamic>> _lista(String k) => aListaDeMapas(_datos?[k]);
   double get _tasaBcv => aNum(_datos?['tasa_bcv']);
   double get _totalUsd => r2(_items.fold<double>(0, (a, i) => a + i.total));
-  FormaEgreso get _formaActual => formasEgreso.firstWhere((f) => f.clave == _forma, orElse: () => formasEgreso.first);
+  List<FormaEgreso> get _formas => _esIngreso ? formasIngreso : formasEgreso;
+  FormaEgreso get _formaActual => _formas.firstWhere((f) => f.clave == _forma, orElse: () => _formas.first);
 
   String get _titulo => widget.titulo.isNotEmpty
       ? widget.titulo
       : switch (widget.clave) {
           'presupuesto' => 'Presupuesto de compra',
           'egreso' => 'Registrar egreso',
+          'ingreso' => 'Nuevo ingreso',
           _ => 'Solicitud de pago',
         };
 
@@ -405,6 +508,117 @@ class _TramiteNuevoPantallaState extends State<TramiteNuevoPantalla> {
     });
   }
 
+  // ── Ingreso ──
+
+  /// Los soportes, fotos o PDF. Las fotos salen achicadas (lado mayor 1600 px, JPEG 80 %), como las achica la web
+  /// antes de subirlas; el PDF va tal cual.
+  Future<void> _agregarSoportes(String origen) async {
+    final libres = maxSoportesIngreso - _soportes.length;
+    if (libres <= 0) {
+      avisoCorto(context, 'Como mucho $maxSoportesIngreso soportes.');
+      return;
+    }
+    final elegidos = <(File, String?)>[];
+    try {
+      if (origen == 'archivo') {
+        final r = await FilePicker.pickFiles(type: FileType.custom, allowedExtensions: const ['pdf', 'jpg', 'jpeg', 'png', 'webp'], allowMultiple: libres > 1);
+        for (final f in r?.files ?? const <PlatformFile>[]) {
+          final ext = f.name.contains('.') ? f.name.split('.').last.toLowerCase() : '';
+          if (f.path != null) elegidos.add((File(f.path!), ext == 'pdf' ? 'pdf' : null));
+        }
+      } else if (origen == 'camara') {
+        final x = await _picker.pickImage(source: ImageSource.camera, maxWidth: 1600, maxHeight: 1600, imageQuality: 80);
+        if (x != null) elegidos.add((File(x.path), null));
+      } else {
+        final xs = await _picker.pickMultiImage(maxWidth: 1600, maxHeight: 1600, imageQuality: 80, limit: libres > 1 ? libres : null);
+        elegidos.addAll(xs.map((x) => (File(x.path), null)));
+      }
+    } on PlatformException {
+      if (mounted) avisoCorto(context, 'No se pudo abrir la cámara o la galería.', mal: true);
+      return;
+    }
+    if (elegidos.isEmpty) return;
+    var total = 0;
+    for (final s in _soportes) {
+      total += s.archivo.existsSync() ? s.archivo.lengthSync() : 0;
+    }
+    final listos = <SoporteIngreso>[];
+    String? problema;
+    if (elegidos.length > libres) problema = 'Como mucho $maxSoportesIngreso soportes: se tomaron los primeros.';
+    for (final (archivo, pdf) in elegidos.take(libres)) {
+      final ext = pdf ?? await extensionDeImagen(archivo);
+      if (ext == null) {
+        problema = 'Ese archivo no es una foto JPG, PNG o WEBP ni un PDF.';
+        continue;
+      }
+      final pesa = archivo.existsSync() ? archivo.lengthSync() : 0;
+      if (pesa <= 0 || pesa > maxBytesSoporteIngreso || total + pesa > maxBytesSoportesIngreso) {
+        problema = 'Un soporte pesa demasiado: máximo 10 MB cada uno y 30 MB entre todos.';
+        continue;
+      }
+      total += pesa;
+      listos.add(SoporteIngreso(archivo, ext));
+    }
+    if (!mounted) return;
+    setState(() => _soportes.addAll(listos));
+    if (problema != null) avisoCorto(context, problema, mal: true);
+  }
+
+  /// «Monto en $» ↔ «Total Bs» con la tasa, como el formulario web (`sincronizarMonto`): se recalcula el que NO se
+  /// escribió. Al servidor solo va el de Bs; el de dólares es para teclear.
+  void _sincronizarMonto([String? origen]) {
+    if (origen != null) _origenMonto = origen;
+    final f = _formaActual;
+    final tasa = leerMonto(_tasa.text);
+    if (!f.usd && tasa > 0) {
+      if (_origenMonto == 'usd') {
+        final usd = leerMonto(_montoUsd.text);
+        _monto.text = usd > 0 ? formatoMonto(r2(usd * tasa)) : '';
+      } else {
+        final bs = leerMonto(_monto.text);
+        _montoUsd.text = bs > 0 ? formatoMonto(r2(bs / tasa)) : '';
+      }
+    }
+    setState(() {});
+  }
+
+  /// Pasar de una forma en Bs a una en dólares (o al revés) no reinterpreta el número: 100 Bs no se vuelven 100 $.
+  /// Se queda lo que vale en dólares.
+  void _cambiarFormaIngreso(String clave) {
+    final antes = _formaActual;
+    _forma = clave;
+    final ahora = _formaActual;
+    if (antes.usd && !ahora.usd) {
+      final enUsd = leerMonto(_monto.text);
+      _montoUsd.text = enUsd > 0 ? formatoMonto(enUsd) : '';
+      _origenMonto = 'usd';
+    } else if (!antes.usd && ahora.usd) {
+      final enUsd = _totalUsdDe(antes);
+      _monto.text = enUsd > 0 ? formatoMonto(enUsd) : '';
+    }
+    _sincronizarMonto();
+  }
+
+  double _totalUsdDe(FormaEgreso f) {
+    if (f.usd) return leerMonto(_monto.text);
+    final tasa = leerMonto(_tasa.text);
+    return tasa > 0 ? r2(leerMonto(_monto.text) / tasa) : 0;
+  }
+
+  Map<String, String> camposIngreso() => camposDeIngreso(
+        forma: _formaActual,
+        conv: widget.conv,
+        fecha: _fecha,
+        categoria: _categoria,
+        categoriaNueva: _catOtro.text.trim(),
+        descripcion: _desc.text.trim(),
+        referencia: _ref.text.trim(),
+        observacion: _obsEgreso.text.trim(),
+        cuenta: _cuenta,
+        monto: leerMonto(_monto.text),
+        tasa: leerMonto(_tasa.text),
+      );
+
   // ── Enviar ──
 
   String? _validarItems() {
@@ -481,7 +695,21 @@ class _TramiteNuevoPantallaState extends State<TramiteNuevoPantalla> {
   Future<void> _enviar({bool enviarAhora = true}) async {
     FocusScope.of(context).unfocus();
     String? error;
-    if (_esEgreso) {
+    if (_esIngreso) {
+      if (_fecha.isEmpty) {
+        error = 'La fecha es obligatoria.';
+      } else if (_categoria.isEmpty) {
+        error = 'Selecciona la categoría del ingreso.';
+      } else if (_categoria == 'otro' && _catOtro.text.trim().isEmpty) {
+        error = 'Ingresa el nombre de la nueva categoría.';
+      } else if (_desc.text.trim().isEmpty) {
+        error = 'La descripción es obligatoria.';
+      } else if (leerMonto(_monto.text) <= 0) {
+        error = _formaActual.faltaMonto;
+      } else if (_soportes.isEmpty) {
+        error = 'Adjunta por lo menos un soporte del ingreso (foto o PDF).';
+      }
+    } else if (_esEgreso) {
       final f = _formaActual;
       if (_fecha.isEmpty) {
         error = 'La fecha es obligatoria.';
@@ -514,6 +742,27 @@ class _TramiteNuevoPantallaState extends State<TramiteNuevoPantalla> {
       _error = null;
     });
     try {
+      if (_esIngreso) {
+        var pintado = -1;
+        final ok = exigirExito(await widget.api.enviarConFotos(
+          '/gastos/registrar-ingreso',
+          campos: camposIngreso(),
+          fotos: [for (final s in _soportes) s.archivo],
+          campo: 'soportes[]',
+          nombres: [for (var i = 0; i < _soportes.length; i++) 'soporte-${i + 1}.${_soportes[i].extension}'],
+          alProgreso: (p) {
+            // Una vez por cada 1 %, no por cada trozo.
+            final ahora = (p * 100).floor();
+            if (ahora == pintado || !mounted) return;
+            pintado = ahora;
+            setState(() => _progreso = p);
+          },
+        ));
+        if (!mounted) return;
+        final en = aTexto(ok['ficha_en']);
+        Navigator.of(context).pop('Ingreso #${aInt(ok['id'])} registrado en el Flujo de Caja.${en.isEmpty ? '' : ' Su ficha quedó en $en.'}');
+        return;
+      }
       final r = _esEgreso
           ? await widget.api.formulario('/ajax/ejecutar_integracion',
               campos: camposEgreso(), archivo: _soporte, campoArchivo: 'archivo_soporte', nombre: _soporteNombre, tipo: _soporteTipo.isEmpty ? null : _soporteTipo)
@@ -525,6 +774,7 @@ class _TramiteNuevoPantallaState extends State<TramiteNuevoPantalla> {
       if (!mounted) return;
       setState(() {
         _enviando = false;
+        _progreso = null;
         _error = e.sinRed ? 'Sin conexión: no se guardó. Revisa tu internet y vuelve a intentarlo.' : e.mensaje;
       });
     }
@@ -566,7 +816,11 @@ class _TramiteNuevoPantallaState extends State<TramiteNuevoPantalla> {
               onTap: () => FocusScope.of(context).unfocus(),
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(14, 14, 14, 24),
-                children: _esEgreso ? _egreso() : _solicitud(),
+                children: _esIngreso
+                    ? _ingreso()
+                    : _esEgreso
+                        ? _egreso()
+                        : _solicitud(),
               ),
             ),
       bottomNavigationBar: d == null ? null : _pie(),
@@ -605,7 +859,11 @@ class _TramiteNuevoPantallaState extends State<TramiteNuevoPantalla> {
                 ],
               )
             else
-              _botonPrincipal(_esEgreso ? 'Registrar egreso' : 'Enviar solicitud de pago'),
+              _botonPrincipal(_esIngreso
+                  ? 'Guardar ingreso'
+                  : _esEgreso
+                      ? 'Registrar egreso'
+                      : 'Enviar solicitud de pago'),
           ],
         ),
       ),
@@ -614,14 +872,15 @@ class _TramiteNuevoPantallaState extends State<TramiteNuevoPantalla> {
 
   Widget _botonPrincipal(String texto) => FilledButton(
         onPressed: _enviando ? null : () => _enviar(),
-        style: FilledButton.styleFrom(minimumSize: const Size(0, 50), backgroundColor: azulGhm),
+        // El ingreso, en el verde de la web («Guardar Ingreso»).
+        style: FilledButton.styleFrom(minimumSize: const Size(0, 50), backgroundColor: _esIngreso ? const Color(0xFF16A34A) : azulGhm),
         child: _enviando
-            ? const Row(
+            ? Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2.4, color: Colors.white)),
-                  SizedBox(width: 10),
-                  Text('Procesando…'),
+                  const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2.4, color: Colors.white)),
+                  const SizedBox(width: 10),
+                  Text(_progreso != null && _progreso! < 1 ? 'Subiendo los soportes… ${(_progreso! * 100).floor()} %' : 'Procesando…'),
                 ],
               )
             : Text(texto, textAlign: TextAlign.center, style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700)),
@@ -886,19 +1145,7 @@ class _TramiteNuevoPantallaState extends State<TramiteNuevoPantalla> {
         : (totalBs > 0 && tasa > 0 ? '≈ ${usd(r2(totalBs / tasa))}' : '');
     final hoy = aTexto(d['fecha_hoy_iso']);
     return [
-      Container(
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: aBool(d['tiene_tasa_hoy']) ? const Color(0xFFE7F6ED) : const Color(0xFFFFF4E2),
-          borderRadius: BorderRadius.circular(12),
-        ),
-        child: Text(
-          aBool(d['tiene_tasa_hoy'])
-              ? 'Tasa diaria operativa: ${formatoMonto(_tasaBcv)} Bs/\$'
-              : (_tasaBcv > 0 ? 'Hoy no hay tasa cargada: se usa la última (${formatoMonto(_tasaBcv)} Bs/\$).' : 'No hay tasa cargada: escríbela abajo.'),
-          style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: aBool(d['tiene_tasa_hoy']) ? const Color(0xFF13753C) : const Color(0xFF93540A)),
-        ),
-      ),
+      _avisoTasa(d),
       if (fijos.isNotEmpty)
         _Seccion(
           titulo: 'Cargar desde un gasto fijo',
@@ -917,17 +1164,7 @@ class _TramiteNuevoPantallaState extends State<TramiteNuevoPantalla> {
       _Seccion(
         titulo: 'El gasto',
         children: [
-          Padding(
-            padding: const EdgeInsets.only(top: 10),
-            child: InkWell(
-              onTap: _elegirFecha,
-              borderRadius: BorderRadius.circular(12),
-              child: InputDecorator(
-                decoration: _decoracion('Fecha *').copyWith(suffixIcon: const Icon(Icons.calendar_today_rounded, size: 19)),
-                child: Text(_fecha == hoy ? 'Hoy · ${fechaErp(_fecha)}' : fechaErp(_fecha), style: const TextStyle(fontSize: 15.5)),
-              ),
-            ),
-          ),
+          _campoFecha(hoy),
           _Desplegable<String>(
             etiqueta: 'Categoría *',
             valor: _categoria.isEmpty ? null : _categoria,
@@ -1047,6 +1284,211 @@ class _TramiteNuevoPantallaState extends State<TramiteNuevoPantalla> {
         children: [_Campo(etiqueta: 'Opcional', ctrl: _obsEgreso, lineas: 2)],
       ),
     ];
+  }
+
+  Widget _avisoTasa(Map<String, dynamic> d) {
+    final delDia = aBool(d['tiene_tasa_hoy']);
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(color: delDia ? const Color(0xFFE7F6ED) : const Color(0xFFFFF4E2), borderRadius: BorderRadius.circular(12)),
+      child: Text(
+        delDia
+            ? 'Tasa diaria operativa: ${formatoMonto(_tasaBcv)} Bs/\$'
+            : (_tasaBcv > 0 ? 'Hoy no hay tasa cargada: se usa la última (${formatoMonto(_tasaBcv)} Bs/\$).' : 'No hay tasa cargada: escríbela abajo.'),
+        style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: delDia ? const Color(0xFF13753C) : const Color(0xFF93540A)),
+      ),
+    );
+  }
+
+  Widget _campoFecha(String hoy) => Padding(
+        padding: const EdgeInsets.only(top: 10),
+        child: InkWell(
+          onTap: _elegirFecha,
+          borderRadius: BorderRadius.circular(12),
+          child: InputDecorator(
+            decoration: _decoracion('Fecha *').copyWith(suffixIcon: const Icon(Icons.calendar_today_rounded, size: 19)),
+            child: Text(_fecha == hoy ? 'Hoy · ${fechaErp(_fecha)}' : fechaErp(_fecha), style: const TextStyle(fontSize: 15.5)),
+          ),
+        ),
+      );
+
+  /// «Nuevo ingreso», como `form_ingreso` de la web: qué entró, cómo, cuánto (en $ o en Bs, con la tasa) y sus
+  /// soportes.
+  List<Widget> _ingreso() {
+    final d = _datos!;
+    final f = _formaActual;
+    final cuentas = _lista('cuentas_propias');
+    final hoy = aTexto(d['fecha_hoy_iso']);
+    final total = _totalUsdDe(f);
+    // Con tasa del día, el servidor usa esa aunque se escriba otra: no se deja cambiar.
+    final tasaFija = aBool(d['tiene_tasa_hoy']) && _tasaBcv > 0;
+    const decimal = TextInputType.numberWithOptions(decimal: true);
+    return [
+      _avisoTasa(d),
+      _Seccion(
+        titulo: 'El ingreso',
+        children: [
+          _campoFecha(hoy),
+          _Desplegable<String>(
+            etiqueta: 'Categoría *',
+            valor: _categoria.isEmpty ? null : _categoria,
+            opciones: [
+              for (final c in _lista('categorias')) ('${aInt(c['id'])}', aTexto(c['nombre'])),
+              ('otro', '➕ Crear nueva categoría…'),
+            ],
+            alElegir: (v) => setState(() => _categoria = v),
+          ),
+          if (_categoria == 'otro') _Campo(etiqueta: 'Nombre de la nueva categoría *', ctrl: _catOtro, max: 100),
+          _Campo(etiqueta: 'Descripción del ingreso *', ctrl: _desc, lineas: 2, mayusculas: TextCapitalization.sentences),
+          _Campo(etiqueta: 'Referencia / comprobante', ctrl: _ref, max: 120),
+        ],
+      ),
+      _Seccion(
+        titulo: 'Cómo entró',
+        children: [
+          _Desplegable<String>(
+            etiqueta: 'Forma de pago *',
+            valor: _forma,
+            opciones: [for (final x in formasIngreso) (x.clave, x.texto)],
+            alElegir: _cambiarFormaIngreso,
+          ),
+          if (f.cuenta != null)
+            _Desplegable<int>(
+              etiqueta: f.cuentaTexto,
+              valor: cuentas.any((c) => aInt(c['id']) == _cuenta) ? _cuenta : null,
+              opciones: [for (final c in cuentas) (aInt(c['id']), aTexto(c['nombre']))],
+              alElegir: (v) => setState(() => _cuenta = v),
+            ),
+          if (f.usd)
+            _Campo(
+              etiqueta: f.clave == 'divisas' ? 'Monto \$ efectivo *' : 'Monto en USD (\$) *',
+              ctrl: _monto,
+              teclado: decimal,
+              alCambiar: (_) => setState(() {}),
+            )
+          else ...[
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(child: _Campo(etiqueta: 'Monto en \$', ctrl: _montoUsd, teclado: decimal, alCambiar: (_) => _sincronizarMonto('usd'))),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: _Campo(
+                    etiqueta: f.clave == 'bs_efectivo' ? 'Total Bs efectivo *' : 'Total Bs *',
+                    ctrl: _monto,
+                    teclado: decimal,
+                    alCambiar: (_) => _sincronizarMonto('bs'),
+                  ),
+                ),
+              ],
+            ),
+            if (tasaFija)
+              Padding(
+                padding: const EdgeInsets.only(top: 8, left: 2),
+                child: Text('Tasa: ${formatoMonto(_tasaBcv)} Bs/\$, la del día.', style: const TextStyle(fontSize: 13, color: gris)),
+              )
+            else
+              _Campo(etiqueta: 'Tasa Bs/\$', ctrl: _tasa, teclado: decimal, alCambiar: (_) => _sincronizarMonto()),
+          ],
+          Container(
+            margin: const EdgeInsets.only(top: 12),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            decoration: BoxDecoration(
+              color: const Color(0xFFF0FDF4),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: const Color(0xFFBBF7D0)),
+            ),
+            child: Text(
+              'Total USD del ingreso: ${usd(total)}',
+              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: Color(0xFF166534), fontFeatures: [FontFeature.tabularFigures()]),
+            ),
+          ),
+        ],
+      ),
+      _Seccion(
+        titulo: 'Soportes *',
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text(
+              _soportes.isEmpty
+                  ? 'De 1 a $maxSoportesIngreso: fotos o PDF, hasta 10 MB cada uno.'
+                  : '${_soportes.length} de $maxSoportesIngreso soportes.',
+              style: const TextStyle(fontSize: 12.5, color: gris),
+            ),
+          ),
+          if (_soportes.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 10),
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [for (var i = 0; i < _soportes.length; i++) _miniaturaSoporte(i)],
+              ),
+            ),
+          if (_soportes.length < maxSoportesIngreso)
+            Padding(
+              padding: const EdgeInsets.only(top: 10),
+              child: Row(
+                children: [
+                  Expanded(child: _BotonChico(icono: Icons.photo_camera_rounded, texto: 'Cámara', alTocar: () => _agregarSoportes('camara'))),
+                  const SizedBox(width: 8),
+                  Expanded(child: _BotonChico(icono: Icons.photo_library_rounded, texto: 'Galería', alTocar: () => _agregarSoportes('galeria'))),
+                  const SizedBox(width: 8),
+                  Expanded(child: _BotonChico(icono: Icons.picture_as_pdf_rounded, texto: 'PDF o foto', alTocar: () => _agregarSoportes('archivo'))),
+                ],
+              ),
+            ),
+        ],
+      ),
+      _Seccion(
+        titulo: 'Observación adicional',
+        children: [_Campo(etiqueta: 'Opcional', ctrl: _obsEgreso, lineas: 2)],
+      ),
+    ];
+  }
+
+  Widget _miniaturaSoporte(int i) {
+    final s = _soportes[i];
+    return SizedBox(
+      width: 78,
+      height: 78,
+      child: Stack(
+        children: [
+          Positioned.fill(
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(10),
+              child: s.pdf
+                  ? Container(
+                      color: const Color(0xFFF1F5F9),
+                      alignment: Alignment.center,
+                      child: const Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.picture_as_pdf_rounded, color: Color(0xFF475569), size: 28),
+                          Text('PDF', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: Color(0xFF1D4ED8))),
+                        ],
+                      ),
+                    )
+                  : Image.file(s.archivo, fit: BoxFit.cover, cacheWidth: 200),
+            ),
+          ),
+          Positioned(
+            top: 2,
+            right: 2,
+            child: Material(
+              color: const Color(0xCC0F172A),
+              shape: const CircleBorder(),
+              child: InkWell(
+                customBorder: const CircleBorder(),
+                onTap: () => setState(() => _soportes.removeAt(i)),
+                child: const Padding(padding: EdgeInsets.all(3), child: Icon(Icons.close_rounded, size: 16, color: Colors.white)),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }
 

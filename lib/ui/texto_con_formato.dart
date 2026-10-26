@@ -32,6 +32,7 @@ TextSpan textoConFormato(
   String yo = '',
   void Function(String url)? alTocarEnlace,
   List<GestureRecognizer>? reconocedores,
+  void Function(String folio)? alTocarPedido,
 }) {
   final partes = <InlineSpan>[];
   final patron = RegExp(r'\*\*(.+?)\*\*|`([^`]+)`', dotAll: true);
@@ -74,6 +75,23 @@ TextSpan textoConFormato(
     }
     if (m.group(1) != null) {
       partes.add(TextSpan(text: m.group(1), style: const TextStyle(fontWeight: FontWeight.w700)));
+    } else if (alTocarPedido != null && _antesDeUnFolio.hasMatch(texto.substring(m.start < 12 ? 0 : m.start - 12, m.start))) {
+      // «… el pedido `2026/0271` de …»: el número lleva a la ficha del pedido (la web, `data-ir-pedido-folio`).
+      final folio = m.group(2)!;
+      final r = TapGestureRecognizer()..onTap = () => alTocarPedido(folio);
+      reconocedores?.add(r);
+      partes.add(TextSpan(
+        text: folio,
+        recognizer: r,
+        style: TextStyle(
+          fontFamily: 'monospace',
+          fontWeight: FontWeight.w700,
+          color: tgEnlace,
+          decoration: TextDecoration.underline,
+          decorationColor: tgEnlace,
+          backgroundColor: tgEnlace.withValues(alpha: 0.08),
+        ),
+      ));
     } else {
       partes.add(TextSpan(
         text: m.group(2),
@@ -87,6 +105,9 @@ TextSpan textoConFormato(
   }
   return TextSpan(style: base, children: partes);
 }
+
+/// Lo que va justo antes del número de un pedido en los avisos del pedido («autorizó el pedido `X`»).
+final _antesDeUnFolio = RegExp(r'\bpedido $', caseSensitive: false);
 
 /// El texto sin las marcas, para una línea de vista previa.
 String sinFormato(String texto) => texto.replaceAll('**', '').replaceAll('`', '').replaceAll(RegExp(r'^\s*>\s?', multiLine: true), '');

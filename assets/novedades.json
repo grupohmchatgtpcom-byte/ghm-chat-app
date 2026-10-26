@@ -1,5 +1,42 @@
 [
   {
+    "version": "0.8.2",
+    "build": 20,
+    "fecha": "2026-10-26",
+    "novedades": [
+      {
+        "emoji": "🕒",
+        "titulo": "La asistencia, rápida como en la web",
+        "texto": "El reconocimiento de la cara usa ahora el mismo motor que la web: analiza en segundos aunque el teléfono no tenga una buena tarjeta gráfica, y te avisa si estás muy cerca de la cámara."
+      },
+      {
+        "emoji": "💰",
+        "titulo": "Nuevo ingreso",
+        "texto": "Registra una entrada de dinero en el Flujo de Caja desde el chat, con sus soportes: de 1 a 4 fotos o PDF."
+      },
+      {
+        "emoji": "🧾",
+        "titulo": "Los soportes, en grande",
+        "texto": "Las fichas de ingresos, egresos y cobros enseñan sus fotos y PDF como en la web. Tócalos para verlos."
+      },
+      {
+        "emoji": "🗑️",
+        "titulo": "Deshacer un pedido desde su ficha",
+        "texto": "Solicita su eliminación (o apruébala o recházala, si te toca) o la devolución de su factura, como en la web."
+      },
+      {
+        "emoji": "🎁",
+        "titulo": "El material POP lo entrega el vendedor",
+        "texto": "Al ponerlo en ruta no se elige chofer. Y si el cliente no tiene guardada su ubicación, se pega la de Google Maps."
+      },
+      {
+        "emoji": "💬",
+        "titulo": "Un chat más cómodo",
+        "texto": "Al subir ves de qué día son los mensajes, la franja de no leídos se va cuando los ves, tocar una respuesta te lleva al mensaje original y tocar el número de un pedido abre su ficha."
+      }
+    ]
+  },
+  {
     "version": "0.8.1",
     "build": 19,
     "fecha": "2026-10-26",

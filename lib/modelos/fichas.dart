@@ -27,7 +27,7 @@ const tonoCeleste = Tono(Color(0xFFE0F2FE), Color(0xFF0369A1), Color(0xFF7DD3FC)
 /// Qué tarjeta lleva una ficha. El orden de [tipoDeFicha] es el de la web: el aviso de asistencia va ANTES que el
 /// resto de asistencia (comparten clave) y lo que no es nada de lo demás es un trámite (solicitud de pago,
 /// presupuesto, egreso).
-enum TipoFicha { catalogo, pedido, cotizacion, visita, observacion, avisoAsistencia, asistencia, cierreCaja, cobro, ruta, tramite }
+enum TipoFicha { catalogo, pedido, cotizacion, visita, observacion, avisoAsistencia, asistencia, cierreCaja, cobro, ruta, movimiento, tramite }
 
 TipoFicha tipoDeFicha(FichaAccion f) {
   final t = f.entidadTipo;
@@ -42,6 +42,8 @@ TipoFicha tipoDeFicha(FichaAccion f) {
   if (t == 'cierre_caja') return TipoFicha.cierreCaja;
   if (t == 'cobro') return TipoFicha.cobro;
   if (t == 'ruta' || c == 'ruta') return TipoFicha.ruta;
+  // Un movimiento del flujo de caja (registrado, editado o eliminado; 23 oct 2026): `renderizarTarjetaMovimientoCaja`.
+  if (t == 'gasto' && aTexto(f.snapshot['formato']) == 'movimiento') return TipoFicha.movimiento;
   return TipoFicha.tramite;
 }
 
@@ -70,6 +72,11 @@ TipoFicha tipoDeFicha(FichaAccion f) {
     TipoFicha.avisoAsistencia => (tipo: 'asistencia_aviso', id: id, titulo: '${t('colaborador').isEmpty ? 'Aviso' : t('colaborador')} · ${t('fecha')}'),
     TipoFicha.cierreCaja => (tipo: 'cierre_caja', id: id, titulo: 'Cierre #$id${t('tiendas').isEmpty ? '' : ' · ${t('tiendas')}'}'),
     TipoFicha.cobro => (tipo: 'cobro', id: id, titulo: 'Cobro #$id${cliente.isEmpty ? '' : ' · $cliente'}'),
+    TipoFicha.movimiento => (
+        tipo: 'gasto',
+        id: id,
+        titulo: '${t('tipo').isEmpty ? 'Movimiento' : t('tipo')} #$id${t('descripcion').isEmpty ? '' : ' · ${t('descripcion')}'}',
+      ),
     _ => null,
   };
 }

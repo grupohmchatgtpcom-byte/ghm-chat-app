@@ -54,6 +54,7 @@ class Burbuja extends StatelessWidget {
     this.conAvatar = false,
     this.idDeAutor,
     this.alTocarCita,
+    this.alTocarPedido,
   });
 
   final Mensaje mensaje;
@@ -114,6 +115,9 @@ class Burbuja extends StatelessWidget {
 
   /// Tocar la cita de lo respondido lleva a ese mensaje (como en la web).
   final void Function(int mensajeId)? alTocarCita;
+
+  /// Tocar el número de un pedido en un aviso («autorizó el pedido `X`») lleva a su ficha.
+  final void Function(String folio)? alTocarPedido;
 
   static const _tiposConArchivo = ['imagen', 'video', 'documento'];
 
@@ -189,6 +193,7 @@ class Burbuja extends StatelessWidget {
               alVerFoto: alVerFoto,
               fichas: fichas,
               espacioHora: horaEnLinea ? anchoPie + 10 : 0,
+              alTocarPedido: alTocarPedido,
             );
       final columna = ConstrainedBox(
         constraints: BoxConstraints(minWidth: anchoPie + (esFoto ? 12 : 0)),
@@ -433,6 +438,7 @@ class _Contenido extends StatelessWidget {
     required this.alVerFoto,
     required this.fichas,
     this.espacioHora = 0,
+    this.alTocarPedido,
   });
 
   final Mensaje mensaje;
@@ -447,6 +453,7 @@ class _Contenido extends StatelessWidget {
   /// El hueco al final del texto donde va la hora (la burbuja la pinta encima): si no cabe en la última línea, el
   /// hueco salta a una línea nueva y la hora con él.
   final double espacioHora;
+  final void Function(String folio)? alTocarPedido;
 
   /// La tarjeta de la ficha, con lo de este mensaje: su número, su fecha y su texto.
   Widget _ficha(Mensaje m) {
@@ -493,20 +500,21 @@ class _Contenido extends StatelessWidget {
       case 'accion':
         return _ficha(m);
     }
-    return _TextoMensaje(texto: m.contenido, base: base, menciones: menciones, yo: yo, espacioHora: espacioHora);
+    return _TextoMensaje(texto: m.contenido, base: base, menciones: menciones, yo: yo, espacioHora: espacioHora, alTocarPedido: alTocarPedido);
   }
 }
 
 /// El texto de un mensaje, con sus enlaces tocables (se abren en el navegador, como en la web). Es un widget con
 /// estado para liberar los reconocedores de toque de cada enlace al repintarlo.
 class _TextoMensaje extends StatefulWidget {
-  const _TextoMensaje({required this.texto, required this.base, required this.menciones, required this.yo, this.espacioHora = 0});
+  const _TextoMensaje({required this.texto, required this.base, required this.menciones, required this.yo, this.espacioHora = 0, this.alTocarPedido});
 
   final String texto;
   final TextStyle base;
   final List<String> menciones;
   final String yo;
   final double espacioHora;
+  final void Function(String folio)? alTocarPedido;
 
   @override
   State<_TextoMensaje> createState() => _TextoMensajeState();
@@ -538,6 +546,7 @@ class _TextoMensajeState extends State<_TextoMensaje> {
       yo: widget.yo,
       alTocarEnlace: (url) => abrirEnlace(context, url),
       reconocedores: _reconocedores,
+      alTocarPedido: widget.alTocarPedido,
     );
     if (widget.espacioHora <= 0) return Text.rich(texto);
     return Text.rich(TextSpan(children: [texto, WidgetSpan(child: SizedBox(width: widget.espacioHora, height: 12))]));

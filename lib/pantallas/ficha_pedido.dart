@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../api/api.dart';
 import '../modelos/fichas.dart';
 import '../modelos/util.dart';
+import '../ui/abrir_archivo.dart';
 import '../ui/ficha_comun.dart';
 import '../ui/tema.dart';
 import 'comentarios.dart';
@@ -114,6 +115,143 @@ class _FichaPedidoPantallaState extends State<FichaPedidoPantalla> {
       avisoCorto(context, 'Facturar abre el POS: por ahora se hace desde el chat web. Llega a la app con el POS.');
       return;
     }
+    await _segunSuForma(a, clave);
+  }
+
+  /// Las que el servidor manda con su forma (`tipo`), como las de deshacer el pedido (26 oct 2026: solicitar, aprobar
+  /// o rechazar la eliminación y solicitar la devolución), igual que `accionPedidoChat` de la web: «motivo» pide un
+  /// texto, «avanzar» pide confirmar y «pantalla» es una pantalla del sistema web. La `url` es la de la web; la API de
+  /// la app repite la misma ruta (`routes/chat_app.php`).
+  Future<void> _segunSuForma(Map<String, dynamic> a, String clave) async {
+    final tipo = txt(a, 'tipo');
+    final url = txt(a, 'url');
+    if (tipo == 'pantalla') {
+      await _enLaWeb(txt(a, 'titulo').isEmpty ? txt(a, 'label') : txt(a, 'titulo'), url);
+      return;
+    }
+    final ruta = _rutaDeLaApi(url);
+    if (ruta == null || (tipo != 'motivo' && tipo != 'avanzar')) {
+      avisoCorto(context, 'Esto todavía se hace desde el chat web.');
+      return;
+    }
+    Map<String, String>? campos;
+    if (tipo == 'motivo') {
+      final motivo = await _pedirMotivo(a);
+      if (motivo == null || !mounted) return;
+      campos = {'motivo': motivo};
+    } else {
+      final si = await _confirmar(txt(a, 'label'), txt(a, 'confirm'));
+      if (si != true || !mounted) return;
+    }
+    try {
+      final r = exigirExito(await widget.api.post(ruta, campos));
+      if (!mounted) return;
+      avisoCorto(context, aTexto(r['msg']).isEmpty ? 'Listo.' : aTexto(r['msg']));
+      _cambio = true;
+      // Aprobar la eliminación borra el pedido: ya no hay ficha que recargar.
+      if (clave == 'aprobar_eliminacion') {
+        Navigator.of(context).pop(true);
+        return;
+      }
+      await _cargar();
+    } on ApiError catch (e) {
+      if (mounted) avisoCorto(context, e.sinRed ? '${e.avisoCorto}: no se hizo.' : e.mensaje, mal: true);
+    }
+  }
+
+  /// `…/sales-order/123/solicitar-eliminacion` de la web → la misma ruta en la API de la app.
+  static String? _rutaDeLaApi(String url) {
+    final camino = Uri.tryParse(url)?.path ?? '';
+    final i = camino.indexOf('/sales-order/');
+    return i < 0 ? null : camino.substring(i);
+  }
+
+  /// El cuadro del motivo (`pedidoPedirMotivo` de la web): hasta 500 letras; si es obligatorio, no se envía vacío.
+  Future<String?> _pedirMotivo(Map<String, dynamic> a) {
+    final campo = TextEditingController();
+    final obligatorio = a['obligatorio'] != false;
+    return showDialog<String>(
+      context: context,
+      builder: (d) => StatefulBuilder(
+        builder: (d, cambiar) => AlertDialog(
+          title: Text(txt(a, 'titulo').isEmpty ? txt(a, 'label') : txt(a, 'titulo')),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (txt(a, 'texto').isNotEmpty) Text(txt(a, 'texto'), style: const TextStyle(fontSize: 14, color: gris, height: 1.35)),
+              const SizedBox(height: 10),
+              TextField(
+                controller: campo,
+                autofocus: true,
+                minLines: 2,
+                maxLines: 5,
+                maxLength: 500,
+                textCapitalization: TextCapitalization.sentences,
+                onChanged: (_) => cambiar(() {}),
+                decoration: InputDecoration(
+                  hintText: obligatorio ? 'Escribe el motivo' : 'Motivo (opcional)',
+                  border: const OutlineInputBorder(),
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.of(d).pop(), child: const Text('Cancelar')),
+            FilledButton(
+              onPressed: obligatorio && campo.text.trim().isEmpty ? null : () => Navigator.of(d).pop(campo.text.trim()),
+              child: Text(txt(a, 'boton').isEmpty ? 'Enviar' : txt(a, 'boton')),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<bool?> _confirmar(String titulo, String texto) {
+    return showDialog<bool>(
+      context: context,
+      builder: (d) => AlertDialog(
+        title: Text(titulo.isEmpty ? '¿Seguir?' : titulo),
+        content: texto.isEmpty ? null : Text(texto),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(d).pop(false), child: const Text('Cancelar')),
+          FilledButton(onPressed: () => Navigator.of(d).pop(true), child: const Text('Sí, seguir')),
+        ],
+      ),
+    );
+  }
+
+  /// Una pantalla del sistema (la devolución de la factura): se abre en el navegador, que pide su sesión.
+  Future<void> _enLaWeb(String titulo, String url) async {
+    final abrir = await showModalBottomSheet<bool>(
+      context: context,
+      showDragHandle: true,
+      backgroundColor: Colors.white,
+      builder: (h) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text('«$titulo» se hace en el sistema web', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: tinta)),
+              const SizedBox(height: 8),
+              const Text('Se abre en el navegador, con tu usuario del sistema.', style: TextStyle(fontSize: 14, color: gris, height: 1.4)),
+              const SizedBox(height: 16),
+              FilledButton.icon(
+                onPressed: () => Navigator.of(h).pop(true),
+                style: FilledButton.styleFrom(minimumSize: const Size(0, 50)),
+                icon: const Icon(Icons.open_in_browser_rounded),
+                label: const Text('Abrir en el navegador'),
+              ),
+              TextButton(onPressed: () => Navigator.of(h).pop(false), child: const Text('Ahora no')),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (abrir == true && mounted && url.isNotEmpty) await abrirEnlace(context, url);
   }
 
   @override

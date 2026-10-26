@@ -43,6 +43,7 @@ import 'cobro.dart';
 import 'comentarios.dart';
 import 'elegir_contacto.dart';
 import 'enviar_media.dart';
+import 'ficha_pedido.dart';
 import 'info_chat.dart';
 import 'mi_aviso.dart';
 import 'mis_clientes.dart';
@@ -451,6 +452,26 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
     return true;
   }
 
+  /// «autorizó el pedido `2026/0271`»: el número lleva a la ficha del pedido, como en la web (`irAFichaPedido`). El
+  /// servidor dice dónde está (`ajax/ficha_pedido`): si es en este chat, se va a ella; si está en otro, se abre la
+  /// ficha completa del pedido.
+  Future<void> _irAFichaPedido(String folio) async {
+    try {
+      final r = await _estado.api.get('/ajax/ficha_pedido', query: {'conv': '${widget.conversacion.id}', 'folio': folio});
+      if (r['ok'] != true) {
+        _aviso(aTexto(r['msg']).isEmpty ? 'El pedido $folio no tiene ficha en tus chats.' : aTexto(r['msg']));
+        return;
+      }
+      final conv = aInt(r['conv']);
+      final mensaje = aInt(r['mensaje_id']);
+      if (conv == widget.conversacion.id && mensaje > 0 && await _irAMensaje(mensaje)) return;
+      if (!mounted) return;
+      await abrirFichaPedido(context, _estado.api, mensajeId: mensaje, pedidoId: aInt(r['pedido_id']), conv: conv);
+    } on ApiError catch (e) {
+      _aviso(e.sinRed ? '${e.avisoCorto}.' : e.mensaje);
+    }
+  }
+
   /// Primero las menciones de los mensajes y después las de los comentarios de las fichas: va a la ficha y abre sus
   /// comentarios (la web, `mencIrALaSiguiente` y `mencIrAFichaComentada`).
   Future<void> _irALaMencion() async {
@@ -721,7 +742,7 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
         );
         // La ficha nueva (en este grupo o en «Tú») llega con el sondeo; se adelanta.
         unawaited(_estado.refrescarRecientes());
-      case 'solicitud_pago' || 'presupuesto' || 'egreso':
+      case 'solicitud_pago' || 'presupuesto' || 'egreso' || 'ingreso':
         final herramienta = lista.where((x) => aTexto(x['clave']) == elegida).firstOrNull;
         final tramite = await abrirTramiteNuevo(
           context,
@@ -731,7 +752,7 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
           titulo: aTexto(herramienta?['titulo']),
           icono: aTexto(herramienta?['icono']),
         );
-        // El egreso no hace sonar el timbre: sin esto, su ficha no saldría hasta el siguiente sondeo.
+        // El egreso y el ingreso no hacen sonar el timbre: sin esto, su ficha no saldría hasta el siguiente sondeo.
         if (tramite != null) _alGuardarHerramienta(tramite);
       case 'observacion':
         final observacion = await abrirObservacionNueva(context, api: _estado.api, conv: widget.conversacion.id);
@@ -1288,6 +1309,7 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
           conAvatar: c.esGrupo,
           idDeAutor: _idDeAutor,
           alTocarCita: (id) => _irAMensaje(id),
+          alTocarPedido: _irAFichaPedido,
         );
         Widget hijo = m.esProvisional || m.esSistema || m.esEliminado
             ? burbuja
