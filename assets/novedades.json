@@ -1,5 +1,57 @@
 [
   {
+    "version": "0.9.0",
+    "build": 24,
+    "fecha": "2026-10-26",
+    "novedades": [
+      {
+        "emoji": "📸",
+        "titulo": "Tu foto de perfil, y la de los grupos",
+        "texto": "Desde el Perfil pones tu foto, que es la misma de tu usuario del sistema, y ves las que has tenido. Quien administra un grupo también le pone la suya."
+      },
+      {
+        "emoji": "⚙️",
+        "titulo": "Ajustes como Telegram",
+        "texto": "El Perfil se abre con tu foto grande y el botón de Ajustes: tu cuenta, los ajustes de chats y los datos y el almacenamiento."
+      },
+      {
+        "emoji": "🌙",
+        "titulo": "Modo nocturno y temas",
+        "texto": "Seis temas de colores, el tamaño del texto y las esquinas de las burbujas. El modo nocturno también está en el ⋮ de la lista de chats."
+      },
+      {
+        "emoji": "🧹",
+        "titulo": "Datos y almacenamiento",
+        "texto": "Mira cuánto ocupa lo bajado, bórralo y elige cuánto tiempo se guarda. Nada se pierde: está en el servidor y se vuelve a bajar al abrirlo."
+      },
+      {
+        "emoji": "☑️",
+        "titulo": "Elige varios chats a la vez",
+        "texto": "Mantén pulsado un chat y toca otros: fíjalos, siléncialos, archívalos o pásalos a una carpeta de una vez. El lápiz trae «Nuevo grupo» arriba."
+      },
+      {
+        "emoji": "📲",
+        "titulo": "Un chat en tu pantalla de inicio",
+        "texto": "Con «Crear acceso directo», en el ⋮ del chat o en su información, el chat queda en el teléfono con su foto y se abre de un toque."
+      },
+      {
+        "emoji": "🔔",
+        "titulo": "El sonido de cada chat",
+        "texto": "En la información de un chat eliges el sonido de sus avisos, o ninguno. Se guarda en este teléfono."
+      },
+      {
+        "emoji": "📦",
+        "titulo": "La caja de cada producto",
+        "texto": "En los pedidos sale cómo viene cada producto («1x6», «1x12») y en la cotización, los litros y el peso de cada línea y del total."
+      },
+      {
+        "emoji": "👤",
+        "titulo": "Cambiar de cuenta (administradores)",
+        "texto": "En Ajustes › Cuentas, el administrador entra en la cuenta de otro del negocio para ver lo que esa persona ve. Una banda ámbar lo recuerda y «Volver» lo devuelve a la suya."
+      }
+    ]
+  },
+  {
     "version": "0.8.5",
     "build": 23,
     "fecha": "2026-10-26",

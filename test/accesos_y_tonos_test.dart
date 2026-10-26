@@ -160,6 +160,9 @@ void main() {
 
       final fila = find.text('Sonido de notificación');
       await t.scrollUntilVisible(fila, 200, scrollable: find.byType(Scrollable).first);
+      // Que quede entera en pantalla, no rozando el borde (el toque caería fuera).
+      await t.ensureVisible(fila);
+      await t.pumpAndSettle();
       expect(find.text('Predeterminado · solo en este teléfono'), findsOneWidget);
       await t.tap(fila);
       await t.pumpAndSettle();

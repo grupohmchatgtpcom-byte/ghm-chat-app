@@ -29,6 +29,7 @@ La app decide qué hacer por `motivo`, nunca por el texto:
 | `enlace` | 403 | El enlace no es de esta cuenta o ya se usó. Enseña `error` |
 | `token` | 401 | El token ya no vale (cerró sesión, caducó, lo desvincularon). **Borra el token** y vuelve a la pantalla de vincular |
 | `ranura` | 401 | El administrador desvinculó el «Teléfono». Borra el token y pide el enlace nuevo |
+| `suplantacion` | 401 | El token era el de una cuenta en la que entró el Admin y ya no vale (se cerró, caducó, dejó de ser Admin). **No borra nada**: vuelve a la cuenta propia con el token del teléfono |
 | — | 429 | Demasiados intentos: esperar |
 
 ## `POST vincular`
@@ -188,3 +189,39 @@ con 422/409/403/404. `ApiError.cuerpo` trae la respuesta entera: la hoja de
 una hora enseña el botón de la `sugerencia` («Usar 5:30 pm») y un `conflicto`
 repinta la tarjeta como recibo neutro. Las escrituras de Asistencias van en
 JSON (`Api.postJson`): `fechas` y `versiones` son listas y mapas.
+
+## Fotos y cambiar de cuenta (26 oct 2026)
+
+**Fotos de perfil y de grupo** (`ajax/fotos`). La de perfil es la del usuario
+del sistema (`media` de Ultimate POS); cada una que se pone queda en el
+historial (`usuario_fotos_perfil`).
+
+| Acción | Qué hace |
+|---|---|
+| `GET accion=mapa` | `{fotos: {usuario_id: ruta}, firma}` de todo el negocio. El sondeo trae `fotos_firma`: si cambia, se pide otra vez |
+| `GET accion=historial&usuario=ID` | Las fotos de perfil de alguien, la vigente primero |
+| `POST accion=perfil` + archivo `foto` | Pone la propia (el servidor la endereza, la recorta cuadrada y la deja en 720 px) |
+| `POST accion=eliminar_perfil&id=ID` / `accion=quitar_perfil` | Quitar una del historial / la vigente (vuelve la anterior) |
+| `POST accion=grupo&conversacion_id=ID` + `foto`, o `accion=quitar_grupo` | La del grupo: solo quien lo administra (`puede_foto` en `conv_detalle`) |
+
+Las rutas son relativas (`/uploads/...`), nunca absolutas.
+
+**Cambiar de cuenta** (solo el Admin del negocio, desde su propia cuenta). El
+`arranque` trae `cuenta: {dispositivo_id, principal, puede_cambiar,
+suplantada_por, desde}`.
+
+- `GET cuentas/usuarios?q=`: `usuarios[]` (`id`, `nombre`, `username`,
+  `foto`, `rol`, `puede`, `motivo`) y `hay_mas`, hasta 40. Va siempre con el
+  token del teléfono del Admin (`Api.getCon`), también estando dentro de otra
+  cuenta.
+- `POST cuentas/entrar` con `usuario_id`: `{token, dispositivo_id, usuario,
+  suplantado_por}`. El token se da UNA vez; desde ahí la app usa ese token para
+  todo y es esa persona: lee, escribe y marca como leído por ella. El servidor
+  anota todo a nombre del Admin.
+- `POST cuentas/salir`: con el token de la cuenta, sale de ella. Con el del
+  teléfono, `{dispositivo_id}` o `{todas: true}`.
+- Dentro de otra cuenta el token de Firebase **no** se manda
+  (`avisos/registrar`): los avisos siguen llegando al teléfono del Admin, y al
+  tocar uno la app vuelve primero a su cuenta.
+- Un 401 que llega con un token que ya no es el de la sesión (se cambió de
+  cuenta mientras iba la petición) no saca de nada (`Api._leer`).
