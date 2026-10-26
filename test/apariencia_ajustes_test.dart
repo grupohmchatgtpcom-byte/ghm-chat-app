@@ -93,9 +93,11 @@ void main() {
     await t.pump();
     expect(find.text('Tamaño del texto del mensaje'), findsOneWidget);
     expect(find.text('Es de mañana en Tokio 😎'), findsOneWidget);
-    expect(find.bySemanticsLabel('Tema ${temasChat[1].nombre}'), findsOneWidget);
+    // La etiqueta se junta con el texto de la tarjeta: se busca por cómo empieza.
+    final oceano = find.bySemanticsLabel(RegExp('^Tema ${RegExp.escape(temasChat[1].nombre)}'));
+    expect(oceano, findsOneWidget);
 
-    await t.tap(find.bySemanticsLabel('Tema ${temasChat[1].nombre}'));
+    await t.tap(oceano);
     await t.pump();
     expect(Apariencia.instancia.tema, 1);
 

@@ -159,7 +159,7 @@ void main() {
       await t.pumpAndSettle();
 
       final fila = find.text('Sonido de notificación');
-      await t.scrollUntilVisible(fila, 200);
+      await t.scrollUntilVisible(fila, 200, scrollable: find.byType(Scrollable).first);
       expect(find.text('Predeterminado · solo en este teléfono'), findsOneWidget);
       await t.tap(fila);
       await t.pumpAndSettle();
