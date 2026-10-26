@@ -1,5 +1,32 @@
 [
   {
+    "version": "0.8.1",
+    "build": 19,
+    "fecha": "2026-10-26",
+    "novedades": [
+      {
+        "emoji": "📸",
+        "titulo": "«Tomar ahora» ya toma la foto",
+        "texto": "Si el reconocimiento todavía se prepara, te lo dice; y si la cámara de la pantalla no responde, abajo tienes «Usa la cámara del teléfono»."
+      },
+      {
+        "emoji": "📁",
+        "titulo": "Las carpetas, como en la web",
+        "texto": "Vuelven a salir arriba de «Todos los chats» y sus chats se ven dentro de ellas."
+      },
+      {
+        "emoji": "🔤",
+        "titulo": "Los nombres completos",
+        "texto": "El nombre de un grupo ya no se corta: si no cabe, va en dos líneas, en la lista y arriba en el chat."
+      },
+      {
+        "emoji": "🧰",
+        "titulo": "Herramientas al instante",
+        "texto": "El menú de herramientas de un grupo abre enseguida y un segundo toque ya no abre otro menú encima."
+      }
+    ]
+  },
+  {
     "version": "0.8.0",
     "build": 18,
     "fecha": "2026-10-24",

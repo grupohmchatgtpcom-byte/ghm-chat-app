@@ -230,7 +230,7 @@ class Burbuja extends StatelessWidget {
         decoration: ShapeDecoration(
           color: m.esMio ? tgBurbujaMia : tgBurbujaOtro,
           shape: FormaBurbuja(mia: m.esMio, cola: ultimo, juntoArriba: !primero, juntoAbajo: !ultimo),
-          shadows: const [BoxShadow(color: Color(0x26000000), blurRadius: 1.2, offset: Offset(0, 0.8))],
+          shadows: const [BoxShadow(color: Color(0x1F000000), offset: Offset(0, 1))],
         ),
         child: Stack(
           children: [

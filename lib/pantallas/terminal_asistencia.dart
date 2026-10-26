@@ -170,8 +170,22 @@ class _TerminalAsistenciaPantallaState extends State<TerminalAsistenciaPantalla>
     }
   }
 
-  /// La cámara del teléfono, si la de la pantalla no arrancó.
+  /// «Tomar ahora»: si el reconocimiento todavía se prepara, se dice (antes el botón no hacía nada).
+  void _tomarAhora() {
+    if (!_m.listo) {
+      setState(() => _aviso = ('Todavía se está preparando el reconocimiento: espera a que arriba diga «Listo».', _ambar));
+      return;
+    }
+    setState(() => _aviso = null);
+    unawaited(_m.tomarAhora());
+  }
+
+  /// La cámara del teléfono, si la de la pantalla no arrancó (o no toma la foto).
   Future<void> _conLaCamaraDelTelefono() async {
+    if (!_m.listo) {
+      setState(() => _aviso = ('Todavía se está preparando el reconocimiento: espera a que arriba diga «Listo».', _ambar));
+      return;
+    }
     final foto = widget.tomarFoto != null
         ? await widget.tomarFoto!()
         : await (await _picker.pickImage(source: ImageSource.camera, preferredCameraDevice: CameraDevice.front, maxWidth: 960, maxHeight: 960, imageQuality: 85))
@@ -436,7 +450,7 @@ class _TerminalAsistenciaPantallaState extends State<TerminalAsistenciaPantalla>
                             const SizedBox(width: 10),
                             Expanded(
                               child: FilledButton.icon(
-                                onPressed: listo && !_ocupado && _etapa == null ? () => _m.tomarAhora() : null,
+                                onPressed: !_e.cargando && !_ocupado && _etapa == null ? _tomarAhora : null,
                                 style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52), backgroundColor: azulGhm),
                                 icon: const Icon(Icons.photo_camera_rounded),
                                 label: const Text('Tomar ahora', style: TextStyle(fontWeight: FontWeight.w800)),
@@ -445,6 +459,15 @@ class _TerminalAsistenciaPantallaState extends State<TerminalAsistenciaPantalla>
                           ],
                         ),
             ),
+            if (fallo == null && !sinCamara && listo)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: TextButton.icon(
+                  onPressed: _ocupado ? null : _conLaCamaraDelTelefono,
+                  icon: const Icon(Icons.photo_camera_outlined, size: 18),
+                  label: const Text('¿No toma la foto? Usa la cámara del teléfono'),
+                ),
+              ),
           ],
         ),
       ),

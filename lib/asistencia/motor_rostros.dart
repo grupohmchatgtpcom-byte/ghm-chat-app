@@ -377,7 +377,7 @@ class MotorFaceApi extends MotorDeRostros {
   window.fetch = fetchPuente;
 
   var video = document.getElementById('v'), lienzo = document.getElementById('c');
-  var listo = false, pausado = true, ocupado = false, cambiando = false, estable = 0, flujo = null, frontal = true, ultimo = '', calculo = '';
+  var listo = false, pausado = true, detectando = false, capturando = false, cambiando = false, estable = 0, flujo = null, frontal = true, ultimo = '', calculo = '';
   var PASOS = 5;
   function estado(fase, texto, paso) {
     var k = fase + '|' + texto; if (k === ultimo) return; ultimo = k;
@@ -492,7 +492,21 @@ class MotorFaceApi extends MotorDeRostros {
   };
   window.__pausar = function () { pausado = true; };
   window.__reanudar = function () { estable = 0; pausado = false; estado('buscando', 'Mira a la cámara', 0); };
-  window.__tomarAhora = function () { if (listo && flujo && !ocupado && !cambiando) { pausado = true; capturar(); } };
+  // «Tomar ahora» responde SIEMPRE: si todavía no se puede, lo dice; si se está pasando al procesador, espera a que
+  // termine y toma la foto. Nunca espera a la detección en vivo (que puede estar colgada en la tarjeta gráfica).
+  window.__tomarAhora = function () {
+    if (capturando) return;
+    if (!listo) { estado('preparando', 'Todavía se está preparando el reconocimiento: un momento…', 0); return; }
+    if (!flujo) { estado('sin_camara', 'La cámara no está abierta. Usa la cámara del teléfono.', 0); return; }
+    pausado = true;
+    if (!cambiando) { capturar(); return; }
+    estado('analizando', 'Un momento: cambiando al procesador…', 0);
+    var espera = setInterval(function () {
+      if (cambiando) return;
+      clearInterval(espera);
+      capturar();
+    }, 300);
+  };
 
   function dibujar(det, color) {
     var cw = lienzo.clientWidth, ch = lienzo.clientHeight;
@@ -515,22 +529,30 @@ class MotorFaceApi extends MotorDeRostros {
     c.stroke();
   }
 
+  // La detección en vivo, con su límite: si la tarjeta gráfica no contesta en 6 s, se sigue con el procesador (antes
+  // se quedaba esperando para siempre y con ella la foto automática y «Tomar ahora»).
   async function ciclo() {
-    if (pausado || ocupado || cambiando || !listo || !flujo || video.readyState < 2) { setTimeout(ciclo, 200); return; }
-    ocupado = true;
+    if (pausado || detectando || capturando || cambiando || !listo || !flujo || video.readyState < 2) { setTimeout(ciclo, 200); return; }
+    detectando = true;
+    var tomar = false;
     try {
-      var det = await faceapi.detectSingleFace(video, new faceapi.TinyFaceDetectorOptions({ inputSize: calculo === 'webgl' ? 224 : 160, scoreThreshold: 0.5 }));
-      if (pausado) { dibujar(null); }
+      var det = await conTiempo(
+        faceapi.detectSingleFace(video, new faceapi.TinyFaceDetectorOptions({ inputSize: calculo === 'webgl' ? 224 : 160, scoreThreshold: 0.5 })),
+        calculo === 'webgl' ? 6 : 12, 'buscar el rostro');
+      if (pausado || capturando) { dibujar(null); }
       else if (!det) { estable = 0; dibujar(null); estado('buscando', 'Mira a la cámara', 0); }
       else if (det.box.width < video.videoWidth * 0.2) { estable = 0; dibujar(det, '#fbbf24'); estado('lejos', 'Acércate un poco', 0); }
       else {
         estable++;
         dibujar(det, '#4ade80');
         estado('detectado', 'Rostro detectado: no te muevas', 0);
-        if (estable >= 3) { estable = 0; pausado = true; ocupado = false; await capturar(); }
+        if (estable >= 3) { estable = 0; pausado = true; tomar = true; }
       }
-    } catch (e) {}
-    ocupado = false;
+    } catch (e) {
+      if (calculo === 'webgl') { try { await alProcesador(); } catch (e2) {} }
+    }
+    detectando = false;
+    if (tomar && !capturando) await capturar();
     setTimeout(ciclo, calculo === 'webgl' ? 120 : 350);
   }
 
@@ -544,7 +566,8 @@ class MotorFaceApi extends MotorDeRostros {
   // La foto de la cámara: en espejo (como el terminal web y como se ve) y, con tarjeta gráfica, también tal cual. Si
   // la tarjeta gráfica se cuelga analizando, se sigue con el procesador y se repite sola.
   async function capturar() {
-    ocupado = true;
+    if (capturando) return;
+    capturando = true;
     estado('analizando', 'Analizando el rostro…', 0);
     try {
       var w = video.videoWidth, h = video.videoHeight;
@@ -564,7 +587,7 @@ class MotorFaceApi extends MotorDeRostros {
       }
       var b = a && calculo === 'webgl' ? await conTiempo(uno(otra), 15, 'analizar').catch(function () { return null; }) : null;
       if (!a) {
-        ocupado = false; pausado = false; estable = 0;
+        capturando = false; pausado = false; estable = 0;
         estado('buscando', 'No se leyó bien el rostro: mira de frente a la cámara', 0);
         return;
       }
@@ -575,7 +598,7 @@ class MotorFaceApi extends MotorDeRostros {
       pausado = false;
       estado('buscando', 'No se pudo analizar: ' + ((err && err.message) || err), 0);
     }
-    ocupado = false;
+    capturando = false;
   }
 
   // Una foto suelta (la de la cámara del teléfono, si la de aquí no arrancó).

@@ -62,7 +62,7 @@ class _BurbujaEscribiendoState extends State<BurbujaEscribiendo> with SingleTick
             decoration: const ShapeDecoration(
               color: tgBurbujaOtro,
               shape: FormaBurbuja(mia: false),
-              shadows: [BoxShadow(color: Color(0x26000000), blurRadius: 1.2, offset: Offset(0, 0.8))],
+              shadows: [BoxShadow(color: Color(0x1F000000), offset: Offset(0, 1))],
             ),
             child: AnimatedBuilder(
               animation: _ciclo,

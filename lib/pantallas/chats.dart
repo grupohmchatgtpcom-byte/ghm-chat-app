@@ -15,19 +15,18 @@ import 'conversacion.dart';
 import 'nuevo_grupo.dart';
 import 'nuevo_mensaje.dart';
 
-/// Una pestaña de arriba: todos, una carpeta o un filtro.
+/// Una pestaña de arriba: un filtro de la lista.
 class _Pestana {
-  const _Pestana(this.clave, this.texto, {this.icono = '', this.carpeta});
+  const _Pestana(this.clave, this.texto, {this.icono = ''});
 
   final String clave;
   final String texto;
   final String icono;
-  final Carpeta? carpeta;
 
-  bool incluye(Conversacion c) {
-    if (c.archivado) return false;
-    final f = carpeta;
-    if (f != null) return f.convs.contains(c.id);
+  /// Los chats de la pestaña: sin los archivados ni los que están en una carpeta, que salen DENTRO de ella (como en la
+  /// web).
+  bool incluye(Conversacion c, Set<int> enCarpetas) {
+    if (c.archivado || enCarpetas.contains(c.id)) return false;
     return switch (clave) {
       'no_leidas' => c.noLeidos > 0 || c.menciones > 0,
       'grupos' => c.esGrupo,
@@ -38,13 +37,14 @@ class _Pestana {
   }
 }
 
-/// La lista de chats como la de Telegram para Android (24 oct 2026, solo la app; la web sigue como estaba):
+/// La lista de chats con el aspecto de Telegram para Android (24 oct 2026, solo la app):
 /// - arriba el nombre y la lupa (buscar transforma la cabecera en el buscador) y el «⋮» con lo nuevo;
-/// - las pestañas en pastillas —Todos los chats, cada carpeta, No leídas, Grupos, Privados— con cuántos chats sin
-///   leer tiene cada una; se cambia tocándolas o deslizando la lista, y la pastilla azul las sigue con el dedo;
-/// - «Todos los chats» lleva TODOS, también los de las carpetas (en Telegram una carpeta es una vista, no un cajón);
-/// - las filas con el avatar grande, en un grupo quién escribió en azul, la hora y el contador (gris si está
-///   silenciado);
+/// - las pestañas en pastillas —Todos los chats, No leídas, Grupos, Privados— con cuántos chats sin leer tiene cada
+///   una; se cambia tocándolas o deslizando la lista, y la pastilla azul las sigue con el dedo;
+/// - las CARPETAS como en la web (26 oct 2026, Marcos: «quiero volver a las carpetas que usamos en la web»): una
+///   fila arriba de «Todos los chats» con la suma de lo no leído, y sus chats ya no salen sueltos, solo dentro;
+/// - las filas con el avatar grande, el nombre entero (hasta dos líneas), en un grupo quién escribió en azul, la hora
+///   y el contador (gris si está silenciado);
 /// - el botón redondo del lápiz para un mensaje nuevo.
 /// Mantener pulsado un chat abre su menú (fijar, archivar, silenciar, carpetas, quitar); una carpeta, el suyo.
 class ChatsPantalla extends StatefulWidget {
@@ -58,6 +58,7 @@ class _ChatsPantallaState extends State<ChatsPantalla> {
   final _paginas = PageController();
   int _actual = 0;
   bool _verArchivados = false;
+  int? _carpetaAbierta;
   bool _buscando = false;
   String _busqueda = '';
   final _buscador = TextEditingController();
@@ -71,7 +72,6 @@ class _ChatsPantallaState extends State<ChatsPantalla> {
 
   List<_Pestana> _pestanasDe(ChatsEstado e) => [
         const _Pestana('todos', 'Todos los chats'),
-        for (final f in e.carpetas) _Pestana('carpeta-${f.id}', f.nombre, icono: f.icono, carpeta: f),
         const _Pestana('no_leidas', 'No leídas'),
         const _Pestana('grupos', 'Grupos'),
         const _Pestana('privados', 'Privados'),
@@ -125,12 +125,12 @@ class _ChatsPantallaState extends State<ChatsPantalla> {
           mainAxisSize: MainAxisSize.min,
           children: [
             ListTile(leading: const Icon(Icons.edit_outlined), title: const Text('Renombrar o cambiar emoji'), onTap: () => Navigator.pop(hoja, 'editar')),
-            ListTile(leading: const Icon(Icons.arrow_back_rounded), title: const Text('Mover a la izquierda'), onTap: () => Navigator.pop(hoja, 'subir')),
-            ListTile(leading: const Icon(Icons.arrow_forward_rounded), title: const Text('Mover a la derecha'), onTap: () => Navigator.pop(hoja, 'bajar')),
+            ListTile(leading: const Icon(Icons.arrow_upward), title: const Text('Subir'), onTap: () => Navigator.pop(hoja, 'subir')),
+            ListTile(leading: const Icon(Icons.arrow_downward), title: const Text('Bajar'), onTap: () => Navigator.pop(hoja, 'bajar')),
             ListTile(
               leading: const Icon(Icons.delete_outline, color: Color(0xFFB91C1C)),
               title: const Text('Eliminar la carpeta', style: TextStyle(color: Color(0xFFB91C1C))),
-              subtitle: const Text('Sus chats siguen en «Todos los chats»; no se borra ninguno.'),
+              subtitle: const Text('Sus chats vuelven a la lista; no se borra ninguno.'),
               onTap: () => Navigator.pop(hoja, 'eliminar'),
             ),
           ],
@@ -148,7 +148,7 @@ class _ChatsPantallaState extends State<ChatsPantalla> {
         error = await chats.carpeta('mover', carpetaId: f.id, paso: 1);
       case 'eliminar':
         error = await chats.carpeta('eliminar', carpetaId: f.id);
-        if (error == null) _irA(0);
+        if (error == null && _carpetaAbierta == f.id) setState(() => _carpetaAbierta = null);
     }
     if (error != null) mensajero.showSnackBar(SnackBar(content: Text(error)));
   }
@@ -156,6 +156,12 @@ class _ChatsPantallaState extends State<ChatsPantalla> {
   void _abrirBuscador() => setState(() {
         _buscando = true;
         _verArchivados = false;
+        _carpetaAbierta = null;
+      });
+
+  void _volver() => setState(() {
+        _verArchivados = false;
+        _carpetaAbierta = null;
       });
 
   void _cerrarBuscador() => setState(() {
@@ -177,6 +183,9 @@ class _ChatsPantallaState extends State<ChatsPantalla> {
     final pestanas = _pestanasDe(estado);
     if (_actual >= pestanas.length) _actual = pestanas.length - 1;
     final abajo = MediaQuery.paddingOf(context).bottom;
+    final enCarpetas = {for (final f in estado.carpetas) ...f.convs};
+    final carpeta = _carpetaAbierta == null ? null : estado.carpetas.where((f) => f.id == _carpetaAbierta).firstOrNull;
+    final enSub = _verArchivados || carpeta != null;
 
     Widget fila(Conversacion c) => _FilaChat(
           conversacion: c,
@@ -188,7 +197,7 @@ class _ChatsPantallaState extends State<ChatsPantalla> {
             chats: estado,
             conversacion: c,
             puedeAdministrar: app.arranque?.administrar ?? false,
-            carpetaAbierta: pestanas[_actual].carpeta,
+            carpetaAbierta: carpeta,
           ),
         );
 
@@ -221,15 +230,22 @@ class _ChatsPantallaState extends State<ChatsPantalla> {
         onPageChanged: (i) => setState(() => _actual = i),
         itemBuilder: (context, i) {
           final p = pestanas[i];
-          final chats = todas.where(p.incluye).toList();
-          return lista(
-            [
-              if (p.clave == 'todos' && archivadas.isNotEmpty)
-                _FilaArchivados(archivadas: archivadas, alTocar: () => setState(() => _verArchivados = true)),
-              for (final c in chats) fila(c),
-            ],
-            vacio: p.carpeta != null ? 'Esta carpeta está vacía. Mantén pulsado un chat y elige «Carpetas…».' : 'No hay chats aquí.',
-          );
+          final chats = todas.where((c) => p.incluye(c, enCarpetas)).toList();
+          final todos = p.clave == 'todos';
+          return lista([
+            // Arriba de todo, como en la web: las carpetas (con lo suyo dentro) y los archivados.
+            if (todos)
+              for (final f in estado.carpetas)
+                _FilaCarpeta(
+                  carpeta: f,
+                  chats: todas.where((c) => f.convs.contains(c.id) && !c.archivado).toList(),
+                  alTocar: () => setState(() => _carpetaAbierta = f.id),
+                  alMantener: () => _menuCarpeta(estado, f),
+                ),
+            if (todos && archivadas.isNotEmpty)
+              _FilaArchivados(archivadas: archivadas, alTocar: () => setState(() => _verArchivados = true)),
+            for (final c in chats) fila(c),
+          ]);
         },
       );
       Widget? encima;
@@ -241,6 +257,11 @@ class _ChatsPantallaState extends State<ChatsPantalla> {
                 .where((c) => c.titulo.toLowerCase().contains(q) || c.subtitulo.toLowerCase().contains(q) || c.ultimoMensajeTexto.toLowerCase().contains(q))
                 .toList();
         encima = lista([for (final c in halladas) fila(c)], vacio: q.isEmpty ? 'Escribe el nombre de un chat o algo que se dijo en él.' : 'Ningún chat coincide.');
+      } else if (carpeta != null) {
+        encima = lista(
+          [for (final c in todas.where((c) => carpeta.convs.contains(c.id) && !c.archivado)) fila(c)],
+          vacio: 'Esta carpeta está vacía. Mantén pulsado un chat y elige «Carpetas…».',
+        );
       } else if (_verArchivados) {
         encima = lista([for (final c in archivadas) fila(c)], vacio: 'No hay chats archivados.');
       }
@@ -254,13 +275,13 @@ class _ChatsPantallaState extends State<ChatsPantalla> {
     }
 
     return PopScope(
-      canPop: !_buscando && !_verArchivados,
+      canPop: !_buscando && !enSub,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;
         if (_buscando) {
           _cerrarBuscador();
-        } else if (_verArchivados) {
-          setState(() => _verArchivados = false);
+        } else if (enSub) {
+          _volver();
         }
       },
       child: Scaffold(
@@ -278,8 +299,14 @@ class _ChatsPantallaState extends State<ChatsPantalla> {
                       alEscribir: (v) => setState(() => _busqueda = v),
                       alCerrar: _cerrarBuscador,
                     )
+                  else if (carpeta != null)
+                    _CabeceraSub(
+                      titulo: '${carpeta.icono} ${carpeta.nombre}'.trim(),
+                      alVolver: _volver,
+                      alOpciones: () => _menuCarpeta(estado, carpeta),
+                    )
                   else if (_verArchivados)
-                    _CabeceraSub(titulo: 'Chats archivados', alVolver: () => setState(() => _verArchivados = false))
+                    _CabeceraSub(titulo: 'Chats archivados', alVolver: _volver)
                   else
                     _Cabecera(
                       nombre: app.arranque?.nombre ?? '',
@@ -288,17 +315,22 @@ class _ChatsPantallaState extends State<ChatsPantalla> {
                       alBuscar: _abrirBuscador,
                       alElegir: _menuMas,
                     ),
-                  if (!_buscando && !_verArchivados)
+                  if (!_buscando && !enSub)
                     _BarraPestanas(
                       pestanas: pestanas,
-                      contadores: [for (final p in pestanas) todas.where((c) => p.incluye(c) && c.noLeidos > 0 && !c.silenciado).length],
+                      // Cuántos chats sin leer; en «Todos», también los de dentro de las carpetas.
+                      contadores: [
+                        for (final p in pestanas)
+                          todas
+                              .where((c) =>
+                                  (p.incluye(c, enCarpetas) || (p.clave == 'todos' && enCarpetas.contains(c.id) && !c.archivado)) &&
+                                  c.noLeidos > 0 &&
+                                  !c.silenciado)
+                              .length,
+                      ],
                       actual: _actual,
                       paginas: _paginas,
                       alElegir: _irA,
-                      alMantener: (p) {
-                        final f = p.carpeta;
-                        if (f != null) _menuCarpeta(estado, f);
-                      },
                     ),
                   if (estado.error != null)
                     Container(
@@ -312,7 +344,7 @@ class _ChatsPantallaState extends State<ChatsPantalla> {
                 ],
               ),
             ),
-            if (!_buscando && !_verArchivados)
+            if (!_buscando && !enSub)
               Positioned(
                 right: 16,
                 bottom: abajo + 16,
@@ -429,10 +461,11 @@ class _CabeceraBuscador extends StatelessWidget {
 }
 
 class _CabeceraSub extends StatelessWidget {
-  const _CabeceraSub({required this.titulo, required this.alVolver});
+  const _CabeceraSub({required this.titulo, required this.alVolver, this.alOpciones});
 
   final String titulo;
   final VoidCallback alVolver;
+  final VoidCallback? alOpciones;
 
   @override
   Widget build(BuildContext context) {
@@ -445,6 +478,8 @@ class _CabeceraSub extends StatelessWidget {
           Expanded(
             child: Text(titulo, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w700, color: tgNombre)),
           ),
+          if (alOpciones != null)
+            IconButton(tooltip: 'Opciones de la carpeta', icon: const Icon(Icons.more_vert_rounded, color: tgIconoGris), onPressed: alOpciones),
         ],
       ),
     );
@@ -460,7 +495,6 @@ class _BarraPestanas extends StatefulWidget {
     required this.actual,
     required this.paginas,
     required this.alElegir,
-    required this.alMantener,
   });
 
   final List<_Pestana> pestanas;
@@ -468,7 +502,6 @@ class _BarraPestanas extends StatefulWidget {
   final int actual;
   final PageController paginas;
   final ValueChanged<int> alElegir;
-  final ValueChanged<_Pestana> alMantener;
 
   @override
   State<_BarraPestanas> createState() => _BarraPestanasState();
@@ -558,7 +591,6 @@ class _BarraPestanasState extends State<_BarraPestanas> {
                       contador: i < widget.contadores.length ? widget.contadores[i] : 0,
                       elegida: i == widget.actual,
                       alTocar: () => widget.alElegir(i),
-                      alMantener: () => widget.alMantener(widget.pestanas[i]),
                     ),
                   ),
               ],
@@ -571,13 +603,12 @@ class _BarraPestanasState extends State<_BarraPestanas> {
 }
 
 class _Chip extends StatelessWidget {
-  const _Chip({required this.pestana, required this.contador, required this.elegida, required this.alTocar, required this.alMantener});
+  const _Chip({required this.pestana, required this.contador, required this.elegida, required this.alTocar});
 
   final _Pestana pestana;
   final int contador;
   final bool elegida;
   final VoidCallback alTocar;
-  final VoidCallback alMantener;
 
   @override
   Widget build(BuildContext context) {
@@ -585,7 +616,6 @@ class _Chip extends StatelessWidget {
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: alTocar,
-      onLongPress: alMantener,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
         child: Row(
@@ -689,6 +719,58 @@ class _FilaArchivados extends StatelessWidget {
   }
 }
 
+/// Una carpeta en la lista, como en la web: su emoji, dos nombres +N, la suma de lo no leído, la «@» si hay menciones
+/// y la hora del último mensaje.
+class _FilaCarpeta extends StatelessWidget {
+  const _FilaCarpeta({required this.carpeta, required this.chats, required this.alTocar, required this.alMantener});
+
+  final Carpeta carpeta;
+  final List<Conversacion> chats;
+  final VoidCallback alTocar;
+  final VoidCallback alMantener;
+
+  @override
+  Widget build(BuildContext context) {
+    final noLeidos = chats.fold(0, (a, c) => a + c.noLeidos);
+    final menciones = chats.fold(0, (a, c) => a + c.menciones);
+    final ordenados = [...chats]..sort((a, b) => (b.fechaUltimoMensaje ?? DateTime(2000)).compareTo(a.fechaUltimoMensaje ?? DateTime(2000)));
+    final nombres = ordenados.take(2).map((c) => c.titulo).join(', ');
+    final resto = ordenados.length > 2 ? ' +${ordenados.length - 2}' : '';
+    final ultima = ordenados.isEmpty ? null : ordenados.first.fechaUltimoMensaje;
+    return _Fila(
+      alTocar: alTocar,
+      alMantener: alMantener,
+      avatar: Container(
+        width: 54,
+        height: 54,
+        alignment: Alignment.center,
+        decoration: const BoxDecoration(color: Color(0xFFE6F2FD), shape: BoxShape.circle),
+        child: Text(carpeta.icono.isEmpty ? '📁' : carpeta.icono, style: const TextStyle(fontSize: 25)),
+      ),
+      titulo: carpeta.nombre,
+      hora: ultima == null ? null : fechaDeLista(ultima),
+      linea: Text(chats.isEmpty ? 'Vacía' : '$nombres$resto', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 15, color: tgMensaje)),
+      derecha: noLeidos > 0 || menciones > 0
+          ? Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (menciones > 0)
+                  Container(
+                    width: 22,
+                    height: 22,
+                    margin: EdgeInsets.only(right: noLeidos > 0 ? 5 : 0),
+                    alignment: Alignment.center,
+                    decoration: const BoxDecoration(color: tgAzul, shape: BoxShape.circle),
+                    child: const Text('@', style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w700, height: 1)),
+                  ),
+                if (noLeidos > 0) _Contador(n: noLeidos, silenciado: false),
+              ],
+            )
+          : null,
+    );
+  }
+}
+
 /// El cuerpo común de una fila: avatar de 54, nombre y hora arriba, la línea gris abajo y lo de la derecha.
 class _Fila extends StatelessWidget {
   const _Fila({
@@ -718,30 +800,39 @@ class _Fila extends StatelessWidget {
     return InkWell(
       onTap: alTocar,
       onLongPress: alMantener,
-      child: SizedBox(
-        height: 72,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 72),
         child: Row(
           children: [
             Padding(padding: const EdgeInsets.only(left: 10, right: 12), child: avatar),
             Expanded(
               child: Padding(
-                padding: const EdgeInsets.only(right: 12),
+                padding: const EdgeInsets.fromLTRB(0, 9, 12, 9),
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Flexible(
-                          child: Text(titulo,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: tgNombre, letterSpacing: -0.1)),
+                        Expanded(
+                          child: Text.rich(
+                            TextSpan(children: [
+                              TextSpan(text: titulo),
+                              for (final i in iconosTitulo)
+                                WidgetSpan(
+                                  alignment: PlaceholderAlignment.middle,
+                                  child: Padding(padding: const EdgeInsets.only(left: 4), child: Icon(i, size: 15, color: tgContadorSilenciado)),
+                                ),
+                            ]),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: tgNombre, letterSpacing: -0.1, height: 1.25),
+                          ),
                         ),
-                        for (final i in iconosTitulo) Padding(padding: const EdgeInsets.only(left: 4), child: Icon(i, size: 15, color: tgContadorSilenciado)),
-                        const Spacer(),
-                        if (antesDeLaHora != null) antesDeLaHora!,
-                        if (hora != null) Text(hora!, style: const TextStyle(fontSize: 13, color: tgHora)),
+                        const SizedBox(width: 8),
+                        if (antesDeLaHora != null) Padding(padding: const EdgeInsets.only(top: 2), child: antesDeLaHora!),
+                        if (hora != null) Padding(padding: const EdgeInsets.only(top: 2), child: Text(hora!, style: const TextStyle(fontSize: 13, color: tgHora))),
                       ],
                     ),
                     const SizedBox(height: 4),

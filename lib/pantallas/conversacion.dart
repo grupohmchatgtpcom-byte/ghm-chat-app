@@ -129,6 +129,16 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
   /// Qué mensaje fijado enseña la barra (0 = el más reciente); tocarla va a él y pasa al anterior, como Telegram.
   int _fijadoVisto = 0;
 
+  /// Lo que ocupa de verdad lo que flota arriba (la cabecera crece si el nombre va en dos líneas): la lista empieza
+  /// debajo.
+  final _llaveArriba = GlobalKey();
+  double? _altoArriba;
+
+  void _medirArriba() {
+    final h = _llaveArriba.currentContext?.size?.height;
+    if (h != null && mounted && (h - (_altoArriba ?? -1)).abs() > 0.5) setState(() => _altoArriba = h);
+  }
+
   // Los toques a un emoji grande se juntan un segundo antes de mandarlos, como Telegram.
   final Map<int, ({int n, Timer t})> _toques = {};
   bool _avisadoEfecto = false;
@@ -172,6 +182,8 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
       _vistoHasta = _estado.ultimoIdServidor;
     });
     _estado.cargarMenciones();
+    // Las herramientas se traen ya: así el ⊞ abre su menú al instante.
+    if (widget.conversacion.esGrupo || widget.conversacion.esPropia) unawaited(_precargarHerramientas());
     _estado.addListener(_alCambiarEstado);
     _posiciones.itemPositions.addListener(_alMoverLista);
     _efectos = _estado.efectos.listen((e) => EmojiGrande.repetir(e.mensajeId, e.toques));
@@ -588,15 +600,51 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
   }
 
   /// El ⊞: las herramientas del grupo (o las de «Tú»), las que el servidor dice (`ajax/integraciones`).
-  Future<void> _herramientas() async {
-    setState(() => _panelEmojis = false);
-    final List<Map<String, dynamic>> lista;
+  /// Las herramientas de este chat, traídas al abrirlo: el menú sale al instante y se pone al día por detrás.
+  List<Map<String, dynamic>>? _listaHerramientas;
+  bool _abriendoHerramientas = false;
+
+  Future<List<Map<String, dynamic>>> _pedirHerramientas() async {
+    final r = await _estado.api.get('/ajax/integraciones', query: {'conv': '${widget.conversacion.id}'});
+    return _listaHerramientas = aListaDeMapas(r['extensiones']);
+  }
+
+  Future<void> _precargarHerramientas() async {
     try {
-      final r = await _estado.api.get('/ajax/integraciones', query: {'conv': '${widget.conversacion.id}'});
-      lista = aListaDeMapas(r['extensiones']);
-    } on ApiError catch (e) {
-      _aviso(e.sinRed ? '${e.avisoCorto}.' : e.mensaje);
-      return;
+      await _pedirHerramientas();
+    } catch (_) {
+      // Sin red: se piden al tocar el ⊞.
+    }
+  }
+
+  /// El ⊞. Un toque mientras se abre no abre otro menú encima (26 oct 2026: con la red lenta, cada toque esperaba al
+  /// servidor y al final salían varios menús, uno sobre otro).
+  Future<void> _herramientas() async {
+    if (_abriendoHerramientas) return;
+    _abriendoHerramientas = true;
+    try {
+      await _abrirHerramientas();
+    } finally {
+      _abriendoHerramientas = false;
+    }
+  }
+
+  Future<void> _abrirHerramientas() async {
+    setState(() => _panelEmojis = false);
+    final guardada = _listaHerramientas;
+    final List<Map<String, dynamic>> lista;
+    if (guardada != null) {
+      lista = guardada;
+      unawaited(_precargarHerramientas());
+    } else {
+      _aviso('Cargando las herramientas…');
+      try {
+        lista = await _pedirHerramientas();
+      } on ApiError catch (e) {
+        _aviso(e.sinRed ? '${e.avisoCorto}.' : e.mensaje);
+        return;
+      }
+      if (mounted) ScaffoldMessenger.of(context).hideCurrentSnackBar();
     }
     if (!mounted) return;
     final elegida = await elegirHerramienta(context, lista);
@@ -814,11 +862,12 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
                 final nombres = [for (final m in miembros) m.nombre];
                 final hayFijado = e.fijados.isNotEmpty && !_buscando;
                 // Lo que tapan arriba la cabecera flotante y la barra del fijado: la lista empieza debajo.
-                final altoArriba = arriba + 60 + (hayFijado ? 58 : 0);
+                final altoArriba = arriba + (_altoArriba ?? (60 + (hayFijado ? 58 : 0)));
+                WidgetsBinding.instance.addPostFrameCallback((_) => _medirArriba());
                 return Stack(
                   fit: StackFit.expand,
                   children: [
-                    const FondoTelegram(),
+                    const RepaintBoundary(child: FondoTelegram()),
                     Column(
                       children: [
                         Expanded(
@@ -927,6 +976,7 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
                       child: Padding(
                         padding: EdgeInsets.only(top: arriba),
                         child: Column(
+                          key: _llaveArriba,
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             AnimatedSwitcher(
@@ -961,8 +1011,8 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
   Widget _cabecera(Conversacion c, ConversacionEstado e) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
-      child: SizedBox(
-        height: 48,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 48),
         child: Row(
           children: [
             _Circulo(
@@ -986,11 +1036,12 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
                     const SizedBox(width: 10),
                     Expanded(
                       child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
+                        mainAxisSize: MainAxisSize.min,
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
+                          // El nombre entero: si no cabe en una línea, en dos (antes se cortaba).
                           Text(c.titulo,
-                              maxLines: 1,
+                              maxLines: 2,
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: tgNombre, height: 1.2)),
                           ListenableBuilder(
@@ -1039,8 +1090,8 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
     final hay = _busqueda.text.trim().isNotEmpty;
     return Padding(
       padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
-      child: SizedBox(
-        height: 48,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 48),
         child: Row(
           children: [
             _Circulo(etiqueta: 'Cerrar el buscador', alTocar: _cerrarBuscador, child: const Icon(Icons.arrow_back_rounded, color: tgNombre)),
@@ -1231,7 +1282,15 @@ class _Cristal extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       child: Material(
         type: MaterialType.transparency,
-        child: InkWell(onTap: alTocar, child: SizedBox.expand(child: child)),
+        child: InkWell(
+          onTap: alTocar,
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 48),
+            alignment: Alignment.centerLeft,
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: child,
+          ),
+        ),
       ),
     );
   }

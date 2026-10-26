@@ -86,7 +86,7 @@ class _PasoDePantallaState extends State<_PasoDePantalla> {
           translation: Offset((1 - e) - 0.25 * s, 0),
           child: DecoratedBox(
             decoration: BoxDecoration(
-              boxShadow: e < 1 ? const [BoxShadow(color: Color(0x33000000), blurRadius: 18, offset: Offset(-6, 0))] : null,
+              boxShadow: e < 1 ? const [BoxShadow(color: Color(0x29000000), blurRadius: 8, offset: Offset(-3, 0))] : null,
             ),
             position: DecorationPosition.background,
             child: Stack(
