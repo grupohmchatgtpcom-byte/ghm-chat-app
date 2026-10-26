@@ -234,8 +234,9 @@ class ChatsEstado extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   /// Fijar, archivar, silenciar o quitar un chat (`ajax/preferencias`). La
-  /// lista se vuelve a pedir: así sale en su sitio y con su marca.
-  Future<String?> preferencia(Conversacion c, String accion, {bool valor = true}) async {
+  /// lista se vuelve a pedir: así sale en su sitio y con su marca. Con varios
+  /// elegidos, `recargar: false` en cada uno y una sola `cargar()` al final.
+  Future<String?> preferencia(Conversacion c, String accion, {bool valor = true, bool recargar = true}) async {
     try {
       await api.post('/ajax/preferencias', {
         'conversacion_id': '${c.id}',
@@ -243,7 +244,7 @@ class ChatsEstado extends ChangeNotifier with WidgetsBindingObserver {
         if (accion == 'favorito' || accion == 'archivado') 'valor': valor ? '1' : '0',
         if (accion == 'silenciar') 'permanente': '1',
       });
-      await cargar();
+      if (recargar) await cargar();
       return null;
     } on ApiError catch (e) {
       return e.mensaje;

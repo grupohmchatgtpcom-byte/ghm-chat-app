@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../estado/app_estado.dart';
@@ -57,6 +58,8 @@ class ChatsPantalla extends StatefulWidget {
 }
 
 class _ChatsPantallaState extends State<ChatsPantalla> {
+  /// Los chats elegidos con la pulsación larga (modo selección, como Telegram). Vacío = sin selección.
+  final Set<int> _sel = {};
   final _paginas = PageController();
   int _actual = 0;
   bool _verArchivados = false;
@@ -108,6 +111,110 @@ class _ChatsPantallaState extends State<ChatsPantalla> {
             : () => Navigator.of(pantalla).pushReplacement(MaterialPageRoute<void>(builder: (_) => NuevoGrupoPantalla(chats: chats, alCrear: _abrir))),
       ),
     ));
+  }
+
+  void _alternarSel(Conversacion c) {
+    HapticFeedback.selectionClick();
+    setState(() {
+      if (!_sel.remove(c.id)) _sel.add(c.id);
+    });
+  }
+
+  /// Lo que se hace con los chats elegidos. Cada uno pasa por `ajax/preferencias` (o carpetas) como desde su menú.
+  Future<void> _accionSel(ChatsEstado chats, String accion, Carpeta? carpeta, bool puedeAdministrar) async {
+    final elegidos = chats.conversaciones.where((c) => _sel.contains(c.id)).toList();
+    if (elegidos.isEmpty) return;
+    final mensajero = ScaffoldMessenger.of(context);
+    String? error;
+    switch (accion) {
+      case 'silenciar':
+        final todos = elegidos.every((c) => c.silenciado);
+        for (final c in elegidos.where((c) => c.silenciado == todos)) {
+          error ??= await chats.preferencia(c, todos ? 'des-silenciar' : 'silenciar', recargar: false);
+        }
+      case 'archivar':
+        final todos = elegidos.every((c) => c.archivado);
+        for (final c in elegidos) {
+          error ??= await chats.preferencia(c, 'archivado', valor: !todos, recargar: false);
+        }
+      case 'fijar':
+        final todos = elegidos.every((c) => c.favorito);
+        for (final c in elegidos) {
+          error ??= await chats.preferencia(c, 'favorito', valor: !todos, recargar: false);
+        }
+      case 'carpeta':
+        final f = await _elegirCarpeta(chats);
+        if (f == null) return;
+        error = await chats.carpeta('agregar', carpetaId: f.id, convs: [for (final c in elegidos) c.id]);
+      case 'quitar_carpeta':
+        if (carpeta == null) return;
+        error = await chats.carpeta('quitar', carpetaId: carpeta.id, convs: [for (final c in elegidos) c.id]);
+      case 'mas':
+        if (!mounted) return;
+        setState(_sel.clear);
+        await mostrarMenuChat(context, chats: chats, conversacion: elegidos.first, puedeAdministrar: puedeAdministrar, carpetaAbierta: carpeta);
+        return;
+      case 'eliminar':
+        // Un grupo solo lo quita para todos quien administra; los privados salen de MI lista (vuelven si escriben).
+        final quitables = elegidos.where((c) => !c.esGrupo || puedeAdministrar).toList();
+        if (quitables.isEmpty) {
+          mensajero.showSnackBar(const SnackBar(content: Text('Los grupos solo los quita quien los administra.')));
+          return;
+        }
+        final grupos = quitables.where((c) => c.esGrupo).length;
+        final ok = await showDialog<bool>(
+          context: context,
+          builder: (d) => AlertDialog(
+            title: Text(quitables.length == 1 ? '¿Quitar «${quitables.first.titulo}»?' : '¿Quitar ${quitables.length} chats?'),
+            content: Text([
+              if (quitables.length > grupos) 'Los privados salen solo de TU lista; vuelven si alguien te escribe.',
+              if (grupos > 0) '${grupos == 1 ? 'El grupo desaparece' : 'Los $grupos grupos desaparecen'} para todos sus miembros.',
+              if (quitables.length < elegidos.length) 'Los grupos que no administras se quedan.',
+            ].join(' ')),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Cancelar')),
+              FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('Quitar')),
+            ],
+          ),
+        );
+        if (ok != true) return;
+        for (final c in quitables) {
+          error ??= await chats.preferencia(c, 'eliminar', recargar: false);
+        }
+    }
+    if (accion != 'carpeta' && accion != 'quitar_carpeta') await chats.cargar();
+    if (!mounted) return;
+    setState(_sel.clear);
+    if (error != null) mensajero.showSnackBar(SnackBar(content: Text(error)));
+  }
+
+  Future<Carpeta?> _elegirCarpeta(ChatsEstado chats) {
+    return showModalBottomSheet<Carpeta>(
+      context: context,
+      showDragHandle: true,
+      builder: (hoja) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: Text('Añadir a la carpeta', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16, color: pal.tinta)),
+            ),
+            for (final f in chats.carpetas)
+              ListTile(
+                leading: Text(f.icono, style: const TextStyle(fontSize: 22)),
+                title: Text(f.nombre, style: TextStyle(color: pal.tinta)),
+                onTap: () => Navigator.pop(hoja, f),
+              ),
+            if (chats.carpetas.isEmpty)
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: Text('Todavía no tienes carpetas: créalas con «Nueva carpeta» del menú ⋮.', style: TextStyle(color: pal.gris)),
+              ),
+          ],
+        ),
+      ),
+    );
   }
 
   Future<void> _menuMas(String accion) async {
@@ -211,14 +318,9 @@ class _ChatsPantallaState extends State<ChatsPantalla> {
           conversacion: c,
           enLinea: c.enLinea || estado.enLinea.contains(c.otroUsuarioId),
           escribiendo: estado.textoEscribiendo(c),
-          alTocar: () => _abrir(c),
-          alMantener: () => mostrarMenuChat(
-            context,
-            chats: estado,
-            conversacion: c,
-            puedeAdministrar: app.arranque?.administrar ?? false,
-            carpetaAbierta: carpeta,
-          ),
+          elegido: _sel.contains(c.id),
+          alTocar: () => _sel.isEmpty ? _abrir(c) : _alternarSel(c),
+          alMantener: () => _alternarSel(c),
         );
 
     Widget lista(List<Widget> filas, {String vacio = 'No hay chats aquí.'}) => RefreshIndicator(
@@ -295,10 +397,12 @@ class _ChatsPantallaState extends State<ChatsPantalla> {
     }
 
     return PopScope(
-      canPop: !_buscando && !enSub,
+      canPop: !_buscando && !enSub && _sel.isEmpty,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;
-        if (_buscando) {
+        if (_sel.isNotEmpty) {
+          setState(_sel.clear);
+        } else if (_buscando) {
           _cerrarBuscador();
         } else if (enSub) {
           _volver();
@@ -313,7 +417,15 @@ class _ChatsPantallaState extends State<ChatsPantalla> {
               bottom: false,
               child: Column(
                 children: [
-                  if (_buscando)
+                  if (_sel.isNotEmpty)
+                    _CabeceraSeleccion(
+                      elegidos: [for (final c in todas) if (_sel.contains(c.id)) c],
+                      enCarpeta: carpeta,
+                      puedeAdministrar: app.arranque?.administrar ?? false,
+                      alCerrar: () => setState(_sel.clear),
+                      alAccion: (accion) => _accionSel(estado, accion, carpeta, app.arranque?.administrar ?? false),
+                    )
+                  else if (_buscando)
                     _CabeceraBuscador(
                       controlador: _buscador,
                       alEscribir: (v) => setState(() => _busqueda = v),
@@ -477,6 +589,82 @@ class _CabeceraBuscador extends StatelessWidget {
                       alEscribir('');
                     },
                   ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// La cabecera del modo selección, como Telegram: la X, cuántos van (el número se desliza al cambiar) y lo que se
+/// hace con todos. Lo que no cabe va al ⋮; «Más opciones» (el menú de siempre) solo con uno elegido.
+class _CabeceraSeleccion extends StatelessWidget {
+  const _CabeceraSeleccion({
+    required this.elegidos,
+    required this.enCarpeta,
+    required this.puedeAdministrar,
+    required this.alCerrar,
+    required this.alAccion,
+  });
+
+  final List<Conversacion> elegidos;
+  final Carpeta? enCarpeta;
+  final bool puedeAdministrar;
+  final VoidCallback alCerrar;
+  final ValueChanged<String> alAccion;
+
+  @override
+  Widget build(BuildContext context) {
+    final n = elegidos.length;
+    final silenciados = n > 0 && elegidos.every((c) => c.silenciado);
+    final fijados = n > 0 && elegidos.every((c) => c.favorito);
+    final archivados = n > 0 && elegidos.every((c) => c.archivado);
+    return SizedBox(
+      height: 56,
+      child: Row(
+        children: [
+          IconButton(tooltip: 'Cancelar la selección', icon: Icon(Icons.close_rounded, color: pal.tgIconoGris), onPressed: alCerrar),
+          const SizedBox(width: 6),
+          Expanded(
+            child: AnimatedSwitcher(
+              duration: const Duration(milliseconds: 180),
+              switchInCurve: const Cubic(0.23, 1, 0.32, 1),
+              switchOutCurve: Curves.easeOut,
+              transitionBuilder: (hijo, a) => FadeTransition(
+                opacity: a,
+                child: SlideTransition(position: Tween(begin: const Offset(0, 0.35), end: Offset.zero).animate(a), child: hijo),
+              ),
+              layoutBuilder: (actual, previos) => Stack(alignment: Alignment.centerLeft, children: [...previos, if (actual != null) actual]),
+              child: Text('$n', key: ValueKey(n), style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: pal.tgNombre)),
+            ),
+          ),
+          IconButton(
+            tooltip: fijados ? 'Desfijar' : 'Fijar arriba',
+            icon: Icon(fijados ? Icons.push_pin : Icons.push_pin_outlined, color: pal.tgIconoGris),
+            onPressed: () => alAccion('fijar'),
+          ),
+          IconButton(
+            tooltip: silenciados ? 'Quitar el silencio' : 'Silenciar',
+            icon: Icon(silenciados ? Icons.volume_up_outlined : Icons.volume_off_outlined, color: pal.tgIconoGris),
+            onPressed: () => alAccion('silenciar'),
+          ),
+          IconButton(tooltip: 'Quitar', icon: Icon(Icons.delete_outline_rounded, color: pal.tgIconoGris), onPressed: () => alAccion('eliminar')),
+          PopupMenuButton<String>(
+            tooltip: 'Más',
+            icon: Icon(Icons.more_vert_rounded, color: pal.tgIconoGris),
+            position: PopupMenuPosition.under,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+            onSelected: alAccion,
+            itemBuilder: (_) => [
+              PopupMenuItem(
+                value: 'archivar',
+                child: _OpcionMenu(archivados ? Icons.unarchive_outlined : Icons.archive_outlined, archivados ? 'Desarchivar' : 'Archivar'),
+              ),
+              const PopupMenuItem(value: 'carpeta', child: _OpcionMenu(Icons.create_new_folder_outlined, 'Añadir a una carpeta')),
+              if (enCarpeta != null)
+                PopupMenuItem(value: 'quitar_carpeta', child: _OpcionMenu(Icons.folder_off_outlined, 'Quitar de «${enCarpeta!.nombre}»')),
+              if (n == 1) const PopupMenuItem(value: 'mas', child: _OpcionMenu(Icons.tune_rounded, 'Más opciones')),
+            ],
           ),
         ],
       ),
@@ -807,9 +995,13 @@ class _Fila extends StatelessWidget {
     this.iconosTitulo = const [],
     this.derecha,
     this.antesDeLaHora,
+    this.elegido = false,
   });
 
   final Widget avatar;
+
+  /// Elegido en el modo selección: fondo azulado y la marca sobre el avatar.
+  final bool elegido;
   final String titulo;
   final Widget linea;
   final VoidCallback alTocar;
@@ -821,14 +1013,45 @@ class _Fila extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
+    return Material(
+      color: elegido ? pal.tgSeleccion : Colors.transparent,
+      child: InkWell(
       onTap: alTocar,
       onLongPress: alMantener,
       child: ConstrainedBox(
         constraints: const BoxConstraints(minHeight: 72),
         child: Row(
           children: [
-            Padding(padding: const EdgeInsets.only(left: 10, right: 12), child: avatar),
+            Padding(
+              padding: const EdgeInsets.only(left: 10, right: 12),
+              child: Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  avatar,
+                  // La marca de elegido: entra con una escala corta desde 0,9 (nada aparece de la nada).
+                  Positioned(
+                    right: -2,
+                    bottom: -2,
+                    child: AnimatedOpacity(
+                      opacity: elegido ? 1 : 0,
+                      duration: const Duration(milliseconds: 160),
+                      curve: Curves.easeOut,
+                      child: AnimatedScale(
+                        scale: elegido ? 1 : 0.9,
+                        duration: const Duration(milliseconds: 160),
+                        curve: const Cubic(0.23, 1, 0.32, 1),
+                        child: Container(
+                          width: 22,
+                          height: 22,
+                          decoration: BoxDecoration(color: pal.tgAzul, shape: BoxShape.circle, border: Border.all(color: pal.fondo, width: 2)),
+                          child: const Icon(Icons.check_rounded, size: 14, color: Colors.white),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
             Expanded(
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(0, 9, 12, 9),
@@ -895,7 +1118,7 @@ class _Fila extends StatelessWidget {
 }
 
 class _FilaChat extends StatelessWidget {
-  const _FilaChat({required this.conversacion, required this.enLinea, required this.alTocar, required this.alMantener, this.escribiendo});
+  const _FilaChat({required this.conversacion, required this.enLinea, required this.alTocar, required this.alMantener, this.escribiendo, this.elegido = false});
 
   final Conversacion conversacion;
   final bool enLinea;
@@ -904,6 +1127,9 @@ class _FilaChat extends StatelessWidget {
 
   /// Quién está escribiendo ahí ahora mismo (el timbre de Ably).
   final String? escribiendo;
+
+  /// Elegido en el modo selección.
+  final bool elegido;
 
   @override
   Widget build(BuildContext context) {
@@ -957,6 +1183,7 @@ class _FilaChat extends StatelessWidget {
         foto: c.esPropia ? null : c.foto,
         usuarioId: c.esGrupo || c.esPropia ? null : c.otroUsuarioId,
       ),
+      elegido: elegido,
       titulo: c.titulo,
       iconosTitulo: [if (c.silenciado) Icons.volume_off_rounded],
       antesDeLaHora: v.mio && escribe == null
