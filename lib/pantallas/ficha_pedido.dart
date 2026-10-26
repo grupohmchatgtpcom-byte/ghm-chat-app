@@ -428,12 +428,14 @@ class RejillaDatos extends StatelessWidget {
   }
 }
 
-/// Los productos: la foto (que se abre), el nombre, el precio c/u con lo rebajado y el subtotal.
+/// Los productos: la foto (que se abre), el nombre, el precio c/u con lo rebajado y el subtotal. En la cotización
+/// (`conMedidas`), también los litros y el peso de cada línea.
 class LineasPedido extends StatelessWidget {
-  const LineasPedido({super.key, required this.lineas, required this.material});
+  const LineasPedido({super.key, required this.lineas, required this.material, this.conMedidas = false});
 
   final List<Map<String, dynamic>> lineas;
   final ({String nombre, String icono, Color color, String material})? material;
+  final bool conMedidas;
 
   @override
   Widget build(BuildContext context) {
@@ -444,7 +446,7 @@ class LineasPedido extends StatelessWidget {
       decoration: BoxDecoration(borderRadius: BorderRadius.circular(10), border: Border.all(color: borde)),
       child: Column(
         children: [
-          for (var i = 0; i < lineas.length; i++) FilaProducto(l: lineas[i], material: material, primera: i == 0),
+          for (var i = 0; i < lineas.length; i++) FilaProducto(l: lineas[i], material: material, primera: i == 0, conMedidas: conMedidas),
         ],
       ),
     );
@@ -453,7 +455,7 @@ class LineasPedido extends StatelessWidget {
 
 /// Una línea de producto, en la ficha y en los pasos del pedido.
 class FilaProducto extends StatelessWidget {
-  const FilaProducto({super.key, required this.l, this.material, this.primera = false, this.izquierda, this.debajo, this.conPrecio = true});
+  const FilaProducto({super.key, required this.l, this.material, this.primera = false, this.izquierda, this.debajo, this.conPrecio = true, this.conMedidas = false});
 
   final Map<String, dynamic> l;
   final ({String nombre, String icono, Color color, String material})? material;
@@ -466,12 +468,21 @@ class FilaProducto extends StatelessWidget {
   final Widget? debajo;
   final bool conPrecio;
 
+  /// Los litros y el peso de la línea, en la línea gris (en la cotización, como el pie de la factura).
+  final bool conMedidas;
+
   @override
   Widget build(BuildContext context) {
     final imagen = urlDelSitio(txt(l, 'imagen'));
     final antes = aNumONulo(l['precio_antes']);
     final precio = aNumONulo(l['precio']);
-    final sub = [txt(l, 'variante'), if (txt(l, 'sku').isNotEmpty) 'Cód. ${txt(l, 'sku')}'].where((x) => x.isNotEmpty).join(' · ');
+    final sub = [
+      txt(l, 'variante'),
+      if (txt(l, 'sku').isNotEmpty) 'Cód. ${txt(l, 'sku')}',
+      if (conMedidas && aNum(l['litros']) > 0) '${cantidad(l['litros'])} L',
+      if (conMedidas && aNum(l['peso']) > 0) '${cantidad(l['peso'])} Kg',
+    ].where((x) => x.isNotEmpty).join(' · ');
+    final empaque = txt(l, 'empaque');
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
       decoration: BoxDecoration(border: primera ? null : const Border(top: BorderSide(color: rayaSuave))),
@@ -499,7 +510,7 @@ class FilaProducto extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(txt(l, 'producto'), style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: tinta)),
-                    if (sub.isNotEmpty) Text(sub, style: const TextStyle(fontSize: 11.5, color: gris)),
+                    if (sub.isNotEmpty) Text(sub, style: const TextStyle(fontSize: 11.5, color: gris, fontFeatures: [FontFeature.tabularFigures()])),
                     if (conPrecio && precio != null)
                       Text.rich(TextSpan(
                         style: const TextStyle(fontSize: 11.5, color: gris),
@@ -521,6 +532,16 @@ class FilaProducto extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
                   Text('${cantidad(l['cantidad'])} ${txt(l, 'unidad')}', style: const TextStyle(fontSize: 12.5, color: tinta2)),
+                  // La caja del producto (26 oct 2026): un chip callado bajo la cantidad, que es lo que manda aquí.
+                  if (empaque.isNotEmpty)
+                    Container(
+                      margin: const EdgeInsets.only(top: 3),
+                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                      decoration: BoxDecoration(color: const Color(0xFFF1F5F9), borderRadius: BorderRadius.circular(6)),
+                      child: Text(empaque,
+                          semanticsLabel: 'Caja de $empaque',
+                          style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: Color(0xFF475569), fontFeatures: [FontFeature.tabularFigures()])),
+                    ),
                   if (conPrecio && l['subtotal'] != null)
                     Text(usd(l['subtotal']), style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: tinta)),
                 ],
@@ -552,12 +573,15 @@ class _Totales extends StatelessWidget {
 
 /// La cuenta de un pedido (en la ficha y al autorizar): precio de lista, descuentos, subtotal, impuesto, envío, total.
 class TotalesPedido extends StatelessWidget {
-  const TotalesPedido({super.key, required this.r, required this.lineas, this.material, this.etiquetaTotal = 'Total del pedido'});
+  const TotalesPedido({super.key, required this.r, required this.lineas, this.material, this.etiquetaTotal = 'Total del pedido', this.conMedidas = false});
 
   final Map<String, dynamic> r;
   final List<Map<String, dynamic>> lineas;
   final ({String nombre, String icono, Color color, String material})? material;
   final String etiquetaTotal;
+
+  /// «Total litros» y «Total peso» arriba, como el pie de la factura (en la cotización).
+  final bool conMedidas;
 
   @override
   Widget build(BuildContext context) {
@@ -590,6 +614,10 @@ class TotalesPedido extends StatelessWidget {
             fila('Al cliente', usd(0), grande: true),
             if (r['costo_pop'] != null) fila('${mat.icono} Costo interno (no sale en la factura)', usd(r['costo_pop']), color: mat.color),
           ] else ...[
+            if (conMedidas) ...[
+              fila('Total litros', aNum(r['litros_total']) > 0 ? '${cantidad(r['litros_total'])} L' : '—'),
+              fila('Total peso', aNum(r['peso_total']) > 0 ? '${cantidad(r['peso_total'])} Kg' : '—'),
+            ],
             if (ahorro > 0.009) ...[
               fila('Precio de lista', usd(aNum(r['subtotal']) + ahorro)),
               fila('Descuentos por producto', '− ${usd(ahorro)}', ahorroVerde: true),

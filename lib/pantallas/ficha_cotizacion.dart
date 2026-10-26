@@ -164,10 +164,10 @@ class _FichaCotizacionPantallaState extends State<FichaCotizacionPantalla> {
           ('Total', usd(c['total']), const Color(0xFF15803D)),
         ]),
         SeccionFicha('🛍️ Productos (${lineas.length})'),
-        LineasPedido(lineas: lineas, material: materialDePedido(c)),
+        LineasPedido(lineas: lineas, material: materialDePedido(c), conMedidas: true),
         Padding(
           padding: const EdgeInsets.only(top: 10),
-          child: TotalesPedido(r: c, lineas: lineas, material: materialDePedido(c), etiquetaTotal: 'Total de la cotización'),
+          child: TotalesPedido(r: c, lineas: lineas, material: materialDePedido(c), etiquetaTotal: 'Total de la cotización', conMedidas: true),
         ),
         if (txt(c, 'nota').isNotEmpty) ...[const SeccionFicha('📝 Observación'), NotaBloque(texto: txt(c, 'nota'))],
       ],

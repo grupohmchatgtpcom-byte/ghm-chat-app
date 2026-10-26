@@ -288,10 +288,10 @@ class _DetalleDocumento extends StatelessWidget {
             contexto: ContextoFicha(api: api, enHilo: true),
           ),
           SeccionFicha('🛍️ Productos (${lineas.length})'),
-          LineasPedido(lineas: lineas, material: materialDePedido(doc)),
+          LineasPedido(lineas: lineas, material: materialDePedido(doc), conMedidas: true),
           Padding(
             padding: const EdgeInsets.only(top: 10),
-            child: TotalesPedido(r: doc, lineas: lineas, material: materialDePedido(doc), etiquetaTotal: 'Total de la cotización'),
+            child: TotalesPedido(r: doc, lineas: lineas, material: materialDePedido(doc), etiquetaTotal: 'Total de la cotización', conMedidas: true),
           ),
         ],
       ),
