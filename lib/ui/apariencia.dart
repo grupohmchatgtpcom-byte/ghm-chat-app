@@ -28,6 +28,7 @@ class Apariencia extends ChangeNotifier with WidgetsBindingObserver {
   int _tema = 0;
   double _tamanoTexto = 16;
   double _esquinas = 17;
+  int _conservarDias = 0;
   bool _cargada = false;
 
   String get modo => _modo;
@@ -35,6 +36,9 @@ class Apariencia extends ChangeNotifier with WidgetsBindingObserver {
   double get tamanoTexto => _tamanoTexto;
   double get esquinas => _esquinas;
   bool get automatico => _modo == 'sistema';
+
+  /// «Conservar multimedia» de «Datos y almacenamiento»: días (0 = siempre).
+  int get conservarDias => _conservarDias;
 
   bool get nocturno => _modo == 'nocturno' || (_modo == 'sistema' && ui.PlatformDispatcher.instance.platformBrightness == Brightness.dark);
 
@@ -67,6 +71,7 @@ class Apariencia extends ChangeNotifier with WidgetsBindingObserver {
           _tema = (j['tema'] is int ? j['tema'] as int : 0).clamp(0, temasChat.length - 1);
           _tamanoTexto = ((j['texto'] as num?)?.toDouble() ?? 16).clamp(tamanoMinimo, tamanoMaximo);
           _esquinas = ((j['esquinas'] as num?)?.toDouble() ?? 17).clamp(esquinasMinimas, esquinasMaximas);
+          _conservarDias = j['conservar'] is int ? (j['conservar'] as int).clamp(0, 365) : 0;
         }
       }
     } catch (_) {
@@ -79,7 +84,7 @@ class Apariencia extends ChangeNotifier with WidgetsBindingObserver {
 
   Future<void> _guardar() async {
     try {
-      await (await _archivo()).writeAsString(jsonEncode({'modo': _modo, 'tema': _tema, 'texto': _tamanoTexto, 'esquinas': _esquinas}));
+      await (await _archivo()).writeAsString(jsonEncode({'modo': _modo, 'tema': _tema, 'texto': _tamanoTexto, 'esquinas': _esquinas, 'conservar': _conservarDias}));
     } catch (_) {}
   }
 
@@ -125,6 +130,13 @@ class Apariencia extends ChangeNotifier with WidgetsBindingObserver {
     reconstruirTodo();
   }
 
+  void ponerConservarDias(int dias) {
+    if (dias == _conservarDias) return;
+    _conservarDias = dias;
+    _guardar();
+    notifyListeners();
+  }
+
   /// El teléfono cambió de claro a oscuro: en «automático», la app lo sigue.
   @override
   void didChangePlatformBrightness() {
@@ -137,6 +149,7 @@ class Apariencia extends ChangeNotifier with WidgetsBindingObserver {
     _tema = 0;
     _tamanoTexto = 16;
     _esquinas = 17;
+    _conservarDias = 0;
     _paleta = null;
     _material = null;
   }

@@ -240,7 +240,7 @@ class Burbuja extends StatelessWidget {
         decoration: ShapeDecoration(
           color: m.esMio ? pal.tgBurbujaMia : pal.tgBurbujaOtro,
           shape: FormaBurbuja(mia: m.esMio, cola: ultimo, juntoArriba: !primero, juntoAbajo: !ultimo, esquinas: Apariencia.instancia.esquinas),
-          shadows: const [BoxShadow(color: Color(0x1F000000), offset: Offset(0, 1))],
+          shadows: [BoxShadow(color: Color(0x1F000000), offset: Offset(0, 1))],
         ),
         child: Stack(
           children: [
@@ -301,14 +301,14 @@ class Burbuja extends StatelessWidget {
         children: [
           fila,
           if (m.estado == EstadoEnvio.enCola)
-            const Padding(
+            Padding(
               padding: EdgeInsets.only(top: 3),
               child: Text('🕒 Sin conexión · se enviará solo', style: TextStyle(fontSize: 11.5, color: Color(0xFF7C5A12))),
             ),
           if (m.estado == EstadoEnvio.fallido && m.envio == null)
             Padding(
               padding: const EdgeInsets.only(top: 3),
-              child: Text('⚠️ ${m.error ?? 'No se envió'} · toca para reintentar', style: const TextStyle(fontSize: 11.5, color: Color(0xFFB91C1C))),
+              child: Text('⚠️ ${m.error ?? 'No se envió'} · toca para reintentar', style: TextStyle(fontSize: 11.5, color: Color(0xFFB91C1C))),
             ),
           if (m.estado == EstadoEnvio.fallido && m.envio != null)
             Padding(
@@ -317,7 +317,7 @@ class Burbuja extends StatelessWidget {
                 crossAxisAlignment: WrapCrossAlignment.center,
                 spacing: 4,
                 children: [
-                  Text('⚠️ ${m.error ?? 'No se envió'}', style: const TextStyle(fontSize: 11.5, color: Color(0xFFB91C1C))),
+                  Text('⚠️ ${m.error ?? 'No se envió'}', style: TextStyle(fontSize: 11.5, color: Color(0xFFB91C1C))),
                   if (alReintentar != null)
                     TextButton(
                       onPressed: () => alReintentar!(m),
@@ -695,8 +695,8 @@ class _Video extends StatelessWidget {
                   child: Container(
                     width: 52,
                     height: 52,
-                    decoration: const BoxDecoration(color: Color(0x33FFFFFF), shape: BoxShape.circle),
-                    child: const Icon(Icons.play_arrow_rounded, color: Colors.white, size: 34),
+                    decoration: BoxDecoration(color: Color(0x33FFFFFF), shape: BoxShape.circle),
+                    child: Icon(Icons.play_arrow_rounded, color: Colors.white, size: 34),
                   ),
                 ),
                 Positioned(
@@ -708,9 +708,9 @@ class _Video extends StatelessWidget {
                       const Text('🎬', style: TextStyle(fontSize: 13)),
                       const SizedBox(width: 6),
                       Expanded(
-                        child: Text(adjunto.nombre, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 12)),
+                        child: Text(adjunto.nombre, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: Colors.white, fontSize: 12)),
                       ),
-                      Text(adjunto.tamanioLegible, style: const TextStyle(color: Colors.white70, fontSize: 11.5)),
+                      Text(adjunto.tamanioLegible, style: TextStyle(color: Colors.white70, fontSize: 11.5)),
                     ],
                   ),
                 ),
@@ -1082,7 +1082,7 @@ class _Ficha extends StatelessWidget {
           margin: const EdgeInsets.only(bottom: 6),
           decoration: BoxDecoration(color: pal.azulPrimario.withValues(alpha: 0.08), borderRadius: BorderRadius.circular(6)),
           child: Text('📋 ${f?.titulo ?? 'Ficha'}${(f?.entidadId ?? 0) > 0 ? ' #${f!.entidadId}' : ''}',
-              style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5, color: azulGhm)),
+              style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5, color: azulGhm)),
         ),
         if (!esJson && crudo.isNotEmpty)
           Text.rich(
@@ -1188,8 +1188,8 @@ class _Pie extends StatelessWidget {
     if (m.esMio) {
       marca = switch (m.estado) {
         EstadoEnvio.enviando => Icon(Icons.schedule_rounded, size: 13, color: colorHora),
-        EstadoEnvio.enCola => const Icon(Icons.schedule_rounded, size: 13, color: Color(0xFFB45309)),
-        EstadoEnvio.fallido => const Icon(Icons.error_outline_rounded, size: 14, color: Color(0xFFB91C1C)),
+        EstadoEnvio.enCola => Icon(Icons.schedule_rounded, size: 13, color: Color(0xFFB45309)),
+        EstadoEnvio.fallido => Icon(Icons.error_outline_rounded, size: 14, color: Color(0xFFB91C1C)),
         EstadoEnvio.enviado => Icon(m.leido ? Icons.done_all_rounded : Icons.done_rounded, size: 16, color: colorMarca),
       };
     }
@@ -1287,7 +1287,7 @@ class _AvisoSistema extends StatelessWidget {
         margin: const EdgeInsets.symmetric(horizontal: 32, vertical: 6),
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
         decoration: BoxDecoration(color: pal.tgServicio, borderRadius: BorderRadius.circular(13)),
-        child: Text(sinFormato(texto), textAlign: TextAlign.center, style: const TextStyle(fontSize: 13.5, color: Colors.white, fontWeight: FontWeight.w500, height: 1.3)),
+        child: Text(sinFormato(texto), textAlign: TextAlign.center, style: TextStyle(fontSize: 13.5, color: Colors.white, fontWeight: FontWeight.w500, height: 1.3)),
       ),
     );
   }

@@ -5,12 +5,14 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:provider/provider.dart';
 
 import 'api/almacen_local.dart';
+import 'api/almacenamiento.dart';
 import 'api/avisos_push.dart';
 import 'estado/app_estado.dart';
 import 'estado/chats_estado.dart';
 import 'pantallas/inicio.dart';
 import 'pantallas/vincular.dart';
 import 'ui/apariencia.dart';
+import 'ui/cambio_de_tema.dart';
 import 'ui/tema.dart';
 
 void main() {
@@ -18,7 +20,8 @@ void main() {
   // Los avisos con la app cerrada los atiende un motor aparte, que tiene que estar dicho antes de arrancar.
   if (AvisosPush.configurado) FirebaseMessaging.onBackgroundMessage(avisoEnSegundoPlano);
   // Modo nocturno, tema, texto y esquinas: se aplican en cuanto se leen (repintando la app).
-  Apariencia.instancia.cargar();
+  // Y «Conservar multimedia»: lo bajado hace más de esos días se borra del teléfono (sigue en el servidor).
+  Apariencia.instancia.cargar().then((_) => Almacenamiento.limpiarViejos(Apariencia.instancia.conservarDias));
   runApp(ChatGhmApp(estado: AppEstado(local: AlmacenEnArchivos())..iniciar()));
 }
 
@@ -75,6 +78,8 @@ class _ChatGhmAppState extends State<ChatGhmApp> {
           GlobalWidgetsLocalizations.delegate,
           GlobalCupertinoLocalizations.delegate,
         ],
+        // El cambio de modo con el círculo que crece (ui/cambio_de_tema.dart): por encima de todo lo navegable.
+        builder: (context, hijo) => CapaCambioDeTema(child: hijo ?? const SizedBox.shrink()),
         home: const Raiz(),
       ),
     );

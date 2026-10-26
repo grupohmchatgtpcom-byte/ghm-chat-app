@@ -1576,7 +1576,7 @@ class _Subtitulo extends StatelessWidget {
     if (escribe != null) {
       return Text(escribe, maxLines: 1, overflow: TextOverflow.ellipsis, style: estilo.copyWith(color: pal.tgAzulTexto));
     }
-    if (c.esPropia) return const Text('Notas personales', style: estilo);
+    if (c.esPropia) return Text('Notas personales', style: estilo);
     if (c.esGrupo) {
       final texto = miembros > 0 ? (miembros == 1 ? '1 miembro' : '$miembros miembros') : (c.subtitulo.isEmpty ? 'Grupo' : c.subtitulo);
       return Text(texto, maxLines: 1, overflow: TextOverflow.ellipsis, style: estilo);

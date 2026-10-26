@@ -22,10 +22,14 @@ class NuevoMensajePantalla extends StatefulWidget {
     required this.puedeCrearPrivado,
     required this.alAbrir,
     this.comoPestana = false,
+    this.alNuevoGrupo,
   });
 
   final ChatsEstado chats;
   final int miId;
+
+  /// Abre «Nuevo grupo» (el lápiz de la lista, como Telegram); null = el rol no crea grupos o es la pestaña.
+  final VoidCallback? alNuevoGrupo;
 
   /// `chat.create_private` del rol: sin él solo quedan «Mis notas».
   final bool puedeCrearPrivado;
@@ -140,6 +144,12 @@ class _NuevoMensajePantallaState extends State<NuevoMensajePantalla> {
                 ],
               ),
             ),
+          ),
+        if (widget.alNuevoGrupo != null)
+          ListTile(
+            leading: CircleAvatar(radius: 21, backgroundColor: pal.tgAzul, foregroundColor: Colors.white, child: const Icon(Icons.group_add_rounded, size: 21)),
+            title: Text('Nuevo grupo', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14.5, color: pal.tgAzulTexto)),
+            onTap: widget.alNuevoGrupo,
           ),
         ListTile(
           leading: const CircleAvatar(radius: 21, backgroundColor: azulGhm, foregroundColor: Colors.white, child: Icon(Icons.bookmark, size: 20)),

@@ -7,6 +7,7 @@ import '../modelos/carpeta.dart';
 import '../modelos/conversacion.dart';
 import '../ui/apariencia.dart';
 import '../ui/avatar.dart';
+import '../ui/cambio_de_tema.dart';
 import '../ui/fechas.dart';
 import '../ui/hojas_chats.dart';
 import '../ui/tema.dart';
@@ -91,26 +92,44 @@ class _ChatsPantallaState extends State<ChatsPantalla> {
     Navigator.of(context).push(RutaChat<void>(builder: (_) => ConversacionPantalla(conversacion: c, chats: chats)));
   }
 
+  /// El lápiz: «Nuevo mensaje», con «Nuevo grupo» arriba de los contactos (como Telegram) si el rol puede crearlos.
   void _nuevoMensaje() {
     final app = context.read<AppEstado>();
     final chats = context.read<ChatsEstado>();
+    final puedeGrupo = app.arranque?.crearGrupo ?? false;
     Navigator.of(context).push(MaterialPageRoute<void>(
-      builder: (_) => NuevoMensajePantalla(
+      builder: (pantalla) => NuevoMensajePantalla(
         chats: chats,
         miId: app.arranque?.usuarioId ?? 0,
         puedeCrearPrivado: app.arranque?.crearPrivado ?? false,
         alAbrir: _abrir,
+        alNuevoGrupo: !puedeGrupo
+            ? null
+            : () => Navigator.of(pantalla).pushReplacement(MaterialPageRoute<void>(builder: (_) => NuevoGrupoPantalla(chats: chats, alCrear: _abrir))),
       ),
     ));
   }
 
-  void _menuMas(String accion) {
+  Future<void> _menuMas(String accion) async {
     final chats = context.read<ChatsEstado>();
     switch (accion) {
-      case 'mensaje':
-        _nuevoMensaje();
+      case 'modo':
+        // Después de que el menú se cierre: si no, saldría en la foto de la pantalla vieja.
+        await Future<void>.delayed(const Duration(milliseconds: 220));
+        await alternarModoNocturno();
       case 'grupo':
         Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => NuevoGrupoPantalla(chats: chats, alCrear: _abrir)));
+      case 'notas':
+        // «Mensajes guardados» es el chat «Mis notas».
+        final app = context.read<AppEstado>();
+        final mensajero = ScaffoldMessenger.of(context);
+        final (c, error) = await chats.iniciarCon(app.arranque?.usuarioId ?? 0, 'Tú · Notas personales');
+        if (!mounted) return;
+        if (c == null) {
+          mensajero.showSnackBar(SnackBar(content: Text(error ?? 'No se pudo abrir tus notas.')));
+        } else {
+          _abrir(c);
+        }
       case 'carpeta':
         editarCarpeta(context, chats: chats);
     }
@@ -129,8 +148,8 @@ class _ChatsPantallaState extends State<ChatsPantalla> {
             ListTile(leading: const Icon(Icons.arrow_upward), title: const Text('Subir'), onTap: () => Navigator.pop(hoja, 'subir')),
             ListTile(leading: const Icon(Icons.arrow_downward), title: const Text('Bajar'), onTap: () => Navigator.pop(hoja, 'bajar')),
             ListTile(
-              leading: const Icon(Icons.delete_outline, color: Color(0xFFB91C1C)),
-              title: const Text('Eliminar la carpeta', style: TextStyle(color: Color(0xFFB91C1C))),
+              leading: Icon(Icons.delete_outline, color: Color(0xFFB91C1C)),
+              title: Text('Eliminar la carpeta', style: TextStyle(color: Color(0xFFB91C1C))),
               subtitle: const Text('Sus chats vuelven a la lista; no se borra ninguno.'),
               onTap: () => Navigator.pop(hoja, 'eliminar'),
             ),
@@ -339,7 +358,7 @@ class _ChatsPantallaState extends State<ChatsPantalla> {
                       margin: const EdgeInsets.fromLTRB(12, 4, 12, 4),
                       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
                       decoration: BoxDecoration(color: const Color(0xFFFFFBEB), borderRadius: BorderRadius.circular(10)),
-                      child: Text('${estado.error} · reintentando…', style: const TextStyle(color: Color(0xFF92400E), fontSize: 12.5)),
+                      child: Text('${estado.error} · reintentando…', style: TextStyle(color: Color(0xFF92400E), fontSize: 12.5)),
                     ),
                   Expanded(child: cuerpo),
                 ],
@@ -387,8 +406,12 @@ class _Cabecera extends StatelessWidget {
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
             onSelected: alElegir,
             itemBuilder: (_) => [
-              const PopupMenuItem(value: 'mensaje', child: _OpcionMenu(Icons.edit_outlined, 'Nuevo mensaje')),
+              PopupMenuItem(
+                value: 'modo',
+                child: _OpcionMenu(pal.nocturno ? Icons.light_mode_outlined : Icons.dark_mode_outlined, pal.nocturno ? 'Modo diurno' : 'Modo nocturno'),
+              ),
               if (puedeCrearGrupo) const PopupMenuItem(value: 'grupo', child: _OpcionMenu(Icons.group_add_outlined, 'Nuevo grupo')),
+              const PopupMenuItem(value: 'notas', child: _OpcionMenu(Icons.bookmark_border_rounded, 'Mensajes guardados')),
               const PopupMenuItem(value: 'carpeta', child: _OpcionMenu(Icons.create_new_folder_outlined, 'Nueva carpeta')),
             ],
           ),
@@ -637,7 +660,7 @@ class _Chip extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(horizontal: 5),
                 alignment: Alignment.center,
                 decoration: BoxDecoration(color: elegida ? pal.tgAzul : pal.tgContadorSilenciado, borderRadius: BorderRadius.circular(10)),
-                child: Text(contador > 99 ? '99+' : '$contador', style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: Colors.white, height: 1)),
+                child: Text(contador > 99 ? '99+' : '$contador', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: Colors.white, height: 1)),
               ),
             ],
           ],
@@ -682,7 +705,7 @@ class _BotonLapizState extends State<_BotonLapiz> {
               shape: BoxShape.circle,
               boxShadow: [BoxShadow(color: Color(0x4D229AF0), blurRadius: 16, offset: Offset(0, 6))],
             ),
-            child: const Icon(Icons.edit_rounded, color: Colors.white, size: 25),
+            child: Icon(Icons.edit_rounded, color: Colors.white, size: 25),
           ),
         ),
       ),
@@ -705,8 +728,8 @@ class _FilaArchivados extends StatelessWidget {
       avatar: Container(
         width: 54,
         height: 54,
-        decoration: const BoxDecoration(color: Color(0xFFB8C2CC), shape: BoxShape.circle),
-        child: const Icon(Icons.archive_rounded, color: Colors.white, size: 26),
+        decoration: BoxDecoration(color: Color(0xFFB8C2CC), shape: BoxShape.circle),
+        child: Icon(Icons.archive_rounded, color: Colors.white, size: 26),
       ),
       titulo: 'Chats archivados',
       linea: Text(
@@ -762,7 +785,7 @@ class _FilaCarpeta extends StatelessWidget {
                     margin: EdgeInsets.only(right: noLeidos > 0 ? 5 : 0),
                     alignment: Alignment.center,
                     decoration: BoxDecoration(color: pal.tgAzul, shape: BoxShape.circle),
-                    child: const Text('@', style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w700, height: 1)),
+                    child: Text('@', style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w700, height: 1)),
                   ),
                 if (noLeidos > 0) _Contador(n: noLeidos, silenciado: false),
               ],
@@ -913,7 +936,7 @@ class _FilaChat extends StatelessWidget {
               margin: EdgeInsets.only(right: c.noLeidos > 0 ? 5 : 0),
               alignment: Alignment.center,
               decoration: BoxDecoration(color: pal.tgAzul, shape: BoxShape.circle),
-              child: const Text('@', style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w700, height: 1)),
+              child: Text('@', style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w700, height: 1)),
             ),
           if (c.noLeidos > 0) _Contador(n: c.noLeidos, silenciado: c.silenciado),
         ],
@@ -937,7 +960,7 @@ class _FilaChat extends StatelessWidget {
       titulo: c.titulo,
       iconosTitulo: [if (c.silenciado) Icons.volume_off_rounded],
       antesDeLaHora: v.mio && escribe == null
-          ? const Padding(
+          ? Padding(
               padding: EdgeInsets.only(right: 3),
               child: Icon(Icons.done_rounded, size: 16, color: tgPalomitasLista),
             )
@@ -965,7 +988,7 @@ class _Contador extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 6.5),
       alignment: Alignment.center,
       decoration: BoxDecoration(color: silenciado ? pal.tgContadorSilenciado : pal.tgAzul, borderRadius: BorderRadius.circular(11)),
-      child: Text(n > 9999 ? '9999+' : '$n', style: const TextStyle(color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.w700, height: 1)),
+      child: Text(n > 9999 ? '9999+' : '$n', style: TextStyle(color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.w700, height: 1)),
     );
   }
 }

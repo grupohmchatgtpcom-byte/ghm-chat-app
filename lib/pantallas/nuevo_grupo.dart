@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 
@@ -7,9 +8,10 @@ import '../estado/chats_estado.dart';
 import '../modelos/conversacion.dart';
 import '../modelos/detalle_chat.dart';
 import '../modelos/util.dart';
+import '../api/fotos.dart';
 import '../ui/apariencia.dart';
+import '../ui/foto_de_perfil.dart';
 import '../ui/avatar.dart';
-import '../ui/tema.dart';
 
 /// «Nuevo grupo», en dos pasos como Telegram y la web (16 oct 2026): primero a quién se agrega (buscando, con las
 /// elegidas arriba), después el nombre, la descripción y sus herramientas. Quien lo crea queda de dueño. Al crearlo
@@ -36,6 +38,9 @@ class _NuevoGrupoPantallaState extends State<NuevoGrupoPantalla> {
   final _descripcion = TextEditingController();
   final Set<String> _herramientas = {};
   bool _creando = false;
+
+  /// La foto elegida para el grupo (ya recortada); se sube en cuanto el grupo existe.
+  File? _foto;
 
   @override
   void initState() {
@@ -90,6 +95,14 @@ class _NuevoGrupoPantallaState extends State<NuevoGrupoPantalla> {
     if (c == null) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error ?? 'No se pudo crear el grupo.')));
       return;
+    }
+    final foto = _foto;
+    if (foto != null) {
+      // El grupo ya está creado: si la foto no sube, se puede poner después desde su información.
+      final mensajero = ScaffoldMessenger.of(context);
+      ServicioFotos(widget.chats.api).ponerDeGrupo(c.id, foto).then((_) => widget.chats.cargar()).catchError((Object _) {
+        mensajero.showSnackBar(const SnackBar(content: Text('El grupo se creó, pero su foto no se pudo subir. Ponla desde su información.')));
+      });
     }
     Navigator.of(context).pop();
     widget.alCrear(c);
@@ -251,16 +264,48 @@ class _NuevoGrupoPantallaState extends State<NuevoGrupoPantalla> {
     );
   }
 
+  Future<void> _elegirFoto() async {
+    final r = await elegirFotoRedonda(context, puedeQuitar: _foto != null);
+    if (r == null || !mounted) return;
+    setState(() => _foto = r.accion == AccionFoto.quitar ? null : r.archivo);
+  }
+
   Widget _datos() {
+    final foto = _foto;
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 100),
       children: [
-        TextField(
-          controller: _nombre,
-          autofocus: true,
-          maxLength: 150,
-          textCapitalization: TextCapitalization.sentences,
-          decoration: const InputDecoration(labelText: 'Nombre del grupo', border: OutlineInputBorder()),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // La foto del grupo: la cámara en un círculo del color del tema; elegida, la foto recortada.
+            Semantics(
+              button: true,
+              label: foto == null ? 'Poner foto al grupo' : 'Cambiar la foto del grupo',
+              child: GestureDetector(
+                onTap: _elegirFoto,
+                child: Container(
+                  width: 64,
+                  height: 64,
+                  margin: const EdgeInsets.only(right: 14, top: 2),
+                  decoration: BoxDecoration(shape: BoxShape.circle, color: pal.tgAzul),
+                  clipBehavior: Clip.antiAlias,
+                  child: foto == null
+                      ? const Icon(Icons.add_a_photo_rounded, color: Colors.white, size: 26)
+                      : Image.file(foto, fit: BoxFit.cover, width: 64, height: 64),
+                ),
+              ),
+            ),
+            Expanded(
+              child: TextField(
+                controller: _nombre,
+                autofocus: true,
+                maxLength: 150,
+                textCapitalization: TextCapitalization.sentences,
+                decoration: const InputDecoration(labelText: 'Nombre del grupo', border: OutlineInputBorder()),
+              ),
+            ),
+          ],
         ),
         const SizedBox(height: 8),
         TextField(

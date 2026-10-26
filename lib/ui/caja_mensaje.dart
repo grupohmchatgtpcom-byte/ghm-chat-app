@@ -360,7 +360,7 @@ class _CajaMensajeState extends State<CajaMensaje> with SingleTickerProviderStat
                                         onTap: () {
                                           if (widget.panelEmojis) widget.alCambiarPanel(false);
                                         },
-                                        decoration: const InputDecoration(
+                                        decoration: InputDecoration(
                                           hintText: 'Mensaje',
                                           hintStyle: TextStyle(color: pal.gris2, fontSize: 16.5),
                                           border: InputBorder.none,

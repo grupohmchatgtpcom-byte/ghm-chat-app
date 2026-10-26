@@ -1,0 +1,319 @@
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import '../api/actualizador.dart';
+import '../api/novedades.dart';
+import '../asistencia/cola_asistencia.dart';
+import '../config.dart';
+import '../estado/app_estado.dart';
+import '../modelos/util.dart';
+import '../ui/apariencia.dart';
+import '../ui/tarjeta_version.dart';
+import 'ajustes_chats.dart';
+import 'almacenamiento_pantalla.dart';
+
+/// «Ajustes» (26 oct 2026, como Telegram): se abre desde el botón del Perfil. Arriba la cuenta, luego los ajustes de
+/// chats, datos y almacenamiento, y la versión de la app y cerrar sesión. Sale con el modo (diurno o nocturno).
+class AjustesPantalla extends StatelessWidget {
+  const AjustesPantalla({super.key, this.cuentas});
+
+  /// El bloque «Cuentas» (cambiar de cuenta, para los Admin): lo pone quien sabe de cuentas.
+  final Widget? cuentas;
+
+  @override
+  Widget build(BuildContext context) {
+    final bloqueCuentas = cuentas;
+    return TemaDelChat(
+      child: Scaffold(
+        backgroundColor: pal.fondoAgrupado,
+        appBar: AppBar(title: const Text('Ajustes'), backgroundColor: pal.barra),
+        body: ListView(
+          padding: const EdgeInsets.fromLTRB(14, 8, 14, 28),
+          children: [
+            if (bloqueCuentas != null) bloqueCuentas,
+            GrupoAjustes(
+              hijos: [
+                FilaAjuste(
+                  icono: Icons.person_rounded,
+                  color: const Color(0xFF3E8FE0),
+                  titulo: 'Cuenta',
+                  subtitulo: 'Nombre, usuario y tus datos',
+                  alTocar: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const CuentaPantalla())),
+                ),
+                FilaAjuste(
+                  icono: Icons.chat_bubble_rounded,
+                  color: const Color(0xFFF1A33C),
+                  titulo: 'Ajustes de chats',
+                  subtitulo: 'Fondo, modo nocturno, temas y texto',
+                  alTocar: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const AjustesChatsPantalla())),
+                ),
+                FilaAjuste(
+                  icono: Icons.pie_chart_rounded,
+                  color: const Color(0xFF3FB868),
+                  titulo: 'Datos y almacenamiento',
+                  subtitulo: 'La caché de fotos, videos y archivos',
+                  alTocar: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const AlmacenamientoPantalla())),
+                ),
+              ],
+            ),
+            GrupoAjustes(
+              hijos: [
+                FilaAjuste(
+                  icono: Icons.system_update_rounded,
+                  color: const Color(0xFF8E6BE8),
+                  titulo: 'GHM Chat para Android',
+                  subtitulo: 'Versión $versionApp · toca para buscar una nueva',
+                  alTocar: () => buscarVersion(context),
+                ),
+                FilaAjuste(
+                  icono: Icons.celebration_rounded,
+                  color: const Color(0xFFE05A8A),
+                  titulo: 'Novedades de esta versión',
+                  subtitulo: 'Lo que trae la $versionApp',
+                  alTocar: () => verNovedades(context),
+                ),
+              ],
+            ),
+            GrupoAjustes(
+              hijos: [
+                FilaAjuste(
+                  icono: Icons.logout_rounded,
+                  color: const Color(0xFFE5534B),
+                  titulo: 'Cerrar sesión',
+                  subtitulo: 'Desvincula este teléfono de tu cuenta',
+                  peligro: true,
+                  alTocar: () => cerrarSesion(context),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// «Cuenta»: tus datos, como los guarda el sistema (se cambian allá: el chat solo los enseña).
+class CuentaPantalla extends StatelessWidget {
+  const CuentaPantalla({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final a = context.watch<AppEstado>().arranque;
+    final p = a?.perfil ?? const <String, dynamic>{};
+    String dato(String k) => aTexto(p[k]).trim();
+    final filas = <(IconData, Color, String, String)>[
+      if (dato('telefono').isNotEmpty) (Icons.phone_rounded, const Color(0xFF3FB868), dato('telefono'), 'Teléfono'),
+      if ((a?.username ?? '').isNotEmpty) (Icons.alternate_email_rounded, const Color(0xFFF1A33C), '@${a!.username}', 'Nombre de usuario'),
+      if (dato('correo').isNotEmpty) (Icons.mail_rounded, const Color(0xFF3E8FE0), dato('correo'), 'Correo'),
+      if ((a?.cargo ?? '').isNotEmpty) (Icons.badge_rounded, const Color(0xFF8E6BE8), a!.cargo, 'Cargo'),
+      if (dato('cedula').isNotEmpty) (Icons.credit_card_rounded, const Color(0xFF26A69A), dato('cedula'), 'Cédula'),
+      if (dato('desde').isNotEmpty) (Icons.event_rounded, const Color(0xFFE05A8A), dato('desde'), 'En la empresa desde'),
+    ];
+    return TemaDelChat(
+      child: Scaffold(
+        backgroundColor: pal.fondoAgrupado,
+        appBar: AppBar(title: const Text('Cuenta'), backgroundColor: pal.barra),
+        body: ListView(
+          padding: const EdgeInsets.fromLTRB(14, 8, 14, 28),
+          children: [
+            GrupoAjustes(
+              titulo: 'Tu nombre',
+              hijos: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+                  child: Text(a?.nombre ?? '', style: TextStyle(fontSize: 16.5, color: pal.tinta)),
+                ),
+              ],
+            ),
+            GrupoAjustes(
+              titulo: 'Tu información',
+              pie: 'Tu nombre y tus datos se cambian en el sistema. Tu foto, desde el Perfil.',
+              hijos: [
+                for (final f in filas) FilaAjuste(icono: f.$1, color: f.$2, titulo: f.$3, subtitulo: f.$4),
+                if (filas.isEmpty)
+                  Padding(padding: const EdgeInsets.all(16), child: Text('Sin datos en tu ficha.', style: TextStyle(color: pal.gris))),
+              ],
+            ),
+            GrupoAjustes(
+              hijos: [
+                FilaAjuste(
+                  icono: Icons.logout_rounded,
+                  color: const Color(0xFFE5534B),
+                  titulo: 'Cerrar sesión',
+                  peligro: true,
+                  alTocar: () => cerrarSesion(context),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Un grupo de filas de los ajustes: una tarjeta redondeada sobre el fondo gris, con su título en el color del tema.
+class GrupoAjustes extends StatelessWidget {
+  const GrupoAjustes({super.key, this.titulo, required this.hijos, this.pie});
+
+  final String? titulo;
+  final List<Widget> hijos;
+
+  /// Una nota gris debajo de la tarjeta.
+  final String? pie;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = titulo;
+    final nota = pie;
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          DecoratedBox(
+            decoration: BoxDecoration(color: pal.tarjeta, borderRadius: BorderRadius.circular(16)),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(16),
+              child: Material(
+                type: MaterialType.transparency,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (t != null)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 12, 16, 2),
+                        child: Text(t, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: pal.tgAzulTexto)),
+                      ),
+                    ...hijos,
+                  ],
+                ),
+              ),
+            ),
+          ),
+          if (nota != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 6, 14, 0),
+              child: Text(nota, style: TextStyle(fontSize: 12.5, color: pal.gris, height: 1.35)),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Una fila de los ajustes: el icono en su cuadro de color (como Telegram), el título y una línea gris.
+class FilaAjuste extends StatelessWidget {
+  const FilaAjuste({
+    super.key,
+    required this.icono,
+    required this.color,
+    required this.titulo,
+    this.subtitulo,
+    this.alTocar,
+    this.derecha,
+    this.peligro = false,
+  });
+
+  final IconData icono;
+  final Color color;
+  final String titulo;
+  final String? subtitulo;
+  final VoidCallback? alTocar;
+
+  /// Lo de la derecha (un número, un interruptor…).
+  final Widget? derecha;
+  final bool peligro;
+
+  @override
+  Widget build(BuildContext context) {
+    final sub = subtitulo;
+    final aLaDerecha = derecha;
+    return InkWell(
+      onTap: alTocar,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 11, 14, 11),
+        child: Row(
+          children: [
+            Container(
+              width: 30,
+              height: 30,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(8)),
+              child: Icon(icono, size: 18, color: Colors.white),
+            ),
+            const SizedBox(width: 16),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(titulo, style: TextStyle(fontSize: 15.5, color: peligro ? const Color(0xFFE5534B) : pal.tinta)),
+                  if (sub != null && sub.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 1),
+                      child: Text(sub, style: TextStyle(fontSize: 13, color: pal.gris)),
+                    ),
+                ],
+              ),
+            ),
+            if (aLaDerecha != null) aLaDerecha,
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Buscar una versión nueva de la app.
+Future<void> buscarVersion(BuildContext context) async {
+  final app = context.read<AppEstado>();
+  final mensajero = ScaffoldMessenger.of(context);
+  final actualizador = Actualizador(app.api, local: app.local);
+  final v = await actualizador.buscar();
+  if (!context.mounted) return;
+  if (v == null) {
+    mensajero.showSnackBar(const SnackBar(content: Text('Ya tienes la última versión.')));
+    return;
+  }
+  await mostrarActualizacion(context, actualizador, v);
+}
+
+/// Las novedades de esta versión.
+Future<void> verNovedades(BuildContext context) async {
+  final e = await Novedades.deEstaVersion();
+  if (!context.mounted) return;
+  if (e == null) {
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Esta versión no trae notas.')));
+    return;
+  }
+  await mostrarNovedades(context, [e]);
+}
+
+/// Cerrar la sesión de este teléfono (avisa si quedan marcas de asistencia sin subir).
+Future<void> cerrarSesion(BuildContext context) async {
+  var sinSubir = 0;
+  try {
+    sinSubir = (await ColaAsistencia().pendientes(operador: context.read<AppEstado>().arranque?.usuarioId ?? 0)).length;
+  } catch (_) {}
+  if (!context.mounted) return;
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: const Text('¿Cerrar sesión en este teléfono?'),
+      content: Text(sinSubir > 0
+          ? 'Tienes $sinSubir ${sinSubir == 1 ? 'marca de asistencia' : 'marcas de asistencia'} sin subir: no se subirán hasta que vuelvas a '
+              'entrar con tu cuenta en este teléfono. Para volver a entrar tendrás que escribir tu usuario y tu contraseña.'
+          : 'Para volver a entrar tendrás que escribir tu usuario y tu contraseña.'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
+        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Cerrar sesión')),
+      ],
+    ),
+  );
+  if (ok == true && context.mounted) {
+    final app = context.read<AppEstado>();
+    Navigator.of(context).popUntil((r) => r.isFirst);
+    await app.cerrarSesion();
+  }
+}
