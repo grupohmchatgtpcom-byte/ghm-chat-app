@@ -154,7 +154,9 @@ void main() {
     final api = Api(cliente: MockClient((r) async {
       pedidas.add(r);
       if (r.url.path.endsWith('/inicio')) return respuestaJson(inicioJson());
-      return respuestaJson({'success': true, ...inicioJson(items: [itemJson(id: 32, acciones: const [])])}..remove('vistas'));
+      // Como el servidor: contesta la pestaña que se le pidió (la app se queda con la que diga la respuesta).
+      return respuestaJson({'success': true, ...inicioJson(items: [itemJson(id: 32, acciones: const [])]), 'vista': r.url.queryParameters['vista'] ?? 'por_hacer'}
+        ..remove('vistas'));
     }));
     await tester.pumpWidget(MaterialApp(home: InventarioPantalla(api: api, tipo: 'descarga')));
     await tester.pumpAndSettle();

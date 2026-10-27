@@ -398,11 +398,14 @@ class _Resumen extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
+          // Wrap y no Row (27 oct 2026): con la letra grande la pastilla del nivel no cabía al lado y se salía; ahora
+          // baja a la línea siguiente, como en el resumen de las horas extras.
+          Wrap(
+            crossAxisAlignment: WrapCrossAlignment.end,
+            spacing: 10,
+            runSpacing: 4,
             children: [
               Text(promedio == null ? '—' : '$promedio %', style: TextStyle(fontSize: 32, fontWeight: FontWeight.w800, color: pal.tinta, fontFeatures: [FontFeature.tabularFigures()])),
-              const SizedBox(width: 10),
               if (nivel.isNotEmpty)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 6),
