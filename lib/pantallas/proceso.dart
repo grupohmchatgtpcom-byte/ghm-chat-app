@@ -10,6 +10,7 @@ import '../ui/ficha_comun.dart';
 import 'comentarios.dart';
 import 'ficha_pedido.dart';
 import 'paso_pedido.dart';
+import 'proceso_devoluciones.dart';
 import 'visor_imagenes.dart';
 import '../ui/apariencia.dart';
 
@@ -38,6 +39,9 @@ const _quien = {
 /// «Proceso de facturación» de Mi panel (`chat/proceso.blade.php`): los cinco pasos del pedido —solicitados,
 /// facturación, predespacho, verificación y ruta— con lo que espera en cada uno, y cada pedido con el botón de su paso.
 /// Las fotos del predespacho y de la entrega van con la pantalla del paso.
+///
+/// Debajo, aparte y sin número, las devoluciones de contado y crédito (27 oct 2026, `inicio['devoluciones']`, null si
+/// quien mira no las ve): no son un paso del pedido. Quien SOLO maneja devoluciones entra igual y no ve los pasos.
 class ProcesoPantalla extends StatefulWidget {
   const ProcesoPantalla({super.key, required this.api});
 
@@ -70,6 +74,8 @@ class _ProcesoPantallaState extends State<ProcesoPantalla> {
   @override
   Widget build(BuildContext context) {
     final i = _inicio;
+    final dev = aMapa(i == null ? null : i['devoluciones']);
+    final sinPasos = i == null || aListaDeMapas(i['pasos']).isEmpty;
     return Scaffold(
       backgroundColor: pal.pantalla(pal.superficie),
       appBar: AppBar(title: const Text('Proceso de facturación'), backgroundColor: pal.pantalla(pal.superficie)),
@@ -82,7 +88,12 @@ class _ProcesoPantallaState extends State<ProcesoPantalla> {
                 children: [
                   Padding(
                     padding: EdgeInsets.only(bottom: 12),
-                    child: Text('El pedido paso a paso: elige un paso para ver lo que espera y hacer lo tuyo.', style: TextStyle(fontSize: 13, color: pal.gris)),
+                    child: Text(
+                      sinPasos
+                          ? 'Las devoluciones de los clientes: entra para ver lo que espera y hacer lo tuyo.'
+                          : 'El pedido paso a paso: elige un paso para ver lo que espera y hacer lo tuyo.',
+                      style: TextStyle(fontSize: 13, color: pal.gris),
+                    ),
                   ),
                   LayoutBuilder(builder: (context, caja) {
                     final pasos = aListaDeMapas(i['pasos']);
@@ -110,9 +121,82 @@ class _ProcesoPantallaState extends State<ProcesoPantalla> {
                       ],
                     );
                   }),
+                  if (dev.isNotEmpty)
+                    Padding(
+                      padding: EdgeInsets.only(top: sinPasos ? 0 : 12),
+                      child: _BotonDevoluciones(
+                        dev: dev,
+                        alTocar: () async {
+                          await Navigator.of(context).push(MaterialPageRoute<void>(
+                            builder: (_) => ProcesoDevolucionesPantalla(api: widget.api, dev: dev, inicio: i),
+                          ));
+                          if (mounted) _cargar();
+                        },
+                      ),
+                    ),
                 ],
               ),
             ),
+    );
+  }
+}
+
+/// El botón de las devoluciones (`pintarDevInicio` de la web): ancho, sin número de paso, con las abiertas —por
+/// verificar, aprobar y procesar— a la derecha y, aparte, las que le tocan a quien mira.
+class _BotonDevoluciones extends StatelessWidget {
+  const _BotonDevoluciones({required this.dev, required this.alTocar});
+
+  final Map<String, dynamic> dev;
+  final VoidCallback alTocar;
+
+  @override
+  Widget build(BuildContext context) {
+    final conteos = aMapa(dev['conteos']);
+    final mias = aMapa(dev['mias']);
+    final abiertas = aInt(conteos['verificar']) + aInt(conteos['aprobar']) + aInt(conteos['procesar']);
+    final toca = aInt(mias['verificar']) + aInt(mias['aprobar']) + aInt(mias['procesar']);
+    final tono = aColor(dev['tono']) ?? const Color(0xFFBE123C);
+    final titulo = txt(dev, 'titulo').isEmpty ? 'Devoluciones' : txt(dev, 'titulo');
+    final tocaTexto = toca > 0 ? 'Te toca${toca == 1 ? '' : 'n'} $toca' : '';
+    return Material(
+      color: pal.tarjeta,
+      borderRadius: BorderRadius.circular(18),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(18),
+        onTap: alTocar,
+        child: Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(borderRadius: BorderRadius.circular(18), border: Border.all(color: pal.claro(Color(0xFFE7E9EC)))),
+          child: Row(
+            children: [
+              Container(
+                width: 44,
+                height: 44,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(color: pal.claro(aColor(dev['fondo']) ?? const Color(0xFFFFE4E6)), borderRadius: BorderRadius.circular(13)),
+                child: Text(txt(dev, 'ico').isEmpty ? '↩️' : txt(dev, 'ico'), style: const TextStyle(fontSize: 21)),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(titulo, style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: pal.oscuro(tono))),
+                    if (txt(dev, 'ayuda').isNotEmpty) Text(txt(dev, 'ayuda'), style: TextStyle(fontSize: 12, color: pal.gris, height: 1.3)),
+                    if (tocaTexto.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 6),
+                        child: Pastilla(tocaTexto, fondo: const Color(0xFFFEF3C7), letra: const Color(0xFF92400E)),
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Text('$abiertas', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: abiertas > 0 ? pal.tinta : pal.gris2)),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
