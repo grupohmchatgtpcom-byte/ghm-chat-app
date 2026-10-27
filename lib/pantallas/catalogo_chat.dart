@@ -382,6 +382,19 @@ class _CatalogoChatPantallaState extends State<CatalogoChatPantalla> {
                   icono: Icons.tune_rounded,
                   alTocar: _abrirFiltros,
                 ),
+                // La categoría elegida, justo al lado de «Filtros» (al final de la fila quedaba fuera de la vista), con su ✕ para
+                // quitarla sin abrir la hoja.
+                if (elegida != null)
+                  _Chip(
+                    texto: aTexto(elegida['nombre']),
+                    activa: true,
+                    icono: Icons.close_rounded,
+                    etiqueta: 'Quitar la categoría ${aTexto(elegida['nombre'])}',
+                    alTocar: () {
+                      setState(() => _categoria = null);
+                      _reiniciar();
+                    },
+                  ),
                 const _Separador(),
                 _Chip(
                   texto: 'Con existencia',
@@ -401,18 +414,6 @@ class _CatalogoChatPantallaState extends State<CatalogoChatPantalla> {
                     _reiniciar();
                   },
                 ),
-                // La categoría elegida, con su ✕ para quitarla sin abrir la hoja.
-                if (elegida != null)
-                  _Chip(
-                    texto: aTexto(elegida['nombre']),
-                    activa: true,
-                    icono: Icons.close_rounded,
-                    etiqueta: 'Quitar la categoría ${aTexto(elegida['nombre'])}',
-                    alTocar: () {
-                      setState(() => _categoria = null);
-                      _reiniciar();
-                    },
-                  ),
               ],
             ),
           ),
