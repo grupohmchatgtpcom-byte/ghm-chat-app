@@ -1,5 +1,22 @@
 [
   {
+    "version": "0.9.5",
+    "build": 29,
+    "fecha": "2026-10-27",
+    "novedades": [
+      {
+        "emoji": "💵",
+        "titulo": "El cobro sigue la negociación de la venta",
+        "texto": "En «Registrar un cobro» eliges primero las facturas y después cómo pagó. Una vendida en divisa se cobra en divisa, o en bolívares a la tasa USDT o más; una vendida a BCV, en bolívares. Las de la otra negociación se cobran aparte."
+      },
+      {
+        "emoji": "🌙",
+        "titulo": "Los comentarios, legibles de noche",
+        "texto": "En los comentarios de las fichas, tus mensajes ya no salen en una caja clara con letra clara: usan las burbujas y los colores del chat, con tu tema."
+      }
+    ]
+  },
+  {
     "version": "0.9.4",
     "build": 28,
     "fecha": "2026-10-27",

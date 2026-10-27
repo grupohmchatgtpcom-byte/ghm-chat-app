@@ -13,7 +13,7 @@ import 'package:http/testing.dart';
 
 import 'apoyo.dart';
 
-FacturaCobro factura(String numero, double disponible, {double desc2 = 0, bool reserva = false, bool ambigua = false, int vencida = 0}) => FacturaCobro(
+FacturaCobro factura(String numero, double disponible, {double desc2 = 0, bool reserva = false, bool ambigua = false, int vencida = 0, String? moneda}) => FacturaCobro(
       numero: numero,
       fecha: '01/10/2026',
       total: disponible,
@@ -25,15 +25,46 @@ FacturaCobro factura(String numero, double disponible, {double desc2 = 0, bool r
       desc2: desc2,
       reservaDesc2: reserva,
       ambigua: ambigua,
+      moneda: moneda,
     );
 
-Map<String, dynamic> tasasJson() => {
+/// [usdt] 0: ese día no hay USDT.
+Map<String, dynamic> tasasJson({double usdt = 0}) => {
       'bcv': {'valor': 40.0, 'ok': true, 'motivo': ''},
-      'usdt': {'valor': 0, 'ok': false, 'motivo': 'No hay tasa USDT de ese día.'},
+      'usdt': usdt > 0 ? {'valor': usdt, 'ok': true, 'motivo': ''} : {'valor': 0, 'ok': false, 'motivo': 'No hay tasa USDT de ese día.'},
     };
 
-/// `ajax/cobro`, como lo contesta `public/chat-module/ajax_cobro.php`.
-MockClient servidorCobro({List<http.Request>? pedidos, Map<String, dynamic>? revisar}) => MockClient((r) async {
+/// `inicio.negociacion` desde el 27 oct 2026 (`MetodoPorNegociacion::METODOS`, con `c235f73c`: en divisa también en
+/// bolívares, a la USDT o más).
+const negociacionJson = {
+  'divisa': ['divisa', 'transferencia', 'efectivo_bs'],
+  'bcv': ['transferencia', 'efectivo_bs'],
+};
+
+/// Las dos facturas de antes, sin `moneda` (un servidor de antes del 27 oct 2026, o facturas migradas).
+List<Map<String, dynamic>> facturasDeAntes() => [
+      {'numero': '0001', 'fecha': '01/10/2026', 'total': 200, 'saldo': 200, 'vence': '2026-10-10', 'dias_vencida': 12, 'ya_reportado': 0, 'disponible': 200, 'desc2': 0, 'reserva_desc2': false, 'ambigua': false},
+      {'numero': '0002', 'fecha': '15/10/2026', 'total': 100, 'saldo': 100, 'vence': '2026-11-14', 'dias_vencida': 0, 'ya_reportado': 0, 'disponible': 100, 'desc2': 0, 'reserva_desc2': false, 'ambigua': false},
+    ];
+
+/// Una factura de cada negociación: la 0001 en divisa, la 0002 a BCV y la 0003 sin negociación (de antes).
+List<Map<String, dynamic>> facturasNegociadas() => [
+      {...facturasDeAntes()[0], 'moneda': 'divisa'},
+      {...facturasDeAntes()[1], 'moneda': 'bcv'},
+      {'numero': '0003', 'fecha': '20/10/2026', 'total': 50, 'saldo': 50, 'vence': '2026-11-19', 'dias_vencida': 0, 'ya_reportado': 0, 'disponible': 50, 'desc2': 0, 'reserva_desc2': false, 'ambigua': false, 'moneda': null},
+    ];
+
+/// `ajax/cobro`, como lo contesta `public/chat-module/ajax_cobro.php`. [negociacion] null: un servidor de antes, que no
+/// la manda.
+MockClient servidorCobro({
+  List<http.Request>? pedidos,
+  Map<String, dynamic>? revisar,
+  List<Map<String, dynamic>>? facturas,
+  Object? negociacion = negociacionJson,
+  double usdt = 0,
+  bool esCobranza = false,
+}) =>
+    MockClient((r) async {
       pedidos?.add(r);
       final accion = r.url.queryParameters['accion'] ?? (r.method == 'POST' ? 'guardar' : '');
       switch (accion) {
@@ -45,10 +76,11 @@ MockClient servidorCobro({List<http.Request>? pedidos, Map<String, dynamic>? rev
             'billetes': [1, 5, 10, 20, 50, 100],
             'bancos': ['Banesco 0134'],
             'ultimo_banco': '',
-            'tasas': tasasJson(),
+            'tasas': tasasJson(usdt: usdt),
             'max_fotos': 5,
             'max_bytes': 5242880,
-            'es_cobranza': false,
+            'es_cobranza': esCobranza,
+            if (negociacion != null) 'negociacion': negociacion,
             'recientes': [
               {'id': 9, 'nombre': 'Inversiones y Repuestos El Tornillo de Oriente C.A.', 'empresa': '', 'rif': 'J-40123456-7', 'telefono': '', 'deuda': 300, 'en_revision': 0, 'vendedor': 'Ana', 'reciente': true},
               {'id': 12, 'nombre': 'Taller Luis', 'empresa': '', 'rif': '', 'telefono': '0414', 'deuda': 0, 'en_revision': 0, 'vendedor': 'Ana', 'reciente': true},
@@ -57,17 +89,14 @@ MockClient servidorCobro({List<http.Request>? pedidos, Map<String, dynamic>? rev
         case 'cliente':
           return respuestaJson({
             'ok': true,
-            'facturas': [
-              {'numero': '0001', 'fecha': '01/10/2026', 'total': 200, 'saldo': 200, 'vence': '2026-10-10', 'dias_vencida': 12, 'ya_reportado': 0, 'disponible': 200, 'desc2': 0, 'reserva_desc2': false, 'ambigua': false},
-              {'numero': '0002', 'fecha': '15/10/2026', 'total': 100, 'saldo': 100, 'vence': '2026-11-14', 'dias_vencida': 0, 'ya_reportado': 0, 'disponible': 100, 'desc2': 0, 'reserva_desc2': false, 'ambigua': false},
-            ],
+            'facturas': facturas ?? facturasDeAntes(),
             'tasa_habitual': 'bcv',
-            'tasas': tasasJson(),
+            'tasas': tasasJson(usdt: usdt),
             'vendedor': 'Ana Pérez',
             'en_revision': 0,
           });
         case 'tasas':
-          return respuestaJson({'ok': true, 'tasas': tasasJson()});
+          return respuestaJson({'ok': true, 'tasas': tasasJson(usdt: usdt)});
         case 'revisar':
           return respuestaJson(revisar ?? {'ok': true, 'total_usd': 100, 'sobrante': 0, 'vendedor': 'Ana Pérez', 'bloqueos': [], 'avisos': []});
         case 'guardar':
@@ -146,6 +175,396 @@ MockClient servidorCobro({List<http.Request>? pedidos, Map<String, dynamic>? rev
       return respuestaJson({'ok': false, 'error': 'Acción desconocida'}, 400);
     });
 
+/// Un cobro abierto con el cliente 9 ya elegido y sus facturas.
+Future<CobroEstado> abiertoCon({
+  Object? negociacion = negociacionJson,
+  List<Map<String, dynamic>>? facturas,
+  double usdt = 0,
+  bool esCobranza = false,
+  Map<String, dynamic>? revisar,
+}) async {
+  final e = CobroEstado(
+    api: Api(cliente: servidorCobro(negociacion: negociacion, facturas: facturas ?? facturasNegociadas(), usdt: usdt, esCobranza: esCobranza, revisar: revisar)),
+    local: AlmacenEnMemoria(),
+    miId: 3,
+  );
+  await e.iniciar();
+  await e.elegirCliente(ClienteCobro.fromJson({'id': 9, 'nombre': 'El Tornillo', 'deuda': 350}));
+  return e;
+}
+
+List<String> metodosDe(CobroEstado e) => [for (final m in e.metodosPermitidos) m.texto];
+
+const losSeis = ['Transferencia o pago móvil', 'Efectivo en Bs', 'Dólares en efectivo', 'Binance', 'Zelle', 'Banesco Panamá'];
+
+// Los errores como los escribe `MetodoPorNegociacion` (errorDeMetodo, errorDeTasa y errorDeMezcla).
+const errMonto = 'La factura 0002 se vendió a BCV: se cobra en bolívares: transferencia o pago móvil a un banco nacional, o efectivo en Bs.';
+const errTasa = 'La factura 0001 se vendió en divisa: en bolívares se cobra a la tasa USDT (50,00) o más, no a la BCV.';
+const errFacturas = 'La factura 0001 se vendió en divisa y la 0002 a BCV: se cobran por separado.';
+
+/// Abre la pantalla con un borrador que ya trae la foto (un PDF: una imagen de mentira no se decodifica en la prueba) y
+/// el cliente, y la lleva hasta «¿Qué factura paga?».
+Future<void> hastaLasFacturas(WidgetTester tester, {required Api api, Map<String, dynamic> borrador = const {}}) async {
+  tester.view.physicalSize = const Size(1170, 2532);
+  tester.view.devicePixelRatio = 3;
+  addTearDown(tester.view.reset);
+  final carpeta = Directory.systemTemp.createTempSync('cobro');
+  addTearDown(() => carpeta.deleteSync(recursive: true));
+  final pdf = File('${carpeta.path}/comprobante.pdf')..writeAsBytesSync([37, 80, 68, 70]);
+  final local = AlmacenEnMemoria();
+  await local.guardar(
+    'ghm_cobro_b_3',
+    jsonEncode({
+      'uuid': 'abc',
+      'guardado': DateTime.now().toIso8601String(),
+      'cliente': {'id': 9, 'nombre': 'Taller El Tornillo', 'deuda': 350},
+      'fecha': '2026-10-22',
+      'fotos': [pdf.path],
+      ...borrador,
+    }),
+  );
+  await tester.pumpWidget(MaterialApp(home: CobroPantalla(api: api, local: local, miId: 3)));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text('Seguir'));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text('Siguiente'));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text('Seguir ›'));
+  await tester.pumpAndSettle();
+  expect(find.text('¿Qué factura paga?'), findsOneWidget, reason: 'después del cliente, las facturas (27 oct 2026)');
+}
+
+/// El «Corregir» del aviso de ese error.
+Finder corregirDe(String error) => find.descendant(
+      of: find.ancestor(of: find.text(error, skipOffstage: false), matching: find.byType(Row, skipOffstage: false)).first,
+      matching: find.text('Corregir', skipOffstage: false),
+      skipOffstage: false,
+    );
+
+/// Si el botón con ese texto se puede tocar.
+bool botonActivo(WidgetTester tester, String texto) => tester.widget<InkWell>(find.ancestor(of: find.text(texto), matching: find.byType(InkWell)).first).onTap != null;
+
+void pruebasDeLaNegociacion() {
+  group('La negociación de la venta manda en el método (27 oct 2026)', () {
+    test('cada factura trae su negociación, y el inicio la tabla de los métodos', () {
+      expect(FacturaCobro.fromJson({'numero': '1', 'moneda': 'divisa'}).moneda, 'divisa');
+      expect(FacturaCobro.fromJson({'numero': '1', 'moneda': ' BCV '}).moneda, 'bcv');
+      expect(FacturaCobro.fromJson({'numero': '1', 'moneda': null}).moneda, isNull);
+      expect(FacturaCobro.fromJson({'numero': '1'}).moneda, isNull, reason: 'un servidor de antes no la manda');
+      expect(leerNegociacion(negociacionJson), {
+        'divisa': ['divisa', 'transferencia', 'efectivo_bs'],
+        'bcv': ['transferencia', 'efectivo_bs'],
+      });
+      expect(leerNegociacion(null), isEmpty);
+    });
+
+    test('los métodos los dice la tabla del servidor: a BCV en bolívares; en divisa también; sin negociación, todos', () async {
+      final e = await abiertoCon();
+      expect(metodosDe(e), losSeis, reason: 'sin factura elegida, todos');
+      e.marcar('0002');
+      expect(e.monedaElegida, 'bcv');
+      expect(metodosDe(e), ['Transferencia o pago móvil', 'Efectivo en Bs']);
+      e.marcar('0002');
+      e.marcar('0001');
+      expect(e.monedaElegida, 'divisa');
+      expect(metodosDe(e), losSeis, reason: 'desde c235f73c lo vendido en divisa también se cobra en bolívares');
+      e.marcar('0001');
+      e.marcar('0003');
+      expect(e.monedaElegida, isNull, reason: 'la 0003 es de antes');
+      expect(metodosDe(e), losSeis);
+      e.dispose();
+
+      // No está escrita en la app: con la tabla del primer despliegue (divisa solo en divisa) salen solo esos cuatro.
+      final vieja = await abiertoCon(negociacion: {
+        'divisa': ['divisa'],
+        'bcv': ['transferencia', 'efectivo_bs'],
+      });
+      vieja.marcar('0001');
+      expect(metodosDe(vieja), ['Dólares en efectivo', 'Binance', 'Zelle', 'Banesco Panamá']);
+      vieja.dispose();
+    });
+
+    test('las facturas de la otra negociación se cobran aparte; una sin negociación va con cualquiera', () async {
+      final e = await abiertoCon();
+      final f = {for (final x in e.facturas) x.numero: x};
+      e.marcar('0001');
+      expect(e.seCobraAparte(f['0002']!), isTrue);
+      expect(e.seCobraAparte(f['0003']!), isFalse);
+      e.marcar('0002');
+      expect(e.elegidas, ['0001'], reason: 'la de BCV no se marca con una en divisa');
+      e.marcar('0003');
+      expect(e.elegidas, ['0001', '0003']);
+      expect(e.sumaElegidas, 250);
+      e.marcar('0001');
+      expect(e.monedaElegida, isNull);
+      expect(e.seCobraAparte(f['0002']!), isFalse, reason: 'con solo la de antes, ya no hay otra negociación');
+      e.marcar('0002');
+      expect(e.elegidas, ['0003', '0002'], reason: 'en el orden en que se tocaron: es el del reparto');
+      expect(e.monedaElegida, 'bcv');
+      expect(e.seCobraAparte(f['0001']!), isTrue);
+      e.dispose();
+    });
+
+    test('un método que la negociación no deja se quita al llegar a «Cómo pagó»', () async {
+      final e = await abiertoCon();
+      e.elegirMetodo('divisa', 'zelle');
+      e.monto = '4.000';
+      e.marcar('0002');
+      expect(e.metodoPermitido, isFalse, reason: 'Zelle no vale para lo vendido a BCV');
+      expect(e.puedeSeguirDelMonto, isFalse);
+      e.ajustarALaNegociacion();
+      expect(e.metodo, isNull, reason: 'hay que elegir otro');
+      e.elegirMetodo('transferencia', null);
+      e.ajustarALaNegociacion();
+      expect(e.metodo, 'transferencia', reason: 'uno que vale se queda');
+      expect(e.tasaTipo, 'bcv', reason: 'a BCV, la BCV vale');
+      expect(e.puedeSeguirDelMonto, isTrue);
+      e.dispose();
+    });
+
+    test('en divisa y en bolívares, a la USDT o más: la BCV pasa a la USDT y una tasa a mano menor no deja seguir', () async {
+      final e = await abiertoCon(usdt: 50, esCobranza: true);
+      e.marcar('0001');
+      expect(e.tasaTipo, 'bcv', reason: 'la habitual del cliente');
+      e.elegirMetodo('transferencia', null);
+      expect(e.soloUsdt, isTrue);
+      expect(e.tasaTipo, 'usdt', reason: 'lo vendido en divisa no se cobra a la BCV');
+      expect(e.tasa, 50);
+      e.monto = '5.000';
+      expect(e.totalUsd, 100);
+      expect(e.puedeSeguirDelMonto, isTrue);
+      e.elegirTasa('bcv');
+      expect(e.tasaTipo, 'usdt', reason: 'la BCV no se puede elegir');
+      e.elegirTasa('otra');
+      e.ponerOtraTasa('45');
+      expect(e.tasaBajoUsdt, isTrue);
+      expect(e.puedeSeguirDelMonto, isFalse);
+      e.ponerOtraTasa('52');
+      expect(e.tasaBajoUsdt, isFalse, reason: 'más que la USDT sí vale');
+      expect(e.puedeSeguirDelMonto, isTrue);
+      e.elegirMetodo('divisa', 'zelle');
+      expect(e.soloUsdt, isFalse, reason: 'pagado en divisa no hay tasa');
+      e.dispose();
+
+      final bcv = await abiertoCon(usdt: 50);
+      bcv.marcar('0002');
+      bcv.elegirMetodo('transferencia', null);
+      expect(bcv.soloUsdt, isFalse);
+      expect(bcv.tasaTipo, 'bcv', reason: 'lo vendido a BCV, a la BCV');
+      bcv.dispose();
+
+      // Sin la USDT de ese día no hay con qué cobrarlo en bolívares (salvo cobranza, con la suya), como la web.
+      final sinUsdt = await abiertoCon();
+      sinUsdt.marcar('0001');
+      sinUsdt.elegirMetodo('efectivo_bs', null);
+      sinUsdt.monto = '5.000';
+      expect(sinUsdt.tasaTipo, 'usdt');
+      expect(sinUsdt.tasa, 0);
+      expect(sinUsdt.puedeSeguirDelMonto, isFalse);
+      sinUsdt.dispose();
+    });
+
+    test('sin la tabla del servidor (uno de antes) o sin `moneda`, cualquier método y nada se bloquea', () async {
+      final e = await abiertoCon(negociacion: null);
+      expect(e.negociacion, isEmpty);
+      e.marcar('0001');
+      e.marcar('0002');
+      expect(e.elegidas, ['0001', '0002'], reason: 'sin la tabla no hay regla');
+      expect(e.monedaElegida, isNull);
+      expect(metodosDe(e), losSeis);
+      e.elegirMetodo('transferencia', null);
+      expect(e.soloUsdt, isFalse);
+      expect(e.tasaTipo, 'bcv');
+      e.dispose();
+
+      final sinMoneda = await abiertoCon(facturas: facturasDeAntes());
+      sinMoneda.marcar('0001');
+      sinMoneda.marcar('0002');
+      expect(sinMoneda.elegidas, ['0001', '0002']);
+      expect(metodosDe(sinMoneda), losSeis);
+      sinMoneda.dispose();
+    });
+
+    test('el error del servidor lleva a su paso: el método y la tasa a «Cómo pagó», la mezcla al reparto', () async {
+      final e = await abiertoCon(revisar: {
+        'ok': false,
+        'errores': {'monto': errMonto, 'tasa': errTasa, 'facturas': errFacturas},
+      });
+      await e.revisar();
+      expect(e.errores, {'monto': errMonto, 'tasa': errTasa, 'facturas': errFacturas});
+      expect(pasoDelError['monto'], 4);
+      expect(pasoDelError['tasa'], 4);
+      expect(pasoDelError['facturas'], 6);
+      e.dispose();
+    });
+  });
+
+  group('Las pantallas del cobro por negociación (27 oct 2026)', () {
+    testWidgets('primero las facturas: la de la otra negociación se cobra aparte, y a BCV solo bolívares', (tester) async {
+      await hastaLasFacturas(tester, api: Api(cliente: servidorCobro(facturas: facturasNegociadas())));
+      expect(find.text('Divisa'), findsOneWidget);
+      expect(find.text('BCV'), findsOneWidget);
+      expect(find.text('Se cobra aparte'), findsNothing, reason: 'sin nada elegido, todas se pueden');
+      expect(botonActivo(tester, 'Siguiente'), isFalse, reason: 'sin factura no se sigue');
+
+      await tester.tap(find.text('0002'));
+      await tester.pumpAndSettle();
+      expect(find.text('Se cobra aparte'), findsOneWidget, reason: 'la 0001 se vendió en divisa');
+      expect(find.text('1 factura · \$100,00'), findsOneWidget);
+      await tester.tap(find.text('0001'));
+      await tester.pumpAndSettle();
+      expect(find.text('1 factura · \$100,00'), findsOneWidget, reason: 'la de divisa no se marca');
+
+      await tester.ensureVisible(find.text('0003', skipOffstage: false));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('0003'));
+      await tester.pumpAndSettle();
+      expect(find.text('2 facturas · \$150,00'), findsOneWidget);
+      expect(find.text('1', skipOffstage: false), findsOneWidget, reason: 'con varias, el orden en que el pago las llena');
+      expect(find.text('2', skipOffstage: false), findsOneWidget);
+
+      await tester.tap(find.text('Siguiente'));
+      await tester.pumpAndSettle();
+      expect(find.text('¿Cómo pagó?'), findsOneWidget);
+      expect(find.textContaining('por transferencia a un banco nacional o en efectivo'), findsOneWidget);
+      expect(find.text('Transferencia o pago móvil'), findsOneWidget);
+      expect(find.text('Efectivo en Bs'), findsOneWidget);
+      for (final m in ['Dólares en efectivo', 'Binance', 'Zelle', 'Banesco Panamá']) {
+        expect(find.text(m, skipOffstage: false), findsNothing, reason: '$m no vale para lo vendido a BCV');
+      }
+    });
+
+    testWidgets('en divisa, todos los métodos con su aviso; en bolívares, sin la BCV y la tasa a mano no menor que la USDT', (tester) async {
+      await hastaLasFacturas(tester, api: Api(cliente: servidorCobro(facturas: facturasNegociadas(), usdt: 50, esCobranza: true)));
+      await tester.tap(find.text('0001'));
+      await tester.pumpAndSettle();
+      expect(find.text('Se cobra aparte'), findsOneWidget, reason: 'la 0002 se vendió a BCV');
+      await tester.tap(find.text('Siguiente'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('se cobra en divisa, o en bolívares a la tasa USDT'), findsOneWidget);
+      for (final m in losSeis) {
+        expect(find.text(m), findsOneWidget);
+      }
+
+      await tester.tap(find.text('Transferencia o pago móvil'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField).first, '5.000');
+      await tester.pumpAndSettle();
+      expect(find.text('\$100,00'), findsOneWidget, reason: '5.000 Bs a la USDT de 50, en el botón');
+      expect(botonActivo(tester, 'Siguiente'), isTrue);
+      await tester.scrollUntilVisible(find.text('USDT'), 200, scrollable: find.byType(Scrollable).first);
+      expect(find.text('BCV', skipOffstage: false), findsNothing, reason: 'lo vendido en divisa no se cobra a la BCV');
+
+      await tester.ensureVisible(find.text('OTRA'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('OTRA'));
+      await tester.pumpAndSettle();
+      final campoTasa = find.byWidgetPredicate((w) => w is TextField && w.decoration?.hintText == 'Bs por \$', skipOffstage: false);
+      await tester.ensureVisible(campoTasa);
+      await tester.pumpAndSettle();
+      await tester.enterText(campoTasa, '45');
+      await tester.pumpAndSettle();
+      expect(find.text('Se vendió en divisa: la tasa no puede ser menor que la USDT del día (50,00).', skipOffstage: false), findsOneWidget);
+      expect(botonActivo(tester, 'Siguiente'), isFalse);
+      await tester.enterText(campoTasa, '52');
+      await tester.pumpAndSettle();
+      expect(find.textContaining('no puede ser menor que la USDT', skipOffstage: false), findsNothing);
+      expect(botonActivo(tester, 'Siguiente'), isTrue);
+    });
+
+    testWidgets('un servidor sin la negociación: ni etiquetas ni bloqueos; el reparto quita facturas hasta volver a elegir', (tester) async {
+      await hastaLasFacturas(tester, api: Api(cliente: servidorCobro(negociacion: null)));
+      expect(find.text('Divisa'), findsNothing);
+      expect(find.text('BCV'), findsNothing);
+      await tester.tap(find.text('0001'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('0002'));
+      await tester.pumpAndSettle();
+      expect(find.text('Se cobra aparte'), findsNothing);
+      expect(find.text('2 facturas · \$300,00'), findsOneWidget);
+
+      await tester.tap(find.text('Siguiente'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Se vendió'), findsNothing);
+      for (final m in losSeis) {
+        expect(find.text(m), findsOneWidget);
+      }
+      await tester.tap(find.text('Zelle'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField).first, '100');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Siguiente'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Así se reparte'), findsOneWidget, reason: 'Zelle no tiene el paso de los datos');
+      expect(find.text('el pago no alcanza', skipOffstage: false), findsOneWidget, reason: 'la 0002 sigue elegida aunque no le llegue nada');
+      await tester.tap(find.text('Quitar').first);
+      await tester.pumpAndSettle();
+      expect(find.text('el pago no alcanza', skipOffstage: false), findsNothing);
+      expect(find.text('completa', skipOffstage: false), findsOneWidget, reason: 'los 100 van ahora a la 0002');
+      await tester.tap(find.text('Quitar'));
+      await tester.pumpAndSettle();
+      expect(find.text('No queda ninguna factura elegida.'), findsOneWidget);
+      expect(botonActivo(tester, 'Revisar y enviar'), isFalse);
+      await tester.tap(find.text('Elegir'));
+      await tester.pumpAndSettle();
+      expect(find.text('¿Qué factura paga?'), findsOneWidget);
+    });
+
+    testWidgets('los errores del servidor (método, tasa, mezcla) se enseñan con su «Corregir» al paso que toca', (tester) async {
+      await hastaLasFacturas(
+        tester,
+        api: Api(
+          cliente: servidorCobro(facturas: facturasNegociadas(), usdt: 50, revisar: {
+            'ok': false,
+            'errores': {'monto': errMonto, 'tasa': errTasa, 'facturas': errFacturas},
+          }),
+        ),
+        borrador: {
+          'metodo': 'divisa',
+          'divisa': 'zelle',
+          'monto': '100',
+          'elegidas': ['0001'],
+        },
+      );
+      expect(find.text('1 factura · \$200,00'), findsOneWidget, reason: 'la del borrador sigue elegida');
+      await tester.tap(find.text('Siguiente'));
+      await tester.pumpAndSettle();
+      expect(find.text('¿Cómo pagó?'), findsOneWidget);
+      await tester.tap(find.text('Siguiente'));
+      await tester.pumpAndSettle();
+      expect(find.text('Así se reparte'), findsOneWidget);
+      expect(find.text('Puedes cambiar cuánto va a la factura.'), findsOneWidget);
+      await tester.tap(find.text('Revisar y enviar'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Revisa y envía'), findsOneWidget);
+      for (final err in [errMonto, errTasa, errFacturas]) {
+        await tester.scrollUntilVisible(find.text(err), 200, scrollable: find.byType(Scrollable).first);
+        expect(corregirDe(err), findsOneWidget);
+      }
+      expect(botonActivo(tester, 'Enviar a cobranza'), isFalse);
+
+      await tester.ensureVisible(corregirDe(errTasa));
+      await tester.pumpAndSettle();
+      await tester.tap(corregirDe(errTasa));
+      await tester.pumpAndSettle();
+      expect(find.text('¿Cómo pagó?'), findsOneWidget, reason: 'la tasa se corrige en «Cómo pagó»');
+
+      await tester.tap(find.text('Siguiente'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Revisar y enviar'));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(find.text(errFacturas), 200, scrollable: find.byType(Scrollable).first);
+      await tester.ensureVisible(corregirDe(errFacturas));
+      await tester.pumpAndSettle();
+      await tester.tap(corregirDe(errFacturas));
+      await tester.pumpAndSettle();
+      expect(find.text('Así se reparte'), findsOneWidget, reason: 'la mezcla se arregla quitando una factura');
+    });
+  });
+}
+
 void main() {
   group('Las cuentas del cobro (copias de la web)', () {
     test('leerMonto entiende lo que se teclea o se pega', () {
@@ -189,10 +608,11 @@ void main() {
       expect(r.sobra, 5);
     });
 
-    test('marcar con el pago ya repartido: se lo lleva la que se tocó', () {
-      final f = [factura('0001', 200), factura('0002', 100)];
-      expect(elegidasAlMarcar(f, 100, ['0001'], {}, '0002'), ['0002'], reason: 'la 0001 se queda sin nada y se desmarca');
-      expect(elegidasAlMarcar(f, 250, ['0001'], {}, '0002'), ['0001', '0002'], reason: 'quedaba pago: va detrás');
+    test('una elegida a la que el pago no le alcanza no recibe nada, pero sigue en el orden', () {
+      // 27 oct 2026: las facturas se eligen antes que el monto; ya no se desmarcan solas (se fue `elegidasAlMarcar`).
+      final r = calcularReparto([factura('0001', 200, moneda: 'divisa'), factura('0003', 50)], 150, ['0001', '0003'], {});
+      expect(r.rep.map((x) => '${x.numero}:${x.monto}'), ['0001:150.0']);
+      expect(r.sobra, 0);
     });
   });
 
@@ -207,9 +627,9 @@ void main() {
       e.ajustarTasa();
       e.monto = '4.000,00';
       expect(e.totalUsd, 100);
-      expect(e.pasos, [1, 2, 3, 4, 5, 6]);
+      expect(e.pasos, [1, 2, 3, 4, 5, 6, 7], reason: 'facturas (3) antes que cómo pagó (4), y el reparto (6) aparte');
       e.elegirMetodo('divisa', 'zelle');
-      expect(e.pasos, [1, 2, 3, 5, 6], reason: 'Zelle no tiene paso 4');
+      expect(e.pasos, [1, 2, 3, 4, 6, 7], reason: 'Zelle no tiene el paso de los datos (5)');
       expect(e.esEfectivo, isFalse);
       e.dispose();
     });
@@ -301,7 +721,7 @@ void main() {
       await tester.tap(find.text('Empezar otro'));
       await tester.pumpAndSettle();
       expect(find.text('Toma la foto del pago'), findsOneWidget);
-      expect(find.text('Paso 1 de 5'), findsOneWidget, reason: 'sin método elegido no hay paso de la cuenta');
+      expect(find.text('Paso 1 de 6'), findsOneWidget, reason: 'sin método elegido no hay paso de la cuenta');
       expect(find.text('Efectivo en Bs'), findsOneWidget);
       expect(find.text('Mis cobros'), findsOneWidget);
       expect(await local.leer('ghm_cobro_b_3'), '', reason: 'el borrador descartado se borra');
@@ -338,4 +758,6 @@ void main() {
       e.dispose();
     });
   });
+
+  pruebasDeLaNegociacion();
 }

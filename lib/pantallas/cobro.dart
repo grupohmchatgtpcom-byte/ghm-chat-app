@@ -35,6 +35,14 @@ const cobAmbarT = Color(0xFFFFF4E2);
 const cobRojo = Color(0xFFB42318);
 const cobRojoT = Color(0xFFFDEEED);
 
+// La negociación de la venta (27 oct 2026) es una CATEGORÍA, no un estado: violeta la divisa y petróleo el BCV, dos
+// tonos que nadie más usa aquí (el verde es «marcada», el azul marino «acción»), los mismos en la etiqueta de la
+// factura y en el aviso del método, como `.cob-chip-divisa` / `.cob-chip-bcv` de la web.
+const cobDivisa = Color(0xFF5B21B6);
+const cobDivisaT = Color(0xFFF1EBFE);
+const cobBcv = Color(0xFF0B5D6E);
+const cobBcvT = Color(0xFFE3F2F5);
+
 /// «$1.234,56».
 String cobUsd(num n) => '\$${formatoMonto(n)}';
 
@@ -51,8 +59,10 @@ Future<void> abrirCobro(BuildContext context, {required Api api, required Almace
   ));
 }
 
-/// «Registrar un cobro» (`chat-cobro.js`): foto del comprobante, cliente, cuánto y cómo pagó, la cuenta y la referencia
-/// (o los billetes), qué facturas paga, y revisar y enviar a cobranza. El servidor valida todo otra vez al guardar.
+/// «Registrar un cobro» (`chat-cobro.js`): foto del comprobante, cliente, qué facturas paga, cómo y cuánto pagó, la
+/// cuenta y la referencia (o los billetes), cómo se reparte entre las facturas, y revisar y enviar a cobranza. Desde el
+/// 27 oct 2026 las facturas van antes que el método, porque el método lo manda su negociación (divisa o BCV). El
+/// servidor valida todo otra vez al guardar.
 class CobroPantalla extends StatefulWidget {
   const CobroPantalla({super.key, required this.api, required this.local, required this.miId, this.conv = 0, this.chats});
 
@@ -149,8 +159,9 @@ class _CobroPantallaState extends State<CobroPantalla> {
       _pila.add(_paso);
       _paso = paso;
     });
-    if (paso == 4) _e.bancoPorDefecto();
-    if (paso == 6) _e.revisar();
+    if (paso == 4) _e.ajustarALaNegociacion();
+    if (paso == 5) _e.bancoPorDefecto();
+    if (paso == 7) _e.revisar();
   }
 
   void _siguiente() {
@@ -159,7 +170,7 @@ class _CobroPantallaState extends State<CobroPantalla> {
     if (i >= 0 && i < pasos.length - 1) _ir(pasos[i + 1]);
   }
 
-  /// «Corregir»: vuelve a ese paso, quitando de la pila lo que viene después.
+  /// «Corregir» o «Elegir»: vuelve a ese paso, quitando de la pila lo que viene después.
   void _saltarA(int paso) {
     setState(() {
       while (_pila.isNotEmpty && _pila.last >= paso) {
@@ -167,6 +178,8 @@ class _CobroPantallaState extends State<CobroPantalla> {
       }
       _paso = paso;
     });
+    // El servidor dijo que el método no vale para esas facturas: en «Cómo pagó» ya no sale, y hay que elegir otro.
+    if (paso == 4) _e.ajustarALaNegociacion();
   }
 
   bool _atras() {
@@ -293,7 +306,7 @@ class _CobroPantallaState extends State<CobroPantalla> {
   Widget _cabecera() {
     final pasos = _e.pasos;
     final i = pasos.indexOf(_paso);
-    final titulo = _paso == 4 ? (_e.metodo == 'transferencia' ? '¿A qué cuenta entró?' : 'Los billetes') : (titulosCobro[_paso] ?? '');
+    final titulo = _paso == 5 ? (_e.metodo == 'transferencia' ? '¿A qué cuenta entró?' : 'Los billetes') : (titulosCobro[_paso] ?? '');
     final sub = _paso <= 2 || _e.cliente == null ? 'Paso ${i + 1} de ${pasos.length}' : _e.cliente!.nombre;
     final primera = _e.fotos.where((f) => !f.path.toLowerCase().endsWith('.pdf')).firstOrNull;
     return Container(
@@ -351,10 +364,11 @@ class _CobroPantallaState extends State<CobroPantalla> {
     return switch (_paso) {
       1 => _paso1(),
       2 => _paso2(),
-      3 => _paso3(),
-      4 => _paso4(),
-      5 => _paso5(),
-      _ => _paso6(),
+      3 => _pasoElegir(),
+      4 => _pasoMonto(),
+      5 => _pasoDatos(),
+      6 => _pasoReparto(),
+      _ => _pasoRevisar(),
     };
   }
 
@@ -366,15 +380,22 @@ class _CobroPantallaState extends State<CobroPantalla> {
       case 2:
         return const SizedBox.shrink();
       case 3:
+        if (_e.facturas.isEmpty) return const SizedBox.shrink();
+        final n = _e.elegidas.length;
         contenido = _BotonCob(
           texto: 'Siguiente',
-          extra: _e.puedeSeguirDelPaso3 ? cobUsd(_e.totalUsd) : null,
-          alTocar: _e.puedeSeguirDelPaso3 ? _siguiente : null,
+          extra: n == 0 ? null : '${n == 1 ? '1 factura' : '$n facturas'} · ${cobUsd(_e.sumaElegidas)}',
+          alTocar: _e.puedeSeguirDeFacturas ? _siguiente : null,
         );
       case 4:
-        contenido = _BotonCob(texto: 'Siguiente', alTocar: _e.puedeSeguirDelPaso4 ? _siguiente : null);
+        contenido = _BotonCob(
+          texto: 'Siguiente',
+          extra: _e.puedeSeguirDelMonto ? cobUsd(_e.totalUsd) : null,
+          alTocar: _e.puedeSeguirDelMonto ? _siguiente : null,
+        );
       case 5:
-        if (_e.facturas.where((f) => f.elegible).isEmpty) return const SizedBox.shrink();
+        contenido = _BotonCob(texto: 'Siguiente', alTocar: _e.puedeSeguirDeDatos ? _siguiente : null);
+      case 6:
         final r = _e.reparto;
         if (_e.preguntarSobrante) {
           contenido = Column(
@@ -423,8 +444,10 @@ class _CobroPantallaState extends State<CobroPantalla> {
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      Text('Sobran ${cobUsd(r.sobra)} · ${_e.sobrante == '1' ? 'a favor del cliente' : 'sin asignar'} · ',
-                          style: TextStyle(fontSize: 13, color: pal.oscuro(cobSuave))),
+                      Flexible(
+                        child: Text('Sobran ${cobUsd(r.sobra)} · ${_e.sobrante == '1' ? 'a favor del cliente' : 'sin asignar'} · ',
+                            style: TextStyle(fontSize: 13, color: pal.oscuro(cobSuave))),
+                      ),
                       GestureDetector(
                         onTap: () {
                           _e.sobrante = null;
@@ -686,10 +709,149 @@ class _CobroPantallaState extends State<CobroPantalla> {
     _ir(3);
   }
 
-  // ── Paso 3 ──
+  // ── Paso 3: las facturas que paga ──
+  // 27 oct 2026 (Marcos): primero la factura y después cómo pagó. Se eligen sin monto (el pago se reparte en el paso 6,
+  // en el orden en que se tocaron), y las de la OTRA negociación que la ya elegida no se pueden marcar: se cobran aparte.
 
-  Widget _paso3() {
+  Widget _pasoElegir() {
     final e = _e;
+    if (e.facturas.isEmpty) {
+      return const _VacioCob(texto: 'Sin facturas pendientes. Un cobro sin factura se registra en CxC2.', grande: true);
+    }
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(14, 14, 14, 24),
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(4, 0, 4, 10),
+          child: Text(
+            'Toca las facturas que paga. Si son varias, el pago llena primero la que toques primero y lo que sobra pasa a la siguiente.',
+            style: TextStyle(fontSize: 13.5, color: pal.oscuro(cobSuave), height: 1.4),
+          ),
+        ),
+        for (final f in e.facturas) _facturaParaElegir(f),
+      ],
+    );
+  }
+
+  Widget _facturaParaElegir(FacturaCobro f) {
+    final e = _e;
+    final orden = e.elegidas.indexOf(f.numero);
+    final marcada = orden >= 0;
+    final aparte = e.seCobraAparte(f);
+    final puede = e.sePuedeTocar(f);
+    final vence = f.diasVencida > 0 ? 'vencida ${f.diasVencida} d' : (f.vence.isEmpty ? '' : 'vence ${cobDiaMes(f.vence)}');
+    final chipNeg = _chipNegociacion(f.moneda);
+    final chips = <Widget>[
+      if (chipNeg != null) chipNeg,
+      if (aparte) const Pastilla('Se cobra aparte', fondo: Color(0xFFEEF1F5), letra: cobSuave),
+      ..._chipsDeLaFactura(f),
+      if (f.ambigua) const Pastilla('Número repetido: regístrala en CxC2', fondo: cobRojoT, letra: cobRojo),
+    ];
+    return Opacity(
+      opacity: puede ? 1 : 0.5,
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 8),
+        decoration: BoxDecoration(
+          color: marcada ? pal.claro(cobAzulT) : pal.tarjeta,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: marcada ? cobAzul : cobLinea, width: marcada ? 2 : 1.5),
+        ),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(14),
+          onTap: puede ? () => e.marcar(f.numero) : null,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // Con varias elegidas, el número de orden: es el orden en que el pago las llena.
+                    if (marcada && e.elegidas.length > 1)
+                      Container(
+                        width: 20,
+                        height: 20,
+                        margin: const EdgeInsets.all(2),
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(color: cobAzul, borderRadius: BorderRadius.circular(5)),
+                        child: Text('${orden + 1}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: Colors.white, height: 1)),
+                      )
+                    else
+                      Icon(marcada ? Icons.check_box_rounded : Icons.check_box_outline_blank_rounded, color: pal.oscuro(marcada ? cobAzul : cobLineaF)),
+                    const SizedBox(width: 10),
+                    Expanded(child: _numeroYFecha(f, vence)),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Text(cobUsd(f.saldo), style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: pal.oscuro(cobTinta))),
+                        Text(!f.ambigua && f.disponible <= 0.004 ? 'ya cubierta' : 'saldo', style: TextStyle(fontSize: 12, color: pal.oscuro(cobSuave))),
+                      ],
+                    ),
+                  ],
+                ),
+                if (chips.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6, left: 34),
+                    child: Wrap(spacing: 6, runSpacing: 4, children: chips),
+                  ),
+                // Con el número repetido no se sabe cuál de las dos es: mejor sin botón que con la otra.
+                if (!f.ambigua)
+                  Padding(
+                    padding: const EdgeInsets.only(left: 26),
+                    child: TextButton(onPressed: () => verFacturaCobro(context, e, f.numero), child: const Text('Ver qué compró')),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// El número de la factura y, debajo, su fecha y cuándo vence (en rojo si ya venció).
+  Widget _numeroYFecha(FacturaCobro f, String vence) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(f.numero, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: pal.oscuro(cobTinta))),
+        Text.rich(TextSpan(
+          style: TextStyle(fontSize: 12.5, color: pal.oscuro(cobSuave)),
+          children: [
+            TextSpan(text: f.fecha),
+            if (vence.isNotEmpty)
+              TextSpan(text: ' · $vence', style: TextStyle(color: pal.oscuro(f.diasVencida > 0 ? cobRojo : cobSuave), fontWeight: f.diasVencida > 0 ? FontWeight.w700 : null)),
+          ],
+        )),
+      ],
+    );
+  }
+
+  /// La etiqueta de la negociación de la venta, o null si no trae (o el servidor no manda la tabla).
+  Widget? _chipNegociacion(String? moneda) {
+    if (!_e.negociacion.containsKey(moneda)) return null;
+    return switch (moneda) {
+      'divisa' => const Pastilla('Divisa', fondo: cobDivisaT, letra: cobDivisa),
+      'bcv' => const Pastilla('BCV', fondo: cobBcvT, letra: cobBcv),
+      _ => null,
+    };
+  }
+
+  /// Lo ya reportado por otros cobros y el Desc.2, en los pasos 3 y 6.
+  List<Widget> _chipsDeLaFactura(FacturaCobro f) => [
+        if (f.yaReportado > 0.004) Pastilla('${cobUsd(f.yaReportado)} ya reportado', fondo: cobAmbarT, letra: cobAmbar),
+        if (f.desc2 > 0.004)
+          f.reservaDesc2
+              ? Pastilla('Desc.2 ${cobUsd(f.desc2)} · se descuenta al procesar', fondo: cobVerdeT, letra: cobVerde)
+              : Pastilla('Desc.2 ${cobUsd(f.desc2)} · no aplica, hay vencidas', fondo: const Color(0xFFEEF1F5), letra: cobSuave),
+      ];
+
+  // ── Paso 4: cómo pagó, cuánto, la tasa y la fecha ──
+
+  Widget _pasoMonto() {
+    final e = _e;
+    final neg = e.monedaElegida;
+    final tiposTasa = [if (!e.soloUsdt) 'bcv', 'usdt', if (e.esCobranza) 'otra'];
     final hoy = e.hoy;
     final ayer = e.ayer;
     final fechaFija = e.esEfectivo && !e.esCobranza;
@@ -700,13 +862,15 @@ class _CobroPantallaState extends State<CobroPantalla> {
       padding: const EdgeInsets.fromLTRB(14, 14, 14, 24),
       children: [
         const _TituloCob('Cómo pagó'),
+        // El método lo manda la negociación de las facturas elegidas: solo salen los que deja.
+        if (neg == 'divisa' || neg == 'bcv') _AvisoNegociacion(moneda: neg!),
         LayoutBuilder(builder: (context, caja) {
           final ancho = (caja.maxWidth - 8) / 2;
           return Wrap(
             spacing: 8,
             runSpacing: 8,
             children: [
-              for (final m in metodosCobro)
+              for (final m in e.metodosPermitidos)
                 SizedBox(
                   width: ancho,
                   child: _Tile(
@@ -749,15 +913,17 @@ class _CobroPantallaState extends State<CobroPantalla> {
         if (e.esBs) ...[
           const SizedBox(height: 16),
           const _TituloCob('Tasa'),
+          // 27 oct 2026: lo vendido en divisa y pagado en bolívares va a la USDT o más, así que la BCV no sale (ni su
+          // aviso de «no hay tasa», que hablaría de algo que no está en pantalla).
           Row(
             children: [
-              for (final t in ['bcv', 'usdt', if (e.esCobranza) 'otra']) ...[
-                if (t != 'bcv') const SizedBox(width: 8),
+              for (final t in tiposTasa) ...[
+                if (t != tiposTasa.first) const SizedBox(width: 8),
                 Expanded(child: _tileTasa(t)),
               ],
             ],
           ),
-          for (final t in ['bcv', 'usdt'])
+          for (final t in [if (!e.soloUsdt) 'bcv', 'usdt'])
             if (e.tasas[t] != null && !e.tasas[t]!.ok && e.tasas[t]!.motivo.isNotEmpty)
               _AlertaCob(texto: e.tasas[t]!.motivo, tono: 'ambar'),
           if (e.tasaTipo == 'otra')
@@ -775,6 +941,9 @@ class _CobroPantallaState extends State<CobroPantalla> {
                 onChanged: e.ponerOtraTasa,
               ),
             ),
+          // Una tasa a mano menor que la USDT no deja seguir (el servidor lo frena igual, en `errores.tasa`).
+          if (e.tasaBajoUsdt)
+            _AlertaCob(texto: 'Se vendió en divisa: la tasa no puede ser menor que la USDT del día (${formatoMonto(e.usdtDelDia)}).', tono: 'rojo'),
         ],
         const SizedBox(height: 16),
         const _TituloCob('Fecha del pago'),
@@ -855,9 +1024,9 @@ class _CobroPantallaState extends State<CobroPantalla> {
         _ => Icons.account_balance_rounded,
       };
 
-  // ── Paso 4 ──
+  // ── Paso 5: la cuenta y la referencia, o los billetes ──
 
-  Widget _paso4() {
+  Widget _pasoDatos() {
     final e = _e;
     if (e.metodo == 'transferencia') {
       final bancos = e.bancos;
@@ -974,14 +1143,13 @@ class _CobroPantallaState extends State<CobroPantalla> {
     );
   }
 
-  // ── Paso 5 ──
+  // ── Paso 6: cómo se reparte el pago entre las facturas elegidas ──
+  // 27 oct 2026: solo las elegidas en el paso 3, en el orden en que se tocaron (el del reparto). A la que el pago no
+  // le alcanza se queda elegida: si se sube el monto atrás, vuelve a recibir.
 
-  Widget _paso5() {
+  Widget _pasoReparto() {
     final e = _e;
-    final facturas = e.facturas;
-    if (facturas.where((f) => f.elegible).isEmpty) {
-      return const _VacioCob(texto: 'Sin facturas pendientes. Un cobro sin factura se registra en CxC2.', grande: true);
-    }
+    final elegidas = [for (final n in e.elegidas) ...e.facturas.where((f) => f.numero == n)];
     final r = e.reparto;
     final repartido = r.rep.fold<double>(0, (a, x) => a + x.monto);
     final total = e.paraFacturas;
@@ -1012,7 +1180,19 @@ class _CobroPantallaState extends State<CobroPantalla> {
           ),
         ),
         const SizedBox(height: 12),
-        for (final f in facturas) _tarjetaFactura(f, porNumero[f.numero]),
+        if (elegidas.isEmpty)
+          _AlertaCob(texto: 'No queda ninguna factura elegida.', tono: 'ambar', accion: ('Elegir', () => _saltarA(3)))
+        else
+          Padding(
+            padding: const EdgeInsets.fromLTRB(4, 0, 4, 10),
+            child: Text(
+              elegidas.length > 1
+                  ? 'El pago llena primero la primera factura que elegiste y lo que sobra pasa a la siguiente. Puedes cambiar cuánto va a cada una.'
+                  : 'Puedes cambiar cuánto va a la factura.',
+              style: TextStyle(fontSize: 13.5, color: pal.oscuro(cobSuave), height: 1.4),
+            ),
+          ),
+        for (final f in elegidas) _facturaDelReparto(f, porNumero[f.numero] ?? 0),
         const SizedBox(height: 6),
         _Casilla(
           valor: e.conIva,
@@ -1072,7 +1252,7 @@ class _CobroPantallaState extends State<CobroPantalla> {
                   padding: const EdgeInsets.only(left: 4, bottom: 6),
                   child: Row(
                     children: [
-                      Text('IVA incluido ${cobUsd(e.ivaUsd)} · ', style: TextStyle(fontSize: 14, color: pal.oscuro(cobTexto))),
+                      Flexible(child: Text('IVA incluido ${cobUsd(e.ivaUsd)} · ', style: TextStyle(fontSize: 14, color: pal.oscuro(cobTexto)))),
                       GestureDetector(
                         onTap: () => setState(() => _editandoIva = true),
                         child: Text('Cambiar', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: pal.oscuro(cobAzul))),
@@ -1093,135 +1273,113 @@ class _CobroPantallaState extends State<CobroPantalla> {
     );
   }
 
-  Widget _tarjetaFactura(FacturaCobro f, double? monto) {
-    final marcada = monto != null;
-    final queda = marcada ? r2(f.disponible - monto) : 0.0;
-    final habilitada = f.elegible;
+  /// Una factura del reparto: cuánto recibe y lo que le queda. No se toca entera (ya no se marca aquí), solo sus
+  /// enlaces: cambiar el monto, quitarla del cobro o ver qué compró.
+  Widget _facturaDelReparto(FacturaCobro f, double monto) {
+    final recibe = monto > 0;
+    final queda = r2(f.disponible - monto);
     final editando = _editando == f.numero;
     final vence = f.diasVencida > 0 ? 'vencida ${f.diasVencida} d' : (f.vence.isEmpty ? '' : 'vence ${cobDiaMes(f.vence)}');
-    return Opacity(
-      opacity: habilitada || marcada ? 1 : 0.5,
-      child: Container(
-        margin: const EdgeInsets.only(bottom: 8),
-        decoration: BoxDecoration(
-          color: marcada ? cobAzulT : pal.tarjeta,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: marcada ? cobAzul : cobLinea, width: marcada ? 2 : 1.5),
-        ),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(14),
-          onTap: habilitada || marcada ? () => _e.marcar(f.numero) : null,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Icon(marcada ? Icons.check_box_rounded : Icons.check_box_outline_blank_rounded, color: pal.oscuro(marcada ? cobAzul : cobLineaF)),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(f.numero, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: pal.oscuro(cobTinta))),
-                          Text.rich(TextSpan(
-                            style: TextStyle(fontSize: 12.5, color: pal.oscuro(cobSuave)),
-                            children: [
-                              TextSpan(text: f.fecha),
-                              if (vence.isNotEmpty)
-                                TextSpan(text: ' · $vence', style: TextStyle(color: pal.oscuro(f.diasVencida > 0 ? cobRojo : cobSuave), fontWeight: f.diasVencida > 0 ? FontWeight.w700 : null)),
-                            ],
-                          )),
-                        ],
-                      ),
-                    ),
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      children: [
-                        Text(cobUsd(marcada ? monto : f.saldo), style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: pal.oscuro(cobTinta))),
-                        Text(
-                          marcada ? (queda > 0.004 ? 'queda ${cobUsd(queda)}' : 'completa') : (f.disponible > 0.004 ? 'saldo' : 'ya cubierta'),
-                          style: TextStyle(fontSize: 12, color: pal.oscuro(cobSuave)),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-                if (f.yaReportado > 0.004 || f.desc2 > 0.004 || f.ambigua)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 6, left: 34),
-                    child: Wrap(
-                      spacing: 6,
-                      runSpacing: 4,
-                      children: [
-                        if (f.yaReportado > 0.004) Pastilla('${cobUsd(f.yaReportado)} ya reportado', fondo: cobAmbarT, letra: cobAmbar),
-                        if (f.desc2 > 0.004)
-                          f.reservaDesc2
-                              ? Pastilla('Desc.2 ${cobUsd(f.desc2)} · se descuenta al procesar', fondo: cobVerdeT, letra: cobVerde)
-                              : Pastilla('Desc.2 ${cobUsd(f.desc2)} · no aplica, hay vencidas', fondo: const Color(0xFFEEF1F5), letra: cobSuave),
-                        if (f.ambigua) const Pastilla('Número repetido: regístrala en CxC2', fondo: cobRojoT, letra: cobRojo),
-                      ],
-                    ),
+    final chipNeg = _chipNegociacion(f.moneda);
+    final chips = <Widget>[if (chipNeg != null) chipNeg, ..._chipsDeLaFactura(f)];
+    final tonoMonto = recibe ? cobTinta : cobAmbar;
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
+      decoration: BoxDecoration(
+        color: recibe ? pal.claro(cobAzulT) : pal.tarjeta,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: recibe ? cobAzul : cobLinea, width: recibe ? 2 : 1.5),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(recibe ? Icons.check_box_rounded : Icons.disabled_by_default_rounded, color: pal.oscuro(recibe ? cobAzul : cobAmbar)),
+              const SizedBox(width: 10),
+              Expanded(child: _numeroYFecha(f, vence)),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Text(cobUsd(monto), style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: pal.oscuro(tonoMonto))),
+                  Text(
+                    recibe ? (queda > 0.004 ? 'queda ${cobUsd(queda)}' : 'completa') : 'el pago no alcanza',
+                    style: TextStyle(fontSize: 12, color: pal.oscuro(recibe ? cobSuave : cobAmbar)),
                   ),
-                if (editando)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 8, left: 34),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            controller: _montoFactura,
-                            autofocus: true,
-                            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                            decoration: const InputDecoration(prefixText: '\$ ', isDense: true, border: OutlineInputBorder()),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        FilledButton(
-                          style: FilledButton.styleFrom(backgroundColor: cobAzul),
-                          onPressed: () {
-                            _e.ponerMonto(f.numero, _montoFactura.text);
-                            setState(() => _editando = null);
-                          },
-                          child: const Text('Listo'),
-                        ),
-                      ],
-                    ),
-                  )
-                else
-                  Padding(
-                    padding: const EdgeInsets.only(left: 26),
-                    child: Row(
-                      children: [
-                        if (marcada)
-                          TextButton(
-                            onPressed: () => setState(() {
-                              _editando = f.numero;
-                              _montoFactura.text = formatoMonto(monto);
-                            }),
-                            child: const Text('Cambiar monto'),
-                          ),
-                        if (!f.ambigua)
-                          TextButton(
-                            onPressed: () => verFacturaCobro(context, _e, f.numero),
-                            child: const Text('Ver qué compró'),
-                          ),
-                      ],
-                    ),
-                  ),
-              ],
-            ),
+                ],
+              ),
+            ],
           ),
-        ),
+          if (chips.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 6, left: 34),
+              child: Wrap(spacing: 6, runSpacing: 4, children: chips),
+            ),
+          if (editando)
+            Padding(
+              padding: const EdgeInsets.only(top: 8, left: 34),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: _montoFactura,
+                          autofocus: true,
+                          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                          decoration: const InputDecoration(prefixText: '\$ ', isDense: true, border: OutlineInputBorder()),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      FilledButton(
+                        style: FilledButton.styleFrom(backgroundColor: cobAzul),
+                        onPressed: () {
+                          _e.ponerMonto(f.numero, _montoFactura.text);
+                          setState(() => _editando = null);
+                        },
+                        child: const Text('Listo'),
+                      ),
+                    ],
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Text('Le quedan ${cobUsd(f.disponible)} por cubrir.', style: TextStyle(fontSize: 12.5, color: pal.oscuro(cobSuave))),
+                  ),
+                ],
+              ),
+            )
+          else
+            // En Wrap y no en Row: con la letra grande del teléfono los tres enlaces no caben en una línea.
+            Padding(
+              padding: const EdgeInsets.only(left: 26),
+              child: Wrap(
+                children: [
+                  TextButton(
+                    onPressed: () => setState(() {
+                      _editando = f.numero;
+                      _montoFactura.text = formatoMonto(monto);
+                    }),
+                    child: const Text('Cambiar monto'),
+                  ),
+                  TextButton(
+                    onPressed: () => _e.quitar(f.numero),
+                    child: const Text('Quitar'),
+                  ),
+                  TextButton(onPressed: () => verFacturaCobro(context, _e, f.numero), child: const Text('Ver qué compró')),
+                ],
+              ),
+            ),
+        ],
       ),
     );
   }
 
-  // ── Paso 6 ──
+  // ── Paso 7: revisar y enviar ──
 
-  Widget _paso6() {
+  Widget _pasoRevisar() {
     final e = _e;
     final r = e.reparto;
     final rev = e.revision;
@@ -1297,7 +1455,7 @@ class _CobroPantallaState extends State<CobroPantalla> {
             _AlertaCob(
               texto: err.value,
               tono: 'rojo',
-              accion: (pasoDelError[err.key] ?? 6) < 6 ? ('Corregir', () => _saltarA(pasoDelError[err.key]!)) : null,
+              accion: (pasoDelError[err.key] ?? 7) < 7 ? ('Corregir', () => _saltarA(pasoDelError[err.key]!)) : null,
             ),
           if (rev != null && e.errores.isEmpty) ...[
             for (final b in (rev['bloqueos'] is List ? rev['bloqueos'] as List : const [])) _AlertaCob(texto: aTexto(b), tono: 'rojo'),
@@ -1409,6 +1567,7 @@ class _BotonCob extends StatelessWidget {
     final apagado = alTocar == null;
     final fondo = apagado ? const Color(0xFFD9DFE8) : (secundario ? Colors.white : cobAzul);
     final letra = apagado ? const Color(0xFF76839A) : (secundario ? cobAzul : Colors.white);
+    final rotulo = Text(texto, textAlign: TextAlign.center, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: pal.oscuro(letra)));
     return Material(
       color: pal.claro(fondo),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: secundario && !apagado ? const BorderSide(color: cobLineaF, width: 1.5) : BorderSide.none),
@@ -1425,12 +1584,19 @@ class _BotonCob extends StatelessWidget {
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 if (icono != null) ...[Icon(icono, color: pal.oscuro(letra), size: 20), const SizedBox(width: 8)],
-                Flexible(child: Text(texto, textAlign: TextAlign.center, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: pal.oscuro(letra)))),
+                // Con dato, el que cede es el dato: el texto es «Siguiente» y tiene que leerse entero.
+                if (extra == null) Flexible(child: rotulo) else rotulo,
                 if (extra != null) ...[
                   const SizedBox(width: 12),
                   Container(width: 1, height: 22, color: pal.claro(Color(0x47FFFFFF))),
                   const SizedBox(width: 12),
-                  Text(extra!, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: pal.oscuro(letra), fontFeatures: const [FontFeature.tabularFigures()])),
+                  // «2 facturas · $1.250,00» (27 oct 2026) puede no caber junto a «Siguiente»: se corta con «…».
+                  Flexible(
+                    child: Text(extra!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: pal.oscuro(letra), fontFeatures: const [FontFeature.tabularFigures()])),
+                  ),
                 ],
               ],
             ),
@@ -1706,6 +1872,52 @@ class _AlertaCob extends StatelessWidget {
         children: [
           Expanded(child: Text(texto, style: TextStyle(fontSize: 13.5, color: pal.oscuro(letra), fontWeight: FontWeight.w600, height: 1.35))),
           if (a != null) TextButton(onPressed: a.$2, child: Text(a.$1, style: TextStyle(color: pal.oscuro(letra), fontWeight: FontWeight.w800))),
+        ],
+      ),
+    );
+  }
+}
+
+/// «Se vendió en divisa: se cobra en divisa, o en bolívares a la tasa USDT» / «Se vendió a BCV: …» (27 oct 2026), del
+/// color de la etiqueta de la factura. Los textos son los de `chat-cobro.js`.
+class _AvisoNegociacion extends StatelessWidget {
+  const _AvisoNegociacion({required this.moneda});
+
+  /// `'divisa'` o `'bcv'`.
+  final String moneda;
+
+  @override
+  Widget build(BuildContext context) {
+    final divisa = moneda == 'divisa';
+    final letra = pal.oscuro(divisa ? cobDivisa : cobBcv);
+    const negrita = TextStyle(fontWeight: FontWeight.w800);
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+      decoration: BoxDecoration(color: pal.claro(divisa ? cobDivisaT : cobBcvT), borderRadius: BorderRadius.circular(12)),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(Icons.info_outline_rounded, size: 18, color: letra),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text.rich(
+              TextSpan(
+                children: divisa
+                    ? const [
+                        TextSpan(text: 'Se vendió '),
+                        TextSpan(text: 'en divisa', style: negrita),
+                        TextSpan(text: ': se cobra en divisa, o en bolívares a la tasa USDT.'),
+                      ]
+                    : const [
+                        TextSpan(text: 'Se vendió '),
+                        TextSpan(text: 'a BCV', style: negrita),
+                        TextSpan(text: ': se cobra en bolívares, por transferencia a un banco nacional o en efectivo.'),
+                      ],
+              ),
+              style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: letra, height: 1.35),
+            ),
+          ),
         ],
       ),
     );

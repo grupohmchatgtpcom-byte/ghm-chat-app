@@ -13,8 +13,14 @@ export '../modelos/montos.dart';
 
 // «Registrar un cobro» (fase 6, 22 oct 2026): el asistente de `public/chat-cobro.js` contra el MISMO endpoint
 // (`ajax/cobro`), que valida y guarda con `CobroDelChat` y el `store` de CxC2. Las reglas que el servidor no repite
-// (el reparto sugerido, la reserva del Desc.2) son las de la web, copiadas tal cual: `leerMonto`, `calcularReparto` y
-// `elegidasAlMarcar`.
+// (el reparto sugerido, la reserva del Desc.2) son las de la web, copiadas tal cual: `leerMonto` y `calcularReparto`.
+//
+// 27 oct 2026 (Marcos, `7a8bea52` en la web): primero las facturas y después cómo pagó, y el método lo manda la
+// NEGOCIACIÓN de la venta (`moneda` de cada factura, la que guardó el POS): en divisa se cobra en divisa o en bolívares
+// a la tasa USDT o más (`c235f73c`), a BCV en bolívares, y las dos no van en el mismo cobro. Los métodos de cada una
+// los dice el servidor (`inicio.negociacion`), no la app. La regla es `App\Cxc2\MetodoPorNegociacion` y el servidor la
+// vuelve a mirar al revisar y al guardar (`errores.monto` / `errores.tasa` / `errores.facturas`); aquí solo se enseña
+// lo que deja. Con eso se fue `elegidasAlMarcar`: las facturas ya no se marcan contra un monto, que todavía no existe.
 
 /// Las seis formas de pago del chat. `metodo` es lo que se manda; con divisa, además `tipo_divisa`.
 const metodosCobro = <({String metodo, String? divisa, String texto})>[
@@ -26,18 +32,29 @@ const metodosCobro = <({String metodo, String? divisa, String texto})>[
   (metodo: 'divisa', divisa: 'banesco_panama', texto: 'Banesco Panamá'),
 ];
 
-/// El título de cada paso (`PASOS` de la web).
+/// El título de cada paso (`PASOS` de la web). Desde el 27 oct 2026 las facturas van antes (3) que cómo pagó (4), y el
+/// reparto entre ellas es un paso aparte (6).
 const titulosCobro = {
   1: 'Foto del comprobante',
   2: '¿Quién te pagó?',
-  3: '¿Cuánto pagó?',
-  4: 'Datos del pago',
-  5: '¿Qué factura paga?',
-  6: 'Revisa y envía',
+  3: '¿Qué factura paga?',
+  4: '¿Cómo pagó?',
+  5: 'Datos del pago',
+  6: 'Así se reparte',
+  7: 'Revisa y envía',
 };
 
-/// En qué paso se corrige cada error del servidor (`PASO_DEL_ERROR`).
-const pasoDelError = {'foto': 1, 'cliente': 2, 'monto': 3, 'fecha': 3, 'tasa': 3, 'datos': 4, 'facturas': 5, 'revisar': 6, 'general': 6};
+/// En qué paso se corrige cada error del servidor (`PASO_DEL_ERROR`). Un método que la negociación no deja llega en
+/// `monto` y una tasa menor que la USDT en una factura en divisa, en `tasa` (los dos a «Cómo pagó»); facturas de las
+/// dos negociaciones, en `facturas` (al reparto, donde se quita una).
+const pasoDelError = {'foto': 1, 'cliente': 2, 'monto': 4, 'fecha': 4, 'tasa': 4, 'datos': 5, 'facturas': 6, 'revisar': 7, 'general': 7};
+
+/// La tabla de la negociación de `inicio` (`MetodoPorNegociacion::METODOS`): `'divisa'` / `'bcv'` => los métodos con que
+/// se cobra. Vacía si el servidor no la manda (uno de antes del 27 oct 2026): entonces no se restringe nada, como antes.
+Map<String, List<String>> leerNegociacion(dynamic v) => {
+      for (final e in aMapa(v).entries)
+        if (e.value is List) e.key: (e.value as List).map(aTexto).where((m) => m.isNotEmpty).toList(),
+    };
 
 /// Un cliente de la cartera (`ClienteCard`).
 class ClienteCobro {
@@ -105,6 +122,7 @@ class FacturaCobro {
     required this.desc2,
     required this.reservaDesc2,
     required this.ambigua,
+    this.moneda,
   });
 
   factory FacturaCobro.fromJson(Map<String, dynamic> j) => FacturaCobro(
@@ -119,7 +137,13 @@ class FacturaCobro {
         desc2: aNum(j['desc2']),
         reservaDesc2: aBool(j['reserva_desc2']),
         ambigua: aBool(j['ambigua']),
+        moneda: _monedaDe(j['moneda']),
       );
+
+  static String? _monedaDe(dynamic v) {
+    final m = aTexto(v).trim().toLowerCase();
+    return m.isEmpty ? null : m;
+  }
 
   /// Tal cual lo manda el servidor (los ceros de delante cuentan).
   final String numero;
@@ -141,6 +165,10 @@ class FacturaCobro {
 
   /// El mismo número dos veces en este cliente: no se puede elegir.
   final bool ambigua;
+
+  /// La negociación del POS (27 oct 2026): `'divisa'`, `'bcv'` o null (las de antes y las migradas, o un servidor que
+  /// no la manda). Decide con qué se cobra: ver [CobroEstado.metodosPermitidos].
+  final String? moneda;
 
   bool get elegible => !ambigua && disponible > 0.004;
 }
@@ -184,17 +212,6 @@ class TasaCobro {
   return (rep: rep, sobra: math.max(0.0, r2(resto)));
 }
 
-/// Marcar una factura (`elegidasAlMarcar`): si queda pago por repartir, va detrás y recibe lo que queda; si ya está
-/// repartido entero, se lo lleva ELLA (el cliente dijo que pagaba esa) y las que se quedan sin nada se desmarcan.
-List<String> elegidasAlMarcar(List<FacturaCobro> facturas, double total, List<String> elegidas, Map<String, double> manual, String numero) {
-  final sin = elegidas.where((n) => n != numero).toList();
-  final antes = calcularReparto(facturas, total, sin, manual);
-  if (antes.rep.isEmpty || antes.sobra >= 0.005) return [...sin, numero];
-  final primero = [numero, ...sin];
-  final reciben = calcularReparto(facturas, total, primero, manual).rep.map((x) => x.numero).toSet();
-  return primero.where(reciben.contains).toList();
-}
-
 /// El cobro en curso (el `S` de la web) y lo que el servidor dijo al abrir (`inicio`). Se guarda como borrador en el
 /// teléfono (12 horas, solo con cliente) con su clave de envío: un reintento tras cerrar la app no duplica el cobro.
 class CobroEstado extends ChangeNotifier {
@@ -210,6 +227,9 @@ class CobroEstado extends ChangeNotifier {
   Map<String, dynamic> inicio = const {};
   bool cargando = true;
   String? error;
+
+  /// `inicio.negociacion` (27 oct 2026): `'divisa'` / `'bcv'` => los métodos con que se cobra. Vacía = sin regla.
+  Map<String, List<String>> negociacion = const {};
 
   // ── El cobro ──
   String uuid = nuevoUuid();
@@ -270,8 +290,10 @@ class CobroEstado extends ChangeNotifier {
 
   /// El efectivo (Bs o dólares) va con la fecha de hoy, salvo para cobranza.
   bool get esEfectivo => metodo == 'efectivo_bs' || (metodo == 'divisa' && divisa == 'dolares');
-  bool get tienePaso4 => metodo == 'transferencia' || (metodo == 'divisa' && divisa == 'dolares');
-  List<int> get pasos => [1, 2, 3, if (tienePaso4) 4, 5, 6];
+
+  /// El paso 5 solo existe donde hay algo que poner: la cuenta y la referencia, o los billetes (`conDatos`).
+  bool get conDatos => metodo == 'transferencia' || (metodo == 'divisa' && divisa == 'dolares');
+  List<int> get pasos => [1, 2, 3, 4, if (conDatos) 5, 6, 7];
 
   double get montoNumero => leerMonto(monto);
   double get totalUsd => esBs ? (tasa > 0 ? r2(montoNumero / tasa) : 0) : montoNumero;
@@ -285,6 +307,67 @@ class CobroEstado extends ChangeNotifier {
 
   bool get refValida => RegExp(r'^\d{6,12}$').hasMatch(ref);
 
+  // ── La negociación de la venta (27 oct 2026) ──
+
+  /// La negociación de las facturas elegidas (`monedaElegida` de la web): la de la primera que trae una, o null si
+  /// ninguna trae (las de antes) o el servidor no manda la tabla.
+  String? get monedaElegida {
+    for (final n in elegidas) {
+      final f = facturas.where((x) => x.numero == n).firstOrNull;
+      if (f != null && negociacion.containsKey(f.moneda)) return f.moneda;
+    }
+    return null;
+  }
+
+  /// Los métodos que deja la negociación de las elegidas; sin ella, los seis.
+  List<({String metodo, String? divisa, String texto})> get metodosPermitidos {
+    final vale = negociacion[monedaElegida];
+    return vale == null ? metodosCobro : metodosCobro.where((x) => vale.contains(x.metodo)).toList();
+  }
+
+  bool get metodoPermitido => metodo != null && metodosPermitidos.any((x) => x.metodo == metodo && x.divisa == divisa);
+
+  /// Una factura de la OTRA negociación que la ya elegida: se cobra aparte, no se puede marcar en este cobro. Una
+  /// marcada no cuenta (si un borrador trae las dos, se puede desmarcar).
+  bool seCobraAparte(FacturaCobro f) {
+    final m = monedaElegida;
+    return m != null && !elegidas.contains(f.numero) && negociacion.containsKey(f.moneda) && f.moneda != m;
+  }
+
+  /// Si tocarla la marca o la desmarca: una marcada siempre se puede quitar.
+  bool sePuedeTocar(FacturaCobro f) => elegidas.contains(f.numero) || (f.elegible && !seCobraAparte(f));
+
+  /// Lo vendido en divisa y pagado en bolívares va a la tasa USDT o más (27 oct 2026, `c235f73c` en la web): la BCV no
+  /// sale y una escrita a mano no puede ser menor. Es la regla de la tasa, que la tabla `negociacion` no trae.
+  bool get soloUsdt => monedaElegida == 'divisa' && esBs;
+
+  /// La USDT del día del pago, para comparar (aunque ese día no valga, como la web); 0 si no se sabe.
+  double get usdtDelDia => tasas['usdt']?.valor ?? 0.0;
+
+  /// Una tasa menor que la USDT del día con una factura en divisa: no deja seguir. Sin la USDT no se compara (tampoco
+  /// el servidor, `MetodoPorNegociacion::errorDeTasa`).
+  bool get tasaBajoUsdt => soloUsdt && usdtDelDia > 0 && tasa > 0 && tasa + 0.0001 < usdtDelDia;
+
+  /// Con [soloUsdt], la BCV (la habitual de muchos clientes) pasa a la USDT.
+  void _tasaDeLaNegociacion() {
+    if (soloUsdt && tasaTipo == 'bcv') {
+      tasaTipo = 'usdt';
+      ajustarTasa();
+    }
+  }
+
+  /// Al llegar a «Cómo pagó» (como `pasoMonto` de la web): un método que la negociación no deja (el último que se usó,
+  /// o uno de antes de volver atrás y cambiar las facturas) se quita, y hay que elegir; y en divisa pagado en
+  /// bolívares, la tasa BCV pasa a la USDT.
+  void ajustarALaNegociacion() {
+    if (metodo != null && !metodoPermitido) {
+      metodo = null;
+      divisa = null;
+    }
+    _tasaDeLaNegociacion();
+    cambio();
+  }
+
   // ── Abrir ──
 
   /// Pide `inicio` y dice si hay un borrador para seguir.
@@ -294,6 +377,7 @@ class CobroEstado extends ChangeNotifier {
     _avisar();
     try {
       inicio = exigirExito(await api.get('/ajax/cobro', query: {'accion': 'inicio'}));
+      negociacion = leerNegociacion(inicio['negociacion']);
       tasas = _leerTasas(inicio['tasas']);
       fecha = hoy;
       final m = await local.leer(_claveMetodo);
@@ -507,12 +591,35 @@ class CobroEstado extends ChangeNotifier {
     }
   }
 
-  // ── Paso 3: método, monto, tasa y fecha ──
+  // ── Paso 3: las facturas que paga ──
+
+  /// Marca o desmarca una factura. Se eligen sin monto (27 oct 2026): el pago se reparte después (paso 6) en el orden
+  /// en que se tocaron. Una que no se puede (repetida, ya cubierta o de la otra negociación) no se marca.
+  void marcar(String numero) {
+    if (elegidas.contains(numero)) {
+      elegidas.remove(numero);
+      manual.remove(numero);
+    } else {
+      final f = facturas.where((x) => x.numero == numero).firstOrNull;
+      if (f == null || !sePuedeTocar(f)) return;
+      elegidas.add(numero);
+    }
+    sobrante = null;
+    cambio();
+  }
+
+  /// Lo que les queda por cubrir a las elegidas: el dato del botón «Siguiente».
+  double get sumaElegidas => r2(facturas.where((f) => elegidas.contains(f.numero)).fold<double>(0, (a, f) => a + f.disponible));
+
+  bool get puedeSeguirDeFacturas => elegidas.isNotEmpty;
+
+  // ── Paso 4: método, monto, tasa y fecha ──
 
   void elegirMetodo(String m, String? d) {
     metodo = m;
     divisa = d;
     local.guardar(_claveMetodo, '$m|${d ?? ''}');
+    _tasaDeLaNegociacion();
     if (esEfectivo && !esCobranza && fecha != hoy) {
       ponerFecha(hoy);
       return;
@@ -528,6 +635,7 @@ class CobroEstado extends ChangeNotifier {
   }
 
   void elegirTasa(String tipo) {
+    if (tipo == 'bcv' && soloUsdt) return;
     tasaTipo = tipo;
     if (tipo == 'otra') {
       tasa = 0;
@@ -565,11 +673,13 @@ class CobroEstado extends ChangeNotifier {
     return '${a.year}-${'${a.month}'.padLeft(2, '0')}-${'${a.day}'.padLeft(2, '0')}';
   }
 
-  bool get puedeSeguirDelPaso3 => metodo != null && montoNumero > 0 && (!esBs || tasa > 0);
+  /// Con un método que la negociación deja y, en divisa pagado en bolívares, la USDT o más: si no, el servidor lo
+  /// rechaza igual (`errores.monto` / `errores.tasa`).
+  bool get puedeSeguirDelMonto => metodoPermitido && montoNumero > 0 && (!esBs || tasa > 0) && !tasaBajoUsdt;
 
-  // ── Paso 4 ──
+  // ── Paso 5: la cuenta y la referencia, o los billetes ──
 
-  bool get puedeSeguirDelPaso4 {
+  bool get puedeSeguirDeDatos {
     if (metodo == 'transferencia') return banco != null && refValida;
     if (metodo == 'divisa' && divisa == 'dolares') return sumaBilletes > 0 && (sumaBilletes - montoNumero).abs() < 0.005;
     return true;
@@ -583,23 +693,17 @@ class CobroEstado extends ChangeNotifier {
     banco = b.length == 1 ? b.first : (b.contains(ultimo) ? ultimo : null);
   }
 
-  // ── Paso 5: las facturas ──
+  // ── Paso 6: cómo se reparte entre las elegidas ──
 
-  void marcar(String numero) {
-    if (elegidas.contains(numero)) {
-      elegidas.remove(numero);
-      manual.remove(numero);
-    } else {
-      final nuevas = elegidasAlMarcar(facturas, paraFacturas, elegidas, manual, numero);
-      elegidas
-        ..clear()
-        ..addAll(nuevas);
-    }
+  /// «Quitar»: la factura sale del cobro (y su monto escrito a mano).
+  void quitar(String numero) {
+    elegidas.remove(numero);
+    manual.remove(numero);
     sobrante = null;
     cambio();
   }
 
-  /// «Cambiar monto»: lo que se le abona a esa factura, hasta lo que le queda. 0 la desmarca.
+  /// «Cambiar monto»: lo que se le abona a esa factura, hasta lo que le queda. 0 la quita.
   void ponerMonto(String numero, String txt) {
     final f = facturas.where((x) => x.numero == numero).firstOrNull;
     if (f == null) return;
@@ -616,7 +720,7 @@ class CobroEstado extends ChangeNotifier {
 
   bool get preguntarSobrante => reparto.rep.isNotEmpty && reparto.sobra >= 0.005 && !ivaDemasiado && sobrante == null;
 
-  // ── Paso 6: revisar y enviar ──
+  // ── Paso 7: revisar y enviar ──
 
   /// Los campos del cobro, como `campos()` de la web: números con punto, el reparto en JSON con números (así no pasan
   /// por la expresión del servidor, que salta en silencio un monto mal escrito).
