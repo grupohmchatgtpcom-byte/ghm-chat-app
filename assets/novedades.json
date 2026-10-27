@@ -1,5 +1,27 @@
 [
   {
+    "version": "0.9.1",
+    "build": 25,
+    "fecha": "2026-10-27",
+    "novedades": [
+      {
+        "emoji": "🌙",
+        "titulo": "El modo nocturno, en toda la app",
+        "texto": "De noche ya no queda nada en blanco: la información de los grupos, las fichas del chat, Mi panel y las herramientas también se oscurecen."
+      },
+      {
+        "emoji": "🎨",
+        "titulo": "Los temas, como Telegram",
+        "texto": "Cada tema tiñe la noche con su color, y su color va en los botones, los interruptores, la pestaña elegida y tu burbuja."
+      },
+      {
+        "emoji": "📸",
+        "titulo": "Tu foto en el Perfil",
+        "texto": "Si una foto no baja a la primera (pasa a veces con datos móviles), la app lo vuelve a intentar sola en vez de quedarse con las iniciales."
+      }
+    ]
+  },
+  {
     "version": "0.9.0",
     "build": 24,
     "fecha": "2026-10-26",
