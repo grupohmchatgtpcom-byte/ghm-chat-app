@@ -127,7 +127,7 @@ class Pastilla extends StatelessWidget {
 
 /// La etiqueta pequeña en mayúsculas (`.ped-mini-lbl`).
 class MiniEtiqueta extends StatelessWidget {
-  const MiniEtiqueta(this.texto, {super.key, Color? color}) : _color = color;
+  MiniEtiqueta(this.texto, {super.key, Color? color}) : _color = color;
 
   final String texto;
   final Color? _color;
@@ -264,7 +264,7 @@ class CajaTotal extends StatelessWidget {
 
 /// Un dato con su etiqueta encima (el total, los productos).
 class DatoFicha extends StatelessWidget {
-  const DatoFicha({super.key, required this.etiqueta, required this.valor, Color? color, this.tamanio = 13.5, this.derecha = false, this.debajo}) : _color = color;
+  DatoFicha({super.key, required this.etiqueta, required this.valor, Color? color, this.tamanio = 13.5, this.derecha = false, this.debajo}) : _color = color;
 
   final String etiqueta;
   final String valor;

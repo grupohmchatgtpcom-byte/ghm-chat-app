@@ -1881,7 +1881,7 @@ class _MisPedidosPantallaState extends State<MisPedidosPantalla> {
                                         margin: const EdgeInsets.only(right: 4),
                                         decoration: BoxDecoration(
                                           shape: BoxShape.circle,
-                                          color: p['hecho'] == true ? _verde : (p['actual'] == true ? azulGhm : const Color(0xFFE2E8F0)),
+                                          color: p['hecho'] == true ? _verde : (p['actual'] == true ? azulGhm : pal.claro(Color(0xFFE2E8F0))),
                                         ),
                                       ),
                                   ],

@@ -373,10 +373,10 @@ class _RutaDetallePantallaState extends State<RutaDetallePantalla> {
           if (tel.isNotEmpty)
             Row(
               children: [
-                GestureDetector(onTap: () => abrirEnlace(context, 'tel:$tel'), child: Text('📞 $tel', style: const TextStyle(fontSize: 12.5, color: pal.oscuro(_azul)))),
+                GestureDetector(onTap: () => abrirEnlace(context, 'tel:$tel'), child: Text('📞 $tel', style: TextStyle(fontSize: 12.5, color: pal.oscuro(_azul)))),
                 if (wa != null) ...[
                   const SizedBox(width: 10),
-                  GestureDetector(onTap: () => abrirEnlace(context, 'https://wa.me/$wa'), child: const Text('✆ WhatsApp', style: TextStyle(fontSize: 12.5, color: pal.oscuro(_verde), fontWeight: FontWeight.w700))),
+                  GestureDetector(onTap: () => abrirEnlace(context, 'https://wa.me/$wa'), child: Text('✆ WhatsApp', style: TextStyle(fontSize: 12.5, color: pal.oscuro(_verde), fontWeight: FontWeight.w700))),
                 ],
               ],
             ),
@@ -776,7 +776,7 @@ class _EditorRutaPantallaState extends State<EditorRutaPantalla> {
               _tocado = true;
             })),
         if (_gerenteId > 0 && vs.isEmpty)
-          const Padding(
+          Padding(
             padding: EdgeInsets.only(top: 8),
             child: Text('Este gerente no tiene vendedores en su equipo.', style: TextStyle(fontSize: 13, color: pal.oscuro(_ambar))),
           ),
@@ -839,12 +839,12 @@ class _EditorRutaPantallaState extends State<EditorRutaPantalla> {
         },
       ),
       const SizedBox(height: 8),
-      if (_errorBusq != null) Text(_errorBusq!, style: const TextStyle(fontSize: 13, color: pal.oscuro(_rojo))),
+      if (_errorBusq != null) Text(_errorBusq!, style: TextStyle(fontSize: 13, color: pal.oscuro(_rojo))),
       for (final c in _resultadosBusq)
         ListTile(
           dense: true,
           contentPadding: const EdgeInsets.symmetric(horizontal: 4),
-          leading: const Icon(Icons.add_circle_outline_rounded, color: pal.oscuro(azulGhm)),
+          leading: Icon(Icons.add_circle_outline_rounded, color: pal.oscuro(azulGhm)),
           title: Text(aTexto(c['text']), style: const TextStyle(fontSize: 14)),
           onTap: () {
             setState(() {
@@ -878,7 +878,7 @@ class _EditorRutaPantallaState extends State<EditorRutaPantalla> {
                   TextSpan(children: [
                     TextSpan(text: aTexto(_clientes[i]['text'])),
                     if (aTexto(_clientes[i]['estado']).isNotEmpty && aTexto(_clientes[i]['estado']) != 'pendiente')
-                      const TextSpan(text: '  · visitado', style: TextStyle(color: pal.oscuro(_verde), fontWeight: FontWeight.w700)),
+                      TextSpan(text: '  · visitado', style: TextStyle(color: pal.oscuro(_verde), fontWeight: FontWeight.w700)),
                   ]),
                   style: TextStyle(fontSize: 13.5, color: pal.tinta),
                 ),
@@ -914,7 +914,7 @@ class _EditorRutaPantallaState extends State<EditorRutaPantalla> {
                   });
                   _buscar();
                 },
-                icon: const Icon(Icons.close_rounded, size: 20, color: pal.oscuro(_rojo)),
+                icon: Icon(Icons.close_rounded, size: 20, color: pal.oscuro(_rojo)),
               ),
             ],
           ),

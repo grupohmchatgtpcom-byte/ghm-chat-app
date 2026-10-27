@@ -1244,7 +1244,7 @@ class _TramiteNuevoPantallaState extends State<TramiteNuevoPantalla> {
                     borderRadius: BorderRadius.circular(8),
                     child: _soporteTipo.startsWith('image/')
                         ? Image.file(_soporte!, width: 52, height: 52, fit: BoxFit.cover)
-                        : Container(width: 52, height: 52, color: pal.claro(Color(0xFFE9EFF9)), child: const Icon(Icons.description_rounded, color: pal.oscuro(azulGhm))),
+                        : Container(width: 52, height: 52, color: pal.claro(Color(0xFFE9EFF9)), child: Icon(Icons.description_rounded, color: pal.oscuro(azulGhm))),
                   ),
                   const SizedBox(width: 10),
                   Expanded(

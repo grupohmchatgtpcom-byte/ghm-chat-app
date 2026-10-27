@@ -668,7 +668,7 @@ class _ElDiaState extends State<_ElDia> with AutomaticKeepAliveClientMixin {
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        const Icon(Icons.calendar_today_rounded, size: 16, color: pal.oscuro(azulGhm)),
+                        Icon(Icons.calendar_today_rounded, size: 16, color: pal.oscuro(azulGhm)),
                         const SizedBox(width: 8),
                         Text(etiquetaDia, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: pal.tinta)),
                       ],
@@ -832,7 +832,7 @@ class _FilaDia extends StatelessWidget {
                       ? Container(
                           color: pal.claro(Color(0xFFE9EFF9)),
                           alignment: Alignment.center,
-                          child: Text(aTexto(p['iniciales']), style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: pal.oscuro(azulGhm))),
+                          child: Text(aTexto(p['iniciales']), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: pal.oscuro(azulGhm))),
                         )
                       : Image(
                           image: fotoAsistencia(e, foto),
@@ -840,7 +840,7 @@ class _FilaDia extends StatelessWidget {
                           errorBuilder: (_, __, ___) => Container(
                             color: pal.claro(Color(0xFFE9EFF9)),
                             alignment: Alignment.center,
-                            child: Text(aTexto(p['iniciales']), style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: pal.oscuro(azulGhm))),
+                            child: Text(aTexto(p['iniciales']), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: pal.oscuro(azulGhm))),
                           ),
                         ),
                 ),

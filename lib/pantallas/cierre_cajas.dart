@@ -254,7 +254,7 @@ class _CierreCajasPantallaState extends State<CierreCajasPantalla> with SingleTi
             child: Row(
               children: [
                 Expanded(child: Text('${filas.length} cierre${filas.length == 1 ? '' : 's'} recibido${filas.length == 1 ? '' : 's'}', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: pal.tinta2))),
-                Text('Cobrado \$ ${aTexto(r['total'])}', style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: pal.oscuro(_verde))),
+                Text('Cobrado \$ ${aTexto(r['total'])}', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: pal.oscuro(_verde))),
               ],
             ),
           ),
@@ -638,7 +638,7 @@ class _CierrePantallaState extends State<CierrePantalla> {
               children: [
                 Text(aTexto(f['etiqueta']), style: TextStyle(fontSize: 13.5, color: pal.tinta2)),
                 Text(aTexto(f['valor']), style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: pal.tinta, fontFeatures: [FontFeature.tabularFigures()])),
-                if (sedevolvio) const Text('Se devolvió: revísalo', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: pal.oscuro(_ambar))),
+                if (sedevolvio) Text('Se devolvió: revísalo', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: pal.oscuro(_ambar))),
                 if (soportes.isNotEmpty)
                   TextButton.icon(
                     style: TextButton.styleFrom(padding: EdgeInsets.zero, visualDensity: VisualDensity.compact),
@@ -656,7 +656,7 @@ class _CierrePantallaState extends State<CierrePantalla> {
               icon: Icon(marcado ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded, color: marcado ? _verde : grisClaro, size: 30),
             )
           else if (marcado)
-            const Padding(padding: EdgeInsets.all(10), child: Icon(Icons.check_circle_rounded, color: pal.oscuro(_verde))),
+            Padding(padding: EdgeInsets.all(10), child: Icon(Icons.check_circle_rounded, color: pal.oscuro(_verde))),
         ],
       ),
     );

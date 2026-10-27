@@ -76,7 +76,7 @@ class _FichaCotizacionPantallaState extends State<FichaCotizacionPantalla> {
       children: [
         Row(
           children: [
-            Expanded(child: Text(txt(c, 'folio'), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: pal.oscuro(azulPedido), fontFamily: 'monospace'))),
+            Expanded(child: Text(txt(c, 'folio'), style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: pal.oscuro(azulPedido), fontFamily: 'monospace'))),
             Sello('${e.icono} ${e.texto}', e.tono, grande: true),
           ],
         ),
@@ -89,7 +89,7 @@ class _FichaCotizacionPantallaState extends State<FichaCotizacionPantalla> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const Text('📤 MANDÁRSELA AL CLIENTE', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: pal.oscuro(_oro))),
+                Text('📤 MANDÁRSELA AL CLIENTE', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: pal.oscuro(_oro))),
                 const SizedBox(height: 8),
                 Wrap(
                   spacing: 8,

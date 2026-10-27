@@ -431,7 +431,7 @@ class _Anadir extends StatelessWidget {
           height: 78,
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
-            children: [Icon(icono, color: pal.oscuro(azulGhm)), const SizedBox(height: 4), Text(texto, style: const TextStyle(fontSize: 12, color: pal.oscuro(azulGhm)))],
+            children: [Icon(icono, color: pal.oscuro(azulGhm)), const SizedBox(height: 4), Text(texto, style: TextStyle(fontSize: 12, color: pal.oscuro(azulGhm)))],
           ),
         ),
       ),

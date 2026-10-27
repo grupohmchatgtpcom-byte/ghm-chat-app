@@ -113,7 +113,7 @@ class _PlanificacionPantallaState extends State<PlanificacionPantalla> {
               padding: const EdgeInsets.fromLTRB(14, 6, 6, 6),
               child: Row(
                 children: [
-                  Expanded(child: Text('👤 Viendo la planificación de ${e.nombreViendo}', style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: pal.oscuro(_indigo)))),
+                  Expanded(child: Text('👤 Viendo la planificación de ${e.nombreViendo}', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: pal.oscuro(_indigo)))),
                   TextButton(onPressed: () => e.ponerVista('equipo'), child: const Text('← Equipo')),
                 ],
               ),
@@ -563,7 +563,7 @@ class _PlanificacionPantallaState extends State<PlanificacionPantalla> {
                 height: 24,
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
-                  color: hecha ? _verde : (proceso ? _azul : Colors.white),
+                  color: hecha ? _verde : (proceso ? _azul : pal.tarjeta),
                   shape: BoxShape.circle,
                   border: Border.all(color: hecha ? _verde : (proceso ? _azul : grisClaro), width: 2),
                 ),
@@ -581,7 +581,7 @@ class _PlanificacionPantallaState extends State<PlanificacionPantalla> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    if (conTema) Text(aTexto(t['titulo']), style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: pal.oscuro(_indigo))),
+                    if (conTema) Text(aTexto(t['titulo']), style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: pal.oscuro(_indigo))),
                     Text(
                       aTexto(s['descripcion']).isNotEmpty ? aTexto(s['descripcion']) : aTexto(s['titulo']),
                       style: TextStyle(fontSize: 14.5, color: pal.tinta, decoration: hecha ? TextDecoration.lineThrough : null),
@@ -1102,7 +1102,7 @@ class _HojaTextoState extends State<_HojaTexto> {
                 ],
               ),
             ],
-            if (_error != null) Padding(padding: const EdgeInsets.only(top: 10), child: Text(_error!, style: const TextStyle(color: pal.oscuro(_rojo), fontWeight: FontWeight.w600))),
+            if (_error != null) Padding(padding: const EdgeInsets.only(top: 10), child: Text(_error!, style: TextStyle(color: pal.oscuro(_rojo), fontWeight: FontWeight.w600))),
             const SizedBox(height: 14),
             FilledButton(
               onPressed: _listo,

@@ -443,7 +443,7 @@ class _VentaHecha extends StatelessWidget {
             child: Column(
               children: [
                 const Spacer(),
-                const Icon(Icons.check_circle_rounded, size: 76, color: pal.oscuro(_verde)),
+                Icon(Icons.check_circle_rounded, size: 76, color: pal.oscuro(_verde)),
                 const SizedBox(height: 14),
                 Text('Venta registrada', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: pal.tinta)),
                 const SizedBox(height: 6),

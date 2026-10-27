@@ -295,11 +295,11 @@ class _MetasPantallaState extends State<MetasPantalla> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text('Te toca cobrar', style: TextStyle(fontSize: 12, color: pal.gris, fontWeight: FontWeight.w600)),
-                      Text(estados[estado] ?? estado, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: pal.oscuro(_teal))),
+                      Text(estados[estado] ?? estado, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: pal.oscuro(_teal))),
                     ],
                   ),
                 ),
-                Text(_usd(c['pagar']), style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w900, color: pal.oscuro(_verde))),
+                Text(_usd(c['pagar']), style: TextStyle(fontSize: 24, fontWeight: FontWeight.w900, color: pal.oscuro(_verde))),
               ],
             ),
           ),
@@ -320,7 +320,7 @@ class _MetasPantallaState extends State<MetasPantalla> {
                       child: Row(
                         children: [
                           Expanded(child: Text(x.$2, style: TextStyle(fontSize: 12.5, color: pal.oscuro(Color(0xFF475569))))),
-                          Text('−${_usd(x.$1)}', style: const TextStyle(fontSize: 12.5, color: pal.oscuro(_rojo), fontWeight: FontWeight.w700)),
+                          Text('−${_usd(x.$1)}', style: TextStyle(fontSize: 12.5, color: pal.oscuro(_rojo), fontWeight: FontWeight.w700)),
                         ],
                       ),
                     ),
@@ -489,7 +489,7 @@ class _MetasPantallaState extends State<MetasPantalla> {
     final lista = aListaDeMapas(d['clientes_nuevos']);
     return _Caja(
       titulo: '✨ Clientes nuevos',
-      derecha: Text(_num(k['clientes_nuevos']), style: const TextStyle(fontSize: 34, fontWeight: FontWeight.w900, color: pal.oscuro(_teal), height: 1)),
+      derecha: Text(_num(k['clientes_nuevos']), style: TextStyle(fontSize: 34, fontWeight: FontWeight.w900, color: pal.oscuro(_teal), height: 1)),
       child: lista.isEmpty
           ? Text('Ningún cliente compró por primera vez en este período.', textAlign: TextAlign.center, style: TextStyle(color: pal.gris))
           : Column(

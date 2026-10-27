@@ -313,8 +313,8 @@ class _CobroPantallaState extends State<CobroPantalla> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(titulo, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: pal.oscuro(cobTinta))),
-                    Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, color: pal.oscuro(cobSuave))),
+                    Text(titulo, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: pal.oscuro(cobTinta))),
+                    Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: pal.oscuro(cobSuave))),
                   ],
                 ),
               ),
@@ -384,7 +384,7 @@ class _CobroPantallaState extends State<CobroPantalla> {
               Padding(
                 padding: const EdgeInsets.only(bottom: 8),
                 child: Text('Sobran ${cobUsd(r.sobra)}. ¿Quedan a favor del cliente?',
-                    textAlign: TextAlign.center, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: pal.oscuro(cobTinta))),
+                    textAlign: TextAlign.center, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: pal.oscuro(cobTinta))),
               ),
               Row(
                 children: [
@@ -424,13 +424,13 @@ class _CobroPantallaState extends State<CobroPantalla> {
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       Text('Sobran ${cobUsd(r.sobra)} · ${_e.sobrante == '1' ? 'a favor del cliente' : 'sin asignar'} · ',
-                          style: const TextStyle(fontSize: 13, color: pal.oscuro(cobSuave))),
+                          style: TextStyle(fontSize: 13, color: pal.oscuro(cobSuave))),
                       GestureDetector(
                         onTap: () {
                           _e.sobrante = null;
                           _e.cambio();
                         },
-                        child: const Text('Cambiar', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: pal.oscuro(cobAzul))),
+                        child: Text('Cambiar', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: pal.oscuro(cobAzul))),
                       ),
                     ],
                   ),
@@ -476,13 +476,13 @@ class _CobroPantallaState extends State<CobroPantalla> {
               width: 76,
               height: 76,
               decoration: const BoxDecoration(color: cobAzulT, shape: BoxShape.circle),
-              child: const Icon(Icons.receipt_long_rounded, size: 36, color: pal.oscuro(cobAzul)),
+              child: Icon(Icons.receipt_long_rounded, size: 36, color: pal.oscuro(cobAzul)),
             ),
           ),
           const SizedBox(height: 14),
-          const Text('Toma la foto del pago', textAlign: TextAlign.center, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: pal.oscuro(cobTinta))),
+          Text('Toma la foto del pago', textAlign: TextAlign.center, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: pal.oscuro(cobTinta))),
           const SizedBox(height: 6),
-          const Text('La foto o el PDF del comprobante. Cobranza la revisa antes de aplicar el pago.',
+          Text('La foto o el PDF del comprobante. Cobranza la revisa antes de aplicar el pago.',
               textAlign: TextAlign.center, style: TextStyle(fontSize: 14.5, color: pal.oscuro(cobSuave), height: 1.4)),
           const SizedBox(height: 22),
           _BotonCob(texto: 'Tomar foto', icono: Icons.photo_camera_rounded, alTocar: () => _camara()),
@@ -540,7 +540,7 @@ class _CobroPantallaState extends State<CobroPantalla> {
                       ClipRRect(
                         borderRadius: BorderRadius.circular(10),
                         child: fotos[i].path.toLowerCase().endsWith('.pdf')
-                            ? Container(width: 64, height: 64, color: cobAzulT, child: const Icon(Icons.picture_as_pdf_rounded, color: pal.oscuro(cobAzul)))
+                            ? Container(width: 64, height: 64, color: cobAzulT, child: Icon(Icons.picture_as_pdf_rounded, color: pal.oscuro(cobAzul)))
                             : Image.file(fotos[i], width: 64, height: 64, fit: BoxFit.cover),
                       ),
                       Positioned(
@@ -561,7 +561,7 @@ class _CobroPantallaState extends State<CobroPantalla> {
             ],
           ),
         ),
-        Text('${fotos.length} de ${_e.maxFotos} · ${_peso(pesa)}', style: const TextStyle(fontSize: 13, color: pal.oscuro(cobSuave))),
+        Text('${fotos.length} de ${_e.maxFotos} · ${_peso(pesa)}', style: TextStyle(fontSize: 13, color: pal.oscuro(cobSuave))),
         if (fotos.length < _e.maxFotos) ...[
           const SizedBox(height: 12),
           Row(
@@ -625,18 +625,18 @@ class _CobroPantallaState extends State<CobroPantalla> {
                   padding: const EdgeInsets.fromLTRB(14, 10, 10, 10),
                   child: Row(
                     children: [
-                      const Icon(Icons.check_circle_rounded, color: pal.oscuro(cobAzul)),
+                      Icon(Icons.check_circle_rounded, color: pal.oscuro(cobAzul)),
                       const SizedBox(width: 10),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Text('Cliente elegido', style: TextStyle(fontSize: 12, color: pal.oscuro(cobSuave))),
-                            Text(c.nombre, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: pal.oscuro(cobTinta))),
+                            Text('Cliente elegido', style: TextStyle(fontSize: 12, color: pal.oscuro(cobSuave))),
+                            Text(c.nombre, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: pal.oscuro(cobTinta))),
                           ],
                         ),
                       ),
-                      const Text('Seguir ›', style: TextStyle(fontWeight: FontWeight.w700, color: pal.oscuro(cobAzul))),
+                      Text('Seguir ›', style: TextStyle(fontWeight: FontWeight.w700, color: pal.oscuro(cobAzul))),
                     ],
                   ),
                 ),
@@ -651,7 +651,7 @@ class _CobroPantallaState extends State<CobroPantalla> {
                 Padding(
                   padding: const EdgeInsets.fromLTRB(4, 6, 4, 6),
                   child: Text(_e.buscando ? 'Buscando…' : (lista.length == 1 ? '1 cliente' : '${lista.length} clientes'),
-                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: pal.oscuro(cobSuave))),
+                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: pal.oscuro(cobSuave))),
                 ),
                 if (!_e.buscando && lista.isEmpty)
                   const _VacioCob(texto: 'Ningún cliente de tu cartera se llama así.')
@@ -727,14 +727,14 @@ class _CobroPantallaState extends State<CobroPantalla> {
           decoration: BoxDecoration(color: pal.tarjeta, borderRadius: BorderRadius.circular(16), border: Border.all(color: cobLinea, width: 1.5)),
           child: Row(
             children: [
-              Text(e.esBs || e.metodo == null ? 'Bs' : '\$', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: pal.oscuro(cobSuave))),
+              Text(e.esBs || e.metodo == null ? 'Bs' : '\$', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: pal.oscuro(cobSuave))),
               const SizedBox(width: 10),
               Expanded(
                 child: TextField(
                   controller: _monto,
                   keyboardType: const TextInputType.numberWithOptions(decimal: true),
                   textAlign: TextAlign.right,
-                  style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w700, color: pal.oscuro(cobTinta), fontFeatures: [FontFeature.tabularFigures()]),
+                  style: TextStyle(fontSize: 26, fontWeight: FontWeight.w700, color: pal.oscuro(cobTinta), fontFeatures: [FontFeature.tabularFigures()]),
                   decoration: const InputDecoration(border: InputBorder.none, hintText: '0,00'),
                   onChanged: (t) {
                     e.monto = t;
@@ -745,7 +745,7 @@ class _CobroPantallaState extends State<CobroPantalla> {
             ],
           ),
         ),
-        Padding(padding: const EdgeInsets.only(top: 6, left: 4), child: Text(eq, style: const TextStyle(fontSize: 13, color: pal.oscuro(cobSuave)))),
+        Padding(padding: const EdgeInsets.only(top: 6, left: 4), child: Text(eq, style: TextStyle(fontSize: 13, color: pal.oscuro(cobSuave)))),
         if (e.esBs) ...[
           const SizedBox(height: 16),
           const _TituloCob('Tasa'),
@@ -770,7 +770,7 @@ class _CobroPantallaState extends State<CobroPantalla> {
                 controller: _otraTasa,
                 keyboardType: const TextInputType.numberWithOptions(decimal: true),
                 textAlign: TextAlign.right,
-                style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: pal.oscuro(cobTinta)),
+                style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: pal.oscuro(cobTinta)),
                 decoration: const InputDecoration(border: InputBorder.none, hintText: 'Bs por \$'),
                 onChanged: e.ponerOtraTasa,
               ),
@@ -811,7 +811,7 @@ class _CobroPantallaState extends State<CobroPantalla> {
         Padding(
           padding: const EdgeInsets.only(top: 6, left: 4),
           child: Text(fechaFija ? 'El efectivo va con la fecha de hoy.' : 'Hasta el ${cobDiaMes(e.minima)}. Más viejo, por CxC2.',
-              style: const TextStyle(fontSize: 13, color: pal.oscuro(cobSuave))),
+              style: TextStyle(fontSize: 13, color: pal.oscuro(cobSuave))),
         ),
       ],
     );
@@ -836,8 +836,8 @@ class _CobroPantallaState extends State<CobroPantalla> {
             child: Column(
               children: [
                 Text(t.toUpperCase(), style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: activa ? cobAzul : cobTexto)),
-                Text(valor, style: const TextStyle(fontSize: 13, color: pal.oscuro(cobSuave), fontFeatures: [FontFeature.tabularFigures()])),
-                if (e.tasaHabitual == t) const Text('habitual', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: pal.oscuro(cobVerde))),
+                Text(valor, style: TextStyle(fontSize: 13, color: pal.oscuro(cobSuave), fontFeatures: [FontFeature.tabularFigures()])),
+                if (e.tasaHabitual == t) Text('habitual', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: pal.oscuro(cobVerde))),
               ],
             ),
           ),
@@ -882,7 +882,7 @@ class _CobroPantallaState extends State<CobroPantalla> {
                       children: [
                         Icon(e.banco == b ? Icons.radio_button_checked_rounded : Icons.radio_button_off_rounded, color: e.banco == b ? cobAzul : cobLineaF),
                         const SizedBox(width: 12),
-                        Expanded(child: Text(b, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: pal.oscuro(cobTinta)))),
+                        Expanded(child: Text(b, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: pal.oscuro(cobTinta)))),
                       ],
                     ),
                   ),
@@ -901,7 +901,7 @@ class _CobroPantallaState extends State<CobroPantalla> {
                     controller: _ref,
                     keyboardType: TextInputType.number,
                     inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(12)],
-                    style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700, letterSpacing: 1, color: pal.oscuro(cobTinta), fontFeatures: [FontFeature.tabularFigures()]),
+                    style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700, letterSpacing: 1, color: pal.oscuro(cobTinta), fontFeatures: [FontFeature.tabularFigures()]),
                     decoration: const InputDecoration(border: InputBorder.none, hintText: '000000'),
                     onChanged: (t) {
                       e.ref = t;
@@ -909,14 +909,14 @@ class _CobroPantallaState extends State<CobroPantalla> {
                     },
                   ),
                 ),
-                Text('${e.ref.length}/12', style: const TextStyle(fontSize: 13, color: pal.oscuro(cobSuave))),
+                Text('${e.ref.length}/12', style: TextStyle(fontSize: 13, color: pal.oscuro(cobSuave))),
               ],
             ),
           ),
           if (e.ref.isNotEmpty && faltan)
             Padding(
               padding: const EdgeInsets.only(top: 6, left: 4),
-              child: Text('Faltan dígitos: son de 6 a 12 (van ${e.ref.length}).', style: const TextStyle(fontSize: 13, color: pal.oscuro(cobRojo))),
+              child: Text('Faltan dígitos: son de 6 a 12 (van ${e.ref.length}).', style: TextStyle(fontSize: 13, color: pal.oscuro(cobRojo))),
             ),
         ],
       );
@@ -936,7 +936,7 @@ class _CobroPantallaState extends State<CobroPantalla> {
                     width: 64,
                     padding: const EdgeInsets.symmetric(vertical: 6),
                     decoration: BoxDecoration(color: cobVerdeT, borderRadius: BorderRadius.circular(8)),
-                    child: Text('\$$b', textAlign: TextAlign.center, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: pal.oscuro(cobVerde))),
+                    child: Text('\$$b', textAlign: TextAlign.center, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: pal.oscuro(cobVerde))),
                   ),
                   const Spacer(),
                   IconButton.outlined(
@@ -950,7 +950,7 @@ class _CobroPantallaState extends State<CobroPantalla> {
                   ),
                   SizedBox(
                     width: 44,
-                    child: Text('${e.billetes[b] ?? 0}', textAlign: TextAlign.center, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: pal.oscuro(cobTinta))),
+                    child: Text('${e.billetes[b] ?? 0}', textAlign: TextAlign.center, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: pal.oscuro(cobTinta))),
                   ),
                   IconButton.filled(
                     style: IconButton.styleFrom(backgroundColor: cobAzul),
@@ -995,8 +995,8 @@ class _CobroPantallaState extends State<CobroPantalla> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('Pagó ${cobUsd(e.totalUsd)}', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: pal.oscuro(cobTinta))),
-              if (e.conIva && e.ivaUsd > 0) Text('IVA ${cobUsd(e.ivaUsd)} · para facturas ${cobUsd(total)}', style: const TextStyle(fontSize: 13, color: pal.oscuro(cobSuave))),
+              Text('Pagó ${cobUsd(e.totalUsd)}', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: pal.oscuro(cobTinta))),
+              if (e.conIva && e.ivaUsd > 0) Text('IVA ${cobUsd(e.ivaUsd)} · para facturas ${cobUsd(total)}', style: TextStyle(fontSize: 13, color: pal.oscuro(cobSuave))),
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 8),
                 child: ClipRRect(
@@ -1040,7 +1040,7 @@ class _CobroPantallaState extends State<CobroPantalla> {
                         decoration: BoxDecoration(color: pal.tarjeta, borderRadius: BorderRadius.circular(14), border: Border.all(color: cobLinea, width: 1.5)),
                         child: Row(
                           children: [
-                            const Text('\$', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: pal.oscuro(cobSuave))),
+                            Text('\$', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: pal.oscuro(cobSuave))),
                             const SizedBox(width: 8),
                             Expanded(
                               child: TextField(
@@ -1072,10 +1072,10 @@ class _CobroPantallaState extends State<CobroPantalla> {
                   padding: const EdgeInsets.only(left: 4, bottom: 6),
                   child: Row(
                     children: [
-                      Text('IVA incluido ${cobUsd(e.ivaUsd)} · ', style: const TextStyle(fontSize: 14, color: pal.oscuro(cobTexto))),
+                      Text('IVA incluido ${cobUsd(e.ivaUsd)} · ', style: TextStyle(fontSize: 14, color: pal.oscuro(cobTexto))),
                       GestureDetector(
                         onTap: () => setState(() => _editandoIva = true),
-                        child: const Text('Cambiar', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: pal.oscuro(cobAzul))),
+                        child: Text('Cambiar', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: pal.oscuro(cobAzul))),
                       ),
                     ],
                   ),
@@ -1125,9 +1125,9 @@ class _CobroPantallaState extends State<CobroPantalla> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(f.numero, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: pal.oscuro(cobTinta))),
+                          Text(f.numero, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: pal.oscuro(cobTinta))),
                           Text.rich(TextSpan(
-                            style: const TextStyle(fontSize: 12.5, color: pal.oscuro(cobSuave)),
+                            style: TextStyle(fontSize: 12.5, color: pal.oscuro(cobSuave)),
                             children: [
                               TextSpan(text: f.fecha),
                               if (vence.isNotEmpty)
@@ -1140,10 +1140,10 @@ class _CobroPantallaState extends State<CobroPantalla> {
                     Column(
                       crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
-                        Text(cobUsd(marcada ? monto : f.saldo), style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: pal.oscuro(cobTinta))),
+                        Text(cobUsd(marcada ? monto : f.saldo), style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: pal.oscuro(cobTinta))),
                         Text(
                           marcada ? (queda > 0.004 ? 'queda ${cobUsd(queda)}' : 'completa') : (f.disponible > 0.004 ? 'saldo' : 'ya cubierta'),
-                          style: const TextStyle(fontSize: 12, color: pal.oscuro(cobSuave)),
+                          style: TextStyle(fontSize: 12, color: pal.oscuro(cobSuave)),
                         ),
                       ],
                     ),
@@ -1246,10 +1246,10 @@ class _CobroPantallaState extends State<CobroPantalla> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(e.cliente?.nombre ?? '', style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700, color: pal.oscuro(cobTinta))),
+              Text(e.cliente?.nombre ?? '', style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700, color: pal.oscuro(cobTinta))),
               const SizedBox(height: 2),
-              Text(cobUsd(e.totalUsd), style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w800, color: pal.oscuro(cobTinta), fontFeatures: [FontFeature.tabularFigures()])),
-              if (e.esBs) Text('${bolivares(e.montoNumero)} · ${(e.tasaTipo ?? '').toUpperCase()} ${formatoMonto(e.tasa)}', style: const TextStyle(fontSize: 13, color: pal.oscuro(cobSuave))),
+              Text(cobUsd(e.totalUsd), style: TextStyle(fontSize: 28, fontWeight: FontWeight.w800, color: pal.oscuro(cobTinta), fontFeatures: [FontFeature.tabularFigures()])),
+              if (e.esBs) Text('${bolivares(e.montoNumero)} · ${(e.tasaTipo ?? '').toUpperCase()} ${formatoMonto(e.tasa)}', style: TextStyle(fontSize: 13, color: pal.oscuro(cobSuave))),
               const Divider(height: 22),
               for (final f in filas)
                 Padding(
@@ -1257,7 +1257,7 @@ class _CobroPantallaState extends State<CobroPantalla> {
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      SizedBox(width: 118, child: Text(f.$1, style: const TextStyle(fontSize: 13.5, color: pal.oscuro(cobSuave)))),
+                      SizedBox(width: 118, child: Text(f.$1, style: TextStyle(fontSize: 13.5, color: pal.oscuro(cobSuave)))),
                       Expanded(child: Text(f.$2, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: f.$1 == 'Aviso' ? cobAmbar : cobTinta))),
                     ],
                   ),
@@ -1268,8 +1268,8 @@ class _CobroPantallaState extends State<CobroPantalla> {
                   padding: const EdgeInsets.symmetric(vertical: 3),
                   child: Row(
                     children: [
-                      Expanded(child: Text('Factura ${x.numero}', style: const TextStyle(fontSize: 14, color: pal.oscuro(cobTexto)))),
-                      Text(cobUsd(x.monto), style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: pal.oscuro(cobTinta))),
+                      Expanded(child: Text('Factura ${x.numero}', style: TextStyle(fontSize: 14, color: pal.oscuro(cobTexto)))),
+                      Text(cobUsd(x.monto), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: pal.oscuro(cobTinta))),
                     ],
                   ),
                 ),
@@ -1349,26 +1349,26 @@ class _Enviado extends StatelessWidget {
                   width: 84,
                   height: 84,
                   decoration: const BoxDecoration(color: cobVerdeT, shape: BoxShape.circle),
-                  child: const Icon(Icons.check_rounded, size: 50, color: pal.oscuro(cobVerde)),
+                  child: Icon(Icons.check_rounded, size: 50, color: pal.oscuro(cobVerde)),
                 ),
               ),
               const SizedBox(height: 16),
-              Text('Cobro #${aInt(r['id'])} enviado', textAlign: TextAlign.center, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: pal.oscuro(cobTinta))),
+              Text('Cobro #${aInt(r['id'])} enviado', textAlign: TextAlign.center, style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: pal.oscuro(cobTinta))),
               const SizedBox(height: 6),
-              Text(linea, textAlign: TextAlign.center, style: const TextStyle(fontSize: 15, color: pal.oscuro(cobTexto))),
+              Text(linea, textAlign: TextAlign.center, style: TextStyle(fontSize: 15, color: pal.oscuro(cobTexto))),
               const SizedBox(height: 18),
               Container(
                 padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(color: pal.tarjeta, borderRadius: BorderRadius.circular(16), boxShadow: _sombra),
                 child: Column(
                   children: [
-                    Text(cobUsd(aNum(ficha['total_usd'])), style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w800, color: pal.oscuro(cobTinta))),
-                    Text(aTexto(aMapa(ficha['cliente'])['nombre']), textAlign: TextAlign.center, style: const TextStyle(fontSize: 14, color: pal.oscuro(cobSuave))),
+                    Text(cobUsd(aNum(ficha['total_usd'])), style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800, color: pal.oscuro(cobTinta))),
+                    Text(aTexto(aMapa(ficha['cliente'])['nombre']), textAlign: TextAlign.center, style: TextStyle(fontSize: 14, color: pal.oscuro(cobSuave))),
                   ],
                 ),
               ),
               const SizedBox(height: 14),
-              Text(donde, textAlign: TextAlign.center, style: const TextStyle(fontSize: 13.5, color: pal.oscuro(cobSuave), height: 1.4)),
+              Text(donde, textAlign: TextAlign.center, style: TextStyle(fontSize: 13.5, color: pal.oscuro(cobSuave), height: 1.4)),
               const SizedBox(height: 18),
               _ListaCob(children: [
                 if (e.cliente != null) _FilaCob(icono: Icons.replay_rounded, titulo: 'Otro de este cliente', sub: e.cliente!.nombre, alTocar: alOtro),
@@ -1492,8 +1492,8 @@ class _FilaCob extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(titulo, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: pal.oscuro(cobTinta))),
-                    Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, color: pal.oscuro(cobSuave))),
+                    Text(titulo, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: pal.oscuro(cobTinta))),
+                    Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: pal.oscuro(cobSuave))),
                   ],
                 ),
               ),
@@ -1527,17 +1527,17 @@ class _FilaCliente extends StatelessWidget {
                 height: 40,
                 alignment: Alignment.center,
                 decoration: const BoxDecoration(color: cobAzulT, shape: BoxShape.circle),
-                child: Text(inicialesDe(c.nombre), style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: pal.oscuro(cobAzul))),
+                child: Text(inicialesDe(c.nombre), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: pal.oscuro(cobAzul))),
               ),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(c.nombre, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: pal.oscuro(cobTinta))),
-                    if (c.sub.isNotEmpty) Text(c.sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, color: pal.oscuro(cobSuave))),
+                    Text(c.nombre, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: pal.oscuro(cobTinta))),
+                    if (c.sub.isNotEmpty) Text(c.sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: pal.oscuro(cobSuave))),
                     if (c.enRevision > 0)
-                      Text('${cobUsd(c.enRevision)} en revisión', style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: pal.oscuro(cobAmbar))),
+                      Text('${cobUsd(c.enRevision)} en revisión', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: pal.oscuro(cobAmbar))),
                   ],
                 ),
               ),
@@ -1546,10 +1546,10 @@ class _FilaCliente extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: c.deuda > 0.01
                     ? [
-                        Text(cobUsd(c.deuda), style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: pal.oscuro(cobTinta), fontFeatures: [FontFeature.tabularFigures()])),
-                        const Text('debe', style: TextStyle(fontSize: 12, color: pal.oscuro(cobSuave))),
+                        Text(cobUsd(c.deuda), style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: pal.oscuro(cobTinta), fontFeatures: [FontFeature.tabularFigures()])),
+                        Text('debe', style: TextStyle(fontSize: 12, color: pal.oscuro(cobSuave))),
                       ]
-                    : [const Text('Al día', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: pal.oscuro(cobVerde)))],
+                    : [Text('Al día', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: pal.oscuro(cobVerde)))],
               ),
             ],
           ),
@@ -1588,7 +1588,7 @@ class _Tile extends StatelessWidget {
                   child: Icon(icono, size: 19, color: activa ? Colors.white : cobTexto),
                 ),
                 const SizedBox(width: 10),
-                Expanded(child: Text(texto, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: pal.oscuro(cobTinta), height: 1.25))),
+                Expanded(child: Text(texto, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: pal.oscuro(cobTinta), height: 1.25))),
               ],
             ),
           ),
@@ -1632,7 +1632,7 @@ class _Segmento extends StatelessWidget {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(o.$2, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: o.$1 == actual ? cobAzul : cobTexto)),
-                        if (o.$3.isNotEmpty) Text(o.$3, style: const TextStyle(fontSize: 11.5, color: pal.oscuro(cobSuave))),
+                        if (o.$3.isNotEmpty) Text(o.$3, style: TextStyle(fontSize: 11.5, color: pal.oscuro(cobSuave))),
                       ],
                     ),
                   ),
@@ -1669,8 +1669,8 @@ class _Casilla extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(titulo, style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600, color: pal.oscuro(cobTinta))),
-                  if (sub != null) Text(sub!, style: const TextStyle(fontSize: 12.5, color: pal.oscuro(cobSuave))),
+                  Text(titulo, style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600, color: pal.oscuro(cobTinta))),
+                  if (sub != null) Text(sub!, style: TextStyle(fontSize: 12.5, color: pal.oscuro(cobSuave))),
                 ],
               ),
             ),
@@ -1721,7 +1721,7 @@ class _TituloCob extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(4, 4, 4, 8),
-      child: Text(texto, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: pal.oscuro(cobSuave), letterSpacing: 0.2)),
+      child: Text(texto, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: pal.oscuro(cobSuave), letterSpacing: 0.2)),
     );
   }
 }
@@ -1736,7 +1736,7 @@ class _VacioCob extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: EdgeInsets.fromLTRB(24, grande ? 60 : 24, 24, 24),
-      child: Text(texto, textAlign: TextAlign.center, style: const TextStyle(fontSize: 14.5, color: pal.oscuro(cobSuave), height: 1.4)),
+      child: Text(texto, textAlign: TextAlign.center, style: TextStyle(fontSize: 14.5, color: pal.oscuro(cobSuave), height: 1.4)),
     );
   }
 }

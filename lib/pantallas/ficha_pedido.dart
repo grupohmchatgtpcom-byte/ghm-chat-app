@@ -294,7 +294,7 @@ class _FichaPedidoPantallaState extends State<FichaPedidoPantalla> {
             Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(txt(p, 'folio'), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: pal.oscuro(azulPedido), fontFamily: 'monospace')),
+                Text(txt(p, 'folio'), style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: pal.oscuro(azulPedido), fontFamily: 'monospace')),
                 Text('${txt(p, 'fecha')} · ${txt(p, 'ubicacion')}', style: TextStyle(fontSize: 12, color: pal.gris)),
               ],
             ),
@@ -592,12 +592,12 @@ class TotalesPedido extends StatelessWidget {
           decoration: BoxDecoration(border: grande ? Border(top: BorderSide(color: pal.borde)) : null),
           child: Row(
             children: [
-              Expanded(child: Text(a, style: TextStyle(fontSize: grande ? 15 : 13, fontWeight: grande ? FontWeight.w800 : FontWeight.w400, color: color ?? (grande ? pal.tinta : const Color(0xFF475569))))),
+              Expanded(child: Text(a, style: TextStyle(fontSize: grande ? 15 : 13, fontWeight: grande ? FontWeight.w800 : FontWeight.w400, color: color ?? (grande ? pal.tinta : pal.oscuro(Color(0xFF475569)))))),
               Text(b,
                   style: TextStyle(
                     fontSize: grande ? 15 : 13,
                     fontWeight: grande || ahorroVerde ? FontWeight.w800 : FontWeight.w400,
-                    color: ahorroVerde ? pal.oscuro(Color(0xFF15803D)) : (color ?? (grande ? pal.tinta : const Color(0xFF475569))),
+                    color: ahorroVerde ? pal.oscuro(Color(0xFF15803D)) : (color ?? (grande ? pal.tinta : pal.oscuro(Color(0xFF475569)))),
                     fontFeatures: const [FontFeature.tabularFigures()],
                   )),
             ],

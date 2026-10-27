@@ -518,7 +518,7 @@ class _PasoPedidoPantallaState extends State<PasoPedidoPantalla> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(widget.folio, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: pal.oscuro(azulPedido), fontFamily: 'monospace')),
+          Text(widget.folio, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: pal.oscuro(azulPedido), fontFamily: 'monospace')),
           if (cliente.isNotEmpty) Text(cliente, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: pal.tinta)),
           if (txt(p, 'vendedor').isNotEmpty) Text('👤 ${txt(p, 'vendedor')}', style: TextStyle(fontSize: 12.5, color: pal.gris)),
         ],
