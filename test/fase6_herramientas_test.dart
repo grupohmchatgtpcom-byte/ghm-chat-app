@@ -416,7 +416,7 @@ void main() {
       // La hoja: el buscador de categorías encuentra la que se busca.
       await tester.tap(find.text('Filtros'));
       await tester.pumpAndSettle();
-      expect(find.text('Categoría · 31'), findsOneWidget);
+      expect(find.text('CATEGORÍA · 31'), findsOneWidget, reason: 'los títulos de la hoja van en mayúsculas');
       await tester.enterText(find.widgetWithText(TextField, 'Buscar categoría'), 'freno');
       await tester.pumpAndSettle();
       expect(find.text('CATEGORIA 1'), findsNothing);
