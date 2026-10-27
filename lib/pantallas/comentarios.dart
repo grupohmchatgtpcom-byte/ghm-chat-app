@@ -524,8 +524,10 @@ class _Burbuja extends StatelessWidget {
         constraints: BoxConstraints(maxWidth: ancho),
         padding: EdgeInsets.all(c.fotos.isNotEmpty ? 3 : 0),
         decoration: BoxDecoration(
-          color: mio ? burbujaMia : burbujaOtro,
-          border: Border.all(color: mio ? bordeBurbujaMia : pal.borde),
+          // Las burbujas del chat (27 oct 2026): con las fijas de día (`burbujaMia` celeste, `burbujaOtro` blanca), de
+          // noche el texto ya claro no se leía sobre ellas. Las de la paleta cambian con el tema y con la noche.
+          color: mio ? pal.tgBurbujaMia : pal.tgBurbujaOtro,
+          border: Border.all(color: mio ? pal.claro(bordeBurbujaMia) : pal.borde),
           borderRadius: BorderRadius.only(
             topLeft: const Radius.circular(11),
             topRight: const Radius.circular(11),
@@ -570,26 +572,27 @@ class _Burbuja extends StatelessWidget {
                       decoration: BoxDecoration(
                         color: const Color(0x0D0F172A),
                         borderRadius: BorderRadius.circular(6),
-                        border: Border(left: BorderSide(color: pal.azulPrimario, width: 3)),
+                        border: Border(left: BorderSide(color: mio ? pal.tgCitaMia : pal.azulPrimario, width: 3)),
                       ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(c.cita!.autor, style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12, color: pal.azulPrimario)),
+                          Text(c.cita!.autor, style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12, color: mio ? pal.tgCitaMia : pal.azulPrimario)),
                           Text(c.cita!.texto.isEmpty && c.cita!.foto ? '📷 Foto' : c.cita!.texto,
-                              maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: pal.tinta2)),
+                              maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: pal.texto)),
                         ],
                       ),
                     ),
                   if (c.texto.trim().isNotEmpty)
-                    Text.rich(textoConFormato(c.texto, TextStyle(fontSize: 14, color: pal.tinta2, height: 1.35),
+                    Text.rich(textoConFormato(c.texto, TextStyle(fontSize: 14, color: pal.texto, height: 1.35),
                         menciones: menciones, yo: context.read<AppEstado>().arranque?.nombre ?? '')),
                   Align(
                     alignment: Alignment.centerRight,
                     widthFactor: 1,
                     child: Padding(
                       padding: const EdgeInsets.only(top: 3),
-                      child: Text(c.enviando ? '🕛 enviando' : horaDeBurbuja(c.fecha), style: TextStyle(fontSize: 10, color: pal.gris)),
+                      child: Text(c.enviando ? '🕛 enviando' : horaDeBurbuja(c.fecha),
+                          style: TextStyle(fontSize: 10, color: mio ? pal.tgHoraMia : pal.tgHoraOtro)),
                     ),
                   ),
                 ],
@@ -640,7 +643,7 @@ class _Burbuja extends StatelessWidget {
                         decoration: BoxDecoration(
                           color: c.mia == e.key ? pal.claro(Color(0xFFDBEAFE)) : pal.tarjeta,
                           borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: c.mia == e.key ? const Color(0xFF93C5FD) : pal.borde),
+                          border: Border.all(color: c.mia == e.key ? pal.claro(const Color(0xFF93C5FD)) : pal.borde),
                         ),
                         child: Text('${e.key} ${e.value}', style: const TextStyle(fontSize: 12.5)),
                       ),
