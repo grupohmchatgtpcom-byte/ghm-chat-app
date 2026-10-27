@@ -8,6 +8,7 @@ import '../modelos/fichas.dart';
 import '../modelos/util.dart';
 import '../ui/ficha_comun.dart';
 import '../ui/tema.dart';
+import '../ui/texto_con_formato.dart' show normalNombre;
 import '../ui/apariencia.dart';
 
 /// Lo que devuelve: el texto para el aviso al publicar, o null si se cerró sin publicar.
@@ -95,6 +96,34 @@ class _CatalogoChatPantallaState extends State<CatalogoChatPantalla> {
     } on ApiError catch (e) {
       if (mounted) setState(() => _errorInicio = e.status == 403 ? (e.mensaje.contains('almac') ? e.mensaje : 'Tu rol no puede usar el catálogo.') : e.mensaje);
     }
+  }
+
+  /// Cuántos filtros se apartan de lo de siempre (detal y mayor, con existencia, sin promo, todas las categorías).
+  int get _filtrosActivos => (_vista != 'ambos' ? 1 : 0) + (_conStock ? 0 : 1) + (_promo ? 1 : 0) + (_categoria != null ? 1 : 0);
+
+  /// La hoja de los filtros (27 oct 2026, el usuario: «le doy a la derecha infinitamente por tantos botones»): las
+  /// categorías, en bloque y con buscador, en vez de una fila sin fin. Lo elegido se aplica al cerrarla con una
+  /// categoría o con «Ver productos»; deslizarla hacia abajo no cambia nada.
+  Future<void> _abrirFiltros() async {
+    final r = await showModalBottomSheet<_Filtros>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      backgroundColor: pal.tarjeta,
+      builder: (_) => _HojaFiltros(
+        inicial: _Filtros(vista: _vista, conStock: _conStock, promo: _promo, categoria: _categoria),
+        categorias: aListaDeMapas(_inicio?['categorias']),
+        conVista: _tiposDetal.isNotEmpty && _tiposMayor.isNotEmpty,
+      ),
+    );
+    if (r == null || !mounted) return;
+    setState(() {
+      _vista = r.vista;
+      _conStock = r.conStock;
+      _promo = r.promo;
+      _categoria = r.categoria;
+    });
+    _reiniciar();
   }
 
   Map<String, dynamic> get _ubicacion => aListaDeMapas(_inicio?['ubicaciones']).where((u) => aInt(u['id']) == _loc).firstOrNull ?? const {};
@@ -289,7 +318,8 @@ class _CatalogoChatPantallaState extends State<CatalogoChatPantalla> {
   Widget _filtrosArriba() {
     final ubicaciones = aListaDeMapas(_inicio?['ubicaciones']);
     final categorias = aListaDeMapas(_inicio?['categorias']);
-    final hayDos = _tiposDetal.isNotEmpty && _tiposMayor.isNotEmpty;
+    final elegida = categorias.where((c) => aInt(c['id']) == _categoria).firstOrNull;
+    final activos = _filtrosActivos;
     return Container(
       color: pal.tarjeta,
       padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
@@ -345,18 +375,14 @@ class _CatalogoChatPantallaState extends State<CatalogoChatPantalla> {
             child: ListView(
               scrollDirection: Axis.horizontal,
               children: [
-                if (hayDos) ...[
-                  for (final v in const [('ambos', 'Detal y mayor'), ('detal', 'Detal'), ('mayor', 'Mayor')])
-                    _Chip(
-                      texto: v.$2,
-                      activa: _vista == v.$1,
-                      alTocar: () {
-                        setState(() => _vista = v.$1);
-                        _reiniciar();
-                      },
-                    ),
-                  const _Separador(),
-                ],
+                // Lo de todos los días a un toque; la vista de precios y las categorías, en la hoja.
+                _Chip(
+                  texto: activos > 0 ? 'Filtros · $activos' : 'Filtros',
+                  activa: activos > 0,
+                  icono: Icons.tune_rounded,
+                  alTocar: _abrirFiltros,
+                ),
+                const _Separador(),
                 _Chip(
                   texto: 'Con existencia',
                   activa: _conStock,
@@ -375,13 +401,15 @@ class _CatalogoChatPantallaState extends State<CatalogoChatPantalla> {
                     _reiniciar();
                   },
                 ),
-                if (categorias.isNotEmpty) const _Separador(),
-                for (final c in categorias)
+                // La categoría elegida, con su ✕ para quitarla sin abrir la hoja.
+                if (elegida != null)
                   _Chip(
-                    texto: aTexto(c['nombre']),
-                    activa: _categoria == aInt(c['id']),
+                    texto: aTexto(elegida['nombre']),
+                    activa: true,
+                    icono: Icons.close_rounded,
+                    etiqueta: 'Quitar la categoría ${aTexto(elegida['nombre'])}',
                     alTocar: () {
-                      setState(() => _categoria = _categoria == aInt(c['id']) ? null : aInt(c['id']));
+                      setState(() => _categoria = null);
                       _reiniciar();
                     },
                   ),
@@ -570,33 +598,226 @@ class _Precio extends StatelessWidget {
 }
 
 class _Chip extends StatelessWidget {
-  const _Chip({required this.texto, required this.activa, required this.alTocar, this.icono});
+  const _Chip({required this.texto, required this.activa, required this.alTocar, this.icono, this.margen = 6, this.etiqueta});
 
   final String texto;
   final bool activa;
   final VoidCallback alTocar;
   final IconData? icono;
 
+  /// El hueco a la derecha: en la fila lo pone el chip; en el bloque de la hoja, el `Wrap`.
+  final double margen;
+
+  /// Lo que dice el lector de pantalla, si no basta con el texto (el ✕ de la categoría).
+  final String? etiqueta;
+
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.only(right: 6),
-      child: Material(
-        color: activa ? azulGhm : pal.superficie,
-        shape: StadiumBorder(side: BorderSide(color: activa ? azulGhm : pal.borde)),
-        child: InkWell(
-          customBorder: const StadiumBorder(),
-          onTap: alTocar,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (icono != null) ...[Icon(icono, size: 15, color: activa ? Colors.white : pal.gris), const SizedBox(width: 5)],
-                Text(texto, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: activa ? Colors.white : pal.tinta2)),
-              ],
+      padding: EdgeInsets.only(right: margen),
+      child: Semantics(
+        button: true,
+        selected: activa,
+        label: etiqueta,
+        child: Material(
+          color: activa ? azulGhm : pal.superficie,
+          shape: StadiumBorder(side: BorderSide(color: activa ? azulGhm : pal.borde)),
+          child: InkWell(
+            customBorder: const StadiumBorder(),
+            onTap: alTocar,
+            // Alto mínimo 36, también en el bloque de la hoja, donde nadie se lo da: se toca igual de fácil.
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 36),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (icono != null) ...[Icon(icono, size: 15, color: activa ? Colors.white : pal.gris), const SizedBox(width: 5)],
+                    // Un nombre larguísimo se corta con «…» en vez de salirse del chip o de la hoja.
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 240),
+                      child: Text(texto,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: activa ? Colors.white : pal.tinta2)),
+                    ),
+                  ],
+                ),
+              ),
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Lo que se elige en la hoja de los filtros.
+class _Filtros {
+  const _Filtros({required this.vista, required this.conStock, required this.promo, required this.categoria});
+
+  final String vista;
+  final bool conStock;
+  final bool promo;
+  final int? categoria;
+}
+
+/// La hoja de los filtros del catálogo: la vista de precios, existencia y promociones, y las categorías en bloque con
+/// buscador. Tocar una categoría la elige y cierra (lo más común); «Ver productos» aplica lo demás; «Limpiar» vuelve a
+/// lo de siempre.
+class _HojaFiltros extends StatefulWidget {
+  const _HojaFiltros({required this.inicial, required this.categorias, required this.conVista});
+
+  final _Filtros inicial;
+  final List<Map<String, dynamic>> categorias;
+
+  /// La ubicación tiene detal y mayor: se puede ver uno solo.
+  final bool conVista;
+
+  @override
+  State<_HojaFiltros> createState() => _HojaFiltrosState();
+}
+
+class _HojaFiltrosState extends State<_HojaFiltros> {
+  late String _vista = widget.inicial.vista;
+  late bool _conStock = widget.inicial.conStock;
+  late bool _promo = widget.inicial.promo;
+  late int? _categoria = widget.inicial.categoria;
+  final _q = TextEditingController();
+
+  @override
+  void dispose() {
+    _q.dispose();
+    super.dispose();
+  }
+
+  _Filtros get _actual => _Filtros(vista: _vista, conStock: _conStock, promo: _promo, categoria: _categoria);
+
+  void _elegir(int? categoria) {
+    HapticFeedback.selectionClick();
+    _categoria = categoria;
+    Navigator.of(context).pop(_actual);
+  }
+
+  void _limpiar() => setState(() {
+        _vista = 'ambos';
+        _conStock = true;
+        _promo = false;
+        _categoria = null;
+        _q.clear();
+      });
+
+  Widget _titulo(String t) => Padding(
+        padding: const EdgeInsets.only(top: 14, bottom: 8),
+        child: Text(t.toUpperCase(), style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, letterSpacing: 0.4, color: pal.gris)),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final q = normalNombre(_q.text.trim());
+    final categorias = [
+      for (final c in widget.categorias)
+        if (q.isEmpty || normalNombre(aTexto(c['nombre'])).contains(q)) c,
+    ];
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.85),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 8, 0),
+              child: Row(
+                children: [
+                  Expanded(child: Text('Filtros', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: pal.tinta))),
+                  TextButton(onPressed: _limpiar, child: const Text('Limpiar')),
+                ],
+              ),
+            ),
+            Flexible(
+              child: ListView(
+                shrinkWrap: true,
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+                children: [
+                  if (widget.conVista) ...[
+                    _titulo('Precios'),
+                    SegmentedButton<String>(
+                      segments: const [
+                        ButtonSegment(value: 'ambos', label: Text('Detal y mayor')),
+                        ButtonSegment(value: 'detal', label: Text('Detal')),
+                        ButtonSegment(value: 'mayor', label: Text('Mayor')),
+                      ],
+                      selected: {_vista},
+                      showSelectedIcon: false,
+                      onSelectionChanged: (s) => setState(() => _vista = s.first),
+                    ),
+                  ],
+                  _titulo('Mostrar'),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    dense: true,
+                    title: Text('Solo con existencia', style: TextStyle(fontSize: 15, color: pal.tinta)),
+                    value: _conStock,
+                    onChanged: (v) => setState(() => _conStock = v),
+                  ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    dense: true,
+                    title: Text('Solo promociones', style: TextStyle(fontSize: 15, color: pal.tinta)),
+                    value: _promo,
+                    onChanged: (v) => setState(() => _promo = v),
+                  ),
+                  if (widget.categorias.isNotEmpty) ...[
+                    _titulo('Categoría · ${widget.categorias.length}'),
+                    if (widget.categorias.length > 8)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: TextField(
+                          controller: _q,
+                          onChanged: (_) => setState(() {}),
+                          decoration: InputDecoration(
+                            hintText: 'Buscar categoría',
+                            prefixIcon: const Icon(Icons.search_rounded),
+                            isDense: true,
+                            filled: true,
+                            fillColor: pal.superficie,
+                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
+                          ),
+                        ),
+                      ),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        if (q.isEmpty) _Chip(texto: 'Todas', activa: _categoria == null, margen: 0, alTocar: () => _elegir(null)),
+                        for (final c in categorias)
+                          _Chip(texto: aTexto(c['nombre']), activa: _categoria == aInt(c['id']), margen: 0, alTocar: () => _elegir(aInt(c['id']))),
+                      ],
+                    ),
+                    if (categorias.isEmpty)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 6),
+                        child: Text('Ninguna categoría con «${_q.text.trim()}».', style: TextStyle(fontSize: 13.5, color: pal.gris)),
+                      ),
+                  ],
+                ],
+              ),
+            ),
+            SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
+                child: FilledButton(
+                  onPressed: () => Navigator.of(context).pop(_actual),
+                  style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+                  child: const Text('Ver productos'),
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );

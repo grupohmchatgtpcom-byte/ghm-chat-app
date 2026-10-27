@@ -364,5 +364,87 @@ void main() {
       expect(publicar.bodyFields['location_id'], '8');
       expect(publicar.bodyFields['price_view'], 'ambos');
     });
+
+    testWidgets('los filtros en una hoja: la fila ya no lleva las categorías, y elegir una la aplica y la deja con su ✕',
+        (tester) async {
+      tester.view.physicalSize = const Size(1170, 2532);
+      tester.view.devicePixelRatio = 3;
+      addTearDown(tester.view.reset);
+      final pedidos = <http.Request>[];
+      final api = Api(cliente: MockClient((r) async {
+        pedidos.add(r);
+        if (r.url.path.endsWith('/catalogo/inicio')) {
+          return respuestaJson({
+            'success': true,
+            'ubicaciones': [
+              {
+                'id': 8,
+                'nombre': 'GHMOIL',
+                'detal': [
+                  {'k': 'pd1', 'label': 'GHM OIL 1'},
+                ],
+                'mayor': [
+                  {'k': 'pm1', 'label': 'Mayor 1'},
+                ],
+              },
+            ],
+            'location_id': 8,
+            'price_detal_type': 'pd1',
+            'price_mayor_type': 'pm1',
+            'categorias': [
+              for (var i = 1; i <= 30; i++) {'id': i, 'nombre': 'CATEGORIA $i'},
+              {'id': 99, 'nombre': 'LIGA DE FRENO'},
+            ],
+            'marcas': [],
+          });
+        }
+        return respuestaJson({'data': <Object>[], 'current_page': 1, 'last_page': 1, 'total': 0});
+      }));
+      await tester.pumpWidget(MaterialApp(
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: TextButton(onPressed: () => abrirCatalogoChat(context, api: api, conv: 77), child: const Text('abrir')),
+          ),
+        ),
+      ));
+      await tester.tap(find.text('abrir'));
+      await tester.pumpAndSettle();
+      expect(find.text('Filtros'), findsOneWidget);
+      expect(find.text('LIGA DE FRENO'), findsNothing, reason: 'las categorías ya no van en la fila');
+      expect(find.text('Detal y mayor'), findsNothing, reason: 'la vista de precios, tampoco');
+
+      // La hoja: el buscador de categorías encuentra la que se busca.
+      await tester.tap(find.text('Filtros'));
+      await tester.pumpAndSettle();
+      expect(find.text('Categoría · 31'), findsOneWidget);
+      await tester.enterText(find.widgetWithText(TextField, 'Buscar categoría'), 'freno');
+      await tester.pumpAndSettle();
+      expect(find.text('CATEGORIA 1'), findsNothing);
+      await tester.tap(find.text('LIGA DE FRENO'));
+      await tester.pumpAndSettle();
+
+      expect(pedidos.where((r) => r.url.path.endsWith('/catalogo/productos')).last.url.queryParameters['category_ids'], '99');
+      expect(find.text('Filtros · 1'), findsOneWidget);
+      expect(find.text('LIGA DE FRENO'), findsOneWidget, reason: 'la elegida, en la fila con su ✕');
+
+      // El ✕ la quita sin abrir la hoja.
+      await tester.tap(find.text('LIGA DE FRENO'));
+      await tester.pumpAndSettle();
+      expect(find.text('Filtros'), findsOneWidget);
+      expect(pedidos.where((r) => r.url.path.endsWith('/catalogo/productos')).last.url.queryParameters.containsKey('category_ids'), isFalse);
+
+      // «Ver productos» aplica lo de la hoja; deslizarla hacia abajo no habría cambiado nada.
+      await tester.tap(find.text('Filtros'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Mayor'));
+      await tester.tap(find.text('Solo promociones'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Ver productos'));
+      await tester.pumpAndSettle();
+      final ultimo = pedidos.where((r) => r.url.path.endsWith('/catalogo/productos')).last.url.queryParameters;
+      expect(ultimo['price_view'], 'mayor');
+      expect(ultimo['promo'], '1');
+      expect(find.text('Filtros · 2'), findsOneWidget);
+    });
   });
 }

@@ -1,5 +1,17 @@
 [
   {
+    "version": "0.9.6",
+    "build": 30,
+    "fecha": "2026-10-27",
+    "novedades": [
+      {
+        "emoji": "🧭",
+        "titulo": "Los filtros del catálogo, ordenados",
+        "texto": "Ya no hay que deslizar sin fin por las categorías: el botón «Filtros» abre todas en bloque, con un buscador, junto con los precios a ver, la existencia y las promociones. La categoría elegida queda arriba con su ✕ para quitarla."
+      }
+    ]
+  },
+  {
     "version": "0.9.5",
     "build": 29,
     "fecha": "2026-10-27",
