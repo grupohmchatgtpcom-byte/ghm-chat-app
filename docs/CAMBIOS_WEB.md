@@ -52,6 +52,7 @@ La última columna dice dónde quedó en la app (22 oct 2026, rama `fases-6-7`, 
 | La foto de cada producto en la ficha del pedido | 17 oct | 5 | `ajax/pedido`: acepta el token | hecho |
 | Fichas nuevas: cobro, cotización, aviso de asistencia, visita completa | 17-22 oct | 5 | `ajax/*` y `avisos/*` con token | hecho |
 | «Registrar un cobro», herramienta propia | 17-20 oct | 6 | `ajax/cobro`: acepta el token | hecho, con Mis cobros |
+| «Solicitar descuento», herramienta `descuento` (el «Registrar Descuento» de CxC2 paso a paso; la ficha con su sello) | 26 oct | 6 | en la web es un iframe a `/chat/descuento?conv=<id>`; la app usa `descuento/*` con el token (`chat_app.descuento.*`, los MISMOS métodos de `DescuentoChatController`) | hecho (27 oct): `lib/pantallas/descuento.dart`, sin borrador en el teléfono, como la web |
 | «Cotización» y «Pasar a pedido» | 20 oct | 6 (con el POS, al final) | `pos/*` con token; la ficha por `ajax/*` | hecho (23 oct, sin descuentos por línea) |
 | «Solicitud de POP» y «Solicitud de comodato» | 20 oct | 6 (con el POS, al final) | `pos/*` con token | hecho (23 oct) |
 | «Nuevo pedido» del chat | — | 6 (con el POS, al final) | `pos/*` con token | hecho (23 oct, sin descuentos por línea) |

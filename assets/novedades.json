@@ -1,5 +1,22 @@
 [
   {
+    "version": "0.9.4",
+    "build": 28,
+    "fecha": "2026-10-27",
+    "novedades": [
+      {
+        "emoji": "🏷️",
+        "titulo": "Solicitar descuento, en la app",
+        "texto": "La herramienta «Solicitar descuento» del chat ya se abre en la app: eliges el cliente y la factura, el descuento general o por producto, escribes el motivo y la solicitud llega a cobranza con su ficha."
+      },
+      {
+        "emoji": "🧾",
+        "titulo": "Factura el pedido desde la app",
+        "texto": "«Facturar» abre el POS de la app con el pedido cargado: cobras o lo dejas a crédito y la factura queda atada al pedido, sin pasar por la web. Un pedido autorizado se cobra como se aprobó."
+      }
+    ]
+  },
+  {
     "version": "0.9.3",
     "build": 27,
     "fecha": "2026-10-27",

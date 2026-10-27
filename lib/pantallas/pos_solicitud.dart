@@ -6,6 +6,7 @@ import '../api/api.dart';
 import '../estado/pos_estado.dart';
 import '../modelos/fichas.dart';
 import '../modelos/util.dart';
+import '../ui/abrir_archivo.dart';
 import '../ui/ficha_comun.dart';
 import '../ui/tema.dart';
 import 'pos_cobro.dart';
@@ -38,6 +39,16 @@ Future<String?> abrirVentaPos(BuildContext context, {required Api api}) {
   return Navigator.of(context).push(MaterialPageRoute<String>(builder: (_) => PosSolicitudPantalla(api: api, tipo: 'venta')));
 }
 
+/// «🧾 Facturar» un pedido (27 oct 2026, Marcos: «lo de facturar, la app me manda para la web»): la venta con el
+/// pedido ya cargado, como el POS web con `?so_id=` (`App\PosApp\FacturarPedido`). Se va directo a revisar y cobrar:
+/// los productos son los del pedido. Al guardarla, `store()` la ata al pedido y lo pasa a Facturado; [conv] es la
+/// conversación donde su ficha lo dice. Devuelve el mensaje si se facturó.
+Future<String?> abrirFacturarPedido(BuildContext context, {required Api api, required int pedidoId, int conv = 0}) {
+  return Navigator.of(context).push(
+    MaterialPageRoute<String>(builder: (_) => PosSolicitudPantalla(api: api, tipo: 'venta', conv: conv, pedidoId: pedidoId)),
+  );
+}
+
 const _violeta = Color(0xFF7C3AED);
 const _ambar = Color(0xFFB45309);
 const _verdeAzul = Color(0xFF0F766E);
@@ -54,11 +65,14 @@ String _pct(num v) {
 }
 
 class PosSolicitudPantalla extends StatefulWidget {
-  const PosSolicitudPantalla({super.key, required this.api, required this.tipo, this.conv = 0, this.espera = const Duration(milliseconds: 400)});
+  const PosSolicitudPantalla({super.key, required this.api, required this.tipo, this.conv = 0, this.pedidoId = 0, this.espera = const Duration(milliseconds: 400)});
 
   final Api api;
   final String tipo;
   final int conv;
+
+  /// La venta que factura este pedido (`abrirFacturarPedido`), o 0.
+  final int pedidoId;
 
   /// Cuánto se espera tras un cambio antes de pedir el carrito al servidor.
   final Duration espera;
@@ -68,7 +82,7 @@ class PosSolicitudPantalla extends StatefulWidget {
 }
 
 class _PosSolicitudPantallaState extends State<PosSolicitudPantalla> {
-  late final PosEstado _e = PosEstado(api: widget.api, tipo: widget.tipo, conv: widget.conv, espera: widget.espera);
+  late final PosEstado _e = PosEstado(api: widget.api, tipo: widget.tipo, conv: widget.conv, pedidoId: widget.pedidoId, espera: widget.espera);
   final _buscar = TextEditingController();
   Timer? _espera;
 
@@ -78,7 +92,7 @@ class _PosSolicitudPantallaState extends State<PosSolicitudPantalla> {
         'comodato' => 'Solicitud de comodato',
         'pedido' => 'Nuevo pedido',
         'cotizacion' => 'Cotización',
-        'venta' => 'Vender',
+        'venta' => widget.pedidoId > 0 ? 'Facturar pedido' : 'Vender',
         _ => 'Solicitud de POP',
       };
 
@@ -155,8 +169,13 @@ class _PosSolicitudPantallaState extends State<PosSolicitudPantalla> {
   @override
   Widget build(BuildContext context) {
     final cargado = _e.inicio != null;
+    // Facturar un pedido no pasa por el catálogo: sus productos ya están, así que abre en revisar y cobrar. Salir no
+    // pierde nada (el pedido sigue ahí), por eso no pregunta.
+    if (_e.facturando && cargado && _e.cajaAbierta) {
+      return _Revisar(estado: _e, color: _color, elegirCliente: _elegirCliente);
+    }
     return PopScope(
-      canPop: _e.lineas.isEmpty,
+      canPop: _e.lineas.isEmpty || _e.facturando,
       onPopInvokedWithResult: (didPop, _) async {
         if (didPop) return;
         if (await _seguroDeSalir() && context.mounted) Navigator.of(context).pop();
@@ -242,7 +261,7 @@ class _PosSolicitudPantallaState extends State<PosSolicitudPantalla> {
                   Expanded(child: _resultados()),
                 ],
               ),
-        bottomNavigationBar: _e.lineas.isEmpty
+        bottomNavigationBar: _e.lineas.isEmpty || _e.facturando
             ? null
             : SafeArea(
                 top: false,
@@ -798,7 +817,7 @@ class _RevisarState extends State<_Revisar> {
     if (_e.esVenta) {
       // La venta sigue en el cobro; vuelve con el mensaje si se finalizó.
       final msg = await Navigator.of(context).push(MaterialPageRoute<String>(builder: (_) => PosCobroPantalla(estado: _e, color: widget.color)));
-      if (msg != null && mounted) Navigator.of(context).pop(msg);
+      if (msg != null && mounted) Navigator.of(context).pop(_e.facturando ? _mensajeFacturado() : msg);
       return;
     }
     try {
@@ -807,6 +826,103 @@ class _RevisarState extends State<_Revisar> {
     } on ApiError catch (e) {
       if (mounted) setState(() => _errores = [e.sinRed ? 'Sin conexión: no se envió. Inténtalo otra vez.' : e.mensaje]);
     }
+  }
+
+  String _mensajeFacturado() {
+    final factura = aTexto(_e.ventaHecha?['folio']);
+    return 'Pedido ${_e.folio} facturado${factura.isEmpty ? '' : ': factura $factura'}.';
+  }
+
+  /// «Totalizar Pedido» del POS web: la factura queda por cobrar, a los días del pedido. Se pregunta antes.
+  Future<void> _aCredito() async {
+    final si = await showDialog<bool>(
+      context: context,
+      builder: (d) => AlertDialog(
+        title: const Text('¿Facturar a crédito?'),
+        content: Text(
+          'La factura queda por cobrar${(_e.dias ?? 0) > 0 ? ', a ${_e.dias} días' : ''}, sin pasar por la caja'
+          '${_e.total == null ? '' : ': ${usd(_e.total)}'}.',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(d).pop(false), child: const Text('Cancelar')),
+          FilledButton(onPressed: () => Navigator.of(d).pop(true), child: const Text('Facturar a crédito')),
+        ],
+      ),
+    );
+    if (si == true && mounted) await _facturarSinCobro();
+  }
+
+  /// Facturar sin cobro: a crédito o, en una solicitud de POP o de comodato, en 0. Con la sobreventa, el POS pide
+  /// confirmar si se factura más de lo que hay, como al vender.
+  Future<void> _facturarSinCobro({bool confirmarStock = false}) async {
+    if (_e.calculando || _e.carrito == null) await _e.recalcular();
+    final faltan = _e.faltantes();
+    if (faltan.isNotEmpty) {
+      setState(() => _errores = faltan);
+      return;
+    }
+    setState(() => _errores = const []);
+    try {
+      final venta = await _e.finalizarVenta(confirmarStock: confirmarStock, aCredito: true);
+      if (!mounted) return;
+      await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => _FacturaHecha(estado: _e, venta: venta, color: widget.color)));
+      if (mounted) Navigator.of(context).pop(_mensajeFacturado());
+    } on ApiError catch (e) {
+      if (!mounted) return;
+      if (aTexto(e.cuerpo?['codigo']) == 'stock') {
+        final si = await showDialog<bool>(
+          context: context,
+          builder: (c) => AlertDialog(
+            title: const Text('¿Facturar igual?'),
+            content: Text(e.mensaje),
+            actions: [
+              TextButton(onPressed: () => Navigator.of(c).pop(false), child: const Text('Revisar')),
+              TextButton(onPressed: () => Navigator.of(c).pop(true), child: const Text('Facturar igual')),
+            ],
+          ),
+        );
+        if (si == true) await _facturarSinCobro(confirmarStock: true);
+        return;
+      }
+      // Sin respuesta no se sabe si `store()` llegó a guardarla: reintentar a ciegas facturaría dos veces.
+      setState(() => _errores = [
+            e.sinRed
+                ? 'Sin conexión: no sabemos si la factura quedó registrada. Mira el pedido antes de volver a intentarlo.'
+                : e.mensaje,
+          ]);
+    }
+  }
+
+  /// El botón (o los dos) del pie: cobrar en caja y, con el botón del rol, a crédito; un POP o un comodato, en 0.
+  Widget _pieFacturar() {
+    final listo = !_e.guardando && _e.lineas.isNotEmpty;
+    final grande = FilledButton.styleFrom(backgroundColor: widget.color, minimumSize: const Size.fromHeight(46));
+    if (_e.materialPedido != null) {
+      return FilledButton(
+        onPressed: listo ? _facturarSinCobro : null,
+        style: grande,
+        child: Text(_e.guardando ? '⏳ Facturando…' : 'Facturar en 0'),
+      );
+    }
+    final cobrar = FilledButton(
+      onPressed: listo ? _enviar : null,
+      style: grande,
+      child: Text(_e.guardando ? '⏳ Facturando…' : (_e.total == null ? 'Cobrar' : 'Cobrar ${usd(_e.total)}')),
+    );
+    if (!_e.puedeCredito) return cobrar;
+    return Row(
+      children: [
+        Expanded(
+          child: OutlinedButton(
+            onPressed: listo ? _aCredito : null,
+            style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(46), foregroundColor: pal.oscuro(widget.color)),
+            child: const Text('A crédito'),
+          ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(flex: 2, child: cobrar),
+      ],
+    );
   }
 
   @override
@@ -818,7 +934,7 @@ class _RevisarState extends State<_Revisar> {
         backgroundColor: pal.fondo,
         surfaceTintColor: Colors.white,
         foregroundColor: pal.tinta,
-        title: Text(_e.esVenta ? 'Revisar la venta' : 'Revisar y enviar'),
+        title: Text(_e.facturando ? 'Facturar ${_e.folio}' : (_e.esVenta ? 'Revisar la venta' : 'Revisar y enviar')),
       ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(14, 12, 14, 24),
@@ -838,7 +954,8 @@ class _RevisarState extends State<_Revisar> {
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: BorderSide(color: pal.borde)),
             child: InkWell(
               borderRadius: BorderRadius.circular(14),
-              onTap: widget.elegirCliente,
+              // El cliente de la factura de un pedido es el del pedido.
+              onTap: _e.facturando ? null : widget.elegirCliente,
               child: Padding(
                 padding: const EdgeInsets.all(12),
                 child: Column(
@@ -848,6 +965,7 @@ class _RevisarState extends State<_Revisar> {
                     const SizedBox(height: 4),
                     _ClienteElegido(cliente: _e.cliente),
                     Text(_e.nombreUbicacion, style: TextStyle(fontSize: 12.5, color: pal.gris)),
+                    if (_e.facturando) ..._sellosDelPedido(),
                   ],
                 ),
               ),
@@ -855,7 +973,19 @@ class _RevisarState extends State<_Revisar> {
           ),
           const SizedBox(height: 12),
           for (final l in _e.lineas) _e.conCarrito ? _LineaPedido(estado: _e, linea: l) : _lineaMaterial(l),
-          if (_e.lineas.isEmpty) Text('No hay productos: vuelve atrás y elige alguno.', style: TextStyle(color: pal.gris)),
+          if (_e.facturando && _e.materialPedido != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(
+                'Costo interno total ${usd(_e.lineas.fold<double>(0, (a, l) => a + aNum(l.calculada?['costo'] ?? l.producto.costo) * l.cantidad))} · para el cliente vale 0',
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: pal.tinta2),
+              ),
+            ),
+          if (_e.lineas.isEmpty)
+            Text(
+              _e.facturando ? 'Quitaste todos los productos del pedido: vuelve atrás y ábrelo otra vez.' : 'No hay productos: vuelve atrás y elige alguno.',
+              style: TextStyle(color: pal.gris),
+            ),
           if (_e.esMaterial)
             Padding(
               padding: const EdgeInsets.only(top: 4),
@@ -881,18 +1011,37 @@ class _RevisarState extends State<_Revisar> {
         child: Container(
           padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
           decoration: BoxDecoration(color: pal.tarjeta, border: Border(top: BorderSide(color: pal.borde))),
-          child: FilledButton(
-            onPressed: _e.guardando || _e.lineas.isEmpty ? null : _enviar,
-            style: FilledButton.styleFrom(backgroundColor: widget.color, minimumSize: const Size.fromHeight(46)),
-            child: Text(_e.guardando
-                ? '⏳ Enviando…'
-                : (_e.esVenta
-                    ? (_e.total == null ? 'Cobrar' : 'Cobrar ${usd(_e.total)}')
-                    : (_e.esCotizacion ? 'Guardar cotización' : (_e.esPedido ? 'Agendar pedido' : 'Enviar solicitud')))),
-          ),
+          child: _e.facturando
+              ? _pieFacturar()
+              : FilledButton(
+                  onPressed: _e.guardando || _e.lineas.isEmpty ? null : _enviar,
+                  style: FilledButton.styleFrom(backgroundColor: widget.color, minimumSize: const Size.fromHeight(46)),
+                  child: Text(_e.guardando
+                      ? '⏳ Enviando…'
+                      : (_e.esVenta
+                          ? (_e.total == null ? 'Cobrar' : 'Cobrar ${usd(_e.total)}')
+                          : (_e.esCotizacion ? 'Guardar cotización' : (_e.esPedido ? 'Agendar pedido' : 'Enviar solicitud')))),
+                ),
         ),
       ),
     );
+  }
+
+  /// Lo que dice de este pedido la cabecera: que se cobra lo aprobado, o que es material a 0.
+  List<Widget> _sellosDelPedido() {
+    final mat = _e.materialPedido;
+    return [
+      const SizedBox(height: 6),
+      Wrap(
+        spacing: 6,
+        runSpacing: 6,
+        children: [
+          if (mat == 'pop') const Pastilla('🎁 POP · 0 al cliente', fondo: Color(0xFFF3E8FF), letra: Color(0xFF6D28D9)),
+          if (mat == 'comodato') const Pastilla('🤝 Comodato · 0 al cliente', fondo: Color(0xFFCCFBF1), letra: Color(0xFF0F766E)),
+          if (_e.bloqueado && mat == null) const Pastilla('🔒 Autorizado: se cobra lo aprobado', fondo: Color(0xFFFEF3C7), letra: Color(0xFF92400E)),
+        ],
+      ),
+    ];
   }
 
   Widget _lineaMaterial(LineaPos l) {
@@ -921,10 +1070,23 @@ class _RevisarState extends State<_Revisar> {
   List<Widget> _negociacionYTotales(Map<String, dynamic>? carrito) {
     final d = aMapa(carrito?['descuento']);
     final tope = d['tope'];
+    // Al facturar un pedido, el descuento de la factura solo lo cambia el Admin (`editable`); los demás ven el del pedido.
+    final puede = _e.facturando ? aBool(d['editable']) : _e.puedeDescuento;
     return [
       if (_e.errorCarrito != null)
         Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(_e.errorCarrito!, style: TextStyle(fontSize: 13, color: pal.oscuro(_rojo), fontWeight: FontWeight.w600))),
-      if (_e.negociacionVisible) ...[
+      // La negociación de la factura de un pedido es la suya: se enseña, no se elige.
+      if (_e.facturando && _e.materialPedido == null)
+        Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Text(
+            'Negociación del pedido: ${_e.condicion == 'contado' ? 'Contado' : 'Crédito'} · '
+            '${_e.moneda == 'bcv' ? 'pago en Bs a tasa BCV' : 'pago en divisas'}'
+            '${(_e.dias ?? 0) > 0 ? ' · a ${_e.dias} días' : ''}',
+            style: TextStyle(fontSize: 12.5, color: pal.gris),
+          ),
+        ),
+      if (!_e.facturando && _e.negociacionVisible) ...[
         const SizedBox(height: 6),
         Text('Negociación', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: pal.tinta2)),
         const SizedBox(height: 6),
@@ -958,7 +1120,7 @@ class _RevisarState extends State<_Revisar> {
           ),
         ),
       ],
-      if (_e.condicion == 'credito' && _e.puedeDias) ...[
+      if (!_e.facturando && _e.condicion == 'credito' && _e.puedeDias) ...[
         const SizedBox(height: 10),
         Row(
           children: [
@@ -984,15 +1146,27 @@ class _RevisarState extends State<_Revisar> {
         child: Column(
           children: [
             _Total('Subtotal', carrito == null ? '—' : usd(carrito['subtotal'])),
+            // El del pedido, que quien factura no toca (autorizado: «se cobra lo que el gerente aprobó»).
+            if (_e.facturando && !puede && aNum(d['pct']) > 0)
+              _Total('Descuento del pedido (${_pct(aNum(d['pct']))})', '−${usd(d['monto'])}'),
+            if (_e.facturando && aBool(d['recortado']))
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  'El pedido llevaba ${_pct(aNum(d['del_pedido']))} de descuento; en esta negociación tu tope es ${_pct(aNum(d['pct']))}, '
+                  'y es lo que se guarda.',
+                  style: TextStyle(fontSize: 12, color: pal.oscuro(Color(0xFF93540A))),
+                ),
+              ),
             // En «Descuento general» el descuento va por línea y el de la factura queda en 0, como en la web.
-            if (_e.puedeDescuento && aBool(d['en_general']))
+            if (puede && aBool(d['en_general']))
               Padding(
                 padding: EdgeInsets.symmetric(vertical: 4),
                 child: Text('Descuento de la factura: en descuento general va por línea, así que queda en 0.', style: TextStyle(fontSize: 12.5, color: pal.gris)),
               )
             // El descuento de toda la factura, hasta su tope (27 oct 2026: también el Admin tiene uno; con tope 0 no
             // sale, como el que no tiene el permiso).
-            else if (_e.puedeDescuento && (tope == null || aNum(tope) > 0))
+            else if (puede && (tope == null || aNum(tope) > 0))
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 4),
                 child: Row(
@@ -1018,7 +1192,7 @@ class _RevisarState extends State<_Revisar> {
                   ],
                 ),
               ),
-            if (_e.puedeDescuento && !aBool(d['en_general']) && aNum(d['pedido']) > aNum(d['pct']) + 0.001)
+            if (puede && !aBool(d['en_general']) && aNum(d['pedido']) > aNum(d['pct']) + 0.001)
               Align(
                 alignment: Alignment.centerLeft,
                 child: Text('Se aplica ${_pct(aNum(d['pct']))}: es lo más que permite esta negociación.', style: TextStyle(fontSize: 12, color: pal.oscuro(Color(0xFF93540A)))),
@@ -1042,6 +1216,68 @@ class _RevisarState extends State<_Revisar> {
         ),
       ),
     ];
+  }
+}
+
+/// La factura del pedido, hecha sin pasar por el cobro (a crédito, o el material en 0): el pedido ya está Facturado y la
+/// factura trae su enlace para verla, imprimirla o mandarla, como al vender.
+class _FacturaHecha extends StatelessWidget {
+  const _FacturaHecha({required this.estado, required this.venta, required this.color});
+
+  final PosEstado estado;
+  final Map<String, dynamic> venta;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    final url = aTexto(venta['url']);
+    final mat = estado.materialPedido;
+    final factura = aTexto(venta['folio']);
+    return Scaffold(
+      backgroundColor: pal.fondo,
+      body: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(24, 24, 24, 16),
+          child: Column(
+            children: [
+              const Spacer(),
+              Icon(Icons.check_circle_rounded, size: 76, color: pal.oscuro(_verdePm)),
+              const SizedBox(height: 14),
+              Text('Pedido facturado', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: pal.tinta)),
+              const SizedBox(height: 6),
+              Text(
+                ['Pedido ${estado.folio}', if (factura.isNotEmpty) 'Factura $factura'].join(' · '),
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 15, color: pal.tinta2, fontWeight: FontWeight.w600),
+              ),
+              Text(usd(venta['total']), style: TextStyle(fontSize: 30, fontWeight: FontWeight.w800, color: pal.tinta, fontFeatures: const [FontFeature.tabularFigures()])),
+              const SizedBox(height: 8),
+              Text(
+                mat == 'pop'
+                    ? 'En 0 para el cliente: queda en Material POP.'
+                    : (mat == 'comodato' ? 'En 0 para el cliente: queda en Comodatos, a su nombre.' : 'A crédito: la factura queda por cobrar.'),
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 13.5, color: pal.gris),
+              ),
+              const Spacer(),
+              if (url.isNotEmpty)
+                OutlinedButton.icon(
+                  onPressed: () => abrirEnlace(context, url),
+                  icon: const Icon(Icons.receipt_long_rounded),
+                  label: const Text('Ver la factura'),
+                  style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+                ),
+              const SizedBox(height: 10),
+              FilledButton(
+                onPressed: () => Navigator.of(context).pop(),
+                style: FilledButton.styleFrom(backgroundColor: color, minimumSize: const Size.fromHeight(48)),
+                child: const Text('Listo'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 }
 
@@ -1299,6 +1535,11 @@ class _LineaPedido extends StatelessWidget {
                       Text('Precio mayor por la cantidad', style: TextStyle(fontSize: 12, color: pal.oscuro(_verdePm), fontWeight: FontWeight.w600)),
                     if (aTexto(c?['aviso_stock']).isNotEmpty)
                       Text(aTexto(c!['aviso_stock']), style: TextStyle(fontSize: 12, color: pal.oscuro(Color(0xFF93540A)), fontWeight: FontWeight.w600)),
+                    // La línea de un pedido: cuánto queda de ella por facturar y, en el material a 0, su costo interno.
+                    if (l.pendiente != null)
+                      Text('Del pedido: ${_cantidad(l.pendiente!)} por facturar', style: TextStyle(fontSize: 12, color: pal.gris)),
+                    if (l.soLineId != null && c?['costo'] != null)
+                      Text('Costo interno ${usd(c!['costo'])} c/u', style: TextStyle(fontSize: 12, color: pal.oscuro(_violeta))),
                   ],
                 ),
               ),

@@ -122,6 +122,7 @@ además `BloqueoPorCierrePendiente` (423), como en el navegador.
 | Los comentarios de las fichas (fase 5) | `POST avisos/mios/{tipo}`, `GET avisos/hilos/{tipo}/{id}`, `POST avisos/hilo/{id}/comentar`, `GET avisos/hilo/{id}/anteriores`, `POST avisos/comentario/{id}/reaccionar` |
 | «Pasar a pedido» una cotización | `POST rutas/cotizacion/{id}/a-pedido` |
 | Observación y catálogo (fase 6) | `GET observaciones/escribir`, `POST observaciones/crear`; `GET catalogo/inicio`, `GET catalogo/productos` |
+| «Solicitar descuento» (27 oct 2026), sin el bloqueo a propósito (en la web vive bajo `chat/*`) | `GET descuento/clientes` (`?q=`: vacío, los que deben primero), `GET descuento/cliente/{id}` (`facturas[]` con `vencida`, `valery`, `con_lineas`, `desc_pendiente`), `GET descuento/cliente/{id}/factura?numero=` (`factura`, `lineas[]` con `precio` de lista y `actual` de hoy, `contenido`), `POST descuento` (JSON: `contact_id`, `invoice_no`, `tipo` general\|producto, `observacion`, `conversacion_id`, y `pct` + `monto` o `detalle[]` {`line_id`, `pct`}) → `{success, id, monto, msg, ficha_en}`; un rechazo, 422 con `msg` |
 | Cierre de cajas (fase 6), sin el bloqueo a propósito | `GET caja-tienda/chat/lista` (`?ver=recibidos&desde=&hasta=`), `GET caja-tienda/chat/cierres/{id}`, `POST caja-tienda/chat/cierres/{id}` (JSON: `accion`, `ok[]`, `rechazados[]`, `observacion`, `conv`) |
 | Mi planificación y Panel del equipo (fase 6) | `GET planificacion/chat/inicio`, `/datos`, `/equipo`; `POST planificacion/tareas`, `/dia`, `tareas/{id}` (`_method` PUT o DELETE), `tareas/{id}/estado`, `/fijar`, `/posponer`, `/observaciones`, `tareas/{id}/subtareas`, `subtareas/{id}` (PUT o DELETE), `subtareas/{id}/estado`, `/posponer`, `/observaciones`, `series/{id}/ocurrencias` |
 | Mis clientes (fase 6) | `GET rutas/chat/inicio`, `/mi-ruta` (`?fecha=&vendedor_id=`), `/mis-clientes` (`?filtro=&sin_visita=&buscar=&pagina=`), `/ruta-asignada`, `/calendario`, `/mis-pedidos` (`?filtro=`), `/ficha/{cliente}`, `/historial/{cliente}`, `/deuda/{cliente}`, `/documento/{transaccion}`; `POST rutas/mi-ruta/armar` (`contactos[]`) |
@@ -176,6 +177,21 @@ respuesta tras enviar NO se reintenta solo: la venta pudo quedar registrada.
 Una venta no deja ficha en el grupo; devuelve `venta` (`id`, `folio`, `total`,
 `url` de la factura pública). El saldo a favor como método de pago y el Desc. 2
 de pronto pago siguen en la web.
+
+**Facturar un pedido** (27 oct 2026, `App\PosApp\FacturarPedido`): es «Vender»
+con el pedido, como el POS web con `?so_id=`. `GET pos/inicio?tipo=venta&pedido=<id>`
+trae `pedido` (`folio`, `bloqueado`, `material`, `cliente`, `condicion`,
+`moneda`, `dias`, `nota`, `descuento_pct`, `puede_credito` y `lineas[]` con
+`so_line_id`, `cantidad`, `pendiente` y `producto`), con la tienda del pedido y
+`cambia_ubicacion: false`; 403 si el rol no factura y 422 si el pedido ya no está
+por facturar. `pos/carrito` y `pos/guardar` llevan `pedido_id` y, en cada línea,
+su `so_line_id`: la línea cobra lo del pedido (sin `opciones`), no pasa de
+`pendiente` y no entra otro producto; el cliente es el del pedido. `descuento`
+trae `editable` (solo el Admin, si el pedido está autorizado), `del_pedido` y
+`recortado` (el del pedido no cabe en el tope de quien factura). Guardar acepta
+`a_credito` («Totalizar Pedido», sin pagos; 403 sin `puede_credito`) y `conv`,
+donde la ficha del pedido pasa a Facturado; un POP o un comodato va siempre sin
+cobro, en 0. Contesta además `pedido` (`folio`, `estado`).
 
 **Planificación**: los `usuario_id` son de `sigeh_usuarios` (el `yo.id` del
 inicio o los `miembros[].id` del equipo), nunca de `users`. Editar borra lo que

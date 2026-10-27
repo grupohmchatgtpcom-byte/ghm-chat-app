@@ -43,6 +43,7 @@ import 'catalogo_chat.dart';
 import 'cierre_cajas.dart';
 import 'cobro.dart';
 import 'comentarios.dart';
+import 'descuento.dart';
 import 'elegir_contacto.dart';
 import 'enviar_media.dart';
 import 'ficha_pedido.dart';
@@ -782,6 +783,16 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
         );
         // La ficha nueva (en este grupo o en «Tú») llega con el sondeo; se adelanta.
         unawaited(_estado.refrescarRecientes());
+      case 'descuento':
+        // «Solicitar descuento» (27 oct 2026): su ficha queda en este grupo si tiene la herramienta, y si no en «Tú»
+        // (lo decide el servidor, `DescuentoDelChat::publicarFicha`, con el id de este chat, como la web).
+        final pedidoDescuento = await abrirDescuento(
+          context,
+          api: _estado.api,
+          local: context.read<AppEstado>().local ?? AlmacenEnMemoria(),
+          conv: widget.conversacion.id,
+        );
+        if (pedidoDescuento != null) _alGuardarHerramienta(pedidoDescuento);
       case 'solicitud_pago' || 'presupuesto' || 'egreso' || 'ingreso':
         final herramienta = lista.where((x) => aTexto(x['clave']) == elegida).firstOrNull;
         final tramite = await abrirTramiteNuevo(

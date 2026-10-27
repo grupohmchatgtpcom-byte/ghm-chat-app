@@ -10,6 +10,7 @@ import '../ui/ficha_comun.dart';
 import 'comentarios.dart';
 import 'ficha_pedido.dart';
 import 'paso_pedido.dart';
+import 'pos_solicitud.dart';
 import 'proceso_devoluciones.dart';
 import 'visor_imagenes.dart';
 import '../ui/apariencia.dart';
@@ -362,8 +363,13 @@ class _ProcesoPasoPantallaState extends State<ProcesoPasoPantalla> {
   }
 
   Future<void> _accion(String a, Map<String, dynamic> p) async {
+    // El POS de venta de la app con el pedido cargado (27 oct 2026), como `abrirPos` de la web: su ficha pasa a
+    // Facturado en el chat propio, que es el `CONV` de la web.
     if (a == 'facturar') {
-      avisoCorto(context, 'Facturar abre el POS: por ahora se hace desde el chat web.');
+      final msg = await abrirFacturarPedido(context, api: widget.api, pedidoId: aInt(p['id']), conv: _conv);
+      if (!mounted) return;
+      if (msg != null) avisoCorto(context, msg);
+      _cargar();
       return;
     }
     if (a == 'sin_factura') {

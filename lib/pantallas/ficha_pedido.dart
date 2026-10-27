@@ -7,6 +7,7 @@ import '../ui/abrir_archivo.dart';
 import '../ui/ficha_comun.dart';
 import 'comentarios.dart';
 import 'paso_pedido.dart';
+import 'pos_solicitud.dart';
 import 'visor_imagenes.dart';
 import '../ui/apariencia.dart';
 
@@ -111,8 +112,15 @@ class _FichaPedidoPantallaState extends State<FichaPedidoPantalla> {
       }
       return;
     }
+    // «Facturar en el POS» (27 oct 2026): el POS de venta de la app con el pedido cargado, como el `?so_id=` de la web.
+    // La ficha pasa a Facturado en la conversación de donde se abrió (`conversacion_id` de `ajax/pedido`).
     if (clave == 'facturar') {
-      avisoCorto(context, 'Facturar abre el POS: por ahora se hace desde el chat web. Llega a la app con el POS.');
+      final conv = aInt(_datos?['conversacion_id']) > 0 ? aInt(_datos?['conversacion_id']) : widget.conv;
+      final msg = await abrirFacturarPedido(context, api: widget.api, pedidoId: _id, conv: conv);
+      if (!mounted || msg == null) return;
+      avisoCorto(context, msg);
+      _cambio = true;
+      await _cargar();
       return;
     }
     await _segunSuForma(a, clave);

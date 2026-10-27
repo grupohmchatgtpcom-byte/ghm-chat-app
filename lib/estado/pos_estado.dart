@@ -15,6 +15,9 @@ import '../modelos/util.dart';
 /// - La venta es ese carrito más el cobro (`App\PosApp\Cobro`): la app manda qué métodos y cuánto escribió el cajero (en
 ///   Bs si el método es en Bs) y el servidor dice cuánto vale cada pago en $, qué falta o sobra y qué no dejaría pasar
 ///   `store()`. Sin caja abierta no se vende: se abre aquí mismo (`pos/caja`).
+/// - Facturar un pedido (27 oct 2026, `App\PosApp\FacturarPedido`) es esa venta con el pedido cargado (`pedidoId`): su
+///   cliente, sus líneas —cada una atada a la suya del pedido (`so_line_id`), con lo que queda por facturar de tope— y
+///   su negociación. Cada línea cobra lo del pedido; se cobra en caja o, con el botón del rol, se deja a crédito.
 
 /// Una tarjeta del catálogo (`App\PosApp\Catalogo`, la de `product_list.blade.php`).
 class ProductoPos {
@@ -78,8 +81,13 @@ class LineaPos {
   /// La línea como la calculó el servidor (`pos/carrito`), o null mientras no ha llegado.
   Map<String, dynamic>? calculada;
 
+  /// Al facturar un pedido: su línea del pedido y cuánto queda de ella por facturar (el tope de la cantidad).
+  int? soLineId;
+  double? pendiente;
+
   Map<String, dynamic> paraServidor() => {
         'variation_id': producto.variationId,
+        if (soLineId != null) 'so_line_id': soLineId,
         'cantidad': cantidad,
         if (tipoPrecio != null) 'tipo_precio': tipoPrecio,
         if (empaque != null) 'empaque': empaque,
@@ -108,13 +116,16 @@ class PagoPos {
 }
 
 class PosEstado extends ChangeNotifier {
-  PosEstado({required this.api, required this.tipo, this.conv = 0, this.espera = const Duration(milliseconds: 400)});
+  PosEstado({required this.api, required this.tipo, this.conv = 0, this.pedidoId = 0, this.espera = const Duration(milliseconds: 400)});
 
   final Api api;
 
   /// `pop`, `comodato`, `pedido`, `cotizacion` o `venta`.
   final String tipo;
   final int conv;
+
+  /// El pedido que se factura (una venta con `pedidoId`), o 0.
+  final int pedidoId;
 
   /// Cuánto se espera tras un cambio antes de pedir el carrito al servidor.
   final Duration espera;
@@ -186,6 +197,23 @@ class PosEstado extends ChangeNotifier {
   /// Los tres con el carrito que calcula el servidor.
   bool get conCarrito => esPedido || esVenta;
 
+  /// Facturar un pedido: lo que trajo `pos/inicio` de él (`folio`, `bloqueado`, `material`, `puede_credito`…).
+  bool get facturando => esVenta && pedidoId > 0;
+  Map<String, dynamic> get pedido => aMapa(inicio?['pedido']);
+  String get folio => aTexto(pedido['folio']);
+
+  /// Autorizado y sin ser Admin: se cobra lo que aprobó el gerente, sin tocar el descuento de la factura.
+  bool get bloqueado => aBool(pedido['bloqueado']);
+
+  /// `pop` o `comodato`: se factura en 0, sin cobro.
+  String? get materialPedido => aTexto(pedido['material']).isEmpty ? null : aTexto(pedido['material']);
+
+  /// «Totalizar Pedido» del POS web: la factura a crédito, sin cobrar (`pos.boton_venta_credito`).
+  bool get puedeCredito => aBool(pedido['puede_credito']);
+
+  /// El pedido tal como quedó después de facturarlo (`folio`, `estado`).
+  Map<String, dynamic>? pedidoFacturado;
+
   /// La caja del usuario (`abierta`, `ubicacion`, `desde`): sin ella no se vende.
   Map<String, dynamic> get caja => aMapa(inicio?['caja']);
   bool get cajaAbierta => !esVenta || aBool(caja['abierta']);
@@ -221,14 +249,20 @@ class PosEstado extends ChangeNotifier {
 
   Future<void> cargar() async {
     try {
-      final r = exigirExito(await api.get('/pos/inicio', query: {'tipo': tipo}));
+      final r = exigirExito(await api.get('/pos/inicio', query: {'tipo': tipo, if (facturando) 'pedido': '$pedidoId'}));
       inicio = r;
       ubicacion = aInt(r['ubicacion']);
       // La venta arranca con el cliente genérico, como el POS.
-      if (esVenta && cliente == null && r['cliente_generico'] != null) cliente = aMapa(r['cliente_generico']);
+      if (esVenta && cliente == null && r['cliente_generico'] != null && !facturando) cliente = aMapa(r['cliente_generico']);
       final n = aMapa(r['negociacion']);
       if (aTexto(n['condicion']).isNotEmpty) condicion = aTexto(n['condicion']);
       if (aTexto(n['moneda']).isNotEmpty) moneda = aTexto(n['moneda']);
+      if (facturando) {
+        _cargarPedido(aMapa(r['pedido']));
+        error = null;
+        notifyListeners();
+        return;
+      }
       error = null;
       notifyListeners();
       await buscar('');
@@ -236,6 +270,25 @@ class PosEstado extends ChangeNotifier {
       error = e.sinRed ? '${e.avisoCorto}. Inténtalo de nuevo.' : e.mensaje;
       notifyListeners();
     }
+  }
+
+  /// El pedido que se factura, como lo carga el POS web con `?so_id=` (`auto_so_data` y sus líneas): su cliente, su
+  /// negociación y sus días, su nota y cada línea con lo que queda por facturar. El descuento de la factura es el suyo.
+  void _cargarPedido(Map<String, dynamic> p) {
+    cliente = aMapa(p['cliente']);
+    if (aTexto(p['condicion']).isNotEmpty) condicion = aTexto(p['condicion']);
+    if (aTexto(p['moneda']).isNotEmpty) moneda = aTexto(p['moneda']);
+    dias = aInt(p['dias']);
+    nota = aTexto(p['nota']);
+    descuentoPct = aNum(p['descuento_pct']);
+    lineas
+      ..clear()
+      ..addAll([
+        for (final l in aListaDeMapas(p['lineas']))
+          LineaPos(ProductoPos.desde(aMapa(l['producto'])), aNum(l['cantidad']))
+            ..soLineId = aInt(l['so_line_id'])
+            ..pendiente = aNum(l['pendiente']),
+      ]);
   }
 
   /// El catálogo (`pos/productos`, la consulta del POS web).
@@ -369,6 +422,9 @@ class PosEstado extends ChangeNotifier {
   }
 
   void cambiarCantidad(LineaPos l, double cantidad) {
+    // La línea de un pedido no pasa de lo que queda por facturar de ella (la web la deja hasta ahí, `max-value`).
+    final tope = l.pendiente;
+    if (tope != null && cantidad > tope) cantidad = tope;
     if (cantidad <= 0) {
       lineas.remove(l);
     } else {
@@ -479,7 +535,9 @@ class PosEstado extends ChangeNotifier {
         'condicion': condicion,
         'moneda': moneda,
         if (dias != null) 'dias': dias,
-        if (descuentoPct > 0) 'descuento_pct': descuentoPct,
+        // Al facturar va siempre: un 0 del Admin quita el descuento del pedido, y sin él el servidor pone el del pedido.
+        if (descuentoPct > 0 || facturando) 'descuento_pct': descuentoPct,
+        if (facturando) 'pedido_id': pedidoId,
         if (modoDescuento != null) 'descuento_modo': modoDescuento,
         if (_clientesElegidos != _clientesVistos) 'cliente_nuevo': true,
         if (automatico) 'automatico': true,
@@ -539,7 +597,10 @@ class PosEstado extends ChangeNotifier {
   ///
   /// Lanza [ApiError] con el motivo; con un 409 (`codigo`: `tasa`, `stock` o `sin_caja`) el cuerpo trae el carrito
   /// y el cobro nuevos, que quedan aplicados para que la pantalla los enseñe.
-  Future<Map<String, dynamic>> finalizarVenta({bool confirmarStock = false}) async {
+  ///
+  /// Al facturar un pedido, [aCredito] es «Totalizar Pedido» (la factura queda por cobrar, sin pagos) y la
+  /// conversación de donde se abrió va con ella: ahí la ficha del pedido pasa a Facturado, como en la web.
+  Future<Map<String, dynamic>> finalizarVenta({bool confirmarStock = false, bool aCredito = false}) async {
     guardando = true;
     notifyListeners();
     final enviadas = List<LineaPos>.of(lineas);
@@ -551,7 +612,10 @@ class PosEstado extends ChangeNotifier {
         if (cobro['tasa'] != null) 'tasa': aNum(cobro['tasa']),
         if (confirmarStock) 'confirmar_stock': true,
         if (nota.trim().isNotEmpty) 'nota': nota.trim(),
+        if (aCredito) 'a_credito': true,
+        if (facturando && conv > 0) 'conv': conv,
       }));
+      if (r['pedido'] is Map) pedidoFacturado = aMapa(r['pedido']);
       ventaHecha = aMapa(r['venta']);
       return ventaHecha!;
     } on ApiError catch (e) {
