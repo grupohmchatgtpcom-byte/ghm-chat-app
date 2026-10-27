@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 
 import '../api/fotos.dart';
+import '../modelos/fichas.dart' show urlDelSitio;
 import '../modelos/util.dart';
 import 'tema.dart';
 import 'apariencia.dart';
@@ -141,6 +142,9 @@ class _FotoDeAvatarState extends State<FotoDeAvatar> {
   int _intentos = 0;
   bool _descartando = false;
 
+  /// Plan B: la caché no la consiguió y se pide directo a la red, como el visor de fotos.
+  bool _porRed = false;
+
   @override
   void initState() {
     super.initState();
@@ -152,6 +156,7 @@ class _FotoDeAvatarState extends State<FotoDeAvatar> {
     super.didUpdateWidget(antes);
     if (antes.ruta != widget.ruta) {
       _intentos = 0;
+      _porRed = false;
       _cargar();
     }
   }
@@ -172,12 +177,15 @@ class _FotoDeAvatarState extends State<FotoDeAvatar> {
     CacheFotos.archivo(ruta).then((f) {
       if (!mounted || widget.ruta != ruta) return;
       if (f == null) {
+        // Mientras la caché lo reintenta, la foto se pide directo a la red.
+        if (!_porRed && CacheFotos.api != null) setState(() => _porRed = true);
         _otraVez(ruta);
         return;
       }
       setState(() {
         _archivo = f;
         _recienBajada = true;
+        _porRed = false;
       });
     });
   }
@@ -206,8 +214,27 @@ class _FotoDeAvatarState extends State<FotoDeAvatar> {
   @override
   Widget build(BuildContext context) {
     final f = _archivo;
-    if (f == null) return const SizedBox.shrink();
     final lado = widget.lado;
+    if (f == null) {
+      if (!_porRed) return const SizedBox.shrink();
+      final ruta = widget.ruta;
+      return Image.network(
+        urlDelSitio(ruta),
+        width: lado,
+        height: lado,
+        fit: BoxFit.cover,
+        cacheWidth: (lado * MediaQuery.devicePixelRatioOf(context)).round().clamp(32, 1080),
+        gaplessPlayback: true,
+        frameBuilder: (context, hijo, cuadro, _) {
+          if (cuadro != null) WidgetsBinding.instance.addPostFrameCallback((_) => CacheFotos.quitarFallo(ruta));
+          return hijo;
+        },
+        errorBuilder: (context, error, pila) {
+          WidgetsBinding.instance.addPostFrameCallback((_) => CacheFotos.anotarFallo(ruta, 'tampoco por la red: $error'));
+          return const SizedBox.shrink();
+        },
+      );
+    }
     final img = Image.file(
       f,
       width: lado,

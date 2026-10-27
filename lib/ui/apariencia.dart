@@ -344,6 +344,8 @@ class Paleta {
     final superficie = clasico ? const Color(0xFF242F3D) : _mezcla(t.acento, const Color(0xFF26262C), 0.9);
     final raya = clasico ? const Color(0xFF1C2733) : _mezcla(t.acento, const Color(0xFF222227), 0.93);
     final burbujaMia = clasico ? const Color(0xFF2B5278) : _mezcla(t.acento, Colors.black, 0.3);
+    // El acento como TEXTO (los títulos de sección, los enlaces, «Agregar miembro»): aclarado lo justo para leerse.
+    final textoAcento = aclararHasta(acentoNoche, superficie, contrasteMinimo);
     return Paleta(
       nocturno: true,
       fondo: fondo,
@@ -351,31 +353,31 @@ class Paleta {
       tarjeta: tarjeta,
       tinta: const Color(0xFFF5F7FA),
       tinta2: const Color(0xFFDDE3E9),
-      gris: const Color(0xFF8D9BA8),
-      gris2: const Color(0xFF6D7F8F),
-      borde: _mezcla(tarjeta, const Color(0xFF8D9BA8), 0.18),
+      gris: const Color(0xFF9AA8B5),
+      gris2: const Color(0xFF8C9BAA),
+      borde: _mezcla(tarjeta, const Color(0xFF9AA8B5), 0.2),
       superficie: superficie,
       rayaSuave: raya,
       azulPrimario: acentoNoche,
-      azulFuerte: _mezcla(t.acento, Colors.white, 0.05),
+      azulFuerte: textoAcento,
       tgAzul: acentoNoche,
-      tgAzulTexto: acentoNoche,
+      tgAzulTexto: textoAcento,
       tgNombre: const Color(0xFFF5F7FA),
-      tgMensaje: const Color(0xFF8D9BA8),
-      tgHora: const Color(0xFF6D7F8F),
+      tgMensaje: const Color(0xFF9AA8B5),
+      tgHora: const Color(0xFF8C9BAA),
       tgContadorSilenciado: _mezcla(superficie, Colors.white, 0.12),
-      tgIconoGris: const Color(0xFF8D9BA8),
-      tgFijado: const Color(0xFF6D7F8F),
+      tgIconoGris: const Color(0xFF9AA8B5),
+      tgFijado: const Color(0xFF8C9BAA),
       tgBurbujaMia: burbujaMia,
       tgBurbujaOtro: clasico ? const Color(0xFF182533) : tarjeta,
       tgHoraMia: clasico ? _mezcla(t.acento, Colors.white, 0.45) : const Color(0xB3FFFFFF),
-      tgHoraOtro: const Color(0xFF6D7F8F),
+      tgHoraOtro: const Color(0xFF8C9BAA),
       tgPalomitas: clasico ? _mezcla(t.acento, Colors.white, 0.45) : const Color(0xCCFFFFFF),
       tgCitaMia: clasico ? _mezcla(t.acento, Colors.white, 0.35) : const Color(0xE6FFFFFF),
       tgReenviado: clasico ? _mezcla(t.acento, Colors.white, 0.35) : const Color(0xE6FFFFFF),
       tgSeleccion: t.acento.withAlpha(0x33),
-      tgIconosCaja: const Color(0xFF8D9BA8),
-      tgTextoBandaNoLeidos: acentoNoche,
+      tgIconosCaja: const Color(0xFF9AA8B5),
+      tgTextoBandaNoLeidos: textoAcento,
       tgServicio: _mezcla(tarjeta, Colors.transparent, 0.35),
       tgFondo: [for (final c in t.fondo) _mezcla(c, clasico ? agrupado : const Color(0xFF070709), clasico ? 0.84 : 0.9)],
       patron: const Color(0x30FFFFFF),
@@ -410,19 +412,49 @@ class Paleta {
     return _luz(c).$1 >= 0.8 ? fondoAgrupado : c;
   }
 
-  /// Un color OSCURO fijo de un texto o un icono. De día, el mismo; de noche, claro para que se lea sobre lo oscuro:
-  /// los grises pasan a la tinta y al gris de la noche, y los de color (el rojo de «vencida») a su tono claro.
+  /// El contraste mínimo de un texto de noche (WCAG AA, texto normal): la regla de la auditoría del 27 oct 2026.
+  static const contrasteMinimo = 4.5;
+
+  /// Contra qué se mide: un poco más claro que la capa más clara de la noche, para que valga también sobre una
+  /// tarjeta, un chip o un botón.
+  Color get _referencia => Color.lerp(superficie, Colors.white, 0.06)!;
+
+  /// Un color OSCURO fijo de un texto o un icono. De día, el mismo. De noche, si no llega a [contrasteMinimo]: los
+  /// grises pasan a la tinta o al gris de la noche, y los de color (el azul de un botón, el morado de un sello, el rojo
+  /// de «vencida») se aclaran LO JUSTO para llegar, con su mismo tono. Uno que ya se lee no se toca.
   Color oscuro(Color c) {
     if (!nocturno || c.a < 0.9) return c;
+    final ref = _referencia;
+    if (contraste(c, ref) >= contrasteMinimo) return c;
     final (l, croma) = _luz(c);
-    if (l > 0.5) return c;
     if (croma < 0.12) {
       if (l < 0.22) return tinta;
       if (l < 0.38) return tinta2;
       return gris;
     }
-    final h = HSLColor.fromColor(c);
-    return h.withLightness(0.74).toColor().withAlpha(c.alpha);
+    return aclararHasta(c, ref, contrasteMinimo).withAlpha(c.alpha);
+  }
+
+  /// El mismo tono, más claro paso a paso hasta que contra [fondo] llegue a [minimo] (o al blanco casi).
+  static Color aclararHasta(Color c, Color fondo, double minimo) {
+    var h = HSLColor.fromColor(c);
+    for (var i = 0; i < 30 && contraste(h.toColor(), fondo) < minimo; i++) {
+      h = h.withLightness(math.min(0.97, h.lightness + 0.025));
+    }
+    return h.toColor();
+  }
+
+  /// [oscuro] para un color que puede no venir.
+  Color? oscuroN(Color? c) => c == null ? null : oscuro(c);
+
+  /// [claro] para un color que puede no venir.
+  Color? claroN(Color? c) => c == null ? null : claro(c);
+
+  /// El contraste entre dos colores (1 a 21), como lo mide WCAG.
+  static double contraste(Color a, Color b) {
+    final la = a.computeLuminance();
+    final lb = b.computeLuminance();
+    return (math.max(la, lb) + 0.05) / (math.min(la, lb) + 0.05);
   }
 
   /// La luz (0 negro, 1 blanco) y el croma (cuánto color tiene) de un color, sin su transparencia.

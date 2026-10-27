@@ -236,7 +236,7 @@ class _PosSolicitudPantallaState extends State<PosSolicitudPantalla> {
                         widget.tipo == 'comodato'
                             ? 'En comodato: para el cliente vale 0. Cada producto lleva su costo interno (el PD1).'
                             : 'Material POP: para el cliente vale 0. Cada producto lleva su costo interno (el PD1).',
-                        style: TextStyle(fontSize: 12.5, color: _color, fontWeight: FontWeight.w600),
+                        style: TextStyle(fontSize: 12.5, color: pal.oscuro(_color), fontWeight: FontWeight.w600),
                       ),
                     ),
                   Expanded(child: _resultados()),
@@ -364,7 +364,7 @@ class _AbrirCajaState extends State<_AbrirCaja> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(18, 28, 18, 24),
       children: [
-        Icon(Icons.point_of_sale_rounded, size: 52, color: widget.color),
+        Icon(Icons.point_of_sale_rounded, size: 52, color: pal.oscuro(widget.color)),
         const SizedBox(height: 12),
         Text('Tu caja está cerrada', textAlign: TextAlign.center, style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: pal.tinta)),
         const SizedBox(height: 6),
@@ -394,7 +394,7 @@ class _AbrirCajaState extends State<_AbrirCaja> {
           decoration: _decoracion('0,00').copyWith(prefixText: r'$ '),
           onSubmitted: (_) => _abrir(),
         ),
-        if (_error != null) Padding(padding: const EdgeInsets.only(top: 10), child: Text(_error!, style: const TextStyle(color: _rojo, fontWeight: FontWeight.w600))),
+        if (_error != null) Padding(padding: const EdgeInsets.only(top: 10), child: Text(_error!, style: const TextStyle(color: pal.oscuro(_rojo), fontWeight: FontWeight.w600))),
         const SizedBox(height: 18),
         FilledButton(
           onPressed: e.abriendoCaja ? null : _abrir,
@@ -414,7 +414,7 @@ class _ClienteElegido extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = cliente;
-    if (c == null) return const Text('Elegir el cliente', style: TextStyle(fontSize: 15, color: azulGhm, fontWeight: FontWeight.w700));
+    if (c == null) return const Text('Elegir el cliente', style: TextStyle(fontSize: 15, color: pal.oscuro(azulGhm), fontWeight: FontWeight.w700));
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -481,12 +481,12 @@ class _PreciosTarjeta extends StatelessWidget {
     if (p.combo) {
       return (p.precioCombo ?? 0) > 0
           ? Text('Combo ${usd(p.precioCombo)}', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: pal.oscuro(Color(0xFF92400E))))
-          : const Text('Sin precio', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: _rojo));
+          : const Text('Sin precio', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: pal.oscuro(_rojo)));
     }
     if (p.precios.isEmpty) {
       return p.precioFicha != null
           ? Text('${usd(p.precioFicha)} · de la ficha', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: pal.gris))
-          : const Text('Sin precio', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: _rojo));
+          : const Text('Sin precio', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: pal.oscuro(_rojo)));
     }
     return Wrap(
       spacing: 6,
@@ -532,7 +532,7 @@ class _TarjetaProducto extends StatelessWidget {
                     style: TextStyle(fontSize: 12, color: pal.gris)),
                 const SizedBox(height: 3),
                 if (p.costo != null)
-                  Text('Costo ${usd(p.costo)}', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: color))
+                  Text('Costo ${usd(p.costo)}', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: pal.oscuro(color)))
                 else
                   _PreciosTarjeta(producto: p),
               ],
@@ -679,7 +679,7 @@ class _BuscarClienteState extends State<_BuscarCliente> {
               ),
             ),
             if (_buscando) const LinearProgressIndicator(minHeight: 2),
-            if (_error != null) Padding(padding: const EdgeInsets.all(12), child: Text(_error!, style: const TextStyle(color: _rojo))),
+            if (_error != null) Padding(padding: const EdgeInsets.all(12), child: Text(_error!, style: const TextStyle(color: pal.oscuro(_rojo)))),
             Flexible(
               child: _lista.isEmpty && !_buscando
                   ? Padding(padding: EdgeInsets.all(24), child: Text('Ningún cliente con eso en esta tienda.', style: TextStyle(color: pal.gris)))
@@ -791,7 +791,7 @@ class _RevisarState extends State<_Revisar> {
               decoration: BoxDecoration(color: pal.claro(Color(0xFFFDEEED)), borderRadius: BorderRadius.circular(12)),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
-                children: [for (final e in _errores) Text(e, style: const TextStyle(fontSize: 13.5, color: _rojo, fontWeight: FontWeight.w600))],
+                children: [for (final e in _errores) Text(e, style: const TextStyle(fontSize: 13.5, color: pal.oscuro(_rojo), fontWeight: FontWeight.w600))],
               ),
             ),
           Material(
@@ -805,7 +805,7 @@ class _RevisarState extends State<_Revisar> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(_e.nombre, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: widget.color)),
+                    Text(_e.nombre, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: pal.oscuro(widget.color))),
                     const SizedBox(height: 4),
                     _ClienteElegido(cliente: _e.cliente),
                     Text(_e.nombreUbicacion, style: TextStyle(fontSize: 12.5, color: pal.gris)),
@@ -873,7 +873,7 @@ class _RevisarState extends State<_Revisar> {
             ),
           ),
           _Cantidad(valor: l.cantidad, alCambiar: (n) => _e.cambiarCantidad(l, n)),
-          IconButton(tooltip: 'Quitar', onPressed: () => _e.quitar(l), icon: const Icon(Icons.delete_outline_rounded, color: _rojo)),
+          IconButton(tooltip: 'Quitar', onPressed: () => _e.quitar(l), icon: const Icon(Icons.delete_outline_rounded, color: pal.oscuro(_rojo))),
         ],
       ),
     );
@@ -884,7 +884,7 @@ class _RevisarState extends State<_Revisar> {
     final tope = d['tope'];
     return [
       if (_e.errorCarrito != null)
-        Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(_e.errorCarrito!, style: const TextStyle(fontSize: 13, color: _rojo, fontWeight: FontWeight.w600))),
+        Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(_e.errorCarrito!, style: const TextStyle(fontSize: 13, color: pal.oscuro(_rojo), fontWeight: FontWeight.w600))),
       if (_e.negociacionVisible) ...[
         const SizedBox(height: 6),
         Text('Negociación', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: pal.tinta2)),
@@ -989,10 +989,10 @@ class _RevisarState extends State<_Revisar> {
                 padding: const EdgeInsets.only(top: 2),
                 child: Row(
                   children: [
-                    const Expanded(child: Text('Si paga a tiempo (Desc. 2)', style: TextStyle(fontSize: 13, color: _verdePm, fontWeight: FontWeight.w600))),
+                    const Expanded(child: Text('Si paga a tiempo (Desc. 2)', style: TextStyle(fontSize: 13, color: pal.oscuro(_verdePm), fontWeight: FontWeight.w600))),
                     Text(
                       usd(aNum(carrito['total']) - aNum(aMapa(_e.descuentos['pronto_pago'])['monto'])),
-                      style: const TextStyle(fontSize: 13, color: _verdePm, fontWeight: FontWeight.w700),
+                      style: const TextStyle(fontSize: 13, color: pal.oscuro(_verdePm), fontWeight: FontWeight.w700),
                     ),
                   ],
                 ),
@@ -1034,7 +1034,7 @@ class _PanelDescuentos extends StatelessWidget {
         children: [
           Row(
             children: [
-              const Icon(Icons.sell_outlined, size: 18, color: _ambar),
+              const Icon(Icons.sell_outlined, size: 18, color: pal.oscuro(_ambar)),
               const SizedBox(width: 6),
               Expanded(child: Text('Descuentos', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: pal.tinta2))),
               if (aBool(auto['puede'])) ...[
@@ -1089,7 +1089,7 @@ class _PanelDescuentos extends StatelessWidget {
                 padding: const EdgeInsets.only(top: 4),
                 child: Text(
                   'Sin descuento general (mantienen el de su marca o el del producto): ${excepciones.join(' · ')}',
-                  style: const TextStyle(fontSize: 12, color: _rojo),
+                  style: const TextStyle(fontSize: 12, color: pal.oscuro(_rojo)),
                 ),
               ),
           ],
@@ -1106,7 +1106,7 @@ class _PanelDescuentos extends StatelessWidget {
               child: Text(
                 'Desc. 2 pronto pago: ${usd(prontoPago)}. No rebaja la factura: se descuenta al cobrar si paga a tiempo'
                 '${estado.esVenta ? ' (en caja puede pagar el total menos este monto)' : ''}.',
-                style: const TextStyle(fontSize: 12.5, color: _verdePm, fontWeight: FontWeight.w600),
+                style: const TextStyle(fontSize: 12.5, color: pal.oscuro(_verdePm), fontWeight: FontWeight.w600),
               ),
             ),
         ],
@@ -1138,7 +1138,7 @@ class _FilaPct extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(titulo, style: TextStyle(fontSize: 14, color: color, fontWeight: FontWeight.w600)),
+                Text(titulo, style: TextStyle(fontSize: 14, color: pal.oscuro(color), fontWeight: FontWeight.w600)),
                 Text(detalle, style: TextStyle(fontSize: 12, color: pal.gris)),
               ],
             ),
@@ -1241,7 +1241,7 @@ class _LineaPedido extends StatelessWidget {
                   children: [
                     Text(l.producto.nombre, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: pal.tinta)),
                     if (error.isNotEmpty)
-                      Text(error, style: const TextStyle(fontSize: 12.5, color: _rojo, fontWeight: FontWeight.w600))
+                      Text(error, style: const TextStyle(fontSize: 12.5, color: pal.oscuro(_rojo), fontWeight: FontWeight.w600))
                     else if (c == null)
                       Text('Calculando…', style: TextStyle(fontSize: 12.5, color: pal.gris))
                     else
@@ -1255,14 +1255,14 @@ class _LineaPedido extends StatelessWidget {
                         style: TextStyle(fontSize: 13, color: pal.tinta2),
                       ),
                     if (aTexto(c?['origen']) == 'auto_mayor')
-                      const Text('Precio mayor por la cantidad', style: TextStyle(fontSize: 12, color: _verdePm, fontWeight: FontWeight.w600)),
+                      const Text('Precio mayor por la cantidad', style: TextStyle(fontSize: 12, color: pal.oscuro(_verdePm), fontWeight: FontWeight.w600)),
                     if (aTexto(c?['aviso_stock']).isNotEmpty)
                       Text(aTexto(c!['aviso_stock']), style: TextStyle(fontSize: 12, color: pal.oscuro(Color(0xFF93540A)), fontWeight: FontWeight.w600)),
                   ],
                 ),
               ),
               _Cantidad(valor: l.cantidad, alCambiar: (n) => estado.cambiarCantidad(l, n)),
-              IconButton(tooltip: 'Quitar', onPressed: () => estado.quitar(l), icon: const Icon(Icons.delete_outline_rounded, color: _rojo)),
+              IconButton(tooltip: 'Quitar', onPressed: () => estado.quitar(l), icon: const Icon(Icons.delete_outline_rounded, color: pal.oscuro(_rojo))),
             ],
           ),
           if (opciones.length > 1 || empaques.isNotEmpty)
@@ -1332,7 +1332,7 @@ class _DescuentoLinea extends StatelessWidget {
           if (excepcion)
             Text(
               'No aplica el ${_pct(aNum(d['general_pct']))} general: ${deProducto ? 'el producto' : aTexto(calc['marca'])} tiene ${_pct(lleva)}',
-              style: const TextStyle(fontSize: 12, color: _rojo, fontWeight: FontWeight.w600),
+              style: const TextStyle(fontSize: 12, color: pal.oscuro(_rojo), fontWeight: FontWeight.w600),
             ),
           if (casilla || casilla2)
             Wrap(
@@ -1353,7 +1353,7 @@ class _DescuentoLinea extends StatelessWidget {
                   Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      const Text('Dto 2 ', style: TextStyle(fontSize: 13, color: _verdePm, fontWeight: FontWeight.w600)),
+                      const Text('Dto 2 ', style: TextStyle(fontSize: 13, color: pal.oscuro(_verdePm), fontWeight: FontWeight.w600)),
                       _CampoPct(valor: linea.dto2Pct == null && aNum(dto2['pct']) <= 0 ? null : aNum(dto2['pct']), alCambiar: (v) => estado.cambiarDto2(linea, v)),
                       Text('  máx. ${_pct(aNum(dto2['tope']))}', style: detalle),
                     ],

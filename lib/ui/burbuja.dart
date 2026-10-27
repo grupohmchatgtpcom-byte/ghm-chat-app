@@ -208,7 +208,7 @@ class Burbuja extends StatelessWidget {
                 child: Text(nombre,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600, color: colorNombre, height: 1.25)),
+                    style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600, color: pal.oscuro(colorNombre), height: 1.25)),
               ),
             if (m.reenviado)
               Padding(
@@ -989,7 +989,7 @@ class _ArchivoState extends State<_Archivo> {
                         height: 22,
                         child: CircularProgressIndicator(strokeWidth: 2.4, color: color, value: bajando > 0 && bajando < 1 ? bajando : null),
                       )
-                    : Icon(icono, color: color, size: 25),
+                    : Icon(icono, color: pal.oscuro(color), size: 25),
               ),
               const SizedBox(width: 10),
               Flexible(
@@ -1082,7 +1082,7 @@ class _Ficha extends StatelessWidget {
           margin: const EdgeInsets.only(bottom: 6),
           decoration: BoxDecoration(color: pal.azulPrimario.withValues(alpha: 0.08), borderRadius: BorderRadius.circular(6)),
           child: Text('📋 ${f?.titulo ?? 'Ficha'}${(f?.entidadId ?? 0) > 0 ? ' #${f!.entidadId}' : ''}',
-              style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5, color: azulGhm)),
+              style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5, color: pal.oscuro(azulGhm))),
         ),
         if (!esJson && crudo.isNotEmpty)
           Text.rich(
@@ -1140,7 +1140,7 @@ class _Cita extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(info.autor.isEmpty ? 'Mensaje' : info.autor,
-                    maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5, color: color)),
+                    maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5, color: pal.oscuro(color))),
                 Text(texto, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14, color: pal.texto)),
               ],
             ),
@@ -1187,10 +1187,10 @@ class _Pie extends StatelessWidget {
     Widget? marca;
     if (m.esMio) {
       marca = switch (m.estado) {
-        EstadoEnvio.enviando => Icon(Icons.schedule_rounded, size: 13, color: colorHora),
+        EstadoEnvio.enviando => Icon(Icons.schedule_rounded, size: 13, color: pal.oscuro(colorHora)),
         EstadoEnvio.enCola => Icon(Icons.schedule_rounded, size: 13, color: pal.oscuro(Color(0xFFB45309))),
         EstadoEnvio.fallido => Icon(Icons.error_outline_rounded, size: 14, color: pal.oscuro(Color(0xFFB91C1C))),
-        EstadoEnvio.enviado => Icon(m.leido ? Icons.done_all_rounded : Icons.done_rounded, size: 16, color: colorMarca),
+        EstadoEnvio.enviado => Icon(m.leido ? Icons.done_all_rounded : Icons.done_rounded, size: 16, color: pal.oscuro(colorMarca)),
       };
     }
     return Row(

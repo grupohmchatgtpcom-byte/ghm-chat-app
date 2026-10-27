@@ -120,15 +120,38 @@ class CacheFotos {
         if (await f.exists()) await f.delete();
         await api.descargar(urlDelSitio(ruta), f);
         if (!await esImagen(f)) {
+          final n = await f.length();
           await f.delete();
+          anotarFallo(ruta, 'lo que llegó no es una foto ($n bytes)');
           return null;
         }
       }
       _bajadas[ruta] = f;
+      fallos.remove(ruta);
       return f;
-    } catch (_) {
+    } on ApiError catch (e) {
+      anotarFallo(ruta, e.status > 0 ? 'el servidor respondió ${e.status}' : e.mensaje);
+      return null;
+    } catch (e) {
+      anotarFallo(ruta, '$e');
       return null;
     }
+  }
+
+  /// Por qué no se pudo pintar una foto (la última vez), para decirlo en el Perfil. Se borra al conseguirla.
+  static final Map<String, String> fallos = {};
+
+  /// Avisa cuando cambia [fallos].
+  static final ValueNotifier<int> cambios = ValueNotifier<int>(0);
+
+  static void anotarFallo(String ruta, String motivo) {
+    if (fallos[ruta] == motivo) return;
+    fallos[ruta] = motivo;
+    cambios.value++;
+  }
+
+  static void quitarFallo(String ruta) {
+    if (fallos.remove(ruta) != null) cambios.value++;
   }
 
   /// ¿Empieza como una foto (JPEG, PNG, GIF o WebP)?

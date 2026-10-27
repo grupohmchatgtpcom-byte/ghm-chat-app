@@ -91,7 +91,7 @@ class _Cabecera extends StatelessWidget {
                         borderRadius: BorderRadius.circular(16),
                         boxShadow: const [BoxShadow(color: Color(0x33000000), blurRadius: 14, offset: Offset(0, 6))],
                       ),
-                      child: Image.asset('assets/logo.png', fit: BoxFit.contain, errorBuilder: (_, __, ___) => const Icon(Icons.chat_rounded, color: azulGhm)),
+                      child: Image.asset('assets/logo.png', fit: BoxFit.contain, errorBuilder: (_, __, ___) => const Icon(Icons.chat_rounded, color: pal.oscuro(azulGhm))),
                     ),
                 const SizedBox(width: 14),
                 Expanded(
@@ -404,7 +404,7 @@ class _TarjetaActualizacionState extends State<TarjetaActualizacion> with Widget
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (_error != null) Padding(padding: const EdgeInsets.only(bottom: 10), child: Text(_error!, style: const TextStyle(fontSize: 13, color: _rojo, fontWeight: FontWeight.w600))),
+            if (_error != null) Padding(padding: const EdgeInsets.only(bottom: 10), child: Text(_error!, style: const TextStyle(fontSize: 13, color: pal.oscuro(_rojo), fontWeight: FontWeight.w600))),
             FilledButton.icon(
               onPressed: _actualizar,
               style: boton,

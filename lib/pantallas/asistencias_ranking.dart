@@ -893,7 +893,7 @@ class FotoColaborador extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final letras = Text(iniciales, style: TextStyle(fontSize: radio * 0.68, fontWeight: FontWeight.w800, color: azulGhm));
+    final letras = Text(iniciales, style: TextStyle(fontSize: radio * 0.68, fontWeight: FontWeight.w800, color: pal.oscuro(azulGhm)));
     return Container(
       width: radio * 2,
       height: radio * 2,

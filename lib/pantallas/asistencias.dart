@@ -117,7 +117,7 @@ class _AsistenciasPantallaState extends State<AsistenciasPantalla> with WidgetsB
         ],
         bottom: TabBar(
           controller: _tabs,
-          labelColor: azulGhm,
+          labelColor: pal.oscuro(azulGhm),
           indicatorColor: azulGhm,
           unselectedLabelColor: pal.gris,
           tabs: [
@@ -500,7 +500,7 @@ class _TarjetaState extends State<_Tarjeta> {
     if (accion == 'llamar') {
       return OutlinedButton.icon(
         onPressed: alTocar,
-        style: OutlinedButton.styleFrom(minimumSize: const Size(0, 44), foregroundColor: azulGhm, side: BorderSide(color: pal.borde, width: 1.5)),
+        style: OutlinedButton.styleFrom(minimumSize: const Size(0, 44), foregroundColor: pal.oscuro(azulGhm), side: BorderSide(color: pal.borde, width: 1.5)),
         icon: const Icon(Icons.call_rounded, size: 18),
         label: Text(texto),
       );
@@ -668,7 +668,7 @@ class _ElDiaState extends State<_ElDia> with AutomaticKeepAliveClientMixin {
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        const Icon(Icons.calendar_today_rounded, size: 16, color: azulGhm),
+                        const Icon(Icons.calendar_today_rounded, size: 16, color: pal.oscuro(azulGhm)),
                         const SizedBox(width: 8),
                         Text(etiquetaDia, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: pal.tinta)),
                       ],
@@ -832,7 +832,7 @@ class _FilaDia extends StatelessWidget {
                       ? Container(
                           color: pal.claro(Color(0xFFE9EFF9)),
                           alignment: Alignment.center,
-                          child: Text(aTexto(p['iniciales']), style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: azulGhm)),
+                          child: Text(aTexto(p['iniciales']), style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: pal.oscuro(azulGhm))),
                         )
                       : Image(
                           image: fotoAsistencia(e, foto),
@@ -840,7 +840,7 @@ class _FilaDia extends StatelessWidget {
                           errorBuilder: (_, __, ___) => Container(
                             color: pal.claro(Color(0xFFE9EFF9)),
                             alignment: Alignment.center,
-                            child: Text(aTexto(p['iniciales']), style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: azulGhm)),
+                            child: Text(aTexto(p['iniciales']), style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: pal.oscuro(azulGhm))),
                           ),
                         ),
                 ),
@@ -873,7 +873,7 @@ class _FilaDia extends StatelessWidget {
                     e.cargar(silencioso: true);
                   }
                 },
-                style: OutlinedButton.styleFrom(visualDensity: VisualDensity.compact, foregroundColor: azulGhm),
+                style: OutlinedButton.styleFrom(visualDensity: VisualDensity.compact, foregroundColor: pal.oscuro(azulGhm)),
                 child: Text('Como ayer · ${aTexto(comoAyer['hora_txt'])}', style: const TextStyle(fontSize: 12)),
               )
             else

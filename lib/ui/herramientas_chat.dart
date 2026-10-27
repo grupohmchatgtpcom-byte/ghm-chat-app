@@ -72,7 +72,7 @@ Future<String?> elegirHerramienta(BuildContext context, List<Map<String, dynamic
                                     children: [
                                       Text(aTexto(h['titulo']), style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: pal.tinta)),
                                       if (aTexto(h['subtitulo']).isNotEmpty)
-                                        Text(aTexto(h['subtitulo']), style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: color)),
+                                        Text(aTexto(h['subtitulo']), style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: pal.oscuro(color))),
                                       const SizedBox(height: 3),
                                       Text(aTexto(h['descripcion']), maxLines: 3, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: pal.gris, height: 1.3)),
                                       if (!puede)

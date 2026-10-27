@@ -191,7 +191,7 @@ class _Folio extends StatelessWidget {
         style: TextStyle(
           fontSize: grande ? 15 : 12,
           fontWeight: FontWeight.w900,
-          color: azulPedido,
+          color: pal.oscuro(azulPedido),
           fontFamily: grande ? null : 'monospace',
           letterSpacing: grande ? 0 : 0.5,
         ),
@@ -730,7 +730,7 @@ class _TituloSeccion extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.only(top: 9, bottom: 3),
-      child: Text(texto.toUpperCase(), style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, color: color, letterSpacing: 0.3)),
+      child: Text(texto.toUpperCase(), style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, color: pal.oscuro(color), letterSpacing: 0.3)),
     );
   }
 }
@@ -972,7 +972,7 @@ class _AvisoAsistencia extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(resuelto.isNotEmpty ? 'Lo resolvió $resuelto' : 'Nota de RRHH',
-                            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: t.tinta)),
+                            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: pal.oscuro(t.tinta))),
                         Text('«$nota»', style: TextStyle(fontSize: 13, height: 1.45, color: pal.tinta2)),
                       ],
                     ),
@@ -980,7 +980,7 @@ class _AvisoAsistencia extends StatelessWidget {
                 else if (resuelto.isNotEmpty)
                   Padding(
                     padding: const EdgeInsets.only(top: 4),
-                    child: Text('Lo resolvió $resuelto', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: t.tinta)),
+                    child: Text('Lo resolvió $resuelto', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: pal.oscuro(t.tinta))),
                   ),
                 if (verMiAviso)
                   _BotonAviso(
@@ -1291,7 +1291,7 @@ class _Cifra extends StatelessWidget {
               fit: BoxFit.scaleDown,
               alignment: Alignment.centerLeft,
               child: Text('\$ ${valor.isEmpty ? '0,00' : valor}',
-                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: color, fontFeatures: const [FontFeature.tabularFigures()])),
+                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: pal.oscuro(color), fontFeatures: const [FontFeature.tabularFigures()])),
             ),
           ],
         ),
@@ -1432,7 +1432,7 @@ class _CobroState extends State<_Cobro> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               _CabeceraCobro(id: id, etiqueta: 'Borrado', tono: tonoGris),
-              const Text('Este cobro ya no está en CxC2.', style: TextStyle(fontSize: 13, color: texto)),
+              const Text('Este cobro ya no está en CxC2.', style: TextStyle(fontSize: 13, color: pal.oscuro(texto))),
             ],
           ),
         ),
@@ -1498,7 +1498,7 @@ class _CobroState extends State<_Cobro> {
                 if (aNum(s['monto_bs']) > 0)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 3),
-                    child: Text(bolivares(s['monto_bs']), style: const TextStyle(fontSize: 13, color: suave, fontFeatures: [FontFeature.tabularFigures()])),
+                    child: Text(bolivares(s['monto_bs']), style: const TextStyle(fontSize: 13, color: pal.oscuro(suave), fontFeatures: [FontFeature.tabularFigures()])),
                   ),
               ],
             ),
@@ -1562,12 +1562,12 @@ class _CobroState extends State<_Cobro> {
                               ),
                             ),
                             const SizedBox(height: 2),
-                            Text(pasos[i].t, style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: texto)),
+                            Text(pasos[i].t, style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: pal.oscuro(texto))),
                             if (pasos[i].hecho && pasos[i].quien.isNotEmpty)
                               Text(
                                 '${pasos[i].quien.split(' ').first} · ${diaMes(pasos[i].cuando)}',
                                 textAlign: TextAlign.center,
-                                style: const TextStyle(fontSize: 10.5, color: suave),
+                                style: const TextStyle(fontSize: 10.5, color: pal.oscuro(suave)),
                               ),
                           ],
                         ),
@@ -1616,14 +1616,14 @@ class _CabeceraCobro extends StatelessWidget {
             width: 28,
             height: 28,
             decoration: BoxDecoration(color: pal.claro(Color(0xFFE9EFF9)), borderRadius: BorderRadius.circular(9)),
-            child: Icon(cl.icono, size: 16, color: azulGhm),
+            child: Icon(cl.icono, size: 16, color: pal.oscuro(azulGhm)),
           ),
           const SizedBox(width: 8),
           Expanded(child: Text('${cl.nombre} #$id', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: pal.oscuro(Color(0xFF334155))))),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
             decoration: BoxDecoration(color: tono.fondo, borderRadius: BorderRadius.circular(999)),
-            child: Text(etiqueta, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: tono.letra)),
+            child: Text(etiqueta, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: pal.oscuro(tono.letra))),
           ),
         ],
       ),
@@ -1669,9 +1669,9 @@ class _BotonCobro extends StatelessWidget {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(icono, size: 15, color: azulGhm),
+                Icon(icono, size: 15, color: pal.oscuro(azulGhm)),
                 const SizedBox(width: 6),
-                Text(texto, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: azulGhm)),
+                Text(texto, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: pal.oscuro(azulGhm))),
               ],
             ),
           ),
@@ -1793,7 +1793,7 @@ class _Catalogo extends StatelessWidget {
             style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: pal.oscuro(Color(0xFF15803D)))),
       if (vista != 'mayor' && it['detal'] != null)
         Text('${txt(s, 'label_detal').isEmpty ? 'Detal' : txt(s, 'label_detal')}: ${usd(it['detal'])}',
-            style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: azulPedido)),
+            style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: pal.oscuro(azulPedido))),
     ];
     return p.isEmpty ? [Text('Sin precio', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: pal.gris2))] : p;
   }
@@ -1882,7 +1882,7 @@ class _Catalogo extends StatelessWidget {
                 ],
               ),
             ),
-          if (total > 4) Text('+${total - 4} más en el catálogo', style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: _cian)),
+          if (total > 4) Text('+${total - 4} más en el catálogo', style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: pal.oscuro(_cian))),
         ],
       );
     }
@@ -1982,7 +1982,7 @@ Future<void> mostrarCompartir(
                 abrirEnlace(context, url);
               },
               style: pdf != null
-                  ? FilledButton.styleFrom(minimumSize: const Size.fromHeight(48), backgroundColor: pal.tarjeta, foregroundColor: azulGhm,
+                  ? FilledButton.styleFrom(minimumSize: const Size.fromHeight(48), backgroundColor: pal.tarjeta, foregroundColor: pal.oscuro(azulGhm),
                       side: BorderSide(color: pal.borde))
                   : FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
               child: Text(abrir),
@@ -2262,17 +2262,17 @@ class _Movimiento extends StatelessWidget {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Expanded(child: Text(et, style: const TextStyle(fontSize: 12.5, color: _letra))),
+              Expanded(child: Text(et, style: const TextStyle(fontSize: 12.5, color: pal.oscuro(_letra)))),
               const SizedBox(width: 8),
               Flexible(child: Align(alignment: Alignment.centerRight, child: valor)),
             ],
           ),
         );
-    const estiloValor = TextStyle(fontSize: 12.5, color: _letra, fontWeight: FontWeight.w700, fontFeatures: [FontFeature.tabularFigures()]);
+    const estiloValor = TextStyle(fontSize: 12.5, color: pal.oscuro(_letra), fontWeight: FontWeight.w700, fontFeatures: [FontFeature.tabularFigures()]);
     // `.ccj-sec`.
     Widget seccion(String t) => Padding(
           padding: const EdgeInsets.only(top: 10, bottom: 3),
-          child: Text(t.toUpperCase(), style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, color: _gris, letterSpacing: 0.3)),
+          child: Text(t.toUpperCase(), style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, color: pal.oscuro(_gris), letterSpacing: 0.3)),
         );
 
     return Container(
@@ -2309,9 +2309,9 @@ class _Movimiento extends StatelessWidget {
                   GaleriaSoportes(soportes: soportes),
                   Text(
                     txt(s, 'descripcion').isEmpty ? 'Movimiento #$id' : txt(s, 'descripcion'),
-                    style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: _oscuro, height: 1.3),
+                    style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: pal.oscuro(_oscuro), height: 1.3),
                   ),
-                  if (sub.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 1), child: Text(sub, style: const TextStyle(fontSize: 12, color: _gris))),
+                  if (sub.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 1), child: Text(sub, style: const TextStyle(fontSize: 12, color: pal.oscuro(_gris)))),
                   // `.mvc-monto`: verde si entra, ámbar si sale.
                   Padding(
                     padding: const EdgeInsets.only(top: 8),
@@ -2365,7 +2365,7 @@ class _Movimiento extends StatelessWidget {
                         borderRadius: BorderRadius.circular(8),
                         border: Border.all(color: pal.claro(Color(0xFFE2E8F0))),
                       ),
-                      child: Text('📝 ${txt(s, 'observacion')}', style: const TextStyle(fontSize: 12.5, color: _letra)),
+                      child: Text('📝 ${txt(s, 'observacion')}', style: const TextStyle(fontSize: 12.5, color: pal.oscuro(_letra))),
                     ),
                   // `.ccj-pie`: quién (en negrita), cuándo y el enlace al Flujo de Caja.
                   if (txt(s, 'quien').isNotEmpty || txt(s, 'cuando').isNotEmpty || txt(s, 'link').isNotEmpty)
@@ -2374,7 +2374,7 @@ class _Movimiento extends StatelessWidget {
                       child: Text.rich(
                         TextSpan(children: [
                           if (txt(s, 'quien').isNotEmpty) ...[
-                            TextSpan(text: txt(s, 'quien'), style: const TextStyle(fontWeight: FontWeight.w700, color: _oscuro)),
+                            TextSpan(text: txt(s, 'quien'), style: const TextStyle(fontWeight: FontWeight.w700, color: pal.oscuro(_oscuro))),
                             const TextSpan(text: ' · '),
                           ],
                           TextSpan(text: txt(s, 'cuando')),
@@ -2390,7 +2390,7 @@ class _Movimiento extends StatelessWidget {
                             ),
                           ],
                         ]),
-                        style: const TextStyle(fontSize: 12, color: _gris, height: 1.4),
+                        style: const TextStyle(fontSize: 12, color: pal.oscuro(_gris), height: 1.4),
                       ),
                     ),
                   _Comentar(ficha: ficha, c: c),

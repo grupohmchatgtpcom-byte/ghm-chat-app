@@ -231,7 +231,7 @@ class _TotalACobrar extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('Total a cobrar', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: color)),
+          Text('Total a cobrar', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: pal.oscuro(color))),
           const SizedBox(height: 2),
           Text(total == null ? '—' : usd(total), style: TextStyle(fontSize: 30, fontWeight: FontWeight.w800, color: pal.tinta, fontFeatures: [FontFeature.tabularFigures()])),
           if (verBs && cobro['total_bs'] != null)
@@ -412,7 +412,7 @@ class _Aviso extends StatelessWidget {
       decoration: BoxDecoration(color: pal.claro(fondo), borderRadius: BorderRadius.circular(12)),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
-        children: [for (final t in textos) Text(t, style: TextStyle(fontSize: 13.5, color: color, fontWeight: FontWeight.w600))],
+        children: [for (final t in textos) Text(t, style: TextStyle(fontSize: 13.5, color: pal.oscuro(color), fontWeight: FontWeight.w600))],
       ),
     );
   }
@@ -443,7 +443,7 @@ class _VentaHecha extends StatelessWidget {
             child: Column(
               children: [
                 const Spacer(),
-                const Icon(Icons.check_circle_rounded, size: 76, color: _verde),
+                const Icon(Icons.check_circle_rounded, size: 76, color: pal.oscuro(_verde)),
                 const SizedBox(height: 14),
                 Text('Venta registrada', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: pal.tinta)),
                 const SizedBox(height: 6),

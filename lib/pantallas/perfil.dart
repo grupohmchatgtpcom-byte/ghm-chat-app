@@ -194,12 +194,21 @@ class _PerfilPantallaState extends State<PerfilPantalla> with SingleTickerProvid
                     sliver: SliverToBoxAdapter(
                       child: GrupoAjustes(
                         hijos: [
-                          FilaAjuste(
-                            icono: Icons.photo_library_rounded,
-                            color: const Color(0xFF3E8FE0),
-                            titulo: 'Mis fotos de perfil',
-                            subtitulo: 'Las que has tenido, de la más nueva a la más vieja',
-                            alTocar: () => _verFotos(app),
+                          // Si la foto no se pudo pintar, aquí se dice por qué (para no adivinar).
+                          ValueListenableBuilder<int>(
+                            valueListenable: CacheFotos.cambios,
+                            builder: (context, _, __) {
+                              final fallo = CacheFotos.fallos[foto];
+                              return FilaAjuste(
+                                icono: Icons.photo_library_rounded,
+                                color: const Color(0xFF3E8FE0),
+                                titulo: 'Mis fotos de perfil',
+                                subtitulo: fallo == null
+                                    ? 'Las que has tenido, de la más nueva a la más vieja'
+                                    : 'Tu foto no se pudo cargar: $fallo',
+                                alTocar: () => _verFotos(app),
+                              );
+                            },
                           ),
                         ],
                       ),

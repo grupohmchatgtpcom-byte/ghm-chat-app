@@ -87,7 +87,7 @@ TextSpan textoConFormato(
         style: TextStyle(
           fontFamily: 'monospace',
           fontWeight: FontWeight.w700,
-          color: tgEnlace,
+          color: pal.oscuro(tgEnlace),
           decoration: TextDecoration.underline,
           decorationColor: tgEnlace,
           backgroundColor: tgEnlace.withValues(alpha: 0.08),

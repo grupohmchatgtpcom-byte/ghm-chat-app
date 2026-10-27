@@ -174,7 +174,7 @@ class _BotonPaso extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 10),
-              Text(txt(paso, 'titulo'), style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: tono)),
+              Text(txt(paso, 'titulo'), style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: pal.oscuro(tono))),
               Text(txt(paso, 'ayuda'), style: TextStyle(fontSize: 12, color: pal.gris, height: 1.3)),
               if (devueltos > 0)
                 Padding(

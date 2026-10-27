@@ -100,7 +100,7 @@ class Sello extends StatelessWidget {
         texto,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
-        style: TextStyle(fontSize: grande ? 12 : 10, fontWeight: FontWeight.w800, letterSpacing: 0.3, color: tono.letra),
+        style: TextStyle(fontSize: grande ? 12 : 10, fontWeight: FontWeight.w800, letterSpacing: 0.3, color: pal.oscuro(tono.letra)),
       ),
     );
   }
@@ -137,7 +137,7 @@ class MiniEtiqueta extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Text(texto.toUpperCase(), style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: color, letterSpacing: 0.5));
+    return Text(texto.toUpperCase(), style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: pal.oscuro(color), letterSpacing: 0.5));
   }
 }
 
@@ -284,7 +284,7 @@ class DatoFicha extends StatelessWidget {
       children: [
         MiniEtiqueta(etiqueta),
         const SizedBox(height: 1),
-        Text(valor, style: TextStyle(fontSize: tamanio, fontWeight: FontWeight.w900, color: color, fontFeatures: const [FontFeature.tabularFigures()])),
+        Text(valor, style: TextStyle(fontSize: tamanio, fontWeight: FontWeight.w900, color: pal.oscuro(color), fontFeatures: const [FontFeature.tabularFigures()])),
         if (debajo != null && debajo!.isNotEmpty) MiniEtiqueta(debajo!),
       ],
     );
@@ -438,7 +438,7 @@ class BotonComentarios extends StatelessWidget {
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: info.conteo <= 0
-                    ? [Text('💬 Comentar', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: color))]
+                    ? [Text('💬 Comentar', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: pal.oscuro(color)))]
                     : [
                         if (info.autores.isNotEmpty) ...[_Pila(autores: info.autores), const SizedBox(width: 7)],
                         Flexible(
@@ -446,7 +446,7 @@ class BotonComentarios extends StatelessWidget {
                             '${info.conteo} comentario${info.conteo == 1 ? '' : 's'}',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: color),
+                            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: pal.oscuro(color)),
                           ),
                         ),
                         if (nuevo)
@@ -457,7 +457,7 @@ class BotonComentarios extends StatelessWidget {
                             child: Text('${info.sinLeer} nuevo${info.sinLeer == 1 ? '' : 's'}',
                                 style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: Colors.white)),
                           ),
-                        Text('  ›', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: color)),
+                        Text('  ›', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: pal.oscuro(color))),
                       ],
               ),
             ),

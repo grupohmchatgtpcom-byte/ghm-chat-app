@@ -518,7 +518,7 @@ class _PasoPedidoPantallaState extends State<PasoPedidoPantalla> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(widget.folio, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: azulPedido, fontFamily: 'monospace')),
+          Text(widget.folio, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: pal.oscuro(azulPedido), fontFamily: 'monospace')),
           if (cliente.isNotEmpty) Text(cliente, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: pal.tinta)),
           if (txt(p, 'vendedor').isNotEmpty) Text('👤 ${txt(p, 'vendedor')}', style: TextStyle(fontSize: 12.5, color: pal.gris)),
         ],
@@ -921,7 +921,7 @@ class _Boton extends StatelessWidget {
       return OutlinedButton(
         onPressed: alTocar,
         style: OutlinedButton.styleFrom(
-          foregroundColor: color,
+          foregroundColor: pal.oscuro(color),
           side: BorderSide(color: color, width: 1.5),
           minimumSize: const Size.fromHeight(50),
           shape: forma,

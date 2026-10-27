@@ -377,7 +377,7 @@ class _Pregunta extends StatelessWidget {
       final tono = p >= max ? const Color(0xFF16A34A) : (parte >= 0.5 ? const Color(0xFFD97706) : const Color(0xFFDC2626));
       respuesta = Row(
         children: [
-          Text('${cantidad(p)}/${cantidad(max)}', style: TextStyle(fontWeight: FontWeight.w800, color: tono)),
+          Text('${cantidad(p)}/${cantidad(max)}', style: TextStyle(fontWeight: FontWeight.w800, color: pal.oscuro(tono))),
           const SizedBox(width: 8),
           Expanded(
             child: ClipRRect(

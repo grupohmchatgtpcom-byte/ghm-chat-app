@@ -38,7 +38,14 @@ void main() {
     expect(HSLColor.fromColor(ambar).hue, closeTo(HSLColor.fromColor(const Color(0xFFFEF3C7)).hue, 3), reason: 'el mismo tono, oscuro');
 
     expect(pal.oscuro(const Color(0xFF0F172A)), pal.tinta);
-    expect(luz(pal.oscuro(const Color(0xFFB91C1C))), greaterThan(0.6), reason: 'el rojo de «Eliminar» se lee sobre lo oscuro');
+    // La regla de la auditoría (27 oct 2026): un texto de noche llega a 4,5:1, con su mismo tono.
+    for (final c in const [Color(0xFFB91C1C), Color(0xFF1D4ED8), Color(0xFF6D28D9), Color(0xFF15803D), Color(0xFF0F766E)]) {
+      final n = pal.oscuro(c);
+      expect(Paleta.contraste(n, pal.superficie), greaterThanOrEqualTo(4.5), reason: '$c se lee');
+      expect(HSLColor.fromColor(n).hue, closeTo(HSLColor.fromColor(c).hue, 4), reason: '$c conserva su tono');
+    }
+    // Uno que ya se lee no se toca.
+    expect(pal.oscuro(const Color(0xFF94A3B8)), const Color(0xFF94A3B8));
 
     // Un acento o un velo no se tocan.
     expect(pal.claro(const Color(0xFF16A34A)), const Color(0xFF16A34A));
@@ -46,7 +53,25 @@ void main() {
     expect(pal.oscuro(Colors.white), Colors.white);
 
     expect(luz(tonoVerde.fondo), lessThan(0.3), reason: 'los sellos de las fichas también');
-    expect(luz(tonoVerde.letra), greaterThan(0.6));
+    expect(Paleta.contraste(tonoVerde.letra, tonoVerde.fondo), greaterThanOrEqualTo(4.5));
+  });
+
+  test('la auditoría de contraste: de noche, todo texto a 4,5:1 en los seis temas', () {
+    for (final t in temasChat) {
+      final p = Paleta.de(t, true);
+      final textos = {
+        'tinta': p.tinta, 'tinta2': p.tinta2, 'gris': p.gris, 'gris2': p.gris2, 'hora': p.tgHora, 'vista previa': p.tgMensaje,
+        'acento como texto': p.tgAzulTexto, 'enlace': p.azulFuerte, 'banda de no leídos': p.tgTextoBandaNoLeidos,
+      };
+      final fondos = {'fondo': p.fondo, 'tarjeta': p.tarjeta, 'superficie': p.superficie, 'agrupado': p.fondoAgrupado};
+      for (final x in textos.entries) {
+        for (final f in fondos.entries) {
+          expect(Paleta.contraste(x.value, f.value), greaterThanOrEqualTo(4.5), reason: '${t.nombre}: ${x.key} sobre ${f.key}');
+        }
+      }
+      expect(Paleta.contraste(p.texto, p.tgBurbujaMia), greaterThanOrEqualTo(4.5), reason: '${t.nombre}: el texto de tu burbuja');
+      expect(Paleta.contraste(p.texto, p.tgBurbujaOtro), greaterThanOrEqualTo(4.5), reason: '${t.nombre}: el texto de la ajena');
+    }
   });
 
   test('como Telegram: cada tema tiñe su noche y el acento va en los botones', () {

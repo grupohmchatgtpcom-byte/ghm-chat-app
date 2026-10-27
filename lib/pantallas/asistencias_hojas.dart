@@ -393,7 +393,7 @@ class _Paso extends StatelessWidget {
                         margin: const EdgeInsets.only(bottom: 10),
                         padding: const EdgeInsets.all(12),
                         decoration: BoxDecoration(color: pal.claro(Color(0xFFFDEEED)), borderRadius: BorderRadius.circular(12)),
-                        child: Text(error!, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: _rojoAccion)),
+                        child: Text(error!, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: pal.oscuro(_rojoAccion))),
                       ),
                     FilledButton(
                       onPressed: enviando ? null : alEnviar,
@@ -577,7 +577,7 @@ class _HojaMarcaState extends State<_HojaMarca> {
                   setState(() => _hora = _sugerencia!.hora);
                   _enviar();
                 },
-                style: OutlinedButton.styleFrom(minimumSize: const Size(0, 46), foregroundColor: azulGhm),
+                style: OutlinedButton.styleFrom(minimumSize: const Size(0, 46), foregroundColor: pal.oscuro(azulGhm)),
                 child: Text(_sugerencia!.texto),
               ),
             ),
@@ -1345,7 +1345,7 @@ class _HojaRegistrarAvisoState extends State<_HojaRegistrarAviso> {
                   final p = lista[i];
                   final sellos = aListaDeMapas(p['sellos']);
                   return ListTile(
-                    leading: CircleAvatar(backgroundColor: pal.claro(Color(0xFFE9EFF9)), child: Text(aTexto(p['iniciales']), style: const TextStyle(color: azulGhm, fontWeight: FontWeight.w700))),
+                    leading: CircleAvatar(backgroundColor: pal.claro(Color(0xFFE9EFF9)), child: Text(aTexto(p['iniciales']), style: const TextStyle(color: pal.oscuro(azulGhm), fontWeight: FontWeight.w700))),
                     title: Text(aTexto(p['nombre']), maxLines: 1, overflow: TextOverflow.ellipsis),
                     subtitle: Text(sellos.isNotEmpty ? aTexto(sellos.first['texto']) : (aTexto(p['entrada']).isEmpty ? 'Sin marcar' : 'Entró ${aTexto(p['entrada_txt'])}'),
                         maxLines: 1, overflow: TextOverflow.ellipsis),
@@ -1490,7 +1490,7 @@ class _FichaPersonaState extends State<_FichaPersona> {
                     CircleAvatar(
                       radius: 26,
                       backgroundColor: pal.claro(Color(0xFFE9EFF9)),
-                      child: Text(aTexto(p['iniciales']), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: azulGhm)),
+                      child: Text(aTexto(p['iniciales']), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: pal.oscuro(azulGhm))),
                     ),
                     const SizedBox(width: 12),
                     Expanded(
@@ -1559,7 +1559,7 @@ class _FichaPersonaState extends State<_FichaPersona> {
                       for (final a in otras)
                         OutlinedButton(
                           onPressed: _enCurso == null ? () => _hacer(a) : null,
-                          style: OutlinedButton.styleFrom(foregroundColor: azulGhm, side: BorderSide(color: pal.borde, width: 1.5)),
+                          style: OutlinedButton.styleFrom(foregroundColor: pal.oscuro(azulGhm), side: BorderSide(color: pal.borde, width: 1.5)),
                           child: Text(_enCurso == a ? (enCursoAccion[a] ?? 'Guardando…') : etiquetaDe(e, a, p, item: _item, key: _key)),
                         ),
                     ],

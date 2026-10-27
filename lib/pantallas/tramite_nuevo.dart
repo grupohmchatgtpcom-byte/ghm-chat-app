@@ -851,7 +851,7 @@ class _TramiteNuevoPantallaState extends State<TramiteNuevoPantalla> {
                   Expanded(
                     child: OutlinedButton(
                       onPressed: _enviando ? null : () => _enviar(enviarAhora: false),
-                      style: OutlinedButton.styleFrom(minimumSize: const Size(0, 50), foregroundColor: azulGhm, side: BorderSide(color: pal.borde, width: 1.5)),
+                      style: OutlinedButton.styleFrom(minimumSize: const Size(0, 50), foregroundColor: pal.oscuro(azulGhm), side: BorderSide(color: pal.borde, width: 1.5)),
                       child: const Text('Guardar borrador', textAlign: TextAlign.center),
                     ),
                   ),
@@ -987,7 +987,7 @@ class _TramiteNuevoPantallaState extends State<TramiteNuevoPantalla> {
             padding: const EdgeInsets.only(top: 10),
             child: OutlinedButton.icon(
               onPressed: _agregarItem,
-              style: OutlinedButton.styleFrom(minimumSize: const Size(0, 46), foregroundColor: azulGhm, side: BorderSide(color: pal.borde, width: 1.5)),
+              style: OutlinedButton.styleFrom(minimumSize: const Size(0, 46), foregroundColor: pal.oscuro(azulGhm), side: BorderSide(color: pal.borde, width: 1.5)),
               icon: const Icon(Icons.add_rounded),
               label: const Text('Agregar ítem'),
             ),
@@ -1244,7 +1244,7 @@ class _TramiteNuevoPantallaState extends State<TramiteNuevoPantalla> {
                     borderRadius: BorderRadius.circular(8),
                     child: _soporteTipo.startsWith('image/')
                         ? Image.file(_soporte!, width: 52, height: 52, fit: BoxFit.cover)
-                        : Container(width: 52, height: 52, color: pal.claro(Color(0xFFE9EFF9)), child: const Icon(Icons.description_rounded, color: azulGhm)),
+                        : Container(width: 52, height: 52, color: pal.claro(Color(0xFFE9EFF9)), child: const Icon(Icons.description_rounded, color: pal.oscuro(azulGhm))),
                   ),
                   const SizedBox(width: 10),
                   Expanded(
@@ -1717,7 +1717,7 @@ class _BotonChico extends StatelessWidget {
   Widget build(BuildContext context) {
     return OutlinedButton(
       onPressed: alTocar,
-      style: OutlinedButton.styleFrom(minimumSize: const Size(0, 52), foregroundColor: azulGhm, side: BorderSide(color: pal.borde, width: 1.5), padding: EdgeInsets.zero),
+      style: OutlinedButton.styleFrom(minimumSize: const Size(0, 52), foregroundColor: pal.oscuro(azulGhm), side: BorderSide(color: pal.borde, width: 1.5), padding: EdgeInsets.zero),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [Icon(icono, size: 20), const SizedBox(height: 2), Text(texto, style: const TextStyle(fontSize: 12.5))],

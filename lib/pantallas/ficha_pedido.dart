@@ -294,7 +294,7 @@ class _FichaPedidoPantallaState extends State<FichaPedidoPantalla> {
             Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(txt(p, 'folio'), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: azulPedido, fontFamily: 'monospace')),
+                Text(txt(p, 'folio'), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: pal.oscuro(azulPedido), fontFamily: 'monospace')),
                 Text('${txt(p, 'fecha')} · ${txt(p, 'ubicacion')}', style: TextStyle(fontSize: 12, color: pal.gris)),
               ],
             ),

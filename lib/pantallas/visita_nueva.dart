@@ -695,13 +695,13 @@ class _VisitaPantallaState extends State<VisitaPantalla> with WidgetsBindingObse
   List<Widget> _facturasVencidas() {
     final fv = _v.facturasVencidas;
     if (fv.isEmpty) {
-      return const [Padding(padding: EdgeInsets.only(top: 10), child: Text('✅ El sistema no tiene facturas vencidas de este cliente.', style: TextStyle(fontSize: 13, color: _verde)))];
+      return const [Padding(padding: EdgeInsets.only(top: 10), child: Text('✅ El sistema no tiene facturas vencidas de este cliente.', style: TextStyle(fontSize: 13, color: pal.oscuro(_verde))))];
     }
     final m = _v.moneda;
     final debe = fv.fold<double>(0, (a, f) => a + f.saldo);
     return [
       const SizedBox(height: 10),
-      Text('🧾 ${fv.length} ${fv.length == 1 ? 'factura vencida' : 'facturas vencidas'} · debe $m ${formatoMonto(debe)}', style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: _rojo)),
+      Text('🧾 ${fv.length} ${fv.length == 1 ? 'factura vencida' : 'facturas vencidas'} · debe $m ${formatoMonto(debe)}', style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: pal.oscuro(_rojo))),
       for (final f in fv) _facturaVencida(f, m),
     ];
   }
@@ -725,7 +725,7 @@ class _VisitaPantallaState extends State<VisitaPantalla> with WidgetsBindingObse
           ),
           const SizedBox(height: 4),
           Text('Total $m ${formatoMonto(f.total)} · Abonado $m ${formatoMonto(f.pagado)}', style: TextStyle(fontSize: 12.5, color: pal.tinta2)),
-          Text('Debe $m ${formatoMonto(f.saldo)}', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: _rojo)),
+          Text('Debe $m ${formatoMonto(f.saldo)}', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: pal.oscuro(_rojo))),
           Text('Emitida el ${_corta(f.fecha)}${f.vence.isEmpty ? '' : ' · venció el ${_corta(f.vence)}'}', style: TextStyle(fontSize: 12, color: pal.gris)),
           for (final o in f.observaciones)
             Container(
@@ -754,7 +754,7 @@ class _VisitaPantallaState extends State<VisitaPantalla> with WidgetsBindingObse
           ),
           Row(
             children: [
-              Expanded(child: Text(_errFactura[f.id] ?? '', style: const TextStyle(fontSize: 12.5, color: _rojo))),
+              Expanded(child: Text(_errFactura[f.id] ?? '', style: const TextStyle(fontSize: 12.5, color: pal.oscuro(_rojo)))),
               OutlinedButton(onPressed: guardando ? null : () => _guardarFactura(f), child: Text(guardando ? 'Guardando…' : 'Guardar observación')),
             ],
           ),
@@ -1143,7 +1143,7 @@ class _VisitaPantallaState extends State<VisitaPantalla> with WidgetsBindingObse
                 Text('${m.puntos}', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800, color: pal.tinta)),
                 Text(' / ${m.maximo} pts', style: TextStyle(fontSize: 14, color: pal.gris)),
                 const Spacer(),
-                Text('${m.pct}%', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800, color: tono)),
+                Text('${m.pct}%', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800, color: pal.oscuro(tono))),
               ],
             ),
             const SizedBox(height: 8),
@@ -1315,7 +1315,7 @@ class _Dato extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(titulo.toUpperCase(), style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, letterSpacing: 0.4, color: pal.gris)),
-          Text(valor, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: color)),
+          Text(valor, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: pal.oscuro(color))),
         ],
       ),
     );
@@ -1360,7 +1360,7 @@ class _CajaErrores extends StatelessWidget {
       decoration: BoxDecoration(color: _fondoMal, borderRadius: BorderRadius.circular(12), border: Border.all(color: pal.claro(Color(0xFFF5C2BE)))),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
-        children: [for (final e in errores) Text(e, style: const TextStyle(fontSize: 13.5, color: _rojo, height: 1.4, fontWeight: FontWeight.w600))],
+        children: [for (final e in errores) Text(e, style: const TextStyle(fontSize: 13.5, color: pal.oscuro(_rojo), height: 1.4, fontWeight: FontWeight.w600))],
       ),
     );
   }

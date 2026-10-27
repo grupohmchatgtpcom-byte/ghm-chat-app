@@ -836,7 +836,7 @@ class _Chip extends StatelessWidget {
             if (pestana.icono.isNotEmpty) ...[Text(pestana.icono, style: const TextStyle(fontSize: 14)), const SizedBox(width: 5)],
             AnimatedDefaultTextStyle(
               duration: const Duration(milliseconds: 180),
-              style: TextStyle(fontFamily: 'Inter', fontSize: 14.5, fontWeight: elegida ? FontWeight.w600 : FontWeight.w500, color: color),
+              style: TextStyle(fontFamily: 'Inter', fontSize: 14.5, fontWeight: elegida ? FontWeight.w600 : FontWeight.w500, color: pal.oscuro(color)),
               child: Text(pestana.texto),
             ),
             if (contador > 0) ...[
@@ -1190,7 +1190,7 @@ class _FilaChat extends StatelessWidget {
       antesDeLaHora: v.mio && escribe == null
           ? Padding(
               padding: EdgeInsets.only(right: 3),
-              child: Icon(Icons.done_rounded, size: 16, color: tgPalomitasLista),
+              child: Icon(Icons.done_rounded, size: 16, color: pal.oscuro(tgPalomitasLista)),
             )
           : null,
       hora: c.fechaUltimoMensaje == null ? null : fechaDeLista(c.fechaUltimoMensaje!),

@@ -155,7 +155,7 @@ class _CierreCajasPantallaState extends State<CierreCajasPantalla> with SingleTi
           actions: [IconButton(tooltip: 'Actualizar', onPressed: _cargando ? null : () => _tabs.index == 2 ? _cargarRecibidos() : _cargar(), icon: const Icon(Icons.refresh_rounded))],
           bottom: TabBar(
             controller: _tabs,
-            labelColor: azulGhm,
+            labelColor: pal.oscuro(azulGhm),
             indicatorColor: azulGhm,
             unselectedLabelColor: pal.gris,
             tabs: [
@@ -254,7 +254,7 @@ class _CierreCajasPantallaState extends State<CierreCajasPantalla> with SingleTi
             child: Row(
               children: [
                 Expanded(child: Text('${filas.length} cierre${filas.length == 1 ? '' : 's'} recibido${filas.length == 1 ? '' : 's'}', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: pal.tinta2))),
-                Text('Cobrado \$ ${aTexto(r['total'])}', style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: _verde)),
+                Text('Cobrado \$ ${aTexto(r['total'])}', style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: pal.oscuro(_verde))),
               ],
             ),
           ),
@@ -638,7 +638,7 @@ class _CierrePantallaState extends State<CierrePantalla> {
               children: [
                 Text(aTexto(f['etiqueta']), style: TextStyle(fontSize: 13.5, color: pal.tinta2)),
                 Text(aTexto(f['valor']), style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: pal.tinta, fontFeatures: [FontFeature.tabularFigures()])),
-                if (sedevolvio) const Text('Se devolvió: revísalo', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: _ambar)),
+                if (sedevolvio) const Text('Se devolvió: revísalo', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: pal.oscuro(_ambar))),
                 if (soportes.isNotEmpty)
                   TextButton.icon(
                     style: TextButton.styleFrom(padding: EdgeInsets.zero, visualDensity: VisualDensity.compact),
@@ -656,7 +656,7 @@ class _CierrePantallaState extends State<CierrePantalla> {
               icon: Icon(marcado ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded, color: marcado ? _verde : grisClaro, size: 30),
             )
           else if (marcado)
-            const Padding(padding: EdgeInsets.all(10), child: Icon(Icons.check_circle_rounded, color: _verde)),
+            const Padding(padding: EdgeInsets.all(10), child: Icon(Icons.check_circle_rounded, color: pal.oscuro(_verde))),
         ],
       ),
     );
@@ -816,7 +816,7 @@ class _Aviso extends StatelessWidget {
       margin: const EdgeInsets.only(top: 10),
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(color: color.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(12)),
-      child: Text(texto, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: color, height: 1.35)),
+      child: Text(texto, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: pal.oscuro(color), height: 1.35)),
     );
   }
 }
