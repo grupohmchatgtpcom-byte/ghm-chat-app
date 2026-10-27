@@ -113,7 +113,8 @@ void main() {
     expect(find.text('Registrar cliente nuevo'), findsOneWidget, reason: 'sin resultados, el atajo para registrarlo');
 
     // Lo que se buscó pasa al formulario: 11 cifras son un teléfono.
-    await tester.enterText(find.byType(TextField).first, '04141234567');
+    // El buscador de la hoja (el del catálogo sigue debajo, también en pantalla).
+    await tester.enterText(find.widgetWithText(TextField, 'Nombre, teléfono, código o RIF…'), '04141234567');
     await tester.pump(const Duration(milliseconds: 400));
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Cliente nuevo'));
