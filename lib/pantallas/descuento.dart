@@ -1738,7 +1738,8 @@ class _Sello extends StatelessWidget {
         children: [
           Icon(Icons.sell_rounded, size: 15, color: pal.oscuro(cobAmbar)),
           const SizedBox(width: 6),
-          Text('Descuento · no es un pago', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: pal.oscuro(cobAmbar))),
+          // Flexible, como la pastilla del día: con la letra grande se parte en vez de salirse.
+          Flexible(child: Text('Descuento · no es un pago', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: pal.oscuro(cobAmbar)))),
         ],
       ),
     );
