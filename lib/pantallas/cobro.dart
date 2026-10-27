@@ -835,7 +835,7 @@ class _CobroPantallaState extends State<CobroPantalla> {
             padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
             child: Column(
               children: [
-                Text(t.toUpperCase(), style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: activa ? cobAzul : cobTexto)),
+                Text(t.toUpperCase(), style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: pal.oscuro(activa ? cobAzul : cobTexto))),
                 Text(valor, style: TextStyle(fontSize: 13, color: pal.oscuro(cobSuave), fontFeatures: [FontFeature.tabularFigures()])),
                 if (e.tasaHabitual == t) Text('habitual', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: pal.oscuro(cobVerde))),
               ],
@@ -880,7 +880,7 @@ class _CobroPantallaState extends State<CobroPantalla> {
                     padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                     child: Row(
                       children: [
-                        Icon(e.banco == b ? Icons.radio_button_checked_rounded : Icons.radio_button_off_rounded, color: e.banco == b ? cobAzul : cobLineaF),
+                        Icon(e.banco == b ? Icons.radio_button_checked_rounded : Icons.radio_button_off_rounded, color: pal.oscuro(e.banco == b ? cobAzul : cobLineaF)),
                         const SizedBox(width: 12),
                         Expanded(child: Text(b, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: pal.oscuro(cobTinta)))),
                       ],
@@ -968,7 +968,7 @@ class _CobroPantallaState extends State<CobroPantalla> {
           padding: const EdgeInsets.only(top: 10),
           child: Text('Suman ${cobUsd(suma)} de ${cobUsd(e.montoNumero)}',
               textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: (suma - e.montoNumero).abs() < 0.005 && suma > 0 ? cobVerde : cobTexto)),
+              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: pal.oscuro((suma - e.montoNumero).abs() < 0.005 && suma > 0 ? cobVerde : cobTexto))),
         ),
       ],
     );
@@ -1006,7 +1006,7 @@ class _CobroPantallaState extends State<CobroPantalla> {
               ),
               Text(
                 r.rep.isEmpty ? 'Todavía no elegiste ninguna factura' : (r.sobra < 0.005 ? 'Repartido completo' : 'Repartido ${cobUsd(repartido)} · quedan ${cobUsd(r.sobra)}'),
-                style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: r.rep.isNotEmpty && r.sobra < 0.005 ? cobVerde : cobTexto),
+                style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: pal.oscuro(r.rep.isNotEmpty && r.sobra < 0.005 ? cobVerde : cobTexto)),
               ),
             ],
           ),
@@ -1119,7 +1119,7 @@ class _CobroPantallaState extends State<CobroPantalla> {
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Icon(marcada ? Icons.check_box_rounded : Icons.check_box_outline_blank_rounded, color: marcada ? cobAzul : cobLineaF),
+                    Icon(marcada ? Icons.check_box_rounded : Icons.check_box_outline_blank_rounded, color: pal.oscuro(marcada ? cobAzul : cobLineaF)),
                     const SizedBox(width: 10),
                     Expanded(
                       child: Column(
@@ -1131,7 +1131,7 @@ class _CobroPantallaState extends State<CobroPantalla> {
                             children: [
                               TextSpan(text: f.fecha),
                               if (vence.isNotEmpty)
-                                TextSpan(text: ' · $vence', style: TextStyle(color: f.diasVencida > 0 ? cobRojo : cobSuave, fontWeight: f.diasVencida > 0 ? FontWeight.w700 : null)),
+                                TextSpan(text: ' · $vence', style: TextStyle(color: pal.oscuro(f.diasVencida > 0 ? cobRojo : cobSuave), fontWeight: f.diasVencida > 0 ? FontWeight.w700 : null)),
                             ],
                           )),
                         ],
@@ -1258,7 +1258,7 @@ class _CobroPantallaState extends State<CobroPantalla> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       SizedBox(width: 118, child: Text(f.$1, style: TextStyle(fontSize: 13.5, color: pal.oscuro(cobSuave)))),
-                      Expanded(child: Text(f.$2, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: f.$1 == 'Aviso' ? cobAmbar : cobTinta))),
+                      Expanded(child: Text(f.$2, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: pal.oscuro(f.$1 == 'Aviso' ? cobAmbar : cobTinta)))),
                     ],
                   ),
                 ),
@@ -1585,7 +1585,7 @@ class _Tile extends StatelessWidget {
                   width: 34,
                   height: 34,
                   decoration: BoxDecoration(color: activa ? cobAzul : cobFondo, borderRadius: BorderRadius.circular(10)),
-                  child: Icon(icono, size: 19, color: activa ? Colors.white : cobTexto),
+                  child: Icon(icono, size: 19, color: pal.oscuro(activa ? Colors.white : cobTexto)),
                 ),
                 const SizedBox(width: 10),
                 Expanded(child: Text(texto, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: pal.oscuro(cobTinta), height: 1.25))),
@@ -1631,7 +1631,7 @@ class _Segmento extends StatelessWidget {
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Text(o.$2, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: o.$1 == actual ? cobAzul : cobTexto)),
+                        Text(o.$2, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: pal.oscuro(o.$1 == actual ? cobAzul : cobTexto))),
                         if (o.$3.isNotEmpty) Text(o.$3, style: TextStyle(fontSize: 11.5, color: pal.oscuro(cobSuave))),
                       ],
                     ),
@@ -1663,7 +1663,7 @@ class _Casilla extends StatelessWidget {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Icon(valor ? Icons.check_box_rounded : Icons.check_box_outline_blank_rounded, color: valor ? cobAzul : cobLineaF),
+            Icon(valor ? Icons.check_box_rounded : Icons.check_box_outline_blank_rounded, color: pal.oscuro(valor ? cobAzul : cobLineaF)),
             const SizedBox(width: 10),
             Expanded(
               child: Column(

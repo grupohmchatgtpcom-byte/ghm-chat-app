@@ -383,11 +383,11 @@ class _Resumen extends StatelessWidget {
           const Divider(height: 16),
           Row(
             children: [
-              Icon(estado == 'exacto' ? Icons.check_circle_rounded : Icons.error_outline_rounded, size: 20, color: calculando ? pal.gris2 : color),
+              Icon(estado == 'exacto' ? Icons.check_circle_rounded : Icons.error_outline_rounded, size: 20, color: pal.oscuro(calculando ? pal.gris2 : color)),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(calculando ? 'Calculando…' : texto,
-                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: calculando ? pal.gris : color)),
+                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: pal.oscuro(calculando ? pal.gris : color))),
               ),
             ],
           ),

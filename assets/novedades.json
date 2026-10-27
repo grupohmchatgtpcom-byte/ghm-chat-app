@@ -1,5 +1,32 @@
 [
   {
+    "version": "0.9.3",
+    "build": 27,
+    "fecha": "2026-10-27",
+    "novedades": [
+      {
+        "emoji": "✏️",
+        "titulo": "Edita tus mensajes",
+        "texto": "Mantén pulsado un mensaje tuyo y toca «Editar», como en WhatsApp. Se puede mientras nadie lo haya visto y hasta 10 minutos después de que alguien lo vio; los demás lo ven cambiar con la marca «editado»."
+      },
+      {
+        "emoji": "🎤",
+        "titulo": "Las notas de voz marcan por dónde van",
+        "texto": "La onda se va llenando mientras suena la nota. Antes, con las grabadas desde la web, se llenaba entera al darle a reproducir."
+      },
+      {
+        "emoji": "💵",
+        "titulo": "Las fichas de cobro, legibles de noche",
+        "texto": "La descripción del cobro (método, banco, referencia, facturas) va en blanco en el modo nocturno. Y un descuento dice qué % de la factura es."
+      },
+      {
+        "emoji": "🚚",
+        "titulo": "Cargas y descargas en el chat",
+        "texto": "Las solicitudes de carga de compra y de descarga de inventario llegan como ficha, con su estado de hoy, «Verificado por presidencia» y los botones del paso que te toca, como en la web."
+      }
+    ]
+  },
+  {
     "version": "0.9.2",
     "build": 26,
     "fecha": "2026-10-27",

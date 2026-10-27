@@ -732,7 +732,7 @@ class _MisClientesPantallaState extends State<MisClientesPantalla> with SingleTi
               children: [
                 Row(
                   children: [
-                    if (_armando) Padding(padding: const EdgeInsets.only(right: 8), child: Icon(elegido ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded, color: elegido ? azulGhm : pal.gris2)),
+                    if (_armando) Padding(padding: const EdgeInsets.only(right: 8), child: Icon(elegido ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded, color: pal.oscuro(elegido ? azulGhm : pal.gris2))),
                     Expanded(child: Text(aTexto(c['nombre']), maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: pal.tinta))),
                   ],
                 ),
@@ -1427,7 +1427,7 @@ class _FichaClientePantallaState extends State<FichaClientePantalla> {
                         aNum(x['saldo']) > 0
                             ? 'Faltan ${_plata(x['saldo'], moneda)} por pagar${aNum(x['abonado']) > 0 ? ' · abonado ${_plata(x['abonado'], moneda)}' : ''}'
                             : '✅ Pagada',
-                        style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: aNum(x['saldo']) > 0 ? _rojo : _verde),
+                        style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: pal.oscuro(aNum(x['saldo']) > 0 ? _rojo : _verde)),
                       ),
                     ],
                   ),
@@ -1709,7 +1709,7 @@ class _HojaDocumentoState extends State<_HojaDocumento> {
                     Row(
                       children: [
                         Icon(p['hecho'] == true ? Icons.check_circle_rounded : (p['actual'] == true ? Icons.radio_button_checked_rounded : Icons.radio_button_unchecked_rounded),
-                            size: 18, color: p['hecho'] == true ? _verde : (p['actual'] == true ? azulGhm : pal.gris2)),
+                            size: 18, color: pal.oscuro(p['hecho'] == true ? _verde : (p['actual'] == true ? azulGhm : pal.gris2))),
                         const SizedBox(width: 8),
                         Expanded(
                           child: Text('${aTexto(p['label'])}${aTexto(p['fecha']).isEmpty ? '' : ' · ${fechaErp(aTexto(p['fecha']))}'}${aTexto(p['quien']).isEmpty ? '' : ' · ${aTexto(p['quien'])}'}',

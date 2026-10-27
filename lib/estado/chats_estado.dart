@@ -363,6 +363,8 @@ class ChatsEstado extends ChangeNotifier with WidgetsBindingObserver {
         if (a != null) 'conv': '${a.id}',
         if (a != null) 'desde': '${a.ultimoIdServidor}',
         if (a != null) 'leido': '${a.maxLeidoId}',
+        // Editar mensajes (27 oct 2026): con el número de ediciones que conoce, el servidor trae lo editado.
+        if (a != null) 'ed': '${a.ediciones}',
       });
       _hash = aTexto(r['hash']);
       // Alguien cambió su foto (o la de un grupo): se vuelve a pedir el mapa de fotos.

@@ -531,7 +531,7 @@ class _PasoLinea extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(aTexto(p['label']), style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: hecho || actual ? cobTinta : cobSuave)),
+                  Text(aTexto(p['label']), style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: pal.oscuro(hecho || actual ? cobTinta : cobSuave))),
                   Text(sub, style: TextStyle(fontSize: 12.5, color: pal.oscuro(cobSuave))),
                   if (nota.isNotEmpty)
                     Container(
@@ -685,7 +685,7 @@ class _Pestanas extends StatelessWidget {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text(o.$2, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: o.$1 == actual ? cobAzul : cobTexto)),
+                      Text(o.$2, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: pal.oscuro(o.$1 == actual ? cobAzul : cobTexto))),
                       if (o.$3.isNotEmpty) Text(o.$3, style: TextStyle(fontSize: 11, color: pal.oscuro(cobSuave))),
                     ],
                   ),
@@ -936,7 +936,7 @@ class _Total extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final estilo = TextStyle(fontSize: fuerte ? 15.5 : 13.5, fontWeight: fuerte ? FontWeight.w800 : FontWeight.w500, color: fuerte ? cobTinta : cobTexto);
+    final estilo = TextStyle(fontSize: fuerte ? 15.5 : 13.5, fontWeight: fuerte ? FontWeight.w800 : FontWeight.w500, color: pal.oscuro(fuerte ? cobTinta : cobTexto));
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 2),
       child: Row(children: [Expanded(child: Text(titulo, style: estilo)), Text(valor, style: estilo)]),

@@ -187,6 +187,8 @@ class FichaAccion {
         'catalogo': 'Catálogo',
         'cobro': 'Cobro',
         'cotizacion': 'Cotización',
+        'solicitud_carga': 'Solicitud de carga',
+        'descarga': 'Solicitud de descarga',
       }[entidadTipo] ??
       'Ficha';
 
@@ -282,6 +284,9 @@ class Mensaje {
     this.error,
     this.sinEscuchar = false,
     this.envio,
+    this.editadoEn = '',
+    this.editable = false,
+    this.editableHasta,
   });
 
   factory Mensaje.fromJson(Map<String, dynamic> j) {
@@ -307,6 +312,9 @@ class Mensaje {
       accion: acc is Map<String, dynamic> ? FichaAccion.fromJson(acc) : null,
       reacciones: aListaDeMapas(j['reacciones']).map(Reaccion.fromJson).toList(),
       sinEscuchar: aBool(j['sin_escuchar']),
+      editadoEn: aTexto(j['editado_en']),
+      editable: aBool(j['editable']),
+      editableHasta: j['editable_hasta'] == null ? null : aInt(j['editable_hasta']),
     );
   }
 
@@ -386,6 +394,47 @@ class Mensaje {
   /// Cuánto lleva subido, de 0 a 1 (null si no se está subiendo).
   double? progreso;
 
+  /// Editar un mensaje propio, como WhatsApp (27 oct 2026, `App\Chat\EditarMensaje`): cuándo se editó, si el
+  /// servidor deja editarlo y hasta cuándo (ms desde 1970; null = nadie lo ha visto todavía, sin límite).
+  final String editadoEn;
+  final bool editable;
+  final int? editableHasta;
+
+  /// «Editar» en el menú: un texto mío, no reenviado ni borrado, y dentro de los 10 minutos desde que otro lo vio.
+  bool sePuedeEditar([DateTime? ahora]) {
+    if (!esMio || !editable || esProvisional || tipo != 'texto' || reenviado || esEliminado) return false;
+    final hasta = editableHasta;
+    return hasta == null || (ahora ?? DateTime.now()).millisecondsSinceEpoch < hasta;
+  }
+
+  /// El mismo mensaje con lo que trae una edición (`ajax/editar_mensaje` o los `editados` del sondeo).
+  Mensaje conEdicion(Map<String, dynamic> e) => Mensaje(
+        id: id,
+        usuarioId: usuarioId,
+        autorNombre: autorNombre,
+        autorCargo: autorCargo,
+        esMio: esMio,
+        leido: leido,
+        fijado: fijado,
+        reenviado: reenviado,
+        tipo: tipo,
+        contenido: e.containsKey('contenido') ? aTexto(e['contenido']) : contenido,
+        respondeA: respondeA,
+        respondeInfo: respondeInfo,
+        editado: e.containsKey('editado') ? aBool(e['editado']) : true,
+        fecha: fecha,
+        adjunto: adjunto,
+        accion: accion,
+        reacciones: reacciones,
+        clienteUuid: clienteUuid,
+        estado: estado,
+        error: error,
+        sinEscuchar: sinEscuchar,
+        editadoEn: e.containsKey('editado_en') ? aTexto(e['editado_en']) : editadoEn,
+        editable: e.containsKey('editable') ? aBool(e['editable']) : editable,
+        editableHasta: e.containsKey('editable') ? (e['editable_hasta'] == null ? null : aInt(e['editable_hasta'])) : editableHasta,
+      );
+
   bool get esProvisional => id < 0;
 
   /// Una nota de voz (`tipo: 'audio'`, 17 oct 2026).
@@ -411,6 +460,9 @@ class Mensaje {
         'accion': accion?.toJson(),
         'reacciones': reacciones.map((r) => r.toJson()).toList(),
         'sin_escuchar': sinEscuchar,
+        'editado_en': editadoEn,
+        'editable': editable,
+        'editable_hasta': editableHasta,
       };
   bool get esSistema => tipo == 'sistema' || (usuarioId == 0 && tipo != 'accion');
   bool get esEliminado => tipo == 'eliminado';
@@ -453,6 +505,9 @@ class Mensaje {
         estado: estado,
         error: error,
         sinEscuchar: sinEscuchar,
+        editadoEn: editadoEn,
+        editable: editable,
+        editableHasta: editableHasta,
       );
 
   /// El mismo mensaje, ya borrado: en la pantalla queda el aviso.

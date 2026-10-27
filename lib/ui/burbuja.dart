@@ -1262,7 +1262,7 @@ class _Reacciones extends StatelessWidget {
                         ),
                       )
                     else
-                      Text('${e.value.length}', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: mio ? Colors.white : colorTexto)),
+                      Text('${e.value.length}', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: pal.oscuro(mio ? Colors.white : colorTexto))),
                   ],
                 ),
               ),

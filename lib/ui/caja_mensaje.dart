@@ -33,6 +33,8 @@ class CajaMensaje extends StatefulWidget {
     this.esGrupo = false,
     this.alAviso,
     this.alHerramientas,
+    this.editando,
+    this.alCancelarEdicion,
   });
 
   final TextEditingController controlador;
@@ -61,6 +63,11 @@ class CajaMensaje extends StatefulWidget {
 
   /// El ⊞ de las herramientas (en los grupos y en «Tú», como la web). Sin él no sale.
   final VoidCallback? alHerramientas;
+
+  /// El mensaje mío que se edita (27 oct 2026): la banda «Editar mensaje» en lugar de la de responder, el botón es el
+  /// ✓ de guardar y no salen ni el micrófono ni los adjuntos, como en WhatsApp.
+  final Mensaje? editando;
+  final VoidCallback? alCancelarEdicion;
 
   @override
   State<CajaMensaje> createState() => _CajaMensajeState();
@@ -293,7 +300,8 @@ class _CajaMensajeState extends State<CajaMensaje> with SingleTickerProviderStat
     if (teclado > 150) _altoTeclado = teclado.clamp(240.0, 380.0);
     final r = widget.respondiendo;
     final grabando = _voz == _Voz.grabando || _voz == _Voz.bloqueado;
-    final conMicro = widget.grabadora != null && widget.puedeAdjuntar && (!_hayTexto || grabando);
+    final ed = widget.editando;
+    final conMicro = ed == null && widget.grabadora != null && widget.puedeAdjuntar && (!_hayTexto || grabando);
     final mencion = _mencion;
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -323,7 +331,10 @@ class _CajaMensajeState extends State<CajaMensaje> with SingleTickerProviderStat
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            if (r != null && !grabando) _BandaRespuesta(mensaje: r, alCancelar: widget.alCancelarRespuesta),
+                            if (ed != null && !grabando)
+                              _BandaRespuesta(mensaje: ed, alCancelar: widget.alCancelarEdicion ?? () {}, editando: true)
+                            else if (r != null && !grabando)
+                              _BandaRespuesta(mensaje: r, alCancelar: widget.alCancelarRespuesta),
                             Padding(
                               padding: const EdgeInsets.fromLTRB(2, 1, 4, 1),
                               child: Row(
@@ -340,7 +351,7 @@ class _CajaMensajeState extends State<CajaMensaje> with SingleTickerProviderStat
                                       ),
                                     )
                                   else ...[
-                                    if (widget.alHerramientas != null)
+                                    if (ed == null && widget.alHerramientas != null)
                                       _BotonHerramienta(icono: Icons.grid_view_rounded, etiqueta: 'Herramientas', alTocar: widget.alHerramientas!),
                                     _BotonHerramienta(
                                       icono: widget.panelEmojis ? Icons.keyboard_alt_outlined : Icons.sentiment_satisfied_alt_outlined,
@@ -369,9 +380,9 @@ class _CajaMensajeState extends State<CajaMensaje> with SingleTickerProviderStat
                                         ),
                                       ),
                                     ),
-                                    if (widget.puedeAdjuntar && widget.alAdjuntar != null)
+                                    if (ed == null && widget.puedeAdjuntar && widget.alAdjuntar != null)
                                       _BotonHerramienta(icono: Icons.attach_file_rounded, etiqueta: 'Adjuntar', alTocar: widget.alAdjuntar!, girado: true),
-                                    if (widget.puedeAdjuntar && widget.alCamara != null && !_hayTexto)
+                                    if (ed == null && widget.puedeAdjuntar && widget.alCamara != null && !_hayTexto)
                                       _BotonHerramienta(icono: Icons.photo_camera_outlined, etiqueta: 'Cámara', alTocar: widget.alCamara!),
                                   ],
                                 ],
@@ -409,9 +420,10 @@ class _CajaMensajeState extends State<CajaMensaje> with SingleTickerProviderStat
   }
 
   Widget _botonEnviar() {
+    final editando = widget.editando != null;
     return Semantics(
       button: true,
-      label: 'Enviar',
+      label: editando ? 'Guardar el cambio' : 'Enviar',
       child: GestureDetector(
         onTap: _hayTexto ? widget.alEnviar : null,
         child: Container(
@@ -422,10 +434,12 @@ class _CajaMensajeState extends State<CajaMensaje> with SingleTickerProviderStat
             shape: BoxShape.circle,
             boxShadow: [BoxShadow(color: Color(0x33229AF0), blurRadius: 10, offset: Offset(0, 3))],
           ),
-          child: const Padding(
-            padding: EdgeInsets.only(left: 3),
-            child: Icon(Icons.send_rounded, color: Colors.white, size: 23),
-          ),
+          child: editando
+              ? const Icon(Icons.check_rounded, color: Colors.white, size: 26)
+              : const Padding(
+                  padding: EdgeInsets.only(left: 3),
+                  child: Icon(Icons.send_rounded, color: Colors.white, size: 23),
+                ),
         ),
       ),
     );
@@ -485,10 +499,13 @@ class _BotonHerramienta extends StatelessWidget {
 }
 
 class _BandaRespuesta extends StatelessWidget {
-  const _BandaRespuesta({required this.mensaje, required this.alCancelar});
+  const _BandaRespuesta({required this.mensaje, required this.alCancelar, this.editando = false});
 
   final Mensaje mensaje;
   final VoidCallback alCancelar;
+
+  /// La misma banda, con el lápiz y «Editar mensaje»: debajo, el texto tal como está ahora.
+  final bool editando;
 
   @override
   Widget build(BuildContext context) {
@@ -503,11 +520,13 @@ class _BandaRespuesta extends StatelessWidget {
       ),
       child: Row(
         children: [
+          if (editando) Padding(padding: const EdgeInsets.only(right: 8), child: Icon(Icons.edit_rounded, size: 18, color: pal.tgAzulTexto)),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('Respondiendo a ${r.esMio ? 'ti' : r.autorNombre}', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: pal.tgAzulTexto)),
+                Text(editando ? 'Editar mensaje' : 'Respondiendo a ${r.esMio ? 'ti' : r.autorNombre}',
+                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: pal.tgAzulTexto)),
                 Text(sinFormato(r.resumen), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: pal.tinta2)),
               ],
             ),

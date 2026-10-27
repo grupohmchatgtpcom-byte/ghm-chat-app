@@ -130,7 +130,7 @@ class _Lista extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text('$icono  $titulo ${personas.length}',
-            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, letterSpacing: 0.2, color: icono == '✓✓' ? checkLeido : pal.gris)),
+            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, letterSpacing: 0.2, color: pal.oscuro(icono == '✓✓' ? checkLeido : pal.gris))),
         const SizedBox(height: 6),
         if (personas.isEmpty) Text(vacia, style: TextStyle(fontSize: 13, color: pal.gris2)),
         for (final p in personas)

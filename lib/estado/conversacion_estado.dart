@@ -40,6 +40,13 @@ class ConversacionEstado extends ChangeNotifier {
   /// El mensaje al que se va a responder (banner sobre la caja).
   Mensaje? respondiendo;
 
+  /// El mensaje mío que se está editando: la caja de escribir pasa a modo edición, como WhatsApp (27 oct 2026).
+  Mensaje? editando;
+
+  /// El número de ediciones de la conversación que trajo `ajax/mensajes` (-1 = no se sabe): el sondeo lo manda como
+  /// `ed` y, si cambió, trae los `editados` para reemplazarlos aquí.
+  int ediciones = -1;
+
   bool cargando = true;
   bool cargandoAnteriores = false;
   bool hayMas = false;
@@ -97,6 +104,7 @@ class ConversacionEstado extends ChangeNotifier {
         ..addAll(provisionales);
       hayMas = aBool(r['hay_mas']);
       fijados = aListaDeMapas(r['mensajes_fijados']).map(MensajeFijado.fromJson).toList();
+      if (r.containsKey('ediciones')) ediciones = aInt(r['ediciones']);
       _ponerLeidos(aInt(r['max_leido_id']));
       _guardar();
       await marcarLeido();
@@ -186,6 +194,7 @@ class ConversacionEstado extends ChangeNotifier {
         _fusionar(recientes);
       }
       fijados = aListaDeMapas(r['mensajes_fijados']).map(MensajeFijado.fromJson).toList();
+      if (r.containsKey('ediciones')) ediciones = aInt(r['ediciones']);
       _ponerLeidos(aInt(r['max_leido_id']));
       _guardar();
     } on ApiError {
@@ -216,6 +225,12 @@ class ConversacionEstado extends ChangeNotifier {
 
   /// Lo que trajo el sondeo para esta conversación.
   void alSondear(Map<String, dynamic> r) {
+    if (r.containsKey('ediciones')) ediciones = aInt(r['ediciones']);
+    final editados = aListaDeMapas(r['editados']);
+    if (editados.isNotEmpty) {
+      aplicarEdiciones(editados);
+      _guardar();
+    }
     final nuevos = aListaDeMapas(r['mensajes']).map(Mensaje.fromJson).toList();
     if (nuevos.isNotEmpty) {
       _fusionar(nuevos);
@@ -232,10 +247,60 @@ class ConversacionEstado extends ChangeNotifier {
     _avisar();
   }
 
+  /// Reemplaza en la lista los mensajes que se editaron (`{id, contenido, editado, editado_en, editable,
+  /// editable_hasta}`), sin tocar sus reacciones ni si están leídos.
+  void aplicarEdiciones(List<Map<String, dynamic>> editados) {
+    for (final e in editados) {
+      final i = mensajes.indexWhere((m) => m.id == aInt(e['id']));
+      if (i >= 0) mensajes[i] = mensajes[i].conEdicion(e);
+    }
+  }
+
+  // ── Editar (como WhatsApp) ────────────────────────────────────────────
+
+  void editar(Mensaje m) {
+    if (!m.sePuedeEditar()) return;
+    respondiendo = null;
+    editando = m;
+    _avisar();
+  }
+
+  void cancelarEdicion() {
+    editando = null;
+    _avisar();
+  }
+
+  /// Guarda el texto nuevo del mensaje que se edita (`ajax/editar_mensaje`). Null si salió bien; si no, el motivo
+  /// (vacío, ya no es tuyo, o «ya lo vieron hace más de 10 minutos»).
+  Future<String?> guardarEdicion(String texto) async {
+    final m = editando;
+    if (m == null) return null;
+    final contenido = texto.trim();
+    if (contenido.isEmpty) return 'El mensaje no puede quedar vacío.';
+    if (contenido == m.contenido) {
+      cancelarEdicion();
+      return null;
+    }
+    try {
+      final r = await api.post('/ajax/editar_mensaje', {'mensaje_id': '${m.id}', 'contenido': contenido});
+      final dato = aMapa(r['mensaje']);
+      aplicarEdiciones([
+        if (dato.isNotEmpty) {...dato, 'id': m.id} else {'id': m.id, 'contenido': contenido, 'editado': true},
+      ]);
+      editando = null;
+      _guardar();
+      _avisar();
+      return null;
+    } on ApiError catch (e) {
+      return e.mensaje;
+    }
+  }
+
   // ── Responder ─────────────────────────────────────────────────────────
 
   void responderA(Mensaje m) {
     if (m.esProvisional || m.esSistema || m.esEliminado) return;
+    editando = null;
     respondiendo = m;
     _avisar();
   }

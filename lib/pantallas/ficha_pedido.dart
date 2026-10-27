@@ -597,7 +597,7 @@ class TotalesPedido extends StatelessWidget {
                   style: TextStyle(
                     fontSize: grande ? 15 : 13,
                     fontWeight: grande || ahorroVerde ? FontWeight.w800 : FontWeight.w400,
-                    color: ahorroVerde ? pal.oscuro(Color(0xFF15803D)) : (color ?? (grande ? pal.tinta : pal.oscuro(Color(0xFF475569)))),
+                    color: pal.oscuro(ahorroVerde ? pal.oscuro(Color(0xFF15803D)) : (color ?? (grande ? pal.tinta : pal.oscuro(Color(0xFF475569))))),
                     fontFeatures: const [FontFeature.tabularFigures()],
                   )),
             ],

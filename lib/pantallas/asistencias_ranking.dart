@@ -439,7 +439,7 @@ class _FilaRanking extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
                     Text(pct == null ? '—' : '${pct.round()} %', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: pal.tinta, fontFeatures: [FontFeature.tabularFigures()])),
-                    Text(aTexto(f['nivel']), style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: tono == 'ambar' ? pal.oscuro(Color(0xFF93540A)) : colorNivel(tono))),
+                    Text(aTexto(f['nivel']), style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: pal.oscuro(tono == 'ambar' ? pal.oscuro(Color(0xFF93540A)) : colorNivel(tono)))),
                   ],
                 ),
               ],
@@ -819,7 +819,7 @@ class _Kpi extends StatelessWidget {
         children: [
           FittedBox(
             fit: BoxFit.scaleDown,
-            child: Text(valor, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: alerta ? _malo : pal.tinta, fontFeatures: const [FontFeature.tabularFigures()])),
+            child: Text(valor, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: pal.oscuro(alerta ? _malo : pal.tinta), fontFeatures: const [FontFeature.tabularFigures()])),
           ),
           Text(titulo, textAlign: TextAlign.center, maxLines: 2, style: TextStyle(fontSize: 11, color: pal.gris, height: 1.2)),
           if (sub.isNotEmpty) Text(sub, style: TextStyle(fontSize: 10.5, color: pal.gris2)),

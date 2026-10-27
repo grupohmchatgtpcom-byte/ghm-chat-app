@@ -33,7 +33,22 @@ const tonoCeleste = Tono(Color(0xFFE0F2FE), Color(0xFF0369A1), Color(0xFF7DD3FC)
 /// Qué tarjeta lleva una ficha. El orden de [tipoDeFicha] es el de la web: el aviso de asistencia va ANTES que el
 /// resto de asistencia (comparten clave) y lo que no es nada de lo demás es un trámite (solicitud de pago,
 /// presupuesto, egreso).
-enum TipoFicha { catalogo, pedido, cotizacion, visita, observacion, avisoAsistencia, asistencia, cierreCaja, cobro, ruta, movimiento, tramite }
+enum TipoFicha {
+  catalogo,
+  pedido,
+  cotizacion,
+  visita,
+  observacion,
+  avisoAsistencia,
+  asistencia,
+  cierreCaja,
+  solicitudCarga,
+  descarga,
+  cobro,
+  ruta,
+  movimiento,
+  tramite,
+}
 
 TipoFicha tipoDeFicha(FichaAccion f) {
   final t = f.entidadTipo;
@@ -46,6 +61,10 @@ TipoFicha tipoDeFicha(FichaAccion f) {
   if (t == 'asistencia_aviso') return TipoFicha.avisoAsistencia;
   if (t == 'asistencia' || t == 'asistencia_autorizacion') return TipoFicha.asistencia;
   if (t == 'cierre_caja') return TipoFicha.cierreCaja;
+  // Una solicitud de carga de compra o de descarga de inventario (27 oct 2026, Reglas de notificación), con sus
+  // botones (`renderizarTarjetaInventario`): antes que el cobro y el movimiento, como en la web.
+  if (t == 'solicitud_carga') return TipoFicha.solicitudCarga;
+  if (t == 'descarga') return TipoFicha.descarga;
   if (t == 'cobro') return TipoFicha.cobro;
   if (t == 'ruta' || c == 'ruta') return TipoFicha.ruta;
   // Un movimiento del flujo de caja (registrado, editado o eliminado; 23 oct 2026): `renderizarTarjetaMovimientoCaja`.
@@ -84,9 +103,35 @@ TipoFicha tipoDeFicha(FichaAccion f) {
         id: id,
         titulo: '${t('tipo').isEmpty ? 'Movimiento' : t('tipo')} #$id${t('descripcion').isEmpty ? '' : ' · ${t('descripcion')}'}',
       ),
+    // Una carga o una descarga (27 oct 2026): su número y su tienda, como el «Comentar» de la web.
+    TipoFicha.solicitudCarga || TipoFicha.descarga => (
+        tipo: tipo == TipoFicha.descarga ? 'descarga' : 'solicitud_carga',
+        id: id,
+        titulo: '${t('numero').isEmpty ? '${tipo == TipoFicha.descarga ? 'Descarga' : 'Carga'} #$id' : t('numero')}'
+            '${t('tienda').isEmpty ? '' : ' · ${t('tienda')}'}',
+      ),
     _ => null,
   };
 }
+
+// ── Carga de compra y descarga de inventario ──
+
+const _tonoVioleta = Tono(Color(0xFFEDE9FE), Color(0xFF6D28D9), Color(0xFFC4B5FD));
+const _tonoIndigo = Tono(Color(0xFFE0E7FF), Color(0xFF3730A3), Color(0xFFC7D2FE));
+
+/// El color del estado de una solicitud de carga o de descarga (`estado_color`, el de su pantalla), como `invChips` de
+/// la web. Lo que no sea ninguno, en gris.
+Tono tonoDeInventario(String color) => switch (color) {
+      'info' => tonoAzul,
+      'primary' => _tonoVioleta,
+      'warning' => tonoAmbar,
+      'success' => tonoVerde,
+      'danger' => tonoRojo,
+      _ => tonoGris,
+    };
+
+/// El sello de la presidencia: índigo cuando ya la verificó, ámbar mientras le toca.
+Tono tonoDePresidencia(bool hecho) => hecho ? _tonoIndigo : tonoAmbar;
 
 // ── Pedido y cotización ──
 

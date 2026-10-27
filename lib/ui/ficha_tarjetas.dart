@@ -27,6 +27,7 @@ import '../pantallas/abrir_chat.dart';
 import '../pantallas/asistencias.dart';
 import 'abrir_archivo.dart';
 import 'ficha_comun.dart';
+import 'ficha_inventario.dart';
 import 'galeria_soportes.dart';
 import 'tema.dart';
 import 'apariencia.dart';
@@ -89,6 +90,7 @@ class TarjetaFicha extends StatelessWidget {
       TipoFicha.avisoAsistencia => _AvisoAsistencia(ficha: ficha, c: contexto),
       TipoFicha.asistencia => _Asistencia(ficha: ficha, c: contexto),
       TipoFicha.cierreCaja => _CierreCaja(ficha: ficha, c: contexto),
+      TipoFicha.solicitudCarga || TipoFicha.descarga => TarjetaInventario(ficha: ficha, c: contexto, comentar: _Comentar(ficha: ficha, c: contexto)),
       TipoFicha.cobro => _Cobro(ficha: ficha, c: contexto),
       TipoFicha.ruta => _Ruta(ficha: ficha, c: contexto),
       TipoFicha.movimiento => _Movimiento(ficha: ficha, c: contexto),
@@ -1080,10 +1082,10 @@ class _CierreCaja extends StatelessWidget {
             children: [
               SizedBox(
                 width: 16,
-                child: Text(ok ? '✓' : '✕', style: TextStyle(fontWeight: FontWeight.w800, color: ok ? pal.oscuro(Color(0xFF16A34A)) : const Color(0xFFDC2626))),
+                child: Text(ok ? '✓' : '✕', style: TextStyle(fontWeight: FontWeight.w800, color: pal.oscuro(ok ? pal.oscuro(Color(0xFF16A34A)) : const Color(0xFFDC2626)))),
               ),
               Expanded(
-                child: Text(etiqueta, style: TextStyle(fontSize: 12, color: ok ? pal.tinta2 : const Color(0xFFDC2626), decoration: rayada ? TextDecoration.lineThrough : null)),
+                child: Text(etiqueta, style: TextStyle(fontSize: 12, color: pal.oscuro(ok ? pal.tinta2 : const Color(0xFFDC2626)), decoration: rayada ? TextDecoration.lineThrough : null)),
               ),
               if (valor.isNotEmpty) ...[
                 const SizedBox(width: 6),
@@ -1502,6 +1504,8 @@ class _CobroState extends State<_Cobro> {
                   ),
               ],
             ),
+            // Qué % de la factura es el descuento (27 oct 2026, como la web: `pctDescuento` de chat-cobro.js).
+            if (clase == 'descuento' && aNum(s['descuento_pct']) > 0) _PctDescuento(s),
             if (clase == 'cobro') ...[
               _LineaCobro('${txt(s, 'metodo_label')}${txt(s, 'banco').isEmpty ? '' : ' a ${txt(s, 'banco')}'}${tasa.isEmpty ? '' : ' · $tasa'}'),
               _LineaCobro('${txt(s, 'ref').isEmpty ? '' : 'Ref ${txt(s, 'ref')} · '}pagó el ${diaMes(txt(s, 'fecha_pago'))}'),
@@ -1631,8 +1635,54 @@ class _CabeceraCobro extends StatelessWidget {
   }
 }
 
+/// «15 %», con hasta dos decimales y la coma de Venezuela (`fmtPct` de la web).
+String porcentajeVe(num n) {
+  final t = n.toStringAsFixed(2).replaceFirst(RegExp(r'\.?0+$'), '');
+  return '${t.replaceAll('.', ',')} %';
+}
+
+/// «10 %», «5 % y 10 %», o «del 5 % al 20 %» si son más de tres (`listaPct` de la web).
+String listaDePorcentajes(List<num> l) {
+  final v = [for (final x in l) if (x > 0) x];
+  if (v.length > 3) {
+    final menor = v.reduce((a, b) => a < b ? a : b);
+    final mayor = v.reduce((a, b) => a > b ? a : b);
+    return 'del ${porcentajeVe(menor)} al ${porcentajeVe(mayor)}';
+  }
+  if (v.length > 1) return '${v.sublist(0, v.length - 1).map(porcentajeVe).join(', ')} y ${porcentajeVe(v.last)}';
+  return v.map(porcentajeVe).join();
+}
+
+/// Debajo del monto de un descuento: «**15 %** de la factura ($309,33)» y, en el de por producto, sus %.
+class _PctDescuento extends StatelessWidget {
+  const _PctDescuento(this.s);
+
+  final Map<String, dynamic> s;
+
+  @override
+  Widget build(BuildContext context) {
+    final total = aNum(s['factura_total']);
+    final lineas = s['descuento_pct_lineas'] is List ? [for (final x in s['descuento_pct_lineas'] as List) aNum(x)] : <num>[];
+    final porProducto = txt(s, 'descuento_tipo') == 'producto' && lineas.isNotEmpty;
+    final color = pal.nocturno ? pal.tinta2 : const Color(0xFF334155);
+    return Padding(
+      padding: const EdgeInsets.only(top: 2),
+      child: Text.rich(
+        TextSpan(children: [
+          TextSpan(text: porcentajeVe(aNum(s['descuento_pct'])), style: const TextStyle(fontWeight: FontWeight.w800)),
+          TextSpan(text: ' de la factura${total > 0 ? ' (${usd(total)})' : ''}'),
+          if (porProducto) TextSpan(text: ' · por producto: ${listaDePorcentajes(lineas)}'),
+        ]),
+        style: TextStyle(fontSize: 13, height: 1.4, color: color, fontFeatures: const [FontFeature.tabularFigures()]),
+      ),
+    );
+  }
+}
+
 class _LineaCobro extends StatelessWidget {
-  const _LineaCobro(this.texto, {this.color = const Color(0xFF334155), this.cursiva = false});
+  const _LineaCobro(this.texto, {this.color = _gris, this.cursiva = false});
+
+  static const _gris = Color(0xFF334155);
 
   final String texto;
   final Color color;
@@ -1640,9 +1690,17 @@ class _LineaCobro extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // De noche la descripción va en blanco, que se lea (27 oct 2026, el usuario: «pon esas letras blancas»); un color
+    // de aviso (el ámbar de «pagó con descuento») se aclara con su tono.
+    final Color c;
+    if (!pal.nocturno) {
+      c = cursiva ? const Color(0xFF556274) : color;
+    } else {
+      c = cursiva || color == _gris ? pal.tinta2 : pal.oscuro(color);
+    }
     return Padding(
       padding: const EdgeInsets.only(top: 2),
-      child: Text(texto, style: TextStyle(fontSize: 13, height: 1.4, color: cursiva ? pal.oscuro(Color(0xFF556274)) : color, fontStyle: cursiva ? FontStyle.italic : null)),
+      child: Text(texto, style: TextStyle(fontSize: 13, height: 1.4, color: c, fontStyle: cursiva ? FontStyle.italic : null)),
     );
   }
 }
@@ -1710,7 +1768,7 @@ class _Ruta extends StatelessWidget {
                 const SizedBox(width: 6),
                 Expanded(
                   child: Text('Ruta asignada',
-                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: cerrada ? pal.gris : azulPedido)),
+                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: pal.oscuro(cerrada ? pal.gris : azulPedido))),
                 ),
                 if (cerrada)
                   const Sello('Cerrada', tonoGris)

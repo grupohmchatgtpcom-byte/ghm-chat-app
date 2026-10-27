@@ -475,7 +475,7 @@ class _CierrePantallaState extends State<CierrePantalla> {
                 ),
                 Padding(
                   padding: const EdgeInsets.only(top: 6),
-                  child: Text(faltan > 0 ? 'Faltan $faltan caracteres' : 'Lista para devolver', style: TextStyle(fontSize: 12.5, color: faltan > 0 ? _ambar : _verde)),
+                  child: Text(faltan > 0 ? 'Faltan $faltan caracteres' : 'Lista para devolver', style: TextStyle(fontSize: 12.5, color: pal.oscuro(faltan > 0 ? _ambar : _verde))),
                 ),
                 const SizedBox(height: 12),
                 FilledButton(
@@ -653,7 +653,7 @@ class _CierrePantallaState extends State<CierrePantalla> {
             IconButton(
               tooltip: marcado ? 'Quitar la marca' : 'Monto correcto',
               onPressed: () => setState(() => marcado ? _ok.remove(clave) : _ok.add(clave)),
-              icon: Icon(marcado ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded, color: marcado ? _verde : grisClaro, size: 30),
+              icon: Icon(marcado ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded, color: pal.oscuro(marcado ? _verde : grisClaro), size: 30),
             )
           else if (marcado)
             Padding(padding: EdgeInsets.all(10), child: Icon(Icons.check_circle_rounded, color: pal.oscuro(_verde))),
@@ -681,7 +681,7 @@ class _CierrePantallaState extends State<CierrePantalla> {
                     ? 'Todo revisado y correcto'
                     : '${sinMarcar > 0 ? '$sinMarcar sin marcar' : 'Todo marcado'}${_rechazados.isEmpty ? '' : ' · ${_rechazados.length} soporte${_rechazados.length == 1 ? '' : 's'} rechazado${_rechazados.length == 1 ? '' : 's'}'}',
                 textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: recibir ? _verde : _ambar),
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: pal.oscuro(recibir ? _verde : _ambar)),
               ),
             ),
             FilledButton(
@@ -778,7 +778,7 @@ class _VisorSoportesState extends State<_VisorSoportes> {
                           setState(() => rechazado ? widget.rechazados.remove(clave) : widget.rechazados.add(clave));
                           widget.alCambiar();
                         },
-                        style: OutlinedButton.styleFrom(foregroundColor: rechazado ? Colors.white : const Color(0xFFFCA5A5), side: BorderSide(color: pal.claro(Color(0xFFFCA5A5))), backgroundColor: rechazado ? _rojo : null, minimumSize: const Size(0, 48)),
+                        style: OutlinedButton.styleFrom(foregroundColor: pal.oscuro(rechazado ? Colors.white : const Color(0xFFFCA5A5)), side: BorderSide(color: pal.claro(Color(0xFFFCA5A5))), backgroundColor: rechazado ? _rojo : null, minimumSize: const Size(0, 48)),
                         child: Text(rechazado ? '✕ Rechazado' : 'Rechazar: está borroso'),
                       ),
                     ),

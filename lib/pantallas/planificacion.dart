@@ -203,7 +203,7 @@ class _PlanificacionPantallaState extends State<PlanificacionPantalla> {
                                 height: 36,
                                 alignment: Alignment.center,
                                 decoration: BoxDecoration(color: e.vista == v.$1 ? pal.tarjeta : Colors.transparent, borderRadius: BorderRadius.circular(9)),
-                                child: Text(v.$2, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: e.vista == v.$1 ? (_equipo ? _teal : _indigo) : Colors.white)),
+                                child: Text(v.$2, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: pal.oscuro(e.vista == v.$1 ? (_equipo ? _teal : _indigo) : Colors.white))),
                               ),
                             ),
                           ),
@@ -535,7 +535,7 @@ class _PlanificacionPantallaState extends State<PlanificacionPantalla> {
       if (fecha.isNotEmpty)
         TextSpan(
           text: s['vencida'] == true ? '⚠ venció ${relativa(fecha, e.hoyFecha)}' : '📅 ${relativa(fecha, e.hoyFecha)}',
-          style: TextStyle(color: s['vencida'] == true ? _rojo : pal.gris, fontWeight: s['vencida'] == true ? FontWeight.w700 : null),
+          style: TextStyle(color: pal.oscuro(s['vencida'] == true ? _rojo : pal.gris), fontWeight: s['vencida'] == true ? FontWeight.w700 : null),
         ),
       TextSpan(text: '★ ${aInt(s['puntos'])} pts'),
       if (s['serie'] == true) const TextSpan(text: '🔁 serie'),
@@ -623,7 +623,7 @@ class _PlanificacionPantallaState extends State<PlanificacionPantalla> {
             for (final o in opciones)
               if (o.$2 != null)
                 ListTile(
-                  title: Text(o.$1, style: TextStyle(color: o.$1.startsWith('🗑') ? _rojo : pal.tinta)),
+                  title: Text(o.$1, style: TextStyle(color: pal.oscuro(o.$1.startsWith('🗑') ? _rojo : pal.tinta))),
                   onTap: () {
                     Navigator.of(h).pop();
                     o.$2!();

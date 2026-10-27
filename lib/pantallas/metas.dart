@@ -804,7 +804,7 @@ class _FilaMeta extends StatelessWidget {
           Column(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              Text(derecha, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: verde ? _verde : pal.tinta)),
+              Text(derecha, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: pal.oscuro(verde ? _verde : pal.tinta))),
               if (abajoDerecha != null) Text(abajoDerecha!, style: TextStyle(fontSize: 11.5, color: pal.gris)),
             ],
           ),

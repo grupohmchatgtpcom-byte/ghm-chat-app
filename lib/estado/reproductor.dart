@@ -96,10 +96,22 @@ class ReproductorNotas extends ChangeNotifier {
   /// ¿Es esta la nota cargada?
   bool esLaActual(Mensaje m) => actual != null && actual!.id == m.id && m.id != 0;
 
-  /// Cuánto de la nota ya sonó, de 0 a 1 (0 si no es la cargada).
+  /// Lo que dura la nota. Manda la que midió quien la grabó (`duracion_ms`): las notas de la web son WebM sin la
+  /// duración en la cabecera y Android la lee de unos milisegundos, así que con ella la onda se llenaba entera al
+  /// primer instante y no se veía por dónde iba (27 oct 2026). La del reproductor solo vale para un audio sin
+  /// `duracion_ms` (una canción adjunta) y si no es más corta de lo que ya sonó.
+  Duration totalDe(Mensaje m) {
+    final ms = m.adjunto?.duracionMs ?? 0;
+    if (ms > 0) return Duration(milliseconds: ms);
+    final d = esLaActual(m) ? duracion : null;
+    if (d == null || d <= posicion) return Duration.zero;
+    return d;
+  }
+
+  /// Cuánto de la nota ya sonó, de 0 a 1 (0 si no es la cargada o no se sabe cuánto dura).
   double fraccionDe(Mensaje m) {
     if (!esLaActual(m)) return 0;
-    final total = duracion ?? Duration(milliseconds: m.adjunto?.duracionMs ?? 0);
+    final total = totalDe(m);
     if (total.inMilliseconds <= 0) return 0;
     return (posicion.inMilliseconds / total.inMilliseconds).clamp(0.0, 1.0);
   }
@@ -111,7 +123,7 @@ class ReproductorNotas extends ChangeNotifier {
     error = null;
     if (esLaActual(m)) {
       if (desde != null) {
-        final total = duracion ?? Duration(milliseconds: adj.duracionMs ?? 0);
+        final total = totalDe(m);
         await _p.seek(Duration(milliseconds: (total.inMilliseconds * desde).round()));
         if (!sonando) unawaited(_p.play());
       } else if (sonando) {
@@ -139,8 +151,9 @@ class ReproductorNotas extends ChangeNotifier {
       if (!identical(actual, m) || _cerrado) return;
       final d = await _p.setFilePath(archivo.path);
       if (d != null && d > Duration.zero) duracion = d;
-      if (desde != null && duracion != null) {
-        await _p.seek(Duration(milliseconds: (duracion!.inMilliseconds * desde).round()));
+      final total = totalDe(m);
+      if (desde != null && total > Duration.zero) {
+        await _p.seek(Duration(milliseconds: (total.inMilliseconds * desde).round()));
       }
       await _p.setSpeed(velocidad);
       bajando = null;

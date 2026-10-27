@@ -1,0 +1,314 @@
+import 'package:chat_ghm/api/api.dart';
+import 'package:chat_ghm/modelos/fichas.dart';
+import 'package:chat_ghm/modelos/mensaje.dart';
+import 'package:chat_ghm/ui/ficha_tarjetas.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+
+import 'apoyo.dart';
+
+/// Una descarga verificada por Operaciones, por autorizar, como la arma `AvisoDescarga::ficha`.
+Map<String, dynamic> descargaSnap(int id) => {
+      'formato': 'evento',
+      'evento': 'verificada',
+      'titulo': 'Verificada por Operaciones (por autorizar)',
+      'emoji': '📋',
+      'color_cab': '#7c3aed',
+      'id': id,
+      'numero': 'Descarga #$id',
+      'tienda': 'GHMOIL',
+      'contraparte_et': 'Motivo',
+      'contraparte': 'Producto dañado en el almacén',
+      'documento_et': 'Ajuste de stock',
+      'documento': '',
+      'compra': '',
+      'solicitante': 'Ana Pérez',
+      'estado': 'Verificada',
+      'estado_color': 'primary',
+      'estado_detalle': '',
+      'presidencia': '',
+      'presidencia_hecho': false,
+      'productos': 2,
+      'unidades': '5',
+      'lineas': [
+        {'producto': 'Aceite 20W50', 'cantidad': '3'},
+        {'producto': 'Filtro de aire', 'cantidad': '2'},
+      ],
+      'mas_lineas': 0,
+      'detalle': 'Revisé las cajas en el depósito',
+      'quien': 'Luis Gómez',
+      'cuando': '27/10/2026 1:30 pm',
+      'link': '/descargas/$id',
+    };
+
+/// Una carga de compra ya procesada, con la presidencia por verificar, como la arma `AvisoCarga::ficha`.
+Map<String, dynamic> cargaSnap(int id) => {
+      'formato': 'evento',
+      'evento': 'procesada',
+      'titulo': 'Procesada',
+      'emoji': '✅',
+      'color_cab': '#15803d',
+      'id': id,
+      'numero': 'SC-00$id',
+      'tienda': 'TECNOGHM',
+      'contraparte_et': 'Proveedor',
+      'contraparte': 'Distribuidora Andina',
+      'documento_et': 'Factura',
+      'documento': 'F-000981',
+      'compra': 'PO2026/0045',
+      'solicitante': 'María Díaz',
+      'estado': 'Procesada',
+      'estado_color': 'success',
+      'estado_detalle': 'La compra quedó recibida en el depósito.',
+      'presidencia': 'Por verificar por presidencia',
+      'presidencia_hecho': false,
+      'productos': 8,
+      'unidades': '120',
+      'lineas': [
+        for (var i = 1; i <= 6; i++) {'producto': 'Producto $i', 'cantidad': '${i * 2} und.'},
+      ],
+      'mas_lineas': 2,
+      'detalle': '',
+      'quien': '',
+      'cuando': '27/10/2026 11:02 am',
+      'link': '/solicitudes-carga/$id',
+    };
+
+FichaAccion fichaDe(String tipo, Map<String, dynamic> snap) =>
+    FichaAccion(clave: tipo, entidadTipo: tipo, entidadId: snap['id'] as int, snapshot: snap);
+
+/// El servidor de mentira: el GET de los botones contesta lo de [porTipo] y el POST de un paso, [alHacer].
+Api apiCon(List<http.Request> pedidas, {Map<String, Map<String, dynamic>> porTipo = const {}, http.Response? alHacer}) => Api(
+      cliente: MockClient((r) async {
+        pedidas.add(r);
+        if (r.method == 'POST') return alHacer ?? respuestaJson({'ok': true, 'msg': 'Listo.'});
+        final tipo = r.url.queryParameters['tipo'] ?? '';
+        return respuestaJson({'ok': true, 'tipo': tipo, 'fichas': porTipo[tipo] ?? const <String, dynamic>{}});
+      }),
+    );
+
+Future<void> pintar(WidgetTester tester, Api api, List<FichaAccion> fichas, {bool enHilo = false}) => tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: SingleChildScrollView(
+          child: Column(
+            children: [
+              for (final f in fichas) TarjetaFicha(ficha: f, contexto: ContextoFicha(api: api, mensajeId: 9, enHilo: enHilo)),
+            ],
+          ),
+        ),
+      ),
+    ));
+
+const _rechazar = {
+  'clave': 'rechazar',
+  'etiqueta': 'Rechazar',
+  'estilo': 'peligro',
+  'pide_texto': true,
+  'pregunta': 'Motivo del rechazo',
+  'obligatoria': true,
+};
+
+const _procesar = {
+  'clave': 'procesar',
+  'etiqueta': '✅ Procesar descarga',
+  'estilo': 'principal',
+  'pide_texto': true,
+  'pregunta': 'Observación (opcional)',
+  'obligatoria': false,
+  'ayuda': 'Se descuentan las cantidades del stock de la ubicación.',
+};
+
+/// Las fichas de cargas de compra y descargas de inventario (27 oct 2026): `renderizarTarjetaInventario` y
+/// `cargarAccionesInventario` de la web.
+void main() {
+  testWidgets('una descarga y una carga se pintan con sus datos, como en la web', (tester) async {
+    final d = fichaDe('descarga', descargaSnap(31));
+    final c = fichaDe('solicitud_carga', cargaSnap(12));
+    expect(tipoDeFicha(d), TipoFicha.descarga);
+    expect(tipoDeFicha(c), TipoFicha.solicitudCarga);
+    expect(comentariosDe(d)?.tipo, 'descarga', reason: 'su hilo de comentarios es el de la descarga');
+    expect(comentariosDe(d)?.titulo, 'Descarga #31 · GHMOIL');
+    expect(comentariosDe(c)?.tipo, 'solicitud_carga');
+    expect(comentariosDe(c)?.titulo, 'SC-0012 · TECNOGHM');
+    expect(c.titulo, 'Solicitud de carga');
+
+    final pedidas = <http.Request>[];
+    await pintar(tester, apiCon(pedidas), [d, c]);
+    await tester.pumpAndSettle();
+
+    // La descarga.
+    expect(find.text('📋 VERIFICADA POR OPERACIONES (POR AUTORIZAR)'), findsOneWidget);
+    expect(find.text('Descarga #31'), findsOneWidget);
+    expect(find.text('GHMOIL · Pidió Ana Pérez'), findsOneWidget);
+    expect(find.text('Verificada'), findsOneWidget);
+    expect(tester.widget<Text>(find.text('Verificada')).style?.color, const Color(0xFF6D28D9), reason: '`primary`, en violeta (`invChips`)');
+    expect(find.text('Motivo'), findsOneWidget);
+    expect(find.text('Producto dañado en el almacén'), findsOneWidget);
+    expect(find.text('Ajuste de stock'), findsNothing, reason: 'sin ajuste todavía, esa fila no sale');
+    expect(find.text('PRODUCTOS · 2 (5)'), findsOneWidget);
+    expect(find.text('Aceite 20W50'), findsOneWidget);
+    expect(find.text('Filtro de aire'), findsOneWidget);
+    expect(find.text('📝 Revisé las cajas en el depósito'), findsOneWidget);
+    expect(find.textContaining('Luis Gómez · 27/10/2026 1:30 pm'), findsOneWidget);
+
+    // La carga.
+    expect(find.text('✅ PROCESADA'), findsOneWidget);
+    expect(find.text('SC-0012'), findsOneWidget);
+    expect(find.text('TECNOGHM · Pidió María Díaz'), findsOneWidget);
+    expect(find.text('Procesada'), findsOneWidget);
+    expect(tester.widget<Text>(find.text('Procesada')).style?.color, const Color(0xFF15803D), reason: '`success`, en verde');
+    expect(find.text('Por verificar por presidencia'), findsOneWidget);
+    expect(find.text('La compra quedó recibida en el depósito.'), findsOneWidget);
+    expect(find.text('Proveedor'), findsOneWidget);
+    expect(find.text('Distribuidora Andina'), findsOneWidget);
+    expect(find.text('F-000981'), findsOneWidget);
+    expect(find.text('PO2026/0045'), findsOneWidget);
+    expect(find.text('PRODUCTOS · 8 (120)'), findsOneWidget);
+    expect(find.text('Producto 6'), findsOneWidget);
+    expect(find.text('12 und.'), findsOneWidget);
+    expect(find.text('y 2 productos más'), findsOneWidget);
+
+    expect(find.text('Abrir ↗'), findsNWidgets(2));
+    expect(find.text('Este documento ya no existe.'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('pide los botones de todas las fichas de una vez por tipo, los enseña y pone el estado de hoy', (tester) async {
+    final pedidas = <http.Request>[];
+    final api = apiCon(pedidas, porTipo: {
+      'descarga': {
+        '41': {
+          'existe': true,
+          'estado': 'Autorizada por Dirección',
+          'estado_color': 'warning',
+          'presidencia': '',
+          'presidencia_hecho': false,
+          'acciones': [_procesar, _rechazar],
+        },
+        '42': {'existe': false},
+      },
+      'solicitud_carga': {
+        '43': {
+          'existe': true,
+          'estado': 'Por verificar',
+          'estado_color': 'info',
+          'presidencia': '',
+          'presidencia_hecho': false,
+          'acciones': [
+            {
+              'clave': 'verificar',
+              'etiqueta': '📋 Verificar y cargar como compra',
+              'estilo': 'principal',
+              'enlace': '/purchases/create?solicitud_carga=43',
+              'pide_texto': false,
+            },
+          ],
+        },
+      },
+    });
+    await pintar(tester, api, [
+      fichaDe('descarga', descargaSnap(41)),
+      fichaDe('descarga', descargaSnap(42)),
+      fichaDe('solicitud_carga', cargaSnap(43)),
+    ]);
+    await tester.pumpAndSettle();
+
+    expect(pedidas, hasLength(2), reason: 'una petición por tipo, con todas sus fichas');
+    final descargas = pedidas.singleWhere((r) => r.url.queryParameters['tipo'] == 'descarga');
+    expect(descargas.method, 'GET');
+    expect(descargas.url.path, endsWith('/ajax/ficha_inventario'));
+    expect(descargas.url.queryParameters['ids'], '41,42');
+    expect(pedidas.singleWhere((r) => r.url.queryParameters['tipo'] == 'solicitud_carga').url.queryParameters['ids'], '43');
+
+    expect(find.text('✅ Procesar descarga'), findsOneWidget);
+    expect(find.text('Rechazar'), findsOneWidget);
+    expect(find.text('Autorizada por Dirección'), findsOneWidget, reason: 'el estado de hoy, no el del paso que mandó la ficha');
+    expect(find.text('Verificada'), findsOneWidget, reason: 'la que ya no existe se queda con el de su ficha');
+    expect(find.text('Este documento ya no existe.'), findsOneWidget);
+    expect(find.text('Por verificar'), findsOneWidget);
+    expect(find.text('La compra quedó recibida en el depósito.'), findsNothing, reason: 'el detalle era del estado de antes');
+    expect(find.text('📋 Verificar y cargar como compra ↗'), findsOneWidget, reason: 'con `enlace`, abre la pantalla del sistema');
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('dentro del hilo de comentarios va sin botones y no los pide', (tester) async {
+    final pedidas = <http.Request>[];
+    await pintar(tester, apiCon(pedidas), [fichaDe('solicitud_carga', cargaSnap(61))], enHilo: true);
+    await tester.pumpAndSettle();
+    expect(pedidas, isEmpty);
+    expect(find.text('SC-0061'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('un paso con nota obligatoria no sale sin ella; con ella manda tipo, id, accion y nota', (tester) async {
+    final pedidas = <http.Request>[];
+    final api = apiCon(
+      pedidas,
+      porTipo: {
+        'descarga': {
+          '51': {'existe': true, 'estado': 'Verificada', 'estado_color': 'primary', 'presidencia': '', 'presidencia_hecho': false, 'acciones': [_rechazar]},
+        },
+      },
+      alHacer: respuestaJson({'ok': true, 'msg': 'Solicitud rechazada.'}),
+    );
+    await pintar(tester, api, [fichaDe('descarga', descargaSnap(51))]);
+    await tester.pumpAndSettle();
+    expect(pedidas, hasLength(1));
+
+    await tester.tap(find.text('Rechazar'));
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsOneWidget);
+    expect(find.text('Motivo del rechazo'), findsOneWidget);
+    final confirmar = find.widgetWithText(FilledButton, 'Confirmar');
+    expect(tester.widget<FilledButton>(confirmar).onPressed, isNull, reason: 'sin la nota no se confirma');
+    await tester.tap(confirmar, warnIfMissed: false);
+    await tester.pumpAndSettle();
+    expect(pedidas.where((r) => r.method == 'POST'), isEmpty);
+    expect(find.byType(AlertDialog), findsOneWidget, reason: 'el cuadro sigue abierto');
+
+    await tester.enterText(find.byType(TextField), '  Las cajas están completas  ');
+    await tester.pump();
+    expect(tester.widget<FilledButton>(confirmar).onPressed, isNotNull);
+    await tester.tap(confirmar);
+    await tester.pumpAndSettle();
+
+    final post = pedidas.singleWhere((r) => r.method == 'POST');
+    expect(post.url.path, endsWith('/ajax/ficha_inventario'));
+    expect(post.bodyFields, {'tipo': 'descarga', 'id': '51', 'accion': 'rechazar', 'nota': 'Las cajas están completas'});
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.text('✅ Solicitud rechazada.'), findsOneWidget);
+    final gets = pedidas.where((r) => r.method == 'GET').toList();
+    expect(gets, hasLength(2), reason: 'hecho el paso, los botones de esa ficha se vuelven a pedir');
+    expect(gets.last.url.queryParameters['ids'], '51');
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('un paso que ya no toca dice por qué y la ficha se pone al día', (tester) async {
+    final pedidas = <http.Request>[];
+    final api = apiCon(
+      pedidas,
+      porTipo: {
+        'descarga': {
+          '52': {'existe': true, 'estado': 'Autorizada por Dirección', 'estado_color': 'warning', 'presidencia': '', 'presidencia_hecho': false, 'acciones': [_procesar]},
+        },
+      },
+      alHacer: respuestaJson({'error': 'Eso ya no se puede hacer desde aquí: la ficha se pone al día.'}, 422),
+    );
+    await pintar(tester, api, [fichaDe('descarga', descargaSnap(52))]);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('✅ Procesar descarga'));
+    await tester.pumpAndSettle();
+    expect(find.text('Se descuentan las cantidades del stock de la ubicación.'), findsOneWidget, reason: 'la ayuda del paso');
+    // La observación es opcional: se confirma vacía.
+    await tester.tap(find.widgetWithText(FilledButton, 'Confirmar'));
+    await tester.pumpAndSettle();
+
+    expect(pedidas.singleWhere((r) => r.method == 'POST').bodyFields, {'tipo': 'descarga', 'id': '52', 'accion': 'procesar', 'nota': ''});
+    expect(find.text('⚠️ Eso ya no se puede hacer desde aquí: la ficha se pone al día.'), findsOneWidget);
+    expect(pedidas.where((r) => r.method == 'GET'), hasLength(2));
+    await tester.pumpWidget(const SizedBox());
+  });
+}

@@ -1,0 +1,496 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+
+import '../api/api.dart';
+import '../modelos/fichas.dart';
+import '../modelos/mensaje.dart';
+import '../modelos/util.dart';
+import 'abrir_archivo.dart';
+import 'apariencia.dart';
+import 'ficha_comun.dart';
+import 'ficha_tarjetas.dart' show ContextoFicha;
+
+// La ficha de una solicitud de carga de compra (`solicitud_carga`) y la de una descarga de inventario (`descarga`),
+// 27 oct 2026: llegan a los grupos «Cargas de compra» y «Descargas de inventario» por las Reglas de notificación. Es
+// `renderizarTarjetaInventario` de la web (`chat/index.blade.php`); el snapshot lo arman `App\Inventario\AvisoCarga::ficha`
+// y `AvisoDescarga::ficha`, con las mismas claves los dos.
+//
+// Abajo van sus botones, que son los de su pantalla según el permiso de quien mira (`App\Inventario\AccionesDelChat`):
+// la ficha los pide al aparecer (`GET ajax/ficha_inventario`, una petición por tipo con todas las de la pantalla) y,
+// con la respuesta, el estado que enseña es el de HOY, no el del paso que la mandó. Cada botón hace el MISMO paso de la
+// pantalla (`POST ajax/ficha_inventario`); hecho o no, los botones de esa ficha se vuelven a pedir.
+
+/// La tarjeta de una carga o de una descarga, con sus botones.
+class TarjetaInventario extends StatefulWidget {
+  const TarjetaInventario({super.key, required this.ficha, required this.c, this.comentar});
+
+  final FichaAccion ficha;
+  final ContextoFicha c;
+
+  /// El botón de comentarios de las demás fichas (`_Comentar` de `ficha_tarjetas.dart`, que es privado allí).
+  final Widget? comentar;
+
+  @override
+  State<TarjetaInventario> createState() => _TarjetaInventarioState();
+}
+
+class _TarjetaInventarioState extends State<TarjetaInventario> {
+  /// Lo que el servidor contestó de cada ficha (`tipo:id`), cuándo y con qué cuenta: lo de hace menos de 20 segundos
+  /// no se vuelve a pedir, y lo de otra cuenta (tras cambiarla) no vale.
+  static final _hoy = <String, ({DateTime cuando, String? token, Map<String, dynamic> datos})>{};
+
+  /// Las que esperan respuesta, por tipo: las que se pintan en el mismo cuadro salen en la misma petición.
+  static final _cola = <String, Set<int>>{};
+  static final _avisar = StreamController<String>.broadcast();
+  static bool _programado = false;
+  static Api? _api;
+
+  static const _oscuro = Color(0xFF0F172A);
+  static const _letra = Color(0xFF1E293B);
+  static const _gris = Color(0xFF64748B);
+  static const _raya = Color(0xFFEEF2F7);
+
+  StreamSubscription<String>? _escucha;
+  bool _haciendo = false;
+
+  static String _tipoDe(FichaAccion f) => f.entidadTipo == 'solicitud_carga' ? 'solicitud_carga' : 'descarga';
+
+  static int _idDe(FichaAccion f) => aInt(f.snapshot['id']) > 0 ? aInt(f.snapshot['id']) : f.entidadId;
+
+  String get _tipo => _tipoDe(widget.ficha);
+
+  int get _id => _idDe(widget.ficha);
+
+  /// Dentro del hilo de comentarios la ficha va sin botones, como en la web.
+  bool get _conBotones => !widget.c.enHilo && _id > 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _escucha = _avisar.stream.listen((tipo) {
+      if (mounted && tipo == _tipo) setState(() {});
+    });
+    if (_conBotones) _pedir(widget.c.api, _tipo, _id);
+  }
+
+  @override
+  void didUpdateWidget(TarjetaInventario viejo) {
+    super.didUpdateWidget(viejo);
+    if (_conBotones && (_tipoDe(viejo.ficha) != _tipo || _idDe(viejo.ficha) != _id)) _pedir(widget.c.api, _tipo, _id);
+  }
+
+  @override
+  void dispose() {
+    _escucha?.cancel();
+    super.dispose();
+  }
+
+  static Map<String, dynamic>? _deHoy(Api api, String tipo, int id) {
+    final h = _hoy['$tipo:$id'];
+    return h != null && h.token == api.token ? h.datos : null;
+  }
+
+  static void _pedir(Api api, String tipo, int id, {bool otraVez = false}) {
+    final h = _hoy['$tipo:$id'];
+    if (!otraVez && h != null && h.token == api.token && DateTime.now().difference(h.cuando) < const Duration(seconds: 20)) {
+      return;
+    }
+    _api = api;
+    (_cola[tipo] ??= <int>{}).add(id);
+    if (_programado) return;
+    _programado = true;
+    scheduleMicrotask(_refrescar);
+  }
+
+  static Future<void> _refrescar() async {
+    _programado = false;
+    final api = _api;
+    if (api == null) return;
+    final token = api.token;
+    for (final tipo in _cola.keys.toList()) {
+      final todas = _cola.remove(tipo)?.toList() ?? const <int>[];
+      // El servidor contesta 60 de una vez (`AccionesDelChat::TOPE`).
+      for (var i = 0; i < todas.length; i += 60) {
+        final ids = todas.skip(i).take(60).toList();
+        try {
+          final r = exigirExito(await api.get('/ajax/ficha_inventario', query: {'tipo': tipo, 'ids': ids.join(',')}));
+          final fichas = aMapa(r['fichas']);
+          final ahora = DateTime.now();
+          for (final id in ids) {
+            final f = fichas['$id'];
+            if (f is Map<String, dynamic>) _hoy['$tipo:$id'] = (cuando: ahora, token: token, datos: f);
+          }
+          _avisar.add(tipo);
+        } on ApiError {
+          // Sin red la ficha se queda como llegó; los botones salen la próxima vez que se pinte.
+        }
+      }
+    }
+  }
+
+  Future<void> _tocar(Map<String, dynamic> a) async {
+    final enlace = txt(a, 'enlace');
+    if (enlace.isNotEmpty) {
+      // Verificar una carga y cargarla como compra lleva precios: ese paso es la pantalla del sistema.
+      await abrirEnlace(context, urlDelSitio(enlace));
+      return;
+    }
+    final nota = await showDialog<String>(context: context, builder: (_) => _CuadroDelPaso(accion: a));
+    if (nota == null || !mounted) return;
+    final mensajero = ScaffoldMessenger.maybeOf(context);
+    final api = widget.c.api;
+    final alCambiar = widget.c.alCambiar;
+    final tipo = _tipo;
+    final id = _id;
+    setState(() => _haciendo = true);
+    var texto = '';
+    var mal = false;
+    try {
+      final r = exigirExito(await api.post('/ajax/ficha_inventario', {'tipo': tipo, 'id': '$id', 'accion': txt(a, 'clave'), 'nota': nota}));
+      texto = '✅ ${txt(r, 'msg').isEmpty ? 'Listo.' : txt(r, 'msg')}';
+      // El paso manda su ficha nueva al grupo: que el chat repase sus mensajes.
+      alCambiar?.call();
+    } on ApiError catch (e) {
+      mal = true;
+      texto = '⚠️ ${e.sinRed ? '${e.avisoCorto}: el paso no se hizo.' : e.mensaje}';
+    }
+    if (mounted) setState(() => _haciendo = false);
+    mensajero
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(texto), backgroundColor: mal ? const Color(0xFF991B1B) : null));
+    // Hecho o no, los botones de esa ficha se vuelven a pedir: el paso ya no toca, o lo hizo otro. Mientras llegan, se
+    // quitan los de antes (en todas las fichas de ese documento), como la web, para no repetir el paso.
+    final viejo = _hoy['$tipo:$id'];
+    if (viejo != null) {
+      _hoy['$tipo:$id'] = (cuando: viejo.cuando, token: viejo.token, datos: {...viejo.datos, 'acciones': const <Object>[]});
+      _avisar.add(tipo);
+    }
+    _pedir(api, tipo, id, otraVez: true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = widget.ficha.snapshot;
+    final descarga = _tipo == 'descarga';
+    final hoy = _conBotones ? _deHoy(widget.c.api, _tipo, _id) : null;
+    final borrado = hoy != null && hoy['existe'] == false;
+    // El estado de HOY si ya llegó; si no, el de la ficha.
+    final e = hoy != null && !borrado ? hoy : s;
+    final estado = txt(e, 'estado');
+    final tono = tonoDeInventario(txt(e, 'estado_color'));
+    final presidencia = txt(e, 'presidencia');
+    final presHecha = aBool(e['presidencia_hecho']);
+    final tonoPres = tonoDePresidencia(presHecha);
+    // El detalle del estado es el del paso que mandó la ficha: si el estado ya es otro, no se enseña.
+    final detalleEstado = estado == txt(s, 'estado') ? txt(s, 'estado_detalle') : '';
+    final acciones = hoy != null && !borrado ? aListaDeMapas(hoy['acciones']) : const <Map<String, dynamic>>[];
+
+    final titulo = (txt(s, 'titulo').isEmpty ? (descarga ? 'Solicitud de descarga' : 'Solicitud de carga') : txt(s, 'titulo')).toUpperCase();
+    final emoji = txt(s, 'emoji').isEmpty ? '🚚' : txt(s, 'emoji');
+    final numero = txt(s, 'numero').isEmpty ? '${descarga ? 'Descarga' : 'Carga'} #$_id' : txt(s, 'numero');
+    final sub = [
+      txt(s, 'tienda'),
+      if (txt(s, 'solicitante').isNotEmpty) 'Pidió ${txt(s, 'solicitante')}',
+    ].where((x) => x.isNotEmpty).join(' · ');
+    final datos = <(String, String)>[
+      (txt(s, 'contraparte_et').isEmpty ? (descarga ? 'Motivo' : 'Proveedor') : txt(s, 'contraparte_et'), txt(s, 'contraparte')),
+      (txt(s, 'documento_et').isEmpty ? (descarga ? 'Ajuste de stock' : 'Factura') : txt(s, 'documento_et'), txt(s, 'documento')),
+      ('Compra', txt(s, 'compra')),
+    ].where((d) => d.$2.isNotEmpty).toList();
+    final lineas = aListaDeMapas(s['lineas']);
+    final mas = aInt(s['mas_lineas']);
+    final unidades = txt(s, 'unidades');
+    final quien = txt(s, 'quien');
+    final cuando = txt(s, 'cuando');
+    final link = txt(s, 'link');
+
+    final estiloEt = TextStyle(fontSize: 12.5, color: pal.oscuro(_letra), height: 1.3);
+    final estiloValor = TextStyle(
+      fontSize: 12.5,
+      fontWeight: FontWeight.w700,
+      color: pal.oscuro(_letra),
+      height: 1.3,
+      fontFeatures: const [FontFeature.tabularFigures()],
+    );
+    // `.ccj-fila`: una raya fina arriba, la etiqueta y el valor en negrita a la derecha.
+    Widget fila(List<Widget> hijos) => Container(
+          padding: const EdgeInsets.symmetric(vertical: 3.5),
+          decoration: BoxDecoration(border: Border(top: BorderSide(color: pal.claro(_raya)))),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: hijos),
+        );
+    Widget dato(String et, String valor) => fila([
+          ConstrainedBox(constraints: const BoxConstraints(maxWidth: 130), child: Text(et, style: estiloEt)),
+          const SizedBox(width: 10),
+          Expanded(child: Text(valor, textAlign: TextAlign.right, style: estiloValor)),
+        ]);
+    Widget linea(String producto, String cantidad) => fila([
+          Expanded(child: Text(producto, style: estiloEt)),
+          if (cantidad.isNotEmpty) ...[
+            const SizedBox(width: 10),
+            ConstrainedBox(constraints: const BoxConstraints(maxWidth: 140), child: Text(cantidad, textAlign: TextAlign.right, style: estiloValor)),
+          ],
+        ]);
+    // `.ccj-sec`.
+    Widget seccion(String t) => Padding(
+          padding: const EdgeInsets.only(top: 9, bottom: 3),
+          child: Text(t.toUpperCase(), style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, color: pal.oscuro(_gris), letterSpacing: 0.3)),
+        );
+
+    return CajaFicha(
+      recortar: true,
+      padding: EdgeInsets.zero,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // `.ccj-cab`: el color del paso, con la letra blanca.
+          Container(
+            color: _cabeceraLegible(aColor(s['color_cab']) ?? const Color(0xFF334155)),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+            child: Text(
+              '$emoji $titulo',
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.w800, letterSpacing: 0.3),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(13, 10, 13, 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(numero, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: pal.oscuro(_oscuro))),
+                if (sub.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 1), child: Text(sub, style: TextStyle(fontSize: 11.5, color: pal.oscuro(_gris)))),
+                // `.inv-estado`: el estado y, si ya le toca, la presidencia.
+                if (estado.isNotEmpty || presidencia.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Wrap(
+                      spacing: 5,
+                      runSpacing: 5,
+                      children: [
+                        if (estado.isNotEmpty) Pastilla(estado, fondo: tono.fondo, letra: tono.letra, grande: true),
+                        if (presidencia.isNotEmpty)
+                          Pastilla('${presHecha ? '🏛️ ' : ''}$presidencia', fondo: tonoPres.fondo, letra: tonoPres.letra, grande: true),
+                      ],
+                    ),
+                  ),
+                if (detalleEstado.isNotEmpty)
+                  Padding(padding: const EdgeInsets.only(top: 4), child: Text(detalleEstado, style: TextStyle(fontSize: 11.5, color: pal.oscuro(_gris)))),
+                if (datos.isNotEmpty) const SizedBox(height: 6),
+                for (final d in datos) dato(d.$1, d.$2),
+                if (lineas.isNotEmpty || mas > 0) ...[
+                  seccion('Productos · ${aInt(s['productos'])}${unidades.isEmpty ? '' : ' ($unidades)'}'),
+                  for (final l in lineas) linea(txt(l, 'producto'), txt(l, 'cantidad')),
+                  if (mas > 0) linea('y $mas producto${mas == 1 ? '' : 's'} más', ''),
+                ],
+                // `.ccj-obs`: la nota del paso.
+                if (txt(s, 'detalle').isNotEmpty)
+                  Container(
+                    width: double.infinity,
+                    margin: const EdgeInsets.only(top: 8),
+                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: pal.claro(const Color(0xFFF8FAFC)),
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: pal.claro(const Color(0xFFE2E8F0))),
+                    ),
+                    child: Text('📝 ${txt(s, 'detalle')}', style: TextStyle(fontSize: 12.5, color: pal.oscuro(_letra), height: 1.35)),
+                  ),
+                // `.ccj-pie`: quién (en negrita), cuándo y el enlace a su pantalla.
+                if (quien.isNotEmpty || cuando.isNotEmpty || link.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 9),
+                    child: Wrap(
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text.rich(
+                          TextSpan(children: [
+                            if (quien.isNotEmpty) TextSpan(text: quien, style: TextStyle(fontWeight: FontWeight.w700, color: pal.oscuro(_oscuro))),
+                            if (quien.isNotEmpty && cuando.isNotEmpty) const TextSpan(text: ' · '),
+                            if (cuando.isNotEmpty) TextSpan(text: cuando),
+                            if ((quien.isNotEmpty || cuando.isNotEmpty) && link.isNotEmpty) const TextSpan(text: ' · '),
+                          ]),
+                          style: TextStyle(fontSize: 11.5, color: pal.oscuro(_gris), height: 1.4),
+                        ),
+                        if (link.isNotEmpty)
+                          GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTap: () => abrirEnlace(context, urlDelSitio(link)),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 2),
+                              child: Text('Abrir ↗', style: TextStyle(fontSize: 11.5, height: 1.4, fontWeight: FontWeight.w700, color: pal.oscuro(const Color(0xFF2563EB)))),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                // `.inv-acc`: los botones de quien mira.
+                if (_conBotones && borrado)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 10),
+                    child: Text('Este documento ya no existe.', style: TextStyle(fontSize: 11.5, color: pal.oscuro(_gris))),
+                  ),
+                if (acciones.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        for (final a in acciones)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 6),
+                            child: _BotonDelPaso(
+                              texto: txt(a, 'enlace').isEmpty ? txt(a, 'etiqueta') : '${txt(a, 'etiqueta')} ↗',
+                              estilo: txt(a, 'estilo'),
+                              alTocar: _haciendo ? null : () => _tocar(a),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                if (widget.comentar != null) widget.comentar!,
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// La cabecera lleva letra blanca: un color del paso demasiado claro para ella (el cian de «verificada») se oscurece lo
+/// justo para que se lea (4,5:1), de día y de noche.
+Color _cabeceraLegible(Color c) {
+  if (Paleta.contraste(Colors.white, c) >= Paleta.contrasteMinimo) return c;
+  var h = HSLColor.fromColor(c);
+  for (var i = 0; i < 30 && Paleta.contraste(Colors.white, h.toColor()) < Paleta.contrasteMinimo; i++) {
+    h = h.withLightness(h.lightness - 0.025 < 0.05 ? 0.05 : h.lightness - 0.025);
+  }
+  return h.toColor();
+}
+
+/// Un botón de la ficha (`.inv-btn`): a lo ancho; lleno en azul el principal, con el borde naranja el de aviso y rojo el
+/// de peligro. Mientras se hace un paso, todos apagados.
+class _BotonDelPaso extends StatelessWidget {
+  const _BotonDelPaso({required this.texto, required this.estilo, required this.alTocar});
+
+  final String texto;
+  final String estilo;
+  final VoidCallback? alTocar;
+
+  @override
+  Widget build(BuildContext context) {
+    final lleno = estilo == 'principal';
+    final (borde, letra) = switch (estilo) {
+      'principal' => (const Color(0xFF1D4ED8), Colors.white),
+      'aviso' => (const Color(0xFFFDBA74), const Color(0xFF9A3412)),
+      'peligro' => (const Color(0xFFFECACA), const Color(0xFFB91C1C)),
+      _ => (const Color(0xFFCBD5E1), const Color(0xFF0F172A)),
+    };
+    // De noche, el borde claro de la web no se vería sobre la tarjeta: va del color de la letra, más suave.
+    final raya = lleno ? borde : (pal.nocturno ? pal.oscuro(letra).withValues(alpha: 0.5) : borde);
+    return Opacity(
+      opacity: alTocar == null ? 0.6 : 1,
+      child: Material(
+        color: lleno ? borde : (pal.nocturno ? pal.superficie : Colors.white),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9), side: BorderSide(color: raya)),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(9),
+          onTap: alTocar,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 40),
+            child: Center(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                child: Text(
+                  texto,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: lleno ? Colors.white : pal.oscuro(letra)),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// El cuadro de un paso (`.inv-form` de la web): lo que pide —obligatorio u opcional—, su ayuda y «Confirmar». Devuelve
+/// la nota (vacía si no pide ninguna) o null si se canceló. Si es obligatoria, no se confirma vacía.
+class _CuadroDelPaso extends StatefulWidget {
+  const _CuadroDelPaso({required this.accion});
+
+  final Map<String, dynamic> accion;
+
+  @override
+  State<_CuadroDelPaso> createState() => _CuadroDelPasoState();
+}
+
+class _CuadroDelPasoState extends State<_CuadroDelPaso> {
+  final _nota = TextEditingController();
+
+  @override
+  void dispose() {
+    _nota.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final a = widget.accion;
+    final pide = aBool(a['pide_texto']);
+    final obligatoria = pide && aBool(a['obligatoria']);
+    final pregunta = txt(a, 'pregunta');
+    final ayuda = txt(a, 'ayuda');
+    final falta = obligatoria && _nota.text.trim().isEmpty;
+    final peligro = txt(a, 'estilo') == 'peligro';
+    return AlertDialog(
+      title: Text(txt(a, 'etiqueta').isEmpty ? 'Confirmar' : txt(a, 'etiqueta')),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (pide) ...[
+              if (pregunta.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Text(pregunta, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: pal.tinta2, height: 1.35)),
+                ),
+              TextField(
+                controller: _nota,
+                autofocus: true,
+                minLines: 2,
+                maxLines: 5,
+                maxLength: 2000,
+                textCapitalization: TextCapitalization.sentences,
+                onChanged: (_) => setState(() {}),
+                decoration: InputDecoration(
+                  hintText: obligatoria ? 'Obligatorio' : 'Opcional',
+                  counterText: '',
+                  border: const OutlineInputBorder(),
+                ),
+              ),
+            ] else if (ayuda.isEmpty)
+              Text('¿Seguir con este paso?', style: TextStyle(fontSize: 14, color: pal.gris)),
+            if (ayuda.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(ayuda, style: TextStyle(fontSize: 12.5, color: pal.gris, height: 1.35)),
+              ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cancelar')),
+        FilledButton(
+          onPressed: falta ? null : () => Navigator.of(context).pop(_nota.text.trim()),
+          style: peligro ? FilledButton.styleFrom(backgroundColor: const Color(0xFFB91C1C), foregroundColor: Colors.white) : null,
+          child: const Text('Confirmar'),
+        ),
+      ],
+    );
+  }
+}

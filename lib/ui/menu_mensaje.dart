@@ -61,6 +61,12 @@ Future<void> mostrarMenuMensaje(
           cerrar();
           estado.responderA(m);
         }),
+        // Editar, como WhatsApp (27 oct 2026): un texto mío, hasta 10 minutos después de que otro lo vio.
+        if (m.sePuedeEditar())
+          _Opcion('✏️', 'Editar', () {
+            cerrar();
+            estado.editar(m);
+          }),
         _Opcion('↪️', 'Reenviar', () {
           cerrar();
           navegador.push(MaterialPageRoute<void>(

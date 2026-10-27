@@ -91,6 +91,10 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
   late final ReproductorNotas _reproductor;
   Grabadora? _grabadora;
   final _texto = TextEditingController();
+
+  /// El mensaje que se edita y lo que había escrito antes de empezar: al guardar o cancelar, vuelve a la caja.
+  int? _editandoId;
+  String _borrador = '';
   final _foco = FocusNode();
   final _items = ItemScrollController();
   final _posiciones = ItemPositionsListener.create();
@@ -265,6 +269,23 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
       }
     }
     if (!_lejosDelFinal) _vistoHasta = _estado.ultimoIdServidor;
+    _alCambiarEdicion();
+  }
+
+  /// «Editar» del menú: la caja se llena con el texto del mensaje (y guarda lo que había); al terminar, lo devuelve.
+  void _alCambiarEdicion() {
+    final m = _estado.editando;
+    if (m?.id == _editandoId) return;
+    if (m != null) {
+      if (_editandoId == null) _borrador = _texto.text;
+      _editandoId = m.id;
+      _texto.value = TextEditingValue(text: m.contenido, selection: TextSelection.collapsed(offset: m.contenido.length));
+      _foco.requestFocus();
+    } else {
+      _editandoId = null;
+      _texto.value = TextEditingValue(text: _borrador, selection: TextSelection.collapsed(offset: _borrador.length));
+      _borrador = '';
+    }
   }
 
   void _irALaBanda() {
@@ -341,7 +362,16 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
     }
   }
 
+  Future<void> _guardarEdicion() async {
+    final error = await _estado.guardarEdicion(_texto.text);
+    if (error != null && mounted) _aviso(error);
+  }
+
   void _enviar() {
+    if (_estado.editando != null) {
+      unawaited(_guardarEdicion());
+      return;
+    }
     final t = _texto.text;
     if (t.trim().isEmpty) return;
     _texto.clear();
@@ -508,6 +538,8 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
         'asistencia': 'Asistencia',
         'asistencia_aviso': 'Aviso de asistencia',
         'precios_dia': 'Precios del día',
+        'solicitud_carga': 'Solicitud de carga',
+        'descarga': 'Descarga',
       }[tipo] ??
       'Documento';
 
@@ -1036,6 +1068,8 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
                             foco: _foco,
                             respondiendo: e.respondiendo,
                             alCancelarRespuesta: e.cancelarRespuesta,
+                            editando: e.editando,
+                            alCancelarEdicion: e.cancelarEdicion,
                             alEnviar: _enviar,
                             panelEmojis: _panelEmojis,
                             alCambiarPanel: (v) => setState(() => _panelEmojis = v),

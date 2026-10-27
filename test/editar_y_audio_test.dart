@@ -1,0 +1,238 @@
+import 'package:chat_ghm/api/api.dart';
+import 'package:chat_ghm/api/archivos.dart';
+import 'package:chat_ghm/estado/conversacion_estado.dart';
+import 'package:chat_ghm/estado/reproductor.dart';
+import 'package:chat_ghm/modelos/conversacion.dart';
+import 'package:chat_ghm/modelos/fichas.dart';
+import 'package:chat_ghm/modelos/mensaje.dart';
+import 'package:chat_ghm/ui/apariencia.dart';
+import 'package:chat_ghm/ui/caja_mensaje.dart';
+import 'package:chat_ghm/ui/ficha_tarjetas.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+
+import 'apoyo.dart';
+
+/// Lo del 27 oct 2026: editar un mensaje propio como WhatsApp (el contrato de `ajax/editar_mensaje` y del sondeo), la
+/// onda de la nota de voz que avanza con lo que suena, y la descripción de la ficha del cobro legible de noche.
+void main() {
+  final conv = Conversacion.fromJson(conversacionJson(id: 5));
+
+  Map<String, dynamic> mio({int id = 30, String contenido = 'Hola equipo', bool editable = true, int? hasta, String tipo = 'texto'}) =>
+      mensajeJson(id: id, esMio: true, usuarioId: 3, contenido: contenido, tipo: tipo)
+        ..['editable'] = editable
+        ..['editable_hasta'] = hasta;
+
+  group('Editar un mensaje', () {
+    test('solo lo propio, de texto y dentro del plazo', () {
+      final ahora = DateTime(2026, 10, 27, 12);
+      final ms = ahora.millisecondsSinceEpoch;
+      expect(Mensaje.fromJson(mio()).sePuedeEditar(ahora), isTrue, reason: 'nadie lo vio: sin límite');
+      expect(Mensaje.fromJson(mio(hasta: ms + 60000)).sePuedeEditar(ahora), isTrue);
+      expect(Mensaje.fromJson(mio(hasta: ms - 1)).sePuedeEditar(ahora), isFalse, reason: 'lo vieron hace más de 10 minutos');
+      expect(Mensaje.fromJson(mio(editable: false)).sePuedeEditar(ahora), isFalse);
+      expect(Mensaje.fromJson(mio(tipo: 'imagen')).sePuedeEditar(ahora), isFalse);
+      expect(Mensaje.fromJson(mensajeJson(id: 31)..['editable'] = true).sePuedeEditar(ahora), isFalse, reason: 'no es mío');
+      final reenviado = mio()..['reenviado'] = true;
+      expect(Mensaje.fromJson(reenviado).sePuedeEditar(ahora), isFalse);
+    });
+
+    test('guardar manda el texto nuevo y cambia la burbuja con lo que responde el servidor', () async {
+      final pedidas = <http.Request>[];
+      final api = Api(cliente: MockClient((r) async {
+        pedidas.add(r);
+        if (r.url.path.endsWith('/ajax/mensajes')) {
+          return respuestaJson({'ok': true, 'mensajes': [mio()], 'max_leido_id': 0, 'hay_mas': false, 'ediciones': 4});
+        }
+        if (r.url.path.endsWith('/ajax/editar_mensaje')) {
+          return respuestaJson({
+            'ok': true,
+            'conversacion_id': 5,
+            'mensaje': {'id': 30, 'contenido': 'Hola equipo, mañana a las 8', 'editado': true, 'editado_en': '2026-10-27 12:01:00', 'editable': true, 'editable_hasta': null},
+          });
+        }
+        return respuestaJson({'ok': true});
+      }));
+      final e = ConversacionEstado(api, conv, miId: 3, miNombre: 'Yo');
+      await e.cargar();
+      expect(e.ediciones, 4, reason: 'el sondeo lo manda como «ed»');
+
+      e.editar(e.mensajes.single);
+      expect(e.editando?.id, 30);
+      expect(await e.guardarEdicion('  Hola equipo, mañana a las 8  '), isNull);
+
+      final p = pedidas.singleWhere((r) => r.url.path.endsWith('/ajax/editar_mensaje'));
+      expect(p.bodyFields, {'mensaje_id': '30', 'contenido': 'Hola equipo, mañana a las 8'});
+      expect(e.mensajes.single.contenido, 'Hola equipo, mañana a las 8');
+      expect(e.mensajes.single.editado, isTrue);
+      expect(e.editando, isNull);
+    });
+
+    test('si ya no se puede, el motivo del servidor llega a la pantalla y la edición sigue abierta', () async {
+      final api = Api(cliente: MockClient((r) async {
+        if (r.url.path.endsWith('/ajax/editar_mensaje')) {
+          return respuestaJson({'error': 'Ya no se puede editar: lo vieron hace más de 10 minutos.'}, 422);
+        }
+        return respuestaJson({'ok': true, 'mensajes': [mio()], 'max_leido_id': 0, 'hay_mas': false});
+      }));
+      final e = ConversacionEstado(api, conv, miId: 3, miNombre: 'Yo');
+      await e.cargar();
+      e.editar(e.mensajes.single);
+      expect(await e.guardarEdicion('Otro texto'), contains('10 minutos'));
+      expect(e.editando, isNotNull);
+      expect(e.mensajes.single.contenido, 'Hola equipo');
+      expect(await e.guardarEdicion('   '), isNotNull, reason: 'vacío no se manda');
+    });
+
+    test('lo que otro editó llega en el sondeo y reemplaza la burbuja', () async {
+      final api = Api(cliente: MockClient((_) async => respuestaJson({'ok': true, 'mensajes': [mensajeJson(id: 40, contenido: 'Precio: 10')], 'max_leido_id': 0, 'hay_mas': false})));
+      final e = ConversacionEstado(api, conv, miId: 3, miNombre: 'Yo');
+      await e.cargar();
+      e.alSondear({
+        'ediciones': 9,
+        'mensajes': <Map<String, dynamic>>[],
+        'editados': [
+          {'id': 40, 'contenido': 'Precio: 12', 'editado': true, 'editado_en': '2026-10-27 12:05:00', 'editable': false, 'editable_hasta': null},
+        ],
+      });
+      expect(e.ediciones, 9);
+      expect(e.mensajes.single.contenido, 'Precio: 12');
+      expect(e.mensajes.single.editado, isTrue);
+    });
+
+    testWidgets('la caja en modo edición: «Editar mensaje», el ✓ de guardar y sin adjuntos ni micrófono', (t) async {
+      final m = Mensaje.fromJson(mio());
+      var cancelado = false;
+      await t.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: Column(children: [
+            const Spacer(),
+            CajaMensaje(
+              controlador: TextEditingController(text: m.contenido),
+              foco: FocusNode(),
+              respondiendo: null,
+              alCancelarRespuesta: () {},
+              editando: m,
+              alCancelarEdicion: () => cancelado = true,
+              alEnviar: () {},
+              panelEmojis: false,
+              alCambiarPanel: (_) {},
+              alAdjuntar: () {},
+              alCamara: () {},
+            ),
+          ]),
+        ),
+      ));
+      expect(find.text('Editar mensaje'), findsOneWidget);
+      expect(find.byIcon(Icons.check_rounded), findsOneWidget);
+      expect(find.byIcon(Icons.send_rounded), findsNothing);
+      expect(find.byTooltip('Adjuntar'), findsNothing);
+      await t.tap(find.byTooltip('Cancelar'));
+      expect(cancelado, isTrue);
+    });
+  });
+
+  group('La onda de la nota de voz', () {
+    Mensaje nota({int? duracionMs = 42400}) => Mensaje.fromJson(mensajeJson(id: 50, tipo: 'audio', contenido: '', adjunto: {
+          'id': 9,
+          'nombre': 'voz.webm',
+          'mime': 'audio/webm',
+          'tamanio': 30000,
+          'ext': 'webm',
+          'duracion_ms': duracionMs,
+        }));
+
+    test('avanza con lo que suena aunque Android lea la duración del WebM de unos milisegundos', () {
+      final r = ReproductorNotas(Archivos(Api(cliente: MockClient((_) async => respuestaJson({'ok': true})))));
+      final m = nota();
+      r.actual = m;
+      r.duracion = const Duration(milliseconds: 20);
+      r.posicion = const Duration(seconds: 3);
+      expect(r.totalDe(m), const Duration(milliseconds: 42400));
+      expect(r.fraccionDe(m), closeTo(3000 / 42400, 0.001), reason: 'antes salía 1: la onda llena desde el primer instante');
+      r.dispose();
+    });
+
+    test('sin «duracion_ms» vale la del reproductor, pero no si es más corta de lo que ya sonó', () {
+      final r = ReproductorNotas(Archivos(Api(cliente: MockClient((_) async => respuestaJson({'ok': true})))));
+      final m = nota(duracionMs: null);
+      r.actual = m;
+      r.duracion = const Duration(seconds: 10);
+      r.posicion = const Duration(seconds: 5);
+      expect(r.fraccionDe(m), closeTo(0.5, 0.001));
+      r.duracion = const Duration(milliseconds: 20);
+      expect(r.fraccionDe(m), 0, reason: 'mejor vacía que llena: no se sabe cuánto dura');
+      r.dispose();
+    });
+  });
+
+  group('La ficha del cobro', () {
+    setUp(() => Apariencia.instancia.reiniciar());
+    tearDown(() => Apariencia.instancia.reiniciar());
+
+    test('el % del descuento se escribe como en la web', () {
+      expect(porcentajeVe(15), '15 %');
+      expect(porcentajeVe(12.5), '12,5 %');
+      expect(porcentajeVe(100), '100 %');
+      expect(listaDePorcentajes([5, 10]), '5 % y 10 %');
+      expect(listaDePorcentajes([5, 0, 10, 12.5]), '5 %, 10 % y 12,5 %');
+      expect(listaDePorcentajes([5, 10, 20, 8]), 'del 5 % al 20 %');
+    });
+
+    Map<String, dynamic> cobro(String clase) => {
+          'id': 56,
+          'existe': true,
+          'clase': clase,
+          'clase_label': clase == 'cobro' ? 'Cobro' : 'Descuento',
+          'descuento_tipo': 'general',
+          'descuento_pct': 15,
+          'factura_total': 800,
+          'estado': 'verificado',
+          'estado_label': 'Verificado',
+          'cliente': {'id': 5, 'nombre': 'Inversiones Delta'},
+          'metodo_label': 'Pago móvil',
+          'banco': 'Banesco',
+          'monto_bs': 0,
+          'tasa': 0,
+          'total_usd': 120,
+          'ref': '4471',
+          'fecha_pago': '2026-10-26',
+          'facturas': [
+            {'numero': 'F-9', 'monto': 120},
+          ],
+          'reporto': {'id': 8, 'nombre': 'Luis Gómez'},
+          'registrado_en': '2026-10-26 12:00:00',
+          'verificado': {'por': 'Ana Ruiz', 'fecha': '2026-10-26 12:30:00', 'nota': ''},
+          'procesado': null,
+          'fotos': 0,
+        };
+
+    Future<void> pintar(WidgetTester t, Map<String, dynamic> s) async {
+      final api = Api(cliente: MockClient((r) async => respuestaJson({'ok': true, 'cobros': {'56': s}, 'puede_cxc2': false})));
+      final ficha = FichaAccion.fromJson({'clave': 'cobro', 'entidad_tipo': 'cobro', 'entidad_id': 56, 'snapshot': s});
+      await t.pumpWidget(MaterialApp(
+        home: Scaffold(body: SingleChildScrollView(child: TarjetaFicha(ficha: ficha, contexto: ContextoFicha(api: api, mensajeId: 5, miId: 3)))),
+      ));
+      await t.pump(const Duration(milliseconds: 500));
+      await t.pump();
+    }
+
+    testWidgets('de noche la descripción va en blanco', (t) async {
+      Apariencia.instancia.ponerModo('nocturno');
+      await pintar(t, cobro('cobro'));
+      final linea = t.widget<Text>(find.textContaining('Pago móvil a Banesco'));
+      expect(linea.style?.color, pal.tinta2);
+      expect(Paleta.contraste(linea.style!.color!, pal.tarjeta), greaterThan(10));
+      await t.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('el descuento dice qué % de la factura es', (t) async {
+      await pintar(t, cobro('descuento'));
+      expect(find.textContaining('15 %', findRichText: true), findsOneWidget);
+      expect(find.textContaining('de la factura (\$800,00)', findRichText: true), findsOneWidget);
+      await t.pumpWidget(const SizedBox());
+    });
+  });
+}

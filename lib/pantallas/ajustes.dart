@@ -250,7 +250,7 @@ class FilaAjuste extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(titulo, style: TextStyle(fontSize: 15.5, color: peligro ? const Color(0xFFE5534B) : pal.tinta)),
+                  Text(titulo, style: TextStyle(fontSize: 15.5, color: pal.oscuro(peligro ? const Color(0xFFE5534B) : pal.tinta))),
                   if (sub != null && sub.isNotEmpty)
                     Padding(
                       padding: const EdgeInsets.only(top: 1),

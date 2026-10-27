@@ -871,7 +871,7 @@ class _Marca extends StatelessWidget {
             borderRadius: BorderRadius.circular(10),
             border: Border.all(color: on ? const Color(0xFF16A34A) : grisClaro, width: 2),
           ),
-          child: Icon(Icons.check_rounded, size: 20, color: on ? Colors.white : grisClaro),
+          child: Icon(Icons.check_rounded, size: 20, color: pal.oscuro(on ? Colors.white : grisClaro)),
         ),
       ),
     );

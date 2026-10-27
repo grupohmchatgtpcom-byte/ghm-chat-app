@@ -1677,7 +1677,7 @@ class _Opcion extends StatelessWidget {
           child: Container(
             height: 46,
             alignment: Alignment.center,
-            child: Text(texto, style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: activa ? azulGhm : pal.tinta2)),
+            child: Text(texto, style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: pal.oscuro(activa ? azulGhm : pal.tinta2))),
           ),
         ),
       ),

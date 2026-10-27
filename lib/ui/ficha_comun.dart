@@ -127,7 +127,7 @@ class Pastilla extends StatelessWidget {
 
 /// La etiqueta pequeña en mayúsculas (`.ped-mini-lbl`).
 class MiniEtiqueta extends StatelessWidget {
-  const MiniEtiqueta(this.texto, {super.key, Color? color}) : _color = color;
+  MiniEtiqueta(this.texto, {super.key, Color? color}) : _color = color;
 
   final String texto;
   final Color? _color;
@@ -193,7 +193,7 @@ class LineaDePasos extends StatelessWidget {
                             fontSize: compacta ? 9 : 10,
                             fontWeight: FontWeight.w800,
                             height: 1,
-                            color: _hecho(n) ? Colors.white : (_actual(n) ? azulPedido : pal.gris2),
+                            color: pal.oscuro(_hecho(n) ? Colors.white : (_actual(n) ? azulPedido : pal.gris2)),
                           ),
                         ),
                       ),
@@ -212,7 +212,7 @@ class LineaDePasos extends StatelessWidget {
                         style: TextStyle(
                           fontSize: 9.5,
                           fontWeight: FontWeight.w700,
-                          color: _hecho(n) || _actual(n) ? (denegado ? _rojo : azulPedido) : pal.gris2,
+                          color: pal.oscuro(_hecho(n) || _actual(n) ? (denegado ? _rojo : azulPedido) : pal.gris2),
                         ),
                       ),
                     ),
@@ -230,7 +230,7 @@ class LineaDePasos extends StatelessWidget {
         Padding(padding: const EdgeInsets.only(top: 6, bottom: 4), child: fila),
         Padding(
           padding: const EdgeInsets.only(top: 2, bottom: 6),
-          child: Text(actual, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: denegado ? _rojo : azulPedido)),
+          child: Text(actual, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: pal.oscuro(denegado ? _rojo : azulPedido))),
         ),
       ],
     );
@@ -264,7 +264,7 @@ class CajaTotal extends StatelessWidget {
 
 /// Un dato con su etiqueta encima (el total, los productos).
 class DatoFicha extends StatelessWidget {
-  const DatoFicha({super.key, required this.etiqueta, required this.valor, Color? color, this.tamanio = 13.5, this.derecha = false, this.debajo}) : _color = color;
+  DatoFicha({super.key, required this.etiqueta, required this.valor, Color? color, this.tamanio = 13.5, this.derecha = false, this.debajo}) : _color = color;
 
   final String etiqueta;
   final String valor;
@@ -396,7 +396,7 @@ class BotonFicha extends StatelessWidget {
                   child: Text(
                     texto,
                     textAlign: TextAlign.center,
-                    style: TextStyle(color: claro ? color : Colors.white, fontSize: 12.5, fontWeight: FontWeight.w800),
+                    style: TextStyle(color: pal.oscuro(claro ? color : Colors.white), fontSize: 12.5, fontWeight: FontWeight.w800),
                   ),
                 ),
               ),
