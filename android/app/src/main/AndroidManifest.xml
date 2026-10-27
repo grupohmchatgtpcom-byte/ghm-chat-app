@@ -97,6 +97,11 @@
             <action android:name="android.intent.action.SENDTO"/>
             <data android:scheme="mailto"/>
         </intent>
+        <!-- El sistema web dentro de la app, en su propio navegador (Chrome Custom Tabs, 27 oct 2026): sin esto,
+             desde Android 11 url_launcher no ve el navegador y la página se va al PWA instalado. -->
+        <intent>
+            <action android:name="android.support.customtabs.action.CustomTabsService"/>
+        </intent>
         <!-- La cámara de la foto y del video (image_picker). -->
         <intent>
             <action android:name="android.media.action.IMAGE_CAPTURE"/>

@@ -33,6 +33,11 @@
         "emoji": "🏷️",
         "titulo": "El descuento de la factura, con su tope",
         "texto": "El renglón «Descuento» del total ya no deja llegar al 100 %: dice su máximo (el descuento del día o el de tu ficha) y no pasa de ahí."
+      },
+      {
+        "emoji": "🌐",
+        "titulo": "El sistema, dentro de la app",
+        "texto": "La pestaña «Sistema» y los enlaces del sistema se abren en el navegador de la app, más rápido: ya no arrancan la app web aparte."
       }
     ]
   },

@@ -4,6 +4,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../api/api.dart';
 import '../api/archivos.dart';
+import '../config.dart';
 import '../modelos/mensaje.dart';
 import 'apariencia.dart';
 
@@ -57,7 +58,13 @@ Future<void> abrirArchivo(BuildContext context, Archivos archivos, Adjunto a) as
   }
 }
 
-/// Abre un enlace fuera de la app (el navegador, el marcador del teléfono, el correo). Dice si no se pudo.
+/// ¿Es una página del sistema web? Esas se abren DENTRO de la app ([abrirEnlace]).
+bool esDelSistema(Uri uri) => (uri.scheme == 'https' || uri.scheme == 'http') && uri.host == Uri.parse(servidor).host;
+
+/// Abre un enlace. Una página del sistema se abre DENTRO de la app, en su propio navegador (Chrome Custom Tabs,
+/// 27 oct 2026): abierta fuera, Android se la pasaba al PWA instalado del sistema, que tarda en arrancar. La pestaña
+/// comparte la sesión de Chrome y sabe subir fotos, usar la cámara y bajar archivos, como el navegador. Lo demás (otra
+/// web, llamar, un correo) sale a su app. Dice si no se pudo.
 Future<void> abrirEnlace(BuildContext context, String url) async {
   final mensajero = ScaffoldMessenger.of(context);
   var u = url.trim();
@@ -65,10 +72,19 @@ Future<void> abrirEnlace(BuildContext context, String url) async {
   final uri = Uri.tryParse(u);
   var ok = false;
   if (uri != null) {
+    final dentro = esDelSistema(uri);
     try {
-      ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
+      ok = await launchUrl(uri, mode: dentro ? LaunchMode.inAppBrowserView : LaunchMode.externalApplication);
     } catch (_) {
       ok = false;
+    }
+    // Un teléfono sin navegador que abra pestañas dentro de la app: el de siempre.
+    if (!ok && dentro) {
+      try {
+        ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
+      } catch (_) {
+        ok = false;
+      }
     }
   }
   if (!ok) mensajero.showSnackBar(const SnackBar(content: Text('No se pudo abrir el enlace.')));
