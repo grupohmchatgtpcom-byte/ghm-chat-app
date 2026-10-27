@@ -1693,7 +1693,8 @@ class _Sugerido extends StatelessWidget {
               children: [
                 Icon(Icons.percent_rounded, size: 17, color: pal.oscuro(cobVerde)),
                 const SizedBox(width: 8),
-                Text(texto, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: pal.oscuro(cobVerde))),
+                // Flexible: con la letra grande del teléfono, el texto se parte en vez de salirse de la pastilla.
+                Flexible(child: Text(texto, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: pal.oscuro(cobVerde)))),
               ],
             ),
           ),

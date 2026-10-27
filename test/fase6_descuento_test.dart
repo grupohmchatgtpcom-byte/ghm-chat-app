@@ -330,8 +330,12 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Ya lleva 10 %'), findsOneWidget);
       expect(find.text('No cambia'), findsOneWidget);
+      // Los totales van al final: la lista no construye lo que no se ve, hay que bajar hasta ellos (y volver a subir).
+      await tester.dragUntilVisible(find.text('Saldo al procesarlo'), find.byType(Scrollable).first, const Offset(0, -200));
       expect(find.text('Saldo al procesarlo'), findsOneWidget);
       expect(find.text('\$233,00'), findsOneWidget);
+      await tester.dragUntilVisible(find.text('General'), find.byType(Scrollable).first, const Offset(0, 200));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('General'));
       await tester.pumpAndSettle();
       expect(find.widgetWithText(TextField, '30'), findsOneWidget);
