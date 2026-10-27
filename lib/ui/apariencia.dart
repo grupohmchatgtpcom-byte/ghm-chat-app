@@ -402,7 +402,7 @@ class Paleta {
       return borde;
     }
     final h = HSLColor.fromColor(c);
-    return h.withSaturation(math.min(h.saturation, 0.55)).withLightness(0.2).toColor().withAlpha(c.alpha);
+    return h.withSaturation(math.min(h.saturation, 0.42)).withLightness(0.16).toColor().withAlpha(c.alpha);
   }
 
   /// El fondo de una pantalla que de día era un gris claro (o blanco): de noche, el fondo oscuro de las pantallas por
@@ -417,7 +417,7 @@ class Paleta {
 
   /// Contra qué se mide: un poco más claro que la capa más clara de la noche, para que valga también sobre una
   /// tarjeta, un chip o un botón.
-  Color get _referencia => Color.lerp(superficie, Colors.white, 0.06)!;
+  Color get _referencia => Color.lerp(superficie, Colors.white, 0.12)!;
 
   /// Un color OSCURO fijo de un texto o un icono. De día, el mismo. De noche, si no llega a [contrasteMinimo]: los
   /// grises pasan a la tinta o al gris de la noche, y los de color (el azul de un botón, el morado de un sello, el rojo
