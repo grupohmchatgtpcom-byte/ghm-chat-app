@@ -180,8 +180,10 @@ void main() {
       expect(listaDePorcentajes([5, 10, 20, 8]), 'del 5 % al 20 %');
     });
 
-    Map<String, dynamic> cobro(String clase) => {
-          'id': 56,
+    // Cada prueba con su número: la ficha guarda lo último que pidió de cada cobro, y con el mismo la segunda
+    // pintaría lo de la primera.
+    Map<String, dynamic> cobro(String clase, int id) => {
+          'id': id,
           'existe': true,
           'clase': clase,
           'clase_label': clase == 'cobro' ? 'Cobro' : 'Descuento',
@@ -209,8 +211,8 @@ void main() {
         };
 
     Future<void> pintar(WidgetTester t, Map<String, dynamic> s) async {
-      final api = Api(cliente: MockClient((r) async => respuestaJson({'ok': true, 'cobros': {'56': s}, 'puede_cxc2': false})));
-      final ficha = FichaAccion.fromJson({'clave': 'cobro', 'entidad_tipo': 'cobro', 'entidad_id': 56, 'snapshot': s});
+      final api = Api(cliente: MockClient((r) async => respuestaJson({'ok': true, 'cobros': {'${s['id']}': s}, 'puede_cxc2': false})));
+      final ficha = FichaAccion.fromJson({'clave': 'cobro', 'entidad_tipo': 'cobro', 'entidad_id': s['id'], 'snapshot': s});
       await t.pumpWidget(MaterialApp(
         home: Scaffold(body: SingleChildScrollView(child: TarjetaFicha(ficha: ficha, contexto: ContextoFicha(api: api, mensajeId: 5, miId: 3)))),
       ));
@@ -220,7 +222,7 @@ void main() {
 
     testWidgets('de noche la descripción va en blanco', (t) async {
       Apariencia.instancia.ponerModo('nocturno');
-      await pintar(t, cobro('cobro'));
+      await pintar(t, cobro('cobro', 9056));
       final linea = t.widget<Text>(find.textContaining('Pago móvil a Banesco'));
       expect(linea.style?.color, pal.tinta2);
       expect(Paleta.contraste(linea.style!.color!, pal.tarjeta), greaterThan(10));
@@ -228,7 +230,7 @@ void main() {
     });
 
     testWidgets('el descuento dice qué % de la factura es', (t) async {
-      await pintar(t, cobro('descuento'));
+      await pintar(t, cobro('descuento', 9057));
       expect(find.textContaining('15 %', findRichText: true), findsOneWidget);
       expect(find.textContaining('de la factura (\$800,00)', findRichText: true), findsOneWidget);
       await t.pumpWidget(const SizedBox());
