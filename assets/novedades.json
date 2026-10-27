@@ -1,5 +1,22 @@
 [
   {
+    "version": "0.9.2",
+    "build": 26,
+    "fecha": "2026-10-27",
+    "novedades": [
+      {
+        "emoji": "🔆",
+        "titulo": "De noche, todo se lee",
+        "texto": "Los textos que quedaban muy oscuros (los botones de las fichas, las líneas del cobro, las pestañas y las iniciales de Asistencias, los títulos de Proceso de facturación) ahora se leen: cada color se aclara lo justo y conserva su tono."
+      },
+      {
+        "emoji": "📸",
+        "titulo": "Tu foto en el Perfil",
+        "texto": "Si tu foto no se descarga, la app la pide directo por la red. Y si aun así no sale, en «Mis fotos de perfil» dice por qué."
+      }
+    ]
+  },
+  {
     "version": "0.9.1",
     "build": 25,
     "fecha": "2026-10-27",

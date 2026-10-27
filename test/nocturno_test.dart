@@ -45,7 +45,9 @@ void main() {
       expect(HSLColor.fromColor(n).hue, closeTo(HSLColor.fromColor(c).hue, 4), reason: '$c conserva su tono');
     }
     // Uno que ya se lee no se toca.
-    expect(pal.oscuro(const Color(0xFF94A3B8)), const Color(0xFF94A3B8));
+    expect(pal.oscuro(const Color(0xFFCBD5E1)), const Color(0xFFCBD5E1));
+    // Y uno casi legible se aclara un poco, no se cambia por otro.
+    expect(Paleta.contraste(pal.oscuro(const Color(0xFF94A3B8)), pal.superficie), greaterThanOrEqualTo(4.5));
 
     // Un acento o un velo no se tocan.
     expect(pal.claro(const Color(0xFF16A34A)), const Color(0xFF16A34A));
