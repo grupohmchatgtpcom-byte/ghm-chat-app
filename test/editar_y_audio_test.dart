@@ -3,7 +3,6 @@ import 'package:chat_ghm/api/archivos.dart';
 import 'package:chat_ghm/estado/conversacion_estado.dart';
 import 'package:chat_ghm/estado/reproductor.dart';
 import 'package:chat_ghm/modelos/conversacion.dart';
-import 'package:chat_ghm/modelos/fichas.dart';
 import 'package:chat_ghm/modelos/mensaje.dart';
 import 'package:chat_ghm/ui/apariencia.dart';
 import 'package:chat_ghm/ui/caja_mensaje.dart';
