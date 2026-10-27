@@ -4,7 +4,7 @@ import 'package:provider/provider.dart';
 import '../estado/app_estado.dart';
 import '../estado/mi_aviso_estado.dart';
 import '../modelos/util.dart';
-import '../ui/tema.dart';
+import '../ui/apariencia.dart';
 
 /// «Avisar a RRHH» (la herramienta del chat, marcada a todos, 22 oct 2026) y la tarjeta «Tu aviso de hoy» de Mi panel:
 /// «Voy tarde» o «Hoy no voy» con el porqué, como en la web. La tarjeta y lo que se puede hacer los decide el
@@ -72,7 +72,7 @@ class _MiAvisoPantallaState extends State<MiAvisoPantalla> {
     await showDialog<void>(
       context: context,
       builder: (d) => AlertDialog(
-        icon: Icon(r.sinSenal ? Icons.schedule_rounded : Icons.check_circle_rounded, size: 46, color: r.sinSenal ? const Color(0xFFB45309) : const Color(0xFF16A34A)),
+        icon: Icon(r.sinSenal ? Icons.schedule_rounded : Icons.check_circle_rounded, size: 46, color: r.sinSenal ? pal.oscuro(Color(0xFFB45309)) : pal.oscuro(Color(0xFF16A34A))),
         title: Text(r.sinSenal ? 'Guardado sin señal' : (r.mensaje.isEmpty ? 'Listo' : r.mensaje), textAlign: TextAlign.center),
         content: Text(r.sinSenal ? r.mensaje : r.detalle, textAlign: TextAlign.center),
         actions: [FilledButton(onPressed: () => Navigator.pop(d), child: const Text('Entendido'))],
@@ -83,13 +83,13 @@ class _MiAvisoPantallaState extends State<MiAvisoPantalla> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: superficie,
+      backgroundColor: pal.pantalla(pal.superficie),
       appBar: AppBar(
-        title: const Column(
+        title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text('Avisar a RRHH'),
-            Text('RRHH / Asistencia', style: TextStyle(fontSize: 12, color: gris, fontWeight: FontWeight.w500)),
+            Text('RRHH / Asistencia', style: TextStyle(fontSize: 12, color: pal.gris, fontWeight: FontWeight.w500)),
           ],
         ),
         bottom: const PreferredSize(preferredSize: Size.fromHeight(1), child: Divider()),
@@ -156,9 +156,9 @@ class _Banda extends StatelessWidget {
       decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(14)),
       child: Row(
         children: [
-          Icon(icono, color: const Color(0xFFB45309)),
+          Icon(icono, color: pal.oscuro(Color(0xFFB45309))),
           const SizedBox(width: 10),
-          Expanded(child: Text(texto, style: const TextStyle(color: tinta2, fontSize: 13.5))),
+          Expanded(child: Text(texto, style: TextStyle(color: pal.tinta2, fontSize: 13.5))),
           if (accion != null) accion!,
         ],
       ),
@@ -175,12 +175,12 @@ class _SinAviso extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.all(22),
-      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18), border: Border.all(color: borde)),
+      decoration: BoxDecoration(color: pal.tarjeta, borderRadius: BorderRadius.circular(18), border: Border.all(color: pal.borde)),
       child: Column(
         children: [
           const Text('⏰', style: TextStyle(fontSize: 40)),
           const SizedBox(height: 10),
-          Text(texto, textAlign: TextAlign.center, style: const TextStyle(fontSize: 15, color: tinta2, height: 1.4)),
+          Text(texto, textAlign: TextAlign.center, style: TextStyle(fontSize: 15, color: pal.tinta2, height: 1.4)),
         ],
       ),
     );
@@ -223,18 +223,18 @@ class _Tarjeta extends StatelessWidget {
     final otros = controles.where((c) => !grandes.contains(c)).toList();
     return Container(
       padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18), border: Border.all(color: borde)),
+      decoration: BoxDecoration(color: pal.tarjeta, borderRadius: BorderRadius.circular(18), border: Border.all(color: pal.borde)),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(aTexto(t['dia_largo']).isEmpty ? 'Hoy' : 'Hoy, ${aTexto(t['dia_largo'])}',
-              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, letterSpacing: 0.4, color: gris)),
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, letterSpacing: 0.4, color: pal.gris)),
           const SizedBox(height: 6),
-          Text(aTexto(t['titulo']), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: tinta, height: 1.3)),
+          Text(aTexto(t['titulo']), style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: pal.tinta, height: 1.3)),
           if (aTexto(t['texto']).isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(top: 6),
-              child: Text(aTexto(t['texto']), style: const TextStyle(fontSize: 14.5, color: tinta2, height: 1.4)),
+              child: Text(aTexto(t['texto']), style: TextStyle(fontSize: 14.5, color: pal.tinta2, height: 1.4)),
             ),
           if (sello is Map && aTexto(sello['texto']).isNotEmpty)
             Builder(builder: (context) {
@@ -242,20 +242,20 @@ class _Tarjeta extends StatelessWidget {
               return Container(
                 margin: const EdgeInsets.only(top: 10),
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                decoration: BoxDecoration(color: fondo, borderRadius: BorderRadius.circular(999)),
-                child: Text(aTexto(sello['texto']), style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: letra)),
+                decoration: BoxDecoration(color: pal.claro(fondo), borderRadius: BorderRadius.circular(999)),
+                child: Text(aTexto(sello['texto']), style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: pal.oscuro(letra))),
               );
             }),
           if (relato.isNotEmpty) ...[
             const SizedBox(height: 14),
             Text(aTexto(av?['origen']) == 'rrhh' ? 'Lo que anotó RRHH' : 'Lo que le contaste a RRHH',
-                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: gris)),
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: pal.gris)),
             const SizedBox(height: 4),
             Container(
               width: double.infinity,
               padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(color: superficie, borderRadius: BorderRadius.circular(12), border: const Border(left: BorderSide(color: azulPrimario, width: 3))),
-              child: Text(relato, style: const TextStyle(fontSize: 14, color: tinta2, fontStyle: FontStyle.italic)),
+              decoration: BoxDecoration(color: pal.superficie, borderRadius: BorderRadius.circular(12), border: Border(left: BorderSide(color: pal.azulPrimario, width: 3))),
+              child: Text(relato, style: TextStyle(fontSize: 14, color: pal.tinta2, fontStyle: FontStyle.italic)),
             ),
           ],
           if (grandes.isNotEmpty) ...[
@@ -267,7 +267,7 @@ class _Tarjeta extends StatelessWidget {
                   width: double.infinity,
                   height: 50,
                   child: FilledButton(
-                    style: FilledButton.styleFrom(backgroundColor: c == 'no_voy' ? const Color(0xFF7C3AED) : azulPrimario),
+                    style: FilledButton.styleFrom(backgroundColor: c == 'no_voy' ? const Color(0xFF7C3AED) : pal.azulPrimario),
                     onPressed: () => alControl(c),
                     child: Text(_etiquetas[c] ?? c, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
                   ),
@@ -402,8 +402,8 @@ class _FormularioAvisoState extends State<_FormularioAviso> {
   Widget _titulo(String texto, {String? opcional}) => Padding(
         padding: const EdgeInsets.only(bottom: 8),
         child: Text.rich(TextSpan(children: [
-          TextSpan(text: texto, style: const TextStyle(fontWeight: FontWeight.w800, color: tinta, fontSize: 15)),
-          if (opcional != null) TextSpan(text: '  $opcional', style: const TextStyle(color: gris, fontSize: 12.5)),
+          TextSpan(text: texto, style: TextStyle(fontWeight: FontWeight.w800, color: pal.tinta, fontSize: 15)),
+          if (opcional != null) TextSpan(text: '  $opcional', style: TextStyle(color: pal.gris, fontSize: 12.5)),
         ])),
       );
 
@@ -412,8 +412,8 @@ class _FormularioAvisoState extends State<_FormularioAviso> {
         selected: elegido,
         showCheckmark: false,
         selectedColor: const Color(0xFFDBEAFE),
-        backgroundColor: Colors.white,
-        side: BorderSide(color: elegido ? azulPrimario : borde),
+        backgroundColor: pal.tarjeta,
+        side: BorderSide(color: elegido ? pal.azulPrimario : pal.borde),
         onSelected: alTocar == null ? null : (_) => alTocar(),
       );
 
@@ -427,7 +427,7 @@ class _FormularioAvisoState extends State<_FormularioAviso> {
     final falta = _falta;
     final horaTarde = _hora != null && (_hora == 'despues_9' || _minutos(_hora!) > 540);
     return Scaffold(
-      backgroundColor: superficie,
+      backgroundColor: pal.pantalla(pal.superficie),
       appBar: AppBar(
         title: Text(widget.cambiar ? 'Cambiar mi aviso' : (_explicar ? 'Explicar mi retraso' : 'Avisar a RRHH')),
         bottom: const PreferredSize(preferredSize: Size.fromHeight(1), child: Divider()),
@@ -455,16 +455,16 @@ class _FormularioAvisoState extends State<_FormularioAviso> {
                       Text.rich(TextSpan(children: [
                         const TextSpan(text: 'Avisas como '),
                         TextSpan(text: nombre, style: const TextStyle(fontWeight: FontWeight.w800)),
-                      ]), style: const TextStyle(fontSize: 15, color: tinta)),
-                      if (sub.isNotEmpty) Text(sub, style: const TextStyle(fontSize: 13, color: gris)),
+                      ]), style: TextStyle(fontSize: 15, color: pal.tinta)),
+                      if (sub.isNotEmpty) Text(sub, style: TextStyle(fontSize: 13, color: pal.gris)),
                       Theme(
                         data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
                         child: ExpansionTile(
                           tilePadding: EdgeInsets.zero,
-                          title: const Text('¿No eres tú?', style: TextStyle(fontSize: 13, color: azulPrimario)),
+                          title: Text('¿No eres tú?', style: TextStyle(fontSize: 13, color: pal.azulPrimario)),
                           children: [
                             Text('Tu usuario está enlazado a la ficha de $nombre. Si no eres tú, no envíes nada y pídele a RRHH que corrija el enlace.',
-                                style: const TextStyle(fontSize: 13, color: tinta2)),
+                                style: TextStyle(fontSize: 13, color: pal.tinta2)),
                           ],
                         ),
                       ),
@@ -473,17 +473,17 @@ class _FormularioAvisoState extends State<_FormularioAviso> {
                 : Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('Esta cuenta (${aTexto(t['cuenta'])}) está enlazada a la ficha de $nombre.', style: const TextStyle(fontSize: 14, color: tinta)),
+                      Text('Esta cuenta (${aTexto(t['cuenta'])}) está enlazada a la ficha de $nombre.', style: TextStyle(fontSize: 14, color: pal.tinta)),
                       const SizedBox(height: 8),
                       FilterChip(
-                        avatar: Icon(_confirmado ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded, size: 18, color: azulPrimario),
+                        avatar: Icon(_confirmado ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded, size: 18, color: pal.azulPrimario),
                         label: Text('Sí, soy $nombre'),
                         selected: _confirmado,
                         showCheckmark: false,
                         onSelected: (v) => setState(() => _confirmado = v),
                       ),
                       const SizedBox(height: 6),
-                      const Text('Si no eres tú, no envíes: pídele a RRHH que corrija el enlace.', style: TextStyle(fontSize: 12.5, color: gris)),
+                      Text('Si no eres tú, no envíes: pídele a RRHH que corrija el enlace.', style: TextStyle(fontSize: 12.5, color: pal.gris)),
                     ],
                   ),
           ),
@@ -502,13 +502,13 @@ class _FormularioAvisoState extends State<_FormularioAviso> {
                   onSelectionChanged: (s) => setState(() => _tipo = s.isEmpty ? null : s.first),
                 ),
                 const SizedBox(height: 6),
-                Text('Para hoy, ${aTexto(t['dia_largo'])}.', style: const TextStyle(fontSize: 12.5, color: gris)),
+                Text('Para hoy, ${aTexto(t['dia_largo'])}.', style: TextStyle(fontSize: 12.5, color: pal.gris)),
                 if (!_puedeAusencia)
                   Text(
                     aTexto(t['entrada_txt']).isNotEmpty && aTexto(t['entrada_txt']) != '—'
                         ? 'Ya marcaste tu entrada a las ${aTexto(t['entrada_txt'])}.'
                         : 'Ya marcaste tu entrada.',
-                    style: const TextStyle(fontSize: 12.5, color: gris),
+                    style: TextStyle(fontSize: 12.5, color: pal.gris),
                   ),
               ],
             ),
@@ -552,7 +552,7 @@ class _FormularioAvisoState extends State<_FormularioAviso> {
                     border: const OutlineInputBorder(),
                     helperText: 'Obligatorio · al menos $_min letras.',
                     filled: true,
-                    fillColor: Colors.white,
+                    fillColor: pal.tarjeta,
                   ),
                 ),
               ],
@@ -573,9 +573,9 @@ class _FormularioAvisoState extends State<_FormularioAviso> {
                     ],
                   ),
                   if (horaTarde)
-                    const Padding(
+                    Padding(
                       padding: EdgeInsets.only(top: 8),
-                      child: Text('Después de las 9:00, tu entrada queda para que RRHH la apruebe con este aviso.', style: TextStyle(fontSize: 12.5, color: gris)),
+                      child: Text('Después de las 9:00, tu entrada queda para que RRHH la apruebe con este aviso.', style: TextStyle(fontSize: 12.5, color: pal.gris)),
                     ),
                 ],
               ),
@@ -585,9 +585,9 @@ class _FormularioAvisoState extends State<_FormularioAviso> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text('ASÍ LO VERÁ RRHH', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, letterSpacing: 0.6, color: gris)),
+                  Text('ASÍ LO VERÁ RRHH', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, letterSpacing: 0.6, color: pal.gris)),
                   const SizedBox(height: 6),
-                  Text(_frase, style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600, color: tinta)),
+                  Text(_frase, style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600, color: pal.tinta)),
                 ],
               ),
             ),
@@ -608,7 +608,7 @@ class _Caja extends StatelessWidget {
       width: double.infinity,
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), border: Border.all(color: borde)),
+      decoration: BoxDecoration(color: pal.tarjeta, borderRadius: BorderRadius.circular(16), border: Border.all(color: pal.borde)),
       child: child,
     );
   }

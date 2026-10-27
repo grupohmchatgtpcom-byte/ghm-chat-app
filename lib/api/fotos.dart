@@ -115,14 +115,50 @@ class CacheFotos {
   static Future<File?> _bajar(Api api, String ruta) async {
     try {
       final f = File('${(await carpeta()).path}/${nombreDe(ruta)}');
-      if (!await f.exists() || await f.length() == 0) {
+      // Lo guardado tiene que ser una foto: un archivo vacío o con otra cosa (una página) se vuelve a bajar.
+      if (!await f.exists() || !await esImagen(f)) {
+        if (await f.exists()) await f.delete();
         await api.descargar(urlDelSitio(ruta), f);
+        if (!await esImagen(f)) {
+          await f.delete();
+          return null;
+        }
       }
       _bajadas[ruta] = f;
       return f;
     } catch (_) {
       return null;
     }
+  }
+
+  /// ¿Empieza como una foto (JPEG, PNG, GIF o WebP)?
+  @visibleForTesting
+  static Future<bool> esImagen(File f) async {
+    try {
+      final r = await f.open();
+      try {
+        final b = await r.read(12);
+        if (b.length < 4) return false;
+        final jpeg = b[0] == 0xFF && b[1] == 0xD8 && b[2] == 0xFF;
+        final png = b[0] == 0x89 && b[1] == 0x50 && b[2] == 0x4E && b[3] == 0x47;
+        final gif = b[0] == 0x47 && b[1] == 0x49 && b[2] == 0x46;
+        final webp = b.length >= 12 && b[0] == 0x52 && b[1] == 0x49 && b[2] == 0x46 && b[3] == 0x46 && b[8] == 0x57 && b[9] == 0x45 && b[10] == 0x42 && b[11] == 0x50;
+        return jpeg || png || gif || webp;
+      } finally {
+        await r.close();
+      }
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Una foto guardada que no se pudo pintar (Android la borró de la caché, o llegó rota): se olvida y se borra para
+  /// bajarla otra vez.
+  static Future<void> descartar(String ruta) async {
+    final f = _bajadas.remove(ruta);
+    try {
+      if (f != null && await f.exists()) await f.delete();
+    } catch (_) {}
   }
 
   /// Olvida lo que tenía en memoria (al borrar la caché).

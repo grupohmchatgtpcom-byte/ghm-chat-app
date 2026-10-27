@@ -13,6 +13,7 @@ import '../ui/tema.dart';
 import 'ficha_pedido.dart';
 import 'visita_nueva.dart';
 import 'visor_imagenes.dart';
+import '../ui/apariencia.dart';
 
 /// «Mis clientes» (`rutas/chat?vista=mi`, fase 6): la ruta del día, la cartera con sus filtros (y armarse la ruta de
 /// hoy con ella), la ruta asignada, la ficha de cada cliente y lo que uno pidió o cobró. Contra los MISMOS endpoints
@@ -72,11 +73,12 @@ String? whatsappDe(String telefono) {
 
 String _plata(dynamic n, String moneda) => '$moneda ${formatoMonto(aNum(n))}';
 
-const _resultados = {
+/// Un getter, no una constante: «Otro» lleva el gris del modo.
+Map<String, (String, Color)> get _resultados => {
   'cobro': ('💵 Cobró', _verde),
   'no_estaba': ('🚫 No estaba', _rojo),
   'reagendar': ('📅 Reagendar', _ambar),
-  'otro': ('📌 Otro', gris),
+  'otro': ('📌 Otro', pal.gris),
 };
 
 const _etiquetasFiltro = {
@@ -289,17 +291,17 @@ class _MisClientesPantallaState extends State<MisClientesPantalla> with SingleTi
   Widget build(BuildContext context) {
     final i = _inicio;
     return Scaffold(
-      backgroundColor: superficie,
+      backgroundColor: pal.pantalla(pal.superficie),
       appBar: AppBar(
-        backgroundColor: Colors.white,
+        backgroundColor: pal.fondo,
         surfaceTintColor: Colors.white,
-        foregroundColor: tinta,
+        foregroundColor: pal.tinta,
         titleSpacing: 0,
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(aTexto(aMapa(i?['yo'])['nombre']).isEmpty ? 'Mis clientes' : aTexto(aMapa(i?['yo'])['nombre']), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
-            Text(const ['Ruta del día', 'Mis clientes', 'Ruta asignada'][_tabs.index], style: const TextStyle(fontSize: 12.5, color: gris)),
+            Text(const ['Ruta del día', 'Mis clientes', 'Ruta asignada'][_tabs.index], style: TextStyle(fontSize: 12.5, color: pal.gris)),
           ],
         ),
         actions: [
@@ -313,7 +315,7 @@ class _MisClientesPantallaState extends State<MisClientesPantalla> with SingleTi
           controller: _tabs,
           labelColor: azulGhm,
           indicatorColor: azulGhm,
-          unselectedLabelColor: gris,
+          unselectedLabelColor: pal.gris,
           tabs: const [Tab(text: '🗺️ Hoy'), Tab(text: '👥 Clientes'), Tab(text: '📌 Asignada')],
         ),
       ),
@@ -325,12 +327,12 @@ class _MisClientesPantallaState extends State<MisClientesPantalla> with SingleTi
               top: false,
               child: Container(
                 padding: const EdgeInsets.fromLTRB(14, 8, 14, 12),
-                decoration: const BoxDecoration(color: Colors.white, border: Border(top: BorderSide(color: borde))),
+                decoration: BoxDecoration(color: pal.tarjeta, border: Border(top: BorderSide(color: pal.borde))),
                 child: Row(
                   children: [
                     Expanded(
                       child: Text(_elegidos.isEmpty ? 'Toca los clientes' : (_elegidos.length == 1 ? '1 elegido' : '${_elegidos.length} elegidos'),
-                          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: tinta)),
+                          style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: pal.tinta)),
                     ),
                     TextButton(onPressed: () => setState(() {
                           _armando = false;
@@ -377,8 +379,8 @@ class _MisClientesPantallaState extends State<MisClientesPantalla> with SingleTi
                   },
                   child: Column(
                     children: [
-                      Text(diaRelativo(_fechaHoy, hoy), textAlign: TextAlign.center, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: tinta)),
-                      Text('${fechaRuta(_fechaHoy)}${esHoy ? '' : ' · toca para volver a hoy'}', textAlign: TextAlign.center, style: const TextStyle(fontSize: 12, color: gris)),
+                      Text(diaRelativo(_fechaHoy, hoy), textAlign: TextAlign.center, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: pal.tinta)),
+                      Text('${fechaRuta(_fechaHoy)}${esHoy ? '' : ' · toca para volver a hoy'}', textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: pal.gris)),
                     ],
                   ),
                 ),
@@ -396,7 +398,7 @@ class _MisClientesPantallaState extends State<MisClientesPantalla> with SingleTi
             Container(
               margin: const EdgeInsets.only(bottom: 10),
               padding: const EdgeInsets.symmetric(horizontal: 12),
-              decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(12), border: Border.all(color: borde)),
+              decoration: BoxDecoration(color: pal.tarjeta, borderRadius: BorderRadius.circular(12), border: Border.all(color: pal.borde)),
               child: DropdownButtonHideUnderline(
                 child: DropdownButton<int>(
                   value: aListaDeMapas(d['vendedores']).any((v) => aInt(v['id']) == _vendedor) ? _vendedor : null,
@@ -449,7 +451,7 @@ class _MisClientesPantallaState extends State<MisClientesPantalla> with SingleTi
     return [
       Container(
         padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), border: Border.all(color: borde)),
+        decoration: BoxDecoration(color: pal.tarjeta, borderRadius: BorderRadius.circular(16), border: Border.all(color: pal.borde)),
         child: Row(
           children: [
             SizedBox(
@@ -458,13 +460,13 @@ class _MisClientesPantallaState extends State<MisClientesPantalla> with SingleTi
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  CircularProgressIndicator(value: pct / 100, strokeWidth: 8, color: _verde, backgroundColor: const Color(0xFFEEF1F5)),
+                  CircularProgressIndicator(value: pct / 100, strokeWidth: 8, color: _verde, backgroundColor: pal.claro(Color(0xFFEEF1F5))),
                   Center(
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Text('$pct%', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: tinta)),
-                        const Text('VISITADO', style: TextStyle(fontSize: 8, fontWeight: FontWeight.w800, color: gris)),
+                        Text('$pct%', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: pal.tinta)),
+                        Text('VISITADO', style: TextStyle(fontSize: 8, fontWeight: FontWeight.w800, color: pal.gris)),
                       ],
                     ),
                   ),
@@ -487,21 +489,21 @@ class _MisClientesPantallaState extends State<MisClientesPantalla> with SingleTi
       const SizedBox(height: 10),
       Container(
         padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), border: Border.all(color: borde)),
+        decoration: BoxDecoration(color: pal.tarjeta, borderRadius: BorderRadius.circular(16), border: Border.all(color: pal.borde)),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Row(
               children: [
-                Expanded(child: Text('🛣️ ${aTexto(r['nombre'])}', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: tinta))),
+                Expanded(child: Text('🛣️ ${aTexto(r['nombre'])}', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: pal.tinta))),
                 Pastilla(
                   const {'pendiente': 'Pendiente', 'en_progreso': 'En progreso', 'completada': 'Completada'}[estado] ?? estado,
                   fondo: estado == 'completada' ? const Color(0xFFE7F6ED) : (estado == 'en_progreso' ? const Color(0xFFFFF4E2) : const Color(0xFFF1F5F9)),
-                  letra: estado == 'completada' ? _verde : (estado == 'en_progreso' ? _ambar : gris),
+                  letra: estado == 'completada' ? _verde : (estado == 'en_progreso' ? _ambar : pal.gris),
                 ),
               ],
             ),
-            Text('👤 ${aTexto(r['vendedor'])}${aTexto(r['notas']).isEmpty ? '' : ' · 📝 ${aTexto(r['notas'])}'}', style: const TextStyle(fontSize: 12.5, color: gris)),
+            Text('👤 ${aTexto(r['vendedor'])}${aTexto(r['notas']).isEmpty ? '' : ' · 📝 ${aTexto(r['notas'])}'}', style: TextStyle(fontSize: 12.5, color: pal.gris)),
             if (mapa != null)
               Padding(
                 padding: const EdgeInsets.only(top: 8),
@@ -511,7 +513,7 @@ class _MisClientesPantallaState extends State<MisClientesPantalla> with SingleTi
         ),
       ),
       if (!puedeEvaluar)
-        const Padding(
+        Padding(
           padding: EdgeInsets.only(top: 10),
           child: Text('Tu rol no puede registrar visitas: ves la ruta, pero no puedes iniciar una.', style: TextStyle(fontSize: 13, color: _ambar)),
         ),
@@ -527,7 +529,7 @@ class _MisClientesPantallaState extends State<MisClientesPantalla> with SingleTi
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14), border: Border.all(color: visitada ? const Color(0xFFBBE5C8) : borde)),
+      decoration: BoxDecoration(color: pal.tarjeta, borderRadius: BorderRadius.circular(14), border: Border.all(color: visitada ? pal.claro(Color(0xFFBBE5C8)) : pal.borde)),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -539,7 +541,7 @@ class _MisClientesPantallaState extends State<MisClientesPantalla> with SingleTi
                 height: 28,
                 alignment: Alignment.center,
                 decoration: BoxDecoration(color: visitada ? _verde : azulGhm, shape: BoxShape.circle),
-                child: Text('${aInt(p['orden'])}', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: Colors.white)),
+                child: Text('${aInt(p['orden'])}', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: Colors.white)),
               ),
               const SizedBox(width: 10),
               Expanded(
@@ -548,7 +550,7 @@ class _MisClientesPantallaState extends State<MisClientesPantalla> with SingleTi
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(aTexto(p['nombre']), style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: tinta)),
+                      Text(aTexto(p['nombre']), style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: pal.tinta)),
                       if (aTexto(p['direccion']).isNotEmpty)
                         Text.rich(TextSpan(children: [
                           TextSpan(text: '📍 ${aTexto(p['direccion'])} '),
@@ -556,14 +558,14 @@ class _MisClientesPantallaState extends State<MisClientesPantalla> with SingleTi
                             WidgetSpan(
                               child: GestureDetector(
                                 onTap: () => abrirEnlace(context, 'https://www.google.com/maps/search/?api=1&query=${Uri.encodeComponent(destino)}'),
-                                child: const Text('Mapa', style: TextStyle(fontSize: 12.5, color: _azul, fontWeight: FontWeight.w700)),
+                                child: Text('Mapa', style: TextStyle(fontSize: 12.5, color: _azul, fontWeight: FontWeight.w700)),
                               ),
                             ),
-                        ]), style: const TextStyle(fontSize: 12.5, color: gris)),
+                        ]), style: TextStyle(fontSize: 12.5, color: pal.gris)),
                       if (aTexto(p['mobile']).isNotEmpty)
                         GestureDetector(
                           onTap: () => abrirEnlace(context, 'tel:${aTexto(p['mobile'])}'),
-                          child: Text('📞 ${aTexto(p['mobile'])}', style: const TextStyle(fontSize: 12.5, color: _azul)),
+                          child: Text('📞 ${aTexto(p['mobile'])}', style: TextStyle(fontSize: 12.5, color: _azul)),
                         ),
                       const SizedBox(height: 4),
                       Wrap(
@@ -572,13 +574,13 @@ class _MisClientesPantallaState extends State<MisClientesPantalla> with SingleTi
                         children: [
                           visitada
                               ? Pastilla('✅ Visitado${aTexto(p['hora_visita']).isEmpty ? '' : ' ${aTexto(p['hora_visita'])}'}', fondo: const Color(0xFFE7F6ED), letra: _verde)
-                              : const Pastilla('Pendiente', fondo: Color(0xFFF1F5F9), letra: gris),
+                              : Pastilla('Pendiente', fondo: Color(0xFFF1F5F9), letra: pal.gris),
                           if (aTexto(p['hora_llegada']).isNotEmpty) Pastilla('🕒 Llegaste ${aTexto(p['hora_llegada'])}', fondo: const Color(0xFFE9EFF9), letra: _azul),
                           if (visitada && res != null) Pastilla(res.$1, fondo: res.$2.withValues(alpha: 0.1), letra: res.$2),
                         ],
                       ),
                       if (aTexto(p['nota']).isNotEmpty)
-                        Padding(padding: const EdgeInsets.only(top: 4), child: Text('“${aTexto(p['nota'])}”', style: const TextStyle(fontSize: 12.5, fontStyle: FontStyle.italic, color: tinta2))),
+                        Padding(padding: const EdgeInsets.only(top: 4), child: Text('“${aTexto(p['nota'])}”', style: TextStyle(fontSize: 12.5, fontStyle: FontStyle.italic, color: pal.tinta2))),
                     ],
                   ),
                 ),
@@ -609,7 +611,7 @@ class _MisClientesPantallaState extends State<MisClientesPantalla> with SingleTi
     return Column(
       children: [
         Container(
-          color: Colors.white,
+          color: pal.tarjeta,
           padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
           child: Column(
             children: [
@@ -624,7 +626,7 @@ class _MisClientesPantallaState extends State<MisClientesPantalla> with SingleTi
                   prefixIcon: const Icon(Icons.search_rounded),
                   isDense: true,
                   filled: true,
-                  fillColor: superficie,
+                  fillColor: pal.superficie,
                   border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
                 ),
               ),
@@ -666,7 +668,7 @@ class _MisClientesPantallaState extends State<MisClientesPantalla> with SingleTi
                   ),
                 ),
               if (_filtro == 'con_deuda' && _deudaTotal != null)
-                Text('${_clientes.length} clientes deben · ${usd(_deudaTotal)}', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: _rojo)),
+                Text('${_clientes.length} clientes deben · ${usd(_deudaTotal)}', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: _rojo)),
             ],
           ),
         ),
@@ -712,8 +714,8 @@ class _MisClientesPantallaState extends State<MisClientesPantalla> with SingleTi
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: Material(
-        color: elegido ? const Color(0xFFE9EFF9) : Colors.white,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: BorderSide(color: elegido ? azulGhm : (asignado ? const Color(0xFF93C5FD) : borde), width: elegido ? 2 : 1)),
+        color: elegido ? pal.claro(Color(0xFFE9EFF9)) : pal.tarjeta,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: BorderSide(color: elegido ? azulGhm : (asignado ? const Color(0xFF93C5FD) : pal.borde), width: elegido ? 2 : 1)),
         child: InkWell(
           borderRadius: BorderRadius.circular(14),
           onTap: () {
@@ -730,18 +732,18 @@ class _MisClientesPantallaState extends State<MisClientesPantalla> with SingleTi
               children: [
                 Row(
                   children: [
-                    if (_armando) Padding(padding: const EdgeInsets.only(right: 8), child: Icon(elegido ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded, color: elegido ? azulGhm : gris2)),
-                    Expanded(child: Text(aTexto(c['nombre']), maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: tinta))),
+                    if (_armando) Padding(padding: const EdgeInsets.only(right: 8), child: Icon(elegido ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded, color: elegido ? azulGhm : pal.gris2)),
+                    Expanded(child: Text(aTexto(c['nombre']), maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: pal.tinta))),
                   ],
                 ),
-                if (aTexto(c['direccion']).isNotEmpty) Text('📍 ${aTexto(c['direccion'])}', maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5, color: gris)),
+                if (aTexto(c['direccion']).isNotEmpty) Text('📍 ${aTexto(c['direccion'])}', maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: pal.gris)),
                 if (aTexto(c['mobile']).isNotEmpty)
                   Row(
                     children: [
-                      GestureDetector(onTap: () => abrirEnlace(context, 'tel:${aTexto(c['mobile'])}'), child: Text('📞 ${aTexto(c['mobile'])}', style: const TextStyle(fontSize: 12.5, color: _azul))),
+                      GestureDetector(onTap: () => abrirEnlace(context, 'tel:${aTexto(c['mobile'])}'), child: Text('📞 ${aTexto(c['mobile'])}', style: TextStyle(fontSize: 12.5, color: _azul))),
                       if (wa != null) ...[
                         const SizedBox(width: 10),
-                        GestureDetector(onTap: () => abrirEnlace(context, 'https://wa.me/$wa'), child: const Text('✆ WhatsApp', style: TextStyle(fontSize: 12.5, color: _verde, fontWeight: FontWeight.w700))),
+                        GestureDetector(onTap: () => abrirEnlace(context, 'https://wa.me/$wa'), child: Text('✆ WhatsApp', style: TextStyle(fontSize: 12.5, color: _verde, fontWeight: FontWeight.w700))),
                       ],
                     ],
                   ),
@@ -767,7 +769,7 @@ class _MisClientesPantallaState extends State<MisClientesPantalla> with SingleTi
                       dias == null
                           ? const Pastilla('🔴 Nunca visitado', fondo: Color(0xFFFDEEED), letra: _rojo)
                           : Pastilla('${aInt(dias) >= alerta ? '🔴' : '🕒'} ${aInt(dias)} días sin visitar',
-                              fondo: aInt(dias) >= alerta ? const Color(0xFFFDEEED) : const Color(0xFFF1F5F9), letra: aInt(dias) >= alerta ? _rojo : gris),
+                              fondo: aInt(dias) >= alerta ? const Color(0xFFFDEEED) : const Color(0xFFF1F5F9), letra: aInt(dias) >= alerta ? _rojo : pal.gris),
                     if (aBool(c['pendiente_entrega'])) const Pastilla('🚚 Falta dirección de entrega', fondo: Color(0xFFFFF4E2), letra: _ambar),
                     if (aTexto(c['ultima_visita']).isNotEmpty) Pastilla('✅ ${fechaRuta(aTexto(c['ultima_visita']))}', fondo: const Color(0xFFE7F6ED), letra: _verde),
                   ],
@@ -785,7 +787,7 @@ class _MisClientesPantallaState extends State<MisClientesPantalla> with SingleTi
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
-      backgroundColor: Colors.white,
+      backgroundColor: pal.tarjeta,
       builder: (_) => _HojaDeuda(api: widget.api, cliente: cliente, nombre: nombre),
     );
   }
@@ -833,20 +835,20 @@ class _MisClientesPantallaState extends State<MisClientesPantalla> with SingleTi
       Container(
         margin: const EdgeInsets.only(bottom: 8),
         padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(color: const Color(0xFFE9EFF9), borderRadius: BorderRadius.circular(14)),
+        decoration: BoxDecoration(color: pal.claro(Color(0xFFE9EFF9)), borderRadius: BorderRadius.circular(14)),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('📌 ${aTexto(r['nombre'])}', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: tinta)),
+            Text('📌 ${aTexto(r['nombre'])}', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: pal.tinta)),
             Text.rich(
               TextSpan(children: [
                 TextSpan(text: 'Cada $intervalo ${_plural(intervalo, 'día', 'días')} · ${aInt(r['total'])} ${_plural(aInt(r['total']), 'cliente', 'clientes')}'),
                 if (aInt(r['vencidos']) > 0)
-                  TextSpan(text: ' · ${aInt(r['vencidos'])} ${_plural(aInt(r['vencidos']), 'vencido', 'vencidos')}', style: const TextStyle(fontWeight: FontWeight.w800, color: _rojo)),
+                  TextSpan(text: ' · ${aInt(r['vencidos'])} ${_plural(aInt(r['vencidos']), 'vencido', 'vencidos')}', style: TextStyle(fontWeight: FontWeight.w800, color: _rojo)),
               ]),
-              style: const TextStyle(fontSize: 12.5, color: tinta2),
+              style: TextStyle(fontSize: 12.5, color: pal.tinta2),
             ),
-            if (aTexto(r['notas']).isNotEmpty) Text('📝 ${aTexto(r['notas'])}', style: const TextStyle(fontSize: 12.5, color: gris)),
+            if (aTexto(r['notas']).isNotEmpty) Text('📝 ${aTexto(r['notas'])}', style: TextStyle(fontSize: 12.5, color: pal.gris)),
           ],
         ),
       ),
@@ -869,19 +871,19 @@ class _MisClientesPantallaState extends State<MisClientesPantalla> with SingleTi
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14), border: Border.all(color: borde)),
+      decoration: BoxDecoration(color: pal.tarjeta, borderRadius: BorderRadius.circular(14), border: Border.all(color: pal.borde)),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           InkWell(
             onTap: () => abrirFichaCliente(context, widget.api, aInt(c['contact_id']), conv: widget.conv, alVisitar: () => _visitar(aInt(c['contact_id']), parada: aInt(c['id']), ruta: rutaId)),
-            child: Text(aTexto(c['nombre']), style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: tinta)),
+            child: Text(aTexto(c['nombre']), style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: pal.tinta)),
           ),
-          if (aTexto(c['direccion']).isNotEmpty) Text('📍 ${aTexto(c['direccion'])}', style: const TextStyle(fontSize: 12.5, color: gris)),
+          if (aTexto(c['direccion']).isNotEmpty) Text('📍 ${aTexto(c['direccion'])}', style: TextStyle(fontSize: 12.5, color: pal.gris)),
           if (aTexto(c['mobile']).isNotEmpty)
             GestureDetector(
               onTap: () => abrirEnlace(context, 'tel:${aTexto(c['mobile'])}'),
-              child: Text('📞 ${aTexto(c['mobile'])}', style: const TextStyle(fontSize: 12.5, color: _azul)),
+              child: Text('📞 ${aTexto(c['mobile'])}', style: TextStyle(fontSize: 12.5, color: _azul)),
             ),
           const SizedBox(height: 6),
           Wrap(
@@ -891,14 +893,14 @@ class _MisClientesPantallaState extends State<MisClientesPantalla> with SingleTi
               Pastilla(texto, fondo: color.withValues(alpha: 0.1), letra: color),
               if (perdidos > 0) Pastilla('🔁 $perdidos ${perdidos == 1 ? unidad.$1 : unidad.$2} sin visitar', fondo: const Color(0xFFFDEEED), letra: _rojo),
               aTexto(c['ultima_visita']).isEmpty
-                  ? const Pastilla('Sin visitar', fondo: Color(0xFFF1F5F9), letra: gris)
+                  ? Pastilla('Sin visitar', fondo: Color(0xFFF1F5F9), letra: pal.gris)
                   : Pastilla('✅ ${fechaRuta(aTexto(c['ultima_visita']))}', fondo: const Color(0xFFE7F6ED), letra: _verde),
             ],
           ),
           if (ciclo == 'vencido' && (resultado == 'no_estaba' || resultado == 'reagendar'))
             Padding(
               padding: const EdgeInsets.only(top: 4),
-              child: Text('↩️ ${_motivos[resultado]}${aTexto(c['nota']).isEmpty ? '' : ': ${aTexto(c['nota'])}'}', style: const TextStyle(fontSize: 12.5, color: _ambar)),
+              child: Text('↩️ ${_motivos[resultado]}${aTexto(c['nota']).isEmpty ? '' : ': ${aTexto(c['nota'])}'}', style: TextStyle(fontSize: 12.5, color: _ambar)),
             ),
           // Al que ya se visitó se le puede repasar el historial; y se visita desde aquí igual que desde la ruta del día:
           // es la misma parada (`ruta_clientes`) y el mismo asistente.
@@ -938,12 +940,12 @@ class _Selector extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10),
-      decoration: BoxDecoration(color: superficie, borderRadius: BorderRadius.circular(10)),
+      decoration: BoxDecoration(color: pal.superficie, borderRadius: BorderRadius.circular(10)),
       child: DropdownButtonHideUnderline(
         child: DropdownButton<String>(
           value: opciones.any((o) => o.$1 == valor) ? valor : null,
           isExpanded: true,
-          style: const TextStyle(fontSize: 13, color: tinta),
+          style: TextStyle(fontSize: 13, color: pal.tinta),
           items: [for (final o in opciones) DropdownMenuItem(value: o.$1, child: Text(o.$2, maxLines: 1, overflow: TextOverflow.ellipsis))],
           onChanged: (v) {
             if (v != null) alElegir(v);
@@ -969,7 +971,7 @@ class _Cifra extends StatelessWidget {
       child: Column(
         children: [
           Text(valor, style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: color)),
-          Text(titulo, style: const TextStyle(fontSize: 12, color: gris)),
+          Text(titulo, style: TextStyle(fontSize: 12, color: pal.gris)),
         ],
       ),
     );
@@ -991,9 +993,9 @@ class _Vacio extends StatelessWidget {
         children: [
           Text(icono, style: const TextStyle(fontSize: 40)),
           const SizedBox(height: 8),
-          Text(titulo, textAlign: TextAlign.center, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: tinta)),
+          Text(titulo, textAlign: TextAlign.center, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: pal.tinta)),
           const SizedBox(height: 4),
-          Text(texto, textAlign: TextAlign.center, style: const TextStyle(fontSize: 13.5, color: gris, height: 1.4)),
+          Text(texto, textAlign: TextAlign.center, style: TextStyle(fontSize: 13.5, color: pal.gris, height: 1.4)),
         ],
       ),
     );
@@ -1096,8 +1098,8 @@ class _CalendarioVisitasPantallaState extends State<CalendarioVisitasPantalla> {
     final mes = _mesesLargos[_mes.month - 1];
     final titulo = _semana ? 'Semana del ${fechaRuta(rango.first)} al ${fechaRuta(rango.last)}' : '${diaRelativo(rango.first, _hoy)} · ${fechaRuta(rango.first)}';
     return Scaffold(
-      backgroundColor: superficie,
-      appBar: AppBar(backgroundColor: Colors.white, surfaceTintColor: Colors.white, foregroundColor: tinta, title: const Text('Calendario de visitas')),
+      backgroundColor: pal.pantalla(pal.superficie),
+      appBar: AppBar(backgroundColor: pal.fondo, surfaceTintColor: Colors.white, foregroundColor: pal.tinta, title: const Text('Calendario de visitas')),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(12, 8, 12, 24),
         children: [
@@ -1106,7 +1108,7 @@ class _CalendarioVisitasPantallaState extends State<CalendarioVisitasPantalla> {
               IconButton(tooltip: 'Mes anterior', onPressed: () => _moverMes(-1), icon: const Icon(Icons.chevron_left_rounded)),
               Expanded(
                 child: Text('${mes[0].toUpperCase()}${mes.substring(1)} ${_mes.year}',
-                    textAlign: TextAlign.center, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: tinta)),
+                    textAlign: TextAlign.center, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: pal.tinta)),
               ),
               IconButton(tooltip: 'Mes siguiente', onPressed: () => _moverMes(1), icon: const Icon(Icons.chevron_right_rounded)),
             ],
@@ -1130,19 +1132,19 @@ class _CalendarioVisitasPantallaState extends State<CalendarioVisitasPantalla> {
           else ...[
             _rejilla(rango),
             const SizedBox(height: 12),
-            Text('$titulo — ${_cuenta(visitas.length, faltan.length)}', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: tinta)),
+            Text('$titulo — ${_cuenta(visitas.length, faltan.length)}', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: pal.tinta)),
             const SizedBox(height: 8),
             for (final v in visitas) _visitada(v),
             for (final v in faltan)
               Container(
                 margin: const EdgeInsets.only(bottom: 8),
                 padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(color: const Color(0xFFFFFBF2), borderRadius: BorderRadius.circular(12), border: Border.all(color: const Color(0xFFF3D9A4))),
+                decoration: BoxDecoration(color: pal.claro(Color(0xFFFFFBF2)), borderRadius: BorderRadius.circular(12), border: Border.all(color: const Color(0xFFF3D9A4))),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Text('⏳ ${aTexto(v['nombre'])}', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: _ambar)),
-                    Text('${_semana ? '📅 ${fechaRuta(aTexto(v['dia']))} · ' : ''}Estaba en la ruta y no se visitó', style: const TextStyle(fontSize: 12.5, color: gris)),
+                    Text('⏳ ${aTexto(v['nombre'])}', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: _ambar)),
+                    Text('${_semana ? '📅 ${fechaRuta(aTexto(v['dia']))} · ' : ''}Estaba en la ruta y no se visitó', style: TextStyle(fontSize: 12.5, color: pal.gris)),
                   ],
                 ),
               ),
@@ -1162,13 +1164,13 @@ class _CalendarioVisitasPantallaState extends State<CalendarioVisitasPantalla> {
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(12), border: Border.all(color: borde)),
+      decoration: BoxDecoration(color: pal.tarjeta, borderRadius: BorderRadius.circular(12), border: Border.all(color: pal.borde)),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text('✅ ${aTexto(v['nombre'])}', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: tinta)),
-          if (datos.isNotEmpty) Text(datos.join(' · '), style: const TextStyle(fontSize: 12.5, color: gris)),
-          if (aTexto(v['nota']).isNotEmpty) Text('“${aTexto(v['nota'])}”', style: const TextStyle(fontSize: 12.5, fontStyle: FontStyle.italic, color: tinta2)),
+          Text('✅ ${aTexto(v['nombre'])}', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: pal.tinta)),
+          if (datos.isNotEmpty) Text(datos.join(' · '), style: TextStyle(fontSize: 12.5, color: pal.gris)),
+          if (aTexto(v['nota']).isNotEmpty) Text('“${aTexto(v['nota'])}”', style: TextStyle(fontSize: 12.5, fontStyle: FontStyle.italic, color: pal.tinta2)),
           if (aInt(v['contact_id']) > 0)
             Align(
               alignment: Alignment.centerLeft,
@@ -1194,7 +1196,7 @@ class _CalendarioVisitasPantallaState extends State<CalendarioVisitasPantalla> {
       childAspectRatio: 0.8,
       children: [
         for (final d in const ['L', 'M', 'M', 'J', 'V', 'S', 'D'])
-          Center(child: Text(d, style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: gris))),
+          Center(child: Text(d, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: pal.gris))),
         for (var i = 0; i < hueco; i++) const SizedBox.shrink(),
         for (var n = 1; n <= cuantos; n++) _celda(_ymd(DateTime(_mes.year, _mes.month, n)), n, rango),
       ],
@@ -1207,10 +1209,10 @@ class _CalendarioVisitasPantallaState extends State<CalendarioVisitasPantalla> {
     final elegida = rango.contains(iso);
     final esHoy = iso == _hoy;
     return Material(
-      color: elegida ? const Color(0xFFE9EFF9) : Colors.white,
+      color: elegida ? pal.claro(Color(0xFFE9EFF9)) : pal.tarjeta,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(10),
-        side: BorderSide(color: elegida ? azulGhm : (esHoy ? _azul : borde), width: elegida || esHoy ? 1.5 : 1),
+        side: BorderSide(color: elegida ? azulGhm : (esHoy ? _azul : pal.borde), width: elegida || esHoy ? 1.5 : 1),
       ),
       child: InkWell(
         borderRadius: BorderRadius.circular(10),
@@ -1220,9 +1222,9 @@ class _CalendarioVisitasPantallaState extends State<CalendarioVisitasPantalla> {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Text('$n', style: TextStyle(fontSize: 13, fontWeight: esHoy ? FontWeight.w900 : FontWeight.w600, color: tinta)),
-              if (hechas > 0) Text('✅$hechas', style: const TextStyle(fontSize: 9.5, color: _verde)),
-              if (faltan > 0) Text('⏳$faltan', style: const TextStyle(fontSize: 9.5, color: _ambar)),
+              Text('$n', style: TextStyle(fontSize: 13, fontWeight: esHoy ? FontWeight.w900 : FontWeight.w600, color: pal.tinta)),
+              if (hechas > 0) Text('✅$hechas', style: TextStyle(fontSize: 9.5, color: _verde)),
+              if (faltan > 0) Text('⏳$faltan', style: TextStyle(fontSize: 9.5, color: _ambar)),
             ],
           ),
         ),
@@ -1276,17 +1278,17 @@ class _FichaClientePantallaState extends State<FichaClientePantalla> {
     return DefaultTabController(
       length: 4,
       child: Scaffold(
-        backgroundColor: superficie,
+        backgroundColor: pal.pantalla(pal.superficie),
         appBar: AppBar(
-          backgroundColor: Colors.white,
+          backgroundColor: pal.fondo,
           surfaceTintColor: Colors.white,
-          foregroundColor: tinta,
+          foregroundColor: pal.tinta,
           title: Text(aTexto(c['nombre']).isEmpty ? 'Cliente' : aTexto(c['nombre']), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
-          bottom: const TabBar(
+          bottom: TabBar(
             isScrollable: true,
             labelColor: azulGhm,
             indicatorColor: azulGhm,
-            unselectedLabelColor: gris,
+            unselectedLabelColor: pal.gris,
             tabs: [Tab(text: '📋 Resumen'), Tab(text: '💰 Cuenta'), Tab(text: '🗺️ Visitas'), Tab(text: '📣 POP')],
           ),
         ),
@@ -1318,17 +1320,17 @@ class _FichaClientePantallaState extends State<FichaClientePantalla> {
       if (tel.isNotEmpty) ('Teléfono', tel, null),
       if (aTexto(c['correo']).isNotEmpty) ('Correo', aTexto(c['correo']), null),
       if (aTexto(c['direccion']).isNotEmpty) ('Dirección', aTexto(c['direccion']), null),
-      aTexto(c['vendedor']).isEmpty ? ('Vendedor', 'Sin vendedor', gris) : ('Vendedor', aTexto(c['vendedor']), null),
+      aTexto(c['vendedor']).isEmpty ? ('Vendedor', 'Sin vendedor', pal.gris) : ('Vendedor', aTexto(c['vendedor']), null),
       aTexto(f['ultima_visita']).isEmpty
-          ? ('Última visita', 'Nunca visitado', gris)
+          ? ('Última visita', 'Nunca visitado', pal.gris)
           : (
               'Última visita',
               '${fechaRuta(aTexto(f['ultima_visita']))}${dias == null ? '' : ' · hace ${aInt(dias)} ${_plural(aInt(dias), 'día', 'días')}'}',
               dias != null && aInt(dias) >= 15 ? _rojo : null,
             ),
       deuda > 0.01 ? ('Debe', _plata(deuda, moneda), _rojo) : ('Debe', 'Nada pendiente', _verde),
-      if (c['tiene_ubicacion'] != true) ('Ubicación', 'Sin dirección fija guardada', gris),
-      if (aTexto(c['entrega']).isEmpty) ('Entrega', 'Falta la dirección de entrega', gris),
+      if (c['tiene_ubicacion'] != true) ('Ubicación', 'Sin dirección fija guardada', pal.gris),
+      if (aTexto(c['entrega']).isEmpty) ('Entrega', 'Falta la dirección de entrega', pal.gris),
     ];
     return ListView(
       padding: const EdgeInsets.fromLTRB(14, 14, 14, 24),
@@ -1354,7 +1356,7 @@ class _FichaClientePantallaState extends State<FichaClientePantalla> {
         const SizedBox(height: 12),
         Container(
           padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), border: Border.all(color: borde)),
+          decoration: BoxDecoration(color: pal.tarjeta, borderRadius: BorderRadius.circular(16), border: Border.all(color: pal.borde)),
           child: Column(
             children: [
               for (final x in filas)
@@ -1363,8 +1365,8 @@ class _FichaClientePantallaState extends State<FichaClientePantalla> {
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      SizedBox(width: 100, child: Text(x.$1, style: const TextStyle(fontSize: 13, color: gris))),
-                      Expanded(child: Text(x.$2, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: x.$3 ?? tinta))),
+                      SizedBox(width: 100, child: Text(x.$1, style: TextStyle(fontSize: 13, color: pal.gris))),
+                      Expanded(child: Text(x.$2, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: x.$3 ?? pal.tinta))),
                     ],
                   ),
                 ),
@@ -1386,14 +1388,14 @@ class _FichaClientePantallaState extends State<FichaClientePantalla> {
       padding: const EdgeInsets.fromLTRB(14, 14, 14, 24),
       children: [
         Text(pendientes == 0 ? 'Sin facturas pendientes' : 'Por cobrar · ${_plata(f['deuda'], moneda)} en $pendientes ${_plural(pendientes, 'factura', 'facturas')}',
-            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: tinta)),
-        const Text('Toca una factura para ver sus abonos y notas de crédito.', style: TextStyle(fontSize: 12.5, color: gris)),
+            style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: pal.tinta)),
+        Text('Toca una factura para ver sus abonos y notas de crédito.', style: TextStyle(fontSize: 12.5, color: pal.gris)),
         const SizedBox(height: 10),
         for (final x in docs)
           Padding(
             padding: const EdgeInsets.only(bottom: 8),
             child: Material(
-              color: Colors.white,
+              color: pal.tarjeta,
               borderRadius: BorderRadius.circular(14),
               child: InkWell(
                 borderRadius: BorderRadius.circular(14),
@@ -1405,8 +1407,8 @@ class _FichaClientePantallaState extends State<FichaClientePantalla> {
                     children: [
                       Row(
                         children: [
-                          Expanded(child: Text('${aTexto(x['tipo'])} ${aTexto(x['numero'])} ›', style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: tinta))),
-                          Text(_plata(x['total'], moneda), style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: tinta)),
+                          Expanded(child: Text('${aTexto(x['tipo'])} ${aTexto(x['numero'])} ›', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: pal.tinta))),
+                          Text(_plata(x['total'], moneda), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: pal.tinta)),
                         ],
                       ),
                       Text.rich(
@@ -1415,10 +1417,10 @@ class _FichaClientePantallaState extends State<FichaClientePantalla> {
                           if (aInt(x['dias_vencidos']) > 0)
                             TextSpan(
                               text: ' · 🔴 ${aInt(x['dias_vencidos'])} ${_plural(aInt(x['dias_vencidos']), 'día vencida', 'días vencida')}',
-                              style: const TextStyle(fontWeight: FontWeight.w700, color: _rojo),
+                              style: TextStyle(fontWeight: FontWeight.w700, color: _rojo),
                             ),
                         ]),
-                        style: const TextStyle(fontSize: 12.5, color: gris),
+                        style: TextStyle(fontSize: 12.5, color: pal.gris),
                       ),
                       const SizedBox(height: 3),
                       Text(
@@ -1443,18 +1445,18 @@ class _FichaClientePantallaState extends State<FichaClientePantalla> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(14, 14, 14, 24),
       children: [
-        const Text('Material entregado', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: tinta)),
+        Text('Material entregado', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: pal.tinta)),
         const SizedBox(height: 8),
         for (final p in pop)
           Container(
             margin: const EdgeInsets.only(bottom: 8),
             padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14), border: Border.all(color: borde)),
+            decoration: BoxDecoration(color: pal.tarjeta, borderRadius: BorderRadius.circular(14), border: Border.all(color: pal.borde)),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('${cantidad(p['cantidad'])} × ${aTexto(p['articulo'])}', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: tinta)),
-                Text([fechaErp(aTexto(p['fecha'])), aTexto(p['motivo']), aTexto(p['nota'])].where((x) => x.isNotEmpty).join(' · '), style: const TextStyle(fontSize: 12.5, color: gris)),
+                Text('${cantidad(p['cantidad'])} × ${aTexto(p['articulo'])}', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: pal.tinta)),
+                Text([fechaErp(aTexto(p['fecha'])), aTexto(p['motivo']), aTexto(p['nota'])].where((x) => x.isNotEmpty).join(' · '), style: TextStyle(fontSize: 12.5, color: pal.gris)),
               ],
             ),
           ),
@@ -1521,26 +1523,26 @@ class _TarjetaVisita extends StatelessWidget {
     final pedidos = aListaDeMapas(v['pedidos']);
     // El porcentaje solo dice algo si la visita se evaluó (`total_puntos`); el color lo pone el servidor.
     final pct = aInt(v['total_puntos']) > 0 ? aInt(v['porcentaje']) : null;
-    final color = aColor(v['color']) ?? gris;
+    final color = aColor(v['color']) ?? pal.gris;
     final perdidas = aInt(v['fotos_perdidas']);
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
       padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14), border: Border.all(color: borde)),
+      decoration: BoxDecoration(color: pal.tarjeta, borderRadius: BorderRadius.circular(14), border: Border.all(color: pal.borde)),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              Expanded(child: Text('${fechaErp(aTexto(v['fecha']))}${aTexto(v['hora']).isEmpty ? '' : ' · ${aTexto(v['hora'])}'}', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: tinta))),
+              Expanded(child: Text('${fechaErp(aTexto(v['fecha']))}${aTexto(v['hora']).isEmpty ? '' : ' · ${aTexto(v['hora'])}'}', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: pal.tinta))),
               if (pct != null) Text('$pct%', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: color)),
             ],
           ),
           Text(
             '${aTexto(v['quien']).isEmpty ? 'Sin nombre' : aTexto(v['quien'])}${perdidas > 0 ? ' · 📷 $perdidas ${perdidas == 1 ? 'foto ya no está' : 'fotos ya no están'} en el servidor' : ''}',
-            style: const TextStyle(fontSize: 12.5, color: gris),
+            style: TextStyle(fontSize: 12.5, color: pal.gris),
           ),
-          if (aTexto(v['observacion']).isNotEmpty) Padding(padding: const EdgeInsets.only(top: 4), child: Text(aTexto(v['observacion']), style: const TextStyle(fontSize: 13, color: tinta2))),
+          if (aTexto(v['observacion']).isNotEmpty) Padding(padding: const EdgeInsets.only(top: 4), child: Text(aTexto(v['observacion']), style: TextStyle(fontSize: 13, color: pal.tinta2))),
           if (fotos.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(top: 8),
@@ -1556,7 +1558,7 @@ class _TarjetaVisita extends StatelessWidget {
                           onTap: () => verImagenes(context, [for (final f in fotos) NetworkImage(aTexto(f['url']))], inicial: i, titulo: 'Visita · ${fechaErp(aTexto(v['fecha']))}'),
                           child: ClipRRect(
                             borderRadius: BorderRadius.circular(8),
-                            child: Image.network(aTexto(fotos[i]['url']), width: 64, height: 64, fit: BoxFit.cover, errorBuilder: (_, __, ___) => Container(width: 64, height: 64, color: const Color(0xFFEEF1F5), child: const Icon(Icons.broken_image_outlined, color: gris2))),
+                            child: Image.network(aTexto(fotos[i]['url']), width: 64, height: 64, fit: BoxFit.cover, errorBuilder: (_, __, ___) => Container(width: 64, height: 64, color: pal.claro(Color(0xFFEEF1F5)), child: Icon(Icons.broken_image_outlined, color: pal.gris2))),
                           ),
                         ),
                       ),
@@ -1565,14 +1567,14 @@ class _TarjetaVisita extends StatelessWidget {
               ),
             ),
           if (pedidos.isEmpty)
-            const Padding(padding: EdgeInsets.only(top: 6), child: Text('No se le tomó pedido ni se le cobró en esta visita.', style: TextStyle(fontSize: 12, color: gris)))
+            Padding(padding: EdgeInsets.only(top: 6), child: Text('No se le tomó pedido ni se le cobró en esta visita.', style: TextStyle(fontSize: 12, color: pal.gris)))
           else
             for (final p in pedidos)
               Padding(
                 padding: const EdgeInsets.only(top: 4),
                 child: Text(
                   '${const {'pedido': '🛒', 'cotizacion': '📄', 'cobro': '💵'}[aTexto(p['tipo'])] ?? '•'} ${aTexto(p['folio'])}${p['monto'] == null ? '' : ' · ${usd(p['monto'])}'}${aTexto(p['estado']).isEmpty ? '' : ' · ${aTexto(p['estado'])}'}',
-                  style: const TextStyle(fontSize: 12.5, color: tinta2),
+                  style: TextStyle(fontSize: 12.5, color: pal.tinta2),
                 ),
               ),
         ],
@@ -1584,8 +1586,8 @@ class _TarjetaVisita extends StatelessWidget {
 Future<void> verHistorialCliente(BuildContext context, Api api, int cliente, String nombre) {
   return Navigator.of(context).push(MaterialPageRoute<void>(
     builder: (_) => Scaffold(
-      backgroundColor: superficie,
-      appBar: AppBar(backgroundColor: Colors.white, surfaceTintColor: Colors.white, foregroundColor: tinta, title: Text(nombre, maxLines: 1, overflow: TextOverflow.ellipsis)),
+      backgroundColor: pal.pantalla(pal.superficie),
+      appBar: AppBar(backgroundColor: pal.fondo, surfaceTintColor: Colors.white, foregroundColor: pal.tinta, title: Text(nombre, maxLines: 1, overflow: TextOverflow.ellipsis)),
       body: _HistorialVisitas(api: api, cliente: cliente),
     ),
   ));
@@ -1629,9 +1631,9 @@ class _HojaDeudaState extends State<_HojaDeuda> {
               shrinkWrap: true,
               padding: const EdgeInsets.fromLTRB(18, 0, 18, 24),
               children: [
-                Text(widget.nombre, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: tinta)),
+                Text(widget.nombre, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: pal.tinta)),
                 Text(facturas.isEmpty ? 'Sin saldo pendiente' : 'Debe ${_plata(d['total'], moneda)} en ${facturas.length} documento${facturas.length == 1 ? '' : 's'}',
-                    style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: _rojo)),
+                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: _rojo)),
                 const SizedBox(height: 10),
                 for (final x in facturas)
                   ListTile(
@@ -1653,7 +1655,7 @@ Future<void> verDocumento(BuildContext context, Api api, int transaccion) {
     context: context,
     isScrollControlled: true,
     showDragHandle: true,
-    backgroundColor: Colors.white,
+    backgroundColor: pal.tarjeta,
     builder: (_) => _HojaDocumento(api: api, transaccion: transaccion),
   );
 }
@@ -1699,26 +1701,26 @@ class _HojaDocumentoState extends State<_HojaDocumento> {
               shrinkWrap: true,
               padding: const EdgeInsets.fromLTRB(18, 0, 18, 24),
               children: [
-                Text('${aTexto(doc['tipo'])} ${aTexto(doc['numero'])}', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: tinta)),
-                Text([aTexto(aMapa(d['cliente'])['nombre']), aTexto(doc['sede']), fechaErp(aTexto(doc['fecha']))].where((x) => x.isNotEmpty).join(' · '), style: const TextStyle(fontSize: 12.5, color: gris)),
+                Text('${aTexto(doc['tipo'])} ${aTexto(doc['numero'])}', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: pal.tinta)),
+                Text([aTexto(aMapa(d['cliente'])['nombre']), aTexto(doc['sede']), fechaErp(aTexto(doc['fecha']))].where((x) => x.isNotEmpty).join(' · '), style: TextStyle(fontSize: 12.5, color: pal.gris)),
                 if (pasos.isNotEmpty) ...[
                   const SizedBox(height: 10),
                   for (final p in pasos)
                     Row(
                       children: [
                         Icon(p['hecho'] == true ? Icons.check_circle_rounded : (p['actual'] == true ? Icons.radio_button_checked_rounded : Icons.radio_button_unchecked_rounded),
-                            size: 18, color: p['hecho'] == true ? _verde : (p['actual'] == true ? azulGhm : gris2)),
+                            size: 18, color: p['hecho'] == true ? _verde : (p['actual'] == true ? azulGhm : pal.gris2)),
                         const SizedBox(width: 8),
                         Expanded(
                           child: Text('${aTexto(p['label'])}${aTexto(p['fecha']).isEmpty ? '' : ' · ${fechaErp(aTexto(p['fecha']))}'}${aTexto(p['quien']).isEmpty ? '' : ' · ${aTexto(p['quien'])}'}',
-                              style: const TextStyle(fontSize: 13, color: tinta2)),
+                              style: TextStyle(fontSize: 13, color: pal.tinta2)),
                         ),
                       ],
                     ),
                 ] else if (aTexto(doc['estado']).isNotEmpty)
-                  Padding(padding: const EdgeInsets.only(top: 6), child: Text(aTexto(doc['estado']), style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: tinta2))),
+                  Padding(padding: const EdgeInsets.only(top: 6), child: Text(aTexto(doc['estado']), style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: pal.tinta2))),
                 const SizedBox(height: 12),
-                Text(esPedido ? 'Lo que se pidió' : 'Lo que se facturó', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: tinta)),
+                Text(esPedido ? 'Lo que se pidió' : 'Lo que se facturó', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: pal.tinta)),
                 for (final l in lineas)
                   Padding(
                     padding: const EdgeInsets.symmetric(vertical: 4),
@@ -1729,8 +1731,8 @@ class _HojaDocumentoState extends State<_HojaDocumento> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text(aTexto(l['producto']), style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: tinta)),
-                              Text('${cantidad(l['cantidad'])} ${aTexto(l['unidad'])} × ${_plata(l['precio'], moneda)}', style: const TextStyle(fontSize: 12, color: gris)),
+                              Text(aTexto(l['producto']), style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: pal.tinta)),
+                              Text('${cantidad(l['cantidad'])} ${aTexto(l['unidad'])} × ${_plata(l['precio'], moneda)}', style: TextStyle(fontSize: 12, color: pal.gris)),
                             ],
                           ),
                         ),
@@ -1744,13 +1746,13 @@ class _HojaDocumentoState extends State<_HojaDocumento> {
                 _FilaTotal(aNum(doc['saldo']) > 0.004 ? 'Saldo' : 'Sin saldo', aNum(doc['saldo']) > 0.004 ? _plata(doc['saldo'], moneda) : '✅'),
                 if (pagos.isNotEmpty) ...[
                   const SizedBox(height: 12),
-                  const Text('Qué se ha abonado', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: tinta)),
+                  Text('Qué se ha abonado', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: pal.tinta)),
                   for (final p in pagos)
                     Padding(
                       padding: const EdgeInsets.symmetric(vertical: 3),
                       child: Text(
                         '${fechaErp(aTexto(p['fecha']))} · ${aTexto(p['metodo'])}${aTexto(p['referencia']).isEmpty ? '' : ' · ${aTexto(p['referencia'])}'} · ${p['devolucion'] == true ? '−' : ''}${_plata(p['monto'], moneda)}',
-                        style: const TextStyle(fontSize: 12.5, color: tinta2),
+                        style: TextStyle(fontSize: 12.5, color: pal.tinta2),
                       ),
                     ),
                 ],
@@ -1769,7 +1771,7 @@ class _FilaTotal extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final s = TextStyle(fontSize: fuerte ? 15 : 13.5, fontWeight: fuerte ? FontWeight.w800 : FontWeight.w500, color: tinta);
+    final s = TextStyle(fontSize: fuerte ? 15 : 13.5, fontWeight: fuerte ? FontWeight.w800 : FontWeight.w500, color: pal.tinta);
     return Padding(padding: const EdgeInsets.symmetric(vertical: 2), child: Row(children: [Expanded(child: Text(titulo, style: s)), Text(valor, style: s)]));
   }
 }
@@ -1814,8 +1816,8 @@ class _MisPedidosPantallaState extends State<MisPedidosPantalla> {
     final items = aListaDeMapas(d?['items']);
     final moneda = aTexto(d?['moneda']).isEmpty ? '\$' : aTexto(d?['moneda']);
     return Scaffold(
-      backgroundColor: superficie,
-      appBar: AppBar(backgroundColor: Colors.white, surfaceTintColor: Colors.white, foregroundColor: tinta, title: const Text('Mis pedidos')),
+      backgroundColor: pal.pantalla(pal.superficie),
+      appBar: AppBar(backgroundColor: pal.fondo, surfaceTintColor: Colors.white, foregroundColor: pal.tinta, title: const Text('Mis pedidos')),
       body: d == null
           ? CargandoFicha(error: _error, alReintentar: _error == null ? null : _cargar)
           : RefreshIndicator(
@@ -1843,7 +1845,7 @@ class _MisPedidosPantallaState extends State<MisPedidosPantalla> {
                     Padding(
                       padding: const EdgeInsets.only(bottom: 8),
                       child: Material(
-                        color: Colors.white,
+                        color: pal.tarjeta,
                         borderRadius: BorderRadius.circular(14),
                         child: InkWell(
                           borderRadius: BorderRadius.circular(14),
@@ -1861,12 +1863,12 @@ class _MisPedidosPantallaState extends State<MisPedidosPantalla> {
                               children: [
                                 Row(
                                   children: [
-                                    Text('${aTexto(x['icono'])} ${aTexto(x['folio'])}', style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: tinta)),
+                                    Text('${aTexto(x['icono'])} ${aTexto(x['folio'])}', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: pal.tinta)),
                                     const Spacer(),
-                                    Text(_plata(x['monto'], moneda), style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: tinta)),
+                                    Text(_plata(x['monto'], moneda), style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: pal.tinta)),
                                   ],
                                 ),
-                                Text('${aTexto(x['cliente'])} · ${fechaErp(aTexto(x['fecha']))}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5, color: gris)),
+                                Text('${aTexto(x['cliente'])} · ${fechaErp(aTexto(x['fecha']))}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: pal.gris)),
                                 const SizedBox(height: 6),
                                 Row(
                                   children: [
@@ -1900,7 +1902,7 @@ class _MisPedidosPantallaState extends State<MisPedidosPantalla> {
     showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
-      backgroundColor: Colors.white,
+      backgroundColor: pal.tarjeta,
       builder: (_) => SafeArea(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(18, 0, 18, 18),
@@ -1908,12 +1910,12 @@ class _MisPedidosPantallaState extends State<MisPedidosPantalla> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('💵 Cobro ${aTexto(x['folio'])} · ${_plata(x['monto'], moneda)}', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: tinta)),
-              Text(aTexto(x['cliente']), style: const TextStyle(fontSize: 13, color: gris)),
+              Text('💵 Cobro ${aTexto(x['folio'])} · ${_plata(x['monto'], moneda)}', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: pal.tinta)),
+              Text(aTexto(x['cliente']), style: TextStyle(fontSize: 13, color: pal.gris)),
               const SizedBox(height: 10),
-              const Text('En qué va', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: tinta)),
+              Text('En qué va', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: pal.tinta)),
               for (final p in aListaDeMapas(x['pasos']))
-                Text('${p['hecho'] == true ? '✅' : (p['actual'] == true ? '🔵' : '⚪')} ${aTexto(p['label'])}', style: const TextStyle(fontSize: 13.5, color: tinta2)),
+                Text('${p['hecho'] == true ? '✅' : (p['actual'] == true ? '🔵' : '⚪')} ${aTexto(p['label'])}', style: TextStyle(fontSize: 13.5, color: pal.tinta2)),
               const SizedBox(height: 8),
               for (final f in [
                 ('Banco', aTexto(x['banco'])),
@@ -1923,7 +1925,7 @@ class _MisPedidosPantallaState extends State<MisPedidosPantalla> {
                 ('Al verificarlo', aTexto(x['nota_verificacion'])),
                 ('Al procesarlo', aTexto(x['nota_procesado'])),
               ])
-                if (f.$2.isNotEmpty) Text('${f.$1}: ${f.$2}', style: const TextStyle(fontSize: 13, color: tinta2)),
+                if (f.$2.isNotEmpty) Text('${f.$1}: ${f.$2}', style: TextStyle(fontSize: 13, color: pal.tinta2)),
             ],
           ),
         ),

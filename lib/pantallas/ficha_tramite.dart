@@ -11,8 +11,8 @@ import '../modelos/mensaje.dart';
 import '../modelos/util.dart';
 import '../ui/abrir_archivo.dart';
 import '../ui/ficha_comun.dart';
-import '../ui/tema.dart';
 import 'visor_imagenes.dart';
+import '../ui/apariencia.dart';
 
 /// Abre la ficha completa de una solicitud de pago, un presupuesto o un egreso.
 Future<void> abrirFichaTramite(
@@ -172,7 +172,7 @@ class _FichaTramitePantallaState extends State<FichaTramitePantalla> {
         if (!didPop) Navigator.of(context).pop(_cambio);
       },
       child: Scaffold(
-        backgroundColor: Colors.white,
+        backgroundColor: pal.fondo,
         appBar: AppBar(title: Text(_titulo())),
         body: _d == null ? CargandoFicha(error: _error, alReintentar: _error == null ? null : _cargar) : RefreshIndicator(onRefresh: _cargar, child: _cuerpo(_d!)),
       ),
@@ -226,14 +226,14 @@ class _FichaTramitePantallaState extends State<FichaTramitePantalla> {
     final acciones = aListaDeMapas(data['acciones_disponibles']);
     final urlVer = txt(data, 'url_ver');
 
-    Widget caja(Widget hijo, {Color fondo = superficie, Color borde_ = borde}) => Container(
+    Widget caja(Widget hijo, {Color fondo = pal.superficie, Color borde_ = pal.borde}) => Container(
           width: double.infinity,
           margin: const EdgeInsets.only(bottom: 12),
           padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
-          decoration: BoxDecoration(color: fondo, borderRadius: BorderRadius.circular(12), border: Border.all(color: borde_, width: 1.5)),
+          decoration: BoxDecoration(color: pal.claro(fondo), borderRadius: BorderRadius.circular(12), border: Border.all(color: pal.claro(borde_), width: 1.5)),
           child: hijo,
         );
-    Widget dato(String etiqueta, String valor, {Color color = tinta, bool mono = false}) => Column(
+    Widget dato(String etiqueta, String valor, {Color color = pal.tinta, bool mono = false}) => Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             MiniEtiqueta(etiqueta),
@@ -250,20 +250,20 @@ class _FichaTramitePantallaState extends State<FichaTramitePantalla> {
           children: [
             Row(
               children: [
-                Expanded(child: Text('📑 $folio', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w900, color: Color(0xFF0284C7), fontFamily: 'monospace'))),
+                Expanded(child: Text('📑 $folio', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w900, color: pal.oscuro(Color(0xFF0284C7)), fontFamily: 'monospace'))),
                 Sello(e.$1.toUpperCase(), e.$2),
               ],
             ),
             const SizedBox(height: 6),
-            Text(titulo.isEmpty ? 'Trámite ERP' : titulo, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: tinta, height: 1.35)),
+            Text(titulo.isEmpty ? 'Trámite ERP' : titulo, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: pal.tinta, height: 1.35)),
             const SizedBox(height: 6),
             Wrap(
               spacing: 12,
               runSpacing: 4,
               children: [
-                Text('📅 ${fecha.isEmpty ? '-' : fecha}', style: const TextStyle(fontSize: 12, color: gris, fontWeight: FontWeight.w600)),
-                Text('👤 ${usuario.isEmpty ? 'Usuario' : usuario}', style: const TextStyle(fontSize: 12, color: gris, fontWeight: FontWeight.w600)),
-                if (proveedor.isNotEmpty) Text('🏢 $proveedor', style: const TextStyle(fontSize: 12, color: gris, fontWeight: FontWeight.w700)),
+                Text('📅 ${fecha.isEmpty ? '-' : fecha}', style: TextStyle(fontSize: 12, color: pal.gris, fontWeight: FontWeight.w600)),
+                Text('👤 ${usuario.isEmpty ? 'Usuario' : usuario}', style: TextStyle(fontSize: 12, color: pal.gris, fontWeight: FontWeight.w600)),
+                if (proveedor.isNotEmpty) Text('🏢 $proveedor', style: TextStyle(fontSize: 12, color: pal.gris, fontWeight: FontWeight.w700)),
               ],
             ),
           ],
@@ -274,9 +274,9 @@ class _FichaTramitePantallaState extends State<FichaTramitePantalla> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(rechazado ? '✕ SOLICITUD RECHAZADA' : '⚠️ MOTIVO / OBSERVACIÓN REGISTRADA',
-                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: rechazado ? const Color(0xFFB91C1C) : const Color(0xFFC2410C))),
+                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: rechazado ? pal.oscuro(Color(0xFFB91C1C)) : pal.oscuro(Color(0xFFC2410C)))),
                 const SizedBox(height: 4),
-                Text(nota, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: rechazado ? const Color(0xFF991B1B) : const Color(0xFF9A3412))),
+                Text(nota, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: rechazado ? pal.oscuro(Color(0xFF991B1B)) : pal.oscuro(Color(0xFF9A3412)))),
               ],
             ),
             fondo: rechazado ? const Color(0xFFFEF2F2) : const Color(0xFFFFF7ED),
@@ -288,12 +288,12 @@ class _FichaTramitePantallaState extends State<FichaTramitePantalla> {
             children: [
               Row(
                 children: [
-                  const Expanded(child: Text('💵 MONTO REGISTRADO', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: Color(0xFF15803D)))),
+                  Expanded(child: Text('💵 MONTO REGISTRADO', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: pal.oscuro(Color(0xFF15803D))))),
                   if (tasa > 0)
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
-                      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(6), border: Border.all(color: const Color(0xFFBAE6FD))),
-                      child: Text('Tasa: ${formatoMonto(tasa)} Bs/\$', style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: Color(0xFF0369A1), fontFamily: 'monospace')),
+                      decoration: BoxDecoration(color: pal.tarjeta, borderRadius: BorderRadius.circular(6), border: Border.all(color: pal.claro(Color(0xFFBAE6FD)))),
+                      child: Text('Tasa: ${formatoMonto(tasa)} Bs/\$', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: pal.oscuro(Color(0xFF0369A1)), fontFamily: 'monospace')),
                     ),
                 ],
               ),
@@ -303,12 +303,12 @@ class _FichaTramitePantallaState extends State<FichaTramitePantalla> {
                 runSpacing: 6,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  if (bsV > 0) Text('Bs. ${formatoMonto(bsV)}', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: Color(0xFF14532D))),
+                  if (bsV > 0) Text('Bs. ${formatoMonto(bsV)}', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: pal.oscuro(Color(0xFF14532D)))),
                   if (usdV > 0)
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-                      decoration: BoxDecoration(color: const Color(0xFFD1FAE5), borderRadius: BorderRadius.circular(8), border: Border.all(color: const Color(0xFFA7F3D0))),
-                      child: Text('\$ ${formatoMonto(usdV)} USD', style: TextStyle(fontSize: bsV > 0 ? 14 : 22, fontWeight: FontWeight.w800, color: const Color(0xFF047857))),
+                      decoration: BoxDecoration(color: pal.claro(Color(0xFFD1FAE5)), borderRadius: BorderRadius.circular(8), border: Border.all(color: pal.claro(Color(0xFFA7F3D0)))),
+                      child: Text('\$ ${formatoMonto(usdV)} USD', style: TextStyle(fontSize: bsV > 0 ? 14 : 22, fontWeight: FontWeight.w800, color: pal.oscuro(Color(0xFF047857)))),
                     ),
                 ],
               ),
@@ -348,7 +348,7 @@ class _FichaTramitePantallaState extends State<FichaTramitePantalla> {
                 Container(
                   margin: const EdgeInsets.only(bottom: 6),
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                  decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(8), border: Border.all(color: borde)),
+                  decoration: BoxDecoration(color: pal.tarjeta, borderRadius: BorderRadius.circular(8), border: Border.all(color: pal.borde)),
                   child: Row(
                     children: [
                       Expanded(
@@ -356,15 +356,15 @@ class _FichaTramitePantallaState extends State<FichaTramitePantalla> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(txt(items[i], 'descripcion').isEmpty ? 'Ítem ${i + 1}' : txt(items[i], 'descripcion'),
-                                style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: tinta)),
+                                style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: pal.tinta)),
                             Text(
                               'Cant: ${cantidad(items[i]['cantidad'] ?? 1)}${aNum(items[i]['precio_unitario']) > 0 ? ' • ${usd(items[i]['precio_unitario'])} c/u' : ''}',
-                              style: const TextStyle(fontSize: 11, color: gris),
+                              style: TextStyle(fontSize: 11, color: pal.gris),
                             ),
                           ],
                         ),
                       ),
-                      Text(usd(items[i]['precio_total']), style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: Color(0xFF047857))),
+                      Text(usd(items[i]['precio_total']), style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: pal.oscuro(Color(0xFF047857)))),
                     ],
                   ),
                 ),
@@ -408,7 +408,7 @@ class _FichaTramitePantallaState extends State<FichaTramitePantalla> {
                         FilledButton(
                           onPressed: _ocupado || aBool(a['deshabilitado']) ? null : () => _accion(a),
                           style: FilledButton.styleFrom(
-                            backgroundColor: aColor(a['color']) ?? azulPrimario,
+                            backgroundColor: aColor(a['color']) ?? pal.azulPrimario,
                             minimumSize: const Size.fromHeight(46),
                             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                           ),
@@ -417,7 +417,7 @@ class _FichaTramitePantallaState extends State<FichaTramitePantalla> {
                         if (aBool(a['deshabilitado']) && txt(a, 'tooltip').isNotEmpty)
                           Padding(
                             padding: const EdgeInsets.only(top: 3),
-                            child: Text(txt(a, 'tooltip'), style: const TextStyle(fontSize: 11.5, color: gris)),
+                            child: Text(txt(a, 'tooltip'), style: TextStyle(fontSize: 11.5, color: pal.gris)),
                           ),
                       ],
                     ),
@@ -428,8 +428,8 @@ class _FichaTramitePantallaState extends State<FichaTramitePantalla> {
             borde_: const Color(0xFFFDE68A),
           )
         else if (const ['solicitado', 'en_espera', 'en_observacion'].contains(estado))
-          caja(const Text('🔒 Este trámite sigue abierto. Solo los usuarios con permisos de aprobación pueden actuar sobre él.',
-              style: TextStyle(fontSize: 12.5, color: gris))),
+          caja(Text('🔒 Este trámite sigue abierto. Solo los usuarios con permisos de aprobación pueden actuar sobre él.',
+              style: TextStyle(fontSize: 12.5, color: pal.gris))),
         if (urlVer.isNotEmpty)
           OutlinedButton.icon(
             onPressed: () => abrirEnlace(context, urlDelSitio(urlVer)),

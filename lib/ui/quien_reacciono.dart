@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../modelos/mensaje.dart';
 import 'avatar.dart';
-import 'tema.dart';
+import 'apariencia.dart';
 
 /// Quién puso cada reacción (mantener una reacción, como Telegram en la web): arriba «Todas» y una pastilla por emoji
 /// con su número, y debajo las personas con el emoji que puso cada una. Los nombres vienen con el mensaje
@@ -11,7 +11,7 @@ Future<void> mostrarQuienReacciono(BuildContext context, Mensaje m) {
   return showModalBottomSheet<void>(
     context: context,
     showDragHandle: true,
-    backgroundColor: Colors.white,
+    backgroundColor: pal.tarjeta,
     isScrollControlled: true,
     builder: (hoja) => _QuienReacciono(reacciones: m.reacciones),
   );
@@ -46,8 +46,8 @@ class _QuienReaccionoState extends State<_QuienReacciono> {
           selected: elegida,
           showCheckmark: false,
           selectedColor: const Color(0xFFDBEAFE),
-          backgroundColor: superficie,
-          side: BorderSide(color: elegida ? azulPrimario : borde),
+          backgroundColor: pal.superficie,
+          side: BorderSide(color: elegida ? pal.azulPrimario : pal.borde),
           onSelected: (_) => setState(() => _filtro = emoji),
         ),
       );
@@ -61,9 +61,9 @@ class _QuienReaccionoState extends State<_QuienReacciono> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Padding(
+            Padding(
               padding: EdgeInsets.fromLTRB(18, 0, 18, 8),
-              child: Text('Reacciones', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: tinta)),
+              child: Text('Reacciones', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: pal.tinta)),
             ),
             SingleChildScrollView(
               scrollDirection: Axis.horizontal,
@@ -84,7 +84,7 @@ class _QuienReaccionoState extends State<_QuienReacciono> {
                   final r = lista[i];
                   return ListTile(
                     leading: Avatar(id: r.usuarioId, titulo: r.usuarioNombre, radio: 18, usuarioId: r.usuarioId),
-                    title: Text(r.esMio ? 'Tú' : r.usuarioNombre.trim(), style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600, color: tinta)),
+                    title: Text(r.esMio ? 'Tú' : r.usuarioNombre.trim(), style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600, color: pal.tinta)),
                     trailing: Text(r.emoji, style: const TextStyle(fontSize: 22)),
                   );
                 },

@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -11,10 +12,10 @@ import 'tema.dart' as tm;
 /// La apariencia del chat (26 oct 2026, «Ajustes de chats» como Telegram): modo diurno o nocturno (o el del
 /// teléfono), el tema de colores, el tamaño del texto de los mensajes y las esquinas de las burbujas.
 ///
-/// - **Solo las pantallas del CHAT cambian** (la lista, la conversación, la información del chat, contactos, nuevo
-///   grupo, perfil y ajustes). Leen sus colores de [pal] y se envuelven en [TemaDelChat]. Las herramientas (POS,
-///   cobro, fichas, Mi panel) siguen con sus colores de siempre, claros: son pantallas aparte, como los
-///   mini-programas de Telegram, y tienen cientos de colores fijos.
+/// - **Toda la app cambia** (27 oct 2026, como Telegram, donde ninguna pantalla se queda blanca de noche): el tema de
+///   Material de la app es el del modo ([temaMaterial]), las pantallas leen sus colores de [pal], y los colores fijos
+///   de las herramientas pasan por [Paleta.claro] (fondos, chips, bordes) y [Paleta.oscuro] (textos), que de día
+///   devuelven el mismo color y de noche su versión oscura o clara.
 /// - **[pal] no es una constante**: un widget que la use no puede ser `const`. Al cambiar, [reconstruirTodo] vuelve a
 ///   construir toda la app (los `const` no se reconstruyen, por eso no lo son).
 /// - Se guarda en su propio archivo (`apariencia.json`), no en el almacén del chat: cerrar sesión no la borra.
@@ -320,61 +321,115 @@ class Paleta {
         tgPalomitas: t.acento == tm.tgAzul ? tm.tgPalomitas : t.horaMia,
         tgCitaMia: t.citaMia,
         tgReenviado: t.acento == tm.tgAzul ? tm.tgReenviado : t.citaMia,
-        tgSeleccion: tm.tgSeleccion,
+        tgSeleccion: t.acento == tm.tgAzul ? tm.tgSeleccion : t.acento.withAlpha(0x1F),
         tgIconosCaja: tm.tgIconosCaja,
         tgTextoBandaNoLeidos: t.acento == tm.tgAzul ? tm.tgTextoBandaNoLeidos : t.acento,
         tgServicio: tm.tgServicio,
         tgFondo: t.fondo,
         patron: t.acento == tm.tgAzul ? const Color(0xFF24452B) : _mezcla(t.fondo[1], Colors.black, 0.62),
-        seleccion: const Color(0xFFE6F2FD),
+        seleccion: t.acento == tm.tgAzul ? const Color(0xFFE6F2FD) : _mezcla(t.acento, Colors.white, 0.86),
         vidrio: const Color(0xF7FFFFFF),
         fondoAgrupado: const Color(0xFFF0F2F5),
         texto: const Color(0xFF000000),
       );
     }
-    // El nocturno de Telegram: azul pizarra, sin negro puro (cansa menos y deja ver las capas).
-    const base = Color(0xFF0E1621);
-    final acentoNoche = _mezcla(t.acento, Colors.white, 0.18);
+    // El nocturno de Telegram (video del usuario, 27 oct 2026). «Clásico» es su azul pizarra; los demás temas son casi
+    // negros con un toque de su color en el fondo y las tarjetas, y el acento va en todo lo elegido: botones,
+    // interruptores, contadores, la pestaña y la barra de abajo, y la burbuja propia, vivida y con texto blanco.
+    final clasico = t.acento == tm.tgAzul;
+    final acentoNoche = _mezcla(t.acento, Colors.white, clasico ? 0.18 : 0.1);
+    final agrupado = clasico ? const Color(0xFF0E1621) : _mezcla(t.acento, const Color(0xFF050507), 0.95);
+    final fondo = clasico ? const Color(0xFF17212B) : _mezcla(t.acento, const Color(0xFF0C0C0F), 0.94);
+    final tarjeta = clasico ? const Color(0xFF1E2A36) : _mezcla(t.acento, const Color(0xFF1B1B1F), 0.92);
+    final superficie = clasico ? const Color(0xFF242F3D) : _mezcla(t.acento, const Color(0xFF26262C), 0.9);
+    final raya = clasico ? const Color(0xFF1C2733) : _mezcla(t.acento, const Color(0xFF222227), 0.93);
+    final burbujaMia = clasico ? const Color(0xFF2B5278) : _mezcla(t.acento, Colors.black, 0.3);
     return Paleta(
       nocturno: true,
-      fondo: const Color(0xFF17212B),
-      barra: const Color(0xFF17212B),
-      tarjeta: const Color(0xFF1E2A36),
+      fondo: fondo,
+      barra: fondo,
+      tarjeta: tarjeta,
       tinta: const Color(0xFFF5F7FA),
       tinta2: const Color(0xFFDDE3E9),
       gris: const Color(0xFF8D9BA8),
       gris2: const Color(0xFF6D7F8F),
-      borde: const Color(0xFF0F1923),
-      superficie: const Color(0xFF242F3D),
-      rayaSuave: const Color(0xFF1C2733),
+      borde: _mezcla(tarjeta, const Color(0xFF8D9BA8), 0.18),
+      superficie: superficie,
+      rayaSuave: raya,
       azulPrimario: acentoNoche,
       azulFuerte: _mezcla(t.acento, Colors.white, 0.05),
       tgAzul: acentoNoche,
       tgAzulTexto: acentoNoche,
       tgNombre: const Color(0xFFF5F7FA),
-      tgMensaje: const Color(0xFF7E8E9D),
+      tgMensaje: const Color(0xFF8D9BA8),
       tgHora: const Color(0xFF6D7F8F),
-      tgContadorSilenciado: const Color(0xFF3E546A),
-      tgIconoGris: const Color(0xFF7E8E9D),
+      tgContadorSilenciado: _mezcla(superficie, Colors.white, 0.12),
+      tgIconoGris: const Color(0xFF8D9BA8),
       tgFijado: const Color(0xFF6D7F8F),
-      tgBurbujaMia: _mezcla(t.acento, base, 0.6),
-      tgBurbujaOtro: const Color(0xFF182533),
-      tgHoraMia: _mezcla(t.acento, Colors.white, 0.45),
+      tgBurbujaMia: burbujaMia,
+      tgBurbujaOtro: clasico ? const Color(0xFF182533) : tarjeta,
+      tgHoraMia: clasico ? _mezcla(t.acento, Colors.white, 0.45) : const Color(0xB3FFFFFF),
       tgHoraOtro: const Color(0xFF6D7F8F),
-      tgPalomitas: _mezcla(t.acento, Colors.white, 0.45),
-      tgCitaMia: _mezcla(t.acento, Colors.white, 0.35),
-      tgReenviado: _mezcla(t.acento, Colors.white, 0.35),
-      tgSeleccion: const Color(0x334FA3F7),
-      tgIconosCaja: const Color(0xFF7E8E9D),
+      tgPalomitas: clasico ? _mezcla(t.acento, Colors.white, 0.45) : const Color(0xCCFFFFFF),
+      tgCitaMia: clasico ? _mezcla(t.acento, Colors.white, 0.35) : const Color(0xE6FFFFFF),
+      tgReenviado: clasico ? _mezcla(t.acento, Colors.white, 0.35) : const Color(0xE6FFFFFF),
+      tgSeleccion: t.acento.withAlpha(0x33),
+      tgIconosCaja: const Color(0xFF8D9BA8),
       tgTextoBandaNoLeidos: acentoNoche,
-      tgServicio: const Color(0x991E2C3A),
-      tgFondo: [for (final c in t.fondo) _mezcla(c, base, 0.84)],
-      patron: const Color(0x40FFFFFF),
-      seleccion: const Color(0xFF2B5278),
-      vidrio: const Color(0xF21E2A36),
-      fondoAgrupado: const Color(0xFF0E1621),
+      tgServicio: _mezcla(tarjeta, Colors.transparent, 0.35),
+      tgFondo: [for (final c in t.fondo) _mezcla(c, clasico ? agrupado : const Color(0xFF070709), clasico ? 0.84 : 0.9)],
+      patron: const Color(0x30FFFFFF),
+      seleccion: _mezcla(acentoNoche, fondo, 0.72),
+      vidrio: tarjeta.withAlpha(0xF2),
+      fondoAgrupado: agrupado,
       texto: const Color(0xFFF5F7FA),
     );
+  }
+
+  /// Un color CLARO fijo de una pantalla (un fondo, un chip de estado, un borde). De día, el mismo. De noche: los
+  /// grises casi blancos pasan a las capas de la noche (tarjeta, superficie, borde) y los tintes (el ámbar de
+  /// «pendiente», el verde de «pagado») a un tinte oscuro del mismo tono. Un color que no es claro no se toca.
+  Color claro(Color c) {
+    // Un velo (blanco translúcido sobre un degradado) se queda como está.
+    if (!nocturno || c.a < 0.9) return c;
+    final (l, croma) = _luz(c);
+    if (l < 0.8) return c;
+    if (croma < 0.07) {
+      if (l >= 0.985) return tarjeta;
+      if (l >= 0.945) return superficie;
+      return borde;
+    }
+    final h = HSLColor.fromColor(c);
+    return h.withSaturation(math.min(h.saturation, 0.55)).withLightness(0.2).toColor().withAlpha(c.alpha);
+  }
+
+  /// El fondo de una pantalla que de día era un gris claro (o blanco): de noche, el fondo oscuro de las pantallas por
+  /// grupos, que va DEBAJO de las tarjetas (con [claro] quedaría más claro que ellas).
+  Color pantalla(Color c) {
+    if (!nocturno) return c;
+    return _luz(c).$1 >= 0.8 ? fondoAgrupado : c;
+  }
+
+  /// Un color OSCURO fijo de un texto o un icono. De día, el mismo; de noche, claro para que se lea sobre lo oscuro:
+  /// los grises pasan a la tinta y al gris de la noche, y los de color (el rojo de «vencida») a su tono claro.
+  Color oscuro(Color c) {
+    if (!nocturno || c.a < 0.9) return c;
+    final (l, croma) = _luz(c);
+    if (l > 0.5) return c;
+    if (croma < 0.12) {
+      if (l < 0.22) return tinta;
+      if (l < 0.38) return tinta2;
+      return gris;
+    }
+    final h = HSLColor.fromColor(c);
+    return h.withLightness(0.74).toColor().withAlpha(c.alpha);
+  }
+
+  /// La luz (0 negro, 1 blanco) y el croma (cuánto color tiene) de un color, sin su transparencia.
+  static (double, double) _luz(Color c) {
+    final m = math.max(c.r, math.max(c.g, c.b));
+    final n = math.min(c.r, math.min(c.g, c.b));
+    return ((m + n) / 2, m - n);
   }
 
   static Color _mezcla(Color a, Color b, double t) => Color.lerp(a, b, t)!;
@@ -436,27 +491,54 @@ class Paleta {
 
 ThemeData _temaMaterial(Paleta p, bool noche) {
   final base = temaGhm();
+  final acento = p.azulPrimario;
+  // El acento del tema en todo lo que se elige o se pulsa, como Telegram: botones, interruptores, casillas, chips.
+  final boton = FilledButtonThemeData(
+    style: FilledButton.styleFrom(
+      backgroundColor: acento,
+      foregroundColor: Colors.white,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      textStyle: const TextStyle(fontFamily: 'Inter', fontWeight: FontWeight.w700),
+    ),
+  );
+  final elegido = WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? acento : null);
   if (!noche) {
     return base.copyWith(
-      colorScheme: base.colorScheme.copyWith(primary: p.azulPrimario),
+      colorScheme: base.colorScheme.copyWith(primary: acento),
+      filledButtonTheme: boton,
       progressIndicatorTheme: ProgressIndicatorThemeData(color: p.tgAzul),
+      checkboxTheme: CheckboxThemeData(fillColor: elegido),
+      radioTheme: RadioThemeData(fillColor: elegido),
+      floatingActionButtonTheme: FloatingActionButtonThemeData(backgroundColor: acento, foregroundColor: Colors.white),
     );
   }
   final esquema = ColorScheme.fromSeed(seedColor: p.tgAzul, brightness: Brightness.dark).copyWith(
-    primary: p.azulPrimario,
+    primary: acento,
+    onPrimary: Colors.white,
+    secondary: acento,
     surface: p.fondo,
     onSurface: p.tinta,
+    onSurfaceVariant: p.gris,
+    surfaceContainerLowest: p.fondoAgrupado,
+    surfaceContainerLow: p.tarjeta,
+    surfaceContainer: p.tarjeta,
+    surfaceContainerHigh: p.superficie,
     surfaceContainerHighest: p.superficie,
+    outline: p.gris2,
     outlineVariant: p.rayaSuave,
   );
+  final textos = ThemeData(brightness: Brightness.dark, fontFamily: 'Inter').textTheme.apply(bodyColor: p.tinta, displayColor: p.tinta);
   return ThemeData(
     useMaterial3: true,
     brightness: Brightness.dark,
     colorScheme: esquema,
     fontFamily: 'Inter',
+    textTheme: textos,
     pageTransitionsTheme: base.pageTransitionsTheme,
     scaffoldBackgroundColor: p.fondo,
     canvasColor: p.fondo,
+    cardColor: p.tarjeta,
+    cardTheme: CardThemeData(color: p.tarjeta, surfaceTintColor: Colors.transparent),
     dividerColor: p.rayaSuave,
     dividerTheme: DividerThemeData(color: p.rayaSuave, space: 1, thickness: 1),
     appBarTheme: AppBarTheme(
@@ -476,20 +558,29 @@ ThemeData _temaMaterial(Paleta p, bool noche) {
       dragHandleColor: p.gris2,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
     ),
-    filledButtonTheme: base.filledButtonTheme,
+    filledButtonTheme: boton,
     dialogTheme: DialogThemeData(backgroundColor: p.tarjeta, surfaceTintColor: Colors.transparent),
     snackBarTheme: base.snackBarTheme,
-    inputDecorationTheme: InputDecorationTheme(hintStyle: TextStyle(color: p.gris2)),
+    inputDecorationTheme: InputDecorationTheme(
+      hintStyle: TextStyle(color: p.gris2),
+      labelStyle: TextStyle(color: p.gris),
+      fillColor: p.superficie,
+    ),
+    chipTheme: ChipThemeData(backgroundColor: p.superficie, selectedColor: p.seleccion, labelStyle: TextStyle(color: p.tinta), side: BorderSide(color: p.rayaSuave)),
     switchTheme: SwitchThemeData(
       thumbColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? Colors.white : p.gris),
-      trackColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? p.azulPrimario : p.superficie),
+      trackColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? acento : p.superficie),
     ),
+    checkboxTheme: CheckboxThemeData(fillColor: elegido, side: BorderSide(color: p.gris2, width: 2)),
+    radioTheme: RadioThemeData(fillColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? acento : p.gris2)),
+    floatingActionButtonTheme: FloatingActionButtonThemeData(backgroundColor: acento, foregroundColor: Colors.white),
+    tabBarTheme: TabBarThemeData(labelColor: acento, unselectedLabelColor: p.gris, indicatorColor: acento),
     progressIndicatorTheme: ProgressIndicatorThemeData(color: p.tgAzul),
   );
 }
 
-/// Envuelve una pantalla del chat con el tema de Material del modo actual: sus barras, menús, hojas y diálogos
-/// salen nocturnos con ella. Las herramientas que se abren desde aquí son rutas aparte y no lo heredan.
+/// Envuelve una pantalla con el tema de Material del modo actual. Desde el 27 oct 2026 la app entera ya lo lleva
+/// (`main.dart`); esto queda para las pantallas que se arman fuera de la app (pruebas, hojas sueltas).
 class TemaDelChat extends StatelessWidget {
   const TemaDelChat({super.key, required this.child});
 

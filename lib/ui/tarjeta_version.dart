@@ -6,6 +6,7 @@ import '../api/novedades.dart';
 import '../config.dart';
 import 'emojis.dart';
 import 'tema.dart';
+import 'apariencia.dart';
 
 /// Las dos tarjetas de las versiones (23 oct 2026), como las de Xuper: «Hay una versión nueva» (con lo que trae y el
 /// botón que la baja con su barra) y, la primera vez que se abre la versión nueva, «Esto es lo nuevo».
@@ -71,7 +72,7 @@ class _Cabecera extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      decoration: const BoxDecoration(gradient: _degradado),
+      decoration: BoxDecoration(gradient: _degradado),
       child: Stack(
         children: [
           Positioned(right: -36, top: -46, child: _circulo(150, 0.08)),
@@ -86,7 +87,7 @@ class _Cabecera extends StatelessWidget {
                       height: 58,
                       padding: const EdgeInsets.all(8),
                       decoration: BoxDecoration(
-                        color: Colors.white,
+                        color: pal.tarjeta,
                         borderRadius: BorderRadius.circular(16),
                         boxShadow: const [BoxShadow(color: Color(0x33000000), blurRadius: 14, offset: Offset(0, 6))],
                       ),
@@ -99,7 +100,7 @@ class _Cabecera extends StatelessWidget {
                     children: [
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                        decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.16), borderRadius: BorderRadius.circular(999)),
+                        decoration: BoxDecoration(color: pal.tarjeta.withValues(alpha: 0.16), borderRadius: BorderRadius.circular(999)),
                         child: Text(etiqueta, style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, letterSpacing: 0.9, color: Colors.white)),
                       ),
                       const SizedBox(height: 6),
@@ -120,7 +121,7 @@ class _Cabecera extends StatelessWidget {
   Widget _circulo(double lado, double opacidad) => Container(
         width: lado,
         height: lado,
-        decoration: BoxDecoration(shape: BoxShape.circle, color: Colors.white.withValues(alpha: opacidad)),
+        decoration: BoxDecoration(shape: BoxShape.circle, color: pal.tarjeta.withValues(alpha: opacidad)),
       );
 }
 
@@ -141,7 +142,7 @@ class _FilaNovedad extends StatelessWidget {
             width: 38,
             height: 38,
             alignment: Alignment.center,
-            decoration: BoxDecoration(color: const Color(0xFFEFF6FF), borderRadius: BorderRadius.circular(12)),
+            decoration: BoxDecoration(color: pal.claro(Color(0xFFEFF6FF)), borderRadius: BorderRadius.circular(12)),
             child: Text(n.emoji, style: const TextStyle(fontSize: 19)),
           ),
           const SizedBox(width: 12),
@@ -149,11 +150,11 @@ class _FilaNovedad extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(n.titulo, style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: tinta, height: 1.25)),
+                Text(n.titulo, style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: pal.tinta, height: 1.25)),
                 if (n.texto.isNotEmpty)
                   Padding(
                     padding: const EdgeInsets.only(top: 2),
-                    child: Text(n.texto, style: const TextStyle(fontSize: 13, color: gris, height: 1.35)),
+                    child: Text(n.texto, style: TextStyle(fontSize: 13, color: pal.gris, height: 1.35)),
                   ),
               ],
             ),
@@ -189,7 +190,7 @@ class _Marco extends StatelessWidget {
     return ClipRRect(
       borderRadius: BorderRadius.circular(26),
       child: DecoratedBox(
-        decoration: const BoxDecoration(color: Colors.white, boxShadow: [BoxShadow(color: Color(0x40000000), blurRadius: 30, offset: Offset(0, 14))]),
+        decoration: BoxDecoration(color: pal.tarjeta, boxShadow: [BoxShadow(color: Color(0x40000000), blurRadius: 30, offset: Offset(0, 14))]),
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: hijos),
       ),
     );
@@ -303,11 +304,11 @@ class _TarjetaActualizacionState extends State<TarjetaActualizacion> with Widget
                 Container(
                   margin: const EdgeInsets.only(bottom: 14),
                   padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(color: const Color(0xFFFFF4E0), borderRadius: BorderRadius.circular(12)),
-                  child: const Text('Para seguir usando la app hay que instalar esta versión.',
-                      style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: Color(0xFF93540A))),
+                  decoration: BoxDecoration(color: pal.claro(Color(0xFFFFF4E0)), borderRadius: BorderRadius.circular(12)),
+                  child: Text('Para seguir usando la app hay que instalar esta versión.',
+                      style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: pal.oscuro(Color(0xFF93540A)))),
                 ),
-              const Text('LO NUEVO', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, letterSpacing: 1, color: gris)),
+              Text('LO NUEVO', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, letterSpacing: 1, color: pal.gris)),
               const SizedBox(height: 10),
               _Lista(
                 hijos: novedades.isEmpty
@@ -330,7 +331,7 @@ class _TarjetaActualizacionState extends State<TarjetaActualizacion> with Widget
       textStyle: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700),
     );
     final despues = !_v.obligatoria && _paso != _Paso.bajando
-        ? TextButton(onPressed: _despues, child: const Text('Más tarde', style: TextStyle(color: gris, fontWeight: FontWeight.w600)))
+        ? TextButton(onPressed: _despues, child: Text('Más tarde', style: TextStyle(color: pal.gris, fontWeight: FontWeight.w600)))
         : const SizedBox(height: 8);
     switch (_paso) {
       case _Paso.bajando:
@@ -345,8 +346,8 @@ class _TarjetaActualizacionState extends State<TarjetaActualizacion> with Widget
                 builder: (_, valor, __) => LinearProgressIndicator(
                   value: _progreso <= 0 ? null : valor,
                   minHeight: 10,
-                  color: azulPrimario,
-                  backgroundColor: const Color(0xFFE0E7FF),
+                  color: pal.azulPrimario,
+                  backgroundColor: pal.claro(Color(0xFFE0E7FF)),
                 ),
               ),
             ),
@@ -354,15 +355,15 @@ class _TarjetaActualizacionState extends State<TarjetaActualizacion> with Widget
             Row(
               children: [
                 Text(_progreso >= 1 ? 'Abriendo el instalador…' : 'Bajando… ${(_progreso * 100).round()} %',
-                    style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: tinta)),
+                    style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: pal.tinta)),
                 const Spacer(),
                 if (_mb.isNotEmpty && _progreso < 1)
-                  Text(_mb, style: const TextStyle(fontSize: 12.5, color: gris, fontFeatures: [FontFeature.tabularFigures()])),
+                  Text(_mb, style: TextStyle(fontSize: 12.5, color: pal.gris, fontFeatures: [FontFeature.tabularFigures()])),
               ],
             ),
             const SizedBox(height: 6),
-            const Text('La pantalla se queda encendida mientras baja. Si se corta la señal, sigue sola desde donde iba.',
-                style: TextStyle(fontSize: 12, color: gris, height: 1.35)),
+            Text('La pantalla se queda encendida mientras baja. Si se corta la señal, sigue sola desde donde iba.',
+                style: TextStyle(fontSize: 12, color: pal.gris, height: 1.35)),
             const SizedBox(height: 14),
           ],
         );
@@ -370,10 +371,10 @@ class _TarjetaActualizacionState extends State<TarjetaActualizacion> with Widget
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Text('Falta un permiso', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: tinta)),
+            Text('Falta un permiso', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: pal.tinta)),
             const SizedBox(height: 4),
-            const Text('Android pide permitir que GHM Chat instale sus actualizaciones. Activa «Permitir de esta fuente» y vuelve: sigue sola.',
-                style: TextStyle(fontSize: 13, color: gris, height: 1.35)),
+            Text('Android pide permitir que GHM Chat instale sus actualizaciones. Activa «Permitir de esta fuente» y vuelve: sigue sola.',
+                style: TextStyle(fontSize: 13, color: pal.gris, height: 1.35)),
             const SizedBox(height: 12),
             FilledButton.icon(
               onPressed: widget.actualizador.abrirAjustesInstalar,
@@ -388,7 +389,7 @@ class _TarjetaActualizacionState extends State<TarjetaActualizacion> with Widget
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Text('Ya casi: toca «Instalar» en la ventana de Android.', textAlign: TextAlign.center, style: TextStyle(fontSize: 13.5, color: tinta2, fontWeight: FontWeight.w600)),
+            Text('Ya casi: toca «Instalar» en la ventana de Android.', textAlign: TextAlign.center, style: TextStyle(fontSize: 13.5, color: pal.tinta2, fontWeight: FontWeight.w600)),
             const SizedBox(height: 12),
             OutlinedButton(
               onPressed: _actualizar,
@@ -444,7 +445,7 @@ class TarjetaNovedades extends StatelessWidget {
                 if (varias)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 10),
-                    child: Text('VERSIÓN ${e.version}', style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, letterSpacing: 1, color: gris)),
+                    child: Text('VERSIÓN ${e.version}', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, letterSpacing: 1, color: pal.gris)),
                   ),
                 for (final n in e.novedades) _FilaNovedad(n),
               ],
@@ -483,7 +484,7 @@ class _Festejo extends StatelessWidget {
       height: 62,
       alignment: Alignment.center,
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: pal.tarjeta,
         borderRadius: BorderRadius.circular(18),
         boxShadow: const [BoxShadow(color: Color(0x33000000), blurRadius: 14, offset: Offset(0, 6))],
       ),

@@ -7,7 +7,7 @@ import '../modelos/fichas.dart';
 import '../modelos/mensaje.dart';
 import '../modelos/util.dart';
 import '../ui/ficha_comun.dart';
-import '../ui/tema.dart';
+import '../ui/apariencia.dart';
 
 const _indigo = Color(0xFF4F46E5);
 const _morado = Color(0xFF6D28D9);
@@ -132,10 +132,10 @@ class _MetasPantallaState extends State<MetasPantalla> {
   Widget build(BuildContext context) {
     final d = _d;
     return Scaffold(
-      backgroundColor: const Color(0xFFF4F5FB),
+      backgroundColor: pal.pantalla(Color(0xFFF4F5FB)),
       appBar: AppBar(
         title: const Text('Metas y logros'),
-        backgroundColor: const Color(0xFFF4F5FB),
+        backgroundColor: pal.pantalla(Color(0xFFF4F5FB)),
         bottom: _cargando && d != null ? const PreferredSize(preferredSize: Size.fromHeight(2), child: LinearProgressIndicator(minHeight: 2)) : null,
       ),
       body: d == null
@@ -217,7 +217,7 @@ class _MetasPantallaState extends State<MetasPantalla> {
                 Container(
                   width: ancho,
                   padding: const EdgeInsets.fromLTRB(13, 12, 13, 12),
-                  decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), boxShadow: const [BoxShadow(color: Color(0x0F0F172A), blurRadius: 2, offset: Offset(0, 1))]),
+                  decoration: BoxDecoration(color: pal.tarjeta, borderRadius: BorderRadius.circular(16), boxShadow: const [BoxShadow(color: Color(0x0F0F172A), blurRadius: 2, offset: Offset(0, 1))]),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -226,10 +226,10 @@ class _MetasPantallaState extends State<MetasPantalla> {
                       FittedBox(
                         fit: BoxFit.scaleDown,
                         alignment: Alignment.centerLeft,
-                        child: Text(x.$2, style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w900, color: tinta, fontFeatures: [FontFeature.tabularFigures()])),
+                        child: Text(x.$2, style: TextStyle(fontSize: 21, fontWeight: FontWeight.w900, color: pal.tinta, fontFeatures: [FontFeature.tabularFigures()])),
                       ),
-                      Text(x.$3, style: const TextStyle(fontSize: 12, color: gris, fontWeight: FontWeight.w600)),
-                      if (x.$4.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 2), child: Text(x.$4, style: const TextStyle(fontSize: 11.5, color: gris2))),
+                      Text(x.$3, style: TextStyle(fontSize: 12, color: pal.gris, fontWeight: FontWeight.w600)),
+                      if (x.$4.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 2), child: Text(x.$4, style: TextStyle(fontSize: 11.5, color: pal.gris2))),
                     ],
                   ),
                 ),
@@ -244,11 +244,11 @@ class _MetasPantallaState extends State<MetasPantalla> {
     final c = _comisiones[_periodo];
     Widget cuerpo;
     if (c == null) {
-      cuerpo = const Padding(padding: EdgeInsets.all(16), child: Center(child: Text('Calculando lo que llevas cobrado…', style: TextStyle(color: gris))));
+      cuerpo = Padding(padding: EdgeInsets.all(16), child: Center(child: Text('Calculando lo que llevas cobrado…', style: TextStyle(color: pal.gris))));
     } else if (c['error'] != null) {
       cuerpo = Column(
         children: [
-          Text(txt(c, 'error'), textAlign: TextAlign.center, style: const TextStyle(color: gris)),
+          Text(txt(c, 'error'), textAlign: TextAlign.center, style: TextStyle(color: pal.gris)),
           TextButton(
             onPressed: () {
               _comisiones.remove(_periodo);
@@ -260,7 +260,7 @@ class _MetasPantallaState extends State<MetasPantalla> {
         ],
       );
     } else if (!aBool(c['tiene'])) {
-      cuerpo = const Text('No tienes tipos de comisión asignados. Si vendes a comisión, pídeselo a administración.', textAlign: TextAlign.center, style: TextStyle(color: gris));
+      cuerpo = Text('No tienes tipos de comisión asignados. Si vendes a comisión, pídeselo a administración.', textAlign: TextAlign.center, style: TextStyle(color: pal.gris));
     } else {
       final estado = txt(c, 'estado');
       final estados = {
@@ -287,14 +287,14 @@ class _MetasPantallaState extends State<MetasPantalla> {
           Container(
             margin: const EdgeInsets.only(top: 8),
             padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(color: const Color(0xFFF0FDF4), borderRadius: BorderRadius.circular(12)),
+            decoration: BoxDecoration(color: pal.claro(Color(0xFFF0FDF4)), borderRadius: BorderRadius.circular(12)),
             child: Row(
               children: [
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text('Te toca cobrar', style: TextStyle(fontSize: 12, color: gris, fontWeight: FontWeight.w600)),
+                      Text('Te toca cobrar', style: TextStyle(fontSize: 12, color: pal.gris, fontWeight: FontWeight.w600)),
                       Text(estados[estado] ?? estado, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: _teal)),
                     ],
                   ),
@@ -319,7 +319,7 @@ class _MetasPantallaState extends State<MetasPantalla> {
                       padding: const EdgeInsets.symmetric(vertical: 2),
                       child: Row(
                         children: [
-                          Expanded(child: Text(x.$2, style: const TextStyle(fontSize: 12.5, color: Color(0xFF475569)))),
+                          Expanded(child: Text(x.$2, style: TextStyle(fontSize: 12.5, color: pal.oscuro(Color(0xFF475569))))),
                           Text('−${_usd(x.$1)}', style: const TextStyle(fontSize: 12.5, color: _rojo, fontWeight: FontWeight.w700)),
                         ],
                       ),
@@ -333,7 +333,7 @@ class _MetasPantallaState extends State<MetasPantalla> {
               '${aNum(c['castigo_mora']) > 0.004 ? 'La comisión ya trae −${_usd(c['castigo_mora'])} por cobros con mora. ' : ''}'
               '${aBool(per['en_curso']) ? 'Período en curso: es lo cobrado hasta hoy y puede cambiar hasta el ${_diaMes(txt(per, 'hasta'))}. ' : ''}'
               'Calculado el ${txt(c, 'calculado')}.',
-              style: const TextStyle(fontSize: 11.5, color: gris2),
+              style: TextStyle(fontSize: 11.5, color: pal.gris2),
             ),
           ),
         ],
@@ -354,7 +354,7 @@ class _MetasPantallaState extends State<MetasPantalla> {
       derecha: _Segmentos(opciones: const [('pct', '%'), ('und', 'Unidades')], actual: _modo, alElegir: (v) => setState(() => _modo = v)),
       child: productos.isEmpty
           ? Text('${esYo ? 'No tienes' : 'No tiene'} metas cargadas para este período.\nSe asignan en el Tablero › Metas e incentivos.',
-              textAlign: TextAlign.center, style: const TextStyle(color: gris, fontSize: 13.5))
+              textAlign: TextAlign.center, style: TextStyle(color: pal.gris, fontSize: 13.5))
           : Column(
               children: [
                 for (final p in mostrar)
@@ -392,7 +392,7 @@ class _MetasPantallaState extends State<MetasPantalla> {
       titulo: '🏆 Ranking${aBool(d['de_todos']) ? '' : ' de tu equipo'}',
       derecha: _Segmentos(opciones: const [('usd', 'Ventas'), ('meta', 'Meta')], actual: _orden, alElegir: (v) => setState(() => _orden = v)),
       child: rk.isEmpty
-          ? const Text('Nadie tiene metas cargadas para este período.', textAlign: TextAlign.center, style: TextStyle(color: gris))
+          ? Text('Nadie tiene metas cargadas para este período.', textAlign: TextAlign.center, style: TextStyle(color: pal.gris))
           : Column(
               children: [
                 for (var i = 0; i < rk.length; i++)
@@ -415,12 +415,12 @@ class _MetasPantallaState extends State<MetasPantalla> {
                       borderRadius: BorderRadius.circular(12),
                       child: Container(
                         padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 6),
-                        decoration: BoxDecoration(color: id == _yo ? const Color(0xFFEEF2FF) : null, borderRadius: BorderRadius.circular(12)),
+                        decoration: BoxDecoration(color: id == _yo ? pal.claro(Color(0xFFEEF2FF)) : null, borderRadius: BorderRadius.circular(12)),
                         child: Row(
                           children: [
                             SizedBox(
                               width: 30,
-                              child: Text(medalla ?? '$pos', textAlign: TextAlign.center, style: TextStyle(fontSize: medalla == null ? 14 : 20, fontWeight: FontWeight.w800, color: gris)),
+                              child: Text(medalla ?? '$pos', textAlign: TextAlign.center, style: TextStyle(fontSize: medalla == null ? 14 : 20, fontWeight: FontWeight.w800, color: pal.gris)),
                             ),
                             const SizedBox(width: 6),
                             _Iniciales(nombre: txt(r, 'nombre'), color: _tonos[id.abs() % _tonos.length]),
@@ -431,7 +431,7 @@ class _MetasPantallaState extends State<MetasPantalla> {
                                 children: [
                                   Row(
                                     children: [
-                                      Flexible(child: Text(txt(r, 'nombre'), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: tinta))),
+                                      Flexible(child: Text(txt(r, 'nombre'), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: pal.tinta))),
                                       if (id == _yo)
                                         Container(
                                           margin: const EdgeInsets.only(left: 6),
@@ -441,13 +441,13 @@ class _MetasPantallaState extends State<MetasPantalla> {
                                         ),
                                     ],
                                   ),
-                                  Text('$meta · ${_num(r['facturas'])} fact.', style: const TextStyle(fontSize: 12, color: gris)),
+                                  Text('$meta · ${_num(r['facturas'])} fact.', style: TextStyle(fontSize: 12, color: pal.gris)),
                                   if (aNum(r['meta']) > 0) _Barra(pct: aNumONulo(r['pct']), ritmo: ritmo),
                                 ],
                               ),
                             ),
                             const SizedBox(width: 8),
-                            Text(_usd(r['usd']), style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: tinta)),
+                            Text(_usd(r['usd']), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: pal.tinta)),
                           ],
                         ),
                       ),
@@ -469,7 +469,7 @@ class _MetasPantallaState extends State<MetasPantalla> {
         alElegir: (v) => setState(() => _top = v),
       ),
       child: lista.isEmpty
-          ? const Text('Sin ventas en este período.', textAlign: TextAlign.center, style: TextStyle(color: gris))
+          ? Text('Sin ventas en este período.', textAlign: TextAlign.center, style: TextStyle(color: pal.gris))
           : Column(
               children: [
                 for (var i = 0; i < lista.length; i++)
@@ -491,7 +491,7 @@ class _MetasPantallaState extends State<MetasPantalla> {
       titulo: '✨ Clientes nuevos',
       derecha: Text(_num(k['clientes_nuevos']), style: const TextStyle(fontSize: 34, fontWeight: FontWeight.w900, color: _teal, height: 1)),
       child: lista.isEmpty
-          ? const Text('Ningún cliente compró por primera vez en este período.', textAlign: TextAlign.center, style: TextStyle(color: gris))
+          ? Text('Ningún cliente compró por primera vez en este período.', textAlign: TextAlign.center, style: TextStyle(color: pal.gris))
           : Column(
               children: [
                 for (final c in lista)
@@ -505,12 +505,12 @@ class _MetasPantallaState extends State<MetasPantalla> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text(txt(c, 'nombre'), style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: tinta)),
-                              Text('Primera compra el ${txt(c, 'fecha')}', style: const TextStyle(fontSize: 12, color: gris)),
+                              Text(txt(c, 'nombre'), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: pal.tinta)),
+                              Text('Primera compra el ${txt(c, 'fecha')}', style: TextStyle(fontSize: 12, color: pal.gris)),
                             ],
                           ),
                         ),
-                        Text(_usd(c['usd']), style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: tinta)),
+                        Text(_usd(c['usd']), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: pal.tinta)),
                       ],
                     ),
                   ),
@@ -592,7 +592,7 @@ class _HeroState extends State<_Hero> with SingleTickerProviderStateMixin {
                   width: 44,
                   height: 44,
                   alignment: Alignment.center,
-                  decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0x33FFFFFF)),
+                  decoration: BoxDecoration(shape: BoxShape.circle, color: pal.claro(Color(0x33FFFFFF))),
                   child: Text(inicialesDe(nombre), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
                 ),
                 const SizedBox(width: 12),
@@ -645,7 +645,7 @@ class _HeroState extends State<_Hero> with SingleTickerProviderStateMixin {
                       const SizedBox(height: 4),
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
-                        decoration: BoxDecoration(color: const Color(0x33FFFFFF), borderRadius: BorderRadius.circular(12)),
+                        decoration: BoxDecoration(color: pal.claro(Color(0x33FFFFFF)), borderRadius: BorderRadius.circular(12)),
                         child: Text(
                           variacion == null ? 'sin ventas en el período anterior' : '${variacion >= 0 ? '▲ +' : '▼ '}${_pct(variacion)} vs período anterior',
                           style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
@@ -665,7 +665,7 @@ class _HeroState extends State<_Hero> with SingleTickerProviderStateMixin {
               Container(
                 margin: const EdgeInsets.only(top: 14),
                 padding: const EdgeInsets.only(top: 12),
-                decoration: const BoxDecoration(border: Border(top: BorderSide(color: Color(0x33FFFFFF)))),
+                decoration: BoxDecoration(border: Border(top: BorderSide(color: pal.claro(Color(0x33FFFFFF))))),
                 width: double.infinity,
                 child: Text(
                   (pct ?? 0) >= ritmo
@@ -720,7 +720,7 @@ class _Caja extends StatelessWidget {
     return Container(
       margin: const EdgeInsets.only(bottom: 14),
       padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18), boxShadow: const [BoxShadow(color: Color(0x0F0F172A), blurRadius: 2, offset: Offset(0, 1))]),
+      decoration: BoxDecoration(color: pal.tarjeta, borderRadius: BorderRadius.circular(18), boxShadow: const [BoxShadow(color: Color(0x0F0F172A), blurRadius: 2, offset: Offset(0, 1))]),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -728,7 +728,7 @@ class _Caja extends StatelessWidget {
             padding: const EdgeInsets.only(bottom: 10),
             child: Row(
               children: [
-                Expanded(child: Text(titulo, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: tinta))),
+                Expanded(child: Text(titulo, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: pal.tinta))),
                 if (derecha != null) derecha!,
               ],
             ),
@@ -751,7 +751,7 @@ class _Segmentos extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.all(3),
-      decoration: BoxDecoration(color: const Color(0xFFEEF2F7), borderRadius: BorderRadius.circular(10)),
+      decoration: BoxDecoration(color: pal.claro(Color(0xFFEEF2F7)), borderRadius: BorderRadius.circular(10)),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -761,8 +761,8 @@ class _Segmentos extends StatelessWidget {
               child: AnimatedContainer(
                 duration: const Duration(milliseconds: 150),
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                decoration: BoxDecoration(color: o.$1 == actual ? Colors.white : Colors.transparent, borderRadius: BorderRadius.circular(8)),
-                child: Text(o.$2, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: o.$1 == actual ? tinta : gris)),
+                decoration: BoxDecoration(color: o.$1 == actual ? pal.tarjeta : Colors.transparent, borderRadius: BorderRadius.circular(8)),
+                child: Text(o.$2, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: o.$1 == actual ? pal.tinta : pal.gris)),
               ),
             ),
         ],
@@ -789,13 +789,13 @@ class _FilaMeta extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: 7),
       child: Row(
         children: [
-          if (posicion != null) SizedBox(width: 26, child: Text('$posicion', style: const TextStyle(fontWeight: FontWeight.w800, color: gris))),
+          if (posicion != null) SizedBox(width: 26, child: Text('$posicion', style: TextStyle(fontWeight: FontWeight.w800, color: pal.gris))),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(titulo, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: tinta)),
-                if (sub.isNotEmpty) Text(sub, style: const TextStyle(fontSize: 12, color: gris)),
+                Text(titulo, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: pal.tinta)),
+                if (sub.isNotEmpty) Text(sub, style: TextStyle(fontSize: 12, color: pal.gris)),
                 if (b != null) _Barra(pct: b.$1, ritmo: b.$2),
               ],
             ),
@@ -804,8 +804,8 @@ class _FilaMeta extends StatelessWidget {
           Column(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              Text(derecha, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: verde ? _verde : tinta)),
-              if (abajoDerecha != null) Text(abajoDerecha!, style: const TextStyle(fontSize: 11.5, color: gris)),
+              Text(derecha, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: verde ? _verde : pal.tinta)),
+              if (abajoDerecha != null) Text(abajoDerecha!, style: TextStyle(fontSize: 11.5, color: pal.gris)),
             ],
           ),
         ],
@@ -828,7 +828,7 @@ class _Barra extends StatelessWidget {
       padding: const EdgeInsets.only(top: 6),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(6),
-        child: LinearProgressIndicator(value: ancho, minHeight: 7, color: _color(p, ritmo), backgroundColor: const Color(0xFFEEF2F7)),
+        child: LinearProgressIndicator(value: ancho, minHeight: 7, color: _color(p, ritmo), backgroundColor: pal.claro(Color(0xFFEEF2F7))),
       ),
     );
   }
@@ -863,8 +863,8 @@ class _DatoCom extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(etiqueta, style: const TextStyle(fontSize: 12, color: gris, fontWeight: FontWeight.w600)),
-        Text(valor, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: tinta)),
+        Text(etiqueta, style: TextStyle(fontSize: 12, color: pal.gris, fontWeight: FontWeight.w600)),
+        Text(valor, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: pal.tinta)),
       ],
     );
   }
@@ -882,12 +882,12 @@ class _Desplegable<T> extends StatelessWidget {
     final hay = opciones.any((o) => o.$1 == valor);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10),
-      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(12), border: Border.all(color: borde)),
+      decoration: BoxDecoration(color: pal.tarjeta, borderRadius: BorderRadius.circular(12), border: Border.all(color: pal.borde)),
       child: DropdownButtonHideUnderline(
         child: DropdownButton<T>(
           value: hay ? valor : null,
           isExpanded: true,
-          style: const TextStyle(fontSize: 13.5, color: tinta, fontWeight: FontWeight.w600),
+          style: TextStyle(fontSize: 13.5, color: pal.tinta, fontWeight: FontWeight.w600),
           items: [for (final o in opciones) DropdownMenuItem<T>(value: o.$1, child: Text(o.$2, overflow: TextOverflow.ellipsis))],
           onChanged: (v) {
             if (v != null) alCambiar(v);

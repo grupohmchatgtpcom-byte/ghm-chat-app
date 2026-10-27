@@ -12,6 +12,7 @@ import '../modelos/util.dart';
 import '../ui/abrir_archivo.dart';
 import '../ui/ficha_comun.dart';
 import '../ui/tema.dart';
+import '../ui/apariencia.dart';
 
 /// La visita a un cliente, paso a paso (el asistente de `rutas/chat`, fase 6): la ubicación es obligatoria y va
 /// primero, luego la llegada con la clase de visita, una pantalla por categoría de la plantilla, las fotos, lo que se
@@ -190,18 +191,18 @@ class _VisitaPantallaState extends State<VisitaPantalla> with WidgetsBindingObse
         if (!didPop) _atras();
       },
       child: Scaffold(
-        backgroundColor: superficie,
+        backgroundColor: pal.pantalla(pal.superficie),
         appBar: AppBar(
-          backgroundColor: Colors.white,
+          backgroundColor: pal.fondo,
           surfaceTintColor: Colors.white,
-          foregroundColor: tinta,
+          foregroundColor: pal.tinta,
           titleSpacing: 0,
           leading: IconButton(tooltip: 'Atrás', onPressed: _atras, icon: const Icon(Icons.arrow_back_rounded)),
           title: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(cargada ? aTexto(_v.cliente['nombre']) : 'Visita', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
-              if (cargada) Text('Paso ${_v.paso + 1} de ${_v.pasos.length} · $_etiquetaPaso', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5, color: gris)),
+              if (cargada) Text('Paso ${_v.paso + 1} de ${_v.pasos.length} · $_etiquetaPaso', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: pal.gris)),
             ],
           ),
           actions: [IconButton(tooltip: 'Cerrar la visita', onPressed: _salir, icon: const Icon(Icons.close_rounded))],
@@ -218,7 +219,7 @@ class _VisitaPantallaState extends State<VisitaPantalla> with WidgetsBindingObse
                               height: 3,
                               margin: const EdgeInsets.symmetric(horizontal: 1.5),
                               decoration: BoxDecoration(
-                                color: i < _v.paso ? _verde : (i == _v.paso ? azulGhm : borde),
+                                color: i < _v.paso ? _verde : (i == _v.paso ? azulGhm : pal.borde),
                                 borderRadius: BorderRadius.circular(2),
                               ),
                             ),
@@ -291,12 +292,12 @@ class _VisitaPantallaState extends State<VisitaPantalla> with WidgetsBindingObse
       top: false,
       child: Container(
         padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
-        decoration: const BoxDecoration(color: Colors.white, border: Border(top: BorderSide(color: borde))),
+        decoration: BoxDecoration(color: pal.tarjeta, border: Border(top: BorderSide(color: pal.borde))),
         child: Row(
           children: [
             izquierda,
             const SizedBox(width: 10),
-            if (nota != null) Expanded(child: Text(nota, style: const TextStyle(fontSize: 13, color: gris))),
+            if (nota != null) Expanded(child: Text(nota, style: TextStyle(fontSize: 13, color: pal.gris))),
             if (principal != null) Expanded(child: principal),
           ],
         ),
@@ -383,7 +384,7 @@ class _VisitaPantallaState extends State<VisitaPantalla> with WidgetsBindingObse
     if (_v.esEntrega == true) return const _Aviso('🚚 Se guardará también como dirección de entrega.', tono: _Tono.ok);
     if (_v.esEntrega == null) {
       return _Ficha(children: [
-        const Text('🚚 ¿Esta es la dirección de entrega de este cliente?', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: tinta)),
+        Text('🚚 ¿Esta es la dirección de entrega de este cliente?', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: pal.tinta)),
         const SizedBox(height: 8),
         Row(
           children: [
@@ -414,11 +415,11 @@ class _VisitaPantallaState extends State<VisitaPantalla> with WidgetsBindingObse
       ]);
     }
     return _Ficha(children: [
-      const Text('🚚 Pídele la dirección de entrega y pégala aquí', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: tinta)),
+      Text('🚚 Pídele la dirección de entrega y pégala aquí', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: pal.tinta)),
       const SizedBox(height: 4),
-      const Text(
+      Text(
         'El enlace de Google Maps del punto de entrega. Si no la tiene a mano, sigue igual: se le vuelve a pedir en la próxima visita y el cliente queda marcado como pendiente.',
-        style: TextStyle(fontSize: 13, color: gris, height: 1.35),
+        style: TextStyle(fontSize: 13, color: pal.gris, height: 1.35),
       ),
       const SizedBox(height: 8),
       TextField(
@@ -438,21 +439,21 @@ class _VisitaPantallaState extends State<VisitaPantalla> with WidgetsBindingObse
       'denegada' => (_fondoMal, _rojo, '⚠️ La ubicación está bloqueada para la app en este teléfono.', 'Desde aquí no se puede activar: lo hace el teléfono. Así:'),
       'apagado' => (_fondoMal, _rojo, '⚠️ La ubicación del teléfono está apagada.', 'Enciéndela: baja la barra de arriba y toca 📍 Ubicación, o usa el botón.'),
       'fallo' => (_fondoMal, _rojo, '⚠️ No se pudo obtener la ubicación.', 'Si estás bajo techo, acércate a una puerta o ventana.'),
-      _ => (const Color(0xFFF1F5F9), gris, '📡 Obteniendo ubicación…', null),
+      _ => (const Color(0xFFF1F5F9), pal.gris, '📡 Obteniendo ubicación…', null),
     };
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(color: fondo, borderRadius: BorderRadius.circular(12)),
+      decoration: BoxDecoration(color: pal.claro(fondo), borderRadius: BorderRadius.circular(12)),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(titulo, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: letra)),
-          if (texto != null) Padding(padding: const EdgeInsets.only(top: 4), child: Text(texto, style: const TextStyle(fontSize: 13, color: tinta2, height: 1.35))),
+          Text(titulo, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: pal.oscuro(letra))),
+          if (texto != null) Padding(padding: const EdgeInsets.only(top: 4), child: Text(texto, style: TextStyle(fontSize: 13, color: pal.tinta2, height: 1.35))),
           if (g.estado == 'denegada') ...[
             const SizedBox(height: 6),
-            const Text('1. Toca «Abrir ajustes de la app».\n2. Permisos → Ubicación → «Permitir solo mientras se usa la app».\n3. Vuelve aquí: la visita sigue sola.',
-                style: TextStyle(fontSize: 13, color: tinta2, height: 1.45)),
+            Text('1. Toca «Abrir ajustes de la app».\n2. Permisos → Ubicación → «Permitir solo mientras se usa la app».\n3. Vuelve aquí: la visita sigue sola.',
+                style: TextStyle(fontSize: 13, color: pal.tinta2, height: 1.45)),
           ],
           if (g.estado == 'pedir')
             Padding(
@@ -505,7 +506,7 @@ class _VisitaPantallaState extends State<VisitaPantalla> with WidgetsBindingObse
       _cajaGps(),
       if (resumen != null) resumen,
       if (_v.comprobantes.isNotEmpty) ...[
-        const Padding(padding: EdgeInsets.only(top: 4, bottom: 6), child: Text('🧾 Ya registrado en esta visita', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: tinta))),
+        Padding(padding: EdgeInsets.only(top: 4, bottom: 6), child: Text('🧾 Ya registrado en esta visita', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: pal.tinta))),
         ..._comprobantes(),
       ],
       const SizedBox(height: 6),
@@ -548,7 +549,7 @@ class _VisitaPantallaState extends State<VisitaPantalla> with WidgetsBindingObse
             child: Text('${ci + 1}', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: Colors.white)),
           ),
           const SizedBox(width: 10),
-          Expanded(child: Text(cat.nombre, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: tinta))),
+          Expanded(child: Text(cat.nombre, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: pal.tinta))),
         ],
       ),
       const SizedBox(height: 6),
@@ -563,14 +564,14 @@ class _VisitaPantallaState extends State<VisitaPantalla> with WidgetsBindingObse
       margin: const EdgeInsets.only(bottom: 10),
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: pal.tarjeta,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: falta ? _rojo : borde, width: falta ? 1.5 : 1),
+        border: Border.all(color: falta ? _rojo : pal.borde, width: falta ? 1.5 : 1),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(it.texto, style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: tinta, height: 1.3)),
+          Text(it.texto, style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: pal.tinta, height: 1.3)),
           const SizedBox(height: 8),
           ...switch (it.tipo) {
             'puntuacion' => _puntuacion(ci, ii, it, falta),
@@ -599,8 +600,8 @@ class _VisitaPantallaState extends State<VisitaPantalla> with WidgetsBindingObse
           Expanded(
             child: Text.rich(
               TextSpan(children: [
-                TextSpan(text: '${it.puntos}', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: tinta)),
-                TextSpan(text: ' / ${it.puntosMax}', style: const TextStyle(fontSize: 14, color: gris)),
+                TextSpan(text: '${it.puntos}', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: pal.tinta)),
+                TextSpan(text: ' / ${it.puntosMax}', style: TextStyle(fontSize: 14, color: pal.gris)),
               ]),
               textAlign: TextAlign.center,
             ),
@@ -654,7 +655,7 @@ class _VisitaPantallaState extends State<VisitaPantalla> with WidgetsBindingObse
       if (it.esFacturaVencida) ..._facturasVencidas(),
       for (final cp in it.camposVisibles) ...[
         const SizedBox(height: 10),
-        Text(cp.label, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: tinta2)),
+        Text(cp.label, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: pal.tinta2)),
         const SizedBox(height: 4),
         TextField(
           controller: _control('campo-$ci-$ii-${it.respuesta}-${cp.label}', it.valores[cp.label] ?? ''),
@@ -712,30 +713,30 @@ class _VisitaPantallaState extends State<VisitaPantalla> with WidgetsBindingObse
     return Container(
       margin: const EdgeInsets.only(top: 8),
       padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(color: const Color(0xFFFFFBFA), borderRadius: BorderRadius.circular(12), border: Border.all(color: falta ? _rojo : const Color(0xFFF5C2BE))),
+      decoration: BoxDecoration(color: pal.claro(Color(0xFFFFFBFA)), borderRadius: BorderRadius.circular(12), border: Border.all(color: falta ? _rojo : pal.claro(Color(0xFFF5C2BE)))),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
             children: [
-              Expanded(child: Text('${f.tipo} ${f.numero}', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: tinta))),
+              Expanded(child: Text('${f.tipo} ${f.numero}', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: pal.tinta))),
               Pastilla('${f.diasVencidos} ${f.diasVencidos == 1 ? 'día' : 'días'} vencida', fondo: _fondoMal, letra: _rojo),
             ],
           ),
           const SizedBox(height: 4),
-          Text('Total $m ${formatoMonto(f.total)} · Abonado $m ${formatoMonto(f.pagado)}', style: const TextStyle(fontSize: 12.5, color: tinta2)),
+          Text('Total $m ${formatoMonto(f.total)} · Abonado $m ${formatoMonto(f.pagado)}', style: TextStyle(fontSize: 12.5, color: pal.tinta2)),
           Text('Debe $m ${formatoMonto(f.saldo)}', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: _rojo)),
-          Text('Emitida el ${_corta(f.fecha)}${f.vence.isEmpty ? '' : ' · venció el ${_corta(f.vence)}'}', style: const TextStyle(fontSize: 12, color: gris)),
+          Text('Emitida el ${_corta(f.fecha)}${f.vence.isEmpty ? '' : ' · venció el ${_corta(f.vence)}'}', style: TextStyle(fontSize: 12, color: pal.gris)),
           for (final o in f.observaciones)
             Container(
               margin: const EdgeInsets.only(top: 6),
               padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(color: superficie, borderRadius: BorderRadius.circular(8)),
+              decoration: BoxDecoration(color: pal.superficie, borderRadius: BorderRadius.circular(8)),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(aTexto(o['texto']), style: const TextStyle(fontSize: 13, color: tinta)),
-                  Text('${aTexto(o['usuario'])} · ${aTexto(o['fecha'])}', style: const TextStyle(fontSize: 11.5, color: gris)),
+                  Text(aTexto(o['texto']), style: TextStyle(fontSize: 13, color: pal.tinta)),
+                  Text('${aTexto(o['usuario'])} · ${aTexto(o['fecha'])}', style: TextStyle(fontSize: 11.5, color: pal.gris)),
                 ],
               ),
             ),
@@ -825,8 +826,8 @@ class _VisitaPantallaState extends State<VisitaPantalla> with WidgetsBindingObse
     final falta = _marcar && !_v.hayFotos;
     if (f == null) {
       return Material(
-        color: Colors.white,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: BorderSide(color: falta ? _rojo : borde, width: falta ? 1.5 : 1)),
+        color: pal.tarjeta,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: BorderSide(color: falta ? _rojo : pal.borde, width: falta ? 1.5 : 1)),
         child: InkWell(
           borderRadius: BorderRadius.circular(14),
           onTap: () => _elegirFoto(i),
@@ -834,8 +835,8 @@ class _VisitaPantallaState extends State<VisitaPantalla> with WidgetsBindingObse
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               const Text('📷', style: TextStyle(fontSize: 28)),
-              Text('Foto ${i + 1}', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: tinta)),
-              const Text('Tomar / subir', style: TextStyle(fontSize: 11.5, color: gris)),
+              Text('Foto ${i + 1}', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: pal.tinta)),
+              Text('Tomar / subir', style: TextStyle(fontSize: 11.5, color: pal.gris)),
             ],
           ),
         ),
@@ -844,7 +845,7 @@ class _VisitaPantallaState extends State<VisitaPantalla> with WidgetsBindingObse
     return Stack(
       fit: StackFit.expand,
       children: [
-        ClipRRect(borderRadius: BorderRadius.circular(14), child: Image.file(f, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const ColoredBox(color: Color(0xFFEEF1F5)))),
+        ClipRRect(borderRadius: BorderRadius.circular(14), child: Image.file(f, fit: BoxFit.cover, errorBuilder: (_, __, ___) => ColoredBox(color: pal.claro(Color(0xFFEEF1F5))))),
         Positioned(
           top: 6,
           right: 6,
@@ -869,7 +870,7 @@ class _VisitaPantallaState extends State<VisitaPantalla> with WidgetsBindingObse
     final fuente = await showModalBottomSheet<ImageSource>(
       context: context,
       showDragHandle: true,
-      backgroundColor: Colors.white,
+      backgroundColor: pal.tarjeta,
       builder: (c) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -953,7 +954,7 @@ class _VisitaPantallaState extends State<VisitaPantalla> with WidgetsBindingObse
         ),
       Row(
         children: [
-          const Expanded(child: Text('🧾 Registrado en esta visita', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: tinta))),
+          Expanded(child: Text('🧾 Registrado en esta visita', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: pal.tinta))),
           TextButton.icon(onPressed: _v.refrescarComprobantes, icon: const Icon(Icons.refresh_rounded, size: 18), label: const Text('Actualizar')),
         ],
       ),
@@ -967,7 +968,7 @@ class _VisitaPantallaState extends State<VisitaPantalla> with WidgetsBindingObse
     final abrir = await showModalBottomSheet<bool>(
       context: context,
       showDragHandle: true,
-      backgroundColor: Colors.white,
+      backgroundColor: pal.tarjeta,
       builder: (c) => SafeArea(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(20, 0, 20, 18),
@@ -975,12 +976,12 @@ class _VisitaPantallaState extends State<VisitaPantalla> with WidgetsBindingObse
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(titulo, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: tinta)),
+              Text(titulo, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: pal.tinta)),
               const SizedBox(height: 6),
-              const Text(
+              Text(
                 'Esto se hace en el sistema web: se abre en el navegador con tu sesión. Lo que guardes ahí queda en esta visita; '
                 'al volver a la app sale abajo, en «Registrado en esta visita».',
-                style: TextStyle(fontSize: 13.5, color: tinta2, height: 1.4),
+                style: TextStyle(fontSize: 13.5, color: pal.tinta2, height: 1.4),
               ),
               const SizedBox(height: 14),
               FilledButton(onPressed: () => Navigator.of(c).pop(true), style: FilledButton.styleFrom(backgroundColor: azulGhm), child: const Text('Abrir en el navegador')),
@@ -1006,7 +1007,7 @@ class _VisitaPantallaState extends State<VisitaPantalla> with WidgetsBindingObse
         Container(
           margin: const EdgeInsets.only(bottom: 8),
           padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(12), border: Border.all(color: borde)),
+          decoration: BoxDecoration(color: pal.tarjeta, borderRadius: BorderRadius.circular(12), border: Border.all(color: pal.borde)),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -1015,10 +1016,10 @@ class _VisitaPantallaState extends State<VisitaPantalla> with WidgetsBindingObse
                   Expanded(
                     child: Text(
                       '${aBool(c['pop']) ? '📦' : (const {'pedido': '🛒', 'cotizacion': '📄', 'cobro': '💵'}[aTexto(c['tipo'])] ?? '🧾')} ${aTexto(c['folio'])}',
-                      style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: tinta),
+                      style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: pal.tinta),
                     ),
                   ),
-                  Text(aBool(c['pop']) ? 'Costo ${formatoMonto(aNum(c['costo']))}' : formatoMonto(aNum(c['total'])), style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: tinta)),
+                  Text(aBool(c['pop']) ? 'Costo ${formatoMonto(aNum(c['costo']))}' : formatoMonto(aNum(c['total'])), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: pal.tinta)),
                 ],
               ),
               const SizedBox(height: 4),
@@ -1026,7 +1027,7 @@ class _VisitaPantallaState extends State<VisitaPantalla> with WidgetsBindingObse
                 children: [
                   if (aTexto(c['estado']).isNotEmpty) Pastilla(aTexto(c['estado']), fondo: _fondoInfo, letra: _azul),
                   if (aTexto(aMapa(c['negociacion'])['base']).isNotEmpty)
-                    Expanded(child: Padding(padding: const EdgeInsets.only(left: 8), child: Text('🤝 ${aTexto(aMapa(c['negociacion'])['base'])}', style: const TextStyle(fontSize: 12, color: gris)))),
+                    Expanded(child: Padding(padding: const EdgeInsets.only(left: 8), child: Text('🤝 ${aTexto(aMapa(c['negociacion'])['base'])}', style: TextStyle(fontSize: 12, color: pal.gris)))),
                 ],
               ),
               if (aTexto(c['tipo']) == 'cotizacion' && c['vigente'] != false)
@@ -1091,7 +1092,7 @@ class _VisitaPantallaState extends State<VisitaPantalla> with WidgetsBindingObse
       padding: const EdgeInsets.only(bottom: 10),
       child: Row(
         children: [
-          Expanded(child: Text(titulo, style: const TextStyle(fontSize: 14, color: tinta))),
+          Expanded(child: Text(titulo, style: TextStyle(fontSize: 14, color: pal.tinta))),
           SizedBox(
             width: 90,
             child: TextField(
@@ -1101,7 +1102,7 @@ class _VisitaPantallaState extends State<VisitaPantalla> with WidgetsBindingObse
               decoration: _decoracion('0').copyWith(suffixText: '%'),
             ),
           ),
-          if (tope != null) Padding(padding: const EdgeInsets.only(left: 8), child: Text(tope, style: const TextStyle(fontSize: 12, color: gris))),
+          if (tope != null) Padding(padding: const EdgeInsets.only(left: 8), child: Text(tope, style: TextStyle(fontSize: 12, color: pal.gris))),
         ],
       ),
     );
@@ -1139,8 +1140,8 @@ class _VisitaPantallaState extends State<VisitaPantalla> with WidgetsBindingObse
             Row(
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
-                Text('${m.puntos}', style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w800, color: tinta)),
-                Text(' / ${m.maximo} pts', style: const TextStyle(fontSize: 14, color: gris)),
+                Text('${m.puntos}', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800, color: pal.tinta)),
+                Text(' / ${m.maximo} pts', style: TextStyle(fontSize: 14, color: pal.gris)),
                 const Spacer(),
                 Text('${m.pct}%', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800, color: tono)),
               ],
@@ -1148,24 +1149,24 @@ class _VisitaPantallaState extends State<VisitaPantalla> with WidgetsBindingObse
             const SizedBox(height: 8),
             ClipRRect(
               borderRadius: BorderRadius.circular(4),
-              child: LinearProgressIndicator(value: m.pct / 100, minHeight: 8, color: tono, backgroundColor: const Color(0xFFEEF1F5)),
+              child: LinearProgressIndicator(value: m.pct / 100, minHeight: 8, color: tono, backgroundColor: pal.claro(Color(0xFFEEF1F5))),
             ),
           ] else ...[
-            const Text('✅ Evaluación respondida', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: tinta)),
-            const Text('Esta plantilla no tiene preguntas puntuables, así que no lleva porcentaje.', style: TextStyle(fontSize: 13, color: gris)),
+            Text('✅ Evaluación respondida', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: pal.tinta)),
+            Text('Esta plantilla no tiene preguntas puntuables, así que no lleva porcentaje.', style: TextStyle(fontSize: 13, color: pal.gris)),
           ],
           const SizedBox(height: 8),
           Text(
             '${_v.hayFotos ? '📸 ${_v.nFotos} ${_v.nFotos == 1 ? 'foto' : 'fotos'}' : '⚠️ Falta la foto: vuelve al paso de las fotos.'}${_v.hayGps ? ' · 📍 con ubicación' : ' · sin ubicación'}',
-            style: const TextStyle(fontSize: 12.5, color: gris),
+            style: TextStyle(fontSize: 12.5, color: pal.gris),
           ),
         ]),
       if (_v.comprobantes.isNotEmpty) ...[
-        const Padding(padding: EdgeInsets.only(top: 6, bottom: 6), child: Text('🧾 En esta visita', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: tinta))),
+        Padding(padding: EdgeInsets.only(top: 6, bottom: 6), child: Text('🧾 En esta visita', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: pal.tinta))),
         ..._comprobantes(),
       ],
       const SizedBox(height: 8),
-      const Text('¿Cómo terminó? *', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: tinta2)),
+      Text('¿Cómo terminó? *', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: pal.tinta2)),
       const SizedBox(height: 6),
       Wrap(
         spacing: 6,
@@ -1184,7 +1185,7 @@ class _VisitaPantallaState extends State<VisitaPantalla> with WidgetsBindingObse
         ],
       ),
       const SizedBox(height: 14),
-      const Text('Nota de la visita (opcional)', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: tinta2)),
+      Text('Nota de la visita (opcional)', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: pal.tinta2)),
       const SizedBox(height: 6),
       TextField(
         controller: _control('nota', _v.nota),
@@ -1195,7 +1196,7 @@ class _VisitaPantallaState extends State<VisitaPantalla> with WidgetsBindingObse
         onChanged: (t) => _v.nota = t,
       ),
       const SizedBox(height: 14),
-      const Text('Observación general (opcional)', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: tinta2)),
+      Text('Observación general (opcional)', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: pal.tinta2)),
       const SizedBox(height: 6),
       TextField(
         controller: _control('observacion', _v.observacion),
@@ -1236,10 +1237,10 @@ InputDecoration _decoracion(String pista, {bool mal = false}) => InputDecoration
       hintText: pista.isEmpty ? null : pista,
       isDense: true,
       filled: true,
-      fillColor: Colors.white,
+      fillColor: pal.tarjeta,
       counterText: '',
       contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
-      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: mal ? _rojo : borde, width: mal ? 1.5 : 1)),
+      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: mal ? _rojo : pal.borde, width: mal ? 1.5 : 1)),
       focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: mal ? _rojo : azulGhm, width: 1.5)),
     );
 
@@ -1267,7 +1268,7 @@ class _Titulo extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) =>
-      Padding(padding: const EdgeInsets.only(bottom: 6), child: Text(texto, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: tinta, height: 1.25)));
+      Padding(padding: const EdgeInsets.only(bottom: 6), child: Text(texto, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: pal.tinta, height: 1.25)));
 }
 
 class _Parrafo extends StatelessWidget {
@@ -1277,7 +1278,7 @@ class _Parrafo extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) =>
-      Padding(padding: const EdgeInsets.only(bottom: 12), child: Text(texto, style: const TextStyle(fontSize: 13.5, color: gris, height: 1.4)));
+      Padding(padding: const EdgeInsets.only(bottom: 12), child: Text(texto, style: TextStyle(fontSize: 13.5, color: pal.gris, height: 1.4)));
 }
 
 class _Ficha extends StatelessWidget {
@@ -1290,18 +1291,21 @@ class _Ficha extends StatelessWidget {
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14), border: Border.all(color: borde)),
+      decoration: BoxDecoration(color: pal.tarjeta, borderRadius: BorderRadius.circular(14), border: Border.all(color: pal.borde)),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children),
     );
   }
 }
 
 class _Dato extends StatelessWidget {
-  const _Dato(this.titulo, this.valor, {this.color = tinta});
+  const _Dato(this.titulo, this.valor, {Color? color}) : _color = color;
 
   final String titulo;
   final String valor;
-  final Color color;
+  final Color? _color;
+
+  /// Si no se dio, el de la paleta del modo (un valor por defecto no puede leerla).
+  Color get color => _color ?? pal.tinta;
 
   @override
   Widget build(BuildContext context) {
@@ -1310,7 +1314,7 @@ class _Dato extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(titulo.toUpperCase(), style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, letterSpacing: 0.4, color: gris)),
+          Text(titulo.toUpperCase(), style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, letterSpacing: 0.4, color: pal.gris)),
           Text(valor, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: color)),
         ],
       ),
@@ -1337,8 +1341,8 @@ class _Aviso extends StatelessWidget {
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      decoration: BoxDecoration(color: fondo, borderRadius: BorderRadius.circular(12)),
-      child: Text(texto, style: TextStyle(fontSize: 13.5, color: letra, fontWeight: FontWeight.w600, height: 1.35)),
+      decoration: BoxDecoration(color: pal.claro(fondo), borderRadius: BorderRadius.circular(12)),
+      child: Text(texto, style: TextStyle(fontSize: 13.5, color: pal.oscuro(letra), fontWeight: FontWeight.w600, height: 1.35)),
     );
   }
 }
@@ -1353,7 +1357,7 @@ class _CajaErrores extends StatelessWidget {
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(color: _fondoMal, borderRadius: BorderRadius.circular(12), border: Border.all(color: const Color(0xFFF5C2BE))),
+      decoration: BoxDecoration(color: _fondoMal, borderRadius: BorderRadius.circular(12), border: Border.all(color: pal.claro(Color(0xFFF5C2BE)))),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [for (final e in errores) Text(e, style: const TextStyle(fontSize: 13.5, color: _rojo, height: 1.4, fontWeight: FontWeight.w600))],
@@ -1377,8 +1381,8 @@ class _Opcion extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: Material(
-        color: elegida ? _fondoInfo : Colors.white,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: BorderSide(color: elegida ? azulGhm : borde, width: elegida ? 2 : 1)),
+        color: elegida ? _fondoInfo : pal.tarjeta,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: BorderSide(color: elegida ? azulGhm : pal.borde, width: elegida ? 2 : 1)),
         child: InkWell(
           borderRadius: BorderRadius.circular(14),
           onTap: alTocar,
@@ -1393,9 +1397,9 @@ class _Opcion extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(titulo, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: tinta, height: 1.25)),
+                      Text(titulo, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: pal.tinta, height: 1.25)),
                       const SizedBox(height: 3),
-                      Text(texto, style: const TextStyle(fontSize: 13, color: gris, height: 1.35)),
+                      Text(texto, style: TextStyle(fontSize: 13, color: pal.gris, height: 1.35)),
                     ],
                   ),
                 ),

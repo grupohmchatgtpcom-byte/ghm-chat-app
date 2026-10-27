@@ -8,6 +8,7 @@ import '../modelos/fichas.dart';
 import '../modelos/util.dart';
 import '../ui/ficha_comun.dart';
 import '../ui/tema.dart';
+import '../ui/apariencia.dart';
 
 /// Lo que devuelve: el texto para el aviso al publicar, o null si se cerró sin publicar.
 Future<String?> abrirCatalogoChat(BuildContext context, {required Api api, required int conv}) {
@@ -168,7 +169,7 @@ class _CatalogoChatPantallaState extends State<CatalogoChatPantalla> {
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
-      backgroundColor: Colors.white,
+      backgroundColor: pal.tarjeta,
       builder: (h) => Padding(
         padding: EdgeInsets.fromLTRB(18, 0, 18, 18 + MediaQuery.viewInsetsOf(h).bottom),
         child: Column(
@@ -176,10 +177,10 @@ class _CatalogoChatPantallaState extends State<CatalogoChatPantalla> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(_elegidos.length == 1 ? 'Publicar 1 producto' : 'Publicar ${_elegidos.length} productos',
-                style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: tinta)),
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: pal.tinta)),
             const SizedBox(height: 4),
             Text('${aTexto(_ubicacion['nombre'])} · ${_vista == 'detal' ? 'solo detal' : (_vista == 'mayor' ? 'solo mayor' : 'detal y mayor')}',
-                style: const TextStyle(fontSize: 13.5, color: gris)),
+                style: TextStyle(fontSize: 13.5, color: pal.gris)),
             const SizedBox(height: 14),
             TextField(
               controller: nota,
@@ -190,7 +191,7 @@ class _CatalogoChatPantallaState extends State<CatalogoChatPantalla> {
               decoration: InputDecoration(
                 labelText: 'Una nota para el grupo (opcional)',
                 filled: true,
-                fillColor: superficie,
+                fillColor: pal.superficie,
                 border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
               ),
             ),
@@ -231,11 +232,11 @@ class _CatalogoChatPantallaState extends State<CatalogoChatPantalla> {
   Widget build(BuildContext context) {
     final inicio = _inicio;
     return Scaffold(
-      backgroundColor: superficie,
+      backgroundColor: pal.pantalla(pal.superficie),
       appBar: AppBar(
-        backgroundColor: Colors.white,
+        backgroundColor: pal.fondo,
         surfaceTintColor: Colors.white,
-        foregroundColor: tinta,
+        foregroundColor: pal.tinta,
         titleSpacing: 0,
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -246,7 +247,7 @@ class _CatalogoChatPantallaState extends State<CatalogoChatPantalla> {
                 _total == 1 ? '${aTexto(_ubicacion['nombre'])} · 1 producto' : '${aTexto(_ubicacion['nombre'])} · ${formatoEntero(_total)} productos',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 12.5, color: gris),
+                style: TextStyle(fontSize: 12.5, color: pal.gris),
               ),
           ],
         ),
@@ -265,7 +266,7 @@ class _CatalogoChatPantallaState extends State<CatalogoChatPantalla> {
               top: false,
               child: Container(
                 padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
-                decoration: const BoxDecoration(color: Colors.white, border: Border(top: BorderSide(color: borde))),
+                decoration: BoxDecoration(color: pal.tarjeta, border: Border(top: BorderSide(color: pal.borde))),
                 child: Row(
                   children: [
                     TextButton(onPressed: _publicando ? null : () => setState(_elegidos.clear), child: const Text('Quitar todo')),
@@ -290,7 +291,7 @@ class _CatalogoChatPantallaState extends State<CatalogoChatPantalla> {
     final categorias = aListaDeMapas(_inicio?['categorias']);
     final hayDos = _tiposDetal.isNotEmpty && _tiposMayor.isNotEmpty;
     return Container(
-      color: Colors.white,
+      color: pal.tarjeta,
       padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -310,7 +311,7 @@ class _CatalogoChatPantallaState extends State<CatalogoChatPantalla> {
                     prefixIcon: const Icon(Icons.search_rounded),
                     isDense: true,
                     filled: true,
-                    fillColor: superficie,
+                    fillColor: pal.superficie,
                     border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
                   ),
                 ),
@@ -331,8 +332,8 @@ class _CatalogoChatPantallaState extends State<CatalogoChatPantalla> {
                   child: Container(
                     height: 44,
                     padding: const EdgeInsets.symmetric(horizontal: 10),
-                    decoration: BoxDecoration(color: superficie, borderRadius: BorderRadius.circular(12)),
-                    child: const Row(children: [Icon(Icons.warehouse_rounded, size: 19, color: azulGhm), Icon(Icons.arrow_drop_down_rounded, color: gris)]),
+                    decoration: BoxDecoration(color: pal.superficie, borderRadius: BorderRadius.circular(12)),
+                    child: Row(children: [Icon(Icons.warehouse_rounded, size: 19, color: azulGhm), Icon(Icons.arrow_drop_down_rounded, color: pal.gris)]),
                   ),
                 ),
               ],
@@ -417,15 +418,15 @@ class _CatalogoChatPantallaState extends State<CatalogoChatPantalla> {
       child: Container(
         height: 36,
         padding: const EdgeInsets.symmetric(horizontal: 10),
-        decoration: BoxDecoration(color: superficie, borderRadius: BorderRadius.circular(10)),
+        decoration: BoxDecoration(color: pal.superficie, borderRadius: BorderRadius.circular(10)),
         child: Row(
           children: [
-            Text('$titulo: ', style: const TextStyle(fontSize: 12.5, color: gris)),
+            Text('$titulo: ', style: TextStyle(fontSize: 12.5, color: pal.gris)),
             Expanded(
               child: Text(aTexto(tipos.where((t) => aTexto(t['k']) == actual).firstOrNull?['label'] ?? actual ?? ''),
-                  maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: tinta)),
+                  maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: pal.tinta)),
             ),
-            const Icon(Icons.arrow_drop_down_rounded, color: gris),
+            Icon(Icons.arrow_drop_down_rounded, color: pal.gris),
           ],
         ),
       ),
@@ -441,9 +442,9 @@ class _CatalogoChatPantallaState extends State<CatalogoChatPantalla> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(_error != null ? Icons.cloud_off_rounded : Icons.search_off_rounded, size: 44, color: gris2),
+              Icon(_error != null ? Icons.cloud_off_rounded : Icons.search_off_rounded, size: 44, color: pal.gris2),
               const SizedBox(height: 10),
-              Text(_error ?? 'Ningún producto con esos filtros.', textAlign: TextAlign.center, style: const TextStyle(fontSize: 14.5, color: gris)),
+              Text(_error ?? 'Ningún producto con esos filtros.', textAlign: TextAlign.center, style: TextStyle(fontSize: 14.5, color: pal.gris)),
               if (_error != null) TextButton(onPressed: _reiniciar, child: const Text('Reintentar')),
             ],
           ),
@@ -490,8 +491,8 @@ class _TarjetaProducto extends StatelessWidget {
     final stock = aNum(p['stock']);
     final imagen = aTexto(p['image_url']);
     return Material(
-      color: Colors.white,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: BorderSide(color: elegido ? azulGhm : borde, width: elegido ? 2.2 : 1)),
+      color: pal.tarjeta,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: BorderSide(color: elegido ? azulGhm : pal.borde, width: elegido ? 2.2 : 1)),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: alTocar,
@@ -503,10 +504,10 @@ class _TarjetaProducto extends StatelessWidget {
                 fit: StackFit.expand,
                 children: [
                   Container(
-                    color: const Color(0xFFF1F5F9),
+                    color: pal.claro(Color(0xFFF1F5F9)),
                     child: imagen.isEmpty
-                        ? const Icon(Icons.image_outlined, size: 40, color: gris2)
-                        : Image.network(imagen, fit: BoxFit.contain, errorBuilder: (_, __, ___) => const Icon(Icons.image_outlined, size: 40, color: gris2)),
+                        ? Icon(Icons.image_outlined, size: 40, color: pal.gris2)
+                        : Image.network(imagen, fit: BoxFit.contain, errorBuilder: (_, __, ___) => Icon(Icons.image_outlined, size: 40, color: pal.gris2)),
                   ),
                   if (aInt(p['es_promocion']) == 1)
                     const Positioned(left: 6, top: 6, child: Pastilla('Promo', fondo: Color(0xFFFFF4E2), letra: Color(0xFF93540A))),
@@ -518,7 +519,7 @@ class _TarjetaProducto extends StatelessWidget {
                       width: 26,
                       height: 26,
                       decoration: BoxDecoration(
-                        color: elegido ? azulGhm : Colors.white.withValues(alpha: 0.9),
+                        color: elegido ? azulGhm : pal.tarjeta.withValues(alpha: 0.9),
                         shape: BoxShape.circle,
                         border: Border.all(color: elegido ? azulGhm : grisClaro, width: 1.5),
                       ),
@@ -533,14 +534,14 @@ class _TarjetaProducto extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(nombre, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: tinta, height: 1.25)),
+                  Text(nombre, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: pal.tinta, height: 1.25)),
                   if (aTexto(p['sub_sku']).isNotEmpty)
-                    Text(aTexto(p['sub_sku']), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11.5, color: gris)),
+                    Text(aTexto(p['sub_sku']), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11.5, color: pal.gris)),
                   const SizedBox(height: 4),
                   if (detal != null) _Precio(etiqueta: labelDetal.isEmpty ? 'Detal' : labelDetal, valor: usd(detal)),
                   if (mayor != null) _Precio(etiqueta: labelMayor.isEmpty ? 'Mayor' : labelMayor, valor: usd(mayor)),
                   Text(stock > 0 ? 'Existencia: ${cantidad(stock)}' : 'Sin existencia',
-                      style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: stock > 0 ? const Color(0xFF13753C) : const Color(0xFFB42318))),
+                      style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: stock > 0 ? pal.oscuro(Color(0xFF13753C)) : pal.oscuro(Color(0xFFB42318)))),
                 ],
               ),
             ),
@@ -561,7 +562,7 @@ class _Precio extends StatelessWidget {
   Widget build(BuildContext context) {
     return Row(
       children: [
-        Expanded(child: Text(etiqueta, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11.5, color: gris))),
+        Expanded(child: Text(etiqueta, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11.5, color: pal.gris))),
         Text(valor, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: azulGhm)),
       ],
     );
@@ -581,8 +582,8 @@ class _Chip extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(right: 6),
       child: Material(
-        color: activa ? azulGhm : superficie,
-        shape: StadiumBorder(side: BorderSide(color: activa ? azulGhm : borde)),
+        color: activa ? azulGhm : pal.superficie,
+        shape: StadiumBorder(side: BorderSide(color: activa ? azulGhm : pal.borde)),
         child: InkWell(
           customBorder: const StadiumBorder(),
           onTap: alTocar,
@@ -591,8 +592,8 @@ class _Chip extends StatelessWidget {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                if (icono != null) ...[Icon(icono, size: 15, color: activa ? Colors.white : gris), const SizedBox(width: 5)],
-                Text(texto, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: activa ? Colors.white : tinta2)),
+                if (icono != null) ...[Icon(icono, size: 15, color: activa ? Colors.white : pal.gris), const SizedBox(width: 5)],
+                Text(texto, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: activa ? Colors.white : pal.tinta2)),
               ],
             ),
           ),
@@ -606,5 +607,5 @@ class _Separador extends StatelessWidget {
   const _Separador();
 
   @override
-  Widget build(BuildContext context) => Container(width: 1, margin: const EdgeInsets.fromLTRB(4, 8, 10, 8), color: borde);
+  Widget build(BuildContext context) => Container(width: 1, margin: const EdgeInsets.fromLTRB(4, 8, 10, 8), color: pal.borde);
 }

@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
 import 'apariencia.dart';
-import 'tema.dart';
 
 /// El fondo de la conversación como el de Telegram (24 oct 2026, solo la app): su degradado libre de cuatro verdes
 /// ([tgFondo], los de `Theme.createDefaultWallpaper`) con el dibujo encima en verde oscuro, como su patrón. El dibujo es

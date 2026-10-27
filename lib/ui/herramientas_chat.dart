@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../modelos/util.dart';
-import 'tema.dart';
+import 'apariencia.dart';
 
 /// Las herramientas que la app ya hace por sí misma (fase 6, una por una). Las demás se ofrecen igual y dicen que
 /// por ahora se usan desde el chat web.
@@ -14,7 +14,7 @@ Future<String?> elegirHerramienta(BuildContext context, List<Map<String, dynamic
     context: context,
     showDragHandle: true,
     isScrollControlled: true,
-    backgroundColor: Colors.white,
+    backgroundColor: pal.tarjeta,
     builder: (hoja) => ConstrainedBox(
       constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(hoja).height * 0.8),
       child: SafeArea(
@@ -23,14 +23,14 @@ Future<String?> elegirHerramienta(BuildContext context, List<Map<String, dynamic
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Padding(
+            Padding(
               padding: EdgeInsets.fromLTRB(20, 0, 20, 10),
-              child: Text('Herramientas', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: tinta)),
+              child: Text('Herramientas', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: pal.tinta)),
             ),
             if (lista.isEmpty)
-              const Padding(
+              Padding(
                 padding: EdgeInsets.fromLTRB(20, 10, 20, 30),
-                child: Text('Este chat no tiene herramientas.', style: TextStyle(color: gris)),
+                child: Text('Este chat no tiene herramientas.', style: TextStyle(color: pal.gris)),
               )
             else
               Flexible(
@@ -43,12 +43,12 @@ Future<String?> elegirHerramienta(BuildContext context, List<Map<String, dynamic
                     final h = lista[i];
                     final clave = aTexto(h['clave']);
                     final puede = h['puede_crear'] != false;
-                    final color = aColor(h['color']) ?? azulPrimario;
+                    final color = aColor(h['color']) ?? pal.azulPrimario;
                     final nativa = herramientasNativas.contains(clave);
                     return Opacity(
                       opacity: puede ? 1 : 0.55,
                       child: Material(
-                        color: superficie,
+                        color: pal.superficie,
                         borderRadius: BorderRadius.circular(16),
                         child: InkWell(
                           borderRadius: BorderRadius.circular(16),
@@ -70,20 +70,20 @@ Future<String?> elegirHerramienta(BuildContext context, List<Map<String, dynamic
                                   child: Column(
                                     crossAxisAlignment: CrossAxisAlignment.start,
                                     children: [
-                                      Text(aTexto(h['titulo']), style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: tinta)),
+                                      Text(aTexto(h['titulo']), style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: pal.tinta)),
                                       if (aTexto(h['subtitulo']).isNotEmpty)
                                         Text(aTexto(h['subtitulo']), style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: color)),
                                       const SizedBox(height: 3),
-                                      Text(aTexto(h['descripcion']), maxLines: 3, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5, color: gris, height: 1.3)),
+                                      Text(aTexto(h['descripcion']), maxLines: 3, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: pal.gris, height: 1.3)),
                                       if (!puede)
-                                        const Padding(
+                                        Padding(
                                           padding: EdgeInsets.only(top: 4),
-                                          child: Text('Tu rol no puede usarla.', style: TextStyle(fontSize: 12, color: Color(0xFFB91C1C))),
+                                          child: Text('Tu rol no puede usarla.', style: TextStyle(fontSize: 12, color: pal.oscuro(Color(0xFFB91C1C)))),
                                         )
                                       else if (!nativa)
-                                        const Padding(
+                                        Padding(
                                           padding: EdgeInsets.only(top: 4),
-                                          child: Text('Por ahora, desde el chat web.', style: TextStyle(fontSize: 12, color: gris2)),
+                                          child: Text('Por ahora, desde el chat web.', style: TextStyle(fontSize: 12, color: pal.gris2)),
                                         ),
                                     ],
                                   ),

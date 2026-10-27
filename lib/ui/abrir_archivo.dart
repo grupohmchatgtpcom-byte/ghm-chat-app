@@ -5,7 +5,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../api/api.dart';
 import '../api/archivos.dart';
 import '../modelos/mensaje.dart';
-import 'tema.dart';
+import 'apariencia.dart';
 
 /// Baja un adjunto (una vez, con el token) y lo abre con la app del teléfono que lo sepa leer, con una barra mientras
 /// baja. Para los archivos de «Info. del chat»; la burbuja lleva su propia barra.
@@ -23,11 +23,11 @@ Future<void> abrirArchivo(BuildContext context, Archivos archivos, Adjunto a) as
         builder: (context, p, _) => Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(a.nombre, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600, color: tinta)),
+            Text(a.nombre, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w600, color: pal.tinta)),
             const SizedBox(height: 14),
-            LinearProgressIndicator(value: p > 0 && p < 1 ? p : null, color: azulPrimario, backgroundColor: borde),
+            LinearProgressIndicator(value: p > 0 && p < 1 ? p : null, color: pal.azulPrimario, backgroundColor: pal.borde),
             const SizedBox(height: 8),
-            Text(p > 0 && p < 1 ? 'Bajando… ${(p * 100).round()} %' : 'Abriendo…', style: const TextStyle(fontSize: 12.5, color: gris)),
+            Text(p > 0 && p < 1 ? 'Bajando… ${(p * 100).round()} %' : 'Abriendo…', style: TextStyle(fontSize: 12.5, color: pal.gris)),
           ],
         ),
       ),

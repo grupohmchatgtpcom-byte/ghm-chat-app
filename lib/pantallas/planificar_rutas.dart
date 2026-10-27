@@ -7,6 +7,7 @@ import '../modelos/util.dart';
 import '../ui/abrir_archivo.dart';
 import '../ui/ficha_comun.dart';
 import '../ui/tema.dart';
+import '../ui/apariencia.dart';
 import 'mis_clientes.dart' show diaRelativo, fechaRuta, verHistorialCliente, whatsappDe;
 
 /// «Planificar rutas» (`rutas/chat?vista=planificar`, fase 6): las rutas del equipo por rango, cada una con su
@@ -118,8 +119,8 @@ class _PlanificarRutasPantallaState extends State<PlanificarRutasPantalla> {
     final rutas = aListaDeMapas(d?['rutas']);
     final hoy = aTexto(d?['hoy']).isEmpty ? _ymd(DateTime.now()) : aTexto(d?['hoy']);
     return Scaffold(
-      backgroundColor: superficie,
-      appBar: AppBar(backgroundColor: Colors.white, surfaceTintColor: Colors.white, foregroundColor: tinta, title: const Text('Planificar rutas')),
+      backgroundColor: pal.pantalla(pal.superficie),
+      appBar: AppBar(backgroundColor: pal.fondo, surfaceTintColor: Colors.white, foregroundColor: pal.tinta, title: const Text('Planificar rutas')),
       floatingActionButton: d == null
           ? null
           : FloatingActionButton.extended(
@@ -152,15 +153,15 @@ class _PlanificarRutasPantallaState extends State<PlanificarRutasPantalla> {
                   ),
                   const SizedBox(height: 10),
                   if (rutas.isEmpty)
-                    const Padding(
+                    Padding(
                       padding: EdgeInsets.fromLTRB(20, 40, 20, 20),
                       child: Column(
                         children: [
                           Text('🧭', style: TextStyle(fontSize: 40)),
                           SizedBox(height: 8),
-                          Text('Sin rutas en este rango', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: tinta)),
+                          Text('Sin rutas en este rango', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: pal.tinta)),
                           SizedBox(height: 4),
-                          Text('Toca «Nueva ruta» para armar la de un vendedor.', textAlign: TextAlign.center, style: TextStyle(fontSize: 13.5, color: gris)),
+                          Text('Toca «Nueva ruta» para armar la de un vendedor.', textAlign: TextAlign.center, style: TextStyle(fontSize: 13.5, color: pal.gris)),
                         ],
                       ),
                     ),
@@ -182,7 +183,7 @@ class _PlanificarRutasPantallaState extends State<PlanificarRutasPantalla> {
     final aviso = asignada ? _avisoCiclo(r) : null;
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
-      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), border: Border.all(color: borde)),
+      decoration: BoxDecoration(color: pal.tarjeta, borderRadius: BorderRadius.circular(16), border: Border.all(color: pal.borde)),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -196,24 +197,24 @@ class _PlanificarRutasPantallaState extends State<PlanificarRutasPantalla> {
                 children: [
                   Row(
                     children: [
-                      Expanded(child: Text(aTexto(r['nombre']), style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: tinta))),
+                      Expanded(child: Text(aTexto(r['nombre']), style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: pal.tinta))),
                       Pastilla(
                         aTexto(r['estado_label']),
                         fondo: estado == 'completada' ? const Color(0xFFE7F6ED) : (estado == 'en_progreso' ? const Color(0xFFFFF4E2) : const Color(0xFFF1F5F9)),
-                        letra: estado == 'completada' ? _verde : (estado == 'en_progreso' ? _ambar : gris),
+                        letra: estado == 'completada' ? _verde : (estado == 'en_progreso' ? _ambar : pal.gris),
                       ),
                     ],
                   ),
                   const SizedBox(height: 3),
                   Text(
                     '📅 ${diaRelativo(aTexto(r['fecha']), hoy)} · 👤 ${aTexto(r['vendedor'])}${aTexto(r['gerente']).isEmpty ? '' : ' · 🧑‍💼 ${aTexto(r['gerente'])}'}',
-                    style: const TextStyle(fontSize: 12.5, color: gris),
+                    style: TextStyle(fontSize: 12.5, color: pal.gris),
                   ),
-                  Text('$visitados/$total visitados${asignada ? ' · cada ${aInt(r['intervalo_dias'])} días' : ''}', style: const TextStyle(fontSize: 12.5, color: tinta2)),
+                  Text('$visitados/$total visitados${asignada ? ' · cada ${aInt(r['intervalo_dias'])} días' : ''}', style: TextStyle(fontSize: 12.5, color: pal.tinta2)),
                   const SizedBox(height: 6),
                   ClipRRect(
                     borderRadius: BorderRadius.circular(4),
-                    child: LinearProgressIndicator(value: pct, minHeight: 6, color: _verde, backgroundColor: const Color(0xFFEEF1F5)),
+                    child: LinearProgressIndicator(value: pct, minHeight: 6, color: _verde, backgroundColor: pal.claro(Color(0xFFEEF1F5))),
                   ),
                   if (aviso != null) aviso,
                 ],
@@ -225,7 +226,7 @@ class _PlanificarRutasPantallaState extends State<PlanificarRutasPantalla> {
               padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
               child: Row(
                 children: [
-                  Pastilla(activa ? '📌 Asignada · activa' : '📦 Cerrada', fondo: activa ? const Color(0xFFE7F6ED) : const Color(0xFFF1F5F9), letra: activa ? _verde : gris),
+                  Pastilla(activa ? '📌 Asignada · activa' : '📦 Cerrada', fondo: activa ? const Color(0xFFE7F6ED) : const Color(0xFFF1F5F9), letra: activa ? _verde : pal.gris),
                   const Spacer(),
                   OutlinedButton(
                     onPressed: cambiando ? null : () => _activa(r),
@@ -303,9 +304,9 @@ class _RutaDetallePantallaState extends State<RutaDetallePantalla> {
     final d = aInt(c['dias_sin_visitar']);
     final tarde = d > intervalo;
     final fondo = tarde ? const Color(0xFFFDEEED) : const Color(0xFFF1F5F9);
-    final letra = tarde ? _rojo : gris;
+    final letra = tarde ? _rojo : pal.gris;
     if (aBool(c['nunca_visitado'])) return Pastilla('${tarde ? '🔴' : '🕒'} Sin visitar desde que se asignó${d > 0 ? ' ($d d)' : ''}', fondo: fondo, letra: letra);
-    if (d == 0) return const Pastilla('Visitado hoy', fondo: Color(0xFFE7F6ED), letra: _verde);
+    if (d == 0) return Pastilla('Visitado hoy', fondo: Color(0xFFE7F6ED), letra: _verde);
     return Pastilla('${tarde ? '🔴 Se pasó · ' : '🕒 '}$d ${_plural(d, 'día', 'días')} sin visitar', fondo: fondo, letra: letra);
   }
 
@@ -317,11 +318,11 @@ class _RutaDetallePantallaState extends State<RutaDetallePantalla> {
     final intervalo = aInt(r?['intervalo_dias']) > 0 ? aInt(r?['intervalo_dias']) : 7;
     final visitados = clientes.where((c) => aTexto(c['estado']) == 'visitado').length;
     return Scaffold(
-      backgroundColor: superficie,
+      backgroundColor: pal.pantalla(pal.superficie),
       appBar: AppBar(
-        backgroundColor: Colors.white,
+        backgroundColor: pal.fondo,
         surfaceTintColor: Colors.white,
-        foregroundColor: tinta,
+        foregroundColor: pal.tinta,
         title: Text(r == null ? 'Ruta' : aTexto(r['nombre']), maxLines: 1, overflow: TextOverflow.ellipsis),
       ),
       body: r == null
@@ -331,17 +332,17 @@ class _RutaDetallePantallaState extends State<RutaDetallePantalla> {
               children: [
                 Container(
                   padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(color: const Color(0xFFE9EFF9), borderRadius: BorderRadius.circular(14)),
+                  decoration: BoxDecoration(color: pal.claro(Color(0xFFE9EFF9)), borderRadius: BorderRadius.circular(14)),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('${asignada ? '📌' : '🛣️'} ${aTexto(r['nombre'])}', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: tinta)),
+                      Text('${asignada ? '📌' : '🛣️'} ${aTexto(r['nombre'])}', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: pal.tinta)),
                       Text(
                         '📅 ${fechaRuta(aTexto(r['fecha']))}${aTexto(r['vendedor']).isEmpty ? '' : ' · 👤 ${aTexto(r['vendedor'])}'}${asignada ? ' · cada ${aInt(r['intervalo_dias'])} días' : ''} · $visitados/${clientes.length} visitados',
-                        style: const TextStyle(fontSize: 12.5, color: tinta2),
+                        style: TextStyle(fontSize: 12.5, color: pal.tinta2),
                       ),
-                      if (aTexto(r['notas']).isNotEmpty) Text('📝 ${aTexto(r['notas'])}', style: const TextStyle(fontSize: 12.5, color: gris)),
-                      if (asignada && !aBool(r['activa'])) const Text('📦 Cerrada', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: gris)),
+                      if (aTexto(r['notas']).isNotEmpty) Text('📝 ${aTexto(r['notas'])}', style: TextStyle(fontSize: 12.5, color: pal.gris)),
+                      if (asignada && !aBool(r['activa'])) Text('📦 Cerrada', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: pal.gris)),
                     ],
                   ),
                 ),
@@ -363,12 +364,12 @@ class _RutaDetallePantallaState extends State<RutaDetallePantalla> {
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14), border: Border.all(color: borde)),
+      decoration: BoxDecoration(color: pal.tarjeta, borderRadius: BorderRadius.circular(14), border: Border.all(color: pal.borde)),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text('${aInt(c['orden'])}. ${aTexto(c['name'])}', style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: tinta)),
-          if (aTexto(c['direccion']).isNotEmpty) Text('📍 ${aTexto(c['direccion'])}', style: const TextStyle(fontSize: 12.5, color: gris)),
+          Text('${aInt(c['orden'])}. ${aTexto(c['name'])}', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: pal.tinta)),
+          if (aTexto(c['direccion']).isNotEmpty) Text('📍 ${aTexto(c['direccion'])}', style: TextStyle(fontSize: 12.5, color: pal.gris)),
           if (tel.isNotEmpty)
             Row(
               children: [
@@ -386,13 +387,13 @@ class _RutaDetallePantallaState extends State<RutaDetallePantalla> {
             children: [
               ok
                   ? Pastilla('✅ Visitado${aTexto(c['hora_visita']).isEmpty ? '' : ' ${aTexto(c['hora_visita'])}'}', fondo: const Color(0xFFE7F6ED), letra: _verde)
-                  : const Pastilla('Pendiente', fondo: Color(0xFFF1F5F9), letra: gris),
+                  : Pastilla('Pendiente', fondo: Color(0xFFF1F5F9), letra: pal.gris),
               if (res != null) Pastilla(res, fondo: const Color(0xFFFDEEED), letra: _rojo),
               if (ciclo != null) ciclo,
             ],
           ),
           if (aTexto(c['nota']).isNotEmpty)
-            Padding(padding: const EdgeInsets.only(top: 4), child: Text('“${aTexto(c['nota'])}”', style: const TextStyle(fontSize: 12.5, fontStyle: FontStyle.italic, color: tinta2))),
+            Padding(padding: const EdgeInsets.only(top: 4), child: Text('“${aTexto(c['nota'])}”', style: TextStyle(fontSize: 12.5, fontStyle: FontStyle.italic, color: pal.tinta2))),
           // Al que ya se visitó, su historial: fotos, pedidos y evaluaciones anteriores.
           if (ok || aTexto(c['ultima_visita']).isNotEmpty)
             Padding(
@@ -610,18 +611,18 @@ class _EditorRutaPantallaState extends State<EditorRutaPantalla> {
         if (!didPop) _atras();
       },
       child: Scaffold(
-        backgroundColor: superficie,
+        backgroundColor: pal.pantalla(pal.superficie),
         appBar: AppBar(
-          backgroundColor: Colors.white,
+          backgroundColor: pal.fondo,
           surfaceTintColor: Colors.white,
-          foregroundColor: tinta,
+          foregroundColor: pal.tinta,
           leading: IconButton(tooltip: 'Atrás', onPressed: _atras, icon: const Icon(Icons.arrow_back_rounded)),
           titleSpacing: 0,
           title: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(widget.id > 0 ? 'Editar ruta' : 'Nueva ruta', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
-              if (cargado) Text('Paso ${_paso + 1} de 4 · ${_pasos[_paso]}', style: const TextStyle(fontSize: 12.5, color: gris)),
+              if (cargado) Text('Paso ${_paso + 1} de 4 · ${_pasos[_paso]}', style: TextStyle(fontSize: 12.5, color: pal.gris)),
             ],
           ),
           actions: [IconButton(tooltip: 'Cerrar', onPressed: _salir, icon: const Icon(Icons.close_rounded))],
@@ -643,7 +644,7 @@ class _EditorRutaPantallaState extends State<EditorRutaPantalla> {
                 top: false,
                 child: Container(
                   padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
-                  decoration: const BoxDecoration(color: Colors.white, border: Border(top: BorderSide(color: borde))),
+                  decoration: BoxDecoration(color: pal.tarjeta, border: Border(top: BorderSide(color: pal.borde))),
                   child: Row(
                     children: [
                       OutlinedButton(onPressed: _atras, child: Text(_paso == 0 ? 'Cancelar' : '‹ Atrás')),
@@ -670,19 +671,19 @@ class _EditorRutaPantallaState extends State<EditorRutaPantalla> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(t, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: tinta)),
+            Text(t, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: pal.tinta)),
             const SizedBox(height: 4),
-            Text(p, style: const TextStyle(fontSize: 13.5, color: gris, height: 1.4)),
+            Text(p, style: TextStyle(fontSize: 13.5, color: pal.gris, height: 1.4)),
           ],
         ),
       );
 
-  Widget _etiqueta(String t) => Padding(padding: const EdgeInsets.only(top: 12, bottom: 6), child: Text(t, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: tinta2)));
+  Widget _etiqueta(String t) => Padding(padding: const EdgeInsets.only(top: 12, bottom: 6), child: Text(t, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: pal.tinta2)));
 
   Widget _desplegable(int valor, List<Map<String, dynamic>> opciones, ValueChanged<int> alElegir) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12),
-      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(12), border: Border.all(color: borde)),
+      decoration: BoxDecoration(color: pal.tarjeta, borderRadius: BorderRadius.circular(12), border: Border.all(color: pal.borde)),
       child: DropdownButtonHideUnderline(
         child: DropdownButton<int>(
           value: opciones.any((o) => aInt(o['id']) == valor) ? valor : null,
@@ -701,8 +702,8 @@ class _EditorRutaPantallaState extends State<EditorRutaPantalla> {
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: Material(
-        color: on ? const Color(0xFFE9EFF9) : Colors.white,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: BorderSide(color: on ? azulGhm : borde, width: on ? 2 : 1)),
+        color: on ? pal.claro(Color(0xFFE9EFF9)) : pal.tarjeta,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: BorderSide(color: on ? azulGhm : pal.borde, width: on ? 2 : 1)),
         child: InkWell(
           borderRadius: BorderRadius.circular(14),
           onTap: alTocar,
@@ -716,8 +717,8 @@ class _EditorRutaPantallaState extends State<EditorRutaPantalla> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(titulo, style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: tinta)),
-                      if (texto != null) Text(texto, style: const TextStyle(fontSize: 12.5, color: gris)),
+                      Text(titulo, style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: pal.tinta)),
+                      if (texto != null) Text(texto, style: TextStyle(fontSize: 12.5, color: pal.gris)),
                     ],
                   ),
                 ),
@@ -760,8 +761,8 @@ class _EditorRutaPantallaState extends State<EditorRutaPantalla> {
         if (_gerentes.length == 1)
           Container(
             padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(12), border: Border.all(color: borde)),
-            child: Text('🧑‍💼 ${aTexto(_gerentes.first['nombre'])}', style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600, color: tinta)),
+            decoration: BoxDecoration(color: pal.tarjeta, borderRadius: BorderRadius.circular(12), border: Border.all(color: pal.borde)),
+            child: Text('🧑‍💼 ${aTexto(_gerentes.first['nombre'])}', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600, color: pal.tinta)),
           )
         else
           _desplegable(_gerenteId, _gerentes, (v) => setState(() {
@@ -788,9 +789,9 @@ class _EditorRutaPantallaState extends State<EditorRutaPantalla> {
           hintText: pista,
           isDense: true,
           filled: true,
-          fillColor: Colors.white,
-          border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: borde)),
-          enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: borde)),
+          fillColor: pal.tarjeta,
+          border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: pal.borde)),
+          enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: pal.borde)),
         );
     return [
       _titulo('📝 Datos de la ruta', 'El nombre, el día y cada cuántos días toca volver a pasar por estos clientes.'),
@@ -828,9 +829,9 @@ class _EditorRutaPantallaState extends State<EditorRutaPantalla> {
           prefixIcon: const Icon(Icons.search_rounded),
           isDense: true,
           filled: true,
-          fillColor: Colors.white,
-          border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: borde)),
-          enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: borde)),
+          fillColor: pal.tarjeta,
+          border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: pal.borde)),
+          enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: pal.borde)),
         ),
         onChanged: (_) {
           _espera?.cancel();
@@ -853,25 +854,25 @@ class _EditorRutaPantallaState extends State<EditorRutaPantalla> {
             _buscar();
           },
         ),
-      if (_mas > 0) Text('y $_mas más: escribe para afinar.', style: const TextStyle(fontSize: 12.5, color: gris)),
-      if (_resultadosBusq.isEmpty && _errorBusq == null) const Text('Sin resultados.', style: TextStyle(fontSize: 12.5, color: gris)),
+      if (_mas > 0) Text('y $_mas más: escribe para afinar.', style: TextStyle(fontSize: 12.5, color: pal.gris)),
+      if (_resultadosBusq.isEmpty && _errorBusq == null) Text('Sin resultados.', style: TextStyle(fontSize: 12.5, color: pal.gris)),
       const SizedBox(height: 14),
       Row(
         children: [
-          const Text('Seleccionados ', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: tinta)),
+          Text('Seleccionados ', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: pal.tinta)),
           Pastilla('${_clientes.length}', fondo: const Color(0xFFE9EFF9), letra: _azul),
         ],
       ),
       const SizedBox(height: 6),
-      if (_clientes.isEmpty) const Text('Todavía no hay clientes en la ruta.', style: TextStyle(fontSize: 13, color: gris)),
+      if (_clientes.isEmpty) Text('Todavía no hay clientes en la ruta.', style: TextStyle(fontSize: 13, color: pal.gris)),
       for (var i = 0; i < _clientes.length; i++)
         Container(
           margin: const EdgeInsets.only(bottom: 6),
           padding: const EdgeInsets.fromLTRB(10, 4, 4, 4),
-          decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(12), border: Border.all(color: borde)),
+          decoration: BoxDecoration(color: pal.tarjeta, borderRadius: BorderRadius.circular(12), border: Border.all(color: pal.borde)),
           child: Row(
             children: [
-              SizedBox(width: 26, child: Text('${i + 1}', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: gris))),
+              SizedBox(width: 26, child: Text('${i + 1}', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: pal.gris))),
               Expanded(
                 child: Text.rich(
                   TextSpan(children: [
@@ -879,7 +880,7 @@ class _EditorRutaPantallaState extends State<EditorRutaPantalla> {
                     if (aTexto(_clientes[i]['estado']).isNotEmpty && aTexto(_clientes[i]['estado']) != 'pendiente')
                       const TextSpan(text: '  · visitado', style: TextStyle(color: _verde, fontWeight: FontWeight.w700)),
                   ]),
-                  style: const TextStyle(fontSize: 13.5, color: tinta),
+                  style: TextStyle(fontSize: 13.5, color: pal.tinta),
                 ),
               ),
               IconButton(
@@ -929,8 +930,8 @@ class _EditorRutaPantallaState extends State<EditorRutaPantalla> {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              SizedBox(width: 96, child: Text(k, style: const TextStyle(fontSize: 13, color: gris))),
-              Expanded(child: Text(valor, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: tinta))),
+              SizedBox(width: 96, child: Text(k, style: TextStyle(fontSize: 13, color: pal.gris))),
+              Expanded(child: Text(valor, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: pal.tinta))),
             ],
           ),
         );
@@ -938,7 +939,7 @@ class _EditorRutaPantallaState extends State<EditorRutaPantalla> {
       _titulo('✅ Confirmar', 'Revisa y guarda.${widget.id > 0 ? ' Los clientes ya visitados se conservan.' : ''}'),
       Container(
         padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14), border: Border.all(color: borde)),
+        decoration: BoxDecoration(color: pal.tarjeta, borderRadius: BorderRadius.circular(14), border: Border.all(color: pal.borde)),
         child: Column(
           children: [
             fila('Ruta', _nombre.text.trim()),
@@ -955,7 +956,7 @@ class _EditorRutaPantallaState extends State<EditorRutaPantalla> {
           padding: const EdgeInsets.only(top: 16),
           child: OutlinedButton(
             onPressed: _borrar,
-            style: OutlinedButton.styleFrom(foregroundColor: _rojo, side: const BorderSide(color: Color(0xFFF5C2BE))),
+            style: OutlinedButton.styleFrom(foregroundColor: _rojo, side: BorderSide(color: pal.claro(Color(0xFFF5C2BE)))),
             child: const Text('🗑️ Eliminar esta ruta'),
           ),
         ),

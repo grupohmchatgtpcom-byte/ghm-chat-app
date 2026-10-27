@@ -8,7 +8,7 @@ import '../api/api.dart';
 import '../estado/planificacion_estado.dart';
 import '../modelos/util.dart';
 import '../ui/ficha_comun.dart';
-import '../ui/tema.dart';
+import '../ui/apariencia.dart';
 
 Future<void> abrirPlanificacion(BuildContext context, Api api, {bool equipo = false}) {
   return Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => PlanificacionPantalla(api: api, equipo: equipo)));
@@ -102,14 +102,14 @@ class _PlanificacionPantallaState extends State<PlanificacionPantalla> {
     }
     final puedeCrear = e.puede('crear');
     return Scaffold(
-      backgroundColor: superficie,
+      backgroundColor: pal.pantalla(pal.superficie),
       body: Column(
         children: [
           _cabecera(),
           if (e.viendoAOtro && !_equipo)
             Container(
               width: double.infinity,
-              color: const Color(0xFFEEF2FF),
+              color: pal.claro(Color(0xFFEEF2FF)),
               padding: const EdgeInsets.fromLTRB(14, 6, 6, 6),
               child: Row(
                 children: [
@@ -119,7 +119,7 @@ class _PlanificacionPantallaState extends State<PlanificacionPantalla> {
               ),
             ),
           if (e.cargando) const LinearProgressIndicator(minHeight: 2),
-          if (e.error != null) Container(width: double.infinity, color: const Color(0xFFFFF4E2), padding: const EdgeInsets.all(10), child: Text(e.error!, style: const TextStyle(color: Color(0xFF93540A)))),
+          if (e.error != null) Container(width: double.infinity, color: pal.claro(Color(0xFFFFF4E2)), padding: const EdgeInsets.all(10), child: Text(e.error!, style: TextStyle(color: pal.oscuro(Color(0xFF93540A))))),
           Expanded(child: _equipo ? _panelEquipo() : _miTablero()),
         ],
       ),
@@ -164,7 +164,7 @@ class _PlanificacionPantallaState extends State<PlanificacionPantalla> {
                   IconButton(onPressed: () => Navigator.of(context).maybePop(), icon: const Icon(Icons.arrow_back_rounded, color: Colors.white)),
                   CircleAvatar(
                     radius: 19,
-                    backgroundColor: Colors.white.withValues(alpha: 0.22),
+                    backgroundColor: pal.tarjeta.withValues(alpha: 0.22),
                     child: Text(inicialesDe(nombre), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
                   ),
                   const SizedBox(width: 10),
@@ -185,7 +185,7 @@ class _PlanificacionPantallaState extends State<PlanificacionPantalla> {
                   padding: const EdgeInsets.fromLTRB(12, 8, 0, 0),
                   child: Container(
                     padding: const EdgeInsets.all(3),
-                    decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.16), borderRadius: BorderRadius.circular(12)),
+                    decoration: BoxDecoration(color: pal.tarjeta.withValues(alpha: 0.16), borderRadius: BorderRadius.circular(12)),
                     child: Row(
                       children: [
                         for (final v in const [('mi', '📅 Mi planificación'), ('equipo', '👥 Panel del equipo')])
@@ -202,7 +202,7 @@ class _PlanificacionPantallaState extends State<PlanificacionPantalla> {
                                 duration: const Duration(milliseconds: 160),
                                 height: 36,
                                 alignment: Alignment.center,
-                                decoration: BoxDecoration(color: e.vista == v.$1 ? Colors.white : Colors.transparent, borderRadius: BorderRadius.circular(9)),
+                                decoration: BoxDecoration(color: e.vista == v.$1 ? pal.tarjeta : Colors.transparent, borderRadius: BorderRadius.circular(9)),
                                 child: Text(v.$2, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: e.vista == v.$1 ? (_equipo ? _teal : _indigo) : Colors.white)),
                               ),
                             ),
@@ -277,20 +277,20 @@ class _PlanificacionPantallaState extends State<PlanificacionPantalla> {
         children: [
           Container(
             padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18), border: Border.all(color: borde)),
+            decoration: BoxDecoration(color: pal.tarjeta, borderRadius: BorderRadius.circular(18), border: Border.all(color: pal.borde)),
             child: Row(
               children: [
                 SizedBox(
                   width: 78,
                   height: 78,
                   child: CustomPaint(
-                    painter: _Anillo(valor: total == 0 ? 0 : (avance / 100).clamp(0.0, 1.0).toDouble(), color: total == 0 ? gris2 : colorAvance(avance)),
+                    painter: _Anillo(valor: total == 0 ? 0 : (avance / 100).clamp(0.0, 1.0).toDouble(), color: total == 0 ? pal.gris2 : colorAvance(avance)),
                     child: Center(
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Text('${avance.round()}%', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: tinta)),
-                          const Text('AVANCE', style: TextStyle(fontSize: 8.5, fontWeight: FontWeight.w800, color: gris, letterSpacing: 0.6)),
+                          Text('${avance.round()}%', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: pal.tinta)),
+                          Text('AVANCE', style: TextStyle(fontSize: 8.5, fontWeight: FontWeight.w800, color: pal.gris, letterSpacing: 0.6)),
                         ],
                       ),
                     ),
@@ -304,7 +304,7 @@ class _PlanificacionPantallaState extends State<PlanificacionPantalla> {
                     children: [
                       _Cifra(valor: '${aInt(visible['cumplidas'])}', titulo: 'Cumplidas', color: _verde),
                       _Cifra(valor: '${aInt(visible['pendientes']) + aInt(visible['en_proceso'])}', titulo: 'Pendientes', color: _azul),
-                      _Cifra(valor: '$vencidas', titulo: 'Vencidas', color: vencidas > 0 ? _rojo : gris),
+                      _Cifra(valor: '$vencidas', titulo: 'Vencidas', color: vencidas > 0 ? _rojo : pal.gris),
                       _Cifra(valor: '$punt', titulo: 'Puntuación', color: _violeta),
                     ],
                   ),
@@ -347,9 +347,9 @@ class _PlanificacionPantallaState extends State<PlanificacionPantalla> {
                   hintText: 'Buscar en las tareas…',
                   isDense: true,
                   filled: true,
-                  fillColor: Colors.white,
+                  fillColor: pal.tarjeta,
                   prefixIcon: const Icon(Icons.search_rounded),
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: borde)),
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: pal.borde)),
                 ),
               ),
             ),
@@ -406,7 +406,7 @@ class _PlanificacionPantallaState extends State<PlanificacionPantalla> {
           padding: const EdgeInsets.fromLTRB(4, 14, 4, 6),
           child: Text(
             k.isEmpty ? 'Sin fecha ($n)' : '${relativa(k, _e.hoyFecha)} · ${d == null ? k : fechaCorta(d)} ($n)',
-            style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: tinta2),
+            style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: pal.tinta2),
           ),
         ));
       }
@@ -434,7 +434,7 @@ class _PlanificacionPantallaState extends State<PlanificacionPantalla> {
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
       clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), border: Border.all(color: borde)),
+      decoration: BoxDecoration(color: pal.tarjeta, borderRadius: BorderRadius.circular(16), border: Border.all(color: pal.borde)),
       child: Stack(
         children: [
           Positioned(left: 0, top: 0, bottom: 0, child: Container(width: 4, color: borde0)),
@@ -454,7 +454,7 @@ class _PlanificacionPantallaState extends State<PlanificacionPantalla> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(aTexto(t['titulo']), style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: tinta, decoration: completo ? TextDecoration.lineThrough : null)),
+                        Text(aTexto(t['titulo']), style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: pal.tinta, decoration: completo ? TextDecoration.lineThrough : null)),
                         const SizedBox(height: 4),
                         Wrap(
                           spacing: 6,
@@ -465,9 +465,9 @@ class _PlanificacionPantallaState extends State<PlanificacionPantalla> {
                                   ? Pastilla('⚠ venció ${relativa(fecha, e.hoyFecha)}', fondo: const Color(0xFFFEE2E2), letra: _rojo)
                                   : Pastilla('📅 ${relativa(fecha, e.hoyFecha)}', fondo: const Color(0xFFEEF2FF), letra: _indigo),
                             if (fijada) const Pastilla('fijada', fondo: Color(0xFFFEF3C7), letra: Color(0xFF92400E)),
-                            if (aInt(t['veces_pospuesta']) > 0) Pastilla('📌 ${aInt(t['veces_pospuesta'])}x', fondo: const Color(0xFFF1F5F9), letra: gris),
+                            if (aInt(t['veces_pospuesta']) > 0) Pastilla('📌 ${aInt(t['veces_pospuesta'])}x', fondo: const Color(0xFFF1F5F9), letra: pal.gris),
                             if (subs.isNotEmpty)
-                              Pastilla('$hechas/${subs.length}', fondo: hechas == subs.length ? const Color(0xFFDCFCE7) : const Color(0xFFF1F5F9), letra: hechas == subs.length ? _verde : gris),
+                              Pastilla('$hechas/${subs.length}', fondo: hechas == subs.length ? const Color(0xFFDCFCE7) : const Color(0xFFF1F5F9), letra: hechas == subs.length ? _verde : pal.gris),
                             if (vencidas > 0) Pastilla('⚠ $vencidas vencida${vencidas == 1 ? '' : 's'}', fondo: const Color(0xFFFEE2E2), letra: _rojo),
                           ],
                         ),
@@ -475,33 +475,33 @@ class _PlanificacionPantallaState extends State<PlanificacionPantalla> {
                           Padding(
                             padding: const EdgeInsets.only(top: 4),
                             child: Text(subs.isEmpty ? 'Sin tareas todavía · toca para agregar' : '${subs.length} tarea${subs.length == 1 ? '' : 's'} · toca para ver',
-                                style: const TextStyle(fontSize: 12, color: gris)),
+                                style: TextStyle(fontSize: 12, color: pal.gris)),
                           ),
                       ],
                     ),
                   ),
                   if (e.puede('editar') || e.puede('eliminar') || e.puede('crear'))
-                    IconButton(onPressed: e.enviando ? null : () => _menuTema(t), icon: const Icon(Icons.more_horiz_rounded, color: gris)),
+                    IconButton(onPressed: e.enviando ? null : () => _menuTema(t), icon: Icon(Icons.more_horiz_rounded, color: pal.gris)),
                 ],
               ),
             ),
           ),
           if (aTexto(t['descripcion']).isNotEmpty && abierto)
-            Padding(padding: const EdgeInsets.fromLTRB(14, 0, 14, 8), child: Text(aTexto(t['descripcion']), style: const TextStyle(fontSize: 13.5, color: tinta2))),
+            Padding(padding: const EdgeInsets.fromLTRB(14, 0, 14, 8), child: Text(aTexto(t['descripcion']), style: TextStyle(fontSize: 13.5, color: pal.tinta2))),
           for (final o in observaciones.take(abierto ? 10 : 1))
             Padding(
               padding: const EdgeInsets.fromLTRB(14, 0, 14, 6),
-              child: Text('📝 ${aTexto(o['texto'])} — ${aTexto(o['autor'])}', maxLines: abierto ? null : 1, overflow: abierto ? null : TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5, color: gris)),
+              child: Text('📝 ${aTexto(o['texto'])} — ${aTexto(o['autor'])}', maxLines: abierto ? null : 1, overflow: abierto ? null : TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: pal.gris)),
             ),
           if (abierto) ...[
-            const Divider(height: 1, color: borde),
+            Divider(height: 1, color: pal.borde),
             for (final s in subs) _filaSubtarea(s, t, conTema: false),
             for (final p in programadas)
               Padding(
                 padding: const EdgeInsets.fromLTRB(14, 4, 8, 4),
                 child: Row(
                   children: [
-                    Expanded(child: Text('🔁 ${aTexto(p['titulo'])} · ${relativa(aTexto(p['fecha']), e.hoyFecha)}', style: const TextStyle(fontSize: 13, color: gris))),
+                    Expanded(child: Text('🔁 ${aTexto(p['titulo'])} · ${relativa(aTexto(p['fecha']), e.hoyFecha)}', style: TextStyle(fontSize: 13, color: pal.gris))),
                     if (e.puede('crear') || e.puede('editar'))
                       TextButton(
                         onPressed: e.enviando ? null : () => _hacer(() => e.materializar(aInt(p['plantilla_id']), aTexto(p['fecha']))),
@@ -535,7 +535,7 @@ class _PlanificacionPantallaState extends State<PlanificacionPantalla> {
       if (fecha.isNotEmpty)
         TextSpan(
           text: s['vencida'] == true ? '⚠ venció ${relativa(fecha, e.hoyFecha)}' : '📅 ${relativa(fecha, e.hoyFecha)}',
-          style: TextStyle(color: s['vencida'] == true ? _rojo : gris, fontWeight: s['vencida'] == true ? FontWeight.w700 : null),
+          style: TextStyle(color: s['vencida'] == true ? _rojo : pal.gris, fontWeight: s['vencida'] == true ? FontWeight.w700 : null),
         ),
       TextSpan(text: '★ ${aInt(s['puntos'])} pts'),
       if (s['serie'] == true) const TextSpan(text: '🔁 serie'),
@@ -584,21 +584,21 @@ class _PlanificacionPantallaState extends State<PlanificacionPantalla> {
                     if (conTema) Text(aTexto(t['titulo']), style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: _indigo)),
                     Text(
                       aTexto(s['descripcion']).isNotEmpty ? aTexto(s['descripcion']) : aTexto(s['titulo']),
-                      style: TextStyle(fontSize: 14.5, color: tinta, decoration: hecha ? TextDecoration.lineThrough : null),
+                      style: TextStyle(fontSize: 14.5, color: pal.tinta, decoration: hecha ? TextDecoration.lineThrough : null),
                     ),
                     const SizedBox(height: 3),
-                    Text.rich(TextSpan(style: const TextStyle(fontSize: 12, color: gris), children: metaConPuntos)),
+                    Text.rich(TextSpan(style: TextStyle(fontSize: 12, color: pal.gris), children: metaConPuntos)),
                     for (final o in obs.take(3))
                       Padding(
                         padding: const EdgeInsets.only(top: 3),
-                        child: Text('${aTexto(o['tipo']) == 'posponer' ? '⏰' : '📝'} ${aTexto(o['texto'])} — ${aTexto(o['autor'])}', style: const TextStyle(fontSize: 12, color: gris)),
+                        child: Text('${aTexto(o['tipo']) == 'posponer' ? '⏰' : '📝'} ${aTexto(o['texto'])} — ${aTexto(o['autor'])}', style: TextStyle(fontSize: 12, color: pal.gris)),
                       ),
                   ],
                 ),
               ),
             ),
           ),
-          IconButton(onPressed: e.enviando ? null : () => _menuSubtarea(s, t), icon: const Icon(Icons.more_horiz_rounded, color: gris)),
+          IconButton(onPressed: e.enviando ? null : () => _menuSubtarea(s, t), icon: Icon(Icons.more_horiz_rounded, color: pal.gris)),
         ],
       ),
     );
@@ -610,7 +610,7 @@ class _PlanificacionPantallaState extends State<PlanificacionPantalla> {
     return showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
-      backgroundColor: Colors.white,
+      backgroundColor: pal.tarjeta,
       builder: (h) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -618,18 +618,18 @@ class _PlanificacionPantallaState extends State<PlanificacionPantalla> {
           children: [
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-              child: Text(titulo, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: tinta)),
+              child: Text(titulo, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: pal.tinta)),
             ),
             for (final o in opciones)
               if (o.$2 != null)
                 ListTile(
-                  title: Text(o.$1, style: TextStyle(color: o.$1.startsWith('🗑') ? _rojo : tinta)),
+                  title: Text(o.$1, style: TextStyle(color: o.$1.startsWith('🗑') ? _rojo : pal.tinta)),
                   onTap: () {
                     Navigator.of(h).pop();
                     o.$2!();
                   },
                 ),
-            ListTile(title: const Text('Cancelar', style: TextStyle(color: gris)), onTap: () => Navigator.of(h).pop()),
+            ListTile(title: Text('Cancelar', style: TextStyle(color: pal.gris)), onTap: () => Navigator.of(h).pop()),
           ],
         ),
       ),
@@ -845,7 +845,7 @@ class _PlanificacionPantallaState extends State<PlanificacionPantalla> {
       isScrollControlled: true,
       useSafeArea: true,
       showDragHandle: true,
-      backgroundColor: Colors.white,
+      backgroundColor: pal.tarjeta,
       builder: (_) => _HojaTexto(
         titulo: titulo,
         sub: sub,
@@ -914,7 +914,7 @@ class _PlanificacionPantallaState extends State<PlanificacionPantalla> {
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: Material(
-        color: Colors.white,
+        color: pal.tarjeta,
         borderRadius: BorderRadius.circular(16),
         child: InkWell(
           borderRadius: BorderRadius.circular(16),
@@ -932,23 +932,23 @@ class _PlanificacionPantallaState extends State<PlanificacionPantalla> {
                       Row(
                         children: [
                           if (medalla.isNotEmpty) Padding(padding: const EdgeInsets.only(right: 4), child: Text(medalla)),
-                          Flexible(child: Text(aTexto(m['nombre']), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: tinta))),
+                          Flexible(child: Text(aTexto(m['nombre']), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: pal.tinta))),
                           if (m['es_yo'] == true) const Padding(padding: EdgeInsets.only(left: 6), child: Pastilla('tú', fondo: Color(0xFFCCFBF1), letra: _teal)),
                         ],
                       ),
-                      if (aTexto(m['cargo']).isNotEmpty) Text(aTexto(m['cargo']), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, color: gris)),
+                      if (aTexto(m['cargo']).isNotEmpty) Text(aTexto(m['cargo']), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: pal.gris)),
                       const SizedBox(height: 6),
                       ClipRRect(
                         borderRadius: BorderRadius.circular(4),
-                        child: LinearProgressIndicator(value: (pct / 100).clamp(0.0, 1.0).toDouble(), minHeight: 6, color: colorAvance(pct), backgroundColor: const Color(0xFFEEF1F5)),
+                        child: LinearProgressIndicator(value: (pct / 100).clamp(0.0, 1.0).toDouble(), minHeight: 6, color: colorAvance(pct), backgroundColor: pal.claro(Color(0xFFEEF1F5))),
                       ),
                       const SizedBox(height: 6),
                       Wrap(
                         spacing: 6,
                         runSpacing: 4,
                         children: [
-                          Pastilla('${aInt(m['tareas'])} plan${aInt(m['tareas']) == 1 ? '' : 'es'}', fondo: const Color(0xFFF1F5F9), letra: gris),
-                          Pastilla('${aInt(m['pendientes'])} pend.', fondo: const Color(0xFFF1F5F9), letra: gris),
+                          Pastilla('${aInt(m['tareas'])} plan${aInt(m['tareas']) == 1 ? '' : 'es'}', fondo: const Color(0xFFF1F5F9), letra: pal.gris),
+                          Pastilla('${aInt(m['pendientes'])} pend.', fondo: const Color(0xFFF1F5F9), letra: pal.gris),
                           vencidas > 0
                               ? Pastilla('$vencidas vencida${vencidas == 1 ? '' : 's'}', fondo: const Color(0xFFFEE2E2), letra: _rojo)
                               : const Pastilla('al día', fondo: Color(0xFFDCFCE7), letra: _verde),
@@ -1057,8 +1057,8 @@ class _HojaTextoState extends State<_HojaTexto> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(widget.titulo, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: tinta)),
-            if (widget.sub.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 4), child: Text(widget.sub, style: const TextStyle(fontSize: 13, color: gris, height: 1.35))),
+            Text(widget.titulo, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: pal.tinta)),
+            if (widget.sub.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 4), child: Text(widget.sub, style: TextStyle(fontSize: 13, color: pal.gris, height: 1.35))),
             const SizedBox(height: 14),
             TextField(
               controller: _texto,
@@ -1071,7 +1071,7 @@ class _HojaTextoState extends State<_HojaTexto> {
                 labelText: widget.etiqueta,
                 hintText: widget.ayuda.isEmpty ? null : widget.ayuda,
                 filled: true,
-                fillColor: superficie,
+                fillColor: pal.superficie,
                 border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
               ),
             ),
@@ -1083,7 +1083,7 @@ class _HojaTextoState extends State<_HojaTexto> {
                 maxLines: 6,
                 inputFormatters: [LengthLimitingTextInputFormatter(5000)],
                 textCapitalization: TextCapitalization.sentences,
-                decoration: InputDecoration(labelText: 'Detalle (opcional)', filled: true, fillColor: superficie, border: OutlineInputBorder(borderRadius: BorderRadius.circular(12))),
+                decoration: InputDecoration(labelText: 'Detalle (opcional)', filled: true, fillColor: pal.superficie, border: OutlineInputBorder(borderRadius: BorderRadius.circular(12))),
               ),
             ],
             if (widget.fecha != null) ...[
@@ -1134,7 +1134,7 @@ class _Cifra extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(valor, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: color, fontFeatures: const [FontFeature.tabularFigures()])),
-          Text(titulo, style: const TextStyle(fontSize: 11.5, color: gris, fontWeight: FontWeight.w600)),
+          Text(titulo, style: TextStyle(fontSize: 11.5, color: pal.gris, fontWeight: FontWeight.w600)),
         ],
       ),
     );
@@ -1150,7 +1150,7 @@ class _Caja extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       margin: const EdgeInsets.only(bottom: 6),
-      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14), border: Border.all(color: borde)),
+      decoration: BoxDecoration(color: pal.tarjeta, borderRadius: BorderRadius.circular(14), border: Border.all(color: pal.borde)),
       child: child,
     );
   }
@@ -1171,9 +1171,9 @@ class _Vacio extends StatelessWidget {
         children: [
           Text(icono, style: const TextStyle(fontSize: 40)),
           const SizedBox(height: 8),
-          Text(titulo, textAlign: TextAlign.center, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: tinta)),
+          Text(titulo, textAlign: TextAlign.center, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: pal.tinta)),
           const SizedBox(height: 4),
-          Text(texto, textAlign: TextAlign.center, style: const TextStyle(fontSize: 13.5, color: gris, height: 1.4)),
+          Text(texto, textAlign: TextAlign.center, style: TextStyle(fontSize: 13.5, color: pal.gris, height: 1.4)),
         ],
       ),
     );

@@ -3,7 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import 'burbuja.dart';
-import 'tema.dart';
+import 'apariencia.dart';
 
 /// La burbuja de «escribiendo» del chat (24 oct 2026), la de la web (`pintarEscribiendo`, `.chat-escribiendo`): tres
 /// puntos de 7 px que suben 4 px y se encienden por turnos, en un ciclo de 1,2 s con 150 ms entre uno y otro. En un
@@ -59,8 +59,8 @@ class _BurbujaEscribiendoState extends State<BurbujaEscribiendo> with SingleTick
             padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 11),
             // La burbuja blanca de Telegram, con su cola.
             margin: const EdgeInsets.only(left: 7),
-            decoration: const ShapeDecoration(
-              color: tgBurbujaOtro,
+            decoration: ShapeDecoration(
+              color: pal.tgBurbujaOtro,
               shape: FormaBurbuja(mia: false),
               shadows: [BoxShadow(color: Color(0x1F000000), offset: Offset(0, 1))],
             ),

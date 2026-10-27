@@ -229,7 +229,7 @@ class _InicioPantallaState extends State<InicioPantalla> with WidgetsBindingObse
               comoPestana: true,
             )),
             if (_visitadas.contains(2))
-              sobreLaBarra(Theme(data: temaGhm(), child: ColoredBox(color: Colors.white, child: MiPanelPantalla(vez: _vecesPanel))))
+              sobreLaBarra(MiPanelPantalla(vez: _vecesPanel))
             else
               const SizedBox.shrink(),
             // «Sistema» abre el navegador: su sitio en la pila no se ve nunca.
@@ -271,7 +271,7 @@ class _BarraPestanas extends StatelessWidget {
       child: Container(
         height: 62,
         decoration: BoxDecoration(
-          color: pal.nocturno ? pal.tarjeta : Colors.white,
+          color: pal.tarjeta,
           borderRadius: BorderRadius.circular(31),
           boxShadow: const [
             BoxShadow(color: Color(0x1F000000), blurRadius: 24, offset: Offset(0, 6)),
@@ -331,7 +331,7 @@ class _BarraPestanas extends StatelessWidget {
                                           decoration: BoxDecoration(
                                             color: pal.tgAzul,
                                             borderRadius: BorderRadius.circular(10),
-                                            border: Border.all(color: pal.nocturno ? pal.tarjeta : Colors.white, width: 1.5),
+                                            border: Border.all(color: pal.tarjeta, width: 1.5),
                                           ),
                                           child: Text(sinLeer > 999 ? '999+' : '$sinLeer',
                                               style: const TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w700, height: 1.1)),

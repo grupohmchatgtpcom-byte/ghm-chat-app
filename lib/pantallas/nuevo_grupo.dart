@@ -119,7 +119,7 @@ class _NuevoGrupoPantallaState extends State<NuevoGrupoPantalla> {
         if (!hecho) setState(() => _paso = 0);
       },
       child: Scaffold(
-        backgroundColor: Colors.white,
+        backgroundColor: pal.fondo,
         appBar: AppBar(
           title: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -331,7 +331,7 @@ class _NuevoGrupoPantallaState extends State<NuevoGrupoPantalla> {
                 selected: _herramientas.contains(h.$1),
                 showCheckmark: false,
                 selectedColor: const Color(0xFFDBEAFE),
-                backgroundColor: Colors.white,
+                backgroundColor: pal.tarjeta,
                 side: BorderSide(color: _herramientas.contains(h.$1) ? pal.azulPrimario : pal.borde),
                 onSelected: (v) => setState(() => v ? _herramientas.add(h.$1) : _herramientas.remove(h.$1)),
               ),

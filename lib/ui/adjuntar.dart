@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import 'tema.dart';
+import 'apariencia.dart';
 
 /// Qué se quiere mandar desde 📎.
 enum QueAdjuntar { galeria, camara, video, documento, audio, contacto }
@@ -11,7 +11,7 @@ Future<QueAdjuntar?> elegirQueAdjuntar(BuildContext context) {
   return showModalBottomSheet<QueAdjuntar>(
     context: context,
     showDragHandle: true,
-    backgroundColor: Colors.white,
+    backgroundColor: pal.tarjeta,
     builder: (hoja) => SafeArea(
       top: false,
       child: Padding(
@@ -66,7 +66,7 @@ class _Opcion extends StatelessWidget {
                 child: Icon(icono, color: Colors.white, size: 27),
               ),
               const SizedBox(height: 7),
-              Text(texto, textAlign: TextAlign.center, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: tgMensaje)),
+              Text(texto, textAlign: TextAlign.center, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: pal.tgMensaje)),
             ],
           ),
         ),

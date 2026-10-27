@@ -7,6 +7,7 @@ import '../modelos/util.dart';
 import '../ui/ficha_comun.dart';
 import '../ui/tema.dart';
 import 'asistencias_hojas.dart';
+import '../ui/apariencia.dart';
 
 // «Ranking de asistencia» (`chat/asistencias_ranking.blade.php`, §4 del mapa): la lista del día, la semana o el mes
 // y la de cada persona, contra `ranking/datos` y `ranking/persona/{id}`. Los puntos, el nivel y el puesto los da el
@@ -20,7 +21,7 @@ Color colorNivel(String tono) => switch (tono) {
       'verde' => _bueno,
       'ambar' => _regular,
       'rojo' => _malo,
-      _ => gris2,
+      _ => pal.gris2,
     };
 
 Future<void> abrirRanking(BuildContext context, AsistenciasEstado e, {String periodo = 'mes', String fecha = ''}) {
@@ -51,7 +52,7 @@ class _Periodo extends StatelessWidget {
     final hoy = aTexto(d?['hoy']);
     final abierto = hasta.isNotEmpty && hoy.isNotEmpty && hasta.compareTo(hoy) > 0;
     return Container(
-      color: Colors.white,
+      color: pal.tarjeta,
       padding: const EdgeInsets.fromLTRB(12, 6, 12, 10),
       child: Column(
         children: [
@@ -72,8 +73,8 @@ class _Periodo extends StatelessWidget {
               Expanded(
                 child: Column(
                   children: [
-                    Text(aTexto(d?['titulo']), textAlign: TextAlign.center, style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800, color: tinta)),
-                    if (abierto) const Text('hasta hoy', style: TextStyle(fontSize: 12, color: gris)),
+                    Text(aTexto(d?['titulo']), textAlign: TextAlign.center, style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800, color: pal.tinta)),
+                    if (abierto) Text('hasta hoy', style: TextStyle(fontSize: 12, color: pal.gris)),
                   ],
                 ),
               ),
@@ -148,11 +149,11 @@ class _RankingPantallaState extends State<RankingPantalla> {
     final filas = aListaDeMapas(d?['filas']).where((f) => q.isEmpty || q.every((t) => aTexto(f['busqueda']).contains(t))).toList();
     final sin = aListaDeMapas(d?['sin_contar']);
     return Scaffold(
-      backgroundColor: superficie,
+      backgroundColor: pal.pantalla(pal.superficie),
       appBar: AppBar(
-        backgroundColor: Colors.white,
+        backgroundColor: pal.fondo,
         surfaceTintColor: Colors.white,
-        foregroundColor: tinta,
+        foregroundColor: pal.tinta,
         title: const Text('Ranking de asistencia', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
         actions: [IconButton(tooltip: 'Actualizar', onPressed: _cargando ? null : _cargar, icon: const Icon(Icons.refresh_rounded))],
       ),
@@ -189,14 +190,14 @@ class _RankingPantallaState extends State<RankingPantalla> {
                             prefixIcon: const Icon(Icons.search_rounded),
                             isDense: true,
                             filled: true,
-                            fillColor: Colors.white,
-                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: borde)),
-                            enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: borde)),
+                            fillColor: pal.tarjeta,
+                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: pal.borde)),
+                            enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: pal.borde)),
                           ),
                         ),
                         const SizedBox(height: 10),
                         if (filas.isEmpty)
-                          const Padding(padding: EdgeInsets.all(24), child: Text('Nadie coincide con esa búsqueda.', textAlign: TextAlign.center, style: TextStyle(color: gris))),
+                          Padding(padding: EdgeInsets.all(24), child: Text('Nadie coincide con esa búsqueda.', textAlign: TextAlign.center, style: TextStyle(color: pal.gris))),
                         for (final f in filas)
                           _FilaRanking(
                             e: widget.e,
@@ -212,11 +213,11 @@ class _RankingPantallaState extends State<RankingPantalla> {
                               padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
                               child: Row(
                                 children: [
-                                  Icon(_verSin ? Icons.expand_less_rounded : Icons.expand_more_rounded, color: gris),
+                                  Icon(_verSin ? Icons.expand_less_rounded : Icons.expand_more_rounded, color: pal.gris),
                                   const SizedBox(width: 6),
                                   Expanded(
                                     child: Text('${sin.length} ${sin.length == 1 ? 'persona' : 'personas'} sin días que contar (justificado o pendiente)',
-                                        style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: gris)),
+                                        style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: pal.gris)),
                                   ),
                                 ],
                               ),
@@ -228,18 +229,18 @@ class _RankingPantallaState extends State<RankingPantalla> {
                                 padding: const EdgeInsets.fromLTRB(34, 2, 4, 6),
                                 child: Text(
                                   '${aTexto(s['nombre'])} · ${[if (aInt(s['justificadas']) > 0) '${aInt(s['justificadas'])} justificadas', if (aInt(s['pendientes']) > 0) '${aInt(s['pendientes'])} pendientes'].join(' · ')}',
-                                  style: const TextStyle(fontSize: 13, color: tinta2),
+                                  style: TextStyle(fontSize: 13, color: pal.tinta2),
                                 ),
                               ),
                         ],
                         const SizedBox(height: 16),
-                        const Text(
+                        Text(
                           'Cómo se calcula. Cada día de lunes a sábado vale 6 puntos: la entrada antes de las 7:30 suma 3, de 7:30 a 8:00 suma 2 y '
                           'después, 1; la salida después de las 5:30 pm suma 3, de 5:00 a 5:30 suma 2 y antes de las 5:00, 1 (si salió y volvió, '
                           'cuenta la salida final). Una falta injustificada cuenta 0 de 6, y un día sin salida, solo la entrada. No cuentan domingos, '
                           'feriados ni lo justificado; hoy, mientras no sale, vale solo la entrada. 80 % o más es Excelente, 55 % o más Regular, y '
                           'menos, Deficiente.',
-                          style: TextStyle(fontSize: 12, color: gris, height: 1.45),
+                          style: TextStyle(fontSize: 12, color: pal.gris, height: 1.45),
                         ),
                       ],
                     ),
@@ -280,14 +281,14 @@ class _Resumen extends StatelessWidget {
     final nivel = promedio == null ? '' : (promedio >= 80 ? 'Excelente' : (promedio >= 55 ? 'Regular' : 'Deficiente'));
     return Container(
       padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), border: Border.all(color: borde)),
+      decoration: BoxDecoration(color: pal.tarjeta, borderRadius: BorderRadius.circular(16), border: Border.all(color: pal.borde)),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              Text(promedio == null ? '—' : '$promedio %', style: const TextStyle(fontSize: 32, fontWeight: FontWeight.w800, color: tinta, fontFeatures: [FontFeature.tabularFigures()])),
+              Text(promedio == null ? '—' : '$promedio %', style: TextStyle(fontSize: 32, fontWeight: FontWeight.w800, color: pal.tinta, fontFeatures: [FontFeature.tabularFigures()])),
               const SizedBox(width: 10),
               if (nivel.isNotEmpty)
                 Padding(
@@ -298,7 +299,7 @@ class _Resumen extends StatelessWidget {
           ),
           Text(
             '${aInt(r['personas'])} personas · ${aInt(r['faltas'])} faltas injustificadas · ${aInt(r['tardes'])} tardanzas',
-            style: const TextStyle(fontSize: 13, color: gris),
+            style: TextStyle(fontSize: 13, color: pal.gris),
           ),
           if (total > 0) ...[
             const SizedBox(height: 12),
@@ -347,7 +348,7 @@ class _Leyenda extends StatelessWidget {
       children: [
         Container(width: 10, height: 10, decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(3))),
         const SizedBox(width: 5),
-        Text(texto, style: const TextStyle(fontSize: 12.5, color: tinta2)),
+        Text(texto, style: TextStyle(fontSize: 12.5, color: pal.tinta2)),
       ],
     );
   }
@@ -385,7 +386,7 @@ class _FilaRanking extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: Material(
-        color: Colors.white,
+        color: pal.tarjeta,
         borderRadius: BorderRadius.circular(14),
         child: InkWell(
           borderRadius: BorderRadius.circular(14),
@@ -398,7 +399,7 @@ class _FilaRanking extends StatelessWidget {
                   width: 30,
                   child: Center(
                     child: medalla == null
-                        ? Text(posicion > 0 ? '$posicion' : '', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: gris))
+                        ? Text(posicion > 0 ? '$posicion' : '', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: pal.gris))
                         : Container(
                             width: 26,
                             height: 26,
@@ -415,9 +416,9 @@ class _FilaRanking extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(aTexto(f['nombre']), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: tinta)),
+                      Text(aTexto(f['nombre']), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: pal.tinta)),
                       Text([aTexto(f['cargo']), aTexto(f['empresa'])].where((x) => x.isNotEmpty).join(' · '),
-                          maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, color: gris)),
+                          maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: pal.gris)),
                       const SizedBox(height: 5),
                       ClipRRect(
                         borderRadius: BorderRadius.circular(4),
@@ -425,11 +426,11 @@ class _FilaRanking extends StatelessWidget {
                           value: pct == null ? 0 : (pct < 2 ? 2 : pct) / 100,
                           minHeight: 5,
                           color: colorNivel(tono),
-                          backgroundColor: const Color(0xFFEEF1F5),
+                          backgroundColor: pal.claro(Color(0xFFEEF1F5)),
                         ),
                       ),
                       const SizedBox(height: 4),
-                      Text(linea, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, color: tinta2)),
+                      Text(linea, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: pal.tinta2)),
                     ],
                   ),
                 ),
@@ -437,8 +438,8 @@ class _FilaRanking extends StatelessWidget {
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
-                    Text(pct == null ? '—' : '${pct.round()} %', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: tinta, fontFeatures: [FontFeature.tabularFigures()])),
-                    Text(aTexto(f['nivel']), style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: tono == 'ambar' ? const Color(0xFF93540A) : colorNivel(tono))),
+                    Text(pct == null ? '—' : '${pct.round()} %', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: pal.tinta, fontFeatures: [FontFeature.tabularFigures()])),
+                    Text(aTexto(f['nivel']), style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: tono == 'ambar' ? pal.oscuro(Color(0xFF93540A)) : colorNivel(tono))),
                   ],
                 ),
               ],
@@ -505,17 +506,17 @@ class _RankingPersonaPantallaState extends State<RankingPersonaPantalla> {
   Widget build(BuildContext context) {
     final d = _d;
     return Scaffold(
-      backgroundColor: superficie,
+      backgroundColor: pal.pantalla(pal.superficie),
       appBar: AppBar(
-        backgroundColor: Colors.white,
+        backgroundColor: pal.fondo,
         surfaceTintColor: Colors.white,
-        foregroundColor: tinta,
+        foregroundColor: pal.tinta,
         titleSpacing: 0,
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const Text('Su asistencia', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
-            Text(widget.nombre, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5, color: gris)),
+            Text(widget.nombre, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: pal.gris)),
           ],
         ),
       ),
@@ -571,7 +572,7 @@ class _RankingPersonaPantallaState extends State<RankingPersonaPantalla> {
       children: [
         Container(
           padding: const EdgeInsets.all(18),
-          decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), border: Border.all(color: borde)),
+          decoration: BoxDecoration(color: pal.tarjeta, borderRadius: BorderRadius.circular(16), border: Border.all(color: pal.borde)),
           child: Column(
             children: [
               // Su foto (la del registro facial más reciente, 26 oct 2026), como la cabecera de la web.
@@ -579,12 +580,12 @@ class _RankingPersonaPantallaState extends State<RankingPersonaPantalla> {
               const SizedBox(height: 10),
               Text(
                 esDia ? '${aInt(dia['pts'])} de ${aInt(dia['max'])}' : (pct == null ? '—' : '${pct.round()} %'),
-                style: const TextStyle(fontSize: 34, fontWeight: FontWeight.w800, color: tinta, fontFeatures: [FontFeature.tabularFigures()]),
+                style: TextStyle(fontSize: 34, fontWeight: FontWeight.w800, color: pal.tinta, fontFeatures: [FontFeature.tabularFigures()]),
               ),
               if (aTexto(p['nivel']).isNotEmpty)
                 Pastilla(aTexto(p['nivel']), fondo: colorNivel(tono).withValues(alpha: 0.14), letra: tono == 'ambar' ? const Color(0xFF93540A) : colorNivel(tono)),
               const SizedBox(height: 8),
-              Text(detalle, textAlign: TextAlign.center, style: const TextStyle(fontSize: 13, color: gris, height: 1.35)),
+              Text(detalle, textAlign: TextAlign.center, style: TextStyle(fontSize: 13, color: pal.gris, height: 1.35)),
             ],
           ),
         ),
@@ -624,7 +625,7 @@ class _RankingPersonaPantallaState extends State<RankingPersonaPantalla> {
           if (_diaTocado != null)
             Padding(
               padding: const EdgeInsets.only(top: 8, left: 4),
-              child: Text(_lineaDia(_diaTocado!), style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: tinta)),
+              child: Text(_lineaDia(_diaTocado!), style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: pal.tinta)),
             ),
         ],
         if (!esDia) ...[
@@ -644,8 +645,8 @@ class _RankingPersonaPantallaState extends State<RankingPersonaPantalla> {
                   padding: const EdgeInsets.symmetric(vertical: 5),
                   child: Row(
                     children: [
-                      SizedBox(width: 56, child: Text(aTexto(x['dia_txt']), style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: tinta2))),
-                      Expanded(child: Text(_lineaDia(x), maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, color: tinta2))),
+                      SizedBox(width: 56, child: Text(aTexto(x['dia_txt']), style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: pal.tinta2))),
+                      Expanded(child: Text(_lineaDia(x), maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: pal.tinta2))),
                       Text(
                         aTexto(x['tipo']) == 'trabajo' || aTexto(x['tipo']) == 'falta' ? '${aInt(x['pts'])}/${aInt(x['max'])}' : '',
                         style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: _colorDia(x), fontFeatures: const [FontFeature.tabularFigures()]),
@@ -681,7 +682,7 @@ class _RankingPersonaPantallaState extends State<RankingPersonaPantalla> {
     if (tipo == 'falta') return _malo;
     final max = aInt(x['max']);
     final pts = aInt(x['pts']);
-    if (max <= 0) return gris;
+    if (max <= 0) return pal.gris;
     if (pts >= max) return _bueno;
     return pts / max >= 0.66 ? const Color(0xFFB7791F) : _malo;
   }
@@ -698,13 +699,13 @@ class _Calendario extends StatelessWidget {
     final primero = dias.isEmpty ? 1 : (aInt(dias.first['dow']) > 0 ? aInt(dias.first['dow']) : 1);
     final celdas = <Widget>[
       for (final d in const ['L', 'M', 'M', 'J', 'V', 'S', 'D'])
-        Center(child: Text(d, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: gris))),
+        Center(child: Text(d, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: pal.gris))),
       for (var i = 1; i < primero; i++) const SizedBox.shrink(),
       for (final x in dias) _celda(x),
     ];
     return Container(
       padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), border: Border.all(color: borde)),
+      decoration: BoxDecoration(color: pal.tarjeta, borderRadius: BorderRadius.circular(16), border: Border.all(color: pal.borde)),
       child: GridView.count(
         crossAxisCount: 7,
         shrinkWrap: true,
@@ -728,22 +729,22 @@ class _Calendario extends StatelessWidget {
       'trabajo' when max > 0 && pts >= max => (const Color(0xFFE7F6ED), _bueno, '$pts/$max'),
       'trabajo' when max > 0 && pts / max >= 0.66 => (const Color(0xFFFFF7E0), const Color(0xFFB7791F), '$pts/$max'),
       'trabajo' => (const Color(0xFFFDEEED), _malo, '$pts/$max'),
-      _ => (const Color(0xFFF4F6FA), gris2, ''),
+      _ => (const Color(0xFFF4F6FA), pal.gris2, ''),
     };
     final futuro = tipo == 'futuro';
     return GestureDetector(
       onTap: futuro ? null : () => alTocar(x),
       child: Container(
         decoration: BoxDecoration(
-          color: fondo,
+          color: pal.claro(fondo),
           borderRadius: BorderRadius.circular(8),
           border: x['hoy'] == true ? Border.all(color: azulGhm, width: 1.6) : null,
         ),
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Text('${aInt(x['num'])}', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: futuro ? gris2 : tinta)),
-            if (texto.isNotEmpty) Text(texto, style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: letra)),
+            Text('${aInt(x['num'])}', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: futuro ? pal.gris2 : pal.tinta)),
+            if (texto.isNotEmpty) Text(texto, style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: pal.oscuro(letra))),
           ],
         ),
       ),
@@ -768,10 +769,10 @@ class _Barras extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(titulo, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: tinta)),
+        Text(titulo, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: pal.tinta)),
         const SizedBox(height: 6),
         if (total == 0)
-          const Text('Sin días que contar.', style: TextStyle(fontSize: 12.5, color: gris))
+          Text('Sin días que contar.', style: TextStyle(fontSize: 12.5, color: pal.gris))
         else ...[
           ClipRRect(
             borderRadius: BorderRadius.circular(6),
@@ -812,16 +813,16 @@ class _Kpi extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14), border: Border.all(color: borde)),
+      decoration: BoxDecoration(color: pal.tarjeta, borderRadius: BorderRadius.circular(14), border: Border.all(color: pal.borde)),
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
           FittedBox(
             fit: BoxFit.scaleDown,
-            child: Text(valor, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: alerta ? _malo : tinta, fontFeatures: const [FontFeature.tabularFigures()])),
+            child: Text(valor, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: alerta ? _malo : pal.tinta, fontFeatures: const [FontFeature.tabularFigures()])),
           ),
-          Text(titulo, textAlign: TextAlign.center, maxLines: 2, style: const TextStyle(fontSize: 11, color: gris, height: 1.2)),
-          if (sub.isNotEmpty) Text(sub, style: const TextStyle(fontSize: 10.5, color: gris2)),
+          Text(titulo, textAlign: TextAlign.center, maxLines: 2, style: TextStyle(fontSize: 11, color: pal.gris, height: 1.2)),
+          if (sub.isNotEmpty) Text(sub, style: TextStyle(fontSize: 10.5, color: pal.gris2)),
         ],
       ),
     );
@@ -837,7 +838,7 @@ class _Titulo extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(4, 18, 4, 8),
-      child: Text(texto, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: tinta)),
+      child: Text(texto, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: pal.tinta)),
     );
   }
 }
@@ -851,7 +852,7 @@ class _Caja extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), border: Border.all(color: borde)),
+      decoration: BoxDecoration(color: pal.tarjeta, borderRadius: BorderRadius.circular(16), border: Border.all(color: pal.borde)),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children),
     );
   }
@@ -870,9 +871,9 @@ class _FilaDato extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: 5),
       child: Row(
         children: [
-          SizedBox(width: 80, child: Text(titulo, style: const TextStyle(fontSize: 13.5, color: gris))),
-          Expanded(child: Text(valor, style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: tinta))),
-          if (nota.isNotEmpty) Text(nota, style: const TextStyle(fontSize: 12.5, color: gris)),
+          SizedBox(width: 80, child: Text(titulo, style: TextStyle(fontSize: 13.5, color: pal.gris))),
+          Expanded(child: Text(valor, style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: pal.tinta))),
+          if (nota.isNotEmpty) Text(nota, style: TextStyle(fontSize: 12.5, color: pal.gris)),
         ],
       ),
     );
@@ -897,7 +898,7 @@ class FotoColaborador extends StatelessWidget {
       width: radio * 2,
       height: radio * 2,
       alignment: Alignment.center,
-      decoration: const BoxDecoration(color: Color(0xFFE9EFF9), shape: BoxShape.circle),
+      decoration: BoxDecoration(color: pal.claro(Color(0xFFE9EFF9)), shape: BoxShape.circle),
       clipBehavior: Clip.antiAlias,
       child: foto.isEmpty
           ? letras

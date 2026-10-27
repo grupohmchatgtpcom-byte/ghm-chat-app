@@ -201,8 +201,8 @@ class _InfoChatPantallaState extends State<InfoChatPantalla> {
             ListTile(leading: const Icon(Icons.chat_bubble_outline_rounded), title: const Text('Enviar mensaje'), onTap: () => Navigator.pop(hoja, 'chat')),
             if (gestiona)
               ListTile(
-                leading: const Icon(Icons.person_remove_outlined, color: Color(0xFFB91C1C)),
-                title: const Text('Retirar del grupo', style: TextStyle(color: Color(0xFFB91C1C))),
+                leading: Icon(Icons.person_remove_outlined, color: pal.oscuro(Color(0xFFB91C1C))),
+                title: Text('Retirar del grupo', style: TextStyle(color: pal.oscuro(Color(0xFFB91C1C)))),
                 onTap: () => Navigator.pop(hoja, 'retirar'),
               ),
           ],
@@ -385,8 +385,8 @@ class _InfoChatPantallaState extends State<InfoChatPantalla> {
                     if (d.esGrupo && d.esAdmin) ...[
                       const Divider(height: 1),
                       ListTile(
-                        leading: const Icon(Icons.delete_outline_rounded, color: Color(0xFFB91C1C)),
-                        title: const Text('Eliminar el grupo', style: TextStyle(fontWeight: FontWeight.w600, color: Color(0xFFB91C1C))),
+                        leading: Icon(Icons.delete_outline_rounded, color: pal.oscuro(Color(0xFFB91C1C))),
+                        title: Text('Eliminar el grupo', style: TextStyle(fontWeight: FontWeight.w600, color: pal.oscuro(Color(0xFFB91C1C)))),
                         onTap: () => _eliminarGrupo(d),
                       ),
                     ],
@@ -540,7 +540,7 @@ class _InfoChatPantallaState extends State<InfoChatPantalla> {
                     for (final h in d.herramientas)
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                        decoration: BoxDecoration(color: const Color(0xFFEFF6FF), borderRadius: BorderRadius.circular(999), border: Border.all(color: const Color(0xFFBFDBFE))),
+                        decoration: BoxDecoration(color: pal.claro(Color(0xFFEFF6FF)), borderRadius: BorderRadius.circular(999), border: Border.all(color: pal.claro(Color(0xFFBFDBFE)))),
                         child: Text(nombreDeHerramienta(h), style: TextStyle(fontSize: 12.5, color: pal.azulFuerte, fontWeight: FontWeight.w600)),
                       ),
                   ],
@@ -752,7 +752,7 @@ class _Accion extends StatelessWidget {
   Widget build(BuildContext context) {
     return Expanded(
       child: Material(
-        color: Colors.white,
+        color: pal.tarjeta,
         borderRadius: BorderRadius.circular(14),
         child: InkWell(
           borderRadius: BorderRadius.circular(14),
@@ -781,7 +781,7 @@ class _Tarjeta extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16)),
+      decoration: BoxDecoration(color: pal.tarjeta, borderRadius: BorderRadius.circular(16)),
       clipBehavior: Clip.antiAlias,
       child: Material(type: MaterialType.transparency, child: child),
     );

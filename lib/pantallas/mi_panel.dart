@@ -11,13 +11,13 @@ import '../modelos/mi_panel.dart';
 import '../modelos/util.dart';
 import '../ui/abrir_archivo.dart';
 import '../ui/ficha_comun.dart';
-import '../ui/tema.dart';
 import 'comentarios.dart';
 import 'ficha_pedido.dart';
 import 'asistencias.dart';
 import 'metas.dart';
 import 'mi_aviso.dart';
 import 'proceso.dart';
+import '../ui/apariencia.dart';
 
 /// Pide Mi panel (`mi-panel/datos`, los mismos datos de la página de la web), con los filtros de los pedidos.
 Future<MiPanel> pedirMiPanel(Api api, [Map<String, String> filtros = const {}]) async {
@@ -81,8 +81,8 @@ class _MiPanelPantallaState extends State<MiPanelPantalla> {
     final p = _panel;
     final nombre = (app.arranque?.nombre ?? '').split(' ').first;
     return Scaffold(
-      backgroundColor: superficie,
-      appBar: AppBar(title: const Text('Mi panel'), backgroundColor: superficie),
+      backgroundColor: pal.pantalla(pal.superficie),
+      appBar: AppBar(title: const Text('Mi panel'), backgroundColor: pal.pantalla(pal.superficie)),
       body: RefreshIndicator(
         onRefresh: _cargar,
         child: ListView(
@@ -93,8 +93,8 @@ class _MiPanelPantallaState extends State<MiPanelPantalla> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text('Hola,', style: TextStyle(fontSize: 13, color: gris)),
-                  Text(nombre.isEmpty ? '—' : nombre, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: tinta)),
+                  Text('Hola,', style: TextStyle(fontSize: 13, color: pal.gris)),
+                  Text(nombre.isEmpty ? '—' : nombre, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: pal.tinta)),
                 ],
               ),
             ),
@@ -104,9 +104,9 @@ class _MiPanelPantallaState extends State<MiPanelPantalla> {
               if (p.miAviso != null) _TarjetaAviso(aviso: p.miAviso!, alTocar: () => _abrir(const MiAvisoPantalla())),
               _Botones(panel: p, abrir: _abrir),
               if (!p.puedeMetas && !p.secciones.values.any((v) => v) && p.miAviso == null)
-                const Padding(
+                Padding(
                   padding: EdgeInsets.all(24),
-                  child: Text('Tu rol todavía no tiene nada que mostrar aquí.', textAlign: TextAlign.center, style: TextStyle(color: gris, fontSize: 14)),
+                  child: Text('Tu rol todavía no tiene nada que mostrar aquí.', textAlign: TextAlign.center, style: TextStyle(color: pal.gris, fontSize: 14)),
                 ),
             ],
           ],
@@ -132,21 +132,21 @@ class _TarjetaAviso extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: Material(
-        color: Colors.white,
+        color: pal.tarjeta,
         borderRadius: BorderRadius.circular(18),
         child: InkWell(
           borderRadius: BorderRadius.circular(18),
           onTap: alTocar,
           child: Container(
             padding: const EdgeInsets.fromLTRB(16, 14, 12, 14),
-            decoration: BoxDecoration(borderRadius: BorderRadius.circular(18), border: Border.all(color: const Color(0xFFE7E9EC))),
+            decoration: BoxDecoration(borderRadius: BorderRadius.circular(18), border: Border.all(color: pal.claro(Color(0xFFE7E9EC)))),
             child: Row(
               children: [
                 Container(
                   width: 42,
                   height: 42,
                   alignment: Alignment.center,
-                  decoration: BoxDecoration(color: const Color(0xFFCCFBF1), borderRadius: BorderRadius.circular(13)),
+                  decoration: BoxDecoration(color: pal.claro(Color(0xFFCCFBF1)), borderRadius: BorderRadius.circular(13)),
                   child: const Text('🕒', style: TextStyle(fontSize: 21)),
                 ),
                 const SizedBox(width: 12),
@@ -155,11 +155,11 @@ class _TarjetaAviso extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(compacta ? '¿Llegas tarde o no puedes venir hoy?' : txt(aviso, 'titulo'),
-                          style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: tinta, height: 1.3)),
+                          style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: pal.tinta, height: 1.3)),
                       if (!compacta && txt(aviso, 'texto').isNotEmpty)
                         Padding(
                           padding: const EdgeInsets.only(top: 3),
-                          child: Text(txt(aviso, 'texto'), maxLines: 3, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, color: Color(0xFF475569))),
+                          child: Text(txt(aviso, 'texto'), maxLines: 3, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: pal.oscuro(Color(0xFF475569)))),
                         ),
                       if (txt(sello, 'texto').isNotEmpty)
                         Padding(
@@ -168,7 +168,7 @@ class _TarjetaAviso extends StatelessWidget {
                         ),
                       Padding(
                         padding: const EdgeInsets.only(top: 6),
-                        child: Text(invitar ? 'Avisar a RRHH ›' : 'Ver mi aviso ›', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: Color(0xFF0F766E))),
+                        child: Text(invitar ? 'Avisar a RRHH ›' : 'Ver mi aviso ›', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: pal.oscuro(Color(0xFF0F766E)))),
                       ),
                     ],
                   ),
@@ -296,7 +296,7 @@ class _Metas extends StatelessWidget {
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(18),
         gradient: const LinearGradient(colors: [Color(0xFF4F46E5), Color(0xFF6D28D9), Color(0xFF9333EA)], stops: [0, 0.55, 1], begin: Alignment.topLeft, end: Alignment.bottomRight),
-        boxShadow: const [BoxShadow(color: Color(0x474F46E5), blurRadius: 22, offset: Offset(0, 10))],
+        boxShadow: [BoxShadow(color: Color(0x474F46E5), blurRadius: 22, offset: Offset(0, 10))],
       ),
       child: Material(
         color: Colors.transparent,
@@ -311,11 +311,11 @@ class _Metas extends StatelessWidget {
                   width: 50,
                   height: 50,
                   alignment: Alignment.center,
-                  decoration: BoxDecoration(color: const Color(0x33FFFFFF), borderRadius: BorderRadius.circular(13)),
+                  decoration: BoxDecoration(color: pal.claro(Color(0x33FFFFFF)), borderRadius: BorderRadius.circular(13)),
                   child: const Text('🏆', style: TextStyle(fontSize: 26)),
                 ),
                 const SizedBox(width: 12),
-                const Expanded(
+                Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -324,7 +324,7 @@ class _Metas extends StatelessWidget {
                     ],
                   ),
                 ),
-                const Text('›', style: TextStyle(fontSize: 26, color: Color(0xCCFFFFFF))),
+                Text('›', style: TextStyle(fontSize: 26, color: Color(0xCCFFFFFF))),
               ],
             ),
           ),
@@ -349,7 +349,7 @@ class _Cuadro extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: Colors.white,
+      color: pal.tarjeta,
       borderRadius: BorderRadius.circular(18),
       child: InkWell(
         borderRadius: BorderRadius.circular(18),
@@ -359,8 +359,8 @@ class _Cuadro extends StatelessWidget {
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: const Color(0xFFE7E9EC)),
-            boxShadow: const [BoxShadow(color: Color(0x0D11111A), blurRadius: 2, offset: Offset(0, 1))],
+            border: Border.all(color: pal.claro(Color(0xFFE7E9EC))),
+            boxShadow: [BoxShadow(color: Color(0x0D11111A), blurRadius: 2, offset: Offset(0, 1))],
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -371,15 +371,15 @@ class _Cuadro extends StatelessWidget {
                     width: 42,
                     height: 42,
                     alignment: Alignment.center,
-                    decoration: BoxDecoration(color: fondo, borderRadius: BorderRadius.circular(13)),
+                    decoration: BoxDecoration(color: pal.claro(fondo), borderRadius: BorderRadius.circular(13)),
                     child: Text(icono, style: const TextStyle(fontSize: 21)),
                   ),
                   const Spacer(),
-                  if (numero != null) Text('$numero', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: tinta)),
+                  if (numero != null) Text('$numero', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: pal.tinta)),
                 ],
               ),
               const SizedBox(height: 10),
-              Text(titulo, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: tinta, height: 1.2)),
+              Text(titulo, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: pal.tinta, height: 1.2)),
               if (pastilla != null && pastilla!.isNotEmpty)
                 Padding(
                   padding: const EdgeInsets.only(top: 6),
@@ -388,7 +388,7 @@ class _Cuadro extends StatelessWidget {
               if (debajo != null && debajo!.isNotEmpty)
                 Padding(
                   padding: const EdgeInsets.only(top: 4),
-                  child: Text(debajo!, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11.5, color: gris)),
+                  child: Text(debajo!, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11.5, color: pal.gris)),
                 ),
             ],
           ),
@@ -473,10 +473,10 @@ class _PedidosDelPanelPantallaState extends State<PedidosDelPanelPantalla> {
   Widget build(BuildContext context) {
     final p = _p;
     return Scaffold(
-      backgroundColor: superficie,
+      backgroundColor: pal.pantalla(pal.superficie),
       appBar: AppBar(
         title: Text(p.conFiltros ? 'Pedidos' : 'Mis pedidos'),
-        backgroundColor: superficie,
+        backgroundColor: pal.pantalla(pal.superficie),
         bottom: _cargando ? const PreferredSize(preferredSize: Size.fromHeight(2), child: LinearProgressIndicator(minHeight: 2)) : null,
       ),
       body: RefreshIndicator(
@@ -493,7 +493,7 @@ class _PedidosDelPanelPantallaState extends State<PedidosDelPanelPantalla> {
                       ? 'No hay pedidos esperando por ti.'
                       : (p.conFiltros ? 'No hay pedidos con estos filtros.' : 'Todavía no has hecho ningún pedido.'),
                   textAlign: TextAlign.center,
-                  style: const TextStyle(color: gris, fontSize: 14),
+                  style: TextStyle(color: pal.gris, fontSize: 14),
                 ),
               )
             else
@@ -544,7 +544,7 @@ class _PedidosDelPanelPantallaState extends State<PedidosDelPanelPantalla> {
         children: [
           Container(
             padding: const EdgeInsets.all(3),
-            decoration: BoxDecoration(color: borde, borderRadius: BorderRadius.circular(12)),
+            decoration: BoxDecoration(color: pal.borde, borderRadius: BorderRadius.circular(12)),
             child: Row(
               children: [
                 for (final s in segmentos)
@@ -555,16 +555,16 @@ class _PedidosDelPanelPantallaState extends State<PedidosDelPanelPantalla> {
                         duration: const Duration(milliseconds: 160),
                         padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
                         decoration: BoxDecoration(
-                          color: p.alcance == s.$1 ? Colors.white : Colors.transparent,
+                          color: p.alcance == s.$1 ? pal.tarjeta : Colors.transparent,
                           borderRadius: BorderRadius.circular(9),
-                          boxShadow: p.alcance == s.$1 ? const [BoxShadow(color: Color(0x1F0F172A), blurRadius: 2, offset: Offset(0, 1))] : null,
+                          boxShadow: p.alcance == s.$1 ? [BoxShadow(color: Color(0x1F0F172A), blurRadius: 2, offset: Offset(0, 1))] : null,
                         ),
                         child: Text(
                           s.$2,
                           textAlign: TextAlign.center,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: p.alcance == s.$1 ? tinta : const Color(0xFF475569)),
+                          style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: p.alcance == s.$1 ? pal.tinta : pal.oscuro(Color(0xFF475569))),
                         ),
                       ),
                     ),
@@ -619,12 +619,12 @@ class _Selector<T> extends StatelessWidget {
     final hay = opciones.any((o) => o.$1 == valor);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10),
-      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(10), border: Border.all(color: borde)),
+      decoration: BoxDecoration(color: pal.tarjeta, borderRadius: BorderRadius.circular(10), border: Border.all(color: pal.borde)),
       child: DropdownButtonHideUnderline(
         child: DropdownButton<T>(
           value: hay ? valor : null,
           isExpanded: true,
-          style: const TextStyle(fontSize: 13.5, color: tinta),
+          style: TextStyle(fontSize: 13.5, color: pal.tinta),
           items: [for (final o in opciones) DropdownMenuItem<T>(value: o.$1, child: Text(o.$2, overflow: TextOverflow.ellipsis))],
           onChanged: (v) {
             if (v != null) alCambiar(v);
@@ -646,17 +646,17 @@ class _Chip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = morado ? const Color(0xFF6D28D9) : azulPrimario;
+    final color = morado ? const Color(0xFF6D28D9) : pal.azulPrimario;
     return Material(
-      color: activo ? color : Colors.white,
-      shape: StadiumBorder(side: BorderSide(color: activo ? color : borde)),
+      color: activo ? color : pal.tarjeta,
+      shape: StadiumBorder(side: BorderSide(color: activo ? color : pal.borde)),
       child: InkWell(
         customBorder: const StadiumBorder(),
         onTap: alTocar,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
           child: Text.rich(TextSpan(
-            style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: activo ? Colors.white : const Color(0xFF334155)),
+            style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: activo ? Colors.white : pal.oscuro(Color(0xFF334155))),
             children: [TextSpan(text: texto), TextSpan(text: '  $n', style: const TextStyle(fontWeight: FontWeight.w900))],
           )),
         ),
@@ -681,14 +681,14 @@ class _FilaPedido extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: Material(
-        color: Colors.white,
+        color: pal.tarjeta,
         borderRadius: BorderRadius.circular(12),
         child: InkWell(
           borderRadius: BorderRadius.circular(12),
           onTap: alTocar,
           child: Container(
             padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
-            decoration: BoxDecoration(borderRadius: BorderRadius.circular(12), border: Border.all(color: const Color(0xFFE7E9EC))),
+            decoration: BoxDecoration(borderRadius: BorderRadius.circular(12), border: Border.all(color: pal.claro(Color(0xFFE7E9EC)))),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -696,19 +696,19 @@ class _FilaPedido extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.baseline,
                   textBaseline: TextBaseline.alphabetic,
                   children: [
-                    Expanded(child: Text(p.folio, style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: tinta))),
-                    Text(usd(p.total), style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: tinta, fontFeatures: [FontFeature.tabularFigures()])),
+                    Expanded(child: Text(p.folio, style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: pal.tinta))),
+                    Text(usd(p.total), style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: pal.tinta, fontFeatures: [FontFeature.tabularFigures()])),
                   ],
                 ),
-                Padding(padding: const EdgeInsets.only(top: 3), child: Text(p.cliente, style: const TextStyle(fontSize: 12.5, color: gris))),
-                if (conVendedor) Padding(padding: const EdgeInsets.only(top: 2), child: Text('👤 ${p.vendedor}', style: const TextStyle(fontSize: 12, color: gris))),
+                Padding(padding: const EdgeInsets.only(top: 3), child: Text(p.cliente, style: TextStyle(fontSize: 12.5, color: pal.gris))),
+                if (conVendedor) Padding(padding: const EdgeInsets.only(top: 2), child: Text('👤 ${p.vendedor}', style: TextStyle(fontSize: 12, color: pal.gris))),
                 Padding(
                   padding: const EdgeInsets.only(top: 8),
                   child: Row(
                     children: [
                       Flexible(child: Sello(p.estadoLabel, tono)),
                       const Spacer(),
-                      Text(panel.conFiltros ? p.hace : '', style: const TextStyle(fontSize: 11.5, color: gris)),
+                      Text(panel.conFiltros ? p.hace : '', style: TextStyle(fontSize: 11.5, color: pal.gris)),
                     ],
                   ),
                 ),
@@ -730,12 +730,12 @@ class _FilaPedido extends StatelessWidget {
                             await comentarios.repasar();
                           },
                           child: Text(info.sinLeer > 0 ? '💬 ${info.sinLeer} nuevo${info.sinLeer == 1 ? '' : 's'}' : '💬 Comentarios',
-                              style: TextStyle(color: info.sinLeer > 0 ? const Color(0xFFEA580C) : azulPrimario, fontWeight: FontWeight.w700)),
+                              style: TextStyle(color: info.sinLeer > 0 ? pal.oscuro(Color(0xFFEA580C)) : pal.azulPrimario, fontWeight: FontWeight.w700)),
                         );
                       },
                     ),
                     const Spacer(),
-                    const Text('Ver completo ›', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: azulPrimario)),
+                    Text('Ver completo ›', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: pal.azulPrimario)),
                   ],
                 ),
               ],
@@ -770,8 +770,8 @@ class DocumentosDelPanelPantalla extends StatelessWidget {
   Widget build(BuildContext context) {
     final e = enlace;
     return Scaffold(
-      backgroundColor: superficie,
-      appBar: AppBar(title: Text(titulo), backgroundColor: superficie),
+      backgroundColor: pal.pantalla(pal.superficie),
+      appBar: AppBar(title: Text(titulo), backgroundColor: pal.pantalla(pal.superficie)),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(14, 8, 14, 30),
         children: [
@@ -781,7 +781,7 @@ class DocumentosDelPanelPantalla extends StatelessWidget {
               child: OutlinedButton(onPressed: () => abrirEnlace(context, '$servidor${e.$2}'), child: Text(e.$1)),
             ),
           if (documentos.isEmpty)
-            Padding(padding: const EdgeInsets.all(28), child: Text(vacio, textAlign: TextAlign.center, style: const TextStyle(color: gris, fontSize: 14)))
+            Padding(padding: const EdgeInsets.all(28), child: Text(vacio, textAlign: TextAlign.center, style: TextStyle(color: pal.gris, fontSize: 14)))
           else
             for (final d in documentos)
               _Fila(
@@ -806,15 +806,15 @@ class DescuentosPantalla extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: superficie,
-      appBar: AppBar(title: const Text('Solicitudes de descuento'), backgroundColor: superficie),
+      backgroundColor: pal.pantalla(pal.superficie),
+      appBar: AppBar(title: const Text('Solicitudes de descuento'), backgroundColor: pal.pantalla(pal.superficie)),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(14, 8, 14, 30),
         children: [
           if (descuentos.isEmpty)
-            const Padding(
+            Padding(
               padding: EdgeInsets.all(28),
-              child: Text('No has pedido ningún descuento especial.', textAlign: TextAlign.center, style: TextStyle(color: gris, fontSize: 14)),
+              child: Text('No has pedido ningún descuento especial.', textAlign: TextAlign.center, style: TextStyle(color: pal.gris, fontSize: 14)),
             )
           else
             for (final d in descuentos)
@@ -849,22 +849,22 @@ class _Fila extends StatelessWidget {
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
       padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(12), border: Border.all(color: const Color(0xFFE7E9EC))),
+      decoration: BoxDecoration(color: pal.tarjeta, borderRadius: BorderRadius.circular(12), border: Border.all(color: pal.claro(Color(0xFFE7E9EC)))),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Expanded(child: Text(titulo, style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: tinta))),
+              Expanded(child: Text(titulo, style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: pal.tinta))),
               const SizedBox(width: 8),
-              Text(monto, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: tinta, fontFeatures: [FontFeature.tabularFigures()])),
+              Text(monto, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: pal.tinta, fontFeatures: [FontFeature.tabularFigures()])),
             ],
           ),
-          if (sub.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 3), child: Text(sub, style: const TextStyle(fontSize: 12.5, color: gris))),
+          if (sub.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 3), child: Text(sub, style: TextStyle(fontSize: 12.5, color: pal.gris))),
           Padding(
             padding: const EdgeInsets.only(top: 8),
-            child: Row(children: [Flexible(child: sello), const Spacer(), Text(fecha, style: const TextStyle(fontSize: 11.5, color: gris))]),
+            child: Row(children: [Flexible(child: sello), const Spacer(), Text(fecha, style: TextStyle(fontSize: 11.5, color: pal.gris))]),
           ),
         ],
       ),

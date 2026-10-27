@@ -6,6 +6,7 @@ import '../modelos/util.dart';
 import '../ui/abrir_archivo.dart';
 import '../ui/ficha_comun.dart';
 import '../ui/tema.dart';
+import '../ui/apariencia.dart';
 
 /// Lo que devuelve: el texto del servidor si se recibió o devolvió algún cierre, o null.
 Future<String?> abrirCierreCajas(BuildContext context, {required Api api, required int conv}) {
@@ -138,17 +139,17 @@ class _CierreCajasPantallaState extends State<CierreCajasPantalla> with SingleTi
         if (!didPop) Navigator.of(context).pop(_ultimoMsg);
       },
       child: Scaffold(
-        backgroundColor: superficie,
+        backgroundColor: pal.pantalla(pal.superficie),
         appBar: AppBar(
-          backgroundColor: Colors.white,
+          backgroundColor: pal.fondo,
           surfaceTintColor: Colors.white,
-          foregroundColor: tinta,
+          foregroundColor: pal.tinta,
           titleSpacing: 0,
-          title: const Column(
+          title: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text('Cierre de cajas', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
-              Text('Revisa y recibe los cierres de las tiendas', style: TextStyle(fontSize: 12.5, color: gris)),
+              Text('Revisa y recibe los cierres de las tiendas', style: TextStyle(fontSize: 12.5, color: pal.gris)),
             ],
           ),
           actions: [IconButton(tooltip: 'Actualizar', onPressed: _cargando ? null : () => _tabs.index == 2 ? _cargarRecibidos() : _cargar(), icon: const Icon(Icons.refresh_rounded))],
@@ -156,7 +157,7 @@ class _CierreCajasPantallaState extends State<CierreCajasPantalla> with SingleTi
             controller: _tabs,
             labelColor: azulGhm,
             indicatorColor: azulGhm,
-            unselectedLabelColor: gris,
+            unselectedLabelColor: pal.gris,
             tabs: [
               Tab(text: l == null ? 'Por recibir' : 'Por recibir · ${aListaDeMapas(l['pendientes']).length}'),
               Tab(text: l == null ? 'Devueltos' : 'Devueltos · ${aListaDeMapas(l['devueltos']).length}'),
@@ -179,9 +180,9 @@ class _CierreCajasPantallaState extends State<CierreCajasPantalla> with SingleTi
                         prefixIcon: const Icon(Icons.search_rounded),
                         isDense: true,
                         filled: true,
-                        fillColor: Colors.white,
-                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: borde)),
-                        enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: borde)),
+                        fillColor: pal.tarjeta,
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: pal.borde)),
+                        enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: pal.borde)),
                       ),
                     ),
                   ),
@@ -252,7 +253,7 @@ class _CierreCajasPantallaState extends State<CierreCajasPantalla> with SingleTi
             padding: const EdgeInsets.fromLTRB(18, 4, 18, 4),
             child: Row(
               children: [
-                Expanded(child: Text('${filas.length} cierre${filas.length == 1 ? '' : 's'} recibido${filas.length == 1 ? '' : 's'}', style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: tinta2))),
+                Expanded(child: Text('${filas.length} cierre${filas.length == 1 ? '' : 's'} recibido${filas.length == 1 ? '' : 's'}', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: pal.tinta2))),
                 Text('Cobrado \$ ${aTexto(r['total'])}', style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: _verde)),
               ],
             ),
@@ -288,7 +289,7 @@ class _FilaCierre extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: Material(
-        color: Colors.white,
+        color: pal.tarjeta,
         borderRadius: BorderRadius.circular(14),
         child: InkWell(
           borderRadius: BorderRadius.circular(14),
@@ -300,22 +301,22 @@ class _FilaCierre extends StatelessWidget {
               children: [
                 Row(
                   children: [
-                    Text('#${aInt(f['id'])}', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: gris)),
+                    Text('#${aInt(f['id'])}', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: pal.gris)),
                     const SizedBox(width: 8),
-                    Expanded(child: Text('${aTexto(f['dia'])} ${aTexto(f['fecha'])}', style: const TextStyle(fontSize: 13, color: gris))),
-                    Text('\$ ${aTexto(f['total'])}', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: tinta, fontFeatures: [FontFeature.tabularFigures()])),
+                    Expanded(child: Text('${aTexto(f['dia'])} ${aTexto(f['fecha'])}', style: TextStyle(fontSize: 13, color: pal.gris))),
+                    Text('\$ ${aTexto(f['total'])}', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: pal.tinta, fontFeatures: [FontFeature.tabularFigures()])),
                   ],
                 ),
                 const SizedBox(height: 4),
-                Text(aTexto(f['tiendas']).isEmpty ? 'Sin tienda' : aTexto(f['tiendas']), maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: tinta)),
-                Text('${aTexto(f['cajero'])} · ${aInt(f['n_cajas'])} caja${aInt(f['n_cajas']) == 1 ? '' : 's'}', style: const TextStyle(fontSize: 12.5, color: gris)),
+                Text(aTexto(f['tiendas']).isEmpty ? 'Sin tienda' : aTexto(f['tiendas']), maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: pal.tinta)),
+                Text('${aTexto(f['cajero'])} · ${aInt(f['n_cajas'])} caja${aInt(f['n_cajas']) == 1 ? '' : 's'}', style: TextStyle(fontSize: 12.5, color: pal.gris)),
                 const SizedBox(height: 6),
                 Wrap(
                   spacing: 6,
                   runSpacing: 4,
                   children: [
                     Pastilla('Diferencia ${aTexto(f['diferencia'])}', fondo: color.withValues(alpha: 0.1), letra: color),
-                    Pastilla('${aInt(f['campos'])} montos · ${aInt(f['soportes'])} soportes', fondo: const Color(0xFFF1F5F9), letra: gris),
+                    Pastilla('${aInt(f['campos'])} montos · ${aInt(f['soportes'])} soportes', fondo: const Color(0xFFF1F5F9), letra: pal.gris),
                     if (f['corregido'] == true) const Pastilla('✏️ Corregido', fondo: Color(0xFFFFF4E2), letra: _ambar),
                     if (aTexto(f['devuelto_por']).isNotEmpty) Pastilla('↩ Devuelto por ${aTexto(f['devuelto_por'])}', fondo: const Color(0xFFFDEEED), letra: _rojo),
                     if (aTexto(f['recibido_por']).isNotEmpty) Pastilla('✓ ${aTexto(f['recibido_por'])} · ${aTexto(f['recibido_en'])}', fondo: const Color(0xFFE7F6ED), letra: _verde),
@@ -445,7 +446,7 @@ class _CierrePantallaState extends State<CierrePantalla> {
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
-      backgroundColor: Colors.white,
+      backgroundColor: pal.tarjeta,
       builder: (h) => StatefulBuilder(
         builder: (h, set) {
           final faltan = obsDevolverMin - t.text.trim().runes.length;
@@ -455,7 +456,7 @@ class _CierrePantallaState extends State<CierrePantalla> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const Text('Devolver para corrección', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: tinta)),
+                Text('Devolver para corrección', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: pal.tinta)),
                 const SizedBox(height: 10),
                 TextField(
                   controller: t,
@@ -468,7 +469,7 @@ class _CierrePantallaState extends State<CierrePantalla> {
                   decoration: InputDecoration(
                     labelText: 'Observación para la tienda (obligatoria, mínimo $obsDevolverMin caracteres)',
                     filled: true,
-                    fillColor: superficie,
+                    fillColor: pal.superficie,
                     border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
                   ),
                 ),
@@ -494,18 +495,18 @@ class _CierrePantallaState extends State<CierrePantalla> {
   Widget build(BuildContext context) {
     final c = _c;
     return Scaffold(
-      backgroundColor: superficie,
+      backgroundColor: pal.pantalla(pal.superficie),
       appBar: AppBar(
-        backgroundColor: Colors.white,
+        backgroundColor: pal.fondo,
         surfaceTintColor: Colors.white,
-        foregroundColor: tinta,
+        foregroundColor: pal.tinta,
         titleSpacing: 0,
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text('Cierre #${widget.id}', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
             if (c != null)
-              Text('${aTexto(c['cajero'])} · ${aTexto(c['dia'])} ${aTexto(c['fecha'])}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5, color: gris)),
+              Text('${aTexto(c['cajero'])} · ${aTexto(c['dia'])} ${aTexto(c['fecha'])}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: pal.gris)),
           ],
         ),
       ),
@@ -523,13 +524,13 @@ class _CierrePantallaState extends State<CierrePantalla> {
       children: [
         Container(
           padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), border: Border.all(color: borde)),
+          decoration: BoxDecoration(color: pal.tarjeta, borderRadius: BorderRadius.circular(16), border: Border.all(color: pal.borde)),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(aTexto(c['tiendas']), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: tinta)),
+              Text(aTexto(c['tiendas']), style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: pal.tinta)),
               const SizedBox(height: 4),
-              Text('Total \$ ${aTexto(c['total'])}', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: tinta, fontFeatures: [FontFeature.tabularFigures()])),
+              Text('Total \$ ${aTexto(c['total'])}', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: pal.tinta, fontFeatures: [FontFeature.tabularFigures()])),
               Text('Diferencia ${aTexto(c['diferencia'])}', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: colorDiferencia(aTexto(c['color'])))),
               if (_porRecibir) ...[
                 const SizedBox(height: 10),
@@ -539,13 +540,13 @@ class _CierrePantallaState extends State<CierrePantalla> {
                     value: _totalCampos == 0 ? 0 : (_ok.length / _totalCampos).clamp(0.0, 1.0),
                     minHeight: 6,
                     color: _verde,
-                    backgroundColor: const Color(0xFFEEF1F5),
+                    backgroundColor: pal.claro(Color(0xFFEEF1F5)),
                   ),
                 ),
                 const SizedBox(height: 4),
                 Text(
                   'Revisado ${_ok.length} de $_totalCampos${_rechazados.isEmpty ? '' : ' · ${_rechazados.length} soporte${_rechazados.length == 1 ? '' : 's'} rechazado${_rechazados.length == 1 ? '' : 's'}'}',
-                  style: const TextStyle(fontSize: 12.5, color: gris),
+                  style: TextStyle(fontSize: 12.5, color: pal.gris),
                 ),
               ],
             ],
@@ -568,7 +569,7 @@ class _CierrePantallaState extends State<CierrePantalla> {
             decoration: InputDecoration(
               labelText: 'Observación (obligatoria si lo devuelves)',
               filled: true,
-              fillColor: Colors.white,
+              fillColor: pal.tarjeta,
               border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
             ),
           ),
@@ -588,30 +589,30 @@ class _CierrePantallaState extends State<CierrePantalla> {
     }
     return Container(
       margin: const EdgeInsets.only(top: 12),
-      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), border: Border.all(color: borde)),
+      decoration: BoxDecoration(color: pal.tarjeta, borderRadius: BorderRadius.circular(16), border: Border.all(color: pal.borde)),
       clipBehavior: Clip.antiAlias,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Container(
-            color: const Color(0xFFF8FAFC),
+            color: pal.claro(Color(0xFFF8FAFC)),
             padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
             child: Row(
               children: [
                 Expanded(
                   child: Text('${aTexto(caja['tienda'])}${aTexto(caja['numero']).isEmpty ? '' : ' · Caja ${aTexto(caja['numero'])}'}',
-                      style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: tinta)),
+                      style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: pal.tinta)),
                 ),
-                Text('\$ ${aTexto(caja['total'])}', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: tinta)),
+                Text('\$ ${aTexto(caja['total'])}', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: pal.tinta)),
               ],
             ),
           ),
           if (aTexto(caja['observacion']).isNotEmpty)
-            Padding(padding: const EdgeInsets.fromLTRB(14, 8, 14, 0), child: Text('Nota del cajero: ${aTexto(caja['observacion'])}', style: const TextStyle(fontSize: 13, color: tinta2))),
+            Padding(padding: const EdgeInsets.fromLTRB(14, 8, 14, 0), child: Text('Nota del cajero: ${aTexto(caja['observacion'])}', style: TextStyle(fontSize: 13, color: pal.tinta2))),
           for (final g in grupos.entries) ...[
             Padding(
               padding: const EdgeInsets.fromLTRB(14, 10, 14, 4),
-              child: Text((_titulosGrupo[g.key] ?? g.key).toUpperCase(), style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: gris, letterSpacing: 0.5)),
+              child: Text((_titulosGrupo[g.key] ?? g.key).toUpperCase(), style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: pal.gris, letterSpacing: 0.5)),
             ),
             for (final f in g.value) _campo(caja, registro, f, devueltos.contains(aTexto(f['clave'])), revisadoOk),
           ],
@@ -627,7 +628,7 @@ class _CierrePantallaState extends State<CierrePantalla> {
     final soportes = (f['soportes'] is List ? f['soportes'] as List : const []).map(aTexto).toList();
     final rechazadosAqui = soportes.where((s) => _rechazados.contains('$registro|$s')).length;
     return Container(
-      color: sedevolvio ? const Color(0xFFFFF7E6) : null,
+      color: sedevolvio ? pal.claro(Color(0xFFFFF7E6)) : null,
       padding: const EdgeInsets.fromLTRB(14, 6, 6, 6),
       child: Row(
         children: [
@@ -635,8 +636,8 @@ class _CierrePantallaState extends State<CierrePantalla> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(aTexto(f['etiqueta']), style: const TextStyle(fontSize: 13.5, color: tinta2)),
-                Text(aTexto(f['valor']), style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: tinta, fontFeatures: [FontFeature.tabularFigures()])),
+                Text(aTexto(f['etiqueta']), style: TextStyle(fontSize: 13.5, color: pal.tinta2)),
+                Text(aTexto(f['valor']), style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: pal.tinta, fontFeatures: [FontFeature.tabularFigures()])),
                 if (sedevolvio) const Text('Se devolvió: revísalo', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: _ambar)),
                 if (soportes.isNotEmpty)
                   TextButton.icon(
@@ -668,7 +669,7 @@ class _CierrePantallaState extends State<CierrePantalla> {
       top: false,
       child: Container(
         padding: const EdgeInsets.fromLTRB(14, 8, 14, 12),
-        decoration: const BoxDecoration(color: Colors.white, border: Border(top: BorderSide(color: borde))),
+        decoration: BoxDecoration(color: pal.tarjeta, border: Border(top: BorderSide(color: pal.borde))),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -777,7 +778,7 @@ class _VisorSoportesState extends State<_VisorSoportes> {
                           setState(() => rechazado ? widget.rechazados.remove(clave) : widget.rechazados.add(clave));
                           widget.alCambiar();
                         },
-                        style: OutlinedButton.styleFrom(foregroundColor: rechazado ? Colors.white : const Color(0xFFFCA5A5), side: const BorderSide(color: Color(0xFFFCA5A5)), backgroundColor: rechazado ? _rojo : null, minimumSize: const Size(0, 48)),
+                        style: OutlinedButton.styleFrom(foregroundColor: rechazado ? Colors.white : const Color(0xFFFCA5A5), side: BorderSide(color: pal.claro(Color(0xFFFCA5A5))), backgroundColor: rechazado ? _rojo : null, minimumSize: const Size(0, 48)),
                         child: Text(rechazado ? '✕ Rechazado' : 'Rechazar: está borroso'),
                       ),
                     ),
@@ -835,9 +836,9 @@ class _Vacio extends StatelessWidget {
         children: [
           Text(icono, style: const TextStyle(fontSize: 40)),
           const SizedBox(height: 8),
-          Text(titulo, textAlign: TextAlign.center, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: tinta)),
+          Text(titulo, textAlign: TextAlign.center, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: pal.tinta)),
           const SizedBox(height: 4),
-          Text(texto, textAlign: TextAlign.center, style: const TextStyle(fontSize: 13.5, color: gris, height: 1.4)),
+          Text(texto, textAlign: TextAlign.center, style: TextStyle(fontSize: 13.5, color: pal.gris, height: 1.4)),
         ],
       ),
     );

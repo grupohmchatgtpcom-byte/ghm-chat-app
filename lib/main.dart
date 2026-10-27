@@ -72,11 +72,14 @@ class _ChatGhmAppState extends State<ChatGhmApp> {
   Widget build(BuildContext context) {
     return ChangeNotifierProvider.value(
       value: widget.estado,
-      child: MaterialApp(
+      child: ListenableBuilder(
+        // El tema de toda la app es el del modo (diurno o nocturno) y el tema elegido: ninguna pantalla queda blanca.
+        listenable: Apariencia.instancia,
+        builder: (context, _) => MaterialApp(
         navigatorKey: _navegador,
         title: 'GHM Chat',
         debugShowCheckedModeBanner: false,
-        theme: temaGhm(),
+        theme: Apariencia.instancia.temaMaterial,
         locale: const Locale('es'),
         supportedLocales: const [Locale('es')],
         localizationsDelegates: const [
@@ -88,6 +91,7 @@ class _ChatGhmAppState extends State<ChatGhmApp> {
         // Y, dentro de la cuenta de otro, la banda ámbar «Estás en la cuenta de…» por encima de todas las pantallas.
         builder: (context, hijo) => CapaCambioDeTema(child: BandaDeCuenta(child: hijo ?? const SizedBox.shrink())),
         home: const Raiz(),
+      ),
       ),
     );
   }

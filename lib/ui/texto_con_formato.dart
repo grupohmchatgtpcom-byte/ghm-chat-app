@@ -2,6 +2,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
 import 'tema.dart';
+import 'apariencia.dart';
 
 /// Un enlace dentro de un texto: con «http(s)://» o empezando por «www.». La puntuación pegada al final (el punto de
 /// la frase, el paréntesis que lo encierra) no es parte del enlace.
@@ -61,7 +62,7 @@ TextSpan textoConFormato(
       reconocedores?.add(r);
       partes.add(TextSpan(
         text: url,
-        style: const TextStyle(color: azulFuerte, decoration: TextDecoration.underline, decorationColor: azulFuerte),
+        style: TextStyle(color: pal.azulFuerte, decoration: TextDecoration.underline, decorationColor: pal.azulFuerte),
         recognizer: r,
       ));
       ult = m.start + url.length;
@@ -157,7 +158,7 @@ class _BuscadorDeMenciones {
       out.add(TextSpan(
         text: '@${m.group(2)}',
         style: TextStyle(
-          color: azulFuerte,
+          color: pal.azulFuerte,
           fontWeight: esYo ? FontWeight.w800 : FontWeight.w700,
           backgroundColor: esYo ? const Color(0x262563EB) : null,
         ),

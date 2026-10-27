@@ -20,6 +20,7 @@ import '../ui/panel_emojis.dart';
 import '../ui/tema.dart';
 import '../ui/texto_con_formato.dart';
 import 'visor_imagenes.dart';
+import '../ui/apariencia.dart';
 
 /// Abre la conversación de comentarios de un documento (las Reglas de notificación: pedido, observación, asistencia,
 /// aviso, cierre de caja, cobro).
@@ -198,11 +199,11 @@ class _ComentariosPantallaState extends State<ComentariosPantalla> {
                         width: 42,
                         height: 42,
                         alignment: Alignment.center,
-                        decoration: BoxDecoration(shape: BoxShape.circle, color: c.mia == e ? const Color(0xFFDBEAFE) : null),
+                        decoration: BoxDecoration(shape: BoxShape.circle, color: c.mia == e ? pal.claro(Color(0xFFDBEAFE)) : null),
                         child: Text(e, style: const TextStyle(fontSize: 24)),
                       ),
                     ),
-                  IconButton(onPressed: () => Navigator.of(hoja).pop('mas'), icon: const Icon(Icons.add_circle_outline_rounded, color: gris)),
+                  IconButton(onPressed: () => Navigator.of(hoja).pop('mas'), icon: Icon(Icons.add_circle_outline_rounded, color: pal.gris)),
                 ],
               ),
             ),
@@ -262,13 +263,13 @@ class _ComentariosPantallaState extends State<ComentariosPantalla> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: superficie,
+      backgroundColor: pal.pantalla(pal.superficie),
       appBar: AppBar(
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const Text('Comentarios'),
-            Text(widget.titulo, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5, color: gris, fontWeight: FontWeight.w500)),
+            Text(widget.titulo, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: pal.gris, fontWeight: FontWeight.w500)),
           ],
         ),
         actions: [
@@ -317,20 +318,20 @@ class _ComentariosPantallaState extends State<ComentariosPantalla> {
         child: Text(
           widget.tipo == 'pedido' ? 'Todavía nadie ha comentado este pedido. Escribe el primero.' : 'Ya no formas parte de ninguna conversación sobre este documento.',
           textAlign: TextAlign.center,
-          style: const TextStyle(color: gris, fontSize: 13.5),
+          style: TextStyle(color: pal.gris, fontSize: 13.5),
         ),
       ));
     } else if (todos.isEmpty) {
-      filas.add(const Padding(
+      filas.add(Padding(
         padding: EdgeInsets.all(20),
-        child: Text('Conversación iniciada. Todavía no hay comentarios.', textAlign: TextAlign.center, style: TextStyle(color: gris, fontSize: 13.5)),
+        child: Text('Conversación iniciada. Todavía no hay comentarios.', textAlign: TextAlign.center, style: TextStyle(color: pal.gris, fontSize: 13.5)),
       ));
     } else {
       filas.add(Padding(
         padding: const EdgeInsets.only(top: 6, bottom: 4),
         child: Center(
           child: Text(_hilo.regla.isEmpty ? 'Conversación iniciada' : 'Conversación · ${_hilo.regla}',
-              style: const TextStyle(fontSize: 11.5, color: gris2, fontWeight: FontWeight.w600)),
+              style: TextStyle(fontSize: 11.5, color: pal.gris2, fontWeight: FontWeight.w600)),
         ),
       ));
     }
@@ -342,8 +343,8 @@ class _ComentariosPantallaState extends State<ComentariosPantalla> {
           child: Center(
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-              decoration: BoxDecoration(color: const Color(0xFFE2E8F0), borderRadius: BorderRadius.circular(10)),
-              child: Text(separadorDeDia(c.fecha), style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: Color(0xFF475569))),
+              decoration: BoxDecoration(color: pal.claro(Color(0xFFE2E8F0)), borderRadius: BorderRadius.circular(10)),
+              child: Text(separadorDeDia(c.fecha), style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: pal.oscuro(Color(0xFF475569)))),
             ),
           ),
         ));
@@ -367,9 +368,9 @@ class _ComentariosPantallaState extends State<ComentariosPantalla> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Padding(
+        Padding(
           padding: EdgeInsets.only(left: 4, bottom: 6),
-          child: Text('📌 Sobre esto se comenta', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: Color(0xFF475569))),
+          child: Text('📌 Sobre esto se comenta', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: pal.oscuro(Color(0xFF475569)))),
         ),
         if (f != null)
           TarjetaFicha(
@@ -381,7 +382,7 @@ class _ComentariosPantallaState extends State<ComentariosPantalla> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(_hilo.titulo.isEmpty ? widget.titulo : _hilo.titulo, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: tinta)),
+                Text(_hilo.titulo.isEmpty ? widget.titulo : _hilo.titulo, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: pal.tinta)),
                 if (_hilo.enlace.isNotEmpty)
                   BotonFicha(texto: 'Ver el documento ↗', claro: true, alTocar: () => abrirEnlace(context, urlDelSitio(_hilo.enlace))),
               ],
@@ -396,7 +397,7 @@ class _ComentariosPantallaState extends State<ComentariosPantalla> {
     final puede = _hilo.hilo > 0 || widget.tipo == 'pedido';
     if (!puede) return const SizedBox.shrink();
     return Material(
-      color: Colors.white,
+      color: pal.tarjeta,
       elevation: 8,
       shadowColor: const Color(0x330F172A),
       child: SafeArea(
@@ -410,9 +411,9 @@ class _ComentariosPantallaState extends State<ComentariosPantalla> {
                 Container(
                   margin: const EdgeInsets.only(bottom: 6),
                   padding: const EdgeInsets.fromLTRB(10, 6, 4, 6),
-                  decoration: const BoxDecoration(
-                    color: superficie,
-                    border: Border(left: BorderSide(color: azulPrimario, width: 3)),
+                  decoration: BoxDecoration(
+                    color: pal.superficie,
+                    border: Border(left: BorderSide(color: pal.azulPrimario, width: 3)),
                   ),
                   child: Row(
                     children: [
@@ -420,8 +421,8 @@ class _ComentariosPantallaState extends State<ComentariosPantalla> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text('Respondiendo a ${r.autor}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: azulPrimario)),
-                            Text(r.texto.isEmpty ? '📷 Foto' : r.texto, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5, color: tinta2)),
+                            Text('Respondiendo a ${r.autor}', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: pal.azulPrimario)),
+                            Text(r.texto.isEmpty ? '📷 Foto' : r.texto, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: pal.tinta2)),
                           ],
                         ),
                       ),
@@ -465,7 +466,7 @@ class _ComentariosPantallaState extends State<ComentariosPantalla> {
                   IconButton(
                     tooltip: 'Foto',
                     onPressed: _hilo.hilo > 0 ? _elegirFotos : null,
-                    icon: const Icon(Icons.attach_file_rounded, color: gris),
+                    icon: Icon(Icons.attach_file_rounded, color: pal.gris),
                   ),
                   Expanded(
                     child: TextField(
@@ -477,7 +478,7 @@ class _ComentariosPantallaState extends State<ComentariosPantalla> {
                         hintText: 'Escribe un comentario…',
                         isDense: true,
                         filled: true,
-                        fillColor: superficie,
+                        fillColor: pal.superficie,
                         contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                         border: OutlineInputBorder(borderRadius: BorderRadius.circular(22), borderSide: BorderSide.none),
                       ),
@@ -486,7 +487,7 @@ class _ComentariosPantallaState extends State<ComentariosPantalla> {
                   const SizedBox(width: 6),
                   IconButton.filled(
                     onPressed: _enviando ? null : _enviar,
-                    style: IconButton.styleFrom(backgroundColor: azulPrimario, foregroundColor: Colors.white),
+                    style: IconButton.styleFrom(backgroundColor: pal.azulPrimario, foregroundColor: Colors.white),
                     icon: _enviando
                         ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
                         : const Icon(Icons.send_rounded, size: 20),
@@ -524,7 +525,7 @@ class _Burbuja extends StatelessWidget {
         padding: EdgeInsets.all(c.fotos.isNotEmpty ? 3 : 0),
         decoration: BoxDecoration(
           color: mio ? burbujaMia : burbujaOtro,
-          border: Border.all(color: mio ? bordeBurbujaMia : borde),
+          border: Border.all(color: mio ? bordeBurbujaMia : pal.borde),
           borderRadius: BorderRadius.only(
             topLeft: const Radius.circular(11),
             topRight: const Radius.circular(11),
@@ -569,26 +570,26 @@ class _Burbuja extends StatelessWidget {
                       decoration: BoxDecoration(
                         color: const Color(0x0D0F172A),
                         borderRadius: BorderRadius.circular(6),
-                        border: const Border(left: BorderSide(color: azulPrimario, width: 3)),
+                        border: Border(left: BorderSide(color: pal.azulPrimario, width: 3)),
                       ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(c.cita!.autor, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12, color: azulPrimario)),
+                          Text(c.cita!.autor, style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12, color: pal.azulPrimario)),
                           Text(c.cita!.texto.isEmpty && c.cita!.foto ? '📷 Foto' : c.cita!.texto,
-                              maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5, color: tinta2)),
+                              maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: pal.tinta2)),
                         ],
                       ),
                     ),
                   if (c.texto.trim().isNotEmpty)
-                    Text.rich(textoConFormato(c.texto, const TextStyle(fontSize: 14, color: tinta2, height: 1.35),
+                    Text.rich(textoConFormato(c.texto, TextStyle(fontSize: 14, color: pal.tinta2, height: 1.35),
                         menciones: menciones, yo: context.read<AppEstado>().arranque?.nombre ?? '')),
                   Align(
                     alignment: Alignment.centerRight,
                     widthFactor: 1,
                     child: Padding(
                       padding: const EdgeInsets.only(top: 3),
-                      child: Text(c.enviando ? '🕛 enviando' : horaDeBurbuja(c.fecha), style: const TextStyle(fontSize: 10, color: gris)),
+                      child: Text(c.enviando ? '🕛 enviando' : horaDeBurbuja(c.fecha), style: TextStyle(fontSize: 10, color: pal.gris)),
                     ),
                   ),
                 ],
@@ -637,9 +638,9 @@ class _Burbuja extends StatelessWidget {
                       child: Container(
                         padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                         decoration: BoxDecoration(
-                          color: c.mia == e.key ? const Color(0xFFDBEAFE) : Colors.white,
+                          color: c.mia == e.key ? pal.claro(Color(0xFFDBEAFE)) : pal.tarjeta,
                           borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: c.mia == e.key ? const Color(0xFF93C5FD) : borde),
+                          border: Border.all(color: c.mia == e.key ? const Color(0xFF93C5FD) : pal.borde),
                         ),
                         child: Text('${e.key} ${e.value}', style: const TextStyle(fontSize: 12.5)),
                       ),

@@ -16,6 +16,7 @@ import '../modelos/util.dart';
 import '../ui/ficha_comun.dart';
 import 'cobro_mis.dart';
 import 'visor_imagenes.dart';
+import '../ui/apariencia.dart';
 
 // Los colores de la herramienta en la web (`.cob` de `chat-cobro.js`): el azul de la marca, la tinta, el gris suave
 // de las líneas, el fondo gris azulado y los tres tonos de aviso.
@@ -296,7 +297,7 @@ class _CobroPantallaState extends State<CobroPantalla> {
     final sub = _paso <= 2 || _e.cliente == null ? 'Paso ${i + 1} de ${pasos.length}' : _e.cliente!.nombre;
     final primera = _e.fotos.where((f) => !f.path.toLowerCase().endsWith('.pdf')).firstOrNull;
     return Container(
-      color: Colors.white,
+      color: pal.tarjeta,
       padding: const EdgeInsets.fromLTRB(4, 4, 14, 12),
       child: Column(
         children: [
@@ -448,7 +449,7 @@ class _CobroPantallaState extends State<CobroPantalla> {
     }
     return Container(
       padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
-      decoration: const BoxDecoration(color: Colors.white, border: Border(top: BorderSide(color: cobLinea))),
+      decoration: BoxDecoration(color: pal.tarjeta, border: Border(top: BorderSide(color: cobLinea))),
       child: contenido,
     );
   }
@@ -606,7 +607,7 @@ class _CobroPantallaState extends State<CobroPantalla> {
               hintText: 'Nombre, RIF, código o teléfono',
               prefixIcon: const Icon(Icons.search_rounded),
               filled: true,
-              fillColor: Colors.white,
+              fillColor: pal.tarjeta,
               border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
             ),
           ),
@@ -723,7 +724,7 @@ class _CobroPantallaState extends State<CobroPantalla> {
         Container(
           height: 64,
           padding: const EdgeInsets.symmetric(horizontal: 16),
-          decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), border: Border.all(color: cobLinea, width: 1.5)),
+          decoration: BoxDecoration(color: pal.tarjeta, borderRadius: BorderRadius.circular(16), border: Border.all(color: cobLinea, width: 1.5)),
           child: Row(
             children: [
               Text(e.esBs || e.metodo == null ? 'Bs' : '\$', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: cobSuave)),
@@ -764,7 +765,7 @@ class _CobroPantallaState extends State<CobroPantalla> {
               height: 52,
               margin: const EdgeInsets.only(top: 10),
               padding: const EdgeInsets.symmetric(horizontal: 16),
-              decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), border: Border.all(color: cobLinea, width: 1.5)),
+              decoration: BoxDecoration(color: pal.tarjeta, borderRadius: BorderRadius.circular(16), border: Border.all(color: cobLinea, width: 1.5)),
               child: TextField(
                 controller: _otraTasa,
                 keyboardType: const TextInputType.numberWithOptions(decimal: true),
@@ -825,7 +826,7 @@ class _CobroPantallaState extends State<CobroPantalla> {
     return Opacity(
       opacity: habilitada ? 1 : 0.42,
       child: Material(
-        color: activa ? cobAzulT : Colors.white,
+        color: activa ? cobAzulT : pal.tarjeta,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: BorderSide(color: activa ? cobAzul : cobLinea, width: activa ? 2 : 1.5)),
         child: InkWell(
           borderRadius: BorderRadius.circular(14),
@@ -892,7 +893,7 @@ class _CobroPantallaState extends State<CobroPantalla> {
           Container(
             height: 60,
             padding: const EdgeInsets.symmetric(horizontal: 16),
-            decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), border: Border.all(color: cobLinea, width: 1.5)),
+            decoration: BoxDecoration(color: pal.tarjeta, borderRadius: BorderRadius.circular(16), border: Border.all(color: cobLinea, width: 1.5)),
             child: Row(
               children: [
                 Expanded(
@@ -990,7 +991,7 @@ class _CobroPantallaState extends State<CobroPantalla> {
       children: [
         Container(
           padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), boxShadow: _sombra),
+          decoration: BoxDecoration(color: pal.tarjeta, borderRadius: BorderRadius.circular(16), boxShadow: _sombra),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -1036,7 +1037,7 @@ class _CobroPantallaState extends State<CobroPantalla> {
                       child: Container(
                         height: 52,
                         padding: const EdgeInsets.symmetric(horizontal: 14),
-                        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14), border: Border.all(color: cobLinea, width: 1.5)),
+                        decoration: BoxDecoration(color: pal.tarjeta, borderRadius: BorderRadius.circular(14), border: Border.all(color: cobLinea, width: 1.5)),
                         child: Row(
                           children: [
                             const Text('\$', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: cobSuave)),
@@ -1103,7 +1104,7 @@ class _CobroPantallaState extends State<CobroPantalla> {
       child: Container(
         margin: const EdgeInsets.only(bottom: 8),
         decoration: BoxDecoration(
-          color: marcada ? cobAzulT : Colors.white,
+          color: marcada ? cobAzulT : pal.tarjeta,
           borderRadius: BorderRadius.circular(14),
           border: Border.all(color: marcada ? cobAzul : cobLinea, width: marcada ? 2 : 1.5),
         ),
@@ -1241,7 +1242,7 @@ class _CobroPantallaState extends State<CobroPantalla> {
       children: [
         Container(
           padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), boxShadow: _sombra),
+          decoration: BoxDecoration(color: pal.tarjeta, borderRadius: BorderRadius.circular(16), boxShadow: _sombra),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -1286,7 +1287,7 @@ class _CobroPantallaState extends State<CobroPantalla> {
           decoration: InputDecoration(
             labelText: 'Nota para cobranza (opcional)',
             filled: true,
-            fillColor: Colors.white,
+            fillColor: pal.tarjeta,
             border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
           ),
         ),
@@ -1358,7 +1359,7 @@ class _Enviado extends StatelessWidget {
               const SizedBox(height: 18),
               Container(
                 padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), boxShadow: _sombra),
+                decoration: BoxDecoration(color: pal.tarjeta, borderRadius: BorderRadius.circular(16), boxShadow: _sombra),
                 child: Column(
                   children: [
                     Text(cobUsd(aNum(ficha['total_usd'])), style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w800, color: cobTinta)),
@@ -1378,7 +1379,7 @@ class _Enviado extends StatelessWidget {
         ),
         Container(
           padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
-          decoration: const BoxDecoration(color: Colors.white, border: Border(top: BorderSide(color: cobLinea))),
+          decoration: BoxDecoration(color: pal.tarjeta, border: Border(top: BorderSide(color: cobLinea))),
           child: Row(
             children: [
               Expanded(child: _BotonCob(texto: 'Listo', secundario: true, alTocar: () => Navigator.of(context).pop())),
@@ -1409,7 +1410,7 @@ class _BotonCob extends StatelessWidget {
     final fondo = apagado ? const Color(0xFFD9DFE8) : (secundario ? Colors.white : cobAzul);
     final letra = apagado ? const Color(0xFF76839A) : (secundario ? cobAzul : Colors.white);
     return Material(
-      color: fondo,
+      color: pal.claro(fondo),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: secundario && !apagado ? const BorderSide(color: cobLineaF, width: 1.5) : BorderSide.none),
       elevation: !apagado && !secundario ? 2 : 0,
       shadowColor: const Color(0x4D00286A),
@@ -1423,13 +1424,13 @@ class _BotonCob extends StatelessWidget {
             child: Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                if (icono != null) ...[Icon(icono, color: letra, size: 20), const SizedBox(width: 8)],
-                Flexible(child: Text(texto, textAlign: TextAlign.center, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: letra))),
+                if (icono != null) ...[Icon(icono, color: pal.oscuro(letra), size: 20), const SizedBox(width: 8)],
+                Flexible(child: Text(texto, textAlign: TextAlign.center, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: pal.oscuro(letra)))),
                 if (extra != null) ...[
                   const SizedBox(width: 12),
-                  Container(width: 1, height: 22, color: const Color(0x47FFFFFF)),
+                  Container(width: 1, height: 22, color: pal.claro(Color(0x47FFFFFF))),
                   const SizedBox(width: 12),
-                  Text(extra!, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: letra, fontFeatures: const [FontFeature.tabularFigures()])),
+                  Text(extra!, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: pal.oscuro(letra), fontFeatures: const [FontFeature.tabularFigures()])),
                 ],
               ],
             ),
@@ -1449,7 +1450,7 @@ class _ListaCob extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14), boxShadow: _sombra),
+      decoration: BoxDecoration(color: pal.tarjeta, borderRadius: BorderRadius.circular(14), boxShadow: _sombra),
       child: Column(
         children: [
           for (var i = 0; i < children.length; i++) ...[
@@ -1569,7 +1570,7 @@ class _Tile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: activa ? cobAzulT : Colors.white,
+      color: activa ? cobAzulT : pal.tarjeta,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: BorderSide(color: activa ? cobAzul : cobLinea, width: activa ? 2 : 1.5)),
       child: InkWell(
         borderRadius: BorderRadius.circular(14),
@@ -1609,7 +1610,7 @@ class _Segmento extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.all(4),
-      decoration: BoxDecoration(color: const Color(0xFFE7EBF2), borderRadius: BorderRadius.circular(14)),
+      decoration: BoxDecoration(color: pal.claro(Color(0xFFE7EBF2)), borderRadius: BorderRadius.circular(14)),
       child: Row(
         children: [
           for (final o in opciones)
@@ -1623,7 +1624,7 @@ class _Segmento extends StatelessWidget {
                     constraints: const BoxConstraints(minHeight: 46),
                     alignment: Alignment.center,
                     decoration: BoxDecoration(
-                      color: o.$1 == actual ? Colors.white : Colors.transparent,
+                      color: o.$1 == actual ? pal.tarjeta : Colors.transparent,
                       borderRadius: BorderRadius.circular(10),
                       boxShadow: o.$1 == actual ? const [BoxShadow(color: Color(0x140F172A), blurRadius: 8, offset: Offset(0, 2))] : null,
                     ),
@@ -1700,11 +1701,11 @@ class _AlertaCob extends StatelessWidget {
     return Container(
       margin: const EdgeInsets.only(top: 10),
       padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
-      decoration: BoxDecoration(color: fondo, borderRadius: BorderRadius.circular(12)),
+      decoration: BoxDecoration(color: pal.claro(fondo), borderRadius: BorderRadius.circular(12)),
       child: Row(
         children: [
-          Expanded(child: Text(texto, style: TextStyle(fontSize: 13.5, color: letra, fontWeight: FontWeight.w600, height: 1.35))),
-          if (a != null) TextButton(onPressed: a.$2, child: Text(a.$1, style: TextStyle(color: letra, fontWeight: FontWeight.w800))),
+          Expanded(child: Text(texto, style: TextStyle(fontSize: 13.5, color: pal.oscuro(letra), fontWeight: FontWeight.w600, height: 1.35))),
+          if (a != null) TextButton(onPressed: a.$2, child: Text(a.$1, style: TextStyle(color: pal.oscuro(letra), fontWeight: FontWeight.w800))),
         ],
       ),
     );

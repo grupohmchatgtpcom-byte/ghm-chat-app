@@ -15,6 +15,7 @@ import '../modelos/montos.dart';
 import '../modelos/util.dart';
 import '../ui/ficha_comun.dart';
 import '../ui/tema.dart';
+import '../ui/apariencia.dart';
 
 // Las tres herramientas de gastos del chat (fase 6, 22 oct 2026): «Solicitud de pago», «Presupuesto de compra» y
 // «Registrar egreso», como las arma `chat/index.blade.php` (`renderizarFormSolicitudPago`,
@@ -418,8 +419,8 @@ class _TramiteNuevoPantallaState extends State<TramiteNuevoPantalla> {
             ListTile(leading: const Icon(Icons.photo_library_rounded), title: const Text('Elegir de la galería'), onTap: () => Navigator.of(h).pop(ImageSource.gallery)),
             if (i.foto != null)
               ListTile(
-                leading: const Icon(Icons.delete_outline_rounded, color: Color(0xFFB91C1C)),
-                title: const Text('Quitar la foto', style: TextStyle(color: Color(0xFFB91C1C))),
+                leading: Icon(Icons.delete_outline_rounded, color: pal.oscuro(Color(0xFFB91C1C))),
+                title: Text('Quitar la foto', style: TextStyle(color: pal.oscuro(Color(0xFFB91C1C)))),
                 onTap: () {
                   Navigator.of(h).pop();
                   setState(() => i.foto = null);
@@ -787,11 +788,11 @@ class _TramiteNuevoPantallaState extends State<TramiteNuevoPantalla> {
     final d = _datos;
     final usuario = aMapa(d?['usuario']);
     return Scaffold(
-      backgroundColor: superficie,
+      backgroundColor: pal.pantalla(pal.superficie),
       appBar: AppBar(
-        backgroundColor: Colors.white,
+        backgroundColor: pal.fondo,
         surfaceTintColor: Colors.white,
-        foregroundColor: tinta,
+        foregroundColor: pal.tinta,
         titleSpacing: 0,
         title: Row(
           children: [
@@ -803,7 +804,7 @@ class _TramiteNuevoPantallaState extends State<TramiteNuevoPantalla> {
                   Text(_titulo, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
                   if (d != null)
                     Text('${aTexto(usuario['nombre'])} · ${aTexto(d['fecha_hoy_fmt'])}',
-                        maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5, color: gris)),
+                        maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: pal.gris)),
                 ],
               ),
             ),
@@ -832,7 +833,7 @@ class _TramiteNuevoPantallaState extends State<TramiteNuevoPantalla> {
       top: false,
       child: Container(
         padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
-        decoration: const BoxDecoration(color: Colors.white, border: Border(top: BorderSide(color: borde))),
+        decoration: BoxDecoration(color: pal.tarjeta, border: Border(top: BorderSide(color: pal.borde))),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -841,8 +842,8 @@ class _TramiteNuevoPantallaState extends State<TramiteNuevoPantalla> {
               Container(
                 margin: const EdgeInsets.only(bottom: 10),
                 padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(color: const Color(0xFFFDEEED), borderRadius: BorderRadius.circular(12)),
-                child: Text(_error!, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: Color(0xFFB42318))),
+                decoration: BoxDecoration(color: pal.claro(Color(0xFFFDEEED)), borderRadius: BorderRadius.circular(12)),
+                child: Text(_error!, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: pal.oscuro(Color(0xFFB42318)))),
               ),
             if (_esPresupuesto)
               Row(
@@ -850,7 +851,7 @@ class _TramiteNuevoPantallaState extends State<TramiteNuevoPantalla> {
                   Expanded(
                     child: OutlinedButton(
                       onPressed: _enviando ? null : () => _enviar(enviarAhora: false),
-                      style: OutlinedButton.styleFrom(minimumSize: const Size(0, 50), foregroundColor: azulGhm, side: const BorderSide(color: borde, width: 1.5)),
+                      style: OutlinedButton.styleFrom(minimumSize: const Size(0, 50), foregroundColor: azulGhm, side: BorderSide(color: pal.borde, width: 1.5)),
                       child: const Text('Guardar borrador', textAlign: TextAlign.center),
                     ),
                   ),
@@ -921,9 +922,9 @@ class _TramiteNuevoPantallaState extends State<TramiteNuevoPantalla> {
               ],
             ),
           if (_provId != null)
-            const Padding(
+            Padding(
               padding: EdgeInsets.only(top: 4, left: 2),
-              child: Text('✓ Proveedor registrado: se completan sus datos.', style: TextStyle(fontSize: 12.5, color: Color(0xFF13753C), fontWeight: FontWeight.w600)),
+              child: Text('✓ Proveedor registrado: se completan sus datos.', style: TextStyle(fontSize: 12.5, color: pal.oscuro(Color(0xFF13753C)), fontWeight: FontWeight.w600)),
             ),
           Row(
             children: [
@@ -986,7 +987,7 @@ class _TramiteNuevoPantallaState extends State<TramiteNuevoPantalla> {
             padding: const EdgeInsets.only(top: 10),
             child: OutlinedButton.icon(
               onPressed: _agregarItem,
-              style: OutlinedButton.styleFrom(minimumSize: const Size(0, 46), foregroundColor: azulGhm, side: const BorderSide(color: borde, width: 1.5)),
+              style: OutlinedButton.styleFrom(minimumSize: const Size(0, 46), foregroundColor: azulGhm, side: BorderSide(color: pal.borde, width: 1.5)),
               icon: const Icon(Icons.add_rounded),
               label: const Text('Agregar ítem'),
             ),
@@ -1016,10 +1017,10 @@ class _TramiteNuevoPantallaState extends State<TramiteNuevoPantalla> {
         children: [_Campo(etiqueta: 'Algo que deba saber quien lo aprueba', ctrl: _obs, lineas: 3)],
       ),
       if (_esPresupuesto)
-        const Padding(
+        Padding(
           padding: EdgeInsets.fromLTRB(4, 10, 4, 0),
           child: Text('El borrador también queda en el chat; para terminarlo o enviarlo después, ábrelo en Presupuestos del sistema.',
-              style: TextStyle(fontSize: 12.5, color: gris, height: 1.35)),
+              style: TextStyle(fontSize: 12.5, color: pal.gris, height: 1.35)),
         ),
     ];
   }
@@ -1035,13 +1036,13 @@ class _TramiteNuevoPantallaState extends State<TramiteNuevoPantalla> {
     return Container(
       margin: const EdgeInsets.only(top: 10),
       padding: const EdgeInsets.fromLTRB(12, 8, 8, 12),
-      decoration: BoxDecoration(color: superficie, borderRadius: BorderRadius.circular(14), border: Border.all(color: borde)),
+      decoration: BoxDecoration(color: pal.superficie, borderRadius: BorderRadius.circular(14), border: Border.all(color: pal.borde)),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
             children: [
-              Text('Ítem ${n + 1}', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: gris)),
+              Text('Ítem ${n + 1}', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: pal.gris)),
               const SizedBox(width: 10),
               _Mini(texto: 'Producto', activa: i.tipo == 'producto', alTocar: () => setState(() => i.tipo = 'producto')),
               const SizedBox(width: 6),
@@ -1050,7 +1051,7 @@ class _TramiteNuevoPantallaState extends State<TramiteNuevoPantalla> {
               IconButton(
                 tooltip: 'Quitar el ítem',
                 onPressed: () => _quitarItem(i),
-                icon: const Icon(Icons.delete_outline_rounded, color: gris),
+                icon: Icon(Icons.delete_outline_rounded, color: pal.gris),
               ),
             ],
           ),
@@ -1091,15 +1092,15 @@ class _TramiteNuevoPantallaState extends State<TramiteNuevoPantalla> {
                     child: Container(
                       width: 76,
                       height: 76,
-                      color: Colors.white,
+                      color: pal.tarjeta,
                       child: i.foto != null
                           ? Image.memory(i.foto!, fit: BoxFit.cover)
-                          : const Column(
+                          : Column(
                               mainAxisAlignment: MainAxisAlignment.center,
                               children: [
-                                Icon(Icons.add_a_photo_outlined, color: gris),
+                                Icon(Icons.add_a_photo_outlined, color: pal.gris),
                                 SizedBox(height: 4),
-                                Text('Foto', style: TextStyle(fontSize: 12, color: gris)),
+                                Text('Foto', style: TextStyle(fontSize: 12, color: pal.gris)),
                               ],
                             ),
                     ),
@@ -1121,7 +1122,7 @@ class _TramiteNuevoPantallaState extends State<TramiteNuevoPantalla> {
           Padding(
             padding: const EdgeInsets.only(top: 8, right: 4),
             child: Text('Total del ítem: ${usd(i.total)}',
-                textAlign: TextAlign.right, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: tinta)),
+                textAlign: TextAlign.right, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: pal.tinta)),
           ),
         ],
       ),
@@ -1220,12 +1221,12 @@ class _TramiteNuevoPantallaState extends State<TramiteNuevoPantalla> {
             Padding(
               padding: const EdgeInsets.only(top: 8, left: 2),
               child: Text('Comisión bancaria (0,3 %): ${bolivares(comision)} · Total a debitar: ${bolivares(totalBs)}',
-                  style: const TextStyle(fontSize: 13, color: gris)),
+                  style: TextStyle(fontSize: 13, color: pal.gris)),
             ),
           if (equivalente.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(top: 6, left: 2),
-              child: Text(equivalente, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: tinta)),
+              child: Text(equivalente, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: pal.tinta)),
             ),
         ],
       ),
@@ -1236,14 +1237,14 @@ class _TramiteNuevoPantallaState extends State<TramiteNuevoPantalla> {
             Container(
               margin: const EdgeInsets.only(top: 10),
               padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(color: superficie, borderRadius: BorderRadius.circular(12), border: Border.all(color: borde)),
+              decoration: BoxDecoration(color: pal.superficie, borderRadius: BorderRadius.circular(12), border: Border.all(color: pal.borde)),
               child: Row(
                 children: [
                   ClipRRect(
                     borderRadius: BorderRadius.circular(8),
                     child: _soporteTipo.startsWith('image/')
                         ? Image.file(_soporte!, width: 52, height: 52, fit: BoxFit.cover)
-                        : Container(width: 52, height: 52, color: const Color(0xFFE9EFF9), child: const Icon(Icons.description_rounded, color: azulGhm)),
+                        : Container(width: 52, height: 52, color: pal.claro(Color(0xFFE9EFF9)), child: const Icon(Icons.description_rounded, color: azulGhm)),
                   ),
                   const SizedBox(width: 10),
                   Expanded(
@@ -1273,9 +1274,9 @@ class _TramiteNuevoPantallaState extends State<TramiteNuevoPantalla> {
               ],
             ),
           ),
-          const Padding(
+          Padding(
             padding: EdgeInsets.only(top: 6, left: 2),
-            child: Text('Foto, PDF, Word o Excel, hasta 5 MB.', style: TextStyle(fontSize: 12.5, color: gris)),
+            child: Text('Foto, PDF, Word o Excel, hasta 5 MB.', style: TextStyle(fontSize: 12.5, color: pal.gris)),
           ),
         ],
       ),
@@ -1290,12 +1291,12 @@ class _TramiteNuevoPantallaState extends State<TramiteNuevoPantalla> {
     final delDia = aBool(d['tiene_tasa_hoy']);
     return Container(
       padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(color: delDia ? const Color(0xFFE7F6ED) : const Color(0xFFFFF4E2), borderRadius: BorderRadius.circular(12)),
+      decoration: BoxDecoration(color: delDia ? pal.claro(Color(0xFFE7F6ED)) : pal.claro(Color(0xFFFFF4E2)), borderRadius: BorderRadius.circular(12)),
       child: Text(
         delDia
             ? 'Tasa diaria operativa: ${formatoMonto(_tasaBcv)} Bs/\$'
             : (_tasaBcv > 0 ? 'Hoy no hay tasa cargada: se usa la última (${formatoMonto(_tasaBcv)} Bs/\$).' : 'No hay tasa cargada: escríbela abajo.'),
-        style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: delDia ? const Color(0xFF13753C) : const Color(0xFF93540A)),
+        style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: delDia ? pal.oscuro(Color(0xFF13753C)) : pal.oscuro(Color(0xFF93540A))),
       ),
     );
   }
@@ -1385,7 +1386,7 @@ class _TramiteNuevoPantallaState extends State<TramiteNuevoPantalla> {
             if (tasaFija)
               Padding(
                 padding: const EdgeInsets.only(top: 8, left: 2),
-                child: Text('Tasa: ${formatoMonto(_tasaBcv)} Bs/\$, la del día.', style: const TextStyle(fontSize: 13, color: gris)),
+                child: Text('Tasa: ${formatoMonto(_tasaBcv)} Bs/\$, la del día.', style: TextStyle(fontSize: 13, color: pal.gris)),
               )
             else
               _Campo(etiqueta: 'Tasa Bs/\$', ctrl: _tasa, teclado: decimal, alCambiar: (_) => _sincronizarMonto()),
@@ -1394,13 +1395,13 @@ class _TramiteNuevoPantallaState extends State<TramiteNuevoPantalla> {
             margin: const EdgeInsets.only(top: 12),
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
             decoration: BoxDecoration(
-              color: const Color(0xFFF0FDF4),
+              color: pal.claro(Color(0xFFF0FDF4)),
               borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: const Color(0xFFBBF7D0)),
+              border: Border.all(color: pal.claro(Color(0xFFBBF7D0))),
             ),
             child: Text(
               'Total USD del ingreso: ${usd(total)}',
-              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: Color(0xFF166534), fontFeatures: [FontFeature.tabularFigures()]),
+              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: pal.oscuro(Color(0xFF166534)), fontFeatures: [FontFeature.tabularFigures()]),
             ),
           ),
         ],
@@ -1414,7 +1415,7 @@ class _TramiteNuevoPantallaState extends State<TramiteNuevoPantalla> {
               _soportes.isEmpty
                   ? 'De 1 a $maxSoportesIngreso: fotos o PDF, hasta 10 MB cada uno.'
                   : '${_soportes.length} de $maxSoportesIngreso soportes.',
-              style: const TextStyle(fontSize: 12.5, color: gris),
+              style: TextStyle(fontSize: 12.5, color: pal.gris),
             ),
           ),
           if (_soportes.isNotEmpty)
@@ -1460,13 +1461,13 @@ class _TramiteNuevoPantallaState extends State<TramiteNuevoPantalla> {
               borderRadius: BorderRadius.circular(10),
               child: s.pdf
                   ? Container(
-                      color: const Color(0xFFF1F5F9),
+                      color: pal.claro(Color(0xFFF1F5F9)),
                       alignment: Alignment.center,
-                      child: const Column(
+                      child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(Icons.picture_as_pdf_rounded, color: Color(0xFF475569), size: 28),
-                          Text('PDF', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: Color(0xFF1D4ED8))),
+                          Icon(Icons.picture_as_pdf_rounded, color: pal.oscuro(Color(0xFF475569)), size: 28),
+                          Text('PDF', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: pal.oscuro(Color(0xFF1D4ED8)))),
                         ],
                       ),
                     )
@@ -1496,11 +1497,11 @@ InputDecoration _decoracion(String etiqueta) => InputDecoration(
       labelText: etiqueta,
       isDense: true,
       filled: true,
-      fillColor: Colors.white,
+      fillColor: pal.tarjeta,
       counterText: '',
       contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
-      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: borde)),
-      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: borde)),
+      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: pal.borde)),
+      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: pal.borde)),
       focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: azulGhm, width: 1.6)),
     );
 
@@ -1515,11 +1516,11 @@ class _Seccion extends StatelessWidget {
     return Container(
       margin: const EdgeInsets.only(top: 12),
       padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
-      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), border: Border.all(color: borde)),
+      decoration: BoxDecoration(color: pal.tarjeta, borderRadius: BorderRadius.circular(16), border: Border.all(color: pal.borde)),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(titulo, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: tinta)),
+          Text(titulo, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: pal.tinta)),
           ...children,
         ],
       ),
@@ -1619,11 +1620,11 @@ class _ListaSugerencias extends StatelessWidget {
     return Container(
       margin: const EdgeInsets.only(top: 4),
       clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(12), border: Border.all(color: borde), boxShadow: sombraSuave),
+      decoration: BoxDecoration(color: pal.tarjeta, borderRadius: BorderRadius.circular(12), border: Border.all(color: pal.borde), boxShadow: sombraSuave),
       child: Column(
         children: [
           for (var i = 0; i < opciones.length; i++) ...[
-            if (i > 0) const Divider(height: 1, color: borde),
+            if (i > 0) Divider(height: 1, color: pal.borde),
             Material(
               color: Colors.transparent,
               child: InkWell(
@@ -1632,15 +1633,15 @@ class _ListaSugerencias extends StatelessWidget {
                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                   child: Row(
                     children: [
-                      const Icon(Icons.north_west_rounded, size: 16, color: gris2),
+                      Icon(Icons.north_west_rounded, size: 16, color: pal.gris2),
                       const SizedBox(width: 10),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(opciones[i].$1, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600, color: tinta)),
+                            Text(opciones[i].$1, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600, color: pal.tinta)),
                             if (opciones[i].$2.isNotEmpty)
-                              Text(opciones[i].$2, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5, color: gris)),
+                              Text(opciones[i].$2, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: pal.gris)),
                           ],
                         ),
                       ),
@@ -1668,15 +1669,15 @@ class _Opcion extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(top: 10),
       child: Material(
-        color: activa ? const Color(0xFFE9EFF9) : Colors.white,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: BorderSide(color: activa ? azulGhm : borde, width: activa ? 2 : 1.5)),
+        color: activa ? pal.claro(Color(0xFFE9EFF9)) : pal.tarjeta,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: BorderSide(color: activa ? azulGhm : pal.borde, width: activa ? 2 : 1.5)),
         child: InkWell(
           borderRadius: BorderRadius.circular(12),
           onTap: alTocar,
           child: Container(
             height: 46,
             alignment: Alignment.center,
-            child: Text(texto, style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: activa ? azulGhm : tinta2)),
+            child: Text(texto, style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: activa ? azulGhm : pal.tinta2)),
           ),
         ),
       ),
@@ -1698,8 +1699,8 @@ class _Mini extends StatelessWidget {
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 150),
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-        decoration: BoxDecoration(color: activa ? azulGhm : Colors.white, borderRadius: BorderRadius.circular(20), border: Border.all(color: activa ? azulGhm : borde)),
-        child: Text(texto, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: activa ? Colors.white : gris)),
+        decoration: BoxDecoration(color: activa ? azulGhm : pal.tarjeta, borderRadius: BorderRadius.circular(20), border: Border.all(color: activa ? azulGhm : pal.borde)),
+        child: Text(texto, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: activa ? Colors.white : pal.gris)),
       ),
     );
   }
@@ -1716,7 +1717,7 @@ class _BotonChico extends StatelessWidget {
   Widget build(BuildContext context) {
     return OutlinedButton(
       onPressed: alTocar,
-      style: OutlinedButton.styleFrom(minimumSize: const Size(0, 52), foregroundColor: azulGhm, side: const BorderSide(color: borde, width: 1.5), padding: EdgeInsets.zero),
+      style: OutlinedButton.styleFrom(minimumSize: const Size(0, 52), foregroundColor: azulGhm, side: BorderSide(color: pal.borde, width: 1.5), padding: EdgeInsets.zero),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [Icon(icono, size: 20), const SizedBox(height: 2), Text(texto, style: const TextStyle(fontSize: 12.5))],

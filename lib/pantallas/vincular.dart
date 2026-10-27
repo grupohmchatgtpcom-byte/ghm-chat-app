@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../estado/app_estado.dart';
 import '../ui/tema.dart';
+import '../ui/apariencia.dart';
 
 /// Vincular el teléfono: usuario y contraseña, UNA vez. Quien exige
 /// dispositivo vinculado da además el enlace de «Teléfono» que le manda el
@@ -141,7 +142,7 @@ class _VincularPantallaState extends State<VincularPantalla> {
                             ],
                             if (_error != null) ...[
                               const SizedBox(height: 12),
-                              Text(_error!, style: const TextStyle(color: Color(0xFFB91C1C))),
+                              Text(_error!, style: TextStyle(color: pal.oscuro(Color(0xFFB91C1C)))),
                             ],
                             const SizedBox(height: 18),
                             FilledButton(
@@ -176,8 +177,8 @@ class _Aviso extends StatelessWidget {
     return Container(
       margin: const EdgeInsets.only(bottom: 14),
       padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(color: const Color(0xFFFFFBEB), borderRadius: BorderRadius.circular(12)),
-      child: Text(texto, style: const TextStyle(color: Color(0xFF92400E))),
+      decoration: BoxDecoration(color: pal.claro(Color(0xFFFFFBEB)), borderRadius: BorderRadius.circular(12)),
+      child: Text(texto, style: TextStyle(color: pal.oscuro(Color(0xFF92400E)))),
     );
   }
 }

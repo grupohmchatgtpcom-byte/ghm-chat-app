@@ -8,6 +8,7 @@ import '../api/api.dart';
 import '../modelos/util.dart';
 import '../ui/ficha_comun.dart';
 import '../ui/tema.dart';
+import '../ui/apariencia.dart';
 
 /// Lo que devuelve: el texto para el aviso al guardarla, o null si se cerró sin guardar.
 Future<String?> abrirObservacionNueva(BuildContext context, {required Api api, required int conv}) {
@@ -145,29 +146,29 @@ class _ObservacionNuevaPantallaState extends State<ObservacionNuevaPantalla> {
   Widget build(BuildContext context) {
     final d = _datos;
     return Scaffold(
-      backgroundColor: superficie,
+      backgroundColor: pal.pantalla(pal.superficie),
       appBar: AppBar(
-        backgroundColor: Colors.white,
+        backgroundColor: pal.fondo,
         surfaceTintColor: Colors.white,
-        foregroundColor: tinta,
+        foregroundColor: pal.tinta,
         title: const Text('Nueva observación', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
       ),
       body: d == null
           ? CargandoFicha(error: _errorCarga, alReintentar: _errorCarga == null ? null : _cargar)
           : _tipos.isEmpty
-              ? const Center(
+              ? Center(
                   child: Padding(
                     padding: EdgeInsets.all(32),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(Icons.edit_off_rounded, size: 46, color: gris2),
+                        Icon(Icons.edit_off_rounded, size: 46, color: pal.gris2),
                         SizedBox(height: 10),
                         Text('No puedes escribir observaciones todavía',
-                            textAlign: TextAlign.center, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: tinta)),
+                            textAlign: TextAlign.center, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: pal.tinta)),
                         SizedBox(height: 6),
                         Text('No estás en la lista de autores de ningún tipo activo. Pídele a quien administra Observaciones que te añada.',
-                            textAlign: TextAlign.center, style: TextStyle(fontSize: 14, color: gris, height: 1.4)),
+                            textAlign: TextAlign.center, style: TextStyle(fontSize: 14, color: pal.gris, height: 1.4)),
                       ],
                     ),
                   ),
@@ -201,7 +202,7 @@ class _ObservacionNuevaPantallaState extends State<ObservacionNuevaPantalla> {
               }),
             ),
             if (descTipo.isNotEmpty)
-              Padding(padding: const EdgeInsets.only(top: 6, left: 2), child: Text(descTipo, style: const TextStyle(fontSize: 13, color: gris, height: 1.35))),
+              Padding(padding: const EdgeInsets.only(top: 6, left: 2), child: Text(descTipo, style: TextStyle(fontSize: 13, color: pal.gris, height: 1.35))),
             if (categorias.isNotEmpty) ...[
               const SizedBox(height: 14),
               const _Etiqueta('Categoría'),
@@ -248,9 +249,9 @@ class _ObservacionNuevaPantallaState extends State<ObservacionNuevaPantalla> {
               decoration: InputDecoration(
                 hintText: 'Qué pasó, dónde y qué hace falta.',
                 filled: true,
-                fillColor: Colors.white,
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: borde)),
-                enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: borde)),
+                fillColor: pal.tarjeta,
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: pal.borde)),
+                enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: pal.borde)),
                 focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: azulGhm, width: 1.6)),
               ),
             ),
@@ -298,7 +299,7 @@ class _ObservacionNuevaPantallaState extends State<ObservacionNuevaPantalla> {
       top: false,
       child: Container(
         padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
-        decoration: const BoxDecoration(color: Colors.white, border: Border(top: BorderSide(color: borde))),
+        decoration: BoxDecoration(color: pal.tarjeta, border: Border(top: BorderSide(color: pal.borde))),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -307,8 +308,8 @@ class _ObservacionNuevaPantallaState extends State<ObservacionNuevaPantalla> {
               Container(
                 margin: const EdgeInsets.only(bottom: 10),
                 padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(color: const Color(0xFFFDEEED), borderRadius: BorderRadius.circular(12)),
-                child: Text(_error!, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: Color(0xFFB42318))),
+                decoration: BoxDecoration(color: pal.claro(Color(0xFFFDEEED)), borderRadius: BorderRadius.circular(12)),
+                child: Text(_error!, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: pal.oscuro(Color(0xFFB42318)))),
               ),
             FilledButton(
               onPressed: _enviando ? null : _enviar,
@@ -332,7 +333,7 @@ class _Caja extends StatelessWidget {
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), border: Border.all(color: borde)),
+      decoration: BoxDecoration(color: pal.tarjeta, borderRadius: BorderRadius.circular(16), border: Border.all(color: pal.borde)),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children),
     );
   }
@@ -347,7 +348,7 @@ class _Etiqueta extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 6, left: 2),
-      child: Text(texto, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: gris, letterSpacing: 0.2)),
+      child: Text(texto, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: pal.gris, letterSpacing: 0.2)),
     );
   }
 }
@@ -364,7 +365,7 @@ class _Lista<T> extends StatelessWidget {
     final hay = opciones.any((o) => o.$1 == valor);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12),
-      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(12), border: Border.all(color: borde)),
+      decoration: BoxDecoration(color: pal.tarjeta, borderRadius: BorderRadius.circular(12), border: Border.all(color: pal.borde)),
       child: DropdownButtonHideUnderline(
         child: DropdownButton<T>(
           value: hay ? valor : null,
@@ -395,15 +396,15 @@ class _Prioridad extends StatelessWidget {
       _ => (const Color(0xFFFFF4E2), const Color(0xFF93540A)),
     };
     return Material(
-      color: activa ? fondo : Colors.white,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: BorderSide(color: activa ? letra : borde, width: activa ? 2 : 1.5)),
+      color: activa ? fondo : pal.tarjeta,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: BorderSide(color: activa ? letra : pal.borde, width: activa ? 2 : 1.5)),
       child: InkWell(
         borderRadius: BorderRadius.circular(12),
         onTap: alTocar,
         child: Container(
           height: 46,
           alignment: Alignment.center,
-          child: Text(texto, style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: activa ? letra : tinta2)),
+          child: Text(texto, style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: activa ? letra : pal.tinta2)),
         ),
       ),
     );
@@ -420,8 +421,8 @@ class _Anadir extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: superficie,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: const BorderSide(color: borde, width: 1.5)),
+      color: pal.superficie,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: BorderSide(color: pal.borde, width: 1.5)),
       child: InkWell(
         borderRadius: BorderRadius.circular(12),
         onTap: alTocar,

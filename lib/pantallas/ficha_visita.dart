@@ -7,9 +7,9 @@ import '../modelos/util.dart';
 import '../ui/abrir_archivo.dart';
 import '../ui/ficha_comun.dart';
 import '../ui/ficha_tarjetas.dart';
-import '../ui/tema.dart';
 import 'ficha_pedido.dart';
 import 'visor_imagenes.dart';
+import '../ui/apariencia.dart';
 
 /// Abre el detalle de una visita del chat.
 Future<void> abrirVisita(BuildContext context, Api api, {required int mensajeId, int conv = 0, VoidCallback? alCambiar}) async {
@@ -98,7 +98,7 @@ class _FichaVisitaPantallaState extends State<FichaVisitaPantalla> {
         if (!didPop) Navigator.of(context).pop(_cambio);
       },
       child: Scaffold(
-        backgroundColor: Colors.white,
+        backgroundColor: pal.fondo,
         appBar: AppBar(title: const Text('Visita')),
         body: _d == null ? CargandoFicha(error: _error, alReintentar: _error == null ? null : _cargar) : RefreshIndicator(onRefresh: _cargar, child: _cuerpo(_d!)),
       ),
@@ -131,7 +131,7 @@ class _FichaVisitaPantallaState extends State<FichaVisitaPantalla> {
             children: [
               Row(
                 children: [
-                  Expanded(child: Text(txt(v, 'cliente'), style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w900, color: tinta))),
+                  Expanded(child: Text(txt(v, 'cliente'), style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900, color: pal.tinta))),
                   Sello('${r.icono} ${r.texto}', r.tono, grande: true),
                 ],
               ),
@@ -156,7 +156,7 @@ class _FichaVisitaPantallaState extends State<FichaVisitaPantalla> {
                       const SizedBox(height: 4),
                       ClipRRect(
                         borderRadius: BorderRadius.circular(999),
-                        child: LinearProgressIndicator(value: (r.porcentaje! / 100).clamp(0.0, 1.0), minHeight: 8, color: r.colorPorcentaje, backgroundColor: borde),
+                        child: LinearProgressIndicator(value: (r.porcentaje! / 100).clamp(0.0, 1.0), minHeight: 8, color: r.colorPorcentaje, backgroundColor: pal.borde),
                       ),
                     ],
                   ),
@@ -241,7 +241,7 @@ class _Documento extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: Material(
-        color: superficie,
+        color: pal.superficie,
         borderRadius: BorderRadius.circular(12),
         child: InkWell(
           borderRadius: BorderRadius.circular(12),
@@ -257,7 +257,7 @@ class _Documento extends StatelessWidget {
             child: Row(
               children: [
                 Expanded(child: ChipDocumento(cp: doc)),
-                if (tipo == 'pedido' || tipo == 'cotizacion') const Icon(Icons.chevron_right_rounded, color: gris),
+                if (tipo == 'pedido' || tipo == 'cotizacion') Icon(Icons.chevron_right_rounded, color: pal.gris),
               ],
             ),
           ),
@@ -278,7 +278,7 @@ class _DetalleDocumento extends StatelessWidget {
   Widget build(BuildContext context) {
     final lineas = aListaDeMapas(doc['lineas']);
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: pal.fondo,
       appBar: AppBar(title: Text(txt(doc, 'folio').isEmpty ? 'Cotización' : txt(doc, 'folio'))),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(18, 14, 18, 28),
@@ -312,14 +312,14 @@ class _Categoria extends StatelessWidget {
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
       padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
-      decoration: BoxDecoration(color: superficie, borderRadius: BorderRadius.circular(12), border: Border.all(color: borde)),
+      decoration: BoxDecoration(color: pal.superficie, borderRadius: BorderRadius.circular(12), border: Border.all(color: pal.borde)),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
             children: [
-              Expanded(child: Text('📁 $nombre', style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: tinta))),
-              Text('${items.length} ${items.length == 1 ? 'pregunta' : 'preguntas'}', style: const TextStyle(fontSize: 11.5, color: gris)),
+              Expanded(child: Text('📁 $nombre', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: pal.tinta))),
+              Text('${items.length} ${items.length == 1 ? 'pregunta' : 'preguntas'}', style: TextStyle(fontSize: 11.5, color: pal.gris)),
             ],
           ),
           for (final it in items) _Pregunta(it: it),
@@ -341,7 +341,7 @@ class _Pregunta extends StatelessWidget {
     final notas = <String>[];
     if (tipo == 'si_no') {
       final si = (txt(it, 'respuesta').isEmpty ? 'no' : txt(it, 'respuesta')) == 'si';
-      respuesta = Text(si ? '✓ Sí' : '✕ No', style: TextStyle(fontWeight: FontWeight.w800, color: si ? const Color(0xFF15803D) : const Color(0xFFB91C1C)));
+      respuesta = Text(si ? '✓ Sí' : '✕ No', style: TextStyle(fontWeight: FontWeight.w800, color: si ? pal.oscuro(Color(0xFF15803D)) : pal.oscuro(Color(0xFFB91C1C))));
       final cuando = txt(it, 'desplegar_cuando').isEmpty ? 'si' : txt(it, 'desplegar_cuando');
       final mostrar = it['desplegar'] != false && (cuando == 'ambos' || (cuando == 'no' ? !si : si));
       var campos = aListaDeMapas(it['valores']).map((c) => (txt(c, 'label'), txt(c, 'valor'))).toList();
@@ -366,7 +366,7 @@ class _Pregunta extends StatelessWidget {
             Pastilla(
               '${o is Map && aBool(o['seleccionada']) ? '✓ ' : ''}${o is Map ? aTexto(o['nombre']) : aTexto(o)}',
               fondo: o is Map && aBool(o['seleccionada']) ? const Color(0xFFDCFCE7) : const Color(0xFFF1F5F9),
-              letra: o is Map && aBool(o['seleccionada']) ? const Color(0xFF15803D) : gris,
+              letra: o is Map && aBool(o['seleccionada']) ? const Color(0xFF15803D) : pal.gris,
             ),
         ],
       );
@@ -382,7 +382,7 @@ class _Pregunta extends StatelessWidget {
           Expanded(
             child: ClipRRect(
               borderRadius: BorderRadius.circular(999),
-              child: LinearProgressIndicator(value: parte.clamp(0.0, 1.0), minHeight: 6, color: tono, backgroundColor: borde),
+              child: LinearProgressIndicator(value: parte.clamp(0.0, 1.0), minHeight: 6, color: tono, backgroundColor: pal.borde),
             ),
           ),
         ],
@@ -391,15 +391,15 @@ class _Pregunta extends StatelessWidget {
     }
     return Container(
       padding: const EdgeInsets.symmetric(vertical: 8),
-      decoration: const BoxDecoration(border: Border(top: BorderSide(color: borde))),
+      decoration: BoxDecoration(border: Border(top: BorderSide(color: pal.borde))),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(txt(it, 'texto'), style: const TextStyle(fontSize: 13, color: tinta2, height: 1.35)),
+          Text(txt(it, 'texto'), style: TextStyle(fontSize: 13, color: pal.tinta2, height: 1.35)),
           const SizedBox(height: 4),
           respuesta,
           for (final n in notas)
-            Padding(padding: const EdgeInsets.only(top: 3), child: Text(n, style: const TextStyle(fontSize: 12, color: Color(0xFF475569)))),
+            Padding(padding: const EdgeInsets.only(top: 3), child: Text(n, style: TextStyle(fontSize: 12, color: pal.oscuro(Color(0xFF475569))))),
         ],
       ),
     );

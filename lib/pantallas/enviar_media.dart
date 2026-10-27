@@ -5,8 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:video_player/video_player.dart';
 
 import '../modelos/mensaje.dart';
-import '../ui/tema.dart';
 import 'editor_foto.dart';
+import '../ui/apariencia.dart';
 
 /// Lo elegido para mandar: una foto o un video del teléfono.
 class Elegido {
@@ -178,7 +178,7 @@ class _EnviarMediaPantallaState extends State<EnviarMediaPantalla> {
                       width: 52,
                       decoration: BoxDecoration(
                         borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: i == _actual ? azulPrimario : Colors.white24, width: 2),
+                        border: Border.all(color: i == _actual ? pal.azulPrimario : Colors.white24, width: 2),
                       ),
                       clipBehavior: Clip.antiAlias,
                       child: x.esVideo
@@ -222,7 +222,7 @@ class _EnviarMediaPantallaState extends State<EnviarMediaPantalla> {
                       Text(widget.destino, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white54, fontSize: 10.5)),
                       const SizedBox(height: 4),
                       Material(
-                        color: azulPrimario,
+                        color: pal.azulPrimario,
                         shape: const CircleBorder(),
                         child: InkWell(
                           customBorder: const CircleBorder(),

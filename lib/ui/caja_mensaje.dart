@@ -315,9 +315,9 @@ class _CajaMensajeState extends State<CajaMensaje> with SingleTickerProviderStat
                       child: AnimatedContainer(
                         duration: const Duration(milliseconds: 180),
                         decoration: BoxDecoration(
-                          color: Colors.white,
+                          color: pal.tarjeta,
                           borderRadius: BorderRadius.circular(24),
-                          border: Border.all(color: grabando ? const Color(0xFFFCA5A5) : Colors.transparent),
+                          border: Border.all(color: grabando ? pal.claro(Color(0xFFFCA5A5)) : Colors.transparent),
                           boxShadow: const [BoxShadow(color: Color(0x1F000000), blurRadius: 10, offset: Offset(0, 2))],
                         ),
                         child: Column(

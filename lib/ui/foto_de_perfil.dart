@@ -8,7 +8,7 @@ import '../api/fotos.dart';
 import '../modelos/fichas.dart';
 import '../pantallas/editor_foto.dart';
 import '../pantallas/visor_imagenes.dart';
-import 'tema.dart';
+import 'apariencia.dart';
 
 /// Lo que se eligió en la hoja de la foto: una foto nueva (ya recortada) o quitar la que hay.
 enum AccionFoto { nueva, quitar }
@@ -27,8 +27,8 @@ Future<({AccionFoto accion, File? archivo})?> elegirFotoRedonda(BuildContext con
           ListTile(leading: const Icon(Icons.photo_camera_outlined), title: const Text('Tomar una foto'), onTap: () => Navigator.pop(hoja, 'camara')),
           if (puedeQuitar)
             ListTile(
-              leading: const Icon(Icons.delete_outline_rounded, color: Color(0xFFB91C1C)),
-              title: const Text('Quitar foto', style: TextStyle(color: Color(0xFFB91C1C))),
+              leading: Icon(Icons.delete_outline_rounded, color: pal.oscuro(Color(0xFFB91C1C))),
+              title: Text('Quitar foto', style: TextStyle(color: pal.oscuro(Color(0xFFB91C1C)))),
               onTap: () => Navigator.pop(hoja, 'quitar'),
             ),
           const SizedBox(height: 8),
@@ -105,7 +105,7 @@ class BotonCamara extends StatelessWidget {
       button: true,
       label: 'Cambiar la foto',
       child: Material(
-        color: azulPrimario,
+        color: pal.azulPrimario,
         shape: CircleBorder(side: BorderSide(color: aro, width: 3)),
         clipBehavior: Clip.antiAlias,
         child: InkWell(

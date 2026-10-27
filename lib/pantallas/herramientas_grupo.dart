@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../estado/chats_estado.dart';
 import '../modelos/detalle_chat.dart';
-import '../ui/tema.dart';
+import '../ui/apariencia.dart';
 
 /// Las herramientas de un grupo (Configurar grupo → Herramientas de la web): se marcan las que salen en su ⊞ y al
 /// guardar el grupo recibe el aviso de cómo quedaron. Lo puede hacer su dueño, quien administra grupos o el Admin.
@@ -37,7 +37,7 @@ class _HerramientasGrupoPantallaState extends State<HerramientasGrupoPantalla> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: superficie,
+      backgroundColor: pal.pantalla(pal.superficie),
       appBar: AppBar(
         title: const Text('Herramientas del grupo'),
         actions: [
@@ -48,12 +48,12 @@ class _HerramientasGrupoPantallaState extends State<HerramientasGrupoPantalla> {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(14, 12, 14, 24),
         children: [
-          const Padding(
+          Padding(
             padding: EdgeInsets.fromLTRB(4, 0, 4, 10),
-            child: Text('Salen en el ⊞ del grupo a quien tenga el permiso de cada una.', style: TextStyle(color: gris, fontSize: 13)),
+            child: Text('Salen en el ⊞ del grupo a quien tenga el permiso de cada una.', style: TextStyle(color: pal.gris, fontSize: 13)),
           ),
           Container(
-            decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18), border: Border.all(color: borde)),
+            decoration: BoxDecoration(color: pal.tarjeta, borderRadius: BorderRadius.circular(18), border: Border.all(color: pal.borde)),
             clipBehavior: Clip.antiAlias,
             child: Material(
               type: MaterialType.transparency,
@@ -64,8 +64,8 @@ class _HerramientasGrupoPantallaState extends State<HerramientasGrupoPantalla> {
                       value: _marcadas.contains(h.$1),
                       onChanged: (v) => setState(() => v == true ? _marcadas.add(h.$1) : _marcadas.remove(h.$1)),
                       secondary: Text(h.$2, style: const TextStyle(fontSize: 22)),
-                      title: Text(h.$3, style: const TextStyle(fontWeight: FontWeight.w600, color: tinta)),
-                      activeColor: azulPrimario,
+                      title: Text(h.$3, style: TextStyle(fontWeight: FontWeight.w600, color: pal.tinta)),
+                      activeColor: pal.azulPrimario,
                     ),
                 ],
               ),

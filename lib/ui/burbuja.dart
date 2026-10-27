@@ -303,12 +303,12 @@ class Burbuja extends StatelessWidget {
           if (m.estado == EstadoEnvio.enCola)
             Padding(
               padding: EdgeInsets.only(top: 3),
-              child: Text('🕒 Sin conexión · se enviará solo', style: TextStyle(fontSize: 11.5, color: Color(0xFF7C5A12))),
+              child: Text('🕒 Sin conexión · se enviará solo', style: TextStyle(fontSize: 11.5, color: pal.oscuro(Color(0xFF7C5A12)))),
             ),
           if (m.estado == EstadoEnvio.fallido && m.envio == null)
             Padding(
               padding: const EdgeInsets.only(top: 3),
-              child: Text('⚠️ ${m.error ?? 'No se envió'} · toca para reintentar', style: TextStyle(fontSize: 11.5, color: Color(0xFFB91C1C))),
+              child: Text('⚠️ ${m.error ?? 'No se envió'} · toca para reintentar', style: TextStyle(fontSize: 11.5, color: pal.oscuro(Color(0xFFB91C1C)))),
             ),
           if (m.estado == EstadoEnvio.fallido && m.envio != null)
             Padding(
@@ -317,7 +317,7 @@ class Burbuja extends StatelessWidget {
                 crossAxisAlignment: WrapCrossAlignment.center,
                 spacing: 4,
                 children: [
-                  Text('⚠️ ${m.error ?? 'No se envió'}', style: TextStyle(fontSize: 11.5, color: Color(0xFFB91C1C))),
+                  Text('⚠️ ${m.error ?? 'No se envió'}', style: TextStyle(fontSize: 11.5, color: pal.oscuro(Color(0xFFB91C1C)))),
                   if (alReintentar != null)
                     TextButton(
                       onPressed: () => alReintentar!(m),
@@ -695,7 +695,7 @@ class _Video extends StatelessWidget {
                   child: Container(
                     width: 52,
                     height: 52,
-                    decoration: BoxDecoration(color: Color(0x33FFFFFF), shape: BoxShape.circle),
+                    decoration: BoxDecoration(color: pal.claro(Color(0x33FFFFFF)), shape: BoxShape.circle),
                     child: Icon(Icons.play_arrow_rounded, color: Colors.white, size: 34),
                   ),
                 ),
@@ -1188,8 +1188,8 @@ class _Pie extends StatelessWidget {
     if (m.esMio) {
       marca = switch (m.estado) {
         EstadoEnvio.enviando => Icon(Icons.schedule_rounded, size: 13, color: colorHora),
-        EstadoEnvio.enCola => Icon(Icons.schedule_rounded, size: 13, color: Color(0xFFB45309)),
-        EstadoEnvio.fallido => Icon(Icons.error_outline_rounded, size: 14, color: Color(0xFFB91C1C)),
+        EstadoEnvio.enCola => Icon(Icons.schedule_rounded, size: 13, color: pal.oscuro(Color(0xFFB45309))),
+        EstadoEnvio.fallido => Icon(Icons.error_outline_rounded, size: 14, color: pal.oscuro(Color(0xFFB91C1C))),
         EstadoEnvio.enviado => Icon(m.leido ? Icons.done_all_rounded : Icons.done_rounded, size: 16, color: colorMarca),
       };
     }

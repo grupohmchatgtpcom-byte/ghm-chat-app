@@ -7,6 +7,7 @@ import '../ui/avatar.dart';
 import '../ui/fechas.dart';
 import '../ui/tema.dart';
 import '../ui/texto_con_formato.dart';
+import '../ui/apariencia.dart';
 
 /// «Info. del mensaje» (20 oct 2026 en la web): arriba el mensaje —autor, fecha y su adjunto con el tamaño— y debajo
 /// quién lo vio y quién no (`ajax/info_mensaje`). No hay hora de lectura: «visto» es haber leído hasta ahí. A quien
@@ -65,11 +66,11 @@ class _InfoMensajeState extends State<_InfoMensaje> {
       controller: widget.scroll,
       padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
       children: [
-        const Text('Info. del mensaje', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: tinta)),
+        Text('Info. del mensaje', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: pal.tinta)),
         const SizedBox(height: 14),
         Container(
           padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(color: superficie, borderRadius: BorderRadius.circular(14), border: Border.all(color: borde)),
+          decoration: BoxDecoration(color: pal.superficie, borderRadius: BorderRadius.circular(14), border: Border.all(color: pal.borde)),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -80,28 +81,28 @@ class _InfoMensajeState extends State<_InfoMensaje> {
                       m.esMio ? 'Tú' : (m.autorCargo.isEmpty ? m.autorNombre : '${m.autorNombre} · ${m.autorCargo}'),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: tinta2),
+                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: pal.tinta2),
                     ),
                   ),
-                  Text('${separadorDeDia(m.fecha)} · ${horaDeBurbuja(m.fecha)}', style: const TextStyle(fontSize: 12, color: gris)),
+                  Text('${separadorDeDia(m.fecha)} · ${horaDeBurbuja(m.fecha)}', style: TextStyle(fontSize: 12, color: pal.gris)),
                 ],
               ),
               const SizedBox(height: 6),
-              Text(sinFormato(m.resumen), maxLines: 4, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14, color: tinta2, height: 1.35)),
+              Text(sinFormato(m.resumen), maxLines: 4, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14, color: pal.tinta2, height: 1.35)),
               if (adj != null && adj.nombre.isNotEmpty)
                 Padding(
                   padding: const EdgeInsets.only(top: 6),
                   child: Text([adj.nombre, adj.tamanioLegible].where((s) => s.isNotEmpty).join(' · '),
-                      style: const TextStyle(fontSize: 12, color: gris)),
+                      style: TextStyle(fontSize: 12, color: pal.gris)),
                 ),
             ],
           ),
         ),
         const SizedBox(height: 18),
         if (m.esProvisional)
-          const Text('Todavía se está enviando.', style: TextStyle(color: gris))
+          Text('Todavía se está enviando.', style: TextStyle(color: pal.gris))
         else if (_error != null) ...[
-          Text(_error!, style: const TextStyle(color: Color(0xFFB91C1C))),
+          Text(_error!, style: TextStyle(color: pal.oscuro(Color(0xFFB91C1C)))),
           Align(alignment: Alignment.centerLeft, child: TextButton(onPressed: _cargar, child: const Text('Reintentar'))),
         ] else if (_info == null)
           const Center(child: Padding(padding: EdgeInsets.all(24), child: CircularProgressIndicator()))
@@ -129,9 +130,9 @@ class _Lista extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text('$icono  $titulo ${personas.length}',
-            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, letterSpacing: 0.2, color: icono == '✓✓' ? checkLeido : gris)),
+            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, letterSpacing: 0.2, color: icono == '✓✓' ? checkLeido : pal.gris)),
         const SizedBox(height: 6),
-        if (personas.isEmpty) Text(vacia, style: const TextStyle(fontSize: 13, color: gris2)),
+        if (personas.isEmpty) Text(vacia, style: TextStyle(fontSize: 13, color: pal.gris2)),
         for (final p in personas)
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 5),
@@ -139,12 +140,12 @@ class _Lista extends StatelessWidget {
               children: [
                 Avatar(id: p.id, titulo: p.nombre, radio: 16, usuarioId: p.id),
                 const SizedBox(width: 10),
-                Expanded(child: Text(p.nombre, style: const TextStyle(fontSize: 14, color: tinta))),
+                Expanded(child: Text(p.nombre, style: TextStyle(fontSize: 14, color: pal.tinta))),
                 if (p.retirado)
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                    decoration: BoxDecoration(color: const Color(0xFFF1F5F9), borderRadius: BorderRadius.circular(999)),
-                    child: const Text('ya no está en el grupo', style: TextStyle(fontSize: 11, color: gris)),
+                    decoration: BoxDecoration(color: pal.claro(Color(0xFFF1F5F9)), borderRadius: BorderRadius.circular(999)),
+                    child: Text('ya no está en el grupo', style: TextStyle(fontSize: 11, color: pal.gris)),
                   ),
               ],
             ),

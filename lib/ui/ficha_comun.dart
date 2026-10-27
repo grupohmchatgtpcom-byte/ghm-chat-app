@@ -4,12 +4,12 @@ import '../estado/comentarios_estado.dart';
 import '../modelos/fichas.dart';
 import '../modelos/util.dart';
 import 'tema.dart';
+import 'apariencia.dart';
 
 // Las piezas de las fichas del chat (fase 5): la caja, la cabecera, los sellos, la línea de los pasos del pedido y los
 // botones. Las medidas son las de `.ped-card` y sus vecinas en `chat/index.blade.php`.
 
 const azulPedido = Color(0xFF1D4ED8);
-const rayaSuave = Color(0xFFF1F5F9);
 const grisClaro = Color(0xFFCBD5E1);
 
 /// La caja blanca de una ficha, dentro de la burbuja.
@@ -40,10 +40,10 @@ class CajaFicha extends StatelessWidget {
         clipBehavior: recortar ? Clip.antiAlias : Clip.none,
         padding: padding,
         decoration: BoxDecoration(
-          color: Colors.white,
+          color: pal.tarjeta,
           borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: apagada ? grisClaro : borde, width: 1.5),
-          boxShadow: const [BoxShadow(color: Color(0x0D000000), blurRadius: 10, offset: Offset(0, 3))],
+          border: Border.all(color: apagada ? grisClaro : pal.borde, width: 1.5),
+          boxShadow: [BoxShadow(color: Color(0x0D000000), blurRadius: 10, offset: Offset(0, 3))],
         ),
         child: child,
       ),
@@ -65,13 +65,13 @@ class CabeceraFicha extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.only(bottom: 8),
       margin: const EdgeInsets.only(bottom: 8),
-      decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: rayaSuave))),
+      decoration: BoxDecoration(border: Border(bottom: BorderSide(color: pal.rayaSuave))),
       child: Row(
         children: [
           Text(icono, style: const TextStyle(fontSize: 16)),
           const SizedBox(width: 6),
           Expanded(
-            child: Text(titulo, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: color)),
+            child: Text(titulo, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: pal.oscuro(color))),
           ),
           if (sello != null) ...[
             const SizedBox(width: 6),
@@ -119,18 +119,21 @@ class Pastilla extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       padding: grande ? const EdgeInsets.symmetric(horizontal: 10, vertical: 4) : const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(color: fondo, borderRadius: BorderRadius.circular(999)),
-      child: Text(texto, style: TextStyle(fontSize: grande ? 11.5 : 10.5, fontWeight: FontWeight.w800, color: letra, height: 1.3)),
+      decoration: BoxDecoration(color: pal.claro(fondo), borderRadius: BorderRadius.circular(999)),
+      child: Text(texto, style: TextStyle(fontSize: grande ? 11.5 : 10.5, fontWeight: FontWeight.w800, color: pal.oscuro(letra), height: 1.3)),
     );
   }
 }
 
 /// La etiqueta pequeña en mayúsculas (`.ped-mini-lbl`).
 class MiniEtiqueta extends StatelessWidget {
-  const MiniEtiqueta(this.texto, {super.key, this.color = gris});
+  const MiniEtiqueta(this.texto, {super.key, Color? color}) : _color = color;
 
   final String texto;
-  final Color color;
+  final Color? _color;
+
+  /// Si no se dio, el de la paleta del modo (un valor por defecto no puede leerla).
+  Color get color => _color ?? pal.gris;
 
   @override
   Widget build(BuildContext context) {
@@ -158,7 +161,7 @@ class LineaDePasos extends StatelessWidget {
   Widget build(BuildContext context) {
     final d = compacta ? 18.0 : 22.0;
     final pasos = etiquetas.length;
-    Color raya(int n) => !denegado && (_hecho(n) || _actual(n)) ? azulPedido : borde;
+    Color raya(int n) => !denegado && (_hecho(n) || _actual(n)) ? azulPedido : pal.borde;
     final fila = Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -177,7 +180,7 @@ class LineaDePasos extends StatelessWidget {
                         alignment: Alignment.center,
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
-                          color: _hecho(n) ? (denegado ? _rojo : azulPedido) : Colors.white,
+                          color: _hecho(n) ? (denegado ? _rojo : azulPedido) : pal.tarjeta,
                           border: Border.all(
                             color: _hecho(n) ? (denegado ? _rojo : azulPedido) : (_actual(n) ? azulPedido : grisClaro),
                             width: 2,
@@ -190,7 +193,7 @@ class LineaDePasos extends StatelessWidget {
                             fontSize: compacta ? 9 : 10,
                             fontWeight: FontWeight.w800,
                             height: 1,
-                            color: _hecho(n) ? Colors.white : (_actual(n) ? azulPedido : gris2),
+                            color: _hecho(n) ? Colors.white : (_actual(n) ? azulPedido : pal.gris2),
                           ),
                         ),
                       ),
@@ -209,7 +212,7 @@ class LineaDePasos extends StatelessWidget {
                         style: TextStyle(
                           fontSize: 9.5,
                           fontWeight: FontWeight.w700,
-                          color: _hecho(n) || _actual(n) ? (denegado ? _rojo : azulPedido) : gris2,
+                          color: _hecho(n) || _actual(n) ? (denegado ? _rojo : azulPedido) : pal.gris2,
                         ),
                       ),
                     ),
@@ -247,7 +250,7 @@ class CajaTotal extends StatelessWidget {
     return Container(
       margin: const EdgeInsets.symmetric(vertical: 8),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      decoration: BoxDecoration(color: superficie, borderRadius: BorderRadius.circular(10), border: Border.all(color: borde, width: 1.5)),
+      decoration: BoxDecoration(color: pal.superficie, borderRadius: BorderRadius.circular(10), border: Border.all(color: pal.borde, width: 1.5)),
       child: Row(
         crossAxisAlignment: centrar ? CrossAxisAlignment.center : CrossAxisAlignment.end,
         children: [
@@ -261,11 +264,14 @@ class CajaTotal extends StatelessWidget {
 
 /// Un dato con su etiqueta encima (el total, los productos).
 class DatoFicha extends StatelessWidget {
-  const DatoFicha({super.key, required this.etiqueta, required this.valor, this.color = tinta, this.tamanio = 13.5, this.derecha = false, this.debajo});
+  const DatoFicha({super.key, required this.etiqueta, required this.valor, Color? color, this.tamanio = 13.5, this.derecha = false, this.debajo}) : _color = color;
 
   final String etiqueta;
   final String valor;
-  final Color color;
+  final Color? _color;
+
+  /// Si no se dio, el de la paleta del modo (un valor por defecto no puede leerla).
+  Color get color => _color ?? pal.tinta;
   final double tamanio;
   final bool derecha;
   final String? debajo;
@@ -297,18 +303,18 @@ class PrimerProducto extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-      decoration: BoxDecoration(color: superficie, borderRadius: BorderRadius.circular(8), border: Border.all(color: borde)),
+      decoration: BoxDecoration(color: pal.superficie, borderRadius: BorderRadius.circular(8), border: Border.all(color: pal.borde)),
       child: Row(
         children: [
           Text(icono, style: const TextStyle(fontSize: 13)),
           const SizedBox(width: 6),
-          Expanded(child: Text(nombre, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: tinta))),
+          Expanded(child: Text(nombre, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: pal.tinta))),
           if (total > 1) ...[
             const SizedBox(width: 6),
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-              decoration: BoxDecoration(color: const Color(0xFFE0F2FE), borderRadius: BorderRadius.circular(6), border: Border.all(color: const Color(0xFFBAE6FD))),
-              child: Text('+${total - 1} más', style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, color: Color(0xFF0369A1))),
+              decoration: BoxDecoration(color: pal.claro(Color(0xFFE0F2FE)), borderRadius: BorderRadius.circular(6), border: Border.all(color: pal.claro(Color(0xFFBAE6FD)))),
+              child: Text('+${total - 1} más', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, color: pal.oscuro(Color(0xFF0369A1)))),
             ),
           ],
         ],
@@ -329,12 +335,12 @@ class NotaCitada extends StatelessWidget {
       width: double.infinity,
       margin: const EdgeInsets.only(top: 4),
       padding: const EdgeInsets.fromLTRB(8, 4, 8, 4),
-      decoration: const BoxDecoration(
-        color: Color(0xFFFFF7ED),
+      decoration: BoxDecoration(
+        color: pal.claro(Color(0xFFFFF7ED)),
         border: Border(left: BorderSide(color: Color(0xFFFDBA74), width: 3)),
         borderRadius: BorderRadius.only(topRight: Radius.circular(6), bottomRight: Radius.circular(6)),
       ),
-      child: Text('“$texto”', style: const TextStyle(fontSize: 11.5, color: Color(0xFF7C2D12), height: 1.35)),
+      child: Text('“$texto”', style: TextStyle(fontSize: 11.5, color: pal.oscuro(Color(0xFF7C2D12)), height: 1.35)),
     );
   }
 }
@@ -352,7 +358,7 @@ class DatosFicha extends StatelessWidget {
       runSpacing: 4,
       children: [
         for (final p in partes.where((x) => x.trim().isNotEmpty))
-          Text(p, style: const TextStyle(fontSize: 11, color: gris, fontWeight: FontWeight.w600)),
+          Text(p, style: TextStyle(fontSize: 11, color: pal.gris, fontWeight: FontWeight.w600)),
       ],
     );
   }
@@ -377,7 +383,7 @@ class BotonFicha extends StatelessWidget {
           boxShadow: claro ? null : [BoxShadow(color: color.withValues(alpha: 0.25), blurRadius: 6, offset: const Offset(0, 2))],
         ),
         child: Material(
-          color: claro ? Colors.white : color,
+          color: claro ? pal.tarjeta : color,
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8), side: claro ? BorderSide(color: color) : BorderSide.none),
           child: InkWell(
             borderRadius: BorderRadius.circular(8),
@@ -413,14 +419,14 @@ class BotonComentarios extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final nuevo = info.sinLeer > 0;
-    final color = nuevo ? const Color(0xFF9A3412) : azulPrimario;
+    final color = nuevo ? const Color(0xFF9A3412) : pal.azulPrimario;
     return Padding(
       padding: const EdgeInsets.only(top: 6),
       child: Material(
-        color: nuevo ? const Color(0xFFFFF7ED) : Colors.transparent,
+        color: nuevo ? pal.claro(Color(0xFFFFF7ED)) : Colors.transparent,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(8),
-          side: BorderSide(color: nuevo ? const Color(0xFFFDBA74) : azulPrimario),
+          side: BorderSide(color: nuevo ? const Color(0xFFFDBA74) : pal.azulPrimario),
         ),
         child: InkWell(
           borderRadius: BorderRadius.circular(8),
@@ -449,7 +455,7 @@ class BotonComentarios extends StatelessWidget {
                             padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1),
                             decoration: BoxDecoration(color: const Color(0xFFEA580C), borderRadius: BorderRadius.circular(9)),
                             child: Text('${info.sinLeer} nuevo${info.sinLeer == 1 ? '' : 's'}',
-                                style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: Colors.white)),
+                                style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: Colors.white)),
                           ),
                         Text('  ›', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: color)),
                       ],
@@ -486,10 +492,10 @@ class _Pila extends StatelessWidget {
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   color: colorDeNombre(lista[i].id, lista[i].nombre),
-                  border: Border.all(color: Colors.white, width: 1.5),
+                  border: Border.all(color: pal.tarjeta, width: 1.5),
                 ),
                 child: Text(inicialesDe(lista[i].nombre).characters.first,
-                    style: const TextStyle(fontSize: 9.5, fontWeight: FontWeight.w800, color: Colors.white, height: 1)),
+                    style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.w800, color: Colors.white, height: 1)),
               ),
             ),
         ],
@@ -516,9 +522,9 @@ class FotoDeRed extends StatelessWidget {
         Container(
           height: alto,
           width: ancho,
-          color: const Color(0xFFE2E8F0),
+          color: pal.claro(Color(0xFFE2E8F0)),
           alignment: Alignment.center,
-          child: const Icon(Icons.image_not_supported_outlined, color: gris2, size: 22),
+          child: Icon(Icons.image_not_supported_outlined, color: pal.gris2, size: 22),
         );
     if (url.isEmpty) return hueco;
     return Image.network(
@@ -529,7 +535,7 @@ class FotoDeRed extends StatelessWidget {
       headers: cabeceras,
       gaplessPlayback: true,
       frameBuilder: (context, child, frame, sincronica) => frame == null && !sincronica
-          ? Container(height: alto, width: ancho, color: const Color(0xFFE2E8F0))
+          ? Container(height: alto, width: ancho, color: pal.claro(Color(0xFFE2E8F0)))
           : child,
       errorBuilder: (context, error, pila) => hueco,
     );
@@ -556,7 +562,7 @@ class CargandoFicha extends StatelessWidget {
           children: [
             const Text('⚠️', style: TextStyle(fontSize: 30)),
             const SizedBox(height: 8),
-            Text(error!, textAlign: TextAlign.center, style: const TextStyle(color: Color(0xFFB91C1C), fontSize: 14, height: 1.4)),
+            Text(error!, textAlign: TextAlign.center, style: TextStyle(color: pal.oscuro(Color(0xFFB91C1C)), fontSize: 14, height: 1.4)),
             if (alReintentar != null) ...[
               const SizedBox(height: 14),
               OutlinedButton(onPressed: alReintentar, child: const Text('Reintentar')),

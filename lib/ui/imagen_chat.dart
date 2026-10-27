@@ -6,7 +6,7 @@ import 'package:flutter/material.dart';
 import '../api/api.dart';
 import '../api/archivos.dart';
 import '../modelos/mensaje.dart';
-import 'tema.dart';
+import 'apariencia.dart';
 
 /// Una foto del chat. Si ya está en el teléfono (la recién mandada, o una que ya se vio) se pinta al instante; si no, se
 /// baja una vez con el token y se guarda ([Archivos]): no gasta datos cada vez que se abre el chat y se ve sin señal.
@@ -88,19 +88,19 @@ class _ImagenChatState extends State<ImagenChat> {
     });
   }
 
-  Widget _caja({Widget? hijo}) => Container(color: const Color(0xFFE2E8F0), alignment: Alignment.center, child: hijo);
+  Widget _caja({Widget? hijo}) => Container(color: pal.claro(Color(0xFFE2E8F0)), alignment: Alignment.center, child: hijo);
 
   Widget get _rota => GestureDetector(
         onTap: () {
           setState(() => _fallo = false);
           _cargar();
         },
-        child: _caja(hijo: const Column(
+        child: _caja(hijo: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.broken_image_outlined, color: gris2),
+            Icon(Icons.broken_image_outlined, color: pal.gris2),
             SizedBox(height: 4),
-            Text('Toca para reintentar', style: TextStyle(fontSize: 11.5, color: gris)),
+            Text('Toca para reintentar', style: TextStyle(fontSize: 11.5, color: pal.gris)),
           ],
         )),
       );
@@ -117,7 +117,7 @@ class _ImagenChatState extends State<ImagenChat> {
         fit: widget.fit,
         cacheWidth: decodificar,
         loadingBuilder: (context, hijo, progreso) => progreso == null ? hijo : _caja(),
-        errorBuilder: (context, error, pila) => _caja(hijo: const Icon(Icons.broken_image_outlined, color: gris2)),
+        errorBuilder: (context, error, pila) => _caja(hijo: Icon(Icons.broken_image_outlined, color: pal.gris2)),
       );
     }
     final f = _archivo;
@@ -131,6 +131,6 @@ class _ImagenChatState extends State<ImagenChat> {
       );
     }
     if (_fallo) return _rota;
-    return _caja(hijo: const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2, color: gris2)));
+    return _caja(hijo: SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2, color: pal.gris2)));
   }
 }

@@ -6,7 +6,7 @@ import '../modelos/fichas.dart';
 import '../modelos/mensaje.dart';
 import '../modelos/util.dart';
 import '../ui/abrir_archivo.dart';
-import '../ui/tema.dart';
+import '../ui/apariencia.dart';
 
 /// El cobro de la venta (fase 6), el modal «Finalizar venta» del POS en una pantalla. El servidor calcula todo
 /// (`App\PosApp\Cobro`): la app manda qué métodos y cuánto escribió el cajero —en Bs si el método es en Bs— y enseña lo
@@ -78,21 +78,21 @@ class _PosCobroPantallaState extends State<PosCobroPantalla> {
     final clave = await showModalBottomSheet<String>(
       context: context,
       showDragHandle: true,
-      backgroundColor: Colors.white,
+      backgroundColor: pal.tarjeta,
       builder: (c) => SafeArea(
         child: ListView(
           shrinkWrap: true,
           children: [
-            const Padding(
+            Padding(
               padding: EdgeInsets.fromLTRB(16, 0, 16, 8),
-              child: Text('¿Con qué paga?', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: tinta)),
+              child: Text('¿Con qué paga?', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: pal.tinta)),
             ),
             for (final m in _e.metodos)
               ListTile(
                 leading: CircleAvatar(
                   radius: 16,
-                  backgroundColor: superficie,
-                  child: Text(aBool(m['en_bs']) ? 'Bs' : r'$', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: tinta2)),
+                  backgroundColor: pal.superficie,
+                  child: Text(aBool(m['en_bs']) ? 'Bs' : r'$', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: pal.tinta2)),
                 ),
                 title: Text(aTexto(m['nombre'])),
                 onTap: () => Navigator.of(c).pop(aTexto(m['clave'])),
@@ -147,15 +147,15 @@ class _PosCobroPantallaState extends State<PosCobroPantalla> {
     final verBs = aBool(puede['ver_bs']);
     final listo = c.isNotEmpty && !_e.calculando;
     return Scaffold(
-      backgroundColor: superficie,
-      appBar: AppBar(backgroundColor: Colors.white, surfaceTintColor: Colors.white, foregroundColor: tinta, title: const Text('Cobrar')),
+      backgroundColor: pal.pantalla(pal.superficie),
+      appBar: AppBar(backgroundColor: pal.fondo, surfaceTintColor: Colors.white, foregroundColor: pal.tinta, title: const Text('Cobrar')),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(14, 12, 14, 24),
         children: [
           if (_error != null) _Aviso(textos: [_error!], color: _rojo, fondo: const Color(0xFFFDEEED)),
           _TotalACobrar(cobro: c, total: _e.total, verBs: verBs, color: widget.color),
           const SizedBox(height: 14),
-          const Text('Pagos', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: tinta2)),
+          Text('Pagos', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: pal.tinta2)),
           const SizedBox(height: 6),
           for (final p in _e.pagos)
             _FilaPago(
@@ -182,8 +182,8 @@ class _PosCobroPantallaState extends State<PosCobroPantalla> {
             Padding(
               padding: const EdgeInsets.only(top: 8),
               child: Material(
-                color: Colors.white,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: const BorderSide(color: borde)),
+                color: pal.tarjeta,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: BorderSide(color: pal.borde)),
                 child: SwitchListTile(
                   value: _e.anticipo,
                   onChanged: _e.cambiarAnticipo,
@@ -201,7 +201,7 @@ class _PosCobroPantallaState extends State<PosCobroPantalla> {
         top: false,
         child: Container(
           padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
-          decoration: const BoxDecoration(color: Colors.white, border: Border(top: BorderSide(color: borde))),
+          decoration: BoxDecoration(color: pal.tarjeta, border: Border(top: BorderSide(color: pal.borde))),
           child: FilledButton(
             onPressed: _e.guardando || !listo || bloqueos.isNotEmpty ? null : _finalizar,
             style: FilledButton.styleFrom(backgroundColor: widget.color, minimumSize: const Size.fromHeight(48)),
@@ -233,11 +233,11 @@ class _TotalACobrar extends StatelessWidget {
         children: [
           Text('Total a cobrar', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: color)),
           const SizedBox(height: 2),
-          Text(total == null ? '—' : usd(total), style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w800, color: tinta, fontFeatures: [FontFeature.tabularFigures()])),
+          Text(total == null ? '—' : usd(total), style: TextStyle(fontSize: 30, fontWeight: FontWeight.w800, color: pal.tinta, fontFeatures: [FontFeature.tabularFigures()])),
           if (verBs && cobro['total_bs'] != null)
-            Text('≈ Bs ${formatoMonto(aNum(cobro['total_bs']))} · tasa ${formatoMonto(tasa)}', style: const TextStyle(fontSize: 13.5, color: tinta2)),
+            Text('≈ Bs ${formatoMonto(aNum(cobro['total_bs']))} · tasa ${formatoMonto(tasa)}', style: TextStyle(fontSize: 13.5, color: pal.tinta2)),
           if (aBool(cobro['mezcla']))
-            const Text('Tasa mezclada: cada producto a la tasa de su precio (BCV o USDT).', style: TextStyle(fontSize: 12, color: gris)),
+            Text('Tasa mezclada: cada producto a la tasa de su precio (BCV o USDT).', style: TextStyle(fontSize: 12, color: pal.gris)),
         ],
       ),
     );
@@ -273,7 +273,7 @@ class _FilaPago extends StatelessWidget {
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.fromLTRB(12, 6, 6, 12),
-      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14), border: Border.all(color: borde)),
+      decoration: BoxDecoration(color: pal.tarjeta, borderRadius: BorderRadius.circular(14), border: Border.all(color: pal.borde)),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -295,7 +295,7 @@ class _FilaPago extends StatelessWidget {
                   ),
                 ),
               ),
-              if (alQuitar != null) IconButton(tooltip: 'Quitar este pago', onPressed: alQuitar, icon: const Icon(Icons.close_rounded, color: gris)),
+              if (alQuitar != null) IconButton(tooltip: 'Quitar este pago', onPressed: alQuitar, icon: Icon(Icons.close_rounded, color: pal.gris)),
             ],
           ),
           Padding(
@@ -316,7 +316,7 @@ class _FilaPago extends StatelessWidget {
               padding: const EdgeInsets.only(top: 4),
               child: Text(
                 'Equivale a ${usd(calculado!['usd'])} (tasa ${formatoMonto(aNum(calculado!['tasa']))})',
-                style: const TextStyle(fontSize: 12.5, color: tinta2),
+                style: TextStyle(fontSize: 12.5, color: pal.tinta2),
               ),
             ),
           if (aBool(m['pide_punto'])) ...[
@@ -371,23 +371,23 @@ class _Resumen extends StatelessWidget {
     };
     return Container(
       padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14), border: Border.all(color: borde)),
+      decoration: BoxDecoration(color: pal.tarjeta, borderRadius: BorderRadius.circular(14), border: Border.all(color: pal.borde)),
       child: Column(
         children: [
           Row(
             children: [
-              const Expanded(child: Text('Pagado', style: TextStyle(fontSize: 14, color: tinta))),
-              Text(usd(cobro['pagado']), style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: tinta, fontFeatures: [FontFeature.tabularFigures()])),
+              Expanded(child: Text('Pagado', style: TextStyle(fontSize: 14, color: pal.tinta))),
+              Text(usd(cobro['pagado']), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: pal.tinta, fontFeatures: [FontFeature.tabularFigures()])),
             ],
           ),
           const Divider(height: 16),
           Row(
             children: [
-              Icon(estado == 'exacto' ? Icons.check_circle_rounded : Icons.error_outline_rounded, size: 20, color: calculando ? gris2 : color),
+              Icon(estado == 'exacto' ? Icons.check_circle_rounded : Icons.error_outline_rounded, size: 20, color: calculando ? pal.gris2 : color),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(calculando ? 'Calculando…' : texto,
-                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: calculando ? gris : color)),
+                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: calculando ? pal.gris : color)),
               ),
             ],
           ),
@@ -409,7 +409,7 @@ class _Aviso extends StatelessWidget {
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
       padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(color: fondo, borderRadius: BorderRadius.circular(12)),
+      decoration: BoxDecoration(color: pal.claro(fondo), borderRadius: BorderRadius.circular(12)),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [for (final t in textos) Text(t, style: TextStyle(fontSize: 13.5, color: color, fontWeight: FontWeight.w600))],
@@ -436,7 +436,7 @@ class _VentaHecha extends StatelessWidget {
         if (!didPop) Navigator.of(context).pop(_mensaje);
       },
       child: Scaffold(
-        backgroundColor: Colors.white,
+        backgroundColor: pal.fondo,
         body: SafeArea(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(24, 24, 24, 16),
@@ -445,11 +445,11 @@ class _VentaHecha extends StatelessWidget {
                 const Spacer(),
                 const Icon(Icons.check_circle_rounded, size: 76, color: _verde),
                 const SizedBox(height: 14),
-                const Text('Venta registrada', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: tinta)),
+                Text('Venta registrada', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: pal.tinta)),
                 const SizedBox(height: 6),
                 if (aTexto(venta['folio']).isNotEmpty)
-                  Text('Factura ${aTexto(venta['folio'])}', style: const TextStyle(fontSize: 15, color: tinta2, fontWeight: FontWeight.w600)),
-                Text(usd(venta['total']), style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w800, color: tinta, fontFeatures: [FontFeature.tabularFigures()])),
+                  Text('Factura ${aTexto(venta['folio'])}', style: TextStyle(fontSize: 15, color: pal.tinta2, fontWeight: FontWeight.w600)),
+                Text(usd(venta['total']), style: TextStyle(fontSize: 30, fontWeight: FontWeight.w800, color: pal.tinta, fontFeatures: [FontFeature.tabularFigures()])),
                 const Spacer(),
                 if (url.isNotEmpty)
                   OutlinedButton.icon(
@@ -477,8 +477,8 @@ InputDecoration _decoracion(String pista) => InputDecoration(
       hintText: pista,
       isDense: true,
       filled: true,
-      fillColor: Colors.white,
+      fillColor: pal.tarjeta,
       counterText: '',
-      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: borde)),
-      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: borde)),
+      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: pal.borde)),
+      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: pal.borde)),
     );

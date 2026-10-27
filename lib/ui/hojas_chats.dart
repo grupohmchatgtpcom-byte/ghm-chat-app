@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../estado/chats_estado.dart';
 import '../modelos/carpeta.dart';
 import '../modelos/conversacion.dart';
+import 'apariencia.dart';
 
 void _avisar(ScaffoldMessengerState m, String? error) {
   if (error != null) m.showSnackBar(SnackBar(content: Text(error)));
@@ -76,9 +77,9 @@ Future<void> mostrarMenuChat(
               ),
             if (!c.esGrupo || puedeAdministrar)
               ListTile(
-                leading: const Icon(Icons.delete_outline, color: Color(0xFFB91C1C)),
+                leading: Icon(Icons.delete_outline, color: pal.oscuro(Color(0xFFB91C1C))),
                 title: Text(c.esGrupo ? 'Eliminar el grupo para todos' : 'Quitar de mi lista',
-                    style: const TextStyle(color: Color(0xFFB91C1C))),
+                    style: TextStyle(color: pal.oscuro(Color(0xFFB91C1C)))),
                 onTap: () async {
                   Navigator.pop(hoja);
                   final ok = await showDialog<bool>(
@@ -178,7 +179,7 @@ Future<void> editarCarpeta(BuildContext context, {required ChatsEstado chats, Ca
                     child: Container(
                       padding: const EdgeInsets.all(6),
                       decoration: BoxDecoration(
-                        color: icono == e ? const Color(0xFFDBEAFE) : null,
+                        color: icono == e ? pal.claro(Color(0xFFDBEAFE)) : null,
                         borderRadius: BorderRadius.circular(8),
                       ),
                       child: Text(e, style: const TextStyle(fontSize: 22)),

@@ -1,7 +1,7 @@
 import 'package:emoji_picker_flutter/emoji_picker_flutter.dart';
 import 'package:flutter/material.dart';
 
-import 'tema.dart';
+import 'apariencia.dart';
 
 /// El panel de emojis, como el de Telegram en la web (16 oct 2026): las categorías arriba, los usados hace poco
 /// primero, el tono de piel manteniendo un emoji y un buscador con los nombres en español. En la conversación ocupa el
@@ -27,29 +27,29 @@ class PanelEmojis extends StatelessWidget {
           height: alto,
           locale: const Locale('es'),
           checkPlatformCompatibility: true,
-          emojiViewConfig: const EmojiViewConfig(
+          emojiViewConfig: EmojiViewConfig(
             columns: 8,
             emojiSizeMax: 30,
-            backgroundColor: Colors.white,
+            backgroundColor: pal.tarjeta,
             recentsLimit: 32,
-            noRecents: Text('Aquí salen los que más usas', style: TextStyle(fontSize: 14, color: gris)),
+            noRecents: Text('Aquí salen los que más usas', style: TextStyle(fontSize: 14, color: pal.gris)),
           ),
-          skinToneConfig: const SkinToneConfig(dialogBackgroundColor: Colors.white, indicatorColor: gris2),
-          categoryViewConfig: const CategoryViewConfig(
-            backgroundColor: superficie,
-            indicatorColor: azulPrimario,
-            iconColor: gris2,
-            iconColorSelected: azulPrimario,
-            backspaceColor: azulPrimario,
-            dividerColor: borde,
+          skinToneConfig: SkinToneConfig(dialogBackgroundColor: Colors.white, indicatorColor: pal.gris2),
+          categoryViewConfig: CategoryViewConfig(
+            backgroundColor: pal.superficie,
+            indicatorColor: pal.azulPrimario,
+            iconColor: pal.gris2,
+            iconColorSelected: pal.azulPrimario,
+            backspaceColor: pal.azulPrimario,
+            dividerColor: pal.borde,
           ),
           bottomActionBarConfig: BottomActionBarConfig(
-            backgroundColor: superficie,
-            buttonColor: superficie,
-            buttonIconColor: gris,
+            backgroundColor: pal.superficie,
+            buttonColor: pal.superficie,
+            buttonIconColor: pal.gris,
             showBackspaceButton: conBorrar,
           ),
-          searchViewConfig: const SearchViewConfig(backgroundColor: superficie, buttonIconColor: gris, hintText: 'Buscar emoji'),
+          searchViewConfig: SearchViewConfig(backgroundColor: pal.superficie, buttonIconColor: pal.gris, hintText: 'Buscar emoji'),
         ),
       ),
     );
@@ -61,7 +61,7 @@ Future<String?> elegirEmojiParaReaccionar(BuildContext context) {
   return showModalBottomSheet<String>(
     context: context,
     showDragHandle: true,
-    backgroundColor: Colors.white,
+    backgroundColor: pal.tarjeta,
     builder: (hoja) => SafeArea(
       top: false,
       child: PanelEmojis(alto: 360, conBorrar: false, alElegir: (e) => Navigator.of(hoja).pop(e)),

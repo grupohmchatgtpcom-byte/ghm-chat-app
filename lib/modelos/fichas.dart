@@ -1,19 +1,25 @@
 import 'package:flutter/material.dart';
 
 import '../config.dart';
+import '../ui/apariencia.dart';
 import 'mensaje.dart';
 import 'util.dart';
 
 // Las fichas del chat (fase 5, 22 oct 2026): de qué tipo es cada una y con qué colores se pinta. Las tablas son las
 // de la web (`renderizarTarjetaAccion` y sus vecinas en `chat/index.blade.php`): si allí cambian, se cambian aquí.
 
-/// Un sello de color: fondo, letra y borde.
+/// Un sello de color: fondo, letra y borde. Los de la web, de día; de noche, su versión oscura (27 oct 2026): el
+/// fondo y el borde pasan por [Paleta.claro] y la letra por [Paleta.oscuro].
 class Tono {
-  const Tono(this.fondo, this.letra, this.borde);
+  const Tono(this._fondo, this._letra, this._borde);
 
-  final Color fondo;
-  final Color letra;
-  final Color borde;
+  final Color _fondo;
+  final Color _letra;
+  final Color _borde;
+
+  Color get fondo => pal.claro(_fondo);
+  Color get letra => pal.oscuro(_letra);
+  Color get borde => pal.claro(_borde);
 }
 
 const tonoAmbar = Tono(Color(0xFFFEF3C7), Color(0xFFB45309), Color(0xFFFCD34D));

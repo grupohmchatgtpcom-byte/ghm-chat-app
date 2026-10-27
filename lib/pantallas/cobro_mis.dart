@@ -10,6 +10,7 @@ import '../ui/ficha_comun.dart';
 import '../ui/ficha_tarjetas.dart';
 import 'cobro.dart';
 import 'comentarios.dart';
+import '../ui/apariencia.dart';
 
 /// El color de cada estado del cobro, como los chips de la web (`.cob-chip[data-e]`).
 (Color, Color) tonoEstadoCobro(String e) => switch (e) {
@@ -79,7 +80,7 @@ class _MisCobrosPantallaState extends State<MisCobrosPantalla> {
     return Scaffold(
       backgroundColor: cobFondo,
       appBar: AppBar(
-        backgroundColor: Colors.white,
+        backgroundColor: pal.fondo,
         surfaceTintColor: Colors.white,
         foregroundColor: cobTinta,
         titleSpacing: 0,
@@ -163,7 +164,7 @@ class _FilaMio extends StatelessWidget {
     ].join(' · ');
     final nota = aTexto(x['nota']);
     return Material(
-      color: Colors.white,
+      color: pal.tarjeta,
       borderRadius: BorderRadius.circular(14),
       child: InkWell(
         borderRadius: BorderRadius.circular(14),
@@ -251,7 +252,7 @@ class _DetalleCobroPantallaState extends State<DetalleCobroPantalla> {
     return Scaffold(
       backgroundColor: cobFondo,
       appBar: AppBar(
-        backgroundColor: Colors.white,
+        backgroundColor: pal.fondo,
         surfaceTintColor: Colors.white,
         foregroundColor: cobTinta,
         titleSpacing: 0,
@@ -402,7 +403,7 @@ class _DetalleCobroPantallaState extends State<DetalleCobroPantalla> {
         if (fotos > 0) ...[
           const _Etiqueta('Comprobante'),
           Material(
-            color: Colors.white,
+            color: pal.tarjeta,
             borderRadius: BorderRadius.circular(14),
             child: InkWell(
               borderRadius: BorderRadius.circular(14),
@@ -451,7 +452,7 @@ class _DetalleCobroPantallaState extends State<DetalleCobroPantalla> {
       top: false,
       child: Container(
         padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
-        decoration: const BoxDecoration(color: Colors.white, border: Border(top: BorderSide(color: cobLinea))),
+        decoration: BoxDecoration(color: pal.tarjeta, border: Border(top: BorderSide(color: cobLinea))),
         child: Row(
           children: [
             if (hilo != null)
@@ -513,7 +514,7 @@ class _PasoLinea extends StatelessWidget {
                   height: 20,
                   margin: const EdgeInsets.only(top: 2),
                   decoration: BoxDecoration(
-                    color: hecho ? cobVerde : Colors.white,
+                    color: hecho ? cobVerde : pal.tarjeta,
                     shape: BoxShape.circle,
                     border: Border.all(color: color, width: 2),
                   ),
@@ -604,7 +605,7 @@ class _Caja extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       padding: relleno,
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: pal.tarjeta,
         borderRadius: BorderRadius.circular(16),
         boxShadow: const [BoxShadow(color: Color(0x0D0F172A), blurRadius: 2, offset: Offset(0, 1)), BoxShadow(color: Color(0x0F0F172A), blurRadius: 14, offset: Offset(0, 4))],
       ),
@@ -640,13 +641,13 @@ class _Aviso extends StatelessWidget {
     return Container(
       margin: const EdgeInsets.only(top: 10),
       padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(color: fondo, borderRadius: BorderRadius.circular(12)),
+      decoration: BoxDecoration(color: pal.claro(fondo), borderRadius: BorderRadius.circular(12)),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icono, size: 19, color: letra),
+          Icon(icono, size: 19, color: pal.oscuro(letra)),
           const SizedBox(width: 8),
-          Expanded(child: Text(texto, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: letra, height: 1.35))),
+          Expanded(child: Text(texto, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: pal.oscuro(letra), height: 1.35))),
         ],
       ),
     );
@@ -665,7 +666,7 @@ class _Pestanas extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.all(4),
-      decoration: BoxDecoration(color: const Color(0xFFE7EBF2), borderRadius: BorderRadius.circular(14)),
+      decoration: BoxDecoration(color: pal.claro(Color(0xFFE7EBF2)), borderRadius: BorderRadius.circular(14)),
       child: Row(
         children: [
           for (final o in opciones)
@@ -677,7 +678,7 @@ class _Pestanas extends StatelessWidget {
                   height: 44,
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
-                    color: o.$1 == actual ? Colors.white : Colors.transparent,
+                    color: o.$1 == actual ? pal.tarjeta : Colors.transparent,
                     borderRadius: BorderRadius.circular(10),
                     boxShadow: o.$1 == actual ? const [BoxShadow(color: Color(0x140F172A), blurRadius: 8, offset: Offset(0, 2))] : null,
                   ),
@@ -705,7 +706,7 @@ Future<void> verFacturaCobro(BuildContext context, CobroEstado e, String numero,
     context: context,
     isScrollControlled: true,
     showDragHandle: true,
-    backgroundColor: Colors.white,
+    backgroundColor: pal.tarjeta,
     builder: (hoja) => _HojaFactura(estado: e, contacto: cid, numero: numero),
   );
 }

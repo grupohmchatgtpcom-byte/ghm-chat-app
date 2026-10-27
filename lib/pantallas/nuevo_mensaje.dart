@@ -175,16 +175,16 @@ class _NuevoMensajePantallaState extends State<NuevoMensajePantalla> {
 
   Widget _lista() {
     if (!widget.puedeCrearPrivado) {
-      return const Center(
+      return Center(
         child: Padding(
           padding: EdgeInsets.all(32),
-          child: Text('Tu rol no puede iniciar chats privados.', textAlign: TextAlign.center, style: TextStyle(color: Colors.black54)),
+          child: Text('Tu rol no puede iniciar chats privados.', textAlign: TextAlign.center, style: TextStyle(color: pal.oscuro(Colors.black54))),
         ),
       );
     }
     if (_cargando && _contactos.isEmpty) return const Center(child: CircularProgressIndicator());
     if (_error != null) return Center(child: Text(_error!, textAlign: TextAlign.center));
-    if (_contactos.isEmpty) return const Center(child: Text('Nadie con ese nombre.', style: TextStyle(color: Colors.black54)));
+    if (_contactos.isEmpty) return Center(child: Text('Nadie con ese nombre.', style: TextStyle(color: pal.oscuro(Colors.black54))));
     return ListView.builder(
       itemCount: _contactos.length,
       itemBuilder: (context, i) {
@@ -197,7 +197,7 @@ class _NuevoMensajePantallaState extends State<NuevoMensajePantalla> {
           leading: Avatar(id: id, titulo: nombre, radio: 21, enLinea: enLinea, usuarioId: id),
           title: Text(nombre, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14.5, color: pal.tinta)),
           subtitle: Text(enLinea ? 'En línea' : cargo,
-              maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: enLinea ? const Color(0xFF16A34A) : pal.gris)),
+              maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: enLinea ? pal.oscuro(Color(0xFF16A34A)) : pal.gris)),
           onTap: () => _abrir(id, nombre),
         );
       },

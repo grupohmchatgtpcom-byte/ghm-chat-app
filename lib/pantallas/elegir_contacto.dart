@@ -6,7 +6,7 @@ import '../api/api.dart';
 import '../estado/chats_estado.dart';
 import '../modelos/util.dart';
 import '../ui/avatar.dart';
-import '../ui/tema.dart';
+import '../ui/apariencia.dart';
 
 /// «Adjuntar → Contacto», como el modal de compartir de la web: las personas del chat (sin uno mismo), buscando por
 /// nombre. Tocar una pregunta y la devuelve (`id`, `nombre_display`, `cargo`, `correo`, `telefono`). También sirve
@@ -94,7 +94,7 @@ class _ElegirContactoPantallaState extends State<ElegirContactoPantalla> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: pal.fondo,
       appBar: AppBar(title: Text(widget.titulo), bottom: const PreferredSize(preferredSize: Size.fromHeight(1), child: Divider())),
       body: Column(
         children: [
@@ -103,7 +103,7 @@ class _ElegirContactoPantallaState extends State<ElegirContactoPantalla> {
             child: Container(
               height: 44,
               padding: const EdgeInsets.symmetric(horizontal: 12),
-              decoration: BoxDecoration(color: superficie, borderRadius: BorderRadius.circular(12), border: Border.all(color: borde)),
+              decoration: BoxDecoration(color: pal.superficie, borderRadius: BorderRadius.circular(12), border: Border.all(color: pal.borde)),
               child: Row(
                 children: [
                   const Text('🔍', style: TextStyle(fontSize: 15)),
@@ -111,8 +111,8 @@ class _ElegirContactoPantallaState extends State<ElegirContactoPantalla> {
                   Expanded(
                     child: TextField(
                       autofocus: false,
-                      style: const TextStyle(fontSize: 14, color: tinta),
-                      decoration: const InputDecoration(hintText: 'Buscar persona...', hintStyle: TextStyle(color: gris2), border: InputBorder.none, isDense: true),
+                      style: TextStyle(fontSize: 14, color: pal.tinta),
+                      decoration: InputDecoration(hintText: 'Buscar persona...', hintStyle: TextStyle(color: pal.gris2), border: InputBorder.none, isDense: true),
                       onChanged: (v) {
                         _q = v;
                         _espera?.cancel();
@@ -138,13 +138,13 @@ class _ElegirContactoPantallaState extends State<ElegirContactoPantalla> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(_error!, textAlign: TextAlign.center, style: const TextStyle(color: gris)),
+            Text(_error!, textAlign: TextAlign.center, style: TextStyle(color: pal.gris)),
             TextButton(onPressed: _buscar, child: const Text('Reintentar')),
           ],
         ),
       );
     }
-    if (_gente.isEmpty) return const Center(child: Text('Nadie con ese nombre.', style: TextStyle(color: gris)));
+    if (_gente.isEmpty) return Center(child: Text('Nadie con ese nombre.', style: TextStyle(color: pal.gris)));
     return ListView.builder(
       itemCount: _gente.length,
       itemBuilder: (context, i) {
@@ -152,8 +152,8 @@ class _ElegirContactoPantallaState extends State<ElegirContactoPantalla> {
         final nombre = aTexto(p['nombre_display']).trim();
         return ListTile(
           leading: Avatar(id: aInt(p['id']), titulo: nombre, radio: 21, foto: aTexto(p['foto']), usuarioId: aInt(p['id'])),
-          title: Text(nombre, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14.5, color: tinta)),
-          subtitle: Text(aTexto(p['cargo']), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5, color: gris)),
+          title: Text(nombre, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14.5, color: pal.tinta)),
+          subtitle: Text(aTexto(p['cargo']), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: pal.gris)),
           onTap: () => _elegir(p),
         );
       },

@@ -7,11 +7,11 @@ import '../modelos/fichas.dart';
 import '../modelos/util.dart';
 import '../ui/abrir_archivo.dart';
 import '../ui/ficha_comun.dart';
-import '../ui/tema.dart';
 import 'comentarios.dart';
 import 'ficha_pedido.dart';
 import 'paso_pedido.dart';
 import 'visor_imagenes.dart';
+import '../ui/apariencia.dart';
 
 /// Lo que hace el botón principal de cada pedido, según su paso (`ACCION` de la web).
 const _textoAccion = {
@@ -71,8 +71,8 @@ class _ProcesoPantallaState extends State<ProcesoPantalla> {
   Widget build(BuildContext context) {
     final i = _inicio;
     return Scaffold(
-      backgroundColor: superficie,
-      appBar: AppBar(title: const Text('Proceso de facturación'), backgroundColor: superficie),
+      backgroundColor: pal.pantalla(pal.superficie),
+      appBar: AppBar(title: const Text('Proceso de facturación'), backgroundColor: pal.pantalla(pal.superficie)),
       body: i == null
           ? CargandoFicha(error: _error, alReintentar: _error == null ? null : _cargar)
           : RefreshIndicator(
@@ -80,9 +80,9 @@ class _ProcesoPantallaState extends State<ProcesoPantalla> {
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(14, 8, 14, 30),
                 children: [
-                  const Padding(
+                  Padding(
                     padding: EdgeInsets.only(bottom: 12),
-                    child: Text('El pedido paso a paso: elige un paso para ver lo que espera y hacer lo tuyo.', style: TextStyle(fontSize: 13, color: gris)),
+                    child: Text('El pedido paso a paso: elige un paso para ver lo que espera y hacer lo tuyo.', style: TextStyle(fontSize: 13, color: pal.gris)),
                   ),
                   LayoutBuilder(builder: (context, caja) {
                     final pasos = aListaDeMapas(i['pasos']);
@@ -130,9 +130,9 @@ class _BotonPaso extends StatelessWidget {
     final vistas = aListaDeMapas(paso['vistas']);
     final n = vistas.isEmpty ? 0 : aInt(conteo[txt(vistas.first, 'clave')]);
     final devueltos = aInt(conteo['devueltos']);
-    final tono = aColor(paso['tono']) ?? azulPrimario;
+    final tono = aColor(paso['tono']) ?? pal.azulPrimario;
     return Material(
-      color: Colors.white,
+      color: pal.tarjeta,
       borderRadius: BorderRadius.circular(18),
       child: InkWell(
         borderRadius: BorderRadius.circular(18),
@@ -140,7 +140,7 @@ class _BotonPaso extends StatelessWidget {
         child: Container(
           constraints: const BoxConstraints(minHeight: 124),
           padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(borderRadius: BorderRadius.circular(18), border: Border.all(color: const Color(0xFFE7E9EC))),
+          decoration: BoxDecoration(borderRadius: BorderRadius.circular(18), border: Border.all(color: pal.claro(Color(0xFFE7E9EC)))),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -153,7 +153,7 @@ class _BotonPaso extends StatelessWidget {
                         width: 44,
                         height: 44,
                         alignment: Alignment.center,
-                        decoration: BoxDecoration(color: aColor(paso['fondo']) ?? const Color(0xFFE0E7FF), borderRadius: BorderRadius.circular(13)),
+                        decoration: BoxDecoration(color: aColor(paso['fondo']) ?? pal.claro(Color(0xFFE0E7FF)), borderRadius: BorderRadius.circular(13)),
                         child: Text(txt(paso, 'ico'), style: const TextStyle(fontSize: 21)),
                       ),
                       Positioned(
@@ -163,19 +163,19 @@ class _BotonPaso extends StatelessWidget {
                           width: 19,
                           height: 19,
                           alignment: Alignment.center,
-                          decoration: BoxDecoration(color: tono, shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 2)),
+                          decoration: BoxDecoration(color: tono, shape: BoxShape.circle, border: Border.all(color: pal.tarjeta, width: 2)),
                           child: Text('$numero', style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: Colors.white)),
                         ),
                       ),
                     ],
                   ),
                   const Spacer(),
-                  Text('$n', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: n > 0 ? tinta : gris2)),
+                  Text('$n', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: n > 0 ? pal.tinta : pal.gris2)),
                 ],
               ),
               const SizedBox(height: 10),
               Text(txt(paso, 'titulo'), style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: tono)),
-              Text(txt(paso, 'ayuda'), style: const TextStyle(fontSize: 12, color: gris, height: 1.3)),
+              Text(txt(paso, 'ayuda'), style: TextStyle(fontSize: 12, color: pal.gris, height: 1.3)),
               if (devueltos > 0)
                 Padding(
                   padding: const EdgeInsets.only(top: 6),
@@ -326,10 +326,10 @@ class _ProcesoPasoPantallaState extends State<ProcesoPasoPantalla> {
     final contar = aMapa(_conteos[_clave]);
     final vista = vistas.where((v) => txt(v, 'clave') == _vista).firstOrNull ?? const <String, dynamic>{};
     return Scaffold(
-      backgroundColor: superficie,
+      backgroundColor: pal.pantalla(pal.superficie),
       appBar: AppBar(
         title: Text('${txt(widget.paso, 'ico')} ${txt(widget.paso, 'titulo')}'),
-        backgroundColor: superficie,
+        backgroundColor: pal.pantalla(pal.superficie),
         bottom: _cargando ? const PreferredSize(preferredSize: Size.fromHeight(2), child: LinearProgressIndicator(minHeight: 2)) : null,
       ),
       body: RefreshIndicator(
@@ -341,7 +341,7 @@ class _ProcesoPasoPantallaState extends State<ProcesoPasoPantalla> {
               Container(
                 padding: const EdgeInsets.all(3),
                 margin: const EdgeInsets.only(bottom: 10),
-                decoration: BoxDecoration(color: borde, borderRadius: BorderRadius.circular(12)),
+                decoration: BoxDecoration(color: pal.borde, borderRadius: BorderRadius.circular(12)),
                 child: Row(
                   children: [
                     for (final v in vistas)
@@ -354,13 +354,13 @@ class _ProcesoPasoPantallaState extends State<ProcesoPasoPantalla> {
                           child: AnimatedContainer(
                             duration: const Duration(milliseconds: 160),
                             padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
-                            decoration: BoxDecoration(color: txt(v, 'clave') == _vista ? Colors.white : Colors.transparent, borderRadius: BorderRadius.circular(9)),
+                            decoration: BoxDecoration(color: txt(v, 'clave') == _vista ? pal.tarjeta : Colors.transparent, borderRadius: BorderRadius.circular(9)),
                             child: Text(
                               '${txt(v, 'nombre')}${aBool(v['hecho']) || contar[txt(v, 'clave')] == null ? '' : ' · ${aInt(contar[txt(v, 'clave')])}'}',
                               textAlign: TextAlign.center,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: txt(v, 'clave') == _vista ? tinta : const Color(0xFF475569)),
+                              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: txt(v, 'clave') == _vista ? pal.tinta : pal.oscuro(Color(0xFF475569))),
                             ),
                           ),
                         ),
@@ -380,9 +380,9 @@ class _ProcesoPasoPantallaState extends State<ProcesoPasoPantalla> {
                 prefixIcon: const Icon(Icons.search_rounded),
                 isDense: true,
                 filled: true,
-                fillColor: Colors.white,
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: borde)),
-                enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: borde)),
+                fillColor: pal.tarjeta,
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: pal.borde)),
+                enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: pal.borde)),
               ),
             ),
             SizedBox(
@@ -420,7 +420,7 @@ class _ProcesoPasoPantallaState extends State<ProcesoPasoPantalla> {
                               ? 'Nada todavía. Aquí salen los de los últimos ${aInt(widget.inicio['dias_hechos'])} días.'
                               : 'Todo al día: no hay pedidos esperando en «${txt(vista, 'nombre')}».')),
                   textAlign: TextAlign.center,
-                  style: const TextStyle(color: gris, fontSize: 14),
+                  style: TextStyle(color: pal.gris, fontSize: 14),
                 ),
               )
             else ...[
@@ -473,38 +473,38 @@ class _PedidoDelProceso extends StatelessWidget {
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
       padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14), border: Border.all(color: const Color(0xFFE7E9EC))),
+      decoration: BoxDecoration(color: pal.tarjeta, borderRadius: BorderRadius.circular(14), border: Border.all(color: pal.claro(Color(0xFFE7E9EC)))),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              Expanded(child: Text(txt(p, 'folio'), style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: tinta))),
+              Expanded(child: Text(txt(p, 'folio'), style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: pal.tinta))),
               if (tipo.isNotEmpty)
                 const Pastilla('0 al cliente', fondo: Color(0xFFF1F5F9), letra: Color(0xFF475569))
               else
-                Text(usd(p['total']), style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: tinta, fontFeatures: [FontFeature.tabularFigures()])),
+                Text(usd(p['total']), style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: pal.tinta, fontFeatures: [FontFeature.tabularFigures()])),
             ],
           ),
-          Padding(padding: const EdgeInsets.only(top: 2), child: Text(txt(p, 'cliente'), style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: tinta2))),
-          Text([txt(p, 'vendedor'), txt(p, 'hace'), txt(p, 'estado_label')].where((x) => x.isNotEmpty).join(' · '), style: const TextStyle(fontSize: 12, color: gris)),
-          if (enRuta && txt(p, 'direccion').isNotEmpty) Text('📍 ${txt(p, 'direccion')}', style: const TextStyle(fontSize: 12, color: gris)),
+          Padding(padding: const EdgeInsets.only(top: 2), child: Text(txt(p, 'cliente'), style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: pal.tinta2))),
+          Text([txt(p, 'vendedor'), txt(p, 'hace'), txt(p, 'estado_label')].where((x) => x.isNotEmpty).join(' · '), style: TextStyle(fontSize: 12, color: pal.gris)),
+          if (enRuta && txt(p, 'direccion').isNotEmpty) Text('📍 ${txt(p, 'direccion')}', style: TextStyle(fontSize: 12, color: pal.gris)),
           if (sellos.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8), child: Wrap(spacing: 6, runSpacing: 6, children: sellos)),
           if (devuelto != null)
             Container(
               width: double.infinity,
               margin: const EdgeInsets.only(top: 8),
               padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
-              decoration: BoxDecoration(color: const Color(0xFFFFFBEB), borderRadius: BorderRadius.circular(8), border: Border.all(color: const Color(0xFFFDE68A))),
+              decoration: BoxDecoration(color: pal.claro(Color(0xFFFFFBEB)), borderRadius: BorderRadius.circular(8), border: Border.all(color: const Color(0xFFFDE68A))),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
                     '↩ Devuelto por logística${txt(devuelto, 'quien').isEmpty ? '' : ' · ${txt(devuelto, 'quien')}'}${txt(devuelto, 'cuando').isEmpty ? '' : ' · ${txt(devuelto, 'cuando')}'}',
-                    style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: Color(0xFF92400E)),
+                    style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: pal.oscuro(Color(0xFF92400E))),
                   ),
-                  if (txt(devuelto, 'notas').isNotEmpty) Text(txt(devuelto, 'notas'), style: const TextStyle(fontSize: 12.5, color: tinta2)),
-                  if (txt(devuelto, 'diferencias').isNotEmpty) Text('Diferencias: ${txt(devuelto, 'diferencias')}', style: const TextStyle(fontSize: 11.5, color: gris)),
+                  if (txt(devuelto, 'notas').isNotEmpty) Text(txt(devuelto, 'notas'), style: TextStyle(fontSize: 12.5, color: pal.tinta2)),
+                  if (txt(devuelto, 'diferencias').isNotEmpty) Text('Diferencias: ${txt(devuelto, 'diferencias')}', style: TextStyle(fontSize: 11.5, color: pal.gris)),
                 ],
               ),
             ),
@@ -516,7 +516,7 @@ class _PedidoDelProceso extends StatelessWidget {
               child: Text(
                 // Un POP en ruta lo entrega el vendedor que lo pidió (26 oct 2026).
                 'Lo hace ${estado == 'ruta' && tipo == 'pop' ? 'el vendedor que lo pidió' : _quien[estado]}.',
-                style: const TextStyle(fontSize: 12, color: gris, fontStyle: FontStyle.italic),
+                style: TextStyle(fontSize: 12, color: pal.gris, fontStyle: FontStyle.italic),
               ),
             ),
           Padding(

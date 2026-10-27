@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -5,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../api/fotos.dart';
 import '../modelos/util.dart';
 import 'tema.dart';
+import 'apariencia.dart';
 
 /// El color de un chat o una persona: el de abajo del degradado de Telegram ([tgAvatarAbajo]), el mismo índice que el
 /// color de su nombre en los grupos.
@@ -104,7 +106,7 @@ class Avatar extends StatelessWidget {
             decoration: BoxDecoration(
               color: tgEnLinea,
               shape: BoxShape.circle,
-              border: Border.all(color: Colors.white, width: radio * 0.1),
+              border: Border.all(color: pal.tarjeta, width: radio * 0.1),
             ),
           ),
         ),
@@ -115,6 +117,11 @@ class Avatar extends StatelessWidget {
 
 /// La foto de un avatar desde el teléfono ([CacheFotos]). Si ya estaba guardada sale al instante; si hubo que bajarla,
 /// entra con un fundido corto (sin él, las iniciales cambiarían de golpe por la foto).
+///
+/// **Si no baja, lo vuelve a intentar sola** (27 oct 2026): a los 2, 5, 15, 30 y 60 s. Antes se quedaba con las
+/// iniciales para siempre, y en una pantalla que no se rehace —el Perfil vive toda la sesión— la foto nueva no salía
+/// nunca (con datos móviles, el anti-bots del hosting contesta a ratos su página en vez de la foto). Un archivo que no
+/// se puede pintar (borrado por Android, o roto) se descarta y se baja otra vez.
 class FotoDeAvatar extends StatefulWidget {
   const FotoDeAvatar(this.ruta, {super.key, required this.lado});
 
@@ -126,8 +133,13 @@ class FotoDeAvatar extends StatefulWidget {
 }
 
 class _FotoDeAvatarState extends State<FotoDeAvatar> {
+  static const _esperas = [2, 5, 15, 30, 60];
+
   File? _archivo;
   bool _recienBajada = false;
+  Timer? _reintento;
+  int _intentos = 0;
+  bool _descartando = false;
 
   @override
   void initState() {
@@ -138,21 +150,56 @@ class _FotoDeAvatarState extends State<FotoDeAvatar> {
   @override
   void didUpdateWidget(FotoDeAvatar antes) {
     super.didUpdateWidget(antes);
-    if (antes.ruta != widget.ruta) _cargar();
+    if (antes.ruta != widget.ruta) {
+      _intentos = 0;
+      _cargar();
+    }
+  }
+
+  @override
+  void dispose() {
+    _reintento?.cancel();
+    super.dispose();
   }
 
   void _cargar() {
+    _reintento?.cancel();
     final ruta = widget.ruta;
     final ya = CacheFotos.yaBajada(ruta);
     _recienBajada = false;
     _archivo = ya;
     if (ya != null) return;
     CacheFotos.archivo(ruta).then((f) {
-      if (!mounted || f == null || widget.ruta != ruta) return;
+      if (!mounted || widget.ruta != ruta) return;
+      if (f == null) {
+        _otraVez(ruta);
+        return;
+      }
       setState(() {
         _archivo = f;
         _recienBajada = true;
       });
+    });
+  }
+
+  /// Otro intento más tarde (sin con qué bajar —las pruebas— no hay intentos).
+  void _otraVez(String ruta) {
+    if (CacheFotos.api == null || _intentos >= _esperas.length) return;
+    _reintento = Timer(Duration(seconds: _esperas[_intentos++]), () {
+      if (mounted && widget.ruta == ruta) _cargar();
+    });
+  }
+
+  /// El archivo guardado no se pudo pintar: fuera, y a bajarlo de nuevo.
+  void _noSePinto(String ruta) {
+    if (_descartando) return;
+    _descartando = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      await CacheFotos.descartar(ruta);
+      _descartando = false;
+      if (!mounted || widget.ruta != ruta) return;
+      setState(() => _archivo = null);
+      _otraVez(ruta);
     });
   }
 
@@ -168,7 +215,10 @@ class _FotoDeAvatarState extends State<FotoDeAvatar> {
       fit: BoxFit.cover,
       cacheWidth: (lado * MediaQuery.devicePixelRatioOf(context)).round().clamp(32, 1080),
       gaplessPlayback: true,
-      errorBuilder: (context, error, pila) => const SizedBox.shrink(),
+      errorBuilder: (context, error, pila) {
+        _noSePinto(widget.ruta);
+        return const SizedBox.shrink();
+      },
     );
     if (!_recienBajada) return img;
     return TweenAnimationBuilder<double>(

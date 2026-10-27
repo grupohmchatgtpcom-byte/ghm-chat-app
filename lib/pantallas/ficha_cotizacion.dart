@@ -7,8 +7,8 @@ import '../modelos/fichas.dart';
 import '../modelos/util.dart';
 import '../ui/abrir_archivo.dart';
 import '../ui/ficha_comun.dart';
-import '../ui/tema.dart';
 import 'ficha_pedido.dart';
+import '../ui/apariencia.dart';
 
 /// Abre una cotización del chat, con datos frescos.
 Future<void> abrirCotizacion(BuildContext context, Api api, {required int mensajeId, int conv = 0, VoidCallback? alCambiar}) async {
@@ -56,7 +56,7 @@ class _FichaCotizacionPantallaState extends State<FichaCotizacionPantalla> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: pal.fondo,
       appBar: AppBar(title: const Text('Cotización')),
       body: _d == null ? CargandoFicha(error: _error, alReintentar: _error == null ? null : _cargar) : RefreshIndicator(onRefresh: _cargar, child: _cuerpo(_d!)),
     );
@@ -80,12 +80,12 @@ class _FichaCotizacionPantallaState extends State<FichaCotizacionPantalla> {
             Sello('${e.icono} ${e.texto}', e.tono, grande: true),
           ],
         ),
-        Text('${txt(c, 'fecha')} · ${txt(c, 'ubicacion')}', style: const TextStyle(fontSize: 12, color: gris)),
+        Text('${txt(c, 'fecha')} · ${txt(c, 'ubicacion')}', style: TextStyle(fontSize: 12, color: pal.gris)),
         const SizedBox(height: 12),
         if (enlace.isNotEmpty)
           Container(
             padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(color: const Color(0xFFFEFCE8), borderRadius: BorderRadius.circular(12), border: Border.all(color: const Color(0xFFFDE68A), width: 1.5)),
+            decoration: BoxDecoration(color: pal.claro(Color(0xFFFEFCE8)), borderRadius: BorderRadius.circular(12), border: Border.all(color: const Color(0xFFFDE68A), width: 1.5)),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -103,7 +103,7 @@ class _FichaCotizacionPantallaState extends State<FichaCotizacionPantalla> {
                     _Accion(texto: '🖨️ Abrir para imprimir', color: _oro, alTocar: () => abrirEnlace(context, enlace)),
                     _Accion(
                       texto: '📤 Compartir',
-                      color: azulPrimario,
+                      color: pal.azulPrimario,
                       alTocar: () async {
                         try {
                           await SharePlus.instance.share(ShareParams(text: texto, subject: 'Cotización ${txt(c, 'folio')}'));
@@ -114,7 +114,7 @@ class _FichaCotizacionPantallaState extends State<FichaCotizacionPantalla> {
                     ),
                     _Accion(
                       texto: '🔗 Copiar enlace',
-                      color: gris,
+                      color: pal.gris,
                       alTocar: () async {
                         await Clipboard.setData(ClipboardData(text: enlace));
                         if (mounted) avisoCorto(context, 'Enlace copiado.');
@@ -129,9 +129,9 @@ class _FichaCotizacionPantallaState extends State<FichaCotizacionPantalla> {
                   ],
                 ),
                 if (whatsapp.isEmpty)
-                  const Padding(
+                  Padding(
                     padding: EdgeInsets.only(top: 6),
-                    child: Text('El cliente no tiene un teléfono para WhatsApp en su ficha: elige el chat al abrirlo.', style: TextStyle(fontSize: 11.5, color: gris)),
+                    child: Text('El cliente no tiene un teléfono para WhatsApp en su ficha: elige el chat al abrirlo.', style: TextStyle(fontSize: 11.5, color: pal.gris)),
                   ),
               ],
             ),
@@ -139,7 +139,7 @@ class _FichaCotizacionPantallaState extends State<FichaCotizacionPantalla> {
         else
           Container(
             padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(color: rayaSuave, borderRadius: BorderRadius.circular(10)),
+            decoration: BoxDecoration(color: pal.rayaSuave, borderRadius: BorderRadius.circular(10)),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -147,7 +147,7 @@ class _FichaCotizacionPantallaState extends State<FichaCotizacionPantalla> {
                   aInt(pedido['id']) > 0
                       ? 'Esta cotización ya pasó al pedido ${txt(pedido, 'folio')}: su enlace enseñaría otra cosa, así que ya no se manda.'
                       : 'Esta cotización ya no está vigente: no se puede mandar.',
-                  style: const TextStyle(fontSize: 12.5, color: Color(0xFF475569), height: 1.45),
+                  style: TextStyle(fontSize: 12.5, color: pal.oscuro(Color(0xFF475569)), height: 1.45),
                 ),
                 if (aInt(pedido['id']) > 0)
                   BotonFicha(

@@ -11,6 +11,7 @@ import '../pantallas/reenviar.dart';
 import 'panel_emojis.dart';
 import 'tema.dart';
 import 'texto_con_formato.dart';
+import 'apariencia.dart';
 
 /// La barra rápida de reacciones, la misma de la web. La «⌄» abre todos los emojis (fase 3).
 const reaccionesRapidas = ['👍', '❤️', '✅', '❗', '🔥', '😂', '🙏'];
@@ -170,7 +171,7 @@ class _PanelDelMenu extends StatelessWidget {
                           const SizedBox(width: 12),
                           Expanded(
                             child: Text(o.texto,
-                                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500, color: o.peligro ? const Color(0xFFB91C1C) : tinta)),
+                                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500, color: o.peligro ? pal.oscuro(Color(0xFFB91C1C)) : pal.tinta)),
                           ),
                         ],
                       ),
@@ -233,7 +234,7 @@ class _Tarjeta extends StatelessWidget {
       constraints: maximo == null ? null : BoxConstraints(maxWidth: maximo),
       decoration: BoxDecoration(borderRadius: BorderRadius.circular(radio), boxShadow: sombraSuave),
       child: Material(
-        color: Colors.white,
+        color: pal.tarjeta,
         borderRadius: BorderRadius.circular(radio),
         clipBehavior: Clip.antiAlias,
         child: child,
@@ -257,7 +258,7 @@ class _BarraReacciones extends StatelessWidget {
           width: 40,
           height: 40,
           alignment: Alignment.center,
-          decoration: BoxDecoration(color: elegida == e ? const Color(0xFFDBEAFE) : null, shape: BoxShape.circle),
+          decoration: BoxDecoration(color: elegida == e ? pal.claro(Color(0xFFDBEAFE)) : null, shape: BoxShape.circle),
           child: Text(e, style: const TextStyle(fontSize: 25)),
         ),
       );
@@ -286,8 +287,8 @@ class _BarraReacciones extends StatelessWidget {
                 child: Container(
                   width: 34,
                   height: 34,
-                  decoration: const BoxDecoration(color: Color(0xFFF1F5F9), shape: BoxShape.circle),
-                  child: const Icon(Icons.keyboard_arrow_down_rounded, color: tinta2, semanticLabel: 'Más reacciones'),
+                  decoration: BoxDecoration(color: pal.claro(Color(0xFFF1F5F9)), shape: BoxShape.circle),
+                  child: Icon(Icons.keyboard_arrow_down_rounded, color: pal.tinta2, semanticLabel: 'Más reacciones'),
                 ),
               ),
             ],

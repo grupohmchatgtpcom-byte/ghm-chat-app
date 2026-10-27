@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../api/api.dart';
 import '../modelos/util.dart';
 import '../pantallas/visor_imagenes.dart';
+import 'apariencia.dart';
 
 /// Un soporte del mosaico: una foto (su [imagen]) o un PDF. [alAbrirAparte]: un PDF o una foto que no cargó se abren
 /// fuera (el navegador o la app del teléfono).
@@ -70,8 +71,8 @@ class GaleriaSoportes extends StatelessWidget {
         gaplessPlayback: true,
         loadingBuilder: (context, hijo, progreso) => progreso == null
             ? hijo
-            : const ColoredBox(
-                color: Color(0xFFE9EDF2),
+            : ColoredBox(
+                color: pal.claro(Color(0xFFE9EDF2)),
                 child: Center(child: SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.2))),
               ),
         // Una foto que no llega (borrada, o el anti-bots del hosting) se cambia por su recuadro, y se abre aparte.
@@ -91,7 +92,7 @@ class GaleriaSoportes extends StatelessWidget {
         child: Stack(
           fit: StackFit.expand,
           children: [
-            ColoredBox(color: const Color(0xFFF1F5F9), child: dentro),
+            ColoredBox(color: pal.claro(Color(0xFFF1F5F9)), child: dentro),
             if (mas > 0)
               ColoredBox(
                 color: const Color(0x8C0F172A),
@@ -146,7 +147,7 @@ class GaleriaSoportes extends StatelessWidget {
     // El hueco entre fotos es del gris de la web (`.sop-gal` lleva ese fondo).
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
-      child: ClipRRect(borderRadius: BorderRadius.circular(10), child: ColoredBox(color: const Color(0xFFE2E8F0), child: rejilla)),
+      child: ClipRRect(borderRadius: BorderRadius.circular(10), child: ColoredBox(color: pal.claro(Color(0xFFE2E8F0)), child: rejilla)),
     );
   }
 }
@@ -161,14 +162,14 @@ class _Caja extends StatelessWidget {
   Widget build(BuildContext context) {
     // `.sop-gal-doc`: el icono grande y debajo, en azul, qué es.
     return ColoredBox(
-      color: const Color(0xFFF1F5F9),
+      color: pal.claro(Color(0xFFF1F5F9)),
       child: Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icono, color: const Color(0xFF475569), size: 32),
+            Icon(icono, color: pal.oscuro(Color(0xFF475569)), size: 32),
             const SizedBox(height: 4),
-            Text(texto, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Color(0xFF1D4ED8))),
+            Text(texto, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: pal.oscuro(Color(0xFF1D4ED8)))),
           ],
         ),
       ),
