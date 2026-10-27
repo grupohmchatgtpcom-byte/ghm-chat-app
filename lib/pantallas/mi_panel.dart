@@ -14,6 +14,7 @@ import '../ui/ficha_comun.dart';
 import 'comentarios.dart';
 import 'ficha_pedido.dart';
 import 'asistencias.dart';
+import 'inventario_panel.dart';
 import 'metas.dart';
 import 'mi_aviso.dart';
 import 'proceso.dart';
@@ -260,6 +261,18 @@ class _Botones extends StatelessWidget {
         titulo: 'Proceso de facturación',
         numero: p.procesoPorHacer,
         alTocar: () => abrir(ProcesoPantalla(api: api)),
+      ));
+    }
+    // «Carga de compra» y «Descarga de inventario» (27 oct 2026), como la web: el número es lo que espera un paso de
+    // QUIEN MIRA. El servidor solo los enciende para la app que los abre (`APP_CON_INVENTARIO`).
+    for (final (tipo, icono, fondo) in const [('carga', '🚚', Color(0xFFFFEDD5)), ('descarga', '📤', Color(0xFFFCE7F3))]) {
+      if (!p.ve(tipo)) continue;
+      cuadros.add(_Cuadro(
+        icono: icono,
+        fondo: fondo,
+        titulo: tituloDeInventario[tipo]!,
+        numero: p.inventarioPorHacer[tipo] ?? 0,
+        alTocar: () => abrir(InventarioPantalla(api: api, tipo: tipo)),
       ));
     }
     return Column(

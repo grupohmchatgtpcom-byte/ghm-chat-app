@@ -1,5 +1,22 @@
 [
   {
+    "version": "0.9.7",
+    "build": 31,
+    "fecha": "2026-10-27",
+    "novedades": [
+      {
+        "emoji": "🚚",
+        "titulo": "Cargas y descargas en Mi panel",
+        "texto": "«Carga de compra» y «Descarga de inventario» llegan a Mi panel con su número: las pestañas, cada solicitud con el paso que te toca, sus productos y lo que ha pasado, sin abrir la web."
+      },
+      {
+        "emoji": "⏱️",
+        "titulo": "Horas extras en el ranking",
+        "texto": "El ranking de asistencia tiene «Asistencia | Horas extras»: quién hizo más horas extras, cuántas en total y cuántas personas, con su medidor."
+      }
+    ]
+  },
+  {
     "version": "0.9.6",
     "build": 30,
     "fecha": "2026-10-27",

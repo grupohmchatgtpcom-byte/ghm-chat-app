@@ -136,7 +136,7 @@ class _TarjetaInventarioState extends State<TarjetaInventario> {
       await abrirEnlace(context, urlDelSitio(enlace));
       return;
     }
-    final nota = await showDialog<String>(context: context, builder: (_) => _CuadroDelPaso(accion: a));
+    final nota = await pedirNotaDelPaso(context, a);
     if (nota == null || !mounted) return;
     final mensajero = ScaffoldMessenger.maybeOf(context);
     final api = widget.c.api;
@@ -340,7 +340,7 @@ class _TarjetaInventarioState extends State<TarjetaInventario> {
                         for (final a in acciones)
                           Padding(
                             padding: const EdgeInsets.only(top: 6),
-                            child: _BotonDelPaso(
+                            child: BotonDelPaso(
                               texto: txt(a, 'enlace').isEmpty ? txt(a, 'etiqueta') : '${txt(a, 'etiqueta')} ↗',
                               estilo: txt(a, 'estilo'),
                               alTocar: _haciendo ? null : () => _tocar(a),
@@ -371,13 +371,15 @@ Color _cabeceraLegible(Color c) {
 }
 
 /// Un botón de la ficha (`.inv-btn`): a lo ancho; lleno en azul el principal, con el borde naranja el de aviso y rojo el
-/// de peligro. Mientras se hace un paso, todos apagados.
-class _BotonDelPaso extends StatelessWidget {
-  const _BotonDelPaso({required this.texto, required this.estilo, required this.alTocar});
+/// de peligro. Mientras se hace un paso, todos apagados. También el pie de la hoja de «Carga de compra» y «Descarga de
+/// inventario» de Mi panel (27 oct 2026), [grande]: más alto y con la letra del pulgar.
+class BotonDelPaso extends StatelessWidget {
+  const BotonDelPaso({super.key, required this.texto, required this.estilo, required this.alTocar, this.grande = false});
 
   final String texto;
   final String estilo;
   final VoidCallback? alTocar;
+  final bool grande;
 
   @override
   Widget build(BuildContext context) {
@@ -394,19 +396,19 @@ class _BotonDelPaso extends StatelessWidget {
       opacity: alTocar == null ? 0.6 : 1,
       child: Material(
         color: lleno ? borde : (pal.nocturno ? pal.superficie : Colors.white),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9), side: BorderSide(color: raya)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(grande ? 12 : 9), side: BorderSide(color: raya, width: grande ? 1.5 : 1)),
         child: InkWell(
-          borderRadius: BorderRadius.circular(9),
+          borderRadius: BorderRadius.circular(grande ? 12 : 9),
           onTap: alTocar,
           child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 40),
+            constraints: BoxConstraints(minHeight: grande ? 48 : 40),
             child: Center(
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                 child: Text(
                   texto,
                   textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: lleno ? Colors.white : pal.oscuro(letra)),
+                  style: TextStyle(fontSize: grande ? 14 : 12.5, fontWeight: FontWeight.w800, color: lleno ? Colors.white : pal.oscuro(letra)),
                 ),
               ),
             ),
@@ -416,6 +418,11 @@ class _BotonDelPaso extends StatelessWidget {
     );
   }
 }
+
+/// Pide lo que necesita un paso ([accion] de `AccionesDelChat::paraLaPantalla`) en su cuadro: la nota (vacía si no pide
+/// ninguna) o null si se canceló. Lo usan la ficha del chat y la hoja de Mi panel (27 oct 2026), con el mismo cuadro.
+Future<String?> pedirNotaDelPaso(BuildContext context, Map<String, dynamic> accion) =>
+    showDialog<String>(context: context, builder: (_) => _CuadroDelPaso(accion: accion));
 
 /// El cuadro de un paso (`.inv-form` de la web): lo que pide —obligatorio u opcional—, su ayuda y «Confirmar». Devuelve
 /// la nota (vacía si no pide ninguna) o null si se canceló. Si es obligatoria, no se confirma vacía.

@@ -114,6 +114,7 @@ class MiPanel {
     required this.convPropia,
     required this.pasos,
     required this.procesoPorHacer,
+    this.inventarioPorHacer = const {},
     required this.porHacerPasos,
     required this.estados,
     required this.periodos,
@@ -142,6 +143,7 @@ class MiPanel {
       convPropia: aInt(j['conv_propia']),
       pasos: {for (final e in pasos.entries) aInt(e.key): aTexto(aMapa(e.value)['label'])},
       procesoPorHacer: aInt(j['proceso_por_hacer']),
+      inventarioPorHacer: {for (final e in aMapa(j['inventario_por_hacer']).entries) e.key: aInt(e.value)},
       porHacerPasos: etiquetas(j['por_hacer_pasos']),
       estados: etiquetas(j['estados_pedido']),
       periodos: etiquetas(j['periodos_pedido']),
@@ -173,6 +175,10 @@ class MiPanel {
   /// 1 → «Solicitado» … 7 → «Entregado».
   final Map<int, String> pasos;
   final int procesoPorHacer;
+
+  /// «Carga de compra» y «Descarga de inventario» (27 oct 2026): `carga` → lo que espera un paso de quien mira
+  /// (`EnMiPanel::porHacerIds`). Solo trae las que le salen.
+  final Map<String, int> inventarioPorHacer;
   final Map<String, String> porHacerPasos;
   final Map<String, String> estados;
   final Map<String, String> periodos;

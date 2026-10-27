@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
+import '../api/almacen_local.dart';
 import '../api/api.dart';
+import '../estado/app_estado.dart';
 import '../estado/asistencias_estado.dart';
 import '../modelos/mensaje.dart';
 import '../modelos/util.dart';
@@ -16,6 +19,50 @@ import '../ui/apariencia.dart';
 const _bueno = Color(0xFF0CA30C);
 const _regular = Color(0xFFFAB219);
 const _malo = Color(0xFFD03B3B);
+
+/// «Horas extras» (27 oct 2026): el azul de la web (`--azul` sobre `--azul-suave`).
+const _azulExtra = Color(0xFF1D4ED8);
+const _azulExtraSuave = Color(0xFFDBEAFE);
+
+/// Desde cuántas horas extra en el período alguien sale con «Horas extras»: un cuarto de hora, como
+/// `RankingAsistencia::EXTRAS_MINIMAS` (por debajo, salir a las 5:35 no es extra).
+const extrasMinimas = 0.25;
+
+/// «81,4 h»: con un decimal como mucho y sin ceros de más.
+String horasExtra(double n) => '${formatoMonto((n * 10).round() / 10).replaceFirst(RegExp(r',?0+$'), '')} h';
+
+/// Las filas con horas extra, de más a menos (con las mismas, por nombre) y su puesto en `puesto_extras`: con las
+/// mismas horas, el mismo puesto («1, 1, 3»), como `htmlFilaExtras` de la web. El puesto se da antes de buscar.
+List<Map<String, dynamic>> filasDeExtras(List<Map<String, dynamic>> filas) {
+  final con = [
+    for (final f in filas)
+      if (aNum(f['extras']) >= extrasMinimas) {...f},
+  ];
+  con.sort((a, b) {
+    final c = aNum(b['extras']).compareTo(aNum(a['extras']));
+    return c != 0 ? c : aTexto(a['nombre']).toLowerCase().compareTo(aTexto(b['nombre']).toLowerCase());
+  });
+  double? anterior;
+  var puesto = 0;
+  for (var i = 0; i < con.length; i++) {
+    final e = aNum(con[i]['extras']);
+    if (e != anterior) {
+      puesto = i + 1;
+      anterior = e;
+    }
+    con[i]['puesto_extras'] = puesto;
+  }
+  return con;
+}
+
+/// El almacén del teléfono si la pantalla cuelga de la app. Suelta (en una prueba) no hay `AppEstado` y no se recuerda.
+AlmacenLocal? _almacenDe(BuildContext context) {
+  try {
+    return Provider.of<AppEstado>(context, listen: false).local;
+  } on ProviderNotFoundException {
+    return null;
+  }
+}
 
 Color colorNivel(String tono) => switch (tono) {
       'verde' => _bueno,
@@ -34,14 +81,16 @@ Future<void> abrirRankingPersona(BuildContext context, AsistenciasEstado e, int 
   ));
 }
 
-/// El ‹ título › del período, con «hasta hoy» cuando el período sigue abierto.
+/// El ‹ título › del período, con «hasta hoy» cuando el período sigue abierto. [debajo]: lo que va bajo el período en la
+/// misma franja (el «Asistencia | Horas extras» del ranking).
 class _Periodo extends StatelessWidget {
-  const _Periodo({required this.periodo, required this.d, required this.alPeriodo, required this.alFecha});
+  const _Periodo({required this.periodo, required this.d, required this.alPeriodo, required this.alFecha, this.debajo});
 
   final String periodo;
   final Map<String, dynamic>? d;
   final ValueChanged<String> alPeriodo;
   final ValueChanged<String> alFecha;
+  final Widget? debajo;
 
   @override
   Widget build(BuildContext context) {
@@ -81,6 +130,7 @@ class _Periodo extends StatelessWidget {
               IconButton(onPressed: siguiente.isEmpty ? null : () => alFecha(siguiente), icon: const Icon(Icons.chevron_right_rounded)),
             ],
           ),
+          if (debajo != null) ...[const SizedBox(height: 4), debajo!],
         ],
       ),
     );
@@ -88,11 +138,14 @@ class _Periodo extends StatelessWidget {
 }
 
 class RankingPantalla extends StatefulWidget {
-  const RankingPantalla({super.key, required this.e, this.periodo = 'mes', this.fecha = ''});
+  const RankingPantalla({super.key, required this.e, this.periodo = 'mes', this.fecha = '', this.local});
 
   final AsistenciasEstado e;
   final String periodo;
   final String fecha;
+
+  /// Dónde se recuerda «Asistencia | Horas extras». Si no se da, el de la app (`AppEstado.local`).
+  final AlmacenLocal? local;
 
   @override
   State<RankingPantalla> createState() => _RankingPantallaState();
@@ -109,10 +162,31 @@ class _RankingPantallaState extends State<RankingPantalla> {
   final _buscar = TextEditingController();
   bool _verSin = false;
 
+  /// «Horas extras» (27 oct 2026, Marcos: «en el ranking un filtro de horas extras»): `asistencia` es el ranking de
+  /// siempre; `extras`, solo quien las hizo, de más a menos. Se recuerda en el teléfono, como `rk_orden` de la web.
+  String _orden = 'asistencia';
+  AlmacenLocal? _local;
+  static const _claveOrden = 'ranking_orden';
+
   @override
   void initState() {
     super.initState();
+    _local = widget.local ?? _almacenDe(context);
+    _leerOrden();
     _cargar();
+  }
+
+  Future<void> _leerOrden() async {
+    final v = await _local?.leer(_claveOrden);
+    if (!mounted || v == null) return;
+    final o = v == 'extras' ? 'extras' : 'asistencia';
+    if (o != _orden) setState(() => _orden = o);
+  }
+
+  void _elegirOrden(String o) {
+    if (o == _orden) return;
+    setState(() => _orden = o);
+    _local?.guardar(_claveOrden, o);
   }
 
   @override
@@ -146,8 +220,14 @@ class _RankingPantallaState extends State<RankingPantalla> {
   Widget build(BuildContext context) {
     final d = _d;
     final q = textoBusqueda(_buscar.text);
-    final filas = aListaDeMapas(d?['filas']).where((f) => q.isEmpty || q.every((t) => aTexto(f['busqueda']).contains(t))).toList();
-    final sin = aListaDeMapas(d?['sin_contar']);
+    final extras = _orden == 'extras';
+    final todas = aListaDeMapas(d?['filas']);
+    final conExtras = extras ? filasDeExtras(todas) : const <Map<String, dynamic>>[];
+    final filas = (extras ? conExtras : todas).where((f) => q.isEmpty || q.every((t) => aTexto(f['busqueda']).contains(t))).toList();
+    // El medidor de cada uno, contra quien más hizo.
+    final maxExtras = conExtras.isEmpty ? 0.0 : aNum(conExtras.first['extras']);
+    final sin = extras ? const <Map<String, dynamic>>[] : aListaDeMapas(d?['sin_contar']);
+    final buscado = _buscar.text.trim();
     return Scaffold(
       backgroundColor: pal.pantalla(pal.superficie),
       appBar: AppBar(
@@ -170,6 +250,15 @@ class _RankingPantallaState extends State<RankingPantalla> {
               _foco = f;
               _cargar();
             },
+            debajo: SegmentedButton<String>(
+              segments: const [
+                ButtonSegment(value: 'asistencia', label: Text('Asistencia', maxLines: 1, overflow: TextOverflow.ellipsis)),
+                ButtonSegment(value: 'extras', label: Text('Horas extras', maxLines: 1, overflow: TextOverflow.ellipsis)),
+              ],
+              selected: {_orden},
+              showSelectedIcon: false,
+              onSelectionChanged: (s) => _elegirOrden(s.first),
+            ),
           ),
           if (_cargando) const LinearProgressIndicator(minHeight: 2),
           Expanded(
@@ -180,7 +269,14 @@ class _RankingPantallaState extends State<RankingPantalla> {
                     child: ListView(
                       padding: const EdgeInsets.fromLTRB(14, 12, 14, 24),
                       children: [
-                        _Resumen(r: aMapa(d['resumen'])),
+                        if (!extras)
+                          _Resumen(r: aMapa(d['resumen']))
+                        else if (aInt(aMapa(d['resumen'])['personas']) > 0)
+                          _ResumenExtras(
+                            total: conExtras.fold<double>(0, (a, f) => a + aNum(f['extras'])),
+                            con: conExtras.length,
+                            personas: aInt(aMapa(d['resumen'])['personas']),
+                          ),
                         const SizedBox(height: 12),
                         TextField(
                           controller: _buscar,
@@ -197,14 +293,31 @@ class _RankingPantallaState extends State<RankingPantalla> {
                         ),
                         const SizedBox(height: 10),
                         if (filas.isEmpty)
-                          Padding(padding: EdgeInsets.all(24), child: Text('Nadie coincide con esa búsqueda.', textAlign: TextAlign.center, style: TextStyle(color: pal.gris))),
-                        for (final f in filas)
-                          _FilaRanking(
-                            e: widget.e,
-                            f: f,
-                            periodo: _periodo,
-                            alTocar: () => abrirRankingPersona(context, widget.e, aInt(f['colaborador_id']), aTexto(f['nombre']), periodo: _periodo, fecha: aTexto(d['fecha'])),
+                          Padding(
+                            padding: EdgeInsets.all(24),
+                            child: Text(
+                              !extras
+                                  ? 'Nadie coincide con esa búsqueda.'
+                                  : (buscado.isNotEmpty ? 'Nadie con «$buscado» hizo horas extras en este período.' : 'Nadie hizo horas extras en este período.'),
+                              textAlign: TextAlign.center,
+                              style: TextStyle(color: pal.gris),
+                            ),
                           ),
+                        for (final f in filas)
+                          if (extras)
+                            _FilaExtras(
+                              e: widget.e,
+                              f: f,
+                              maximo: maxExtras,
+                              alTocar: () => abrirRankingPersona(context, widget.e, aInt(f['colaborador_id']), aTexto(f['nombre']), periodo: _periodo, fecha: aTexto(d['fecha'])),
+                            )
+                          else
+                            _FilaRanking(
+                              e: widget.e,
+                              f: f,
+                              periodo: _periodo,
+                              alTocar: () => abrirRankingPersona(context, widget.e, aInt(f['colaborador_id']), aTexto(f['nombre']), periodo: _periodo, fecha: aTexto(d['fecha'])),
+                            ),
                         if (sin.isNotEmpty) ...[
                           const SizedBox(height: 8),
                           InkWell(
@@ -335,6 +448,47 @@ class _Resumen extends StatelessWidget {
   }
 }
 
+/// El resumen con «Horas extras»: el total del período y cuántos las hicieron, de cuántos en el ranking.
+class _ResumenExtras extends StatelessWidget {
+  const _ResumenExtras({required this.total, required this.con, required this.personas});
+
+  final double total;
+  final int con;
+  final int personas;
+
+  @override
+  Widget build(BuildContext context) {
+    String plural(int n, String uno, String varios) => '$n ${n == 1 ? uno : varios}';
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(color: pal.tarjeta, borderRadius: BorderRadius.circular(16), border: Border.all(color: pal.borde)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            crossAxisAlignment: WrapCrossAlignment.end,
+            spacing: 10,
+            runSpacing: 4,
+            children: [
+              Text(horasExtra(total), style: TextStyle(fontSize: 32, fontWeight: FontWeight.w800, color: pal.tinta, fontFeatures: const [FontFeature.tabularFigures()])),
+              const Padding(
+                padding: EdgeInsets.only(bottom: 6),
+                child: Pastilla('Horas extras', fondo: _azulExtraSuave, letra: _azulExtra),
+              ),
+            ],
+          ),
+          Text(
+            con > 0
+                ? '${plural(con, 'persona las hizo', 'personas las hicieron')} · de ${plural(personas, 'persona', 'personas')} en el ranking'
+                : 'Nadie se quedó después de la salida en este período',
+            style: TextStyle(fontSize: 13, color: pal.gris),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _Leyenda extends StatelessWidget {
   const _Leyenda({required this.color, required this.texto});
 
@@ -440,6 +594,102 @@ class _FilaRanking extends StatelessWidget {
                   children: [
                     Text(pct == null ? '—' : '${pct.round()} %', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: pal.tinta, fontFeatures: [FontFeature.tabularFigures()])),
                     Text(aTexto(f['nivel']), style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: pal.oscuro(tono == 'ambar' ? pal.oscuro(Color(0xFF93540A)) : colorNivel(tono)))),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Una fila con «Horas extras»: su puesto en horas, las horas a la derecha con el sello «extra» y el medidor contra
+/// quien más hizo ([maximo]), en azul (`htmlFilaExtras` de la web).
+class _FilaExtras extends StatelessWidget {
+  const _FilaExtras({required this.e, required this.f, required this.maximo, required this.alTocar});
+
+  final AsistenciasEstado e;
+  final Map<String, dynamic> f;
+  final double maximo;
+  final VoidCallback alTocar;
+
+  @override
+  Widget build(BuildContext context) {
+    final puesto = aInt(f['puesto_extras']);
+    final horas = aNum(f['extras']);
+    final trabajados = aInt(f['trabajados']);
+    final medalla = switch (puesto) {
+      1 => const Color(0xFFE6B422),
+      2 => const Color(0xFFA7B1BD),
+      3 => const Color(0xFFC77B3B),
+      _ => null,
+    };
+    final parte = maximo > 0 ? horas / maximo : 0.0;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Material(
+        color: pal.tarjeta,
+        borderRadius: BorderRadius.circular(14),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(14),
+          onTap: alTocar,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(10, 10, 12, 10),
+            child: Row(
+              children: [
+                SizedBox(
+                  width: 30,
+                  child: Center(
+                    child: medalla == null
+                        ? Text(puesto > 0 ? '$puesto' : '', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: pal.gris))
+                        : Container(
+                            width: 26,
+                            height: 26,
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(color: medalla, shape: BoxShape.circle),
+                            child: Text('$puesto', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: Colors.white)),
+                          ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                FotoColaborador(e: e, foto: aTexto(f['foto']), iniciales: aTexto(f['iniciales']), radio: 19),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(aTexto(f['nombre']), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: pal.tinta)),
+                      Text([aTexto(f['cargo']), aTexto(f['empresa'])].where((x) => x.isNotEmpty).join(' · '),
+                          maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: pal.gris)),
+                      const SizedBox(height: 5),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(4),
+                        child: LinearProgressIndicator(
+                          value: parte < 0.04 ? 0.04 : parte,
+                          minHeight: 5,
+                          color: pal.oscuro(_azulExtra),
+                          backgroundColor: pal.claro(_azulExtraSuave),
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        '$trabajados ${trabajados == 1 ? 'día trabajado' : 'días trabajados'} · ${aInt(f['pct'])} % de asistencia',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 12, color: pal.tinta2),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Text(horasExtra(horas), style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: pal.tinta, fontFeatures: const [FontFeature.tabularFigures()])),
+                    const SizedBox(height: 2),
+                    const Pastilla('extra', fondo: _azulExtraSuave, letra: _azulExtra),
                   ],
                 ),
               ],

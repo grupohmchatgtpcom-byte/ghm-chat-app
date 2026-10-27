@@ -1,0 +1,303 @@
+import 'package:chat_ghm/api/almacen_local.dart';
+import 'package:chat_ghm/api/api.dart';
+import 'package:chat_ghm/estado/app_estado.dart';
+import 'package:chat_ghm/modelos/arranque.dart';
+import 'package:chat_ghm/modelos/mi_panel.dart';
+import 'package:chat_ghm/pantallas/inventario_panel.dart';
+import 'package:chat_ghm/pantallas/mi_panel.dart';
+import 'package:chat_ghm/ui/ficha_inventario.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:provider/provider.dart';
+
+import 'apoyo.dart';
+
+// «Carga de compra» y «Descarga de inventario» de Mi panel (27 oct 2026), contra lo que arman
+// `MiPanelAppController::inventarioInicio` y `InventarioPanelController` (`App\Inventario\EnMiPanel`).
+
+const verificarJson = {
+  'clave': 'verificar',
+  'etiqueta': '📋 Verificar',
+  'estilo': 'principal',
+  'pregunta': 'Qué revisaste y por qué procede la descarga',
+  'obligatoria': true,
+  'pide_texto': true,
+};
+
+const rechazarJson = {'clave': 'rechazar', 'etiqueta': 'Rechazar', 'estilo': 'peligro', 'pregunta': 'Motivo del rechazo', 'obligatoria': true, 'pide_texto': true};
+
+/// Una tarjeta de `EnMiPanel::tarjeta` (una descarga solicitada, con los pasos de Operaciones).
+Map<String, dynamic> itemJson({int id = 31, List<Map<String, dynamic>> acciones = const [verificarJson, rechazarJson], String estado = 'Solicitada', String color = 'info'}) => {
+      'id': id,
+      'numero': 'Descarga #$id',
+      'tienda': 'GHMOIL',
+      'contraparte_et': 'Motivo',
+      'contraparte': 'Producto dañado en el almacén',
+      'documento_et': 'Ajuste de stock',
+      'documento': '',
+      'compra': '',
+      'solicitante': 'Ana Pérez',
+      'estado': estado,
+      'estado_clave': estado == 'Verificada' ? 'verificada' : 'solicitada',
+      'estado_color': color,
+      'estado_detalle': '',
+      'presidencia': '',
+      'presidencia_hecho': false,
+      'productos': 2,
+      'unidades': '5',
+      'fecha': '27/10/2026 1:30 pm',
+      'hace': 'hace 3 h',
+      'acciones': acciones,
+      'link': '/descargas/$id',
+    };
+
+/// `mi-panel/inventario/descarga/inicio`: el título, las pestañas en lista y la primera página.
+Map<String, dynamic> inicioJson({List<Map<String, dynamic>>? items}) => {
+      'ok': true,
+      'tipo': 'descarga',
+      'titulo': 'Descarga de inventario',
+      'vistas': [
+        {'clave': 'por_hacer', 'nombre': 'Por hacer'},
+        {'clave': 'en_curso', 'nombre': 'En curso'},
+        {'clave': 'procesadas', 'nombre': 'Procesadas'},
+        {'clave': 'cerradas', 'nombre': 'Rechazadas'},
+      ],
+      'vista': 'por_hacer',
+      'conteos': {'por_hacer': 1, 'en_curso': 2, 'procesadas': 7, 'cerradas': 0},
+      'items': items ?? [itemJson()],
+      'mas': false,
+    };
+
+/// El detalle (`EnMiPanel::detalle`): la tarjeta, sus productos, la nota y lo que ha pasado.
+Map<String, dynamic> detalleJson({Map<String, dynamic>? item, List<Map<String, dynamic>>? historial}) => {
+      'success': true,
+      ...(item ?? itemJson()),
+      'lineas': [
+        {'producto': 'Aceite 20W50', 'sku': 'AC-20', 'cantidad': '3'},
+        {'producto': 'Filtro de aire', 'sku': '', 'cantidad': '2'},
+      ],
+      'nota': 'Se mojaron con la lluvia',
+      'historial': historial ?? [
+        {'que': 'Solicitud de descarga creada', 'quien': 'Ana Pérez', 'cuando': '27/10/2026 1:30 pm', 'nota': 'Se mojaron con la lluvia'},
+      ],
+    };
+
+void telefono(WidgetTester tester) {
+  tester.view.physicalSize = const Size(1170, 2532);
+  tester.view.devicePixelRatio = 3;
+  addTearDown(tester.view.reset);
+}
+
+void main() {
+  test('Mi panel trae lo que espera a quien mira en cargas y descargas (y una lista vacía de PHP no rompe nada)', () {
+    final p = MiPanel.fromJson({
+      'ok': true,
+      'datos': {
+        'secciones': {'carga': true, 'descarga': false},
+      },
+      'inventario_por_hacer': {'carga': 3},
+    });
+    expect(p.ve('carga'), isTrue);
+    expect(p.inventarioPorHacer, {'carga': 3});
+    expect(MiPanel.fromJson({'ok': true, 'datos': {}, 'inventario_por_hacer': []}).inventarioPorHacer, isEmpty);
+  });
+
+  testWidgets('Mi panel: el botón de cada una con su número, y abre su pantalla', (tester) async {
+    telefono(tester);
+    final pedidas = <http.Request>[];
+    final api = Api(cliente: MockClient((r) async {
+      pedidas.add(r);
+      if (r.url.path.endsWith('/mi-panel/datos')) {
+        return respuestaJson({
+          'ok': true,
+          'datos': {
+            'secciones': {'metas': false, 'pedidos': false, 'carga': true, 'descarga': false},
+            'pedidos': [],
+            'filtros': {},
+            'solicitudes': [],
+            'presupuestos': [],
+            'descuentos': [],
+            'asistencias': null,
+            'mi_aviso': null,
+          },
+          'conv_propia': 40,
+          'pasos': {},
+          'inventario_por_hacer': {'carga': 3},
+        });
+      }
+      return respuestaJson({...inicioJson(), 'tipo': 'carga', 'titulo': 'Carga de compra'});
+    }));
+    final app = AppEstado(api: api, almacen: AlmacenFalso(), local: AlmacenEnMemoria())
+      ..arranque = Arranque.fromJson({
+        'usuario': {'id': 3, 'nombre': 'Ana Pérez'},
+        'permisos': {},
+        'herramientas_propias': [],
+      });
+    await tester.pumpWidget(ChangeNotifierProvider.value(value: app, child: const MaterialApp(home: MiPanelPantalla())));
+    await tester.pumpAndSettle();
+    expect(find.text('Carga de compra'), findsOneWidget);
+    expect(find.text('3'), findsOneWidget, reason: 'lo que espera un paso suyo');
+    expect(find.text('Descarga de inventario'), findsNothing, reason: 'su rol no la ve');
+    expect(find.text('Tu rol todavía no tiene nada que mostrar aquí.'), findsNothing);
+
+    await tester.tap(find.text('Carga de compra'));
+    await tester.pumpAndSettle();
+    expect(pedidas.last.url.path, endsWith('/mi-panel/inventario/carga/inicio'));
+    expect(find.text('Las solicitudes de carga, de la tienda a la compra recibida.'), findsOneWidget);
+  });
+
+  testWidgets('la lista: las pestañas con su número, la tarjeta con su paso, cambiar de pestaña y buscar', (tester) async {
+    telefono(tester);
+    final pedidas = <http.Request>[];
+    final api = Api(cliente: MockClient((r) async {
+      pedidas.add(r);
+      if (r.url.path.endsWith('/inicio')) return respuestaJson(inicioJson());
+      return respuestaJson({'success': true, ...inicioJson(items: [itemJson(id: 32, acciones: const [])])}..remove('vistas'));
+    }));
+    await tester.pumpWidget(MaterialApp(home: InventarioPantalla(api: api, tipo: 'descarga')));
+    await tester.pumpAndSettle();
+
+    expect(pedidas.single.url.path, endsWith('/mi-panel/inventario/descarga/inicio'));
+    expect(pedidas.single.url.queryParameters['vista'], 'por_hacer');
+    expect(find.text('Descarga de inventario'), findsOneWidget);
+    expect(find.text('Por hacer · 1'), findsOneWidget);
+    expect(find.text('Rechazadas · 0'), findsOneWidget, reason: 'el nombre de la pestaña lo dice el servidor');
+    expect(find.text('Descarga #31'), findsOneWidget);
+    expect(find.text('Solicitada'), findsOneWidget);
+    expect(find.text('Producto dañado en el almacén'), findsOneWidget);
+    expect(find.text('🏬 GHMOIL · Pidió Ana Pérez · hace 3 h'), findsOneWidget);
+    expect(find.text('2 productos · 5 u'), findsOneWidget);
+    expect(find.widgetWithText(FilledButton, '📋 Verificar'), findsOneWidget, reason: 'el primer paso es el botón de la tarjeta');
+
+    await tester.tap(find.text('En curso · 2'));
+    await tester.pumpAndSettle();
+    expect(pedidas.last.url.path, endsWith('/mi-panel/inventario/descarga/datos'));
+    expect(pedidas.last.url.queryParameters['vista'], 'en_curso');
+    expect(find.text('Descarga #32'), findsOneWidget);
+    expect(find.widgetWithText(OutlinedButton, 'Ver detalle'), findsOneWidget, reason: 'sin un paso suyo');
+
+    await tester.enterText(find.byType(TextField), 'dañado');
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pumpAndSettle();
+    expect(pedidas.last.url.queryParameters['q'], 'dañado');
+    expect(pedidas.last.url.queryParameters['vista'], 'en_curso');
+  });
+
+  testWidgets('el botón de la tarjeta abre la hoja con el cuadro del paso; hecho, se repinta y la lista se pone al día', (tester) async {
+    telefono(tester);
+    final pedidas = <http.Request>[];
+    final hecha = itemJson(acciones: const [], estado: 'Verificada', color: 'primary');
+    final api = Api(cliente: MockClient((r) async {
+      pedidas.add(r);
+      if (r.method == 'POST') {
+        return respuestaJson({
+          'success': true,
+          'msg': 'Solicitud verificada.',
+          'detalle': detalleJson(item: hecha, historial: [
+            {'que': 'Solicitud de descarga creada', 'quien': 'Ana Pérez', 'cuando': '27/10/2026 1:30 pm', 'nota': ''},
+            {'que': 'Verificada por Operaciones', 'quien': 'Luis Gómez', 'cuando': '27/10/2026 2:00 pm', 'nota': 'Revisé las cajas'},
+          ]),
+        });
+      }
+      if (r.url.path.endsWith('/mi-panel/inventario/descarga/31')) return respuestaJson(detalleJson());
+      if (r.url.path.endsWith('/inicio')) return respuestaJson(inicioJson());
+      return respuestaJson({'success': true, ...inicioJson(items: [hecha])}..remove('vistas'));
+    }));
+    await tester.pumpWidget(MaterialApp(home: InventarioPantalla(api: api, tipo: 'descarga')));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.widgetWithText(FilledButton, '📋 Verificar'));
+    await tester.pumpAndSettle();
+    expect(pedidas.last.url.path, endsWith('/mi-panel/inventario/descarga/31'));
+    expect(find.byType(AlertDialog), findsOneWidget, reason: 'el paso de la tarjeta abre su cuadro en cuanto llega el detalle');
+    expect(find.text('Qué revisaste y por qué procede la descarga'), findsOneWidget);
+    final confirmar = find.widgetWithText(FilledButton, 'Confirmar');
+    expect(tester.widget<FilledButton>(confirmar).onPressed, isNull, reason: 'obligatoria: no se confirma vacía');
+    await tester.enterText(find.descendant(of: find.byType(AlertDialog), matching: find.byType(TextField)), 'Revisé las cajas');
+    await tester.pump();
+    await tester.tap(confirmar);
+    await tester.pumpAndSettle();
+
+    final envio = pedidas.lastWhere((r) => r.method == 'POST');
+    expect(envio.url.path, endsWith('/mi-panel/inventario/descarga/31/accion'));
+    expect(envio.bodyFields, {'accion': 'verificar', 'nota': 'Revisé las cajas'});
+    expect(find.text('Solicitud verificada.'), findsOneWidget);
+    expect(find.text('Verificada'), findsOneWidget, reason: 'la hoja se repinta con el detalle que devuelve');
+    expect(find.text('Lo hace otra persona · Cerrar'), findsOneWidget, reason: 'ya no le toca: autoriza Dirección');
+    expect(pedidas.where((r) => r.url.path.endsWith('/descarga/datos')), hasLength(1), reason: 'la lista de detrás se pone al día');
+
+    await tester.dragUntilVisible(find.text('Verificada por Operaciones'), find.byType(ListView), const Offset(0, -200));
+    expect(find.text('Luis Gómez · 27/10/2026 2:00 pm'), findsOneWidget);
+    expect(find.text('“Revisé las cajas”'), findsOneWidget);
+    final nuevo = tester.getTopLeft(find.text('Verificada por Operaciones')).dy;
+    final viejo = tester.getTopLeft(find.text('Solicitud de descarga creada')).dy;
+    expect(nuevo, lessThan(viejo), reason: 'lo último arriba, como la web');
+  });
+
+  testWidgets('la hoja: los datos, la nota, los productos y los pasos; cancelar el cuadro no manda nada', (tester) async {
+    telefono(tester);
+    final pedidas = <http.Request>[];
+    final api = Api(cliente: MockClient((r) async {
+      pedidas.add(r);
+      return respuestaJson(detalleJson());
+    }));
+    await tester.pumpWidget(MaterialApp(home: InventarioDetallePantalla(api: api, tipo: 'descarga', item: itemJson())));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Descarga #31'), findsOneWidget, reason: 'el número, en el título');
+    expect(find.byType(AlertDialog), findsNothing, reason: 'tocar la tarjeta no abre ningún paso');
+    expect(find.text('Motivo'), findsOneWidget);
+    expect(find.text('Producto dañado en el almacén'), findsOneWidget);
+    expect(find.text('Nota de la solicitud'), findsOneWidget);
+    expect(find.text('Aceite 20W50'), findsOneWidget);
+    expect(find.text('AC-20'), findsOneWidget);
+    expect(find.text('📋 Verificar'), findsOneWidget);
+    expect(find.text('Rechazar'), findsOneWidget);
+
+    await tester.tap(find.text('Rechazar'));
+    await tester.pumpAndSettle();
+    expect(find.text('Motivo del rechazo'), findsOneWidget);
+    await tester.tap(find.text('Cancelar'));
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(pedidas.where((r) => r.method == 'POST'), isEmpty);
+
+    await tester.dragUntilVisible(find.text('Abrir en el sistema'), find.byType(ListView), const Offset(0, -200));
+    expect(find.text('Abrir en el sistema'), findsOneWidget);
+  });
+
+  testWidgets('una carga: «Verificar y cargar como compra» va a su pantalla, sin cuadro; los demás pasos de dos en dos', (tester) async {
+    telefono(tester);
+    final carga = {
+      ...itemJson(acciones: const [
+        {'clave': 'verificar', 'etiqueta': '📋 Verificar y cargar como compra', 'estilo': 'principal', 'enlace': '/purchases/create?solicitud_carga=9', 'pide_texto': false},
+        {'clave': 'devolver', 'etiqueta': '↩️ Devolver a la tienda', 'estilo': 'aviso', 'pregunta': '¿Qué tiene que corregir la tienda?', 'obligatoria': true, 'pide_texto': true},
+        {'clave': 'anular', 'etiqueta': 'Anular', 'estilo': 'peligro', 'pregunta': '¿Por qué se anula?', 'obligatoria': true, 'pide_texto': true},
+      ]),
+      'id': 9,
+      'numero': 'SC-0009',
+      'contraparte_et': 'Proveedor',
+      'contraparte': 'Distribuidora Andina',
+      'documento_et': 'Factura',
+      'documento': 'F-000981',
+    };
+    final api = Api(cliente: MockClient((r) async => respuestaJson({'success': true, ...carga, 'lineas': [], 'nota': '', 'historial': []})));
+    await tester.pumpWidget(MaterialApp(home: InventarioDetallePantalla(api: api, tipo: 'carga', item: carga, paso: 'verificar')));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(AlertDialog), findsNothing, reason: 'un paso con enlace es la pantalla del sistema (lleva precios)');
+    expect(find.text('📋 Verificar y cargar como compra ↗'), findsOneWidget);
+    expect(find.text('↩️ Devolver a la tienda'), findsOneWidget);
+    // Por el botón, no por su letra: uno que parte su texto en dos líneas la lleva más arriba.
+    double arriba(String t) => tester.getTopLeft(find.ancestor(of: find.text(t), matching: find.byType(BotonDelPaso))).dy;
+    final verificar = arriba('📋 Verificar y cargar como compra ↗');
+    final devolver = arriba('↩️ Devolver a la tienda');
+    final anular = arriba('Anular');
+    expect(verificar, lessThan(devolver), reason: 'tres pasos: el primero a lo ancho, arriba');
+    expect(devolver, anular, reason: 'y los otros dos en la misma fila');
+    expect(find.text('Distribuidora Andina'), findsOneWidget);
+    expect(find.text('F-000981'), findsOneWidget);
+  });
+}

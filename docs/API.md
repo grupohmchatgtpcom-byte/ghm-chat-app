@@ -115,7 +115,7 @@ además `BloqueoPorCierrePendiente` (423), como en el navegador.
 |---|---|
 | Versión y descarga del APK (fase 8) | `GET version`, `GET descargar` |
 | Avisos con la app cerrada (fase 4) | `POST avisos/registrar` |
-| Mi panel, el aviso propio, Metas y el Proceso (fase 7) | `GET mi-panel/datos`, `GET/POST mi-panel/mi-aviso` (+ `anular`, `deshacer`), `GET mi-panel/metas/inicio` y `/datos`, `GET mi-panel/proceso/inicio`, `/datos` y `/{id}`, `POST mi-panel/proceso/{id}/apartar` y `/entregar` |
+| Mi panel, el aviso propio, Metas y el Proceso (fase 7) | `GET mi-panel/datos`, `GET/POST mi-panel/mi-aviso` (+ `anular`, `deshacer`), `GET mi-panel/metas/inicio` y `/datos`, `GET mi-panel/proceso/inicio`, `/datos` y `/{id}`, `POST mi-panel/proceso/{id}/apartar` y `/entregar`; «Carga de compra» y «Descarga de inventario» (27 oct): `GET mi-panel/inventario/{carga,descarga}/inicio`, `/datos` y `/{id}`, `POST …/{id}/accion` |
 | Asistencias de RRHH y el ranking (fase 7) | `GET mi-panel/asistencias/datos`, `/resumen`, `/ranking/datos`, `/ranking/persona/{id}`; `POST …/avisos`, `…/avisos/{id}/resolver`, `…/faltas`, `…/entradas`, `…/marcas`, `…/sin-salida`, `…/quitar-justificacion`, `…/deshacer` |
 | Las fotos de asistencia | `GET rrhh/uploads/{ruta}` (`urlFotoRrhh` reescribe las de `/uploads/...`) |
 | Los pasos del pedido (fase 5) | `POST sales-order/{id}/authorize`, `/deny`, `/advance-status`, `/apartar`, `/verificar` (piden `X-Requested-With`) |
