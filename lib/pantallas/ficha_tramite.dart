@@ -226,19 +226,19 @@ class _FichaTramitePantallaState extends State<FichaTramitePantalla> {
     final acciones = aListaDeMapas(data['acciones_disponibles']);
     final urlVer = txt(data, 'url_ver');
 
-    Widget caja(Widget hijo, {Color fondo = pal.superficie, Color borde_ = pal.borde}) => Container(
+    Widget caja(Widget hijo, {Color? fondo, Color? borde_}) => Container(
           width: double.infinity,
           margin: const EdgeInsets.only(bottom: 12),
           padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
-          decoration: BoxDecoration(color: pal.claro(fondo), borderRadius: BorderRadius.circular(12), border: Border.all(color: pal.claro(borde_), width: 1.5)),
+          decoration: BoxDecoration(color: pal.claro(fondo ?? pal.superficie), borderRadius: BorderRadius.circular(12), border: Border.all(color: pal.claro(borde_ ?? pal.borde), width: 1.5)),
           child: hijo,
         );
-    Widget dato(String etiqueta, String valor, {Color color = pal.tinta, bool mono = false}) => Column(
+    Widget dato(String etiqueta, String valor, {Color? color, bool mono = false}) => Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             MiniEtiqueta(etiqueta),
             const SizedBox(height: 3),
-            Text(valor, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: color, fontFamily: mono ? 'monospace' : null)),
+            Text(valor, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: color ?? pal.tinta, fontFamily: mono ? 'monospace' : null)),
           ],
         );
 
