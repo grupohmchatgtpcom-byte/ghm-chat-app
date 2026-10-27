@@ -650,6 +650,14 @@ class _BuscarClienteState extends State<_BuscarCliente> {
     }
   }
 
+  /// Abre «Cliente nuevo» con lo que ya escribió en la búsqueda y, si lo guarda, lo deja elegido.
+  Future<void> _nuevo() async {
+    final c = await Navigator.of(context).push<Map<String, dynamic>>(
+      MaterialPageRoute(builder: (_) => ClienteNuevoPantalla(estado: widget.estado, sugerido: _q.text)),
+    );
+    if (c != null && c.isNotEmpty && mounted) Navigator.of(context).pop(c);
+  }
+
   @override
   Widget build(BuildContext context) {
     return Padding(
@@ -661,28 +669,59 @@ class _BuscarClienteState extends State<_BuscarCliente> {
           children: [
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-              child: TextField(
-                controller: _q,
-                autofocus: true,
-                decoration: InputDecoration(
-                  hintText: 'Nombre, teléfono, código o RIF…',
-                  prefixIcon: const Icon(Icons.search_rounded),
-                  isDense: true,
-                  filled: true,
-                  fillColor: pal.superficie,
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
-                ),
-                onChanged: (_) {
-                  _espera?.cancel();
-                  _espera = Timer(const Duration(milliseconds: 350), _buscarAhora);
-                },
+              child: Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _q,
+                      autofocus: true,
+                      decoration: InputDecoration(
+                        hintText: 'Nombre, teléfono, código o RIF…',
+                        prefixIcon: const Icon(Icons.search_rounded),
+                        isDense: true,
+                        filled: true,
+                        fillColor: pal.superficie,
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
+                      ),
+                      onChanged: (_) {
+                        _espera?.cancel();
+                        _espera = Timer(const Duration(milliseconds: 350), _buscarAhora);
+                      },
+                    ),
+                  ),
+                  // El «+» del POS web (27 oct 2026): registrar al cliente sin salir del pedido.
+                  if (widget.estado.puedeCrearCliente) ...[
+                    const SizedBox(width: 8),
+                    IconButton.filled(
+                      tooltip: 'Cliente nuevo',
+                      onPressed: _nuevo,
+                      icon: const Icon(Icons.person_add_alt_1_rounded),
+                    ),
+                  ],
+                ],
               ),
             ),
             if (_buscando) const LinearProgressIndicator(minHeight: 2),
             if (_error != null) Padding(padding: const EdgeInsets.all(12), child: Text(_error!, style: TextStyle(color: pal.oscuro(_rojo)))),
             Flexible(
               child: _lista.isEmpty && !_buscando
-                  ? Padding(padding: EdgeInsets.all(24), child: Text('Ningún cliente con eso en esta tienda.', style: TextStyle(color: pal.gris)))
+                  ? Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text('Ningún cliente con eso en esta tienda.', textAlign: TextAlign.center, style: TextStyle(color: pal.gris)),
+                          if (widget.estado.puedeCrearCliente) ...[
+                            const SizedBox(height: 12),
+                            FilledButton.tonalIcon(
+                              onPressed: _nuevo,
+                              icon: const Icon(Icons.person_add_alt_1_rounded),
+                              label: const Text('Registrar cliente nuevo'),
+                            ),
+                          ],
+                        ],
+                      ),
+                    )
                   : ListView.builder(
                       shrinkWrap: true,
                       itemCount: _lista.length,
@@ -951,7 +990,9 @@ class _RevisarState extends State<_Revisar> {
                 padding: EdgeInsets.symmetric(vertical: 4),
                 child: Text('Descuento de la factura: en descuento general va por línea, así que queda en 0.', style: TextStyle(fontSize: 12.5, color: pal.gris)),
               )
-            else if (_e.puedeDescuento)
+            // El descuento de toda la factura, hasta su tope (27 oct 2026: también el Admin tiene uno; con tope 0 no
+            // sale, como el que no tiene el permiso).
+            else if (_e.puedeDescuento && (tope == null || aNum(tope) > 0))
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 4),
                 child: Row(
@@ -1394,3 +1435,177 @@ InputDecoration _decoracion(String pista) => InputDecoration(
       border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: pal.borde)),
       enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: pal.borde)),
     );
+
+/// «Cliente nuevo» (27 oct 2026): el formulario rápido del «+» del POS web, con lo que pide `ContactController::store`
+/// —el nombre, el teléfono y la dirección fiscal obligatorios— y lo demás opcional. El cliente queda en la tienda del
+/// pedido y, al guardarlo, elegido.
+class ClienteNuevoPantalla extends StatefulWidget {
+  const ClienteNuevoPantalla({super.key, required this.estado, this.sugerido = ''});
+
+  final PosEstado estado;
+
+  /// Lo que se escribió en el buscador: va al nombre o, si son números, al teléfono o a la cédula.
+  final String sugerido;
+
+  @override
+  State<ClienteNuevoPantalla> createState() => _ClienteNuevoPantallaState();
+}
+
+class _ClienteNuevoPantallaState extends State<ClienteNuevoPantalla> {
+  final _nombre = TextEditingController();
+  final _apellido = TextEditingController();
+  final _cedula = TextEditingController();
+  final _telefono = TextEditingController();
+  final _direccion = TextEditingController();
+  final _correo = TextEditingController();
+  bool _guardando = false;
+  bool _intentado = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    final s = widget.sugerido.trim();
+    final digitos = s.replaceAll(RegExp(r'[\s.\-]'), '');
+    if (s.isEmpty) return;
+    if (RegExp(r'^\d+$').hasMatch(digitos)) {
+      // Un número de 10 u 11 cifras es un teléfono (0414…); uno más corto, la cédula.
+      (digitos.length >= 10 ? _telefono : _cedula).text = digitos;
+    } else if (RegExp(r'^[VEJGCvejgc]-?\d').hasMatch(s)) {
+      _cedula.text = s.toUpperCase();
+    } else {
+      _nombre.text = s;
+    }
+  }
+
+  @override
+  void dispose() {
+    for (final c in [_nombre, _apellido, _cedula, _telefono, _direccion, _correo]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  String? _falta(TextEditingController c, String que) => _intentado && c.text.trim().isEmpty ? que : null;
+
+  Future<void> _guardar() async {
+    setState(() {
+      _intentado = true;
+      _error = null;
+    });
+    if (_nombre.text.trim().isEmpty || _telefono.text.trim().isEmpty || _direccion.text.trim().isEmpty) return;
+    setState(() => _guardando = true);
+    try {
+      final c = await widget.estado.crearCliente(
+        nombre: _nombre.text,
+        apellido: _apellido.text,
+        cedula: _cedula.text,
+        telefono: _telefono.text,
+        direccion: _direccion.text,
+        correo: _correo.text,
+      );
+      if (!mounted) return;
+      Navigator.of(context).pop(c);
+    } on ApiError catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _guardando = false;
+        _error = e.sinRed ? '${e.avisoCorto}: el cliente no se guardó.' : e.mensaje;
+      });
+    }
+  }
+
+  InputDecoration _campo(String etiqueta, {String? ayuda, String? error, bool obligatorio = false, IconData? icono}) => InputDecoration(
+        labelText: obligatorio ? '$etiqueta *' : etiqueta,
+        hintText: ayuda,
+        errorText: error,
+        prefixIcon: icono == null ? null : Icon(icono, size: 20),
+        filled: true,
+        fillColor: pal.tarjeta,
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final tienda = widget.estado.nombreUbicacion;
+    return Scaffold(
+      backgroundColor: pal.pantalla(pal.superficie),
+      appBar: AppBar(
+        backgroundColor: pal.pantalla(pal.superficie),
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('Cliente nuevo'),
+            if (tienda.isNotEmpty) Text(tienda, style: TextStyle(fontSize: 12.5, color: pal.gris, fontWeight: FontWeight.w500)),
+          ],
+        ),
+      ),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+        children: [
+          TextField(
+            controller: _nombre,
+            autofocus: _nombre.text.isEmpty,
+            textCapitalization: TextCapitalization.words,
+            textInputAction: TextInputAction.next,
+            decoration: _campo('Nombre o razón social', obligatorio: true, icono: Icons.person_outline_rounded, error: _falta(_nombre, 'Escribe el nombre.')),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _apellido,
+            textCapitalization: TextCapitalization.words,
+            textInputAction: TextInputAction.next,
+            decoration: _campo('Apellido'),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _cedula,
+            textCapitalization: TextCapitalization.characters,
+            textInputAction: TextInputAction.next,
+            decoration: _campo('Cédula o RIF', ayuda: 'Ej: 12345678', icono: Icons.badge_outlined),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _telefono,
+            keyboardType: TextInputType.phone,
+            textInputAction: TextInputAction.next,
+            decoration: _campo('Teléfono', obligatorio: true, ayuda: 'Ej: 04141234567', icono: Icons.phone_outlined, error: _falta(_telefono, 'El teléfono es obligatorio.')),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _direccion,
+            minLines: 2,
+            maxLines: 4,
+            textCapitalization: TextCapitalization.sentences,
+            decoration: _campo('Dirección fiscal', obligatorio: true, ayuda: 'Ej: Urb. Las Mercedes, calle principal', icono: Icons.place_outlined,
+                error: _falta(_direccion, 'La dirección fiscal es obligatoria.')),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _correo,
+            keyboardType: TextInputType.emailAddress,
+            textInputAction: TextInputAction.done,
+            decoration: _campo('Correo', icono: Icons.alternate_email_rounded),
+          ),
+          const SizedBox(height: 8),
+          Text('* Obligatorio. El código del cliente lo pone el sistema al guardarlo.', style: TextStyle(fontSize: 12.5, color: pal.gris)),
+          if (_error != null)
+            Container(
+              margin: const EdgeInsets.only(top: 12),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(color: pal.claro(const Color(0xFFFEF2F2)), borderRadius: BorderRadius.circular(12)),
+              child: Text(_error!, style: TextStyle(color: pal.oscuro(_rojo), fontSize: 13.5)),
+            ),
+          const SizedBox(height: 16),
+          FilledButton(
+            onPressed: _guardando ? null : _guardar,
+            style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50)),
+            child: _guardando
+                ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.4, color: Colors.white))
+                : const Text('Guardar cliente'),
+          ),
+        ],
+      ),
+    );
+  }
+}

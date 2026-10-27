@@ -23,6 +23,16 @@
         "emoji": "🚚",
         "titulo": "Cargas y descargas en el chat",
         "texto": "Las solicitudes de carga de compra y de descarga de inventario llegan como ficha, con su estado de hoy, «Verificado por presidencia» y los botones del paso que te toca, como en la web."
+      },
+      {
+        "emoji": "👤",
+        "titulo": "Registra clientes desde el pedido",
+        "texto": "En el buscador de clientes hay un «+» para registrar uno nuevo sin salir del pedido, con su teléfono y su dirección fiscal. Queda en la tienda del pedido y ya elegido."
+      },
+      {
+        "emoji": "🏷️",
+        "titulo": "El descuento de la factura, con su tope",
+        "texto": "El renglón «Descuento» del total ya no deja llegar al 100 %: dice su máximo (el descuento del día o el de tu ficha) y no pasa de ahí."
       }
     ]
   },

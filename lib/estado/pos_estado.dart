@@ -174,6 +174,9 @@ class PosEstado extends ChangeNotifier {
   List<Map<String, dynamic>> get ubicaciones => aListaDeMapas(inicio?['ubicaciones']);
   bool get cambiaUbicacion => aBool(inicio?['cambia_ubicacion']);
   String get nombreUbicacion => aTexto(ubicaciones.where((u) => aInt(u['id']) == ubicacion).firstOrNull?['nombre']);
+
+  /// El «+» del buscador de clientes (`customer.create`, como el del POS web).
+  bool get puedeCrearCliente => aBool(inicio?['puede_crear_cliente']);
   bool get esMaterial => tipo == 'pop' || tipo == 'comodato';
   /// El pedido y la cotización.
   bool get esPedido => tipo == 'pedido' || tipo == 'cotizacion';
@@ -585,5 +588,28 @@ class PosEstado extends ChangeNotifier {
   Future<List<Map<String, dynamic>>> buscarClientes(String q) async {
     final r = await api.get('/pos/clientes', query: {'q': q.trim(), 'location_id': '$ubicacion', 'limit': '30'});
     return aListaDeMapas(r['lista']);
+  }
+
+  /// Registra un cliente en la tienda del pedido (27 oct 2026, `POST pos/clientes`: el `ContactController::store`
+  /// del «+» del POS web, que decide lo obligatorio, el teléfono repetido y el código del depósito). Devuelve el
+  /// cliente como una fila de [buscarClientes]; si no se pudo, lanza [ApiError] con el motivo del servidor.
+  Future<Map<String, dynamic>> crearCliente({
+    required String nombre,
+    String apellido = '',
+    String cedula = '',
+    required String telefono,
+    required String direccion,
+    String correo = '',
+  }) async {
+    final r = exigirExito(await api.postJson('/pos/clientes', {
+      'location_id': ubicacion,
+      'nombre': nombre.trim(),
+      'apellido': apellido.trim(),
+      'cedula': cedula.trim(),
+      'telefono': telefono.trim(),
+      'direccion': direccion.trim(),
+      'correo': correo.trim(),
+    }));
+    return aMapa(r['cliente']);
   }
 }
