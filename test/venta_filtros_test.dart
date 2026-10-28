@@ -235,6 +235,13 @@ bool entre(WidgetTester tester, String texto, String arriba, String abajo) {
   return y > tester.getTopLeft(find.text(arriba)).dy && y < tester.getTopLeft(find.text(abajo)).dy;
 }
 
+/// Baja hasta [f] y deja que la pantalla se redibuje: sin el `pumpAndSettle`, un `tap` justo después usa la posición
+/// de antes de desplazarse y cae fuera (28 oct 2026, así fallaron dos pruebas en la CI).
+Future<void> bajarHasta(WidgetTester tester, Finder f, double paso) async {
+  await tester.scrollUntilVisible(f, paso, scrollable: find.byType(Scrollable).first);
+  await tester.pumpAndSettle();
+}
+
 void main() {
   setUp(() => Apariencia.instancia.reiniciar());
   tearDown(() => Apariencia.instancia.reiniciar());
@@ -276,9 +283,9 @@ void main() {
     expect(entre(tester, 'FILTRO AIRE A-9', 'Ana Pérez', 'Luis Gómez'), isFalse);
 
     // Quien no vendió ninguno sale aparte, y abajo los más vendidos.
-    await tester.scrollUntilVisible(find.text('Rosa Mar'), 300, scrollable: find.byType(Scrollable).first);
+    await bajarHasta(tester, find.text('Rosa Mar'), 300);
     expect(find.text('⛔ Sin filtros en este período'), findsOneWidget);
-    await tester.scrollUntilVisible(find.text('Cód. F41 · lo vendieron 1 vendedor'), 300, scrollable: find.byType(Scrollable).first);
+    await bajarHasta(tester, find.text('Cód. F41 · lo vendieron 1 vendedor'), 300);
     expect(find.text('🔩 Los filtros más vendidos'), findsOneWidget);
   });
 
@@ -380,20 +387,20 @@ void main() {
 
     await tester.tap(find.text('Ana Pérez'));
     await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(find.text('FILTRO N° 40'), 300, scrollable: find.byType(Scrollable).first);
+    await bajarHasta(tester, find.text('FILTRO N° 40'), 300);
     expect(find.text('FILTRO N° 40'), findsWidgets, reason: 'el último de los 40');
     expect(find.textContaining(RegExp(r'^y \d+ filtros? más$')), findsNothing);
 
-    await tester.scrollUntilVisible(find.text('Luis Gómez'), 300, scrollable: find.byType(Scrollable).first);
+    await bajarHasta(tester, find.text('Luis Gómez'), 300);
     await tester.tap(find.text('Luis Gómez'));
     await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(find.text('FILTRO L-15'), 300, scrollable: find.byType(Scrollable).first);
+    await bajarHasta(tester, find.text('FILTRO L-15'), 300);
     expect(find.textContaining(RegExp(r'^y \d+ filtros? más$')), findsNothing);
 
     // Y abajo, los 55 más vendidos: el último también.
-    await tester.scrollUntilVisible(find.text('🔩 Los filtros más vendidos'), 400, scrollable: find.byType(Scrollable).first);
+    await bajarHasta(tester, find.text('🔩 Los filtros más vendidos'), 400);
     expect(find.text('55'), findsOneWidget, reason: 'cuántos, al lado del título');
-    await tester.scrollUntilVisible(find.text('Cód. F215 · lo vendieron 1 vendedor'), 400, scrollable: find.byType(Scrollable).first);
+    await bajarHasta(tester, find.text('Cód. F215 · lo vendieron 1 vendedor'), 400);
   });
 
   testWidgets('un filtro del vendedor abre sus facturas, una factura su detalle, y el atrás cierra de una en una', (tester) async {
@@ -439,12 +446,12 @@ void main() {
     expect(find.text('Negociación y pago'), findsOneWidget);
     expect(find.text('0 días'), findsOneWidget, reason: 'el plazo de contado');
     expect(find.text('2 % · aplicado'), findsOneWidget, reason: 'el Desc. 2');
-    await tester.scrollUntilVisible(find.text('Cód. A77 · PM1 de 6 u'), 300, scrollable: find.byType(Scrollable).first);
+    await bajarHasta(tester, find.text('Cód. A77 · PM1 de 6 u'), 300);
     expect(find.text('Filtro'), findsOneWidget, reason: 'solo la línea del filtro lleva la etiqueta');
     expect(find.text('Devolvió 1 u'), findsOneWidget);
-    await tester.scrollUntilVisible(find.text('27/10/2026 · 15:45 · Ref. REF-9'), 300, scrollable: find.byType(Scrollable).first);
+    await bajarHasta(tester, find.text('27/10/2026 · 15:45 · Ref. REF-9'), 300);
     expect(find.text('Efectivo'), findsOneWidget);
-    await tester.scrollUntilVisible(find.text('Entregar en la tarde'), 300, scrollable: find.byType(Scrollable).first);
+    await bajarHasta(tester, find.text('Entregar en la tarde'), 300);
 
     await tester.pageBack();
     await tester.pumpAndSettle();
@@ -464,7 +471,7 @@ void main() {
     }));
     await tester.pumpWidget(MaterialApp(home: VentaFiltrosPantalla(api: api, hoy: '2026-10-28')));
     await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(find.text('Cód. F42 · lo vendieron 1 vendedor'), 300, scrollable: find.byType(Scrollable).first);
+    await bajarHasta(tester, find.text('Cód. F42 · lo vendieron 1 vendedor'), 300);
     await tester.tap(find.text('Cód. F42 · lo vendieron 1 vendedor'));
     await tester.pumpAndSettle();
 
