@@ -86,6 +86,7 @@ void main() {
       'Se eliminó a pedido de Luis Gómez; lo aprobó Lismaury Pérez · 28/10/2026 • 3:20 p. m. «Duplicado»',
     );
     expect(textoCobroEliminado({'eliminacion': {'ultima': {'estado': 'rechazada', 'por': 'Luis'}}}), '', reason: 'rechazada no es borrado');
+    expect(textoCobroEliminado({'eliminacion': {'ultima': {'estado': 'revertida', 'por': 'Luis'}}}), '', reason: 'revertida: se restauró (#1482)');
     expect(textoCobroEliminado({'eliminacion': null}), '');
   });
 
@@ -97,6 +98,21 @@ void main() {
     expect(find.text('Solicitar eliminación'), findsNothing);
     expect(find.textContaining('Eliminación pedida'), findsNothing);
     await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('una eliminación revertida sobre un registro que existe no enseña nada, como la web (#1482)', (tester) async {
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: ZonaEliminacionCobro(
+          api: Api(),
+          id: 1482,
+          eliminacion: eliminacion(ultima: {'estado': 'revertida', 'motivo': 'Duplicado', 'por': 'Luis Gómez', 'resolvio': 'Lismaury Pérez', 'nota': ''}),
+          alResponder: (_) {},
+        ),
+      ),
+    ));
+    expect(find.textContaining('liminó'), findsNothing);
+    expect(find.byType(InkWell), findsNothing);
   });
 
   testWidgets('quien pidió el descuento pide eliminarlo con su motivo (mínimo 5 letras) y la ficha pasa a esperar a CxC', (tester) async {
