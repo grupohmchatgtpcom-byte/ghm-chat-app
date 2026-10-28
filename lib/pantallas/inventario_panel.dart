@@ -219,27 +219,38 @@ class _InventarioPantallaState extends State<InventarioPantalla> {
 
   /// Lo que dice una pestaña vacía (`VACIO` de la web).
   /// Lo que dice una pestaña vacía: los mismos textos que `VACIO` de `chat/inventario.blade.php`. Desde el 28 oct 2026
-  /// (c8ae1905) la carga tiene sus pestañas por el paso en que va (Por cargar, Esperando recibido, Esperando presidencia
-  /// y Cerradas); la descarga sigue con las de antes.
+  /// la carga (c8ae1905) y la descarga (bfced071) tienen sus pestañas por el paso en que va cada solicitud; las claves de
+  /// antes se quedan por si el servidor aún las manda. Una clave que la app no conoce no rompe nada: el título sale con
+  /// el nombre de la pestaña, y su explicación ya va arriba (`vistas[].ayuda`).
   String _tituloVacio() => switch (_vista) {
         'por_cargar' => 'Nada por cargar',
         'por_recibir' => 'Nada esperando el recibido',
+        'por_verificar' => 'Nada por verificar',
+        'por_autorizar' => 'Nada por autorizar',
+        'por_procesar' => 'Nada por procesar',
         'por_presidencia' => 'Nada esperando a presidencia',
+        'cerradas' => 'Ninguna cerrada todavía',
         'por_hacer' => 'Nada te espera',
         'en_curso' => 'Nada en curso',
         'procesadas' => 'Nada procesado todavía',
-        'cerradas' => _esCarga ? 'Ninguna cerrada todavía' : 'Ninguna rechazada',
-        _ => 'Nada',
+        _ => _nombreDeLaVista.isEmpty ? 'Nada por aquí' : 'Nada en «$_nombreDeLaVista»',
       };
 
   String _textoVacio() => switch (_vista) {
         'por_cargar' => 'Cuando una tienda pida una carga, sale aquí hasta que compras la cargue como compra.',
         'por_recibir' => 'Cuando compras cargue una compra, sale aquí hasta que Dirección la reciba.',
-        'por_presidencia' => 'Las compras recibidas salen aquí hasta que presidencia las verifique.',
+        'por_verificar' => 'Cuando una tienda pida una descarga, sale aquí hasta que operaciones la verifique.',
+        'por_autorizar' => 'Las descargas verificadas salen aquí hasta que Dirección las autorice.',
+        'por_procesar' => 'Las descargas autorizadas salen aquí hasta que se descuente el stock.',
+        'por_presidencia' => _esCarga
+            ? 'Las compras recibidas salen aquí hasta que presidencia las verifique.'
+            : 'Las descargas procesadas salen aquí hasta que presidencia las verifique.',
         'por_hacer' => 'Cuando una solicitud necesite un paso tuyo, sale aquí.',
         'en_curso' => _esCarga ? 'No hay solicitudes de carga abiertas.' : 'No hay descargas abiertas.',
         _ => '',
       };
+
+  String get _nombreDeLaVista => txt(_vistas.where((v) => txt(v, 'clave') == _vista).firstOrNull ?? const {}, 'nombre');
 
   /// Qué hay en la pestaña abierta (`vistas[].ayuda` del inicio, 28 oct 2026: Marcos, «no se entiende casi»).
   String get _ayudaDeLaVista => txt(_vistas.where((v) => txt(v, 'clave') == _vista).firstOrNull ?? const {}, 'ayuda');

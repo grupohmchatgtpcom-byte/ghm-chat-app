@@ -385,4 +385,35 @@ void main() {
     expect(find.text('Nada esperando el recibido'), findsOneWidget);
     expect(find.text('Ninguna anulada'), findsNothing, reason: 'las claves viejas ya no mandan en la carga');
   });
+
+  testWidgets('la descarga con sus cinco pestañas por paso (bfced071), y una clave que la app no conoce', (tester) async {
+    telefono(tester);
+    var vista = 'por_autorizar';
+    final api = Api(cliente: MockClient((r) async => respuestaJson({
+          'ok': true,
+          'tipo': 'descarga',
+          'titulo': 'Descarga de inventario',
+          'vistas': [
+            {'clave': 'por_verificar', 'nombre': 'Por verificar', 'ayuda': 'Pedidas por una tienda, sin verificar.'},
+            {'clave': 'por_autorizar', 'nombre': 'Por autorizar', 'ayuda': 'Verificadas, esperando a Dirección.'},
+            {'clave': 'por_procesar', 'nombre': 'Por procesar', 'ayuda': 'Autorizadas, sin descontar el stock.'},
+            {'clave': 'por_presidencia', 'nombre': 'Esperando presidencia', 'ayuda': 'Procesadas, sin verificar por presidencia.'},
+            {'clave': 'nueva_cosa', 'nombre': 'Otra cosa', 'ayuda': 'Una pestaña que la app no conoce.'},
+          ],
+          'vista': vista,
+          'conteos': {'por_verificar': 0, 'por_autorizar': 0, 'por_procesar': 0, 'por_presidencia': 0, 'nueva_cosa': 0},
+          'items': <Object>[],
+          'mas': false,
+        })));
+    await tester.pumpWidget(MaterialApp(home: InventarioPantalla(api: api, tipo: 'descarga')));
+    await tester.pumpAndSettle();
+    expect(find.text('Nada por autorizar'), findsOneWidget);
+    expect(find.text('Las descargas verificadas salen aquí hasta que Dirección las autorice.'), findsOneWidget);
+    expect(find.text('Verificadas, esperando a Dirección.'), findsOneWidget, reason: 'la ayuda de la pestaña');
+
+    vista = 'nueva_cosa';
+    await tester.tap(find.text('Otra cosa · 0'));
+    await tester.pumpAndSettle();
+    expect(find.text('Nada en «Otra cosa»'), findsOneWidget, reason: 'sin texto propio, el nombre de la pestaña');
+  });
 }
