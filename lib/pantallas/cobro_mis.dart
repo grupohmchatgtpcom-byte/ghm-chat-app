@@ -6,6 +6,7 @@ import '../estado/cobro_estado.dart';
 import '../modelos/fichas.dart';
 import '../modelos/mensaje.dart';
 import '../modelos/util.dart';
+import '../ui/eliminacion_cobro.dart';
 import '../ui/ficha_comun.dart';
 import '../ui/ficha_tarjetas.dart';
 import 'cobro.dart';
@@ -137,9 +138,13 @@ class _MisCobrosPantallaState extends State<MisCobrosPantalla> {
                         itemBuilder: (context, i) => _FilaMio(
                           x: lista[i],
                           conQuien: _pestana == 'clientes',
-                          alTocar: () => Navigator.of(context).push(MaterialPageRoute<void>(
-                            builder: (_) => DetalleCobroPantalla(estado: widget.estado, id: aInt(lista[i]['id']), chats: widget.chats),
-                          )),
+                          alTocar: () async {
+                            await Navigator.of(context).push(MaterialPageRoute<void>(
+                              builder: (_) => DetalleCobroPantalla(estado: widget.estado, id: aInt(lista[i]['id']), chats: widget.chats),
+                            ));
+                            // En el detalle se pudo pedir, responder o aprobar una eliminación: la lista, al día.
+                            _cargar();
+                          },
                         ),
                       ),
       ),
@@ -182,6 +187,11 @@ class _FilaMio extends StatelessWidget {
                         maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: pal.oscuro(cobTinta))),
                   ),
                   const SizedBox(width: 8),
+                  // Con una eliminación esperando a CxC (28 oct 2026), su marca, como la web.
+                  if (aBool(x['eliminacion_pendiente'])) ...[
+                    const Pastilla('Eliminación pedida', fondo: cobRojoT, letra: cobRojo),
+                    const SizedBox(width: 6),
+                  ],
                   _ChipEstado(aTexto(x['estado'])),
                 ],
               ),
@@ -284,7 +294,8 @@ class _DetalleCobroPantallaState extends State<DetalleCobroPantalla> {
                 SizedBox(height: 10),
                 Text('Ya no está en CxC2', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: pal.oscuro(cobTinta))),
                 SizedBox(height: 4),
-                Text('Este cobro se borró en CxC2.', style: TextStyle(fontSize: 14, color: pal.oscuro(cobSuave))),
+                Text(textoCobroEliminado(s).isEmpty ? 'Este cobro se borró en CxC2.' : textoCobroEliminado(s),
+                    textAlign: TextAlign.center, style: TextStyle(fontSize: 14, height: 1.4, color: pal.oscuro(cobSuave))),
               ],
             ),
           ),
@@ -349,6 +360,21 @@ class _DetalleCobroPantallaState extends State<DetalleCobroPantalla> {
                   fondo: cobAzulT,
                   letra: cobAzul,
                   icono: Icons.verified_rounded,
+                ),
+              if (s['eliminacion'] is Map)
+                ZonaEliminacionCobro(
+                  api: widget.estado.api,
+                  id: widget.id,
+                  eliminacion: aMapa(s['eliminacion']),
+                  // Borrado, de vuelta a la lista (que se pide otra vez); si no, el detalle al día, como la web.
+                  alResponder: (cobro) {
+                    if (!mounted) return;
+                    if (cobro['existe'] == false) {
+                      Navigator.of(context).maybePop();
+                    } else {
+                      _cargar();
+                    }
+                  },
                 ),
             ],
           ),

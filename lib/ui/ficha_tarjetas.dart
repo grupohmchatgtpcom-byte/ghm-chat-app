@@ -27,6 +27,7 @@ import '../pantallas/visor_imagenes.dart';
 import '../pantallas/abrir_chat.dart';
 import '../pantallas/asistencias.dart';
 import 'abrir_archivo.dart';
+import 'eliminacion_cobro.dart';
 import 'ficha_comun.dart';
 import 'ficha_inventario.dart';
 import 'galeria_soportes.dart';
@@ -1440,7 +1441,9 @@ class _CobroState extends State<_Cobro> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               _CabeceraCobro(id: id, etiqueta: 'Borrado', tono: tonoGris),
-              Text('Este cobro ya no está en CxC2.', style: TextStyle(fontSize: 13, color: pal.oscuro(texto))),
+              // Borrado a pedido de alguien (28 oct 2026): quién lo pidió, quién lo aprobó y por qué.
+              Text(textoCobroEliminado(s).isEmpty ? 'Este cobro ya no está en CxC2.' : textoCobroEliminado(s),
+                  style: TextStyle(fontSize: 13, height: 1.4, color: pal.oscuro(texto))),
             ],
           ),
         ),
@@ -1586,6 +1589,18 @@ class _CobroState extends State<_Cobro> {
                 ),
               ),
             if (nota.isNotEmpty) _LineaCobro('«$nota»', cursiva: true),
+            // La solicitud de eliminación (28 oct 2026): su aviso y, a quien le toca, sus botones. La respuesta trae la
+            // ficha al día y se pinta sin esperar al minuto.
+            if (s['eliminacion'] is Map)
+              ZonaEliminacionCobro(
+                api: widget.c.api,
+                id: id,
+                eliminacion: aMapa(s['eliminacion']),
+                alResponder: (cobro) {
+                  _frescos[id] = (cuando: DateTime.now(), snap: cobro);
+                  _avisar.add(null);
+                },
+              ),
             if (botones.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8), child: Wrap(spacing: 6, runSpacing: 6, children: botones)),
             _Comentar(ficha: widget.ficha, c: widget.c),
           ],

@@ -1,5 +1,17 @@
 [
   {
+    "version": "0.9.8",
+    "build": 32,
+    "fecha": "2026-10-28",
+    "novedades": [
+      {
+        "emoji": "🗑️",
+        "titulo": "Pedir que se elimine un cobro",
+        "texto": "En la ficha de un cobro que registraste, y en su detalle de «Mis cobros», está «Solicitar eliminación»: escribes por qué y le llega a CxC, que lo aprueba o no; la respuesta te llega en tu chat. Mientras espera, el cobro lleva la marca «Eliminación pedida»."
+      }
+    ]
+  },
+  {
     "version": "0.9.7",
     "build": 31,
     "fecha": "2026-10-27",
