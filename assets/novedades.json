@@ -10,6 +10,16 @@
         "texto": "«Carga de compra» y «Descarga de inventario» llegan a Mi panel con su número: las pestañas, cada solicitud con el paso que te toca, sus productos y lo que ha pasado, sin abrir la web."
       },
       {
+        "emoji": "🧾",
+        "titulo": "Cargar la compra desde el teléfono",
+        "texto": "«Verificar y cargar como compra» tiene su pantalla en la app, en cuatro pasos: la factura y sus fotos, los productos, los gastos y revisar, con lo que se le paga al proveedor siempre a la vista. Lo escrito se guarda en el teléfono si sales."
+      },
+      {
+        "emoji": "🛢️",
+        "titulo": "Venta de filtros",
+        "texto": "Gerentes y Admin tienen en Metas y logros el botón «Filtros»: quién vendió más filtros hoy, en el mes o en unas fechas, todos sus filtros, los más vendidos y, al tocar uno, sus facturas y el detalle de cada una."
+      },
+      {
         "emoji": "⏱️",
         "titulo": "Horas extras en el ranking",
         "texto": "El ranking de asistencia tiene «Asistencia | Horas extras»: quién hizo más horas extras, cuántas en total y cuántas personas, con su medidor."

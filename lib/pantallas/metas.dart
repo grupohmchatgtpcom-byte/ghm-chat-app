@@ -67,6 +67,11 @@ class _MetasPantallaState extends State<MetasPantalla> {
   final _comisiones = <String, Map<String, dynamic>>{};
   bool _pidiendoComisiones = false;
 
+  // «Venta de filtros» (28 oct 2026): si se pinta su botón (solo gerentes con equipo y Admin, lo decide el servidor) y
+  // el «hoy» del servidor, que es el que vale para «Hoy» y el mes en curso.
+  bool _filtros = false;
+  String _hoy = '';
+
   // Lo que se elige en cada caja.
   String _modo = 'pct';
   String _orden = 'usd';
@@ -86,6 +91,8 @@ class _MetasPantallaState extends State<MetasPantalla> {
       _periodos = aListaDeMapas(r['periodos']).map((p) => (clave: txt(p, 'clave'), nombre: txt(p, 'nombre'))).toList();
       _opciones = aListaDeMapas(r['opciones']).map((o) => (id: aInt(o['id']), nombre: txt(o, 'nombre'))).toList();
       _yo = aInt(r['yo']);
+      _filtros = aBool(r['filtros']);
+      _hoy = txt(r, 'hoy');
       _vendedor = aInt(r['inicial']) > 0 ? aInt(r['inicial']) : _yo;
       _periodo = _periodos.isEmpty ? '' : _periodos.first.clave;
       await _cargar();
@@ -128,6 +135,11 @@ class _MetasPantallaState extends State<MetasPantalla> {
     if (mounted) setState(() {});
   }
 
+  /// «Venta de filtros» (28 oct 2026): en la web es una capa a pantalla completa sobre Metas; aquí, su pantalla.
+  void _abrirFiltros() {
+    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => VentaFiltrosPantalla(api: widget.api, hoy: _hoy)));
+  }
+
   @override
   Widget build(BuildContext context) {
     final d = _d;
@@ -146,7 +158,7 @@ class _MetasPantallaState extends State<MetasPantalla> {
                 padding: const EdgeInsets.fromLTRB(14, 4, 14, 30),
                 children: [
                   _selectores(),
-                  _Hero(d: d, yo: _yo),
+                  _Hero(d: d, yo: _yo, alFiltros: _filtros ? _abrirFiltros : null),
                   _kpis(d),
                   if (aInt(aMapa(d['vendedor'])['id']) == _yo) _cajaComisiones(),
                   _cajaMetas(d),
@@ -527,10 +539,13 @@ class _MetasPantallaState extends State<MetasPantalla> {
 
 /// La tarjeta grande: el anillo con el % de la meta, las ventas del período y si se va al ritmo.
 class _Hero extends StatefulWidget {
-  const _Hero({required this.d, required this.yo});
+  const _Hero({required this.d, required this.yo, this.alFiltros});
 
   final Map<String, dynamic> d;
   final int yo;
+
+  /// El botón «Filtros» arriba a la derecha (28 oct 2026): null, no sale (el vendedor no lo ve).
+  final VoidCallback? alFiltros;
 
   @override
   State<_Hero> createState() => _HeroState();
@@ -606,6 +621,10 @@ class _HeroState extends State<_Hero> with SingleTickerProviderStateMixin {
                     ],
                   ),
                 ),
+                if (widget.alFiltros case final abrir?) ...[
+                  const SizedBox(width: 8),
+                  _BotonFiltros(alTocar: abrir),
+                ],
               ],
             ),
             const SizedBox(height: 16),
@@ -741,30 +760,40 @@ class _Caja extends StatelessWidget {
 }
 
 class _Segmentos extends StatelessWidget {
-  const _Segmentos({required this.opciones, required this.actual, required this.alElegir});
+  const _Segmentos({required this.opciones, required this.actual, required this.alElegir, this.lleno = false});
 
   final List<(String, String)> opciones;
   final String actual;
   final ValueChanged<String> alElegir;
 
+  /// A todo lo ancho, las opciones del mismo tamaño y más altas para el dedo (el período de «Venta de filtros»,
+  /// 28 oct 2026). Sin él, pegadas a la derecha del título de una caja, como siempre.
+  final bool lleno;
+
   @override
   Widget build(BuildContext context) {
+    Widget opcion((String, String) o) => Semantics(
+          button: true,
+          selected: o.$1 == actual,
+          child: GestureDetector(
+            onTap: () => alElegir(o.$1),
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 150),
+              alignment: lleno ? Alignment.center : null,
+              constraints: lleno ? const BoxConstraints(minHeight: 38) : null,
+              padding: EdgeInsets.symmetric(horizontal: lleno ? 6 : 10, vertical: 5),
+              decoration: BoxDecoration(color: o.$1 == actual ? pal.tarjeta : Colors.transparent, borderRadius: BorderRadius.circular(8)),
+              child: Text(o.$2, style: TextStyle(fontSize: lleno ? 13.5 : 12, fontWeight: FontWeight.w700, color: o.$1 == actual ? pal.tinta : pal.gris)),
+            ),
+          ),
+        );
     return Container(
       padding: const EdgeInsets.all(3),
       decoration: BoxDecoration(color: pal.claro(Color(0xFFEEF2F7)), borderRadius: BorderRadius.circular(10)),
       child: Row(
-        mainAxisSize: MainAxisSize.min,
+        mainAxisSize: lleno ? MainAxisSize.max : MainAxisSize.min,
         children: [
-          for (final o in opciones)
-            GestureDetector(
-              onTap: () => alElegir(o.$1),
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 150),
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                decoration: BoxDecoration(color: o.$1 == actual ? pal.tarjeta : Colors.transparent, borderRadius: BorderRadius.circular(8)),
-                child: Text(o.$2, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: o.$1 == actual ? pal.tinta : pal.gris)),
-              ),
-            ),
+          for (final o in opciones) lleno ? Expanded(child: opcion(o)) : opcion(o),
         ],
       ),
     );
@@ -893,6 +922,1274 @@ class _Desplegable<T> extends StatelessWidget {
             if (v != null) alCambiar(v);
           },
         ),
+      ),
+    );
+  }
+}
+
+// ── «Venta de filtros» (28 oct 2026) ─────────────────────────────────────────────────────────────────────────────
+
+const _meses = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+
+String _dos(int n) => n.toString().padLeft(2, '0');
+
+/// «2026-10-28», como lo pide el servidor.
+String _isoDia(DateTime d) => '${d.year.toString().padLeft(4, '0')}-${_dos(d.month)}-${_dos(d.day)}';
+
+/// «28/10/2026».
+String _diaLargo(DateTime d) => '${_dos(d.day)}/${_dos(d.month)}/${d.year}';
+
+/// «Octubre 2026».
+String _nombreMes(DateTime m) {
+  final n = _meses[m.month - 1];
+  return '${n[0].toUpperCase()}${n.substring(1)} ${m.year}';
+}
+
+/// «2026-10-28» → el día, sin hora. Null si no es una fecha.
+DateTime? _leerDia(String iso) {
+  final d = DateTime.tryParse(iso.length >= 10 ? iso.substring(0, 10) : iso);
+  return d == null ? null : DateTime(d.year, d.month, d.day);
+}
+
+/// «Venta de filtros» (28 oct 2026, Marcos: «de todos los productos que sean filtros, ver con todos los vendedores
+/// quién ha vendido más, diario, mensual y fecha específica; solo los gerentes y los admins»), como la capa de
+/// `chat/metas.blade.php`: Hoy / Mes / Fechas, los totales, quién vende más (con sus filtros al tocarlo), los que no
+/// vendieron ninguno y los más vendidos. Qué es un filtro, a quién se ve y hasta dónde llega el rango lo decide el
+/// servidor (`App\Metas\VentaFiltros`, `mi-panel/metas/filtros`): aquí solo se pinta lo que llega.
+class VentaFiltrosPantalla extends StatefulWidget {
+  const VentaFiltrosPantalla({super.key, required this.api, this.hoy = ''});
+
+  final Api api;
+
+  /// El «hoy» del servidor (`metas/inicio`, Y-m-d): «Hoy» y el mes en curso son los suyos aunque el reloj del teléfono
+  /// vaya mal. Vacío, el del teléfono.
+  final String hoy;
+
+  @override
+  State<VentaFiltrosPantalla> createState() => _VentaFiltrosPantallaState();
+}
+
+class _VentaFiltrosPantallaState extends State<VentaFiltrosPantalla> {
+  /// `hoy`, `mes` o `fechas`. Empieza por el mes, como la web.
+  String _modo = 'mes';
+  late final DateTime _hoy;
+  late DateTime _mes;
+  late DateTimeRange _fechas;
+  Map<String, dynamic>? _d;
+  String? _error;
+  bool _cargando = false;
+
+  /// Cada petición lleva su número: la respuesta de un período que ya no se mira no pisa la del nuevo (como el
+  /// `MF.peticion` de la web).
+  int _peticion = 0;
+
+  /// Los vendedores con su detalle abierto.
+  final _abiertos = <int>{};
+
+  @override
+  void initState() {
+    super.initState();
+    final ahora = DateTime.now();
+    _hoy = _leerDia(widget.hoy) ?? DateTime(ahora.year, ahora.month, ahora.day);
+    _mes = DateTime(_hoy.year, _hoy.month);
+    // «Fechas» empieza por lo que va de mes, como la web.
+    _fechas = DateTimeRange(start: DateTime(_hoy.year, _hoy.month), end: _hoy);
+    _cargar();
+  }
+
+  (String, String) _rango() => switch (_modo) {
+        'hoy' => (_isoDia(_hoy), _isoDia(_hoy)),
+        'mes' => (_isoDia(_mes), _isoDia(DateTime(_mes.year, _mes.month + 1, 0))),
+        _ => (_isoDia(_fechas.start), _isoDia(_fechas.end)),
+      };
+
+  /// Lo que dice debajo del título: «Hoy, 28/10/2026», «Octubre 2026» o «01/10/2026 al 28/10/2026».
+  String _nombreRango() {
+    final (desde, hasta) = _rango();
+    if (desde == hasta) {
+      final dia = _diaLargo(_modo == 'hoy' ? _hoy : _fechas.start);
+      return desde == _isoDia(_hoy) ? 'Hoy, $dia' : dia;
+    }
+    if (_modo == 'mes') return _nombreMes(_mes);
+    return '${_diaLargo(_fechas.start)} al ${_diaLargo(_fechas.end)}';
+  }
+
+  Future<void> _cargar() async {
+    final mia = ++_peticion;
+    final (desde, hasta) = _rango();
+    setState(() {
+      _cargando = true;
+      _error = null;
+    });
+    try {
+      final r = exigirExito(await widget.api.get('/mi-panel/metas/filtros', query: {'desde': desde, 'hasta': hasta}));
+      if (!mounted) return;
+      if (mia != _peticion) return;
+      final rango = aMapa(r['rango']);
+      final d0 = _leerDia(txt(rango, 'desde'));
+      final h0 = _leerDia(txt(rango, 'hasta'));
+      // Lo que el servidor contó es lo que vale: si se pidió más de un año, recorta el «desde».
+      final recorte = _modo == 'fechas' && d0 != null && h0 != null && !h0.isBefore(d0) && _isoDia(d0) != desde ? DateTimeRange(start: d0, end: h0) : null;
+      setState(() {
+        _d = r;
+        if (recorte != null) _fechas = recorte;
+      });
+      if (recorte != null) avisoCorto(context, 'Como mucho un año: se cuenta desde el ${_diaLargo(recorte.start)}.');
+    } on ApiError catch (e) {
+      if (!mounted) return;
+      if (mia != _peticion) return;
+      final msg = e.sinRed ? '${e.avisoCorto}. Inténtalo de nuevo.' : e.mensaje;
+      // Al deslizar para actualizar se queda lo que había y se avisa abajo; sin nada en pantalla, el error en su sitio.
+      if (_d == null) {
+        setState(() => _error = msg);
+      } else {
+        avisoCorto(context, msg, mal: true);
+      }
+    }
+    if (mounted && mia == _peticion) setState(() => _cargando = false);
+  }
+
+  /// Otro período: lo de antes se quita (no se enseñan los números de un mes bajo el nombre de otro) y se pide.
+  void _otroPeriodo(VoidCallback cambio) {
+    setState(() {
+      cambio();
+      _d = null;
+      _abiertos.clear();
+    });
+    _cargar();
+  }
+
+  void _elegirModo(String m) {
+    if (m != _modo) _otroPeriodo(() => _modo = m);
+  }
+
+  void _elegirMes(DateTime m) {
+    final mes = DateTime(m.year, m.month);
+    if (mes.isAfter(DateTime(_hoy.year, _hoy.month)) || mes == _mes) return;
+    _otroPeriodo(() => _mes = mes);
+  }
+
+  Future<void> _elegirFechas() async {
+    final r = await showDateRangePicker(context: context, firstDate: DateTime(_hoy.year - 3), lastDate: _hoy, initialDateRange: _fechas);
+    if (r == null || !mounted) return;
+    final nuevo = DateTimeRange(start: DateTime(r.start.year, r.start.month, r.start.day), end: DateTime(r.end.year, r.end.month, r.end.day));
+    if (nuevo != _fechas) _otroPeriodo(() => _fechas = nuevo);
+  }
+
+  /// Tocar un filtro (de un vendedor, o de los más vendidos) abre sus facturas del MISMO período (Marcos, 28 oct 2026:
+  /// «darle a uno me lleve a las facturas y me muestre los detalles, la negociación»). Sin vendedor, las de todos los
+  /// que se miran.
+  VoidCallback _facturasDe({int? vendedor, required int producto}) => () {
+        final (desde, hasta) = _rango();
+        var quien = aBool(_d?['de_todos']) ? 'Todos los vendedores' : 'Tu equipo';
+        if (vendedor != null) {
+          quien = 'Vendedor';
+          for (final r in aListaDeMapas(_d?['ranking'])) {
+            if (aInt(r['id']) == vendedor) quien = txt(r, 'nombre');
+          }
+        }
+        Navigator.of(context).push(MaterialPageRoute<void>(
+          builder: (_) => FacturasDeFiltroPantalla(
+            api: widget.api,
+            producto: producto,
+            vendedor: vendedor,
+            desde: desde,
+            hasta: hasta,
+            subtitulo: '$quien · ${_nombreRango()}',
+          ),
+        ));
+      };
+
+  @override
+  Widget build(BuildContext context) {
+    final d = _d;
+    return Scaffold(
+      backgroundColor: pal.pantalla(Color(0xFFF4F5FB)),
+      appBar: _barra('Venta de filtros', _nombreRango(), cargando: _cargando && d != null),
+      body: RefreshIndicator(
+        onRefresh: _cargar,
+        // Fila a fila en slivers, no dentro de una tarjeta con su Column: desde el 28 oct 2026 llegan TODOS los filtros
+        // de cada vendedor y del total, y así solo se construye lo que se ve.
+        child: CustomScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          slivers: [
+            _lados(SliverToBoxAdapter(child: _periodo()), arriba: 4),
+            if (d == null) SliverToBoxAdapter(child: CargandoFicha(error: _error, alReintentar: _error == null ? null : _cargar)) else ..._secciones(d),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _periodo() {
+    final actual = DateTime(_hoy.year, _hoy.month);
+    final campo = BoxDecoration(color: pal.claro(Color(0xFFF1F5F9)), borderRadius: BorderRadius.circular(10));
+    return Container(
+      margin: const EdgeInsets.only(bottom: 14),
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(color: pal.tarjeta, borderRadius: BorderRadius.circular(16), boxShadow: const [BoxShadow(color: Color(0x0F0F172A), blurRadius: 2, offset: Offset(0, 1))]),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _Segmentos(opciones: const [('hoy', 'Hoy'), ('mes', 'Mes'), ('fechas', 'Fechas')], actual: _modo, alElegir: _elegirModo, lleno: true),
+          if (_modo == 'mes')
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Row(
+                children: [
+                  IconButton(tooltip: 'Mes anterior', onPressed: () => _elegirMes(DateTime(_mes.year, _mes.month - 1)), icon: const Icon(Icons.chevron_left)),
+                  Expanded(
+                    // La web usa `<input type="month">`; aquí, las flechas y la lista de los dos últimos años.
+                    child: PopupMenuButton<DateTime>(
+                      tooltip: 'Elegir el mes',
+                      initialValue: _mes,
+                      onSelected: _elegirMes,
+                      itemBuilder: (_) => [
+                        for (var i = 0; i < 24; i++) PopupMenuItem<DateTime>(value: DateTime(actual.year, actual.month - i), child: Text(_nombreMes(DateTime(actual.year, actual.month - i)))),
+                      ],
+                      child: Container(
+                        height: 42,
+                        alignment: Alignment.center,
+                        decoration: campo,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Flexible(child: Text(_nombreMes(_mes), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: pal.tinta))),
+                            Icon(Icons.arrow_drop_down, size: 20, color: pal.gris),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Mes siguiente',
+                    onPressed: _mes.isBefore(actual) ? () => _elegirMes(DateTime(_mes.year, _mes.month + 1)) : null,
+                    icon: const Icon(Icons.chevron_right),
+                  ),
+                ],
+              ),
+            ),
+          if (_modo == 'fechas')
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Material(
+                type: MaterialType.transparency,
+                child: InkWell(
+                  onTap: _elegirFechas,
+                  borderRadius: BorderRadius.circular(10),
+                  child: Ink(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                    decoration: campo,
+                    child: Row(
+                      children: [
+                        Icon(Icons.date_range, size: 20, color: pal.oscuro(_teal)),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text('Desde y hasta', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: pal.gris)),
+                              Text('${_diaLargo(_fechas.start)} al ${_diaLargo(_fechas.end)}', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: pal.tinta)),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Text('Cambiar', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: pal.oscuro(_indigo))),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  List<Widget> _secciones(Map<String, dynamic> d) {
+    final ranking = aListaDeMapas(d['ranking']);
+    final con = ranking.where((r) => aNum(r['unidades']) > 0).toList();
+    final sin = ranking.where((r) => !(aNum(r['unidades']) > 0)).toList();
+    final top = aListaDeMapas(d['top']);
+    final max = con.fold<double>(0, (m, r) => math.max(m, aNum(r['unidades'])));
+    return [
+      _lados(SliverToBoxAdapter(child: _HeroFiltros(t: aMapa(d['totales']), deTodos: aBool(d['de_todos'])))),
+      _tarjeta(
+        titulo: '🏆 Quién vende más filtros',
+        filas: con.isEmpty
+            ? [
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  child: Text('Nadie vendió filtros en este período.', textAlign: TextAlign.center, style: TextStyle(color: pal.gris)),
+                ),
+              ]
+            : [for (final r in con) ..._filasDeVendedor(r, max)],
+      ),
+      if (sin.isNotEmpty)
+        _tarjeta(
+          titulo: '⛔ Sin filtros en este período',
+          derecha: '${sin.length}',
+          filas: [
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final r in sin)
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                    decoration: BoxDecoration(color: pal.claro(Color(0xFFF1F5F9)), borderRadius: BorderRadius.circular(10)),
+                    child: Text(txt(r, 'nombre'), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: pal.gris)),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      if (top.isNotEmpty)
+        _tarjeta(
+          titulo: '🔩 Los filtros más vendidos',
+          derecha: '${top.length}',
+          filas: [
+            for (var i = 0; i < top.length; i++)
+              _FilaFiltro(
+                posicion: i + 1,
+                nombre: txt(top[i], 'nombre'),
+                sub: '${txt(top[i], 'sku').isEmpty ? '' : 'Cód. ${txt(top[i], 'sku')} · '}lo vendieron ${aInt(top[i]['vendedores'])} '
+                    '${aInt(top[i]['vendedores']) == 1 ? 'vendedor' : 'vendedores'}',
+                unidades: aNum(top[i]['unidades']),
+                usd: aNum(top[i]['usd']),
+                alTocar: _facturasDe(producto: aInt(top[i]['product_id'])),
+              ),
+          ],
+        ),
+      _lados(
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(6, 0, 6, 0),
+            child: Text(
+              'Cuentan los productos de las categorías de filtros y los que llevan «FILTRO» en el nombre, vendidos con precio. '
+              'El vendedor es el de la factura o el del cliente. Toca un filtro para ver sus facturas.',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 11.5, color: pal.gris2),
+            ),
+          ),
+        ),
+        abajo: 30,
+      ),
+    ];
+  }
+
+  /// Un vendedor del ranking y, si está abierto, sus filtros debajo (cada uno, una fila de la lista).
+  List<Widget> _filasDeVendedor(Map<String, dynamic> r, double max) {
+    final id = aInt(r['id']);
+    final pos = aInt(r['posicion']);
+    final medalla = pos >= 1 && pos <= 3 ? const ['🥇', '🥈', '🥉'][pos - 1] : null;
+    final abierto = _abiertos.contains(id);
+    // Todos sus filtros: desde el 28 oct 2026 no hay tope (`mas_productos` llega siempre en 0 y no se mira).
+    final productos = aListaDeMapas(r['productos']);
+    final distintos = productos.length;
+    final unidades = aNum(r['unidades']);
+    return [
+      Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          onTap: () => setState(() => abierto ? _abiertos.remove(id) : _abiertos.add(id)),
+          borderRadius: BorderRadius.circular(12),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 2),
+            child: Row(
+              children: [
+                SizedBox(
+                  width: 30,
+                  child: Text(medalla ?? '$pos', textAlign: TextAlign.center, style: TextStyle(fontSize: medalla == null ? 14 : 20, fontWeight: FontWeight.w800, color: pal.gris)),
+                ),
+                const SizedBox(width: 6),
+                _Iniciales(nombre: txt(r, 'nombre'), color: _tonos[id.abs() % _tonos.length]),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(txt(r, 'nombre'), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: pal.tinta)),
+                      Text(
+                        '${_usd(r['usd'])} · ${_num(r['facturas'])} fact. · ${_num(r['clientes'])} cli. · $distintos ${distintos == 1 ? 'filtro distinto' : 'filtros distintos'}',
+                        style: TextStyle(fontSize: 12, color: pal.gris),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.only(top: 6),
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(6),
+                          child: LinearProgressIndicator(
+                            value: max > 0 ? math.max(0.04, unidades / max) : 0.0,
+                            minHeight: 7,
+                            color: _teal,
+                            backgroundColor: pal.claro(Color(0xFFEEF2F7)),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 92),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(_num(unidades), style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: pal.tinta, fontFeatures: const [FontFeature.tabularFigures()])),
+                      ),
+                      Text('unidades', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: pal.gris)),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 2),
+                AnimatedRotation(
+                  turns: abierto ? 0.25 : 0,
+                  duration: const Duration(milliseconds: 150),
+                  child: Icon(Icons.chevron_right, size: 20, color: pal.gris2),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+      if (abierto)
+        for (final p in productos)
+          _FilaFiltro(
+            detalle: true,
+            nombre: txt(p, 'nombre'),
+            unidades: aNum(p['unidades']),
+            usd: aNum(p['usd']),
+            alTocar: _facturasDe(vendedor: id, producto: aInt(p['product_id'])),
+          ),
+    ];
+  }
+}
+
+/// Un sliver con el margen de los lados de estas pantallas.
+Widget _lados(Widget sliver, {double arriba = 0, double abajo = 0}) => SliverPadding(padding: EdgeInsets.fromLTRB(14, arriba, 14, abajo), sliver: sliver);
+
+/// Una caja con su título (si lo lleva) y sus filas. La tarjeta se pinta DEBAJO de la lista (`DecoratedSliver`): las
+/// filas siguen siendo de la lista y solo se construyen las que se ven (desde el 28 oct 2026 llegan TODOS los filtros).
+Widget _tarjeta({String? titulo, String? derecha, required List<Widget> filas}) {
+  return _lados(
+    DecoratedSliver(
+      decoration: BoxDecoration(color: pal.tarjeta, borderRadius: BorderRadius.circular(18), boxShadow: const [BoxShadow(color: Color(0x0F0F172A), blurRadius: 2, offset: Offset(0, 1))]),
+      sliver: SliverPadding(
+        padding: const EdgeInsets.all(14),
+        sliver: SliverList.list(
+          children: [
+            if (titulo != null)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Row(
+                  children: [
+                    Expanded(child: Text(titulo, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: pal.tinta))),
+                    if (derecha != null) Text(derecha, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: pal.gris)),
+                  ],
+                ),
+              ),
+            ...filas,
+          ],
+        ),
+      ),
+    ),
+    abajo: 14,
+  );
+}
+
+/// La tarjeta de arriba de «Venta de filtros»: cuántos filtros, cuánto en dólares, en cuántas facturas y a cuántos
+/// clientes, y cuántos de los vendedores vendieron alguno.
+class _HeroFiltros extends StatelessWidget {
+  const _HeroFiltros({required this.t, required this.deTodos});
+
+  final Map<String, dynamic> t;
+  final bool deTodos;
+
+  @override
+  Widget build(BuildContext context) {
+    final unidades = aNum(t['unidades']);
+    final facturas = aInt(t['facturas']);
+    final clientes = aInt(t['clientes']);
+    final vendieron = aInt(t['vendieron']);
+    final vendedores = aInt(t['vendedores']);
+    Widget dato(String valor, String etiqueta) => Expanded(
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+            decoration: BoxDecoration(color: const Color(0x24FFFFFF), borderRadius: BorderRadius.circular(12)),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(valor, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w900, fontFeatures: [FontFeature.tabularFigures()])),
+                ),
+                Text(etiqueta, style: const TextStyle(fontSize: 11.5, color: Color(0xD9FFFFFF))),
+              ],
+            ),
+          ),
+        );
+    return Container(
+      margin: const EdgeInsets.only(bottom: 14),
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(22),
+        gradient: const LinearGradient(colors: [Color(0xFF0F766E), Color(0xFF0E7490), _indigo], stops: [0, 0.55, 1], begin: Alignment.topLeft, end: Alignment.bottomRight),
+        boxShadow: const [BoxShadow(color: Color(0x470E7490), blurRadius: 24, offset: Offset(0, 10))],
+      ),
+      child: DefaultTextStyle(
+        style: const TextStyle(color: Colors.white),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // Un solo texto: con un número largo, la etiqueta baja de línea en vez de salirse.
+            Text.rich(
+              TextSpan(
+                children: [
+                  TextSpan(text: _num(unidades), style: const TextStyle(fontSize: 44, fontWeight: FontWeight.w900, height: 1.1, fontFeatures: [FontFeature.tabularFigures()])),
+                  TextSpan(text: unidades == 1 ? '  filtro vendido' : '  filtros vendidos', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: Color(0xE6FFFFFF))),
+                ],
+              ),
+            ),
+            const SizedBox(height: 14),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                dato(_usd(t['usd']), 'en filtros'),
+                const SizedBox(width: 8),
+                dato(_num(facturas), facturas == 1 ? 'factura' : 'facturas'),
+                const SizedBox(width: 8),
+                dato(_num(clientes), clientes == 1 ? 'cliente' : 'clientes'),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Text('$vendieron de $vendedores vendedores ${deTodos ? '' : 'de tu equipo '}vendieron filtros', style: const TextStyle(fontSize: 13)),
+            const SizedBox(height: 6),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(6),
+              child: LinearProgressIndicator(value: vendedores > 0 ? vendieron / vendedores : 0.0, minHeight: 8, color: Colors.white, backgroundColor: const Color(0x38FFFFFF)),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Un filtro vendido: su nombre, las unidades y los dólares; en el detalle de un vendedor ([detalle]), con sangría y
+/// una raya a la izquierda, como la web. [alTocar] abre sus facturas (Marcos, 28 oct 2026); sin él la fila no se toca
+/// ni lleva flecha.
+class _FilaFiltro extends StatelessWidget {
+  const _FilaFiltro({required this.nombre, required this.unidades, required this.usd, this.sub = '', this.posicion, this.detalle = false, this.alTocar});
+
+  final String nombre;
+  final String sub;
+  final double unidades;
+  final double usd;
+  final int? posicion;
+  final bool detalle;
+  final VoidCallback? alTocar;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = posicion;
+    final tocar = alTocar;
+    Widget fila = Container(
+      // La que se toca, de 44 px como mínimo: se toca con el pulgar.
+      constraints: BoxConstraints(minHeight: tocar == null ? 0 : 44),
+      padding: EdgeInsets.symmetric(vertical: detalle ? 5 : 7),
+      child: Row(
+        children: [
+          if (p != null) SizedBox(width: 26, child: Text('$p', style: TextStyle(fontWeight: FontWeight.w800, color: pal.gris))),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  nombre,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: detalle ? 12.5 : 14, fontWeight: detalle ? FontWeight.w600 : FontWeight.w700, color: pal.tinta),
+                ),
+                if (sub.isNotEmpty) Text(sub, style: TextStyle(fontSize: 12, color: pal.gris)),
+              ],
+            ),
+          ),
+          const SizedBox(width: 10),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Text('${_num(unidades)} u', style: TextStyle(fontSize: detalle ? 12.5 : 14, fontWeight: FontWeight.w800, color: pal.tinta, fontFeatures: const [FontFeature.tabularFigures()])),
+              Text(_usd(usd), style: TextStyle(fontSize: 11.5, color: pal.gris)),
+            ],
+          ),
+          if (tocar != null) Padding(padding: const EdgeInsets.only(left: 2), child: Icon(Icons.chevron_right, size: 18, color: pal.gris2)),
+        ],
+      ),
+    );
+    if (detalle) {
+      fila = Container(
+        margin: const EdgeInsets.only(left: 40),
+        padding: const EdgeInsets.only(left: 10),
+        decoration: BoxDecoration(border: Border(left: BorderSide(color: pal.borde, width: 2))),
+        child: fila,
+      );
+    }
+    if (tocar == null) return fila;
+    return Material(type: MaterialType.transparency, child: InkWell(onTap: tocar, borderRadius: BorderRadius.circular(10), child: fila));
+  }
+}
+
+/// El botón «Filtros» de la tarjeta morada, arriba a la derecha (Marcos, 28 oct 2026: en la barra partía el título):
+/// abre «Venta de filtros». Solo sale si el servidor lo da (`filtros` de `metas/inicio`).
+class _BotonFiltros extends StatelessWidget {
+  const _BotonFiltros({required this.alTocar});
+
+  final VoidCallback alTocar;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      child: Material(
+        color: const Color(0x2EFFFFFF),
+        shape: const StadiumBorder(side: BorderSide(color: Color(0x47FFFFFF))),
+        child: InkWell(
+          onTap: alTocar,
+          customBorder: const StadiumBorder(),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 36),
+            child: const Padding(
+              padding: EdgeInsets.fromLTRB(9, 0, 12, 0),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  CustomPaint(size: Size.square(18), painter: _IconoFiltro(Colors.white)),
+                  SizedBox(width: 6),
+                  Text('Filtros', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: Colors.white)),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Un filtro de aceite (el bote con su tapa y sus estrías), el mismo dibujo del botón de la web: un embudo diría
+/// «filtrar la lista», que no es lo que abre.
+class _IconoFiltro extends CustomPainter {
+  const _IconoFiltro(this.color);
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final k = size.width / 24;
+    final p = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.9 * k
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    canvas.drawLine(Offset(10 * k, 2.5 * k), Offset(14 * k, 2.5 * k), p);
+    canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(6 * k, 4.5 * k, 12 * k, 16 * k), Radius.circular(2.6 * k)), p);
+    for (final x in const [9.5, 12.0, 14.5]) {
+      canvas.drawLine(Offset(x * k, 4.5 * k), Offset(x * k, 20.5 * k), p);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _IconoFiltro old) => old.color != color;
+}
+
+// ── Las facturas de un filtro y la factura entera (28 oct 2026) ──────────────────────────────────────────────────
+
+/// La barra de estas pantallas: el título y, debajo, de qué es (el período, de quién, la fecha de la factura).
+AppBar _barra(String titulo, String subtitulo, {bool cargando = false}) => AppBar(
+      backgroundColor: pal.pantalla(Color(0xFFF4F5FB)),
+      title: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(titulo, maxLines: 1, overflow: TextOverflow.ellipsis),
+          if (subtitulo.isNotEmpty) Text(subtitulo, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: pal.gris)),
+        ],
+      ),
+      bottom: cargando ? const PreferredSize(preferredSize: Size.fromHeight(2), child: LinearProgressIndicator(minHeight: 2)) : null,
+    );
+
+/// «$1.234,56», con dos decimales siempre y «−$» si es negativo (el `usd2` de la web: montos de facturas y pagos).
+String _usd2(dynamic n) {
+  final v = aNum(n);
+  return v < 0 ? '−\$${formatoMonto(-v)}' : '\$${formatoMonto(v)}';
+}
+
+/// «2031-03-04» → «04/03/2031» (lo que no sea una fecha, tal cual).
+String _fecha(String iso) {
+  final d = _leerDia(iso);
+  return d == null ? iso : _diaLargo(d);
+}
+
+/// «2031-03-04 10:00» → «04/03/2031 · 10:00».
+String _fechaHora(String s) {
+  final p = s.trim().split(' ');
+  final dia = _fecha(p.first);
+  return p.length > 1 && p[1].length >= 5 ? '$dia · ${p[1].substring(0, 5)}' : dia;
+}
+
+/// El descuento de una línea: «−10 %», o «−$1,50 c/u» (el de dólares es por unidad).
+String _textoDescuento(Map<String, dynamic> d) => txt(d, 'tipo') == 'pct' ? '−${_pct(d['valor'])}' : '−${_usd2(d['valor'])} c/u';
+
+/// «30 días», «2 meses», o «—» si la factura no trae plazo.
+String _textoPlazo(Map<String, dynamic> p) {
+  if (p['numero'] == null) return '—';
+  final n = aInt(p['numero']);
+  if (txt(p, 'tipo') == 'meses') return '$n ${n == 1 ? 'mes' : 'meses'}';
+  return '$n ${n == 1 ? 'día' : 'días'}';
+}
+
+/// «3 u × $9,00  $10,00 −10 %»: lo cobrado por unidad y, si hubo descuento, el precio de lista tachado y el descuento.
+InlineSpan _cuenta(dynamic cantidad, Map<String, dynamic> x, TextStyle base) {
+  final desc = x['descuento'] is Map<String, dynamic> ? x['descuento'] as Map<String, dynamic> : null;
+  return TextSpan(
+    style: base,
+    children: [
+      TextSpan(text: '${_num(cantidad)} u × ${_usd2(x['precio'])}'),
+      if (desc != null) ...[
+        const TextSpan(text: '  '),
+        TextSpan(text: _usd2(x['precio_lista']), style: TextStyle(decoration: TextDecoration.lineThrough, color: pal.gris2)),
+        TextSpan(text: ' ${_textoDescuento(desc)}'),
+      ],
+    ],
+  );
+}
+
+const _grisChip = (Color(0xFFF1F5F9), Color(0xFF475569));
+
+/// La negociación en una pastilla: «Contado · Divisa · desc. 40 %» (verde azulado) o «Crédito · BCV» (ámbar), como
+/// `chipNegociacion` de la web.
+Widget _chipNegociacion(Map<String, dynamic> n) {
+  final cond = txt(n, 'condicion');
+  if (cond.isEmpty) return Pastilla('Sin negociación', fondo: _grisChip.$1, letra: _grisChip.$2, grande: true);
+  final moneda = switch (txt(n, 'moneda')) {
+    'bcv' => 'BCV',
+    'divisa' => 'Divisa',
+    _ => '—',
+  };
+  final desc = aNum(n['pct']) > 0 ? ' · desc. ${_pct(n['pct'])}' : '';
+  final contado = cond == 'contado';
+  return Pastilla(
+    '${contado ? 'Contado' : 'Crédito'} · $moneda$desc',
+    fondo: contado ? const Color(0xFFCCFBF1) : const Color(0xFFFEF3C7),
+    letra: contado ? const Color(0xFF115E59) : const Color(0xFF92400E),
+    grande: true,
+  );
+}
+
+/// Si la factura está pagada, vencida (con sus días) o por cobrar (con cuándo vence), como `chipEstado` de la web. Los
+/// días y el estado son de la factura entera y los cuenta el servidor.
+Widget _chipEstado(Map<String, dynamic> f) {
+  final estado = txt(f, 'estado');
+  if (estado == 'pagada') return const Pastilla('Pagada', fondo: Color(0xFFDCFCE7), letra: Color(0xFF166534), grande: true);
+  final dias = aInt(f['dias']);
+  if (estado == 'vencida') {
+    return Pastilla('Vencida · $dias ${dias == 1 ? 'día' : 'días'}', fondo: const Color(0xFFFEE2E2), letra: const Color(0xFF991B1B), grande: true);
+  }
+  final vence = txt(aMapa(f['plazo']), 'vence');
+  final texto = vence.isEmpty ? 'Por cobrar' : (f['dias'] != null && dias == 0 ? 'Por cobrar · vence hoy' : 'Por cobrar · vence ${_fecha(vence)}');
+  return Pastilla(texto, fondo: _grisChip.$1, letra: _grisChip.$2, grande: true);
+}
+
+/// Lo que comparten las facturas de un filtro y la factura entera: una petición a la vez (la respuesta vieja de un
+/// «actualizar» no pisa la nueva), y el error en su sitio si no hay nada que enseñar o abajo si ya lo había.
+mixin _UnaPeticion<T extends StatefulWidget> on State<T> {
+  Map<String, dynamic>? _d;
+  String? _error;
+  bool _cargando = false;
+  int _peticion = 0;
+
+  Future<Map<String, dynamic>> _pedir();
+
+  @override
+  void initState() {
+    super.initState();
+    _cargar();
+  }
+
+  Future<void> _cargar() async {
+    final mia = ++_peticion;
+    setState(() {
+      _cargando = true;
+      _error = null;
+    });
+    try {
+      final r = exigirExito(await _pedir());
+      if (!mounted) return;
+      if (mia != _peticion) return;
+      setState(() => _d = r);
+    } on ApiError catch (e) {
+      if (!mounted) return;
+      if (mia != _peticion) return;
+      final msg = e.sinRed ? '${e.avisoCorto}. Inténtalo de nuevo.' : e.mensaje;
+      if (_d == null) {
+        setState(() => _error = msg);
+      } else {
+        avisoCorto(context, msg, mal: true);
+      }
+    }
+    if (mounted && mia == _peticion) setState(() => _cargando = false);
+  }
+}
+
+/// Las facturas de UN filtro en el período (28 oct 2026, Marcos: «darle a uno me lleve a las facturas»), como la capa
+/// `#mfx` de `chat/metas.blade.php`: arriba el resumen y debajo una tarjeta por factura, de la más nueva a la más vieja,
+/// con lo de ese filtro (unidades, precio, descuento) y lo de la factura entera (negociación y si está pagada). De un
+/// vendedor, o de todos los que se miran si [vendedor] es null (entonces cada tarjeta dice de quién es). Tocar una
+/// abre la factura entera; el «atrás» vuelve aquí.
+class FacturasDeFiltroPantalla extends StatefulWidget {
+  const FacturasDeFiltroPantalla({super.key, required this.api, required this.producto, this.vendedor, required this.desde, required this.hasta, this.subtitulo = ''});
+
+  final Api api;
+  final int producto;
+  final int? vendedor;
+  final String desde;
+  final String hasta;
+
+  /// «Ana Pérez · Octubre 2026»: de quién y de cuándo.
+  final String subtitulo;
+
+  @override
+  State<FacturasDeFiltroPantalla> createState() => _FacturasDeFiltroPantallaState();
+}
+
+class _FacturasDeFiltroPantallaState extends State<FacturasDeFiltroPantalla> with _UnaPeticion<FacturasDeFiltroPantalla> {
+  @override
+  Future<Map<String, dynamic>> _pedir() => widget.api.get('/mi-panel/metas/filtros/facturas', query: {
+        'producto': '${widget.producto}',
+        if (widget.vendedor case final v?) 'vendedor': '$v',
+        'desde': widget.desde,
+        'hasta': widget.hasta,
+      });
+
+  void _abrir(Map<String, dynamic> f) {
+    Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => FacturaDeFiltroPantalla(api: widget.api, id: aInt(f['id']), numero: txt(f, 'numero'), fecha: txt(f, 'fecha'), tienda: txt(f, 'tienda')),
+    ));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final d = _d;
+    final facturas = aListaDeMapas(d?['facturas']);
+    // De todos los que se miran: cada tarjeta lleva de quién es.
+    final deVarios = d != null && d['vendedor'] == null;
+    return Scaffold(
+      backgroundColor: pal.pantalla(Color(0xFFF4F5FB)),
+      appBar: _barra('Facturas', widget.subtitulo, cargando: _cargando && d != null),
+      body: RefreshIndicator(
+        onRefresh: _cargar,
+        child: CustomScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          slivers: [
+            if (d == null)
+              SliverToBoxAdapter(child: CargandoFicha(error: _error, alReintentar: _error == null ? null : _cargar))
+            else ...[
+              _lados(SliverToBoxAdapter(child: _ResumenFiltro(d: d)), arriba: 4),
+              if (facturas.isEmpty)
+                _lados(
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Text('No hay facturas de este filtro en el período.', textAlign: TextAlign.center, style: TextStyle(color: pal.gris)),
+                    ),
+                  ),
+                )
+              else
+                _lados(
+                  SliverList.builder(
+                    itemCount: facturas.length,
+                    itemBuilder: (context, i) => _TarjetaFactura(f: facturas[i], conVendedor: deVarios, alTocar: () => _abrir(facturas[i])),
+                  ),
+                  abajo: 30,
+                ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Arriba de las facturas: el filtro, su código y lo que suman (unidades, dólares, facturas y clientes).
+class _ResumenFiltro extends StatelessWidget {
+  const _ResumenFiltro({required this.d});
+
+  final Map<String, dynamic> d;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = aMapa(d['producto']);
+    final t = aMapa(d['totales']);
+    final unidades = aNum(t['unidades']);
+    final facturas = aInt(t['facturas']);
+    final clientes = aInt(t['clientes']);
+    final cifra = TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: pal.tinta, fontFeatures: const [FontFeature.tabularFigures()]);
+    Widget dato(String valor, String etiqueta) => Text.rich(
+          TextSpan(children: [TextSpan(text: valor, style: cifra), if (etiqueta.isNotEmpty) TextSpan(text: ' $etiqueta')]),
+          style: TextStyle(fontSize: 13, color: pal.gris),
+        );
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(color: pal.tarjeta, borderRadius: BorderRadius.circular(18), boxShadow: const [BoxShadow(color: Color(0x0F0F172A), blurRadius: 2, offset: Offset(0, 1))]),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(txt(p, 'nombre'), style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800, color: pal.tinta, height: 1.3)),
+          if (txt(p, 'sku').isNotEmpty) Text('Cód. ${txt(p, 'sku')}', style: TextStyle(fontSize: 12, color: pal.gris)),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 16,
+            runSpacing: 6,
+            children: [
+              dato(_num(unidades), unidades == 1 ? 'unidad' : 'unidades'),
+              dato(_usd2(t['usd']), ''),
+              dato(_num(facturas), facturas == 1 ? 'factura' : 'facturas'),
+              dato(_num(clientes), clientes == 1 ? 'cliente' : 'clientes'),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Una factura del filtro: N° y fecha, el cliente, «u × precio» (con el de lista tachado si hubo descuento), el total de
+/// ese filtro y las pastillas de la negociación, el estado y, si son de todos, el vendedor.
+class _TarjetaFactura extends StatelessWidget {
+  const _TarjetaFactura({required this.f, required this.conVendedor, required this.alTocar});
+
+  final Map<String, dynamic> f;
+  final bool conVendedor;
+  final VoidCallback alTocar;
+
+  @override
+  Widget build(BuildContext context) {
+    final base = TextStyle(fontSize: 13, color: pal.gris, fontFeatures: const [FontFeature.tabularFigures()]);
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      decoration: BoxDecoration(borderRadius: BorderRadius.circular(16), boxShadow: const [BoxShadow(color: Color(0x0F0F172A), blurRadius: 2, offset: Offset(0, 1))]),
+      child: Material(
+        color: pal.tarjeta,
+        borderRadius: BorderRadius.circular(16),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: alTocar,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(child: Text('N° ${txt(f, 'numero')}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: pal.gris))),
+                    const SizedBox(width: 8),
+                    Text(_fechaHora(txt(f, 'fecha')), style: TextStyle(fontSize: 12, color: pal.gris2)),
+                    Icon(Icons.chevron_right, size: 18, color: pal.gris2),
+                  ],
+                ),
+                const SizedBox(height: 2),
+                Text(txt(f, 'cliente'), maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: pal.tinta)),
+                const SizedBox(height: 6),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Expanded(child: Text.rich(_cuenta(f['unidades'], f, base))),
+                    const SizedBox(width: 8),
+                    Text(_usd2(f['total']), style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: pal.tinta, fontFeatures: const [FontFeature.tabularFigures()])),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    _chipNegociacion(aMapa(f['negociacion'])),
+                    _chipEstado(f),
+                    if (conVendedor) Pastilla(txt(aMapa(f['vendedor']), 'nombre'), fondo: _grisChip.$1, letra: _grisChip.$2, grande: true),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// La factura entera (28 oct 2026, Marcos: «me muestre los detalles, la negociación»), como la capa `#mfd` de
+/// `chat/metas.blade.php`: el cliente y su RIF; vendedor, quién facturó, el pedido y la tienda; la negociación y el pago
+/// (plazo, vence, estado, Desc. 2); los productos con los filtros resaltados; los totales, los pagos y la nota. Solo se
+/// abre una factura con filtros de un vendedor que se puede mirar (el servidor lo vuelve a mirar: 403/404 si no).
+class FacturaDeFiltroPantalla extends StatefulWidget {
+  const FacturaDeFiltroPantalla({super.key, required this.api, required this.id, this.numero = '', this.fecha = '', this.tienda = ''});
+
+  final Api api;
+  final int id;
+
+  /// Lo que ya se sabe de la lista, para el título mientras llega la factura.
+  final String numero;
+  final String fecha;
+  final String tienda;
+
+  @override
+  State<FacturaDeFiltroPantalla> createState() => _FacturaDeFiltroPantallaState();
+}
+
+class _FacturaDeFiltroPantallaState extends State<FacturaDeFiltroPantalla> with _UnaPeticion<FacturaDeFiltroPantalla> {
+  @override
+  Future<Map<String, dynamic>> _pedir() => widget.api.get('/mi-panel/metas/filtros/factura/${widget.id}');
+
+  @override
+  Widget build(BuildContext context) {
+    final d = _d;
+    final numero = d == null ? widget.numero : txt(d, 'numero');
+    final fecha = d == null ? widget.fecha : txt(d, 'fecha');
+    final tienda = d == null ? widget.tienda : txt(d, 'tienda');
+    final sub = fecha.isEmpty ? '' : '${_fechaHora(fecha)}${tienda.isEmpty ? '' : ' · $tienda'}';
+    return Scaffold(
+      backgroundColor: pal.pantalla(Color(0xFFF4F5FB)),
+      appBar: _barra(numero.isEmpty ? 'Factura' : 'Factura $numero', sub, cargando: _cargando && d != null),
+      body: RefreshIndicator(
+        onRefresh: _cargar,
+        child: CustomScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          slivers: [
+            if (d == null) SliverToBoxAdapter(child: CargandoFicha(error: _error, alReintentar: _error == null ? null : _cargar)) else ..._partes(d),
+          ],
+        ),
+      ),
+    );
+  }
+
+  List<Widget> _partes(Map<String, dynamic> d) {
+    final cliente = aMapa(d['cliente']);
+    final plazo = aMapa(d['plazo']);
+    final desc2 = d['desc2'] is Map<String, dynamic> ? d['desc2'] as Map<String, dynamic> : null;
+    final descFactura = d['descuento_factura'] is Map<String, dynamic> ? d['descuento_factura'] as Map<String, dynamic> : null;
+    final lineas = aListaDeMapas(d['lineas']);
+    final pagos = aListaDeMapas(d['pagos']);
+    final nota = txt(d, 'nota');
+    return [
+      const SliverToBoxAdapter(child: SizedBox(height: 4)),
+      _tarjeta(filas: [
+        Text(txt(cliente, 'nombre'), style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: pal.tinta, height: 1.25)),
+        if (txt(cliente, 'rif').isNotEmpty) Text('RIF ${txt(cliente, 'rif')}', style: TextStyle(fontSize: 12, color: pal.gris)),
+        const SizedBox(height: 8),
+        _Dato('Vendedor', texto: txt(aMapa(d['vendedor']), 'nombre')),
+        if (txt(d, 'facturo').isNotEmpty) _Dato('Facturó', texto: txt(d, 'facturo')),
+        if (txt(d, 'pedido').isNotEmpty) _Dato('Pedido', texto: txt(d, 'pedido')),
+        _Dato('Tienda', texto: txt(d, 'tienda').isEmpty ? '—' : txt(d, 'tienda')),
+      ]),
+      _tarjeta(titulo: 'Negociación y pago', filas: [
+        _Dato('Negociación', child: _chipNegociacion(aMapa(d['negociacion']))),
+        _Dato('Plazo', texto: _textoPlazo(plazo)),
+        if (txt(plazo, 'vence').isNotEmpty) _Dato('Vence', texto: _fecha(txt(plazo, 'vence'))),
+        _Dato('Estado', child: _chipEstado(d)),
+        if (desc2 != null) _Dato('Desc. 2 (pronto pago)', texto: '${_pct(desc2['pct'])} · ${txt(desc2, 'estado')}'),
+      ]),
+      _tarjeta(titulo: 'Productos', derecha: '${lineas.length}', filas: [
+        for (var i = 0; i < lineas.length; i++)
+          _LineaFactura(l: lineas[i], raya: i > 0 && !aBool(lineas[i]['es_filtro']) && !aBool(lineas[i - 1]['es_filtro'])),
+      ]),
+      _tarjeta(titulo: 'Totales', filas: [
+        _Total('Subtotal', _usd2(d['subtotal'])),
+        if (descFactura != null)
+          _Total('Descuento de la factura${txt(descFactura, 'tipo') == 'pct' ? ' (${_pct(descFactura['valor'])})' : ''}', '−${_usd2(descFactura['monto'])}'),
+        if (aNum(d['impuesto']) > 0) _Total('Impuesto', _usd2(d['impuesto'])),
+        _Total('Total', _usd2(d['total']), fuerte: true),
+        _Total('Pagado', _usd2(d['pagado'])),
+        if (aNum(d['saldo']) > 0) _Total('Saldo', _usd2(d['saldo']), debe: txt(d, 'estado') == 'vencida'),
+      ]),
+      _tarjeta(titulo: 'Pagos', derecha: '${pagos.length}', filas: [
+        if (pagos.isEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 10),
+            child: Text('Todavía no tiene pagos.', textAlign: TextAlign.center, style: TextStyle(color: pal.gris)),
+          )
+        else
+          for (var i = 0; i < pagos.length; i++) _Pago(p: pagos[i], raya: i > 0),
+      ]),
+      if (nota.isNotEmpty) _tarjeta(titulo: 'Nota', filas: [Text(nota, style: TextStyle(fontSize: 13.5, color: pal.tinta, height: 1.45))]),
+      const SliverToBoxAdapter(child: SizedBox(height: 16)),
+    ];
+  }
+}
+
+/// Una fila «etiqueta … valor» de la factura (un texto o una pastilla, a la derecha).
+class _Dato extends StatelessWidget {
+  const _Dato(this.etiqueta, {this.texto = '', this.child});
+
+  final String etiqueta;
+  final String texto;
+  final Widget? child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        children: [
+          Flexible(child: Text(etiqueta, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: pal.gris))),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Align(
+              alignment: Alignment.centerRight,
+              child: child ?? Text(texto, textAlign: TextAlign.right, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: pal.tinta)),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Una línea de la factura: el producto (los filtros, resaltados y con su etiqueta «Filtro»), su código y su precio
+/// (PD/PM), «u × precio», el total y lo devuelto.
+class _LineaFactura extends StatelessWidget {
+  const _LineaFactura({required this.l, this.raya = false});
+
+  final Map<String, dynamic> l;
+
+  /// La raya de arriba, entre dos líneas que no son filtros (el resaltado ya las separa).
+  final bool raya;
+
+  @override
+  Widget build(BuildContext context) {
+    final filtro = aBool(l['es_filtro']);
+    final tipo = txt(l, 'tipo_precio');
+    final meta = [
+      if (txt(l, 'sku').isNotEmpty) 'Cód. ${txt(l, 'sku')}',
+      if (tipo.isNotEmpty) '$tipo${l['uds_pm'] == null ? '' : ' de ${_num(l['uds_pm'])} u'}',
+    ].join(' · ');
+    final base = TextStyle(fontSize: 13, color: pal.gris, fontFeatures: const [FontFeature.tabularFigures()]);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (raya) Divider(height: 1, thickness: 1, color: pal.claro(Color(0xFFF1F5F9))),
+        Container(
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(color: filtro ? pal.claro(Color(0xFFF0FDFA)) : null, borderRadius: BorderRadius.circular(12)),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text.rich(
+                TextSpan(children: [
+                  TextSpan(text: txt(l, 'nombre')),
+                  if (filtro)
+                    const WidgetSpan(
+                      alignment: PlaceholderAlignment.middle,
+                      child: Padding(padding: EdgeInsets.only(left: 6), child: Pastilla('Filtro', fondo: Color(0xFFCCFBF1), letra: Color(0xFF115E59))),
+                    ),
+                ]),
+                style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: pal.tinta, height: 1.3),
+              ),
+              if (meta.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 2), child: Text(meta, style: TextStyle(fontSize: 11.5, color: pal.gris2))),
+              const SizedBox(height: 4),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Expanded(child: Text.rich(_cuenta(l['cantidad'], l, base))),
+                  const SizedBox(width: 8),
+                  Text(_usd2(l['total']), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: pal.tinta, fontFeatures: const [FontFeature.tabularFigures()])),
+                ],
+              ),
+              if (aNum(l['devuelto']) > 0)
+                Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: Text('Devolvió ${_num(l['devuelto'])} u', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: pal.oscuro(_ambar))),
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Una fila de los totales; [fuerte] es el total, con su raya arriba, y [debe] pinta en rojo el saldo vencido.
+class _Total extends StatelessWidget {
+  const _Total(this.etiqueta, this.valor, {this.fuerte = false, this.debe = false});
+
+  final String etiqueta;
+  final String valor;
+  final bool fuerte;
+  final bool debe;
+
+  @override
+  Widget build(BuildContext context) {
+    final tam = fuerte ? 17.0 : 14.0;
+    return Container(
+      margin: EdgeInsets.only(top: fuerte ? 4 : 0),
+      padding: EdgeInsets.only(top: fuerte ? 9 : 5, bottom: 5),
+      decoration: fuerte ? BoxDecoration(border: Border(top: BorderSide(color: pal.claro(Color(0xFFF1F5F9))))) : null,
+      child: Row(
+        children: [
+          Expanded(child: Text(etiqueta, style: TextStyle(fontSize: tam, fontWeight: fuerte ? FontWeight.w900 : FontWeight.w400, color: fuerte ? pal.tinta : pal.gris))),
+          const SizedBox(width: 12),
+          Text(
+            valor,
+            style: TextStyle(fontSize: tam, fontWeight: fuerte ? FontWeight.w900 : FontWeight.w700, color: debe ? pal.oscuro(_rojo) : pal.tinta, fontFeatures: const [FontFeature.tabularFigures()]),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Un pago de la factura: el método, la fecha y la referencia; el monto (negativo si es una devolución) y, si se pagó
+/// en bolívares, lo que fue en Bs y a qué tasa.
+class _Pago extends StatelessWidget {
+  const _Pago({required this.p, this.raya = false});
+
+  final Map<String, dynamic> p;
+  final bool raya;
+
+  @override
+  Widget build(BuildContext context) {
+    final ref = txt(p, 'referencia');
+    final enBs = p['monto_bs'] == null ? '' : '${bolivares(p['monto_bs'])}${p['tasa'] == null ? '' : ' a ${_num(p['tasa'])}'}';
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 9),
+      decoration: raya ? BoxDecoration(border: Border(top: BorderSide(color: pal.claro(Color(0xFFF1F5F9))))) : null,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(txt(p, 'metodo'), style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: pal.tinta)),
+                Text('${_fechaHora(txt(p, 'fecha'))}${ref.isEmpty ? '' : ' · Ref. $ref'}', style: TextStyle(fontSize: 12, color: pal.gris)),
+              ],
+            ),
+          ),
+          const SizedBox(width: 10),
+          Flexible(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Text(_usd2(p['monto']), textAlign: TextAlign.right, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: pal.tinta, fontFeatures: const [FontFeature.tabularFigures()])),
+                if (enBs.isNotEmpty) Text(enBs, textAlign: TextAlign.right, style: TextStyle(fontSize: 12, color: pal.gris)),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
