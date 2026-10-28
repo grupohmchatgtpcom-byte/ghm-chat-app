@@ -9,6 +9,7 @@ import '../ui/abrir_archivo.dart';
 import '../ui/apariencia.dart';
 import '../ui/ficha_comun.dart';
 import '../ui/ficha_inventario.dart';
+import 'visor_imagenes.dart';
 
 // «Carga de compra» y «Descarga de inventario» de Mi panel (27 oct 2026, Marcos: «poner las solicitudes de compra, el
 // proceso para aprobarlo, verificarlo… e igual con los procesos de descarga»), como la web (`chat/inventario.blade.php`).
@@ -397,18 +398,53 @@ class InventarioDetallePantalla extends StatefulWidget {
   State<InventarioDetallePantalla> createState() => _InventarioDetallePantallaState();
 }
 
-class _InventarioDetallePantallaState extends State<InventarioDetallePantalla> {
+class _InventarioDetallePantallaState extends State<InventarioDetallePantalla> with WidgetsBindingObserver {
   Map<String, dynamic>? _d;
   String? _error;
   bool _ocupado = false;
   bool _pasoAbierto = false;
+
+  /// Se abrió «cargar como compra» en el sistema y la carga aún no tenía compra: al volver a la app se mira si ya la
+  /// tiene (como la web, que la da por guardada cuando el detalle trae `compra_detalle`).
+  bool _esperandoCompra = false;
 
   int get _id => aInt(widget.item['id']);
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _cargar();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState estado) {
+    if (estado == AppLifecycleState.resumed && _esperandoCompra) {
+      _esperandoCompra = false;
+      _verSiYaHayCompra();
+    }
+  }
+
+  /// De vuelta de la pantalla de la compra: con `compra_detalle`, guardada; se avisa y la lista se pone al día.
+  Future<void> _verSiYaHayCompra() async {
+    try {
+      final r = exigirExito(await widget.api.get('/mi-panel/inventario/${widget.tipo}/$_id'));
+      if (!mounted) return;
+      setState(() => _d = r);
+      final c = aMapa(r['compra_detalle']);
+      if (c.isNotEmpty) {
+        avisoCorto(context, 'Compra ${txt(c, 'ref')} guardada: la carga quedó verificada.');
+        widget.alCambiar?.call();
+      }
+    } on ApiError {
+      // Sin red, la hoja se queda como estaba; «tirar para actualizar» no hace falta: el próximo paso la repinta.
+    }
   }
 
   Future<void> _cargar() async {
@@ -440,7 +476,9 @@ class _InventarioDetallePantallaState extends State<InventarioDetallePantalla> {
     if (_ocupado) return;
     final enlace = txt(a, 'enlace');
     if (enlace.isNotEmpty) {
-      await abrirEnlace(context, urlDelSitio(enlace));
+      // Como la web (28 oct 2026): la pantalla del sistema sin su cabecera ni su menú (`embedded=1`), dentro de la app.
+      _esperandoCompra = aMapa(_d?['compra_detalle']).isEmpty;
+      await abrirEnlace(context, urlDelSitio('$enlace${enlace.contains('?') ? '&' : '?'}embedded=1'));
       return;
     }
     final nota = await pedirNotaDelPaso(context, a);
@@ -504,6 +542,13 @@ class _InventarioDetallePantallaState extends State<InventarioDetallePantalla> {
                   padding: const EdgeInsets.only(top: 6),
                   child: Text(txt(d, 'estado_detalle'), style: TextStyle(fontSize: 13.5, color: pal.gris, height: 1.35)),
                 ),
+              // «Verificado por presidencia» no es del Admin (`hasPermissionTo`): a los demás se les dice dónde está.
+              if (txt(d, 'presidencia').isNotEmpty && !aBool(d['presidencia_hecho']) && !aListaDeMapas(d['acciones']).any((x) => txt(x, 'clave') == 'presidencia'))
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Text('El botón «Verificado por presidencia» le sale solo a la presidencia, en su Mi panel.',
+                      style: TextStyle(fontSize: 13, color: pal.gris, height: 1.35)),
+                ),
               if (datos.isNotEmpty) const SizedBox(height: 8),
               for (final x in datos) _Dato(etiqueta: x.$1, valor: x.$2),
             ],
@@ -514,8 +559,11 @@ class _InventarioDetallePantallaState extends State<InventarioDetallePantalla> {
             titulo: 'Nota de la solicitud',
             child: Text(txt(d, 'nota'), style: TextStyle(fontSize: 13.5, color: pal.tinta2, height: 1.4)),
           ),
+        if (_adjuntos(d) case final adjuntos?) adjuntos,
+        if (_compra(d) case final compra?) compra,
         _Bloque(
-          titulo: 'Productos',
+          // Con compra, esto es lo que pidió la tienda; lo comprado va en su bloque (como la web).
+          titulo: aMapa(d['compra_detalle']).isEmpty ? 'Productos' : 'Lo que pidió la tienda',
           derecha: '${lineas.length}',
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -558,6 +606,117 @@ class _InventarioDetallePantallaState extends State<InventarioDetallePantalla> {
             label: const Text('Abrir en el sistema'),
           ),
       ],
+    );
+  }
+
+  /// La factura, el comprobante y las fotos (28 oct 2026, «la carga de compra debe ser más específica»): de la tienda y de
+  /// la compra. Las fotos se ven a pantalla completa; los documentos se abren en el navegador de la app.
+  Widget? _adjuntos(Map<String, dynamic> d) {
+    final a = aListaDeMapas(d['adjuntos']);
+    if (a.isEmpty) return null;
+    final hijos = <Widget>[];
+    for (final g in const [('tienda', 'De la tienda'), ('compra', 'De la compra')]) {
+      final l = a.where((x) => txt(x, 'de') == g.$1).toList();
+      if (l.isEmpty) continue;
+      final fotos = l.where((x) => txt(x, 'tipo') == 'foto').toList();
+      final docs = l.where((x) => txt(x, 'tipo') != 'foto').toList();
+      hijos.add(Padding(
+        padding: EdgeInsets.only(top: hijos.isEmpty ? 0 : 10, bottom: 6),
+        child: Text(g.$2.toUpperCase(), style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, letterSpacing: 0.3, color: pal.gris)),
+      ));
+      if (fotos.isNotEmpty) {
+        hijos.add(Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (var i = 0; i < fotos.length; i++)
+              Semantics(
+                button: true,
+                label: 'Ver ${txt(fotos[i], 'nombre')}',
+                child: GestureDetector(
+                  onTap: () => verImagenes(context, [for (final f in fotos) NetworkImage(txt(f, 'url'))], inicial: i, titulo: g.$2),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(10),
+                    child: Image.network(
+                      txt(fotos[i], 'url'),
+                      width: 76,
+                      height: 76,
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, __, ___) => Container(
+                        width: 76,
+                        height: 76,
+                        color: pal.superficie,
+                        child: Icon(Icons.broken_image_outlined, color: pal.gris),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ));
+      }
+      for (final x in docs) {
+        hijos.add(InkWell(
+          borderRadius: BorderRadius.circular(8),
+          onTap: () => abrirEnlace(context, txt(x, 'url')),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Row(
+              children: [
+                const Text('📄 ', style: TextStyle(fontSize: 15)),
+                Expanded(
+                  child: Text(txt(x, 'nombre'),
+                      maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: pal.tgAzulTexto)),
+                ),
+                Icon(Icons.open_in_new_rounded, size: 16, color: pal.gris),
+              ],
+            ),
+          ),
+        ));
+      }
+    }
+    return _Bloque(titulo: 'Factura, comprobante y fotos', derecha: '${a.length}', child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: hijos));
+  }
+
+  /// La compra que nació de la carga (28 oct 2026): lo comprado y, a quien ve precios (compras, Dirección, la
+  /// presidencia, el Admin), el precio, el descuento, el gasto y el costo de cada línea, los totales y los gastos que van
+  /// al COSTO, no a la deuda. Los valores ya vienen escritos del servidor.
+  Widget? _compra(Map<String, dynamic> d) {
+    final c = aMapa(d['compra_detalle']);
+    if (c.isEmpty) return null;
+    final lineas = aListaDeMapas(c['lineas']);
+    List<(String, String)> pares(dynamic v) => v is List ? [for (final t in v) if (t is List && t.length >= 2) (aTexto(t[0]), aTexto(t[1]))] : const [];
+    final totales = pares(c['totales']);
+    final gastos = pares(c['gastos']);
+    final cabeza = [txt(c, 'estado'), txt(c, 'fecha')].where((x) => x.isNotEmpty).join(' · ');
+    return _Bloque(
+      titulo: 'La compra ${txt(c, 'ref')}',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (cabeza.isNotEmpty) Padding(padding: const EdgeInsets.only(bottom: 4), child: Text(cabeza, style: TextStyle(fontSize: 12.5, color: pal.gris))),
+          if (txt(c, 'factura').isNotEmpty) _Dato(etiqueta: 'Factura', valor: txt(c, 'factura')),
+          for (var i = 0; i < lineas.length; i++) _LineaCompra(l: lineas[i]),
+          if (totales.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            for (var i = 0; i < totales.length; i++) _Total(totales[i], fin: i == totales.length - 1),
+          ],
+          if (gastos.isNotEmpty) ...[
+            Padding(
+              padding: const EdgeInsets.only(top: 10, bottom: 4),
+              child: Text('GASTOS QUE VAN AL COSTO, NO A LA DEUDA',
+                  style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, letterSpacing: 0.3, color: pal.gris)),
+            ),
+            for (final g in gastos) _Total(g),
+          ],
+          if (!aBool(d['precios']))
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text('Los precios los ven compras, Dirección y la presidencia.', style: TextStyle(fontSize: 12.5, color: pal.gris)),
+            ),
+          if (txt(c, 'notas').isNotEmpty && txt(c, 'notas') != txt(d, 'nota')) Padding(padding: const EdgeInsets.only(top: 8), child: NotaCitada(txt(c, 'notas'))),
+        ],
+      ),
     );
   }
 
@@ -673,6 +832,78 @@ class _Linea extends StatelessWidget {
               textAlign: TextAlign.right,
               style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: pal.tinta, fontFeatures: const [FontFeature.tabularFigures()]),
             ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Una línea de la compra: el producto, su SKU y lo comprado; con precios, el detalle (precio · descuento · gasto →
+/// costo) y el total a la derecha.
+class _LineaCompra extends StatelessWidget {
+  const _LineaCompra({required this.l});
+
+  final Map<String, dynamic> l;
+
+  @override
+  Widget build(BuildContext context) {
+    final det = [txt(l, 'precio'), txt(l, 'descuento'), txt(l, 'gasto')].where((x) => x.isNotEmpty).join(' · ');
+    final costo = txt(l, 'costo_u');
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 7),
+      decoration: BoxDecoration(border: Border(top: BorderSide(color: pal.borde))),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(txt(l, 'producto'), style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: pal.tinta)),
+                Text([txt(l, 'sku'), txt(l, 'cantidad')].where((x) => x.isNotEmpty).join(' · '), style: TextStyle(fontSize: 12, color: pal.gris)),
+                if (det.isNotEmpty)
+                  Text('$det${costo.isEmpty ? '' : ' → costo $costo'}', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: pal.tgAzulTexto)),
+              ],
+            ),
+          ),
+          if (txt(l, 'total').isNotEmpty) ...[
+            const SizedBox(width: 10),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 130),
+              child: Text(txt(l, 'total'),
+                  textAlign: TextAlign.right,
+                  style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: pal.tinta, fontFeatures: const [FontFeature.tabularFigures()])),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Un total o un gasto de la compra: el rótulo y su valor; el último total (el de la factura), en grande.
+class _Total extends StatelessWidget {
+  const _Total(this.t, {this.fin = false});
+
+  final (String, String) t;
+  final bool fin;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: EdgeInsets.symmetric(vertical: fin ? 7 : 3),
+      decoration: fin ? BoxDecoration(border: Border(top: BorderSide(color: pal.borde))) : null,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(child: Text(t.$1, style: TextStyle(fontSize: fin ? 14 : 13, fontWeight: fin ? FontWeight.w800 : FontWeight.w500, color: fin ? pal.tinta : pal.gris))),
+          const SizedBox(width: 8),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 170),
+            child: Text(t.$2,
+                textAlign: TextAlign.right,
+                style: TextStyle(fontSize: fin ? 15 : 13, fontWeight: FontWeight.w800, color: pal.tinta, fontFeatures: const [FontFeature.tabularFigures()])),
           ),
         ],
       ),

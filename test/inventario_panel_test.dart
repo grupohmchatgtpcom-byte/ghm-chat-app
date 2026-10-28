@@ -302,4 +302,53 @@ void main() {
     expect(find.text('Distribuidora Andina'), findsOneWidget);
     expect(find.text('F-000981'), findsOneWidget);
   });
+
+  testWidgets('la carga con su compra: lo que pidió la tienda, la compra con precios, los gastos y el documento', (tester) async {
+    telefono(tester);
+    final carga = {
+      ...itemJson(id: 45, acciones: const []),
+      'numero': 'SC-0045',
+      'presidencia': 'Sin verificar por presidencia',
+      'presidencia_hecho': false,
+    };
+    final api = Api(cliente: MockClient((r) async => respuestaJson({
+          ...detalleJson(item: carga),
+          'precios': true,
+          'adjuntos': [
+            {'de': 'tienda', 'tipo': 'documento', 'nombre': 'factura-981.pdf', 'url': 'https://sistema.grupohmvenezuela.com/uploads/documents/factura-981.pdf'},
+          ],
+          'compra_detalle': {
+            'ref': 'C-0045',
+            'fecha': '28/10/2026',
+            'estado': 'Recibida',
+            'factura': 'F-000981',
+            'notas': '',
+            'lineas': [
+              {'producto': 'Aceite 20W50', 'sku': 'AC-20', 'cantidad': '2 cajas', 'precio': '\$150,00 / caja', 'descuento': '−20 %', 'gasto': '+\$1,00 / u de gastos', 'costo_u': '\$11,00 / u', 'total': '\$240,00'},
+            ],
+            'totales': [
+              ['Subtotal', '\$240,00'],
+              ['Total de la factura', '\$240,00'],
+            ],
+            'gastos': [
+              ['Flete', '\$24,00'],
+            ],
+          },
+        })));
+    await tester.pumpWidget(MaterialApp(home: InventarioDetallePantalla(api: api, tipo: 'carga', item: carga)));
+    await tester.pumpAndSettle();
+
+    expect(find.text('El botón «Verificado por presidencia» le sale solo a la presidencia, en su Mi panel.'), findsOneWidget);
+    expect(find.text('Factura, comprobante y fotos'), findsOneWidget);
+    expect(find.text('factura-981.pdf'), findsOneWidget);
+    await tester.dragUntilVisible(find.text('La compra C-0045'), find.byType(Scrollable).first, const Offset(0, -200));
+    expect(find.text('Recibida · 28/10/2026'), findsOneWidget);
+    expect(find.text('\$150,00 / caja · −20 % · +\$1,00 / u de gastos → costo \$11,00 / u'), findsOneWidget);
+    await tester.dragUntilVisible(find.text('Total de la factura'), find.byType(Scrollable).first, const Offset(0, -200));
+    await tester.dragUntilVisible(find.text('GASTOS QUE VAN AL COSTO, NO A LA DEUDA'), find.byType(Scrollable).first, const Offset(0, -200));
+    expect(find.text('Flete'), findsOneWidget);
+    expect(find.text('Los precios los ven compras, Dirección y la presidencia.'), findsNothing, reason: 'este ve los precios');
+    await tester.dragUntilVisible(find.text('Lo que pidió la tienda'), find.byType(Scrollable).first, const Offset(0, -200));
+    expect(find.text('Productos'), findsNothing, reason: 'con compra, la lista es lo que pidió la tienda');
+  });
 }
