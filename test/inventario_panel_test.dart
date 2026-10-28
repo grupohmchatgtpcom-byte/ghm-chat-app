@@ -353,4 +353,36 @@ void main() {
     await tester.dragUntilVisible(find.text('Lo que pidió la tienda'), find.byType(Scrollable).first, const Offset(0, -200));
     expect(find.text('Productos'), findsNothing, reason: 'con compra, la lista es lo que pidió la tienda');
   });
+
+  testWidgets('la carga con sus pestañas por paso (c8ae1905): el servidor elige la pestaña, se ve su ayuda y su vacío', (tester) async {
+    telefono(tester);
+    final pedidas = <Uri>[];
+    final api = Api(cliente: MockClient((r) async {
+      pedidas.add(r.url);
+      return respuestaJson({
+        'ok': true,
+        'tipo': 'carga',
+        'titulo': 'Carga de compra',
+        'vistas': [
+          {'clave': 'por_cargar', 'nombre': 'Por cargar', 'ayuda': 'Las que pidió una tienda y compras aún no carga.'},
+          {'clave': 'por_recibir', 'nombre': 'Esperando recibido', 'ayuda': 'Compras cargadas que Dirección aún no recibe.'},
+          {'clave': 'por_presidencia', 'nombre': 'Esperando presidencia', 'ayuda': 'Recibidas, sin verificar por presidencia.'},
+          {'clave': 'cerradas', 'nombre': 'Cerradas', 'ayuda': 'Verificadas por presidencia y anuladas.'},
+        ],
+        // Sin vista, o con una que no existe, el servidor abre la primera donde algo espera a quien mira.
+        'vista': 'por_recibir',
+        'conteos': {'por_cargar': 0, 'por_recibir': 0, 'por_presidencia': 0, 'cerradas': 3},
+        'items': <Object>[],
+        'mas': false,
+      });
+    }));
+    await tester.pumpWidget(MaterialApp(home: InventarioPantalla(api: api, tipo: 'carga')));
+    await tester.pumpAndSettle();
+
+    expect(pedidas.single.path, endsWith('/mi-panel/inventario/carga/inicio'));
+    expect(find.text('Esperando recibido · 0'), findsOneWidget);
+    expect(find.text('Compras cargadas que Dirección aún no recibe.'), findsOneWidget, reason: 'la ayuda de la pestaña abierta');
+    expect(find.text('Nada esperando el recibido'), findsOneWidget);
+    expect(find.text('Ninguna anulada'), findsNothing, reason: 'las claves viejas ya no mandan en la carga');
+  });
 }

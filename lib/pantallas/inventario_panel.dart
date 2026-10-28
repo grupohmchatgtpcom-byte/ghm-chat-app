@@ -164,6 +164,11 @@ class _InventarioPantallaState extends State<InventarioPantalla> {
                     child: Text(_subtitulo[widget.tipo] ?? '', style: TextStyle(fontSize: 13, color: pal.gris)),
                   ),
                   if (_vistas.length > 1) _pestanas(),
+                  if (_ayudaDeLaVista.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(2, 0, 2, 12),
+                      child: Text(_ayudaDeLaVista, style: TextStyle(fontSize: 12.5, height: 1.4, color: pal.gris)),
+                    ),
                   TextField(
                     controller: _buscar,
                     textInputAction: TextInputAction.search,
@@ -213,18 +218,31 @@ class _InventarioPantallaState extends State<InventarioPantalla> {
   }
 
   /// Lo que dice una pestaña vacía (`VACIO` de la web).
+  /// Lo que dice una pestaña vacía: los mismos textos que `VACIO` de `chat/inventario.blade.php`. Desde el 28 oct 2026
+  /// (c8ae1905) la carga tiene sus pestañas por el paso en que va (Por cargar, Esperando recibido, Esperando presidencia
+  /// y Cerradas); la descarga sigue con las de antes.
   String _tituloVacio() => switch (_vista) {
+        'por_cargar' => 'Nada por cargar',
+        'por_recibir' => 'Nada esperando el recibido',
+        'por_presidencia' => 'Nada esperando a presidencia',
         'por_hacer' => 'Nada te espera',
         'en_curso' => 'Nada en curso',
         'procesadas' => 'Nada procesado todavía',
-        _ => _esCarga ? 'Ninguna anulada' : 'Ninguna rechazada',
+        'cerradas' => _esCarga ? 'Ninguna cerrada todavía' : 'Ninguna rechazada',
+        _ => 'Nada',
       };
 
   String _textoVacio() => switch (_vista) {
+        'por_cargar' => 'Cuando una tienda pida una carga, sale aquí hasta que compras la cargue como compra.',
+        'por_recibir' => 'Cuando compras cargue una compra, sale aquí hasta que Dirección la reciba.',
+        'por_presidencia' => 'Las compras recibidas salen aquí hasta que presidencia las verifique.',
         'por_hacer' => 'Cuando una solicitud necesite un paso tuyo, sale aquí.',
         'en_curso' => _esCarga ? 'No hay solicitudes de carga abiertas.' : 'No hay descargas abiertas.',
         _ => '',
       };
+
+  /// Qué hay en la pestaña abierta (`vistas[].ayuda` del inicio, 28 oct 2026: Marcos, «no se entiende casi»).
+  String get _ayudaDeLaVista => txt(_vistas.where((v) => txt(v, 'clave') == _vista).firstOrNull ?? const {}, 'ayuda');
 
   /// Las pestañas. Cuatro no caben en una fila del teléfono: van de dos en dos, como las devoluciones del Proceso.
   Widget _pestanas() {
