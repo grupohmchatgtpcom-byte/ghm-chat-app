@@ -205,6 +205,43 @@ class Api {
     return _pedir(() async => http.Response.fromStream(await _cliente.send(pedido)), espera: const Duration(minutes: 5));
   }
 
+  /// Un formulario con archivos en VARIOS campos (28 oct 2026, «cargar como compra»: la factura en `documentos[]` y la
+  /// mercancía en `fotos[]`), como el `FormData` de la web: cada archivo con su campo, su nombre y su tipo (el servidor
+  /// mira la extensión del nombre). Va diciendo cuánto lleva de todo, de 0 a 1.
+  Future<Map<String, dynamic>> enviarConArchivos(
+    String ruta, {
+    required Map<String, String> campos,
+    required List<({String campo, File archivo, String nombre, String? tipo})> archivos,
+    void Function(double progreso)? alProgreso,
+  }) async {
+    final pedido = http.MultipartRequest('POST', _uri(ruta))
+      ..headers.addAll(cabeceras)
+      ..fields.addAll(campos);
+    final tamanios = <int>[];
+    try {
+      for (final a in archivos) {
+        tamanios.add(await a.archivo.length());
+      }
+    } on FileSystemException {
+      throw ApiError(0, 'Uno de los archivos ya no está en el teléfono: quítalo y vuelve a elegirlo.');
+    }
+    final total = tamanios.fold<int>(0, (a, b) => a + b);
+    var enviados = 0;
+    for (var i = 0; i < archivos.length; i++) {
+      final a = archivos[i];
+      final contado = a.archivo.openRead().transform(StreamTransformer<List<int>, List<int>>.fromHandlers(
+        handleData: (trozo, salida) {
+          enviados += trozo.length;
+          if (total > 0) alProgreso?.call((enviados / total).clamp(0.0, 1.0));
+          salida.add(trozo);
+        },
+      ));
+      final tipo = a.tipo;
+      pedido.files.add(http.MultipartFile(a.campo, contado, tamanios[i], filename: a.nombre, contentType: tipo == null ? null : MediaType.parse(tipo)));
+    }
+    return _pedir(() async => http.Response.fromStream(await _cliente.send(pedido)), espera: const Duration(minutes: 5));
+  }
+
   /// Baja un adjunto a [destino] con el token (los del chat no son públicos). Se escribe en un `.parcial` y se
   /// renombra al acabar: una descarga cortada no deja un archivo roto que luego parezca bueno.
   ///

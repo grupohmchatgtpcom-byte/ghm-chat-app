@@ -265,6 +265,8 @@ class _Botones extends StatelessWidget {
     }
     // «Carga de compra» y «Descarga de inventario» (27 oct 2026), como la web: el número es lo que espera un paso de
     // QUIEN MIRA. El servidor solo los enciende para la app que los abre (`APP_CON_INVENTARIO`).
+    // La compra a medio cargar se guarda en el teléfono (28 oct 2026, `CompraTelefonoPantalla`), a nombre de quien mira.
+    final app = context.read<AppEstado>();
     for (final (tipo, icono, fondo) in const [('carga', '🚚', Color(0xFFFFEDD5)), ('descarga', '📤', Color(0xFFFCE7F3))]) {
       if (!p.ve(tipo)) continue;
       cuadros.add(_Cuadro(
@@ -272,7 +274,7 @@ class _Botones extends StatelessWidget {
         fondo: fondo,
         titulo: tituloDeInventario[tipo]!,
         numero: p.inventarioPorHacer[tipo] ?? 0,
-        alTocar: () => abrir(InventarioPantalla(api: api, tipo: tipo)),
+        alTocar: () => abrir(InventarioPantalla(api: api, tipo: tipo, local: app.local, miId: app.arranque?.usuarioId ?? 0)),
       ));
     }
     return Column(

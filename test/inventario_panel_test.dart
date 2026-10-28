@@ -270,6 +270,8 @@ void main() {
     expect(find.text('Abrir en el sistema'), findsOneWidget);
   });
 
+  // Desde el 28 oct 2026 «cargar como compra» es un flujo nativo (`compra_telefono_test.dart`): su botón ya no lleva la ↗ de
+  // «se abre en el sistema», y el de la tarjeta lo abre directamente (allí se prueba).
   testWidgets('una carga: «Verificar y cargar como compra» va a su pantalla, sin cuadro; los demás pasos de dos en dos', (tester) async {
     telefono(tester);
     final carga = {
@@ -286,15 +288,15 @@ void main() {
       'documento': 'F-000981',
     };
     final api = Api(cliente: MockClient((r) async => respuestaJson({'success': true, ...carga, 'lineas': [], 'nota': '', 'historial': []})));
-    await tester.pumpWidget(MaterialApp(home: InventarioDetallePantalla(api: api, tipo: 'carga', item: carga, paso: 'verificar')));
+    await tester.pumpWidget(MaterialApp(home: InventarioDetallePantalla(api: api, tipo: 'carga', item: carga)));
     await tester.pumpAndSettle();
 
-    expect(find.byType(AlertDialog), findsNothing, reason: 'un paso con enlace es la pantalla del sistema (lleva precios)');
-    expect(find.text('📋 Verificar y cargar como compra ↗'), findsOneWidget);
+    expect(find.byType(AlertDialog), findsNothing, reason: 'un paso con enlace es su pantalla (lleva precios), sin cuadro');
+    expect(find.text('📋 Verificar y cargar como compra'), findsOneWidget, reason: 'sin ↗: es un flujo de la app, no el sistema');
     expect(find.text('↩️ Devolver a la tienda'), findsOneWidget);
     // Por el botón, no por su letra: uno que parte su texto en dos líneas la lleva más arriba.
     double arriba(String t) => tester.getTopLeft(find.ancestor(of: find.text(t), matching: find.byType(BotonDelPaso))).dy;
-    final verificar = arriba('📋 Verificar y cargar como compra ↗');
+    final verificar = arriba('📋 Verificar y cargar como compra');
     final devolver = arriba('↩️ Devolver a la tienda');
     final anular = arriba('Anular');
     expect(verificar, lessThan(devolver), reason: 'tres pasos: el primero a lo ancho, arriba');

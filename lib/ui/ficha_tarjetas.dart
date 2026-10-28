@@ -8,6 +8,7 @@ import 'package:open_filex/open_filex.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../api/almacen_local.dart';
 import '../api/api.dart';
 import '../config.dart';
 import '../estado/chats_estado.dart';
@@ -48,6 +49,7 @@ class ContextoFicha {
     this.miId = 0,
     this.chats,
     this.gestionaAsistencia = false,
+    this.local,
   });
 
   final Api api;
@@ -71,6 +73,10 @@ class ContextoFicha {
   /// Quien gestiona la asistencia (`permisos.gestiona_asistencia` del arranque): la ficha de un aviso le ofrece
   /// «Revisar en Asistencias».
   final bool gestionaAsistencia;
+
+  /// Dónde guarda el teléfono lo escrito a medias de una ficha con su propio flujo («Verificar y cargar como compra»,
+  /// 28 oct 2026). Sin él, el flujo funciona igual, pero lo escrito no queda para la próxima vez.
+  final AlmacenLocal? local;
 }
 
 /// La tarjeta de una ficha según su tipo, como la pinta la web.

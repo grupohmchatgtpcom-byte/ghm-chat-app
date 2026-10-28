@@ -204,6 +204,8 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
       miId: app.arranque?.usuarioId ?? 0,
       chats: widget.chats,
       gestionaAsistencia: app.arranque?.gestionaAsistencia ?? false,
+      // «Cargar como compra» desde la ficha guarda ahí lo escrito a medias (28 oct 2026).
+      local: app.local,
     );
     widget.chats.abrir(_estado);
     // La «@» de la lista baja en cuanto aquí se ven las menciones.

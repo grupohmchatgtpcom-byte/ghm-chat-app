@@ -6,6 +6,7 @@ import '../api/api.dart';
 import '../modelos/fichas.dart';
 import '../modelos/mensaje.dart';
 import '../modelos/util.dart';
+import '../pantallas/compra_telefono.dart';
 import 'abrir_archivo.dart';
 import 'apariencia.dart';
 import 'ficha_comun.dart';
@@ -129,10 +130,60 @@ class _TarjetaInventarioState extends State<TarjetaInventario> {
     }
   }
 
+  /// «Verificar y cargar como compra» de una carga (28 oct 2026): su flujo NATIVO por pasos, el mismo de la hoja de Mi
+  /// panel (`CompraTelefonoPantalla`). Otro paso con enlace sigue siendo la pantalla del sistema.
+  bool _esCompraNativa(Map<String, dynamic> a) => _tipo == 'solicitud_carga' && txt(a, 'enlace').isNotEmpty;
+
+  /// Hecho o no un paso, los botones de esa ficha se vuelven a pedir: el paso ya no toca, o lo hizo otro. Mientras
+  /// llegan, se quitan los de antes (en todas las fichas de ese documento), como la web, para no repetir el paso.
+  static void _volverAPedir(Api api, String tipo, int id) {
+    final viejo = _hoy['$tipo:$id'];
+    if (viejo != null) {
+      _hoy['$tipo:$id'] = (cuando: viejo.cuando, token: viejo.token, datos: {...viejo.datos, 'acciones': const <Object>[]});
+      _avisar.add(tipo);
+    }
+    _pedir(api, tipo, id, otraVez: true);
+  }
+
+  /// La compra se carga en su flujo nativo. Guardada, avisa con el mensaje del servidor, el chat repasa sus mensajes (la
+  /// carga manda su ficha nueva al grupo) y los botones se vuelven a pedir, como tras un paso. Si esa compra lleva lo
+  /// que el flujo no sabe (`no_soportado`: lotes, vencimientos…), la pantalla web sin cabecera ni menú (`embedded=1`).
+  Future<void> _cargarComoCompra(String enlace) async {
+    final mensajero = ScaffoldMessenger.maybeOf(context);
+    final api = widget.c.api;
+    final alCambiar = widget.c.alCambiar;
+    final tipo = _tipo;
+    final id = _id;
+    // Lo de la ficha, antes de abrir: mientras la compra está abierta, la burbuja puede rehacerse o irse.
+    final local = widget.c.local;
+    final miId = widget.c.miId;
+    final numero = txt(widget.ficha.snapshot, 'numero');
+    final r = await Navigator.of(context).push<ResultadoCompraTelefono>(MaterialPageRoute<ResultadoCompraTelefono>(
+      builder: (_) => CompraTelefonoPantalla(api: api, id: id, local: local, miId: miId, numero: numero),
+    ));
+    if (r == null) return;
+    if (r.usarWeb case final motivo?) {
+      mensajero
+        ?..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(motivo)));
+      if (mounted) await abrirEnlace(context, urlDelSitio('$enlace${enlace.contains('?') ? '&' : '?'}embedded=1'));
+      return;
+    }
+    final error = r.error;
+    if (error == null) alCambiar?.call();
+    mensajero
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(error == null ? '✅ ${r.msg}' : '⚠️ $error'), backgroundColor: error == null ? null : const Color(0xFF991B1B)));
+    _volverAPedir(api, tipo, id);
+  }
+
   Future<void> _tocar(Map<String, dynamic> a) async {
     final enlace = txt(a, 'enlace');
+    if (_esCompraNativa(a)) {
+      await _cargarComoCompra(enlace);
+      return;
+    }
     if (enlace.isNotEmpty) {
-      // Verificar una carga y cargarla como compra lleva precios: ese paso es la pantalla del sistema.
       await abrirEnlace(context, urlDelSitio(enlace));
       return;
     }
@@ -159,14 +210,7 @@ class _TarjetaInventarioState extends State<TarjetaInventario> {
     mensajero
       ?..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(content: Text(texto), backgroundColor: mal ? const Color(0xFF991B1B) : null));
-    // Hecho o no, los botones de esa ficha se vuelven a pedir: el paso ya no toca, o lo hizo otro. Mientras llegan, se
-    // quitan los de antes (en todas las fichas de ese documento), como la web, para no repetir el paso.
-    final viejo = _hoy['$tipo:$id'];
-    if (viejo != null) {
-      _hoy['$tipo:$id'] = (cuando: viejo.cuando, token: viejo.token, datos: {...viejo.datos, 'acciones': const <Object>[]});
-      _avisar.add(tipo);
-    }
-    _pedir(api, tipo, id, otraVez: true);
+    _volverAPedir(api, tipo, id);
   }
 
   @override
@@ -341,7 +385,8 @@ class _TarjetaInventarioState extends State<TarjetaInventario> {
                           Padding(
                             padding: const EdgeInsets.only(top: 6),
                             child: BotonDelPaso(
-                              texto: txt(a, 'enlace').isEmpty ? txt(a, 'etiqueta') : '${txt(a, 'etiqueta')} ↗',
+                              // La ↗ dice «se abre en el sistema»: «cargar como compra» es un flujo de la app.
+                              texto: txt(a, 'enlace').isEmpty || _esCompraNativa(a) ? txt(a, 'etiqueta') : '${txt(a, 'etiqueta')} ↗',
                               estilo: txt(a, 'estilo'),
                               alTocar: _haciendo ? null : () => _tocar(a),
                             ),

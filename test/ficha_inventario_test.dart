@@ -1,3 +1,6 @@
+import 'dart:convert';
+
+import 'package:chat_ghm/api/almacen_local.dart';
 import 'package:chat_ghm/api/api.dart';
 import 'package:chat_ghm/modelos/fichas.dart';
 import 'package:chat_ghm/modelos/mensaje.dart';
@@ -229,7 +232,7 @@ void main() {
     expect(find.text('Este documento ya no existe.'), findsOneWidget);
     expect(find.text('Por verificar'), findsOneWidget);
     expect(find.text('La compra quedó recibida en el depósito.'), findsNothing, reason: 'el detalle era del estado de antes');
-    expect(find.text('📋 Verificar y cargar como compra ↗'), findsOneWidget, reason: 'con `enlace`, abre la pantalla del sistema');
+    expect(find.text('📋 Verificar y cargar como compra'), findsOneWidget, reason: 'sin ↗: desde el 28 oct 2026 es el flujo nativo de la app');
     await tester.pumpWidget(const SizedBox());
   });
 
@@ -309,6 +312,118 @@ void main() {
     expect(pedidas.singleWhere((r) => r.method == 'POST').bodyFields, {'tipo': 'descarga', 'id': '52', 'accion': 'procesar', 'nota': ''});
     expect(find.text('⚠️ Eso ya no se puede hacer desde aquí: la ficha se pone al día.'), findsOneWidget);
     expect(pedidas.where((r) => r.method == 'GET'), hasLength(2));
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('«Verificar y cargar como compra» de una carga abre el flujo nativo; guardada, avisa, repasa el chat y vuelve a pedir los botones', (tester) async {
+    tester.view.physicalSize = const Size(1170, 2532);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    final pedidas = <http.Request>[];
+    var guardada = false;
+    var cambios = 0;
+    // Como el servidor: los botones de hoy (sin el paso, ya guardada), el borrador, la cuenta con lo que se le manda
+    // (2 cajas de 12 a $50 la caja) y guardar con el mensaje de `store()`.
+    final api = Api(cliente: MockClient((r) async {
+      pedidas.add(r);
+      final p = r.url.path;
+      if (p.endsWith('/carga/71/compra/calcular')) {
+        final d = jsonDecode(r.body) as Map<String, dynamic>;
+        final l = (d['lineas'] as List).cast<Map<String, dynamic>>();
+        final total = l.fold<double>(0, (a, x) => a + (x['precio'] as num) * (x['cajas'] as num));
+        return respuestaJson({
+          'success': true,
+          'lineas': [
+            for (final x in l)
+              {'costo_total': (x['precio'] as num) * (x['cajas'] as num), 'costo_unit': (x['precio'] as num) / 12, 'costo_final_unit': (x['precio'] as num) / 12, 'sin_precio': false},
+          ],
+          'totales': {'total_proveedor': total, 'bruto': total},
+          'pronto_malo': false,
+        });
+      }
+      if (p.endsWith('/carga/71/compra') && r.method == 'GET') {
+        return respuestaJson({
+          'success': true,
+          'no_soportado': null,
+          'solicitud': {'id': 71, 'numero': 'SC-0071', 'version': '2026-10-28 09:00:00', 'tienda': 'TECNOGHM'},
+          'proveedor': {'id': 40, 'nombre': 'Distribuidora Andina', 'empresa': '', 'plazo': null, 'plazo_tipo': 'days'},
+          'ref_sugerida': 'C-2026-0101',
+          'correlativo': 'F-000981',
+          'fecha': '2026-10-28T09:00',
+          'notas': '',
+          'tasas': {'bcv': 'BCV', 'euro': 'Euro', 'usdt': 'USDT'},
+          'repartos': {'valor': 'Valor', 'litros': 'Litros', 'peso': 'Peso', 'unidades': 'Unidades'},
+          'empaques': {'caja': 'Caja', 'bulto': 'Bulto', 'unidad': 'Unidad'},
+          'lineas': [
+            {'variation_id': 801, 'product_id': 80, 'nombre': 'Aceite 15W40', 'sku': 'AC-15', 'empaque': 'caja', 'uds': 12, 'cajas': 2, 'precio': 50, 'desc_tipo': 'pct', 'desc_valor': 0, 'gasto_fijo': 0},
+          ],
+          'omitidas': [],
+          'adjuntos_tienda': [],
+          'limites': {'max': 4, 'bytes': 5000000, 'max_nombre': 150, 'ext_documento': ['pdf'], 'ext_foto': ['jpg']},
+        });
+      }
+      if (p.endsWith('/carga/71/compra') && r.method == 'POST') {
+        guardada = true;
+        return respuestaJson({'success': true, 'msg': 'Compra C-0101 creada: queda pendiente de pasar a Recibido.', 'compra': 'C-0101', 'detalle': null});
+      }
+      return respuestaJson({
+        'ok': true,
+        'tipo': 'solicitud_carga',
+        'fichas': {
+          '71': {
+            'existe': true,
+            'estado': guardada ? 'Verificada' : 'Por verificar',
+            'estado_color': 'info',
+            'presidencia': '',
+            'presidencia_hecho': false,
+            'acciones': guardada
+                ? []
+                : [
+                    {'clave': 'verificar', 'etiqueta': '📋 Verificar y cargar como compra', 'estilo': 'principal', 'enlace': '/purchases/create?solicitud_carga=71', 'pide_texto': false},
+                  ],
+          },
+        },
+      });
+    }));
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: SingleChildScrollView(
+          child: TarjetaFicha(
+            ficha: fichaDe('solicitud_carga', cargaSnap(71)),
+            contexto: ContextoFicha(api: api, mensajeId: 9, miId: 3, alCambiar: () => cambios++, local: AlmacenEnMemoria()),
+          ),
+        ),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('📋 Verificar y cargar como compra'), findsOneWidget, reason: 'sin ↗: es un flujo de la app, no el sistema');
+
+    await tester.tap(find.text('📋 Verificar y cargar como compra'));
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+    expect(find.text('Cargar la compra'), findsOneWidget, reason: 'la pantalla nativa, no la web');
+    expect(find.text('SC-0071 · TECNOGHM'), findsOneWidget);
+    expect(pedidas.where((r) => r.url.path.endsWith('/mi-panel/inventario/carga/71/compra')), hasLength(1));
+
+    await tester.ensureVisible(find.text('USDT'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('USDT'));
+    await tester.pump();
+    for (var i = 0; i < 3; i++) {
+      await tester.tap(find.text('Siguiente'));
+      await tester.pumpAndSettle();
+    }
+    await tester.tap(find.text('Guardar compra pendiente'));
+    await tester.pumpAndSettle();
+
+    expect(guardada, isTrue);
+    expect(find.text('Cargar la compra'), findsNothing, reason: 'guardada, vuelve al chat');
+    expect(find.text('✅ Compra C-0101 creada: queda pendiente de pasar a Recibido.'), findsOneWidget);
+    expect(cambios, 1, reason: 'el chat repasa sus mensajes: la carga mandó su ficha nueva');
+    expect(pedidas.where((r) => r.url.path.endsWith('/ajax/ficha_inventario')), hasLength(2), reason: 'los botones de esa ficha se vuelven a pedir');
+    expect(find.text('Verificada'), findsOneWidget, reason: 'el estado de hoy');
+    expect(find.text('📋 Verificar y cargar como compra'), findsNothing);
     await tester.pumpWidget(const SizedBox());
   });
 }

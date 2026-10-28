@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../api/almacen_local.dart';
 import '../api/api.dart';
 import '../modelos/fichas.dart';
 import '../modelos/util.dart';
@@ -9,6 +10,7 @@ import '../ui/abrir_archivo.dart';
 import '../ui/apariencia.dart';
 import '../ui/ficha_comun.dart';
 import '../ui/ficha_inventario.dart';
+import 'compra_telefono.dart';
 import 'visor_imagenes.dart';
 
 // «Carga de compra» y «Descarga de inventario» de Mi panel (27 oct 2026, Marcos: «poner las solicitudes de compra, el
@@ -36,12 +38,16 @@ Map<String, dynamic>? _principal(Map<String, dynamic> it) => aListaDeMapas(it['a
 /// Las pestañas —Por hacer, En curso, Procesadas y Anuladas (o Rechazadas)— con su número, el buscador y las tarjetas
 /// de la pestaña, 40 como mucho. Cada tarjeta lleva el botón de su paso; tocarla abre su hoja.
 class InventarioPantalla extends StatefulWidget {
-  const InventarioPantalla({super.key, required this.api, required this.tipo});
+  const InventarioPantalla({super.key, required this.api, required this.tipo, this.local, this.miId = 0});
 
   final Api api;
 
   /// `carga` o `descarga`.
   final String tipo;
+
+  /// Dónde se guarda, en el teléfono, la compra a medio cargar (`CompraTelefonoPantalla`), y de quién es.
+  final AlmacenLocal? local;
+  final int miId;
 
   @override
   State<InventarioPantalla> createState() => _InventarioPantallaState();
@@ -123,7 +129,15 @@ class _InventarioPantallaState extends State<InventarioPantalla> {
   /// al día por detrás, como la web.
   Future<void> _abrir(Map<String, dynamic> it, {String? paso}) async {
     await Navigator.of(context).push(MaterialPageRoute<void>(
-      builder: (_) => InventarioDetallePantalla(api: widget.api, tipo: widget.tipo, item: it, paso: paso, alCambiar: _cargar),
+      builder: (_) => InventarioDetallePantalla(
+        api: widget.api,
+        tipo: widget.tipo,
+        item: it,
+        paso: paso,
+        alCambiar: _cargar,
+        local: widget.local,
+        miId: widget.miId,
+      ),
     ));
   }
 
@@ -377,13 +391,27 @@ class _Tarjeta extends StatelessWidget {
 
 /// La hoja de una solicitud (`pintarHoja` de la web): el estado, sus datos, la nota, los productos, lo que ha pasado y
 /// «Abrir en el sistema»; abajo, los pasos de quien mira. Cada paso pide lo suyo en el MISMO cuadro de la ficha del chat
-/// (`pedirNotaDelPaso`), y hecho, la hoja se repinta con el detalle que devuelve el servidor. Un paso con `enlace`
-/// (verificar una carga y cargarla como compra, que lleva precios) es la pantalla del sistema, dentro de la app.
+/// (`pedirNotaDelPaso`), y hecho, la hoja se repinta con el detalle que devuelve el servidor. «Verificar y cargar como
+/// compra» de una carga (lleva precios) es su flujo NATIVO por pasos (`CompraTelefonoPantalla`, 28 oct 2026), como el de
+/// la web para el teléfono; lo que ese flujo no lleva, y cualquier otro paso con `enlace`, la pantalla del sistema.
 class InventarioDetallePantalla extends StatefulWidget {
-  const InventarioDetallePantalla({super.key, required this.api, required this.tipo, required this.item, this.paso, this.alCambiar});
+  const InventarioDetallePantalla({
+    super.key,
+    required this.api,
+    required this.tipo,
+    required this.item,
+    this.paso,
+    this.alCambiar,
+    this.local,
+    this.miId = 0,
+  });
 
   final Api api;
   final String tipo;
+
+  /// Dónde se guarda la compra a medio cargar (sin él, solo mientras está abierta), y de quién es.
+  final AlmacenLocal? local;
+  final int miId;
 
   /// La tarjeta de la lista: el número del título mientras llega el detalle.
   final Map<String, dynamic> item;
@@ -459,14 +487,18 @@ class _InventarioDetallePantallaState extends State<InventarioDetallePantalla> w
     }
   }
 
-  /// El paso del botón de la tarjeta, una sola vez y con el de AHORA (pudo cambiar desde la lista). Uno con enlace no:
-  /// como en la web, la hoja abre y su botón lleva a la pantalla.
+  /// «Verificar y cargar como compra» de una carga: el flujo nativo (los demás pasos con enlace son una pantalla web).
+  bool _esCompraNativa(Map<String, dynamic> a) => widget.tipo == 'carga' && txt(a, 'enlace').isNotEmpty;
+
+  /// El paso del botón de la tarjeta, una sola vez y con el de AHORA (pudo cambiar desde la lista). «Cargar como compra»
+  /// abre su flujo en cuanto llega el detalle, como la web (`verificarCompra`); otro con enlace no: la hoja abre y su
+  /// botón lleva a la pantalla.
   void _abrirPasoDeLaTarjeta() {
     final clave = widget.paso;
     if (_pasoAbierto || clave == null || clave.isEmpty) return;
     _pasoAbierto = true;
     final a = aListaDeMapas(_d?['acciones']).where((x) => txt(x, 'clave') == clave).firstOrNull;
-    if (a == null || txt(a, 'enlace').isNotEmpty) return;
+    if (a == null || (txt(a, 'enlace').isNotEmpty && !_esCompraNativa(a))) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _tocar(a);
     });
@@ -475,10 +507,12 @@ class _InventarioDetallePantallaState extends State<InventarioDetallePantalla> w
   Future<void> _tocar(Map<String, dynamic> a) async {
     if (_ocupado) return;
     final enlace = txt(a, 'enlace');
+    if (_esCompraNativa(a)) {
+      await _cargarComoCompra(enlace);
+      return;
+    }
     if (enlace.isNotEmpty) {
-      // Como la web (28 oct 2026): la pantalla del sistema sin su cabecera ni su menú (`embedded=1`), dentro de la app.
-      _esperandoCompra = aMapa(_d?['compra_detalle']).isEmpty;
-      await abrirEnlace(context, urlDelSitio('$enlace${enlace.contains('?') ? '&' : '?'}embedded=1'));
+      await _abrirEnLaWeb(enlace);
       return;
     }
     final nota = await pedirNotaDelPaso(context, a);
@@ -502,6 +536,42 @@ class _InventarioDetallePantallaState extends State<InventarioDetallePantalla> w
       // El paso ya no tocaba o lo hizo otro: los botones de ahora.
       if (!e.sinRed) _cargar();
     }
+  }
+
+  /// La pantalla del sistema sin su cabecera ni su menú (`embedded=1`), dentro de la app. Al volver se mira si la carga
+  /// ya tiene su compra ([_verSiYaHayCompra]).
+  Future<void> _abrirEnLaWeb(String enlace) async {
+    _esperandoCompra = aMapa(_d?['compra_detalle']).isEmpty;
+    await abrirEnlace(context, urlDelSitio('$enlace${enlace.contains('?') ? '&' : '?'}embedded=1'));
+  }
+
+  /// «Verificar y cargar como compra» (28 oct 2026): el flujo nativo por pasos. Guardada, la hoja se repinta con el
+  /// detalle que devuelve el servidor, se avisa y la lista de detrás se pone al día. Si esa compra lleva lo que el flujo
+  /// no sabe (`no_soportado`: lotes, vencimientos, otra moneda…), la pantalla web de siempre, como antes.
+  Future<void> _cargarComoCompra(String enlace) async {
+    final r = await Navigator.of(context).push<ResultadoCompraTelefono>(MaterialPageRoute<ResultadoCompraTelefono>(
+      builder: (_) => CompraTelefonoPantalla(api: widget.api, id: _id, local: widget.local, miId: widget.miId, numero: txt(_d ?? widget.item, 'numero')),
+    ));
+    if (!mounted || r == null) return;
+    if (r.usarWeb case final motivo?) {
+      avisoCorto(context, motivo);
+      await _abrirEnLaWeb(enlace);
+      return;
+    }
+    if (r.error case final error?) {
+      // Ya la verificó otro, o no es para este rol: la hoja, como está ahora.
+      avisoCorto(context, error, mal: true);
+      _cargar();
+      return;
+    }
+    final detalle = r.detalle;
+    if (detalle != null) {
+      setState(() => _d = detalle);
+    } else {
+      _cargar();
+    }
+    avisoCorto(context, r.msg);
+    widget.alCambiar?.call();
   }
 
   @override
@@ -729,8 +799,9 @@ class _InventarioDetallePantallaState extends State<InventarioDetallePantalla> w
       final listo = aBool(d['presidencia_hecho']) || const ['procesada', 'procesado'].contains(txt(d, 'estado_clave'));
       filas.add(BotonDelPaso(texto: listo ? '✓ Listo' : 'Lo hace otra persona · Cerrar', estilo: '', grande: true, alTocar: () => Navigator.of(context).pop()));
     } else {
+      // La flecha dice «se abre en el sistema»: el flujo nativo de la compra no la lleva.
       Widget boton(Map<String, dynamic> a) => BotonDelPaso(
-            texto: _ocupado ? 'Un momento…' : (txt(a, 'enlace').isEmpty ? txt(a, 'etiqueta') : '${txt(a, 'etiqueta')} ↗'),
+            texto: _ocupado ? 'Un momento…' : (txt(a, 'enlace').isEmpty || _esCompraNativa(a) ? txt(a, 'etiqueta') : '${txt(a, 'etiqueta')} ↗'),
             estilo: txt(a, 'estilo'),
             grande: true,
             alTocar: _ocupado ? null : () => _tocar(a),
