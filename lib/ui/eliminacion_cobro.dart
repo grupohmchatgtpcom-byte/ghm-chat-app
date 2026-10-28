@@ -8,12 +8,13 @@ import 'apariencia.dart';
 import 'ficha_comun.dart';
 import 'tema.dart';
 
-/// La solicitud de eliminación de un cobro (28 oct 2026, `zonaEliminacion` de `public/chat-cobro.js`): quien lo
-/// registró la pide con su motivo y CxC (`cxc2.aprobar_eliminacion`) la aprueba o la rechaza. Quién puede qué lo dice el
-/// servidor en `eliminacion` (`App\Cxc2\EliminacionCobro::paraLasFichas`); aquí solo se pinta y se manda lo escrito.
+/// La solicitud de eliminación de un DESCUENTO de CxC2 (28 oct 2026, `zonaEliminacion` de `public/chat-cobro.js`): quien
+/// lo pidió la pide con su motivo y CxC (`cxc2.aprobar_eliminacion`) la aprueba o la rechaza. Un cobro (un pago) no se
+/// elimina así (Marcos, 2aeb58c4): a esos el servidor les manda `puede_solicitar` y `puede_resolver` en false. Quién puede
+/// qué lo dice el servidor en `eliminacion` (`App\Cxc2\EliminacionCobro::paraLasFichas`); aquí solo se pinta y se manda.
 const _modos = <String, ({String titulo, String pista, String boton, int minimo, bool peligro})>{
-  'solicitar': (titulo: 'Solicitar eliminación', pista: '¿Por qué hay que eliminar este cobro?', boton: 'Enviar a CxC', minimo: 5, peligro: false),
-  'aprobar': (titulo: 'Aprobar y eliminar el cobro', pista: 'Nota para el vendedor (opcional)', boton: 'Eliminar el cobro', minimo: 0, peligro: true),
+  'solicitar': (titulo: 'Solicitar eliminación', pista: '¿Por qué hay que eliminar este descuento?', boton: 'Enviar a CxC', minimo: 5, peligro: false),
+  'aprobar': (titulo: 'Aprobar y eliminar el descuento', pista: 'Nota para el vendedor (opcional)', boton: 'Eliminar el descuento', minimo: 0, peligro: true),
   'rechazar': (titulo: 'No eliminar', pista: '¿Por qué no se elimina?', boton: 'Responder', minimo: 3, peligro: false),
 };
 
@@ -55,7 +56,7 @@ class _ZonaEliminacionCobroState extends State<ZonaEliminacionCobro> {
 
   /// Quien aprueba tiene que saber antes lo que pasa al borrar (lo mismo que avisa CxC2).
   List<String> get _avisosAlAprobar => [
-        if (aBool(widget.eliminacion['procesado'])) 'Está procesado: al eliminarlo se retiran sus pagos de las facturas.',
+        if (aBool(widget.eliminacion['procesado'])) 'Está procesado: al eliminarlo se quita de la factura y esta vuelve a deber ese monto.',
         if (aInt(widget.eliminacion['en_cierre']) > 0)
           'Está en el cierre de cobranza #${aInt(widget.eliminacion['en_cierre'])}: eliminarlo no cambia ese cierre. Avisa a Administración.',
       ];

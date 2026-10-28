@@ -12,11 +12,13 @@ import 'package:http/testing.dart';
 
 import 'apoyo.dart';
 
-/// La solicitud de eliminación de un cobro (contrato de 9037fc3a, 28 oct 2026): la ficha, su detalle y «Mis cobros».
+/// La solicitud de eliminación (contrato de 9037fc3a, 28 oct 2026): la ficha, su detalle y «Mis cobros». Solo para
+/// DESCUENTOS desde 2aeb58c4: a un cobro el servidor le manda los permisos en false y la app no enseña nada.
 Map<String, dynamic> cobro(int id, {Map<String, dynamic>? eliminacion}) => {
       'id': id,
       'existe': true,
-      'clase': 'cobro',
+      'clase': 'descuento',
+      'descuento_tipo': 'general',
       'estado': 'procesado',
       'estado_label': 'Procesado',
       'cliente': {'id': 5, 'nombre': 'Inversiones Delta'},
@@ -87,7 +89,17 @@ void main() {
     expect(textoCobroEliminado({'eliminacion': null}), '');
   });
 
-  testWidgets('quien lo registró la pide con su motivo (mínimo 5 letras) y la ficha pasa a esperar a CxC', (tester) async {
+  testWidgets('un cobro (un pago) no se elimina así: con los permisos en false, ni botón ni aviso (2aeb58c4)', (tester) async {
+    final pago = {...cobro(900), 'clase': 'cobro', 'descuento_tipo': null};
+    final api = Api(cliente: servidor({...pago, 'eliminacion': eliminacion()}, <http.Request>[], (r) async => respuestaJson({'ok': false}, 422)));
+    await pintarFicha(tester, api, pago);
+    expect(find.text('Cobro #900'), findsOneWidget);
+    expect(find.text('Solicitar eliminación'), findsNothing);
+    expect(find.textContaining('Eliminación pedida'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('quien pidió el descuento pide eliminarlo con su motivo (mínimo 5 letras) y la ficha pasa a esperar a CxC', (tester) async {
     final posts = <http.Request>[];
     final api = Api(
       cliente: servidor(cobro(901, eliminacion: eliminacion(solicitar: true)), posts, (r) async {
@@ -149,16 +161,16 @@ void main() {
     await pintarFicha(tester, api, cobro(902));
     expect(find.textContaining('«Lo registré dos veces»'), findsOneWidget);
     expect(find.textContaining('Esperando la respuesta de CxC.'), findsNothing, reason: 'quien resuelve no espera');
-    expect(find.text('Está procesado: al eliminarlo se retiran sus pagos de las facturas.'), findsOneWidget);
+    expect(find.text('Está procesado: al eliminarlo se quita de la factura y esta vuelve a deber ese monto.'), findsOneWidget);
     expect(find.text('Está en el cierre de cobranza #14: eliminarlo no cambia ese cierre. Avisa a Administración.'), findsOneWidget);
     expect(find.text('No eliminar'), findsOneWidget);
 
     await tester.ensureVisible(find.text('Aprobar y eliminar'));
     await tester.tap(find.text('Aprobar y eliminar'));
     await tester.pumpAndSettle();
-    expect(find.text('Aprobar y eliminar el cobro'), findsOneWidget);
-    expect(find.text('Está procesado: al eliminarlo se retiran sus pagos de las facturas.'), findsNWidgets(2), reason: 'también en el cuadro');
-    await tester.tap(find.text('Eliminar el cobro'));
+    expect(find.text('Aprobar y eliminar el descuento'), findsOneWidget);
+    expect(find.text('Está procesado: al eliminarlo se quita de la factura y esta vuelve a deber ese monto.'), findsNWidgets(2), reason: 'también en el cuadro');
+    await tester.tap(find.text('Eliminar el descuento'));
     await tester.pumpAndSettle();
 
     expect(posts.single.bodyFields, {'accion': 'aprobar_eliminacion', 'id': '902', 'texto': ''}, reason: 'la nota es opcional');
