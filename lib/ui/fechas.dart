@@ -33,6 +33,21 @@ String fechaDeLista(DateTime f, {DateTime? ahora}) {
   return '${f.day.toString().padLeft(2, '0')}/${f.month.toString().padLeft(2, '0')}/$yy';
 }
 
+/// Hace cuánto llegó un aviso de la campana (28 oct 2026): «Ahora», «Hace 5 min», «Hace 3 h» (hoy), «Ayer, 3:05 p. m.»,
+/// esta semana «martes, 3:05 p. m.», y antes la fecha («17 de octubre», con el año si no es el actual).
+String haceCuanto(DateTime f, {DateTime? ahora}) {
+  final hoy = ahora ?? DateTime.now();
+  final minutos = hoy.difference(f).inMinutes;
+  if (minutos < 1) return 'Ahora';
+  if (minutos < 60) return 'Hace $minutos min';
+  final dias = _diasEntre(f, hoy);
+  if (dias <= 0) return 'Hace ${minutos ~/ 60} h';
+  if (dias == 1) return 'Ayer, ${horaCorta(f)}';
+  if (dias < 7) return '${_dias[f.weekday - 1]}, ${horaCorta(f)}';
+  final base = '${f.day} de ${_meses[f.month - 1]}';
+  return f.year == hoy.year ? base : '$base de ${f.year}';
+}
+
 /// El separador entre días de una conversación: «Hoy», «Ayer», «17 de
 /// octubre», y con el año si no es el actual.
 String separadorDeDia(DateTime f, {DateTime? ahora}) {

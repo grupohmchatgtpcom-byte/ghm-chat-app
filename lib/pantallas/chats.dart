@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../estado/app_estado.dart';
+import '../estado/campana_estado.dart';
 import '../estado/chats_estado.dart';
 import '../modelos/carpeta.dart';
 import '../modelos/conversacion.dart';
@@ -15,6 +16,7 @@ import '../ui/tema.dart';
 import '../ui/texto_con_formato.dart';
 import '../ui/transiciones.dart';
 import 'conversacion.dart';
+import 'notificaciones.dart';
 import 'nuevo_grupo.dart';
 import 'nuevo_mensaje.dart';
 
@@ -48,10 +50,14 @@ class _Pestana {
 ///   fila arriba de «Todos los chats» con la suma de lo no leído, y sus chats ya no salen sueltos, solo dentro;
 /// - las filas con el avatar grande, el nombre entero (hasta dos líneas), en un grupo quién escribió en azul, la hora
 ///   y el contador (gris si está silenciado);
-/// - el botón redondo del lápiz para un mensaje nuevo.
+/// - el botón redondo del lápiz para un mensaje nuevo;
+/// - la campana de notificaciones (0.9.7, 28 oct 2026), con su número en rojo, junto a la lupa.
 /// Mantener pulsado un chat abre su menú (fijar, archivar, silenciar, carpetas, quitar); una carpeta, el suyo.
 class ChatsPantalla extends StatefulWidget {
-  const ChatsPantalla({super.key});
+  const ChatsPantalla({super.key, this.campana});
+
+  /// La bandeja de la campana (la lleva la pantalla de inicio). Sin ella, la cabecera no enseña la campana.
+  final CampanaEstado? campana;
 
   @override
   State<ChatsPantalla> createState() => _ChatsPantallaState();
@@ -280,6 +286,12 @@ class _ChatsPantallaState extends State<ChatsPantalla> {
     if (error != null) mensajero.showSnackBar(SnackBar(content: Text(error)));
   }
 
+  /// La campana: la lista de avisos, encima de los chats.
+  void _abrirCampana(CampanaEstado campana) {
+    final chats = context.read<ChatsEstado>();
+    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => NotificacionesPantalla(campana: campana, chats: chats)));
+  }
+
   void _abrirBuscador() => setState(() {
         _buscando = true;
         _verArchivados = false;
@@ -444,6 +456,8 @@ class _ChatsPantallaState extends State<ChatsPantalla> {
                       nombre: app.arranque?.nombre ?? '',
                       miId: app.arranque?.usuarioId ?? 0,
                       puedeCrearGrupo: app.arranque?.crearGrupo ?? false,
+                      campana: widget.campana,
+                      alCampana: _abrirCampana,
                       alBuscar: _abrirBuscador,
                       alElegir: _menuMas,
                     ),
@@ -489,13 +503,23 @@ class _ChatsPantallaState extends State<ChatsPantalla> {
   }
 }
 
-/// La cabecera de Telegram: el avatar propio, el nombre de la app en azul, la lupa y el «⋮».
+/// La cabecera de Telegram: el avatar propio, el nombre de la app en azul, la campana, la lupa y el «⋮».
 class _Cabecera extends StatelessWidget {
-  const _Cabecera({required this.nombre, required this.miId, required this.puedeCrearGrupo, required this.alBuscar, required this.alElegir});
+  const _Cabecera({
+    required this.nombre,
+    required this.miId,
+    required this.puedeCrearGrupo,
+    this.campana,
+    required this.alCampana,
+    required this.alBuscar,
+    required this.alElegir,
+  });
 
   final String nombre;
   final int miId;
   final bool puedeCrearGrupo;
+  final CampanaEstado? campana;
+  final ValueChanged<CampanaEstado> alCampana;
   final VoidCallback alBuscar;
   final ValueChanged<String> alElegir;
 
@@ -510,6 +534,7 @@ class _Cabecera extends StatelessWidget {
           Expanded(
             child: Text('GHM Chat', style: TextStyle(fontSize: 21, fontWeight: FontWeight.w700, color: pal.tgAzulTexto, letterSpacing: -0.2)),
           ),
+          if (campana case final c?) BotonCampana(campana: c, alTocar: () => alCampana(c)),
           IconButton(tooltip: 'Buscar', onPressed: alBuscar, icon: Icon(Icons.search_rounded, color: pal.tgIconoGris, size: 25)),
           PopupMenuButton<String>(
             tooltip: 'Más',

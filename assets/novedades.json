@@ -13,6 +13,11 @@
         "emoji": "⏱️",
         "titulo": "Horas extras en el ranking",
         "texto": "El ranking de asistencia tiene «Asistencia | Horas extras»: quién hizo más horas extras, cuántas en total y cuántas personas, con su medidor."
+      },
+      {
+        "emoji": "🔔",
+        "titulo": "La campana de notificaciones",
+        "texto": "Arriba en Chats está la campana del sistema con el número de avisos sin leer. Tocar uno abre lo que señala (los comentarios del documento, la ficha del pedido o la página del sistema) y queda leído; también puedes marcarlos todos."
       }
     ]
   },

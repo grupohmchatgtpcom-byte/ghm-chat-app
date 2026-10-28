@@ -11,6 +11,7 @@ import '../api/novedades.dart';
 import '../asistencia/cola_asistencia.dart';
 import '../config.dart';
 import '../estado/app_estado.dart';
+import '../estado/campana_estado.dart';
 import '../estado/chats_estado.dart';
 import '../modelos/conversacion.dart';
 import '../ui/abrir_archivo.dart';
@@ -53,9 +54,14 @@ class _InicioPantallaState extends State<InicioPantalla> with WidgetsBindingObse
   DateTime? _consultada;
   bool _tarjetaAbierta = false;
 
+  /// La campana de notificaciones de la cabecera de Chats (0.9.7, 28 oct 2026). Vive aquí, con la cuenta: al cambiar
+  /// de cuenta esta pantalla se rehace y la campana es la de la otra persona.
+  late final CampanaEstado _campana;
+
   @override
   void initState() {
     super.initState();
+    _campana = CampanaEstado(context.read<AppEstado>().api)..arrancar();
     WidgetsBinding.instance.addObserver(this);
     AvisosPush.instancia.conversacionPedida.addListener(_abrirPedida);
     WidgetsBinding.instance.addPostFrameCallback((_) => _abrirPedida());
@@ -120,6 +126,7 @@ class _InicioPantallaState extends State<InicioPantalla> with WidgetsBindingObse
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     AvisosPush.instancia.conversacionPedida.removeListener(_abrirPedida);
+    _campana.dispose();
     super.dispose();
   }
 
@@ -220,7 +227,7 @@ class _InicioPantallaState extends State<InicioPantalla> with WidgetsBindingObse
         body: IndexedStack(
           index: _actual,
           children: [
-            const ChatsPantalla(),
+            ChatsPantalla(campana: _campana),
             sobreLaBarra(NuevoMensajePantalla(
               chats: chats,
               miId: app.arranque?.usuarioId ?? 0,
