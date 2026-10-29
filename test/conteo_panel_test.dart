@@ -1,0 +1,610 @@
+import 'dart:convert';
+
+import 'package:chat_ghm/api/almacen_local.dart';
+import 'package:chat_ghm/api/api.dart';
+import 'package:chat_ghm/estado/app_estado.dart';
+import 'package:chat_ghm/estado/conteo_contar_estado.dart';
+import 'package:chat_ghm/modelos/arranque.dart';
+import 'package:chat_ghm/modelos/conteo.dart';
+import 'package:chat_ghm/pantallas/conteo_contar.dart';
+import 'package:chat_ghm/pantallas/conteo_panel.dart';
+import 'package:chat_ghm/pantallas/mi_panel.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:provider/provider.dart';
+
+import 'apoyo.dart';
+
+// «Conteo de inventario» de Mi panel (app 0.9.8, 29 oct 2026), contra lo que arman `MiPanelAppController::conteosInicio`
+// y `conteoContar`, `ConteoPanelController` (`App\Inventario\ConteoEnMiPanel`) y la captura web (`InventoryCountController`)
+// por las rutas del token (`ConteoEnMiPanelAppTest` en el servidor).
+
+const aceptarJson = {
+  'clave': 'aceptar',
+  'etiqueta': '👍 Aceptar el conteo',
+  'estilo': 'principal',
+  'pregunta': 'Tu observación: qué revisaste y si estás de acuerdo con lo contado',
+  'obligatoria': true,
+  'ayuda': 'Pasa a la revisión de Operaciones.',
+  'pide_texto': true,
+};
+
+const rechazarTiendaJson = {'clave': 'rechazar_tienda', 'etiqueta': 'Rechazar', 'estilo': 'peligro', 'pregunta': 'Motivo del rechazo', 'obligatoria': true, 'max': 1000, 'pide_texto': true};
+
+Map<String, dynamic> continuarJson(int id) => {
+      'clave': 'continuar',
+      'etiqueta': '✏️ Continuar el conteo',
+      'estilo': 'principal',
+      'enlace': '/chat/mi-panel/conteos/contar/$id',
+      'ayuda': 'Abre el conteo para seguir contando desde el teléfono.',
+      'pide_texto': false,
+    };
+
+const finalizarJson = {'clave': 'finalizar', 'etiqueta': '🏁 Terminar el conteo', 'estilo': 'secundario', 'ayuda': 'Lo manda a la tienda.', 'pide_texto': false};
+
+/// Una tarjeta de `ConteoEnMiPanel::tarjeta`.
+Map<String, dynamic> tarjetaJson({
+  int id = 53,
+  String clave = 'pendiente_aprobacion',
+  String texto = 'Por aceptar en la tienda',
+  String color = 'info',
+  int fase = 2,
+  List<Map<String, dynamic>> acciones = const [aceptarJson, rechazarTiendaJson],
+  bool esMio = false,
+  bool porHacer = true,
+  String detalle = '',
+  String? lider = 'Luis Gómez',
+}) =>
+    {
+      'id': id,
+      'numero': 'Conteo #$id',
+      'tienda': 'GHMOIL',
+      'ubicacion_id': 4,
+      'supervisor': 'Ana Pérez',
+      'fecha': '28/10/2026 3:10 pm',
+      'hace': 'hace 2 h',
+      'fase': {'numero': fase, 'nombre': 'Revisión de la tienda', 'color': color},
+      'estado': {'clave': clave, 'texto': texto, 'color': color, 'detalle': detalle},
+      'productos': 3,
+      'faltante_u': 2,
+      'sobrante_u': 1.5,
+      'monto_faltante': 20,
+      'monto_sobrante': 4.5,
+      'neta': -15.5,
+      'por_contar': {'mas': 12, 'menos': 0},
+      'lider': lider,
+      'es_mio': esMio,
+      'por_hacer': porHacer,
+      'acciones': acciones,
+      'link': '/inventory-counts/$id',
+    };
+
+/// `mi-panel/conteos/inicio`.
+Map<String, dynamic> inicioJson({List<Map<String, dynamic>>? items, bool puedeCrear = true}) => {
+      'ok': true,
+      'titulo': 'Conteo de inventario',
+      'vistas': [
+        {'clave': 'contando', 'nombre': 'Contando', 'ayuda': 'Conteos abiertos o rechazados.'},
+        {'clave': 'revision', 'nombre': 'Revisión de la tienda', 'ayuda': 'Esperan que el líder de tienda los revise.'},
+        {'clave': 'operaciones', 'nombre': 'Revisión de Operaciones', 'ayuda': ''},
+        {'clave': 'aprobacion', 'nombre': 'Aprobación', 'ayuda': ''},
+        {'clave': 'por_ajustar', 'nombre': 'Por ajustar', 'ayuda': ''},
+        {'clave': 'cerrados', 'nombre': 'Cerrados', 'ayuda': ''},
+      ],
+      'fases': [
+        {'numero': 1, 'nombre': 'Conteo'},
+        {'numero': 2, 'nombre': 'Revisión de la tienda'},
+        {'numero': 3, 'nombre': 'Revisión de Operaciones'},
+        {'numero': 4, 'nombre': 'Aprobación administrativa'},
+        {'numero': 5, 'nombre': 'Ajuste de stock'},
+      ],
+      'vista_de_fase': {'1': 'contando', '2': 'revision', '3': 'operaciones', '4': 'aprobacion', '5': 'por_ajustar', '6': 'cerrados'},
+      'puede_crear': puedeCrear,
+      'vista': 'revision',
+      'conteos': {'contando': 2, 'revision': 1, 'operaciones': 0, 'aprobacion': 0, 'por_ajustar': 0, 'cerrados': 7},
+      'items': items ?? [tarjetaJson()],
+      'mas': false,
+      'ubicaciones': [
+        {'id': 4, 'nombre': 'GHMOIL'},
+        {'id': 5, 'nombre': 'TECNOGHM'},
+      ],
+      'filtros': {'ubicacion': null, 'desde': null, 'hasta': null, 'q': ''},
+    };
+
+/// Una línea del detalle (`ConteoEnMiPanel::lineasDelDetalle`).
+Map<String, dynamic> lineaJson({int id = 900, String producto = 'Aceite 20W50', double sistema = 5, double contado = 3, String caja = 'faltante', bool foto = true}) => {
+      'id': id,
+      'producto': producto,
+      'sku': 'AC-20',
+      'unidad': 'Und',
+      'sistema': sistema,
+      'contado_supervisor': contado,
+      'diferencia_supervisor': contado - sistema,
+      'contado': contado,
+      'diferencia': contado - sistema,
+      'corregida': false,
+      'precio': 10,
+      'monto': (contado - sistema).abs() * 10,
+      'caja': caja,
+      'puede_quitar': caja != 'exacto',
+      'observacion': '',
+      'obs_operaciones': '',
+      'editado_por': null,
+      'editado_at': null,
+      'fotos': foto
+          ? [
+              {'path': 'inventory_count/${'a1B2' * 10}.jpg', 'url': 'https://web/x', 'thumb': 'https://web/x?thumb=1', 'fecha': '28/10/2026 3:00 pm'},
+            ]
+          : [],
+    };
+
+/// El detalle (`ConteoEnMiPanel::detalle`).
+Map<String, dynamic> detalleJson({Map<String, dynamic>? item, List<Map<String, dynamic>>? lineas, bool editar = false, List<Map<String, dynamic>> libres = const []}) => {
+      'success': true,
+      ...(item ?? tarjetaJson()),
+      'notas': 'Se contó el depósito',
+      'lineas': lineas ?? [lineaJson(), lineaJson(id: 901, producto: 'Filtro de aire', sistema: 2, contado: 2, caja: 'exacto')],
+      'totales': {
+        'productos': 2,
+        'faltante_u': 2,
+        'sobrante_u': 0,
+        'monto_faltante': 20,
+        'monto_sobrante': 0,
+        'neta': -20,
+        'faltantes': 1,
+        'sobrantes': 0,
+        'exactos': 1,
+        'supervisor_faltante_u': 2,
+        'supervisor_sobrante_u': 0,
+        'supervisor_monto_faltante': 20,
+        'supervisor_monto_sobrante': 0,
+        'supervisor_neta': -20,
+        'deuda': 20,
+      },
+      'flujo': {
+        'creado': '28/10/2026 1:00 pm',
+        'supervisor': 'Ana Pérez',
+        'finalizado': '28/10/2026 3:00 pm',
+        'responsable': 'Luis Gómez',
+        'aceptado': null,
+        'sin_revision': false,
+        'analisis': null,
+        'aprobado': null,
+        'rechazo': null,
+        'devolucion': null,
+        'cierre': null,
+      },
+      'historial': [
+        {'que': 'Conteo abierto', 'quien': 'Ana Pérez', 'cuando': '28/10/2026 1:00 pm', 'nota': 'Se contó el depósito'},
+        {'que': 'Terminado', 'quien': '', 'cuando': '28/10/2026 3:00 pm', 'nota': ''},
+      ],
+      'puede_editar_cantidad': editar,
+      'exactos_libres': libres,
+      'pdf': '/formatos/conteo/53/pdf',
+      'pdfs': [
+        {'parte': 'diferencias', 'etiqueta': 'PDF Diferencias', 'url': '/formatos/conteo/53/pdf?parte=diferencias', 'archivo': 'CONTEO-53-diferencias.pdf'},
+      ],
+      'csv': {'url': '/chat/mi-panel/conteos/53?formato=csv', 'archivo': 'reporte_conteo_53.csv'},
+      'puede_eliminar': false,
+      'sin_lider': false,
+      'aviso_lider': null,
+    };
+
+void telefono(WidgetTester tester) {
+  tester.view.physicalSize = const Size(1170, 2532);
+  tester.view.devicePixelRatio = 3;
+  addTearDown(tester.view.reset);
+}
+
+void main() {
+  test('las cuentas y las direcciones del conteo, como la web', () {
+    expect(cantConteo(1234.5), '1.234,5');
+    expect(cantConteo(-3), '−3');
+    expect(cantConteo(2.00001), '2');
+    expect(dineroConteo(1234.5), '\$1.234,50');
+    expect(dineroConteo(-15.5), '−\$15,50');
+    expect(leerCantidadConteo('2,5'), 2.5);
+    expect(leerCantidadConteo('1.234,5'), 1234.5);
+    expect(leerCantidadConteo('3.5'), 3.5);
+    expect(leerCantidadConteo(''), isNull);
+    expect(leerCantidadConteo('-2')!.isNaN, isTrue);
+    expect(cantidadParaEscribir(4.5), '4,5');
+    expect(cantidadParaEscribir(4), '4');
+    expect(urlDeLaAppConteo('/formatos/conteo/53/pdf?parte=diferencias'), endsWith('/api/chat/v1/formatos/conteo/53/pdf?parte=diferencias'));
+    expect(urlDeLaAppConteo('/chat/mi-panel/conteos/53?formato=csv'), endsWith('/api/chat/v1/mi-panel/conteos/53?formato=csv'));
+    expect(urlDeLaAppConteo('/stock-adjustments/9'), isNull, reason: 'lo demás se abre en el sistema');
+    expect(urlFotoConteo('inventory_count/x.jpg', miniatura: true), endsWith('/api/chat/v1/inventory-counts/photo?p=inventory_count%2Fx.jpg&thumb=1'));
+    expect(conteoDelEnlace('/chat/mi-panel/conteos/contar/53'), 53);
+    // El botón de la tarjeta: devolver, rechazar y descartar no lo son, ni los del analista sobre el conteo de otro.
+    expect(pasoDeLaTarjeta(tarjetaJson())!['clave'], 'aceptar');
+    expect(pasoDeLaTarjeta(tarjetaJson(acciones: const [rechazarTiendaJson])), isNull);
+    expect(pasoDeLaTarjeta(tarjetaJson(acciones: [continuarJson(53), finalizarJson])), isNull, reason: 'el conteo de otro analista');
+    expect(pasoDeLaTarjeta(tarjetaJson(esMio: true, acciones: [continuarJson(53), finalizarJson]))!['clave'], 'continuar');
+    final m = leerMotivoConteo('DEVUELTO A OPERACIONES 28/10/2026 10:05 por Henry: revisen el aceite');
+    expect((m.titulo, m.quien, m.cuando, m.nota), ('Devuelto a Operaciones', 'Henry', '28/10/2026 10:05', 'revisen el aceite'));
+  });
+
+  testWidgets('Mi panel: el botón del conteo con su número, y abre su pantalla', (tester) async {
+    telefono(tester);
+    final pedidas = <http.Request>[];
+    final api = Api(cliente: MockClient((r) async {
+      pedidas.add(r);
+      if (r.url.path.endsWith('/mi-panel/datos')) {
+        return respuestaJson({
+          'ok': true,
+          'datos': {
+            'secciones': {'metas': false, 'pedidos': false, 'conteo': true},
+            'pedidos': [],
+            'filtros': {},
+            'solicitudes': [],
+            'presupuestos': [],
+            'descuentos': [],
+            'asistencias': null,
+            'mi_aviso': null,
+          },
+          'conv_propia': 40,
+          'pasos': {},
+          'inventario_por_hacer': {'conteo': 2},
+        });
+      }
+      return respuestaJson(inicioJson());
+    }));
+    final app = AppEstado(api: api, almacen: AlmacenFalso(), local: AlmacenEnMemoria())
+      ..arranque = Arranque.fromJson({
+        'usuario': {'id': 3, 'nombre': 'Ana Pérez'},
+        'permisos': {},
+        'herramientas_propias': [],
+      });
+    await tester.pumpWidget(ChangeNotifierProvider.value(value: app, child: const MaterialApp(home: MiPanelPantalla())));
+    await tester.pumpAndSettle();
+    expect(find.text('Conteo de inventario'), findsOneWidget);
+    expect(find.text('2'), findsOneWidget, reason: 'lo que espera un paso suyo');
+
+    await tester.tap(find.text('Conteo de inventario'));
+    await tester.pumpAndSettle();
+    expect(pedidas.last.url.path, endsWith('/mi-panel/conteos/inicio'));
+    expect(pedidas.last.url.queryParameters.containsKey('vista'), isFalse, reason: 'sin pestaña: abre la que le toca');
+    expect(find.text('Conteo #53'), findsOneWidget);
+  });
+
+  testWidgets('la lista: las pestañas con su número, la tarjeta, cambiar de pestaña, filtrar y buscar', (tester) async {
+    telefono(tester);
+    final pedidas = <http.Request>[];
+    final api = Api(cliente: MockClient((r) async {
+      pedidas.add(r);
+      if (r.url.path.endsWith('/inicio')) return respuestaJson(inicioJson());
+      return respuestaJson({'success': true, ...inicioJson(items: const []), 'vista': r.url.queryParameters['vista'] ?? 'revision'}..remove('vistas'));
+    }));
+    await tester.pumpWidget(MaterialApp(home: ConteoPantalla(api: api)));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Revisión de la tienda · 1'), findsOneWidget);
+    expect(find.text('Cerrados · 7'), findsOneWidget);
+    expect(find.text('Esperan que el líder de tienda los revise.'), findsOneWidget, reason: 'la ayuda de la pestaña');
+    expect(find.text('GHMOIL'), findsOneWidget);
+    expect(find.text('Contó Ana Pérez · Líder: Luis Gómez · 28/10/2026 3:10 pm'), findsOneWidget);
+    expect(find.text('Por aceptar en la tienda'), findsOneWidget);
+    expect(find.text('Te toca'), findsOneWidget);
+    expect(find.text('−\$15,50'), findsOneWidget, reason: 'la neta: falta más de lo que sobra');
+    expect(find.widgetWithText(FilledButton, '👍 Aceptar el conteo'), findsOneWidget);
+    expect(find.text('Nuevo conteo'), findsOneWidget, reason: 'puede contar');
+
+    await tester.tap(find.text('Contando · 2'));
+    await tester.pumpAndSettle();
+    expect(pedidas.last.url.path, endsWith('/mi-panel/conteos/datos'));
+    expect(pedidas.last.url.queryParameters['vista'], 'contando');
+    expect(find.text('Ningún conteo abierto'), findsOneWidget);
+    expect(find.text('Ver «Revisión de la tienda» (1)'), findsOneWidget, reason: 'dice dónde hay algo');
+
+    await tester.tap(find.text('Hoy'));
+    await tester.pumpAndSettle();
+    final hoy = DateTime.now();
+    final iso = '${hoy.year}-${hoy.month.toString().padLeft(2, '0')}-${hoy.day.toString().padLeft(2, '0')}';
+    expect(pedidas.last.url.queryParameters['desde'], iso);
+    expect(pedidas.last.url.queryParameters['hasta'], iso);
+    expect(find.text('Nada con estos filtros'), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField), '#53');
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pumpAndSettle();
+    expect(pedidas.last.url.queryParameters['q'], '#53');
+    expect(pedidas.last.url.queryParameters['vista'], 'contando');
+    await tester.tap(find.text('Quitar la búsqueda y los filtros'));
+    await tester.pumpAndSettle();
+    expect(pedidas.last.url.queryParameters.containsKey('desde'), isFalse);
+    expect(pedidas.last.url.queryParameters.containsKey('q'), isFalse);
+  });
+
+  testWidgets('el botón de la tarjeta abre la hoja con el cuadro del paso; hecho, se repinta y la lista se pone al día', (tester) async {
+    telefono(tester);
+    final pedidas = <http.Request>[];
+    final aceptado = tarjetaJson(clave: 'aceptado', texto: 'Aceptado por la tienda: por revisar de Operaciones', color: 'teal', fase: 3, acciones: const [], porHacer: false);
+    final api = Api(cliente: MockClient((r) async {
+      pedidas.add(r);
+      if (r.method == 'POST') return respuestaJson({'success': true, 'msg': 'Conteo aceptado.', 'detalle': detalleJson(item: aceptado)});
+      if (r.url.path.endsWith('/mi-panel/conteos/53')) return respuestaJson(detalleJson());
+      if (r.url.path.endsWith('/inicio')) return respuestaJson(inicioJson());
+      return respuestaJson({'success': true, ...inicioJson(items: [aceptado])}..remove('vistas'));
+    }));
+    await tester.pumpWidget(MaterialApp(home: ConteoPantalla(api: api)));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.widgetWithText(FilledButton, '👍 Aceptar el conteo'));
+    await tester.pumpAndSettle();
+    expect(pedidas.last.url.path, endsWith('/mi-panel/conteos/53'));
+    expect(find.byType(AlertDialog), findsOneWidget, reason: 'el paso de la tarjeta abre su cuadro en cuanto llega el detalle');
+    await tester.enterText(find.descendant(of: find.byType(AlertDialog), matching: find.byType(TextField)), 'Todo cuadra');
+    await tester.pump();
+    await tester.tap(find.widgetWithText(FilledButton, 'Confirmar'));
+    await tester.pumpAndSettle();
+
+    final envio = pedidas.lastWhere((r) => r.method == 'POST');
+    expect(envio.url.path, endsWith('/mi-panel/conteos/53/accion'));
+    expect(envio.bodyFields, {'accion': 'aceptar', 'nota': 'Todo cuadra'});
+    expect(find.text('Conteo aceptado.'), findsOneWidget);
+    expect(find.text('Aceptado por la tienda: por revisar de Operaciones'), findsOneWidget, reason: 'la hoja se repinta con el detalle que devuelve');
+    expect(pedidas.where((r) => r.url.path.endsWith('/conteos/datos')), hasLength(1), reason: 'la lista de detrás se pone al día');
+  });
+
+  testWidgets('la hoja: las cajas, lo que ha pasado, el reporte y corregir una línea con el lápiz y añadir a una caja', (tester) async {
+    telefono(tester);
+    final pedidas = <http.Request>[];
+    final revisar = tarjetaJson(clave: 'informado', texto: 'Por revisar de Operaciones', color: 'teal', fase: 3, acciones: const [
+      {'clave': 'analizar', 'etiqueta': '🔎 Revisar y enviar a aprobación', 'estilo': 'principal', 'pregunta': 'Análisis', 'obligatoria': true, 'max': 5000, 'borrador': '', 'pide_texto': true},
+    ]);
+    final libre = {'id': 901, 'producto': 'Filtro de aire', 'sku': 'FA-1', 'sistema': 2};
+    final api = Api(cliente: MockClient((r) async {
+      pedidas.add(r);
+      if (r.method == 'POST') return respuestaJson({'success': true, 'msg': 'Cantidad corregida.', 'detalle': detalleJson(item: revisar, editar: true, libres: [libre])});
+      return respuestaJson(detalleJson(item: revisar, editar: true, libres: [libre]));
+    }));
+    await tester.pumpWidget(MaterialApp(home: ConteoDetallePantalla(api: api, id: 53)));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Conteo #53'), findsOneWidget);
+    expect(find.text('🔎 Revisar y enviar a aprobación'), findsOneWidget, reason: 'el paso, en el pie');
+    // La hoja es una lista que construye lo que se ve: se baja hasta cada bloque.
+    final hoja = find.byType(Scrollable).first;
+    await tester.scrollUntilVisible(find.text('Lo que ha pasado'), 250, scrollable: hoja);
+    expect(find.text('Lo que ha pasado'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Faltantes · 1'), 250, scrollable: hoja);
+    expect(find.text('Falta 2'), findsWidgets);
+    await tester.scrollUntilVisible(find.text('Sobrantes · 0'), 250, scrollable: hoja);
+    expect(find.text('Sobrantes · 0'), findsOneWidget);
+
+    await tester.ensureVisible(find.text('✏️ Corregir'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('✏️ Corregir'));
+    await tester.pumpAndSettle();
+    expect(find.text('Corregir la cantidad'), findsOneWidget);
+    await tester.enterText(find.widgetWithText(TextField, 'Cantidad contada (Und)'), '4,5');
+    await tester.pump();
+    expect(find.text('Queda: falta 0,5 · \$5,00'), findsOneWidget, reason: 'cómo queda, antes de guardar');
+    await tester.tap(find.widgetWithText(FilledButton, 'Guardar la corrección'));
+    await tester.pump();
+    expect(find.text('Escribe la observación de Operaciones.'), findsOneWidget, reason: 'la observación es obligatoria');
+    expect(pedidas.where((r) => r.method == 'POST'), isEmpty);
+    await tester.enterText(find.widgetWithText(TextField, 'Observación de Operaciones'), 'Recontado');
+    await tester.tap(find.widgetWithText(FilledButton, 'Guardar la corrección'));
+    await tester.pumpAndSettle();
+    final corregir = pedidas.lastWhere((r) => r.method == 'POST');
+    expect(corregir.url.path, endsWith('/mi-panel/conteos/53/lineas/900'));
+    expect(corregir.bodyFields, {'counted_qty': '4.5', 'obs_operaciones': 'Recontado'}, reason: 'con punto decimal: es un número que se guarda');
+    expect(find.text('Cantidad corregida.'), findsOneWidget);
+
+    // Añadir a Faltantes: solo uno exacto, y menos que el sistema (lo dice antes de mandar nada).
+    await tester.ensureVisible(find.text('＋ Añadir a Faltantes'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('＋ Añadir a Faltantes'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Filtro de aire').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Añadir a Faltantes'), findsOneWidget);
+    await tester.enterText(find.widgetWithText(TextField, 'Cantidad contada (Und)'), '3');
+    await tester.pump();
+    expect(find.text('En Faltantes lo contado tiene que ser MENOR que el sistema (2). Si hay más, añádelo en Sobrantes.'), findsOneWidget);
+    await tester.enterText(find.widgetWithText(TextField, 'Cantidad contada (Und)'), '1');
+    await tester.enterText(find.widgetWithText(TextField, 'Observación de Operaciones'), 'Faltaba uno');
+    await tester.tap(find.widgetWithText(FilledButton, 'Guardar en Faltantes'));
+    await tester.pumpAndSettle();
+    expect(pedidas.lastWhere((r) => r.method == 'POST').bodyFields, {'counted_qty': '1.0', 'obs_operaciones': 'Faltaba uno', 'caja': 'faltante'});
+    expect(find.text('Añadido a Faltantes.'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('terminar desde la hoja con un producto sin foto no manda nada: dice cuál y lleva a contar', (tester) async {
+    telefono(tester);
+    final pedidas = <http.Request>[];
+    final abierto = tarjetaJson(clave: 'abierto', texto: 'Abierto: contando', color: 'default', fase: 1, esMio: true, acciones: [continuarJson(53), finalizarJson]);
+    final api = Api(cliente: MockClient((r) async {
+      pedidas.add(r);
+      return respuestaJson(detalleJson(item: abierto, lineas: [lineaJson(foto: false)]));
+    }));
+    await tester.pumpWidget(MaterialApp(home: ConteoDetallePantalla(api: api, id: 53)));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('🏁 Terminar el conteo'));
+    await tester.pumpAndSettle();
+    expect(find.text('Todavía no se puede terminar'), findsOneWidget);
+    expect(find.text('Un producto no tiene foto. Tómasela en la pantalla de contar.'), findsOneWidget);
+    expect(find.text('• Aceite 20W50'), findsOneWidget);
+    expect(pedidas.where((r) => r.method == 'POST'), isEmpty);
+    await tester.tap(find.text('Cerrar'));
+    await tester.pumpAndSettle();
+  });
+
+  group('contar en el teléfono', () {
+    Map<String, dynamic> contarJson({Map<String, dynamic>? conteo, String? bloqueo}) => {
+          'success': true,
+          'puede_crear': true,
+          'motivo': null,
+          'conteo': conteo,
+          'ubicaciones': [
+            {'id': 4, 'nombre': 'GHMOIL (BL0004)', 'tienda': 'GHMOIL', 'cuenta_por_empaque': false},
+          ],
+          'titulo': conteo == null ? 'Nuevo conteo' : 'Conteo #${conteo['id']}',
+          'bloqueo': bloqueo,
+        };
+    final producto = {'product_id': 77, 'variation_id': 501, 'name': 'Aceite 20W50', 'sku': 'AC-20', 'unit': 'Und', 'marca': 'Shell', 'categoria': 'Aceites', 'qty_available': 5, 'sell_price': 10};
+
+    test('el conteo nuevo nace con su marca, el reintento la lleva igual y luego sigue con su número', () async {
+      final guardados = <Map<String, dynamic>>[];
+      var falla = true;
+      final api = Api(cliente: MockClient((r) async {
+        if (r.url.path.endsWith('/mi-panel/conteos/contar')) return respuestaJson(contarJson());
+        if (r.url.path.endsWith('/mi-panel/conteos/datos')) return respuestaJson({'success': true, 'items': []});
+        if (r.url.path.endsWith('/inventory-counts')) {
+          guardados.add(jsonDecode(r.body) as Map<String, dynamic>);
+          if (falla) {
+            falla = false;
+            throw http.ClientException('sin señal');
+          }
+          return respuestaJson({'success': true, 'inventory_count_id': 61, 'saved_at': '10:00:00 AM', 'total_lines': 1});
+        }
+        return respuestaJson({'success': false});
+      }));
+      final local = AlmacenEnMemoria();
+      final e = ConteoContarEstado(api: api, local: local, miId: 3);
+      await e.abrir();
+      expect(e.etapa, EtapaContar.tienda);
+      expect(e.ubicaciones.single['tienda'], 'GHMOIL');
+      e.empezarEn(e.ubicaciones.single);
+      e.agregar(LineaConteo.deProducto(producto, 3)..fotos.add(const FotoConteo('inventory_count/f.jpg', '28/10 3:00 pm')));
+      expect(await e.guardarYa(), isFalse, reason: 'sin señal');
+      expect(e.errorGuardar!.sinRed, isTrue);
+      expect(e.sucio, isTrue);
+      await Future<void>.delayed(const Duration(milliseconds: 350));
+      expect(local.datos['u3_conteo_nuevo'], contains('Aceite 20W50'), reason: 'lo contado queda en el teléfono');
+
+      expect(await e.reintentar(), isTrue);
+      expect(guardados, hasLength(2));
+      expect(guardados[0]['client_token'], isNotEmpty);
+      expect(guardados[1]['client_token'], guardados[0]['client_token'], reason: 'el reintento sigue el conteo que ya nació');
+      expect(guardados[1]['inventory_count_id'], isNull);
+      expect(guardados[1]['location_id'], 4);
+      expect(guardados[1]['lines'], [
+        {'product_id': 77, 'variation_id': 501, 'system_qty_snapshot': 5.0, 'counted_qty': 3.0, 'observacion': '', 'fotos': ['inventory_count/f.jpg']},
+      ]);
+      expect(e.id, 61);
+      expect(e.sucio, isFalse);
+      expect(local.datos['u3_conteo_nuevo'], '', reason: 'ya está en el sistema');
+
+      e.poner(e.lineas.single, 4);
+      expect(await e.guardarYa(), isTrue);
+      expect(guardados.last['inventory_count_id'], 61);
+      expect(guardados.last.containsKey('client_token'), isFalse, reason: 'con número ya no hace falta');
+      e.dispose();
+    });
+
+    test('un conteo que ya no está abierto deja de guardar; con un cierre pendiente, se bloquea', () async {
+      var respuesta = respuestaJson({'success': false, 'msg': 'No se encontró el conteo #61 abierto: ya se terminó o cambió de paso en otro sitio.'});
+      final api = Api(cliente: MockClient((r) async {
+        if (r.url.path.endsWith('/mi-panel/conteos/contar/61')) {
+          return respuestaJson(contarJson(conteo: {
+            'id': 61,
+            'numero': 'Conteo #61',
+            'ubicacion_id': 4,
+            'tienda': 'GHMOIL',
+            'cuenta_por_empaque': false,
+            'notas': '',
+            'supervisor': 'Ana Pérez',
+            'es_mio': true,
+            'lineas': [
+              {'product_id': 77, 'variation_id': 501, 'system_qty_snapshot': 5, 'counted_qty': 3, 'observacion': '', 'fotos': [], 'nombre': 'Aceite 20W50', 'sku': 'AC-20', 'unidad': 'Und', 'precio': 10, 'miniaturas': []},
+            ],
+          }));
+        }
+        return respuesta;
+      }));
+      final e = ConteoContarEstado(api: api, id: 61);
+      await e.abrir();
+      expect(e.etapa, EtapaContar.contando);
+      expect(e.lineas.single.nombre, 'Aceite 20W50');
+      expect(e.sucio, isFalse, reason: 'lo del servidor no se vuelve a guardar');
+      e.poner(e.lineas.single, 4);
+      await e.guardarYa();
+      expect(e.etapa, EtapaContar.cerrado);
+      expect(e.msgCerrado, startsWith('No se encontró el conteo #61 abierto'));
+
+      respuesta = respuestaJson({'success': false, 'msg': 'Tienes cierres de caja pendientes: ciérralos para seguir usando el sistema.'}, 423);
+      final b = ConteoContarEstado(api: api, id: 61);
+      await b.abrir();
+      b.poner(b.lineas.single, 4);
+      await b.guardarYa();
+      expect(b.etapa, EtapaContar.bloqueado);
+      expect(b.msgBloqueo, 'Tienes cierres de caja pendientes: ciérralos para seguir usando el sistema.');
+      e.dispose();
+      b.dispose();
+    });
+
+    test('terminar: con un producto en 0 no manda nada; si no, guarda todo y termina con el paso de Mi panel', () async {
+      final posts = <http.Request>[];
+      final api = Api(cliente: MockClient((r) async {
+        if (r.method == 'POST') posts.add(r);
+        if (r.url.path.endsWith('/mi-panel/conteos/contar')) return respuestaJson(contarJson());
+        if (r.url.path.endsWith('/inventory-counts')) return respuestaJson({'success': true, 'inventory_count_id': 62});
+        if (r.url.path.endsWith('/mi-panel/conteos/62/accion')) return respuestaJson({'success': true, 'msg': 'Conteo enviado a 1 usuario(s) de la ubicación para su aceptación.', 'detalle': detalleJson()});
+        return respuestaJson({'success': true, 'items': []});
+      }));
+      final e = ConteoContarEstado(api: api);
+      await e.abrir();
+      e.empezarEn(e.ubicaciones.single);
+      final l = e.agregar(LineaConteo.deProducto(producto, 0)).linea;
+      expect(await e.terminar(), 'Antes de terminar, que nada quede en 0 y que todo tenga su foto.');
+      expect(posts.where((r) => r.url.path.endsWith('/accion')), isEmpty);
+      e.poner(l, 2);
+      e.agregarFoto(l, const FotoConteo('inventory_count/f.jpg'));
+      expect(await e.terminar(), isNull);
+      expect(e.etapa, EtapaContar.terminado);
+      expect(e.msgFin, startsWith('Conteo enviado'));
+      final fin = posts.last;
+      expect(fin.url.path, endsWith('/mi-panel/conteos/62/accion'));
+      expect(fin.bodyFields, {'accion': 'finalizar', 'nota': ''});
+      expect(posts.where((r) => r.url.path.endsWith('/inventory-counts')), isNotEmpty, reason: 'primero se guardó todo');
+      expect(e.resumenFin!.faltantes, 1);
+      e.dispose();
+    });
+
+    testWidgets('la pantalla: elegir la tienda, buscar un producto, ponerle cuántos y la foto obligatoria', (tester) async {
+      telefono(tester);
+      final pedidas = <http.Request>[];
+      final api = Api(cliente: MockClient((r) async {
+        pedidas.add(r);
+        if (r.url.path.endsWith('/mi-panel/conteos/contar')) return respuestaJson(contarJson());
+        if (r.url.path.endsWith('/mi-panel/conteos/datos')) return respuestaJson({'success': true, 'items': []});
+        if (r.url.path.endsWith('/inventory-counts/stock-products')) return respuestaJson({'results': [producto]});
+        return respuestaJson({'success': true, 'inventory_count_id': 63});
+      }));
+      await tester.pumpWidget(MaterialApp(home: ContarConteoPantalla(api: api)));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Nuevo conteo'), findsOneWidget);
+      expect(find.text('Elige dónde vas a contar'), findsOneWidget);
+      await tester.tap(find.text('GHMOIL (BL0004)'));
+      await tester.pumpAndSettle();
+      expect(find.text('Vas a contar en GHMOIL'), findsOneWidget);
+      expect(find.text('Empieza a contar'), findsOneWidget);
+
+      await tester.tap(find.text('Buscar o escribir el código'));
+      await tester.pumpAndSettle();
+      final lista = pedidas.lastWhere((r) => r.url.path.endsWith('/stock-products'));
+      expect(jsonDecode(lista.body), {'location_id': 4, 'term': '', 'exclude': []});
+      await tester.tap(find.text('Aceite 20W50'));
+      await tester.pumpAndSettle();
+      expect(find.text('Agregar al conteo'), findsOneWidget);
+      expect(find.text('Sistema: 5 Und'), findsOneWidget);
+      expect(find.text('Faltan 4 frente al sistema.'), findsOneWidget, reason: 'empieza en 1');
+      await tester.tap(find.text('+'));
+      await tester.pump();
+      expect(find.text('Faltan 3 frente al sistema.'), findsOneWidget);
+
+      await tester.tap(find.text('Guardar'));
+      await tester.pump();
+      expect(find.text('Falta la foto del producto: tómala para agregarlo.'), findsOneWidget, reason: 'sin foto no se agrega');
+      expect(pedidas.where((r) => r.url.path.endsWith('/inventory-counts')), isEmpty);
+      await tester.pumpWidget(const SizedBox());
+    });
+  });
+}

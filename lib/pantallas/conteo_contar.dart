@@ -1,0 +1,1568 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:image_picker/image_picker.dart';
+
+import '../api/almacen_local.dart';
+import '../api/api.dart';
+import '../estado/conteo_contar_estado.dart';
+import '../modelos/conteo.dart';
+import '../modelos/util.dart';
+import '../ui/apariencia.dart';
+import '../ui/ficha_comun.dart';
+import 'conteo_panel.dart';
+import 'visor_imagenes.dart';
+
+// Contar inventario desde el teléfono (app 0.9.8, 29 oct 2026, Marcos: «contar desde el teléfono», de pie en el depósito
+// y con una mano), como `chat/conteo_contar.blade.php`: se elige la tienda, se busca cada producto (por nombre, SKU o
+// código de barras), se pone cuántos hay y se le toma su foto; se guarda solo, y al terminar pasa a la tienda. La lógica
+// vive en `ConteoContarEstado`; aquí solo se pinta.
+
+const _rojo = Color(0xFFB91C1C);
+const _verde = Color(0xFF15803D);
+const _ambar = Color(0xFFB45309);
+const _azul = Color(0xFF1D4ED8);
+
+/// Abre la pantalla nativa de contar: con [id], para seguir ese conteo abierto; sin él, uno nuevo. La tarjeta del chat la
+/// usa para «Continuar». Terminado, «Ver el conteo» abre su detalle (si [abrirElDetalle]: la hoja del conteo, que ya
+/// está detrás, no lo necesita).
+Future<void> abrirContarConteo(
+  BuildContext context,
+  Api api, {
+  int? id,
+  AlmacenLocal? local,
+  int miId = 0,
+  bool abrirElDetalle = true,
+  List<Map<String, dynamic>>? fases,
+}) async {
+  final ver = await Navigator.of(context).push<int>(MaterialPageRoute<int>(
+    builder: (_) => ContarConteoPantalla(api: api, id: id, local: local, miId: miId),
+  ));
+  if (ver == null || !abrirElDetalle || !context.mounted) return;
+  await Navigator.of(context).push(MaterialPageRoute<void>(
+    builder: (_) => ConteoDetallePantalla(api: api, id: ver, fases: fases, local: local, miId: miId),
+  ));
+}
+
+class ContarConteoPantalla extends StatefulWidget {
+  const ContarConteoPantalla({super.key, required this.api, this.id, this.local, this.miId = 0});
+
+  final Api api;
+
+  /// El conteo abierto que se sigue; null, uno nuevo.
+  final int? id;
+
+  /// Dónde queda lo que no llegó al sistema (sin él, solo mientras la pantalla está abierta), y de quién es.
+  final AlmacenLocal? local;
+  final int miId;
+
+  @override
+  State<ContarConteoPantalla> createState() => _ContarConteoPantallaState();
+}
+
+class _ContarConteoPantallaState extends State<ContarConteoPantalla> with WidgetsBindingObserver {
+  late final ConteoContarEstado _e = ConteoContarEstado(api: widget.api, local: widget.local, miId: widget.miId, id: widget.id);
+  final _filtro = TextEditingController();
+  final _filtroTiendas = TextEditingController();
+  bool _saliendo = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _e.addListener(_alCambiar);
+    WidgetsBinding.instance.addObserver(this);
+    _e.abrir();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _e.removeListener(_alCambiar);
+    _e.dispose();
+    _filtro.dispose();
+    _filtroTiendas.dispose();
+    super.dispose();
+  }
+
+  void _alCambiar() {
+    if (mounted) setState(() {});
+  }
+
+  /// Al irse a segundo plano (otra app, la pantalla apagada) se guarda ya: Android puede cerrar la app.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState estado) {
+    if ((estado == AppLifecycleState.paused || estado == AppLifecycleState.resumed) && _e.sucio) _e.guardarYa();
+  }
+
+  /// Salir: primero se guarda. Si no se pudo, lo contado queda en el teléfono y se pregunta.
+  Future<void> _salir() async {
+    if (_saliendo) return;
+    final navegador = Navigator.of(context);
+    if (_e.sucio) {
+      avisoCorto(context, 'Guardando antes de salir…');
+      final ok = await _e.antesDeSalir();
+      if (!mounted) return;
+      if (!ok) {
+        final id = _e.id;
+        final si = await _preguntar(
+          titulo: 'No se pudo guardar',
+          texto: '${id != null ? 'Lo contado quedó en este teléfono y se recupera al volver a abrir el conteo #$id.' : 'Lo contado quedó en este teléfono y se recupera al abrir «Nuevo conteo» otra vez.'} ¿Sales igual?',
+          si: 'Salir',
+          no: 'Seguir aquí',
+        );
+        if (si != true || !mounted) return;
+      }
+    }
+    setState(() => _saliendo = true);
+    navegador.pop();
+  }
+
+  /// Una pregunta con dos respuestas; null si se cerró sin elegir.
+  Future<bool?> _preguntar({required String titulo, required String texto, required String si, required String no}) {
+    return showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text(titulo),
+        content: Text(texto),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(c).pop(false), child: Text(no)),
+          FilledButton(onPressed: () => Navigator.of(c).pop(true), child: Text(si)),
+        ],
+      ),
+    );
+  }
+
+  // ── La tienda ───────────────────────────────────────────────────
+
+  Future<void> _elegirTienda(Map<String, dynamic> u) async {
+    final b = _e.borrador;
+    if (b != null && _e.id == null) {
+      final r = await _preguntar(
+        titulo: 'Tienes un conteo sin guardar en este teléfono',
+        texto: '${_textoBorrador(b)}. Si empiezas otro en ${txt(u, 'tienda').isEmpty ? txt(u, 'nombre') : txt(u, 'tienda')}, lo del teléfono se descarta.',
+        si: 'Recuperarlo',
+        no: 'Empezar otro',
+      );
+      if (r == null || !mounted) return;
+      if (r) {
+        _e.recuperarBorrador();
+        return;
+      }
+      _e.descartarBorrador();
+    }
+    final ab = _e.abiertoEn(aInt(u['id']));
+    if (ab != null) {
+      final r = await _preguntar(
+        titulo: 'Ya tienes un conteo abierto aquí',
+        texto: '${txt(ab, 'numero')}, con ${aInt(ab['productos'])} ${aInt(ab['productos']) == 1 ? 'producto' : 'productos'}'
+            '${txt(ab, 'hace').isEmpty ? '' : ', abierto ${txt(ab, 'hace')}'}. ¿Lo sigues o empiezas otro?',
+        si: 'Seguir ese',
+        no: 'Empezar otro',
+      );
+      if (r == null || !mounted) return;
+      if (r) {
+        await _e.seguir(aInt(ab['id']));
+        return;
+      }
+    }
+    _e.empezarEn(u);
+  }
+
+  String _textoBorrador(Map<String, dynamic> b) {
+    final n = aListaDeMapas(b['lineas']).length;
+    final t = DateTime.fromMillisecondsSinceEpoch(aInt(b['t']));
+    final u = aMapa(b['ubicacion']);
+    final cuando = '${t.day.toString().padLeft(2, '0')}/${t.month.toString().padLeft(2, '0')} ${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
+    return '${txt(u, 'tienda').isEmpty ? txt(u, 'nombre') : txt(u, 'tienda')} · $n ${n == 1 ? 'producto' : 'productos'} · del $cuando';
+  }
+
+  // ── Los productos ───────────────────────────────────────────────
+
+  /// Buscar (la lista de la tienda) o escribir el código (Enter): lo que se elige abre su hoja.
+  Future<void> _buscar() async {
+    if (_e.borrador != null) {
+      avisoCorto(context, 'Primero decide qué hacer con los cambios de este teléfono: recupéralos o descártalos.', mal: true);
+      return;
+    }
+    final r = await showModalBottomSheet<_Elegido>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (_) => _HojaBuscar(e: _e),
+    );
+    if (r == null || !mounted) return;
+    final ya = _e.lineaDe(r.variationId);
+    if (ya != null) {
+      if (r.porCodigo) _e.cambiar(ya, 1);
+      await _abrirProducto(ya, sumado: r.porCodigo);
+      return;
+    }
+    final p = r.producto;
+    if (p != null) await _abrirProducto(LineaConteo.deProducto(p, 1), nuevo: true);
+  }
+
+  Future<void> _abrirProducto(LineaConteo l, {bool nuevo = false, bool sumado = false}) async {
+    final otro = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (_) => _HojaProducto(e: _e, l: l, nuevo: nuevo, sumado: sumado),
+    );
+    if (otro == true && mounted) await _buscar();
+  }
+
+  Future<void> _escribirCantidad(LineaConteo l) async {
+    final c = TextEditingController(text: cantidadParaEscribir(l.contado));
+    final v = await showDialog<double>(
+      context: context,
+      builder: (d) => AlertDialog(
+        title: Text(l.nombre, maxLines: 2, overflow: TextOverflow.ellipsis),
+        content: TextField(
+          controller: c,
+          autofocus: true,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          decoration: InputDecoration(labelText: '¿Cuántos hay?${l.unidad.isEmpty ? '' : ' (${l.unidad})'}', border: const OutlineInputBorder()),
+          onSubmitted: (s) {
+            final x = leerCantidadConteo(s);
+            if (x != null && !x.isNaN) Navigator.of(d).pop(x);
+          },
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(d).pop(), child: const Text('Cancelar')),
+          FilledButton(
+            onPressed: () {
+              final x = leerCantidadConteo(c.text);
+              if (x != null && !x.isNaN) Navigator.of(d).pop(x);
+            },
+            child: const Text('Listo'),
+          ),
+        ],
+      ),
+    );
+    c.dispose();
+    if (v != null) _e.poner(l, v);
+  }
+
+  Future<void> _quitar(LineaConteo l) async {
+    final si = await _preguntar(titulo: '¿Quitar este producto del conteo?', texto: l.nombre, si: 'Sí, quitarlo', no: 'No');
+    if (si != true || !mounted) return;
+    final no = _e.quitar(l);
+    avisoCorto(context, no ?? 'Quitado: ${l.nombre}', mal: no != null);
+  }
+
+  Future<void> _terminar() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (_) => _HojaTerminar(e: _e, alArreglar: (l) => _abrirProducto(l)),
+    );
+  }
+
+  // ── Pintar ──────────────────────────────────────────────────────
+
+  @override
+  Widget build(BuildContext context) {
+    final e = _e;
+    final contando = e.etapa == EtapaContar.contando;
+    final sub = switch (e.etapa) {
+      EtapaContar.tienda => 'Elige dónde vas a contar',
+      EtapaContar.contando || EtapaContar.terminado =>
+        '${e.lineas.length} ${e.lineas.length == 1 ? 'producto' : 'productos'}${e.nombreTienda.isEmpty ? '' : ' · ${e.nombreTienda}'}',
+      _ => e.nombreTienda,
+    };
+    final estado = _estadoGuardado();
+    return PopScope(
+      canPop: _saliendo || !e.sucio,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _salir();
+      },
+      child: Scaffold(
+        backgroundColor: pal.pantalla(pal.superficie),
+        appBar: AppBar(
+          backgroundColor: pal.pantalla(pal.superficie),
+          title: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(e.titulo),
+              if (sub.isNotEmpty) Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: pal.gris)),
+            ],
+          ),
+          actions: [
+            if (estado != null)
+              Padding(
+                padding: const EdgeInsets.only(right: 12),
+                child: Center(
+                  child: Text(estado.$1, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: pal.oscuro(estado.$2))),
+                ),
+              ),
+          ],
+        ),
+        body: switch (e.etapa) {
+          EtapaContar.cargando => const CargandoFicha(),
+          EtapaContar.error => _aviso(
+              icono: '⚠️',
+              titulo: 'No se pudo abrir',
+              texto: e.error,
+              botones: [
+                if (e.errorSinRed) FilledButton(onPressed: e.abrir, child: const Text('Reintentar')),
+                OutlinedButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Volver')),
+              ],
+            ),
+          EtapaContar.tienda => _tiendas(),
+          EtapaContar.contando => _contando(),
+          EtapaContar.terminado => _terminado(),
+          EtapaContar.cerrado => _aviso(
+              icono: '!',
+              titulo: 'Este conteo ya no está abierto',
+              texto: e.msgCerrado.isNotEmpty
+                  ? e.msgCerrado
+                  : 'El conteo #${e.id} se terminó o cambió de paso en otro sitio: lo que no se había guardado desde este teléfono no se aplicó.',
+              botones: [
+                if (e.id != null) FilledButton(onPressed: () => Navigator.of(context).pop(e.id), child: const Text('Ver el conteo')),
+                OutlinedButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Volver')),
+              ],
+            ),
+          EtapaContar.bloqueado => _aviso(
+              icono: '!',
+              titulo: 'Tienes un cierre de caja pendiente: hazlo antes de contar.',
+              texto: '${e.msgBloqueo.isEmpty ? '' : '${e.msgBloqueo}\n\n'}Mientras esté pendiente, el sistema no deja guardar el conteo. Hazlo en Caja Tienda y vuelve a abrir esta pantalla.'
+                  '${e.difiere ? '\n\nLo que contaste quedó en este teléfono: se recupera al volver a abrir el conteo.' : ''}',
+              botones: [OutlinedButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Volver a los conteos'))],
+            ),
+        },
+        bottomNavigationBar: contando && e.lineas.isNotEmpty && e.borrador == null
+            ? Material(
+                color: pal.tarjeta,
+                elevation: 8,
+                shadowColor: const Color(0x330F172A),
+                child: SafeArea(
+                  top: false,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            onPressed: _buscar,
+                            icon: const Icon(Icons.search_rounded),
+                            label: const Text('Buscar'),
+                            style: OutlinedButton.styleFrom(minimumSize: const Size(0, 48)),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          flex: 2,
+                          child: FilledButton(
+                            onPressed: _terminar,
+                            style: FilledButton.styleFrom(backgroundColor: _verde, foregroundColor: Colors.white, minimumSize: const Size(0, 48)),
+                            child: const Text('🏁 Terminar el conteo'),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              )
+            : null,
+      ),
+    );
+  }
+
+  (String, Color)? _estadoGuardado() {
+    final e = _e;
+    if (e.etapa != EtapaContar.contando || (e.lineas.isEmpty && e.id == null)) return null;
+    if (e.borrador != null) return ('Por decidir', _ambar);
+    if (e.guardando) return ('Guardando…', _ambar);
+    if (e.errorGuardar != null && e.sucio) return ('Sin guardar', _rojo);
+    if (e.sucio) return ('Por guardar…', _ambar);
+    return (e.horaGuardado.isEmpty ? 'Guardado ✓' : 'Guardado ✓ ${e.horaGuardado}', _verde);
+  }
+
+  Widget _aviso({required String icono, required String titulo, required String texto, required List<Widget> botones}) {
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(24, 40, 24, 24),
+      children: [
+        Text(icono, textAlign: TextAlign.center, style: const TextStyle(fontSize: 34)),
+        const SizedBox(height: 10),
+        Text(titulo, textAlign: TextAlign.center, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: pal.tinta)),
+        if (texto.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text(texto, textAlign: TextAlign.center, style: TextStyle(fontSize: 14, color: pal.tinta2, height: 1.4)),
+          ),
+        const SizedBox(height: 16),
+        for (final b in botones) Padding(padding: const EdgeInsets.only(top: 8), child: b),
+      ],
+    );
+  }
+
+  Widget _nota(String titulo, String texto, Color color, {List<Widget> botones = const []}) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(color: pal.claro(color.withValues(alpha: 0.10)), borderRadius: BorderRadius.circular(12), border: Border.all(color: pal.claro(color.withValues(alpha: 0.35)))),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(titulo, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: pal.oscuro(color))),
+          if (texto.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 3), child: Text(texto, style: TextStyle(fontSize: 13, color: pal.tinta2, height: 1.35))),
+          if (botones.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8), child: Wrap(spacing: 8, runSpacing: 6, children: botones)),
+        ],
+      ),
+    );
+  }
+
+  Widget _tiendas() {
+    final e = _e;
+    final f = _filtroTiendas.text.trim().toLowerCase();
+    final lista = e.ubicaciones.where((u) => f.isEmpty || txt(u, 'nombre').toLowerCase().contains(f)).toList();
+    final b = e.borrador;
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(14, 10, 14, 30),
+      children: [
+        if (b != null)
+          _nota('Tienes un conteo sin guardar en este teléfono', _textoBorrador(b), _azul, botones: [
+            FilledButton(onPressed: e.recuperarBorrador, child: const Text('Recuperarlo')),
+            OutlinedButton(onPressed: e.descartarBorrador, child: const Text('Descartarlo')),
+          ]),
+        Text('¿Dónde vas a contar?', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: pal.tinta)),
+        const SizedBox(height: 8),
+        if (e.ubicaciones.length > 6)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: TextField(
+              controller: _filtroTiendas,
+              onChanged: (_) => setState(() {}),
+              decoration: const InputDecoration(hintText: 'Buscar la tienda', prefixIcon: Icon(Icons.search_rounded), isDense: true, border: OutlineInputBorder()),
+            ),
+          ),
+        if (lista.isEmpty)
+          Padding(
+            padding: const EdgeInsets.all(20),
+            child: Text(f.isEmpty ? 'No hay tiendas donde contar.' : 'Ninguna con «${_filtroTiendas.text.trim()}». Prueba con otra parte del nombre.',
+                textAlign: TextAlign.center, style: TextStyle(color: pal.gris)),
+          ),
+        for (final u in lista)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Material(
+              color: pal.tarjeta,
+              borderRadius: BorderRadius.circular(12),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(12),
+                onTap: () => _elegirTienda(u),
+                child: Container(
+                  padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+                  decoration: BoxDecoration(borderRadius: BorderRadius.circular(12), border: Border.all(color: pal.borde)),
+                  child: Row(
+                    children: [
+                      const Text('🏬', style: TextStyle(fontSize: 20)),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(txt(u, 'nombre'), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: pal.tinta)),
+                            if (e.abiertoEn(aInt(u['id'])) case final ab?)
+                              Text('Tienes abierto el ${txt(ab, 'numero')}', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: pal.oscuro(_ambar))),
+                            if (aBool(u['cuenta_por_empaque'])) Text('Se cuenta por caja', style: TextStyle(fontSize: 12, color: pal.gris)),
+                          ],
+                        ),
+                      ),
+                      Icon(Icons.chevron_right_rounded, color: pal.gris),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _contando() {
+    final e = _e;
+    final f = _filtro.text.trim().toLowerCase();
+    final todas = e.lineas.reversed.toList();
+    final lista = todas.where((l) => f.isEmpty || '${l.nombre} ${l.sku} ${l.marca}'.toLowerCase().contains(f)).toList();
+    final err = e.errorGuardar;
+    final b = e.borrador;
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(14, 10, 14, 30),
+      children: [
+        if (!e.esMio)
+          _nota('Este conteo es de ${e.supervisor.isEmpty ? 'otro analista' : e.supervisor}',
+              'Lo que cambies aquí reemplaza lo que tenga guardado: avísale antes de tocarlo, y que no lo cuente a la vez desde otro equipo.', _ambar),
+        if (b != null && e.id != null)
+          _nota(
+            'Hay cambios hechos en este teléfono que no llegaron al sistema',
+            '${_textoBorrador(b)}. Si los recuperas, reemplazan lo que tiene el sistema. Decide antes de seguir contando.',
+            _azul,
+            botones: [
+              FilledButton(onPressed: e.recuperarBorrador, child: const Text('Recuperarlos')),
+              OutlinedButton(onPressed: e.descartarBorrador, child: const Text('Descartarlos')),
+            ],
+          ),
+        if (err != null && e.sucio)
+          _nota(
+            'Sin guardar',
+            err.sinRed
+                ? 'Sin conexión: lo contado está en este teléfono y se guardará al volver la señal.'
+                : (err.status >= 500 ? 'El sistema no respondió: se vuelve a intentar solo.' : 'No se guardó: ${err.mensaje}'),
+            _rojo,
+            botones: [OutlinedButton(onPressed: e.reintentar, child: const Text('Reintentar'))],
+          ),
+        if (e.id == null && e.lineas.isEmpty)
+          _nota('Vas a contar en ${e.nombreTienda}', '', _azul, botones: [OutlinedButton(onPressed: e.cambiarTienda, child: const Text('Cambiar'))]),
+        if (e.porEmpaque) _nota('En esta tienda se cuenta por caja', 'El stock del sistema y lo que cuentes van en cajas del producto, no en unidades.', _ambar),
+        if (e.lineas.isEmpty) ...[
+          _nota(
+            'Empieza a contar',
+            '1. Toca «Buscar o escribir el código» y busca el producto por su nombre, su SKU o su código de barras (un lector de códigos por Bluetooth también sirve: escribe el código y «Enter»).\n'
+                '2. A cada producto nuevo le pones cuántos hay y le tomas una foto.\n'
+                '3. Si buscas uno que ya está, se abre para corregirlo.',
+            _azul,
+          ),
+          FilledButton.icon(
+            onPressed: b != null && e.id != null ? null : _buscar,
+            icon: const Icon(Icons.search_rounded),
+            label: const Text('Buscar o escribir el código'),
+            style: FilledButton.styleFrom(minimumSize: const Size(0, 50)),
+          ),
+        ] else ...[
+          if (e.lineas.length >= 5)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: TextField(
+                controller: _filtro,
+                onChanged: (_) => setState(() {}),
+                decoration: const InputDecoration(hintText: 'Buscar en lo contado', prefixIcon: Icon(Icons.search_rounded), isDense: true, border: OutlineInputBorder()),
+              ),
+            ),
+          if (lista.isEmpty)
+            Padding(
+              padding: const EdgeInsets.all(20),
+              child: Text('Nada con «${_filtro.text.trim()}». Busca por nombre, código o marca.', textAlign: TextAlign.center, style: TextStyle(color: pal.gris)),
+            ),
+          IgnorePointer(
+            ignoring: b != null,
+            child: Opacity(
+              opacity: b != null ? 0.5 : 1,
+              child: Column(
+                children: [
+                  for (final l in lista)
+                    _FilaLinea(
+                      key: ValueKey(l.variationId),
+                      l: l,
+                      api: widget.api,
+                      alAbrir: () => _abrirProducto(l),
+                      alMenos: () => _e.cambiar(l, -1),
+                      alMas: () => _e.cambiar(l, 1),
+                      alEscribir: () => _escribirCantidad(l),
+                      alQuitar: () => _quitar(l),
+                    ),
+                ],
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text('Antes de terminar, que nada quede en 0 y que todo tenga su foto.', textAlign: TextAlign.center, style: TextStyle(fontSize: 12.5, color: pal.gris)),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _terminado() {
+    final e = _e;
+    final r = e.resumenFin ?? e.resumen();
+    String enProductos(int n) => '$n ${n == 1 ? 'producto' : 'productos'}';
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(14, 24, 14, 30),
+      children: [
+        Center(
+          child: Container(
+            width: 56,
+            height: 56,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(color: pal.claro(const Color(0xFFDCFCE7)), shape: BoxShape.circle),
+            child: Text('✓', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900, color: pal.oscuro(_verde))),
+          ),
+        ),
+        const SizedBox(height: 10),
+        Text('Conteo #${e.id} terminado', textAlign: TextAlign.center, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: pal.tinta)),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(10, 6, 10, 14),
+          child: Text(e.msgFin, textAlign: TextAlign.center, style: TextStyle(fontSize: 14, color: pal.tinta2, height: 1.4)),
+        ),
+        _Datos(filas: [
+          ('Tienda', e.nombreTienda, null),
+          ('Productos', '${r.productos}', null),
+          ('Unidades contadas', cantConteo(r.unidades), null),
+          ('Faltan', r.faltantes > 0 ? '${cantConteo(r.faltanU)} en ${enProductos(r.faltantes)} · ${dineroConteo(r.faltanM)}' : 'nada', r.faltantes > 0 ? _rojo : null),
+          ('Sobran', r.sobrantes > 0 ? '${cantConteo(r.sobranU)} en ${enProductos(r.sobrantes)} · ${dineroConteo(r.sobranM)}' : 'nada', r.sobrantes > 0 ? _verde : null),
+          ('Igual que el sistema', '${r.exactos}', null),
+          ('Diferencia neta', dineroConteo(r.neta), null),
+        ]),
+        const SizedBox(height: 14),
+        FilledButton(onPressed: () => Navigator.of(context).pop(e.id), child: const Text('Ver el conteo')),
+        const SizedBox(height: 8),
+        OutlinedButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Volver a los conteos')),
+      ],
+    );
+  }
+}
+
+/// Lo que se eligió en el buscador: un producto de la tienda (o el del código), o uno ya contado.
+class _Elegido {
+  const _Elegido({required this.variationId, this.producto, this.porCodigo = false});
+
+  final int variationId;
+  final Map<String, dynamic>? producto;
+
+  /// Llegó por su código (como escanearlo): si ya estaba, se le suma 1.
+  final bool porCodigo;
+}
+
+/// Un producto contado en la lista (`filaHtml` de la web): su foto, el nombre, cuánto falta o sobra, −/+ y lo contado
+/// (tocarlo lo escribe), sus fotos y «Quitar». Tocar la fila abre su hoja.
+class _FilaLinea extends StatelessWidget {
+  const _FilaLinea({
+    super.key,
+    required this.l,
+    required this.api,
+    required this.alAbrir,
+    required this.alMenos,
+    required this.alMas,
+    required this.alEscribir,
+    required this.alQuitar,
+  });
+
+  final LineaConteo l;
+  final Api api;
+  final VoidCallback alAbrir;
+  final VoidCallback alMenos;
+  final VoidCallback alMas;
+  final VoidCallback alEscribir;
+  final VoidCallback alQuitar;
+
+  @override
+  Widget build(BuildContext context) {
+    final dif = _difDe(l);
+    final meta = [l.sku, l.marca].where((s) => s.isNotEmpty).join(' · ');
+    final foto = l.fotos.firstOrNull;
+    final hueco = Container(
+      width: 48,
+      height: 48,
+      alignment: Alignment.center,
+      color: pal.claro(const Color(0xFFF1F5F9)),
+      child: const Text('📦', style: TextStyle(fontSize: 20)),
+    );
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      decoration: BoxDecoration(color: pal.tarjeta, borderRadius: BorderRadius.circular(12), border: Border.all(color: pal.borde)),
+      child: Column(
+        children: [
+          InkWell(
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(12)),
+            onTap: alAbrir,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(10, 10, 10, 4),
+              child: Row(
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: foto == null ? hueco : FotoDeRed(urlFotoConteo(foto.path, miniatura: true), alto: 48, ancho: 48, cabeceras: api.cabeceras, respaldo: hueco),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(l.nombre, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: pal.tinta)),
+                        if (meta.isNotEmpty) Text(meta, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11.5, color: pal.gris)),
+                        Text(dif.$1, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: pal.oscuro(dif.$2))),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(6, 0, 6, 6),
+            child: Row(
+              children: [
+                _Paso(alMenos: alMenos, alMas: alMas, alEscribir: alEscribir, valor: cantidadParaEscribir(l.contado), nombre: l.nombre),
+                const Spacer(),
+                TextButton(
+                  onPressed: alAbrir,
+                  style: TextButton.styleFrom(foregroundColor: l.fotos.isEmpty ? pal.oscuro(_rojo) : pal.tinta2),
+                  child: Text(l.fotos.isEmpty ? 'Sin foto' : '📷 ${l.fotos.length}'),
+                ),
+                TextButton(onPressed: alQuitar, style: TextButton.styleFrom(foregroundColor: pal.gris), child: const Text('Quitar')),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Cuánto falta o sobra frente al sistema (`difDe` de la web), con su color.
+(String, Color) _difDe(LineaConteo l) {
+  final d = l.diferencia;
+  final s = 'Sistema ${cantConteo(l.sistema)} · ';
+  if (!(l.contado > 0)) return ('${s}en 0', _rojo);
+  if (d < 0) return ('$s${faltanConteo(-d)}', _rojo);
+  if (d > 0) return ('$s${sobranConteo(d)}', _verde);
+  return ('${s}igual', const Color(0xFF475569));
+}
+
+/// − , lo contado (tocarlo lo escribe) y +.
+class _Paso extends StatelessWidget {
+  const _Paso({required this.alMenos, required this.alMas, required this.alEscribir, required this.valor, required this.nombre, this.grande = false});
+
+  final VoidCallback alMenos;
+  final VoidCallback alMas;
+  final VoidCallback alEscribir;
+  final String valor;
+  final String nombre;
+  final bool grande;
+
+  @override
+  Widget build(BuildContext context) {
+    final lado = grande ? 52.0 : 40.0;
+    Widget boton(String t, VoidCallback f, String etiqueta) => Semantics(
+          button: true,
+          label: etiqueta,
+          child: SizedBox(
+            width: lado,
+            height: lado,
+            child: OutlinedButton(
+              onPressed: f,
+              style: OutlinedButton.styleFrom(padding: EdgeInsets.zero, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10))),
+              child: ExcludeSemantics(child: Text(t, style: TextStyle(fontSize: grande ? 24 : 20, fontWeight: FontWeight.w700))),
+            ),
+          ),
+        );
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        boton('−', alMenos, 'Uno menos de $nombre'),
+        const SizedBox(width: 6),
+        Semantics(
+          button: true,
+          label: 'Contado de $nombre: $valor. Tocar para escribirlo',
+          child: InkWell(
+            onTap: alEscribir,
+            borderRadius: BorderRadius.circular(10),
+            child: Container(
+              constraints: BoxConstraints(minWidth: grande ? 96 : 64),
+              height: lado,
+              alignment: Alignment.center,
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              decoration: BoxDecoration(borderRadius: BorderRadius.circular(10), border: Border.all(color: pal.borde)),
+              child: ExcludeSemantics(
+                child: Text(valor, style: TextStyle(fontSize: grande ? 22 : 16, fontWeight: FontWeight.w800, color: pal.tinta, fontFeatures: const [FontFeature.tabularFigures()])),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(width: 6),
+        boton('+', alMas, 'Uno más de $nombre'),
+      ],
+    );
+  }
+}
+
+/// Unas filas de datos: la etiqueta, el valor y su color.
+class _Datos extends StatelessWidget {
+  const _Datos({required this.filas});
+
+  final List<(String, String, Color?)> filas;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(14, 6, 14, 6),
+      decoration: BoxDecoration(color: pal.tarjeta, borderRadius: BorderRadius.circular(12), border: Border.all(color: pal.borde)),
+      child: Column(
+        children: [
+          for (var i = 0; i < filas.length; i++)
+            Container(
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              decoration: BoxDecoration(border: i == 0 ? null : Border(top: BorderSide(color: pal.borde))),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(child: Text(filas[i].$1, style: TextStyle(fontSize: 13, color: pal.gris))),
+                  const SizedBox(width: 10),
+                  Flexible(
+                    child: Text(filas[i].$2,
+                        textAlign: TextAlign.right,
+                        style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: filas[i].$3 == null ? pal.tinta : pal.oscuro(filas[i].$3!))),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+// ── Las hojas ────────────────────────────────────────────────────────
+
+/// Buscar un producto (`pintarBuscar` de la web): lo ya contado que coincide, y la lista de la tienda (sin lo contado).
+/// «Enter» busca el código exacto, como al escanear (un lector por Bluetooth escribe el código y «Enter»).
+class _HojaBuscar extends StatefulWidget {
+  const _HojaBuscar({required this.e});
+
+  final ConteoContarEstado e;
+
+  @override
+  State<_HojaBuscar> createState() => _HojaBuscarState();
+}
+
+class _HojaBuscarState extends State<_HojaBuscar> {
+  final _q = TextEditingController();
+  Timer? _espera;
+  List<Map<String, dynamic>> _items = const [];
+  bool _cargando = false;
+  String _error = '';
+  String _codigo = '';
+  int _vez = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _cargar();
+  }
+
+  @override
+  void dispose() {
+    _espera?.cancel();
+    _q.dispose();
+    super.dispose();
+  }
+
+  Future<void> _cargar() async {
+    final vez = ++_vez;
+    setState(() {
+      _cargando = true;
+      _error = '';
+    });
+    try {
+      final r = await widget.e.productos(_q.text);
+      if (!mounted || vez != _vez) return;
+      setState(() {
+        _items = r;
+        _cargando = false;
+      });
+    } on ApiError catch (e) {
+      if (!mounted || vez != _vez) return;
+      setState(() {
+        _cargando = false;
+        _error = e.sinRed ? '${e.avisoCorto}: no se pudo buscar.' : e.mensaje;
+      });
+    }
+  }
+
+  Future<void> _porCodigo() async {
+    final t = _q.text.trim();
+    if (t.isEmpty) return;
+    setState(() => _codigo = 'Buscando el código «$t»…');
+    try {
+      final p = await widget.e.buscarCodigo(t);
+      if (!mounted) return;
+      if (p == null) {
+        setState(() => _codigo = 'Ningún producto de esta tienda tiene el código «$t».');
+        return;
+      }
+      Navigator.of(context).pop(_Elegido(variationId: aInt(p['variation_id']), producto: p, porCodigo: true));
+    } on ApiError catch (e) {
+      if (mounted) setState(() => _codigo = e.sinRed ? '${e.avisoCorto}: no se pudo buscar el código.' : e.mensaje);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final f = _q.text.trim().toLowerCase();
+    final locales = f.isEmpty
+        ? const <LineaConteo>[]
+        : widget.e.lineas.reversed.where((l) => '${l.nombre} ${l.sku} ${l.marca}'.toLowerCase().contains(f)).take(8).toList();
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+      child: SafeArea(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.85),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                child: TextField(
+                  controller: _q,
+                  autofocus: true,
+                  textInputAction: TextInputAction.search,
+                  onChanged: (_) {
+                    setState(() => _codigo = '');
+                    _espera?.cancel();
+                    _espera = Timer(const Duration(milliseconds: 300), _cargar);
+                  },
+                  onSubmitted: (_) => _porCodigo(),
+                  decoration: const InputDecoration(
+                    hintText: 'Nombre, SKU o código de barras',
+                    helperText: 'Escribe el código y toca «Buscar» en el teclado para encontrarlo exacto.',
+                    prefixIcon: Icon(Icons.search_rounded),
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+              ),
+              if (_codigo.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                  child: Text(_codigo, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: pal.tinta2)),
+                ),
+              Flexible(
+                child: ListView(
+                  shrinkWrap: true,
+                  children: [
+                    if (locales.isNotEmpty) ...[
+                      _Rotulo('Ya contados'),
+                      for (final l in locales)
+                        ListTile(
+                          dense: true,
+                          title: Text(l.nombre),
+                          subtitle: Text('${[l.sku, l.marca].where((s) => s.isNotEmpty).join(' · ')}${l.sku.isEmpty && l.marca.isEmpty ? '' : ' · '}contado ${cantConteo(l.contado)}'),
+                          trailing: const Icon(Icons.edit_rounded, size: 18),
+                          onTap: () => Navigator.of(context).pop(_Elegido(variationId: l.variationId)),
+                        ),
+                    ],
+                    _Rotulo('De la tienda'),
+                    if (_cargando && _items.isEmpty)
+                      const Padding(padding: EdgeInsets.all(20), child: Center(child: CircularProgressIndicator()))
+                    else if (_error.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Column(
+                          children: [
+                            Text(_error, textAlign: TextAlign.center, style: TextStyle(color: pal.oscuro(_rojo))),
+                            TextButton(onPressed: _cargar, child: const Text('Reintentar')),
+                          ],
+                        ),
+                      )
+                    else if (_items.isEmpty)
+                      Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Text(
+                          f.isNotEmpty
+                              ? 'Nada con «${_q.text.trim()}» que falte por contar aquí. Prueba con otra palabra, o con el código de barras y «Buscar».'
+                              : 'Ya contaste todos los productos de esta tienda, o no tiene productos asignados.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(fontSize: 13, color: pal.gris),
+                        ),
+                      )
+                    else
+                      for (final p in _items)
+                        ListTile(
+                          dense: true,
+                          title: Text(txt(p, 'name')),
+                          subtitle: Text([txt(p, 'sku'), txt(p, 'marca'), 'Sistema ${cantConteo(aNum(p['qty_available']))}'].where((s) => s.isNotEmpty).join(' · ')),
+                          onTap: () => Navigator.of(context).pop(_Elegido(variationId: aInt(p['variation_id']), producto: p)),
+                        ),
+                    const SizedBox(height: 12),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _Rotulo extends StatelessWidget {
+  const _Rotulo(this.texto);
+
+  final String texto;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+      child: Text(texto.toUpperCase(), style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: 0.4, color: pal.gris)),
+    );
+  }
+}
+
+/// La hoja de un producto (`pintarProducto` de la web): ¿cuántos hay?, su foto (obligatoria), la observación y, si ya
+/// estaba contado, «Quitar del conteo». Uno NUEVO no entra al conteo hasta «Guardar», con más de 0 y su foto; uno ya
+/// contado se guarda con cada cambio. Devuelve true si se pidió buscar otro.
+class _HojaProducto extends StatefulWidget {
+  const _HojaProducto({required this.e, required this.l, required this.nuevo, required this.sumado});
+
+  final ConteoContarEstado e;
+  final LineaConteo l;
+  final bool nuevo;
+  final bool sumado;
+
+  @override
+  State<_HojaProducto> createState() => _HojaProductoState();
+}
+
+class _HojaProductoState extends State<_HojaProducto> {
+  final _picker = ImagePicker();
+  late final _obs = TextEditingController(text: widget.l.observacion);
+  int _subiendo = 0;
+  final List<File> _fallidas = [];
+  bool _malFoto = false;
+  bool _hecho = false;
+
+  LineaConteo get l => widget.l;
+
+  @override
+  void dispose() {
+    _obs.dispose();
+    super.dispose();
+  }
+
+  void _poner(double v) {
+    if (widget.nuevo) {
+      l.contado = v < 0 ? 0 : r4(v);
+    } else {
+      widget.e.poner(l, v);
+    }
+    setState(() {});
+  }
+
+  Future<void> _escribir() async {
+    final c = TextEditingController(text: cantidadParaEscribir(l.contado));
+    final v = await showDialog<double>(
+      context: context,
+      builder: (d) => AlertDialog(
+        title: const Text('¿Cuántos hay?'),
+        content: TextField(
+          controller: c,
+          autofocus: true,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          decoration: InputDecoration(suffixText: l.unidad, border: const OutlineInputBorder()),
+          onSubmitted: (s) {
+            final x = leerCantidadConteo(s);
+            if (x != null && !x.isNaN) Navigator.of(d).pop(x);
+          },
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(d).pop(), child: const Text('Cancelar')),
+          FilledButton(
+            onPressed: () {
+              final x = leerCantidadConteo(c.text);
+              if (x != null && !x.isNaN) Navigator.of(d).pop(x);
+            },
+            child: const Text('Listo'),
+          ),
+        ],
+      ),
+    );
+    c.dispose();
+    if (v != null && mounted) _poner(v);
+  }
+
+  /// La foto del producto: la cámara del teléfono (o la galería). Android la achica y el servidor le estampa la hora.
+  Future<void> _foto({bool galeria = false}) async {
+    try {
+      final x = await _picker.pickImage(source: galeria ? ImageSource.gallery : ImageSource.camera, maxWidth: 1600, maxHeight: 1600, imageQuality: 72);
+      if (x == null || !mounted) return;
+      await _subir(File(x.path));
+    } on PlatformException {
+      if (mounted) avisoCorto(context, galeria ? 'No se pudo abrir la galería.' : 'No se pudo abrir la cámara.', mal: true);
+    }
+  }
+
+  Future<void> _subir(File f) async {
+    setState(() {
+      _subiendo++;
+      _fallidas.remove(f);
+    });
+    try {
+      final foto = await widget.e.subirFoto(f);
+      widget.e.agregarFoto(l, foto);
+      if (!mounted) return;
+      setState(() {
+        _subiendo--;
+        _malFoto = false;
+      });
+    } on ApiError catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _subiendo--;
+        if (e.status != 423) _fallidas.add(f);
+      });
+      if (e.status == 423) {
+        Navigator.of(context).pop();
+        return;
+      }
+      avisoCorto(context, e.sinRed ? 'No se subió la foto: no hay conexión. Toca «Reintentar».' : 'No se subió la foto: ${e.mensaje}', mal: true);
+    }
+  }
+
+  void _quitarFoto(FotoConteo f) {
+    final i = l.fotos.indexOf(f);
+    widget.e.quitarFoto(l, f);
+    setState(() {});
+    final mensajero = ScaffoldMessenger.maybeOf(context);
+    mensajero
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        content: const Text('Foto quitada'),
+        action: SnackBarAction(
+          label: 'Deshacer',
+          onPressed: () {
+            widget.e.devolverFoto(l, f, i);
+            if (mounted) setState(() {});
+          },
+        ),
+      ));
+  }
+
+  void _guardarNuevo({bool otro = false}) {
+    if (_hecho) return;
+    if (!(l.contado > 0)) {
+      avisoCorto(context, 'Pon cuántos hay: más de 0.', mal: true);
+      return;
+    }
+    if (l.fotos.isEmpty) {
+      setState(() => _malFoto = true);
+      avisoCorto(context, _subiendo > 0 ? 'Espera a que termine de subir la foto.' : 'Falta la foto del producto: tómala para agregarlo.', mal: true);
+      return;
+    }
+    _hecho = true;
+    l.observacion = _obs.text.trim();
+    final r = widget.e.agregar(l);
+    final mensajero = ScaffoldMessenger.maybeOf(context);
+    Navigator.of(context).pop(otro);
+    mensajero
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+          content: Text(r.yaEstaba ? 'Ya estaba: ahora van ${cantConteo(r.linea.contado)}.' : 'Agregado: ${l.nombre} · ${cantConteo(l.contado)}')));
+  }
+
+  Future<void> _quitarDelConteo() async {
+    final si = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('¿Quitar este producto del conteo?'),
+        content: Text(l.nombre),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(c).pop(false), child: const Text('No')),
+          FilledButton(
+            onPressed: () => Navigator.of(c).pop(true),
+            style: FilledButton.styleFrom(backgroundColor: _rojo, foregroundColor: Colors.white),
+            child: const Text('Sí, quitarlo'),
+          ),
+        ],
+      ),
+    );
+    if (si != true || !mounted) return;
+    final no = widget.e.quitar(l);
+    if (no != null) {
+      avisoCorto(context, no, mal: true);
+      return;
+    }
+    final mensajero = ScaffoldMessenger.maybeOf(context);
+    Navigator.of(context).pop();
+    mensajero
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text('Quitado: ${l.nombre}')));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final e = widget.e;
+    final meta = [l.sku, l.marca, l.categoria].where((s) => s.isNotEmpty).join(' · ');
+    // Donde el stock va en cajas, la unidad del buscador («Und») no es la del conteo: solo vale la de las líneas guardadas.
+    final unidad = e.porEmpaque && !RegExp(r'^cajas', caseSensitive: false).hasMatch(l.unidad) ? '' : l.unidad;
+    final d = l.diferencia;
+    final (String difTxt, Color difColor) = !(l.contado > 0)
+        ? (widget.nuevo ? 'En 0: si no hay ninguno, no lo agregues.' : 'En 0: pon lo que contaste o quítalo del conteo.', _rojo)
+        : d < 0
+            ? ('${_mayus(faltanConteo(-d))} frente al sistema.', _rojo)
+            : d > 0
+                ? ('${_mayus(sobranConteo(d))} frente al sistema.', _verde)
+                : ('Igual que el sistema.', const Color(0xFF475569));
+    final n = l.fotos.length;
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+      child: SafeArea(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.9),
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(18, 0, 18, 16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(widget.nuevo ? 'Agregar al conteo' : 'Producto contado', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: pal.gris)),
+                if (widget.sumado)
+                  Container(
+                    margin: const EdgeInsets.only(top: 8),
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(color: pal.claro(const Color(0xFFDBEAFE)), borderRadius: BorderRadius.circular(10)),
+                    child: Text('Ya estaba en el conteo: le sumé 1, ahora van ${cantConteo(l.contado)}. Si hay más, corrígelo abajo.',
+                        style: TextStyle(fontSize: 13, color: pal.oscuro(_azul))),
+                  ),
+                const SizedBox(height: 6),
+                Text(l.nombre, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: pal.tinta)),
+                if (meta.isNotEmpty) Text(meta, style: TextStyle(fontSize: 12.5, color: pal.gris)),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    Pastilla('Sistema: ${cantConteo(l.sistema)}${unidad.isEmpty ? '' : ' $unidad'}', fondo: const Color(0xFFF1F5F9), letra: const Color(0xFF475569), grande: true),
+                    if (e.porEmpaque) Pastilla('Se cuenta en cajas', fondo: const Color(0xFFFEF3C7), letra: _ambar, grande: true),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                Text('¿Cuántos hay?', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: pal.tinta)),
+                const SizedBox(height: 6),
+                Center(
+                  child: _Paso(
+                    grande: true,
+                    nombre: l.nombre,
+                    valor: cantidadParaEscribir(l.contado),
+                    alMenos: () => _poner(l.contado - 1),
+                    alMas: () => _poner(l.contado + 1),
+                    alEscribir: _escribir,
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Text(difTxt, textAlign: TextAlign.center, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: pal.oscuro(difColor))),
+                ),
+                const SizedBox(height: 14),
+                Row(
+                  children: [
+                    Expanded(child: Text('Foto del producto', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: pal.tinta))),
+                    Text(n > 0 ? '$n ${n == 1 ? 'foto' : 'fotos'}' : (widget.nuevo ? 'Obligatoria' : 'Falta'),
+                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: n > 0 ? pal.gris : pal.oscuro(_rojo))),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                if (n == 0 && _subiendo == 0 && _fallidas.isEmpty)
+                  OutlinedButton(
+                    onPressed: _foto,
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size(0, 64),
+                      side: BorderSide(color: _malFoto ? _rojo : pal.borde, width: _malFoto ? 2 : 1),
+                    ),
+                    child: Column(
+                      children: [
+                        const Text('📷 Tomar la foto', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
+                        Text(widget.nuevo ? 'Sin foto no se puede agregar.' : 'Hace falta para terminar el conteo.', style: TextStyle(fontSize: 12, color: pal.gris)),
+                      ],
+                    ),
+                  )
+                else
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (var i = 0; i < l.fotos.length; i++)
+                        Stack(
+                          clipBehavior: Clip.none,
+                          children: [
+                            GestureDetector(
+                              onTap: () => verImagenes(
+                                context,
+                                [for (final f in l.fotos) NetworkImage(urlFotoConteo(f.path), headers: e.api.cabeceras)],
+                                inicial: i,
+                                titulo: l.nombre,
+                              ),
+                              child: ClipRRect(
+                                borderRadius: BorderRadius.circular(10),
+                                child: FotoDeRed(urlFotoConteo(l.fotos[i].path, miniatura: true), alto: 72, ancho: 72, cabeceras: e.api.cabeceras),
+                              ),
+                            ),
+                            Positioned(
+                              right: -6,
+                              top: -6,
+                              child: Semantics(
+                                button: true,
+                                label: 'Quitar la foto ${i + 1}',
+                                child: GestureDetector(
+                                  onTap: () => _quitarFoto(l.fotos[i]),
+                                  child: Container(
+                                    width: 24,
+                                    height: 24,
+                                    alignment: Alignment.center,
+                                    decoration: const BoxDecoration(color: Color(0xFF0F172A), shape: BoxShape.circle),
+                                    child: const Text('✕', style: TextStyle(fontSize: 12, color: Colors.white, fontWeight: FontWeight.w800)),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      for (var i = 0; i < _subiendo; i++)
+                        Container(
+                          width: 72,
+                          height: 72,
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(color: pal.claro(const Color(0xFFF1F5F9)), borderRadius: BorderRadius.circular(10)),
+                          child: const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5)),
+                        ),
+                      for (final f in _fallidas)
+                        SizedBox(
+                          width: 72,
+                          height: 72,
+                          child: OutlinedButton(
+                            onPressed: () => _subir(f),
+                            style: OutlinedButton.styleFrom(padding: EdgeInsets.zero, foregroundColor: pal.oscuro(_rojo)),
+                            child: const Text('Reintentar', style: TextStyle(fontSize: 11)),
+                          ),
+                        ),
+                      SizedBox(
+                        width: 72,
+                        height: 72,
+                        child: OutlinedButton(
+                          onPressed: _foto,
+                          style: OutlinedButton.styleFrom(padding: EdgeInsets.zero),
+                          child: const Text('＋\nOtra foto', textAlign: TextAlign.center, style: TextStyle(fontSize: 11.5)),
+                        ),
+                      ),
+                    ],
+                  ),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton(onPressed: () => _foto(galeria: true), child: const Text('Subir desde la galería')),
+                ),
+                const SizedBox(height: 6),
+                TextField(
+                  controller: _obs,
+                  minLines: 1,
+                  maxLines: 3,
+                  maxLength: 1000,
+                  textCapitalization: TextCapitalization.sentences,
+                  onChanged: widget.nuevo ? null : (t) => e.ponerObservacion(l, t),
+                  decoration: const InputDecoration(
+                    labelText: 'Observación · opcional',
+                    hintText: 'Ej.: 2 cajas golpeadas, el resto en el depósito',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                if (widget.nuevo)
+                  Row(
+                    children: [
+                      Expanded(child: OutlinedButton(onPressed: () => _guardarNuevo(), child: const Text('Guardar'))),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: FilledButton(
+                          onPressed: () => _guardarNuevo(otro: true),
+                          style: FilledButton.styleFrom(backgroundColor: _verde, foregroundColor: Colors.white),
+                          child: const Text('Guardar y buscar otro', textAlign: TextAlign.center),
+                        ),
+                      ),
+                    ],
+                  )
+                else ...[
+                  FilledButton(
+                    onPressed: () => Navigator.of(context).pop(),
+                    style: FilledButton.styleFrom(backgroundColor: _verde, foregroundColor: Colors.white, minimumSize: const Size(0, 46)),
+                    child: const Text('Listo'),
+                  ),
+                  const SizedBox(height: 6),
+                  TextButton(
+                    onPressed: _quitarDelConteo,
+                    style: TextButton.styleFrom(foregroundColor: pal.oscuro(_rojo)),
+                    child: const Text('Quitar del conteo'),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+String _mayus(String t) => t.isEmpty ? t : '${t[0].toUpperCase()}${t.substring(1)}';
+
+/// Terminar el conteo (`pintarTerminar` de la web): lo que no deja terminar (en 0, sin foto), lo que se entrega, la nota
+/// del conteo y «Terminar». Primero se guarda TODO y después se termina con lo guardado.
+class _HojaTerminar extends StatefulWidget {
+  const _HojaTerminar({required this.e, required this.alArreglar});
+
+  final ConteoContarEstado e;
+  final Future<void> Function(LineaConteo l) alArreglar;
+
+  @override
+  State<_HojaTerminar> createState() => _HojaTerminarState();
+}
+
+class _HojaTerminarState extends State<_HojaTerminar> {
+  late final _nota = TextEditingController(text: widget.e.notas);
+  String _error = '';
+
+  @override
+  void dispose() {
+    _nota.dispose();
+    super.dispose();
+  }
+
+  Future<void> _terminar() async {
+    widget.e.ponerNotas(_nota.text);
+    setState(() => _error = '');
+    final error = await widget.e.terminar();
+    if (!mounted) return;
+    if (error != null) {
+      setState(() => _error = error);
+      return;
+    }
+    if (widget.e.etapa != EtapaContar.contando) Navigator.of(context).pop();
+  }
+
+  Future<void> _arreglar(LineaConteo l) async {
+    Navigator.of(context).pop();
+    await widget.alArreglar(l);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: widget.e,
+      builder: (context, _) {
+        final e = widget.e;
+        final ceros = e.ceros;
+        final sinFoto = e.sinFoto;
+        final r = e.resumen();
+        final malos = ceros.length + sinFoto.length;
+        Widget problema(LineaConteo l, String que) => ListTile(
+              dense: true,
+              title: Text(l.nombre, maxLines: 2, overflow: TextOverflow.ellipsis),
+              trailing: Text('$que ›', style: TextStyle(fontWeight: FontWeight.w700, color: pal.oscuro(_rojo))),
+              onTap: () => _arreglar(l),
+            );
+        return Padding(
+          padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+          child: SafeArea(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.9),
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(18, 0, 18, 16),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text('Terminar el conteo', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: pal.tinta)),
+                    Text('${e.id != null ? 'Conteo #${e.id} · ' : ''}${e.nombreTienda}', style: TextStyle(fontSize: 12.5, color: pal.gris)),
+                    const SizedBox(height: 10),
+                    if (malos > 0)
+                      Container(
+                        margin: const EdgeInsets.only(bottom: 10),
+                        padding: const EdgeInsets.fromLTRB(4, 8, 4, 4),
+                        decoration: BoxDecoration(color: pal.claro(const Color(0xFFFEF2F2)), borderRadius: BorderRadius.circular(12), border: Border.all(color: pal.claro(const Color(0xFFFECACA)))),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 10),
+                              child: Text('Antes de terminar, arregla esto', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: pal.oscuro(_rojo))),
+                            ),
+                            if (ceros.isNotEmpty) ...[
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(10, 6, 10, 0),
+                                child: Text(
+                                    ceros.length == 1
+                                        ? 'Un producto está en 0: pon lo que contaste o quítalo del conteo.'
+                                        : '${ceros.length} productos están en 0: pon lo que contaste o quítalos del conteo.',
+                                    style: TextStyle(fontSize: 13, color: pal.tinta2)),
+                              ),
+                              for (final l in ceros) problema(l, 'Poner cantidad'),
+                            ],
+                            if (sinFoto.isNotEmpty) ...[
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(10, 6, 10, 0),
+                                child: Text(
+                                    sinFoto.length == 1
+                                        ? 'Un producto no tiene foto: tómasela.'
+                                        : '${sinFoto.length} productos no tienen foto: tómale una a cada uno.',
+                                    style: TextStyle(fontSize: 13, color: pal.tinta2)),
+                              ),
+                              for (final l in sinFoto) problema(l, 'Tomar foto'),
+                            ],
+                          ],
+                        ),
+                      ),
+                    Text('Lo que entregas', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: pal.tinta)),
+                    const SizedBox(height: 6),
+                    _Datos(filas: [
+                      ('Productos', '${r.productos}', null),
+                      ('Unidades contadas', cantConteo(r.unidades), null),
+                      ('Con faltante', r.faltantes > 0 ? '${r.faltantes} · ${faltanConteo(r.faltanU)}' : 'ninguno', r.faltantes > 0 ? _rojo : null),
+                      ('Con sobrante', r.sobrantes > 0 ? '${r.sobrantes} · ${sobranConteo(r.sobranU)}' : 'ninguno', r.sobrantes > 0 ? _verde : null),
+                      ('Igual que el sistema', '${r.exactos}', null),
+                    ]),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: _nota,
+                      minLines: 2,
+                      maxLines: 4,
+                      maxLength: 2000,
+                      textCapitalization: TextCapitalization.sentences,
+                      decoration: const InputDecoration(
+                        labelText: 'Nota del conteo · opcional',
+                        hintText: 'Ej.: faltó contar el depósito de atrás',
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                    Text(
+                      'Al terminarlo pasa a la tienda para que el líder de tienda lo revise y lo acepte (o directo a la revisión de Operaciones, si la tienda no tiene quien lo acepte). Desde ese momento ya no se cambia aquí.',
+                      style: TextStyle(fontSize: 12.5, color: pal.gris, height: 1.35),
+                    ),
+                    if (_error.isNotEmpty)
+                      Container(
+                        margin: const EdgeInsets.only(top: 10),
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(color: pal.claro(const Color(0xFFFEE2E2)), borderRadius: BorderRadius.circular(10)),
+                        child: Text(_error, style: TextStyle(fontSize: 13, color: pal.oscuro(_rojo))),
+                      ),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton(
+                            onPressed: e.terminando ? null : () => Navigator.of(context).pop(),
+                            child: const Text('Seguir contando'),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: FilledButton(
+                            onPressed: malos > 0 || e.terminando ? null : _terminar,
+                            style: FilledButton.styleFrom(backgroundColor: _verde, foregroundColor: Colors.white),
+                            child: Text(e.terminando ? (e.guardando ? 'Guardando…' : 'Terminando…') : '🏁 Terminar el conteo', textAlign: TextAlign.center),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
