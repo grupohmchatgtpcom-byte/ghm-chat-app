@@ -48,6 +48,10 @@ class ConversacionEstado extends ChangeNotifier {
   int ediciones = -1;
 
   bool cargando = true;
+
+  /// Ya contestó el servidor a la carga de la apertura (bien o mal). Lo guardado en el teléfono se pinta antes, pero no
+  /// trae lo que llegó desde la última vez: la pantalla espera a esto para abrir en la banda «N mensajes no leídos».
+  bool recibido = false;
   bool cargandoAnteriores = false;
   bool hayMas = false;
   String? error;
@@ -95,8 +99,12 @@ class ConversacionEstado extends ChangeNotifier {
     }
     _sumarPendientes();
     _avisar();
+    // Con muchos no leídos, hasta el primero de ellos (el servidor da 100 como mucho), como la web: así la banda cae
+    // donde toca y se abre ahí.
+    final pedir = conversacion.noLeidos + 10;
+    final limite = pedir < 50 ? 50 : (pedir > 100 ? 100 : pedir);
     try {
-      final r = await api.get('/ajax/mensajes', query: {'conv': '$id', 'limite': '50'});
+      final r = await api.get('/ajax/mensajes', query: {'conv': '$id', 'limite': '$limite'});
       final provisionales = mensajes.where((m) => m.esProvisional).toList();
       mensajes
         ..clear()
@@ -113,6 +121,7 @@ class ConversacionEstado extends ChangeNotifier {
       if (mensajes.where((m) => !m.esProvisional).isEmpty) error = e.mensaje;
     }
     cargando = false;
+    recibido = true;
     _avisar();
   }
 

@@ -20,6 +20,11 @@
         "texto": "Cuando un conteo cambia de paso, su ficha llega al grupo con lo que falta y lo que sobra en dinero, la diferencia neta y los productos con diferencia. «Ver el conteo» y sus botones abren el conteo en la app."
       },
       {
+        "emoji": "📍",
+        "titulo": "El chat abre en lo que no has leído",
+        "texto": "Al entrar a un chat con mensajes sin leer, la app te lleva a la banda «N mensajes no leídos» y empiezas a leer desde el primero, como en la web, en vez de llevarte al último mensaje."
+      },
+      {
         "emoji": "🗑️",
         "titulo": "Pedir que se elimine un descuento",
         "texto": "En la ficha de un descuento que pediste, y en su detalle de «Mis cobros», está «Solicitar eliminación»: escribes por qué y le llega a CxC, que lo aprueba o no; la respuesta te llega en tu chat. Mientras espera, lleva la marca «Eliminación pedida». Los pagos no se eliminan así."

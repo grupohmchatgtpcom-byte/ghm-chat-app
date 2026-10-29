@@ -105,8 +105,8 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
   /// Las filas que se pintaron la última vez (mensajes, días y la banda), de la más nueva a la más vieja.
   List<Object> _filas = const [];
 
-  /// Hasta dónde había leído al abrir: lo de después lleva la banda «N mensajes no leídos». Se fija al abrir y no
-  /// se mueve mientras se lee, como la web.
+  /// Hasta dónde había leído al abrir (-1 si no había nada sin leer): lo de después lleva la banda «N mensajes no
+  /// leídos». Se fija al abrir y no se mueve mientras se lee, como la web.
   late final int _leidoAlAbrir;
   bool _colocadoAlAbrir = false;
 
@@ -182,7 +182,8 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
   void initState() {
     super.initState();
     final app = context.read<AppEstado>();
-    _leidoAlAbrir = widget.conversacion.noLeidos > 0 ? widget.conversacion.ultimoLeidoId : 0;
+    // -1: no había nada sin leer. 0 es «nunca lo abrió»: todo lo de los demás va debajo de la banda, como en la web.
+    _leidoAlAbrir = widget.conversacion.noLeidos > 0 ? widget.conversacion.ultimoLeidoId : -1;
     _estado = ConversacionEstado(
       app.api,
       widget.conversacion,
@@ -258,14 +259,19 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
         if (m.accion != null)
           if (comentariosDe(m.accion!) case final c?) (tipo: c.tipo, id: c.id),
     ]);
-    // Abrir donde empieza lo no leído, una vez, cuando ya están los mensajes (como `colocarAlAbrir` de la web).
-    if (!_colocadoAlAbrir && !_estado.cargando && _estado.mensajes.isNotEmpty) {
+    // Abrir donde empieza lo no leído, una vez, cuando ya están los mensajes DEL SERVIDOR (como `colocarAlAbrir` de la
+    // web). No con lo guardado en el teléfono, que se pinta antes: lo no leído llegó después de la última vez y no está
+    // ahí, así que no había banda, se quedaba abajo y ya no lo volvía a intentar (29 oct 2026).
+    if (!_colocadoAlAbrir && _estado.recibido && _estado.mensajes.isNotEmpty) {
       _colocadoAlAbrir = true;
-      WidgetsBinding.instance.addPostFrameCallback((_) => _irALaBanda());
+      // Después de que la lista diga qué se ve de las filas nuevas: sus posiciones se ponen al día en otro callback
+      // del mismo cuadro, y la microtarea corre cuando ese cuadro terminó.
+      WidgetsBinding.instance.addPostFrameCallback((_) => scheduleMicrotask(_irALaBanda));
     }
-    // Lo que llega desde que se abrió (de otros, o lo que acabo de mandar) entra con su animación.
+    // Lo que llega desde que se abrió (de otros, o lo que acabo de mandar) entra con su animación; lo que trae la
+    // carga de la apertura (lo no leído), no.
     if (_maxIdAlCargar < 0) {
-      if (!_estado.cargando) _maxIdAlCargar = _estado.ultimoIdServidor;
+      if (_estado.recibido) _maxIdAlCargar = _estado.ultimoIdServidor;
     } else {
       for (final m in _estado.mensajes) {
         if (m.esProvisional || (!m.esMio && m.id > _maxIdAlCargar)) _nuevos.add(m.id);
@@ -291,11 +297,16 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
     }
   }
 
+  /// Sube hasta la banda «N mensajes no leídos» y la deja arriba, con un poco de lo anterior a la vista, como la web.
+  /// Si ya se ve entera en la primera pantalla, no se mueve (con poco debajo, el salto dejaría un hueco al final). No
+  /// se cuenta por filas: unas pocas fichas ya llenan la pantalla.
   void _irALaBanda() {
     if (!mounted || !_items.isAttached) return;
     final i = _filas.indexWhere((f) => f is _NoLeidos);
-    // Si la banda ya cabe en la primera pantalla, no hace falta moverse.
-    if (i > 6) _items.jumpTo(index: i, alignment: 0.72);
+    if (i < 0) return;
+    final p = _posiciones.itemPositions.value.where((x) => x.index == i).firstOrNull;
+    if (p != null && p.itemLeadingEdge >= 0 && p.itemTrailingEdge <= 1) return;
+    _items.jumpTo(index: i, alignment: 0.72);
   }
 
   /// La lista va al revés (lo último abajo, índice 0): el índice más alto a la vista es lo más viejo que se ve.
@@ -317,7 +328,9 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
     }
     if (!lejos) {
       _vistoHasta = _estado.ultimoIdServidor;
-      if (!_bandaFuera && !(_quitarBanda?.isActive ?? false)) _sacarBandaEn(const Duration(seconds: 4));
+      // Solo después de colocarse al abrir: antes, el chat está abajo porque aún no llegó lo no leído, y con la red
+      // lenta la banda se iba antes de llegar.
+      if (_colocadoAlAbrir && !_bandaFuera && !(_quitarBanda?.isActive ?? false)) _sacarBandaEn(const Duration(seconds: 4));
     } else {
       _quitarBanda?.cancel();
     }
@@ -1389,8 +1402,14 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
   /// Telegram junta (nombre en el primero, cola y avatar en el último).
   List<Object> _filasDe(List<Mensaje> mensajes, {required int miId, required String miNombre}) {
     final filas = <Object>[];
-    final nuevos = _leidoAlAbrir > 0 && !_bandaFuera ? mensajes.where((m) => m.id > _leidoAlAbrir && !m.esMio && !m.esProvisional).length : 0;
-    bool bandaEntre(Mensaje a, Mensaje b) => nuevos > 0 && !b.esProvisional && b.id > _leidoAlAbrir && a.id <= _leidoAlAbrir;
+    // Lo que no había leído al abrir, de los demás (`ponerSeparadorNoLeidos` de la web): la banda va encima del
+    // primero. Si lo cargado ya empieza dentro de lo no leído, hay más arriba, y el total lo dice la lista.
+    final sinLeer = _leidoAlAbrir >= 0 && !_bandaFuera
+        ? mensajes.where((m) => m.id > _leidoAlAbrir && !m.esMio && !m.esProvisional).toList()
+        : const <Mensaje>[];
+    final primeraSinLeer = sinLeer.isEmpty ? 0 : sinLeer.first.id;
+    final nuevos = sinLeer.isEmpty ? 0 : (sinLeer.length > widget.conversacion.noLeidos ? sinLeer.length : widget.conversacion.noLeidos);
+    bool bandaEntre(Mensaje a, Mensaje b) => primeraSinLeer > 0 && b.id == primeraSinLeer;
     bool seJuntan(Mensaje a, Mensaje b) =>
         !a.esSistema &&
         !b.esSistema &&
@@ -1416,8 +1435,8 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
       final m = mensajes[i];
       filas.add(m);
       final anterior = i > 0 ? mensajes[i - 1] : null;
-      // La banda va justo encima del primer mensaje que no había leído.
-      if (!bandaPuesta && nuevos > 0 && m.id > _leidoAlAbrir && !m.esProvisional && (anterior == null || anterior.id <= _leidoAlAbrir)) {
+      // La banda va justo encima del primer mensaje de otro que no había leído.
+      if (!bandaPuesta && primeraSinLeer > 0 && m.id == primeraSinLeer) {
         filas.add(_NoLeidos(nuevos));
         bandaPuesta = true;
       }
