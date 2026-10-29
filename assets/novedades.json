@@ -25,6 +25,11 @@
         "texto": "Al entrar a un chat con mensajes sin leer, la app te lleva a la banda «N mensajes no leídos» y empiezas a leer desde el primero, como en la web, en vez de llevarte al último mensaje."
       },
       {
+        "emoji": "🖼️",
+        "titulo": "Las fotos de perfil salen al entrar",
+        "texto": "Las fotos de la gente quedan guardadas en el teléfono y salen al abrir la app, también la tuya. Si el servidor no responde un momento, la app las vuelve a pedir sola en cuanto vuelve, sin rendirse, en vez de quedarse minutos con las iniciales."
+      },
+      {
         "emoji": "🗑️",
         "titulo": "Pedir que se elimine un descuento",
         "texto": "En la ficha de un descuento que pediste, y en su detalle de «Mis cobros», está «Solicitar eliminación»: escribes por qué y le llega a CxC, que lo aprueba o no; la respuesta te llega en tu chat. Mientras espera, lleva la marca «Eliminación pedida». Los pagos no se eliminan así."

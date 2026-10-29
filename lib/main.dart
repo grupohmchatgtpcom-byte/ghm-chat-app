@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -7,6 +9,7 @@ import 'package:provider/provider.dart';
 import 'api/almacen_local.dart';
 import 'api/almacenamiento.dart';
 import 'api/avisos_push.dart';
+import 'api/fotos.dart';
 import 'estado/app_estado.dart';
 import 'estado/chats_estado.dart';
 import 'pantallas/inicio.dart';
@@ -115,12 +118,22 @@ class Raiz extends StatelessWidget {
         // Una cuenta nueva (cambiar de cuenta) es otra lista de chats entera: la clave la rehace.
         return ChangeNotifierProvider(
           key: ValueKey('chats-${estado.generacion}'),
-          create: (_) => ChatsEstado(
-            estado.api,
-            tiempoReal: estado.arranque?.tiempoReal,
-            local: estado.local,
-            miId: estado.arranque?.usuarioId ?? 0,
-          )..cargar(),
+          create: (_) {
+            // Las fotos de la gente (29 oct 2026): las guardadas al instante, con la propia, y el mapa del servidor ya,
+            // sin esperar al primer sondeo.
+            unawaited(FotosDeGente.instancia.arrancar(
+              estado.api,
+              local: estado.local,
+              miId: estado.arranque?.usuarioId ?? 0,
+              propia: estado.arranque?.foto ?? '',
+            ));
+            return ChatsEstado(
+              estado.api,
+              tiempoReal: estado.arranque?.tiempoReal,
+              local: estado.local,
+              miId: estado.arranque?.usuarioId ?? 0,
+            )..cargar();
+          },
           child: const InicioPantalla(),
         );
     }

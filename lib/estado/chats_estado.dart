@@ -369,6 +369,8 @@ class ChatsEstado extends ChangeNotifier with WidgetsBindingObserver {
       _hash = aTexto(r['hash']);
       // Alguien cambió su foto (o la de un grupo): se vuelve a pedir el mapa de fotos.
       FotosDeGente.instancia.revisarFirma(aTexto(r['fotos_firma']), api);
+      // El servidor contesta: las fotos que fallaron se vuelven a pedir ya (29 oct 2026).
+      CacheFotos.redOk();
       final presencia = aMapa(r['presencia']);
       if (presencia['en_linea'] is List) {
         enLinea = (presencia['en_linea'] as List).map(aInt).toSet();

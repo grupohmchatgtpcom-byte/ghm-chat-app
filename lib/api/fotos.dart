@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -6,6 +7,7 @@ import 'package:path_provider/path_provider.dart';
 
 import '../modelos/fichas.dart';
 import '../modelos/util.dart';
+import 'almacen_local.dart';
 import 'api.dart';
 
 /// Las fotos de perfil y de grupo (26 oct 2026, `App\Chat\Fotos` en el servidor). La de cada persona es la MISMA de
@@ -25,8 +27,35 @@ class FotosDeGente extends ChangeNotifier {
   String _firma = '';
   bool _pidiendo = false;
 
+  /// Dónde se guarda el mapa en el teléfono, y de quién es (cada cuenta el suyo).
+  AlmacenLocal? _local;
+  int _miId = 0;
+
+  String get _clave => 'u${_miId}_fotos_gente';
+
   /// La foto de una persona (ruta pública, «/uploads/media/…»), o null.
   String? de(int usuarioId) => usuarioId > 0 ? _mapa[usuarioId] : null;
+
+  /// Al entrar (y al cambiar de cuenta), 29 oct 2026: el mapa guardado en el teléfono al instante, con la foto propia
+  /// del arranque, y el del servidor YA. Antes solo vivía en memoria y se pedía tras el primer sondeo (8 o 25 s después
+  /// de la lista): hasta entonces, iniciales, también en el avatar propio de arriba.
+  Future<void> arrancar(Api api, {AlmacenLocal? local, int miId = 0, String propia = ''}) async {
+    _local = local;
+    _miId = miId;
+    _mapa.clear();
+    // Sin firma: el del servidor se pide igual, y el sondeo lo reintenta mientras no llegue.
+    _firma = '';
+    try {
+      final crudo = await local?.leer(_clave);
+      final d = crudo == null ? null : jsonDecode(crudo);
+      if (d is Map) _llenar(d['fotos']);
+    } catch (_) {
+      // Guardado roto: se queda el del servidor.
+    }
+    if (miId > 0 && propia.isNotEmpty) _mapa[miId] = propia;
+    notifyListeners();
+    await cargar(api);
+  }
 
   /// Lo llama el sondeo con la `fotos_firma` del servidor: si cambió, se pide el mapa otra vez.
   void revisarFirma(String firma, Api api) {
@@ -40,20 +69,34 @@ class FotosDeGente extends ChangeNotifier {
     try {
       final r = await api.get('/ajax/fotos', query: {'accion': 'mapa'});
       final fotos = r['fotos'];
+      // Una respuesta sin mapa no borra el que había (el guardado sigue valiendo).
+      if (fotos is! Map) return;
       _mapa.clear();
-      if (fotos is Map) {
-        fotos.forEach((k, v) {
-          final id = int.tryParse('$k') ?? 0;
-          final ruta = aTexto(v);
-          if (id > 0 && ruta.isNotEmpty) _mapa[id] = ruta;
-        });
-      }
+      _llenar(fotos);
       _firma = aTexto(r['firma']);
       notifyListeners();
+      unawaited(_guardar());
     } catch (_) {
       // Sin el mapa siguen las iniciales; el siguiente sondeo lo vuelve a intentar.
     } finally {
       _pidiendo = false;
+    }
+  }
+
+  void _llenar(dynamic fotos) {
+    if (fotos is! Map) return;
+    fotos.forEach((k, v) {
+      final id = int.tryParse('$k') ?? 0;
+      final ruta = aTexto(v);
+      if (id > 0 && ruta.isNotEmpty) _mapa[id] = ruta;
+    });
+  }
+
+  Future<void> _guardar() async {
+    try {
+      await _local?.guardar(_clave, jsonEncode({'fotos': {for (final e in _mapa.entries) '${e.key}': e.value}}));
+    } catch (_) {
+      // Sin guardar, la próxima vez se espera al servidor, como antes.
     }
   }
 
@@ -66,12 +109,15 @@ class FotosDeGente extends ChangeNotifier {
       _mapa[usuarioId] = ruta;
     }
     notifyListeners();
+    unawaited(_guardar());
   }
 
   @visibleForTesting
   void reiniciar() {
     _mapa.clear();
     _firma = '';
+    _local = null;
+    _miId = 0;
   }
 }
 
@@ -89,10 +135,113 @@ class CacheFotos {
 
   /// La carpeta (en la caché del teléfono). La lee también «Datos y almacenamiento».
   static Future<Directory> carpeta() async {
-    final d = _dir ??= Directory('${(await getTemporaryDirectory()).path}/fotos_perfil');
+    final d = _dir ??= carpetaDePrueba ?? Directory('${(await getTemporaryDirectory()).path}/fotos_perfil');
     if (!await d.exists()) await d.create(recursive: true);
     return d;
   }
+
+  @visibleForTesting
+  static Directory? carpetaDePrueba;
+
+  // ── El ritmo de las descargas (29 oct 2026) ──
+  //
+  // Al entrar se pedían de golpe las fotos de toda la lista y, si fallaban (el anti-bots del hosting desconfía a
+  // ratos de una red, y entonces contesta su página a todo), cada avatar reintentaba por su cuenta y casi a la vez,
+  // además de pedirla otra vez por la red: ráfagas que el servidor seguía tomando por abuso, y las fotos tardaban
+  // minutos. Ahora van de [aLaVez] en [aLaVez] y, tras un fallo, ninguna sale hasta que pase la pausa ([pausas], cada
+  // vez más larga); la que llega quita la pausa y avisa a las demás ([otraVez]).
+
+  /// Cuántas se bajan a la vez.
+  static const aLaVez = 3;
+
+  /// La pausa tras cada fallo seguido (la última se repite).
+  @visibleForTesting
+  static List<Duration> pausas = const [
+    Duration(seconds: 2),
+    Duration(seconds: 4),
+    Duration(seconds: 8),
+    Duration(seconds: 15),
+    Duration(seconds: 30),
+    Duration(seconds: 60),
+  ];
+
+  static int _activas = 0;
+  static final List<Completer<void>> _turnos = [];
+  static int _fallosSeguidos = 0;
+  static DateTime? _pausaHasta;
+  static DateTime? _ultimoAvisoDeRed;
+
+  /// Sube cuando conviene volver a pedir las que faltan: llegó una foto tras un fallo, o el servidor volvió a
+  /// contestar ([redOk]). Los avatares sin foto lo escuchan y lo intentan en el acto, sin esperar a su reintento.
+  static final ValueNotifier<int> otraVez = ValueNotifier<int>(0);
+
+  /// El sondeo de la lista volvió del servidor: si alguna foto falló, la red ya está; se reintentan (una vez cada 20 s
+  /// como mucho, por si lo que falla son solo las fotos).
+  static void redOk() {
+    if (_fallosSeguidos == 0 && fallos.isEmpty) return;
+    final ahora = DateTime.now();
+    final antes = _ultimoAvisoDeRed;
+    if (antes != null && ahora.difference(antes) < const Duration(seconds: 20)) return;
+    _ultimoAvisoDeRed = ahora;
+    _fallosSeguidos = 0;
+    _pausaHasta = null;
+    otraVez.value++;
+  }
+
+  /// Espera su turno: que pase la pausa de un fallo y que haya sitio entre las [aLaVez].
+  static Future<void> _turno() async {
+    while (true) {
+      final hasta = _pausaHasta;
+      final falta = hasta == null ? Duration.zero : hasta.difference(DateTime.now());
+      if (falta <= Duration.zero) break;
+      await Future<void>.delayed(falta);
+    }
+    if (_activas < aLaVez) {
+      _activas++;
+      return;
+    }
+    final c = Completer<void>();
+    _turnos.add(c);
+    // Quien suelta su sitio se lo pasa a esta: [_activas] no baja.
+    await c.future;
+  }
+
+  static void _soltar() {
+    if (_turnos.isNotEmpty) {
+      _turnos.removeAt(0).complete();
+    } else if (_activas > 0) {
+      _activas--;
+    }
+  }
+
+  static void _fallo() {
+    _fallosSeguidos++;
+    final i = _fallosSeguidos - 1 < pausas.length ? _fallosSeguidos - 1 : pausas.length - 1;
+    _pausaHasta = DateTime.now().add(pausas[i]);
+  }
+
+  static void _llego() {
+    final habiaFallos = _fallosSeguidos > 0;
+    _fallosSeguidos = 0;
+    _pausaHasta = null;
+    if (habiaFallos) otraVez.value++;
+  }
+
+  @visibleForTesting
+  static void reiniciarParaPruebas() {
+    _bajadas.clear();
+    _enCurso.clear();
+    _dir = null;
+    _activas = 0;
+    _turnos.clear();
+    _fallosSeguidos = 0;
+    _pausaHasta = null;
+    _ultimoAvisoDeRed = null;
+    fallos.clear();
+  }
+
+  @visibleForTesting
+  static int get bajandoAhora => _activas;
 
   /// El nombre en el teléfono: la ruta sin lo que no vale en un nombre de archivo.
   static String nombreDe(String ruta) {
@@ -113,28 +262,46 @@ class CacheFotos {
   }
 
   static Future<File?> _bajar(Api api, String ruta) async {
+    final File f;
     try {
-      final f = File('${(await carpeta()).path}/${nombreDe(ruta)}');
-      // Lo guardado tiene que ser una foto: un archivo vacío o con otra cosa (una página) se vuelve a bajar.
-      if (!await f.exists() || !await esImagen(f)) {
-        if (await f.exists()) await f.delete();
-        await api.descargar(urlDelSitio(ruta), f);
-        if (!await esImagen(f)) {
-          final n = await f.length();
-          await f.delete();
-          anotarFallo(ruta, 'lo que llegó no es una foto ($n bytes)');
-          return null;
-        }
+      f = File('${(await carpeta()).path}/${nombreDe(ruta)}');
+      // Lo guardado tiene que ser una foto: un archivo vacío o con otra cosa (una página) se vuelve a bajar. Lo que ya
+      // está en el teléfono sale sin esperar turno.
+      if (await f.exists() && await esImagen(f)) {
+        _bajadas[ruta] = f;
+        quitarFallo(ruta);
+        return f;
       }
-      _bajadas[ruta] = f;
-      fallos.remove(ruta);
-      return f;
-    } on ApiError catch (e) {
-      anotarFallo(ruta, e.status > 0 ? 'el servidor respondió ${e.status}' : e.mensaje);
-      return null;
     } catch (e) {
       anotarFallo(ruta, '$e');
       return null;
+    }
+    await _turno();
+    try {
+      if (await f.exists()) await f.delete();
+      await api.descargar(urlDelSitio(ruta), f);
+      if (!await esImagen(f)) {
+        final n = await f.length();
+        await f.delete();
+        _fallo();
+        anotarFallo(ruta, 'lo que llegó no es una foto ($n bytes)');
+        return null;
+      }
+      _bajadas[ruta] = f;
+      quitarFallo(ruta);
+      _llego();
+      return f;
+    } on ApiError catch (e) {
+      // Una que ya no existe (404) no es culpa de la red: no frena a las demás.
+      if (e.status != 404) _fallo();
+      anotarFallo(ruta, e.sinRed || e.status <= 0 ? e.mensaje : 'el servidor respondió ${e.status}');
+      return null;
+    } catch (e) {
+      _fallo();
+      anotarFallo(ruta, '$e');
+      return null;
+    } finally {
+      _soltar();
     }
   }
 

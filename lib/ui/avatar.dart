@@ -4,7 +4,6 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 
 import '../api/fotos.dart';
-import '../modelos/fichas.dart' show urlDelSitio;
 import '../modelos/util.dart';
 import 'tema.dart';
 import 'apariencia.dart';
@@ -119,10 +118,12 @@ class Avatar extends StatelessWidget {
 /// La foto de un avatar desde el teléfono ([CacheFotos]). Si ya estaba guardada sale al instante; si hubo que bajarla,
 /// entra con un fundido corto (sin él, las iniciales cambiarían de golpe por la foto).
 ///
-/// **Si no baja, lo vuelve a intentar sola** (27 oct 2026): a los 2, 5, 15, 30 y 60 s. Antes se quedaba con las
-/// iniciales para siempre, y en una pantalla que no se rehace —el Perfil vive toda la sesión— la foto nueva no salía
-/// nunca (con datos móviles, el anti-bots del hosting contesta a ratos su página en vez de la foto). Un archivo que no
-/// se puede pintar (borrado por Android, o roto) se descarta y se baja otra vez.
+/// **Si no baja, lo vuelve a intentar sola y no se rinde** (29 oct 2026): a los 3, 6, 12, 25, 45 y luego cada 60 s,
+/// cada foto con su desfase para que no vuelvan todas a la vez, y en el acto si [CacheFotos.otraVez] avisa de que la
+/// red volvió. Hasta ese día se rendía al quinto intento (unos dos minutos) y la foto solo salía al rehacerse la
+/// pantalla, y además se pedía otra vez por la red a la vez: más peticiones justo cuando el servidor desconfiaba (con
+/// el anti-bots del hosting, a ratos contesta su página en vez de la foto). Un archivo que no se puede pintar (borrado
+/// por Android, o roto) se descarta y se baja otra vez.
 class FotoDeAvatar extends StatefulWidget {
   const FotoDeAvatar(this.ruta, {super.key, required this.lado});
 
@@ -134,7 +135,7 @@ class FotoDeAvatar extends StatefulWidget {
 }
 
 class _FotoDeAvatarState extends State<FotoDeAvatar> {
-  static const _esperas = [2, 5, 15, 30, 60];
+  static const _esperas = [3, 6, 12, 25, 45, 60];
 
   File? _archivo;
   bool _recienBajada = false;
@@ -142,12 +143,10 @@ class _FotoDeAvatarState extends State<FotoDeAvatar> {
   int _intentos = 0;
   bool _descartando = false;
 
-  /// Plan B: la caché no la consiguió y se pide directo a la red, como el visor de fotos.
-  bool _porRed = false;
-
   @override
   void initState() {
     super.initState();
+    CacheFotos.otraVez.addListener(_alVolverLaRed);
     _cargar();
   }
 
@@ -156,15 +155,22 @@ class _FotoDeAvatarState extends State<FotoDeAvatar> {
     super.didUpdateWidget(antes);
     if (antes.ruta != widget.ruta) {
       _intentos = 0;
-      _porRed = false;
       _cargar();
     }
   }
 
   @override
   void dispose() {
+    CacheFotos.otraVez.removeListener(_alVolverLaRed);
     _reintento?.cancel();
     super.dispose();
+  }
+
+  /// Llegó otra foto tras un fallo, o el servidor volvió a contestar: si a esta le falta la suya, la pide ya.
+  void _alVolverLaRed() {
+    if (!mounted || _archivo != null || _descartando) return;
+    _intentos = 0;
+    _cargar();
   }
 
   void _cargar() {
@@ -177,23 +183,27 @@ class _FotoDeAvatarState extends State<FotoDeAvatar> {
     CacheFotos.archivo(ruta).then((f) {
       if (!mounted || widget.ruta != ruta) return;
       if (f == null) {
-        // Mientras la caché lo reintenta, la foto se pide directo a la red.
-        if (!_porRed && CacheFotos.api != null) setState(() => _porRed = true);
         _otraVez(ruta);
         return;
       }
+      _reintento?.cancel();
       setState(() {
         _archivo = f;
         _recienBajada = true;
-        _porRed = false;
       });
     });
   }
 
-  /// Otro intento más tarde (sin con qué bajar —las pruebas— no hay intentos).
+  /// Otro intento más tarde (sin con qué bajar —las pruebas— no hay intentos). La última espera se repite: no se
+  /// rinde. Cada foto lleva hasta un 30 % más, siempre el mismo para ella, para que no vuelvan todas en el mismo
+  /// segundo.
   void _otraVez(String ruta) {
-    if (CacheFotos.api == null || _intentos >= _esperas.length) return;
-    _reintento = Timer(Duration(seconds: _esperas[_intentos++]), () {
+    if (CacheFotos.api == null) return;
+    _reintento?.cancel();
+    final segundos = _esperas[_intentos < _esperas.length ? _intentos : _esperas.length - 1];
+    _intentos++;
+    final desfase = 1 + (ruta.hashCode.abs() % 30) / 100;
+    _reintento = Timer(Duration(milliseconds: (segundos * 1000 * desfase).round()), () {
       if (mounted && widget.ruta == ruta) _cargar();
     });
   }
@@ -215,26 +225,8 @@ class _FotoDeAvatarState extends State<FotoDeAvatar> {
   Widget build(BuildContext context) {
     final f = _archivo;
     final lado = widget.lado;
-    if (f == null) {
-      if (!_porRed) return const SizedBox.shrink();
-      final ruta = widget.ruta;
-      return Image.network(
-        urlDelSitio(ruta),
-        width: lado,
-        height: lado,
-        fit: BoxFit.cover,
-        cacheWidth: (lado * MediaQuery.devicePixelRatioOf(context)).round().clamp(32, 1080),
-        gaplessPlayback: true,
-        frameBuilder: (context, hijo, cuadro, _) {
-          if (cuadro != null) WidgetsBinding.instance.addPostFrameCallback((_) => CacheFotos.quitarFallo(ruta));
-          return hijo;
-        },
-        errorBuilder: (context, error, pila) {
-          WidgetsBinding.instance.addPostFrameCallback((_) => CacheFotos.anotarFallo(ruta, 'tampoco por la red: $error'));
-          return const SizedBox.shrink();
-        },
-      );
-    }
+    // Mientras no está, las iniciales del círculo de debajo.
+    if (f == null) return const SizedBox.shrink();
     final img = Image.file(
       f,
       width: lado,
