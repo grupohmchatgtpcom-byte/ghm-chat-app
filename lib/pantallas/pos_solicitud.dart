@@ -886,8 +886,11 @@ class _RevisarState extends State<_Revisar> {
     }
     try {
       final msg = await _e.guardar();
+      if (!mounted) return;
+      await avisarEnvioRepetido(context, _e.avisoEnvio);
       if (mounted) Navigator.of(context).pop(msg);
     } on ApiError catch (e) {
+      // Reintentar no lo duplica: va con la misma clave de envío (`PosEstado.claveEnvio`).
       if (mounted) setState(() => _errores = [e.sinRed ? 'Sin conexión: no se envió. Inténtalo otra vez.' : e.mensaje]);
     }
   }
@@ -949,6 +952,8 @@ class _RevisarState extends State<_Revisar> {
     try {
       final venta = await _e.finalizarVenta(confirmarStock: confirmarStock, aCredito: true);
       if (!mounted) return;
+      await avisarEnvioRepetido(context, _e.avisoEnvio);
+      if (!mounted) return;
       await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => _FacturaHecha(estado: _e, venta: venta, color: widget.color)));
       if (mounted) Navigator.of(context).pop(_mensajeFacturado());
     } on ApiError catch (e) {
@@ -968,10 +973,11 @@ class _RevisarState extends State<_Revisar> {
         if (si == true) await _facturarSinCobro(confirmarStock: true);
         return;
       }
-      // Sin respuesta no se sabe si `store()` llegó a guardarla: reintentar a ciegas facturaría dos veces.
+      // Sin respuesta no se sabe si `store()` llegó a guardarla, pero reintentar ya no factura dos veces: va con la
+      // misma clave de envío y, si había llegado, el servidor contesta la de la primera vez.
       setState(() => _errores = [
             e.sinRed
-                ? 'Sin conexión: no sabemos si la factura quedó registrada. Mira el pedido antes de volver a intentarlo.'
+                ? 'Sin conexión: no sabemos si la factura quedó registrada. Vuelve a intentarlo: si ya había llegado, no se factura dos veces.'
                 : e.mensaje,
           ]);
     }

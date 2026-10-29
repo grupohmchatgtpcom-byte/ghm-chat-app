@@ -111,6 +111,8 @@ class _PosCobroPantallaState extends State<PosCobroPantalla> {
     try {
       final venta = await _e.finalizarVenta(confirmarStock: confirmarStock);
       if (!mounted) return;
+      await avisarEnvioRepetido(context, _e.avisoEnvio);
+      if (!mounted) return;
       final msg = await Navigator.of(context).push(MaterialPageRoute<String>(builder: (_) => _VentaHecha(venta: venta, color: widget.color)));
       if (mounted) Navigator.of(context).pop(msg ?? 'Venta registrada.');
     } on ApiError catch (e) {
@@ -131,9 +133,10 @@ class _PosCobroPantallaState extends State<PosCobroPantalla> {
         if (si == true) await _finalizar(confirmarStock: true);
         return;
       }
-      // Sin respuesta no se sabe si `store()` llegó a guardarla: reintentar a ciegas la duplicaría.
+      // Sin respuesta no se sabe si `store()` llegó a guardarla, pero reintentar ya no la duplica: va con la misma
+      // clave de envío y, si había llegado, el servidor contesta la de la primera vez.
       setState(() => _error = e.sinRed
-          ? 'Sin conexión: no sabemos si la venta quedó registrada. Revisa las ventas de hoy antes de volver a intentarlo.'
+          ? 'Sin conexión: no sabemos si la venta quedó registrada. Vuelve a intentarlo: si ya había llegado, no se registra dos veces.'
           : e.mensaje);
     }
   }
@@ -482,3 +485,18 @@ InputDecoration _decoracion(String pista) => InputDecoration(
       border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: pal.borde)),
       enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: pal.borde)),
     );
+
+/// Si el envío ya estaba guardado de antes y se le cambió algo después (`PosEstado.avisoEnvio`), lo dice antes de
+/// seguir: lo cambiado no entró. Sin aviso, nada.
+Future<void> avisarEnvioRepetido(BuildContext context, String? aviso) async {
+  if (aviso == null || aviso.isEmpty) return;
+  await showDialog<void>(
+    context: context,
+    builder: (d) => AlertDialog(
+      icon: Icon(Icons.info_outline_rounded, size: 36, color: pal.oscuro(const Color(0xFFD97706))),
+      title: const Text('Ya estaba guardado'),
+      content: Text(aviso),
+      actions: [FilledButton(onPressed: () => Navigator.of(d).pop(), child: const Text('Entendido'))],
+    ),
+  );
+}

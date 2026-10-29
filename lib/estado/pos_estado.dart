@@ -249,6 +249,15 @@ class PosEstado extends ChangeNotifier {
   bool abriendoCaja = false;
   Map<String, dynamic>? ventaHecha;
 
+  /// La clave de este envío (29 oct 2026, `App\PosApp\EnvioUnico` del servidor): la MISMA en cada reintento, también
+  /// al seguir el borrador. Con internet malo, un envío que sí llegó puede perder su respuesta; al reintentarlo, el
+  /// servidor contesta lo de la primera vez en vez de guardar otro pedido u otra venta. Cambia cuando un envío sale bien.
+  String claveEnvio = nuevoUuid();
+
+  /// Lo que dijo el servidor de un envío que ya estaba guardado y al que se le cambió algo después (`aviso`): lo cambiado
+  /// no entró. Null si no.
+  String? avisoEnvio;
+
   // ── El borrador (29 oct 2026) ──
 
   /// El de este pedido, cotización o solicitud; null en la venta o sin sesión.
@@ -386,6 +395,8 @@ class PosEstado extends ChangeNotifier {
         'automatico': automatico,
         'desc1_pct': desc1Pct,
         'desc2_pct': desc2Pct,
+        // La del envío: si el pedido llegó y se perdió la respuesta, seguirlo y reenviarlo no lo duplica.
+        'clave_envio': claveEnvio,
       };
 
   /// El borrador guardado, si hay y no caducó. Sin él, desde ya cada cambio se guarda; con él, después de
@@ -423,6 +434,8 @@ class PosEstado extends ChangeNotifier {
     automatico = aBool(b['automatico']);
     desc1Pct = aNumONulo(b['desc1_pct']);
     desc2Pct = aNumONulo(b['desc2_pct']);
+    final clave = aTexto(b['clave_envio']);
+    if (clave.isNotEmpty) claveEnvio = clave;
     _restaurado = true;
     _calcularAlCargar = true;
     _borradorListo = true;
@@ -874,7 +887,9 @@ class PosEstado extends ChangeNotifier {
         if (nota.trim().isNotEmpty) 'nota': nota.trim(),
         if (aCredito) 'a_credito': true,
         if (facturando && conv > 0) 'conv': conv,
+        'clave_envio': claveEnvio,
       }));
+      _envioHecho(r);
       if (r['pedido'] is Map) pedidoFacturado = aMapa(r['pedido']);
       ventaHecha = aMapa(r['venta']);
       return ventaHecha!;
@@ -900,7 +915,9 @@ class PosEstado extends ChangeNotifier {
         'lineas': [for (final l in lineas) l.paraServidor()],
         if (nota.trim().isNotEmpty) 'nota': nota.trim(),
         if (conv > 0) 'conv': conv,
+        'clave_envio': claveEnvio,
       }));
+      _envioHecho(r);
       // Enviado: el borrador sobra. Si falló (sin señal), se queda para la próxima.
       _olvidarBorrador();
       return aTexto(r['msg']).isEmpty ? (esCotizacion ? 'Cotización guardada.' : (esPedido ? 'Pedido registrado.' : 'Solicitud registrada.')) : aTexto(r['msg']);
@@ -908,6 +925,13 @@ class PosEstado extends ChangeNotifier {
       guardando = false;
       notifyListeners();
     }
+  }
+
+  /// Salió bien: el aviso de un envío repetido con cambios (si lo hubo) y otra clave para el siguiente.
+  void _envioHecho(Map<String, dynamic> r) {
+    final aviso = aTexto(r['aviso']);
+    avisoEnvio = aviso.isEmpty ? null : aviso;
+    claveEnvio = nuevoUuid();
   }
 
   /// Busca clientes como el POS (`pos/clientes`, la de la web), en la tienda elegida.
