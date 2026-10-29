@@ -6,7 +6,9 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:geolocator/geolocator.dart';
 
+import '../api/almacen_local.dart';
 import '../api/api.dart';
+import '../api/borradores.dart';
 import '../modelos/mensaje.dart' show formatoMonto;
 import '../modelos/util.dart';
 
@@ -119,6 +121,31 @@ class ItemVisita {
   String? get ramaVisible => desplegar && (desplegarCuando == 'ambos' || desplegarCuando == respuesta) ? respuesta : null;
 
   List<CampoSiNo> get camposVisibles => switch (ramaVisible) { 'si' => campos, 'no' => camposNo, _ => const [] };
+
+  /// Lo contestado, para el borrador (29 oct 2026). La pregunta se reconoce al volver por su texto y su tipo.
+  Map<String, dynamic> aBorrador() => {
+        'texto': texto,
+        'tipo': tipo,
+        'puntos': puntos,
+        'observacion': observacion,
+        'respuesta': respuesta,
+        'valores': Map<String, String>.of(valores),
+        'opciones': [for (final o in opciones) if (o.seleccionada) o.nombre],
+      };
+
+  void restaurar(Map<String, dynamic> b) {
+    puntos = math.min(math.max(aInt(b['puntos']), 0), puntosMax);
+    observacion = aTexto(b['observacion']);
+    final r = aTexto(b['respuesta']);
+    if (r == 'si' || r == 'no') respuesta = r;
+    valores
+      ..clear()
+      ..addAll({for (final e in aMapa(b['valores']).entries) e.key: aTexto(e.value)});
+    final elegidas = (b['opciones'] is List ? b['opciones'] as List : const []).map(aTexto).toSet();
+    for (final o in opciones) {
+      o.seleccionada = elegidas.contains(o.nombre);
+    }
+  }
 }
 
 class CategoriaVisita {
@@ -155,15 +182,41 @@ class FacturaVencida {
 
   /// Las de esta visita: su id viaja en `obs_factura[]` para atarlas a la visita al guardar.
   final obsVisita = <(int, String)>[];
+
+  /// Como la mandó el servidor, con sus observaciones de ahora: así la guarda el borrador para abrir sin red.
+  Map<String, dynamic> aJson() => {
+        'id': id,
+        'tipo': tipo,
+        'numero': numero,
+        'fecha': fecha,
+        'vence': vence,
+        'dias_vencidos': diasVencidos,
+        'total': total,
+        'pagado': pagado,
+        'saldo': saldo,
+        'observaciones': observaciones,
+      };
 }
 
 /// Los resultados de la parada al cerrar (`RESULTADOS` de la web); el de «sin evaluación» lo pone la propia clase.
 const resultadosVisita = {'cobro': '💵 Cobró', 'no_estaba': '🚫 No estaba', 'reagendar': '📅 Reagendar', 'otro': '📌 Otro'};
 
+/// La clave del borrador de una visita (29 oct 2026): uno por persona, por cliente y por chat desde el que se abre.
+String claveBorradorVisita(int miId, int cliente, int conv) => 'u${miId}_borrador_visita_cliente${cliente}_c$conv';
+
 class VisitaEstado extends ChangeNotifier {
-  VisitaEstado({required this.api, required this.clienteId, int parada = 0, this.rutaId = 0, this.conv = 0, LeerGps? leerGps})
-      : paradaId = parada,
-        _leerGps = leerGps ?? leerGpsDelTelefono;
+  VisitaEstado({
+    required this.api,
+    required this.clienteId,
+    int parada = 0,
+    this.rutaId = 0,
+    this.conv = 0,
+    LeerGps? leerGps,
+    AlmacenLocal? local,
+    int miId = 0,
+  })  : paradaId = parada,
+        _leerGps = leerGps ?? leerGpsDelTelefono,
+        borrador = local != null && miId > 0 ? Borrador(local, clave: claveBorradorVisita(miId, clienteId, conv)) : null;
 
   final Api api;
   final int clienteId;
@@ -214,37 +267,258 @@ class VisitaEstado extends ChangeNotifier {
   int get nFotos => fotos.where((f) => f != null).length;
   String get clavePaso => pasos.isEmpty ? '' : pasos[paso];
 
-  Future<void> cargar() async {
-    try {
-      final d = exigirExito(await api.get('/rutas/evaluar/$clienteId/datos', query: {if (paradaId > 0) 'parada': '$paradaId'}));
-      datos = d;
-      paradaId = aInt(d['parada_id']) > 0 ? aInt(d['parada_id']) : paradaId;
-      if (aInt(d['parada_ruta_id']) > 0) rutaId = aInt(d['parada_ruta_id']);
-      cats = [
-        for (final c in aListaDeMapas(d['plantilla'])) CategoriaVisita(aTexto(c['nombre']), [for (final i in aListaDeMapas(c['items'])) ItemVisita.desde(i)]),
-      ];
-      facturasVencidas = [for (final f in aListaDeMapas(d['facturas_vencidas'])) FacturaVencida.desde(f)];
-      // La pregunta de la factura vencida: sus campos sueltos de la plantilla sobran (debajo van las facturas con su
-      // observación), y nace en «Sí» cuando el sistema ya sabe que tiene vencidas.
-      for (final c in cats) {
-        for (final it in c.items.where((x) => x.esFacturaVencida)) {
-          it.campos = [];
-          it.camposNo = [];
-          if (facturasVencidas.isNotEmpty) it.respuesta = 'si';
-        }
+  // ── El borrador (29 oct 2026) ──
+  //
+  // Lo que se va llenando se guarda en el teléfono, como el cobro: si el envío falla (sin señal) y se sale, o Android
+  // cierra la app (la cámara a veces lo hace), al volver a abrir la visita de ese cliente se ofrece seguirla. Va con
+  // lo que dijo el servidor al abrir, así se puede terminar sin red, y con la ubicación tomada en el sitio de la visita.
+
+  /// Null sin almacén o sin usuario: entonces no se guarda nada, como antes.
+  final Borrador? borrador;
+
+  /// Lo que la pantalla añade al borrador: el camino de «Atrás» y lo escrito en las observaciones de las facturas.
+  Map<String, dynamic> Function()? deLaPantalla;
+
+  /// Se eligió la clase de visita ([empezar]): desde ahí la visita va a medias y el borrador vale la pena.
+  bool empezada = false;
+
+  Map<String, dynamic>? _aRestaurar;
+  Map<String, dynamic>? _pantallaGuardada;
+  bool _borradorVivo = false;
+  bool _borradorEscrito = false;
+  bool _gpsDelBorrador = false;
+  Future<void>? _descartando;
+  bool _cerrada = false;
+
+  /// El borrador de esta visita, si hay uno que valga la pena (uno vacío o caducado se borra sin preguntar).
+  Future<Map<String, dynamic>?> leerBorrador() async {
+    final b = borrador;
+    if (b == null) return null;
+    final d = await b.leer();
+    if (d == null) return null;
+    if (d['vale'] != true) {
+      _descartando = b.descartar();
+      return null;
+    }
+    return d;
+  }
+
+  /// «Seguir»: lo guardado va encima de lo que traiga [cargar] (sin red, de lo que se guardó del servidor).
+  void seguirBorrador(Map<String, dynamic> b) {
+    _aRestaurar = b;
+    _borradorEscrito = true;
+  }
+
+  /// «Empezar otro»: fuera lo guardado y las copias de sus fotos.
+  void descartarBorrador() {
+    final b = borrador;
+    if (b != null) _descartando = b.descartar();
+  }
+
+  /// Desde aquí cada cambio se guarda. Antes no: mientras se pregunta qué hacer con el que había, se pisaría.
+  void activarBorrador() => _borradorVivo = true;
+
+  /// La parte de la pantalla del borrador que se siguió, una sola vez (luego, null).
+  Map<String, dynamic>? tomarPantallaGuardada() {
+    final p = _pantallaGuardada;
+    _pantallaGuardada = null;
+    return p;
+  }
+
+  /// Hay algo que no se debe perder: se eligió la clase de visita (la llegada ya quedó marcada) o se escribió algo.
+  bool get valeLaPena => empezada || hayFotos || linkEntrega.trim().isNotEmpty || nota.trim().isNotEmpty || observacion.trim().isNotEmpty;
+
+  bool _debeGuardar() {
+    if (borrador == null || !_borradorVivo || datos == null || guardada || _cerrada) return false;
+    if (valeLaPena) _borradorEscrito = true;
+    // Uno ya escrito se sigue guardando aunque se vacíe: si no, al volver saldría lo que se borró.
+    return _borradorEscrito;
+  }
+
+  /// Guarda el borrador dentro de medio segundo (los cambios seguidos se juntan): lo llama cada cambio de la visita y
+  /// cada tecla de sus cajas de texto.
+  void borradorPronto() {
+    if (_debeGuardar()) borrador!.guardarPronto(_datosDelBorrador);
+  }
+
+  /// Lo pendiente, ya: al cerrar la pantalla, al abrir la cámara y al irse la app a segundo plano (Android puede
+  /// cerrarla mientras tanto).
+  void guardarBorradorYa() {
+    if (_debeGuardar()) unawaited(borrador!.guardar(_datosDelBorrador()));
+  }
+
+  Map<String, dynamic> _datosDelBorrador() => {
+        'vale': valeLaPena,
+        // Lo del servidor con lo que cambió en esta visita (las observaciones de las facturas, lo registrado y el
+        // descuento especial): así se abre sin red.
+        'datos': {
+          ...?datos,
+          'facturas_vencidas': [for (final f in facturasVencidas) f.aJson()],
+          'comprobantes': comprobantes,
+          'descuento_especial': descuento,
+        },
+        'tipo': tipo,
+        'empezada': empezada,
+        'llegada': llegadaHecha,
+        'resultado': resultado,
+        'nota': nota,
+        'observacion': observacion,
+        'confirmo': confirmo,
+        'guardar_ubicacion': guardarUbicacion,
+        'es_entrega': esEntrega,
+        'link_entrega': linkEntrega,
+        'paso': clavePaso,
+        if (geo.hay) 'gps': {'lat': geo.lat, 'lon': geo.lon, 'precision': geo.precision},
+        'respuestas': [
+          for (final c in cats) {'categoria': c.nombre, 'items': [for (final it in c.items) it.aBorrador()]},
+        ],
+        'obs_facturas': {
+          for (final f in facturasVencidas)
+            if (f.obsVisita.isNotEmpty) '${f.id}': [for (final o in f.obsVisita) [o.$1, o.$2]],
+        },
+        'fotos': [for (final f in fotos) f?.path ?? ''],
+        'pantalla': deLaPantalla?.call() ?? const <String, dynamic>{},
+      };
+
+  /// Lo guardado, encima de lo que acaba de montar [cargar]. Las preguntas se buscan por su categoría y su texto: si la
+  /// plantilla cambió entretanto, lo que ya no está se pierde y lo nuevo sale sin contestar.
+  void _restaurar(Map<String, dynamic> b) {
+    final t = aTexto(b['tipo']);
+    if (const ['evaluacion', 'sin_evaluacion', 'no_estaba'].contains(t)) tipo = t;
+    sinEvaluar = tipo != 'evaluacion';
+    empezada = aBool(b['empezada']);
+    llegadaHecha = aBool(b['llegada']);
+    resultado = aTexto(b['resultado']);
+    nota = aTexto(b['nota']);
+    observacion = aTexto(b['observacion']);
+    confirmo = b['confirmo'] is bool ? b['confirmo'] as bool : null;
+    guardarUbicacion = aBool(b['guardar_ubicacion']);
+    esEntrega = b['es_entrega'] is bool ? b['es_entrega'] as bool : null;
+    linkEntrega = aTexto(b['link_entrega']);
+
+    final respuestas = aListaDeMapas(b['respuestas']);
+    for (var ci = 0; ci < cats.length; ci++) {
+      final c = cats[ci];
+      final g = _laMisma(respuestas, ci, (x) => aTexto(x['categoria']) == c.nombre);
+      if (g == null) continue;
+      final items = aListaDeMapas(g['items']);
+      for (var ii = 0; ii < c.items.length; ii++) {
+        final it = c.items[ii];
+        final gi = _laMisma(items, ii, (x) => aTexto(x['texto']) == it.texto && aTexto(x['tipo']) == it.tipo);
+        if (gi != null) it.restaurar(gi);
       }
-      final max = aInt(d['max_fotos']) > 0 ? aInt(d['max_fotos']) : 4;
-      fotos = List<File?>.filled(max, null);
-      comprobantes = aListaDeMapas(d['comprobantes']);
-      descuento = d['descuento_especial'] is Map ? aMapa(d['descuento_especial']) : null;
-      pasos = ['ubicacion', 'llegada', for (var i = 0; i < cats.length; i++) 'cat$i', 'fotos', 'acciones', 'cierre'];
-      paso = 0;
-      error = null;
+    }
+
+    final obs = aMapa(b['obs_facturas']);
+    for (final f in facturasVencidas) {
+      final l = obs['${f.id}'];
+      if (l is! List) continue;
+      f.obsVisita
+        ..clear()
+        ..addAll([for (final o in l) if (o is List && o.length == 2) (aInt(o[0]), aTexto(o[1]))]);
+    }
+
+    // Las fotos que sigan en el teléfono, cada una en su hueco (si ya no cabe, en el primero libre).
+    final rutas = b['fotos'] is List ? (b['fotos'] as List).map(aTexto).toList() : const <String>[];
+    final sobran = <String>[];
+    for (var i = 0; i < rutas.length; i++) {
+      if (Borrador.queExisten([rutas[i]]).isEmpty) continue;
+      if (i < fotos.length) {
+        fotos[i] = File(rutas[i]);
+      } else {
+        sobran.add(rutas[i]);
+      }
+    }
+    for (final r in sobran) {
+      final libre = fotos.indexOf(null);
+      if (libre < 0) break;
+      fotos[libre] = File(r);
+    }
+
+    final gps = aMapa(b['gps']);
+    if (gps['lat'] is num && gps['lon'] is num) {
+      geo = LecturaGps(estado: 'ok', lat: aNum(gps['lat']), lon: aNum(gps['lon']), precision: gps['precision'] is num ? aInt(gps['precision']) : null);
+      _gpsDelBorrador = true;
+    }
+
+    final p = pasos.indexOf(aTexto(b['paso']));
+    paso = p >= 0 ? p : 0;
+    _pantallaGuardada = aMapa(b['pantalla']);
+  }
+
+  /// La de [lista] en la posición [i] si es la misma ([igual]); si no, la primera que lo sea.
+  static Map<String, dynamic>? _laMisma(List<Map<String, dynamic>> lista, int i, bool Function(Map<String, dynamic>) igual) =>
+      i < lista.length && igual(lista[i]) ? lista[i] : lista.where(igual).firstOrNull;
+
+  /// La foto [ruta] en el hueco [i]. Con borrador va una COPIA en su carpeta: la cámara la deja en la caché, que Android
+  /// vacía, y el borrador apuntaría a nada. Si la copia falla, la original, como antes.
+  Future<void> ponerFoto(int i, String ruta) async {
+    var r = ruta;
+    final b = borrador;
+    if (b != null) {
+      try {
+        // Un «Empezar otro» que todavía borra la carpeta se llevaría la copia nueva.
+        final d = _descartando;
+        if (d != null) await d;
+        r = await b.copiar(ruta);
+      } catch (_) {
+        // Sin copia: la original.
+      }
+    }
+    if (_cerrada || i < 0 || i >= fotos.length) return;
+    fotos[i] = File(r);
+    notifyListeners();
+  }
+
+  Future<void> cargar() async {
+    Map<String, dynamic>? d;
+    try {
+      d = exigirExito(await api.get('/rutas/evaluar/$clienteId/datos', query: {if (paradaId > 0) 'parada': '$paradaId'}));
     } on ApiError catch (e) {
-      error = e.status == 403 ? (e.mensaje.isEmpty ? 'Tu rol no puede registrar visitas.' : e.mensaje) : (e.sinRed ? '${e.avisoCorto}. Inténtalo de nuevo.' : e.mensaje);
+      // Sin red y siguiendo un borrador: con lo que se guardó del servidor, para poder terminarla (29 oct 2026). Al
+      // guardar, el servidor lo vuelve a mirar todo.
+      final guardados = aMapa(_aRestaurar?['datos']);
+      if (e.sinRed && guardados.isNotEmpty) {
+        d = guardados;
+      } else {
+        error = e.status == 403 ? (e.mensaje.isEmpty ? 'Tu rol no puede registrar visitas.' : e.mensaje) : (e.sinRed ? '${e.avisoCorto}. Inténtalo de nuevo.' : e.mensaje);
+      }
+    }
+    if (d != null) {
+      _montar(d);
+      final b = _aRestaurar;
+      _aRestaurar = null;
+      if (b != null) _restaurar(b);
+      error = null;
     }
     notifyListeners();
-    if (datos != null) unawaited(pedirUbicacion());
+    // La ubicación de un borrador es la del sitio de la visita: no se cambia por la de ahora.
+    if (datos != null && !_gpsDelBorrador) unawaited(pedirUbicacion());
+  }
+
+  void _montar(Map<String, dynamic> d) {
+    datos = d;
+    paradaId = aInt(d['parada_id']) > 0 ? aInt(d['parada_id']) : paradaId;
+    if (aInt(d['parada_ruta_id']) > 0) rutaId = aInt(d['parada_ruta_id']);
+    cats = [
+      for (final c in aListaDeMapas(d['plantilla'])) CategoriaVisita(aTexto(c['nombre']), [for (final i in aListaDeMapas(c['items'])) ItemVisita.desde(i)]),
+    ];
+    facturasVencidas = [for (final f in aListaDeMapas(d['facturas_vencidas'])) FacturaVencida.desde(f)];
+    // La pregunta de la factura vencida: sus campos sueltos de la plantilla sobran (debajo van las facturas con su
+    // observación), y nace en «Sí» cuando el sistema ya sabe que tiene vencidas.
+    for (final c in cats) {
+      for (final it in c.items.where((x) => x.esFacturaVencida)) {
+        it.campos = [];
+        it.camposNo = [];
+        if (facturasVencidas.isNotEmpty) it.respuesta = 'si';
+      }
+    }
+    final max = aInt(d['max_fotos']) > 0 ? aInt(d['max_fotos']) : 4;
+    fotos = List<File?>.filled(max, null);
+    comprobantes = aListaDeMapas(d['comprobantes']);
+    descuento = d['descuento_especial'] is Map ? aMapa(d['descuento_especial']) : null;
+    pasos = ['ubicacion', 'llegada', for (var i = 0; i < cats.length; i++) 'cat$i', 'fotos', 'acciones', 'cierre'];
+    paso = 0;
   }
 
   Future<void> pedirUbicacion({bool pedirPermiso = true}) async {
@@ -302,6 +576,7 @@ class VisitaEstado extends ChangeNotifier {
 
   /// Empieza la visita con su clase. La llegada a la parada no bloquea nada si falla.
   Future<void> empezar(String clase) async {
+    empezada = true;
     tipo = clase;
     sinEvaluar = clase != 'evaluacion';
     if (clase == 'sin_evaluacion' && resultado.isEmpty) resultado = 'sin_evaluacion';
@@ -478,6 +753,12 @@ class VisitaEstado extends ChangeNotifier {
         alProgreso: alProgreso,
       ));
       guardada = true;
+      // Guardada: fuera el borrador y las copias de sus fotos (ya subieron). Si el envío falla, se queda.
+      final b = borrador;
+      if (b != null) {
+        b.cerrar();
+        unawaited(b.descartar());
+      }
       return r;
     } finally {
       guardando = false;
@@ -556,6 +837,23 @@ class VisitaEstado extends ChangeNotifier {
   }
 
   void cambio() => notifyListeners();
+
+  /// Cada cambio repinta y guarda el borrador. Ya cerrada la pantalla, nada (una ubicación que llega tarde).
+  @override
+  void notifyListeners() {
+    if (_cerrada) return;
+    super.notifyListeners();
+    borradorPronto();
+  }
+
+  /// Sin enviar, lo pendiente del borrador se guarda ya, sin esperar el medio segundo.
+  @override
+  void dispose() {
+    guardarBorradorYa();
+    borrador?.cerrar();
+    _cerrada = true;
+    super.dispose();
+  }
 }
 
 /// «5,5 %», como la web (`pctTxt`).
