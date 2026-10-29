@@ -695,7 +695,7 @@ void main() {
 
       await tester.scrollUntilVisible(find.text('Por tienda'), 200, scrollable: lista);
       expect(find.text('GHM TIENDA ESTE'), findsWidgets);
-      await tester.scrollUntilVisible(find.text('30 %'), 200, scrollable: lista);
+      await tester.scrollUntilVisible(find.text('30 % de lo facturado fue con Cashea', findRichText: true), 200, scrollable: lista);
       expect(find.text('Con Cashea · 12 facturas'), findsOneWidget);
       await tester.scrollUntilVisible(find.text('Lo que pagó Cashea'), 200, scrollable: lista);
       await tester.scrollUntilVisible(find.text('6 días'), 200, scrollable: lista);
