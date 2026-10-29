@@ -2,7 +2,9 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import '../api/almacen_local.dart';
 import '../api/api.dart';
+import '../api/borradores.dart';
 import '../modelos/util.dart';
 
 /// El POS de la app (fase 6, `android_app/docs/PLAN.md`): el servidor calcula y la app solo muestra. El teléfono
@@ -18,6 +20,10 @@ import '../modelos/util.dart';
 /// - Facturar un pedido (27 oct 2026, `App\PosApp\FacturarPedido`) es esa venta con el pedido cargado (`pedidoId`): su
 ///   cliente, sus líneas —cada una atada a la suya del pedido (`so_line_id`), con lo que queda por facturar de tope— y
 ///   su negociación. Cada línea cobra lo del pedido; se cobra en caja o, con el botón del rol, se deja a crédito.
+/// - El pedido, la cotización y las solicitudes de POP y de comodato llevan borrador (29 oct 2026, como el cobro): lo
+///   elegido se guarda en el teléfono a cada cambio y, al volver a abrir, se ofrece seguir con él. Se guarda lo que
+///   eligió el vendedor, nunca un precio: al seguir, el carrito se vuelve a pedir al servidor. La venta y facturar un
+///   pedido no lo llevan (van con la caja y el cobro).
 
 /// Una tarjeta del catálogo (`App\PosApp\Catalogo`, la de `product_list.blade.php`).
 class ProductoPos {
@@ -57,6 +63,25 @@ class ProductoPos {
 
   /// POP y comodato: su costo interno (el PD1). Para el cliente vale 0.
   final double? costo;
+
+  /// Para el borrador: lo mismo que lee [ProductoPos.desde], para pintar la línea sin volver a buscarla.
+  Map<String, dynamic> paraBorrador() => {
+        'variation_id': variationId,
+        'product_id': productId,
+        'nombre': nombre,
+        'sku': sku,
+        'tipo': tipo,
+        'imagen': imagen,
+        'maneja_stock': manejaStock,
+        'stock': stock,
+        'stock_texto': stockTexto,
+        'unidad': unidad,
+        'precios': precios,
+        'combo': combo,
+        'precio_combo': precioCombo,
+        'precio_ficha': precioFicha,
+        'costo': costo,
+      };
 }
 
 class LineaPos {
@@ -96,6 +121,32 @@ class LineaPos {
         if (dtoPct != null) 'dto_pct': dtoPct,
         if (dto2Pct != null) 'dto2_pct': dto2Pct,
       };
+
+  /// Para el borrador: lo que eligió el vendedor en la línea, sin lo que calculó el servidor.
+  Map<String, dynamic> paraBorrador() => {
+        'producto': producto.paraBorrador(),
+        'cantidad': cantidad,
+        'nota': nota,
+        'tipo_precio': tipoPrecio,
+        'empaque': empaque,
+        'editada': editada,
+        'dto_pct': dtoPct,
+        'dto2_pct': dto2Pct,
+      };
+
+  /// La línea de un borrador; null si no trae producto o cantidad.
+  static LineaPos? desdeBorrador(Map<String, dynamic> m) {
+    final p = ProductoPos.desde(aMapa(m['producto']));
+    final cantidad = aNum(m['cantidad']);
+    if (p.variationId <= 0 || cantidad <= 0) return null;
+    return LineaPos(p, cantidad)
+      ..nota = aTexto(m['nota'])
+      ..tipoPrecio = aTexto(m['tipo_precio']).isEmpty ? null : aTexto(m['tipo_precio'])
+      ..empaque = aInt(m['empaque']) > 0 ? aInt(m['empaque']) : null
+      ..editada = aBool(m['editada'])
+      ..dtoPct = aNumONulo(m['dto_pct'])
+      ..dto2Pct = aNumONulo(m['dto2_pct']);
+  }
 }
 
 /// Un pago de la venta, como lo escribe el cajero: el monto en Bs si el método es en Bs, en $ si no.
@@ -116,7 +167,24 @@ class PagoPos {
 }
 
 class PosEstado extends ChangeNotifier {
-  PosEstado({required this.api, required this.tipo, this.conv = 0, this.pedidoId = 0, this.espera = const Duration(milliseconds: 400)});
+  /// Con [local] y [miId] (los de la sesión), el pedido, la cotización y las solicitudes llevan su borrador; sin ellos,
+  /// como antes.
+  PosEstado({
+    required this.api,
+    required this.tipo,
+    this.conv = 0,
+    this.pedidoId = 0,
+    this.espera = const Duration(milliseconds: 400),
+    AlmacenLocal? local,
+    int miId = 0,
+  }) : borrador = local != null && miId > 0 && tiposConBorrador.contains(tipo) ? Borrador(local, clave: claveBorrador(miId, tipo, conv)) : null;
+
+  /// Los que llevan borrador: no la venta (ni facturar un pedido), que va con la caja y el cobro.
+  static const tiposConBorrador = {'pedido', 'cotizacion', 'pop', 'comodato'};
+
+  /// Uno por persona, por tipo y por la conversación desde la que se abre (0, ninguna): el pedido a medias de un grupo
+  /// no sale en otro, ni una cotización en un pedido.
+  static String claveBorrador(int miId, String tipo, int conv) => 'u${miId}_borrador_${tipo}_c$conv';
 
   final Api api;
 
@@ -180,6 +248,34 @@ class PosEstado extends ChangeNotifier {
   bool anticipo = false;
   bool abriendoCaja = false;
   Map<String, dynamic>? ventaHecha;
+
+  // ── El borrador (29 oct 2026) ──
+
+  /// El de este pedido, cotización o solicitud; null en la venta o sin sesión.
+  final Borrador? borrador;
+
+  /// Ya se contestó «¿lo sigues?» (o no había nada que preguntar): desde aquí, cada cambio se guarda.
+  bool _borradorListo = false;
+
+  /// Hay algo guardado de este formulario: si se vacía (al cambiar de tienda), se borra.
+  bool _hayGuardado = false;
+
+  /// Ya se envió: no se guarda nada más.
+  bool _enviado = false;
+
+  /// El `inicio` que se ve es el que se guardó con el borrador: sin red, el del servidor no llegó.
+  bool inicioDelBorrador = false;
+
+  /// La tienda del borrador, para mirarla contra las del usuario cuando llegue el `inicio` del servidor.
+  int? _tiendaDelBorrador;
+
+  /// Se siguió un borrador: su negociación es la que eligió el vendedor (no la de por defecto) y, al cargar, se pide el
+  /// carrito.
+  bool _restaurado = false;
+  bool _calcularAlCargar = false;
+
+  /// Lo que la pantalla tiene que decir una vez del borrador (que su tienda ya no es de las del usuario).
+  String? avisoBorrador;
 
   String get nombre => aTexto(inicio?['nombre']);
   List<Map<String, dynamic>> get ubicaciones => aListaDeMapas(inicio?['ubicaciones']);
@@ -257,19 +353,152 @@ class PosEstado extends ChangeNotifier {
   @override
   void dispose() {
     _temporizador?.cancel();
+    // Al cerrar la pantalla sin enviar, lo pendiente se guarda ya: no se espera al temporizador.
+    final b = borrador;
+    if (b != null) {
+      if (_borradorListo && !_enviado && hayAlgoQueGuardar) unawaited(b.guardar(paraBorrador()));
+      b.cerrar();
+    }
     super.dispose();
   }
+
+  // ── El borrador ──
+
+  /// Solo si vale la pena: un cliente, un producto o la nota (la tienda sola no es un borrador).
+  bool get hayAlgoQueGuardar => cliente != null || lineas.isNotEmpty || nota.trim().isNotEmpty;
+
+  /// Lo que se guarda: lo que eligió el vendedor, nunca un precio ni el carrito (los calcula el servidor). Lleva el
+  /// `inicio` para poder pintar la pantalla sin red.
+  Map<String, dynamic> paraBorrador() => {
+        if (inicio != null) 'inicio': inicio,
+        'ubicacion': ubicacion,
+        'cliente': cliente,
+        // El cliente especial cambia el modo solo cuando el servidor lo ve recién elegido: si aún no lo vio, al seguir
+        // se le avisa.
+        'cliente_nuevo': _clientesElegidos != _clientesVistos,
+        'lineas': [for (final l in lineas) l.paraBorrador()],
+        'nota': nota,
+        'condicion': condicion,
+        'moneda': moneda,
+        'dias': dias,
+        'descuento_pct': descuentoPct,
+        'modo_descuento': modoDescuento,
+        'automatico': automatico,
+        'desc1_pct': desc1Pct,
+        'desc2_pct': desc2Pct,
+      };
+
+  /// El borrador guardado, si hay y no caducó. Sin él, desde ya cada cambio se guarda; con él, después de
+  /// [seguirBorrador] o [descartarBorrador].
+  Future<Map<String, dynamic>?> leerBorrador() async {
+    final b = await borrador?.leer();
+    if (b == null) _borradorListo = true;
+    return b;
+  }
+
+  /// «Seguir»: lo guardado tal cual. El `inicio` guardado pinta la pantalla hasta que llega el del servidor, y el
+  /// carrito se vuelve a pedir al cargar: si un producto o el cliente ya no valen, lo dice el servidor, como siempre.
+  void seguirBorrador(Map<String, dynamic> b) {
+    final i = b['inicio'];
+    if (inicio == null && i is Map<String, dynamic>) {
+      inicio = i;
+      inicioDelBorrador = true;
+    }
+    ubicacion = aInt(b['ubicacion']);
+    _tiendaDelBorrador = ubicacion;
+    final c = b['cliente'];
+    cliente = c is Map<String, dynamic> && c.isNotEmpty ? c : null;
+    if (aBool(b['cliente_nuevo'])) _clientesElegidos = _clientesVistos + 1;
+    lineas
+      ..clear()
+      ..addAll(aListaDeMapas(b['lineas']).map(LineaPos.desdeBorrador).whereType<LineaPos>());
+    nota = aTexto(b['nota']);
+    final cond = aTexto(b['condicion']);
+    if (cond == 'contado' || cond == 'credito') condicion = cond;
+    final mon = aTexto(b['moneda']);
+    if (mon == 'divisa' || mon == 'bcv') moneda = mon;
+    dias = b['dias'] == null ? null : aInt(b['dias']);
+    descuentoPct = aNum(b['descuento_pct']);
+    modoDescuento = aTexto(b['modo_descuento']).isEmpty ? null : aTexto(b['modo_descuento']);
+    automatico = aBool(b['automatico']);
+    desc1Pct = aNumONulo(b['desc1_pct']);
+    desc2Pct = aNumONulo(b['desc2_pct']);
+    _restaurado = true;
+    _calcularAlCargar = true;
+    _borradorListo = true;
+    _hayGuardado = true;
+    notifyListeners();
+  }
+
+  /// «Empezar otro»: fuera lo guardado (la pantalla no espera a que se borre del disco).
+  void descartarBorrador() {
+    _borradorListo = true;
+    _hayGuardado = false;
+    final b = borrador;
+    if (b != null) unawaited(b.descartar());
+  }
+
+  /// A cada cambio, medio segundo después (los cambios seguidos se juntan). Si ya no queda nada, lo guardado se borra:
+  /// no se ofrece un borrador vacío.
+  void _guardarBorrador() {
+    final b = borrador;
+    if (b == null || !_borradorListo || _enviado) return;
+    if (hayAlgoQueGuardar) {
+      _hayGuardado = true;
+      b.guardarPronto(paraBorrador);
+    } else if (_hayGuardado) {
+      _hayGuardado = false;
+      unawaited(b.descartar());
+    }
+  }
+
+  /// Enviado: lo guardado sobra, y ya no se guarda nada más.
+  void _olvidarBorrador() {
+    _enviado = true;
+    final b = borrador;
+    if (b == null) return;
+    unawaited(b.descartar());
+    b.cerrar();
+  }
+
+  /// La nota (se escribe en «Revisar»): no cambia el carrito, pero va al borrador.
+  void cambiarNota(String t) {
+    nota = t;
+    _guardarBorrador();
+  }
+
+  /// «Reintentar» del catálogo. Si lo que se ve es el `inicio` del borrador (sin red), primero el del servidor.
+  Future<void> reintentar() => inicioDelBorrador ? cargar() : buscar(termino);
 
   Future<void> cargar() async {
     try {
       final r = exigirExito(await api.get('/pos/inicio', query: {'tipo': tipo, if (facturando) 'pedido': '$pedidoId'}));
       inicio = r;
+      inicioDelBorrador = false;
       ubicacion = aInt(r['ubicacion']);
+      final tienda = _tiendaDelBorrador;
+      _tiendaDelBorrador = null;
+      if (tienda != null && tienda != ubicacion) {
+        if (cambiaUbicacion && ubicaciones.any((u) => aInt(u['id']) == tienda)) {
+          ubicacion = tienda;
+        } else {
+          // La tienda del borrador ya no es de las suyas: el catálogo, los precios y los clientes son de cada tienda,
+          // así que se vacía como al cambiar de tienda.
+          lineas.clear();
+          cliente = null;
+          carrito = null;
+          avisoBorrador = 'La tienda de lo que tenías a medias ya no está entre las tuyas: se vació, como al cambiar de tienda.';
+          _guardarBorrador();
+        }
+      }
       // La venta arranca con el cliente genérico, como el POS.
       if (esVenta && cliente == null && r['cliente_generico'] != null && !facturando) cliente = aMapa(r['cliente_generico']);
       final n = aMapa(r['negociacion']);
-      if (aTexto(n['condicion']).isNotEmpty) condicion = aTexto(n['condicion']);
-      if (aTexto(n['moneda']).isNotEmpty) moneda = aTexto(n['moneda']);
+      // La de por defecto; la de un borrador es la que eligió el vendedor.
+      if (!_restaurado) {
+        if (aTexto(n['condicion']).isNotEmpty) condicion = aTexto(n['condicion']);
+        if (aTexto(n['moneda']).isNotEmpty) moneda = aTexto(n['moneda']);
+      }
       if (facturando) {
         _cargarPedido(aMapa(r['pedido']));
         error = null;
@@ -278,9 +507,23 @@ class PosEstado extends ChangeNotifier {
       }
       error = null;
       notifyListeners();
+      if (_calcularAlCargar) {
+        _calcularAlCargar = false;
+        // Lo restaurado: el carrito se vuelve a pedir al servidor, como al cambiar algo.
+        if (conCarrito && lineas.isNotEmpty) _cambioDelCarrito();
+      }
       await buscar('');
     } on ApiError catch (e) {
-      error = e.sinRed ? '${e.avisoCorto}. Inténtalo de nuevo.' : e.mensaje;
+      if (inicioDelBorrador && e.sinRed) {
+        // Sin red, con el `inicio` del borrador: se ve lo guardado, y el catálogo dice que no hay conexión.
+        errorBusqueda = 'Sin conexión: no se pudo buscar.';
+      } else {
+        if (inicioDelBorrador) {
+          inicio = null;
+          inicioDelBorrador = false;
+        }
+        error = e.sinRed ? '${e.avisoCorto}. Inténtalo de nuevo.' : e.mensaje;
+      }
       notifyListeners();
     }
   }
@@ -347,6 +590,7 @@ class PosEstado extends ChangeNotifier {
     // Los métodos de pago y los puntos de venta son de cada tienda.
     pagos.clear();
     notifyListeners();
+    _guardarBorrador();
     await buscar(termino);
   }
 
@@ -528,7 +772,7 @@ class PosEstado extends ChangeNotifier {
   void cambio() => notifyListeners();
 
   /// En un pedido o una venta, cada cambio vuelve a pedir el carrito al servidor (tras [espera], para no pedir en cada
-  /// toque).
+  /// toque). Y va al borrador.
   void _cambioDelCarrito() {
     if (conCarrito && lineas.isNotEmpty) {
       calculando = true;
@@ -539,6 +783,7 @@ class PosEstado extends ChangeNotifier {
       calculando = false;
     }
     notifyListeners();
+    _guardarBorrador();
   }
 
   Map<String, dynamic> _cabecera() => {
@@ -575,6 +820,8 @@ class PosEstado extends ChangeNotifier {
       if (n != _calculo) return;
       _clientesVistos = clientes;
       _aplicar(r, enviadas);
+      // El modo que dejó el servidor (y lo que olvidó con él) también va al borrador.
+      _guardarBorrador();
     } on ApiError catch (e) {
       if (n != _calculo) return;
       errorCarrito = e.sinRed ? 'Sin conexión: no se pudo calcular el pedido.' : e.mensaje;
@@ -654,6 +901,8 @@ class PosEstado extends ChangeNotifier {
         if (nota.trim().isNotEmpty) 'nota': nota.trim(),
         if (conv > 0) 'conv': conv,
       }));
+      // Enviado: el borrador sobra. Si falló (sin señal), se queda para la próxima.
+      _olvidarBorrador();
       return aTexto(r['msg']).isEmpty ? (esCotizacion ? 'Cotización guardada.' : (esPedido ? 'Pedido registrado.' : 'Solicitud registrada.')) : aTexto(r['msg']);
     } finally {
       guardando = false;
