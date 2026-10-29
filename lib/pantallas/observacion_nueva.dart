@@ -1,29 +1,68 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:provider/provider.dart';
 
+import '../api/almacen_local.dart';
 import '../api/api.dart';
+import '../api/borradores.dart';
+import '../estado/app_estado.dart';
 import '../modelos/util.dart';
 import '../ui/ficha_comun.dart';
 import '../ui/tema.dart';
 import '../ui/apariencia.dart';
 
-/// Lo que devuelve: el texto para el aviso al guardarla, o null si se cerró sin guardar.
-Future<String?> abrirObservacionNueva(BuildContext context, {required Api api, required int conv}) {
-  return Navigator.of(context).push<String>(MaterialPageRoute<String>(builder: (_) => ObservacionNuevaPantalla(api: api, conv: conv)));
+/// La cámara o la galería del teléfono: las rutas de las fotos (hasta [libres]), o ninguna. Las pruebas ponen las suyas.
+typedef TomarFotosObservacion = Future<List<String>> Function(ImageSource fuente, int libres);
+
+/// La clave del borrador de una observación (29 oct 2026): uno por persona y por chat desde el que se abre.
+String claveBorradorObservacion(int miId, int conv) => 'u${miId}_borrador_observacion_c$conv';
+
+/// Lo que devuelve: el texto para el aviso al guardarla, o null si se cerró sin guardar. Su borrador va en el almacén
+/// del teléfono y con el usuario de la sesión, si no se dan otros.
+Future<String?> abrirObservacionNueva(
+  BuildContext context, {
+  required Api api,
+  required int conv,
+  AlmacenLocal? local,
+  int? miId,
+  TomarFotosObservacion? tomarFotos,
+}) {
+  final app = context.read<AppEstado?>();
+  return Navigator.of(context).push<String>(MaterialPageRoute<String>(
+    builder: (_) => ObservacionNuevaPantalla(
+      api: api,
+      conv: conv,
+      local: local ?? app?.local,
+      miId: miId ?? app?.arranque?.usuarioId ?? 0,
+      tomarFotos: tomarFotos,
+    ),
+  ));
 }
 
 /// «Observación» (fase 6, 22 oct 2026): el formulario de `observaciones/chat.blade.php`. Las opciones salen de
 /// `observaciones/escribir` (los tipos en que la persona es AUTORA, con sus orígenes y categorías) y se guarda con el
 /// MISMO `crear` de la web. Un tipo con orígenes los exige: el servidor rechaza «Sin origen» con «Ese origen no vale
 /// para este tipo», así que aquí ni se ofrece.
+///
+/// Lleva borrador (29 oct 2026), como el cobro: lo escrito y las fotos se guardan en el teléfono a cada cambio y, si no
+/// se envió (sin señal, o Android cerró la app), al volver se ofrece seguir. Guarda también las opciones que dio el
+/// servidor, así se abre sin red.
 class ObservacionNuevaPantalla extends StatefulWidget {
-  const ObservacionNuevaPantalla({super.key, required this.api, required this.conv});
+  const ObservacionNuevaPantalla({super.key, required this.api, required this.conv, this.local, this.miId = 0, this.tomarFotos});
 
   final Api api;
   final int conv;
+
+  /// Dónde va el borrador y de quién es: sin los dos, sin borrador, como antes.
+  final AlmacenLocal? local;
+  final int miId;
+
+  /// La cámara o la galería; null = las del teléfono.
+  final TomarFotosObservacion? tomarFotos;
 
   @override
   State<ObservacionNuevaPantalla> createState() => _ObservacionNuevaPantallaState();
@@ -42,16 +81,55 @@ class _ObservacionNuevaPantallaState extends State<ObservacionNuevaPantalla> {
   final _fotos = <File>[];
   final _picker = ImagePicker();
 
+  // ── El borrador ──
+  late final Borrador? _borrador = widget.local != null && widget.miId > 0 ? Borrador(widget.local, clave: claveBorradorObservacion(widget.miId, widget.conv)) : null;
+
+  /// Las opciones del servidor guardadas en el borrador que se siguió: sin red, se abre con ellas.
+  Map<String, dynamic>? _datosGuardados;
+
+  /// El primer tipo, el que sale elegido solo: otro elegido ya es algo que guardar.
+  int? _tipoPorDefecto;
+  bool _vivo = false;
+  bool _escrito = false;
+  bool _enviada = false;
+  bool _preguntando = false;
+  Future<void>? _descartando;
+
   @override
   void initState() {
     super.initState();
-    _cargar();
+    _abrir();
   }
 
   @override
   void dispose() {
+    // Sin enviar, lo pendiente se guarda ya, sin esperar el medio segundo.
+    final b = _borrador;
+    if (b != null) {
+      if (_debeGuardar()) unawaited(b.guardar(_datosDelBorrador()));
+      b.cerrar();
+    }
     _desc.dispose();
     super.dispose();
+  }
+
+  /// Con una observación a medias en este chat, primero la pregunta de siempre; luego se cargan las opciones. Sin
+  /// borrador, se cargan ya, como antes.
+  Future<void> _abrir() async {
+    final b = _borrador == null ? null : await _leerBorrador();
+    if (!mounted) return;
+    if (b != null) {
+      setState(() => _preguntando = true);
+      final seguir = await preguntarSiSeguirBorrador(context, titulo: 'una observación');
+      if (!mounted) return;
+      setState(() {
+        _preguntando = false;
+        if (seguir) _restaurar(b);
+      });
+      if (!seguir) _descartando = _borrador!.descartar();
+    }
+    _vivo = true;
+    await _cargar();
   }
 
   Future<void> _cargar() async {
@@ -59,14 +137,34 @@ class _ObservacionNuevaPantallaState extends State<ObservacionNuevaPantalla> {
     try {
       final d = exigirExito(await widget.api.get('/observaciones/escribir'));
       if (!mounted) return;
-      final tipos = aListaDeMapas(d['tipos']);
-      setState(() {
-        _datos = d;
-        _tipo = tipos.isEmpty ? null : aInt(tipos.first['id']);
-      });
+      setState(() => _ponerDatos(d));
     } on ApiError catch (e) {
-      if (mounted) setState(() => _errorCarga = e.sinRed ? '${e.avisoCorto}. Inténtalo de nuevo.' : e.mensaje);
+      if (!mounted) return;
+      // Sin red y siguiendo un borrador: con las opciones que se guardaron. Al enviar, el servidor lo mira todo.
+      final guardados = _datosGuardados;
+      if (e.sinRed && guardados != null) {
+        setState(() => _ponerDatos(guardados));
+        return;
+      }
+      setState(() => _errorCarga = e.sinRed ? '${e.avisoCorto}. Inténtalo de nuevo.' : e.mensaje);
     }
+  }
+
+  /// Las opciones (del servidor o del borrador). Lo elegido que en ellas ya no esté se suelta; sin nada elegido, el
+  /// primer tipo, como siempre.
+  void _ponerDatos(Map<String, dynamic> d) {
+    _datos = d;
+    final tipos = aListaDeMapas(d['tipos']);
+    _tipoPorDefecto = tipos.isEmpty ? null : aInt(tipos.first['id']);
+    if (!tipos.any((t) => aInt(t['id']) == _tipo)) {
+      _tipo = _tipoPorDefecto;
+      _categoria = null;
+      _origen = null;
+    }
+    if (_categoria != null && !aListaDeMapas(_tipoActual['categorias']).any((c) => aInt(c['id']) == _categoria)) _categoria = null;
+    final ubicaciones = _origenesDelTipo.isNotEmpty ? _origenesDelTipo : aListaDeMapas(d['ubicaciones']);
+    if (_origen != null && !ubicaciones.any((u) => aInt(u['id']) == _origen)) _origen = null;
+    if (_fotos.length > _maxFotos) _fotos.removeRange(_maxFotos, _fotos.length);
   }
 
   List<Map<String, dynamic>> get _tipos => aListaDeMapas(_datos?['tipos']);
@@ -74,22 +172,119 @@ class _ObservacionNuevaPantallaState extends State<ObservacionNuevaPantalla> {
   List<Map<String, dynamic>> get _origenesDelTipo => aListaDeMapas(_tipoActual['origenes']);
   int get _maxFotos => aInt(_datos?['max_fotos']) > 0 ? aInt(_datos?['max_fotos']) : 4;
 
+  // ── El borrador ──
+
+  /// El guardado, si hay uno que valga la pena (uno vacío o caducado se borra sin preguntar).
+  Future<Map<String, dynamic>?> _leerBorrador() async {
+    final b = _borrador!;
+    final d = await b.leer();
+    if (d == null) return null;
+    if (d['vale'] != true) {
+      _descartando = b.descartar();
+      return null;
+    }
+    return d;
+  }
+
+  /// «Seguir»: lo elegido, lo escrito y las fotos que sigan en el teléfono. Lo elegido se vuelve a mirar contra las
+  /// opciones al cargarlas.
+  void _restaurar(Map<String, dynamic> b) {
+    final d = aMapa(b['datos']);
+    _datosGuardados = d.isEmpty ? null : d;
+    _tipo = b['tipo'] is num ? aInt(b['tipo']) : null;
+    _categoria = b['categoria'] is num ? aInt(b['categoria']) : null;
+    _origen = b['origen'] is num ? aInt(b['origen']) : null;
+    if (aTexto(b['prioridad']).isNotEmpty) _prioridad = aTexto(b['prioridad']);
+    _desc.text = aTexto(b['descripcion']);
+    final rutas = b['fotos'] is List ? (b['fotos'] as List).map(aTexto) : const <String>[];
+    _fotos
+      ..clear()
+      ..addAll(Borrador.queExisten(rutas).map(File.new));
+    _escrito = true;
+  }
+
+  /// Algo tocado que no se debe perder (el tipo que sale solo y la prioridad media no cuentan).
+  bool get _valeLaPena =>
+      _desc.text.trim().isNotEmpty ||
+      _fotos.isNotEmpty ||
+      _categoria != null ||
+      _origen != null ||
+      _prioridad != 'media' ||
+      (_tipo != null && _tipo != _tipoPorDefecto);
+
+  bool _debeGuardar() {
+    if (!_vivo || _datos == null || _enviada) return false;
+    if (_valeLaPena) _escrito = true;
+    // Uno ya escrito se sigue guardando aunque se vacíe: si no, al volver saldría lo que se borró.
+    return _escrito;
+  }
+
+  Map<String, dynamic> _datosDelBorrador() => {
+        'vale': _valeLaPena,
+        'datos': _datos,
+        'tipo': _tipo,
+        'categoria': _categoria,
+        'origen': _origen,
+        'prioridad': _prioridad,
+        'descripcion': _desc.text,
+        'fotos': [for (final f in _fotos) f.path],
+      };
+
+  /// Guarda el borrador dentro de medio segundo (los cambios seguidos se juntan).
+  void _guardarPronto() {
+    final b = _borrador;
+    if (b != null && _debeGuardar()) b.guardarPronto(_datosDelBorrador);
+  }
+
+  /// Un cambio del formulario: se repinta y se guarda.
+  void _cambiar(VoidCallback cambio) {
+    setState(cambio);
+    _guardarPronto();
+  }
+
+  /// La foto copiada a la carpeta del borrador: la cámara la deja en la caché, que Android vacía. Si no se puede, la
+  /// original, como antes.
+  Future<String> _copiar(String ruta) async {
+    final b = _borrador;
+    if (b == null) return ruta;
+    try {
+      // Un «Empezar otro» que todavía borra la carpeta se llevaría la copia nueva.
+      final d = _descartando;
+      if (d != null) await d;
+      return await b.copiar(ruta);
+    } catch (_) {
+      return ruta;
+    }
+  }
+
   Future<void> _agregarFoto(ImageSource fuente) async {
     if (_fotos.length >= _maxFotos) {
       avisoCorto(context, 'Como máximo $_maxFotos fotos.');
       return;
     }
+    // Con la cámara abierta Android a veces cierra la app: lo que había queda guardado antes.
+    final b = _borrador;
+    if (b != null && _debeGuardar()) unawaited(b.guardar(_datosDelBorrador()));
     try {
-      if (fuente == ImageSource.gallery) {
-        final libres = _maxFotos - _fotos.length;
+      final libres = _maxFotos - _fotos.length;
+      final tomar = widget.tomarFotos;
+      final List<String> rutas;
+      if (tomar != null) {
+        rutas = await tomar(fuente, libres);
+      } else if (fuente == ImageSource.gallery) {
         final xs = await _picker.pickMultiImage(maxWidth: 1600, maxHeight: 1600, imageQuality: 65, limit: libres > 1 ? libres : null);
-        if (xs.isEmpty || !mounted) return;
-        setState(() => _fotos.addAll(xs.take(libres).map((x) => File(x.path))));
+        rutas = [for (final x in xs) x.path];
       } else {
         final x = await _picker.pickImage(source: fuente, maxWidth: 1600, maxHeight: 1600, imageQuality: 65);
-        if (x == null || !mounted) return;
-        setState(() => _fotos.add(File(x.path)));
+        rutas = [if (x != null) x.path];
       }
+      if (rutas.isEmpty || !mounted) return;
+      final copias = <String>[];
+      for (final r in rutas.take(libres)) {
+        copias.add(await _copiar(r));
+      }
+      if (!mounted) return;
+      _cambiar(() => _fotos.addAll(copias.map(File.new)));
     } on PlatformException {
       if (mounted) avisoCorto(context, 'No se pudo abrir la cámara o la galería.', mal: true);
     }
@@ -130,6 +325,13 @@ class _ObservacionNuevaPantallaState extends State<ObservacionNuevaPantalla> {
         fotos: _fotos,
         nombres: [for (var i = 0; i < _fotos.length; i++) 'observacion-${i + 1}.jpg'],
       ));
+      // Enviada: fuera el borrador y las copias de sus fotos (ya subieron). Si falla, se queda.
+      _enviada = true;
+      final b = _borrador;
+      if (b != null) {
+        b.cerrar();
+        unawaited(b.descartar());
+      }
       if (!mounted) return;
       final en = aTexto(r['ficha_en']);
       Navigator.of(context).pop('Observación enviada. Ya les llegó a quienes corresponde.${en.isEmpty ? '' : ' Su ficha quedó en $en.'}');
@@ -154,7 +356,7 @@ class _ObservacionNuevaPantallaState extends State<ObservacionNuevaPantalla> {
         title: const Text('Nueva observación', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
       ),
       body: d == null
-          ? CargandoFicha(error: _errorCarga, alReintentar: _errorCarga == null ? null : _cargar)
+          ? (_preguntando ? const SizedBox.shrink() : CargandoFicha(error: _errorCarga, alReintentar: _errorCarga == null ? null : _cargar))
           : _tipos.isEmpty
               ? Center(
                   child: Padding(
@@ -194,7 +396,7 @@ class _ObservacionNuevaPantallaState extends State<ObservacionNuevaPantalla> {
             _Lista<int>(
               valor: _tipo,
               opciones: [for (final t in _tipos) (aInt(t['id']), aTexto(t['nombre']))],
-              alElegir: (v) => setState(() {
+              alElegir: (v) => _cambiar(() {
                 _tipo = v;
                 // Lo elegido para otro tipo puede no valer en este.
                 _categoria = null;
@@ -209,7 +411,7 @@ class _ObservacionNuevaPantallaState extends State<ObservacionNuevaPantalla> {
               _Lista<int?>(
                 valor: _categoria,
                 opciones: [(null, 'Sin categoría'), for (final c in categorias) (aInt(c['id']), aTexto(c['nombre']))],
-                alElegir: (v) => setState(() => _categoria = v),
+                alElegir: (v) => _cambiar(() => _categoria = v),
               ),
             ],
             const SizedBox(height: 14),
@@ -220,7 +422,7 @@ class _ObservacionNuevaPantallaState extends State<ObservacionNuevaPantalla> {
                 if (origenes.isEmpty) (null, 'Sin origen'),
                 for (final u in ubicaciones) (aInt(u['id']), aTexto(u['nombre'])),
               ],
-              alElegir: (v) => setState(() => _origen = v),
+              alElegir: (v) => _cambiar(() => _origen = v),
             ),
           ],
         ),
@@ -231,7 +433,7 @@ class _ObservacionNuevaPantallaState extends State<ObservacionNuevaPantalla> {
               children: [
                 for (final e in (prioridades.isEmpty ? const {'alta': 'Alta', 'media': 'Media', 'baja': 'Baja'} : prioridades).entries) ...[
                   if (e.key != 'alta') const SizedBox(width: 8),
-                  Expanded(child: _Prioridad(clave: e.key, texto: aTexto(e.value), activa: _prioridad == e.key, alTocar: () => setState(() => _prioridad = e.key))),
+                  Expanded(child: _Prioridad(clave: e.key, texto: aTexto(e.value), activa: _prioridad == e.key, alTocar: () => _cambiar(() => _prioridad = e.key))),
                 ],
               ],
             ),
@@ -245,6 +447,7 @@ class _ObservacionNuevaPantallaState extends State<ObservacionNuevaPantalla> {
               minLines: 4,
               maxLines: 8,
               textCapitalization: TextCapitalization.sentences,
+              onChanged: (_) => _guardarPronto(),
               style: const TextStyle(fontSize: 15.5),
               decoration: InputDecoration(
                 hintText: 'Qué pasó, dónde y qué hace falta.',
@@ -272,7 +475,7 @@ class _ObservacionNuevaPantallaState extends State<ObservacionNuevaPantalla> {
                         right: 3,
                         top: 3,
                         child: GestureDetector(
-                          onTap: () => setState(() => _fotos.removeAt(i)),
+                          onTap: () => _cambiar(() => _fotos.removeAt(i)),
                           child: Container(
                             padding: const EdgeInsets.all(2),
                             decoration: const BoxDecoration(color: Color(0xB30F172A), shape: BoxShape.circle),
