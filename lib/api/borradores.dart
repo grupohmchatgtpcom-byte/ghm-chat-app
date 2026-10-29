@@ -28,6 +28,28 @@ class Borrador {
   Timer? _espera;
   bool _cerrado = false;
 
+  /// Las escrituras van de una en una y en el orden en que se piden. Dos a la vez escribirían el mismo archivo
+  /// temporal (`AlmacenEnArchivos`) y podrían dejar un JSON roto, que al abrir se tira. Y un guardado que llegara al
+  /// disco DESPUÉS del descarte de un envío resucitaría lo ya enviado: al volver saldría «Tienes … a medias» con un
+  /// pedido que ya se mandó, y reenviarlo lo duplicaría.
+  Future<void> _ultima = Future<void>.value();
+
+  Future<void> _enOrden(Future<void> Function() tarea) {
+    final antes = _ultima;
+    final esta = () async {
+      try {
+        await antes;
+      } catch (_) {}
+      try {
+        await tarea();
+      } catch (_) {
+        // Sin disco, como antes: sin borrador.
+      }
+    }();
+    _ultima = esta;
+    return esta;
+  }
+
   /// La carpeta de las copias (en las pruebas, una temporal).
   static Directory? carpetaDePrueba;
 
@@ -57,15 +79,19 @@ class Borrador {
     }
   }
 
-  /// Guarda [datos] ya (y cancela un guardado pendiente).
-  Future<void> guardar(Map<String, dynamic> datos) async {
+  /// Guarda [datos] ya (y cancela un guardado pendiente). Se toman tal como están ahora, aunque la escritura espere
+  /// a la anterior.
+  Future<void> guardar(Map<String, dynamic> datos) {
     _espera?.cancel();
-    if (_cerrado) return;
+    final l = local;
+    if (_cerrado || l == null) return Future<void>.value();
+    final String texto;
     try {
-      await local?.guardar(clave, jsonEncode({...datos, '_guardado': DateTime.now().toIso8601String()}));
+      texto = jsonEncode({...datos, '_guardado': DateTime.now().toIso8601String()});
     } catch (_) {
-      // Sin disco, como antes: sin borrador.
+      return Future<void>.value();
     }
+    return _enOrden(() => l.guardar(clave, texto));
   }
 
   /// Guarda dentro de medio segundo lo que dé [datos] entonces: los cambios seguidos (cada tecla) se juntan.
@@ -91,9 +117,9 @@ class Borrador {
   /// Fuera: lo guardado y sus copias. Al enviar, o al elegir «Empezar otro».
   Future<void> descartar() async {
     _espera?.cancel();
-    try {
-      await local?.guardar(clave, '');
-    } catch (_) {}
+    final l = local;
+    // Detrás de lo que se esté escribiendo: el descarte es lo último que llega al disco.
+    if (l != null) await _enOrden(() => l.guardar(clave, ''));
     try {
       final dir = await carpeta();
       if (await dir.exists()) await dir.delete(recursive: true);

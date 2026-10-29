@@ -37,7 +37,7 @@
       {
         "emoji": "📝",
         "titulo": "Lo que llenas queda como borrador",
-        "texto": "El pedido, la cotización, las solicitudes de POP y de comodato y los trámites del chat (solicitud de pago, presupuesto, egreso e ingreso) se guardan solos en el teléfono mientras los llenas. Si se va la señal o se cierra la app, al volver a abrirlos sale «Tienes … a medias» y sigues donde ibas, con sus fotos y soportes."
+        "texto": "La visita, la observación, «Solicitar descuento», el pedido, la cotización, las solicitudes de POP y de comodato y los trámites del chat (solicitud de pago, presupuesto, egreso e ingreso) se guardan solos en el teléfono mientras los llenas. Si se va la señal, sales o Android cierra la app, al volver a abrirlos desde el mismo chat sale «Tienes … a medias» y sigues donde ibas, con sus fotos y soportes, también sin internet."
       },
       {
         "emoji": "⚠️",

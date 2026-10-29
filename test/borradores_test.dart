@@ -68,6 +68,23 @@ void main() {
     expect(await b.leer(), {'cantidad': 5}, reason: 'cerrado (ya enviado): no se guarda nada más');
   });
 
+  test('las escrituras van en orden: el descarte de un envío llega después de un guardado lento, y gana', () async {
+    final lento = _AlmacenLento();
+    final b = Borrador(lento, clave: 'u3_borrador_pedido');
+    final guardado = b.guardar({'cantidad': 5});
+    final descartado = b.descartar();
+    await Future.wait([guardado, descartado]);
+    expect(lento.escrituras, hasLength(2));
+    expect(lento.escrituras.first, contains('"cantidad":5'));
+    expect(lento.escrituras.last, '', reason: 'sin orden, el guardado lento llegaría al final y lo enviado volvería a ofrecerse');
+    expect(await b.leer(), isNull);
+
+    // Dos guardados seguidos: el último manda.
+    final c = Borrador(_AlmacenLento(), clave: 'u3_borrador_cotizacion');
+    await Future.wait([c.guardar({'n': 1}), c.guardar({'n': 2})]);
+    expect(await c.leer(), {'n': 2});
+  });
+
   testWidgets('la pregunta de siempre: seguir o empezar otro', (tester) async {
     bool? respuesta;
     await tester.pumpWidget(MaterialApp(
@@ -100,4 +117,24 @@ void main() {
     expect(find.text('Tienes una visita a medias'), findsNothing);
     expect(respuesta, isTrue, reason: 'cerrar con «atrás» no es «Empezar otro»');
   });
+}
+
+/// Un disco que tarda en la PRIMERA escritura: sin orden, la segunda llegaría antes.
+class _AlmacenLento implements AlmacenLocal {
+  final datos = <String, String>{};
+  final escrituras = <String>[];
+  int _n = 0;
+
+  @override
+  Future<String?> leer(String clave) async => datos[clave];
+
+  @override
+  Future<void> guardar(String clave, String valor) async {
+    if (_n++ == 0) await Future<void>.delayed(const Duration(milliseconds: 60));
+    datos[clave] = valor;
+    escrituras.add(valor);
+  }
+
+  @override
+  Future<void> borrarTodo() async => datos.clear();
 }

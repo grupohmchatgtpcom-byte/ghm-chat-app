@@ -135,7 +135,8 @@ class _CobroPantallaState extends State<CobroPantalla> {
           ],
         ),
       );
-      if (seguir == true) {
+      // El «atrás» del teléfono cierra el diálogo sin respuesta: cuenta como seguir. Solo «Empezar otro» lo borra.
+      if (seguir != false) {
         await _e.seguirBorrador();
       } else {
         await _e.descartarBorrador();
