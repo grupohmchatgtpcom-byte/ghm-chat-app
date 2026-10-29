@@ -2,9 +2,12 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:provider/provider.dart';
 
 import '../api/almacen_local.dart';
 import '../api/api.dart';
+import '../api/borradores.dart';
+import '../estado/app_estado.dart';
 import '../estado/cobro_estado.dart' show ClienteCobro;
 import '../estado/descuento_estado.dart';
 import '../modelos/fichas.dart';
@@ -13,10 +16,15 @@ import '../ui/apariencia.dart';
 import '../ui/ficha_comun.dart';
 import 'cobro.dart';
 
+/// La clave del borrador de una solicitud de descuento (29 oct 2026): uno por persona y por chat desde el que se abre.
+String claveBorradorDescuento(int miId, int conv) => 'u${miId}_borrador_descuento_c$conv';
+
 /// Abre «Solicitar descuento» desde un chat ([conv]: donde queda la ficha si es un grupo con la herramienta; si no, en
-/// «Tú»). Devuelve el aviso para el chat si se envió alguna, o null.
-Future<String?> abrirDescuento(BuildContext context, {required Api api, required AlmacenLocal local, int conv = 0}) {
-  return Navigator.of(context).push<String>(MaterialPageRoute<String>(builder: (_) => DescuentoPantalla(api: api, local: local, conv: conv)));
+/// «Tú»). Devuelve el aviso para el chat si se envió alguna, o null. El borrador va en [local] y con el usuario de la
+/// sesión, si no se da otro.
+Future<String?> abrirDescuento(BuildContext context, {required Api api, required AlmacenLocal local, int conv = 0, int? miId}) {
+  final yo = miId ?? context.read<AppEstado?>()?.arranque?.usuarioId ?? 0;
+  return Navigator.of(context).push<String>(MaterialPageRoute<String>(builder: (_) => DescuentoPantalla(api: api, local: local, conv: conv, miId: yo)));
 }
 
 /// «Solicitar descuento» (27 oct 2026): el «Registrar Descuento» de CxC2 paso a paso, como la pantalla del chat web
@@ -24,12 +32,18 @@ Future<String?> abrirDescuento(BuildContext context, {required Api api, required
 /// factura entera y el descuento (general en % o en $, o por producto), el motivo y revisar, y enviado. Cobranzas lo
 /// verifica y lo procesa en CxC2; la factura baja solo al procesarlo. Los colores son los del cobro: las dos
 /// herramientas de CxC se ven como una sola.
+///
+/// Lleva borrador (29 oct 2026), como el cobro: con el cliente elegido, la solicitud se guarda en el teléfono a cada
+/// cambio y, si no se envió, al volver se ofrece seguir donde estaba, también sin red.
 class DescuentoPantalla extends StatefulWidget {
-  const DescuentoPantalla({super.key, required this.api, required this.local, this.conv = 0});
+  const DescuentoPantalla({super.key, required this.api, required this.local, this.conv = 0, this.miId = 0});
 
   final Api api;
   final AlmacenLocal local;
   final int conv;
+
+  /// De quién es el borrador: sin usuario (0), sin borrador, como antes.
+  final int miId;
 
   @override
   State<DescuentoPantalla> createState() => _DescuentoPantallaState();
@@ -37,6 +51,11 @@ class DescuentoPantalla extends StatefulWidget {
 
 class _DescuentoPantallaState extends State<DescuentoPantalla> {
   late final DescuentoEstado _e = DescuentoEstado(api: widget.api, local: widget.local, conv: widget.conv);
+
+  /// El borrador de la solicitud en curso; tras enviar una, «Pedir otro» empieza otro.
+  Borrador? _borrador;
+  bool _vivo = false;
+  bool _escrito = false;
 
   /// 1 cliente, 2 factura, 3 descuento, 4 revisar, 5 enviado. «Atrás» retrocede uno, como el «Volver» de la web.
   int _paso = 1;
@@ -55,13 +74,21 @@ class _DescuentoPantallaState extends State<DescuentoPantalla> {
   @override
   void initState() {
     super.initState();
+    _borrador = _nuevoBorrador();
     _e.addListener(_alCambiar);
     _e.iniciar();
     _e.cargarClientes();
+    _abrir();
   }
 
   @override
   void dispose() {
+    // Sin enviar, lo pendiente del borrador se guarda ya, sin esperar el medio segundo.
+    final b = _borrador;
+    if (b != null) {
+      if (_debeGuardar()) unawaited(b.guardar(_datosDelBorrador()));
+      b.cerrar();
+    }
     _e.removeListener(_alCambiar);
     _e.dispose();
     _espera?.cancel();
@@ -73,11 +100,75 @@ class _DescuentoPantallaState extends State<DescuentoPantalla> {
 
   void _alCambiar() {
     if (mounted) setState(() {});
+    _guardarPronto();
   }
 
   void _ir(int paso) {
     FocusScope.of(context).unfocus();
     setState(() => _paso = paso);
+    _guardarPronto();
+  }
+
+  // ── El borrador (29 oct 2026) ──
+
+  Borrador? _nuevoBorrador() => widget.miId > 0 ? Borrador(widget.local, clave: claveBorradorDescuento(widget.miId, widget.conv)) : null;
+
+  /// Con una solicitud a medias en este chat, la pregunta de siempre. «Seguir» la deja donde estaba sin pedir nada al
+  /// servidor (así va también sin red) y luego la pone al día por detrás.
+  Future<void> _abrir() async {
+    final b = _borrador;
+    final d = b == null ? null : await b.leer();
+    if (!mounted) return;
+    if (b != null && d != null) {
+      if (d['vale'] != true) {
+        unawaited(b.descartar());
+      } else {
+        final seguir = await preguntarSiSeguirBorrador(context, titulo: 'una solicitud de descuento');
+        if (!mounted) return;
+        if (seguir) {
+          _e.restaurarBorrador(d);
+          _motivo.text = _e.motivo;
+          _sincronizarCajas();
+          _escrito = true;
+          setState(() => _paso = _pasoDelBorrador(aInt(d['paso'])));
+          unawaited(_e.completarDelServidor());
+        } else {
+          unawaited(b.descartar());
+        }
+      }
+    }
+    _vivo = true;
+  }
+
+  /// Donde se sigue: donde estaba, pero con la factura elegida al menos en el descuento (para cerrar hay que volver al
+  /// paso 1, y ahí no se quiere seguir) y nunca más allá de lo que admite lo guardado.
+  int _pasoDelBorrador(int guardado) {
+    final hasta = _e.factura != null ? 4 : (_e.cliente != null ? 2 : 1);
+    final desde = _e.factura != null ? 3 : hasta;
+    return guardado < desde ? desde : (guardado > hasta ? hasta : guardado);
+  }
+
+  bool _debeGuardar() {
+    if (!_vivo || _e.hecho != null) return false;
+    if (_e.valeLaPena) _escrito = true;
+    // Uno ya escrito se sigue guardando aunque se vacíe: si no, al volver saldría lo que se borró.
+    return _escrito;
+  }
+
+  Map<String, dynamic> _datosDelBorrador() => {..._e.aBorrador(), 'paso': _paso};
+
+  /// Guarda el borrador dentro de medio segundo (los cambios seguidos se juntan).
+  void _guardarPronto() {
+    final b = _borrador;
+    if (b != null && _debeGuardar()) b.guardarPronto(_datosDelBorrador);
+  }
+
+  /// Enviada: fuera el borrador. Si el envío falla, se queda.
+  void _alEnviarBien() {
+    final b = _borrador;
+    if (b == null) return;
+    b.cerrar();
+    unawaited(b.descartar());
   }
 
   /// La flecha de arriba y el «atrás» del teléfono: un paso atrás, o cerrar (con el aviso de lo enviado).
@@ -141,10 +232,15 @@ class _DescuentoPantallaState extends State<DescuentoPantalla> {
 
   Future<void> _enviar() async {
     FocusScope.of(context).unfocus();
-    if (await _e.enviar() && mounted) _ir(5);
+    final enviada = await _e.enviar();
+    if (enviada) _alEnviarBien();
+    if (enviada && mounted) _ir(5);
   }
 
   void _otro() {
+    // La anterior ya se envió (su borrador se cerró): esta lleva uno nuevo.
+    _borrador = _nuevoBorrador();
+    _escrito = false;
     _e.otro();
     _buscar.clear();
     _motivo.clear();
