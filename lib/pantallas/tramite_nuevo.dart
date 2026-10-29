@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
@@ -7,8 +8,11 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:provider/provider.dart';
 
 import '../api/api.dart';
+import '../api/borradores.dart';
+import '../estado/app_estado.dart';
 import '../modelos/fichas.dart';
 import '../modelos/mensaje.dart';
 import '../modelos/montos.dart';
@@ -30,6 +34,10 @@ import '../ui/apariencia.dart';
 // «Nuevo ingreso» (26 oct 2026) guarda por otro lado: en la web es la pantalla de Flujo de caja dentro del chat
 // (`gastos/partials/form_ingreso`), así que va al MISMO `storeIngreso` (`gastos/registrar-ingreso`, con `desde_chat`),
 // con los campos de la forma de pago del egreso SIN corchetes y sus soportes, de 1 a 4, en `soportes[]`.
+//
+// Desde el 29 oct 2026 cada uno guarda su borrador en el teléfono, como el cobro: lo escrito, los ítems con su foto y
+// los soportes (copiados fuera de la caché, que Android vacía). Si el envío falla sin señal y se sale, o Android cierra
+// la app, al volver a abrirlo se ofrece seguir con él.
 
 /// Lo que devuelve: el texto del servidor al guardarlo, o null si se cerró sin guardar.
 Future<String?> abrirTramiteNuevo(
@@ -198,6 +206,27 @@ class ItemTramite {
     cantidad.text = '1';
   }
 
+  /// El ítem de un borrador (29 oct 2026), con su foto si su copia sigue en el teléfono.
+  factory ItemTramite.desdeBorrador(Map<String, dynamic> m) {
+    final i = ItemTramite();
+    final tipo = aTexto(m['tipo']);
+    if (tipo == 'producto' || tipo == 'servicio') i.tipo = tipo;
+    i.descripcion.text = aTexto(m['descripcion']);
+    i.marca.text = aTexto(m['marca']);
+    if (m['cantidad'] != null) i.cantidad.text = aTexto(m['cantidad']);
+    i.precio.text = aTexto(m['precio']);
+    final ruta = aTexto(m['foto']);
+    if (Borrador.queExisten([ruta]).isNotEmpty) {
+      try {
+        i.foto = File(ruta).readAsBytesSync();
+        i.fotoRuta = ruta;
+      } on FileSystemException {
+        // Sin ella, como si no la hubiera tomado.
+      }
+    }
+    return i;
+  }
+
   String tipo = 'producto';
   final descripcion = TextEditingController();
   final marca = TextEditingController();
@@ -208,7 +237,28 @@ class ItemTramite {
   /// La foto ya achicada (≤1200 px, JPEG 60 %), como la de la web.
   Uint8List? foto;
 
+  /// Dónde está esa foto en el teléfono (la copia del borrador), para guardarla con él.
+  String? fotoRuta;
+
   double get total => r2(leerMonto(cantidad.text) * leerMonto(precio.text));
+
+  /// Algo escrito o elegido en él (el ítem recién puesto, con su cantidad 1, no cuenta).
+  bool get tieneAlgo =>
+      tipo != 'producto' ||
+      foto != null ||
+      descripcion.text.trim().isNotEmpty ||
+      marca.text.trim().isNotEmpty ||
+      precio.text.trim().isNotEmpty ||
+      !const ['', '1'].contains(cantidad.text.trim());
+
+  Map<String, dynamic> paraBorrador() => {
+        'tipo': tipo,
+        'descripcion': descripcion.text,
+        'marca': marca.text,
+        'cantidad': cantidad.text,
+        'precio': precio.text,
+        'foto': foto == null ? null : fotoRuta,
+      };
 
   void dispose() {
     descripcion.dispose();
@@ -229,6 +279,14 @@ class TramiteNuevoPantalla extends StatefulWidget {
   final int conv;
   final String titulo;
   final String icono;
+
+  /// La clave de su borrador: uno por persona, por trámite y por la conversación desde la que se abre (0, ninguna).
+  static String claveBorrador(int miId, String clave, int conv) => 'u${miId}_borrador_${clave}_c$conv';
+
+  /// Las pruebas no tienen cámara, galería ni selector de archivos: si se pone, da lo que «elige» la persona (las rutas;
+  /// vacía = no eligió nada). [origen] es `camara`, `galeria` o `archivo`.
+  @visibleForTesting
+  static Future<List<String>> Function(String origen)? elegirDePrueba;
 
   @override
   State<TramiteNuevoPantalla> createState() => _TramiteNuevoPantallaState();
@@ -281,21 +339,81 @@ class _TramiteNuevoPantallaState extends State<TramiteNuevoPantalla> {
   final _soportes = <SoporteIngreso>[];
   double? _progreso;
 
+  // ── El borrador (29 oct 2026) ──
+  Borrador? _borrador;
+
+  /// Ya se contestó «¿lo sigues?» (o no había nada que preguntar): desde aquí, cada cambio se guarda.
+  bool _borradorListo = false;
+
+  /// Hay algo guardado de este trámite: si se vacía del todo, se borra.
+  bool _hayGuardado = false;
+
+  /// Ya se envió: no se guarda nada más.
+  bool _enviado = false;
+
+  /// Mientras sale «Tienes … a medias», detrás no gira nada.
+  bool _preguntando = false;
+
+  /// Lo que se ve de `ajax/form_data` es lo que se guardó con el borrador: sin red, el del servidor no llegó.
+  bool _datosDelBorrador = false;
+
+  /// La tasa que trajo el servidor, como se escribe en la casilla: si la de la casilla es otra, se escribió a mano.
+  String? _tasaInicial;
+
+  /// La del borrador se escribió a mano: se respeta al llegar la del día.
+  bool _tasaDelBorrador = false;
+
+  static const _avisoSinRed = 'Sin conexión: se abrió lo que tenías guardado. Para enviarlo hace falta internet.';
+
   bool get _esEgreso => widget.clave == 'egreso';
   bool get _esIngreso => widget.clave == 'ingreso';
   bool get _esPresupuesto => widget.clave == 'presupuesto';
+
+  /// Lo que dice «Tienes … a medias».
+  String get _queEs => switch (widget.clave) {
+        'presupuesto' => 'un presupuesto',
+        'egreso' => 'un egreso',
+        'ingreso' => 'un ingreso',
+        _ => 'una solicitud de pago',
+      };
+
+  /// Los campos de texto de la pantalla (los de cada ítem van con él).
+  List<TextEditingController> get _campos =>
+      [_provNombre, _provDoc, _provTel, _provDir, _pmBanco, _pmCedula, _pmTel, _trBanco, _trCuenta, _trTitular, _trCedula, _obs, _catOtro, _desc, _ref, _monto, _tasa, _obsEgreso, _montoUsd];
 
   @override
   void initState() {
     super.initState();
     _focoProv.addListener(_repintar);
-    _cargar();
+    // El borrador va con la sesión (su almacén y quién es). Sin ella (una prueba suelta), sin borrador, como antes.
+    AppEstado? app;
+    try {
+      app = context.read<AppEstado>();
+    } on ProviderNotFoundException {
+      app = null;
+    }
+    final local = app?.local;
+    final miId = app?.arranque?.usuarioId ?? 0;
+    if (local != null && miId > 0) _borrador = Borrador(local, clave: TramiteNuevoPantalla.claveBorrador(miId, widget.clave, widget.conv));
+    for (final c in _campos) {
+      c.addListener(_guardarBorrador);
+    }
+    for (final i in _items) {
+      _escucharItem(i);
+    }
+    _abrir();
   }
 
   @override
   void dispose() {
+    // Al cerrar la pantalla sin enviar, lo pendiente se guarda ya: no se espera al temporizador.
+    final b = _borrador;
+    if (b != null) {
+      if (_borradorListo && !_enviado && _hayAlgo) unawaited(b.guardar(_paraBorrador()));
+      b.cerrar();
+    }
     _focoProv.removeListener(_repintar);
-    for (final c in [_provNombre, _provDoc, _provTel, _provDir, _pmBanco, _pmCedula, _pmTel, _trBanco, _trCuenta, _trTitular, _trCedula, _obs, _catOtro, _desc, _ref, _monto, _tasa, _obsEgreso, _montoUsd]) {
+    for (final c in _campos) {
       c.dispose();
     }
     _focoProv.dispose();
@@ -310,22 +428,253 @@ class _TramiteNuevoPantallaState extends State<TramiteNuevoPantalla> {
     if (mounted) setState(() {});
   }
 
+  /// Cada cambio de la pantalla (lo elegido, un ítem, un soporte) va también al borrador; lo que se escribe, por los
+  /// oyentes de cada campo.
+  @override
+  void setState(VoidCallback fn) {
+    super.setState(fn);
+    _guardarBorrador();
+  }
+
+  /// Lo que escucha cada ítem: su foco (las sugerencias) y lo que se escribe en él (el borrador).
+  void _escucharItem(ItemTramite i) {
+    i.foco.addListener(_repintar);
+    for (final c in [i.descripcion, i.marca, i.cantidad, i.precio]) {
+      c.addListener(_guardarBorrador);
+    }
+  }
+
+  /// Si hay uno a medias, «¿lo sigues o empiezas otro?» antes de cargar: con «Seguir», lo guardado se ve aunque no haya
+  /// red, y el servidor completa lo demás al llegar.
+  Future<void> _abrir() async {
+    final b = await _borrador?.leer();
+    if (!mounted) return;
+    if (b != null) {
+      setState(() => _preguntando = true);
+      final seguir = await preguntarSiSeguirBorrador(context, titulo: _queEs);
+      if (!mounted) return;
+      if (seguir) {
+        setState(() => _restaurar(b));
+        _hayGuardado = true;
+      } else {
+        unawaited(_borrador!.descartar());
+      }
+      setState(() => _preguntando = false);
+    }
+    _borradorListo = true;
+    await _cargar();
+  }
+
   Future<void> _cargar() async {
     setState(() => _errorCarga = null);
     try {
       final d = exigirExito(await widget.api.get('/ajax/form_data', query: {'clave': widget.clave}));
       if (!mounted) return;
-      final tasa = aNum(d['tasa_bcv']);
       setState(() {
-        _datos = d;
-        _fecha = aTexto(d['fecha_hoy_iso']);
-        if (tasa > 0) _tasa.text = formatoMonto(tasa);
+        _aplicarDatos(d);
+        _datosDelBorrador = false;
+        if (_error == _avisoSinRed) _error = null;
       });
-      for (final i in _items) {
-        i.foco.addListener(_repintar);
-      }
     } on ApiError catch (e) {
-      if (mounted) setState(() => _errorCarga = e.sinRed ? '${e.avisoCorto}. Inténtalo de nuevo.' : e.mensaje);
+      if (!mounted) return;
+      setState(() {
+        if (_datosDelBorrador && e.sinRed) {
+          // Sin red, con un borrador: se ve lo guardado, y al enviar se verá si ya hay señal.
+          _error = _avisoSinRed;
+        } else {
+          if (_datosDelBorrador) {
+            _datos = null;
+            _datosDelBorrador = false;
+          }
+          _errorCarga = e.sinRed ? '${e.avisoCorto}. Inténtalo de nuevo.' : e.mensaje;
+        }
+      });
+    }
+  }
+
+  /// Lo que trae `ajax/form_data` (o, sin red, lo que se guardó con el borrador). Lo restaurado que ya no vale (una
+  /// categoría o una cuenta que ya no está) se suelta, en vez de dejar un desplegable sin su opción.
+  void _aplicarDatos(Map<String, dynamic> d) {
+    _datos = d;
+    if (_fecha.isEmpty) _fecha = aTexto(d['fecha_hoy_iso']);
+    final tasa = aNum(d['tasa_bcv']);
+    if (tasa > 0) {
+      final delDia = formatoMonto(tasa);
+      _tasaInicial = delDia;
+      // La escrita a mano se respeta; la que solo era la del día pasa a la de hoy. En el ingreso con tasa del día manda
+      // la del servidor aunque se escriba otra.
+      if (!_tasaDelBorrador || (_esIngreso && aBool(d['tiene_tasa_hoy']))) _tasa.text = delDia;
+    }
+    if (_categoria.isNotEmpty && _categoria != 'otro' && !_lista('categorias').any((c) => '${aInt(c['id'])}' == _categoria)) _categoria = '';
+    if (_cuenta != null && !_lista('cuentas_propias').any((c) => aInt(c['id']) == _cuenta)) _cuenta = null;
+    if (!_formas.any((f) => f.clave == _forma)) _forma = _formas.first.clave;
+  }
+
+  // ── El borrador ──
+
+  /// Solo si vale la pena guardarlo: algo escrito o elegido, o un soporte. Lo que ya viene puesto (la fecha de hoy, la
+  /// tasa del día, el ítem vacío con su cantidad 1) no cuenta.
+  bool get _hayAlgo =>
+      [_provNombre, _provDoc, _provTel, _provDir, _pmBanco, _pmCedula, _pmTel, _trBanco, _trCuenta, _trTitular, _trCedula, _obs, _catOtro, _desc, _ref, _monto, _obsEgreso, _montoUsd]
+          .any((c) => c.text.trim().isNotEmpty) ||
+      _metodoBanco.isNotEmpty ||
+      _items.length > 1 ||
+      _items.any((i) => i.tieneAlgo) ||
+      _categoria.isNotEmpty ||
+      _cuenta != null ||
+      _forma != 'transferencia' ||
+      _soporte != null ||
+      _soportes.isNotEmpty;
+
+  /// Lo de `ajax/form_data` que va con el borrador, para pintar el formulario sin red: sin las listas largas, que solo
+  /// dan sugerencias (proveedores, productos, gastos fijos).
+  static Map<String, dynamic> _datosParaBorrador(Map<String, dynamic> d) =>
+      {for (final e in d.entries) if (!const {'proveedores', 'productos', 'gastos_fijos', 'bancos_nacionales'}.contains(e.key)) e.key: e.value};
+
+  /// Todo lo del trámite: los campos de su modo y de los demás (vacíos), los ítems y los soportes (sus copias).
+  Map<String, dynamic> _paraBorrador() {
+    final d = _datos;
+    final soporte = _soporte;
+    return {
+      if (d != null) 'datos': _datosDelBorrador ? d : _datosParaBorrador(d),
+      // Solicitud de pago y presupuesto.
+      'prov_nombre': _provNombre.text,
+      'prov_doc': _provDoc.text,
+      'prov_tel': _provTel.text,
+      'prov_dir': _provDir.text,
+      'prov_id': _provId,
+      'metodo_banco': _metodoBanco,
+      'pm_banco': _pmBanco.text,
+      'pm_cedula': _pmCedula.text,
+      'pm_tel': _pmTel.text,
+      'tr_banco': _trBanco.text,
+      'tr_tipo': _trTipo,
+      'tr_cuenta': _trCuenta.text,
+      'tr_titular': _trTitular.text,
+      'tr_cedula': _trCedula.text,
+      'items': [for (final i in _items) i.paraBorrador()],
+      'obs': _obs.text,
+      // Egreso e ingreso.
+      'fecha': _fecha,
+      'categoria': _categoria,
+      'cat_otro': _catOtro.text,
+      'desc': _desc.text,
+      'ref': _ref.text,
+      'forma': _forma,
+      'cuenta': _cuenta,
+      'monto': _monto.text,
+      'tasa': _tasa.text,
+      'tasa_tocada': _tasaInicial == null ? _tasa.text.trim().isNotEmpty : _tasa.text != _tasaInicial,
+      'obs_egreso': _obsEgreso.text,
+      if (soporte != null) 'soporte': {'ruta': soporte.path, 'nombre': _soporteNombre, 'tipo': _soporteTipo},
+      'monto_usd': _montoUsd.text,
+      'origen_monto': _origenMonto,
+      'soportes': [for (final s in _soportes) {'ruta': s.archivo.path, 'extension': s.extension}],
+    };
+  }
+
+  /// «Seguir»: todo lo guardado. Un soporte o una foto cuya copia ya no está en el teléfono, fuera. Con los datos del
+  /// servidor que se guardaron, el formulario se pinta aunque no haya red.
+  void _restaurar(Map<String, dynamic> b) {
+    String t(String k) => aTexto(b[k]);
+    _provNombre.text = t('prov_nombre');
+    _provDoc.text = t('prov_doc');
+    _provTel.text = t('prov_tel');
+    _provDir.text = t('prov_dir');
+    _provId = aInt(b['prov_id']) > 0 ? aInt(b['prov_id']) : null;
+    final metodo = t('metodo_banco');
+    _metodoBanco = metodo == 'pago_movil' || metodo == 'transferencia' ? metodo : '';
+    _pmBanco.text = t('pm_banco');
+    _pmCedula.text = t('pm_cedula');
+    _pmTel.text = t('pm_tel');
+    _trBanco.text = t('tr_banco');
+    if (t('tr_tipo') == 'corriente' || t('tr_tipo') == 'ahorro') _trTipo = t('tr_tipo');
+    _trCuenta.text = t('tr_cuenta');
+    _trTitular.text = t('tr_titular');
+    _trCedula.text = t('tr_cedula');
+    final items = [for (final m in aListaDeMapas(b['items'])) ItemTramite.desdeBorrador(m)];
+    if (items.isNotEmpty) {
+      final viejos = List<ItemTramite>.of(_items);
+      _items
+        ..clear()
+        ..addAll(items);
+      items.forEach(_escucharItem);
+      for (final i in viejos) {
+        i.foco.removeListener(_repintar);
+        WidgetsBinding.instance.addPostFrameCallback((_) => i.dispose());
+      }
+    }
+    _obs.text = t('obs');
+    _fecha = t('fecha');
+    _categoria = t('categoria');
+    _catOtro.text = t('cat_otro');
+    _desc.text = t('desc');
+    _ref.text = t('ref');
+    if (t('forma').isNotEmpty) _forma = t('forma');
+    _cuenta = aInt(b['cuenta']) > 0 ? aInt(b['cuenta']) : null;
+    _monto.text = t('monto');
+    if (aBool(b['tasa_tocada'])) {
+      _tasa.text = t('tasa');
+      _tasaDelBorrador = true;
+    }
+    _obsEgreso.text = t('obs_egreso');
+    final s = aMapa(b['soporte']);
+    final ruta = aTexto(s['ruta']);
+    if (Borrador.queExisten([ruta]).isNotEmpty && tiposSoporte.containsValue(aTexto(s['tipo']))) {
+      _soporte = File(ruta);
+      _soporteNombre = aTexto(s['nombre']);
+      _soporteTipo = aTexto(s['tipo']);
+    }
+    _montoUsd.text = t('monto_usd');
+    if (t('origen_monto') == 'usd') _origenMonto = 'usd';
+    final soportes = aListaDeMapas(b['soportes']);
+    final siguen = Borrador.queExisten(soportes.map((m) => aTexto(m['ruta']))).toSet();
+    _soportes
+      ..clear()
+      ..addAll([
+        for (final m in soportes)
+          if (siguen.contains(aTexto(m['ruta'])) && aTexto(m['extension']).isNotEmpty) SoporteIngreso(File(aTexto(m['ruta'])), aTexto(m['extension'])),
+      ].take(maxSoportesIngreso));
+    final datos = b['datos'];
+    if (_datos == null && datos is Map<String, dynamic> && datos.isNotEmpty) {
+      _aplicarDatos(datos);
+      _datosDelBorrador = true;
+    }
+  }
+
+  /// A cada cambio, medio segundo después (los cambios seguidos se juntan). Si ya no queda nada, lo guardado se borra:
+  /// no se ofrece un borrador vacío.
+  void _guardarBorrador() {
+    final b = _borrador;
+    if (b == null || !_borradorListo || _enviado) return;
+    if (_hayAlgo) {
+      _hayGuardado = true;
+      b.guardarPronto(_paraBorrador);
+    } else if (_hayGuardado) {
+      _hayGuardado = false;
+      unawaited(b.descartar());
+    }
+  }
+
+  /// Enviado: lo guardado y sus copias sobran, y ya no se guarda nada más. Vale aunque ya se haya salido de la pantalla
+  /// mientras se enviaba: lo enviado no se vuelve a ofrecer.
+  void _olvidarBorrador() {
+    _enviado = true;
+    final b = _borrador;
+    if (b == null) return;
+    unawaited(b.descartar());
+    b.cerrar();
+  }
+
+  /// La copia del archivo en la carpeta del borrador (la cámara y el selector lo dejan en la caché, que Android vacía);
+  /// si no se pudo copiar, o no hay borrador, el original, como antes.
+  Future<File> _copiar(File f) async {
+    final b = _borrador;
+    if (b == null) return f;
+    try {
+      return File(await b.copiar(f.path));
+    } catch (_) {
+      return f;
     }
   }
 
@@ -393,7 +742,8 @@ class _TramiteNuevoPantallaState extends State<TramiteNuevoPantalla> {
   // ── Ítems ──
 
   void _agregarItem() {
-    final i = ItemTramite()..foco.addListener(_repintar);
+    final i = ItemTramite();
+    _escucharItem(i);
     setState(() => _items.add(i));
   }
 
@@ -423,7 +773,10 @@ class _TramiteNuevoPantallaState extends State<TramiteNuevoPantalla> {
                 title: Text('Quitar la foto', style: TextStyle(color: pal.oscuro(Color(0xFFB91C1C)))),
                 onTap: () {
                   Navigator.of(h).pop();
-                  setState(() => i.foto = null);
+                  setState(() {
+                    i.foto = null;
+                    i.fotoRuta = null;
+                  });
                 },
               ),
           ],
@@ -432,10 +785,24 @@ class _TramiteNuevoPantallaState extends State<TramiteNuevoPantalla> {
     );
     if (fuente == null) return;
     try {
-      final x = await _picker.pickImage(source: fuente, maxWidth: 1200, maxHeight: 1200, imageQuality: 60);
+      final XFile? x;
+      final prueba = TramiteNuevoPantalla.elegirDePrueba;
+      if (prueba != null) {
+        final rutas = await prueba(fuente == ImageSource.camera ? 'camara' : 'galeria');
+        x = rutas.isEmpty ? null : XFile(rutas.first);
+      } else {
+        x = await _picker.pickImage(source: fuente, maxWidth: 1200, maxHeight: 1200, imageQuality: 60);
+      }
       if (x == null) return;
       final bytes = await x.readAsBytes();
-      if (mounted) setState(() => i.foto = bytes);
+      // La copia, fuera de la caché: con ella, el borrador conserva la foto.
+      final copia = await _copiar(File(x.path));
+      if (mounted) {
+        setState(() {
+          i.foto = bytes;
+          i.fotoRuta = copia.path;
+        });
+      }
     } on PlatformException {
       if (mounted) avisoCorto(context, 'No se pudo abrir la cámara o la galería.', mal: true);
     }
@@ -470,11 +837,16 @@ class _TramiteNuevoPantallaState extends State<TramiteNuevoPantalla> {
 
   Future<void> _soporteDe(String origen) async {
     try {
-      if (origen == 'archivo') {
+      final prueba = TramiteNuevoPantalla.elegirDePrueba;
+      if (prueba != null) {
+        final rutas = await prueba(origen);
+        if (rutas.isEmpty) return;
+        await _ponerSoporte(File(rutas.first), origen == 'archivo' ? rutas.first.split('/').last : 'comprobante.jpg');
+      } else if (origen == 'archivo') {
         final r = await FilePicker.pickFiles(type: FileType.custom, allowedExtensions: tiposSoporte.keys.toList());
         final f = r?.files.firstOrNull;
         if (f?.path == null) return;
-        _ponerSoporte(File(f!.path!), f.name);
+        await _ponerSoporte(File(f!.path!), f.name);
       } else {
         final x = await _picker.pickImage(
           source: origen == 'camara' ? ImageSource.camera : ImageSource.gallery,
@@ -483,14 +855,14 @@ class _TramiteNuevoPantallaState extends State<TramiteNuevoPantalla> {
           imageQuality: 60,
         );
         if (x == null) return;
-        _ponerSoporte(File(x.path), 'comprobante.jpg');
+        await _ponerSoporte(File(x.path), 'comprobante.jpg');
       }
     } on PlatformException {
       if (mounted) avisoCorto(context, 'No se pudo abrir el selector.', mal: true);
     }
   }
 
-  void _ponerSoporte(File f, String nombre) {
+  Future<void> _ponerSoporte(File f, String nombre) async {
     final ext = nombre.contains('.') ? nombre.split('.').last.toLowerCase() : '';
     final tipo = tiposSoporte[ext];
     if (tipo == null) {
@@ -502,8 +874,11 @@ class _TramiteNuevoPantallaState extends State<TramiteNuevoPantalla> {
       avisoCorto(context, 'Ese archivo pesa más de 5 MB.', mal: true);
       return;
     }
+    // La copia, fuera de la caché: con ella, el borrador conserva el comprobante.
+    final copia = await _copiar(f);
+    if (!mounted) return;
     setState(() {
-      _soporte = f;
+      _soporte = copia;
       _soporteNombre = nombre;
       _soporteTipo = tipo;
     });
@@ -521,7 +896,12 @@ class _TramiteNuevoPantallaState extends State<TramiteNuevoPantalla> {
     }
     final elegidos = <(File, String?)>[];
     try {
-      if (origen == 'archivo') {
+      final prueba = TramiteNuevoPantalla.elegirDePrueba;
+      if (prueba != null) {
+        for (final r in await prueba(origen)) {
+          elegidos.add((File(r), r.toLowerCase().endsWith('.pdf') ? 'pdf' : null));
+        }
+      } else if (origen == 'archivo') {
         final r = await FilePicker.pickFiles(type: FileType.custom, allowedExtensions: const ['pdf', 'jpg', 'jpeg', 'png', 'webp'], allowMultiple: libres > 1);
         for (final f in r?.files ?? const <PlatformFile>[]) {
           final ext = f.name.contains('.') ? f.name.split('.').last.toLowerCase() : '';
@@ -558,7 +938,8 @@ class _TramiteNuevoPantallaState extends State<TramiteNuevoPantalla> {
         continue;
       }
       total += pesa;
-      listos.add(SoporteIngreso(archivo, ext));
+      // La copia, fuera de la caché: con ella, el borrador conserva el soporte.
+      listos.add(SoporteIngreso(await _copiar(archivo), ext));
     }
     if (!mounted) return;
     setState(() => _soportes.addAll(listos));
@@ -759,6 +1140,8 @@ class _TramiteNuevoPantallaState extends State<TramiteNuevoPantalla> {
             setState(() => _progreso = p);
           },
         ));
+        // Guardado: el borrador sobra (aunque ya se haya salido de la pantalla). Si falló, se queda.
+        _olvidarBorrador();
         if (!mounted) return;
         final en = aTexto(ok['ficha_en']);
         Navigator.of(context).pop('Ingreso #${aInt(ok['id'])} registrado en el Flujo de Caja.${en.isEmpty ? '' : ' Su ficha quedó en $en.'}');
@@ -769,6 +1152,7 @@ class _TramiteNuevoPantallaState extends State<TramiteNuevoPantalla> {
               campos: camposEgreso(), archivo: _soporte, campoArchivo: 'archivo_soporte', nombre: _soporteNombre, tipo: _soporteTipo.isEmpty ? null : _soporteTipo)
           : await widget.api.formulario('/ajax/ejecutar_integracion', campos: camposSolicitud(enviarAhora: enviarAhora));
       final ok = exigirExito(r);
+      _olvidarBorrador();
       if (!mounted) return;
       Navigator.of(context).pop(aTexto(ok['mensaje']).isEmpty ? 'Listo.' : aTexto(ok['mensaje']));
     } on ApiError catch (e) {
@@ -812,7 +1196,7 @@ class _TramiteNuevoPantallaState extends State<TramiteNuevoPantalla> {
         ),
       ),
       body: d == null
-          ? CargandoFicha(error: _errorCarga, alReintentar: _errorCarga == null ? null : _cargar)
+          ? (_preguntando ? const SizedBox.shrink() : CargandoFicha(error: _errorCarga, alReintentar: _errorCarga == null ? null : _cargar))
           : GestureDetector(
               onTap: () => FocusScope.of(context).unfocus(),
               child: ListView(
