@@ -1691,7 +1691,7 @@ class _LineaCaja extends StatelessWidget {
                     Text.rich(TextSpan(
                       style: TextStyle(fontSize: 12, color: pal.gris),
                       children: [
-                        TextSpan(text: 'Sistema ${cantConteo(aNum(l['sistema']))} · contado ${cantConteo(aNumONulo(l['contado']))}'),
+                        TextSpan(text: 'Sistema ${cantConteo(aNum(l['sistema']))} · ${aNumONulo(l['contado']) == null ? 'sin contar' : 'contado ${cantConteo(aNumONulo(l['contado']))}'}'),
                         if (corregida)
                           TextSpan(text: ' ${cantConteo(aNum(l['contado_supervisor']))}', style: const TextStyle(decoration: TextDecoration.lineThrough)),
                       ],

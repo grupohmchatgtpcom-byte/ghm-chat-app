@@ -469,8 +469,9 @@ class ConteoContarEstado extends ChangeNotifier {
 
   // ── Buscar y la foto ────────────────────────────────────────────
 
-  /// La lista de la tienda (`listStockProducts`): los que tiene o tiene asignados, aunque el sistema diga 0, sin los ya
-  /// contados (se excluyen en el servidor: el límite de 50 no se llena con ellos).
+  /// La lista de la tienda (`listStockProducts`): los que tienen stock, sin los ya contados (se excluyen en el servidor:
+  /// el límite de 50 no se llena con ellos). Desde e33a4435 (29 oct 2026) el servidor no ofrece lo que tiene stock 0 ni
+  /// sin fila de stock (los negativos sí): un sobrante entra por su código ([buscarCodigo]), que sí lo encuentra.
   Future<List<Map<String, dynamic>>> productos(String term) async {
     final r = await api.postJson('/inventory-counts/stock-products', {
       'location_id': ubicacionId,

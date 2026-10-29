@@ -916,7 +916,7 @@ class _HojaBuscarState extends State<_HojaBuscar> {
                         ListTile(
                           dense: true,
                           title: Text(l.nombre),
-                          subtitle: Text('${[l.sku, l.marca].where((s) => s.isNotEmpty).join(' · ')}${l.sku.isEmpty && l.marca.isEmpty ? '' : ' · '}contado ${cantConteo(l.contado)}'),
+                          subtitle: Text('${[l.sku, l.marca].where((s) => s.isNotEmpty).join(' · ')}${l.sku.isEmpty && l.marca.isEmpty ? '' : ' · '}${l.contado == null ? 'sin contar' : 'contado ${cantConteo(l.contado)}'}'),
                           trailing: const Icon(Icons.edit_rounded, size: 18),
                           onTap: () => Navigator.of(context).pop(_Elegido(variationId: l.variationId)),
                         ),
@@ -939,8 +939,8 @@ class _HojaBuscarState extends State<_HojaBuscar> {
                         padding: const EdgeInsets.all(16),
                         child: Text(
                           f.isNotEmpty
-                              ? 'Nada con «${_q.text.trim()}» que falte por contar aquí. Prueba con otra palabra, o con el código de barras y «Buscar».'
-                              : 'Ya contaste todos los productos de esta tienda, o no tiene productos asignados.',
+                              ? 'Nada con «${_q.text.trim()}» que falte por contar aquí. Lo que el sistema tiene en 0 no sale en la lista: si lo tienes en la mano, escribe su código de barras y toca «Buscar».'
+                              : 'Ya contaste todos los productos con stock de esta tienda. Lo que el sistema tiene en 0 no sale en la lista: si lo tienes en la mano, búscalo por su código.',
                           textAlign: TextAlign.center,
                           style: TextStyle(fontSize: 13, color: pal.gris),
                         ),

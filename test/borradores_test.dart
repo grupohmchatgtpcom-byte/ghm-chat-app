@@ -90,5 +90,14 @@ void main() {
     await tester.tap(find.text('Empezar otro'));
     await tester.pumpAndSettle();
     expect(respuesta, isFalse);
+
+    // El «atrás» del teléfono no borra el borrador: cuenta como seguir.
+    await tester.tap(find.text('abrir'));
+    await tester.pumpAndSettle();
+    expect(find.text('Tienes una visita a medias'), findsOneWidget);
+    await tester.state<NavigatorState>(find.byType(Navigator)).maybePop();
+    await tester.pumpAndSettle();
+    expect(find.text('Tienes una visita a medias'), findsNothing);
+    expect(respuesta, isTrue, reason: 'cerrar con «atrás» no es «Empezar otro»');
   });
 }

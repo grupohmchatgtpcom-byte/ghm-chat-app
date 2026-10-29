@@ -108,7 +108,9 @@ class Borrador {
   }
 }
 
-/// «Tienes [titulo] a medias»: true = seguir; false = empezar otro (y se descarta). Como el del cobro.
+/// «Tienes [titulo] a medias»: true = seguir; false = empezar otro (y se descarta). Como el del cobro. El «atrás» del
+/// teléfono cierra el diálogo sin respuesta y cuenta como SEGUIR: lo único que borra lo guardado es tocar «Empezar
+/// otro», nunca un gesto sin querer.
 Future<bool> preguntarSiSeguirBorrador(BuildContext context, {required String titulo, String texto = 'Lo dejaste sin enviar. ¿Lo sigues o empiezas otro?'}) async {
   final seguir = await showDialog<bool>(
     context: context,
@@ -122,5 +124,5 @@ Future<bool> preguntarSiSeguirBorrador(BuildContext context, {required String ti
       ],
     ),
   );
-  return seguir == true;
+  return seguir != false;
 }
