@@ -5,6 +5,11 @@
     "fecha": "2026-10-29",
     "novedades": [
       {
+        "emoji": "🟡",
+        "titulo": "Cashea en Mi panel",
+        "texto": "Quien maneja Cashea tiene en Mi panel el botón amarillo con la C y lo que Cashea le debe hoy al grupo (en rojo, lo vencido). Adentro, con la estética de Cashea: la deuda semana por semana, lo vendido por tienda, contado y Cashea, las facturas con búsqueda, los pagos con su soporte, y el PDF y el Excel. Quien puede pagar registra el pago con la tasa BCV del día y el reparto hecho solo."
+      },
+      {
         "emoji": "🧮",
         "titulo": "Conteo de inventario en Mi panel",
         "texto": "El «Conteo de inventario» llega a Mi panel con su número: las seis pestañas por fase, filtros por tienda y fecha, y cada conteo con el paso que te toca. En su detalle están las cajas de faltantes y sobrantes (Operaciones corrige, quita o añade ahí mismo), lo que ha pasado y el reporte en PDF y CSV."
@@ -43,6 +48,11 @@
         "emoji": "⚠️",
         "titulo": "Aviso de pedido sin descuento",
         "texto": "Al enviar un pedido sin ningún descuento, la app te avisa antes, como la web: «Corregir» te devuelve al pedido y «Hacer pedido» lo envía igual."
+      },
+      {
+        "emoji": "🔁",
+        "titulo": "Un pedido no sale dos veces",
+        "texto": "Con mala señal, un pedido, una cotización, una solicitud o una venta podía llegar al sistema sin que la respuesta volviera al teléfono, y al reintentarla salía dos veces. Ahora el reintento es el mismo envío: si ya había llegado, el sistema no lo repite, y si le cambiaste algo entretanto, te avisa que ya estaba guardado."
       },
       {
         "emoji": "🖼️",
