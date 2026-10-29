@@ -115,6 +115,54 @@ class Avatar extends StatelessWidget {
   }
 }
 
+/// La pestaña «Perfil» de la barra de abajo con la foto propia, como Telegram (29 oct 2026): sin foto, el icono de
+/// siempre; con ella, la foto en un círculo y, si la pestaña está elegida, un aro de su color alrededor. Mientras la
+/// foto baja se ve el icono. Escucha [FotosDeGente]: al cambiarla en el Perfil, cambia aquí.
+class IconoDePerfil extends StatelessWidget {
+  const IconoDePerfil({
+    super.key,
+    required this.miId,
+    required this.propia,
+    required this.activa,
+    required this.icono,
+    required this.color,
+  });
+
+  final int miId;
+
+  /// La del arranque, hasta que llegue el mapa de fotos.
+  final String propia;
+  final bool activa;
+  final IconData icono;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: FotosDeGente.instancia,
+      builder: (context, _) {
+        final ruta = FotosDeGente.instancia.de(miId) ?? propia;
+        if (ruta.isEmpty) return Icon(icono, size: 24, color: color);
+        return Container(
+          width: 26,
+          height: 26,
+          padding: EdgeInsets.all(activa ? 1.5 : 0),
+          decoration: BoxDecoration(shape: BoxShape.circle, border: activa ? Border.all(color: color, width: 2) : null),
+          child: ClipOval(
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                Center(child: Icon(icono, size: 22, color: color)),
+                FotoDeAvatar(ruta, lado: 26),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
 /// La foto de un avatar desde el teléfono ([CacheFotos]). Si ya estaba guardada sale al instante; si hubo que bajarla,
 /// entra con un fundido corto (sin él, las iniciales cambiarían de golpe por la foto).
 ///

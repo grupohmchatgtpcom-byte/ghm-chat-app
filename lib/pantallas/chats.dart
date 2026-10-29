@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../estado/app_estado.dart';
 import '../estado/campana_estado.dart';
+import '../estado/celebraciones_estado.dart';
 import '../estado/chats_estado.dart';
 import '../modelos/carpeta.dart';
 import '../modelos/conversacion.dart';
@@ -12,6 +15,7 @@ import '../ui/avatar.dart';
 import '../ui/cambio_de_tema.dart';
 import '../ui/fechas.dart';
 import '../ui/hojas_chats.dart';
+import '../ui/tarjeta_celebraciones.dart';
 import '../ui/tema.dart';
 import '../ui/texto_con_formato.dart';
 import '../ui/transiciones.dart';
@@ -74,11 +78,42 @@ class _ChatsPantallaState extends State<ChatsPantalla> {
   String _busqueda = '';
   final _buscador = TextEditingController();
 
+  /// Quién cumple años o celebra su aniversario hoy (29 oct 2026): la tarjeta de arriba de «Todos los chats».
+  late final CelebracionesEstado _celebraciones;
+
+  @override
+  void initState() {
+    super.initState();
+    final app = context.read<AppEstado>();
+    _celebraciones = CelebracionesEstado(app.api, local: app.local, miId: app.arranque?.usuarioId ?? 0)..addListener(_alCambiarCelebraciones);
+    unawaited(_celebraciones.cargar());
+  }
+
+  void _alCambiarCelebraciones() {
+    if (mounted) setState(() {});
+  }
+
   @override
   void dispose() {
+    _celebraciones
+      ..removeListener(_alCambiarCelebraciones)
+      ..dispose();
     _paginas.dispose();
     _buscador.dispose();
     super.dispose();
+  }
+
+  /// «Felicitar»: su chat privado (lo crea si no existe, como «Nuevo mensaje»).
+  Future<void> _felicitar(Celebracion c) async {
+    final chats = context.read<ChatsEstado>();
+    final mensajero = ScaffoldMessenger.of(context);
+    final (conv, error) = await chats.iniciarCon(c.usuarioId, c.nombre);
+    if (!mounted) return;
+    if (conv == null) {
+      mensajero.showSnackBar(SnackBar(content: Text(error ?? 'No se pudo abrir su chat.')));
+      return;
+    }
+    _abrir(conv);
   }
 
   List<_Pestana> _pestanasDe(ChatsEstado e) => [
@@ -310,6 +345,7 @@ class _ChatsPantallaState extends State<ChatsPantalla> {
       });
 
   Future<void> _refrescar(ChatsEstado e) async {
+    unawaited(_celebraciones.cargar());
     await e.cargar();
     await e.cargarCarpetas();
   }
@@ -366,7 +402,16 @@ class _ChatsPantallaState extends State<ChatsPantalla> {
           final p = pestanas[i];
           final chats = todas.where((c) => p.incluye(c, enCarpetas)).toList();
           final todos = p.clave == 'todos';
+          final celebran = _celebraciones.visibles;
           return lista([
+            // Quién celebra hoy, como la tarjeta de cumpleaños de Telegram (29 oct 2026).
+            if (todos && _sel.isEmpty && celebran.isNotEmpty)
+              TarjetaCelebraciones(
+                celebraciones: celebran,
+                alFelicitar: _felicitar,
+                alVer: () => verCelebraciones(context, celebran, _felicitar),
+                alCerrar: _celebraciones.cerrar,
+              ),
             // Arriba de todo, como en la web: las carpetas (con lo suyo dentro) y los archivados.
             if (todos)
               for (final f in estado.carpetas)

@@ -253,12 +253,19 @@ class CacheFotos {
   static File? yaBajada(String ruta) => _bajadas[ruta];
 
   /// La foto en el teléfono, bajándola si hace falta; null si no se pudo.
+  ///
+  /// **El `whenComplete` lleva llaves, no `=>`** (29 oct 2026): con flecha devolvía lo que devuelve `remove`, que es
+  /// ESTE mismo futuro, y un `whenComplete` cuyo callback devuelve un futuro espera a que acabe: se esperaba a sí mismo
+  /// y no acababa nunca. La foto se bajaba y se guardaba, pero el avatar que la pidió no se enteraba: salía solo cuando
+  /// algo rehacía el avatar (deslizar la lista, volver a la pantalla), a los minutos, y en el Perfil nunca.
   static Future<File?> archivo(String ruta) {
     final ya = _bajadas[ruta];
     if (ya != null) return Future.value(ya);
     final cliente = api;
     if (cliente == null) return Future.value(null);
-    return _enCurso[ruta] ??= _bajar(cliente, ruta).whenComplete(() => _enCurso.remove(ruta));
+    return _enCurso[ruta] ??= _bajar(cliente, ruta).whenComplete(() {
+      _enCurso.remove(ruta);
+    });
   }
 
   static Future<File?> _bajar(Api api, String ruta) async {

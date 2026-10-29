@@ -77,6 +77,16 @@ void main() {
     expect(FotosDeGente.instancia.de(7), '/uploads/media/1_ana.jpg');
   });
 
+  test('la foto que se baja LLEGA a quien la pidió (antes su futuro se esperaba a sí mismo y no acababa nunca)', () async {
+    CacheFotos.api = Api(cliente: MockClient((r) async => jpeg()));
+    final f = await CacheFotos.archivo('/uploads/media/llega.jpg').timeout(const Duration(seconds: 5));
+    expect(f, isNotNull);
+    expect(await f!.exists(), isTrue);
+    expect(CacheFotos.yaBajada('/uploads/media/llega.jpg')?.path, f.path);
+    // La segunda vez, al instante y sin pedirla.
+    expect(await CacheFotos.archivo('/uploads/media/llega.jpg').timeout(const Duration(seconds: 1)), isNotNull);
+  });
+
   test('se bajan de tres en tres, y lo que ya está en el teléfono sale sin esperar turno', () async {
     final pendientes = <Completer<http.Response>>[];
     CacheFotos.api = Api(cliente: MockClient((r) {

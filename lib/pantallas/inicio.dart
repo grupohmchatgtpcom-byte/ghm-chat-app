@@ -16,6 +16,7 @@ import '../estado/chats_estado.dart';
 import '../modelos/conversacion.dart';
 import '../ui/abrir_archivo.dart';
 import '../ui/apariencia.dart';
+import '../ui/avatar.dart';
 import '../ui/tarjeta_version.dart';
 import '../ui/tema.dart';
 import '../ui/transiciones.dart';
@@ -28,12 +29,15 @@ import 'perfil.dart';
 /// Una pestaña de la barra de abajo. [enlace]: no es una pestaña, abre esa página del sistema en el navegador (como
 /// «Sistema» de la PWA, que abre el ERP en otra pestaña).
 class _Pestana {
-  const _Pestana(this.icono, this.iconoActivo, this.texto, {this.enlace});
+  const _Pestana(this.icono, this.iconoActivo, this.texto, {this.enlace, this.perfil = false});
 
   final IconData icono;
   final IconData iconoActivo;
   final String texto;
   final String? enlace;
+
+  /// «Perfil»: con la foto propia en vez del icono, si la hay (`IconoDePerfil`).
+  final bool perfil;
 }
 
 /// La app ya dentro, con las pestañas abajo: Chats, Contactos, Dashboard (Mi panel), Sistema y Perfil. Desde el
@@ -170,7 +174,7 @@ class _InicioPantallaState extends State<InicioPantalla> with WidgetsBindingObse
     _Pestana(Icons.people_alt_outlined, Icons.people_alt_rounded, 'Contactos'),
     _Pestana(Icons.settings_outlined, Icons.settings_rounded, 'Dashboard'),
     _Pestana(Icons.grid_view_outlined, Icons.grid_view_rounded, 'Sistema', enlace: '$servidor/home'),
-    _Pestana(Icons.account_circle_outlined, Icons.account_circle_rounded, 'Perfil'),
+    _Pestana(Icons.account_circle_outlined, Icons.account_circle_rounded, 'Perfil', perfil: true),
   ];
 
   /// Mi panel se pide al abrir su pestaña por primera vez, no al arrancar, y se pone al día cada vez que se vuelve a
@@ -249,6 +253,8 @@ class _InicioPantallaState extends State<InicioPantalla> with WidgetsBindingObse
           actual: _actual,
           sinLeer: sinLeer,
           alElegir: _elegir,
+          miId: app.arranque?.usuarioId ?? 0,
+          fotoPropia: app.arranque?.foto ?? '',
         ),
       ),
       ),
@@ -260,12 +266,23 @@ class _InicioPantallaState extends State<InicioPantalla> with WidgetsBindingObse
 /// La barra de Telegram: una pastilla blanca con sombra que flota a 10 puntos del borde, y la pestaña elegida con un
 /// fondo azul claro que se desliza de una a otra.
 class _BarraPestanas extends StatelessWidget {
-  const _BarraPestanas({required this.pestanas, required this.actual, required this.sinLeer, required this.alElegir});
+  const _BarraPestanas({
+    required this.pestanas,
+    required this.actual,
+    required this.sinLeer,
+    required this.alElegir,
+    this.miId = 0,
+    this.fotoPropia = '',
+  });
 
   final List<_Pestana> pestanas;
   final int actual;
   final int sinLeer;
   final ValueChanged<int> alElegir;
+
+  /// Para la foto de la pestaña «Perfil».
+  final int miId;
+  final String fotoPropia;
 
   /// Lo que ocupa sin contar la barra de Android: la pastilla (62) y su margen de abajo (10).
   static const double alto = 72;
@@ -320,12 +337,21 @@ class _BarraPestanas extends StatelessWidget {
                                   children: [
                                     AnimatedSwitcher(
                                       duration: const Duration(milliseconds: 180),
-                                      child: Icon(
-                                        i == actual ? pestanas[i].iconoActivo : pestanas[i].icono,
-                                        key: ValueKey(i == actual),
-                                        size: 24,
-                                        color: i == actual ? pal.tgAzulTexto : pal.tgIconoGris,
-                                      ),
+                                      child: pestanas[i].perfil
+                                          ? IconoDePerfil(
+                                              key: ValueKey(i == actual),
+                                              miId: miId,
+                                              propia: fotoPropia,
+                                              activa: i == actual,
+                                              icono: i == actual ? pestanas[i].iconoActivo : pestanas[i].icono,
+                                              color: i == actual ? pal.tgAzulTexto : pal.tgIconoGris,
+                                            )
+                                          : Icon(
+                                              i == actual ? pestanas[i].iconoActivo : pestanas[i].icono,
+                                              key: ValueKey(i == actual),
+                                              size: 24,
+                                              color: i == actual ? pal.tgAzulTexto : pal.tgIconoGris,
+                                            ),
                                     ),
                                     if (i == 0 && sinLeer > 0)
                                       Positioned(

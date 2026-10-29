@@ -26,8 +26,18 @@
       },
       {
         "emoji": "🖼️",
-        "titulo": "Las fotos de perfil salen al entrar",
-        "texto": "Las fotos de la gente quedan guardadas en el teléfono y salen al abrir la app, también la tuya. Si el servidor no responde un momento, la app las vuelve a pedir sola en cuanto vuelve, sin rendirse, en vez de quedarse minutos con las iniciales."
+        "titulo": "Las fotos de perfil salen al momento",
+        "texto": "Las fotos de la gente salen en cuanto llegan, también la tuya en el Perfil: antes se bajaban pero no aparecían hasta que se movía la lista o se volvía a la pantalla, a veces minutos después. Quedan guardadas en el teléfono y, si el servidor no responde un momento, se vuelven a pedir solas."
+      },
+      {
+        "emoji": "🎂",
+        "titulo": "Cumpleaños y aniversarios",
+        "texto": "Arriba de tus chats sale quién cumple años o celebra su aniversario en la empresa hoy, como en Telegram. Tócala para escribirle y felicitarlo; con la X se cierra hasta mañana."
+      },
+      {
+        "emoji": "👤",
+        "titulo": "Tu foto en la pestaña Perfil",
+        "texto": "Si tienes foto de perfil, la pestaña Perfil de abajo la enseña en vez del icono."
       },
       {
         "emoji": "🗑️",
