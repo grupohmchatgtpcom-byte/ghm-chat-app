@@ -543,6 +543,7 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
         'precios_dia': 'Precios del día',
         'solicitud_carga': 'Solicitud de carga',
         'descarga': 'Descarga',
+        'conteo': 'Conteo de inventario',
       }[tipo] ??
       'Documento';
 

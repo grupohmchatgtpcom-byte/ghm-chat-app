@@ -44,6 +44,7 @@ enum TipoFicha {
   cierreCaja,
   solicitudCarga,
   descarga,
+  conteo,
   cobro,
   ruta,
   movimiento,
@@ -65,6 +66,9 @@ TipoFicha tipoDeFicha(FichaAccion f) {
   // botones (`renderizarTarjetaInventario`): antes que el cobro y el movimiento, como en la web.
   if (t == 'solicitud_carga') return TipoFicha.solicitudCarga;
   if (t == 'descarga') return TipoFicha.descarga;
+  // Un conteo de inventario (29 oct 2026, `App\Inventario\AvisoConteo::ficha`): la misma tarjeta, con lo que falta y lo
+  // que sobra. Sin esto caía en trámite, y su «Ver Ficha Completa» da 404 (`ajax/ficha_info` solo sirve trámites).
+  if (t == 'conteo') return TipoFicha.conteo;
   if (t == 'cobro') return TipoFicha.cobro;
   if (t == 'ruta' || c == 'ruta') return TipoFicha.ruta;
   // Un movimiento del flujo de caja (registrado, editado o eliminado; 23 oct 2026): `renderizarTarjetaMovimientoCaja`.
@@ -103,11 +107,11 @@ TipoFicha tipoDeFicha(FichaAccion f) {
         id: id,
         titulo: '${t('tipo').isEmpty ? 'Movimiento' : t('tipo')} #$id${t('descripcion').isEmpty ? '' : ' · ${t('descripcion')}'}',
       ),
-    // Una carga o una descarga (27 oct 2026): su número y su tienda, como el «Comentar» de la web.
-    TipoFicha.solicitudCarga || TipoFicha.descarga => (
-        tipo: tipo == TipoFicha.descarga ? 'descarga' : 'solicitud_carga',
+    // Una carga, una descarga (27 oct 2026) o un conteo (29 oct 2026): su número y su tienda, como el «Comentar» de la web.
+    TipoFicha.solicitudCarga || TipoFicha.descarga || TipoFicha.conteo => (
+        tipo: switch (tipo) { TipoFicha.descarga => 'descarga', TipoFicha.conteo => 'conteo', _ => 'solicitud_carga' },
         id: id,
-        titulo: '${t('numero').isEmpty ? '${tipo == TipoFicha.descarga ? 'Descarga' : 'Carga'} #$id' : t('numero')}'
+        titulo: '${t('numero').isEmpty ? '${switch (tipo) { TipoFicha.descarga => 'Descarga', TipoFicha.conteo => 'Conteo', _ => 'Carga' }} #$id' : t('numero')}'
             '${t('tienda').isEmpty ? '' : ' · ${t('tienda')}'}',
       ),
     _ => null,
@@ -119,10 +123,14 @@ TipoFicha tipoDeFicha(FichaAccion f) {
 const _tonoVioleta = Tono(Color(0xFFEDE9FE), Color(0xFF6D28D9), Color(0xFFC4B5FD));
 const _tonoIndigo = Tono(Color(0xFFE0E7FF), Color(0xFF3730A3), Color(0xFFC7D2FE));
 
-/// El color del estado de una solicitud de carga o de descarga (`estado_color`, el de su pantalla), como `invChips` de
-/// la web. Lo que no sea ninguno, en gris.
+/// La revisión de Operaciones de un conteo (fase 3), el cian de la web (29 oct 2026).
+const _tonoTeal = Tono(Color(0xFFCFFAFE), Color(0xFF0E7490), Color(0xFF67E8F9));
+
+/// El color del estado de una solicitud de carga, de una descarga o de un conteo (`estado_color`, el de su pantalla),
+/// como `invChips` de la web. Lo que no sea ninguno, en gris.
 Tono tonoDeInventario(String color) => switch (color) {
       'info' => tonoAzul,
+      'teal' => _tonoTeal,
       'primary' => _tonoVioleta,
       'warning' => tonoAmbar,
       'success' => tonoVerde,

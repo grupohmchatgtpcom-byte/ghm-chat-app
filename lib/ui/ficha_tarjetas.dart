@@ -97,7 +97,7 @@ class TarjetaFicha extends StatelessWidget {
       TipoFicha.avisoAsistencia => _AvisoAsistencia(ficha: ficha, c: contexto),
       TipoFicha.asistencia => _Asistencia(ficha: ficha, c: contexto),
       TipoFicha.cierreCaja => _CierreCaja(ficha: ficha, c: contexto),
-      TipoFicha.solicitudCarga || TipoFicha.descarga => TarjetaInventario(ficha: ficha, c: contexto, comentar: _Comentar(ficha: ficha, c: contexto)),
+      TipoFicha.solicitudCarga || TipoFicha.descarga || TipoFicha.conteo => TarjetaInventario(ficha: ficha, c: contexto, comentar: _Comentar(ficha: ficha, c: contexto)),
       TipoFicha.cobro => _Cobro(ficha: ficha, c: contexto),
       TipoFicha.ruta => _Ruta(ficha: ficha, c: contexto),
       TipoFicha.movimiento => _Movimiento(ficha: ficha, c: contexto),

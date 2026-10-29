@@ -189,6 +189,7 @@ class FichaAccion {
         'cotizacion': 'Cotización',
         'solicitud_carga': 'Solicitud de carga',
         'descarga': 'Solicitud de descarga',
+        'conteo': 'Conteo de inventario',
       }[entidadTipo] ??
       'Ficha';
 

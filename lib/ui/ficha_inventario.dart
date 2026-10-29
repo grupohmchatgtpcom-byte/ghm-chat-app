@@ -21,8 +21,12 @@ import 'ficha_tarjetas.dart' show ContextoFicha;
 // la ficha los pide al aparecer (`GET ajax/ficha_inventario`, una petición por tipo con todas las de la pantalla) y,
 // con la respuesta, el estado que enseña es el de HOY, no el del paso que la mandó. Cada botón hace el MISMO paso de la
 // pantalla (`POST ajax/ficha_inventario`); hecho o no, los botones de esa ficha se vuelven a pedir.
+//
+// El conteo de inventario (`conteo`, 29 oct 2026, `App\Inventario\AvisoConteo::ficha`) va en la MISMA tarjeta: en vez de
+// productos y unidades dice cuánto falta y cuánto sobra en dinero, y la neta (en rojo si falta más de lo que sobra: es
+// lo que se le carga al líder de la tienda al aplicarlo); de sus productos solo llegan los que tienen diferencia.
 
-/// La tarjeta de una carga o de una descarga, con sus botones.
+/// La tarjeta de una carga, de una descarga o de un conteo, con sus botones.
 class TarjetaInventario extends StatefulWidget {
   const TarjetaInventario({super.key, required this.ficha, required this.c, this.comentar});
 
@@ -55,7 +59,12 @@ class _TarjetaInventarioState extends State<TarjetaInventario> {
   StreamSubscription<String>? _escucha;
   bool _haciendo = false;
 
-  static String _tipoDe(FichaAccion f) => f.entidadTipo == 'solicitud_carga' ? 'solicitud_carga' : 'descarga';
+  /// Lo que no es una carga ni un conteo se pinta como descarga, como en la web.
+  static String _tipoDe(FichaAccion f) => switch (f.entidadTipo) {
+        'solicitud_carga' => 'solicitud_carga',
+        'conteo' => 'conteo',
+        _ => 'descarga',
+      };
 
   static int _idDe(FichaAccion f) => aInt(f.snapshot['id']) > 0 ? aInt(f.snapshot['id']) : f.entidadId;
 
@@ -213,10 +222,14 @@ class _TarjetaInventarioState extends State<TarjetaInventario> {
     _volverAPedir(api, tipo, id);
   }
 
+  /// «Abrir» y «Ver el conteo»: la pantalla del documento en el sistema.
+  Future<void> _verDocumento(String link) => abrirEnlace(context, urlDelSitio(link));
+
   @override
   Widget build(BuildContext context) {
     final s = widget.ficha.snapshot;
     final descarga = _tipo == 'descarga';
+    final conteo = _tipo == 'conteo';
     final hoy = _conBotones ? _deHoy(widget.c.api, _tipo, _id) : null;
     final borrado = hoy != null && hoy['existe'] == false;
     // El estado de HOY si ya llegó; si no, el de la ficha.
@@ -226,19 +239,30 @@ class _TarjetaInventarioState extends State<TarjetaInventario> {
     final presidencia = txt(e, 'presidencia');
     final presHecha = aBool(e['presidencia_hecho']);
     final tonoPres = tonoDePresidencia(presHecha);
-    // El detalle del estado es el del paso que mandó la ficha: si el estado ya es otro, no se enseña.
-    final detalleEstado = estado == txt(s, 'estado') ? txt(s, 'estado_detalle') : '';
+    // El detalle del estado es el del paso que mandó la ficha: si el estado ya es otro, no se enseña. Del conteo, sin el
+    // sello de una devolución o un rechazo.
+    final detalleEstado = estado != txt(s, 'estado') ? '' : (conteo ? sinSelloDelConteo(txt(s, 'estado_detalle')) : txt(s, 'estado_detalle'));
+    // Lo que se escribió en el paso, salvo que ya lo diga la línea del estado (el motivo de un rechazo o de una
+    // devolución llega en las dos): del conteo, si está DENTRO de ella (le queda «Ana: motivo»); de la carga y la
+    // descarga, solo si es la misma, porque su línea es un texto fijo y una nota corta («ok») cabría dentro.
+    final nota = txt(s, 'detalle');
+    final notaRepetida = nota.isNotEmpty && (conteo ? detalleEstado.contains(nota) : detalleEstado.trim() == nota.trim());
     final acciones = hoy != null && !borrado ? aListaDeMapas(hoy['acciones']) : const <Map<String, dynamic>>[];
 
-    final titulo = (txt(s, 'titulo').isEmpty ? (descarga ? 'Solicitud de descarga' : 'Solicitud de carga') : txt(s, 'titulo')).toUpperCase();
-    final emoji = txt(s, 'emoji').isEmpty ? '🚚' : txt(s, 'emoji');
-    final numero = txt(s, 'numero').isEmpty ? '${descarga ? 'Descarga' : 'Carga'} #$_id' : txt(s, 'numero');
+    final titulo = (txt(s, 'titulo').isNotEmpty
+            ? txt(s, 'titulo')
+            : (conteo ? 'Conteo de inventario' : (descarga ? 'Solicitud de descarga' : 'Solicitud de carga')))
+        .toUpperCase();
+    final emoji = txt(s, 'emoji').isNotEmpty ? txt(s, 'emoji') : (conteo ? '📋' : '🚚');
+    final numero = txt(s, 'numero').isNotEmpty ? txt(s, 'numero') : '${conteo ? 'Conteo' : (descarga ? 'Descarga' : 'Carga')} #$_id';
     final sub = [
       txt(s, 'tienda'),
       if (txt(s, 'solicitante').isNotEmpty) 'Pidió ${txt(s, 'solicitante')}',
     ].where((x) => x.isNotEmpty).join(' · ');
     final datos = <(String, String)>[
-      (txt(s, 'contraparte_et').isEmpty ? (descarga ? 'Motivo' : 'Proveedor') : txt(s, 'contraparte_et'), txt(s, 'contraparte')),
+      (txt(s, 'contraparte_et').isNotEmpty ? txt(s, 'contraparte_et') : (conteo ? 'Analista' : (descarga ? 'Motivo' : 'Proveedor')), txt(s, 'contraparte')),
+      // Del conteo, a quién se le carga lo que falta al aplicarlo.
+      if (conteo) ('Líder de tienda', txt(s, 'lider')),
       (txt(s, 'documento_et').isEmpty ? (descarga ? 'Ajuste de stock' : 'Factura') : txt(s, 'documento_et'), txt(s, 'documento')),
       ('Compra', txt(s, 'compra')),
     ].where((d) => d.$2.isNotEmpty).toList();
@@ -268,11 +292,15 @@ class _TarjetaInventarioState extends State<TarjetaInventario> {
           const SizedBox(width: 10),
           Expanded(child: Text(valor, textAlign: TextAlign.right, style: estiloValor)),
         ]);
-    Widget linea(String producto, String cantidad) => fila([
+    // [color]: el de la cantidad (del conteo, rojo lo que falta y verde lo que sobra).
+    Widget linea(String producto, String cantidad, {Color? color}) => fila([
           Expanded(child: Text(producto, style: estiloEt)),
           if (cantidad.isNotEmpty) ...[
             const SizedBox(width: 10),
-            ConstrainedBox(constraints: const BoxConstraints(maxWidth: 140), child: Text(cantidad, textAlign: TextAlign.right, style: estiloValor)),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 140),
+              child: Text(cantidad, textAlign: TextAlign.right, style: color == null ? estiloValor : estiloValor.copyWith(color: pal.oscuro(color))),
+            ),
           ],
         ]);
     // `.ccj-sec`.
@@ -323,13 +351,23 @@ class _TarjetaInventarioState extends State<TarjetaInventario> {
                   Padding(padding: const EdgeInsets.only(top: 4), child: Text(detalleEstado, style: TextStyle(fontSize: 11.5, color: pal.oscuro(_gris)))),
                 if (datos.isNotEmpty) const SizedBox(height: 6),
                 for (final d in datos) dato(d.$1, d.$2),
-                if (lineas.isNotEmpty || mas > 0) ...[
+                // Del conteo, cuántos se contaron, el dinero que falta y el que sobra, la neta y los productos con
+                // diferencia («Falta 2 · $10,00» o «Sobra 1»), los de más dinero primero.
+                if (conteo) ...[
+                  seccion('${aInt(s['productos'])} producto${aInt(s['productos']) == 1 ? '' : 's'}${unidades.isEmpty ? '' : ' · $unidades'}'),
+                  CifrasDelConteo(faltante: aNum(s['monto_faltante']), sobrante: aNum(s['monto_sobrante']), neta: aNum(s['neta'])),
+                  const SizedBox(height: 4),
+                  for (final l in lineas)
+                    linea(txt(l, 'producto'), txt(l, 'cantidad'),
+                        color: txt(l, 'cantidad').startsWith('Falta') ? const Color(0xFFDC2626) : const Color(0xFF15803D)),
+                  if (mas > 0) linea('y $mas producto${mas == 1 ? '' : 's'} más con diferencia', ''),
+                ] else if (lineas.isNotEmpty || mas > 0) ...[
                   seccion('Productos · ${aInt(s['productos'])}${unidades.isEmpty ? '' : ' ($unidades)'}'),
                   for (final l in lineas) linea(txt(l, 'producto'), txt(l, 'cantidad')),
                   if (mas > 0) linea('y $mas producto${mas == 1 ? '' : 's'} más', ''),
                 ],
                 // `.ccj-obs`: la nota del paso.
-                if (txt(s, 'detalle').isNotEmpty)
+                if (nota.isNotEmpty && !notaRepetida)
                   Container(
                     width: double.infinity,
                     margin: const EdgeInsets.only(top: 8),
@@ -339,7 +377,7 @@ class _TarjetaInventarioState extends State<TarjetaInventario> {
                       borderRadius: BorderRadius.circular(8),
                       border: Border.all(color: pal.claro(const Color(0xFFE2E8F0))),
                     ),
-                    child: Text('📝 ${txt(s, 'detalle')}', style: TextStyle(fontSize: 12.5, color: pal.oscuro(_letra), height: 1.35)),
+                    child: Text('📝 $nota', style: TextStyle(fontSize: 12.5, color: pal.oscuro(_letra), height: 1.35)),
                   ),
                 // `.ccj-pie`: quién (en negrita), cuándo y el enlace a su pantalla.
                 if (quien.isNotEmpty || cuando.isNotEmpty || link.isNotEmpty)
@@ -360,10 +398,10 @@ class _TarjetaInventarioState extends State<TarjetaInventario> {
                         if (link.isNotEmpty)
                           GestureDetector(
                             behavior: HitTestBehavior.opaque,
-                            onTap: () => abrirEnlace(context, urlDelSitio(link)),
+                            onTap: () => _verDocumento(link),
                             child: Padding(
                               padding: const EdgeInsets.symmetric(vertical: 2),
-                              child: Text('Abrir ↗', style: TextStyle(fontSize: 11.5, height: 1.4, fontWeight: FontWeight.w700, color: pal.oscuro(const Color(0xFF2563EB)))),
+                              child: Text(conteo ? 'Ver el conteo ↗' : 'Abrir ↗', style: TextStyle(fontSize: 11.5, height: 1.4, fontWeight: FontWeight.w700, color: pal.oscuro(const Color(0xFF2563EB)))),
                             ),
                           ),
                       ],
@@ -395,6 +433,82 @@ class _TarjetaInventarioState extends State<TarjetaInventario> {
                     ),
                   ),
                 if (widget.comentar != null) widget.comentar!,
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// La línea del estado de un conteo sin el sello del servidor: «DEVUELTO A OPERACIONES 28/10/2026 10:05 por Henry: …» y
+/// «Devuelto de "analizado" a "aceptado" por Henry: …» se quedan en «Henry: …», como la web: el chip ya dice dónde está.
+String sinSelloDelConteo(String s) => s
+    .replaceFirst(RegExp(r'^(?:DEVUELTO A OPERACIONES|RECHAZADO) \d{2}/\d{2}/\d{4} \d{2}:\d{2} por '), '')
+    .replaceFirst(RegExp(r'^Devuelto de "[^"]*" a "[^"]*" por '), '');
+
+/// El dinero de un conteo (`.ccj-cifras` de la web): faltante y sobrante de a dos y, debajo a todo el ancho, la
+/// diferencia neta (sobrante − faltante), teñida de rojo si falta más de lo que sobra y de verde si sobra más. Un monto
+/// enorme baja de línea en vez de salirse.
+class CifrasDelConteo extends StatelessWidget {
+  const CifrasDelConteo({super.key, required this.faltante, required this.sobrante, required this.neta});
+
+  final double faltante;
+  final double sobrante;
+  final double neta;
+
+  static const _rojo = Color(0xFFDC2626);
+  static const _verde = Color(0xFF15803D);
+
+  /// «−$12,50»: el signo de menos de la web, no un guion.
+  static String monto(double n) => '${n < 0 ? '−' : ''}${usd(n.abs())}';
+
+  @override
+  Widget build(BuildContext context) {
+    final etiqueta = TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: pal.gris, letterSpacing: 0.2);
+    TextStyle valor(Color? color, {double tam = 12.5}) => TextStyle(
+          fontSize: tam,
+          fontWeight: FontWeight.w800,
+          color: color == null ? pal.tinta : pal.oscuro(color),
+          fontFeatures: const [FontFeature.tabularFigures()],
+        );
+    Widget caja(String et, double n, Color? color) => Expanded(
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 5),
+            decoration: BoxDecoration(color: pal.rayaSuave, borderRadius: BorderRadius.circular(8)),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [Text(et.toUpperCase(), style: etiqueta), Text(monto(n), style: valor(color))],
+            ),
+          ),
+        );
+    final colorNeta = neta < 0 ? _rojo : (neta > 0 ? _verde : null);
+    final fondoNeta = neta < 0 ? pal.claro(const Color(0xFFFEF2F2)) : (neta > 0 ? pal.claro(const Color(0xFFF0FDF4)) : pal.rayaSuave);
+    return Padding(
+      padding: const EdgeInsets.only(top: 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              caja('Faltante', faltante, faltante > 0 ? _rojo : null),
+              const SizedBox(width: 6),
+              caja('Sobrante', sobrante, sobrante > 0 ? _verde : null),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+            decoration: BoxDecoration(color: fondoNeta, borderRadius: BorderRadius.circular(8)),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.baseline,
+              textBaseline: TextBaseline.alphabetic,
+              children: [
+                Text('DIFERENCIA NETA', style: etiqueta),
+                const SizedBox(width: 8),
+                Expanded(child: Text(monto(neta), textAlign: TextAlign.right, style: valor(colorNeta, tam: 14))),
               ],
             ),
           ),
@@ -484,6 +598,13 @@ class _CuadroDelPasoState extends State<_CuadroDelPaso> {
   final _nota = TextEditingController();
 
   @override
+  void initState() {
+    super.initState();
+    // Lo que trae escrito el paso (`borrador`): del conteo, el análisis de Operaciones que administración le devolvió.
+    _nota.text = txt(widget.accion, 'borrador');
+  }
+
+  @override
   void dispose() {
     _nota.dispose();
     super.dispose();
@@ -498,6 +619,8 @@ class _CuadroDelPasoState extends State<_CuadroDelPaso> {
     final ayuda = txt(a, 'ayuda');
     final falta = obligatoria && _nota.text.trim().isEmpty;
     final peligro = txt(a, 'estilo') == 'peligro';
+    // El tope es el de su método (`max`; sin él, 2000): el análisis de un conteo admite 5000.
+    final tope = aInt(a['max']) > 0 ? aInt(a['max']) : 2000;
     return AlertDialog(
       title: Text(txt(a, 'etiqueta').isEmpty ? 'Confirmar' : txt(a, 'etiqueta')),
       content: SingleChildScrollView(
@@ -515,8 +638,8 @@ class _CuadroDelPasoState extends State<_CuadroDelPaso> {
                 controller: _nota,
                 autofocus: true,
                 minLines: 2,
-                maxLines: 5,
-                maxLength: 2000,
+                maxLines: tope > 2000 ? 8 : 5,
+                maxLength: tope,
                 textCapitalization: TextCapitalization.sentences,
                 onChanged: (_) => setState(() {}),
                 decoration: InputDecoration(
