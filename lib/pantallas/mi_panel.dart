@@ -14,6 +14,7 @@ import '../ui/ficha_comun.dart';
 import 'comentarios.dart';
 import 'ficha_pedido.dart';
 import 'asistencias.dart';
+import 'cashea.dart';
 import 'conteo_panel.dart';
 import 'inventario_panel.dart';
 import 'metas.dart';
@@ -289,6 +290,12 @@ class _Botones extends StatelessWidget {
         numero: p.inventarioPorHacer['conteo'] ?? 0,
         alTocar: () => abrir(ConteoPantalla(api: api, local: app.local, miId: app.arranque?.usuarioId ?? 0)),
       ));
+    }
+    // «Cashea» (app 0.9.8, 29 oct 2026), como la web: amarillo con la C negra y lo que debe Cashea hoy; en rojo, lo
+    // vencido. Lo enciende el servidor a quien tiene `cashea.view` (`MiPanelAppController::APP_CON_CASHEA`), y el número
+    // lo pide el propio botón después de pintarse el panel (`mi-panel/cashea/resumen`), cada vez que el panel se pone al día.
+    if (p.ve('cashea')) {
+      cuadros.add(BotonCasheaPanel(api: api, vez: p, alTocar: () => abrir(CasheaPantalla(api: api))));
     }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
