@@ -1,8 +1,11 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 import '../api/api.dart';
+import '../api/borradores.dart';
+import '../estado/app_estado.dart';
 import '../estado/pos_estado.dart';
 import '../modelos/fichas.dart';
 import '../modelos/util.dart';
@@ -19,6 +22,8 @@ import '../ui/apariencia.dart';
 /// - En la solicitud, para el cliente vale 0: cada producto enseña su costo interno (el PD1), como la web.
 /// - En el pedido, cada precio y cada total los calcula el servidor (`pos/carrito`): la app solo enseña lo que le dice
 ///   y manda lo que eligió el vendedor (cantidad, PD/PM, Caja/Bulto, negociación y descuento).
+/// - Lo elegido queda como borrador en el teléfono (29 oct 2026): si el envío falla sin señal y se sale, o Android
+///   cierra la app, al volver a abrir se ofrece seguir con él. La venta no lo lleva.
 Future<String?> abrirSolicitudMaterial(BuildContext context, {required Api api, required String tipo, int conv = 0}) {
   return Navigator.of(context).push(MaterialPageRoute<String>(builder: (_) => PosSolicitudPantalla(api: api, tipo: tipo, conv: conv)));
 }
@@ -82,9 +87,12 @@ class PosSolicitudPantalla extends StatefulWidget {
 }
 
 class _PosSolicitudPantallaState extends State<PosSolicitudPantalla> {
-  late final PosEstado _e = PosEstado(api: widget.api, tipo: widget.tipo, conv: widget.conv, pedidoId: widget.pedidoId, espera: widget.espera);
+  late final PosEstado _e;
   final _buscar = TextEditingController();
   Timer? _espera;
+
+  /// Mientras sale «Tienes … a medias», detrás no gira nada.
+  bool _preguntando = false;
 
   Color get _color => switch (widget.tipo) { 'comodato' => _verdeAzul, 'pedido' || 'cotizacion' => azulGhm, 'venta' => _ambar, _ => _violeta };
 
@@ -96,11 +104,54 @@ class _PosSolicitudPantallaState extends State<PosSolicitudPantalla> {
         _ => 'Solicitud de POP',
       };
 
+  /// Lo que dice «Tienes … a medias».
+  String get _queEs => switch (widget.tipo) {
+        'comodato' => 'una solicitud de comodato',
+        'pedido' => 'un pedido',
+        'cotizacion' => 'una cotización',
+        _ => 'una solicitud de POP',
+      };
+
   @override
   void initState() {
     super.initState();
+    // El borrador va con la sesión (su almacén y quién es). Sin ella (una prueba suelta), sin borrador, como antes.
+    AppEstado? app;
+    try {
+      app = context.read<AppEstado>();
+    } on ProviderNotFoundException {
+      app = null;
+    }
+    _e = PosEstado(
+      api: widget.api,
+      tipo: widget.tipo,
+      conv: widget.conv,
+      pedidoId: widget.pedidoId,
+      espera: widget.espera,
+      local: app?.local,
+      miId: app?.arranque?.usuarioId ?? 0,
+    );
     _e.addListener(_alCambiar);
-    _e.cargar();
+    _abrir();
+  }
+
+  /// Si hay uno a medias, «¿lo sigues o empiezas otro?» antes de cargar: con «Seguir», lo guardado se ve aunque no haya
+  /// red, y el servidor completa lo demás al llegar.
+  Future<void> _abrir() async {
+    final b = await _e.leerBorrador();
+    if (!mounted) return;
+    if (b != null) {
+      setState(() => _preguntando = true);
+      final seguir = await preguntarSiSeguirBorrador(context, titulo: _queEs);
+      if (!mounted) return;
+      if (seguir) {
+        _e.seguirBorrador(b);
+      } else {
+        _e.descartarBorrador();
+      }
+      setState(() => _preguntando = false);
+    }
+    await _e.cargar();
   }
 
   @override
@@ -113,7 +164,13 @@ class _PosSolicitudPantallaState extends State<PosSolicitudPantalla> {
   }
 
   void _alCambiar() {
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    final aviso = _e.avisoBorrador;
+    if (aviso != null) {
+      _e.avisoBorrador = null;
+      avisoCorto(context, aviso);
+    }
+    setState(() {});
   }
 
   Future<bool> _seguroDeSalir() async {
@@ -122,7 +179,8 @@ class _PosSolicitudPantallaState extends State<PosSolicitudPantalla> {
       context: context,
       builder: (c) => AlertDialog(
         title: const Text('¿Salir sin enviar?'),
-        content: const Text('Se pierden los productos que elegiste.'),
+        // Con borrador no se pierde nada: queda en el teléfono para la próxima vez.
+        content: Text(_e.borrador != null ? 'Lo que elegiste queda guardado en este teléfono: al volver a abrirlo, podrás seguir.' : 'Se pierden los productos que elegiste.'),
         actions: [
           TextButton(onPressed: () => Navigator.of(c).pop(false), child: const Text('Seguir aquí')),
           TextButton(onPressed: () => Navigator.of(c).pop(true), child: const Text('Salir')),
@@ -196,7 +254,7 @@ class _PosSolicitudPantallaState extends State<PosSolicitudPantalla> {
           ),
         ),
         body: !cargado
-            ? CargandoFicha(error: _e.error, alReintentar: _e.error == null ? null : _e.cargar)
+            ? (_preguntando ? const SizedBox.shrink() : CargandoFicha(error: _e.error, alReintentar: _e.error == null ? null : _e.cargar))
             : !_e.cajaAbierta
             ? _AbrirCaja(estado: _e, color: _color)
             : Column(
@@ -299,7 +357,7 @@ class _PosSolicitudPantallaState extends State<PosSolicitudPantalla> {
 
   Widget _resultados() {
     if (_e.errorBusqueda != null && _e.resultados.isEmpty) {
-      return CargandoFicha(error: _e.errorBusqueda, alReintentar: () => _e.buscar(_e.termino));
+      return CargandoFicha(error: _e.errorBusqueda, alReintentar: _e.reintentar);
     }
     if (_e.resultados.isEmpty) {
       return _e.buscando
@@ -1028,7 +1086,7 @@ class _RevisarState extends State<_Revisar> {
             maxLength: 1000,
             textCapitalization: TextCapitalization.sentences,
             decoration: _decoracion(_e.esVenta ? 'Sale en la factura…' : (_e.esPedido ? 'Entrega, condiciones…' : 'Para qué es, dónde va…')),
-            onChanged: (t) => _e.nota = t,
+            onChanged: _e.cambiarNota,
           ),
         ],
       ),
