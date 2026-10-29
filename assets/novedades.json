@@ -25,6 +25,11 @@
         "texto": "Al entrar a un chat con mensajes sin leer, la app te lleva a la banda «N mensajes no leídos» y empiezas a leer desde el primero, como en la web, en vez de llevarte al último mensaje."
       },
       {
+        "emoji": "⏱️",
+        "titulo": "Asistencia con internet malo",
+        "texto": "«Tomar asistencia» abre al instante con los rostros guardados en el teléfono y pone al día el padrón mientras tanto. Si el servidor tarda, no deja a nadie esperando: deduce qué marca le toca y guarda la marca para que suba sola, sin duplicarse."
+      },
+      {
         "emoji": "📶",
         "titulo": "Fotos y notas de voz sin señal",
         "texto": "Una foto, una nota de voz o un documento que mandas sin señal ya no se pierde: espera con el reloj 🕒 y sale solo al volver la conexión, aunque cierres el chat o la app, sin duplicarse. Dentro del chat, la cabecera dice «Esperando red…» mientras no hay conexión."

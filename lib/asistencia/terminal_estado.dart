@@ -133,22 +133,40 @@ class TerminalAsistencia extends ChangeNotifier {
   Map<String, dynamic> get siguientes => aMapa(config['siguiente']);
   String nombreDeTipo(String tipo) => aTexto(aMapa(config['tipos'])[tipo]).isEmpty ? tipo : aTexto(aMapa(config['tipos'])[tipo]);
 
+  /// Cuánto se espera al servidor en lo que tiene a alguien delante (qué marca le toca, marcar en vivo) antes de
+  /// seguir sin él (29 oct 2026): con internet malo, cada petición esperaba 30 s. Lo de sin señal ya sabe seguir solo.
+  @visibleForTesting
+  static Duration esperaEstado = const Duration(seconds: 6);
+  @visibleForTesting
+  static Duration esperaMarca = const Duration(seconds: 15);
+
   /// Lo guardado primero (para abrir sin señal), luego lo del servidor, el motor y la cola.
+  ///
+  /// Con el padrón y la configuración ya en el teléfono, el terminal queda listo AL MOMENTO y lo del servidor se pone
+  /// al día mientras tanto (29 oct 2026): con internet malo se quedaba en «Cargando» hasta un minuto y medio, esperando
+  /// tres peticiones de 30 s, aunque tenía todo lo necesario para reconocer.
   Future<void> cargar() async {
     cargando = true;
     error = null;
     notifyListeners();
     config = aMapa(_json(await local.leer(_claveConfig)));
     _armarPadron(_json(await local.leer(_clavePadron)));
+    final conLoGuardado = config.isNotEmpty && padron.isNotEmpty;
+    Future<void>? motorListo;
+    if (conLoGuardado) {
+      cargando = false;
+      notifyListeners();
+      motorListo = _prepararMotor();
+    }
     try {
-      final c = await api.get('/asistencia/terminal/config');
+      final c = await api.get('/asistencia/terminal/config', espera: const Duration(seconds: 12));
       config = c;
       await local.guardar(_claveConfig, jsonEncode(c));
       await reloj.anclar(c['reloj']);
-      final v = await api.get('/asistencia/terminal/descriptores', query: {'version_check': '1'});
+      final v = await api.get('/asistencia/terminal/descriptores', query: {'version_check': '1'}, espera: const Duration(seconds: 12));
       final version = aTexto(v['version']);
       if (padron.isEmpty || version != (await local.leer(_claveVersion) ?? '')) {
-        final p = await api.get('/asistencia/terminal/descriptores');
+        final p = await api.get('/asistencia/terminal/descriptores', espera: const Duration(seconds: 90));
         await local.guardar(_clavePadron, jsonEncode(p['lista'] ?? const []));
         await local.guardar(_claveVersion, version);
         _armarPadron(p['lista']);
@@ -164,15 +182,21 @@ class TerminalAsistencia extends ChangeNotifier {
     if (error == null && padron.isEmpty) error = 'No hay rostros registrados para reconocer. Pide a RRHH que registre la biometría.';
     cargando = false;
     notifyListeners();
-    if (error == null) {
-      try {
-        await motor.preparar(aMapa(config['motor']));
-      } catch (_) {
-        // El motivo lo dice el motor (`motor.error`).
-      }
+    if (motorListo != null) {
+      await motorListo;
+    } else if (error == null) {
+      await _prepararMotor();
     }
     await contarCola();
     if (!sinRed) await subirCola();
+  }
+
+  Future<void> _prepararMotor() async {
+    try {
+      await motor.preparar(aMapa(config['motor']));
+    } catch (_) {
+      // El motivo lo dice el motor (`motor.error`).
+    }
   }
 
   static Object? _json(String? t) {
@@ -247,10 +271,11 @@ class TerminalAsistencia extends ChangeNotifier {
     return math.sqrt(s);
   }
 
-  /// Qué marca le toca: el servidor con señal; sin ella, lo último que dijo hoy más lo marcado aquí sin señal.
+  /// Qué marca le toca: el servidor con señal; sin ella —o si tarda más de [esperaEstado]—, lo último que dijo hoy
+  /// más lo marcado aquí sin señal.
   Future<EstadoDelDia> estadoDe(PersonaPadron p) async {
     try {
-      final r = await api.get('/asistencia/terminal/estado', query: {'colaborador_id': '${p.id}'});
+      final r = await api.get('/asistencia/terminal/estado', query: {'colaborador_id': '${p.id}'}, espera: esperaEstado);
       sinRed = false;
       await reloj.anclar(r['reloj']);
       final estado = aTexto(r['estado']).isEmpty ? 'sin_registro' : aTexto(r['estado']);
@@ -310,11 +335,16 @@ class TerminalAsistencia extends ChangeNotifier {
     return '$h:${d.minute < 10 ? '0' : ''}${d.minute} ${d.hour < 12 ? 'a. m.' : 'p. m.'}';
   }
 
-  /// Registra la marca: en vivo con señal; sin ella (o si la señal se cae al enviar) se guarda y sube sola. Lo que el
-  /// servidor rechaza (otro rostro, una marca que no toca) no se guarda: se dice.
+  /// Registra la marca: en vivo con señal; sin ella (o si la señal se cae al enviar, o tarda más de [esperaMarca]) se
+  /// guarda y sube sola. Lo que el servidor rechaza (otro rostro, una marca que no toca) no se guarda: se dice.
+  ///
+  /// La marca lleva su `clave` también en vivo (29 oct 2026): si la respuesta no llega pero el servidor sí la registró,
+  /// la copia de la cola sube con la MISMA clave y el servidor la reconoce como ya hecha, en vez de rechazarla por
+  /// repetida.
   Future<ResultadoMarca> marcar(Reconocimiento r, String tipo, Uint8List foto) async {
     final p = r.persona!;
     final hora = await reloj.ahora();
+    final clave = nuevoUuid();
     if (!sinRed) {
       try {
         final res = await api.postJson('/asistencia/terminal/marcar', {
@@ -323,7 +353,8 @@ class TerminalAsistencia extends ChangeNotifier {
           'foto': 'data:image/jpeg;base64,${base64Encode(foto)}',
           'descriptor': r.descriptor,
           'chat_conversacion_id': conv,
-        });
+          'clave': clave,
+        }, espera: esperaMarca);
         await reloj.anclar(res['reloj']);
         await _recordarEstado(p.id, tipo);
         unawaited(subirCola());
@@ -334,7 +365,7 @@ class TerminalAsistencia extends ChangeNotifier {
       }
     }
     final m = MarcaPendiente(
-      clave: nuevoUuid(),
+      clave: clave,
       operador: operador,
       colaboradorId: p.id,
       nombre: p.nombreCompleto,

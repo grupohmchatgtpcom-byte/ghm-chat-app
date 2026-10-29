@@ -79,8 +79,10 @@ class Api {
   /// La dirección de un adjunto. Se pide con [cabeceras]: sin el token, 401.
   String urlArchivo(int id) => '$apiBase/archivo/$id';
 
-  Future<Map<String, dynamic>> get(String ruta, {Map<String, String>? query}) {
-    return _pedir(() => _cliente.get(_uri(ruta, query), headers: cabeceras));
+  /// [espera]: cuánto se aguarda la respuesta antes de darla por «sin red» (30 s; el terminal de asistencia pide menos,
+  /// para no tener a la persona esperando con internet malo).
+  Future<Map<String, dynamic>> get(String ruta, {Map<String, String>? query, Duration espera = const Duration(seconds: 30)}) {
+    return _pedir(() => _cliente.get(_uri(ruta, query), headers: cabeceras), espera: espera);
   }
 
   /// Un GET con OTRO token que el de ahora: la lista de cuentas se pide con el del teléfono del Admin aunque esté
@@ -96,12 +98,15 @@ class Api {
 
   /// POST con el cuerpo en JSON, como el `fetch` de Asistencias: listas y mapas viajan tal cual (`fechas`,
   /// `versiones`). Sin el `Content-Type`, Laravel no lo lee y todos los campos llegan vacíos.
-  Future<Map<String, dynamic>> postJson(String ruta, Map<String, dynamic> datos) {
-    return _pedir(() => _cliente.post(
-          _uri(ruta),
-          headers: {...cabeceras, 'Content-Type': 'application/json; charset=utf-8'},
-          body: jsonEncode(datos),
-        ));
+  Future<Map<String, dynamic>> postJson(String ruta, Map<String, dynamic> datos, {Duration espera = const Duration(seconds: 30)}) {
+    return _pedir(
+      () => _cliente.post(
+        _uri(ruta),
+        headers: {...cabeceras, 'Content-Type': 'application/json; charset=utf-8'},
+        body: jsonEncode(datos),
+      ),
+      espera: espera,
+    );
   }
 
   /// Un formulario `multipart/form-data`, como el `FormData` de la web, con un archivo opcional y SU tipo: el chat

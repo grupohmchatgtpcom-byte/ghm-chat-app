@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -289,6 +290,72 @@ void main() {
     expect(aviso, contains('Se registró la marca'));
     expect(aviso, contains('No toca esa marca'));
     expect(con.enCola, 0);
+  });
+
+  // ── Internet malo (29 oct 2026): con lo guardado no se espera al servidor ──
+
+  /// El servidor de siempre, salvo lo que [colgar] diga: esas rutas no contestan nunca (o hasta que [hasta] acabe).
+  MockClient lento({required bool Function(String ruta) colgar, Future<void>? hasta, List<Map<String, dynamic>>? marcas}) => MockClient((r) async {
+        final p = r.url.path;
+        if (colgar(p)) {
+          if (p.endsWith('/marcar')) marcas?.add(jsonDecode(r.body) as Map<String, dynamic>);
+          await (hasta ?? Completer<void>().future);
+        }
+        if (p.endsWith('/asistencia/terminal/config')) return respuestaJson(_config);
+        if (p.endsWith('/asistencia/terminal/descriptores')) {
+          if (r.url.queryParameters.containsKey('version_check')) return respuestaJson({'version': 'v1', 'total': 2});
+          return respuestaJson([_persona(1, 'Ana', 0.1), _persona(2, 'Beto', 0.3)]);
+        }
+        if (p.endsWith('/asistencia/terminal/estado')) {
+          return respuestaJson({'estado': 'sin_registro', 'siguiente': 'entrada', 'fuera_de_horario': false, 'reloj': _config['reloj']});
+        }
+        return http.Response('{}', 404);
+      });
+
+  test('con el padrón guardado queda listo AL MOMENTO aunque el servidor tarde; lo nuevo del servidor llega después', () async {
+    final local = AlmacenEnMemoria();
+    await local.guardar('asistencia_config', jsonEncode(_config));
+    await local.guardar('asistencia_padron', jsonEncode([_persona(1, 'Ana', 0.1)]));
+    await local.guardar('asistencia_padron_version', 'v0');
+    final servidorListo = Completer<void>();
+    final t = terminal(lento(colgar: (p) => p.endsWith('/config'), hasta: servidorListo.future), local: local, cola: _ColaEnMemoria());
+
+    final carga = t.cargar();
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(t.cargando, isFalse, reason: 'con lo guardado no espera al servidor: antes, hasta minuto y medio en «Cargando»');
+    expect(t.error, isNull);
+    expect(t.reconocer([_vector(0.12)]).persona?.nombre, 'Ana', reason: 'reconoce con el padrón del teléfono');
+
+    servidorListo.complete();
+    await carga;
+    expect(t.padron.map((p) => p.nombre), ['Ana', 'Beto'], reason: 'la versión nueva del servidor, después');
+  });
+
+  test('si «qué marca le toca» tarda, se deduce de lo guardado sin tener a la persona esperando', () async {
+    TerminalAsistencia.esperaEstado = const Duration(milliseconds: 60);
+    addTearDown(() => TerminalAsistencia.esperaEstado = const Duration(seconds: 6));
+    final t = terminal(lento(colgar: (p) => p.endsWith('/estado')), cola: _ColaEnMemoria());
+    await t.cargar();
+
+    final reloj = Stopwatch()..start();
+    final dia = await t.estadoDe(t.padron.first);
+    expect(reloj.elapsed, lessThan(const Duration(seconds: 3)), reason: 'antes, hasta 30 s');
+    expect(dia.sinRed, isTrue);
+    expect(dia.siguiente, 'entrada');
+  });
+
+  test('la marca en vivo que no recibe respuesta va a la cola con la MISMA clave que mandó', () async {
+    TerminalAsistencia.esperaMarca = const Duration(milliseconds: 60);
+    addTearDown(() => TerminalAsistencia.esperaMarca = const Duration(seconds: 15));
+    final enviadas = <Map<String, dynamic>>[];
+    final t = terminal(lento(colgar: (p) => p.endsWith('/marcar'), marcas: enviadas));
+    await t.cargar();
+
+    final g = await t.marcar(t.reconocer([_vector(0.12)]), 'entrada', Uint8List.fromList([1, 2, 3]));
+    expect(g.encolada, isTrue);
+    expect(enviadas.single['clave'], isNotEmpty, reason: 'en vivo ya lleva su clave');
+    final enCola = (await ColaAsistencia(carpeta: () async => carpeta).pendientes(operador: 9)).single;
+    expect(enCola.clave, enviadas.single['clave'], reason: 'si el servidor sí la registró, la copia no se rechaza por repetida');
   });
 
   testWidgets('la pantalla: la cámara toma la foto sola, quién es, la marca que toca y el aviso', (tester) async {
