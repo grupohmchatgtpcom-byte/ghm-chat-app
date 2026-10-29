@@ -1,0 +1,126 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:path_provider/path_provider.dart';
+
+import '../modelos/util.dart';
+import 'almacen_local.dart';
+
+/// El borrador de un formulario (29 oct 2026), como el del cobro: lo escrito a medias se guarda en el teléfono a cada
+/// cambio y, al volver a abrir el formulario, se ofrece seguir con él («¿Lo sigues o empiezas otro?»). Sin esto, si el
+/// envío fallaba (sin señal) y se salía de la pantalla, o Android cerraba la app (la cámara a veces lo hace), se perdía
+/// lo escrito y las fotos de una visita.
+///
+/// - Uno por formulario y por persona: la [clave] lleva el usuario (`u35_borrador_visita`).
+/// - Vale [vigencia] (12 h, como el cobro): uno más viejo se descarta solo al abrir.
+/// - Las fotos y los archivos se COPIAN a una carpeta de la app ([copiar]): la cámara y el selector los dejan en la
+///   caché, que Android vacía, y el borrador apuntaría a nada. Al enviar o al «Empezar otro» ([descartar]) se borran.
+/// - Guardar a cada tecla sería escribir a disco cientos de veces: [guardarPronto] junta los cambios de medio segundo.
+class Borrador {
+  Borrador(this.local, {required this.clave, this.vigencia = const Duration(hours: 12)});
+
+  final AlmacenLocal? local;
+  final String clave;
+  final Duration vigencia;
+
+  Timer? _espera;
+  bool _cerrado = false;
+
+  /// La carpeta de las copias (en las pruebas, una temporal).
+  static Directory? carpetaDePrueba;
+
+  Future<Directory> carpeta() async {
+    final base = carpetaDePrueba?.path ?? '${(await getApplicationSupportDirectory()).path}/borradores';
+    final d = Directory('$base/${clave.replaceAll(RegExp(r'[^A-Za-z0-9_]'), '_')}');
+    if (!await d.exists()) await d.create(recursive: true);
+    return d;
+  }
+
+  /// Lo guardado, si hay y no ha caducado (uno caducado o roto se borra). Sin el sello de cuándo se guardó.
+  Future<Map<String, dynamic>?> leer() async {
+    final crudo = await local?.leer(clave);
+    if (crudo == null || crudo.isEmpty) return null;
+    try {
+      final d = jsonDecode(crudo);
+      if (d is! Map<String, dynamic>) throw const FormatException('no es un borrador');
+      final guardado = DateTime.tryParse(aTexto(d['_guardado']));
+      if (guardado == null || DateTime.now().difference(guardado) > vigencia) {
+        await descartar();
+        return null;
+      }
+      return Map<String, dynamic>.of(d)..remove('_guardado');
+    } catch (_) {
+      await descartar();
+      return null;
+    }
+  }
+
+  /// Guarda [datos] ya (y cancela un guardado pendiente).
+  Future<void> guardar(Map<String, dynamic> datos) async {
+    _espera?.cancel();
+    if (_cerrado) return;
+    try {
+      await local?.guardar(clave, jsonEncode({...datos, '_guardado': DateTime.now().toIso8601String()}));
+    } catch (_) {
+      // Sin disco, como antes: sin borrador.
+    }
+  }
+
+  /// Guarda dentro de medio segundo lo que dé [datos] entonces: los cambios seguidos (cada tecla) se juntan.
+  void guardarPronto(Map<String, dynamic> Function() datos) {
+    _espera?.cancel();
+    if (_cerrado) return;
+    _espera = Timer(const Duration(milliseconds: 500), () => unawaited(guardar(datos())));
+  }
+
+  /// Una copia del archivo [ruta] en la carpeta del borrador; su ruta (la misma si ya estaba ahí). Lanza si no está.
+  Future<String> copiar(String ruta) async {
+    final dir = await carpeta();
+    if (File(ruta).parent.path == dir.path) return ruta;
+    final nombre = ruta.split(Platform.pathSeparator).last.split('/').last;
+    final destino = '${dir.path}/${DateTime.now().microsecondsSinceEpoch}_$nombre';
+    await File(ruta).copy(destino);
+    return destino;
+  }
+
+  /// Las rutas de [rutas] que siguen en el teléfono (una copia que Android o alguien borró, fuera).
+  static List<String> queExisten(Iterable<String> rutas) => [for (final r in rutas) if (r.isNotEmpty && File(r).existsSync()) r];
+
+  /// Fuera: lo guardado y sus copias. Al enviar, o al elegir «Empezar otro».
+  Future<void> descartar() async {
+    _espera?.cancel();
+    try {
+      await local?.guardar(clave, '');
+    } catch (_) {}
+    try {
+      final dir = await carpeta();
+      if (await dir.exists()) await dir.delete(recursive: true);
+    } catch (_) {}
+  }
+
+  /// Ya no se guarda nada más (la pantalla se cerró o ya se envió). Lo que estaba por guardarse, se guarda antes con
+  /// [guardar] si hace falta.
+  void cerrar() {
+    _espera?.cancel();
+    _cerrado = true;
+  }
+}
+
+/// «Tienes [titulo] a medias»: true = seguir; false = empezar otro (y se descarta). Como el del cobro.
+Future<bool> preguntarSiSeguirBorrador(BuildContext context, {required String titulo, String texto = 'Lo dejaste sin enviar. ¿Lo sigues o empiezas otro?'}) async {
+  final seguir = await showDialog<bool>(
+    context: context,
+    barrierDismissible: false,
+    builder: (d) => AlertDialog(
+      title: Text('Tienes $titulo a medias'),
+      content: Text(texto),
+      actions: [
+        TextButton(onPressed: () => Navigator.of(d).pop(false), child: const Text('Empezar otro')),
+        FilledButton(onPressed: () => Navigator.of(d).pop(true), child: const Text('Seguir')),
+      ],
+    ),
+  );
+  return seguir == true;
+}
