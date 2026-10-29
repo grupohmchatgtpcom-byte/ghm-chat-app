@@ -228,7 +228,7 @@ class _BotonCasheaPanelState extends State<BotonCasheaPanel> {
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 2),
                     decoration: BoxDecoration(color: const Color(0xFFB42318), borderRadius: BorderRadius.circular(999)),
-                    child: Text('${czUsd(r!.vencido)} vencido', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: Colors.white)),
+                    child: Text('${czUsd(r.vencido)} vencido', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: Colors.white)),
                   )
                 else
                   Text(r == null || r.total > czCero ? 'Lo que debe al grupo' : 'Al día',
