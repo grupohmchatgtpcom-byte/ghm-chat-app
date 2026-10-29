@@ -696,8 +696,14 @@ void main() {
       await tester.pumpAndSettle();
       expect(m.pedidos.where((r) => r.method == 'POST').length, antes + 1, reason: 'se intentó enviar');
       expect(find.text('Solicitud #77 enviada'), findsNothing);
-      final textos = [for (final e in find.byType(Text).evaluate()) (e.widget as Text).data ?? ''];
-      expect(textos, contains('Sin conexión. Revisa la señal e inténtalo otra vez.'));
+      List<String> textos() => [for (final e in find.byType(Text).evaluate()) (e.widget as Text).data ?? ''];
+      final antesDeVolver = textos();
+      final pedidas = m.pedidos.map((r) => '${r.method} ${r.url.path.split('/v1').last}').join(' · ');
+      await tester.tap(find.byTooltip('Paso anterior'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Continuar'));
+      await tester.pumpAndSettle();
+      expect(antesDeVolver, contains('Sin conexión. Revisa la señal e inténtalo otra vez.'), reason: 'pedidos: $pedidas | al volver: ${textos()}');
       expect(m.guardado['motivo'], 'Pagó de contado', reason: 'sin enviar, el borrador se queda');
       await tester.pumpWidget(const SizedBox());
       expect(m.guardado['motivo'], 'Pagó de contado');
