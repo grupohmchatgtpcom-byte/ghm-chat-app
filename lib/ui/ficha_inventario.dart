@@ -6,7 +6,10 @@ import '../api/api.dart';
 import '../modelos/fichas.dart';
 import '../modelos/mensaje.dart';
 import '../modelos/util.dart';
+import '../modelos/conteo.dart' show conteoDelEnlace;
 import '../pantallas/compra_telefono.dart';
+import '../pantallas/conteo_contar.dart';
+import '../pantallas/conteo_panel.dart';
 import 'abrir_archivo.dart';
 import 'apariencia.dart';
 import 'ficha_comun.dart';
@@ -186,8 +189,32 @@ class _TarjetaInventarioState extends State<TarjetaInventario> {
     _volverAPedir(api, tipo, id);
   }
 
+  /// Del conteo, los pasos que se hacen en su pantalla nativa: «Continuar» (su `enlace` es la de contar) y «Revisar y
+  /// enviar a aprobación», que no se hace desde la ficha (revisar ES mirar las cajas y corregir lo que haga falta, y la
+  /// ficha enseña seis líneas): se abre su detalle con el cuadro del paso, como la web a quien entra al conteo.
+  bool _enPantallaDelConteo(Map<String, dynamic> a) => _tipo == 'conteo' && (txt(a, 'enlace').isNotEmpty || txt(a, 'clave') == 'analizar');
+
+  /// Abre la pantalla del conteo de ese paso; al volver, los botones de la ficha se vuelven a pedir (el paso pudo hacerse).
+  Future<void> _abrirDelConteo(Map<String, dynamic> a) async {
+    final api = widget.c.api;
+    final tipo = _tipo;
+    final id = _id;
+    final enlace = txt(a, 'enlace');
+    if (enlace.isNotEmpty) {
+      final n = conteoDelEnlace(enlace);
+      await abrirContarConteo(context, api, id: n > 0 ? n : id, local: widget.c.local, miId: widget.c.miId);
+    } else {
+      await abrirConteoDelPanel(context, api, id, paso: txt(a, 'clave'), local: widget.c.local, miId: widget.c.miId, enlaceWeb: txt(widget.ficha.snapshot, 'link'));
+    }
+    _volverAPedir(api, tipo, id);
+  }
+
   Future<void> _tocar(Map<String, dynamic> a) async {
     final enlace = txt(a, 'enlace');
+    if (_enPantallaDelConteo(a)) {
+      await _abrirDelConteo(a);
+      return;
+    }
     if (_esCompraNativa(a)) {
       await _cargarComoCompra(enlace);
       return;
@@ -222,8 +249,18 @@ class _TarjetaInventarioState extends State<TarjetaInventario> {
     _volverAPedir(api, tipo, id);
   }
 
-  /// «Abrir» y «Ver el conteo»: la pantalla del documento en el sistema.
-  Future<void> _verDocumento(String link) => abrirEnlace(context, urlDelSitio(link));
+  /// «Abrir»: la pantalla del documento en el sistema. «Ver el conteo»: su detalle nativo de Mi panel (a quien no
+  /// entra ahí, el detalle le ofrece la pantalla web); al volver, los botones de la ficha se vuelven a pedir.
+  Future<void> _verDocumento(String link) async {
+    if (_tipo != 'conteo' || _id <= 0) {
+      await abrirEnlace(context, urlDelSitio(link));
+      return;
+    }
+    final api = widget.c.api;
+    final id = _id;
+    await abrirConteoDelPanel(context, api, id, local: widget.c.local, miId: widget.c.miId, enlaceWeb: link);
+    if (_conBotones) _volverAPedir(api, 'conteo', id);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -423,8 +460,10 @@ class _TarjetaInventarioState extends State<TarjetaInventario> {
                           Padding(
                             padding: const EdgeInsets.only(top: 6),
                             child: BotonDelPaso(
-                              // La ↗ dice «se abre en el sistema»: «cargar como compra» es un flujo de la app.
-                              texto: txt(a, 'enlace').isEmpty || _esCompraNativa(a) ? txt(a, 'etiqueta') : '${txt(a, 'etiqueta')} ↗',
+                              // La ↗ dice «se abre en el sistema»: «cargar como compra» y contar son flujos de la app.
+                              texto: txt(a, 'enlace').isEmpty || _esCompraNativa(a) || _enPantallaDelConteo(a)
+                                  ? txt(a, 'etiqueta')
+                                  : '${txt(a, 'etiqueta')} ↗',
                               estilo: txt(a, 'estilo'),
                               alTocar: _haciendo ? null : () => _tocar(a),
                             ),

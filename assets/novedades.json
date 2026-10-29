@@ -2,8 +2,23 @@
   {
     "version": "0.9.8",
     "build": 32,
-    "fecha": "2026-10-28",
+    "fecha": "2026-10-29",
     "novedades": [
+      {
+        "emoji": "🧮",
+        "titulo": "Conteo de inventario en Mi panel",
+        "texto": "El «Conteo de inventario» llega a Mi panel con su número: las seis pestañas por fase, filtros por tienda y fecha, y cada conteo con el paso que te toca. En su detalle están las cajas de faltantes y sobrantes (Operaciones corrige, quita o añade ahí mismo), lo que ha pasado y el reporte en PDF y CSV."
+      },
+      {
+        "emoji": "📦",
+        "titulo": "Contar desde el teléfono",
+        "texto": "«Nuevo conteo» y «Continuar el conteo» abren la pantalla de contar en la app: eliges la tienda, buscas cada producto por su nombre, su SKU o su código, pones cuántos hay y le tomas su foto. Se guarda solo, y lo que no llegue por falta de señal queda en el teléfono para recuperarlo."
+      },
+      {
+        "emoji": "📋",
+        "titulo": "La ficha del conteo en el chat",
+        "texto": "Cuando un conteo cambia de paso, su ficha llega al grupo con lo que falta y lo que sobra en dinero, la diferencia neta y los productos con diferencia. «Ver el conteo» y sus botones abren el conteo en la app."
+      },
       {
         "emoji": "🗑️",
         "titulo": "Pedir que se elimine un descuento",

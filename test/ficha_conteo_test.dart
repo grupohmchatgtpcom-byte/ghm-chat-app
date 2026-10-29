@@ -9,6 +9,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 import 'apoyo.dart';
+import 'conteo_panel_test.dart' show continuarJson, detalleJson, tarjetaJson, telefono;
 
 /// Un conteo devuelto a Operaciones, como lo arma `AvisoConteo::ficha` (29 oct 2026): los campos de la descarga más
 /// los suyos (fase, faltante, sobrante, neta, líder).
@@ -163,32 +164,95 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('«Revisar y enviar a aprobación» trae escrito su borrador, admite 5000 y manda el paso del conteo', (tester) async {
+  testWidgets('«Revisar y enviar a aprobación» abre el detalle nativo con el cuadro del paso y su borrador, como la web', (tester) async {
+    telefono(tester);
     final pedidas = <http.Request>[];
-    final api = apiCon(
-      pedidas,
-      fichas: {
-        '703': {'existe': true, 'estado': 'Revisión de Operaciones', 'estado_color': 'teal', 'presidencia': '', 'presidencia_hecho': false, 'acciones': [_analizar]},
-      },
-      alHacer: respuestaJson({'ok': true, 'msg': 'Conteo enviado a aprobación.'}),
-    );
+    final enRevision = tarjetaJson(id: 703, clave: 'aceptado', texto: 'Revisión de Operaciones', color: 'teal', fase: 3, acciones: const [_analizar]);
+    final api = Api(cliente: MockClient((r) async {
+      pedidas.add(r);
+      if (r.method == 'POST') {
+        return respuestaJson({'success': true, 'msg': 'Conteo enviado a aprobación.', 'detalle': detalleJson(item: tarjetaJson(id: 703, acciones: const []))});
+      }
+      if (r.url.path.endsWith('/mi-panel/conteos/703')) return respuestaJson(detalleJson(item: enRevision));
+      return respuestaJson({
+        'ok': true,
+        'tipo': 'conteo',
+        'fichas': {
+          '703': {'existe': true, 'estado': 'Revisión de Operaciones', 'estado_color': 'teal', 'presidencia': '', 'presidencia_hecho': false, 'acciones': [_analizar]},
+        },
+      });
+    }));
     await pintar(tester, api, fichaConteo(conteoSnap(703)));
     await tester.pumpAndSettle();
+    expect(find.text('Revisar y enviar a aprobación'), findsOneWidget);
 
     await tester.tap(find.text('Revisar y enviar a aprobación'));
     await tester.pumpAndSettle();
-    expect(find.text('Análisis de Operaciones'), findsOneWidget);
-    final campo = tester.widget<TextField>(find.byType(TextField));
+    expect(pedidas.where((r) => r.url.path.endsWith('/mi-panel/conteos/703')), hasLength(1), reason: 'su detalle nativo de Mi panel');
+    expect(find.byType(AlertDialog), findsOneWidget, reason: 'con el cuadro del paso abierto');
+    final campo = tester.widget<TextField>(find.descendant(of: find.byType(AlertDialog), matching: find.byType(TextField)));
     expect(campo.controller?.text, 'Las 2 cajas de aceite estaban en el depósito de atrás.', reason: 'el análisis que administración devolvió');
     expect(campo.maxLength, 5000);
-    await tester.enterText(find.byType(TextField), 'Revisado: faltan 2 cajas de aceite.');
+    await tester.enterText(find.descendant(of: find.byType(AlertDialog), matching: find.byType(TextField)), 'Revisado: faltan 2 cajas de aceite.');
     await tester.pump();
     await tester.tap(find.widgetWithText(FilledButton, 'Confirmar'));
     await tester.pumpAndSettle();
 
-    expect(pedidas.singleWhere((r) => r.method == 'POST').bodyFields,
-        {'tipo': 'conteo', 'id': '703', 'accion': 'analizar', 'nota': 'Revisado: faltan 2 cajas de aceite.'});
-    expect(find.text('✅ Conteo enviado a aprobación.'), findsOneWidget);
+    final envio = pedidas.singleWhere((r) => r.method == 'POST');
+    expect(envio.url.path, endsWith('/mi-panel/conteos/703/accion'));
+    expect(envio.bodyFields, {'accion': 'analizar', 'nota': 'Revisado: faltan 2 cajas de aceite.'});
+    expect(pedidas.where((r) => r.url.path.endsWith('/ajax/ficha_inventario')), hasLength(1), reason: 'mientras el detalle está abierto, no');
+
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(pedidas.where((r) => r.url.path.endsWith('/ajax/ficha_inventario')), hasLength(2), reason: 'al volver, los botones de la ficha se vuelven a pedir');
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('«Continuar el conteo» abre la pantalla nativa de contar, sin la ↗ del sistema', (tester) async {
+    telefono(tester);
+    final pedidas = <http.Request>[];
+    final api = Api(cliente: MockClient((r) async {
+      pedidas.add(r);
+      if (r.url.path.contains('/mi-panel/conteos/contar/')) {
+        return respuestaJson({'success': false, 'msg': 'Ese conteo ya no se puede seguir contando.'}, 422);
+      }
+      return respuestaJson({
+        'ok': true,
+        'tipo': 'conteo',
+        'fichas': {
+          '705': {'existe': true, 'estado': 'Contando', 'estado_color': 'info', 'presidencia': '', 'presidencia_hecho': false, 'acciones': [continuarJson(705)]},
+        },
+      });
+    }));
+    await pintar(tester, api, fichaConteo(conteoSnap(705)));
+    await tester.pumpAndSettle();
+    expect(find.text('✏️ Continuar el conteo'), findsOneWidget, reason: 'sin ↗: es la pantalla de la app');
+    expect(find.text('✏️ Continuar el conteo ↗'), findsNothing);
+
+    await tester.tap(find.text('✏️ Continuar el conteo'));
+    await tester.pumpAndSettle();
+    expect(pedidas.where((r) => r.url.path.endsWith('/mi-panel/conteos/contar/705')), isNotEmpty, reason: 'la pantalla nativa de contar ese conteo');
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('«Ver el conteo» abre su detalle nativo; a quien no entra ahí le ofrece la pantalla web', (tester) async {
+    telefono(tester);
+    final pedidas = <http.Request>[];
+    final api = Api(cliente: MockClient((r) async {
+      pedidas.add(r);
+      if (r.url.path.endsWith('/mi-panel/conteos/706')) return respuestaJson({'success': false, 'msg': 'No tienes acceso a este conteo.'}, 403);
+      return respuestaJson({'ok': true, 'tipo': 'conteo', 'fichas': const <String, dynamic>{}});
+    }));
+    await pintar(tester, api, fichaConteo(conteoSnap(706)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Ver el conteo ↗'));
+    await tester.pumpAndSettle();
+    expect(pedidas.where((r) => r.url.path.endsWith('/mi-panel/conteos/706')), hasLength(1));
+    expect(find.text('No tienes acceso a este conteo.'), findsOneWidget);
+    expect(find.text('Abrir en el sistema ↗'), findsOneWidget);
+    expect(find.text('Reintentar'), findsNothing);
     await tester.pumpWidget(const SizedBox());
   });
 

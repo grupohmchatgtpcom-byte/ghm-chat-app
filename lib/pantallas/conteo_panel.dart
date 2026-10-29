@@ -54,9 +54,11 @@ const _azul = Color(0xFF1D4ED8);
 
 /// Abre el DETALLE nativo de un conteo: la tarjeta del chat lo usa para «Ver el conteo» y «Revisar y enviar a
 /// aprobación». Con [paso], abre además el cuadro de ese paso en cuanto llega el detalle (si sigue tocándole).
-Future<void> abrirConteoDelPanel(BuildContext context, Api api, int id, {String? paso, AlmacenLocal? local, int miId = 0}) {
+/// [enlaceWeb]: la pantalla web del conteo (el `link` de la ficha), para quien recibe la ficha y no entra al conteo de
+/// Mi panel (el detalle le contesta 403 o 404).
+Future<void> abrirConteoDelPanel(BuildContext context, Api api, int id, {String? paso, AlmacenLocal? local, int miId = 0, String enlaceWeb = ''}) {
   return Navigator.of(context).push(MaterialPageRoute<void>(
-    builder: (_) => ConteoDetallePantalla(api: api, id: id, paso: paso, local: local, miId: miId),
+    builder: (_) => ConteoDetallePantalla(api: api, id: id, paso: paso, local: local, miId: miId, enlaceWeb: enlaceWeb),
   ));
 }
 
@@ -753,10 +755,14 @@ class ConteoDetallePantalla extends StatefulWidget {
     this.alCambiar,
     this.local,
     this.miId = 0,
+    this.enlaceWeb = '',
   });
 
   final Api api;
   final int id;
+
+  /// La pantalla web del conteo: a quien no entra al conteo de Mi panel (403 o 404) se le ofrece abrirla.
+  final String enlaceWeb;
 
   /// La tarjeta de la lista: el número del título mientras llega el detalle.
   final Map<String, dynamic>? item;
@@ -1079,7 +1085,18 @@ class _ConteoDetallePantallaState extends State<ConteoDetallePantalla> {
         ),
       ),
       body: d == null
-          ? CargandoFicha(error: _error, alReintentar: _error == null || _errorStatus == 403 || _errorStatus == 404 ? null : _cargar)
+          ? (_error != null && (_errorStatus == 403 || _errorStatus == 404) && widget.enlaceWeb.isNotEmpty
+              ? Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    CargandoFicha(error: _error),
+                    OutlinedButton(
+                      onPressed: () => abrirEnlace(context, urlDelSitio(widget.enlaceWeb)),
+                      child: const Text('Abrir en el sistema ↗'),
+                    ),
+                  ],
+                )
+              : CargandoFicha(error: _error, alReintentar: _error == null || _errorStatus == 403 || _errorStatus == 404 ? null : _cargar))
           : RefreshIndicator(onRefresh: _cargar, child: _cuerpo(d)),
       bottomNavigationBar: d == null ? null : _pie(d),
     );
