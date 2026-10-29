@@ -689,9 +689,15 @@ void main() {
       expect(find.widgetWithText(TextField, '30'), findsOneWidget);
       await tester.tap(find.text('Continuar'));
       await tester.pumpAndSettle();
+      expect(find.text('Revisa y envía'), findsOneWidget);
+      expect(find.text('Pagó de contado'), findsOneWidget);
+      final antes = m.pedidos.where((r) => r.method == 'POST').length;
       await tester.tap(find.text('Enviar solicitud'));
       await tester.pumpAndSettle();
-      expect(find.text('Sin conexión. Revisa la señal e inténtalo otra vez.'), findsOneWidget);
+      expect(m.pedidos.where((r) => r.method == 'POST').length, antes + 1, reason: 'se intentó enviar');
+      expect(find.text('Solicitud #77 enviada'), findsNothing);
+      final textos = [for (final e in find.byType(Text).evaluate()) (e.widget as Text).data ?? ''];
+      expect(textos, contains('Sin conexión. Revisa la señal e inténtalo otra vez.'));
       expect(m.guardado['motivo'], 'Pagó de contado', reason: 'sin enviar, el borrador se queda');
       await tester.pumpWidget(const SizedBox());
       expect(m.guardado['motivo'], 'Pagó de contado');
