@@ -12,7 +12,7 @@
       {
         "emoji": "📦",
         "titulo": "Contar desde el teléfono",
-        "texto": "«Nuevo conteo» y «Continuar el conteo» abren la pantalla de contar en la app: eliges la tienda, buscas cada producto por su nombre, su SKU o su código, pones cuántos hay y le tomas su foto. Se guarda solo, y lo que no llegue por falta de señal queda en el teléfono para recuperarlo."
+        "texto": "«Nuevo conteo» y «Continuar el conteo» abren la pantalla de contar en la app: eliges la tienda, buscas cada producto por su nombre, su SKU o su código, pones cuántos hay (en blanco es «sin contar» y el 0, «no hay ninguno») y le tomas su foto. Se guarda solo, y lo que no llegue por falta de señal queda en el teléfono para recuperarlo."
       },
       {
         "emoji": "📋",

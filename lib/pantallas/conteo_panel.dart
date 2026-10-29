@@ -853,7 +853,8 @@ class _ConteoDetallePantallaState extends State<ConteoDetallePantalla> {
 
   List<Map<String, dynamic>> get _lineas => aListaDeMapas(_d?['lineas']);
 
-  List<Map<String, dynamic>> get _ceros => [for (final l in _lineas) if (!(aNum(l['contado']) > 0)) l];
+  /// En blanco: todavía sin contar (29 oct 2026; el 0 es «no hay ninguno» y sí deja terminar).
+  List<Map<String, dynamic>> get _ceros => [for (final l in _lineas) if (aNumONulo(l['contado']) == null) l];
 
   List<Map<String, dynamic>> get _sinFoto => [for (final l in _lineas) if (aListaDeMapas(l['fotos']).isEmpty) l];
 
@@ -886,7 +887,7 @@ class _ConteoDetallePantallaState extends State<ConteoDetallePantalla> {
     await _mandar({'accion': clave, 'nota': nota});
   }
 
-  /// Las reglas de la pantalla de contar: un producto en 0 o sin su foto no deja terminar. Se dice cuáles y se lleva a
+  /// Las reglas de la pantalla de contar: un producto sin cantidad o sin su foto no deja terminar. Se dice cuáles y se lleva a
   /// arreglarlos (el servidor lo mira igual, `AvisoConteo::faltaParaTerminar`).
   Future<void> _noSePuedeTerminar() async {
     final ceros = _ceros;
@@ -908,8 +909,8 @@ class _ConteoDetallePantallaState extends State<ConteoDetallePantalla> {
               if (ceros.isNotEmpty) ...[
                 Text(
                     ceros.length == 1
-                        ? 'Un producto está en 0. Cuéntalo o quítalo en la pantalla de contar.'
-                        : '${ceros.length} productos están en 0. Cuéntalos o quítalos en la pantalla de contar.',
+                        ? 'Un producto no tiene cantidad (0 si no hay ninguno). Cuéntalo o quítalo en la pantalla de contar.'
+                        : '${ceros.length} productos no tienen cantidad (0 si no hay ninguno). Cuéntalos o quítalos en la pantalla de contar.',
                     style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: pal.oscuro(_rojo))),
                 ...lista(ceros),
                 const SizedBox(height: 8),
@@ -1690,7 +1691,7 @@ class _LineaCaja extends StatelessWidget {
                     Text.rich(TextSpan(
                       style: TextStyle(fontSize: 12, color: pal.gris),
                       children: [
-                        TextSpan(text: 'Sistema ${cantConteo(aNum(l['sistema']))} · contado ${cantConteo(aNum(l['contado']))}'),
+                        TextSpan(text: 'Sistema ${cantConteo(aNum(l['sistema']))} · contado ${cantConteo(aNumONulo(l['contado']))}'),
                         if (corregida)
                           TextSpan(text: ' ${cantConteo(aNum(l['contado_supervisor']))}', style: const TextStyle(decoration: TextDecoration.lineThrough)),
                       ],
@@ -1715,7 +1716,7 @@ class _LineaCaja extends StatelessWidget {
             _Obs(
               titulo: 'Operaciones$ops',
               texto:
-                  '${corregida ? 'Lo corrigió de ${cantConteo(aNum(l['contado_supervisor']))} a ${cantConteo(aNum(l['contado']))}. ' : ''}${txt(l, 'obs_operaciones')}',
+                  '${corregida ? 'Lo corrigió de ${cantConteo(aNum(l['contado_supervisor']))} a ${cantConteo(aNumONulo(l['contado']))}. ' : ''}${txt(l, 'obs_operaciones')}',
               interna: true,
             ),
           if (puedeEditar)
@@ -1805,7 +1806,7 @@ class _LineaContada extends StatelessWidget {
           if (aBool(l['corregida']) || txt(l, 'obs_operaciones').isNotEmpty)
             _Obs(
               titulo: 'Operaciones${txt(l, 'editado_por').isEmpty ? '' : ' · ${txt(l, 'editado_por')}'}',
-              texto: '${aBool(l['corregida']) ? 'Lo corrigió a ${cantConteo(aNum(l['contado']))}. ' : ''}${txt(l, 'obs_operaciones')}',
+              texto: '${aBool(l['corregida']) ? 'Lo corrigió a ${cantConteo(aNumONulo(l['contado']))}. ' : ''}${txt(l, 'obs_operaciones')}',
               interna: true,
             ),
         ],
@@ -1862,7 +1863,7 @@ class _EditorLinea extends StatefulWidget {
 }
 
 class _EditorLineaState extends State<_EditorLinea> {
-  late final _cant = TextEditingController(text: widget.tipo == 'corregir' ? cantidadParaEscribir(aNum(widget.linea['contado'])) : '');
+  late final _cant = TextEditingController(text: widget.tipo == 'corregir' ? cantidadParaEscribir(aNumONulo(widget.linea['contado'])) : '');
   late final _obs = TextEditingController(text: widget.tipo == 'corregir' ? txt(widget.linea, 'obs_operaciones') : '');
   String _error = '';
   bool _guardando = false;
@@ -1980,7 +1981,7 @@ class _EditorLineaState extends State<_EditorLinea> {
               Text(txt(l, 'producto'), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: pal.tinta2)),
               Text(
                 'Sistema ${cantConteo(_sistema)} · contó el analista ${cantConteo(aNum(l['contado_supervisor']))}'
-                '${aBool(l['corregida']) ? ' · ahora ${cantConteo(aNum(l['contado']))}' : ''}',
+                '${aBool(l['corregida']) ? ' · ahora ${cantConteo(aNumONulo(l['contado']))}' : ''}',
                 style: TextStyle(fontSize: 12.5, color: pal.gris),
               ),
               const SizedBox(height: 12),

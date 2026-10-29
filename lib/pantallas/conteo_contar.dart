@@ -200,7 +200,9 @@ class _ContarConteoPantallaState extends State<ContarConteoPantalla> with Widget
       return;
     }
     final p = r.producto;
-    if (p != null) await _abrirProducto(LineaConteo.deProducto(p, 1), nuevo: true);
+    // Lo escaneado o tecleado por su código nace en 1 (está en la mano); lo elegido de la lista, en blanco hasta poner
+    // cuántos hay (29 oct 2026, como la web).
+    if (p != null) await _abrirProducto(LineaConteo.deProducto(p, r.porCodigo ? 1 : null), nuevo: true);
   }
 
   Future<void> _abrirProducto(LineaConteo l, {bool nuevo = false, bool sumado = false}) async {
@@ -214,35 +216,8 @@ class _ContarConteoPantallaState extends State<ContarConteoPantalla> with Widget
   }
 
   Future<void> _escribirCantidad(LineaConteo l) async {
-    final c = TextEditingController(text: cantidadParaEscribir(l.contado));
-    final v = await showDialog<double>(
-      context: context,
-      builder: (d) => AlertDialog(
-        title: Text(l.nombre, maxLines: 2, overflow: TextOverflow.ellipsis),
-        content: TextField(
-          controller: c,
-          autofocus: true,
-          keyboardType: const TextInputType.numberWithOptions(decimal: true),
-          decoration: InputDecoration(labelText: '¿Cuántos hay?${l.unidad.isEmpty ? '' : ' (${l.unidad})'}', border: const OutlineInputBorder()),
-          onSubmitted: (s) {
-            final x = leerCantidadConteo(s);
-            if (x != null && !x.isNaN) Navigator.of(d).pop(x);
-          },
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.of(d).pop(), child: const Text('Cancelar')),
-          FilledButton(
-            onPressed: () {
-              final x = leerCantidadConteo(c.text);
-              if (x != null && !x.isNaN) Navigator.of(d).pop(x);
-            },
-            child: const Text('Listo'),
-          ),
-        ],
-      ),
-    );
-    c.dispose();
-    if (v != null) _e.poner(l, v);
+    final r = await _pedirCantidad(context, l.contado, titulo: l.nombre, etiqueta: '¿Cuántos hay?${l.unidad.isEmpty ? '' : ' (${l.unidad})'}');
+    if (r != null) _e.poner(l, r.cantidad);
   }
 
   Future<void> _quitar(LineaConteo l) async {
@@ -570,7 +545,7 @@ class _ContarConteoPantallaState extends State<ContarConteoPantalla> with Widget
           ),
           Padding(
             padding: const EdgeInsets.only(top: 6),
-            child: Text('Antes de terminar, que nada quede en 0 y que todo tenga su foto.', textAlign: TextAlign.center, style: TextStyle(fontSize: 12.5, color: pal.gris)),
+            child: Text(ConteoContarEstado.textoAntesDeTerminar, textAlign: TextAlign.center, style: TextStyle(fontSize: 12.5, color: pal.gris)),
           ),
         ],
       ],
@@ -718,7 +693,7 @@ class _FilaLinea extends StatelessWidget {
 (String, Color) _difDe(LineaConteo l) {
   final d = l.diferencia;
   final s = 'Sistema ${cantConteo(l.sistema)} · ';
-  if (!(l.contado > 0)) return ('${s}en 0', _rojo);
+  if (l.contado == null) return ('${s}sin contar', _rojo);
   if (d < 0) return ('$s${faltanConteo(-d)}', _rojo);
   if (d > 0) return ('$s${sobranConteo(d)}', _verde);
   return ('${s}igual', const Color(0xFF475569));
@@ -1035,9 +1010,10 @@ class _HojaProductoState extends State<_HojaProducto> {
     super.dispose();
   }
 
-  void _poner(double v) {
+  /// null: en blanco, sin contar.
+  void _poner(double? v) {
     if (widget.nuevo) {
-      l.contado = v < 0 ? 0 : r4(v);
+      l.contado = v == null ? null : (v < 0 ? 0 : r4(v));
     } else {
       widget.e.poner(l, v);
     }
@@ -1045,35 +1021,8 @@ class _HojaProductoState extends State<_HojaProducto> {
   }
 
   Future<void> _escribir() async {
-    final c = TextEditingController(text: cantidadParaEscribir(l.contado));
-    final v = await showDialog<double>(
-      context: context,
-      builder: (d) => AlertDialog(
-        title: const Text('¿Cuántos hay?'),
-        content: TextField(
-          controller: c,
-          autofocus: true,
-          keyboardType: const TextInputType.numberWithOptions(decimal: true),
-          decoration: InputDecoration(suffixText: l.unidad, border: const OutlineInputBorder()),
-          onSubmitted: (s) {
-            final x = leerCantidadConteo(s);
-            if (x != null && !x.isNaN) Navigator.of(d).pop(x);
-          },
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.of(d).pop(), child: const Text('Cancelar')),
-          FilledButton(
-            onPressed: () {
-              final x = leerCantidadConteo(c.text);
-              if (x != null && !x.isNaN) Navigator.of(d).pop(x);
-            },
-            child: const Text('Listo'),
-          ),
-        ],
-      ),
-    );
-    c.dispose();
-    if (v != null && mounted) _poner(v);
+    final r = await _pedirCantidad(context, l.contado, titulo: '¿Cuántos hay?', sufijo: l.unidad);
+    if (r != null && mounted) _poner(r.cantidad);
   }
 
   /// La foto del producto: la cámara del teléfono (o la galería). Android la achica y el servidor le estampa la hora.
@@ -1135,8 +1084,8 @@ class _HojaProductoState extends State<_HojaProducto> {
 
   void _guardarNuevo({bool otro = false}) {
     if (_hecho) return;
-    if (!(l.contado > 0)) {
-      avisoCorto(context, 'Pon cuántos hay: más de 0.', mal: true);
+    if (l.contado == null) {
+      avisoCorto(context, 'Pon cuántos hay (0 si no hay ninguno).', mal: true);
       return;
     }
     if (l.fotos.isEmpty) {
@@ -1191,8 +1140,8 @@ class _HojaProductoState extends State<_HojaProducto> {
     // Donde el stock va en cajas, la unidad del buscador («Und») no es la del conteo: solo vale la de las líneas guardadas.
     final unidad = e.porEmpaque && !RegExp(r'^cajas', caseSensitive: false).hasMatch(l.unidad) ? '' : l.unidad;
     final d = l.diferencia;
-    final (String difTxt, Color difColor) = !(l.contado > 0)
-        ? (widget.nuevo ? 'En 0: si no hay ninguno, no lo agregues.' : 'En 0: pon lo que contaste o quítalo del conteo.', _rojo)
+    final (String difTxt, Color difColor) = l.contado == null
+        ? ('Sin contar: pon cuántos hay (0 si no hay ninguno).', _rojo)
         : d < 0
             ? ('${_mayus(faltanConteo(-d))} frente al sistema.', _rojo)
             : d > 0
@@ -1239,8 +1188,9 @@ class _HojaProductoState extends State<_HojaProducto> {
                     grande: true,
                     nombre: l.nombre,
                     valor: cantidadParaEscribir(l.contado),
-                    alMenos: () => _poner(l.contado - 1),
-                    alMas: () => _poner(l.contado + 1),
+                    // Desde el blanco, «+» deja 1 y «−» deja 0.
+                    alMenos: () => _poner((l.contado ?? 0) - 1),
+                    alMas: () => _poner((l.contado ?? 0) + 1),
                     alEscribir: _escribir,
                   ),
                 ),
@@ -1398,7 +1348,7 @@ class _HojaProductoState extends State<_HojaProducto> {
 
 String _mayus(String t) => t.isEmpty ? t : '${t[0].toUpperCase()}${t.substring(1)}';
 
-/// Terminar el conteo (`pintarTerminar` de la web): lo que no deja terminar (en 0, sin foto), lo que se entrega, la nota
+/// Terminar el conteo (`pintarTerminar` de la web): lo que no deja terminar (sin cantidad, sin foto), lo que se entrega, la nota
 /// del conteo y «Terminar». Primero se guarda TODO y después se termina con lo guardado.
 class _HojaTerminar extends StatefulWidget {
   const _HojaTerminar({required this.e, required this.alArreglar});
@@ -1443,7 +1393,7 @@ class _HojaTerminarState extends State<_HojaTerminar> {
       listenable: widget.e,
       builder: (context, _) {
         final e = widget.e;
-        final ceros = e.ceros;
+        final ceros = e.sinContar;
         final sinFoto = e.sinFoto;
         final r = e.resumen();
         final malos = ceros.length + sinFoto.length;
@@ -1484,8 +1434,8 @@ class _HojaTerminarState extends State<_HojaTerminar> {
                                 padding: const EdgeInsets.fromLTRB(10, 6, 10, 0),
                                 child: Text(
                                     ceros.length == 1
-                                        ? 'Un producto está en 0: pon lo que contaste o quítalo del conteo.'
-                                        : '${ceros.length} productos están en 0: pon lo que contaste o quítalos del conteo.',
+                                        ? 'Un producto no tiene cantidad: pon cuántos hay (0 si no hay ninguno) o quítalo del conteo.'
+                                        : '${ceros.length} productos no tienen cantidad: pon cuántos hay (0 si no hay ninguno) o quítalos del conteo.',
                                     style: TextStyle(fontSize: 13, color: pal.tinta2)),
                               ),
                               for (final l in ceros) problema(l, 'Poner cantidad'),
@@ -1565,4 +1515,49 @@ class _HojaTerminarState extends State<_HojaTerminar> {
       },
     );
   }
+}
+
+/// «¿Cuántos hay?»: la cantidad escrita o, vacía, EN BLANCO («sin contar», 29 oct 2026: el 0 es «no hay ninguno»). Null
+/// si se canceló. Lo usan la fila de la lista y la hoja del producto.
+Future<({double? cantidad})?> _pedirCantidad(BuildContext context, double? inicial, {required String titulo, String etiqueta = '', String sufijo = ''}) async {
+  final c = TextEditingController(text: cantidadParaEscribir(inicial));
+  ({double? cantidad})? leer(String s) {
+    final x = leerCantidadConteo(s);
+    if (x == null) return (cantidad: null);
+    return x.isNaN ? null : (cantidad: x);
+  }
+
+  final r = await showDialog<({double? cantidad})>(
+    context: context,
+    builder: (d) => AlertDialog(
+      title: Text(titulo, maxLines: 2, overflow: TextOverflow.ellipsis),
+      content: TextField(
+        controller: c,
+        autofocus: true,
+        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+        decoration: InputDecoration(
+          labelText: etiqueta.isEmpty ? null : etiqueta,
+          suffixText: sufijo.isEmpty ? null : sufijo,
+          helperText: 'Vacío: sin contar · 0: no hay ninguno',
+          border: const OutlineInputBorder(),
+        ),
+        onSubmitted: (s) {
+          final x = leer(s);
+          if (x != null) Navigator.of(d).pop(x);
+        },
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.of(d).pop(), child: const Text('Cancelar')),
+        FilledButton(
+          onPressed: () {
+            final x = leer(c.text);
+            if (x != null) Navigator.of(d).pop(x);
+          },
+          child: const Text('Listo'),
+        ),
+      ],
+    ),
+  );
+  c.dispose();
+  return r;
 }

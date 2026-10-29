@@ -33,6 +33,9 @@ class FotoConteo {
 }
 
 /// Un producto contado, con lo que `store()` espera y lo que se pinta.
+///
+/// [contado] null es «en blanco, todavía sin contar» y el 0 es un conteo de verdad, «no hay ninguno» (29 oct 2026,
+/// Marcos: con 13 en el sistema quedan −13). Hasta ese día el 0 hacía de «falta contarlo» y no dejaba terminar.
 class LineaConteo {
   LineaConteo({
     required this.productId,
@@ -57,7 +60,7 @@ class LineaConteo {
       productId: aInt(l['product_id']),
       variationId: aInt(l['variation_id']),
       sistema: r4(aNum(l['system_qty_snapshot'])),
-      contado: r4(aNum(l['counted_qty'])),
+      contado: _cantidad(l['counted_qty']),
       observacion: aTexto(l['observacion']),
       fotos: [for (final p in rutas) FotoConteo(p, fechas[p] ?? '')],
       nombre: aTexto(l['nombre']),
@@ -69,12 +72,13 @@ class LineaConteo {
     );
   }
 
-  /// De lo que devuelven el buscador por código y la lista de la tienda: el sistema, tal como está al agregarlo.
-  factory LineaConteo.deProducto(Map<String, dynamic> p, double cuantos) => LineaConteo(
+  /// De lo que devuelven el buscador por código y la lista de la tienda: el sistema, tal como está al agregarlo. Lo
+  /// escaneado nace en 1 (está en la mano); lo elegido de la lista, en blanco ([cuantos] null) hasta poner cuántos hay.
+  factory LineaConteo.deProducto(Map<String, dynamic> p, double? cuantos) => LineaConteo(
         productId: aInt(p['product_id']),
         variationId: aInt(p['variation_id']),
         sistema: r4(aNum(p['qty_available'])),
-        contado: r4(cuantos),
+        contado: cuantos == null ? null : r4(cuantos),
         nombre: aTexto(p['name']),
         sku: aTexto(p['sku']),
         unidad: aTexto(p['unit']),
@@ -87,7 +91,7 @@ class LineaConteo {
         productId: aInt(l['product_id']),
         variationId: aInt(l['variation_id']),
         sistema: r4(aNum(l['sistema'])),
-        contado: r4(aNum(l['contado'])),
+        contado: _cantidad(l['contado']),
         observacion: aTexto(l['observacion']),
         fotos: [for (final f in aListaDeMapas(l['fotos'])) if (aTexto(f['path']).isNotEmpty) FotoConteo(aTexto(f['path']), aTexto(f['fecha']))],
         nombre: aTexto(l['nombre']),
@@ -98,11 +102,20 @@ class LineaConteo {
         precio: aNum(l['precio']),
       );
 
+  /// Lo contado tal como viene (null o vacío = en blanco).
+  static double? _cantidad(dynamic v) {
+    final n = aNumONulo(v);
+    return n == null ? null : r4(n);
+  }
+
   final int productId;
   final int variationId;
   final double sistema;
-  double contado;
+  double? contado;
   String observacion;
+
+  /// En blanco: todavía sin contar. No deja terminar.
+  bool get sinContar => contado == null;
   final List<FotoConteo> fotos;
   final String nombre;
   final String sku;
@@ -111,14 +124,19 @@ class LineaConteo {
   final String categoria;
   final double precio;
 
-  double get diferencia => r4(contado - sistema);
+  /// Sin contar no tiene diferencia todavía (ni falta ni sobra), como el servidor.
+  double get diferencia {
+    final c = contado;
+    return c == null ? 0 : r4(c - sistema);
+  }
 
-  /// Lo que manda `store()` de esta línea (`lines[i]`), con las fotos como sus rutas.
+  /// Lo que manda `store()` de esta línea (`lines[i]`), con las fotos como sus rutas. En blanco va null: con la marca
+  /// `cantidad_en_blanco` del guardado, el servidor lo guarda sin contar y el 0 como 0.
   Map<String, dynamic> paraGuardar() => {
         'product_id': productId,
         'variation_id': variationId,
         'system_qty_snapshot': r4(sistema),
-        'counted_qty': r4(contado),
+        'counted_qty': contado == null ? null : r4(contado!),
         'observacion': observacion.trim(),
         'fotos': [for (final f in fotos) f.path],
       };
@@ -352,7 +370,8 @@ class ConteoContarEstado extends ChangeNotifier {
   ({LineaConteo linea, bool yaEstaba}) agregar(LineaConteo l) {
     final ya = lineaDe(l.variationId);
     if (ya != null) {
-      ya.contado = r4(ya.contado + l.contado);
+      // En blanco cuenta como 0 al sumar; dos en blanco siguen en blanco.
+      ya.contado = ya.contado == null && l.contado == null ? null : r4((ya.contado ?? 0) + (l.contado ?? 0));
       ya.fotos.addAll(l.fotos);
       if (l.observacion.trim().isNotEmpty) {
         ya.observacion = ya.observacion.trim().isEmpty ? l.observacion.trim() : '${ya.observacion.trim()} · ${l.observacion.trim()}';
@@ -368,11 +387,12 @@ class ConteoContarEstado extends ChangeNotifier {
     return (linea: l, yaEstaba: false);
   }
 
-  /// Uno más o uno menos (nunca por debajo de 0).
-  void cambiar(LineaConteo l, double delta) => poner(l, l.contado + delta);
+  /// Uno más o uno menos (nunca por debajo de 0). Desde el blanco, «+» deja 1 y «−» deja 0, como la web.
+  void cambiar(LineaConteo l, double delta) => poner(l, (l.contado ?? 0) + delta);
 
-  void poner(LineaConteo l, double cantidad) {
-    l.contado = max(0, r4(cantidad));
+  /// La cantidad escrita; null la deja en blanco (sin contar).
+  void poner(LineaConteo l, double? cantidad) {
+    l.contado = cantidad == null ? null : max(0, r4(cantidad));
     _programar(800);
   }
 
@@ -419,7 +439,10 @@ class ConteoContarEstado extends ChangeNotifier {
   ResumenConteo resumen() {
     final r = ResumenConteo()..productos = lineas.length;
     for (final l in lineas) {
-      r.unidades = r4(r.unidades + l.contado);
+      // Sin contar: ni faltante ni sobrante todavía.
+      final c = l.contado;
+      if (c == null) continue;
+      r.unidades = r4(r.unidades + c);
       final d = l.diferencia;
       if (d < 0) {
         r.faltantes++;
@@ -438,8 +461,9 @@ class ConteoContarEstado extends ChangeNotifier {
     return r;
   }
 
-  /// Lo que no deja terminar (las reglas de la pantalla de contar, que el servidor vuelve a mirar): en 0 o sin foto.
-  List<LineaConteo> get ceros => [for (final l in lineas) if (!(l.contado > 0)) l];
+  /// Lo que no deja terminar (las reglas de la pantalla de contar, que el servidor vuelve a mirar): en blanco (sin
+  /// contar; el 0 sí vale) o sin foto.
+  List<LineaConteo> get sinContar => [for (final l in lineas) if (l.sinContar) l];
 
   List<LineaConteo> get sinFoto => [for (final l in lineas) if (l.fotos.isEmpty) l];
 
@@ -529,6 +553,9 @@ class ConteoContarEstado extends ChangeNotifier {
       'notes': notas.trim().isEmpty ? null : notas.trim(),
       'lines': [for (final l in lineas) l.paraGuardar()],
       if (sinNumero && marca.isNotEmpty) 'client_token': marca,
+      // Aquí el blanco (null) es «sin contar» y el 0, «no hay ninguno» (29 oct 2026, e33a4435 del servidor): sin esta
+      // marca, `store()` lee el 0 como las pantallas de antes y lo guarda en blanco, sin ningún error.
+      'cantidad_en_blanco': 1,
     };
     var ok = false;
     try {
@@ -601,11 +628,14 @@ class ConteoContarEstado extends ChangeNotifier {
 
   // ── Terminar ────────────────────────────────────────────────────
 
+  /// Lo que pide terminar, el texto de la web.
+  static const textoAntesDeTerminar = 'Antes de terminar, que nada quede sin cantidad (0 si no hay ninguno) y que todo tenga su foto.';
+
   /// Termina el conteo: primero se guarda TODO y después el paso de Mi panel (`accion` = 'finalizar', que vuelve a mirar
-  /// el 0 y la foto). Devuelve por qué no se pudo, o null (terminado, o la pantalla cambió de etapa).
+  /// lo que está en blanco y la foto). Devuelve por qué no se pudo, o null (terminado, o la pantalla cambió de etapa).
   Future<String?> terminar() async {
     if (terminando || etapa != EtapaContar.contando) return null;
-    if (ceros.isNotEmpty || sinFoto.isNotEmpty) return 'Antes de terminar, que nada quede en 0 y que todo tenga su foto.';
+    if (sinContar.isNotEmpty || sinFoto.isNotEmpty) return textoAntesDeTerminar;
     terminando = true;
     _avisar();
     final ok = await guardarTodo();

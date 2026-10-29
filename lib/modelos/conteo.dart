@@ -12,8 +12,10 @@ double r4(num n) => (n * 10000).round() / 10000;
 
 String _miles(String s) => s.replaceAllMapped(RegExp(r'\B(?=(\d{3})+(?!\d))'), (_) => '.');
 
-/// «1.234», «2,5» o «−3» (`cant` de la web): hasta cuatro decimales, sin ceros de más, con el menos de verdad.
-String cantConteo(num n) {
+/// «1.234», «2,5» o «−3» (`cant` de la web): hasta cuatro decimales, sin ceros de más, con el menos de verdad. Lo
+/// contado en blanco (null, «sin contar», 29 oct 2026) es «—»: el 0 ya es «no hay ninguno».
+String cantConteo(num? n) {
+  if (n == null) return '—';
   final r = r4(n);
   final partes = r.abs().toStringAsFixed(4).replaceFirst(RegExp(r'\.?0+$'), '').split('.');
   return '${r < 0 ? '−' : ''}${_miles(partes[0])}${partes.length > 1 ? ',${partes[1]}' : ''}';
@@ -41,7 +43,9 @@ double? leerCantidadConteo(String s) {
 }
 
 /// Una cantidad para el recuadro: «2,5», sin puntos de miles (`cantidadParaEscribir` de la web).
-String cantidadParaEscribir(num n) {
+String cantidadParaEscribir(num? n) {
+  // Sin contar: la casilla en blanco, como la web (`enCaja`).
+  if (n == null) return '';
   final r = r4(n);
   final s = r == r.roundToDouble() ? r.toInt().toString() : r.toString();
   return s.replaceFirst('.', ',');

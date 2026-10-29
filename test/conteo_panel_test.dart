@@ -483,6 +483,7 @@ void main() {
       expect(guardados[0]['client_token'], isNotEmpty);
       expect(guardados[1]['client_token'], guardados[0]['client_token'], reason: 'el reintento sigue el conteo que ya nació');
       expect(guardados[1]['inventory_count_id'], isNull);
+      expect(guardados[1]['cantidad_en_blanco'], 1, reason: 'el blanco es «sin contar» y el 0 «no hay ninguno» (e33a4435)');
       expect(guardados[1]['location_id'], 4);
       expect(guardados[1]['lines'], [
         {'product_id': 77, 'variation_id': 501, 'system_qty_snapshot': 5.0, 'counted_qty': 3.0, 'observacion': '', 'fotos': ['inventory_count/f.jpg']},
@@ -539,7 +540,7 @@ void main() {
       b.dispose();
     });
 
-    test('terminar: con un producto en 0 no manda nada; si no, guarda todo y termina con el paso de Mi panel', () async {
+    test('terminar: con un producto en BLANCO no manda nada; el 0 sí vale («no hay ninguno»), y termina con el paso de Mi panel', () async {
       final posts = <http.Request>[];
       final api = Api(cliente: MockClient((r) async {
         if (r.method == 'POST') posts.add(r);
@@ -551,19 +552,44 @@ void main() {
       final e = ConteoContarEstado(api: api);
       await e.abrir();
       e.empezarEn(e.ubicaciones.single);
-      final l = e.agregar(LineaConteo.deProducto(producto, 0)).linea;
-      expect(await e.terminar(), 'Antes de terminar, que nada quede en 0 y que todo tenga su foto.');
+      final l = e.agregar(LineaConteo.deProducto(producto, null)).linea;
+      expect(l.contado, isNull, reason: 'elegido de la lista: en blanco');
+      expect(await e.guardarYa(), isTrue);
+      final guardado = jsonDecode(posts.last.body) as Map<String, dynamic>;
+      expect(((guardado['lines'] as List).single as Map)['counted_qty'], isNull, reason: 'en blanco va null: sin contar');
+      expect(guardado['cantidad_en_blanco'], 1);
+      expect(await e.terminar(), ConteoContarEstado.textoAntesDeTerminar);
       expect(posts.where((r) => r.url.path.endsWith('/accion')), isEmpty);
-      e.poner(l, 2);
+
+      e.cambiar(l, -1);
+      expect(l.contado, 0, reason: '«−» desde el blanco deja 0');
       e.agregarFoto(l, const FotoConteo('inventory_count/f.jpg'));
-      expect(await e.terminar(), isNull);
+      expect(await e.terminar(), isNull, reason: 'el 0 vale: no hay ninguno');
       expect(e.etapa, EtapaContar.terminado);
       expect(e.msgFin, startsWith('Conteo enviado'));
       final fin = posts.last;
       expect(fin.url.path, endsWith('/mi-panel/conteos/62/accion'));
       expect(fin.bodyFields, {'accion': 'finalizar', 'nota': ''});
-      expect(posts.where((r) => r.url.path.endsWith('/inventory-counts')), isNotEmpty, reason: 'primero se guardó todo');
-      expect(e.resumenFin!.faltantes, 1);
+      final ultimo = jsonDecode(posts.lastWhere((r) => r.url.path.endsWith('/inventory-counts')).body) as Map<String, dynamic>;
+      expect(((ultimo['lines'] as List).single as Map)['counted_qty'], 0.0, reason: 'el 0 se guarda como 0');
+      expect(e.resumenFin!.faltantes, 1, reason: 'había 5 y no hay ninguno: faltan 5');
+      expect(e.resumenFin!.faltanU, 5);
+      e.dispose();
+    });
+
+    test('lo escaneado nace en 1, y sumar a una línea en blanco empieza en 0', () {
+      final e = ConteoContarEstado(api: Api());
+      final enBlanco = e.agregar(LineaConteo.deProducto(producto, null)).linea;
+      expect(enBlanco.contado, isNull);
+      expect(enBlanco.diferencia, 0, reason: 'sin contar no tiene diferencia todavía');
+      expect(e.resumen().faltantes, 0, reason: 'ni falta ni sobra todavía');
+      final r = e.agregar(LineaConteo.deProducto(producto, 1));
+      expect(r.yaEstaba, isTrue);
+      expect(r.linea.contado, 1, reason: 'escaneado otra vez: 0 + 1');
+      e.poner(r.linea, null);
+      expect(r.linea.contado, isNull, reason: 'vaciar la cantidad la deja en blanco');
+      expect(cantConteo(null), '—');
+      expect(cantidadParaEscribir(null), '');
       e.dispose();
     });
 
@@ -595,13 +621,21 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Agregar al conteo'), findsOneWidget);
       expect(find.text('Sistema: 5 Und'), findsOneWidget);
-      expect(find.text('Faltan 4 frente al sistema.'), findsOneWidget, reason: 'empieza en 1');
+      expect(find.text('Sin contar: pon cuántos hay (0 si no hay ninguno).'), findsOneWidget, reason: 'elegido de la lista: en blanco');
+      await tester.tap(find.text('Guardar'));
+      await tester.pump();
+      expect(find.text('Pon cuántos hay (0 si no hay ninguno).'), findsOneWidget, reason: 'en blanco no se agrega');
       await tester.tap(find.text('+'));
       await tester.pump();
-      expect(find.text('Faltan 3 frente al sistema.'), findsOneWidget);
+      expect(find.text('Faltan 4 frente al sistema.'), findsOneWidget, reason: '«+» desde el blanco deja 1');
+      await tester.tap(find.text('−'));
+      await tester.tap(find.text('−'));
+      await tester.pump();
+      expect(find.text('Faltan 5 frente al sistema.'), findsOneWidget, reason: 'el 0 vale: no hay ninguno');
 
       await tester.tap(find.text('Guardar'));
       await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
       expect(find.text('Falta la foto del producto: tómala para agregarlo.'), findsOneWidget, reason: 'sin foto no se agrega');
       expect(pedidas.where((r) => r.url.path.endsWith('/inventory-counts')), isEmpty);
       await tester.pumpWidget(const SizedBox());
