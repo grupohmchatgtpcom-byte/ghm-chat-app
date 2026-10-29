@@ -1,11 +1,17 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:path_provider/path_provider.dart';
 
 import '../api/almacen_local.dart';
 import '../api/api.dart';
 import '../modelos/mensaje.dart';
 import '../modelos/util.dart';
 
-/// Un texto (o un contacto compartido) escrito sin red, guardado en el teléfono hasta que sale.
+/// Lo escrito (un texto o un contacto compartido) o mandado (una foto, una nota de voz, un video o un documento) sin
+/// red, guardado en el teléfono hasta que sale.
 class Pendiente {
   Pendiente({
     required this.conv,
@@ -14,25 +20,37 @@ class Pendiente {
     this.respondeA,
     required this.fecha,
     this.tipo = 'texto',
+    this.archivo,
   });
 
-  factory Pendiente.fromJson(Map<String, dynamic> j) => Pendiente(
-        conv: aInt(j['conv']),
-        contenido: aTexto(j['contenido']),
-        clienteUuid: aTexto(j['cliente_uuid']),
-        respondeA: j['responde_a'] == null ? null : aInt(j['responde_a']),
-        fecha: aFecha(j['fecha']) ?? DateTime.now(),
-        tipo: aTexto(j['tipo']) == 'contacto' ? 'contacto' : 'texto',
-      );
+  factory Pendiente.fromJson(Map<String, dynamic> j) {
+    final a = j['archivo'];
+    final archivo = a is Map<String, dynamic> ? EnvioArchivo.fromJson(a) : null;
+    return Pendiente(
+      conv: aInt(j['conv']),
+      contenido: aTexto(j['contenido']),
+      clienteUuid: aTexto(j['cliente_uuid']),
+      respondeA: j['responde_a'] == null ? null : aInt(j['responde_a']),
+      fecha: aFecha(j['fecha']) ?? DateTime.now(),
+      tipo: archivo != null ? archivo.tipo : (aTexto(j['tipo']) == 'contacto' ? 'contacto' : 'texto'),
+      archivo: archivo,
+    );
+  }
 
   final int conv;
+
+  /// El texto, el JSON del contacto o, en un archivo, su pie.
   final String contenido;
   final String clienteUuid;
   final int? respondeA;
   final DateTime fecha;
 
-  /// `texto` o `contacto` (el JSON de la persona): los dos únicos que acepta `ajax/enviar`.
+  /// `texto` o `contacto` (los que acepta `ajax/enviar`) o, en un archivo, el que será (`imagen`, `audio`…).
   final String tipo;
+
+  /// El archivo y lo que lleva su subida (29 oct 2026), con la ruta de SU COPIA en la carpeta de la cola. Null en un
+  /// texto.
+  final EnvioArchivo? archivo;
 
   Map<String, dynamic> toJson() => {
         'conv': conv,
@@ -41,6 +59,7 @@ class Pendiente {
         'responde_a': respondeA,
         'fecha': fecha.toIso8601String(),
         'tipo': tipo,
+        if (archivo != null) 'archivo': archivo!.toJson(),
       };
 }
 
@@ -48,6 +67,11 @@ class Pendiente {
 /// escribió sin red queda guardado en el teléfono y sale solo cuando vuelve
 /// la señal, aunque se haya cerrado el chat o la app. El `cliente_uuid` hace
 /// que un reintento no duplique el mensaje en el servidor.
+///
+/// Desde el 29 oct 2026 también los archivos: antes una foto o una nota de voz sin señal quedaba en rojo con
+/// «Reintentar», solo en la memoria del chat abierto, y al salir de él (o al cerrarse la app) se perdía. Su copia va a
+/// una carpeta de la app que Android no vacía (la caché, donde la deja la cámara o la grabadora, sí), y la subida lleva
+/// la misma clave, que `ajax_upload.php` acepta para no duplicar.
 class ColaEnvio {
   ColaEnvio(this.api, this.local, this.miId);
 
@@ -61,6 +85,20 @@ class ColaEnvio {
 
   String get _clave => 'u${miId}_cola';
 
+  /// Dónde van las copias de los archivos (en las pruebas, una temporal).
+  @visibleForTesting
+  static Directory? carpetaDePrueba;
+  static Directory? _dir;
+
+  static Future<Directory> carpetaArchivos() async {
+    final d = _dir ??= carpetaDePrueba ?? Directory('${(await getApplicationSupportDirectory()).path}/cola_archivos');
+    if (!await d.exists()) await d.create(recursive: true);
+    return d;
+  }
+
+  @visibleForTesting
+  static void olvidarCarpeta() => _dir = null;
+
   Future<void> cargar() async {
     if (_cargada) return;
     _cargada = true;
@@ -71,9 +109,13 @@ class ColaEnvio {
       if (d is List) {
         pendientes
           ..clear()
-          ..addAll(d.whereType<Map<String, dynamic>>().map(Pendiente.fromJson).where((p) => p.conv > 0 && p.contenido.isNotEmpty));
+          ..addAll(d
+              .whereType<Map<String, dynamic>>()
+              .map(Pendiente.fromJson)
+              .where((p) => p.conv > 0 && (p.contenido.isNotEmpty || p.archivo != null)));
       }
     } catch (_) {}
+    unawaited(_limpiar());
   }
 
   List<Pendiente> deConversacion(int conv) => pendientes.where((p) => p.conv == conv).toList();
@@ -91,6 +133,14 @@ class ColaEnvio {
     await _guardar();
   }
 
+  /// Copia el archivo [ruta] a la carpeta de la cola y devuelve la ruta de la copia. Lanza si ya no está.
+  static Future<String> copiarArchivo(String ruta, String clienteUuid, String extension) async {
+    final dir = await carpetaArchivos();
+    final destino = '${dir.path}/$clienteUuid${extension.isEmpty ? '' : '.$extension'}';
+    if (ruta != destino) await File(ruta).copy(destino);
+    return destino;
+  }
+
   /// Manda lo pendiente, en orden. Se para al primer «sin red» (lo demás
   /// tampoco saldría). Un rechazo del servidor (sin acceso, borrado…) se saca
   /// de la cola y se avisa: reintentarlo no lo arreglaría.
@@ -103,15 +153,9 @@ class ColaEnvio {
     try {
       for (final p in List<Pendiente>.of(pendientes)) {
         try {
-          final r = await api.post('/ajax/enviar', {
-            'conversacion_id': '${p.conv}',
-            'tipo': p.tipo,
-            'contenido': p.contenido,
-            'cliente_uuid': p.clienteUuid,
-            if (p.respondeA != null) 'responde_a': '${p.respondeA}',
-          });
+          final real = p.archivo == null ? await _mandarTexto(p) : await _subirArchivo(p, p.archivo!);
           await quitar(p.clienteUuid);
-          alEnviar?.call(p, Mensaje.fromJson(aMapa(r['mensaje'])));
+          alEnviar?.call(p, real);
         } on ApiError catch (e) {
           if (e.sinRed || e.status >= 500 || e.status == 429) break;
           await quitar(p.clienteUuid);
@@ -123,8 +167,57 @@ class ColaEnvio {
     }
   }
 
+  Future<Mensaje> _mandarTexto(Pendiente p) async {
+    final r = await api.post('/ajax/enviar', {
+      'conversacion_id': '${p.conv}',
+      'tipo': p.tipo,
+      'contenido': p.contenido,
+      'cliente_uuid': p.clienteUuid,
+      if (p.respondeA != null) 'responde_a': '${p.respondeA}',
+    });
+    return Mensaje.fromJson(aMapa(r['mensaje']));
+  }
+
+  /// Los mismos campos que la subida del chat abierto (`ConversacionEstado`), con su clave. El archivo que se ve en la
+  /// burbuja es la copia de la cola.
+  Future<Mensaje> _subirArchivo(Pendiente p, EnvioArchivo a) async {
+    final r = await api.subir(
+      '/ajax/upload',
+      campos: camposDeSubida(conv: p.conv, envio: a, clienteUuid: p.clienteUuid, respondeA: p.respondeA),
+      archivo: File(a.ruta),
+      nombre: a.nombre,
+    );
+    final real = Mensaje.fromJson(aMapa(r['mensaje']));
+    return real.copiaCon(adjunto: real.adjunto?.conRutaLocal(a.ruta));
+  }
+
+  /// Borra las copias que ya no esperan en la cola, pasados dos días (mientras tanto la burbuja ya enviada sigue
+  /// enseñando la suya sin bajarla).
+  Future<void> _limpiar() async {
+    try {
+      final dir = await carpetaArchivos();
+      final enCola = {for (final p in pendientes) if (p.archivo != null) p.archivo!.ruta};
+      final antes = DateTime.now().subtract(const Duration(days: 2));
+      await for (final f in dir.list()) {
+        if (f is File && !enCola.contains(f.path) && (await f.lastModified()).isBefore(antes)) await f.delete();
+      }
+    } catch (_) {}
+  }
+
   Future<void> _guardar() async {
     final l = local;
     if (l != null) await l.guardar(_clave, jsonEncode(pendientes.map((p) => p.toJson()).toList()));
   }
 }
+
+/// Los campos de `ajax/upload`, los del `FormData` de la web (`conversacion_id`, `contenido` —el pie—, `responde_a` y,
+/// en una nota de voz, `nota_voz=1`, `duracion_ms` y `onda`), más la clave del teléfono para no duplicar al reintentar.
+Map<String, String> camposDeSubida({required int conv, required EnvioArchivo envio, required String clienteUuid, int? respondeA}) => {
+      'conversacion_id': '$conv',
+      'contenido': envio.pie.trim(),
+      'cliente_uuid': clienteUuid,
+      if (respondeA != null) 'responde_a': '$respondeA',
+      if (envio.notaDeVoz) 'nota_voz': '1',
+      if (envio.notaDeVoz && envio.duracionMs != null) 'duracion_ms': '${envio.duracionMs}',
+      if (envio.notaDeVoz && (envio.onda ?? '').isNotEmpty) 'onda': envio.onda!,
+    };

@@ -1636,7 +1636,8 @@ class _BotonFlotante extends StatelessWidget {
 }
 
 /// «N miembros» (o «Ana escribe…») en un grupo; en un privado, «en línea» en azul o su cargo; «Notas personales» en
-/// «Tú».
+/// «Tú». Sin conexión con el servidor, «Esperando red…», como Telegram (29 oct 2026): sin eso, el chat guardado se
+/// veía igual que con conexión y no se sabía por qué lo escrito se quedaba con el reloj.
 class _Subtitulo extends StatelessWidget {
   const _Subtitulo({required this.conversacion, required this.chats, required this.miembros});
 
@@ -1648,6 +1649,7 @@ class _Subtitulo extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = conversacion;
     final estilo = TextStyle(fontSize: 13.5, color: pal.tgHora, height: 1.2);
+    if (chats.sinRed) return Text('Esperando red…', maxLines: 1, style: estilo);
     final escribe = chats.textoEscribiendo(c);
     if (escribe != null) {
       return Text(escribe, maxLines: 1, overflow: TextOverflow.ellipsis, style: estilo.copyWith(color: pal.tgAzulTexto));

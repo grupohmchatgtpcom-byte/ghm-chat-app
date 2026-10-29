@@ -125,10 +125,11 @@ class ConversacionEstado extends ChangeNotifier {
     _avisar();
   }
 
-  /// Lo que espera en la cola para este chat, pintado como provisional «🕒».
+  /// Lo que espera en la cola para este chat, pintado como provisional «🕒». Un archivo, con su copia del teléfono.
   void _sumarPendientes() {
     for (final p in cola?.deConversacion(id) ?? const <Pendiente>[]) {
       if (mensajes.any((m) => m.clienteUuid == p.clienteUuid)) continue;
+      final a = p.archivo;
       mensajes.add(Mensaje.provisional(
         idLocal: --_idLocal,
         usuarioId: miId,
@@ -137,15 +138,35 @@ class ConversacionEstado extends ChangeNotifier {
         clienteUuid: p.clienteUuid,
         respondeA: p.respondeA,
         tipo: p.tipo,
+        adjunto: a == null
+            ? null
+            : Adjunto(
+                id: 0,
+                nombre: a.nombre,
+                mime: a.mime,
+                tamanio: 0,
+                ext: a.extension,
+                ancho: a.ancho,
+                alto: a.alto,
+                duracionMs: a.duracionMs,
+                onda: a.onda,
+                rutaLocal: a.ruta,
+              ),
+        envio: a,
       )..estado = EstadoEnvio.enCola);
     }
   }
 
-  /// La cola mandó uno de este chat: el provisional pasa a ser el real.
+  /// La cola mandó uno de este chat: el provisional pasa a ser el real. Con la cita que se veía (la subida de un
+  /// archivo no la devuelve).
   void confirmarPendiente(String clienteUuid, Mensaje real) {
+    final antes = mensajes.where((m) => m.esProvisional && m.clienteUuid == clienteUuid).firstOrNull;
+    final confirmado = antes != null && real.respondeInfo == null && antes.respondeInfo != null
+        ? real.copiaCon(respondeInfo: antes.respondeInfo, respondeA: antes.respondeA)
+        : real;
     mensajes.removeWhere((m) => m.esProvisional && m.clienteUuid == clienteUuid);
-    if (real.id > 0 && !mensajes.any((x) => x.id == real.id)) {
-      _fusionar([real]);
+    if (confirmado.id > 0 && !mensajes.any((x) => x.id == confirmado.id)) {
+      _fusionar([confirmado]);
     }
     _guardar();
     _avisar();
@@ -449,19 +470,22 @@ class ConversacionEstado extends ChangeNotifier {
     await _mandar(m);
   }
 
-  /// Descarta un archivo que no se pudo subir (la «✕» de la burbuja roja).
+  /// Descarta un archivo que no se pudo subir (la «✕» de la burbuja roja), o uno que esperaba en la cola.
   void descartar(Mensaje m) {
     if (!m.esProvisional) return;
     mensajes.remove(m);
+    final uuid = m.clienteUuid;
+    if (uuid != null) unawaited(cola?.quitar(uuid));
     _avisar();
   }
 
-  /// Sube por `ajax/upload` con los mismos campos del `FormData` de la web: `conversacion_id`, `contenido` (el pie),
-  /// `responde_a` y, en una nota de voz, `nota_voz=1`, `duracion_ms` y `onda`. No lleva `cliente_uuid` (el servidor
-  /// no lo admite en las subidas), así que no va a la cola: si falla, se reintenta a mano.
+  /// Sube por `ajax/upload` con los mismos campos del `FormData` de la web (`camposDeSubida`) y su `cliente_uuid`.
+  /// Sin señal (29 oct 2026), el archivo va a la cola del teléfono —su copia, en la carpeta de la cola— y sale solo al
+  /// volver, como un texto; con la clave, el servidor no lo duplica si el primer intento sí llegó.
   Future<void> _subir(Mensaje m) async {
     final a = m.envio;
     if (a == null) return;
+    final uuid = m.clienteUuid ?? nuevoUuid();
     m
       ..estado = EstadoEnvio.enviando
       ..error = null
@@ -471,14 +495,7 @@ class ConversacionEstado extends ChangeNotifier {
     try {
       final r = await api.subir(
         '/ajax/upload',
-        campos: {
-          'conversacion_id': '$id',
-          'contenido': a.pie.trim(),
-          if (m.respondeA != null) 'responde_a': '${m.respondeA}',
-          if (a.notaDeVoz) 'nota_voz': '1',
-          if (a.notaDeVoz && a.duracionMs != null) 'duracion_ms': '${a.duracionMs}',
-          if (a.notaDeVoz && (a.onda ?? '').isNotEmpty) 'onda': a.onda!,
-        },
+        campos: camposDeSubida(conv: id, envio: a, clienteUuid: uuid, respondeA: m.respondeA),
         archivo: File(a.ruta),
         nombre: a.nombre,
         alProgreso: (p) {
@@ -497,14 +514,39 @@ class ConversacionEstado extends ChangeNotifier {
       if (real.id > 0 && !mensajes.any((x) => x.id == real.id)) {
         _fusionar([real]);
       }
+      // Si esperaba en la cola («Reintentar» a mano), ya no.
+      await cola?.quitar(uuid);
       _guardar();
     } on ApiError catch (e) {
-      m
-        ..estado = EstadoEnvio.fallido
-        ..progreso = null
-        ..error = e.sinRed ? '${e.avisoCorto}: no se envió' : e.mensaje;
+      final c = cola;
+      if (e.sinRed && c != null && await _aLaCola(c, m, a, uuid)) {
+        m
+          ..estado = EstadoEnvio.enCola
+          ..progreso = null
+          ..error = null;
+      } else {
+        m
+          ..estado = EstadoEnvio.fallido
+          ..progreso = null
+          ..error = e.sinRed ? '${e.avisoCorto}: no se envió' : e.mensaje;
+      }
     }
     _avisar();
+  }
+
+  /// Pone el archivo en la cola del teléfono: su copia (la de la cámara o la grabadora vive en la caché, que Android
+  /// vacía) y lo que lleva su subida. False si no se pudo copiar (ya no está): entonces queda en rojo, como antes.
+  Future<bool> _aLaCola(ColaEnvio c, Mensaje m, EnvioArchivo a, String uuid) async {
+    try {
+      final copia = c.contiene(uuid) ? a.ruta : await ColaEnvio.copiarArchivo(a.ruta, uuid, a.extension);
+      final enCola = a.enRuta(copia);
+      // «Reintentar» a mano sube la copia: la original puede desaparecer de la caché.
+      m.envio = enCola;
+      await c.agregar(Pendiente(conv: id, contenido: a.pie.trim(), clienteUuid: uuid, respondeA: m.respondeA, fecha: m.fecha, tipo: a.tipo, archivo: enCola));
+      return true;
+    } catch (_) {
+      return false;
+    }
   }
 
   Future<void> _mandar(Mensaje provisional) async {

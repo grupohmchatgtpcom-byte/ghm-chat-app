@@ -302,8 +302,25 @@ class Burbuja extends StatelessWidget {
           fila,
           if (m.estado == EstadoEnvio.enCola)
             Padding(
-              padding: EdgeInsets.only(top: 3),
-              child: Text('🕒 Sin conexión · se enviará solo', style: TextStyle(fontSize: 11.5, color: pal.oscuro(Color(0xFF7C5A12)))),
+              padding: const EdgeInsets.only(top: 3),
+              child: Wrap(
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 4,
+                children: [
+                  Text('🕒 Sin conexión · se enviará solo', style: TextStyle(fontSize: 11.5, color: pal.oscuro(Color(0xFF7C5A12)))),
+                  // Un archivo en la cola (29 oct 2026) se puede quitar antes de que salga.
+                  if (m.envio != null && alDescartar != null)
+                    TextButton(
+                      onPressed: () => alDescartar!(m),
+                      style: TextButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        foregroundColor: pal.gris,
+                      ),
+                      child: const Text('Descartar'),
+                    ),
+                ],
+              ),
             ),
           if (m.estado == EstadoEnvio.fallido && m.envio == null)
             Padding(

@@ -390,7 +390,8 @@ class Mensaje {
   bool sinEscuchar;
 
   /// Lo que se está subiendo (foto, video, documento, nota de voz): se guarda para reintentar sin volver a elegirlo.
-  final EnvioArchivo? envio;
+  /// Cambia a la copia de la cola si sale sin señal (29 oct 2026).
+  EnvioArchivo? envio;
 
   /// Cuánto lleva subido, de 0 a 1 (null si no se está subiendo).
   double? progreso;
@@ -587,6 +588,44 @@ class EnvioArchivo {
     final i = nombre.lastIndexOf('.');
     return i >= 0 && i < nombre.length - 1 ? nombre.substring(i + 1).toLowerCase() : '';
   }
+
+  /// El mismo envío con el archivo en otra ruta (su copia en la cola, 29 oct 2026).
+  EnvioArchivo enRuta(String otra) => EnvioArchivo(
+        ruta: otra,
+        nombre: nombre,
+        mime: mime,
+        pie: pie,
+        notaDeVoz: notaDeVoz,
+        duracionMs: duracionMs,
+        onda: onda,
+        ancho: ancho,
+        alto: alto,
+      );
+
+  /// Para guardarlo en la cola del teléfono, con lo escrito sin red.
+  Map<String, dynamic> toJson() => {
+        'ruta': ruta,
+        'nombre': nombre,
+        'mime': mime,
+        'pie': pie,
+        'nota_voz': notaDeVoz,
+        'duracion_ms': duracionMs,
+        'onda': onda,
+        'ancho': ancho,
+        'alto': alto,
+      };
+
+  factory EnvioArchivo.fromJson(Map<String, dynamic> j) => EnvioArchivo(
+        ruta: aTexto(j['ruta']),
+        nombre: aTexto(j['nombre']),
+        mime: aTexto(j['mime']),
+        pie: aTexto(j['pie']),
+        notaDeVoz: aBool(j['nota_voz']),
+        duracionMs: j['duracion_ms'] == null ? null : aInt(j['duracion_ms']),
+        onda: j['onda'] == null ? null : aTexto(j['onda']),
+        ancho: j['ancho'] == null ? null : aInt(j['ancho']),
+        alto: j['alto'] == null ? null : aInt(j['alto']),
+      );
 }
 
 /// El tipo de un archivo por su extensión: para la vista previa mientras sube (el que vale lo decide el servidor

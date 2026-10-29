@@ -67,6 +67,10 @@ class ChatsEstado extends ChangeNotifier with WidgetsBindingObserver {
   /// El último error del sondeo («Sin conexión»…), o null si va bien.
   String? error;
 
+  /// El último sondeo (o la lista) no llegó al servidor: sin red, o el anti-bots del hosting con su página. Lo dice la
+  /// cabecera del chat abierto («Esperando red…», 29 oct 2026), que si no se veía igual que con conexión.
+  bool sinRed = false;
+
   /// El chat abierto: el sondeo le trae sus mensajes nuevos.
   ConversacionEstado? abierta;
 
@@ -177,10 +181,12 @@ class ChatsEstado extends ChangeNotifier with WidgetsBindingObserver {
       conversaciones = _lista(r['conversaciones']);
       totalNoLeidos = conversaciones.fold(0, (a, c) => a + c.noLeidos);
       error = null;
+      sinRed = false;
       _guardarLista();
       vaciarCola();
     } on ApiError catch (e) {
       error = e.sinRed ? e.avisoCorto : e.mensaje;
+      sinRed = e.sinRed;
     }
     cargando = false;
     _avisar();
@@ -404,8 +410,10 @@ class ChatsEstado extends ChangeNotifier with WidgetsBindingObserver {
       // Volvió la señal (o nunca se fue): lo que esperaba en la cola, sale.
       if (cola.pendientes.isNotEmpty) vaciarCola();
       error = null;
+      sinRed = false;
     } on ApiError catch (e) {
       error = e.sinRed ? e.avisoCorto : e.mensaje;
+      sinRed = e.sinRed;
     } finally {
       _sondeando = false;
       _avisar();

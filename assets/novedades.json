@@ -25,6 +25,11 @@
         "texto": "Al entrar a un chat con mensajes sin leer, la app te lleva a la banda «N mensajes no leídos» y empiezas a leer desde el primero, como en la web, en vez de llevarte al último mensaje."
       },
       {
+        "emoji": "📶",
+        "titulo": "Fotos y notas de voz sin señal",
+        "texto": "Una foto, una nota de voz o un documento que mandas sin señal ya no se pierde: espera con el reloj 🕒 y sale solo al volver la conexión, aunque cierres el chat o la app, sin duplicarse. Dentro del chat, la cabecera dice «Esperando red…» mientras no hay conexión."
+      },
+      {
         "emoji": "🖼️",
         "titulo": "Las fotos de perfil salen al momento",
         "texto": "Las fotos de la gente salen en cuanto llegan, también la tuya en el Perfil: antes se bajaban pero no aparecían hasta que se movía la lista o se volvía a la pantalla, a veces minutos después. Quedan guardadas en el teléfono y, si el servidor no responde un momento, se vuelven a pedir solas."
