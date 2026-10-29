@@ -1,11 +1,13 @@
-import 'dart:io';
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:provider/provider.dart';
 
+import '../api/almacen_local.dart';
 import '../api/api.dart';
+import '../api/borradores.dart';
+import '../estado/app_estado.dart';
 import '../estado/visita_estado.dart';
 import '../modelos/mensaje.dart' show formatoMonto;
 import '../modelos/util.dart';
@@ -14,12 +16,39 @@ import '../ui/ficha_comun.dart';
 import '../ui/tema.dart';
 import '../ui/apariencia.dart';
 
+/// La cámara o la galería del teléfono: la ruta de la foto, o null si no se tomó. Las pruebas ponen la suya.
+typedef TomarFotoVisita = Future<String?> Function(ImageSource fuente);
+
 /// La visita a un cliente, paso a paso (el asistente de `rutas/chat`, fase 6): la ubicación es obligatoria y va
 /// primero, luego la llegada con la clase de visita, una pantalla por categoría de la plantilla, las fotos, lo que se
 /// hizo con el cliente y el cierre. Devuelve true si quedó guardada.
-Future<bool?> abrirVisita(BuildContext context, Api api, {required int cliente, int parada = 0, int ruta = 0, int conv = 0, LeerGps? leerGps}) {
+///
+/// Su borrador (29 oct 2026) va en el almacén del teléfono y con el usuario de la sesión, si no se dan otros.
+Future<bool?> abrirVisita(
+  BuildContext context,
+  Api api, {
+  required int cliente,
+  int parada = 0,
+  int ruta = 0,
+  int conv = 0,
+  LeerGps? leerGps,
+  AlmacenLocal? local,
+  int? miId,
+  TomarFotoVisita? tomarFoto,
+}) {
+  final app = context.read<AppEstado?>();
   return Navigator.of(context).push(MaterialPageRoute<bool>(
-    builder: (_) => VisitaPantalla(api: api, cliente: cliente, parada: parada, ruta: ruta, conv: conv, leerGps: leerGps),
+    builder: (_) => VisitaPantalla(
+      api: api,
+      cliente: cliente,
+      parada: parada,
+      ruta: ruta,
+      conv: conv,
+      leerGps: leerGps,
+      local: local ?? app?.local,
+      miId: miId ?? app?.arranque?.usuarioId ?? 0,
+      tomarFoto: tomarFoto,
+    ),
   ));
 }
 
@@ -41,7 +70,18 @@ String _corta(String ymd) {
 }
 
 class VisitaPantalla extends StatefulWidget {
-  const VisitaPantalla({super.key, required this.api, required this.cliente, this.parada = 0, this.ruta = 0, this.conv = 0, this.leerGps});
+  const VisitaPantalla({
+    super.key,
+    required this.api,
+    required this.cliente,
+    this.parada = 0,
+    this.ruta = 0,
+    this.conv = 0,
+    this.leerGps,
+    this.local,
+    this.miId = 0,
+    this.tomarFoto,
+  });
 
   final Api api;
   final int cliente;
@@ -50,12 +90,28 @@ class VisitaPantalla extends StatefulWidget {
   final int conv;
   final LeerGps? leerGps;
 
+  /// Dónde va el borrador y de quién es (29 oct 2026): sin los dos, sin borrador, como antes.
+  final AlmacenLocal? local;
+  final int miId;
+
+  /// La cámara o la galería; null = las del teléfono.
+  final TomarFotoVisita? tomarFoto;
+
   @override
   State<VisitaPantalla> createState() => _VisitaPantallaState();
 }
 
 class _VisitaPantallaState extends State<VisitaPantalla> with WidgetsBindingObserver {
-  late final VisitaEstado _v = VisitaEstado(api: widget.api, clienteId: widget.cliente, parada: widget.parada, rutaId: widget.ruta, conv: widget.conv, leerGps: widget.leerGps);
+  late final VisitaEstado _v = VisitaEstado(
+    api: widget.api,
+    clienteId: widget.cliente,
+    parada: widget.parada,
+    rutaId: widget.ruta,
+    conv: widget.conv,
+    leerGps: widget.leerGps,
+    local: widget.local,
+    miId: widget.miId,
+  );
   final _picker = ImagePicker();
   final _scroll = ScrollController();
   final _historial = <int>[];
@@ -73,12 +129,56 @@ class _VisitaPantallaState extends State<VisitaPantalla> with WidgetsBindingObse
   String? _deError;
   bool _deGuardando = false;
 
+  /// Mientras sale «Tienes una visita a medias», detrás no gira nada.
+  bool _preguntando = false;
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _v.addListener(_alCambiar);
-    _v.cargar();
+    _v.deLaPantalla = _borradorDeLaPantalla;
+    _abrir();
+  }
+
+  /// Con una visita a medias de este cliente (29 oct 2026), primero la pregunta de siempre; luego se carga. Sin
+  /// borrador, se carga ya, como antes.
+  Future<void> _abrir() async {
+    final b = _v.borrador == null ? null : await _v.leerBorrador();
+    if (!mounted) return;
+    if (b != null) {
+      setState(() => _preguntando = true);
+      final seguir = await preguntarSiSeguirBorrador(context, titulo: 'una visita');
+      if (!mounted) return;
+      setState(() => _preguntando = false);
+      if (seguir) {
+        _v.seguirBorrador(b);
+      } else {
+        _v.descartarBorrador();
+      }
+    }
+    _v.activarBorrador();
+    await _v.cargar();
+  }
+
+  /// Lo de la pantalla que va en el borrador: el camino de «Atrás» y lo escrito (aún sin guardar) en las observaciones
+  /// de las facturas vencidas.
+  Map<String, dynamic> _borradorDeLaPantalla() => {
+        'historial': [for (final i in _historial) if (i >= 0 && i < _v.pasos.length) _v.pasos[i]],
+        'facturas': {
+          for (final f in _v.facturasVencidas)
+            if ((_controles['fv-${f.id}']?.text ?? '').trim().isNotEmpty) '${f.id}': _controles['fv-${f.id}']!.text,
+        },
+      };
+
+  void _restaurarPantalla(Map<String, dynamic> p) {
+    final camino = p['historial'] is List ? (p['historial'] as List).map((k) => _v.pasos.indexOf(aTexto(k))) : const <int>[];
+    _historial
+      ..clear()
+      ..addAll(camino.where((i) => i >= 0 && i < _v.paso));
+    for (final e in aMapa(p['facturas']).entries) {
+      _control('fv-${e.key}', '').text = aTexto(e.value);
+    }
   }
 
   @override
@@ -94,14 +194,22 @@ class _VisitaPantallaState extends State<VisitaPantalla> with WidgetsBindingObse
   }
 
   void _alCambiar() {
+    // Al seguir un borrador, lo suyo de la pantalla llega con la visita ya montada.
+    final guardado = _v.tomarPantallaGuardada();
+    if (guardado != null) _restaurarPantalla(guardado);
     if (mounted) setState(() {});
   }
 
   /// Al volver de Ajustes la ubicación se vuelve a pedir sola, y al volver del navegador (un pedido o un cobro hecho en
-  /// la web) se trae lo que quedó registrado en la visita.
+  /// la web) se trae lo que quedó registrado en la visita. Al irse (la cámara, el navegador), lo pendiente del borrador
+  /// se guarda ya: Android puede cerrar la app mientras tanto.
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state != AppLifecycleState.resumed || _v.datos == null) return;
+    if (state != AppLifecycleState.resumed) {
+      _v.guardarBorradorYa();
+      return;
+    }
+    if (_v.datos == null) return;
     if (!_v.hayGps && _v.geo.estado != 'buscando') _v.pedirUbicacion(pedirPermiso: false);
     if (_v.clavePaso == 'acciones' || _v.clavePaso == 'cierre') _v.refrescarComprobantes();
   }
@@ -154,11 +262,14 @@ class _VisitaPantallaState extends State<VisitaPantalla> with WidgetsBindingObse
       Navigator.of(context).pop(false);
       return;
     }
+    final guarda = _v.borrador != null && _v.valeLaPena;
     final si = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
         title: const Text('¿Salir de la visita?'),
-        content: const Text('Lo que llenaste aquí no se guarda (el pedido o cobro que ya hiciste sí quedan).'),
+        content: Text(guarda
+            ? 'Lo que llenaste queda guardado en este teléfono: si vuelves a abrir la visita de este cliente desde este chat, puedes seguirla (el pedido o cobro que ya hiciste también quedan).'
+            : 'Lo que llenaste aquí no se guarda (el pedido o cobro que ya hiciste sí quedan).'),
         actions: [
           TextButton(onPressed: () => Navigator.of(c).pop(false), child: const Text('Seguir en la visita')),
           TextButton(onPressed: () => Navigator.of(c).pop(true), child: const Text('Salir')),
@@ -231,7 +342,7 @@ class _VisitaPantallaState extends State<VisitaPantalla> with WidgetsBindingObse
               : null,
         ),
         body: !cargada
-            ? CargandoFicha(error: _v.error, alReintentar: _v.error == null ? null : _v.cargar)
+            ? (_preguntando ? const SizedBox.shrink() : CargandoFicha(error: _v.error, alReintentar: _v.error == null ? null : _v.cargar))
             : ListView(
                 controller: _scroll,
                 padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
@@ -426,7 +537,10 @@ class _VisitaPantallaState extends State<VisitaPantalla> with WidgetsBindingObse
         controller: _control('link_entrega', _v.linkEntrega),
         keyboardType: TextInputType.url,
         decoration: _decoracion('https://maps.google.com/?q=...'),
-        onChanged: (t) => _v.linkEntrega = t,
+        onChanged: (t) {
+          _v.linkEntrega = t;
+          _v.borradorPronto();
+        },
       ),
     ]);
   }
@@ -626,6 +740,7 @@ class _VisitaPantallaState extends State<VisitaPantalla> with WidgetsBindingObse
         onChanged: (t) {
           it.observacion = t;
           if (_marcar) _v.cambio();
+          _v.borradorPronto();
         },
       ),
     ];
@@ -666,6 +781,7 @@ class _VisitaPantallaState extends State<VisitaPantalla> with WidgetsBindingObse
           onChanged: (t) {
             it.valores[cp.label] = t;
             if (_marcar) _v.cambio();
+            _v.borradorPronto();
           },
         ),
       ],
@@ -750,6 +866,7 @@ class _VisitaPantallaState extends State<VisitaPantalla> with WidgetsBindingObse
             decoration: _decoracion('Observación de esta factura (obligatoria)', mal: falta),
             onChanged: (_) {
               if (_errFactura.containsKey(f.id)) setState(() => _errFactura.remove(f.id));
+              _v.borradorPronto();
             },
           ),
           Row(
@@ -882,13 +999,16 @@ class _VisitaPantallaState extends State<VisitaPantalla> with WidgetsBindingObse
       ),
     );
     if (fuente == null) return;
+    // Con la cámara abierta Android a veces cierra la app: lo que había queda guardado antes.
+    _v.guardarBorradorYa();
     try {
+      final tomar = widget.tomarFoto;
       // Comprimida como en la web (1280 px, calidad 65): un 4G flojo sube cuatro así sin sufrir.
-      final x = await _picker.pickImage(source: fuente, maxWidth: 1280, maxHeight: 1280, imageQuality: 65);
-      if (x == null || !mounted) return;
-      _v.fotos[i] = File(x.path);
+      final ruta = tomar != null ? await tomar(fuente) : (await _picker.pickImage(source: fuente, maxWidth: 1280, maxHeight: 1280, imageQuality: 65))?.path;
+      if (ruta == null || !mounted) return;
       _errores = const [];
-      _v.cambio();
+      // En el borrador va una copia: la de la cámara está en la caché, que Android vacía.
+      await _v.ponerFoto(i, ruta);
     } on PlatformException {
       if (mounted) avisoCorto(context, fuente == ImageSource.camera ? 'No se pudo abrir la cámara.' : 'No se pudo abrir la galería.', mal: true);
     }
@@ -1193,7 +1313,10 @@ class _VisitaPantallaState extends State<VisitaPantalla> with WidgetsBindingObse
         maxLines: 4,
         textCapitalization: TextCapitalization.sentences,
         decoration: _decoracion(_v.tipo == 'no_estaba' ? 'Qué pasó: el cliente no estaba, estaba cerrado, etc.' : 'Comentario sobre la visita…'),
-        onChanged: (t) => _v.nota = t,
+        onChanged: (t) {
+          _v.nota = t;
+          _v.borradorPronto();
+        },
       ),
       const SizedBox(height: 14),
       Text('Observación general (opcional)', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: pal.tinta2)),
@@ -1204,7 +1327,10 @@ class _VisitaPantallaState extends State<VisitaPantalla> with WidgetsBindingObse
         maxLines: 4,
         textCapitalization: TextCapitalization.sentences,
         decoration: _decoracion('Acuerdos comerciales, incidencias, compromisos…'),
-        onChanged: (t) => _v.observacion = t,
+        onChanged: (t) {
+          _v.observacion = t;
+          _v.borradorPronto();
+        },
       ),
     ];
   }

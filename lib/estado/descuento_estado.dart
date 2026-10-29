@@ -222,8 +222,9 @@ CalculoDescuento calcularDescuento({
   return CalculoDescuento(monto: total, pct: 0, err: err, lineas: usadas);
 }
 
-/// La solicitud en curso (el `S` de la web). No se guarda en el teléfono: como en la web, es corta y el servidor la
-/// vuelve a validar entera al enviarla.
+/// La solicitud en curso (el `S` de la web). Desde el 29 oct 2026 la pantalla la guarda como borrador en el teléfono
+/// ([aBorrador], con el cliente, sus facturas y la elegida tal como las dio el servidor: así se sigue sin red); el
+/// servidor la vuelve a validar entera al enviarla.
 class DescuentoEstado extends ChangeNotifier {
   DescuentoEstado({required this.api, required this.local, this.conv = 0});
 
@@ -281,6 +282,11 @@ class DescuentoEstado extends ChangeNotifier {
   /// Lo que se dice en el chat al cerrar si se envió alguna: como el aviso de la web (`descuento_chat`).
   String? avisoParaElChat;
 
+  // Lo que mandó el servidor, tal cual: va en el borrador (29 oct 2026) para pintarlo otra vez sin red.
+  List<Map<String, dynamic>>? _facturasJson;
+  Map<String, dynamic>? _facturaJson;
+  List<Map<String, dynamic>> _lineasJson = const [];
+
   static String _sinRed(ApiError e) => '${e.avisoCorto}. Revisa la señal e inténtalo otra vez.';
 
   /// Si «La factura» estaba plegada la última vez.
@@ -325,6 +331,7 @@ class DescuentoEstado extends ChangeNotifier {
     }
     cliente = c;
     facturas = null;
+    _facturasJson = null;
     _avisar();
     await cargarFacturas();
   }
@@ -334,17 +341,23 @@ class DescuentoEstado extends ChangeNotifier {
     final c = cliente;
     if (c == null) return;
     facturas = null;
+    _facturasJson = null;
     errFacturas = '';
     _avisar();
     try {
       final r = exigirExito(await api.get('/descuento/cliente/${c.id}'));
-      facturas = aListaDeMapas(r['facturas']).map(FacturaDescuento.fromJson).toList();
-      errFacturas = '';
+      _ponerFacturas(r);
     } on ApiError catch (e) {
       facturas = const [];
       errFacturas = e.sinRed ? _sinRed(e) : (e.mensaje.isEmpty ? 'No se pudieron cargar sus facturas.' : e.mensaje);
     }
     _avisar();
+  }
+
+  void _ponerFacturas(Map<String, dynamic> r) {
+    _facturasJson = aListaDeMapas(r['facturas']);
+    facturas = _facturasJson!.map(FacturaDescuento.fromJson).toList();
+    errFacturas = '';
   }
 
   // ── Paso 2 ──
@@ -374,11 +387,8 @@ class DescuentoEstado extends ChangeNotifier {
     } on ApiError catch (e) {
       return e.sinRed ? _sinRed(e) : (e.mensaje.isEmpty ? 'No se pudo abrir la factura.' : e.mensaje);
     }
-    final f = FacturaDescuento.fromJson(aMapa(r['factura']));
-    final otra = factura == null || factura!.numero != f.numero;
-    factura = f;
-    contenido = r['contenido'] is Map<String, dynamic> ? r['contenido'] as Map<String, dynamic> : null;
-    lineas = aListaDeMapas(r['lineas']).map(LineaDescuento.fromJson).toList();
+    final otra = factura == null || factura!.numero != aTexto(aMapa(r['factura'])['numero']);
+    final f = _ponerFactura(r);
     if (otra) {
       tipo = 'general';
       pct = '';
@@ -392,6 +402,17 @@ class DescuentoEstado extends ChangeNotifier {
     }
     _avisar();
     return null;
+  }
+
+  /// La factura de `descuento/cliente/{id}/factura`: su cabecera, la factura entera y sus productos.
+  FacturaDescuento _ponerFactura(Map<String, dynamic> r) {
+    _facturaJson = aMapa(r['factura']);
+    final f = FacturaDescuento.fromJson(_facturaJson!);
+    factura = f;
+    contenido = r['contenido'] is Map<String, dynamic> ? r['contenido'] as Map<String, dynamic> : null;
+    _lineasJson = aListaDeMapas(r['lineas']);
+    lineas = _lineasJson.map(LineaDescuento.fromJson).toList();
+    return f;
   }
 
   // ── Paso 3 ──
@@ -523,6 +544,87 @@ class DescuentoEstado extends ChangeNotifier {
     errEnvio = '';
     q = '';
     clientes = null;
+    _facturasJson = null;
+    _facturaJson = null;
+    _lineasJson = const [];
+    _avisar();
+  }
+
+  // ── El borrador (29 oct 2026) ──
+
+  /// Con el cliente elegido ya hay algo que no se debe perder (como el cobro); enviada, ya no.
+  bool get valeLaPena => cliente != null && hecho == null;
+
+  /// La solicitud a medias, con lo que dio el servidor tal cual (el cliente, sus facturas, la elegida con lo que
+  /// compró): así se vuelve a pintar sin red.
+  Map<String, dynamic> aBorrador() => {
+        'vale': valeLaPena,
+        'cliente': cliente?.toJson(),
+        'filtro': filtro,
+        'facturas': _facturasJson,
+        if (factura != null && _facturaJson != null) ...{
+          'factura': _facturaJson,
+          'contenido': contenido,
+          'lineas': _lineasJson,
+          'tipo': tipo,
+          'pct': pct,
+          'monto': monto,
+          'pct_linea': {for (final e in pctLinea.entries) '${e.key}': e.value},
+          'motivo': motivo,
+        },
+      };
+
+  /// «Seguir» con la solicitud a medias: todo como se guardó, sin pedir nada; [completarDelServidor] la pone al día.
+  void restaurarBorrador(Map<String, dynamic> b) {
+    final c = aMapa(b['cliente']);
+    if (c.isEmpty) return;
+    cliente = ClienteCobro.fromJson(c);
+    filtro = const ['todas', 'vencidas', 'valery'].contains(aTexto(b['filtro'])) ? aTexto(b['filtro']) : 'todas';
+    _facturasJson = b['facturas'] is List ? aListaDeMapas(b['facturas']) : null;
+    facturas = _facturasJson?.map(FacturaDescuento.fromJson).toList();
+    errFacturas = '';
+    final f = aMapa(b['factura']);
+    if (f.isNotEmpty) {
+      _ponerFactura(b);
+      tipo = aTexto(b['tipo']) == 'producto' && factura!.conLineas ? 'producto' : 'general';
+      pct = aTexto(b['pct']);
+      monto = aTexto(b['monto']);
+      pctLinea
+        ..clear()
+        ..addAll({for (final e in aMapa(b['pct_linea']).entries) aInt(e.key): aTexto(e.value)});
+      motivo = aTexto(b['motivo']);
+    }
+    _avisar();
+  }
+
+  /// Tras seguir un borrador: las facturas del cliente y la elegida, otra vez del servidor (el saldo pudo cambiar). Sin
+  /// red se queda lo guardado, y el servidor lo valida todo al enviar. Lo que se haya tecleado no se toca.
+  Future<void> completarDelServidor() async {
+    final c = cliente;
+    if (c == null) return;
+    if (facturas == null) {
+      await cargarFacturas();
+    } else {
+      try {
+        final r = exigirExito(await api.get('/descuento/cliente/${c.id}'));
+        if (cliente?.id != c.id) return;
+        _ponerFacturas(r);
+      } on ApiError {
+        // Sin red: las guardadas.
+      }
+    }
+    final f = factura;
+    if (f == null || cliente?.id != c.id) {
+      _avisar();
+      return;
+    }
+    try {
+      final r = exigirExito(await api.get('/descuento/cliente/${c.id}/factura', query: {'numero': f.numero}));
+      // Mientras llegaba se eligió otra: esa manda.
+      if (cliente?.id == c.id && factura?.numero == f.numero) _ponerFactura(r);
+    } on ApiError {
+      // Sin red: la guardada.
+    }
     _avisar();
   }
 
