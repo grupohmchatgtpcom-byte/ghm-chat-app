@@ -35,6 +35,16 @@
         "texto": "Una foto, una nota de voz o un documento que mandas sin señal ya no se pierde: espera con el reloj 🕒 y sale solo al volver la conexión, aunque cierres el chat o la app, sin duplicarse. Dentro del chat, la cabecera dice «Esperando red…» mientras no hay conexión."
       },
       {
+        "emoji": "📝",
+        "titulo": "Lo que llenas queda como borrador",
+        "texto": "El pedido, la cotización, las solicitudes de POP y de comodato y los trámites del chat (solicitud de pago, presupuesto, egreso e ingreso) se guardan solos en el teléfono mientras los llenas. Si se va la señal o se cierra la app, al volver a abrirlos sale «Tienes … a medias» y sigues donde ibas, con sus fotos y soportes."
+      },
+      {
+        "emoji": "⚠️",
+        "titulo": "Aviso de pedido sin descuento",
+        "texto": "Al enviar un pedido sin ningún descuento, la app te avisa antes, como la web: «Corregir» te devuelve al pedido y «Hacer pedido» lo envía igual."
+      },
+      {
         "emoji": "🖼️",
         "titulo": "Las fotos de perfil salen al momento",
         "texto": "Las fotos de la gente salen en cuanto llegan, también la tuya en el Perfil: antes se bajaban pero no aparecían hasta que se movía la lista o se volvía a la pantalla, a veces minutos después. Quedan guardadas en el teléfono y, si el servidor no responde un momento, se vuelven a pedir solas."
