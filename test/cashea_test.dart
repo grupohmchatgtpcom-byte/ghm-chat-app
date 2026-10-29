@@ -280,7 +280,12 @@ Finder get lista => find.byType(Scrollable).first;
 /// Lleva [f] a la mitad de arriba de la pantalla, debajo de la barra y las pestañas fijas, que lo taparían (bajando
 /// hasta encontrarlo si todavía no está construido).
 Future<void> verEnMedio(WidgetTester t, Finder f) async {
-  if (f.evaluate().isEmpty) await t.scrollUntilVisible(f, 200, scrollable: lista);
+  // `scrollUntilVisible` acaba con un salto sin pintar: medir antes de pintar daría la posición de antes del salto.
+  await t.pumpAndSettle();
+  if (f.evaluate().isEmpty) {
+    await t.scrollUntilVisible(f, 200, scrollable: lista);
+    await t.pumpAndSettle();
+  }
   final pos = t.state<ScrollableState>(lista).position;
   final y = t.getRect(f.first).top;
   pos.jumpTo(math.min(pos.maxScrollExtent, math.max(0.0, pos.pixels + y - 300)));
