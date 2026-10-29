@@ -364,11 +364,15 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Conteo #53'), findsOneWidget);
-    expect(find.text('Faltantes · 1'), findsOneWidget);
-    expect(find.text('Sobrantes · 0'), findsOneWidget);
-    expect(find.text('Falta 2'), findsWidgets);
     expect(find.text('🔎 Revisar y enviar a aprobación'), findsOneWidget, reason: 'el paso, en el pie');
+    // La hoja es una lista que construye lo que se ve: se baja hasta cada bloque.
+    final hoja = find.byType(Scrollable).first;
+    await tester.scrollUntilVisible(find.text('Lo que ha pasado'), 250, scrollable: hoja);
     expect(find.text('Lo que ha pasado'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Faltantes · 1'), 250, scrollable: hoja);
+    expect(find.text('Falta 2'), findsWidgets);
+    await tester.scrollUntilVisible(find.text('Sobrantes · 0'), 250, scrollable: hoja);
+    expect(find.text('Sobrantes · 0'), findsOneWidget);
 
     await tester.ensureVisible(find.text('✏️ Corregir'));
     await tester.pumpAndSettle();
