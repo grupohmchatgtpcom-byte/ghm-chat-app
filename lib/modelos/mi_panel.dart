@@ -177,7 +177,8 @@ class MiPanel {
   final int procesoPorHacer;
 
   /// «Carga de compra» y «Descarga de inventario» (27 oct 2026): `carga` → lo que espera un paso de quien mira
-  /// (`EnMiPanel::porHacerIds`). Solo trae las que le salen.
+  /// (`EnMiPanel::porHacerIds`), y desde la 0.9.8 el «Conteo de inventario» (`conteo`, `ConteoEnMiPanel::porHacerIds`).
+  /// Solo trae las que le salen.
   final Map<String, int> inventarioPorHacer;
   final Map<String, String> porHacerPasos;
   final Map<String, String> estados;

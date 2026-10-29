@@ -14,6 +14,7 @@ import '../ui/ficha_comun.dart';
 import 'comentarios.dart';
 import 'ficha_pedido.dart';
 import 'asistencias.dart';
+import 'conteo_panel.dart';
 import 'inventario_panel.dart';
 import 'metas.dart';
 import 'mi_aviso.dart';
@@ -275,6 +276,18 @@ class _Botones extends StatelessWidget {
         titulo: tituloDeInventario[tipo]!,
         numero: p.inventarioPorHacer[tipo] ?? 0,
         alTocar: () => abrir(InventarioPantalla(api: api, tipo: tipo, local: app.local, miId: app.arranque?.usuarioId ?? 0)),
+      ));
+    }
+    // «Conteo de inventario» (app 0.9.8, 29 oct 2026), como la web: el número es lo que espera un paso de QUIEN MIRA
+    // (aceptarlo en la tienda, revisarlo y enviarlo, aprobarlo, aplicarlo, o seguir y terminar el suyo). El servidor solo
+    // lo enciende para la app que lo abre (`MiPanelAppController::APP_CON_CONTEO`).
+    if (p.ve('conteo')) {
+      cuadros.add(_Cuadro(
+        icono: '🧮',
+        fondo: const Color(0xFFCFFAFE),
+        titulo: tituloDeConteo,
+        numero: p.inventarioPorHacer['conteo'] ?? 0,
+        alTocar: () => abrir(ConteoPantalla(api: api, local: app.local, miId: app.arranque?.usuarioId ?? 0)),
       ));
     }
     return Column(
