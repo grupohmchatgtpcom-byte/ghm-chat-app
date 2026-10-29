@@ -1777,7 +1777,7 @@ class _CabezaLista extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.baseline,
         textBaseline: TextBaseline.alphabetic,
         children: [
-          Text(titulo, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: czTinta)),
+          Flexible(child: Text(titulo, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: czTinta))),
           const SizedBox(width: 10),
           Expanded(child: Text(lado, textAlign: TextAlign.right, style: TextStyle(fontSize: 12.5, color: czGris))),
         ],
@@ -1900,8 +1900,11 @@ class _FilaSemana extends StatelessWidget {
                           ],
                         ),
                       ),
-                      Text('${czPlural(aInt(s['facturas']), 'factura', 'facturas')}\nse cobra del ${txt(s, 'cobro')}',
-                          textAlign: TextAlign.right, style: TextStyle(fontSize: 12.5, color: czGris, fontWeight: FontWeight.w600)),
+                      const SizedBox(width: 10),
+                      Flexible(
+                        child: Text('${czPlural(aInt(s['facturas']), 'factura', 'facturas')}\nse cobra del ${txt(s, 'cobro')}',
+                            textAlign: TextAlign.right, style: TextStyle(fontSize: 12.5, color: czGris, fontWeight: FontWeight.w600)),
+                      ),
                     ],
                   ),
                   if (!hist) ...[
@@ -2373,7 +2376,7 @@ class _Filas extends StatelessWidget {
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(filas[i].$1, style: TextStyle(fontSize: 14, color: czGris, fontWeight: FontWeight.w600)),
+                Flexible(child: Text(filas[i].$1, style: TextStyle(fontSize: 14, color: czGris, fontWeight: FontWeight.w600))),
                 const SizedBox(width: 14),
                 Expanded(
                   child: alTocar[filas[i].$1] == null

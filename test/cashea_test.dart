@@ -292,7 +292,15 @@ Future<void> arriba(WidgetTester t) async {
   await t.pumpAndSettle();
 }
 
-Finder pestana(String nombre) => find.widgetWithText(Tab, nombre);
+/// Toca una pestaña. Con la letra ancha de las pruebas, la cabecera fija queda por debajo de la pantalla hasta que se
+/// baja: al final de la página está siempre a la vista (pegada arriba).
+Future<void> tocarPestana(WidgetTester t, String nombre) async {
+  final pos = t.state<ScrollableState>(lista).position;
+  pos.jumpTo(pos.maxScrollExtent);
+  await t.pumpAndSettle();
+  await t.tap(find.widgetWithText(Tab, nombre));
+  await t.pumpAndSettle();
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -309,7 +317,7 @@ void main() {
       expect(czTasa(36.5957), '36,5957');
       expect(czCompacto(950), '\$950');
       expect(czCompacto(12345), '\$12 mil');
-      expect(czCompacto(1500000), '\$1,5 M');
+      expect(czCompacto(1500000), '\$1,50 M', reason: 'como la web: NF2 y quitar solo «,00»');
       expect(czCompacto(2000000), '\$2 M');
       expect(czPctTxt(czPct(1889.6, 4200)), '45 %');
       expect(czPctTxt(12.5), '12,5 %');
@@ -673,12 +681,12 @@ void main() {
       expect(find.text('55 %'), findsOneWidget);
       expect(find.text('1 · \$40,00'), findsOneWidget, reason: 'las devoluciones');
 
-      // La gráfica: tocar la última columna (la semana en curso) enseña su globo.
+      // La gráfica: tocar una columna enseña su globo (la del centro es la cuarta de ocho, la del 28 sep, sin ventas).
       await verEnMedio(tester, find.byKey(const Key('cz_grafica')));
-      final g = tester.getRect(find.byKey(const Key('cz_grafica')));
-      await tester.tapAt(Offset(g.right - 12, g.bottom - 40));
+      await tester.tap(find.byKey(const Key('cz_grafica')));
       await tester.pump();
-      expect(find.text('Semana del 26 oct al 1 nov · en curso'), findsOneWidget);
+      expect(find.text('Semana del 28 sep al 4 oct'), findsOneWidget);
+      expect(find.text('\$0,00'), findsWidgets);
 
       await tester.scrollUntilVisible(find.text('Por tienda'), 200, scrollable: lista);
       expect(find.text('GHM TIENDA ESTE'), findsWidgets);
@@ -692,6 +700,7 @@ void main() {
 
       // Otro periodo: vuelve a pedir con la referencia de hoy.
       await arriba(tester);
+      await verEnMedio(tester, find.text('Año'));
       await tester.tap(find.text('Año'));
       await tester.pumpAndSettle();
       expect(de(pedidas, '/mi-panel/cashea/datos').last.url.queryParameters, {'periodo': 'anio', 'ref': hoy});
@@ -704,14 +713,14 @@ void main() {
       await tester.pumpWidget(MaterialApp(home: CasheaPantalla(api: apiCashea(pedidas))));
       await tester.pumpAndSettle();
 
-      await tester.tap(pestana('Semanas'));
-      await tester.pumpAndSettle();
+      await tocarPestana(tester, 'Semanas');
       expect(find.text('3 semanas'), findsOneWidget);
       expect(find.text('Vencida · 4 días'), findsOneWidget);
       expect(find.text('En curso'), findsOneWidget);
       await tester.scrollUntilVisible(find.text('Saldo del periodo'), 200, scrollable: lista);
       expect(find.text('\$1.530,40'), findsOneWidget);
 
+      await arriba(tester);
       await verEnMedio(tester, find.text('19 al 25 oct'));
       await tester.tap(find.text('19 al 25 oct'));
       await tester.pumpAndSettle();
@@ -749,6 +758,7 @@ void main() {
       expect(find.text('Carlos Ruiz'), findsOneWidget);
       expect(find.textContaining('Ver '), findsNothing);
 
+      await arriba(tester);
       await verEnMedio(tester, find.byType(TextField));
       await tester.enterText(find.byType(TextField), 'Pérez');
       await tester.pump(const Duration(milliseconds: 500));
@@ -759,6 +769,7 @@ void main() {
       expect(find.text('«Pérez»'), findsOneWidget);
 
       // Quitar la semana con su ✕.
+      await verEnMedio(tester, find.byTooltip('Quitar la semana'));
       await tester.tap(find.byTooltip('Quitar la semana'));
       await tester.pumpAndSettle();
       expect(de(pedidas, '/mi-panel/cashea/facturas').last.url.queryParameters.containsKey('semana'), isFalse);
@@ -771,8 +782,7 @@ void main() {
       await tester.pumpWidget(MaterialApp(home: CasheaPantalla(api: apiCashea(pedidas))));
       await tester.pumpAndSettle();
 
-      await tester.tap(pestana('Pagos'));
-      await tester.pumpAndSettle();
+      await tocarPestana(tester, 'Pagos');
       expect(find.text('Registrar pago de Cashea'), findsOneWidget);
       expect(find.text('2 pagos y 1 ajuste'), findsOneWidget);
       expect(find.text('20 oct · Ref. 00123 · Bs 28.535,31 a 36,5957'), findsOneWidget);
@@ -890,8 +900,7 @@ void main() {
       telefono(tester);
       await tester.pumpWidget(MaterialApp(home: CasheaPantalla(api: apiCashea([], puedePagar: false))));
       await tester.pumpAndSettle();
-      await tester.tap(pestana('Pagos'));
-      await tester.pumpAndSettle();
+      await tocarPestana(tester, 'Pagos');
       expect(find.text('Registrar pago de Cashea'), findsNothing);
       expect(find.text('2 pagos y 1 ajuste'), findsOneWidget);
 
@@ -916,8 +925,7 @@ void main() {
       final scaffold = tester.widget<Scaffold>(find.byType(Scaffold).first);
       expect(scaffold.backgroundColor, pal.fondo);
       for (final t in ['Semanas', 'Facturas', 'Pagos']) {
-        await tester.tap(pestana(t));
-        await tester.pumpAndSettle();
+        await tocarPestana(tester, t);
         expect(tester.takeException(), isNull, reason: t);
       }
       await tester.pumpWidget(const SizedBox());

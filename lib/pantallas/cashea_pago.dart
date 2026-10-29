@@ -419,7 +419,7 @@ class _PagoCasheaHojaState extends State<PagoCasheaHoja> {
                                     children: [
                                       SizedBox(width: 17, height: 17, child: CircularProgressIndicator(strokeWidth: 2.2, color: czGris)),
                                       const SizedBox(width: 8),
-                                      const Text('Guardando…'),
+                                      const Flexible(child: Text('Guardando…', maxLines: 1, overflow: TextOverflow.ellipsis)),
                                     ],
                                   )
                                 : const Text('Guardar pago'),
