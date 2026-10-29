@@ -820,6 +820,12 @@ class _RevisarState extends State<_Revisar> {
       if (msg != null && mounted) Navigator.of(context).pop(_e.facturando ? _mensajeFacturado() : msg);
       return;
     }
+    // «Pedido sin descuento» (29 oct 2026, Marcos; el mismo aviso de la web): al CREAR un pedido que no lleva ningún
+    // descuento. No en la cotización ni en las solicitudes de POP y de comodato, que no llevan descuentos.
+    if (_e.tipo == 'pedido' && _e.sinDescuento) {
+      final hacer = await _avisoSinDescuento();
+      if (hacer != true || !mounted) return;
+    }
     try {
       final msg = await _e.guardar();
       if (mounted) Navigator.of(context).pop(msg);
@@ -827,6 +833,26 @@ class _RevisarState extends State<_Revisar> {
       if (mounted) setState(() => _errores = [e.sinRed ? 'Sin conexión: no se envió. Inténtalo otra vez.' : e.mensaje]);
     }
   }
+
+  /// El aviso, con los textos de la web: «Corregir» vuelve al pedido (false) y «Hacer pedido» lo envía igual (true).
+  Future<bool?> _avisoSinDescuento() => showDialog<bool>(
+        context: context,
+        builder: (d) => AlertDialog(
+          icon: Icon(Icons.warning_amber_rounded, size: 40, color: pal.oscuro(const Color(0xFFD97706))),
+          title: const Text('Pedido sin descuento'),
+          content: const Text(
+            'Está haciendo su pedido sin descuento aplicado. Los descuentos escritos en la observación ya no serán procesados. ¡Atentos!',
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.of(d).pop(false), child: const Text('Corregir')),
+            FilledButton(
+              onPressed: () => Navigator.of(d).pop(true),
+              style: FilledButton.styleFrom(backgroundColor: const Color(0xFFB91C1C), foregroundColor: Colors.white),
+              child: const Text('Hacer pedido'),
+            ),
+          ],
+        ),
+      );
 
   String _mensajeFacturado() {
     final factura = aTexto(_e.ventaHecha?['folio']);

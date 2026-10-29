@@ -241,6 +241,19 @@ class PosEstado extends ChangeNotifier {
   /// El total del pedido según el servidor, o null mientras no ha llegado el cálculo de lo que hay ahora.
   double? get total => carrito == null || calculando ? null : aNum(carrito!['total']);
 
+  /// Para el aviso «Pedido sin descuento» (29 oct 2026, Marcos; 6a7a899c de la web): el pedido no lleva ningún
+  /// descuento, ni Desc.1 (`descuento.monto`) ni Desc.2 (`dto2.pct`) en sus líneas, ni el de la factura
+  /// (`descuento.pct`). Se mira el carrito del servidor, que ya los trae recortados como los guarda `store()`. Sin
+  /// carrito no se sabe: false, para no estorbar.
+  bool get sinDescuento {
+    final c = carrito;
+    if (c == null) return false;
+    final enLineas = aListaDeMapas(c['lineas'])
+        .where((l) => aTexto(l['error']).isEmpty)
+        .any((l) => aNum(aMapa(l['descuento'])['monto']) > 0 || aNum(aMapa(l['dto2'])['pct']) > 0);
+    return !enLineas && aNum(aMapa(c['descuento'])['pct']) <= 0;
+  }
+
   @override
   void dispose() {
     _temporizador?.cancel();
