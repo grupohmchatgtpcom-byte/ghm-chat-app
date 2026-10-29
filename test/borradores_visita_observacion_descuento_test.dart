@@ -690,20 +690,15 @@ void main() {
       await tester.tap(find.text('Continuar'));
       await tester.pumpAndSettle();
       expect(find.text('Revisa y envía'), findsOneWidget);
-      expect(find.text('Pagó de contado'), findsOneWidget);
-      final antes = m.pedidos.where((r) => r.method == 'POST').length;
+      expect(find.text('Pagó de contado'), findsOneWidget, reason: 'el motivo, de lo guardado');
       await tester.tap(find.text('Enviar solicitud'));
       await tester.pumpAndSettle();
-      expect(m.pedidos.where((r) => r.method == 'POST').length, antes + 1, reason: 'se intentó enviar');
+      expect(m.pedidos.where((r) => r.method == 'POST'), hasLength(1), reason: 'se intentó enviar');
       expect(find.text('Solicitud #77 enviada'), findsNothing);
-      List<String> textos() => [for (final e in find.byType(Text).evaluate()) (e.widget as Text).data ?? ''];
-      final antesDeVolver = textos();
-      final pedidas = m.pedidos.map((r) => '${r.method} ${r.url.path.split('/v1').last}').join(' · ');
-      await tester.tap(find.byTooltip('Paso anterior'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Continuar'));
-      await tester.pumpAndSettle();
-      expect(antesDeVolver, contains('Sin conexión. Revisa la señal e inténtalo otra vez.'), reason: 'pedidos: $pedidas | al volver: ${textos()}');
+      // El aviso va al final de la lista, que no construye lo que no se ve: se baja hasta él.
+      const sinRed = 'Sin conexión. Revisa la señal e inténtalo otra vez.';
+      await tester.scrollUntilVisible(find.text(sinRed), 200, scrollable: find.byType(Scrollable).first);
+      expect(find.text(sinRed), findsOneWidget);
       expect(m.guardado['motivo'], 'Pagó de contado', reason: 'sin enviar, el borrador se queda');
       await tester.pumpWidget(const SizedBox());
       expect(m.guardado['motivo'], 'Pagó de contado');
