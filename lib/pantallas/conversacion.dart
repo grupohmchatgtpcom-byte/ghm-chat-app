@@ -29,6 +29,7 @@ import '../ui/apariencia.dart';
 import '../ui/avatar.dart';
 import '../ui/burbuja.dart';
 import '../ui/caja_mensaje.dart';
+import '../ui/camara.dart';
 import '../ui/emoji_grande.dart';
 import '../ui/escribiendo.dart';
 import '../ui/fechas.dart';
@@ -655,7 +656,7 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
 
   Future<void> _camara() async {
     try {
-      final x = await _picker.pickImage(source: ImageSource.camera, maxWidth: 1600, maxHeight: 1600, imageQuality: 80);
+      final x = await tomarFotoEnLaApp(context, lado: 1600, calidad: 80);
       if (x == null) return;
       await _previsualizar([_elegidoDe(x)]);
     } on PlatformException {

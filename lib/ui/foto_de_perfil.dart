@@ -9,6 +9,7 @@ import '../modelos/fichas.dart';
 import '../pantallas/editor_foto.dart';
 import '../pantallas/visor_imagenes.dart';
 import 'apariencia.dart';
+import 'camara.dart';
 
 /// Lo que se eligió en la hoja de la foto: una foto nueva (ya recortada) o quitar la que hay.
 enum AccionFoto { nueva, quitar }
@@ -40,13 +41,7 @@ Future<({AccionFoto accion, File? archivo})?> elegirFotoRedonda(BuildContext con
   if (opcion == 'quitar') return (accion: AccionFoto.quitar, archivo: null);
   final XFile? x;
   try {
-    x = await ImagePicker().pickImage(
-      source: opcion == 'camara' ? ImageSource.camera : ImageSource.gallery,
-      preferredCameraDevice: CameraDevice.front,
-      maxWidth: 2000,
-      maxHeight: 2000,
-      imageQuality: 92,
-    );
+    x = await pedirFoto(context, opcion == 'camara' ? ImageSource.camera : ImageSource.gallery, frontal: true, lado: 2000, calidad: 92);
   } catch (_) {
     if (context.mounted) avisoDeFoto(context, 'No se pudo abrir la ${opcion == 'camara' ? 'cámara' : 'galería'}.');
     return null;

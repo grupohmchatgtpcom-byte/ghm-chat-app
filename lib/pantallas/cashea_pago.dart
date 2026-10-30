@@ -9,6 +9,7 @@ import '../api/api.dart';
 import '../estado/cashea_estado.dart';
 import '../modelos/util.dart';
 import '../ui/apariencia.dart';
+import '../ui/camara.dart';
 import '../ui/ficha_comun.dart';
 import 'cashea.dart';
 
@@ -71,7 +72,6 @@ class _PagoCasheaHojaState extends State<PagoCasheaHoja> {
   final _ref = TextEditingController();
   final _nota = TextEditingController();
   List<TextEditingController> _rep = [];
-  final _picker = ImagePicker();
   int _vez = -1;
 
   @override
@@ -169,7 +169,7 @@ class _PagoCasheaHojaState extends State<PagoCasheaHoja> {
         nombre = f.name.isEmpty ? 'soporte.pdf' : f.name;
       } else {
         // Achicada por Android antes de subir, como el resto de la app (1.600 px).
-        final x = await _picker.pickImage(source: que == 'camara' ? ImageSource.camera : ImageSource.gallery, maxWidth: 1600, maxHeight: 1600, imageQuality: 75);
+        final x = await pedirFoto(context, que == 'camara' ? ImageSource.camera : ImageSource.gallery, lado: 1600, calidad: 75);
         if (x == null) return;
         archivo = File(x.path);
         final n = x.name.isNotEmpty ? x.name : x.path.split('/').last;

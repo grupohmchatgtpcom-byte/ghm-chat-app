@@ -17,6 +17,7 @@ import '../modelos/fichas.dart';
 import '../modelos/mensaje.dart';
 import '../modelos/montos.dart';
 import '../modelos/util.dart';
+import '../ui/camara.dart';
 import '../ui/ficha_comun.dart';
 import '../ui/tema.dart';
 import '../ui/apariencia.dart';
@@ -791,7 +792,7 @@ class _TramiteNuevoPantallaState extends State<TramiteNuevoPantalla> {
         final rutas = await prueba(fuente == ImageSource.camera ? 'camara' : 'galeria');
         x = rutas.isEmpty ? null : XFile(rutas.first);
       } else {
-        x = await _picker.pickImage(source: fuente, maxWidth: 1200, maxHeight: 1200, imageQuality: 60);
+        x = await pedirFoto(context, fuente, lado: 1200, calidad: 60);
       }
       if (x == null) return;
       final bytes = await x.readAsBytes();
@@ -848,12 +849,7 @@ class _TramiteNuevoPantallaState extends State<TramiteNuevoPantalla> {
         if (f?.path == null) return;
         await _ponerSoporte(File(f!.path!), f.name);
       } else {
-        final x = await _picker.pickImage(
-          source: origen == 'camara' ? ImageSource.camera : ImageSource.gallery,
-          maxWidth: 1600,
-          maxHeight: 1600,
-          imageQuality: 60,
-        );
+        final x = await pedirFoto(context, origen == 'camara' ? ImageSource.camera : ImageSource.gallery, lado: 1600, calidad: 60);
         if (x == null) return;
         await _ponerSoporte(File(x.path), 'comprobante.jpg');
       }
@@ -908,7 +904,7 @@ class _TramiteNuevoPantallaState extends State<TramiteNuevoPantalla> {
           if (f.path != null) elegidos.add((File(f.path!), ext == 'pdf' ? 'pdf' : null));
         }
       } else if (origen == 'camara') {
-        final x = await _picker.pickImage(source: ImageSource.camera, maxWidth: 1600, maxHeight: 1600, imageQuality: 80);
+        final x = await tomarFotoEnLaApp(context, lado: 1600, calidad: 80);
         if (x != null) elegidos.add((File(x.path), null));
       } else {
         final xs = await _picker.pickMultiImage(maxWidth: 1600, maxHeight: 1600, imageQuality: 80, limit: libres > 1 ? libres : null);

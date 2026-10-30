@@ -12,6 +12,7 @@ import '../estado/visita_estado.dart';
 import '../modelos/mensaje.dart' show formatoMonto;
 import '../modelos/util.dart';
 import '../ui/abrir_archivo.dart';
+import '../ui/camara.dart';
 import '../ui/ficha_comun.dart';
 import '../ui/tema.dart';
 import '../ui/apariencia.dart';
@@ -112,7 +113,6 @@ class _VisitaPantallaState extends State<VisitaPantalla> with WidgetsBindingObse
     local: widget.local,
     miId: widget.miId,
   );
-  final _picker = ImagePicker();
   final _scroll = ScrollController();
   final _historial = <int>[];
   final _controles = <String, TextEditingController>{};
@@ -1004,7 +1004,7 @@ class _VisitaPantallaState extends State<VisitaPantalla> with WidgetsBindingObse
     try {
       final tomar = widget.tomarFoto;
       // Comprimida como en la web (1280 px, calidad 65): un 4G flojo sube cuatro así sin sufrir.
-      final ruta = tomar != null ? await tomar(fuente) : (await _picker.pickImage(source: fuente, maxWidth: 1280, maxHeight: 1280, imageQuality: 65))?.path;
+      final ruta = tomar != null ? await tomar(fuente) : (await pedirFoto(context, fuente, lado: 1280, calidad: 65))?.path;
       if (ruta == null || !mounted) return;
       _errores = const [];
       // En el borrador va una copia: la de la cámara está en la caché, que Android vacía.

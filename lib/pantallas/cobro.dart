@@ -13,6 +13,7 @@ import '../estado/cobro_estado.dart';
 import '../modelos/fichas.dart';
 import '../modelos/mensaje.dart';
 import '../modelos/util.dart';
+import '../ui/camara.dart';
 import '../ui/ficha_comun.dart';
 import 'cobro_mis.dart';
 import 'visor_imagenes.dart';
@@ -195,7 +196,7 @@ class _CobroPantallaState extends State<CobroPantalla> {
 
   Future<void> _camara({bool efectivo = false}) async {
     try {
-      final x = await _picker.pickImage(source: ImageSource.camera, maxWidth: 1600, maxHeight: 1600, imageQuality: 60);
+      final x = await tomarFotoEnLaApp(context, lado: 1600, calidad: 60);
       if (x == null || !mounted) return;
       if (efectivo) await _e.efectivoBs();
       final aviso = _e.agregarFotos([File(x.path)]);

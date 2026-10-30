@@ -11,6 +11,7 @@ import '../estado/conteo_contar_estado.dart';
 import '../modelos/conteo.dart';
 import '../modelos/util.dart';
 import '../ui/apariencia.dart';
+import '../ui/camara.dart';
 import '../ui/ficha_comun.dart';
 import 'conteo_panel.dart';
 import 'visor_imagenes.dart';
@@ -995,7 +996,6 @@ class _HojaProducto extends StatefulWidget {
 }
 
 class _HojaProductoState extends State<_HojaProducto> {
-  final _picker = ImagePicker();
   late final _obs = TextEditingController(text: widget.l.observacion);
   int _subiendo = 0;
   final List<File> _fallidas = [];
@@ -1025,10 +1025,10 @@ class _HojaProductoState extends State<_HojaProducto> {
     if (r != null && mounted) _poner(r.cantidad);
   }
 
-  /// La foto del producto: la cámara del teléfono (o la galería). Android la achica y el servidor le estampa la hora.
+  /// La foto del producto: la cámara de la app (o la galería), achicada en el teléfono; el servidor le estampa la hora.
   Future<void> _foto({bool galeria = false}) async {
     try {
-      final x = await _picker.pickImage(source: galeria ? ImageSource.gallery : ImageSource.camera, maxWidth: 1600, maxHeight: 1600, imageQuality: 72);
+      final x = await pedirFoto(context, galeria ? ImageSource.gallery : ImageSource.camera, lado: 1600, calidad: 72);
       if (x == null || !mounted) return;
       await _subir(File(x.path));
     } on PlatformException {

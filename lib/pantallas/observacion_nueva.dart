@@ -11,6 +11,7 @@ import '../api/api.dart';
 import '../api/borradores.dart';
 import '../estado/app_estado.dart';
 import '../modelos/util.dart';
+import '../ui/camara.dart';
 import '../ui/ficha_comun.dart';
 import '../ui/tema.dart';
 import '../ui/apariencia.dart';
@@ -275,7 +276,7 @@ class _ObservacionNuevaPantallaState extends State<ObservacionNuevaPantalla> {
         final xs = await _picker.pickMultiImage(maxWidth: 1600, maxHeight: 1600, imageQuality: 65, limit: libres > 1 ? libres : null);
         rutas = [for (final x in xs) x.path];
       } else {
-        final x = await _picker.pickImage(source: fuente, maxWidth: 1600, maxHeight: 1600, imageQuality: 65);
+        final x = await pedirFoto(context, fuente, lado: 1600, calidad: 65);
         rutas = [if (x != null) x.path];
       }
       if (rutas.isEmpty || !mounted) return;

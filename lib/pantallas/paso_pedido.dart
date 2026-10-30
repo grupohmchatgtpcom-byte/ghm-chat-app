@@ -9,6 +9,7 @@ import '../api/api.dart';
 import '../modelos/fichas.dart';
 import '../modelos/util.dart';
 import '../ui/abrir_archivo.dart';
+import '../ui/camara.dart';
 import '../ui/ficha_comun.dart';
 import '../ui/firma.dart';
 import 'ficha_pedido.dart';
@@ -270,7 +271,7 @@ class _PasoPedidoPantallaState extends State<PasoPedidoPantalla> {
     try {
       final List<XFile> xs;
       if (origen == ImageSource.camera) {
-        final x = await _picker.pickImage(source: ImageSource.camera, maxWidth: 1600, maxHeight: 1600, imageQuality: 72);
+        final x = await tomarFotoEnLaApp(context, lado: 1600, calidad: 72);
         xs = x == null ? const [] : [x];
       } else {
         xs = await _picker.pickMultiImage(maxWidth: 1600, maxHeight: 1600, imageQuality: 72, limit: libres > 1 ? libres : null);

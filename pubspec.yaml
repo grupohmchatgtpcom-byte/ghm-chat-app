@@ -32,6 +32,10 @@ dependencies:
   # (3.35.x): las más nuevas piden Flutter 3.38 o más.
   # Fotos y videos de la galería y de la cámara, ya achicados por Android.
   image_picker: ^1.2.2
+  # La cámara DENTRO de la app (30 oct 2026, `lib/ui/camara.dart`): con la del teléfono la app queda en segundo plano y
+  # un teléfono con poca memoria la cierra, y la foto se pierde. Y lo que la achica y la endereza antes de subirla.
+  camera: ^0.11.0
+  image: ^4.2.0
   # Documentos y audios de cualquier tipo.
   file_picker: ^11.0.3
   # El editor de fotos (dibujar, texto, recortar y girar, emojis, filtros y desenfoque), como el de la web.
@@ -74,6 +78,8 @@ dependencies:
 dev_dependencies:
   flutter_test:
     sdk: flutter
+  # Una cámara de mentira para las pruebas de la de la app (`CameraPlatform.instance`).
+  camera_platform_interface: any
   flutter_lints: ^5.0.0
 
 flutter:

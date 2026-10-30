@@ -13,6 +13,7 @@ import '../modelos/fichas.dart';
 import '../modelos/util.dart';
 import '../ui/abrir_archivo.dart';
 import '../ui/apariencia.dart';
+import '../ui/camara.dart';
 import '../ui/ficha_comun.dart';
 import 'visor_imagenes.dart';
 
@@ -634,7 +635,7 @@ class _CompraTelefonoPantallaState extends State<CompraTelefonoPantalla> {
       var elegidos = <File>[];
       switch (opcion) {
         case 'camara':
-          final x = await _picker.pickImage(source: ImageSource.camera, maxWidth: 1600, maxHeight: 1600, imageQuality: 70);
+          final x = await tomarFotoEnLaApp(context, lado: 1600, calidad: 70);
           if (x != null) elegidos = [File(x.path)];
         case 'galeria':
           final xs = await _picker.pickMultiImage(maxWidth: 1600, maxHeight: 1600, imageQuality: 70, limit: libres > 1 ? libres : null);

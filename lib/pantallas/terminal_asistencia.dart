@@ -3,7 +3,6 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 
 import '../api/almacen_local.dart';
@@ -11,6 +10,7 @@ import '../api/api.dart';
 import '../asistencia/motor_rostros.dart';
 import '../asistencia/terminal_estado.dart';
 import '../estado/app_estado.dart';
+import '../ui/camara.dart';
 import '../ui/tema.dart';
 
 /// «Tomar asistencia» (0.7.3): el terminal de la web, nativo. Devuelve el último aviso (para el chat) o null.
@@ -50,7 +50,6 @@ class TerminalAsistenciaPantalla extends StatefulWidget {
 }
 
 class _TerminalAsistenciaPantallaState extends State<TerminalAsistenciaPantalla> with WidgetsBindingObserver {
-  final _picker = ImagePicker();
   Timer? _reintento;
   bool _ocupado = false;
   String? _ultimo;
@@ -196,7 +195,7 @@ class _TerminalAsistenciaPantallaState extends State<TerminalAsistenciaPantalla>
     }
     final foto = widget.tomarFoto != null
         ? await widget.tomarFoto!()
-        : await (await _picker.pickImage(source: ImageSource.camera, preferredCameraDevice: CameraDevice.front, maxWidth: 960, maxHeight: 960, imageQuality: 85))
+        : await (await tomarFotoEnLaApp(context, frontal: true, lado: 960, calidad: 85))
             ?.readAsBytes();
     if (foto == null || !mounted) return;
     _etapaYaviso('Analizando el rostro…');
