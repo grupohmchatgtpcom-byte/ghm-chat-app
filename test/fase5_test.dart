@@ -383,6 +383,19 @@ void main() {
       final pedidos = <Uri>[];
       final api = Api(cliente: MockClient((r) async {
         pedidos.add(r.url);
+        if (r.url.queryParameters['accion'] == 'factura_del_cobro') {
+          final n = r.url.queryParameters['numero'];
+          return respuestaJson({
+            'ok': true,
+            'cobro': 31,
+            'factura': {'numero': n, 'cliente': 'Inversiones Delta', 'fecha': '2026-10-01 10:00:00', 'total': 60, 'pagado': 0, 'saldo': 60, 'notas': ''},
+            'lineas': [],
+            'movimientos': [
+              {'fecha': '2026-10-01 10:00:00', 'tipo': 'factura', 'titulo': 'Factura emitida', 'detalle': 'N° $n', 'monto': 60, 'signo': 0},
+              {'fecha': '2026-10-21 17:00:00', 'tipo': 'cxc2_cobro', 'titulo': 'CxC2: Cobro', 'detalle': 'Banesco · Ref 123456789012 · Verificado', 'monto': 100, 'signo': 0},
+            ],
+          });
+        }
         return respuestaJson({
           'ok': true,
           'cobros': {'31': cobro},
@@ -402,6 +415,19 @@ void main() {
       expect(find.text('F-1 \$60,00 · F-2 \$40,00'), findsOneWidget);
       expect(find.text('Escribirle'), findsOneWidget, reason: 'quien mira no es quien lo reportó');
       expect(find.text('Abrir en CxC2'), findsNothing);
+
+      // «Ver la factura» (30 oct 2026): la factura del cobro y todo lo que le ha pasado, abierta en los movimientos.
+      await tester.ensureVisible(find.text('Ver las facturas'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Ver las facturas'));
+      await tester.pumpAndSettle();
+      expect(pedidos.last.queryParameters, {'accion': 'factura_del_cobro', 'id': '31', 'numero': 'F-1'});
+      expect(find.text('Factura F-1'), findsOneWidget);
+      expect(find.text('CxC2: Cobro'), findsOneWidget, reason: 'abre en los movimientos: los procesos de pago y cobro');
+      await tester.tap(find.widgetWithText(ChoiceChip, 'F-2'));
+      await tester.pumpAndSettle();
+      expect(pedidos.last.queryParameters['numero'], 'F-2', reason: 'con varias, se elige cuál');
+      expect(find.text('Factura F-2'), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
     });
   });

@@ -26,6 +26,7 @@ import '../pantallas/mis_clientes.dart';
 import '../pantallas/visor_imagenes.dart';
 import '../pantallas/abrir_chat.dart';
 import '../pantallas/asistencias.dart';
+import '../pantallas/cobro_mis.dart';
 import 'abrir_archivo.dart';
 import 'eliminacion_cobro.dart';
 import 'ficha_comun.dart';
@@ -1454,6 +1455,7 @@ class _CobroState extends State<_Cobro> {
     final verificado = aMapa(s['verificado']);
     final procesado = aMapa(s['procesado']);
     final facturas = aListaDeMapas(s['facturas']);
+    final numerosDeFacturas = [for (final f in facturas) if (txt(f, 'numero').isNotEmpty) txt(f, 'numero')];
     String factura(Map<String, dynamic> f) => '${txt(f, 'numero')}${f['monto'] != null ? ' ${usd(f['monto'])}' : ''}';
     final lineaFacturas = facturas.length > 3
         ? '${facturas.take(2).map(factura).join(' · ')} y ${facturas.length - 2} más'
@@ -1474,6 +1476,13 @@ class _CobroState extends State<_Cobro> {
     final fotos = aInt(s['fotos']);
     final botones = <Widget>[
       if (fotos > 0 && widget.c.enHilo) _BotonCobro(icono: Icons.attach_file_rounded, texto: 'Comprobante', alTocar: () => _verComprobante(fotos)),
+      // La factura y todo lo que le ha pasado (30 oct 2026): para quien ve la ficha, aunque no tenga CxC2.
+      if (numerosDeFacturas.isNotEmpty)
+        _BotonCobro(
+          icono: Icons.receipt_long_rounded,
+          texto: numerosDeFacturas.length == 1 ? 'Ver la factura' : 'Ver las facturas',
+          alTocar: () => verFacturaDeLaFicha(context, widget.c.api, id, numerosDeFacturas),
+        ),
       if (_puedeCxc2 == true) _BotonCobro(icono: Icons.open_in_new_rounded, texto: 'Abrir en CxC2', alTocar: () => abrirEnlace(context, '$servidor/cxc2/$id')),
       if (!soyQuienReporta && aInt(reporto['id']) > 0)
         _BotonCobro(icono: Icons.chat_bubble_outline_rounded, texto: 'Escribirle', alTocar: () => _escribirle(aInt(reporto['id']))),

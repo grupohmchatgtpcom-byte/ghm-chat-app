@@ -733,16 +733,40 @@ Future<void> verFacturaCobro(BuildContext context, CobroEstado e, String numero,
     isScrollControlled: true,
     showDragHandle: true,
     backgroundColor: pal.tarjeta,
-    builder: (hoja) => _HojaFactura(estado: e, contacto: cid, numero: numero),
+    builder: (hoja) => _HojaFactura(numeros: [numero], cargar: (n) => e.factura(cid, n), clave: (n) => '$cid:$n'),
+  );
+}
+
+/// «Ver la factura» de la ficha de un cobro o un descuento (30 oct 2026, «un botón extra para abrir la factura y ver
+/// todos sus procesos de pago o cobro»): la misma hoja, pero abierta en los movimientos —los pagos, los cobros y
+/// descuentos de CxC2 con su estado, las devoluciones—. La da `factura_del_cobro` a quien ve la ficha, y solo de las
+/// facturas de ese cobro. Con varias, arriba se elige cuál.
+Future<void> verFacturaDeLaFicha(BuildContext context, Api api, int cobro, List<String> numeros) {
+  if (numeros.isEmpty) return Future<void>.value();
+  return showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    showDragHandle: true,
+    backgroundColor: pal.tarjeta,
+    builder: (hoja) => _HojaFactura(
+      numeros: numeros,
+      productosPrimero: false,
+      cargar: (n) async => exigirExito(await api.get('/ajax/cobro', query: {'accion': 'factura_del_cobro', 'id': '$cobro', 'numero': n})),
+      clave: (n) => 'cobro$cobro:$n',
+    ),
   );
 }
 
 class _HojaFactura extends StatefulWidget {
-  const _HojaFactura({required this.estado, required this.contacto, required this.numero});
+  const _HojaFactura({required this.numeros, required this.cargar, required this.clave, this.productosPrimero = true});
 
-  final CobroEstado estado;
-  final int contacto;
-  final String numero;
+  /// Las facturas que se pueden mirar; con más de una, arriba se elige cuál.
+  final List<String> numeros;
+  final Future<Map<String, dynamic>> Function(String numero) cargar;
+
+  /// Dónde se recuerda lo ya pedido de cada una.
+  final String Function(String numero) clave;
+  final bool productosPrimero;
 
   @override
   State<_HojaFactura> createState() => _HojaFacturaState();
@@ -752,9 +776,10 @@ class _HojaFacturaState extends State<_HojaFactura> {
   static final _cache = <String, Map<String, dynamic>>{};
   Map<String, dynamic>? _d;
   String? _error;
-  bool _productos = true;
+  late bool _productos = widget.productosPrimero;
+  late String _numero = widget.numeros.first;
 
-  String get _clave => '${widget.contacto}:${widget.numero}';
+  String get _clave => widget.clave(_numero);
 
   @override
   void initState() {
@@ -764,13 +789,24 @@ class _HojaFacturaState extends State<_HojaFactura> {
   }
 
   Future<void> _cargar() async {
+    final n = _numero;
     try {
-      final d = await widget.estado.factura(widget.contacto, widget.numero);
-      _cache[_clave] = d;
-      if (mounted) setState(() => _d = d);
+      final d = await widget.cargar(n);
+      _cache[widget.clave(n)] = d;
+      if (mounted && n == _numero) setState(() => _d = d);
     } on ApiError catch (e) {
-      if (mounted) setState(() => _error = e.sinRed ? '${e.avisoCorto}: no se pudo abrir la factura.' : e.mensaje);
+      if (mounted && n == _numero) setState(() => _error = e.sinRed ? '${e.avisoCorto}: no se pudo abrir la factura.' : e.mensaje);
     }
+  }
+
+  void _elegir(String n) {
+    if (n == _numero) return;
+    setState(() {
+      _numero = n;
+      _d = _cache[_clave];
+      _error = null;
+    });
+    if (_d == null) _cargar();
   }
 
   @override
@@ -804,7 +840,7 @@ class _HojaFacturaState extends State<_HojaFactura> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text('Factura ${widget.numero}', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: pal.oscuro(cobTinta))),
+                        Text('Factura $_numero', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: pal.oscuro(cobTinta))),
                         if (sub.isNotEmpty) Text(sub, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: pal.oscuro(cobSuave))),
                       ],
                     ),
@@ -812,6 +848,22 @@ class _HojaFacturaState extends State<_HojaFactura> {
                 ],
               ),
             ),
+            if (widget.numeros.length > 1)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+                child: Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (final n in widget.numeros)
+                      ChoiceChip(
+                        label: Text(n, style: const TextStyle(fontFeatures: [FontFeature.tabularFigures()])),
+                        selected: n == _numero,
+                        onSelected: (_) => _elegir(n),
+                      ),
+                  ],
+                ),
+              ),
             if (d == null)
               CargandoFicha(error: _error, alReintentar: _error == null ? null : _cargar)
             else
