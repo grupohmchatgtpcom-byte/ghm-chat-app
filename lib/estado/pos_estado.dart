@@ -223,6 +223,10 @@ class PosEstado extends ChangeNotifier {
   int? dias;
   double descuentoPct = 0;
 
+  /// La modalidad del contado (26 oct 2026, la barra Negociación de la web: «al tildar Contado se abren tres casillas
+  /// más»): `prepagado`, `contado_oficina`, `contado_camion` o vacía. Una o ninguna; con Crédito se limpia.
+  String modalidad = '';
+
   /// El panel de descuentos (`App\PosApp\Descuentos`, el de la web): el modo (`ninguno`, `producto`, `general`; null =
   /// sin elegir, arranca como la web), «Descuento: ON», el Desc.1 general y el Desc.2 (null = el de la ficha del
   /// cliente). El modo lo puede cambiar el servidor (Contado + BCV pasa a general, el cliente especial también) y la
@@ -236,6 +240,11 @@ class PosEstado extends ChangeNotifier {
   /// elegirlo (`especialDelCliente`).
   int _clientesElegidos = 0;
   int _clientesVistos = 0;
+
+  /// Cuántas veces se cambió la negociación y cuántas ya vio el servidor: Contado + BCV pasa a «general» al LLEGAR, como
+  /// la web (`negociacionGeneral` corre al cambiarla), y después se puede pasar a «Por producto» (30 oct 2026).
+  int _negociacionesElegidas = 0;
+  int _negociacionesVistas = 0;
 
   Map<String, dynamic>? carrito;
   bool calculando = false;
@@ -336,6 +345,19 @@ class PosEstado extends ChangeNotifier {
   }
   bool get negociacionVisible => aBool(aMapa(inicio?['negociacion'])['visible']);
 
+  /// Las casillas del contado que manda el servidor (`negociacion.modalidades`); sin ellas (uno de antes), las de la web.
+  List<Map<String, dynamic>> get modalidades {
+    final m = aListaDeMapas(aMapa(inicio?['negociacion'])['modalidades']);
+    return m.isNotEmpty ? m : modalidadesDeLaWeb;
+  }
+
+  /// El nombre de la modalidad elegida («Contado oficina»), o vacío.
+  String get nombreModalidad =>
+      modalidad.isEmpty ? '' : aTexto((modalidades.where((m) => aTexto(m['clave']) == modalidad).firstOrNull ?? const <String, dynamic>{})['nombre']);
+
+  /// Prepagado y Contado oficina piden su cobro en CxC2 al agendar el pedido (`App\Pedidos\CobroAnticipado`).
+  bool get modalidadConCobro => modalidad == 'prepagado' || modalidad == 'contado_oficina';
+
   /// El panel de descuentos como lo calculó el servidor (`modos`, `modo`, `desc1`, `especial`, `pronto_pago`…).
   Map<String, dynamic> get descuentos => aMapa(carrito?['descuentos']);
   bool get puedeDescuento => aBool(inicio?['puede_descuento']);
@@ -389,6 +411,8 @@ class PosEstado extends ChangeNotifier {
         'nota': nota,
         'condicion': condicion,
         'moneda': moneda,
+        'modalidad': modalidad,
+        'negociacion_nueva': _negociacionesElegidas != _negociacionesVistas,
         'dias': dias,
         'descuento_pct': descuentoPct,
         'modo_descuento': modoDescuento,
@@ -428,6 +452,8 @@ class PosEstado extends ChangeNotifier {
     if (cond == 'contado' || cond == 'credito') condicion = cond;
     final mon = aTexto(b['moneda']);
     if (mon == 'divisa' || mon == 'bcv') moneda = mon;
+    modalidad = condicion == 'contado' ? aTexto(b['modalidad']) : '';
+    if (aBool(b['negociacion_nueva'])) _negociacionesElegidas = _negociacionesVistas + 1;
     dias = b['dias'] == null ? null : aInt(b['dias']);
     descuentoPct = aNum(b['descuento_pct']);
     modoDescuento = aTexto(b['modo_descuento']).isEmpty ? null : aTexto(b['modo_descuento']);
@@ -547,6 +573,7 @@ class PosEstado extends ChangeNotifier {
     cliente = aMapa(p['cliente']);
     if (aTexto(p['condicion']).isNotEmpty) condicion = aTexto(p['condicion']);
     if (aTexto(p['moneda']).isNotEmpty) moneda = aTexto(p['moneda']);
+    modalidad = aTexto(p['modalidad']);
     dias = aInt(p['dias']);
     nota = aTexto(p['nota']);
     descuentoPct = aNum(p['descuento_pct']);
@@ -726,6 +753,15 @@ class PosEstado extends ChangeNotifier {
   void cambiarNegociacion({String? condicion, String? moneda}) {
     if (condicion != null) this.condicion = condicion;
     if (moneda != null) this.moneda = moneda;
+    if (this.condicion != 'contado') modalidad = '';
+    _negociacionesElegidas++;
+    _cambioDelCarrito();
+  }
+
+  /// Una casilla del contado, o ninguna: tocar la marcada la quita, como la web (`modalidades`).
+  void cambiarModalidad(String clave) {
+    if (condicion != 'contado') return;
+    modalidad = modalidad == clave ? '' : clave;
     _cambioDelCarrito();
   }
 
@@ -805,6 +841,8 @@ class PosEstado extends ChangeNotifier {
         if (cliente != null) 'contact_id': aInt(cliente!['id']),
         'condicion': condicion,
         'moneda': moneda,
+        if (condicion == 'contado' && modalidad.isNotEmpty) 'modalidad': modalidad,
+        if (_negociacionesElegidas != _negociacionesVistas) 'negociacion_nueva': true,
         if (dias != null) 'dias': dias,
         // Al facturar va siempre: un 0 del Admin quita el descuento del pedido, y sin él el servidor pone el del pedido.
         if (descuentoPct > 0 || facturando) 'descuento_pct': descuentoPct,
@@ -825,6 +863,7 @@ class PosEstado extends ChangeNotifier {
     final n = ++_calculo;
     final enviadas = List<LineaPos>.of(lineas);
     final clientes = _clientesElegidos;
+    final negociaciones = _negociacionesElegidas;
     calculando = true;
     errorCarrito = null;
     notifyListeners();
@@ -832,6 +871,7 @@ class PosEstado extends ChangeNotifier {
       final r = exigirExito(await api.postJson('/pos/carrito', {..._cabecera(), 'lineas': [for (final l in enviadas) l.paraServidor()]}));
       if (n != _calculo) return;
       _clientesVistos = clientes;
+      _negociacionesVistas = negociaciones;
       _aplicar(r, enviadas);
       // El modo que dejó el servidor (y lo que olvidó con él) también va al borrador.
       _guardarBorrador();
@@ -858,6 +898,9 @@ class PosEstado extends ChangeNotifier {
       if (modoDescuento != null && modo != modoDescuento) _olvidarLoEscrito(modo);
       modoDescuento = modo;
     }
+    // Con un modo de descuento el de la factura vuelve a 0, como `aplicar()` de la web (30 oct 2026: no se suman): lo
+    // escrito se olvida, y al volver a «Ninguno» no reaparece solo.
+    if (!facturando && aTexto(aMapa(r['descuento'])['bloqueado']).isNotEmpty) descuentoPct = 0;
   }
 
   List<String> faltantes() => [
@@ -963,3 +1006,10 @@ class PosEstado extends ChangeNotifier {
     return aMapa(r['cliente']);
   }
 }
+
+/// Las casillas del contado de la web (`SellPosController::MODALIDADES_CONTADO`), por si el servidor no las manda.
+const List<Map<String, dynamic>> modalidadesDeLaWeb = [
+  {'clave': 'prepagado', 'nombre': 'Prepagado'},
+  {'clave': 'contado_oficina', 'nombre': 'Contado oficina'},
+  {'clave': 'contado_camion', 'nombre': 'Contado contra camión'},
+];

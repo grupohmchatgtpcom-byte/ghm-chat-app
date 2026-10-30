@@ -1162,6 +1162,14 @@ class _RevisarState extends State<_Revisar> {
     final tope = d['tope'];
     // Al facturar un pedido, el descuento de la factura solo lo cambia el Admin (`editable`); los demás ven el del pedido.
     final puede = _e.facturando ? aBool(d['editable']) : _e.puedeDescuento;
+    // Por qué no se puede (un servidor de antes solo dice `en_general`).
+    final bloqueado = aTexto(d['bloqueado']).isNotEmpty ? aTexto(d['bloqueado']) : (aBool(d['en_general']) ? 'general' : '');
+    // Lo escrito se olvidó con el modo (`PosEstado._aplicar`): la caja también se vacía, después de este cuadro.
+    if (bloqueado.isNotEmpty && _descuento.text.isNotEmpty && !_e.facturando) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _descuento.clear();
+      });
+    }
     return [
       if (_e.errorCarrito != null)
         Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(_e.errorCarrito!, style: TextStyle(fontSize: 13, color: pal.oscuro(_rojo), fontWeight: FontWeight.w600))),
@@ -1170,7 +1178,7 @@ class _RevisarState extends State<_Revisar> {
         Padding(
           padding: const EdgeInsets.only(top: 6),
           child: Text(
-            'Negociación del pedido: ${_e.condicion == 'contado' ? 'Contado' : 'Crédito'} · '
+            'Negociación del pedido: ${_e.condicion == 'contado' ? (_e.nombreModalidad.isEmpty ? 'Contado' : _e.nombreModalidad) : 'Crédito'} · '
             '${_e.moneda == 'bcv' ? 'pago en Bs a tasa BCV' : 'pago en divisas'}'
             '${(_e.dias ?? 0) > 0 ? ' · a ${_e.dias} días' : ''}',
             style: TextStyle(fontSize: 12.5, color: pal.gris),
@@ -1201,14 +1209,39 @@ class _RevisarState extends State<_Revisar> {
             ),
           ],
         ),
+        // Las tres casillas del contado (26 oct 2026, la barra de la web): una o ninguna; con Crédito no salen.
+        if (_e.condicion == 'contado')
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final m in _e.modalidades)
+                  ChoiceChip(
+                    label: Text(aTexto(m['nombre'])),
+                    selected: _e.modalidad == aTexto(m['clave']),
+                    showCheckmark: false,
+                    onSelected: (_) => _e.cambiarModalidad(aTexto(m['clave'])),
+                  ),
+              ],
+            ),
+          ),
         Padding(
           padding: const EdgeInsets.only(top: 4),
           child: Text(
-            '${_e.condicion == 'contado' ? 'Contado' : 'Crédito'} · ${_e.moneda == 'bcv' ? 'pago en Bs a tasa BCV' : 'pago en divisas'}'
+            '${_e.condicion == 'contado' ? (_e.nombreModalidad.isEmpty ? 'Contado' : _e.nombreModalidad) : 'Crédito'} · ${_e.moneda == 'bcv' ? 'pago en Bs a tasa BCV' : 'pago en divisas'}'
             '${aNum(carrito?['negociacion_pct']) > 0 ? ' · descuento del día hasta ${_pct(aNum(carrito!['negociacion_pct']))}' : ''}',
             style: TextStyle(fontSize: 12.5, color: pal.gris),
           ),
         ),
+        // Prepagado y Contado oficina: al agendarlo, facturación recibe el aviso para registrar el cobro en CxC2.
+        if (_e.condicion == 'contado' && _e.modalidadConCobro && _e.tipo == 'pedido')
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text('${_e.nombreModalidad}: al agendarlo, facturación registra el cobro en CxC2.',
+                style: TextStyle(fontSize: 12.5, color: pal.oscuro(const Color(0xFF1D4ED8)))),
+          ),
       ],
       if (!_e.facturando && _e.condicion == 'credito' && _e.puedeDias) ...[
         const SizedBox(height: 10),
@@ -1248,11 +1281,19 @@ class _RevisarState extends State<_Revisar> {
                   style: TextStyle(fontSize: 12, color: pal.oscuro(Color(0xFF93540A))),
                 ),
               ),
-            // En «Descuento general» el descuento va por línea y el de la factura queda en 0, como en la web.
-            if (puede && aBool(d['en_general']))
+            // Con un modo de descuento el de la factura queda en 0 y no se suma, como en la web (30 oct 2026): en
+            // «General» o «Por producto» el descuento va por línea.
+            if (puede && bloqueado.isNotEmpty)
               Padding(
-                padding: EdgeInsets.symmetric(vertical: 4),
-                child: Text('Descuento de la factura: en descuento general va por línea, así que queda en 0.', style: TextStyle(fontSize: 12.5, color: pal.gris)),
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Text(
+                  bloqueado == 'general'
+                      ? 'Descuento de la factura: en descuento general va por línea, así que queda en 0.'
+                      : (bloqueado == 'producto'
+                          ? 'Descuento de la factura: con «Por producto» el descuento va en cada línea, así que queda en 0.'
+                          : 'Descuento de la factura: hay productos con descuento, así que queda en 0.'),
+                  style: TextStyle(fontSize: 12.5, color: pal.gris),
+                ),
               )
             // El descuento de toda la factura, hasta su tope (27 oct 2026: también el Admin tiene uno; con tope 0 no
             // sale, como el que no tiene el permiso).
@@ -1282,7 +1323,7 @@ class _RevisarState extends State<_Revisar> {
                   ],
                 ),
               ),
-            if (puede && !aBool(d['en_general']) && aNum(d['pedido']) > aNum(d['pct']) + 0.001)
+            if (puede && bloqueado.isEmpty && aNum(d['pedido']) > aNum(d['pct']) + 0.001)
               Align(
                 alignment: Alignment.centerLeft,
                 child: Text('Se aplica ${_pct(aNum(d['pct']))}: es lo más que permite esta negociación.', style: TextStyle(fontSize: 12, color: pal.oscuro(Color(0xFF93540A)))),
@@ -1421,7 +1462,7 @@ class _PanelDescuentos extends StatelessWidget {
           if (aBool(d['forzado']))
             Padding(
               padding: const EdgeInsets.only(top: 6),
-              child: Text('Contado + BCV: descuento general, hasta ${_pct(aNum(d1['tope']))} (el descuento del vendedor del día).', style: nota),
+              child: Text('Contado + BCV: pasó a descuento general, hasta ${_pct(aNum(d1['tope']))} (el descuento del vendedor del día). Puedes cambiar a «Por producto».', style: nota),
             ),
           if (modo == 'producto')
             Padding(

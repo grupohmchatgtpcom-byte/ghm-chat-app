@@ -78,6 +78,61 @@ void main() {
     e.dispose();
   });
 
+  test('la negociación nueva se avisa una vez, la modalidad del contado viaja y un modo olvida el descuento de la factura', () async {
+    final cuerpos = <Map<String, dynamic>>[];
+    var bloqueado = '';
+    final api = Api(cliente: MockClient((r) async {
+      cuerpos.add(jsonDecode(r.body) as Map<String, dynamic>);
+      return respuestaJson({
+        'success': true,
+        'lineas': [
+          {'variation_id': 700, 'precio': 100, 'precio_lista': 100, 'total': 100},
+        ],
+        'total': 100,
+        'descuento': {'puede': true, 'pct': bloqueado.isEmpty ? 20 : 0, 'bloqueado': bloqueado.isEmpty ? null : bloqueado},
+        'descuentos': {'visible': true, 'modos': ['ninguno', 'producto', 'general'], 'modo': bloqueado.isEmpty ? 'ninguno' : bloqueado},
+      });
+    }));
+    final e = PosEstado(api: api, tipo: 'pedido', espera: Duration.zero)
+      ..ubicacion = 3
+      ..cliente = {'id': 77};
+    e.lineas.add(LineaPos(ProductoPos.desde({'variation_id': 700, 'nombre': 'Aceite'}), 1));
+
+    // Contado + BCV pasa a general al LLEGAR (30 oct 2026): la app lo avisa una sola vez.
+    e.cambiarNegociacion(moneda: 'bcv');
+    await e.recalcular();
+    expect(cuerpos.last['negociacion_nueva'], isTrue);
+    await e.recalcular();
+    expect(cuerpos.last.containsKey('negociacion_nueva'), isFalse, reason: 'después se puede pasar a «Por producto»');
+
+    // La modalidad del contado: una o ninguna, y con Crédito se limpia.
+    e.cambiarModalidad('contado_oficina');
+    await e.recalcular();
+    expect(cuerpos.last['modalidad'], 'contado_oficina');
+    expect(e.nombreModalidad, 'Contado oficina', reason: 'sin lista del servidor, la de la web');
+    expect(e.modalidadConCobro, isTrue);
+    e.cambiarModalidad('contado_oficina');
+    expect(e.modalidad, '', reason: 'tocar la marcada la quita');
+    e.cambiarModalidad('prepagado');
+    e.cambiarNegociacion(condicion: 'credito');
+    expect(e.modalidad, '');
+    await e.recalcular();
+    expect(cuerpos.last.containsKey('modalidad'), isFalse);
+    e.cambiarNegociacion(condicion: 'contado');
+
+    // El descuento de la factura no se suma a un modo: el servidor lo bloquea y la app lo olvida.
+    e.cambiarDescuento(20);
+    await e.recalcular();
+    expect(cuerpos.last['descuento_pct'], 20);
+    bloqueado = 'producto';
+    e.cambiarModoDescuento('producto');
+    await e.recalcular();
+    expect(e.descuentoPct, 0, reason: 'con «Por producto», el de la factura vuelve a 0, como la web');
+    await e.recalcular();
+    expect(cuerpos.last.containsKey('descuento_pct'), isFalse);
+    e.dispose();
+  });
+
   testWidgets('Revisar: el modo, el Dto de la línea recortado a su máximo y el Desc.2 de pronto pago', (tester) async {
     tester.view.physicalSize = const Size(1170, 2532);
     tester.view.devicePixelRatio = 3;
@@ -167,6 +222,14 @@ void main() {
     expect(find.text('Descuentos'), findsOneWidget);
     expect(find.text('Automático'), findsOneWidget);
     expect(find.text('Dto '), findsNothing, reason: 'sin modo no hay casilla en la línea');
+
+    // Las casillas del contado (26 oct 2026, como la barra de la web): una o ninguna.
+    expect(find.widgetWithText(ChoiceChip, 'Contado contra camión'), findsOneWidget);
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Contado oficina'));
+    await tester.pumpAndSettle();
+    expect(carritos.last['modalidad'], 'contado_oficina');
+    expect(find.textContaining('Contado oficina · pago en divisas'), findsOneWidget);
+    expect(find.text('Contado oficina: al agendarlo, facturación registra el cobro en CxC2.'), findsOneWidget);
 
     await tester.tap(find.text('Por producto'));
     await tester.pumpAndSettle();
