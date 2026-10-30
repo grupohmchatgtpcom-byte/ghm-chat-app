@@ -257,6 +257,9 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Hoy · jue 22 oct'), findsOneWidget, reason: 'sin nada por revisar abre «El día»');
       expect(find.text('2 de 2 marcaron · 1 avisó · 0 sin marcar'), findsOneWidget);
+      // El PDF del día que se mira (30 oct 2026), con su fecha.
+      expect(tester.widget<OutlinedButton>(find.widgetWithText(OutlinedButton, 'PDF del día')).onPressed, isNotNull);
+      expect(urlPdfAsistencias('2026-10-22'), endsWith('/api/chat/v1/mi-panel/asistencias/pdf?fecha=2026-10-22'));
       expect(find.text('Ana Pérez'), findsOneWidget);
       expect(find.text('7:01 am'), findsOneWidget);
 

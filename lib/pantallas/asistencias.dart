@@ -1,8 +1,12 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:open_filex/open_filex.dart';
+import 'package:path_provider/path_provider.dart';
 
 import '../api/api.dart';
+import '../config.dart';
 import '../estado/asistencias_estado.dart';
 import '../modelos/util.dart';
 import '../ui/ficha_comun.dart';
@@ -597,6 +601,10 @@ class _ReciboState extends State<_Recibo> {
 
 // ── «El día» ──
 
+/// El PDF de «El día» de una fecha (`AsistenciasChatController::pdf`, 30 oct 2026): quien marcó con la foto de su
+/// entrada y de su salida, nombre, cargo y horas, y quien no marcó.
+String urlPdfAsistencias(String fecha) => '$apiBase/mi-panel/asistencias/pdf?fecha=${Uri.encodeQueryComponent(fecha)}';
+
 class _ElDia extends StatefulWidget {
   const _ElDia({required this.e});
 
@@ -609,6 +617,7 @@ class _ElDia extends StatefulWidget {
 class _ElDiaState extends State<_ElDia> with AutomaticKeepAliveClientMixin {
   final _buscar = TextEditingController();
   String _chip = 'todos';
+  bool _bajandoPdf = false;
 
   @override
   bool get wantKeepAlive => true;
@@ -620,6 +629,28 @@ class _ElDiaState extends State<_ElDia> with AutomaticKeepAliveClientMixin {
   }
 
   void _irA(String fecha) => widget.e.cargar(fecha: fecha);
+
+  /// Baja el PDF del día que se mira con el token y lo abre con el visor del teléfono, como los del conteo.
+  Future<void> _pdf(String fecha) async {
+    if (_bajandoPdf || fecha.isEmpty) return;
+    final mensajero = ScaffoldMessenger.of(context);
+    setState(() => _bajandoPdf = true);
+    try {
+      final dir = await getTemporaryDirectory();
+      final f = await widget.e.api.descargar(urlPdfAsistencias(fecha), File('${dir.path}/Asistencia-$fecha.pdf'));
+      final r = await OpenFilex.open(f.path, type: 'application/pdf');
+      if (r.type == ResultType.noAppToOpen) {
+        mensajero.showSnackBar(const SnackBar(content: Text('No hay en el teléfono una app que abra PDF.')));
+      } else if (r.type != ResultType.done) {
+        mensajero.showSnackBar(SnackBar(content: Text(r.message.isEmpty ? 'No se pudo abrir el PDF.' : r.message)));
+      }
+    } on ApiError catch (e) {
+      mensajero.showSnackBar(SnackBar(content: Text(e.sinRed ? '${e.avisoCorto}: el PDF no se pudo bajar.' : e.mensaje)));
+    } catch (_) {
+      mensajero.showSnackBar(const SnackBar(content: Text('No se pudo abrir el PDF.')));
+    }
+    if (mounted) setState(() => _bajandoPdf = false);
+  }
 
   String _mover(String ymd, int dias) {
     final d = DateTime.tryParse(ymd);
@@ -687,11 +718,25 @@ class _ElDiaState extends State<_ElDia> with AutomaticKeepAliveClientMixin {
               texto: 'Feriado del calendario: nadie sale como falta este día. No está marcado como feriado en asistencia: eso se hace en el escritorio (Asistencia › Feriado).',
               tono: 'azul',
             ),
-          if (aTexto(aMapa(d['resumen'])['texto']).isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(4, 8, 4, 8),
-              child: Text(aTexto(aMapa(d['resumen'])['texto']), style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: pal.tinta2)),
+          // El resumen y, a su lado, el PDF del día que se mira (30 oct 2026).
+          Padding(
+            padding: const EdgeInsets.fromLTRB(4, 8, 0, 8),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(aTexto(aMapa(d['resumen'])['texto']), style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: pal.tinta2)),
+                ),
+                const SizedBox(width: 8),
+                OutlinedButton.icon(
+                  onPressed: _bajandoPdf || fecha.isEmpty ? null : () => _pdf(fecha),
+                  icon: _bajandoPdf
+                      ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                      : const Icon(Icons.picture_as_pdf_outlined, size: 18),
+                  label: Text(_bajandoPdf ? 'Preparando…' : 'PDF del día'),
+                ),
+              ],
             ),
+          ),
           TextField(
             controller: _buscar,
             onChanged: (_) => setState(() {}),
