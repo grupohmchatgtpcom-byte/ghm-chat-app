@@ -41,6 +41,7 @@ import '../ui/quien_reacciono.dart';
 import '../ui/tema.dart';
 import '../ui/texto_con_formato.dart';
 import '../ui/transiciones.dart';
+import 'carga_compra.dart';
 import 'catalogo_chat.dart';
 import 'cierre_cajas.dart';
 import 'cobro.dart';
@@ -894,6 +895,11 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
         // señal, cuando sube.
         final marcada = await abrirTerminalAsistencia(context, api: _estado.api, conv: widget.conversacion.id);
         if (marcada != null) _alGuardarHerramienta(marcada);
+      case 'carga_compra':
+        // «Solicitud de carga de compra» (0.9.12): la guarda el `store()` de la web, y su ficha llega al grupo «Cargas de
+        // compra» por las Reglas (no a este chat): aquí solo el aviso.
+        final cargada = await abrirCargaCompra(context, api: _estado.api);
+        if (cargada != null) _alGuardarHerramienta(cargada);
       default:
         final h = lista.where((x) => aTexto(x['clave']) == elegida).firstOrNull;
         await _herramientaEnLaWeb(aTexto(h?['titulo']));

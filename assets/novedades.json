@@ -1,5 +1,17 @@
 [
   {
+    "version": "0.9.12",
+    "build": 36,
+    "fecha": "2026-10-30",
+    "novedades": [
+      {
+        "emoji": "📦",
+        "titulo": "Solicitud de carga de compra",
+        "texto": "En el ⊞ del grupo «Cargas de compra»: declara lo que llegó del proveedor en cuatro pasos —el proveedor y la ubicación, los productos por caja, bulto o unidad con el total de unidades a la vista, la factura y las fotos con la cámara de la app, y revisar—. Lo escrito se guarda en el teléfono hasta enviarla, y su ficha llega al grupo."
+      }
+    ]
+  },
+  {
     "version": "0.9.11",
     "build": 35,
     "fecha": "2026-10-30",
