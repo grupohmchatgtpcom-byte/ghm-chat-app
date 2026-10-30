@@ -113,7 +113,7 @@ class _ProspectosPantallaState extends State<ProspectosPantalla> with WidgetsBin
               left: 12,
               right: 12,
               bottom: _tab == 0 && e.vista == 'revisar' ? 84 : 12,
-              child: AvisoDeshacer(e: e),
+              child: AvisoDeshacer(e: e, margenAbajo: _tab == 0 && e.vista == 'revisar' ? 80 : 12),
             ),
         ],
       ),
@@ -343,7 +343,7 @@ class _RevisarState extends State<_Revisar> with SingleTickerProviderStateMixin 
     final ahora = DateTime.now();
     if (_avisoPrimero == null || ahora.difference(_avisoPrimero!) > const Duration(seconds: 2)) {
       _avisoPrimero = ahora;
-      avisoCorto(context, 'Este es el primero.');
+      avisoSobreLaBarra(context, 'Este es el primero.', margenAbajo: 80);
     }
     return false;
   }

@@ -420,7 +420,8 @@ void main() {
     await tester.scrollUntilVisible(find.text('Copiar'), 200, scrollable: lista);
     expect(find.text('Formulario complementario'), findsOneWidget);
     await tester.scrollUntilVisible(find.text('Datos personales'), 200, scrollable: lista);
-    await tester.scrollUntilVisible(find.text('Copiar'), -200, scrollable: lista);
+    await tester.ensureVisible(find.text('Copiar'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Copiar'));
     await tester.pumpAndSettle();
     final envio = pedidas.singleWhere((r) => r.method == 'POST');

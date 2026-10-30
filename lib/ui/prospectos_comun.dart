@@ -395,11 +395,26 @@ Future<String?> pedirMotivoNoCalifica(BuildContext context, ProspectosEstado e) 
       tono: pal.oscuro(e.estado('no_calificado')?.tono ?? const Color(0xFFB91C1C)),
     );
 
+/// Un aviso corto que flota por encima de la barra de decisión, sin taparla (en «Revisar» se sigue decidiendo).
+void avisoSobreLaBarra(BuildContext context, String texto, {double margenAbajo = 12}) {
+  ScaffoldMessenger.maybeOf(context)
+    ?..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(
+      content: Text(texto),
+      behavior: SnackBarBehavior.floating,
+      margin: EdgeInsets.fromLTRB(12, 0, 12, margenAbajo),
+      duration: const Duration(milliseconds: 2400),
+    ));
+}
+
 /// El aviso de abajo mientras una decisión espera: quién pasó a dónde, «Deshacer» y la cuenta atrás de 5 s (como la web).
 class AvisoDeshacer extends StatelessWidget {
-  const AvisoDeshacer({super.key, required this.e});
+  const AvisoDeshacer({super.key, required this.e, this.margenAbajo = 12});
 
   final ProspectosEstado e;
+
+  /// Lo que deja libre abajo el aviso de después de deshacer: en «Revisar», la barra de decisión.
+  final double margenAbajo;
 
   @override
   Widget build(BuildContext context) {
@@ -434,9 +449,7 @@ class AvisoDeshacer extends StatelessWidget {
                       if (!identical(e.pendiente, p)) return;
                       e.deshacer();
                       final antes = e.estado(p.desde);
-                      ScaffoldMessenger.maybeOf(context)
-                        ?..hideCurrentSnackBar()
-                        ..showSnackBar(SnackBar(content: Text('$quien sigue en ${antes?.label ?? p.desde}.'), duration: const Duration(milliseconds: 2400)));
+                      avisoSobreLaBarra(context, '$quien sigue en ${antes?.label ?? p.desde}.', margenAbajo: margenAbajo);
                     },
                     style: TextButton.styleFrom(foregroundColor: const Color(0xFF93C5FD), minimumSize: const Size(48, 48)),
                     icon: const Icon(Icons.undo, size: 20),
