@@ -1,5 +1,17 @@
 [
   {
+    "version": "0.9.10",
+    "build": 34,
+    "fecha": "2026-10-30",
+    "novedades": [
+      {
+        "emoji": "📄",
+        "titulo": "El PDF de la asistencia del día",
+        "texto": "En Asistencias › «El día», el botón «PDF del día» baja el reporte de la fecha que estés mirando: quien marcó, por hora de entrada, con la foto de su entrada y de su salida, su nombre, cargo y horas (y si llegó tarde o se puso a mano); y al final, quien no marcó. Se abre con el visor de PDF del teléfono, listo para mandar o imprimir."
+      }
+    ]
+  },
+  {
     "version": "0.9.9",
     "build": 33,
     "fecha": "2026-10-30",
