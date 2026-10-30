@@ -1,5 +1,27 @@
 [
   {
+    "version": "0.9.11",
+    "build": 35,
+    "fecha": "2026-10-30",
+    "novedades": [
+      {
+        "emoji": "🧾",
+        "titulo": "El pedido, como el POS del sistema",
+        "texto": "Con Contado aparecen Prepagado, Contado oficina y Contado contra camión: eliges una o ninguna. Con Prepagado o Contado oficina, al agendar el pedido facturación recibe el aviso para registrar el cobro en CxC2."
+      },
+      {
+        "emoji": "🏷️",
+        "titulo": "Los descuentos ya no se suman",
+        "texto": "Con «Por producto» o «General» el descuento de la factura queda en 0: el descuento va en cada producto. Solo con «Ninguno» se usa el de la factura. Y en Contado + BCV, después de pasar a General, puedes cambiar a «Por producto» para que la marca (VOLTEX, por ejemplo) aplique su descuento. En Divisa, el General llega al descuento del día."
+      },
+      {
+        "emoji": "🪙",
+        "titulo": "Binance con su referencia",
+        "texto": "Un cobro con Binance pide el número de la orden o del pago (mínimo 6 dígitos), como en el sistema. Y un cobro que todavía no se verificó también se puede pedir eliminar."
+      }
+    ]
+  },
+  {
     "version": "0.9.10",
     "build": 34,
     "fecha": "2026-10-30",
