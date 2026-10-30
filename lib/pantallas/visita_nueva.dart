@@ -1004,7 +1004,12 @@ class _VisitaPantallaState extends State<VisitaPantalla> with WidgetsBindingObse
     try {
       final tomar = widget.tomarFoto;
       // Comprimida como en la web (1280 px, calidad 65): un 4G flojo sube cuatro así sin sufrir.
-      final ruta = tomar != null ? await tomar(fuente) : (await pedirFoto(context, fuente, lado: 1280, calidad: 65))?.path;
+      final String? ruta;
+      if (tomar != null) {
+        ruta = await tomar(fuente);
+      } else {
+        ruta = (await pedirFoto(context, fuente, lado: 1280, calidad: 65))?.path;
+      }
       if (ruta == null || !mounted) return;
       _errores = const [];
       // En el borrador va una copia: la de la cámara está en la caché, que Android vacía.
