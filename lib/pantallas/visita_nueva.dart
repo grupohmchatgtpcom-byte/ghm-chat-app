@@ -998,8 +998,8 @@ class _VisitaPantallaState extends State<VisitaPantalla> with WidgetsBindingObse
         ),
       ),
     );
-    if (fuente == null) return;
-    // Con la cámara abierta Android a veces cierra la app: lo que había queda guardado antes.
+    if (fuente == null || !mounted) return;
+    // Lo escrito queda guardado antes de la foto, por si la app se cierra mientras (con la galería aún puede pasar).
     _v.guardarBorradorYa();
     try {
       final tomar = widget.tomarFoto;

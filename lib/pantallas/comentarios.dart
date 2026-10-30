@@ -145,7 +145,7 @@ class _ComentariosPantallaState extends State<ComentariosPantalla> {
         ),
       ),
     );
-    if (origen == null) return;
+    if (origen == null || !mounted) return;
     try {
       final List<XFile> xs;
       if (origen == ImageSource.camera) {

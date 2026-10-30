@@ -193,10 +193,14 @@ class _TerminalAsistenciaPantallaState extends State<TerminalAsistenciaPantalla>
       setState(() => _aviso = ('Todavía se está preparando el reconocimiento: espera a que arriba diga «Listo».', _ambar));
       return;
     }
-    final foto = widget.tomarFoto != null
-        ? await widget.tomarFoto!()
-        : await (await tomarFotoEnLaApp(context, frontal: true, lado: 960, calidad: 85))
-            ?.readAsBytes();
+    final prueba = widget.tomarFoto;
+    final Uint8List? foto;
+    if (prueba != null) {
+      foto = await prueba();
+    } else {
+      final x = await tomarFotoEnLaApp(context, frontal: true, lado: 960, calidad: 85);
+      foto = await x?.readAsBytes();
+    }
     if (foto == null || !mounted) return;
     _etapaYaviso('Analizando el rostro…');
     final List<List<double>> d;

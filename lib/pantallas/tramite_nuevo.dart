@@ -784,7 +784,7 @@ class _TramiteNuevoPantallaState extends State<TramiteNuevoPantalla> {
         ),
       ),
     );
-    if (fuente == null) return;
+    if (fuente == null || !mounted) return;
     try {
       final XFile? x;
       final prueba = TramiteNuevoPantalla.elegirDePrueba;
