@@ -324,7 +324,14 @@ void main() {
     await tester.drag(find.byType(PageView), const Offset(300, 0));
     await tester.pumpAndSettle();
     expect(find.text('1 de 2'), findsOneWidget);
+    await tester.drag(find.byType(PageView), const Offset(300, 0));
+    await tester.pump();
+    expect(find.text('Este es el primero.'), findsOneWidget, reason: 'no hay adónde volver');
+    await tester.pumpAndSettle();
+    expect(find.text('1 de 2'), findsOneWidget);
     expect(pedidas.where((r) => r.method == 'POST'), isEmpty);
+    ScaffoldMessenger.of(tester.element(find.byType(PageView))).removeCurrentSnackBar();
+    await tester.pumpAndSettle();
 
     // El sello dura medio segundo; el «Deshacer», 5 s: no se espera a que todo se quede quieto.
     Future<void> sellar() async {
@@ -408,10 +415,12 @@ void main() {
     expect(find.text('Sin enviar'), findsOneWidget);
     expect(find.text('C.I. 12345678 · 31 años'), findsOneWidget);
     expect(find.text('WhatsApp'), findsWidgets);
-    expect(find.text('Formulario complementario'), findsOneWidget);
-    expect(find.text('Datos personales'), findsOneWidget);
 
-    await tester.scrollUntilVisible(find.text('Copiar'), 200, scrollable: find.descendant(of: find.byType(ListView).first, matching: find.byType(Scrollable)).first);
+    final lista = find.descendant(of: find.byType(ListView).first, matching: find.byType(Scrollable)).first;
+    await tester.scrollUntilVisible(find.text('Copiar'), 200, scrollable: lista);
+    expect(find.text('Formulario complementario'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Datos personales'), 200, scrollable: lista);
+    await tester.scrollUntilVisible(find.text('Copiar'), -200, scrollable: lista);
     await tester.tap(find.text('Copiar'));
     await tester.pumpAndSettle();
     final envio = pedidas.singleWhere((r) => r.method == 'POST');

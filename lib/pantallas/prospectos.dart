@@ -321,8 +321,9 @@ class _Revisar extends StatefulWidget {
 
 class _RevisarState extends State<_Revisar> with SingleTickerProviderStateMixin {
   late PageController _paginas = PageController(viewportFraction: 0.92, initialPage: widget.e.colaRevisar.idx);
-  late final AnimationController _sello = AnimationController(vsync: this, duration: const Duration(milliseconds: 520));
+  late final AnimationController _sello;
   String _de = '';
+  DateTime? _avisoPrimero;
 
   /// La tarjeta que se está sellando: su id, a dónde va y hacia qué lado sale.
   ({int id, String hacia, bool izquierda})? _sellando;
@@ -332,7 +333,19 @@ class _RevisarState extends State<_Revisar> with SingleTickerProviderStateMixin 
   @override
   void initState() {
     super.initState();
+    _sello = AnimationController(vsync: this, duration: const Duration(milliseconds: 520));
     _de = e.estadoRevisar;
+  }
+
+  /// En la primera, deslizar a la derecha no tiene adónde volver: se dice (como la web), una vez cada tanto.
+  bool _alDesbordar(OverscrollNotification n) {
+    if (n.depth != 0 || n.metrics.axis != Axis.horizontal || n.overscroll >= 0 || e.colaRevisar.idx != 0) return false;
+    final ahora = DateTime.now();
+    if (_avisoPrimero == null || ahora.difference(_avisoPrimero!) > const Duration(seconds: 2)) {
+      _avisoPrimero = ahora;
+      avisoCorto(context, 'Este es el primero.');
+    }
+    return false;
   }
 
   @override
@@ -440,7 +453,9 @@ class _RevisarState extends State<_Revisar> with SingleTickerProviderStateMixin 
               ? const CargandoFicha()
               : (!c.cargada && c.error != null)
                   ? CargandoFicha(error: c.error, alReintentar: () => e.cargar(c))
-                  : PageView.builder(
+                  : NotificationListener<OverscrollNotification>(
+                      onNotification: _alDesbordar,
+                      child: PageView.builder(
                       key: ValueKey('pila_${c.estado}'),
                       controller: _paginas,
                       // Como la web (5ecbe672, Marcos): deslizar a la IZQUIERDA pasa al siguiente y a la DERECHA vuelve
@@ -455,6 +470,7 @@ class _RevisarState extends State<_Revisar> with SingleTickerProviderStateMixin 
                         if (s == null || s.id != aInt(f['id'])) return tarjeta;
                         return _Sellada(animacion: _sello, estado: e.estado(s.hacia), izquierda: s.izquierda, reducir: MediaQuery.disableAnimationsOf(context), child: tarjeta);
                       },
+                    ),
                     ),
         ),
         Material(
