@@ -15,6 +15,16 @@
         "texto": "Las seis fases del conteo se ven a la vez, cada una con cuántos conteos tiene, sin deslizar de lado a lado. Si en alguna te toca algo, sale su número en ámbar aunque no la estés mirando. La tienda y las fechas caben en una fila, cada una con su lista."
       },
       {
+        "emoji": "🧾",
+        "titulo": "Ver la factura desde la ficha",
+        "texto": "Las fichas de los cobros y de los descuentos traen «Ver la factura»: abre la factura con todo lo que le ha pasado (los pagos, los cobros y descuentos con su estado, las devoluciones) y lo que compró. Con varias facturas, eliges cuál arriba. La abre quien ve la ficha, aunque no tenga CxC2."
+      },
+      {
+        "emoji": "🖼️",
+        "titulo": "La foto de cada producto en el conteo",
+        "texto": "En el conteo, cada producto lleva su foto al lado del nombre: en la hoja del conteo, en la lista de la tienda para elegir qué contar y al contarlo. Así se reconoce de un vistazo; tócala para verla grande."
+      },
+      {
         "emoji": "📶",
         "titulo": "Las herramientas, también sin señal",
         "texto": "El ⊞ de cada chat abre aunque no haya internet, con las herramientas que el teléfono guardó la última vez. Así se toma la asistencia sin señal: las marcas suben solas cuando vuelve. Basta con abrir el chat una vez con internet después de actualizar."
