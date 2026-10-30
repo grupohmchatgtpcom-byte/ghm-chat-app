@@ -212,7 +212,6 @@ class _ProspectoFichaPantallaState extends State<ProspectoFichaPantalla> {
       return;
     }
     final doc = archivo;
-    if (doc == null) return;
     final problema = e.problemaDelDocumento(nombre, await doc.length());
     if (problema != null) {
       _decir(problema, mal: true);

@@ -489,7 +489,7 @@ class ProspectosEstado extends ChangeNotifier {
 
   // ── Los demás pasos (el servidor los hace en el acto) ─────
 
-  /// El enlace de un formulario o de la prueba (`que`: complementario, prueba, propuesta:<cargo>, formulario:<slug>) por
+  /// El enlace de un formulario o de la prueba (`que`: `complementario`, `prueba`, `propuesta:<cargo>`, `formulario:<slug>`) por
   /// [via] (whatsapp, copiar, compartir): `{ok, msg, url, texto, whatsapp, enviado, expira}`.
   Future<Map<String, dynamic>> enviar(int id, String que, String via) async {
     final r = await api.post('/prospectos/$id/enviar', {'que': que, 'via': via});
