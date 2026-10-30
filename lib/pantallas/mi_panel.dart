@@ -20,6 +20,7 @@ import 'inventario_panel.dart';
 import 'metas.dart';
 import 'mi_aviso.dart';
 import 'proceso.dart';
+import 'prospectos.dart';
 import '../ui/apariencia.dart';
 
 /// Pide Mi panel (`mi-panel/datos`, los mismos datos de la página de la web), con los filtros de los pedidos.
@@ -296,6 +297,18 @@ class _Botones extends StatelessWidget {
     // lo pide el propio botón después de pintarse el panel (`mi-panel/cashea/resumen`), cada vez que el panel se pone al día.
     if (p.ve('cashea')) {
       cuadros.add(BotonCasheaPanel(api: api, vez: p, alTocar: () => abrir(CasheaPantalla(api: api))));
+    }
+    // «Prospectos» (app 0.9.11, 30 oct 2026), como la web: a quien ve el módulo (`sigeh.prospectos.ver`), y el número son
+    // los activos, los que esperan su primera revisión. El servidor solo lo enciende para la app que lo abre
+    // (`MiPanelAppController::APP_CON_PROSPECTOS`).
+    if (p.ve('prospectos')) {
+      cuadros.add(_Cuadro(
+        icono: '👥',
+        fondo: const Color(0xFFEDE9FE),
+        titulo: 'Prospectos',
+        numero: p.prospectosPorRevisar,
+        alTocar: () => abrir(ProspectosPantalla(api: api)),
+      ));
     }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,

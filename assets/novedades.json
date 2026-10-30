@@ -5,6 +5,11 @@
     "fecha": "2026-10-30",
     "novedades": [
       {
+        "emoji": "👥",
+        "titulo": "Prospectos en Mi panel",
+        "texto": "RRHH revisa a los candidatos uno por uno: deslizar a la izquierda pasa al siguiente y a la derecha vuelve, y la barra de abajo decide (avanzar o «No califica»), con «Deshacer» unos segundos. En su ficha, todo lo del módulo: mandarle el formulario o la prueba por WhatsApp, subir documentos y contratarlo. Y la Lista (por estado, nombre o cargo), las citas de entrevista y los formularios para compartir."
+      },
+      {
         "emoji": "🧾",
         "titulo": "El pedido, como el POS del sistema",
         "texto": "Con Contado aparecen Prepagado, Contado oficina y Contado contra camión: eliges una o ninguna. Con Prepagado o Contado oficina, al agendar el pedido facturación recibe el aviso para registrar el cobro en CxC2."
