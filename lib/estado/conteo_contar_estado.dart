@@ -50,6 +50,7 @@ class LineaConteo {
     this.marca = '',
     this.categoria = '',
     this.precio = 0,
+    this.imagen = '',
   }) : fotos = fotos ?? <FotoConteo>[];
 
   /// Lo que trae el conteo abierto (`ConteoEnMiPanel::paraContar`): las rutas de sus fotos y, aparte, su hora.
@@ -69,6 +70,7 @@ class LineaConteo {
       marca: aTexto(l['marca']),
       categoria: aTexto(l['categoria']),
       precio: aNum(l['precio']),
+      imagen: aTexto(l['imagen']),
     );
   }
 
@@ -85,6 +87,7 @@ class LineaConteo {
         marca: aTexto(p['marca']),
         categoria: aTexto(p['categoria']),
         precio: aNum(p['sell_price']),
+        imagen: aTexto(p['imagen']),
       );
 
   factory LineaConteo.deBorrador(Map<String, dynamic> l) => LineaConteo(
@@ -100,6 +103,7 @@ class LineaConteo {
         marca: aTexto(l['marca']),
         categoria: aTexto(l['categoria']),
         precio: aNum(l['precio']),
+        imagen: aTexto(l['imagen']),
       );
 
   /// Lo contado tal como viene (null o vacío = en blanco).
@@ -123,6 +127,9 @@ class LineaConteo {
   final String marca;
   final String categoria;
   final double precio;
+
+  /// La foto del producto (`/uploads/img/…`, relativa); vacía si no tiene o no se sabe todavía ([ConteoContarEstado.imagenDe]).
+  final String imagen;
 
   /// Sin contar no tiene diferencia todavía (ni falta ni sobra), como el servidor.
   double get diferencia {
@@ -154,6 +161,7 @@ class LineaConteo {
         'marca': marca,
         'categoria': categoria,
         'precio': precio,
+        'imagen': imagen,
       };
 }
 
@@ -365,6 +373,33 @@ class ConteoContarEstado extends ChangeNotifier {
 
   LineaConteo? lineaDe(int variationId) => lineas.where((l) => l.variationId == variationId).firstOrNull;
 
+  // ── Las fotos de los productos ──────────────────────────────────
+
+  /// Las fotos de producto que no trajo la línea: la lista de la tienda y el buscador por código salen de
+  /// `InventoryCountController`, que no las da, y se piden aparte (`mi-panel/conteos/imagenes`). Vacía = no tiene.
+  final Map<int, String> imagenes = {};
+
+  /// La foto de un producto de la lista o de una línea: la suya, o la que se pidió aparte.
+  String imagenDe(int variationId, [String propia = '']) => propia.isNotEmpty ? propia : (imagenes[variationId] ?? '');
+
+  /// Pide las que faltan (300 por vez). Sin red o con un servidor de antes, se queda sin ellas: la pantalla pinta el hueco.
+  Future<void> traerImagenes(Iterable<int> variaciones) async {
+    final faltan = variaciones.where((v) => v > 0 && !imagenes.containsKey(v)).toSet().toList();
+    for (var i = 0; i < faltan.length; i += 300) {
+      final tramo = faltan.sublist(i, min(i + 300, faltan.length));
+      try {
+        final r = await api.get('/mi-panel/conteos/imagenes', query: {'v': tramo.join(',')});
+        final m = aMapa(r['imagenes']);
+        for (final v in tramo) {
+          imagenes[v] = aTexto(m['$v']);
+        }
+      } catch (_) {
+        return;
+      }
+    }
+    if (faltan.isNotEmpty) _avisar();
+  }
+
   /// Agrega un producto contado. Si ya estaba (se agregó por otra vía), se suma a lo que había y no se repite la línea.
   /// Devuelve la línea donde quedó y si ya estaba.
   ({LineaConteo linea, bool yaEstaba}) agregar(LineaConteo l) {
@@ -384,6 +419,7 @@ class ConteoContarEstado extends ChangeNotifier {
     }
     lineas.add(l);
     _programar(150);
+    if (l.imagen.isEmpty) unawaited(traerImagenes([l.variationId]));
     return (linea: l, yaEstaba: false);
   }
 

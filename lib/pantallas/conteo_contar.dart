@@ -13,6 +13,7 @@ import '../modelos/util.dart';
 import '../ui/apariencia.dart';
 import '../ui/camara.dart';
 import '../ui/ficha_comun.dart';
+import '../ui/foto_producto.dart';
 import 'conteo_panel.dart';
 import 'visor_imagenes.dart';
 
@@ -533,6 +534,7 @@ class _ContarConteoPantallaState extends State<ContarConteoPantalla> with Widget
                     _FilaLinea(
                       key: ValueKey(l.variationId),
                       l: l,
+                      imagen: _e.imagenDe(l.variationId, l.imagen),
                       api: widget.api,
                       alAbrir: () => _abrirProducto(l),
                       alMenos: () => _e.cambiar(l, -1),
@@ -605,12 +607,14 @@ class _Elegido {
 }
 
 /// Un producto contado en la lista (`filaHtml` de la web): su foto, el nombre, cuánto falta o sobra, −/+ y lo contado
-/// (tocarlo lo escribe), sus fotos y «Quitar». Tocar la fila abre su hoja.
+/// (tocarlo lo escribe), sus fotos y «Quitar». Tocar la fila abre su hoja. La foto es la del conteo y, mientras no
+/// la haya, la del producto ([imagen]), para reconocerlo antes de contarlo.
 class _FilaLinea extends StatelessWidget {
   const _FilaLinea({
     super.key,
     required this.l,
     required this.api,
+    this.imagen = '',
     required this.alAbrir,
     required this.alMenos,
     required this.alMas,
@@ -620,6 +624,7 @@ class _FilaLinea extends StatelessWidget {
 
   final LineaConteo l;
   final Api api;
+  final String imagen;
   final VoidCallback alAbrir;
   final VoidCallback alMenos;
   final VoidCallback alMas;
@@ -650,10 +655,13 @@ class _FilaLinea extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(10, 10, 10, 4),
               child: Row(
                 children: [
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(8),
-                    child: foto == null ? hueco : FotoDeRed(urlFotoConteo(foto.path, miniatura: true), alto: 48, ancho: 48, cabeceras: api.cabeceras, respaldo: hueco),
-                  ),
+                  if (foto == null)
+                    FotoProducto(imagen, lado: 48, nombre: l.nombre, cabeceras: api.cabeceras)
+                  else
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(8),
+                      child: FotoDeRed(urlFotoConteo(foto.path, miniatura: true), alto: 48, ancho: 48, cabeceras: api.cabeceras, respaldo: hueco),
+                    ),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Column(
@@ -841,6 +849,9 @@ class _HojaBuscarState extends State<_HojaBuscar> {
         _items = r;
         _cargando = false;
       });
+      // Las fotos llegan después, aparte: la lista no las espera.
+      await widget.e.traerImagenes(r.map((p) => aInt(p['variation_id'])));
+      if (mounted && vez == _vez) setState(() {});
     } on ApiError catch (e) {
       if (!mounted || vez != _vez) return;
       setState(() {
@@ -916,6 +927,7 @@ class _HojaBuscarState extends State<_HojaBuscar> {
                       for (final l in locales)
                         ListTile(
                           dense: true,
+                          leading: FotoProducto(widget.e.imagenDe(l.variationId, l.imagen), lado: 44, nombre: l.nombre, cabeceras: widget.e.api.cabeceras),
                           title: Text(l.nombre),
                           subtitle: Text('${[l.sku, l.marca].where((s) => s.isNotEmpty).join(' · ')}${l.sku.isEmpty && l.marca.isEmpty ? '' : ' · '}${l.contado == null ? 'sin contar' : 'contado ${cantConteo(l.contado)}'}'),
                           trailing: const Icon(Icons.edit_rounded, size: 18),
@@ -950,6 +962,7 @@ class _HojaBuscarState extends State<_HojaBuscar> {
                       for (final p in _items)
                         ListTile(
                           dense: true,
+                          leading: FotoProducto(widget.e.imagenDe(aInt(p['variation_id'])), lado: 44, nombre: txt(p, 'name'), cabeceras: widget.e.api.cabeceras),
                           title: Text(txt(p, 'name')),
                           subtitle: Text([txt(p, 'sku'), txt(p, 'marca'), 'Sistema ${cantConteo(aNum(p['qty_available']))}'].where((s) => s.isNotEmpty).join(' · ')),
                           onTap: () => Navigator.of(context).pop(_Elegido(variationId: aInt(p['variation_id']), producto: p)),
@@ -1003,6 +1016,17 @@ class _HojaProductoState extends State<_HojaProducto> {
   bool _hecho = false;
 
   LineaConteo get l => widget.l;
+
+  @override
+  void initState() {
+    super.initState();
+    // Lo escaneado llega sin la foto del producto: se pide aquí y la hoja se repinta al llegar.
+    if (widget.e.imagenDe(l.variationId, l.imagen).isEmpty) {
+      widget.e.traerImagenes([l.variationId]).then((_) {
+        if (mounted) setState(() {});
+      });
+    }
+  }
 
   @override
   void dispose() {
@@ -1169,8 +1193,22 @@ class _HojaProductoState extends State<_HojaProducto> {
                         style: TextStyle(fontSize: 13, color: pal.oscuro(_azul))),
                   ),
                 const SizedBox(height: 6),
-                Text(l.nombre, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: pal.tinta)),
-                if (meta.isNotEmpty) Text(meta, style: TextStyle(fontSize: 12.5, color: pal.gris)),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    FotoProducto(e.imagenDe(l.variationId, l.imagen), lado: 64, nombre: l.nombre, cabeceras: e.api.cabeceras),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(l.nombre, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: pal.tinta)),
+                          if (meta.isNotEmpty) Text(meta, style: TextStyle(fontSize: 12.5, color: pal.gris)),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
                 const SizedBox(height: 6),
                 Wrap(
                   spacing: 6,

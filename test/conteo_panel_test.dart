@@ -9,6 +9,7 @@ import 'package:chat_ghm/modelos/conteo.dart';
 import 'package:chat_ghm/pantallas/conteo_contar.dart';
 import 'package:chat_ghm/pantallas/conteo_panel.dart';
 import 'package:chat_ghm/pantallas/mi_panel.dart';
+import 'package:chat_ghm/ui/foto_producto.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -114,9 +115,10 @@ Map<String, dynamic> inicioJson({List<Map<String, dynamic>>? items, bool puedeCr
     };
 
 /// Una línea del detalle (`ConteoEnMiPanel::lineasDelDetalle`).
-Map<String, dynamic> lineaJson({int id = 900, String producto = 'Aceite 20W50', double sistema = 5, double contado = 3, String caja = 'faltante', bool foto = true}) => {
+Map<String, dynamic> lineaJson({int id = 900, String producto = 'Aceite 20W50', double sistema = 5, double contado = 3, String caja = 'faltante', bool foto = true, String? imagen}) => {
       'id': id,
       'producto': producto,
+      'imagen': imagen,
       'sku': 'AC-20',
       'unidad': 'Und',
       'sistema': sistema,
@@ -145,7 +147,7 @@ Map<String, dynamic> detalleJson({Map<String, dynamic>? item, List<Map<String, d
       'success': true,
       ...(item ?? tarjetaJson()),
       'notas': 'Se contó el depósito',
-      'lineas': lineas ?? [lineaJson(), lineaJson(id: 901, producto: 'Filtro de aire', sistema: 2, contado: 2, caja: 'exacto')],
+      'lineas': lineas ?? [lineaJson(imagen: '/uploads/img/aceite.jpg'), lineaJson(id: 901, producto: 'Filtro de aire', sistema: 2, contado: 2, caja: 'exacto')],
       'totales': {
         'productos': 2,
         'faltante_u': 2,
@@ -423,6 +425,8 @@ void main() {
     expect(find.text('Lo que ha pasado'), findsOneWidget);
     await tester.scrollUntilVisible(find.text('Faltantes · 1'), 250, scrollable: hoja);
     expect(find.text('Falta 2'), findsWidgets);
+    expect(find.byWidgetPredicate((w) => w is FotoProducto && w.ruta == '/uploads/img/aceite.jpg' && w.nombre == 'Aceite 20W50'), findsWidgets,
+        reason: 'la foto del producto, al lado del nombre');
     await tester.scrollUntilVisible(find.text('Sobrantes · 0'), 250, scrollable: hoja);
     expect(find.text('Sobrantes · 0'), findsOneWidget);
 
@@ -642,6 +646,30 @@ void main() {
       expect(r.linea.contado, isNull, reason: 'vaciar la cantidad la deja en blanco');
       expect(cantConteo(null), '—');
       expect(cantidadParaEscribir(null), '');
+      e.dispose();
+    });
+
+    test('las fotos de los productos: la de la línea, o la que se pide aparte para la lista de la tienda', () async {
+      final pedidas = <http.Request>[];
+      final api = Api(cliente: MockClient((r) async {
+        pedidas.add(r);
+        if (r.url.path.endsWith('/mi-panel/conteos/imagenes')) {
+          return respuestaJson({'ok': true, 'imagenes': {'501': '/uploads/img/aceite.jpg'}});
+        }
+        return respuestaJson({'success': true});
+      }));
+      final e = ConteoContarEstado(api: api);
+      expect(LineaConteo.deServidor({'variation_id': 7, 'imagen': '/uploads/img/x.jpg'}).imagen, '/uploads/img/x.jpg');
+      expect(LineaConteo.deBorrador(LineaConteo.deServidor({'variation_id': 7, 'imagen': '/uploads/img/x.jpg'}).aBorrador()).imagen, '/uploads/img/x.jpg',
+          reason: 'el borrador la conserva');
+
+      await e.traerImagenes([501, 502, 501]);
+      expect(pedidas.single.url.queryParameters['v'], '501,502');
+      expect(e.imagenDe(501), '/uploads/img/aceite.jpg');
+      expect(e.imagenDe(502), '', reason: 'sin foto');
+      expect(e.imagenDe(502, '/uploads/img/propia.jpg'), '/uploads/img/propia.jpg', reason: 'la de la línea manda');
+      await e.traerImagenes([501, 502]);
+      expect(pedidas, hasLength(1), reason: 'lo ya pedido no se vuelve a pedir');
       e.dispose();
     });
 

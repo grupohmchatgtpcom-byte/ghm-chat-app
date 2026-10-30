@@ -14,6 +14,7 @@ import '../ui/abrir_archivo.dart';
 import '../ui/apariencia.dart';
 import '../ui/ficha_comun.dart';
 import '../ui/ficha_inventario.dart';
+import '../ui/foto_producto.dart';
 import 'conteo_contar.dart';
 import 'visor_imagenes.dart';
 
@@ -1580,6 +1581,7 @@ class _ConteoDetallePantallaState extends State<ConteoDetallePantalla> {
             _LineaCaja(
               l: vis[i],
               primera: i == 0,
+              cabeceras: widget.api.cabeceras,
               puedeEditar: puede && !_ocupado,
               alCorregir: () => _editarLinea(vis[i], 'corregir'),
               alQuitar: () => _editarLinea(vis[i], 'quitar'),
@@ -1855,10 +1857,11 @@ class _BarraFases extends StatelessWidget {
 /// Una línea en su caja (`lineaCaja` de la web): el producto, lo que dice el sistema y lo contado (lo del analista
 /// tachado si Operaciones lo corrigió), cuánto falta o sobra y su dinero, las observaciones y el lápiz y «Quitar».
 class _LineaCaja extends StatelessWidget {
-  const _LineaCaja({required this.l, required this.primera, required this.puedeEditar, required this.alCorregir, required this.alQuitar});
+  const _LineaCaja({required this.l, required this.primera, required this.puedeEditar, required this.alCorregir, required this.alQuitar, this.cabeceras});
 
   final Map<String, dynamic> l;
   final bool primera;
+  final Map<String, String>? cabeceras;
   final bool puedeEditar;
   final VoidCallback alCorregir;
   final VoidCallback alQuitar;
@@ -1878,6 +1881,9 @@ class _LineaCaja extends StatelessWidget {
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              // La foto del producto, para reconocerlo (30 oct 2026).
+              FotoProducto(txt(l, 'imagen'), nombre: txt(l, 'producto'), cabeceras: cabeceras),
+              const SizedBox(width: 10),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -1960,6 +1966,8 @@ class _LineaContada extends StatelessWidget {
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              FotoProducto(txt(l, 'imagen'), nombre: txt(l, 'producto'), cabeceras: api.cabeceras),
+              const SizedBox(width: 10),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
