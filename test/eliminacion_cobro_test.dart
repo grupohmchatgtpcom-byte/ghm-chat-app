@@ -116,8 +116,9 @@ void main() {
   });
 
   testWidgets('un cobro todavía registrado también se pide eliminar, y los textos dicen «cobro» (30 oct 2026)', (tester) async {
-    final api = Api(cliente: servidor(cobro(902, eliminacion: {...eliminacion(solicitar: true), 'que': 'cobro'}), [], (r) async => respuestaJson({'ok': true})));
-    await pintarFicha(tester, api, cobro(902));
+    // Un número propio: la ficha recuerda lo pedido de cada cobro unos segundos, y el 902 es de la prueba siguiente.
+    final api = Api(cliente: servidor(cobro(912, eliminacion: {...eliminacion(solicitar: true), 'que': 'cobro'}), [], (r) async => respuestaJson({'ok': true})));
+    await pintarFicha(tester, api, cobro(912));
     await tester.ensureVisible(find.text('Solicitar eliminación'));
     await tester.tap(find.text('Solicitar eliminación'));
     await tester.pumpAndSettle();
