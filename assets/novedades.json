@@ -1,5 +1,32 @@
 [
   {
+    "version": "0.9.9",
+    "build": 33,
+    "fecha": "2026-10-30",
+    "novedades": [
+      {
+        "emoji": "📷",
+        "titulo": "La cámara, dentro de la app",
+        "texto": "Las fotos de las devoluciones, el predespacho y la entrega, la visita, el conteo, los cobros, las compras y demás se toman ahora con una cámara dentro de la app. Antes se abría la Cámara del teléfono y, en los teléfonos con poca memoria, Android cerraba la app mientras tanto y la foto se perdía. Se toma, se revisa y se usa sin salir; toca la pantalla para enfocar."
+      },
+      {
+        "emoji": "🧮",
+        "titulo": "Conteo: todas las fases a la vista",
+        "texto": "Las seis fases del conteo se ven a la vez, cada una con cuántos conteos tiene, sin deslizar de lado a lado. Si en alguna te toca algo, sale su número en ámbar aunque no la estés mirando. La tienda y las fechas caben en una fila, cada una con su lista."
+      },
+      {
+        "emoji": "📶",
+        "titulo": "Las herramientas, también sin señal",
+        "texto": "El ⊞ de cada chat abre aunque no haya internet, con las herramientas que el teléfono guardó la última vez. Así se toma la asistencia sin señal: las marcas suben solas cuando vuelve. Basta con abrir el chat una vez con internet después de actualizar."
+      },
+      {
+        "emoji": "🎯",
+        "titulo": "Descuento al céntimo",
+        "texto": "En «Solicitar descuento», el % del descuento general admite hasta 5 decimales, sin redondear, para llegar justo al monto que se quiere."
+      }
+    ]
+  },
+  {
     "version": "0.9.8",
     "build": 32,
     "fecha": "2026-10-29",
