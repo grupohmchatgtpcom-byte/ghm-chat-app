@@ -115,6 +115,16 @@ void main() {
     expect(find.byType(InkWell), findsNothing);
   });
 
+  testWidgets('un cobro todavía registrado también se pide eliminar, y los textos dicen «cobro» (30 oct 2026)', (tester) async {
+    final api = Api(cliente: servidor(cobro(902, eliminacion: {...eliminacion(solicitar: true), 'que': 'cobro'}), [], (r) async => respuestaJson({'ok': true})));
+    await pintarFicha(tester, api, cobro(902));
+    await tester.ensureVisible(find.text('Solicitar eliminación'));
+    await tester.tap(find.text('Solicitar eliminación'));
+    await tester.pumpAndSettle();
+    expect(find.text('¿Por qué hay que eliminar este cobro?'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('quien pidió el descuento pide eliminarlo con su motivo (mínimo 5 letras) y la ficha pasa a esperar a CxC', (tester) async {
     final posts = <http.Request>[];
     final api = Api(

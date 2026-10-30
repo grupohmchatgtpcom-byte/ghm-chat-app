@@ -308,7 +308,9 @@ class _CobroPantallaState extends State<CobroPantalla> {
   Widget _cabecera() {
     final pasos = _e.pasos;
     final i = pasos.indexOf(_paso);
-    final titulo = _paso == 5 ? (_e.metodo == 'transferencia' ? '¿A qué cuenta entró?' : 'Los billetes') : (titulosCobro[_paso] ?? '');
+    final titulo = _paso == 5
+        ? (_e.metodo == 'transferencia' ? '¿A qué cuenta entró?' : (_e.esBinance ? 'La referencia de Binance' : 'Los billetes'))
+        : (titulosCobro[_paso] ?? '');
     final sub = _paso <= 2 || _e.cliente == null ? 'Paso ${i + 1} de ${pasos.length}' : _e.cliente!.nombre;
     final primera = _e.fotos.where((f) => !f.path.toLowerCase().endsWith('.pdf')).firstOrNull;
     return Container(
@@ -1092,6 +1094,47 @@ class _CobroPantallaState extends State<CobroPantalla> {
         ],
       );
     }
+    // Binance (30 oct 2026): solo su referencia, obligatoria, mínimo 6 dígitos. Sin cuenta: Binance no tiene banco.
+    if (e.esBinance) {
+      final faltan = e.ref.length < 6;
+      return ListView(
+        padding: const EdgeInsets.fromLTRB(14, 14, 14, 24),
+        children: [
+          Text('Escribe el número de la orden o del pago en Binance. Está en el comprobante.',
+              style: TextStyle(fontSize: 15, height: 1.4, color: pal.oscuro(cobTexto))),
+          const SizedBox(height: 12),
+          Container(
+            height: 60,
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            decoration: BoxDecoration(color: pal.tarjeta, borderRadius: BorderRadius.circular(16), border: Border.all(color: cobLinea, width: 1.5)),
+            child: Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _ref,
+                    keyboardType: TextInputType.number,
+                    inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(24)],
+                    style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700, letterSpacing: 1, color: pal.oscuro(cobTinta), fontFeatures: [FontFeature.tabularFigures()]),
+                    decoration: const InputDecoration(border: InputBorder.none, hintText: '000000'),
+                    onChanged: (t) {
+                      e.ref = t;
+                      e.cambio();
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.only(top: 6, left: 4),
+            child: Text(
+              e.ref.isNotEmpty && faltan ? 'Faltan dígitos: son mínimo 6 (van ${e.ref.length}).' : 'Mínimo 6 dígitos. Cópiala del comprobante o pégala.',
+              style: TextStyle(fontSize: 13, color: pal.oscuro(e.ref.isNotEmpty && faltan ? cobRojo : cobSuave)),
+            ),
+          ),
+        ],
+      );
+    }
     // Dólares en efectivo: los billetes, que tienen que sumar el pago.
     final suma = e.sumaBilletes;
     return ListView(
@@ -1390,7 +1433,7 @@ class _CobroPantallaState extends State<CobroPantalla> {
     final filas = <(String, String)>[
       ('Cómo pagó', como),
       if (e.ivaUsd > 0) ('IVA incluido', '${cobUsd(e.ivaUsd)} · no se abona a la factura'),
-      if (e.metodo == 'transferencia') ('Referencia', e.ref),
+      if (e.metodo == 'transferencia' || e.esBinance) ('Referencia', e.ref),
       ('Fecha del pago', cobDiaMes(e.fecha)),
       if (r.sobra >= 0.005) ('Sobran', '${cobUsd(r.sobra)} · ${e.sobrante == '1' ? 'a favor del cliente' : 'sin asignar'}'),
       ('Comprobante', '${e.fotos.length} foto${e.fotos.length == 1 ? '' : 's'}'),

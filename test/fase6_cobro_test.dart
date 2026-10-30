@@ -245,6 +245,24 @@ Finder corregirDe(String error) => find.descendant(
 bool botonActivo(WidgetTester tester, String texto) => tester.widget<InkWell>(find.ancestor(of: find.text(texto), matching: find.byType(InkWell)).first).onTap != null;
 
 void pruebasDeLaNegociacion() {
+  test('Binance pide su referencia: mínimo 6 dígitos, solo números, y viaja en `ref` (30 oct 2026)', () {
+    final e = CobroEstado(api: Api(cliente: servidorCobro()), local: AlmacenEnMemoria(), miId: 3)
+      ..metodo = 'divisa'
+      ..divisa = 'binance';
+    expect(e.esBinance, isTrue);
+    expect(e.conDatos, isTrue, reason: 'tiene su paso 5, como la web');
+    expect(e.pasos, contains(5));
+    e.ref = '12345';
+    expect(e.puedeSeguirDeDatos, isFalse, reason: 'cinco no alcanzan');
+    e.ref = '1234567890123456';
+    expect(e.puedeSeguirDeDatos, isTrue, reason: 'sin tope de dígitos');
+    expect(e.campos()['ref'], '1234567890123456');
+    e.divisa = 'zelle';
+    expect(e.conDatos, isFalse);
+    expect(e.campos()['ref'], '', reason: 'Zelle no la lleva');
+    e.dispose();
+  });
+
   group('La negociación de la venta manda en el método (27 oct 2026)', () {
     test('cada factura trae su negociación, y el inicio la tabla de los métodos', () {
       expect(FacturaCobro.fromJson({'numero': '1', 'moneda': 'divisa'}).moneda, 'divisa');

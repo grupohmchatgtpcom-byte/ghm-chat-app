@@ -291,8 +291,12 @@ class CobroEstado extends ChangeNotifier {
   /// El efectivo (Bs o dólares) va con la fecha de hoy, salvo para cobranza.
   bool get esEfectivo => metodo == 'efectivo_bs' || (metodo == 'divisa' && divisa == 'dolares');
 
-  /// El paso 5 solo existe donde hay algo que poner: la cuenta y la referencia, o los billetes (`conDatos`).
-  bool get conDatos => metodo == 'transferencia' || (metodo == 'divisa' && divisa == 'dolares');
+  /// Un pago por Binance: pide su referencia (30 oct 2026, Marcos: obligatoria, mínimo 6 dígitos; `esBinance` de la web).
+  bool get esBinance => metodo == 'divisa' && divisa == 'binance';
+
+  /// El paso 5 solo existe donde hay algo que poner: la cuenta y la referencia, la referencia de Binance o los billetes
+  /// (`conDatos`).
+  bool get conDatos => metodo == 'transferencia' || (metodo == 'divisa' && divisa == 'dolares') || esBinance;
   List<int> get pasos => [1, 2, 3, 4, if (conDatos) 5, 6, 7];
 
   double get montoNumero => leerMonto(monto);
@@ -306,6 +310,9 @@ class CobroEstado extends ChangeNotifier {
   int get sumaBilletes => billetes.entries.fold(0, (a, e) => a + e.key * e.value);
 
   bool get refValida => RegExp(r'^\d{6,12}$').hasMatch(ref);
+
+  /// La de Binance: mínimo 6 dígitos, solo números, sin tope (la regla de `CobroDelChat::validar` y de CxC2).
+  bool get refBinanceValida => RegExp(r'^\d{6,}$').hasMatch(ref);
 
   // ── La negociación de la venta (27 oct 2026) ──
 
@@ -681,6 +688,7 @@ class CobroEstado extends ChangeNotifier {
 
   bool get puedeSeguirDeDatos {
     if (metodo == 'transferencia') return banco != null && refValida;
+    if (esBinance) return refBinanceValida;
     if (metodo == 'divisa' && divisa == 'dolares') return sumaBilletes > 0 && (sumaBilletes - montoNumero).abs() < 0.005;
     return true;
   }
@@ -735,7 +743,7 @@ class CobroEstado extends ChangeNotifier {
       'tasa_tipo': esBs ? (tasaTipo ?? '') : '',
       'fecha': fecha,
       'banco': metodo == 'transferencia' ? (banco ?? '') : '',
-      'ref': metodo == 'transferencia' ? ref : '',
+      'ref': metodo == 'transferencia' || esBinance ? ref : '',
       'reparto': jsonEncode([for (final x in r.rep) {'numero': x.numero, 'monto': x.monto}]),
       'iva': numeroParaServidor(ivaUsd),
       'pago_con_descuento': pagoConDescuento ? '1' : '0',

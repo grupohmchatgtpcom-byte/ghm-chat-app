@@ -8,15 +8,16 @@ import 'apariencia.dart';
 import 'ficha_comun.dart';
 import 'tema.dart';
 
-/// La solicitud de eliminación de un DESCUENTO de CxC2 (28 oct 2026, `zonaEliminacion` de `public/chat-cobro.js`): quien
-/// lo pidió la pide con su motivo y CxC (`cxc2.aprobar_eliminacion`) la aprueba o la rechaza. Un cobro (un pago) no se
-/// elimina así (Marcos, 2aeb58c4): a esos el servidor les manda `puede_solicitar` y `puede_resolver` en false. Quién puede
-/// qué lo dice el servidor en `eliminacion` (`App\Cxc2\EliminacionCobro::paraLasFichas`); aquí solo se pinta y se manda.
-const _modos = <String, ({String titulo, String pista, String boton, int minimo, bool peligro})>{
-  'solicitar': (titulo: 'Solicitar eliminación', pista: '¿Por qué hay que eliminar este descuento?', boton: 'Enviar a CxC', minimo: 5, peligro: false),
-  'aprobar': (titulo: 'Aprobar y eliminar el descuento', pista: 'Nota para el vendedor (opcional)', boton: 'Eliminar el descuento', minimo: 0, peligro: true),
-  'rechazar': (titulo: 'No eliminar', pista: '¿Por qué no se elimina?', boton: 'Responder', minimo: 3, peligro: false),
-};
+/// La solicitud de eliminación de un DESCUENTO, o de un COBRO todavía registrado, de CxC2 (28 y 30 oct 2026,
+/// `zonaEliminacion` de `public/chat-cobro.js`): quien lo pidió la pide con su motivo y CxC (`cxc2.aprobar_eliminacion`)
+/// la aprueba o la rechaza. Un cobro verificado o procesado, o una nota, no: a esos el servidor les manda
+/// `puede_solicitar` y `puede_resolver` en false. Quién puede qué lo dice el servidor en `eliminacion`
+/// (`App\Cxc2\EliminacionCobro::paraLasFichas`), y qué es en `que` (`cobro` o `descuento`); aquí solo se pinta y se manda.
+Map<String, ({String titulo, String pista, String boton, int minimo, bool peligro})> _modosDe(String que) => {
+      'solicitar': (titulo: 'Solicitar eliminación', pista: '¿Por qué hay que eliminar este $que?', boton: 'Enviar a CxC', minimo: 5, peligro: false),
+      'aprobar': (titulo: 'Aprobar y eliminar el $que', pista: 'Nota para el vendedor (opcional)', boton: 'Eliminar el $que', minimo: 0, peligro: true),
+      'rechazar': (titulo: 'No eliminar', pista: '¿Por qué no se elimina?', boton: 'Responder', minimo: 3, peligro: false),
+    };
 
 /// Manda el paso (`solicitar`, `aprobar` o `rechazar`) a `ajax/cobro` y devuelve lo que dijo el servidor con la ficha al
 /// día; la de un cobro que se acaba de borrar trae `existe: false`. Un 422/403/404 llega como [ApiError] con su texto.
@@ -54,6 +55,9 @@ class ZonaEliminacionCobro extends StatefulWidget {
 class _ZonaEliminacionCobroState extends State<ZonaEliminacionCobro> {
   bool _enviando = false;
 
+  /// Qué se elimina, como lo dice el servidor (uno de antes no lo manda: entonces era siempre un descuento).
+  String get _que => txt(widget.eliminacion, 'que') == 'cobro' ? 'cobro' : 'descuento';
+
   /// Quien aprueba tiene que saber antes lo que pasa al borrar (lo mismo que avisa CxC2).
   List<String> get _avisosAlAprobar => [
         if (aBool(widget.eliminacion['procesado'])) 'Está procesado: al eliminarlo se quita de la factura y esta vuelve a deber ese monto.',
@@ -64,7 +68,7 @@ class _ZonaEliminacionCobroState extends State<ZonaEliminacionCobro> {
   Future<void> _abrir(String modo) async {
     final texto = await showDialog<String>(
       context: context,
-      builder: (_) => _DialogoEliminacion(modo: _modos[modo]!, avisos: modo == 'aprobar' ? _avisosAlAprobar : const []),
+      builder: (_) => _DialogoEliminacion(modo: _modosDe(_que)[modo]!, avisos: modo == 'aprobar' ? _avisosAlAprobar : const []),
     );
     if (texto == null || !mounted) return;
     final mensajero = ScaffoldMessenger.maybeOf(context);
