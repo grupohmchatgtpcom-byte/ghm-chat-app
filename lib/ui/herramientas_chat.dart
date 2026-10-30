@@ -5,11 +5,11 @@ import 'apariencia.dart';
 
 /// Las herramientas que la app ya hace por sí misma (fase 6, una por una). Las demás se ofrecen igual y dicen que
 /// por ahora se usan desde el chat web.
-const herramientasNativas = {'mi_aviso', 'cobro', 'descuento', 'solicitud_pago', 'presupuesto', 'egreso', 'ingreso', 'observacion', 'catalogo', 'mi_planificacion', 'panel_equipo', 'cierre_cajas', 'mi_ruta', 'planificar_rutas', 'pedido_pop', 'pedido_comodato', 'pedido', 'cotizacion', 'pos'};
+const herramientasNativas = {'mi_aviso', 'cobro', 'descuento', 'solicitud_pago', 'presupuesto', 'egreso', 'ingreso', 'observacion', 'catalogo', 'mi_planificacion', 'panel_equipo', 'cierre_cajas', 'mi_ruta', 'planificar_rutas', 'pedido_pop', 'pedido_comodato', 'pedido', 'cotizacion', 'pos', 'asistencia'};
 
 /// El ⊞ del chat (las herramientas del grupo, o las de «Tú»), como el menú de la web (`ajax/integraciones`): cada
-/// una con su icono y su color. Devuelve la clave elegida, o null.
-Future<String?> elegirHerramienta(BuildContext context, List<Map<String, dynamic>> lista) {
+/// una con su icono y su color. Devuelve la clave elegida, o null. [sinRed]: son las guardadas en el teléfono, y lo dice.
+Future<String?> elegirHerramienta(BuildContext context, List<Map<String, dynamic>> lista, {bool sinRed = false}) {
   return showModalBottomSheet<String>(
     context: context,
     showDragHandle: true,
@@ -27,6 +27,25 @@ Future<String?> elegirHerramienta(BuildContext context, List<Map<String, dynamic
               padding: EdgeInsets.fromLTRB(20, 0, 20, 10),
               child: Text('Herramientas', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: pal.tinta)),
             ),
+            if (sinRed)
+              Container(
+                margin: const EdgeInsets.fromLTRB(14, 0, 14, 10),
+                padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+                decoration: BoxDecoration(color: pal.claro(const Color(0xFFFEF3C7)), borderRadius: BorderRadius.circular(12)),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(Icons.cloud_off_rounded, size: 18, color: pal.oscuro(const Color(0xFF92400E))),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Sin conexión: son las que el teléfono tenía guardadas. «Tomar asistencia» funciona igual y sus marcas suben solas cuando vuelva el internet.',
+                        style: TextStyle(fontSize: 12.5, height: 1.35, color: pal.oscuro(const Color(0xFF92400E))),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             if (lista.isEmpty)
               Padding(
                 padding: EdgeInsets.fromLTRB(20, 10, 20, 30),

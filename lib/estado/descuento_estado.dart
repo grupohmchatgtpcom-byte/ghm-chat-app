@@ -33,8 +33,41 @@ double leerPct(String? t) {
   return n != null && n.isFinite && n > 0 ? r2(n) : 0;
 }
 
-/// «12,5 %» (`pctTxt` de la web).
-String pctTexto(double n) => '${cantidad(n)} %';
+/// «12,5 %» (`pctTxt` de la web); con [decimales], hasta esos (el recibo del general lleva 4).
+String pctTexto(double n, {int decimales = 2}) => '${decimales == 2 ? cantidad(n) : _sinCerosDeMas(n, decimales)} %';
+
+/// El % del descuento GENERAL lleva hasta 5 decimales, cortados y no redondeados (30 oct 2026, Marcos: «hasta 4 o 5
+/// decimales sin hacer aproximación para que me dé el monto exacto»; `PCT_DEC` de la web, d124f311). Con 2, en una
+/// factura de $5.000 cada 0,01 % salta $0,50 y no se llega al céntimo. El % por producto sigue con 2: el servidor lo
+/// redondea a 2 en `storeDescuento`.
+const pctDecimales = 5;
+
+/// Lo tecleado hasta el quinto decimal, sin redondear (`cortarPct` de la web). Se corta en el TEXTO: 12.2545 × 1e5 da
+/// 1225449,99… en coma flotante.
+String cortarPct(String? t) {
+  final s = (t ?? '').replaceAll(RegExp(r'[^\d.,]'), '').replaceFirst(',', '.');
+  final m = RegExp(r'^(\d*)(?:\.(\d*))?').firstMatch(s)!;
+  final dec = m.group(2);
+  return '${m.group(1)}${dec == null ? '' : '.${dec.length > pctDecimales ? dec.substring(0, pctDecimales) : dec}'}';
+}
+
+/// El % del descuento general (`leerPctGeneral` de la web): hasta 5 decimales, cortados.
+double leerPctGeneral(String? t) {
+  final n = double.tryParse(cortarPct(t));
+  return n != null && n.isFinite && n > 0 ? n : 0;
+}
+
+/// El % general para su caja: «12,25451», sin miles ni ceros de más (`pctCampo` de la web).
+String pctCampo(double n) => _sinCerosDeMas(n, pctDecimales);
+
+String _sinCerosDeMas(double n, int decimales) {
+  final t = n.toStringAsFixed(decimales);
+  return (t.contains('.') ? t.replaceFirst(RegExp(r'\.?0+$'), '') : t).replaceFirst('.', ',');
+}
+
+/// Los céntimos de «total × % / 100» redondeados como el servidor (`round(…, 2)` de PHP; `centimos` de la web):
+/// 1.000 × 12,2545 % es 122,545 y en coma flotante 122,54499…, que redondeado a secas bajaría a 122,54.
+double centimos(double n) => double.parse((n * 100).toStringAsPrecision(12)).round() / 100;
 
 /// «01/10/2026» de «2026-10-01» (el vencimiento) o de «01/10/2026» (la emisión, como la da CxC2), como `fecha` de la
 /// web. Lo que no es ninguna de las dos, vacío.
@@ -420,25 +453,27 @@ class DescuentoEstado extends ChangeNotifier {
   /// El % y su monto sobre el TOTAL de la factura (`ponerPct`).
   void ponerPct(double p) {
     final f = factura;
-    pct = p > 0 ? cantidad(p) : '';
-    monto = p > 0 && f != null ? formatoMonto(r2(f.total * p / 100)) : '';
+    pct = p > 0 ? pctCampo(p) : '';
+    monto = p > 0 && f != null ? formatoMonto(centimos(f.total * p / 100)) : '';
     _avisar();
   }
 
-  /// El % y los $ se escriben en los dos sentidos; lo que se aplica es el monto, como en CxC2.
+  /// El % y los $ se escriben en los dos sentidos; lo que se aplica es el monto, como en CxC2. El % con hasta 5
+  /// decimales, cortados ([leerPctGeneral]).
   void escribirPct(String t) {
     final f = factura;
     pct = t;
-    final p = leerPct(t);
-    monto = p > 0 && f != null ? formatoMonto(r2(f.total * p / 100)) : '';
+    final p = leerPctGeneral(t);
+    monto = p > 0 && f != null ? formatoMonto(centimos(f.total * p / 100)) : '';
     _avisar();
   }
 
+  /// El % que sale de los $, con hasta 4 decimales (como la web).
   void escribirMonto(String t) {
     final f = factura;
     monto = t;
     final m = leerMonto(t);
-    pct = m > 0 && f != null && f.total > 0 ? cantidad(r2(m / f.total * 100)) : '';
+    pct = m > 0 && f != null && f.total > 0 ? pctCampo(r4(m / f.total * 100)) : '';
     _avisar();
   }
 

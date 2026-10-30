@@ -269,8 +269,9 @@ void main() {
     expect(find.text('Conteo #53'), findsOneWidget);
   });
 
-  testWidgets('la lista: las pestañas con su número, la tarjeta, cambiar de pestaña, filtrar y buscar', (tester) async {
+  testWidgets('la lista: las fases con su número, la tarjeta, cambiar de fase, filtrar y buscar', (tester) async {
     telefono(tester);
+    final semantica = tester.ensureSemantics();
     final pedidas = <http.Request>[];
     final api = Api(cliente: MockClient((r) async {
       pedidas.add(r);
@@ -280,8 +281,11 @@ void main() {
     await tester.pumpWidget(MaterialApp(home: ConteoPantalla(api: api)));
     await tester.pumpAndSettle();
 
-    expect(find.text('Revisión de la tienda · 1'), findsOneWidget);
-    expect(find.text('Cerrados · 7'), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const ValueKey('fase_cerrados')), matching: find.text('7')), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const ValueKey('fase_cerrados')), matching: find.text('Cerrados')), findsOneWidget);
+    expect(find.bySemanticsLabel('Revisión de la tienda: 1 conteo, te toca 1'), findsOneWidget,
+        reason: 'un servidor sin `por_hacer`: la fase que se mira marca lo suyo por sus tarjetas');
+    expect(find.bySemanticsLabel('Contando: 2 conteos'), findsOneWidget);
     expect(find.text('Esperan que el líder de tienda los revise.'), findsOneWidget, reason: 'la ayuda de la pestaña');
     expect(find.text('GHMOIL'), findsOneWidget);
     expect(find.text('Contó Ana Pérez · Líder: Luis Gómez · 28/10/2026 3:10 pm'), findsOneWidget);
@@ -291,15 +295,18 @@ void main() {
     expect(find.widgetWithText(FilledButton, '👍 Aceptar el conteo'), findsOneWidget);
     expect(find.text('Nuevo conteo'), findsOneWidget, reason: 'puede contar');
 
-    await tester.tap(find.text('Contando · 2'));
+    await tester.tap(find.byKey(const ValueKey('fase_contando')));
     await tester.pumpAndSettle();
     expect(pedidas.last.url.path, endsWith('/mi-panel/conteos/datos'));
     expect(pedidas.last.url.queryParameters['vista'], 'contando');
     expect(find.text('Ningún conteo abierto'), findsOneWidget);
     expect(find.text('Ver «Revisión de la tienda» (1)'), findsOneWidget, reason: 'dice dónde hay algo');
 
+    await tester.tap(find.text('Cualquier fecha'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Hoy'));
     await tester.pumpAndSettle();
+    expect(find.text('Hoy'), findsOneWidget, reason: 'el botón de las fechas dice cuáles se eligieron');
     final hoy = DateTime.now();
     final iso = '${hoy.year}-${hoy.month.toString().padLeft(2, '0')}-${hoy.day.toString().padLeft(2, '0')}';
     expect(pedidas.last.url.queryParameters['desde'], iso);
@@ -311,10 +318,55 @@ void main() {
     await tester.pumpAndSettle();
     expect(pedidas.last.url.queryParameters['q'], '#53');
     expect(pedidas.last.url.queryParameters['vista'], 'contando');
-    await tester.tap(find.text('Quitar la búsqueda y los filtros'));
+    await tester.tap(find.byTooltip('Quitar los filtros'));
     await tester.pumpAndSettle();
-    expect(pedidas.last.url.queryParameters.containsKey('desde'), isFalse);
+    expect(pedidas.last.url.queryParameters.containsKey('desde'), isFalse, reason: 'la × quita los filtros');
+    expect(pedidas.last.url.queryParameters['q'], '#53', reason: 'y deja lo escrito');
+    expect(find.byTooltip('Quitar los filtros'), findsNothing);
+    await tester.tap(find.text('Quitar la búsqueda'));
+    await tester.pumpAndSettle();
     expect(pedidas.last.url.queryParameters.containsKey('q'), isFalse);
+    semantica.dispose();
+  });
+
+  testWidgets('las seis fases se ven a la vez en un teléfono chico, con letra grande, y «te toca» marca la que espera algo', (tester) async {
+    // 360 × 800 dp, el teléfono más chico que se usa, con la letra del sistema al 130 %.
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    final semantica = tester.ensureSemantics();
+    final api = Api(cliente: MockClient((r) async => respuestaJson({
+          ...inicioJson(),
+          'vista': r.url.queryParameters['vista'] ?? 'revision',
+          'conteos': {'contando': 25, 'revision': 10, 'operaciones': 0, 'aprobacion': 12, 'por_ajustar': 3, 'cerrados': 1234},
+          'por_hacer': {'contando': 0, 'revision': 0, 'operaciones': 0, 'aprobacion': 3, 'por_ajustar': 1, 'cerrados': 0},
+          'ubicaciones': [
+            {'id': 4, 'nombre': 'EL REY AUTO MOTORS, VI C.A. (SUCURSAL CENTRO)'},
+            {'id': 5, 'nombre': 'TECNOGHM'},
+          ],
+        })));
+    await tester.pumpWidget(MaterialApp(
+      builder: (context, hijo) => MediaQuery(data: MediaQuery.of(context).copyWith(textScaler: const TextScaler.linear(1.3)), child: hijo!),
+      home: ConteoPantalla(api: api),
+    ));
+    await tester.pumpAndSettle();
+
+    for (final clave in ['contando', 'revision', 'operaciones', 'aprobacion', 'por_ajustar', 'cerrados']) {
+      final caja = tester.getRect(find.byKey(ValueKey('fase_$clave')));
+      expect(caja.left >= 0 && caja.right <= 360, isTrue, reason: '«$clave» se ve sin deslizar ($caja)');
+    }
+    expect(find.descendant(of: find.byKey(const ValueKey('fase_aprobacion')), matching: find.text('3')), findsOneWidget,
+        reason: 'lo que le toca, en una fase que no se está mirando');
+    expect(find.bySemanticsLabel('Aprobación: 12 conteos, te tocan 3'), findsOneWidget);
+    expect(find.bySemanticsLabel('Por ajustar: 3 conteos, te toca 1'), findsOneWidget);
+    expect(find.bySemanticsLabel('Revisión de la tienda: 10 conteos'), findsOneWidget, reason: 'donde no le toca nada, sin insignia');
+    expect(find.descendant(of: find.byKey(const ValueKey('fase_cerrados')), matching: find.text('1234')), findsOneWidget);
+    expect(tester.getRect(find.byIcon(Icons.event_outlined)).right, lessThanOrEqualTo(360), reason: 'los filtros caben en una fila');
+
+    await tester.tap(find.byKey(const ValueKey('fase_aprobacion')));
+    await tester.pumpAndSettle();
+    expect(tester.widget<Semantics>(find.byWidgetPredicate((w) => w is Semantics && w.properties.label == 'Aprobación: 12 conteos, te tocan 3')).properties.selected, isTrue);
+    semantica.dispose();
   });
 
   testWidgets('el botón de la tarjeta abre la hoja con el cuadro del paso; hecho, se repinta y la lista se pone al día', (tester) async {

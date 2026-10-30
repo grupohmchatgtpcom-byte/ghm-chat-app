@@ -567,6 +567,7 @@ class _DescuentoPantallaState extends State<DescuentoPantalla> {
               unidadDetras: true,
               hint: '0',
               mal: k.pct > 100,
+              formatos: [_HastaCincoDecimales()],
               alCambiar: (t) {
                 e.escribirPct(t);
                 _monto.text = e.monto;
@@ -596,7 +597,7 @@ class _DescuentoPantallaState extends State<DescuentoPantalla> {
             padding: const EdgeInsets.only(top: 12),
             child: _Sugerido(
               texto: 'Descuento del día: ${pctTexto(s)}',
-              puesto: leerPct(e.pct) == s,
+              puesto: leerPctGeneral(e.pct) == s,
               alTocar: () {
                 HapticFeedback.selectionClick();
                 e.ponerPct(s);
@@ -758,7 +759,7 @@ class _DescuentoPantallaState extends State<DescuentoPantalla> {
     if (f == null || c == null) return const SizedBox.shrink();
     final k = e.calculo;
     final sub = e.tipo == 'general'
-        ? 'Descuento general · ${pctTexto(k.pct)} de la factura'
+        ? 'Descuento general · ${pctTexto(k.pct, decimales: 4)} de la factura'
         : 'Por producto · ${k.lineas.length} ${k.lineas.length == 1 ? 'producto' : 'productos'}';
     final falta = e.faltanLetras;
     return ListView(
@@ -1721,9 +1722,27 @@ class _MovimientoFactura extends StatelessWidget {
   }
 }
 
+/// Un sexto decimal no entra en el % general: se queda lo tecleado hasta el quinto, sin redondear (como la web).
+class _HastaCincoDecimales extends TextInputFormatter {
+  @override
+  TextEditingValue formatEditUpdate(TextEditingValue antes, TextEditingValue ahora) {
+    final dec = RegExp(r'[.,](\d*)').firstMatch(ahora.text);
+    return dec != null && dec.group(1)!.length > pctDecimales ? antes : ahora;
+  }
+}
+
 /// La caja de un % o de un monto (`.dsc-caja`): el número a la derecha y su unidad; en rojo si no vale.
 class _CajaNumero extends StatelessWidget {
-  const _CajaNumero({required this.controller, required this.unidad, required this.hint, this.unidadDetras = false, this.mal = false, this.mini = false, this.alCambiar});
+  const _CajaNumero({
+    required this.controller,
+    required this.unidad,
+    required this.hint,
+    this.unidadDetras = false,
+    this.mal = false,
+    this.mini = false,
+    this.alCambiar,
+    this.formatos,
+  });
 
   final TextEditingController controller;
   final String unidad;
@@ -1732,6 +1751,7 @@ class _CajaNumero extends StatelessWidget {
   final bool mal;
   final bool mini;
   final ValueChanged<String>? alCambiar;
+  final List<TextInputFormatter>? formatos;
 
   @override
   Widget build(BuildContext context) {
@@ -1751,6 +1771,7 @@ class _CajaNumero extends StatelessWidget {
             child: TextField(
               controller: controller,
               keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              inputFormatters: formatos,
               textAlign: TextAlign.right,
               onChanged: alCambiar,
               style: TextStyle(fontSize: mini ? 18 : 26, fontWeight: FontWeight.w700, color: pal.oscuro(cobTinta), fontFeatures: const [FontFeature.tabularFigures()]),

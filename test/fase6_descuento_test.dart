@@ -117,6 +117,21 @@ void main() {
       expect(pctTexto(5), '5 %');
     });
 
+    test('el % general lleva hasta 5 decimales, cortados y no redondeados, y el monto a céntimos como el servidor (30 oct 2026)', () {
+      expect(cortarPct('12,2545678'), '12.25456', reason: 'se corta en el quinto, sin redondear');
+      expect(cortarPct('12,'), '12.');
+      expect(cortarPct('7'), '7');
+      expect(leerPctGeneral('12,2545678'), 12.25456);
+      expect(leerPctGeneral('0'), 0);
+      expect(leerPctGeneral(''), 0);
+      expect(pctCampo(12.25456), '12,25456');
+      expect(pctCampo(12.5), '12,5');
+      expect(pctCampo(5), '5');
+      expect(centimos(1000 * 12.2545 / 100), 122.55, reason: '122,545: la coma flotante lo deja en 122,54499…');
+      expect(pctTexto(12.2545, decimales: 4), '12,2545 %');
+      expect(pctTexto(12.5, decimales: 4), '12,5 %');
+    });
+
     test('la rebaja de un producto sale del precio de lista y se rebaja desde el de hoy, como el servidor', () {
       // Lista $50, vendido a $45 (un 10 % del POS): un 20 % deja el precio en $40, rebaja $5 por unidad y no $10.
       expect(rebajaDe(aceite, 20), 10);

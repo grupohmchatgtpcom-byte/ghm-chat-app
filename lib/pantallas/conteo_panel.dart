@@ -52,6 +52,12 @@ const _rojo = Color(0xFFB91C1C);
 const _verde = Color(0xFF15803D);
 const _azul = Color(0xFF1D4ED8);
 
+/// El ámbar de «te toca» en las fases de arriba: la insignia (con su tinta, que se lee igual de día y de noche) y el
+/// borde de la fase, un punto más oscuro de día para que se distinga sobre la tarjeta blanca.
+const _ambar = Color(0xFFF59E0B);
+const _ambarTinta = Color(0xFF451A03);
+Color get _ambarBorde => pal.nocturno ? _ambar : const Color(0xFFD97706);
+
 /// Abre el DETALLE nativo de un conteo: la tarjeta del chat lo usa para «Ver el conteo» y «Revisar y enviar a
 /// aprobación». Con [paso], abre además el cuadro de ese paso en cuanto llega el detalle (si sigue tocándole).
 /// [enlaceWeb]: la pantalla web del conteo (el `link` de la ficha), para quien recibe la ficha y no entra al conteo de
@@ -85,6 +91,9 @@ class _ConteoPantallaState extends State<ConteoPantalla> {
   /// Vacía hasta el inicio: el servidor abre la que le toca a quien mira.
   String _vista = '';
   Map<String, dynamic> _conteos = const {};
+
+  /// Cuántos esperan un paso de quien mira en cada pestaña, con los filtros (`por_hacer` de `ConteoEnMiPanel::lista`).
+  Map<String, dynamic> _porHacer = const {};
   List<Map<String, dynamic>> _items = const [];
   List<Map<String, dynamic>> _ubicaciones = const [];
   bool _mas = false;
@@ -166,6 +175,8 @@ class _ConteoPantallaState extends State<ConteoPantalla> {
         if (txt(r, 'vista').isNotEmpty) _vista = txt(r, 'vista');
         _conteos = aMapa(r['conteos']);
         _items = aListaDeMapas(r['items']);
+        // Un servidor de antes no lo manda: al menos la pestaña que se mira, por sus tarjetas.
+        _porHacer = r['por_hacer'] is Map ? aMapa(r['por_hacer']) : {_vista: _items.where((it) => aBool(it['por_hacer'])).length};
         _mas = aBool(r['mas']);
         _ubicaciones = aListaDeMapas(r['ubicaciones']);
       });
@@ -251,7 +262,26 @@ class _ConteoPantallaState extends State<ConteoPantalla> {
     _cargar();
   }
 
-  Future<void> _elegirPeriodo(String p) async {
+  /// Las fechas, en una lista como la de las tiendas: cualquiera, hoy, esta semana, este mes o las que se elijan.
+  Future<void> _elegirFechas() async {
+    final p = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (h) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final o in const [('', 'Cualquier fecha'), ('hoy', 'Hoy'), ('semana', 'Esta semana'), ('mes', 'Este mes'), ('rango', 'Elegir las fechas…')])
+              ListTile(
+                leading: Icon(_periodo == o.$1 ? Icons.radio_button_checked : Icons.radio_button_off, color: pal.azulPrimario),
+                title: Text(o.$1 == 'rango' && _periodo == 'rango' ? 'Del ${_textoDeRango()}' : o.$2),
+                onTap: () => Navigator.of(h).pop(o.$1),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (p == null || !mounted) return;
     if (p == 'rango') {
       final hoy = DateUtils.dateOnly(DateTime.now());
       final r = await showDateRangePicker(
@@ -267,13 +297,22 @@ class _ConteoPantallaState extends State<ConteoPantalla> {
         _rango = r;
       });
     } else {
-      setState(() => _periodo = _periodo == p ? '' : p);
+      if (p == _periodo) return;
+      setState(() => _periodo = p);
     }
     _cargar();
   }
 
-  void _quitarFiltros() {
-    _buscar.clear();
+  String _textoDeRango() {
+    final r = _rango;
+    if (r == null) return '';
+    String dm(DateTime d) => '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}';
+    return r.start == r.end ? dm(r.start) : '${dm(r.start)} al ${dm(r.end)}';
+  }
+
+  /// Con [buscar], también la búsqueda (lo que ofrece la pestaña vacía); la × de los filtros deja lo escrito.
+  void _quitarFiltros({bool buscar = true}) {
+    if (buscar) _buscar.clear();
     setState(() {
       _tienda = null;
       _periodo = '';
@@ -368,55 +407,86 @@ class _ConteoPantallaState extends State<ConteoPantalla> {
     );
   }
 
-  /// Seis pestañas no caben en una fila del teléfono: van en una tira que se desliza, como las carpetas del chat.
+  /// Las fases, todas a la vista y de tres en tres (30 oct 2026): en la tira que se deslizaba había que ir de lado a lado,
+  /// y lo que esperaba a quien mira en una fase que no se veía pasaba sin que se enterara. Cada una con cuántos tiene y,
+  /// si algo le toca, su número en ámbar, como los no leídos del chat.
   Widget _pestanas() {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
+    const porFila = 3;
+    final filas = <Widget>[];
+    for (var i = 0; i < _vistas.length; i += porFila) {
+      final tramo = _vistas.skip(i).take(porFila).toList();
+      filas.add(IntrinsicHeight(
         child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            for (final v in _vistas)
-              Padding(
-                padding: const EdgeInsets.only(right: 6),
-                child: _Chip(
-                  texto: '${txt(v, 'nombre')}${_conteos[txt(v, 'clave')] == null ? '' : ' · ${aInt(_conteos[txt(v, 'clave')])}'}',
-                  activo: txt(v, 'clave') == _vista,
-                  alTocar: () => _elegirVista(txt(v, 'clave')),
-                ),
-              ),
+            for (var j = 0; j < porFila; j++) ...[
+              if (j > 0) const SizedBox(width: 8),
+              Expanded(child: j < tramo.length ? _faseDe(tramo[j]) : const SizedBox()),
+            ],
           ],
         ),
+      ));
+    }
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Column(
+        children: [
+          for (var i = 0; i < filas.length; i++) ...[
+            if (i > 0) const SizedBox(height: 8),
+            filas[i],
+          ],
+        ],
       ),
     );
   }
 
-  /// La tienda (si hay más de una) y los atajos de fecha (`armarFiltros` de la web).
+  Widget _faseDe(Map<String, dynamic> v) {
+    final clave = txt(v, 'clave');
+    return _Fase(
+      key: ValueKey('fase_$clave'),
+      nombre: txt(v, 'nombre'),
+      cuantos: _conteos[clave] == null ? null : aInt(_conteos[clave]),
+      teToca: aInt(_porHacer[clave]),
+      activa: clave == _vista,
+      alTocar: () => _elegirVista(clave),
+    );
+  }
+
+  /// La tienda (si hay más de una) y las fechas (`armarFiltros` de la web): un botón cada una, que abre su lista, en una
+  /// sola fila (30 oct 2026; antes, cinco píldoras que se deslizaban). Con alguno puesto, la × los quita.
   Widget _filtros() {
     final conTiendas = _ubicaciones.length > 1 || _tienda != null;
     final nombreTienda = _tienda == null
         ? 'Todas las tiendas'
         : txt(_ubicaciones.where((u) => aInt(u['id']) == _tienda).firstOrNull ?? const <String, dynamic>{}, 'nombre');
-    final r = _rango;
-    String dm(DateTime d) => '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}';
-    final textoRango = _periodo == 'rango' && r != null ? (r.start == r.end ? dm(r.start) : '${dm(r.start)} – ${dm(r.end)}') : 'Fechas';
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      child: Row(
-        children: [
-          if (conTiendas)
-            Padding(
-              padding: const EdgeInsets.only(right: 6),
-              child: _Chip(texto: '🏬 ${nombreTienda.isEmpty ? 'Tienda #$_tienda' : nombreTienda} ▾', activo: _tienda != null, alTocar: _elegirTienda, chico: true),
+    final fechas = switch (_periodo) {
+      'hoy' => 'Hoy',
+      'semana' => 'Esta semana',
+      'mes' => 'Este mes',
+      'rango' => _textoDeRango(),
+      _ => 'Cualquier fecha',
+    };
+    return Row(
+      children: [
+        if (conTiendas) ...[
+          Flexible(
+            child: _Filtro(
+              icono: Icons.storefront_outlined,
+              texto: nombreTienda.isEmpty ? 'Tienda #$_tienda' : nombreTienda,
+              activo: _tienda != null,
+              alTocar: _elegirTienda,
             ),
-          for (final p in const [('hoy', 'Hoy'), ('semana', 'Esta semana'), ('mes', 'Este mes')])
-            Padding(
-              padding: const EdgeInsets.only(right: 6),
-              child: _Chip(texto: p.$2, activo: _periodo == p.$1, alTocar: () => _elegirPeriodo(p.$1), chico: true),
-            ),
-          _Chip(texto: '📅 $textoRango', activo: _periodo == 'rango', alTocar: () => _elegirPeriodo('rango'), chico: true),
+          ),
+          const SizedBox(width: 8),
         ],
-      ),
+        Flexible(child: _Filtro(icono: Icons.event_outlined, texto: fechas, activo: _periodo.isNotEmpty, alTocar: _elegirFechas)),
+        if (_hayFiltros)
+          IconButton(
+            tooltip: 'Quitar los filtros',
+            onPressed: () => _quitarFiltros(buscar: false),
+            icon: Icon(Icons.close_rounded, color: pal.gris),
+          ),
+      ],
     );
   }
 
@@ -476,7 +546,7 @@ class _ConteoPantallaState extends State<ConteoPantalla> {
   }
 }
 
-/// Una píldora que se elige: las pestañas y los filtros.
+/// Una píldora que se elige: los filtros de las cajas, en la hoja.
 class _Chip extends StatelessWidget {
   const _Chip({required this.texto, required this.activo, required this.alTocar, this.chico = false});
 
@@ -502,6 +572,133 @@ class _Chip extends StatelessWidget {
               texto,
               maxLines: 1,
               style: TextStyle(fontSize: chico ? 12.5 : 13, fontWeight: FontWeight.w700, color: activo ? Colors.white : pal.tinta2),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Una fase en la cuadrícula de arriba: cuántos conteos tiene (con los filtros) y su nombre; la que se mira, llena de
+/// azul. Si alguno espera un paso de quien mira, su número en la insignia ámbar y el borde ámbar: el mismo aviso que
+/// «Te toca» en la tarjeta, pero visible sin abrir la fase.
+class _Fase extends StatelessWidget {
+  const _Fase({super.key, required this.nombre, required this.cuantos, required this.teToca, required this.activa, required this.alTocar});
+
+  final String nombre;
+  final int? cuantos;
+  final int teToca;
+  final bool activa;
+  final VoidCallback alTocar;
+
+  @override
+  Widget build(BuildContext context) {
+    // De noche, la elegida es un tinte del acento con su borde: el azul lleno, con la letra blanca, no se leería.
+    final noche = pal.nocturno;
+    final vacia = (cuantos ?? 0) == 0;
+    final fondo = activa ? (noche ? pal.seleccion : _azul) : pal.tarjeta;
+    final borde = activa ? (noche ? pal.azulPrimario : _azul) : (teToca > 0 ? _ambarBorde : pal.borde);
+    final numero = activa ? (noche ? pal.tinta : Colors.white) : (vacia ? pal.gris : pal.tinta);
+    final letra = activa ? (noche ? pal.tinta2 : const Color(0xF2FFFFFF)) : (vacia ? pal.gris : pal.tinta2);
+    final cuantosTxt = cuantos == null ? '' : ': $cuantos ${cuantos == 1 ? 'conteo' : 'conteos'}';
+    final tocaTxt = teToca == 0 ? '' : ', ${teToca == 1 ? 'te toca 1' : 'te tocan $teToca'}';
+    return Semantics(
+      container: true,
+      button: true,
+      selected: activa,
+      label: '$nombre$cuantosTxt$tocaTxt',
+      excludeSemantics: true,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        curve: Curves.easeOut,
+        decoration: BoxDecoration(
+          color: fondo,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: borde, width: activa || teToca > 0 ? 1.5 : 1),
+        ),
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(13),
+            onTap: alTocar,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(10, 8, 8, 9),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: Text(
+                          cuantos == null ? '–' : '$cuantos',
+                          maxLines: 1,
+                          softWrap: false,
+                          overflow: TextOverflow.fade,
+                          style: TextStyle(fontSize: 21, fontWeight: FontWeight.w800, height: 1.15, color: numero, fontFeatures: const [FontFeature.tabularFigures()]),
+                        ),
+                      ),
+                      if (teToca > 0)
+                        Container(
+                          constraints: const BoxConstraints(minWidth: 22),
+                          height: 22,
+                          padding: const EdgeInsets.symmetric(horizontal: 6),
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(color: _ambar, borderRadius: BorderRadius.circular(999)),
+                          child: Text('$teToca', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w900, color: _ambarTinta, height: 1)),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 3),
+                  Text(nombre, maxLines: 3, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, height: 1.2, color: letra)),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Un filtro de arriba (la tienda o las fechas): lo elegido y la flecha de su lista. Puesto, con el borde azul.
+class _Filtro extends StatelessWidget {
+  const _Filtro({required this.icono, required this.texto, required this.activo, required this.alTocar});
+
+  final IconData icono;
+  final String texto;
+  final bool activo;
+  final VoidCallback alTocar;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = activo ? pal.oscuro(_azul) : pal.tinta2;
+    return Semantics(
+      button: true,
+      selected: activo,
+      child: Material(
+        color: activo ? pal.seleccion : pal.tarjeta,
+        shape: StadiumBorder(side: BorderSide(color: activo ? pal.oscuro(_azul) : pal.borde)),
+        child: InkWell(
+          customBorder: const StadiumBorder(),
+          onTap: alTocar,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 40),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 6, 8, 6),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(icono, size: 18, color: color),
+                  const SizedBox(width: 6),
+                  Flexible(
+                    child: Text(texto, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: color)),
+                  ),
+                  const SizedBox(width: 2),
+                  Icon(Icons.expand_more_rounded, size: 18, color: color),
+                ],
+              ),
             ),
           ),
         ),

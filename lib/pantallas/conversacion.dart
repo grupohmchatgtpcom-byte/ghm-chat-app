@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -733,16 +734,40 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
   List<Map<String, dynamic>>? _listaHerramientas;
   bool _abriendoHerramientas = false;
 
+  /// Si la última vez que se pidieron no había señal: el menú lo dice, porque enseña las guardadas en el teléfono.
+  bool _herramientasSinRed = false;
+
+  /// Las últimas que dio el servidor, guardadas en el teléfono (30 oct 2026): sin señal el ⊞ no abría, y con él no se
+  /// llegaba a «Tomar asistencia», que sí trabaja sin internet (guarda la marca y la sube sola).
+  String get _claveHerramientas => 'u${_estado.miId}_herramientas_${widget.conversacion.id}';
+
   Future<List<Map<String, dynamic>>> _pedirHerramientas() async {
     final r = await _estado.api.get('/ajax/integraciones', query: {'conv': '${widget.conversacion.id}'});
-    return _listaHerramientas = aListaDeMapas(r['extensiones']);
+    final lista = aListaDeMapas(r['extensiones']);
+    _herramientasSinRed = false;
+    unawaited(_estado.local?.guardar(_claveHerramientas, jsonEncode(lista)));
+    return _listaHerramientas = lista;
   }
 
+  Future<List<Map<String, dynamic>>?> _herramientasGuardadas() async {
+    final crudo = await _estado.local?.leer(_claveHerramientas);
+    if (crudo == null || crudo.isEmpty) return null;
+    try {
+      return aListaDeMapas(jsonDecode(crudo));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Primero las del teléfono (el menú abre al instante, con o sin señal), y luego las del servidor encima.
   Future<void> _precargarHerramientas() async {
+    _listaHerramientas ??= await _herramientasGuardadas();
     try {
       await _pedirHerramientas();
+    } on ApiError catch (e) {
+      if (e.sinRed) _herramientasSinRed = true;
     } catch (_) {
-      // Sin red: se piden al tocar el ⊞.
+      // Se vuelven a pedir al tocar el ⊞.
     }
   }
 
@@ -760,23 +785,23 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
 
   Future<void> _abrirHerramientas() async {
     setState(() => _panelEmojis = false);
-    final guardada = _listaHerramientas;
+    final guardada = _listaHerramientas ?? await _herramientasGuardadas();
     final List<Map<String, dynamic>> lista;
     if (guardada != null) {
-      lista = guardada;
+      lista = _listaHerramientas = guardada;
       unawaited(_precargarHerramientas());
     } else {
       _aviso('Cargando las herramientas…');
       try {
         lista = await _pedirHerramientas();
       } on ApiError catch (e) {
-        _aviso(e.sinRed ? '${e.avisoCorto}.' : e.mensaje);
+        _aviso(e.sinRed ? '${e.avisoCorto}. Las herramientas de este chat se guardan en el teléfono la primera vez que lo abres con internet.' : e.mensaje);
         return;
       }
       if (mounted) ScaffoldMessenger.of(context).hideCurrentSnackBar();
     }
     if (!mounted) return;
-    final elegida = await elegirHerramienta(context, lista);
+    final elegida = await elegirHerramienta(context, lista, sinRed: _herramientasSinRed);
     if (elegida == null || !mounted) return;
     if (elegida.startsWith('!')) {
       _aviso('Tu rol no puede usar esta herramienta.');
