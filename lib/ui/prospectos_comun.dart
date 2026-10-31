@@ -534,7 +534,7 @@ class BarraDecision extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 if (!angosta) ...[Icon(Icons.close_rounded, size: 20, color: rojo), const SizedBox(width: 6)],
-                Text('No califica', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: rojo)),
+                Text('No califica', maxLines: 1, softWrap: false, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: rojo)),
               ],
             ),
           ),
@@ -555,7 +555,7 @@ class BarraDecision extends StatelessWidget {
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text('Pasar a', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, height: 1.2, color: Colors.white)),
+                        const Text('Pasar a', maxLines: 1, softWrap: false, overflow: TextOverflow.fade, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, height: 1.2, color: Colors.white)),
                         FittedBox(
                           fit: BoxFit.scaleDown,
                           alignment: Alignment.centerLeft,
