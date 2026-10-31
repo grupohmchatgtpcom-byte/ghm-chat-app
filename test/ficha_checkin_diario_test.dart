@@ -21,7 +21,7 @@ FichaAccion checkin({int alertas = 2, List<Map<String, dynamic>>? respuestas, St
         'placa': 'AB123CD',
         'fecha': '2026-10-31',
         'hora': '9:36 am',
-        'por': 'Juan Pérez',
+        'por': 'JESUS RUIZ',
         'alertas': alertas,
         'observacion': observacion,
         'respuestas': respuestas ??
@@ -51,7 +51,7 @@ void main() {
     expect(comentariosDe(checkin()), isNull);
   });
 
-  testWidgets('como la web: el sello de lo que hay por revisar, el carro, las fotos con su respuesta, las filas, la nota y el pie', (tester) async {
+  testWidgets('como la web: el sello de lo que hay por revisar, el carro, las fotos con su respuesta, las filas y la descripción', (tester) async {
     await pintar(tester, checkin());
     expect(find.text('Check-in diario'), findsOneWidget);
     expect(find.text('⚠️ 2 por revisar'), findsOneWidget);
@@ -61,13 +61,22 @@ void main() {
     expect(find.text('120.450'), findsOneWidget);
     expect(find.text('Foto'), findsOneWidget, reason: 'la del tablero no trae respuesta escrita');
     expect(find.text('⚠️ Revisar'), findsOneWidget, reason: 'la foto de las llantas');
-    expect(find.text('Nivel de aceite'), findsOneWidget);
-    expect(find.text('⚠️ Bajo'), findsOneWidget, reason: 'la respuesta mala sin foto, en rojo');
+    expect(find.text('⚠️ Bajo'), findsOneWidget, reason: 'la respuesta mala sin foto, en rojo, en su fila');
     expect(find.text('Bien'), findsOneWidget);
-    expect(find.text('“La llanta trasera se ve baja.”'), findsOneWidget);
-    expect(find.text('👤 Juan Pérez'), findsOneWidget);
-    expect(find.text('🕐 9:36 am'), findsOneWidget);
-    expect(find.text('📸 3 fotos'), findsOneWidget);
+
+    // La descripción de abajo (8efc1452 de la web): lo que hay por revisar, la observación y los datos.
+    expect(find.text('⚠️ Hay 2 cosas por revisar'), findsOneWidget);
+    expect(find.text('Llantas'), findsNWidgets(2), reason: 'en la foto y en lo que hay por revisar');
+    expect(find.text('Baja'), findsNWidgets(2));
+    expect(find.text('Nivel de aceite'), findsNWidgets(2), reason: 'en su fila y en lo que hay por revisar');
+    expect(find.text('Bajo'), findsOneWidget);
+    expect(find.text('📝 OBSERVACIÓN'), findsOneWidget);
+    expect(find.text('La llanta trasera se ve baja.'), findsOneWidget, reason: 'sin comillas');
+    expect(find.text('Revisado por'), findsOneWidget);
+    expect(find.text('Jesus Ruiz'), findsOneWidget, reason: 'cada palabra con mayúscula');
+    expect(find.text('sábado 31 oct, 9:36 am'), findsOneWidget);
+    expect(find.text('5 respuestas · 3 bien · 2 por revisar', findRichText: true), findsOneWidget);
+    expect(find.text('3 fotos · toca una para verla en grande'), findsOneWidget);
     expect(find.textContaining('Ver ficha'), findsNothing, reason: 'sin el botón que daba 404');
 
     // Dos cuadradas y la tercera, impar, a lo ancho.
@@ -94,8 +103,11 @@ void main() {
       ]),
     );
     expect(find.text('✅ Todo bien'), findsOneWidget);
+    expect(find.text('✅ Todo en orden'), findsOneWidget);
+    expect(find.text('Las 1 revisiones salieron bien.'), findsOneWidget, reason: 'el mismo texto de la web');
     expect(find.text('Luces'), findsOneWidget);
-    expect(find.textContaining('📸'), findsNothing);
-    expect(find.textContaining('“'), findsNothing);
+    expect(find.text('1 respuesta · 1 bien', findRichText: true), findsOneWidget);
+    expect(find.text('Fotos'), findsNothing);
+    expect(find.text('📝 OBSERVACIÓN'), findsNothing);
   });
 }

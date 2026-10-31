@@ -14,7 +14,8 @@ import 'ficha_comun.dart';
 /// - las respuestas con foto en una cuadrícula de 2 columnas de fotos cuadradas, y si quedan impares la última a lo
 ///   ancho, cada una con la pregunta y la respuesta encima sobre un degradado; si `mal`, un aro rojo y «⚠️ Revisar»;
 /// - las respuestas sin foto en filas «pregunta … respuesta» (en rojo si `mal`);
-/// - la observación entre comillas y el pie: quién, la hora y cuántas fotos.
+/// - abajo, la descripción (8efc1452 de la web): lo que hay por revisar o «Todo en orden», la observación con su
+///   título, y quién lo revisó, la fecha, las respuestas y las fotos.
 ///
 /// Tocar una foto abre el visor con todas, cada una con su «Pregunta: respuesta». No tiene «Ver ficha completa»:
 /// `ajax/ficha_info` solo sirve trámites. Las fotos son rutas relativas al sitio, como las de la visita.
@@ -37,7 +38,6 @@ class TarjetaCheckinDiario extends StatelessWidget {
     final sinFoto = resp.where((r) => txt(r, 'foto').isEmpty).toList();
     final vehiculo = txt(s, 'vehiculo');
     final placa = txt(s, 'placa');
-    final observacion = txt(s, 'observacion');
     void ver(int i) => verImagenes(
           context,
           [for (final r in conFoto) NetworkImage(urlDelSitio(txt(r, 'foto')))],
@@ -124,42 +124,154 @@ class TarjetaCheckinDiario extends StatelessWidget {
                 ],
               ),
             ),
-          if (observacion.isNotEmpty)
-            Container(
-              width: double.infinity,
-              margin: const EdgeInsets.only(top: 8),
-              padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
-              decoration: BoxDecoration(color: pal.claro(const Color(0xFFF8FAFC)), borderRadius: BorderRadius.circular(8)),
-              child: Text('“$observacion”', style: TextStyle(fontSize: 12.5, fontStyle: FontStyle.italic, height: 1.4, color: pal.oscuro(const Color(0xFF334155)))),
-            ),
-          Container(
-            width: double.infinity,
-            margin: const EdgeInsets.only(top: 8),
-            padding: const EdgeInsets.only(top: 8),
-            decoration: BoxDecoration(border: Border(top: BorderSide(color: pal.rayaSuave))),
-            child: Wrap(
-              spacing: 12,
-              runSpacing: 4,
-              children: [
-                if (txt(s, 'por').isNotEmpty) _Pie('👤 ${txt(s, 'por')}'),
-                if (txt(s, 'hora').isNotEmpty) _Pie('🕐 ${txt(s, 'hora')}'),
-                if (conFoto.isNotEmpty) _Pie('📸 ${conFoto.length} ${conFoto.length == 1 ? 'foto' : 'fotos'}'),
-              ],
-            ),
-          ),
+          _Descripcion(s: s, respuestas: resp, fotos: conFoto.length),
         ],
       ),
     );
   }
 }
 
-class _Pie extends StatelessWidget {
-  const _Pie(this.texto);
+/// La descripción de abajo (`checkinDiarioDescripcion` de la web, 31 oct 2026, Marcos: «haz una mejor descripción
+/// abajo»): qué hay que revisar —o que todo salió bien—, la observación con su título, y quién lo revisó, cuándo, cuántas
+/// respuestas y cuántas fotos.
+class _Descripcion extends StatelessWidget {
+  const _Descripcion({required this.s, required this.respuestas, required this.fotos});
 
-  final String texto;
+  final Map<String, dynamic> s;
+  final List<Map<String, dynamic>> respuestas;
+  final int fotos;
+
+  static const _dias = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
+  static const _meses = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+
+  /// «JESUS RUIZ» → «Jesus Ruiz».
+  static String nombreDe(String n) => n.toLowerCase().replaceAllMapped(RegExp(r'(^|\s)(\S)'), (m) => '${m[1]}${m[2]!.toUpperCase()}');
+
+  /// «sábado 31 oct, 9:44 am»: de `fecha` (Y-m-d) y `hora`.
+  static String cuandoDe(String fecha, String hora) {
+    var t = '';
+    final m = RegExp(r'^(\d{4})-(\d{2})-(\d{2})$').firstMatch(fecha);
+    if (m != null) {
+      final d = DateTime(int.parse(m[1]!), int.parse(m[2]!), int.parse(m[3]!));
+      t = '${_dias[d.weekday % 7]} ${d.day} ${_meses[d.month - 1]}';
+    }
+    if (hora.isNotEmpty) t += '${t.isEmpty ? '' : ', '}$hora';
+    return t;
+  }
 
   @override
-  Widget build(BuildContext context) => Text(texto, style: TextStyle(fontSize: 11.5, color: pal.oscuro(const Color(0xFF64748B))));
+  Widget build(BuildContext context) {
+    final malas = respuestas.where((r) => aBool(r['mal'])).toList();
+    final bien = respuestas.length - malas.length;
+    final nombre = nombreDe(txt(s, 'por'));
+    final cuando = cuandoDe(txt(s, 'fecha'), txt(s, 'hora'));
+    final observacion = txt(s, 'observacion');
+    final rojo = pal.oscuro(const Color(0xFFB91C1C));
+    final gris = pal.oscuro(const Color(0xFF64748B));
+    final n = respuestas.length;
+    Widget dato(String etiqueta, Widget valor) => Padding(
+          padding: const EdgeInsets.only(top: 4),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SizedBox(width: 84, child: Text(etiqueta, style: TextStyle(fontSize: 12, height: 1.35, fontWeight: FontWeight.w600, color: gris))),
+              const SizedBox(width: 10),
+              Expanded(child: valor),
+            ],
+          ),
+        );
+    final fuerte = TextStyle(fontSize: 12, height: 1.35, fontWeight: FontWeight.w700, color: pal.tinta);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // El estado: lo que hay que revisar, en rojo, o «Todo en orden», en verde.
+        Container(
+          margin: const EdgeInsets.only(top: 10),
+          padding: const EdgeInsets.fromLTRB(11, 9, 11, 9),
+          decoration: BoxDecoration(
+            color: pal.claro(malas.isEmpty ? const Color(0xFFF0FDF4) : const Color(0xFFFEF2F2)),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: pal.claro(malas.isEmpty ? const Color(0xFFBBF7D0) : const Color(0xFFFECACA))),
+          ),
+          child: malas.isEmpty
+              ? Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('✅ Todo en orden', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: pal.oscuro(const Color(0xFF166534)))),
+                    Padding(
+                      padding: const EdgeInsets.only(top: 2),
+                      child: Text('Las $n revisiones salieron bien.', style: TextStyle(fontSize: 12, color: pal.oscuro(const Color(0xFF166534)))),
+                    ),
+                  ],
+                )
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(malas.length == 1 ? '⚠️ Hay 1 cosa por revisar' : '⚠️ Hay ${malas.length} cosas por revisar',
+                        style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: pal.oscuro(const Color(0xFF991B1B)))),
+                    const SizedBox(height: 6),
+                    for (final r in malas)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 3),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(child: Text(txt(r, 'p'), style: TextStyle(fontSize: 12, color: pal.oscuro(const Color(0xFF7F1D1D))))),
+                            const SizedBox(width: 10),
+                            Flexible(
+                              child: Text(TarjetaCheckinDiario.textoDe(r), textAlign: TextAlign.right, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: rojo)),
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+        ),
+        // La observación, con su título.
+        if (observacion.isNotEmpty)
+          Container(
+            margin: const EdgeInsets.only(top: 8),
+            padding: const EdgeInsets.fromLTRB(11, 8, 11, 8),
+            decoration: BoxDecoration(
+              color: pal.claro(const Color(0xFFF8FAFC)),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: pal.claro(const Color(0xFFE2E8F0))),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('📝 OBSERVACIÓN', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: 0.45, color: pal.oscuro(const Color(0xFF475569)))),
+                Padding(padding: const EdgeInsets.only(top: 3), child: Text(observacion, style: TextStyle(fontSize: 13, height: 1.4, color: pal.tinta))),
+              ],
+            ),
+          ),
+        // Quién, cuándo, cuánto se revisó y las fotos.
+        Container(
+          margin: const EdgeInsets.only(top: 10),
+          padding: const EdgeInsets.only(top: 4),
+          decoration: BoxDecoration(border: Border(top: BorderSide(color: pal.rayaSuave))),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (nombre.isNotEmpty) dato('Revisado por', Text(nombre, style: fuerte)),
+              if (cuando.isNotEmpty) dato('Fecha', Text(cuando, style: fuerte)),
+              dato(
+                'Revisión',
+                Text.rich(
+                  TextSpan(children: [
+                    TextSpan(text: '$n ${n == 1 ? 'respuesta' : 'respuestas'} · $bien bien'),
+                    if (malas.isNotEmpty) TextSpan(text: ' · ${malas.length} por revisar', style: TextStyle(color: rojo)),
+                  ]),
+                  style: fuerte,
+                ),
+              ),
+              if (fotos > 0) dato('Fotos', Text('$fotos ${fotos == 1 ? 'foto' : 'fotos'} · toca una para verla en grande', style: fuerte)),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
 }
 
 /// Una foto de la cuadrícula, con la pregunta y la respuesta encima; si `mal`, el aro rojo y «⚠️ Revisar».
