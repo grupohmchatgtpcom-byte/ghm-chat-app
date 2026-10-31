@@ -20,7 +20,6 @@ import 'visor_imagenes.dart';
 
 Color get _suelo => pal.pantalla(pal.superficie);
 Color get _papel => pal.tarjeta;
-Color get _hueco => pal.claro(const Color(0xFFF1F5F9));
 Color get _tinta => pal.tinta;
 Color get _tinta2 => pal.oscuro(const Color(0xFF334155));
 Color get _gris => pal.oscuro(const Color(0xFF475569));
