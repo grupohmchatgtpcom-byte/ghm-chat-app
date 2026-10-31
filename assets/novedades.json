@@ -13,6 +13,11 @@
         "emoji": "📊",
         "titulo": "El catálogo en Excel",
         "texto": "La ficha del catálogo tiene ahora «Excel» junto al PDF: con la foto, el SKU, la marca y los precios de cada producto, listo para mandar como archivo."
+      },
+      {
+        "emoji": "💵",
+        "titulo": "Nuevo ingreso sin categoría",
+        "texto": "Como en el sistema: el ingreso ya no pide categoría. El egreso la sigue pidiendo."
       }
     ]
   },

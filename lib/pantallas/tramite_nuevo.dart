@@ -99,13 +99,11 @@ const formasIngreso = <FormaEgreso>[
 
 /// Los campos de `form_ingreso`, tal cual los lee `storeIngreso` (sin corchetes, a diferencia del egreso). Los montos
 /// van sin miles (`numeroParaServidor`): el servidor lee «1.234,56» como 1,234. Si hay tasa del día, usa esa y no la
-/// que se manda.
+/// que se manda. Sin categoría (31 oct 2026, Marcos): el ingreso ya no la lleva; el servidor la guarda en null.
 Map<String, String> camposDeIngreso({
   required FormaEgreso forma,
   required int conv,
   required String fecha,
-  required String categoria,
-  String categoriaNueva = '',
   required String descripcion,
   String referencia = '',
   String observacion = '',
@@ -120,8 +118,6 @@ Map<String, String> camposDeIngreso({
     // Su ficha queda en este chat (el grupo, si tiene la herramienta; si no, «Tú»): `IngresoDelChat::dejarFicha`.
     'conversacion_id': '$conv',
     'fecha': fecha,
-    'categoria_id': categoria,
-    'categoria_otro_nombre': categoria == 'otro' ? categoriaNueva : '',
     'descripcion': descripcion,
     'referencia': referencia,
     'observacion': observacion,
@@ -987,8 +983,6 @@ class _TramiteNuevoPantallaState extends State<TramiteNuevoPantalla> {
         forma: _formaActual,
         conv: widget.conv,
         fecha: _fecha,
-        categoria: _categoria,
-        categoriaNueva: _catOtro.text.trim(),
         descripcion: _desc.text.trim(),
         referencia: _ref.text.trim(),
         observacion: _obsEgreso.text.trim(),
@@ -1076,10 +1070,6 @@ class _TramiteNuevoPantallaState extends State<TramiteNuevoPantalla> {
     if (_esIngreso) {
       if (_fecha.isEmpty) {
         error = 'La fecha es obligatoria.';
-      } else if (_categoria.isEmpty) {
-        error = 'Selecciona la categoría del ingreso.';
-      } else if (_categoria == 'otro' && _catOtro.text.trim().isEmpty) {
-        error = 'Ingresa el nombre de la nueva categoría.';
       } else if (_desc.text.trim().isEmpty) {
         error = 'La descripción es obligatoria.';
       } else if (leerMonto(_monto.text) <= 0) {
@@ -1710,16 +1700,6 @@ class _TramiteNuevoPantallaState extends State<TramiteNuevoPantalla> {
         titulo: 'El ingreso',
         children: [
           _campoFecha(hoy),
-          _Desplegable<String>(
-            etiqueta: 'Categoría *',
-            valor: _categoria.isEmpty ? null : _categoria,
-            opciones: [
-              for (final c in _lista('categorias')) ('${aInt(c['id'])}', aTexto(c['nombre'])),
-              ('otro', '➕ Crear nueva categoría…'),
-            ],
-            alElegir: (v) => setState(() => _categoria = v),
-          ),
-          if (_categoria == 'otro') _Campo(etiqueta: 'Nombre de la nueva categoría *', ctrl: _catOtro, max: 100),
           _Campo(etiqueta: 'Descripción del ingreso *', ctrl: _desc, lineas: 2, mayusculas: TextCapitalization.sentences),
           _Campo(etiqueta: 'Referencia / comprobante', ctrl: _ref, max: 120),
         ],

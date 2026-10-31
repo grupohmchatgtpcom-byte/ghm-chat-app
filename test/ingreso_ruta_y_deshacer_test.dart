@@ -33,8 +33,6 @@ void main() {
         forma: formasIngreso.firstWhere((f) => f.clave == 'pago_movil'),
         conv: 77,
         fecha: '2026-10-26',
-        categoria: 'otro',
-        categoriaNueva: 'Aportes',
         descripcion: 'Aporte del socio',
         referencia: '0099',
         cuenta: 2,
@@ -43,18 +41,17 @@ void main() {
       );
       expect(c['desde_chat'], '1');
       expect(c['conversacion_id'], '77');
-      expect(c['categoria_id'], 'otro');
-      expect(c['categoria_otro_nombre'], 'Aportes');
+      expect(c.containsKey('categoria_id'), isFalse, reason: 'el ingreso ya no lleva categoría (31 oct 2026)');
+      expect(c.containsKey('categoria_otro_nombre'), isFalse);
       expect(c['forma_pago'], 'pago_movil');
       expect(c['pm_cuenta_id'], '2');
       expect(c['monto_pm'], '1234.5');
       expect(c['tasa_pm'], '36.5');
       expect(c.keys.where((k) => k.contains('[')), isEmpty);
 
-      final zelle = camposDeIngreso(forma: formasIngreso.firstWhere((f) => f.clave == 'zelle'), conv: 0, fecha: '2026-10-26', categoria: '3', descripcion: 'x', monto: 50);
+      final zelle = camposDeIngreso(forma: formasIngreso.firstWhere((f) => f.clave == 'zelle'), conv: 0, fecha: '2026-10-26', descripcion: 'x', monto: 50);
       expect(zelle['monto_usd_fp'], '50');
       expect(zelle.containsKey('cuenta_bancaria_id'), isFalse);
-      expect(zelle['categoria_otro_nombre'], '', reason: 'solo con «Otro»');
     });
 
     test('un soporte se nombra por lo que ES, no por cómo se llamaba: el servidor solo mira la extensión', () async {
@@ -114,13 +111,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(controlador(tester, 'Monto en USD (\$) *').text, '10,00');
 
-      await tocar(tester, find.widgetWithText(FilledButton, 'Guardar ingreso'));
-      expect(find.text('Selecciona la categoría del ingreso.'), findsOneWidget);
-
-      await tester.scrollUntilVisible(find.text('Categoría *'), -200, scrollable: find.byType(Scrollable).first);
-      await tocar(tester, find.byType(DropdownButton<String>).first);
-      await tester.tap(find.text('Aportes').last);
-      await tester.pumpAndSettle();
+      expect(find.text('Categoría *'), findsNothing, reason: 'el ingreso ya no pide categoría');
       await tocar(tester, find.widgetWithText(FilledButton, 'Guardar ingreso'));
       expect(find.text('Adjunta por lo menos un soporte del ingreso (foto o PDF).'), findsOneWidget);
       expect(pedidos, hasLength(1), reason: 'sin soporte no se manda nada');

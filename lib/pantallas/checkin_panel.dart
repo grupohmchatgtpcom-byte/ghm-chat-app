@@ -538,21 +538,28 @@ class _CheckinPanelPantallaState extends State<CheckinPanelPantalla> {
         color: _papel,
         elevation: 8,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
-          child: Row(
+          padding: const EdgeInsets.fromLTRB(14, 8, 14, 12),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Expanded(child: Text('Sin guardar', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: _ambar))),
-              TextButton(
+              Padding(
+                padding: const EdgeInsets.only(left: 2, bottom: 6),
+                child: Text('Sin guardar', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: _ambar)),
+              ),
+              Row(
+            children: [
+              Expanded(child: TextButton(
                 key: const ValueKey('cp_descartar'),
                 onPressed: _e.guardando
                     ? null
                     : () async {
                         if (await _confirmar('¿Descartar los cambios de la plantilla?', si: 'Descartar')) _e.descartar();
                       },
-                child: const Text('Descartar'),
-              ),
+                child: const Text('Descartar', maxLines: 1, overflow: TextOverflow.ellipsis),
+              )),
               const SizedBox(width: 6),
-              FilledButton(
+              Expanded(flex: 2, child: FilledButton(
                 key: const ValueKey('cp_guardar'),
                 onPressed: _e.guardando
                     ? null
@@ -569,8 +576,10 @@ class _CheckinPanelPantallaState extends State<CheckinPanelPantalla> {
                 style: FilledButton.styleFrom(backgroundColor: _verde, minimumSize: const Size(0, 46)),
                 child: _e.guardando
                     ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2.4, color: Colors.white))
-                    : const Text('Guardar plantilla'),
-              ),
+                    : const Text('Guardar plantilla', maxLines: 1, overflow: TextOverflow.ellipsis),
+              )),
+            ],
+          ),
             ],
           ),
         ),
@@ -814,6 +823,7 @@ class _EditorPreguntaState extends State<_EditorPregunta> {
                           child: Row(
                             children: [
                               Expanded(
+                                flex: 3,
                                 child: TextField(
                                   key: ValueKey('cp_e_op_$j'),
                                   controller: _ops[j],
@@ -822,9 +832,11 @@ class _EditorPreguntaState extends State<_EditorPregunta> {
                                 ),
                               ),
                               const SizedBox(width: 6),
-                              FilterChip(
+                              Flexible(
+                                flex: 2,
+                                child: FilterChip(
                                 key: ValueKey('cp_e_mal_$j'),
-                                label: Text(_p.opciones[j].mal ? '⚠ Problema' : 'Problema'),
+                                label: Text(_p.opciones[j].mal ? '⚠ Problema' : 'Problema', maxLines: 1, overflow: TextOverflow.ellipsis),
                                 selected: _p.opciones[j].mal,
                                 showCheckmark: false,
                                 selectedColor: _rojoVelo,
@@ -833,6 +845,7 @@ class _EditorPreguntaState extends State<_EditorPregunta> {
                                   _leerOps();
                                   _p.opciones[j] = (t: _p.opciones[j].t, mal: s);
                                 }),
+                              ),
                               ),
                               IconButton(
                                 tooltip: 'Quitar la opción',
