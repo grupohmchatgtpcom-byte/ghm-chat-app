@@ -29,6 +29,7 @@ import '../pantallas/asistencias.dart';
 import '../pantallas/cobro_mis.dart';
 import 'abrir_archivo.dart';
 import 'eliminacion_cobro.dart';
+import 'ficha_checkin_diario.dart';
 import 'ficha_comun.dart';
 import 'ficha_inventario.dart';
 import 'galeria_soportes.dart';
@@ -103,6 +104,7 @@ class TarjetaFicha extends StatelessWidget {
       TipoFicha.ruta => _Ruta(ficha: ficha, c: contexto),
       TipoFicha.movimiento => _Movimiento(ficha: ficha, c: contexto),
       TipoFicha.catalogo => _Catalogo(ficha: ficha, c: contexto),
+      TipoFicha.checkinDiario => TarjetaCheckinDiario(ficha: ficha),
       TipoFicha.tramite => _Tramite(ficha: ficha, c: contexto),
     };
   }

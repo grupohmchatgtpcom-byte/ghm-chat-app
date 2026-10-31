@@ -48,6 +48,7 @@ enum TipoFicha {
   cobro,
   ruta,
   movimiento,
+  checkinDiario,
   tramite,
 }
 
@@ -73,6 +74,9 @@ TipoFicha tipoDeFicha(FichaAccion f) {
   if (t == 'ruta' || c == 'ruta') return TipoFicha.ruta;
   // Un movimiento del flujo de caja (registrado, editado o eliminado; 23 oct 2026): `renderizarTarjetaMovimientoCaja`.
   if (t == 'gasto' && aTexto(f.snapshot['formato']) == 'movimiento') return TipoFicha.movimiento;
+  // El check-in diario de un vehículo (31 oct 2026, `renderizarTarjetaCheckinDiario`): sin esto caía en trámite, y su
+  // «Ver ficha completa» da 404 (`ajax/ficha_info` solo sirve trámites).
+  if (t == 'checkin_diario' || c == 'checkin_diario') return TipoFicha.checkinDiario;
   return TipoFicha.tramite;
 }
 
