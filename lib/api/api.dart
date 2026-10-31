@@ -274,7 +274,12 @@ class Api {
       return parcial.rename(destino.path);
     }
     if (r.statusCode < 200 || r.statusCode >= 300) {
-      _leer(await http.Response.fromStream(r));
+      final resp = await http.Response.fromStream(r);
+      // El catálogo en PDF o Excel contesta el motivo en texto suelto (422, «más de 1500 productos»), que Laravel sirve
+      // como text/html: se reconoce porque no es ni etiqueta ni JSON.
+      final plano = r.statusCode == 422 ? utf8.decode(resp.bodyBytes, allowMalformed: true).trim() : '';
+      if (plano.isNotEmpty && plano.length < 400 && !plano.startsWith('<') && !plano.startsWith('{')) throw ApiError(r.statusCode, plano);
+      _leer(resp);
       throw ApiError(r.statusCode, 'No se pudo bajar el archivo.');
     }
     final esHtml = (r.headers['content-type'] ?? '').toLowerCase().startsWith('text/html');

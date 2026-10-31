@@ -1888,24 +1888,31 @@ class _Catalogo extends StatelessWidget {
     return p.isEmpty ? [Text('Sin precio', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: pal.gris2))] : p;
   }
 
-  Future<void> _compartir(BuildContext context, Map<String, dynamic> s, bool pdf) async {
+  /// [formato]: '' (el catálogo en la web), 'pdf' o 'excel' (31 oct 2026, la misma ruta del PDF con otro nombre:
+  /// `/catalogo-publico/excel` con el mismo enlace firmado; un .xlsx con foto, SKU y un precio por columna).
+  Future<void> _compartir(BuildContext context, Map<String, dynamic> s, String formato) async {
     final q = txt(s, 'enlace');
     if (q.isEmpty) {
       avisoCorto(context, 'Esta ficha no trae enlace');
       return;
     }
     final donde = txt(s, 'ubicacion');
-    final url = '$servidor/catalogo-publico${pdf ? '/pdf' : ''}?$q';
+    final url = '$servidor/catalogo-publico${formato.isEmpty ? '' : '/$formato'}?$q';
+    final excel = formato == 'excel';
+    final hoy = DateTime.now();
+    final fecha = '${hoy.day.toString().padLeft(2, '0')}-${hoy.month.toString().padLeft(2, '0')}-${hoy.year}';
     await mostrarCompartir(
       context,
       url: url,
-      titulo: pdf ? 'PDF del catálogo' : 'Catálogo público',
+      titulo: excel ? 'Excel del catálogo' : (formato == 'pdf' ? 'PDF del catálogo' : 'Catálogo público'),
       sub: donde.isEmpty ? 'Enlace público, se ve sin entrar al sistema' : donde,
-      texto: '${pdf ? 'PDF del catálogo' : 'Catálogo de productos'}${donde.isEmpty ? '' : ' de $donde'}',
-      abrir: pdf ? '👁️ Ver PDF' : '🔗 Abrir catálogo',
-      // El PDF va como ARCHIVO, como en la web (24 oct 2026): al cliente le llega el catálogo, no un enlace que abrir.
-      pdf: pdf ? c.api : null,
-      nombrePdf: 'Catalogo${donde.isEmpty ? '' : ' $donde'}.pdf',
+      texto: '${excel ? 'Excel del catálogo' : (formato == 'pdf' ? 'PDF del catálogo' : 'Catálogo de productos')}${donde.isEmpty ? '' : ' de $donde'}',
+      // Un Excel no se ve en el navegador: el enlace lo descarga.
+      abrir: excel ? '⬇️ Descargar Excel' : (formato == 'pdf' ? '👁️ Ver PDF' : '🔗 Abrir catálogo'),
+      // El archivo va como ARCHIVO, como en la web (24 oct 2026): al cliente le llega el catálogo, no un enlace que abrir.
+      pdf: formato.isEmpty ? null : c.api,
+      nombrePdf: excel ? 'Catálogo${donde.isEmpty ? '' : ' $donde'} $fecha.xlsx' : 'Catalogo${donde.isEmpty ? '' : ' $donde'}.pdf',
+      excel: excel,
     );
   }
 
@@ -1998,11 +2005,13 @@ class _Catalogo extends StatelessWidget {
             child: Text('📍 ${txt(s, 'ubicacion')} · ${txt(s, 'usuario_nombre')}${txt(s, 'fecha').isEmpty ? '' : ' · ${txt(s, 'fecha')}'}',
                 style: TextStyle(fontSize: 11, color: pal.gris2)),
           ),
+          BotonFicha(texto: '🔗 Abrir catálogo', color: _cian, alTocar: () => _compartir(context, s, '')),
+          const SizedBox(height: 6),
           Row(
             children: [
-              Expanded(child: BotonFicha(texto: '🔗 Abrir catálogo', color: _cian, alTocar: () => _compartir(context, s, false))),
+              Expanded(child: BotonFicha(texto: '📄 PDF', color: _cian, claro: true, alTocar: () => _compartir(context, s, 'pdf'))),
               const SizedBox(width: 6),
-              Expanded(child: BotonFicha(texto: '📄 PDF', color: _cian, claro: true, alTocar: () => _compartir(context, s, true))),
+              Expanded(child: BotonFicha(texto: '📊 Excel', color: const Color(0xFF15803D), claro: true, alTocar: () => _compartir(context, s, 'excel'))),
             ],
           ),
         ],
@@ -2026,6 +2035,7 @@ Future<void> mostrarCompartir(
   required String abrir,
   Api? pdf,
   String nombrePdf = 'documento.pdf',
+  bool excel = false,
 }) {
   var preparando = false;
   return showModalBottomSheet<void>(
@@ -2049,7 +2059,7 @@ Future<void> mostrarCompartir(
                     ? null
                     : () async {
                         repintar(() => preparando = true);
-                        final error = await compartirPdf(pdf, url, nombrePdf, texto);
+                        final error = await compartirPdf(pdf, url, nombrePdf, texto, excel: excel);
                         if (!hoja.mounted) return;
                         repintar(() => preparando = false);
                         if (error == null) {
@@ -2061,8 +2071,8 @@ Future<void> mostrarCompartir(
                 style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52), backgroundColor: const Color(0xFF15803D)),
                 icon: preparando
                     ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2.4, color: Colors.white))
-                    : const Icon(Icons.picture_as_pdf_rounded),
-                label: Text(preparando ? 'Preparando el PDF…' : '📤 Compartir el PDF'),
+                    : Icon(excel ? Icons.table_chart_rounded : Icons.picture_as_pdf_rounded),
+                label: Text(preparando ? 'Preparando el ${excel ? 'Excel' : 'PDF'}…' : '📤 Compartir el ${excel ? 'Excel' : 'PDF'}'),
               ),
               const SizedBox(height: 8),
             ],
@@ -2107,19 +2117,21 @@ Future<void> mostrarCompartir(
   );
 }
 
-/// Baja el PDF de [url] y lo manda como archivo con la hoja de compartir de Android. Devuelve el motivo si no se pudo.
-Future<String?> compartirPdf(Api api, String url, String nombre, String texto) async {
+/// Baja el PDF (o el Excel, con [excel]) de [url] y lo manda como archivo con la hoja de compartir de Android.
+/// Devuelve el motivo si no se pudo (el 422 de «más de 1500 productos» trae el suyo).
+Future<String?> compartirPdf(Api api, String url, String nombre, String texto, {bool excel = false}) async {
+  final tipo = excel ? 'el Excel' : 'el PDF';
   try {
     final carpeta = await getTemporaryDirectory();
     final limpio = nombre.replaceAll(RegExp(r'[\\/:*?"<>|]'), ' ').replaceAll(RegExp(r'\s+'), ' ').trim();
     final f = File('${carpeta.path}/$limpio');
     await api.descargar(url, f);
-    await SharePlus.instance.share(ShareParams(files: [XFile(f.path, mimeType: 'application/pdf')], text: texto, subject: texto));
+    await SharePlus.instance.share(ShareParams(files: [XFile(f.path, mimeType: excel ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' : 'application/pdf')], text: texto, subject: texto));
     return null;
   } on ApiError catch (e) {
-    return e.sinRed ? '${e.avisoCorto}: no se pudo bajar el PDF.' : e.mensaje;
+    return e.sinRed ? '${e.avisoCorto}: no se pudo bajar $tipo.' : e.mensaje;
   } catch (_) {
-    return 'No se pudo compartir el PDF.';
+    return 'No se pudo compartir $tipo.';
   }
 }
 
