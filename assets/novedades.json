@@ -1,5 +1,17 @@
 [
   {
+    "version": "0.9.13",
+    "build": 37,
+    "fecha": "2026-10-31",
+    "novedades": [
+      {
+        "emoji": "🃏",
+        "titulo": "Prospectos, como en el sistema",
+        "texto": "«Revisar» tiene ahora la pila de la web: la tarjeta con la foto, el cargo y sus datos (prueba, formulario, cita y cuándo se registró), con dos más asomando detrás. Sigue al dedo y se inclina, la de detrás sube al pasar, y al decidir la tarjeta se sella con el color del estado y sale volando; «Deshacer» la trae de vuelta."
+      }
+    ]
+  },
+  {
     "version": "0.9.12",
     "build": 36,
     "fecha": "2026-10-30",
