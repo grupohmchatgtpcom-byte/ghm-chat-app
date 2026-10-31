@@ -305,10 +305,6 @@ void main() {
     await tester.scrollUntilVisible(find.text('2 de 4 soportes.'), 200, scrollable: find.byType(Scrollable).first);
     expect(find.text('2 de 4 soportes.'), findsOneWidget, reason: 'de sus copias');
 
-    await tester.scrollUntilVisible(find.text('Categoría *'), -200, scrollable: find.byType(Scrollable).first);
-    await _tocar(tester, find.byType(DropdownButton<String>).first);
-    await tester.tap(find.text('Aportes').last);
-    await tester.pumpAndSettle();
     // Subir lee los archivos (disco de verdad): mientras, el botón gira.
     final guardar = find.widgetWithText(FilledButton, 'Guardar ingreso');
     await tester.ensureVisible(guardar);
@@ -322,7 +318,7 @@ void main() {
     expect(envio.url.path, endsWith('/gastos/registrar-ingreso'));
     final cuerpo = _cuerpo(envio);
     expect(_campo(cuerpo, 'descripcion'), 'Aporte del socio');
-    expect(_campo(cuerpo, 'categoria_id'), '3');
+    expect(cuerpo, isNot(contains('name="categoria_id"')), reason: 'el ingreso ya no lleva categoría (31 oct 2026)');
     expect(_campo(cuerpo, 'fecha'), '2026-10-29');
     expect(cuerpo, contains('filename="soporte-1.pdf"'));
     expect(cuerpo, contains('filename="soporte-2.pdf"'));
