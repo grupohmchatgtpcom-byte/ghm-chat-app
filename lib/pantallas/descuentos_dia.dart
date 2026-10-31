@@ -227,7 +227,7 @@ class _DescuentosDiaPantallaState extends State<DescuentosDiaPantalla> {
           crossAxisAlignment: CrossAxisAlignment.end,
           children: [
             Expanded(child: Text(titulo, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, letterSpacing: -0.2, color: _tinta))),
-            if (nota != null) Text(nota, style: TextStyle(fontSize: 12.5, color: _gris)),
+            if (nota != null) ...[const SizedBox(width: 8), Flexible(child: Text(nota, textAlign: TextAlign.right, style: TextStyle(fontSize: 12.5, color: _gris)))],
           ],
         ),
       );
@@ -281,7 +281,7 @@ class _DescuentosDiaPantallaState extends State<DescuentosDiaPantalla> {
           children: [
             Icon(Icons.info_outline_rounded, size: 16, color: _gris),
             const SizedBox(width: 6),
-            Text('Aplica para pronto pago.', style: TextStyle(fontSize: 13, color: _gris)),
+            Expanded(child: Text('Aplica para pronto pago.', style: TextStyle(fontSize: 13, color: _gris))),
           ],
         ),
       ),
