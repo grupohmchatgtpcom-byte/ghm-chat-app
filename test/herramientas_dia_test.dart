@@ -121,8 +121,9 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Tasa del día'), findsOneWidget);
       expect(find.text('Contado BCV'), findsOneWidget);
-      expect(find.text('Aplica para pronto pago.'), findsOneWidget);
       expect(find.text('Puesto hoy'), findsOneWidget);
+      await tester.scrollUntilVisible(find.text('Aplica para pronto pago.'), 300, scrollable: find.byType(Scrollable).first);
+      expect(find.text('Aplica para pronto pago.'), findsOneWidget);
 
       await tester.tap(find.byKey(const ValueKey('dd_siguiente')));
       await tester.pumpAndSettle();
