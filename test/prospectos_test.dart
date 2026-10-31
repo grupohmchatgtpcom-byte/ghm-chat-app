@@ -307,36 +307,41 @@ void main() {
     await tester.pumpWidget(MaterialApp(home: ProspectosPantalla(api: api)));
     await tester.pumpAndSettle();
 
-    // La pila asoma la siguiente tarjeta: lo que comparten las dos sale dos veces.
+    // La pila asoma la siguiente tarjeta detrás (como la web): lo que comparten las dos sale dos veces.
     expect(find.text('MARÍA JOSÉ PÉREZ'), findsOneWidget);
+    expect(find.text('JOSÉ LUIS RAMOS'), findsOneWidget, reason: 'la de detrás');
     expect(find.text('Cajera'), findsWidgets);
     expect(find.text('31 años · Maturín'), findsWidgets);
-    expect(find.text('Formulario firmado'), findsWidgets);
-    expect(find.text('Prueba 82/100 · Alto'), findsWidgets);
-    expect(find.text('1 de 2'), findsOneWidget);
-    expect(find.text('Activos'), findsOneWidget, reason: 'la pastilla del estado que se revisa');
-    expect(find.text('Pasar a Por entrevistar'), findsOneWidget, reason: 'el siguiente lo dice la ficha');
+    expect(find.text('Firmado'), findsWidgets, reason: 'el formulario, en su fila de datos');
+    expect(find.text('Alto'), findsWidgets, reason: 'la prueba: 82/100 con su barra y su clasificación');
+    expect(find.text('Registrado'), findsWidgets);
+    expect(find.text('hace 2 días'), findsWidgets);
+    expect(find.text('1 de 2', findRichText: true), findsOneWidget);
+    expect(find.text('Activos'), findsOneWidget, reason: 'la pastilla del estado que se revisa, sin el número');
+    expect(find.text('Pasar a'), findsOneWidget);
+    expect(find.text('Por entrevistar'), findsOneWidget, reason: 'el siguiente lo dice la ficha');
 
     // Deslizar a la izquierda pasa al siguiente y a la derecha vuelve (Marcos, 5ecbe672): nunca decide.
-    await tester.drag(find.byType(PageView), const Offset(-300, 0));
+    await tester.drag(find.byKey(const ValueKey('carta_arriba')), const Offset(-300, 0));
     await tester.pumpAndSettle();
-    expect(find.text('2 de 2'), findsOneWidget);
-    await tester.drag(find.byType(PageView), const Offset(300, 0));
+    expect(find.text('2 de 2', findRichText: true), findsOneWidget);
+    await tester.drag(find.byKey(const ValueKey('carta_arriba')), const Offset(300, 0));
     await tester.pumpAndSettle();
-    expect(find.text('1 de 2'), findsOneWidget);
-    await tester.drag(find.byType(PageView), const Offset(300, 0));
+    expect(find.text('1 de 2', findRichText: true), findsOneWidget);
+    await tester.drag(find.byKey(const ValueKey('carta_arriba')), const Offset(300, 0));
     await tester.pump();
     expect(find.text('Este es el primero.'), findsOneWidget, reason: 'no hay adónde volver');
     await tester.pumpAndSettle();
-    expect(find.text('1 de 2'), findsOneWidget);
+    expect(find.text('1 de 2', findRichText: true), findsOneWidget);
     expect(pedidas.where((r) => r.method == 'POST'), isEmpty);
-    ScaffoldMessenger.of(tester.element(find.byType(PageView))).removeCurrentSnackBar();
+    ScaffoldMessenger.of(tester.element(find.byKey(const ValueKey('carta_arriba')))).removeCurrentSnackBar();
     await tester.pumpAndSettle();
 
-    // El sello dura medio segundo; el «Deshacer», 5 s: no se espera a que todo se quede quieto.
+    // El sello y su vuelo duran 800 ms; el «Deshacer», 5 s: no se espera a que todo se quede quieto.
     Future<void> sellar() async {
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 600));
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump(const Duration(milliseconds: 500));
       await tester.pump();
     }
 
@@ -344,14 +349,17 @@ void main() {
     await sellar();
     expect(find.text('MARÍA JOSÉ PÉREZ'), findsNothing, reason: 'salió de la pila');
     expect(find.text('JOSÉ LUIS RAMOS'), findsOneWidget);
-    expect(find.text('1 de 1'), findsOneWidget);
+    expect(find.text('1 de 1', findRichText: true), findsOneWidget);
     expect(find.text('María pasó a Por entrevistar'), findsOneWidget);
     expect(pedidas.where((r) => r.method == 'POST'), isEmpty, reason: 'espera los 5 s');
 
     await tester.tap(find.text('Deshacer'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
-    expect(find.text('MARÍA JOSÉ PÉREZ'), findsOneWidget, reason: 'vuelve al frente');
+    expect(find.text('MARÍA JOSÉ PÉREZ'), findsOneWidget, reason: 'vuelve al frente, volando por donde se fue');
+    expect(find.text('POR ENTREVISTAR'), findsOneWidget, reason: 'con su sello, que se apaga al llegar');
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('POR ENTREVISTAR'), findsNothing);
     expect(find.text('María pasó a Por entrevistar'), findsNothing);
     expect(find.text('María sigue en Activo.'), findsOneWidget);
 

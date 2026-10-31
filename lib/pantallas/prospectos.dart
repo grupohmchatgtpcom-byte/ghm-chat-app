@@ -96,18 +96,37 @@ class _ProspectosPantallaState extends State<ProspectosPantalla> with WidgetsBin
     } else {
       cuerpo = _Formularios(e: e);
     }
+    final angosta = MediaQuery.sizeOf(context).width < 400;
     return Scaffold(
       backgroundColor: prSuelo,
-      appBar: AppBar(
-        backgroundColor: prSuelo,
-        surfaceTintColor: Colors.transparent,
-        titleSpacing: _tab == 0 && e.iniciado ? 4 : null,
-        // En la pestaña de prospectos, el título es Revisar | Lista: la de abajo ya dice dónde se está.
-        title: _tab == 0 && e.iniciado ? _Segmento(valor: e.vista, alCambiar: e.cambiarVista) : Text(_titulos[_tab]),
-      ),
       body: Stack(
         children: [
-          Positioned.fill(child: cuerpo),
+          Positioned.fill(
+            child: SafeArea(
+              bottom: false,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  // La cabecera de la web (`.cab`): volver, el nombre de la pestaña y, en la de prospectos, Revisar | Lista.
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 6),
+                    child: Row(
+                      children: [
+                        _Redondo(clave: 'volver', icono: Icons.arrow_back_rounded, ayuda: 'Volver', alTocar: () => Navigator.of(context).maybePop()),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Text(_titulos[_tab],
+                              maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, letterSpacing: -0.4, height: 1.15, color: prTinta)),
+                        ),
+                        if (_tab == 0 && e.iniciado) _Segmento(valor: e.vista, alCambiar: e.cambiarVista, conIconos: !angosta),
+                      ],
+                    ),
+                  ),
+                  Expanded(child: cuerpo),
+                ],
+              ),
+            ),
+          ),
           if (e.pendiente != null)
             Positioned(
               left: 12,
@@ -142,10 +161,11 @@ class _ProspectosPantallaState extends State<ProspectosPantalla> with WidgetsBin
 
 /// Revisar | Lista, como el `.seg` de la web: el elegido en blanco sobre el carril gris.
 class _Segmento extends StatelessWidget {
-  const _Segmento({required this.valor, required this.alCambiar});
+  const _Segmento({required this.valor, required this.alCambiar, this.conIconos = true});
 
   final String valor;
   final void Function(String) alCambiar;
+  final bool conIconos;
 
   @override
   Widget build(BuildContext context) {
@@ -162,7 +182,7 @@ class _Segmento extends StatelessWidget {
             duration: const Duration(milliseconds: 160),
             curve: Curves.easeOut,
             height: 40,
-            padding: const EdgeInsets.symmetric(horizontal: 14),
+            padding: EdgeInsets.symmetric(horizontal: conIconos ? 14 : 12),
             decoration: BoxDecoration(
               color: si ? prPapel : Colors.transparent,
               borderRadius: BorderRadius.circular(12),
@@ -171,8 +191,7 @@ class _Segmento extends StatelessWidget {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(icono, size: 18, color: si ? prTinta : prGris),
-                const SizedBox(width: 6),
+                if (conIconos) ...[Icon(icono, size: 18, color: si ? prTinta : prGris), const SizedBox(width: 6)],
                 Text(texto, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: si ? prTinta : prGris)),
               ],
             ),
@@ -182,7 +201,7 @@ class _Segmento extends StatelessWidget {
     }
 
     return Align(
-      alignment: Alignment.centerLeft,
+      alignment: Alignment.centerRight,
       child: Container(
         padding: const EdgeInsets.all(2),
         decoration: BoxDecoration(color: prLinea, borderRadius: BorderRadius.circular(14)),
@@ -197,12 +216,13 @@ class _Segmento extends StatelessWidget {
 
 /// La pastilla del estado que se mira: el punto, el plural y cuántos hay. Abre la hoja de estados.
 class _PastillaSelector extends StatelessWidget {
-  const _PastillaSelector({required this.e, required this.clave, required this.numero, required this.alTocar});
+  const _PastillaSelector({required this.e, required this.clave, required this.numero, required this.alTocar, this.conNumero = true});
 
   final ProspectosEstado e;
   final String clave;
   final int numero;
   final VoidCallback alTocar;
+  final bool conNumero;
 
   @override
   Widget build(BuildContext context) {
@@ -232,9 +252,12 @@ class _PastillaSelector extends StatelessWidget {
                   Container(width: 9, height: 9, decoration: BoxDecoration(color: clave.isEmpty ? prGris : color, shape: BoxShape.circle)),
                   const SizedBox(width: 8),
                   Flexible(child: Text(texto, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: tono))),
-                  const SizedBox(width: 8),
-                  Text('$numero', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: tono, fontFeatures: prTabular)),
-                  Icon(Icons.expand_more, color: tono),
+                  if (conNumero) ...[
+                    const SizedBox(width: 8),
+                    Text('$numero', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: tono, fontFeatures: prTabular)),
+                  ],
+                  const SizedBox(width: 2),
+                  Icon(Icons.expand_more_rounded, color: tono),
                 ],
               ),
             ),
@@ -308,6 +331,78 @@ Future<String?> _hojaEstados(BuildContext context, ProspectosEstado e, {required
 }
 
 // ── Revisar uno por uno ──────────────────────────────────────
+//
+// La pila de la web (`.pila` y `.carta` de `chat/prospectos.blade.php`), con sus medidas y sus tiempos (31 oct 2026, el
+// usuario: «me gustaba bastante el estilo que tenía en la web, adáptalo así con las mismas animaciones»):
+//  - la tarjeta de arriba y las dos que asoman detrás, desde el borde de abajo: 12 px más abajo y al 95 %, 24 px y al
+//    90 %; la de más atrás aparece de la nada cuando todo sube;
+//  - deslizar la sigue con el dedo y la inclina (1° cada 20 px, hasta 12°, girando desde abajo); se mueve si se suelta
+//    pasado el 30 % del ancho o con un gesto rápido (0,5 px/ms), y sin nadie hacia ese lado se resiste (25 % del dedo);
+//  - a la izquierda sale por ese lado (240 ms; 320 con «›») y sube la de detrás (380 ms); a la derecha entra la
+//    anterior desde la izquierda (320 ms); soltada cerca, vuelve a su sitio (300 ms);
+//  - decidir la SELLA: el tinte y el nombre del estado nuevo (260 ms) y, a los 340 ms, sale volando (460 ms; avanzar
+//    arriba a la derecha, «No califica» a la izquierda) mientras sube la siguiente. «Deshacer» la trae de vuelta por
+//    donde se fue. Con movimiento reducido, todo se funde.
+
+const _curvaSalida = Cubic(0.23, 1, 0.32, 1);
+const _curvaVuelta = Cubic(0.32, 0.72, 0, 1);
+
+Color get _sueloWeb => pal.claro(const Color(0xFFF1F5F9));
+
+/// La sombra de la tarjeta de arriba (`--sombra-carta`) y la de las que asoman.
+List<BoxShadow> _sombraCarta(bool arriba) => pal.nocturno
+    ? const []
+    : arriba
+        ? const [BoxShadow(color: Color(0x0A0F172A), blurRadius: 4, offset: Offset(0, 2)), BoxShadow(color: Color(0x6B0F172A), blurRadius: 48, offset: Offset(0, 24), spreadRadius: -28)]
+        : const [BoxShadow(color: Color(0x0F0F172A), blurRadius: 3, offset: Offset(0, 1))];
+
+/// La que sale de la pila: por «›» o deslizando (de donde la dejó el dedo hacia la izquierda), o sellada.
+class _Saliente {
+  _Saliente.paso(this.fila, {required this.dxDesde, required this.giroDesde, required this.dxHasta, required this.giroHasta})
+      : sello = false,
+        hacia = '',
+        izquierda = true,
+        dyHasta = 0;
+
+  _Saliente.sello(this.fila, {required this.hacia, required this.izquierda, required double ancho, required double alto})
+      : sello = true,
+        dxDesde = 0,
+        giroDesde = 0,
+        dxHasta = izquierda ? -1.28 * ancho : 1.24 * ancho,
+        dyHasta = izquierda ? 0.06 * alto : -0.16 * alto,
+        giroHasta = izquierda ? -12 : 12;
+
+  final Map<String, dynamic> fila;
+  final bool sello;
+  final String hacia;
+  final bool izquierda;
+  final double dxDesde;
+  final double giroDesde;
+  final double dxHasta;
+  final double dyHasta;
+  final double giroHasta;
+}
+
+/// La que entra arriba: la anterior (desde la izquierda) o la deshecha (de vuelta por donde se fue, con su sello).
+class _Entrante {
+  _Entrante({required this.id, required this.dxDesde, this.dyDesde = 0, required this.giroDesde, this.hacia = '', this.izquierda = false});
+
+  final int id;
+  final double dxDesde;
+  final double dyDesde;
+  final double giroDesde;
+
+  /// Con [hacia], es la deshecha: trae su sello, que se apaga al llegar.
+  final String hacia;
+  final bool izquierda;
+}
+
+/// Dónde va la tarjeta del puesto [p] (0 arriba; con decimales mientras sube).
+({double dy, double escala, double opacidad}) _puesto(double p) {
+  final q = p.clamp(0.0, 3.0);
+  final hasta2 = math.min(q, 2.0);
+  return (dy: 12 * hasta2, escala: 1 - 0.05 * hasta2, opacidad: (3 - q).clamp(0.0, 1.0));
+}
 
 class _Revisar extends StatefulWidget {
   const _Revisar({required this.e, required this.alAbrirFicha});
@@ -319,40 +414,92 @@ class _Revisar extends StatefulWidget {
   State<_Revisar> createState() => _RevisarState();
 }
 
-class _RevisarState extends State<_Revisar> with SingleTickerProviderStateMixin {
-  late PageController _paginas = PageController(viewportFraction: 0.92, initialPage: widget.e.colaRevisar.idx);
-  late final AnimationController _sello;
-  String _de = '';
-  DateTime? _avisoPrimero;
+class _RevisarState extends State<_Revisar> with TickerProviderStateMixin {
+  late final AnimationController _mueve;
+  late final AnimationController _vuelve;
+  late final AnimationController _vuela;
+  late final AnimationController _llega;
 
-  /// La tarjeta que se está sellando: su id, a dónde va y hacia qué lado sale.
-  ({int id, String hacia, bool izquierda})? _sellando;
+  // La de arriba, con el dedo.
+  bool _dedo = false;
+  double _dxCrudo = 0;
+  double _dx = 0;
+  double _giro = 0;
+
+  /// Cuánto subieron las de detrás con el dedo (0 a 1, solo hacia la siguiente).
+  double _k = 0;
+  double _dxDesde = 0;
+  double _giroDesde = 0;
+  double _kDesde = 0;
+
+  // La pila al moverse: un puesto de más (de 1 a 0, al subir) o de menos (de −1 a 0, al entrar una por arriba).
+  double _desfaseDesde = 0;
+  bool _desfaseConArriba = true;
+  Curve _curvaMueve = _curvaSalida;
+  double _dxAtrasDesde = 0;
+
+  _Saliente? _sale;
+  _Entrante? _entra;
+
+  double _ancho = 320;
+  double _alto = 520;
+  DateTime? _avisoPrimero;
 
   ProspectosEstado get e => widget.e;
 
   @override
   void initState() {
     super.initState();
-    _sello = AnimationController(vsync: this, duration: const Duration(milliseconds: 520));
-    _de = e.estadoRevisar;
-  }
-
-  /// En la primera, deslizar a la derecha no tiene adónde volver: se dice (como la web), una vez cada tanto.
-  bool _alDesbordar(OverscrollNotification n) {
-    if (n.depth != 0 || n.metrics.axis != Axis.horizontal || n.overscroll >= 0 || e.colaRevisar.idx != 0) return false;
-    final ahora = DateTime.now();
-    if (_avisoPrimero == null || ahora.difference(_avisoPrimero!) > const Duration(seconds: 2)) {
-      _avisoPrimero = ahora;
-      avisoSobreLaBarra(context, 'Este es el primero.', margenAbajo: 80);
-    }
-    return false;
+    _mueve = AnimationController(vsync: this, duration: const Duration(milliseconds: 380), value: 1)..addListener(_repintar);
+    _vuelve = AnimationController(vsync: this, duration: const Duration(milliseconds: 300))..addListener(_alVolver);
+    _vuela = AnimationController(vsync: this, duration: const Duration(milliseconds: 320))
+      ..addListener(_repintar)
+      ..addStatusListener((s) {
+        if (s == AnimationStatus.completed && mounted) setState(() => _sale = null);
+      });
+    _llega = AnimationController(vsync: this, duration: const Duration(milliseconds: 320))
+      ..addListener(_repintar)
+      ..addStatusListener((s) {
+        if (s == AnimationStatus.completed && mounted) setState(() => _entra = null);
+      });
+    e.alDevolver = _alDevolver;
   }
 
   @override
   void dispose() {
-    _paginas.dispose();
-    _sello.dispose();
+    if (e.alDevolver == _alDevolver) e.alDevolver = null;
+    _mueve.dispose();
+    _vuelve.dispose();
+    _vuela.dispose();
+    _llega.dispose();
     super.dispose();
+  }
+
+  void _repintar() {
+    if (mounted) setState(() {});
+  }
+
+  void _alVolver() {
+    final c = _curvaVuelta.transform(_vuelve.value);
+    setState(() {
+      _dx = _dxDesde * (1 - c);
+      _giro = _giroDesde * (1 - c);
+      _k = _kDesde * (1 - c);
+    });
+  }
+
+  bool get _reducir => MediaQuery.disableAnimationsOf(context);
+
+  /// El puesto de más (o de menos) que le queda a la pila mientras se mueve.
+  double get _desfase => _desfaseDesde * (1 - _curvaMueve.transform(_mueve.value));
+
+  void _mover(double desde, {required bool conArriba, required Curve curva, required int ms, double dxAtras = 0}) {
+    _desfaseDesde = desde;
+    _desfaseConArriba = conArriba;
+    _curvaMueve = curva;
+    _dxAtrasDesde = dxAtras;
+    _mueve.duration = Duration(milliseconds: _reducir ? 1 : ms);
+    _mueve.forward(from: 0);
   }
 
   Map<String, dynamic>? get _actual {
@@ -360,31 +507,143 @@ class _RevisarState extends State<_Revisar> with SingleTickerProviderStateMixin 
     return c.idx >= 0 && c.idx < c.filas.length ? c.filas[c.idx] : null;
   }
 
-  /// La página del control y la tarjeta de la cola, de acuerdo (al volver con «Deshacer» o al cambiar de estado).
-  void _alinear() {
+  /// La que se mira pasa a ser la del lugar [i] de la cola: se adelantan su ficha y la de la siguiente, y la tanda
+  /// siguiente se pide antes de llegar al final.
+  void _ir(int i) {
     final c = e.colaRevisar;
-    if (_de != c.estado) {
-      _de = c.estado;
-      final viejo = _paginas;
-      _paginas = PageController(viewportFraction: 0.92, initialPage: c.idx);
-      WidgetsBinding.instance.addPostFrameCallback((_) => viejo.dispose());
+    c.idx = i;
+    if (c.hayMas && i >= c.filas.length - 5) e.cargar(c, mas: true);
+    if (i < c.filas.length) e.adelantarFicha(aInt(c.filas[i]['id']));
+    if (i + 1 < c.filas.length) e.adelantarFicha(aInt(c.filas[i + 1]['id']));
+    if (i + 2 < c.filas.length) e.adelantarFicha(aInt(c.filas[i + 2]['id']));
+  }
+
+  bool get _libre => _sale?.sello != true && _entra == null;
+
+  // ── Moverse ────────────────────────────────────────────────
+
+  void _siguiente({bool arrastre = false}) {
+    final c = e.colaRevisar;
+    if (c.idx >= c.filas.length - 1) {
+      if (c.hayMas) {
+        e.cargar(c, mas: true);
+      } else {
+        _volverASuSitio();
+      }
       return;
     }
-    if (_paginas.hasClients && (_paginas.page ?? 0).round() != c.idx) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && _paginas.hasClients && (_paginas.page ?? 0).round() != e.colaRevisar.idx) _paginas.jumpToPage(e.colaRevisar.idx);
-      });
+    final f = c.filas[c.idx];
+    final k = _k;
+    _vuelve.stop();
+    setState(() {
+      _sale = _Saliente.paso(f, dxDesde: _dx, giroDesde: _giro, dxHasta: -(_ancho + 48), giroHasta: arrastre ? -14 : 0);
+      _dx = _giro = _k = _dxCrudo = 0;
+    });
+    _ir(c.idx + 1);
+    _vuela.duration = Duration(milliseconds: _reducir ? 180 : (arrastre ? 240 : 320));
+    _vuela.forward(from: 0);
+    _mover(1 - k, conArriba: true, curva: _curvaSalida, ms: 380);
+  }
+
+  void _anterior({bool arrastre = false}) {
+    final c = e.colaRevisar;
+    if (c.idx <= 0 || !_libre) return;
+    final dxAtras = _dx;
+    _vuelve.stop();
+    setState(() {
+      _entra = _Entrante(id: aInt(c.filas[c.idx - 1]['id']), dxDesde: -(_ancho + 48), giroDesde: arrastre ? -14 : 0);
+      _dx = _giro = _k = _dxCrudo = 0;
+    });
+    _ir(c.idx - 1);
+    _llega.duration = Duration(milliseconds: _reducir ? 180 : 320);
+    _llega.forward(from: 0);
+    _mover(-1, conArriba: false, curva: _curvaVuelta, ms: 300, dxAtras: dxAtras);
+  }
+
+  void _volverASuSitio() {
+    _dxDesde = _dx;
+    _giroDesde = _giro;
+    _kDesde = _k;
+    _vuelve.duration = Duration(milliseconds: _reducir ? 1 : 300);
+    _vuelve.forward(from: 0);
+  }
+
+  /// «Deshacer» (o una decisión que el servidor no aceptó): la tarjeta vuelve por donde se fue, con su sello, que se
+  /// apaga al llegar, y las de detrás bajan un puesto.
+  void _alDevolver(DecisionPendiente p) {
+    if (!mounted || p.desde != e.estadoRevisar) return;
+    final izquierda = p.hacia == 'no_calificado';
+    setState(() {
+      _entra = _Entrante(
+        id: p.id,
+        dxDesde: izquierda ? -1.28 * _ancho : 1.24 * _ancho,
+        dyDesde: izquierda ? 0.06 * _alto : -0.16 * _alto,
+        giroDesde: izquierda ? -12 : 12,
+        hacia: p.hacia,
+        izquierda: izquierda,
+      );
+    });
+    _llega.duration = Duration(milliseconds: _reducir ? 180 : 560);
+    _llega.forward(from: 0);
+    _mover(-1, conArriba: false, curva: _curvaSalida, ms: 420);
+  }
+
+  // ── El dedo ────────────────────────────────────────────────
+
+  void _empieza(DragStartDetails d) {
+    if (!_libre || _actual == null) return;
+    _vuelve.stop();
+    _dedo = true;
+    _dxCrudo = _dx;
+  }
+
+  void _arrastra(DragUpdateDetails d) {
+    if (!_dedo) return;
+    final c = e.colaRevisar;
+    _dxCrudo += d.delta.dx;
+    final hay = c.idx < c.filas.length - 1;
+    final libre = _dxCrudo <= 0 ? (hay || c.hayMas) : c.idx > 0;
+    setState(() {
+      _dx = libre ? _dxCrudo : _dxCrudo * 0.25;
+      _giro = libre && !_reducir ? (_dxCrudo / 20).clamp(-12.0, 12.0) : 0;
+      _k = hay && _dxCrudo < 0 ? math.min(1.0, -_dxCrudo / (_ancho * 0.6)) : 0;
+    });
+  }
+
+  void _suelta(DragEndDetails d) {
+    if (!_dedo) return;
+    _dedo = false;
+    final v = (d.primaryVelocity ?? 0) / 1000;
+    final rapido = v.abs() > 0.5;
+    final lejos = rapido || _dxCrudo.abs() > _ancho * 0.3;
+    // Cuando decide la velocidad, el lado es el del lanzamiento, no el de dónde quedó el dedo.
+    final derecha = (rapido ? v : _dxCrudo) > 0;
+    final c = e.colaRevisar;
+    final hay = c.idx < c.filas.length - 1;
+    if (lejos && !derecha && hay) return _siguiente(arrastre: true);
+    if (lejos && derecha && c.idx > 0) return _anterior(arrastre: true);
+    _volverASuSitio();
+    if (!lejos) return;
+    if (derecha) {
+      final ahora = DateTime.now();
+      if (_avisoPrimero == null || ahora.difference(_avisoPrimero!) > const Duration(seconds: 2)) {
+        _avisoPrimero = ahora;
+        avisoSobreLaBarra(context, 'Este es el primero.', margenAbajo: 80);
+      }
+    } else if (c.hayMas) {
+      e.cargar(c, mas: true);
+    } else {
+      avisoSobreLaBarra(context, 'No hay más en ${e.estado(c.estado)?.plural ?? 'este estado'}.', margenAbajo: 80);
     }
   }
 
-  void _alPasar(int i) {
-    final c = e.colaRevisar;
-    c.idx = i;
-    if (c.hayMas && i >= c.filas.length - 3) e.cargar(c, mas: true);
-    if (i < c.filas.length) e.adelantarFicha(aInt(c.filas[i]['id']));
-    if (i + 1 < c.filas.length) e.adelantarFicha(aInt(c.filas[i + 1]['id']));
-    setState(() {});
+  void _cancela() {
+    if (!_dedo) return;
+    _dedo = false;
+    _volverASuSitio();
   }
+
+  // ── Decidir ────────────────────────────────────────────────
 
   Future<void> _elegirEstado() async {
     final r = await _hojaEstados(context, e, actual: e.estadoRevisar, conteos: e.conteos);
@@ -392,7 +651,7 @@ class _RevisarState extends State<_Revisar> with SingleTickerProviderStateMixin 
   }
 
   Future<void> _decidir(Map<String, dynamic> f, String hacia, {String tipo = 'estado'}) async {
-    if (_sellando != null) return;
+    if (!_libre || _sale != null) return;
     final id = aInt(f['id']);
     var obs = '';
     if (hacia == 'no_calificado') {
@@ -400,15 +659,17 @@ class _RevisarState extends State<_Revisar> with SingleTickerProviderStateMixin 
       if (m == null || !mounted) return;
       obs = m;
     }
+    if (!_libre || _sale != null || _actual == null || aInt(_actual!['id']) != id) return;
     HapticFeedback.lightImpact();
-    final reducir = MediaQuery.disableAnimationsOf(context);
-    setState(() => _sellando = (id: id, hacia: hacia, izquierda: hacia == 'no_calificado'));
-    _sello.duration = Duration(milliseconds: reducir ? 160 : 520);
-    await _sello.forward(from: 0);
+    final izquierda = hacia == 'no_calificado';
+    setState(() => _sale = _Saliente.sello(f, hacia: hacia, izquierda: izquierda, ancho: _ancho, alto: _alto));
+    _vuela.duration = Duration(milliseconds: _reducir ? 520 : 800);
+    _vuela.forward(from: 0);
+    // A los 340 ms se apunta la decisión y sube la siguiente; el sello sigue volando encima.
+    await Future<void>.delayed(Duration(milliseconds: _reducir ? 300 : 340));
     if (!mounted) return;
     e.decidir(id, hacia, tipo: tipo, obs: obs);
-    _sello.value = 0;
-    setState(() => _sellando = null);
+    _mover(1, conArriba: true, curva: _curvaSalida, ms: 380);
     final sig = _actual;
     if (sig != null) e.adelantarFicha(aInt(sig['id']));
   }
@@ -425,26 +686,39 @@ class _RevisarState extends State<_Revisar> with SingleTickerProviderStateMixin 
     await pasoInmediato(context, e, ficha, r);
   }
 
+  // ── Pintar ─────────────────────────────────────────────────
+
   @override
   Widget build(BuildContext context) {
-    _alinear();
     final c = e.colaRevisar;
     final actual = _actual;
     if (actual != null) e.adelantarFicha(aInt(actual['id']));
     final ficha = actual == null ? null : e.fichas[aInt(actual['id'])];
     final numero = c.cargada ? c.total : (e.conteos[c.estado] ?? 0);
-    final hayTarjetas = c.filas.isNotEmpty;
+    final hay = c.idx < c.filas.length - 1 || c.hayMas;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        // El estado a la izquierda; «3 de 12» y ‹ › a la derecha (`.pager` de la web).
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+          padding: const EdgeInsets.fromLTRB(16, 2, 16, 8),
           child: Row(
             children: [
-              Flexible(child: _PastillaSelector(e: e, clave: c.estado, numero: numero, alTocar: _elegirEstado)),
-              const SizedBox(width: 10),
-              if (hayTarjetas && c.idx < c.filas.length)
-                Text('${c.idx + 1} de $numero', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: prGris, fontFeatures: prTabular)),
+              Flexible(child: _PastillaSelector(e: e, clave: c.estado, numero: numero, conNumero: false, alTocar: _elegirEstado)),
+              const Spacer(),
+              if (actual != null) ...[
+                Text.rich(
+                  TextSpan(children: [
+                    TextSpan(text: '${c.idx + 1}', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: prTinta)),
+                    TextSpan(text: ' de $numero', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: prGris)),
+                  ]),
+                  style: const TextStyle(fontFeatures: prTabular),
+                ),
+                const SizedBox(width: 8),
+                _Redondo(clave: 'pila_anterior', icono: Icons.chevron_left_rounded, ayuda: 'Anterior', alTocar: c.idx > 0 && _libre ? () => _anterior() : null),
+                const SizedBox(width: 8),
+                _Redondo(clave: 'pila_siguiente', icono: Icons.chevron_right_rounded, ayuda: 'Siguiente', alTocar: hay && _libre ? () => _siguiente() : null),
+              ],
             ],
           ),
         ),
@@ -453,24 +727,13 @@ class _RevisarState extends State<_Revisar> with SingleTickerProviderStateMixin 
               ? const CargandoFicha()
               : (!c.cargada && c.error != null)
                   ? CargandoFicha(error: c.error, alReintentar: () => e.cargar(c))
-                  : NotificationListener<OverscrollNotification>(
-                      onNotification: _alDesbordar,
-                      child: PageView.builder(
-                      key: ValueKey('pila_${c.estado}'),
-                      controller: _paginas,
-                      // Como la web (5ecbe672, Marcos): deslizar a la IZQUIERDA pasa al siguiente y a la DERECHA vuelve
-                      // al anterior. Nunca decide.
-                      onPageChanged: _alPasar,
-                      itemCount: c.filas.length + 1,
-                      itemBuilder: (_, i) {
-                        if (i >= c.filas.length) return _Fin(e: e, c: c, alElegir: _elegirEstado);
-                        final f = c.filas[i];
-                        final tarjeta = _Tarjeta(e: e, f: f, alVerFicha: () => widget.alAbrirFicha(aInt(f['id'])));
-                        final s = _sellando;
-                        if (s == null || s.id != aInt(f['id'])) return tarjeta;
-                        return _Sellada(animacion: _sello, estado: e.estado(s.hacia), izquierda: s.izquierda, reducir: MediaQuery.disableAnimationsOf(context), child: tarjeta);
-                      },
-                    ),
+                  : Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 28),
+                      child: LayoutBuilder(builder: (context, caja) {
+                        _ancho = caja.maxWidth;
+                        _alto = math.min(caja.maxHeight, 660);
+                        return Align(alignment: Alignment.topCenter, child: SizedBox(height: _alto, child: _pila(c)));
+                      }),
                     ),
         ),
         Material(
@@ -484,7 +747,7 @@ class _RevisarState extends State<_Revisar> with SingleTickerProviderStateMixin 
                     : BarraDecision(
                         e: e,
                         acciones: ficha == null ? null : aMapa(ficha['acciones']),
-                        ocupada: _sellando != null,
+                        ocupada: !_libre || _sale != null,
                         alDecidir: (h) => _decidir(actual, h),
                         alMas: () => _mas(actual),
                         alVerFicha: () => widget.alAbrirFicha(aInt(actual['id'])),
@@ -494,163 +757,518 @@ class _RevisarState extends State<_Revisar> with SingleTickerProviderStateMixin 
       ],
     );
   }
+
+  Widget _pila(ColaProspectos c) {
+    final hijos = <Widget>[];
+    if (c.filas.isEmpty || c.idx >= c.filas.length) {
+      hijos.add(Positioned.fill(bottom: 24, child: _Fin(e: e, c: c, alElegir: _elegirEstado)));
+    }
+    // De atrás hacia adelante: la del puesto 3 (invisible, de ahí aparece), la 2, la 1 y la de arriba.
+    for (var i = 3; i >= 0; i--) {
+      final j = c.idx + i;
+      if (j < 0 || j >= c.filas.length) continue;
+      final f = c.filas[j];
+      final arriba = i == 0;
+      final entra = _entra;
+      final entrando = arriba && entra != null && entra.id == aInt(f['id']);
+      // La de arriba se mueve con la pila solo al subir (la que entra trae su propio camino); las de detrás, siempre, y
+      // suben con el dedo hacia la siguiente.
+      final p = arriba ? (_desfaseConArriba && entra == null ? _desfase : 0.0) : i + _desfase - _k;
+      final pos = _puesto(p < 0 ? 0 : p);
+      var dx = 0.0;
+      var dy = pos.dy;
+      var giro = 0.0;
+      var tinte = 0.0;
+      var sello = 0.0;
+      if (arriba && entrando) {
+        final t = _llega.value;
+        final conSello = entra.hacia.isNotEmpty;
+        final vuelo = _curvaSalida.transform(conSello ? (t * 560 / 420).clamp(0.0, 1.0) : t);
+        dx = entra.dxDesde * (1 - vuelo);
+        dy = entra.dyDesde * (1 - vuelo);
+        giro = entra.giroDesde * (1 - vuelo);
+        if (conSello) {
+          final apaga = ((t * 560 - 360) / 200).clamp(0.0, 1.0);
+          tinte = sello = 1 - apaga;
+        }
+      } else if (arriba) {
+        dx = _dx;
+        giro = _giro;
+      } else if (i == 1 && !_desfaseConArriba && _dxAtrasDesde != 0 && _mueve.isAnimating) {
+        // La que estaba arriba al entrar la anterior: vuelve de donde la dejó el dedo a su puesto, detrás.
+        dx = _dxAtrasDesde * (1 - _curvaMueve.transform(_mueve.value));
+      }
+      Widget carta = _Carta(e: e, f: f, arriba: arriba, alVerFicha: () => widget.alAbrirFicha(aInt(f['id'])));
+      if (tinte > 0 || sello > 0) carta = _ConSello(estado: e.estado(entra?.hacia ?? ''), hacia: entra?.hacia ?? '', izquierda: entra?.izquierda ?? false, tinte: tinte, sello: sello, escala: 1, child: carta);
+      carta = Transform.translate(
+        offset: Offset(dx, dy),
+        child: Transform.rotate(
+          angle: giro * math.pi / 180,
+          alignment: Alignment.bottomCenter,
+          child: Transform.scale(scale: pos.escala, alignment: Alignment.bottomCenter, child: carta),
+        ),
+      );
+      if (pos.opacidad < 1) carta = Opacity(opacity: pos.opacidad, child: carta);
+      if (arriba) {
+        carta = GestureDetector(
+          key: const ValueKey('carta_arriba'),
+          behavior: HitTestBehavior.translucent,
+          onHorizontalDragStart: _empieza,
+          onHorizontalDragUpdate: _arrastra,
+          onHorizontalDragEnd: _suelta,
+          onHorizontalDragCancel: _cancela,
+          child: carta,
+        );
+      } else {
+        carta = IgnorePointer(child: carta);
+      }
+      hijos.add(Positioned.fill(key: ValueKey('carta_${aInt(f['id'])}'), child: carta));
+    }
+    // La que sale va encima de todo.
+    final s = _sale;
+    if (s != null) {
+      final t = _vuela.value;
+      double dx, dy, giro, tinte = 0, sello = 0, escalaSello = 1, opacidad = 1;
+      if (s.sello) {
+        final ms = t * (_vuela.duration?.inMilliseconds ?? 800);
+        if (_reducir) {
+          tinte = sello = 1;
+          opacidad = 1 - ((ms - 300) / 220).clamp(0.0, 1.0);
+          dx = dy = giro = 0;
+        } else {
+          final sp = (ms / 260).clamp(0.0, 1.0);
+          sello = (sp / 0.65).clamp(0.0, 1.0);
+          escalaSello = sp < 0.65 ? 1.5 - 0.54 * _curvaSalida.transform(sp / 0.65) : 0.96 + 0.04 * ((sp - 0.65) / 0.35);
+          tinte = (ms / 200).clamp(0.0, 1.0);
+          final vuelo = _curvaVuelta.transform(((ms - 340) / 460).clamp(0.0, 1.0));
+          dx = s.dxHasta * vuelo;
+          dy = s.dyHasta * vuelo;
+          giro = s.giroHasta * vuelo;
+        }
+      } else {
+        final v = _reducir ? 0.0 : _curvaSalida.transform(t);
+        dx = s.dxDesde + (s.dxHasta - s.dxDesde) * v;
+        dy = 0;
+        giro = s.giroDesde + (s.giroHasta - s.giroDesde) * v;
+        if (_reducir) opacidad = 1 - t;
+      }
+      Widget carta = _Carta(e: e, f: s.fila, arriba: true, alVerFicha: () {});
+      if (s.sello) carta = _ConSello(estado: e.estado(s.hacia), hacia: s.hacia, izquierda: s.izquierda, tinte: tinte, sello: sello, escala: escalaSello, child: carta);
+      carta = Transform.translate(offset: Offset(dx, dy), child: Transform.rotate(angle: giro * math.pi / 180, alignment: Alignment.bottomCenter, child: carta));
+      if (opacidad < 1) carta = Opacity(opacity: opacidad.clamp(0.0, 1.0), child: carta);
+      hijos.add(Positioned.fill(key: const ValueKey('carta_saliente'), child: IgnorePointer(child: carta)));
+    }
+    return Stack(clipBehavior: Clip.none, children: hijos);
+  }
 }
 
-/// La tarjeta del candidato: lo que hace falta para decidir (foto, cargo, de dónde es, formulario, prueba y cita).
-class _Tarjeta extends StatelessWidget {
-  const _Tarjeta({required this.e, required this.f, required this.alVerFicha});
+/// Un botón redondo de 44 (volver, ‹ y ›), blanco con su sombra, como `.redondo` de la web.
+class _Redondo extends StatelessWidget {
+  const _Redondo({required this.clave, required this.icono, required this.ayuda, required this.alTocar});
 
-  final ProspectosEstado e;
-  final Map<String, dynamic> f;
-  final VoidCallback alVerFicha;
+  final String clave;
+  final IconData icono;
+  final String ayuda;
+  final VoidCallback? alTocar;
 
   @override
   Widget build(BuildContext context) {
-    final est = e.estado(aTexto(f['estado']));
-    final datos = <String>[
-      if (aInt(f['edad']) > 0) '${aInt(f['edad'])} años',
-      if (aTexto(f['lugar']).isNotEmpty) aTexto(f['lugar']),
-    ];
-    final etiquetas = etiquetasDeFila(f);
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
-      child: Container(
-        decoration: BoxDecoration(color: prPapel, borderRadius: BorderRadius.circular(28), boxShadow: prSombra, border: pal.nocturno ? Border.all(color: prLinea) : null),
-        clipBehavior: Clip.antiAlias,
-        child: LayoutBuilder(
-          builder: (context, caja) {
-            final lado = math.min(150.0, math.max(96.0, caja.maxHeight * 0.3));
-            return SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(20, 22, 20, 16),
-              child: ConstrainedBox(
-                constraints: BoxConstraints(minHeight: math.max(0.0, caja.maxHeight - 38)),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    FotoProspecto(api: e.api, url: aTexto(f['foto']), iniciales: aTexto(f['iniciales']), lado: lado, color: est?.color),
-                    const SizedBox(height: 14),
-                    Text(aTexto(f['nombre']),
-                        textAlign: TextAlign.center, style: TextStyle(fontSize: 22, height: 1.15, fontWeight: FontWeight.w800, letterSpacing: -0.4, color: prTinta)),
-                    if (aTexto(f['cargo']).isNotEmpty) ...[
-                      const SizedBox(height: 6),
-                      Text(aTexto(f['cargo']), textAlign: TextAlign.center, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: prTinta2)),
-                    ],
-                    if (datos.isNotEmpty) ...[
-                      const SizedBox(height: 4),
-                      Text(datos.join(' · '), textAlign: TextAlign.center, style: TextStyle(fontSize: 14.5, color: prGris)),
-                    ],
-                    if (aTexto(f['hace']).isNotEmpty)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 2),
-                        child: Text('Se postuló ${aTexto(f['hace'])}', style: TextStyle(fontSize: 14, color: prGris)),
-                      ),
-                    if (etiquetas.isNotEmpty) ...[
-                      const SizedBox(height: 14),
-                      Wrap(alignment: WrapAlignment.center, spacing: 6, runSpacing: 6, children: etiquetas),
-                    ],
-                    const SizedBox(height: 16),
-                    TextButton.icon(
-                      key: ValueKey('ver_ficha_${aInt(f['id'])}'),
-                      onPressed: alVerFicha,
-                      style: TextButton.styleFrom(foregroundColor: prAzul, minimumSize: const Size(0, 44)),
-                      icon: const Icon(Icons.badge_outlined, size: 20),
-                      label: const Text('Ver ficha completa', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
-                    ),
-                  ],
-                ),
-              ),
-            );
-          },
+    final activo = alTocar != null;
+    return Tooltip(
+      message: ayuda,
+      child: AnimatedOpacity(
+        duration: const Duration(milliseconds: 160),
+        opacity: activo ? 1 : 0.4,
+        child: _AlPresionar(
+          escala: 0.94,
+          child: Material(
+            key: ValueKey(clave),
+            color: prPapel,
+            shape: CircleBorder(side: BorderSide(color: pal.nocturno ? prLinea : const Color(0x0F0F172A))),
+            elevation: activo && !pal.nocturno ? 1 : 0,
+            shadowColor: const Color(0x330F172A),
+            child: InkWell(
+              customBorder: const CircleBorder(),
+              onTap: alTocar,
+              child: SizedBox(width: 44, height: 44, child: Icon(icono, size: 24, color: prTinta)),
+            ),
+          ),
         ),
       ),
     );
   }
 }
 
-/// El sello: la tarjeta se tiñe con el color del estado nuevo, recibe su nombre y sale (avanzar arriba a la derecha,
-/// «No califica» a la izquierda). Con movimiento reducido, solo se funde.
-class _Sellada extends StatelessWidget {
-  const _Sellada({required this.animacion, required this.estado, required this.izquierda, required this.reducir, required this.child});
+/// Lo que se presiona se encoge un poco mientras está el dedo encima (`:active { transform: scale(.97) }`).
+class _AlPresionar extends StatefulWidget {
+  const _AlPresionar({required this.child, this.escala = 0.97});
 
-  final Animation<double> animacion;
-  final EstadoProspecto? estado;
-  final bool izquierda;
-  final bool reducir;
   final Widget child;
+  final double escala;
+
+  @override
+  State<_AlPresionar> createState() => _AlPresionarState();
+}
+
+class _AlPresionarState extends State<_AlPresionar> {
+  bool _abajo = false;
+
+  @override
+  Widget build(BuildContext context) => Listener(
+        onPointerDown: (_) => setState(() => _abajo = true),
+        onPointerUp: (_) => setState(() => _abajo = false),
+        onPointerCancel: (_) => setState(() => _abajo = false),
+        child: AnimatedScale(scale: _abajo ? widget.escala : 1, duration: const Duration(milliseconds: 120), curve: _curvaSalida, child: widget.child),
+      );
+}
+
+/// La tarjeta del candidato (`cartaHtml` de la web): la foto, el nombre, cuántos años y de dónde, y el cargo; debajo
+/// los datos para decidir —Prueba, Formulario, Cita y Registrado—, y «Ver ficha completa». En una tarjeta baja (casi
+/// todo teléfono), la foto va al lado del nombre, como la web en las pantallas bajas.
+class _Carta extends StatelessWidget {
+  const _Carta({required this.e, required this.f, required this.arriba, required this.alVerFicha});
+
+  final ProspectosEstado e;
+  final Map<String, dynamic> f;
+  final bool arriba;
+  final VoidCallback alVerFicha;
 
   @override
   Widget build(BuildContext context) {
-    final tono = estado?.tono ?? const Color(0xFF1D4ED8);
-    return AnimatedBuilder(
-      animation: animacion,
-      child: child,
-      builder: (context, hijo) {
-        final t = animacion.value;
-        if (reducir) return Opacity(opacity: 1 - t, child: hijo);
-        // 0–0,4: el tinte y el sello; 0,4–1: sale.
-        final sello = Curves.easeOutCubic.transform((t / 0.4).clamp(0.0, 1.0));
-        final sale = Curves.easeInCubic.transform(((t - 0.4) / 0.6).clamp(0.0, 1.0));
-        final ancho = MediaQuery.sizeOf(context).width;
-        final dx = (izquierda ? -1 : 1) * sale * ancho * 1.1;
-        final dy = izquierda ? sale * 40 : -sale * 120;
-        return Opacity(
-          opacity: 1 - sale * 0.6,
-          child: Transform.translate(
-            offset: Offset(dx, dy),
-            child: Transform.rotate(
-              angle: (izquierda ? -1 : 1) * sale * 0.18,
-              child: Stack(
-                children: [
-                  hijo!,
-                  Positioned.fill(
-                    child: IgnorePointer(
-                      child: Padding(
-                        padding: const EdgeInsets.all(4),
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(color: tono.withValues(alpha: 0.16 * sello), borderRadius: BorderRadius.circular(28)),
-                        ),
-                      ),
-                    ),
-                  ),
-                  Positioned(
-                    top: 34,
-                    left: 0,
-                    right: 0,
-                    child: IgnorePointer(
-                      child: Center(
-                        child: Opacity(
-                          opacity: sello,
-                          child: Transform.scale(
-                            scale: 1.25 - 0.25 * sello,
-                            child: Transform.rotate(
-                              angle: izquierda ? 0.14 : -0.14,
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-                                decoration: BoxDecoration(
-                                  color: prPapel.withValues(alpha: 0.9),
-                                  border: Border.all(color: tono, width: 3),
-                                  borderRadius: BorderRadius.circular(12),
-                                ),
-                                child: Text((estado?.label ?? '').toUpperCase(),
-                                    style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900, letterSpacing: 1.2, color: tono)),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
+    final est = e.estado(aTexto(f['estado']));
+    final ficha = e.fichas[aInt(f['id'])];
+    final foto = aTexto(ficha?['foto_mini']).isNotEmpty ? aTexto(ficha?['foto_mini']) : aTexto(f['foto']);
+    final meta = [
+      if (aInt(f['edad']) > 0) '${aInt(f['edad'])} años',
+      if (aTexto(f['lugar']).isNotEmpty) aTexto(f['lugar']),
+    ].join(' · ');
+    return Container(
+      decoration: BoxDecoration(
+        color: prPapel,
+        borderRadius: BorderRadius.circular(28),
+        boxShadow: _sombraCarta(arriba),
+        border: Border.all(color: pal.nocturno ? prLinea : const Color(0x0F0F172A)),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: LayoutBuilder(builder: (context, caja) {
+        final baja = caja.maxHeight < 600;
+        final muyBaja = caja.maxHeight < 500;
+        final cargo = aTexto(f['cargo']);
+        final chip = Container(
+          margin: EdgeInsets.only(top: baja ? (muyBaja ? 6 : 8) : 10),
+          padding: EdgeInsets.symmetric(horizontal: baja ? 10 : 12, vertical: baja ? 4 : 6),
+          decoration: BoxDecoration(color: _sueloWeb, borderRadius: BorderRadius.circular(999)),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.work_outline_rounded, size: 16, color: prTinta2),
+              const SizedBox(width: 6),
+              Flexible(
+                child: Text(cargo.isEmpty ? 'Sin cargo elegido' : cargo,
+                    maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: baja ? 13 : 14, fontWeight: cargo.isEmpty ? FontWeight.w500 : FontWeight.w600, color: cargo.isEmpty ? prGris : prTinta2)),
               ),
-            ),
+            ],
           ),
         );
-      },
+        final avatar = Container(
+          padding: EdgeInsets.all(baja ? 3 : 4),
+          decoration: BoxDecoration(color: prPapel, shape: BoxShape.circle, border: Border.all(color: prLinea)),
+          child: FotoProspecto(api: e.api, url: foto, iniciales: aTexto(f['iniciales']), lado: baja ? 66 : 92, color: est?.color),
+        );
+        final nombre = Text(aTexto(f['nombre']),
+            textAlign: baja ? TextAlign.start : TextAlign.center,
+            style: TextStyle(fontSize: baja ? 20 : 24, height: 1.2, fontWeight: FontWeight.w800, letterSpacing: baja ? -0.3 : -0.5, color: prTinta));
+        final metaT = meta.isEmpty ? null : Text(meta, style: TextStyle(fontSize: baja ? 14 : 15, color: prGris));
+        final heroe = baja
+            ? Padding(
+                padding: EdgeInsets.only(top: muyBaja ? 2 : 6, bottom: muyBaja ? 10 : 14),
+                child: Row(
+                  children: [
+                    avatar,
+                    const SizedBox(width: 16),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [nombre, if (metaT != null) Padding(padding: const EdgeInsets.only(top: 4), child: metaT), chip],
+                      ),
+                    ),
+                  ],
+                ),
+              )
+            : Padding(
+                padding: const EdgeInsets.only(bottom: 14),
+                child: Column(
+                  children: [
+                    avatar,
+                    const SizedBox(height: 12),
+                    nombre,
+                    if (metaT != null) Padding(padding: const EdgeInsets.only(top: 4), child: metaT),
+                    chip,
+                  ],
+                ),
+              );
+        final vertical = muyBaja ? 8.0 : (baja ? 10.0 : 11.0);
+        Widget dato(String etiqueta, Widget valor) => Container(
+              padding: EdgeInsets.symmetric(vertical: vertical),
+              decoration: BoxDecoration(border: Border(top: BorderSide(color: prLinea))),
+              child: Row(
+                children: [
+                  SizedBox(width: 92, child: Text(etiqueta, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: prGris))),
+                  const SizedBox(width: 12),
+                  Expanded(child: valor),
+                ],
+              ),
+            );
+        final datos = Column(
+          children: [
+            dato('Prueba', _DatoPrueba(p: aMapa(f['prueba']))),
+            dato('Formulario', _DatoFormulario(f: f)),
+            dato('Cita', _DatoCita(c: aMapa(f['cita']))),
+            if (aTexto(f['hace']).isNotEmpty || aTexto(f['registrado']).isNotEmpty) dato('Registrado', _DatoDosLineas(arriba: aTexto(f['hace']), abajo: aTexto(f['registrado']))),
+          ],
+        );
+        return Column(
+          children: [
+            Expanded(
+              child: LayoutBuilder(builder: (context, cuerpo) {
+                final arribaPad = muyBaja ? 12.0 : 20.0;
+                return SingleChildScrollView(
+                  physics: const ClampingScrollPhysics(),
+                  padding: EdgeInsets.fromLTRB(20, arribaPad, 20, 4),
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(minHeight: math.max(0.0, cuerpo.maxHeight - arribaPad - 4)),
+                    child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [heroe, datos]),
+                  ),
+                );
+              }),
+            ),
+            Padding(
+              padding: EdgeInsets.fromLTRB(12, muyBaja ? 0 : 4, 12, muyBaja ? 10 : 12),
+              child: _AlPresionar(
+                escala: 0.98,
+                child: Material(
+                  color: _sueloWeb,
+                  borderRadius: BorderRadius.circular(16),
+                  child: InkWell(
+                    key: ValueKey('ver_ficha_${aInt(f['id'])}'),
+                    borderRadius: BorderRadius.circular(16),
+                    onTap: alVerFicha,
+                    child: SizedBox(
+                      height: muyBaja ? 44 : 48,
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Text('Ver ficha completa', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: prTinta)),
+                          const SizedBox(width: 6),
+                          Icon(Icons.chevron_right_rounded, size: 20, color: prTinta),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        );
+      }),
     );
   }
 }
 
-/// Lo que queda al final de la pila: la siguiente tanda en camino, o que ya no hay más en este estado.
+/// Una etiqueta de la tarjeta (`.et` de la web).
+class _Et extends StatelessWidget {
+  const _Et({required this.texto, required this.tinta, required this.fondo, this.icono});
+
+  final String texto;
+  final Color tinta;
+  final Color fondo;
+  final IconData? icono;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        constraints: const BoxConstraints(minHeight: 24),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+        decoration: BoxDecoration(color: fondo, borderRadius: BorderRadius.circular(8)),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (icono != null) ...[Icon(icono, size: 14, color: tinta), const SizedBox(width: 4)],
+            Flexible(child: Text(texto, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, height: 1.25, color: tinta))),
+          ],
+        ),
+      );
+}
+
+class _DatoPrueba extends StatelessWidget {
+  const _DatoPrueba({required this.p});
+
+  final Map<String, dynamic> p;
+
+  @override
+  Widget build(BuildContext context) {
+    if (p.isEmpty) return Text('Sin hacer', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500, color: prGris));
+    if (!aBool(p['hecha'])) return Align(alignment: Alignment.centerLeft, child: _Et(texto: 'Sin terminar', tinta: prAmbar, fondo: prAmbarVelo, icono: Icons.schedule_rounded));
+    final (tinta, _) = tonoDePrueba(aTexto(p['tono']));
+    final score = aInt(p['score']).clamp(0, 100);
+    final clasificacion = aTexto(p['clasificacion']);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Text.rich(
+              TextSpan(children: [
+                TextSpan(text: '$score', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, letterSpacing: -0.4, height: 1, color: prTinta)),
+                TextSpan(text: '/100', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: prGris)),
+              ]),
+              style: const TextStyle(fontFeatures: prTabular),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(4),
+                child: SizedBox(
+                  height: 8,
+                  child: Stack(
+                    children: [
+                      Positioned.fill(child: ColoredBox(color: prLinea)),
+                      FractionallySizedBox(widthFactor: score / 100, child: Container(decoration: BoxDecoration(color: tinta, borderRadius: BorderRadius.circular(4)))),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+        if (clasificacion.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 4), child: Text(clasificacion, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: tinta))),
+      ],
+    );
+  }
+}
+
+/// El formulario complementario (`datoFormulario` de la web): «Enviado» solo mientras no lo haya firmado.
+class _DatoFormulario extends StatelessWidget {
+  const _DatoFormulario({required this.f});
+
+  final Map<String, dynamic> f;
+
+  @override
+  Widget build(BuildContext context) {
+    final estado = aTexto(f['complementario']);
+    final (texto, tinta, fondo, icono) = switch (estado) {
+      'firmado' => ('Firmado', prVerde, prVerdeVelo, Icons.check_rounded),
+      'rechazado' => ('Rechazado', prRojo, prRojoVelo, Icons.close_rounded),
+      'en_progreso' => ('Lo está llenando', prAmbar, prAmbarVelo, Icons.schedule_rounded),
+      _ => ('No lo ha llenado', prGris, _sueloWeb, null),
+    };
+    return Wrap(
+      spacing: 6,
+      runSpacing: 6,
+      children: [
+        _Et(texto: texto, tinta: tinta, fondo: fondo, icono: icono),
+        if (aBool(f['enviado']) && estado != 'firmado') _Et(texto: 'Enviado', tinta: prAzul, fondo: pal.claro(const Color(0xFFDBEAFE)), icono: Icons.send_rounded),
+      ],
+    );
+  }
+}
+
+class _DatoCita extends StatelessWidget {
+  const _DatoCita({required this.c});
+
+  final Map<String, dynamic> c;
+
+  @override
+  Widget build(BuildContext context) {
+    if (aTexto(c['texto']).isEmpty) return Text('Sin cita', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500, color: prGris));
+    return _DatoDosLineas(arriba: aTexto(c['texto']), abajo: aTexto(c['lugar']));
+  }
+}
+
+class _DatoDosLineas extends StatelessWidget {
+  const _DatoDosLineas({required this.arriba, required this.abajo});
+
+  final String arriba;
+  final String abajo;
+
+  @override
+  Widget build(BuildContext context) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (arriba.isNotEmpty) Text(arriba, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, height: 1.35, color: prTinta)),
+          if (abajo.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 2), child: Text(abajo, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: prGris, fontFeatures: prTabular))),
+        ],
+      );
+}
+
+/// El sello (`.carta-tinte` y `.sello` de la web): la tarjeta teñida del estado nuevo, con su borde, y su nombre
+/// estampado (avanzar a la izquierda girado −12°, «No califica» a la derecha girado 12°).
+class _ConSello extends StatelessWidget {
+  const _ConSello({required this.estado, required this.hacia, required this.izquierda, required this.tinte, required this.sello, required this.escala, required this.child});
+
+  final EstadoProspecto? estado;
+  final String hacia;
+  final bool izquierda;
+  final double tinte;
+  final double sello;
+  final double escala;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final tono = pal.oscuro(estado?.tono ?? const Color(0xFF1D4ED8));
+    final color = estado?.color ?? const Color(0xFF3B82F6);
+    final texto = (hacia == 'no_calificado' ? 'No califica' : (estado?.label ?? hacia)).toUpperCase();
+    final rot = (izquierda ? 12 : -12) * math.pi / 180;
+    return Stack(
+      children: [
+        Positioned.fill(child: child),
+        if (tinte > 0)
+          Positioned.fill(
+            child: IgnorePointer(
+              child: Opacity(
+                opacity: tinte.clamp(0.0, 1.0),
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: color.withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(28),
+                    border: Border.all(color: tono, width: 3),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        if (sello > 0)
+          Positioned(
+            top: 64,
+            left: izquierda ? null : 20,
+            right: izquierda ? 20 : null,
+            child: IgnorePointer(
+              child: Opacity(
+                opacity: sello.clamp(0.0, 1.0),
+                child: Transform.rotate(
+                  angle: rot,
+                  child: Transform.scale(
+                    scale: escala,
+                    child: Container(
+                      padding: const EdgeInsets.fromLTRB(14, 8, 14, 7),
+                      decoration: BoxDecoration(
+                        color: prPapel.withValues(alpha: 0.92),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: tono, width: 3.5),
+                      ),
+                      child: Text(texto, style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, letterSpacing: 1.3, height: 1, color: tono)),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+/// Lo que ocupa el sitio de la pila cuando no hay a quién revisar (`.carta-msg` de la web).
 class _Fin extends StatelessWidget {
   const _Fin({required this.e, required this.c, required this.alElegir});
 
@@ -664,24 +1282,27 @@ class _Fin extends StatelessWidget {
     if (c.error != null) return CargandoFicha(error: c.error, alReintentar: () => e.cargar(c, mas: true));
     final est = e.estado(c.estado);
     final vacia = c.filas.isEmpty;
-    return Padding(
-      padding: const EdgeInsets.all(4),
-      child: Container(
-        decoration: BoxDecoration(color: prPapel, borderRadius: BorderRadius.circular(28), border: Border.all(color: prLinea)),
-        padding: const EdgeInsets.all(28),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(vacia ? Icons.inbox_outlined : Icons.task_alt, size: 56, color: est?.color ?? prGris),
-            const SizedBox(height: 14),
-            Text(vacia ? 'No hay ${(est?.plural ?? 'prospectos').toLowerCase()}' : 'Revisaste todos los ${(est?.plural ?? '').toLowerCase()}',
-                textAlign: TextAlign.center, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: prTinta)),
-            const SizedBox(height: 6),
-            Text('Elige otro estado para seguir revisando.', textAlign: TextAlign.center, style: TextStyle(fontSize: 15, color: prGris)),
-            const SizedBox(height: 16),
-            OutlinedButton.icon(onPressed: alElegir, icon: const Icon(Icons.swap_horiz), label: const Text('Ver otro estado')),
-          ],
-        ),
+    final color = est?.color ?? prGris;
+    return Container(
+      decoration: BoxDecoration(color: prPapel, borderRadius: BorderRadius.circular(28), boxShadow: _sombraCarta(false), border: Border.all(color: prLinea)),
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Container(
+            width: 64,
+            height: 64,
+            decoration: BoxDecoration(color: color.withValues(alpha: 0.14), shape: BoxShape.circle),
+            child: Icon(vacia ? Icons.inbox_outlined : Icons.task_alt_rounded, size: 30, color: pal.oscuro(est?.tono ?? const Color(0xFF475569))),
+          ),
+          const SizedBox(height: 16),
+          Text(vacia ? 'No hay ${(est?.plural ?? 'prospectos').toLowerCase()}' : 'Revisaste todos los ${(est?.plural ?? '').toLowerCase()}',
+              textAlign: TextAlign.center, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, letterSpacing: -0.3, color: prTinta)),
+          const SizedBox(height: 8),
+          Text('Elige otro estado para seguir revisando.', textAlign: TextAlign.center, style: TextStyle(fontSize: 15, color: prGris)),
+          const SizedBox(height: 16),
+          OutlinedButton.icon(onPressed: alElegir, icon: const Icon(Icons.swap_horiz_rounded), label: const Text('Ver otro estado')),
+        ],
       ),
     );
   }

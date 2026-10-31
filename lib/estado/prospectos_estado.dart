@@ -148,6 +148,9 @@ class ProspectosEstado extends ChangeNotifier {
   /// Para decir algo que pasó sin que nadie esperara la respuesta (una decisión que el servidor no aceptó).
   void Function(String texto, {bool mal})? alAvisar;
 
+  /// Una decisión que vuelve a su sitio («Deshacer», o el servidor no la aceptó): la pila la trae volando de vuelta.
+  void Function(DecisionPendiente p)? alDevolver;
+
   Map<String, dynamic>? citas;
   String? errorCitas;
   bool cargandoCitas = false;
@@ -440,6 +443,7 @@ class ProspectosEstado extends ChangeNotifier {
     pendiente = null;
     p.reloj?.cancel();
     _devolver(p);
+    alDevolver?.call(p);
     _avisar();
   }
 
@@ -468,6 +472,7 @@ class ProspectosEstado extends ChangeNotifier {
       return true;
     } on ApiError catch (e) {
       _devolver(p);
+      alDevolver?.call(p);
       _avisar();
       final quien = primerNombreDe(p.nombre);
       alAvisar?.call('No se guardó el cambio${quien.isEmpty ? '' : ' de $quien'}: ${e.mensaje}', mal: true);

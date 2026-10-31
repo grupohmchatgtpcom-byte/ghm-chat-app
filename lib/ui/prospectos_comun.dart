@@ -475,9 +475,10 @@ class AvisoDeshacer extends StatelessWidget {
   }
 }
 
-/// La barra de decisión, bajo el pulgar: «No califica» a la izquierda, «Pasar a …» con el tono del estado siguiente a la
-/// derecha y «Más» para lo demás (`acciones` de la ficha, las de `_acciones.blade.php`). Sin [acciones] todavía (la ficha
-/// viene en camino), los botones esperan apagados. Sin nada que decidir, solo [alVerFicha].
+/// La barra de decisión, bajo el pulgar, con los botones de la web (`.decision`): «No califica» a la izquierda, «Pasar
+/// a …» con el tono del estado siguiente y «Más» para lo demás (`acciones` de la ficha, las de `_acciones.blade.php`).
+/// Sin [acciones] todavía (la ficha viene en camino), los botones esperan apagados. Sin nada que decidir, solo
+/// [alVerFicha].
 class BarraDecision extends StatelessWidget {
   const BarraDecision({super.key, required this.e, required this.acciones, required this.alDecidir, required this.alMas, this.alVerFicha, this.ocupada = false});
 
@@ -496,14 +497,18 @@ class BarraDecision extends StatelessWidget {
     final hayMas = a != null && tieneMasAcciones(a, siguiente);
     if (a != null && siguiente == null && !noCalifica && !hayMas) {
       if (alVerFicha == null) return const SizedBox.shrink();
-      return SizedBox(
-        height: 52,
-        width: double.infinity,
-        child: OutlinedButton.icon(
-          onPressed: alVerFicha,
-          style: OutlinedButton.styleFrom(foregroundColor: prTinta, side: BorderSide(color: prLinea, width: 1.5), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16))),
-          icon: const Icon(Icons.badge_outlined),
-          label: const Text('Ver ficha completa', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+      return _BotonWeb(
+        clave: 'decidir_ficha',
+        alTocar: alVerFicha,
+        fondo: prPapel,
+        borde: prLinea,
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(Icons.badge_outlined, size: 20, color: prTinta),
+            const SizedBox(width: 8),
+            Text('Ver ficha completa', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: prTinta)),
+          ],
         ),
       );
     }
@@ -512,51 +517,55 @@ class BarraDecision extends StatelessWidget {
     final rojo = pal.oscuro(e.estado('no_calificado')?.tono ?? const Color(0xFFB91C1C));
     final conNoCalifica = a == null || noCalifica;
     final conSiguiente = a == null || siguiente != null;
+    final angosta = MediaQuery.sizeOf(context).width < 380;
+    final tono = est?.tono ?? const Color(0xFF1D4ED8);
     return Row(
       children: [
+        // «No califica» a su medida (`.btn-no`): blanca, con la letra y el borde rojos.
         if (conNoCalifica)
-          Expanded(
-            flex: 4,
-            child: SizedBox(
-              height: 52,
-              child: OutlinedButton(
-                key: const ValueKey('decidir_no_califica'),
-                onPressed: listo && noCalifica ? () => alDecidir('no_calificado') : null,
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: rojo,
-                  side: BorderSide(color: listo ? rojo.withValues(alpha: 0.5) : prLinea, width: 1.5),
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                ),
-                child: const FittedBox(child: Text('No califica', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700))),
-              ),
+          _BotonWeb(
+            clave: 'decidir_no_califica',
+            alTocar: listo && noCalifica ? () => alDecidir('no_calificado') : null,
+            fondo: prPapel,
+            borde: pal.claro(const Color(0xFFFECACA)),
+            anchoBorde: 1.5,
+            relleno: EdgeInsets.symmetric(horizontal: angosta ? 12 : 16),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (!angosta) ...[Icon(Icons.close_rounded, size: 20, color: rojo), const SizedBox(width: 6)],
+                Text('No califica', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: rojo)),
+              ],
             ),
           ),
         if (conNoCalifica && conSiguiente) const SizedBox(width: 8),
+        // «Pasar a …» con el tono del estado siguiente, en dos renglones (`.btn-si`), y su sombra del mismo color.
         if (conSiguiente)
           Expanded(
-            flex: 6,
-            child: SizedBox(
-              height: 52,
-              child: FilledButton(
-                key: const ValueKey('decidir_siguiente'),
-                onPressed: listo && siguiente != null ? () => alDecidir(siguiente) : null,
-                style: FilledButton.styleFrom(
-                  backgroundColor: est?.tono ?? prAzul,
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(horizontal: 10),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                ),
-                child: FittedBox(
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(est == null ? 'Pasar a…' : 'Pasar a ${est.label}', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
-                      const SizedBox(width: 6),
-                      const Icon(Icons.arrow_forward, size: 20),
-                    ],
+            child: _BotonWeb(
+              clave: 'decidir_siguiente',
+              alTocar: listo && siguiente != null ? () => alDecidir(siguiente) : null,
+              fondo: tono,
+              sombra: [BoxShadow(color: tono.withValues(alpha: 0.55), blurRadius: 20, offset: const Offset(0, 10), spreadRadius: -12)],
+              relleno: const EdgeInsets.symmetric(horizontal: 16),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text('Pasar a', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, height: 1.2, color: Colors.white)),
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerLeft,
+                          child: Text(est?.label ?? '…', maxLines: 1, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, height: 1.2, color: Colors.white)),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
+                  if (!angosta) ...[const SizedBox(width: 8), const Icon(Icons.arrow_forward_rounded, size: 20, color: Colors.white)],
+                ],
               ),
             ),
           ),
@@ -565,22 +574,78 @@ class BarraDecision extends StatelessWidget {
           const SizedBox(width: 8),
           SizedBox(
             width: 52,
-            height: 52,
-            child: IconButton(
-              key: const ValueKey('decidir_mas'),
-              tooltip: 'Más acciones',
-              onPressed: listo ? alMas : null,
-              style: IconButton.styleFrom(
-                backgroundColor: prPapel,
-                foregroundColor: prTinta,
-                side: BorderSide(color: prLinea, width: 1.5),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            child: Tooltip(
+              message: 'Más acciones',
+              child: _BotonWeb(
+                clave: 'decidir_mas',
+                alTocar: listo ? alMas : null,
+                fondo: prPapel,
+                borde: prLinea,
+                relleno: EdgeInsets.zero,
+                child: Icon(Icons.more_horiz_rounded, color: prTinta),
               ),
-              icon: const Icon(Icons.more_horiz),
             ),
           ),
         ],
       ],
+    );
+  }
+}
+
+/// Un botón de la barra (`.btn` de la web): 52 de alto, esquinas de 16, se encoge al presionarlo y apagado al 45 %.
+class _BotonWeb extends StatefulWidget {
+  const _BotonWeb({required this.clave, required this.alTocar, required this.fondo, required this.child, this.borde, this.anchoBorde = 1, this.sombra, this.relleno = const EdgeInsets.symmetric(horizontal: 16)});
+
+  final String clave;
+  final VoidCallback? alTocar;
+  final Color fondo;
+  final Color? borde;
+  final double anchoBorde;
+  final List<BoxShadow>? sombra;
+  final EdgeInsets relleno;
+  final Widget child;
+
+  @override
+  State<_BotonWeb> createState() => _BotonWebState();
+}
+
+class _BotonWebState extends State<_BotonWeb> {
+  bool _abajo = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final activo = widget.alTocar != null;
+    return Listener(
+      onPointerDown: (_) => setState(() => _abajo = activo),
+      onPointerUp: (_) => setState(() => _abajo = false),
+      onPointerCancel: (_) => setState(() => _abajo = false),
+      child: AnimatedScale(
+        scale: _abajo ? 0.97 : 1,
+        duration: const Duration(milliseconds: 120),
+        curve: const Cubic(0.23, 1, 0.32, 1),
+        child: AnimatedOpacity(
+          duration: const Duration(milliseconds: 160),
+          opacity: activo ? 1 : 0.45,
+          child: Container(
+            height: 52,
+            decoration: BoxDecoration(
+              color: widget.fondo,
+              borderRadius: BorderRadius.circular(16),
+              border: widget.borde == null ? null : Border.all(color: widget.borde!, width: widget.anchoBorde),
+              boxShadow: activo && !pal.nocturno ? widget.sombra : null,
+            ),
+            child: Material(
+              color: Colors.transparent,
+              child: InkWell(
+                key: ValueKey(widget.clave),
+                borderRadius: BorderRadius.circular(16),
+                onTap: widget.alTocar,
+                child: Padding(padding: widget.relleno, child: Center(child: widget.child)),
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
