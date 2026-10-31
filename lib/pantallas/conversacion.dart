@@ -42,9 +42,11 @@ import '../ui/tema.dart';
 import '../ui/texto_con_formato.dart';
 import '../ui/transiciones.dart';
 import 'carga_compra.dart';
+import 'checkin_diario.dart';
 import 'catalogo_chat.dart';
 import 'cierre_cajas.dart';
 import 'cobro.dart';
+import 'descuentos_dia.dart';
 import 'comentarios.dart';
 import 'descuento.dart';
 import 'elegir_contacto.dart';
@@ -895,6 +897,15 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
         // señal, cuando sube.
         final marcada = await abrirTerminalAsistencia(context, api: _estado.api, conv: widget.conversacion.id);
         if (marcada != null) _alGuardarHerramienta(marcada);
+      case 'descuentos_dia':
+        // «Descuentos del día» (0.9.14): guarda por los métodos del modal de la cabecera; el aviso del día sale a los
+        // grupos de las reglas, no a este chat.
+        final guardados = await abrirDescuentosDia(context, api: _estado.api);
+        if (guardados != null) _alGuardarHerramienta(guardados);
+      case 'checkin_diario':
+        // «Check-in diario» del vehículo (0.9.14): su ficha sale en este chat si tiene la herramienta.
+        final checkinHecho = await abrirCheckinDiario(context, api: _estado.api, conv: widget.conversacion.id);
+        if (checkinHecho != null) _alGuardarHerramienta(checkinHecho);
       case 'carga_compra':
         // «Solicitud de carga de compra» (0.9.12): la guarda el `store()` de la web, y su ficha llega al grupo «Cargas de
         // compra» por las Reglas (no a este chat): aquí solo el aviso.

@@ -1,5 +1,27 @@
 [
   {
+    "version": "0.9.14",
+    "build": 38,
+    "fecha": "2026-10-31",
+    "novedades": [
+      {
+        "emoji": "🏷️",
+        "titulo": "Descuentos del día",
+        "texto": "En el ⊞: la tasa BCV y USDT y los porcentajes del POS (Vendedores y Gerentes) con sus − y +, lo cambiado en ámbar con lo de antes, las observaciones numeradas, y revisar antes de guardar y enviar el aviso del día."
+      },
+      {
+        "emoji": "🚐",
+        "titulo": "Check-in diario del vehículo",
+        "texto": "En el ⊞: eliges el carro, respondes una pregunta por pantalla con su foto (con la cámara de la app), revisas y envías. Y su ficha en el chat, con las fotos en grande y lo que hay por revisar."
+      },
+      {
+        "emoji": "📋",
+        "titulo": "Formularios de Prospectos, como en el sistema",
+        "texto": "Cada formulario con sus cuadros Compartir, WhatsApp, Copiar y QR, y los de un cargo en «Elegir cargo» con buscador. Y arriba ya se lee en qué estado estás revisando."
+      }
+    ]
+  },
+  {
     "version": "0.9.13",
     "build": 37,
     "fecha": "2026-10-31",
