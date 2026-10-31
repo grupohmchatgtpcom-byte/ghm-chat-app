@@ -20,6 +20,7 @@ import 'inventario_panel.dart';
 import 'metas.dart';
 import 'mi_aviso.dart';
 import 'proceso.dart';
+import 'checkin_panel.dart';
 import 'prospectos.dart';
 import '../ui/apariencia.dart';
 
@@ -308,6 +309,19 @@ class _Botones extends StatelessWidget {
         titulo: 'Prospectos',
         numero: p.prospectosPorRevisar,
         alTocar: () => abrir(ProspectosPantalla(api: api)),
+      ));
+    }
+    // «Check-in de vehículos» (app 0.9.15, 31 oct 2026), como la web: a quien ve todos los check-ins
+    // (`vehiculos.ver_checkin`); el número son los vehículos revisados hoy (la web dice «N hoy»). El servidor solo lo
+    // enciende para la app que lo abre (`MiPanelAppController::APP_CON_CHECKIN_PANEL`).
+    if (p.ve('checkin_diario')) {
+      cuadros.add(_Cuadro(
+        icono: '🚐',
+        fondo: const Color(0xFFDBEAFE),
+        titulo: 'Check-in de vehículos',
+        numero: p.checkinHoy,
+        debajo: p.checkinVehiculos > 0 ? 'de ${p.checkinVehiculos} revisados hoy' : 'revisados hoy',
+        alTocar: () => abrir(CheckinPanelPantalla(api: api)),
       ));
     }
     return Column(

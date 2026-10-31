@@ -116,6 +116,8 @@ class MiPanel {
     required this.procesoPorHacer,
     this.inventarioPorHacer = const {},
     this.prospectosPorRevisar = 0,
+    this.checkinHoy = 0,
+    this.checkinVehiculos = 0,
     required this.porHacerPasos,
     required this.estados,
     required this.periodos,
@@ -146,6 +148,8 @@ class MiPanel {
       procesoPorHacer: aInt(j['proceso_por_hacer']),
       inventarioPorHacer: {for (final e in aMapa(j['inventario_por_hacer']).entries) e.key: aInt(e.value)},
       prospectosPorRevisar: aInt(j['prospectos_por_revisar']),
+      checkinHoy: aInt(j['checkin_diario_hoy']),
+      checkinVehiculos: aInt(j['checkin_diario_vehiculos']),
       porHacerPasos: etiquetas(j['por_hacer_pasos']),
       estados: etiquetas(j['estados_pedido']),
       periodos: etiquetas(j['periodos_pedido']),
@@ -185,6 +189,10 @@ class MiPanel {
 
   /// «Prospectos» (0.9.11): los activos, que esperan su primera revisión (`EnMiPanel::porRevisar`).
   final int prospectosPorRevisar;
+
+  /// «Check-in de vehículos» (0.9.15): los vehículos revisados hoy, y cuántos hay.
+  final int checkinHoy;
+  final int checkinVehiculos;
   final Map<String, String> porHacerPasos;
   final Map<String, String> estados;
   final Map<String, String> periodos;

@@ -1,5 +1,22 @@
 [
   {
+    "version": "0.9.15",
+    "build": 39,
+    "fecha": "2026-10-31",
+    "novedades": [
+      {
+        "emoji": "🚐",
+        "titulo": "Check-in de vehículos en Mi panel",
+        "texto": "Como en el sistema: los check-ins de hoy, ayer, 7 o 30 días y por carro, cuántos faltan hoy, y cada uno con sus respuestas y fotos. Y en «Plantilla», quien puede editarla cambia las preguntas, su tipo, sus opciones y si piden foto."
+      },
+      {
+        "emoji": "📊",
+        "titulo": "El catálogo en Excel",
+        "texto": "La ficha del catálogo tiene ahora «Excel» junto al PDF: con la foto, el SKU, la marca y los precios de cada producto, listo para mandar como archivo."
+      }
+    ]
+  },
+  {
     "version": "0.9.14",
     "build": 38,
     "fecha": "2026-10-31",
