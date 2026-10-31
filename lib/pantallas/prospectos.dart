@@ -704,8 +704,9 @@ class _RevisarState extends State<_Revisar> with TickerProviderStateMixin {
           padding: const EdgeInsets.fromLTRB(16, 2, 16, 8),
           child: Row(
             children: [
-              Flexible(child: _PastillaSelector(e: e, clave: c.estado, numero: numero, conNumero: false, alTocar: _elegirEstado)),
-              const Spacer(),
+              // Con todo el sitio libre a su disposición: con un `Spacer` al lado se quedaba con la mitad y el nombre del
+              // estado no cabía (salía solo el punto).
+              Expanded(child: Align(alignment: Alignment.centerLeft, child: _PastillaSelector(e: e, clave: c.estado, numero: numero, conNumero: false, alTocar: _elegirEstado))),
               if (actual != null) ...[
                 Text.rich(
                   TextSpan(children: [
@@ -1821,6 +1822,12 @@ class _HojaHorariosState extends State<_HojaHorarios> {
 }
 
 // ── Formularios ───────────────────────────────────────────────
+//
+// Como la pestaña de la web (`pintarForms` de `chat/prospectos.blade.php`, 31 oct 2026, el usuario: «que lo de los
+// formularios tenga el mismo aspecto que el de la web»): una línea de introducción; cada grupo con su título; cada
+// formulario en una tarjeta blanca con sus botones en cuadros (Compartir · WhatsApp · Copiar · QR), y los de un cargo
+// juntos en UNA tarjeta con «Elegir cargo», que abre la hoja con el buscador y los cargos en orden, cada uno con sus
+// botones al tocarlo.
 
 class _Formularios extends StatelessWidget {
   const _Formularios({required this.e});
@@ -1834,13 +1841,22 @@ class _Formularios extends StatelessWidget {
     return RefreshIndicator(
       onRefresh: e.cargarFormularios,
       child: ListView(
-        padding: const EdgeInsets.fromLTRB(14, 6, 14, 28),
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 28),
         children: [
-          if (grupos.isEmpty) Padding(padding: const EdgeInsets.all(32), child: Text('No hay formularios activos.', textAlign: TextAlign.center, style: TextStyle(color: prGris))),
+          if (grupos.isEmpty)
+            Padding(
+              padding: const EdgeInsets.all(32),
+              child: Text('No hay formularios activos. Se activan en el módulo de Prospectos del sistema.', textAlign: TextAlign.center, style: TextStyle(fontSize: 15, color: prGris)),
+            )
+          else
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              child: Text('Comparte el enlace: cada candidato lo llena desde su teléfono y se identifica adentro.', style: TextStyle(fontSize: 14, height: 1.4, color: prGris)),
+            ),
           for (final g in grupos) ...[
             Padding(
-              padding: const EdgeInsets.fromLTRB(4, 8, 4, 8),
-              child: Text(aTexto(g['titulo']), style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: prTinta)),
+              padding: const EdgeInsets.fromLTRB(4, 24, 4, 8),
+              child: Text(aTexto(g['titulo']), style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, letterSpacing: -0.2, height: 1.25, color: prTinta)),
             ),
             ..._tarjetas(aListaDeMapas(g['items'])),
           ],
@@ -1849,107 +1865,332 @@ class _Formularios extends StatelessWidget {
     );
   }
 
-  /// Los de un cargo van juntos, en una tarjeta con su buscador (Marcos, 30 oct 2026); los demás, uno por tarjeta.
+  /// Los de un cargo (uno por cargo activo) van juntos en UNA tarjeta, en el sitio del primero; los demás, uno por
+  /// tarjeta.
   List<Widget> _tarjetas(List<Map<String, dynamic>> items) {
     final out = <Widget>[];
     final porCargo = <String, List<Map<String, dynamic>>>{};
     for (final it in items) {
-      final tipo = aTexto(it['tipo']);
+      final tipo = _tipoForm(it);
       if (tipo == 'postulacion_cargo' || tipo == 'propuesta_cargo') {
         final lista = porCargo.putIfAbsent(tipo, () => <Map<String, dynamic>>[]);
-        if (lista.isEmpty) out.add(_PorCargo(tipo: tipo, items: lista));
+        if (lista.isEmpty) out.add(_TarjetaCargos(tipo: tipo, items: lista));
         lista.add(it);
       } else {
-        out.add(_FormularioTarjeta(it: it));
+        out.add(_TarjetaFormulario(it: it));
       }
     }
-    return out;
+    return [
+      for (var i = 0; i < out.length; i++) Padding(padding: EdgeInsets.only(top: i == 0 ? 0 : 12), child: out[i]),
+    ];
   }
 }
 
-/// Mandar un formulario: por WhatsApp (sin número: WhatsApp pide a quién), copiar el enlace o compartirlo.
-Future<void> _mandarFormulario(BuildContext context, Map<String, dynamic> it, String via) async {
-  final texto = aTexto(it['texto']);
-  final url = aTexto(it['url']);
-  if (via == 'whatsapp') return abrirEnlace(context, aTexto(it['whatsapp']));
-  if (via == 'copiar') {
-    final mensajero = ScaffoldMessenger.of(context);
-    await Clipboard.setData(ClipboardData(text: url));
-    mensajero.showSnackBar(const SnackBar(content: Text('Enlace copiado.')));
-    return;
-  }
-  await SharePlus.instance.share(ShareParams(text: texto.isEmpty ? url : texto, subject: aTexto(it['titulo'])));
+/// Qué es cada formulario lo dice el servidor (`tipo`); si no lo trae, su clave (`postulacion:<id>`, `propuesta:<id>`).
+String _tipoForm(Map<String, dynamic> it) {
+  final t = aTexto(it['tipo']);
+  if (t.isNotEmpty) return t;
+  final c = aTexto(it['clave']);
+  if (c.startsWith('postulacion:')) return 'postulacion_cargo';
+  if (c.startsWith('propuesta:')) return 'propuesta_cargo';
+  if (c.startsWith('formulario:')) return 'formulario';
+  return c;
 }
 
-class _BotonesFormulario extends StatelessWidget {
-  const _BotonesFormulario({required this.it});
+String _nombreCargo(Map<String, dynamic> it) {
+  final c = aTexto(it['cargo']);
+  if (c.isNotEmpty) return c;
+  final t = aTexto(it['titulo']);
+  return _tipoForm(it) == 'propuesta_cargo' ? t.replaceFirst(RegExp(r'^Propuesta para '), '') : t;
+}
 
-  final Map<String, dynamic> it;
+/// «María José» → «maria jose»: para buscar sin acentos ni mayúsculas.
+String _sinAcentos(String s) {
+  const de = 'áàäâãéèëêíìïîóòöôõúùüûñç';
+  const a = 'aaaaaeeeeiiiiooooouuuunc';
+  final b = StringBuffer();
+  for (final ch in s.toLowerCase().split('')) {
+    final i = de.indexOf(ch);
+    b.write(i >= 0 ? a[i] : ch);
+  }
+  return b.toString().trim();
+}
+
+/// La tarjeta blanca de un formulario (`.form-item` de la web).
+class _CajaForm extends StatelessWidget {
+  const _CajaForm({required this.child});
+
+  final Widget child;
 
   @override
-  Widget build(BuildContext context) {
-    ButtonStyle borde() => OutlinedButton.styleFrom(
-          foregroundColor: prTinta,
-          minimumSize: const Size(0, 44),
-          side: BorderSide(color: prLinea, width: 1.5),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-        );
-    return Wrap(
-      spacing: 8,
-      runSpacing: 8,
-      children: [
-        FilledButton.icon(
-          onPressed: () => _mandarFormulario(context, it, 'whatsapp'),
-          style: FilledButton.styleFrom(backgroundColor: prWa, foregroundColor: Colors.white, minimumSize: const Size(0, 44), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
-          icon: const Icon(Icons.chat_outlined, size: 18),
-          label: const Text('WhatsApp', style: TextStyle(fontWeight: FontWeight.w700)),
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+        decoration: BoxDecoration(
+          color: prPapel,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: pal.nocturno ? prLinea : const Color(0x0D0F172A)),
+          boxShadow: pal.nocturno ? null : const [BoxShadow(color: Color(0x0F0F172A), blurRadius: 2, offset: Offset(0, 1))],
         ),
-        OutlinedButton.icon(onPressed: () => _mandarFormulario(context, it, 'copiar'), style: borde(), icon: const Icon(Icons.link, size: 18), label: const Text('Copiar enlace')),
-        OutlinedButton.icon(onPressed: () => _mandarFormulario(context, it, 'compartir'), style: borde(), icon: const Icon(Icons.share_outlined, size: 18), label: const Text('Compartir')),
-      ],
-    );
-  }
+        child: child,
+      );
 }
 
-class _FormularioTarjeta extends StatelessWidget {
-  const _FormularioTarjeta({required this.it});
+class _TarjetaFormulario extends StatelessWidget {
+  const _TarjetaFormulario({required this.it});
 
   final Map<String, dynamic> it;
 
   @override
   Widget build(BuildContext context) {
     final desc = aTexto(it['descripcion']);
-    return Container(
-      margin: const EdgeInsets.only(bottom: 10),
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(color: prPapel, borderRadius: BorderRadius.circular(20), boxShadow: prSombra),
+    return _CajaForm(
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(aTexto(it['titulo']), style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: prTinta)),
-          if (desc.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 3), child: Text(desc, style: TextStyle(fontSize: 14, height: 1.4, color: prGris))),
-          const SizedBox(height: 10),
-          _BotonesFormulario(it: it),
+          Text(aTexto(it['titulo']), style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, height: 1.3, color: prTinta)),
+          if (desc.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 4), child: Text(desc, style: TextStyle(fontSize: 14, height: 1.4, color: prGris))),
+          const SizedBox(height: 12),
+          _AccionesForm(it: it),
         ],
       ),
     );
   }
 }
 
-/// Los formularios de un cargo (postularse a él, o su propuesta) en UNA tarjeta, con buscador: tocar un cargo abre cómo
-/// mandarlo.
-class _PorCargo extends StatefulWidget {
-  const _PorCargo({required this.tipo, required this.items});
+/// Los botones de un formulario, en cuadros (`.acc4` de la web): Compartir · WhatsApp · Copiar · QR (el QR, solo a
+/// quien puede ver Formularios: el servidor manda `qr`). [alQr] lo abre en la misma fila (en la hoja de cargos).
+class _AccionesForm extends StatelessWidget {
+  const _AccionesForm({required this.it, this.alQr});
+
+  final Map<String, dynamic> it;
+  final VoidCallback? alQr;
+
+  @override
+  Widget build(BuildContext context) {
+    final url = aTexto(it['url']);
+    final texto = aTexto(it['texto']);
+    final botones = <Widget>[
+      _Acc(
+        clave: 'form_compartir',
+        icono: Icons.ios_share_rounded,
+        texto: 'Compartir',
+        alTocar: () => SharePlus.instance.share(ShareParams(text: texto.isEmpty ? url : texto, subject: aTexto(it['titulo']))),
+      ),
+      if (aTexto(it['whatsapp']).isNotEmpty)
+        _Acc(clave: 'form_whatsapp', icono: Icons.chat_rounded, color: prWa, texto: 'WhatsApp', alTocar: () => abrirEnlace(context, aTexto(it['whatsapp']))),
+      _Acc(
+        clave: 'form_copiar',
+        icono: Icons.content_copy_rounded,
+        texto: 'Copiar',
+        alTocar: () async {
+          final mensajero = ScaffoldMessenger.of(context);
+          await Clipboard.setData(ClipboardData(text: url));
+          mensajero.showSnackBar(const SnackBar(content: Text('Enlace copiado.')));
+        },
+      ),
+      if (aTexto(it['qr']).isNotEmpty) _Acc(clave: 'form_qr', icono: Icons.qr_code_2_rounded, texto: 'QR', alTocar: alQr ?? () => _abrirQr(context, it)),
+    ];
+    return Row(
+      children: [
+        for (var i = 0; i < botones.length; i++) ...[
+          if (i > 0) const SizedBox(width: 8),
+          Expanded(child: botones[i]),
+        ],
+      ],
+    );
+  }
+}
+
+/// Un cuadro de acción (`.acc`): el icono y su nombre debajo, sobre el gris del suelo; se encoge al presionarlo.
+class _Acc extends StatelessWidget {
+  const _Acc({required this.clave, required this.icono, required this.texto, required this.alTocar, this.color});
+
+  final String clave;
+  final IconData icono;
+  final String texto;
+  final VoidCallback alTocar;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) => _AlPresionar(
+        escala: 0.96,
+        child: Material(
+          color: _sueloWeb,
+          borderRadius: BorderRadius.circular(14),
+          child: InkWell(
+            key: ValueKey(clave),
+            borderRadius: BorderRadius.circular(14),
+            onTap: alTocar,
+            child: SizedBox(
+              height: 60,
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(icono, size: 22, color: color ?? prTinta),
+                  const SizedBox(height: 4),
+                  Text(texto, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: prTinta)),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+}
+
+/// El QR de un formulario (el de la página `formularios.qr` del sistema: api.qrserver.com con su URL pública).
+String _qrImagen(String url, int lado) => 'https://api.qrserver.com/v1/create-qr-code/?size=${lado}x$lado&margin=10&data=${Uri.encodeComponent(url)}';
+
+class _Qr extends StatelessWidget {
+  const _Qr({required this.url});
+
+  final String url;
+
+  @override
+  Widget build(BuildContext context) => Column(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), border: Border.all(color: prLinea)),
+            child: Image.network(
+              _qrImagen(url, 480),
+              width: 220,
+              height: 220,
+              errorBuilder: (_, __, ___) => SizedBox(width: 220, height: 220, child: Center(child: Text('Sin conexión para el QR.', style: TextStyle(color: prGris)))),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.only(top: 10),
+            child: SelectableText(url, textAlign: TextAlign.center, style: TextStyle(fontSize: 13, color: prGris)),
+          ),
+        ],
+      );
+}
+
+Future<void> _abrirQr(BuildContext context, Map<String, dynamic> it) {
+  final url = aTexto(it['url']);
+  return showModalBottomSheet<void>(
+    context: context,
+    showDragHandle: true,
+    isScrollControlled: true,
+    backgroundColor: prPapel,
+    builder: (ctx) => SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(18, 0, 18, 16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(aTexto(it['titulo']), textAlign: TextAlign.center, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: prTinta)),
+            Padding(padding: const EdgeInsets.only(top: 2, bottom: 14), child: Text('Para escanearlo con la cámara del teléfono', style: TextStyle(fontSize: 14, color: prGris))),
+            _Qr(url: url),
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () => abrirEnlace(ctx, _qrImagen(url, 800)),
+                    style: OutlinedButton.styleFrom(minimumSize: const Size(0, 48), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
+                    icon: const Icon(Icons.download_rounded),
+                    label: const Text('Descargar QR'),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: FilledButton.icon(
+                    onPressed: () async {
+                      final mensajero = ScaffoldMessenger.of(ctx);
+                      await Clipboard.setData(ClipboardData(text: url));
+                      mensajero.showSnackBar(const SnackBar(content: Text('Enlace copiado.')));
+                    },
+                    style: FilledButton.styleFrom(backgroundColor: prTinta, foregroundColor: prPapel, minimumSize: const Size(0, 48), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
+                    icon: const Icon(Icons.content_copy_rounded),
+                    label: const Text('Copiar enlace'),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+/// Los de un cargo en UNA tarjeta (Marcos, 30 oct 2026: la pestaña era una lista eterna): cuántos hay y «Elegir cargo».
+class _TarjetaCargos extends StatelessWidget {
+  const _TarjetaCargos({required this.tipo, required this.items});
 
   final String tipo;
   final List<Map<String, dynamic>> items;
 
   @override
-  State<_PorCargo> createState() => _PorCargoState();
+  Widget build(BuildContext context) {
+    final post = tipo == 'postulacion_cargo';
+    final n = items.length;
+    return _CajaForm(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(post ? 'Postulación por cargo específico' : 'Propuesta por cargo específico', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, height: 1.3, color: prTinta)),
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text(post ? '$n ${n == 1 ? 'cargo activo' : 'cargos activos'}' : '$n ${n == 1 ? 'cargo con preguntas' : 'cargos con preguntas'}',
+                style: TextStyle(fontSize: 14, color: prGris)),
+          ),
+          const SizedBox(height: 12),
+          _AlPresionar(
+            child: Material(
+              color: _sueloWeb,
+              borderRadius: BorderRadius.circular(16),
+              child: InkWell(
+                key: ValueKey('elegir_cargo_$tipo'),
+                borderRadius: BorderRadius.circular(16),
+                onTap: () => showModalBottomSheet<void>(
+                  context: context,
+                  isScrollControlled: true,
+                  showDragHandle: true,
+                  backgroundColor: prPapel,
+                  builder: (_) => _HojaCargosForm(tipo: tipo, items: items),
+                ),
+                child: SizedBox(
+                  height: 52,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: Row(
+                      children: [
+                        Icon(Icons.work_outline_rounded, size: 20, color: prTinta),
+                        const SizedBox(width: 8),
+                        Text('Elegir cargo', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: prTinta)),
+                        const Spacer(),
+                        Icon(Icons.chevron_right_rounded, color: prGris),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
-class _PorCargoState extends State<_PorCargo> {
+/// La hoja «Postulación por cargo» / «Propuesta por cargo»: el buscador arriba (sin acentos ni mayúsculas) y los cargos
+/// en orden; al tocar uno se despliegan sus botones debajo, uno abierto a la vez, y su QR en la misma fila.
+class _HojaCargosForm extends StatefulWidget {
+  const _HojaCargosForm({required this.tipo, required this.items});
+
+  final String tipo;
+  final List<Map<String, dynamic>> items;
+
+  @override
+  State<_HojaCargosForm> createState() => _HojaCargosFormState();
+}
+
+class _HojaCargosFormState extends State<_HojaCargosForm> {
   final _buscar = TextEditingController();
+  int? _abierto;
+  bool _conQr = false;
 
   @override
   void dispose() {
@@ -1957,77 +2198,108 @@ class _PorCargoState extends State<_PorCargo> {
     super.dispose();
   }
 
-  Future<void> _abrir(Map<String, dynamic> it) {
-    return showModalBottomSheet<void>(
-      context: context,
-      showDragHandle: true,
-      backgroundColor: prPapel,
-      builder: (ctx) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(18, 0, 18, 18),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(aTexto(it['titulo']), style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: prTinta)),
-              if (aTexto(it['descripcion']).isNotEmpty)
-                Padding(padding: const EdgeInsets.only(top: 4), child: Text(aTexto(it['descripcion']), style: TextStyle(fontSize: 14, color: prGris))),
-              const SizedBox(height: 14),
-              _BotonesFormulario(it: it),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
-    final propuesta = widget.tipo == 'propuesta_cargo';
-    final q = _buscar.text.trim().toLowerCase();
-    final vistos = widget.items.where((it) => q.isEmpty || aTexto(it['cargo']).toLowerCase().contains(q) || aTexto(it['titulo']).toLowerCase().contains(q)).toList();
-    return Container(
-      margin: const EdgeInsets.only(bottom: 10),
-      padding: const EdgeInsets.fromLTRB(14, 14, 14, 6),
-      decoration: BoxDecoration(color: prPapel, borderRadius: BorderRadius.circular(20), boxShadow: prSombra),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(propuesta ? 'Propuesta de un cargo' : 'Postularse a un cargo', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: prTinta)),
-          Padding(
-            padding: const EdgeInsets.only(top: 3, bottom: 10),
-            child: Text(
-              propuesta ? 'Las preguntas del cargo para quien ya se postuló (${widget.items.length}).' : 'La postulación con el cargo ya elegido (${widget.items.length}).',
-              style: TextStyle(fontSize: 14, height: 1.4, color: prGris),
+    final post = widget.tipo == 'postulacion_cargo';
+    final lista = [...widget.items]..sort((a, b) => _sinAcentos(_nombreCargo(a)).compareTo(_sinAcentos(_nombreCargo(b))));
+    final q = _sinAcentos(_buscar.text);
+    final vistos = [for (var i = 0; i < lista.length; i++) if (q.isEmpty || _sinAcentos(_nombreCargo(lista[i])).contains(q)) i];
+    final n = lista.length;
+    return SizedBox(
+      height: MediaQuery.sizeOf(context).height * 0.86,
+      child: Padding(
+        padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 18),
+              child: Text(post ? 'Postulación por cargo' : 'Propuesta por cargo', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, letterSpacing: -0.3, color: prTinta)),
             ),
-          ),
-          if (widget.items.length > 4)
-            TextField(
-              controller: _buscar,
-              onChanged: (_) => setState(() {}),
-              decoration: InputDecoration(
-                prefixIcon: const Icon(Icons.search),
-                hintText: 'Buscar el cargo',
-                isDense: true,
-                filled: true,
-                fillColor: prHueco,
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(18, 2, 18, 10),
+              child: Text(post ? '$n ${n == 1 ? 'cargo activo' : 'cargos activos'}' : '$n ${n == 1 ? 'cargo con preguntas' : 'cargos con preguntas'}',
+                  style: TextStyle(fontSize: 14, color: prGris)),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 18),
+              child: TextField(
+                key: const ValueKey('buscar_cargo_form'),
+                controller: _buscar,
+                onChanged: (_) => setState(() => _abierto = null),
+                textInputAction: TextInputAction.search,
+                decoration: InputDecoration(
+                  prefixIcon: const Icon(Icons.search_rounded),
+                  hintText: 'Buscar cargo',
+                  isDense: true,
+                  filled: true,
+                  fillColor: _sueloWeb,
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
+                ),
               ),
             ),
-          for (final it in vistos.take(q.isEmpty ? 8 : 40))
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              title: Text(aTexto(it['cargo']).isEmpty ? aTexto(it['titulo']) : aTexto(it['cargo']), style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w600, color: prTinta)),
-              trailing: Icon(Icons.send_outlined, color: prGris),
-              onTap: () => _abrir(it),
+            const SizedBox(height: 4),
+            Expanded(
+              child: vistos.isEmpty
+                  ? Padding(
+                      padding: const EdgeInsets.all(20),
+                      child: Text('Ningún cargo coincide con «${_buscar.text.trim()}».', style: TextStyle(fontSize: 15, color: prGris)),
+                    )
+                  : ListView.builder(
+                      padding: const EdgeInsets.fromLTRB(14, 4, 14, 16),
+                      itemCount: vistos.length,
+                      itemBuilder: (_, k) {
+                        final i = vistos[k];
+                        final it = lista[i];
+                        final abierto = _abierto == i;
+                        return Container(
+                          decoration: BoxDecoration(border: k == 0 ? null : Border(top: BorderSide(color: prLinea))),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              InkWell(
+                                key: ValueKey('cargo_form_$k'),
+                                borderRadius: BorderRadius.circular(12),
+                                onTap: () => setState(() {
+                                  _abierto = abierto ? null : i;
+                                  _conQr = false;
+                                }),
+                                child: ConstrainedBox(
+                                  constraints: const BoxConstraints(minHeight: 52),
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 10),
+                                    child: Row(
+                                      children: [
+                                        Expanded(child: Text(_nombreCargo(it), style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, height: 1.3, color: prTinta))),
+                                        AnimatedRotation(
+                                          turns: abierto ? 0.25 : 0,
+                                          duration: const Duration(milliseconds: 200),
+                                          curve: _curvaSalida,
+                                          child: Icon(Icons.chevron_right_rounded, color: prGris),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              if (abierto)
+                                Padding(
+                                  padding: const EdgeInsets.only(bottom: 14),
+                                  child: Column(
+                                    children: [
+                                      _AccionesForm(it: it, alQr: () => setState(() => _conQr = !_conQr)),
+                                      if (_conQr) Padding(padding: const EdgeInsets.only(top: 12), child: _Qr(url: aTexto(it['url']))),
+                                    ],
+                                  ),
+                                ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
             ),
-          if (q.isEmpty && vistos.length > 8)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: Text('Y ${vistos.length - 8} más: búscalo por su nombre.', style: TextStyle(fontSize: 13.5, color: prGris)),
-            ),
-          if (vistos.isEmpty) Padding(padding: const EdgeInsets.all(12), child: Text('Ningún cargo con ese nombre.', style: TextStyle(color: prGris))),
-        ],
+          ],
+        ),
       ),
     );
   }

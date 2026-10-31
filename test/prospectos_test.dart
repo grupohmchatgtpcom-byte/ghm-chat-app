@@ -318,6 +318,7 @@ void main() {
     expect(find.text('hace 2 días'), findsWidgets);
     expect(find.text('1 de 2', findRichText: true), findsOneWidget);
     expect(find.text('Activos'), findsOneWidget, reason: 'la pastilla del estado que se revisa, sin el número');
+    expect(tester.getSize(find.text('Activos')).width, greaterThan(40), reason: 'el nombre cabe: antes solo se veía el punto');
     expect(find.text('Pasar a'), findsOneWidget);
     expect(find.text('Por entrevistar'), findsOneWidget, reason: 'el siguiente lo dice la ficha');
 
@@ -471,5 +472,64 @@ void main() {
     await tester.pumpAndSettle();
     expect(lista().url.queryParameters, {'estado': '', 'desde': '0', 'q': 'ramos', 'cargo': '9'});
     expect(find.text('Chofer'), findsOneWidget);
+  });
+
+  testWidgets('Formularios como la web: la introducción, cada uno con sus cuadros y los de cargo en «Elegir cargo»', (tester) async {
+    telefono(tester);
+    final api = Api(cliente: MockClient((r) async {
+      if (r.url.path.endsWith('/inicio')) return respuestaJson(inicioJson());
+      if (r.url.path.endsWith('/formularios')) {
+        Map<String, dynamic> item(String clave, String titulo, {String tipo = 'formulario', String? cargo, bool qr = true}) => {
+              'clave': clave,
+              'titulo': titulo,
+              'descripcion': 'Desc de $titulo',
+              'url': 'https://sistema.grupohmvenezuela.com/empleo/$clave',
+              'texto': 'Postúlate: https://sistema.grupohmvenezuela.com/empleo/$clave',
+              'whatsapp': 'https://wa.me/?text=hola',
+              'qr': qr ? 'https://sistema.grupohmvenezuela.com/formularios/1/qr' : null,
+              'tipo': tipo,
+              'cargo': cargo,
+            };
+        return respuestaJson({
+          'ok': true,
+          'grupos': [
+            {
+              'titulo': 'Para postularse',
+              'items': [
+                item('postulacion', 'Postulación general', tipo: 'postulacion'),
+                item('postulacion:9', 'Vendedor', tipo: 'postulacion_cargo', cargo: 'Vendedor'),
+                item('postulacion:7', 'Ayudante de almacén', tipo: 'postulacion_cargo', cargo: 'Ayudante de almacén'),
+              ],
+            },
+          ],
+        });
+      }
+      return respuestaJson(fichaJson());
+    }));
+    await tester.pumpWidget(MaterialApp(home: ProspectosPantalla(api: api)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Formularios').last);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Comparte el enlace: cada candidato lo llena desde su teléfono y se identifica adentro.'), findsOneWidget);
+    expect(find.text('Para postularse'), findsOneWidget);
+    expect(find.text('Postulación general'), findsOneWidget);
+    for (final t in ['Compartir', 'WhatsApp', 'Copiar', 'QR']) {
+      expect(find.text(t), findsOneWidget, reason: 'los cuadros del formulario: $t');
+    }
+    expect(find.text('Postulación por cargo específico'), findsOneWidget, reason: 'los de cargo, juntos en una tarjeta');
+    expect(find.text('2 cargos activos'), findsOneWidget);
+    expect(find.text('Vendedor'), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('elegir_cargo_postulacion_cargo')));
+    await tester.pumpAndSettle();
+    expect(find.text('Postulación por cargo'), findsOneWidget);
+    expect(tester.getTopLeft(find.text('Ayudante de almacén')).dy, lessThan(tester.getTopLeft(find.text('Vendedor')).dy), reason: 'en orden alfabético');
+    await tester.enterText(find.byKey(const ValueKey('buscar_cargo_form')), 'almacen');
+    await tester.pump();
+    expect(find.text('Vendedor'), findsNothing, reason: 'busca sin acentos');
+    await tester.tap(find.byKey(const ValueKey('cargo_form_0')));
+    await tester.pumpAndSettle();
+    expect(find.text('Compartir'), findsNWidgets(2), reason: 'el cargo abierto despliega sus cuadros');
   });
 }
