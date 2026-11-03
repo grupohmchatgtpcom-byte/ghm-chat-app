@@ -21,6 +21,7 @@ import 'metas.dart';
 import 'mi_aviso.dart';
 import 'proceso.dart';
 import 'checkin_panel.dart';
+import 'colaboradores.dart' show BotonColaboradoresPanel, ColaboradoresPantalla;
 import 'prospectos.dart';
 import 'ventas.dart';
 import '../ui/apariencia.dart';
@@ -305,6 +306,12 @@ class _Botones extends StatelessWidget {
     // Lo enciende el servidor a quien tiene `dashboard.data` (`MiPanelAppController::APP_CON_VENTAS`).
     if (p.ve('ventas')) {
       cuadros.add(BotonVentasPanel(api: api, vez: p, alTocar: () => abrir(VentasPantalla(api: api))));
+    }
+    // «Colaboradores» (app 0.9.15, 3 nov 2026), como la web: la cuadrícula de caras y la ficha de cada uno con su resumen
+    // por temas. El número, los activos y cuántos piden atención, lo pide el propio botón (`mi-panel/colaboradores/resumen`).
+    // Lo enciende el servidor a quien ve colaboradores (`MiPanelAppController::APP_CON_COLABORADORES`).
+    if (p.ve('colaboradores')) {
+      cuadros.add(BotonColaboradoresPanel(api: api, vez: p, alTocar: () => abrir(ColaboradoresPantalla(api: api))));
     }
     // «Prospectos» (app 0.9.11, 30 oct 2026), como la web: a quien ve el módulo (`sigeh.prospectos.ver`), y el número son
     // los activos, los que esperan su primera revisión. El servidor solo lo enciende para la app que lo abre
