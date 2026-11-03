@@ -236,6 +236,11 @@ class _VentasPantallaState extends State<VentasPantalla> {
   String? _hasta;
   int? _ubicacion;
 
+  /// «Cómo pagaron» y «Negociación» (app 0.9.16, la web de 878cbee9): la clave elegida de cada lista, o null. Filtran toda
+  /// la pantalla, como la tienda; la que vale es la que el servidor dice que aplicó (`filtro_pago`).
+  String? _metodo;
+  String? _negociacion;
+
   /// Lo de `mi-panel/ventas/inicio`.
   bool _iniciado = false;
   String _hoy = '';
@@ -309,6 +314,8 @@ class _VentasPantallaState extends State<VentasPantalla> {
         if (_periodo == 'rango' && _desde != null) 'desde': _desde!,
         if (_periodo == 'rango' && _hasta != null) 'hasta': _hasta!,
         if (_ubicacion != null) 'ubicacion': '$_ubicacion',
+        if (_metodo != null) 'metodo': _metodo!,
+        if (_negociacion != null) 'negociacion': _negociacion!,
       };
 
   Future<void> _cargar() async {
@@ -333,6 +340,10 @@ class _VentasPantallaState extends State<VentasPantalla> {
         }
         // La que el servidor aceptó: una que no puede ver vuelve a «todas».
         _ubicacion = filtro == null ? null : aInt(filtro['id']);
+        // Igual con cómo pagaron y la negociación: lo que no reconoció no filtra.
+        final fp = aMapa(r['filtro_pago']);
+        _metodo = txt(fp, 'metodo').isEmpty ? null : txt(fp, 'metodo');
+        _negociacion = txt(fp, 'negociacion').isEmpty ? null : txt(fp, 'negociacion');
         if (txt(r, 'hoy').isNotEmpty) _hoy = txt(r, 'hoy');
       });
       _centrarTira();
@@ -390,13 +401,31 @@ class _VentasPantallaState extends State<VentasPantalla> {
         _hasta = null;
       }
     });
-    if (_lista.hasClients && _lista.offset > 0) {
-      if (MediaQuery.of(context).disableAnimations) {
-        _lista.jumpTo(0);
-      } else {
-        _lista.animateTo(0, duration: const Duration(milliseconds: 320), curve: Curves.easeOutCubic);
-      }
+    _arriba();
+    _cargar();
+  }
+
+  /// La lista vuelve arriba, donde está lo que cambió (la tira, el rango, el monto y sus filtros).
+  void _arriba() {
+    if (!_lista.hasClients || _lista.offset <= 0) return;
+    if (MediaQuery.of(context).disableAnimations) {
+      _lista.jumpTo(0);
+    } else {
+      _lista.animateTo(0, duration: const Duration(milliseconds: 320), curve: Curves.easeOutCubic);
     }
+  }
+
+  /// Tocar un método deja solo las facturas pagadas con él (o las por cobrar); tocar el marcado lo quita.
+  void _elegirMetodo(String clave) {
+    setState(() => _metodo = _metodo == clave ? null : clave);
+    _arriba();
+    _cargar();
+  }
+
+  /// Igual con la negociación.
+  void _elegirNegociacion(String clave) {
+    setState(() => _negociacion = _negociacion == clave ? null : clave);
+    _arriba();
     _cargar();
   }
 
@@ -571,6 +600,9 @@ class _VentasPantallaState extends State<VentasPantalla> {
                   _panelLectura(d, p, filtro),
                   _panelEvolucion(aMapa(d['evolucion'])),
                   if (filtro == null && aListaDeMapas(d['tiendas']).isNotEmpty) _panelTiendas(aListaDeMapas(d['tiendas'])),
+                  // Un servidor sin el filtro de pago (antes del 3 nov 2026) no manda `metodos`: no se enseña.
+                  if (d.containsKey('metodos')) _panelPagos(aListaDeMapas(d['metodos'])),
+                  if (aListaDeMapas(d['negociaciones']).isNotEmpty) _panelNegociaciones(aListaDeMapas(d['negociaciones'])),
                   if (_verFacturas) _panelFacturas(),
                   Padding(
                     padding: const EdgeInsets.fromLTRB(6, 6, 6, 0),
@@ -597,6 +629,30 @@ class _VentasPantallaState extends State<VentasPantalla> {
     final sub = _periodo == 'dia' && titulo != 'Hoy' && titulo != 'Ayer' ? '' : txt(p, 'sub');
     final n = aInt(t['facturas']);
     final conLista = _verFacturas && !_parcial && n > 0;
+    // Lo que está filtrando, cada uno con su ✕ para quitarlo: la tienda, cómo pagaron y la negociación.
+    final fp = aMapa(d['filtro_pago']);
+    final metodo = txt(fp, 'metodo');
+    final negociacion = txt(fp, 'negociacion');
+    final quitan = <Widget>[
+      if (filtro != null)
+        _ChipQuitar(clave: 'v_quitar_tienda', icono: Icons.storefront_outlined, texto: 'Solo ${txt(filtro, 'nombre')}', ayuda: 'Ver todas las tiendas', alQuitar: () => _elegirTienda(null)),
+      if (metodo.isNotEmpty)
+        _ChipQuitar(
+          clave: 'v_quitar_metodo',
+          icono: Icons.payments_outlined,
+          texto: metodo == 'por_cobrar' ? 'Por cobrar' : 'Pagadas con ${txt(fp, 'metodo_nombre')}',
+          ayuda: 'Ver todas, se pagaran como se pagaran',
+          alQuitar: () => _elegirMetodo(metodo),
+        ),
+      if (negociacion.isNotEmpty)
+        _ChipQuitar(
+          clave: 'v_quitar_negociacion',
+          icono: Icons.handshake_outlined,
+          texto: txt(fp, 'negociacion_nombre'),
+          ayuda: 'Ver todas las negociaciones',
+          alQuitar: () => _elegirNegociacion(negociacion),
+        ),
+    ];
     return _Panel(
       relleno: const EdgeInsets.fromLTRB(0, 10, 0, 16),
       hijos: [
@@ -620,11 +676,7 @@ class _VentasPantallaState extends State<VentasPantalla> {
               _MontoRodante(valor: aNum(t['vendido'])),
               const SizedBox(height: 8),
               _Comparacion(a),
-              if (filtro != null)
-                Padding(
-                  padding: const EdgeInsets.only(top: 10),
-                  child: _ChipTienda(nombre: txt(filtro, 'nombre'), alQuitar: () => _elegirTienda(null)),
-                ),
+              if (quitan.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 10), child: Wrap(spacing: 8, runSpacing: 8, children: quitan)),
               const SizedBox(height: 12),
               Wrap(
                 crossAxisAlignment: WrapCrossAlignment.center,
@@ -800,6 +852,60 @@ class _VentasPantallaState extends State<VentasPantalla> {
             t: tiendas[i],
             fraccion: max > 0 ? aNum(tiendas[i]['vendido']) / max : 0,
             alTocar: tiendas.length > 1 ? () => _elegirTienda(aInt(tiendas[i]['id'])) : null,
+          ),
+      ],
+    );
+  }
+
+  // ── Cómo pagaron y la negociación (3 nov 2026, Marcos: «un filtro para traer las ventas y su método de pago») ──
+
+  String _pct(dynamic v) => czNumero(aNum(v), 1).replaceFirst(RegExp(r',0$'), '');
+
+  Widget _panelPagos(List<Map<String, dynamic>> lista) {
+    final max = lista.fold<double>(0, (m, x) => math.max(m, aNum(x['monto'])));
+    return _Panel(
+      titulo: 'Cómo pagaron',
+      sub: _metodo != null ? 'Toca el marcado para volver a verlas todas' : 'Lo que entró por cada método (sin el cambio devuelto). Toca uno para ver solo esas facturas',
+      hijos: [
+        if (lista.isEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 14),
+            child: Text('Sin pagos en este período.', textAlign: TextAlign.center, style: TextStyle(fontSize: 14, color: _vGris)),
+          )
+        else
+          for (final x in lista)
+            _FilaPago(
+              key: ValueKey('v_pago_${txt(x, 'clave')}'),
+              nombre: txt(x, 'nombre'),
+              monto: aNum(x['monto']),
+              // «Por cobrar» cuenta facturas con saldo; los métodos, pagos (no facturas: una se paga con varios).
+              pie: txt(x, 'clave') == 'por_cobrar'
+                  ? czPlural(aInt(x['facturas']), 'factura con saldo', 'facturas con saldo')
+                  : '${x['pct'] == null ? '' : '${_pct(x['pct'])} % de lo cobrado · '}${czPlural(aInt(x['pagos']), 'pago', 'pagos')}',
+              fraccion: max > 0 ? aNum(x['monto']) / max : 0,
+              elegida: _metodo == txt(x, 'clave'),
+              apagada: txt(x, 'clave') == 'por_cobrar',
+              alTocar: () => _elegirMetodo(txt(x, 'clave')),
+            ),
+      ],
+    );
+  }
+
+  Widget _panelNegociaciones(List<Map<String, dynamic>> lista) {
+    final max = lista.fold<double>(0, (m, x) => math.max(m, aNum(x['vendido'])));
+    return _Panel(
+      titulo: 'Negociación',
+      sub: _negociacion != null ? 'Toca la marcada para volver a verlas todas' : 'Contado o crédito, en divisa o a BCV. Las ventas de tienda no la registran',
+      hijos: [
+        for (final x in lista)
+          _FilaPago(
+            key: ValueKey('v_neg_${txt(x, 'clave')}'),
+            nombre: txt(x, 'nombre'),
+            monto: aNum(x['vendido']),
+            pie: '${_pct(x['pct'])} % de lo vendido · ${czPlural(aInt(x['facturas']), 'factura', 'facturas')}',
+            fraccion: max > 0 ? aNum(x['vendido']) / max : 0,
+            elegida: _negociacion == txt(x, 'clave'),
+            alTocar: () => _elegirNegociacion(txt(x, 'clave')),
           ),
       ],
     );
@@ -1029,26 +1135,109 @@ class _OpcionTienda extends StatelessWidget {
   }
 }
 
-/// «Solo GHMOIL ✕»: la tienda elegida, con su forma de quitarla.
-class _ChipTienda extends StatelessWidget {
-  const _ChipTienda({required this.nombre, required this.alQuitar});
+/// Lo que filtra la pantalla, con su forma de quitarlo: «Solo GHMOIL ✕», «Pagadas con Pago móvil ✕», «Crédito · BCV ✕».
+class _ChipQuitar extends StatelessWidget {
+  const _ChipQuitar({required this.clave, required this.icono, required this.texto, required this.ayuda, required this.alQuitar});
 
-  final String nombre;
+  final String clave;
+  final IconData icono;
+  final String texto;
+  final String ayuda;
   final VoidCallback alQuitar;
 
   @override
   Widget build(BuildContext context) {
     return InputChip(
-      key: const ValueKey('v_quitar_tienda'),
-      avatar: Icon(Icons.storefront_outlined, size: 17, color: pal.fondo),
-      label: Text('Solo $nombre', maxLines: 1, overflow: TextOverflow.ellipsis),
+      key: ValueKey(clave),
+      avatar: Icon(icono, size: 17, color: pal.fondo),
+      label: Text(texto, maxLines: 1, overflow: TextOverflow.ellipsis),
       labelStyle: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: pal.fondo),
       backgroundColor: _vTinta,
       side: BorderSide.none,
       shape: const StadiumBorder(),
       deleteIcon: Icon(Icons.close_rounded, size: 16, color: pal.fondo),
-      deleteButtonTooltipMessage: 'Ver todas las tiendas',
+      deleteButtonTooltipMessage: ayuda,
       onDeleted: alQuitar,
+    );
+  }
+}
+
+/// Una fila de «Cómo pagaron» o de «Negociación», como la de una tienda: el nombre y el monto, la barra y su parte. La
+/// elegida, marcada; tocarla otra vez quita el filtro. «Por cobrar» lleva la barra apagada: no es dinero que entró.
+class _FilaPago extends StatelessWidget {
+  const _FilaPago({
+    super.key,
+    required this.nombre,
+    required this.monto,
+    required this.pie,
+    required this.fraccion,
+    required this.elegida,
+    required this.alTocar,
+    this.apagada = false,
+  });
+
+  final String nombre;
+  final double monto;
+  final String pie;
+  final double fraccion;
+  final bool elegida;
+  final bool apagada;
+  final VoidCallback alTocar;
+
+  @override
+  Widget build(BuildContext context) {
+    final barra = elegida ? _vTinta : (apagada ? _vBarra : _vBarra2);
+    return Semantics(
+      button: true,
+      selected: elegida,
+      label: '$nombre: ${czUsd(monto)}, $pie. ${elegida ? 'Toca para quitar el filtro' : 'Toca para ver solo esas facturas'}',
+      excludeSemantics: true,
+      child: Padding(
+        padding: const EdgeInsets.only(top: 2),
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(14),
+            onTap: alTocar,
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 160),
+              padding: const EdgeInsets.fromLTRB(10, 10, 10, 10),
+              decoration: BoxDecoration(
+                color: elegida ? _vHueco : Colors.transparent,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: elegida ? _vTinta : Colors.transparent, width: 1.5),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(child: Text(nombre, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: _vTinta))),
+                      const SizedBox(width: 10),
+                      Text(czUsd(monto), style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: _vTinta, fontFeatures: _tabular)),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(99),
+                    child: Stack(
+                      children: [
+                        Container(height: 6, color: elegida ? _vLinea : _vHueco),
+                        FractionallySizedBox(
+                          widthFactor: fraccion.clamp(0.0, 1.0),
+                          child: Container(height: 6, decoration: BoxDecoration(color: barra, borderRadius: BorderRadius.circular(99))),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 5),
+                  Text(pie, style: TextStyle(fontSize: 12, color: _vGris, fontFeatures: _tabular)),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
@@ -1195,10 +1384,15 @@ class _Neto extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final n = aInt(t['devoluciones_n']);
+    // Con un filtro de pago el servidor no cuenta las devoluciones (`devoluciones_aplica`): no tienen método ni negociación.
+    final aplica = t['devoluciones_aplica'] != false;
     return Container(
       padding: const EdgeInsets.only(top: 10),
       decoration: BoxDecoration(border: Border(top: BorderSide(color: _vLinea))),
-      child: n == 0
+      child: !aplica
+          ? Text('Con este filtro no se cuentan las devoluciones: no tienen método de pago ni negociación.',
+              style: TextStyle(fontSize: 13, color: _vGris, height: 1.4))
+          : n == 0
           ? Text('Sin devoluciones en este período', style: TextStyle(fontSize: 13, color: _vGris))
           : Column(
               children: [
@@ -1423,7 +1617,8 @@ class _FilaFactura extends StatelessWidget {
     final fecha = txt(f, 'fecha');
     final (h, ap) = _hora(fecha);
     final estado = _estadoTexto(txt(f, 'estado'));
-    final debajo = [txt(f, 'tienda'), txt(f, 'vendedor')].where((s) => s.isNotEmpty).join(' · ');
+    // Como la web: con qué se pagó y la negociación primero («Pago móvil + Tarjeta · Crédito · BCV»), luego dónde y quién.
+    final debajo = [txt(f, 'pagos'), txt(f, 'negociacion'), txt(f, 'tienda'), txt(f, 'vendedor')].where((s) => s.isNotEmpty).join(' · ');
     return InkWell(
       onTap: alTocar,
       child: Padding(
@@ -1448,7 +1643,7 @@ class _FilaFactura extends StatelessWidget {
                   Text(txt(f, 'cliente'), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: _vTinta)),
                   const SizedBox(height: 1),
                   Text('N° ${txt(f, 'numero')}${debajo.isEmpty ? '' : ' · $debajo'}',
-                      maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: _vGris)),
+                      maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: _vGris, height: 1.35)),
                 ],
               ),
             ),
@@ -1525,6 +1720,7 @@ class _HojaFacturaState extends State<_HojaFactura> {
 
   List<Widget> _contenido(Map<String, dynamic> f) {
     final lineas = aListaDeMapas(f['lineas']);
+    final pagos = aListaDeMapas(f['pagos']);
     final estado = _estadoTexto(txt(f, 'estado'));
     final cliente = txt(f, 'cliente') + (txt(f, 'codigo').isEmpty ? '' : ' · ${txt(f, 'codigo')}');
     final datos = <(String, String)>[
@@ -1553,6 +1749,43 @@ class _HojaFacturaState extends State<_HojaFactura> {
         ),
       const SizedBox(height: 10),
       Divider(height: 1, color: _vLinea),
+      // Cada pago, con su método y su monto (el cambio devuelto, en negativo), como la web. Un servidor de antes del
+      // 3 nov 2026 no lo manda.
+      if (f.containsKey('pagos')) ...[
+        Padding(
+          padding: const EdgeInsets.only(top: 14, bottom: 4),
+          child: Text('Cómo se pagó', style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800, color: _vTinta)),
+        ),
+        if (pagos.isEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            child: Text('Sin pagos todavía: está por cobrar.', style: TextStyle(fontSize: 13.5, color: _vGris)),
+          )
+        else
+          for (final x in pagos)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 5),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(txt(x, 'metodo'), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: _vTinta)),
+                        if (txt(x, 'fecha').isNotEmpty) Text(_fechaLarga(txt(x, 'fecha')), style: TextStyle(fontSize: 12, color: _vGris, fontFeatures: _tabular)),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Text(czUsd(x['monto']),
+                      style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: aNum(x['monto']) < 0 ? _vRojo : _vTinta, fontFeatures: _tabular)),
+                ],
+              ),
+            ),
+        const SizedBox(height: 8),
+        Divider(height: 1, color: _vLinea),
+      ],
       Padding(
         padding: const EdgeInsets.only(top: 14, bottom: 4),
         child: Text(czPlural(lineas.length, 'producto', 'productos'), style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800, color: _vTinta)),

@@ -1,5 +1,17 @@
 [
   {
+    "version": "0.9.16",
+    "build": 40,
+    "fecha": "2026-11-03",
+    "novedades": [
+      {
+        "emoji": "💳",
+        "titulo": "Ventas: cómo pagaron y la negociación",
+        "texto": "Como en el sistema: en Ventas de Mi panel, «Cómo pagaron» dice lo que entró por cada método y lo que queda por cobrar, y «Negociación» lo vendido de contado o a crédito, en divisa o a BCV. Tocar uno deja toda la pantalla con esas facturas, y su ✕ bajo el monto lo quita. Cada factura dice con qué se pagó, y su hoja trae cada pago."
+      }
+    ]
+  },
+  {
     "version": "0.9.15",
     "build": 39,
     "fecha": "2026-11-03",

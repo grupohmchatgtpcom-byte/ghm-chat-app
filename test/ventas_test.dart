@@ -27,6 +27,10 @@ Map<String, dynamic> datosJson(Uri u) {
   final ref = q['ref'] ?? '2026-11-03';
   final tienda = q['ubicacion'] == null ? null : int.parse(q['ubicacion']!);
   final enCurso = periodo == 'rango' || ref == '2026-11-03';
+  // «Cómo pagaron» y «Negociación» (878cbee9): con un filtro de pago, las devoluciones no cuentan.
+  final metodo = q['metodo'];
+  final negociacion = q['negociacion'];
+  final filtraPago = metodo != null || negociacion != null;
   return {
     'hoy': '2026-11-03',
     'periodo': {
@@ -51,9 +55,25 @@ Map<String, dynamic> datosJson(Uri u) {
       'vendido': tienda == null ? 1234.56 : 500,
       'facturas': 3,
       'ticket': 411.52,
-      'devoluciones': 34.56,
-      'devoluciones_n': 1,
-      'neto': 1200,
+      'devoluciones': filtraPago ? 0 : 34.56,
+      'devoluciones_n': filtraPago ? 0 : 1,
+      'neto': filtraPago ? 1234.56 : 1200,
+      'devoluciones_aplica': !filtraPago,
+    },
+    'metodos': [
+      {'clave': 'custom_pay_8', 'nombre': 'Transferencia Banesco El Rey', 'monto': 700, 'pagos': 2, 'pct': 70},
+      {'clave': 'cash', 'nombre': 'Efectivo', 'monto': 300, 'pagos': 1, 'pct': 30},
+      {'clave': 'por_cobrar', 'nombre': 'Por cobrar', 'monto': 234.56, 'facturas': 1, 'pct': null},
+    ],
+    'negociaciones': [
+      {'clave': 'credito_divisa', 'nombre': 'Crédito · Divisa', 'vendido': 500, 'facturas': 1, 'pct': 40.5},
+      {'clave': 'sin', 'nombre': 'Sin negociación', 'vendido': 734.56, 'facturas': 2, 'pct': 59.5},
+    ],
+    'filtro_pago': {
+      'metodo': metodo,
+      'metodo_nombre': metodo == null ? null : (metodo == 'por_cobrar' ? 'Por cobrar' : (metodo == 'custom_pay_8' ? 'Transferencia Banesco El Rey' : 'Efectivo')),
+      'negociacion': negociacion,
+      'negociacion_nombre': negociacion == null ? null : (negociacion == 'sin' ? 'Sin negociación' : 'Crédito · Divisa'),
     },
     'anterior': {'vendido': 1097.39, 'texto': 'el martes pasado a esta hora', 'pct': 12.5},
     'evolucion': {
@@ -83,8 +103,14 @@ Map<String, dynamic> facturasJson(Uri u) => {
       'suma': 1234.56,
       'parcial': false,
       'facturas': [
-        {'id': 501, 'numero': '125831', 'fecha': '2026-11-03 10:10:30', 'cliente': 'INVERSIONES PIO PIO CARS', 'tienda': 'TECNOGHM', 'vendedor': 'Andrés Velázquez', 'total': 500, 'estado': 'due'},
-        {'id': 502, 'numero': '125830', 'fecha': '2026-11-03 09:40:00', 'cliente': 'Ferretería El Tornillo', 'tienda': 'GHMOIL', 'vendedor': 'Margaret Arias', 'total': 600, 'estado': 'paid'},
+        {
+          'id': 501, 'numero': '125831', 'fecha': '2026-11-03 10:10:30', 'cliente': 'INVERSIONES PIO PIO CARS', 'tienda': 'TECNOGHM',
+          'vendedor': 'Andrés Velázquez', 'total': 500, 'estado': 'due', 'pagos': '', 'negociacion': 'Crédito · Divisa',
+        },
+        {
+          'id': 502, 'numero': '125830', 'fecha': '2026-11-03 09:40:00', 'cliente': 'Ferretería El Tornillo', 'tienda': 'GHMOIL',
+          'vendedor': 'Margaret Arias', 'total': 600, 'estado': 'paid', 'pagos': 'Transferencia Banesco El Rey + Efectivo', 'negociacion': '',
+        },
         {'id': 503, 'numero': '125829', 'fecha': '2026-11-03 08:05:00', 'cliente': 'Repuestos Oriente', 'tienda': 'GHMOIL', 'vendedor': 'Margaret Arias', 'total': 134.56, 'estado': 'partial'},
       ],
     };
@@ -106,6 +132,10 @@ Map<String, dynamic> facturaJson(int id) => {
       ],
       'subtotal': 118.49,
       'total': 118.49,
+      'pagos': [
+        {'metodo': 'Transferencia Banesco El Rey', 'monto': 100, 'fecha': '2026-11-03'},
+        {'metodo': 'Cambio devuelto · Efectivo', 'monto': -1.51, 'fecha': '2026-11-03'},
+      ],
     };
 
 Api apiDeVentas(List<Uri> pedidas, {bool facturas = true, bool parcial = false}) => Api(cliente: MockClient((r) async {
@@ -232,9 +262,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('3 facturas · \$1.234,56'), findsOneWidget);
     expect(find.text('INVERSIONES PIO PIO CARS'), findsOneWidget);
-    expect(find.text('N° 125831 · TECNOGHM · Andrés Velázquez'), findsOneWidget);
+    expect(find.text('N° 125831 · Crédito · Divisa · TECNOGHM · Andrés Velázquez'), findsOneWidget, reason: 'la negociación, antes de la tienda');
+    expect(find.text('N° 125830 · Transferencia Banesco El Rey + Efectivo · GHMOIL · Margaret Arias'), findsOneWidget, reason: 'con qué se pagó');
     expect(find.text('10:10'), findsOneWidget);
-    expect(find.text('Por cobrar'), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const ValueKey('v_fac_501')), matching: find.text('Por cobrar')), findsOneWidget);
     expect(find.text('Abonada'), findsOneWidget);
 
     await tester.enterText(find.byKey(const ValueKey('v_fac_q')), '125831');
@@ -247,7 +278,11 @@ void main() {
     expect(pedidas.last.path, endsWith('/mi-panel/ventas/factura/501'));
     expect(find.text('Factura N° 125831'), findsOneWidget);
     expect(find.text('INVERSIONES PIO PIO CARS · GHM-1096'), findsOneWidget);
-    expect(find.text('Crédito · Divisa'), findsOneWidget);
+    final hoja = find.byType(BottomSheet);
+    expect(find.descendant(of: hoja, matching: find.text('Crédito · Divisa')), findsOneWidget);
+    expect(find.descendant(of: hoja, matching: find.text('Cómo se pagó')), findsOneWidget);
+    expect(find.descendant(of: hoja, matching: find.text('Cambio devuelto · Efectivo')), findsOneWidget);
+    expect(find.descendant(of: hoja, matching: find.text('−\$1,51')), findsOneWidget, reason: 'el cambio devuelto, en negativo');
     expect(find.text('2 productos'), findsOneWidget);
     expect(find.text('MEMORIA MICROSD 256GB MICRON'), findsOneWidget);
     expect(find.text('2 und × \$17,95'), findsOneWidget);
@@ -257,6 +292,52 @@ void main() {
     await tester.scrollUntilVisible(find.text('\$118,49'), 200, scrollable: find.descendant(of: find.byType(BottomSheet), matching: find.byType(Scrollable)).first);
     await tester.pumpAndSettle();
     expect(find.text('\$118,49'), findsOneWidget, reason: 'el total, al final de la hoja');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('cómo pagaron y la negociación filtran toda la pantalla, y se quitan con su ✕ o tocándolos otra vez', (tester) async {
+    telefono(tester);
+    final pedidas = <Uri>[];
+    await tester.pumpWidget(MaterialApp(home: VentasPantalla(api: apiDeVentas(pedidas))));
+    await tester.pumpAndSettle();
+    final lista = find.byType(Scrollable).first;
+    Map<String, String> datos() => pedidas.lastWhere((u) => u.path.endsWith('/ventas/datos')).queryParameters;
+
+    await tester.scrollUntilVisible(find.byKey(const ValueKey('v_pago_custom_pay_8')), 200, scrollable: lista);
+    await tester.pumpAndSettle();
+    expect(find.text('Cómo pagaron'), findsOneWidget);
+    expect(find.text('70 % de lo cobrado · 2 pagos'), findsOneWidget);
+    expect(find.text('1 factura con saldo'), findsOneWidget, reason: '«Por cobrar» cuenta facturas, no pagos');
+
+    await tester.tap(find.byKey(const ValueKey('v_pago_custom_pay_8')));
+    await tester.pumpAndSettle();
+    expect(datos()['metodo'], 'custom_pay_8');
+    expect(pedidas.lastWhere((u) => u.path.endsWith('/ventas/facturas')).queryParameters['metodo'], 'custom_pay_8', reason: 'las facturas, con el mismo filtro');
+    expect(find.text('Pagadas con Transferencia Banesco El Rey'), findsOneWidget, reason: 'bajo el monto, con su ✕; la lista volvió arriba');
+    expect(find.text('Con este filtro no se cuentan las devoluciones: no tienen método de pago ni negociación.'), findsOneWidget);
+    expect(find.text('1 devolución'), findsNothing);
+
+    // La negociación se suma al método.
+    await tester.scrollUntilVisible(find.byKey(const ValueKey('v_neg_credito_divisa')), 200, scrollable: lista);
+    await tester.pumpAndSettle();
+    expect(find.text('40,5 % de lo vendido · 1 factura'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('v_neg_credito_divisa')));
+    await tester.pumpAndSettle();
+    expect(datos(), containsPair('negociacion', 'credito_divisa'));
+    expect(datos(), containsPair('metodo', 'custom_pay_8'));
+    expect(find.byKey(const ValueKey('v_quitar_negociacion')), findsOneWidget);
+
+    // El método se quita con su ✕; la negociación, tocándola otra vez.
+    await tester.tap(find.descendant(of: find.byKey(const ValueKey('v_quitar_metodo')), matching: find.byIcon(Icons.close_rounded)));
+    await tester.pumpAndSettle();
+    expect(datos().containsKey('metodo'), isFalse);
+    expect(datos()['negociacion'], 'credito_divisa');
+    await tester.scrollUntilVisible(find.byKey(const ValueKey('v_neg_credito_divisa')), 200, scrollable: lista);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('v_neg_credito_divisa')));
+    await tester.pumpAndSettle();
+    expect(datos().containsKey('negociacion'), isFalse);
+    expect(find.text('1 devolución'), findsOneWidget, reason: 'sin filtros, las devoluciones vuelven');
     expect(tester.takeException(), isNull);
   });
 
