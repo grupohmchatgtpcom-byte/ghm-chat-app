@@ -140,7 +140,11 @@ void main() {
     expect(find.text('Mi equipo'), findsOneWidget);
     expect(find.text('Por autorizar  2'), findsOneWidget);
     expect(find.text('PED-0077'), findsOneWidget);
-    expect(find.text('👤 Ana Pérez'), findsOneWidget, reason: 'en «Mi equipo» se dice de quién es');
+    // En «Mi equipo» se dice de quién es: el nombre en su pastilla, con el icono de persona (3 nov 2026, «que se
+    // resalte más»). Se busca DENTRO de la pastilla: el desplegable de vendedores también lleva «Ana Pérez».
+    final pastilla = find.ancestor(of: find.byIcon(Icons.person_outline_rounded), matching: find.byType(Row));
+    expect(pastilla, findsWidgets, reason: 'en «Mi equipo» se dice de quién es');
+    expect(find.descendant(of: pastilla.first, matching: find.text('Ana Pérez')), findsOneWidget);
 
     await tester.tap(find.text('En proceso  5'));
     await tester.pumpAndSettle();
