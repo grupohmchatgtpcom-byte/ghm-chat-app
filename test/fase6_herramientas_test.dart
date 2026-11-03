@@ -417,7 +417,7 @@ void main() {
       // tiene plugin: falla y lo avisa, pero el PEDIDO ya salió. No se usa `pumpAndSettle` tras tocarlo: el aviso
       // (SnackBar) y el giro del botón no importan aquí, solo que la URL lleve los filtros correctos.
       await tester.tap(find.byKey(const ValueKey('cc_exportar')));
-      await tester.pump();
+      await tester.pumpAndSettle(); // el menú abre (sin plugins de por medio): esto sí puede asentarse
       await tester.tap(find.byKey(const ValueKey('cc_exportar_excel')));
       for (var i = 0; i < 10 && !pedidos.any((r) => r.url.path.endsWith('/catalogo/excel')); i++) {
         await tester.pump(const Duration(milliseconds: 50));
@@ -434,7 +434,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 400));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('cc_exportar')));
-      await tester.pump();
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('cc_exportar_pdf')));
       for (var i = 0; i < 10 && !pedidos.any((r) => r.url.path.endsWith('/catalogo/pdf')); i++) {
         await tester.pump(const Duration(milliseconds: 50));
