@@ -254,6 +254,9 @@ class _VentasPantallaState extends State<VentasPantalla> {
 
   final _tira = ScrollController();
   bool _tiraPrimera = true;
+
+  /// La lista de la pantalla: al cambiar de período vuelve arriba, donde está lo que cambió (la tira, el rango, el monto).
+  final _lista = ScrollController();
   final _claveFacturas = GlobalKey();
 
   // Las facturas: de 40 en 40, con la búsqueda.
@@ -279,6 +282,7 @@ class _VentasPantallaState extends State<VentasPantalla> {
     _qEspera?.cancel();
     _q.dispose();
     _tira.dispose();
+    _lista.dispose();
     super.dispose();
   }
 
@@ -386,6 +390,13 @@ class _VentasPantallaState extends State<VentasPantalla> {
         _hasta = null;
       }
     });
+    if (_lista.hasClients && _lista.offset > 0) {
+      if (MediaQuery.of(context).disableAnimations) {
+        _lista.jumpTo(0);
+      } else {
+        _lista.animateTo(0, duration: const Duration(milliseconds: 320), curve: Curves.easeOutCubic);
+      }
+    }
     _cargar();
   }
 
@@ -553,6 +564,7 @@ class _VentasPantallaState extends State<VentasPantalla> {
           : RefreshIndicator(
               onRefresh: _cargar,
               child: ListView(
+                controller: _lista,
                 physics: const AlwaysScrollableScrollPhysics(),
                 padding: const EdgeInsets.fromLTRB(12, 4, 12, 32),
                 children: [

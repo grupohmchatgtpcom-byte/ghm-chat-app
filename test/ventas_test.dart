@@ -216,6 +216,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(pedidas.lastWhere((u) => u.path.endsWith('/ventas/datos')).queryParameters, {'periodo': 'rango'}, reason: 'el rango arranca en lo del servidor (7 días)');
     expect(find.text('28/10/2026 al 03/11/2026'), findsOneWidget);
+    expect(tester.getTopLeft(find.byKey(const ValueKey('v_atajo_30'))).dy, greaterThan(0), reason: 'al cambiar de período, la lista vuelve arriba');
     await tester.tap(find.byKey(const ValueKey('v_atajo_30')));
     await tester.pumpAndSettle();
     expect(pedidas.lastWhere((u) => u.path.endsWith('/ventas/datos')).queryParameters, {'periodo': 'rango', 'desde': '2026-10-05', 'hasta': '2026-11-03'});
