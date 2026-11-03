@@ -10,7 +10,7 @@ import 'package:http/testing.dart';
 import 'apoyo.dart';
 
 // «Venta de filtros» de Metas y logros en la app (0.9.7, 28 oct 2026), como la capa de `chat/metas.blade.php`: el botón
-// solo a quien el servidor se lo da, Hoy / Mes / Fechas, quién vende más con sus filtros al tocarlo, los que no vendieron
+// solo a quien el servidor se lo da, Hoy / Período (del 21 al 20, desde el 2 nov 2026) / Fechas, quién vende más con sus filtros al tocarlo, los que no vendieron
 // y los más vendidos. El servidor simulado contesta el rango que se le pidió, como `mi-panel/metas/filtros`.
 
 void telefono(WidgetTester tester) {
@@ -246,7 +246,7 @@ void main() {
   setUp(() => Apariencia.instancia.reiniciar());
   tearDown(() => Apariencia.instancia.reiniciar());
 
-  testWidgets('el botón «Filtros» de Metas abre la venta del mes: los totales, quién vende más y sus filtros al tocarlo', (tester) async {
+  testWidgets('el botón «Filtros» de Metas abre la venta del período: los totales, quién vende más y sus filtros al tocarlo', (tester) async {
     telefono(tester);
     final pedidas = <Uri>[];
     final api = Api(cliente: MockClient((r) async {
@@ -263,9 +263,10 @@ void main() {
     await tester.tap(find.text('Filtros'));
     await tester.pumpAndSettle();
     final f = pedidas.lastWhere((u) => u.path.endsWith('/metas/filtros'));
-    expect(f.queryParameters, {'desde': '2026-10-01', 'hasta': '2026-10-31'}, reason: 'empieza por el mes del «hoy» del servidor');
+    expect(f.queryParameters, {'desde': '2026-10-21', 'hasta': '2026-10-28'}, reason: 'el período que se mira en Metas, en curso: hasta el «hoy» del servidor');
     expect(find.text('Venta de filtros'), findsOneWidget);
-    expect(find.text('Octubre 2026'), findsNWidgets(2), reason: 'debajo del título y en el selector del mes');
+    expect(find.text('21 oct – 20 nov 2026 · hasta hoy'), findsOneWidget, reason: 'debajo del título');
+    expect(find.text('21 oct – 20 nov 2026'), findsOneWidget, reason: 'en el selector del período');
     expect(find.text('12  filtros vendidos'), findsOneWidget);
     expect(find.text('\$140,00'), findsOneWidget);
     expect(find.text('2 de 3 vendedores de tu equipo vendieron filtros'), findsOneWidget);
@@ -308,12 +309,12 @@ void main() {
 
   testWidgets('al cambiar de período, la respuesta del anterior no pisa la nueva', (tester) async {
     telefono(tester);
-    final soltarMes = Completer<void>();
+    final soltarPeriodo = Completer<void>();
     final pedidas = <Uri>[];
     final api = Api(cliente: MockClient((r) async {
       pedidas.add(r.url);
-      if (r.url.queryParameters['desde'] == '2026-10-01') {
-        await soltarMes.future; // el mes tarda
+      if (r.url.queryParameters['desde'] == '2026-10-21') {
+        await soltarPeriodo.future; // el período tarda
         return respuestaJson(filtrosJson(r.url, unidadesAna: 30));
       }
       return respuestaJson(filtrosJson(r.url, unidadesAna: 2));
@@ -328,13 +329,13 @@ void main() {
     expect(find.text('Hoy, 28/10/2026'), findsOneWidget);
     expect(find.text('6  filtros vendidos'), findsOneWidget);
 
-    soltarMes.complete();
+    soltarPeriodo.complete();
     await tester.pumpAndSettle();
-    expect(find.text('6  filtros vendidos'), findsOneWidget, reason: 'la del mes llegó tarde y se descarta');
+    expect(find.text('6  filtros vendidos'), findsOneWidget, reason: 'la del período llegó tarde y se descarta');
     expect(find.text('34  filtros vendidos'), findsNothing);
   });
 
-  testWidgets('el mes anterior con la flecha, sin pasar del de hoy, y «Fechas» con lo que va de mes', (tester) async {
+  testWidgets('el período anterior con la flecha, sin pasar del de hoy, y «Fechas» con lo que va de mes', (tester) async {
     telefono(tester);
     final pedidas = <Uri>[];
     final api = Api(cliente: MockClient((r) async {
@@ -343,13 +344,13 @@ void main() {
     }));
     await tester.pumpWidget(MaterialApp(home: VentaFiltrosPantalla(api: api, hoy: '2026-10-28')));
     await tester.pumpAndSettle();
-    expect(pedidas.single.queryParameters, {'desde': '2026-10-01', 'hasta': '2026-10-31'});
-    expect(tester.widget<IconButton>(find.widgetWithIcon(IconButton, Icons.chevron_right)).onPressed, isNull, reason: 'no hay mes siguiente al de hoy');
+    expect(pedidas.single.queryParameters, {'desde': '2026-10-21', 'hasta': '2026-10-28'});
+    expect(tester.widget<IconButton>(find.widgetWithIcon(IconButton, Icons.chevron_right)).onPressed, isNull, reason: 'no hay período siguiente al de hoy');
 
-    await tester.tap(find.byTooltip('Mes anterior'));
+    await tester.tap(find.byTooltip('Período anterior'));
     await tester.pumpAndSettle();
-    expect(pedidas.last.queryParameters, {'desde': '2026-09-01', 'hasta': '2026-09-30'});
-    expect(find.text('Septiembre 2026'), findsNWidgets(2));
+    expect(pedidas.last.queryParameters, {'desde': '2026-09-21', 'hasta': '2026-10-20'}, reason: 'cerrado: entero, hasta su 20');
+    expect(find.text('21 sep – 20 oct 2026'), findsNWidgets(2), reason: 'debajo del título (sin «hasta hoy») y en el selector');
     expect(tester.widget<IconButton>(find.widgetWithIcon(IconButton, Icons.chevron_right)).onPressed, isNotNull);
 
     await tester.tap(find.text('Fechas'));
@@ -421,9 +422,9 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(pedidas.last.path, endsWith('/mi-panel/metas/filtros/facturas'));
-    expect(pedidas.last.queryParameters, {'producto': '41', 'vendedor': '5', 'desde': '2026-10-01', 'hasta': '2026-10-31'}, reason: 'el filtro, ella y el mismo período');
+    expect(pedidas.last.queryParameters, {'producto': '41', 'vendedor': '5', 'desde': '2026-10-21', 'hasta': '2026-10-28'}, reason: 'el filtro, ella y el mismo período');
     expect(find.text('Facturas'), findsOneWidget);
-    expect(find.text('Ana Pérez · Octubre 2026'), findsOneWidget);
+    expect(find.text('Ana Pérez · 21 oct – 20 nov 2026 · hasta hoy'), findsOneWidget);
     expect(find.text('FILTRO AIRE A-9'), findsOneWidget, reason: 'el resumen');
     expect(find.text('Cód. F41'), findsOneWidget);
     expect(find.text('N° F-701'), findsOneWidget);
@@ -475,8 +476,8 @@ void main() {
     await tester.tap(find.text('Cód. F42 · lo vendieron 1 vendedor'));
     await tester.pumpAndSettle();
 
-    expect(pedidas.last.queryParameters, {'producto': '42', 'desde': '2026-10-01', 'hasta': '2026-10-31'}, reason: 'sin vendedor: las de todos');
-    expect(find.text('Tu equipo · Octubre 2026'), findsOneWidget);
+    expect(pedidas.last.queryParameters, {'producto': '42', 'desde': '2026-10-21', 'hasta': '2026-10-28'}, reason: 'sin vendedor: las de todos');
+    expect(find.text('Tu equipo · 21 oct – 20 nov 2026 · hasta hoy'), findsOneWidget);
     expect(find.text('Luis Gómez'), findsOneWidget, reason: 'cada tarjeta dice de quién es');
     expect(find.text('Por cobrar · vence 14/11/2026'), findsOneWidget);
   });
@@ -508,6 +509,40 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('La venta de filtros es para los gerentes y el Admin.'), findsOneWidget);
     expect(find.text('Reintentar'), findsOneWidget);
+  });
+
+  test('los períodos de los vendedores van del 21 al 20, del más nuevo al más viejo', () {
+    final p = periodosDeVendedores(DateTime(2026, 10, 28), n: 3);
+    expect(p.map((x) => x.clave), ['2026-11-20', '2026-10-20', '2026-09-20']);
+    expect(p.map((x) => x.nombre), ['21 oct – 20 nov 2026', '21 sep – 20 oct 2026', '21 ago – 20 sep 2026']);
+    expect(periodosDeVendedores(DateTime(2026, 11, 20), n: 1).single.clave, '2026-11-20', reason: 'el 20 todavía es del período que cierra');
+    expect(periodosDeVendedores(DateTime(2026, 11, 21), n: 1).single.nombre, '21 nov – 20 dic 2026', reason: 'el 21 abre el siguiente');
+    expect(periodosDeVendedores(DateTime(2027, 1, 5), n: 1).single.nombre, '21 dic – 20 ene 2027', reason: 'cruza el año');
+  });
+
+  testWidgets('abre en el período que se mira en Metas, cerrado y entero', (tester) async {
+    telefono(tester);
+    final pedidas = <Uri>[];
+    final api = Api(cliente: MockClient((r) async {
+      pedidas.add(r.url);
+      return respuestaJson(filtrosJson(r.url));
+    }));
+    await tester.pumpWidget(MaterialApp(
+      home: VentaFiltrosPantalla(
+        api: api,
+        hoy: '2026-10-28',
+        periodos: const [(clave: '2026-11-20', nombre: '21 oct – 20 nov 2026'), (clave: '2026-10-20', nombre: '21 sep – 20 oct 2026')],
+        periodo: '2026-10-20',
+      ),
+    ));
+    await tester.pumpAndSettle();
+    expect(pedidas.single.queryParameters, {'desde': '2026-09-21', 'hasta': '2026-10-20'});
+    expect(find.text('21 sep – 20 oct 2026'), findsNWidgets(2));
+    expect(tester.widget<IconButton>(find.widgetWithIcon(IconButton, Icons.chevron_left)).onPressed, isNull, reason: 'es el más viejo de la lista');
+    await tester.tap(find.byTooltip('Período siguiente'));
+    await tester.pumpAndSettle();
+    expect(pedidas.last.queryParameters, {'desde': '2026-10-21', 'hasta': '2026-10-28'});
+    expect(find.text('21 oct – 20 nov 2026 · hasta hoy'), findsOneWidget);
   });
 
   testWidgets('de noche, la pantalla es oscura', (tester) async {

@@ -137,7 +137,9 @@ class _MetasPantallaState extends State<MetasPantalla> {
 
   /// «Venta de filtros» (28 oct 2026): en la web es una capa a pantalla completa sobre Metas; aquí, su pantalla.
   void _abrirFiltros() {
-    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => VentaFiltrosPantalla(api: widget.api, hoy: _hoy)));
+    Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => VentaFiltrosPantalla(api: widget.api, hoy: _hoy, periodos: _periodos, periodo: _periodo),
+    ));
   }
 
   @override
@@ -929,8 +931,6 @@ class _Desplegable<T> extends StatelessWidget {
 
 // ── «Venta de filtros» (28 oct 2026) ─────────────────────────────────────────────────────────────────────────────
 
-const _meses = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
-
 String _dos(int n) => n.toString().padLeft(2, '0');
 
 /// «2026-10-28», como lo pide el servidor.
@@ -939,10 +939,26 @@ String _isoDia(DateTime d) => '${d.year.toString().padLeft(4, '0')}-${_dos(d.mon
 /// «28/10/2026».
 String _diaLargo(DateTime d) => '${_dos(d.day)}/${_dos(d.month)}/${d.year}';
 
-/// «Octubre 2026».
-String _nombreMes(DateTime m) {
-  final n = _meses[m.month - 1];
-  return '${n[0].toUpperCase()}${n.substring(1)} ${m.year}';
+const _mesesCortos = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+
+/// El período de los vendedores que contiene [dia] (2 nov 2026, Marcos: «período de los vendedores, del 21 al 20»), como
+/// `CierreComisiones::periodoDe`: del 21 de un mes al 20 del siguiente.
+({DateTime desde, DateTime hasta}) periodoDeVendedores(DateTime dia) {
+  final desde = dia.day >= 21 ? DateTime(dia.year, dia.month, 21) : DateTime(dia.year, dia.month - 1, 21);
+  return (desde: desde, hasta: DateTime(desde.year, desde.month + 1, 20));
+}
+
+/// Los últimos [n] períodos hasta el de [hoy], del más nuevo al más viejo, con la clave (su 20) y el nombre de
+/// `Logros::periodos` («21 oct – 20 nov 2026»). Lo que se usa si Metas no los pasó.
+List<({String clave, String nombre})> periodosDeVendedores(DateTime hoy, {int n = 13}) {
+  final out = <({String clave, String nombre})>[];
+  var p = periodoDeVendedores(hoy);
+  for (var i = 0; i < n; i++) {
+    final d = p.desde, h = p.hasta;
+    out.add((clave: _isoDia(h), nombre: '${d.day} ${_mesesCortos[d.month - 1]} – ${h.day} ${_mesesCortos[h.month - 1]} ${h.year}'));
+    p = periodoDeVendedores(d.subtract(const Duration(days: 1)));
+  }
+  return out;
 }
 
 /// «2026-10-28» → el día, sin hora. Null si no es una fecha.
@@ -953,27 +969,35 @@ DateTime? _leerDia(String iso) {
 
 /// «Venta de filtros» (28 oct 2026, Marcos: «de todos los productos que sean filtros, ver con todos los vendedores
 /// quién ha vendido más, diario, mensual y fecha específica; solo los gerentes y los admins»), como la capa de
-/// `chat/metas.blade.php`: Hoy / Mes / Fechas, los totales, quién vende más (con sus filtros al tocarlo), los que no
+/// `chat/metas.blade.php`: Hoy / Período (del 21 al 20) / Fechas, los totales, quién vende más (con sus filtros al tocarlo), los que no
 /// vendieron ninguno y los más vendidos. Qué es un filtro, a quién se ve y hasta dónde llega el rango lo decide el
 /// servidor (`App\Metas\VentaFiltros`, `mi-panel/metas/filtros`): aquí solo se pinta lo que llega.
 class VentaFiltrosPantalla extends StatefulWidget {
-  const VentaFiltrosPantalla({super.key, required this.api, this.hoy = ''});
+  const VentaFiltrosPantalla({super.key, required this.api, this.hoy = '', this.periodos = const [], this.periodo = ''});
 
   final Api api;
 
-  /// El «hoy» del servidor (`metas/inicio`, Y-m-d): «Hoy» y el mes en curso son los suyos aunque el reloj del teléfono
-  /// vaya mal. Vacío, el del teléfono.
+  /// El «hoy» del servidor (`metas/inicio`, Y-m-d): «Hoy» y el período en curso son los suyos aunque el reloj del
+  /// teléfono vaya mal. Vacío, el del teléfono.
   final String hoy;
+
+  /// Los períodos de Metas (`metas/inicio`, del más nuevo al más viejo) y el que se está mirando allí, por su clave (el
+  /// 20 con que cierra): la venta de filtros abre en ese, como la web. Sin ellos, los del 21 al 20 hasta hoy.
+  final List<({String clave, String nombre})> periodos;
+  final String periodo;
 
   @override
   State<VentaFiltrosPantalla> createState() => _VentaFiltrosPantallaState();
 }
 
 class _VentaFiltrosPantallaState extends State<VentaFiltrosPantalla> {
-  /// `hoy`, `mes` o `fechas`. Empieza por el mes, como la web.
-  String _modo = 'mes';
+  /// `hoy`, `periodo` o `fechas`. Empieza por el período (2 nov 2026, Marcos: «que no sea por mes sino por período»).
+  String _modo = 'periodo';
   late final DateTime _hoy;
-  late DateTime _mes;
+  late final List<({String clave, String nombre})> _periodos;
+
+  /// La clave del período elegido: su último día, un 20.
+  late String _periodo;
   late DateTimeRange _fechas;
   Map<String, dynamic>? _d;
   String? _error;
@@ -991,26 +1015,38 @@ class _VentaFiltrosPantallaState extends State<VentaFiltrosPantalla> {
     super.initState();
     final ahora = DateTime.now();
     _hoy = _leerDia(widget.hoy) ?? DateTime(ahora.year, ahora.month, ahora.day);
-    _mes = DateTime(_hoy.year, _hoy.month);
+    _periodos = widget.periodos.isNotEmpty ? widget.periodos : periodosDeVendedores(_hoy);
+    _periodo = _periodos.any((p) => p.clave == widget.periodo) ? widget.periodo : _periodos.first.clave;
     // «Fechas» empieza por lo que va de mes, como la web.
     _fechas = DateTimeRange(start: DateTime(_hoy.year, _hoy.month), end: _hoy);
     _cargar();
   }
 
+  /// El rango de un período por su clave, como `mfPeriodoRango` de la web: del 21 del mes anterior al 20; el que sigue
+  /// en curso, solo hasta hoy.
+  (String, String) _rangoDelPeriodo(String clave) {
+    final h = _leerDia(clave) ?? _hoy;
+    final desde = _isoDia(DateTime(h.year, h.month - 1, 21));
+    final hoy = _isoDia(_hoy);
+    return (desde, clave.compareTo(hoy) > 0 && desde.compareTo(hoy) <= 0 ? hoy : clave);
+  }
+
+  String _nombreDelPeriodo(String clave) => _periodos.firstWhere((p) => p.clave == clave, orElse: () => (clave: clave, nombre: clave)).nombre;
+
   (String, String) _rango() => switch (_modo) {
         'hoy' => (_isoDia(_hoy), _isoDia(_hoy)),
-        'mes' => (_isoDia(_mes), _isoDia(DateTime(_mes.year, _mes.month + 1, 0))),
+        'periodo' => _rangoDelPeriodo(_periodo),
         _ => (_isoDia(_fechas.start), _isoDia(_fechas.end)),
       };
 
-  /// Lo que dice debajo del título: «Hoy, 28/10/2026», «Octubre 2026» o «01/10/2026 al 28/10/2026».
+  /// Lo que dice debajo del título: «Hoy, 28/10/2026», «21 oct – 20 nov 2026 · hasta hoy» o «01/10/2026 al 28/10/2026».
   String _nombreRango() {
     final (desde, hasta) = _rango();
+    if (_modo == 'periodo') return '${_nombreDelPeriodo(_periodo)}${hasta != _periodo ? ' · hasta hoy' : ''}';
     if (desde == hasta) {
       final dia = _diaLargo(_modo == 'hoy' ? _hoy : _fechas.start);
       return desde == _isoDia(_hoy) ? 'Hoy, $dia' : dia;
     }
-    if (_modo == 'mes') return _nombreMes(_mes);
     return '${_diaLargo(_fechas.start)} al ${_diaLargo(_fechas.end)}';
   }
 
@@ -1063,10 +1099,9 @@ class _VentaFiltrosPantallaState extends State<VentaFiltrosPantalla> {
     if (m != _modo) _otroPeriodo(() => _modo = m);
   }
 
-  void _elegirMes(DateTime m) {
-    final mes = DateTime(m.year, m.month);
-    if (mes.isAfter(DateTime(_hoy.year, _hoy.month)) || mes == _mes) return;
-    _otroPeriodo(() => _mes = mes);
+  void _elegirPeriodo(String clave) {
+    if (clave == _periodo || !_periodos.any((p) => p.clave == clave)) return;
+    _otroPeriodo(() => _periodo = clave);
   }
 
   Future<void> _elegirFechas() async {
@@ -1113,7 +1148,7 @@ class _VentaFiltrosPantallaState extends State<VentaFiltrosPantalla> {
         child: CustomScrollView(
           physics: const AlwaysScrollableScrollPhysics(),
           slivers: [
-            _lados(SliverToBoxAdapter(child: _periodo()), arriba: 4),
+            _lados(SliverToBoxAdapter(child: _selectorDePeriodo()), arriba: 4),
             if (d == null) SliverToBoxAdapter(child: CargandoFicha(error: _error, alReintentar: _error == null ? null : _cargar)) else ..._secciones(d),
           ],
         ),
@@ -1121,8 +1156,8 @@ class _VentaFiltrosPantallaState extends State<VentaFiltrosPantalla> {
     );
   }
 
-  Widget _periodo() {
-    final actual = DateTime(_hoy.year, _hoy.month);
+  Widget _selectorDePeriodo() {
+    final i = _periodos.indexWhere((p) => p.clave == _periodo);
     final campo = BoxDecoration(color: pal.claro(Color(0xFFF1F5F9)), borderRadius: BorderRadius.circular(10));
     return Container(
       margin: const EdgeInsets.only(bottom: 14),
@@ -1131,22 +1166,25 @@ class _VentaFiltrosPantallaState extends State<VentaFiltrosPantalla> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _Segmentos(opciones: const [('hoy', 'Hoy'), ('mes', 'Mes'), ('fechas', 'Fechas')], actual: _modo, alElegir: _elegirModo, lleno: true),
-          if (_modo == 'mes')
+          _Segmentos(opciones: const [('hoy', 'Hoy'), ('periodo', 'Período'), ('fechas', 'Fechas')], actual: _modo, alElegir: _elegirModo, lleno: true),
+          if (_modo == 'periodo')
             Padding(
               padding: const EdgeInsets.only(top: 8),
               child: Row(
                 children: [
-                  IconButton(tooltip: 'Mes anterior', onPressed: () => _elegirMes(DateTime(_mes.year, _mes.month - 1)), icon: const Icon(Icons.chevron_left)),
+                  // Los períodos van del más nuevo al más viejo: el anterior es el que sigue en la lista.
+                  IconButton(
+                    tooltip: 'Período anterior',
+                    onPressed: i + 1 < _periodos.length ? () => _elegirPeriodo(_periodos[i + 1].clave) : null,
+                    icon: const Icon(Icons.chevron_left),
+                  ),
                   Expanded(
-                    // La web usa `<input type="month">`; aquí, las flechas y la lista de los dos últimos años.
-                    child: PopupMenuButton<DateTime>(
-                      tooltip: 'Elegir el mes',
-                      initialValue: _mes,
-                      onSelected: _elegirMes,
-                      itemBuilder: (_) => [
-                        for (var i = 0; i < 24; i++) PopupMenuItem<DateTime>(value: DateTime(actual.year, actual.month - i), child: Text(_nombreMes(DateTime(actual.year, actual.month - i)))),
-                      ],
+                    // La web usa un `<select>` con los mismos períodos de Metas; aquí, las flechas y la lista.
+                    child: PopupMenuButton<String>(
+                      tooltip: 'Elegir el período',
+                      initialValue: _periodo,
+                      onSelected: _elegirPeriodo,
+                      itemBuilder: (_) => [for (final p in _periodos) PopupMenuItem<String>(value: p.clave, child: Text(p.nombre))],
                       child: Container(
                         height: 42,
                         alignment: Alignment.center,
@@ -1154,7 +1192,7 @@ class _VentaFiltrosPantallaState extends State<VentaFiltrosPantalla> {
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Flexible(child: Text(_nombreMes(_mes), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: pal.tinta))),
+                            Flexible(child: Text(_nombreDelPeriodo(_periodo), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: pal.tinta))),
                             Icon(Icons.arrow_drop_down, size: 20, color: pal.gris),
                           ],
                         ),
@@ -1162,8 +1200,8 @@ class _VentaFiltrosPantallaState extends State<VentaFiltrosPantalla> {
                     ),
                   ),
                   IconButton(
-                    tooltip: 'Mes siguiente',
-                    onPressed: _mes.isBefore(actual) ? () => _elegirMes(DateTime(_mes.year, _mes.month + 1)) : null,
+                    tooltip: 'Período siguiente',
+                    onPressed: i > 0 ? () => _elegirPeriodo(_periodos[i - 1].clave) : null,
                     icon: const Icon(Icons.chevron_right),
                   ),
                 ],

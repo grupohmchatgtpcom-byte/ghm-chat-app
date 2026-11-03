@@ -2,8 +2,23 @@
   {
     "version": "0.9.15",
     "build": 39,
-    "fecha": "2026-10-31",
+    "fecha": "2026-11-03",
     "novedades": [
+      {
+        "emoji": "📈",
+        "titulo": "Ventas en Mi panel",
+        "texto": "Como en el sistema: lo vendido en el grupo por día, mes, año o rango, con la tira de los días para saltar de uno a otro, cómo va contra el anterior, la hora a hora, cada tienda y las facturas con sus productos y sus fotos. En Mi panel, el botón dice lo vendido hoy."
+      },
+      {
+        "emoji": "🔩",
+        "titulo": "Venta de filtros por período",
+        "texto": "En Metas y logros, la venta de filtros ya no va por mes sino por período, del 21 al 20, como las comisiones. Abre en el período que estás mirando."
+      },
+      {
+        "emoji": "🚚",
+        "titulo": "Cargas y descargas dentro de la app",
+        "texto": "«Abrir» en la ficha de una carga de compra o una descarga del chat la abre en Mi panel, ya no en la página web."
+      },
       {
         "emoji": "🚐",
         "titulo": "Check-in de vehículos en Mi panel",
@@ -11,8 +26,8 @@
       },
       {
         "emoji": "📊",
-        "titulo": "El catálogo en Excel",
-        "texto": "La ficha del catálogo tiene ahora «Excel» junto al PDF: con la foto, el SKU, la marca y los precios de cada producto, listo para mandar como archivo."
+        "titulo": "El catálogo en PDF y en Excel",
+        "texto": "La ficha del catálogo tiene ahora «Excel» junto al PDF, y en la pantalla «Catálogo» el botón ⤴ de arriba baja el PDF o el Excel con la tienda, la categoría y la búsqueda que estás mirando, listo para mandar como archivo."
       },
       {
         "emoji": "💵",

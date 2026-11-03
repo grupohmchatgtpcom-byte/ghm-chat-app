@@ -22,6 +22,7 @@ import 'mi_aviso.dart';
 import 'proceso.dart';
 import 'checkin_panel.dart';
 import 'prospectos.dart';
+import 'ventas.dart';
 import '../ui/apariencia.dart';
 
 /// Pide Mi panel (`mi-panel/datos`, los mismos datos de la página de la web), con los filtros de los pedidos.
@@ -298,6 +299,12 @@ class _Botones extends StatelessWidget {
     // lo pide el propio botón después de pintarse el panel (`mi-panel/cashea/resumen`), cada vez que el panel se pone al día.
     if (p.ve('cashea')) {
       cuadros.add(BotonCasheaPanel(api: api, vez: p, alTocar: () => abrir(CasheaPantalla(api: api))));
+    }
+    // «Ventas» (app 0.9.15, 3 nov 2026), como el botón verde de la web: lo vendido hoy en el grupo y cómo va contra el
+    // mismo día de la semana pasada, que el propio botón pide después de pintarse el panel (`mi-panel/ventas/resumen`).
+    // Lo enciende el servidor a quien tiene `dashboard.data` (`MiPanelAppController::APP_CON_VENTAS`).
+    if (p.ve('ventas')) {
+      cuadros.add(BotonVentasPanel(api: api, vez: p, alTocar: () => abrir(VentasPantalla(api: api))));
     }
     // «Prospectos» (app 0.9.11, 30 oct 2026), como la web: a quien ve el módulo (`sigeh.prospectos.ver`), y el número son
     // los activos, los que esperan su primera revisión. El servidor solo lo enciende para la app que lo abre
