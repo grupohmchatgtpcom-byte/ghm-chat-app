@@ -178,6 +178,33 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('«Abrir» de una carga o una descarga abre su dashboard NATIVO de Mi panel, no la pantalla web (3 nov 2026)',
+      (tester) async {
+    final descarga = fichaDe('descarga', descargaSnap(31));
+    final pedidas = <http.Request>[];
+    final api = Api(cliente: MockClient((r) async {
+      pedidas.add(r);
+      if (r.url.path.endsWith('/mi-panel/inventario/descarga/31')) {
+        return respuestaJson({'ok': true, 'numero': 'Descarga #31', 'estado': 'Verificada', 'estado_color': 'primary', 'lineas': <Object>[]});
+      }
+      if (r.method == 'POST') return respuestaJson({'ok': true, 'msg': 'Listo.'});
+      return respuestaJson({'ok': true, 'fichas': const <String, dynamic>{}});
+    }));
+    await pintar(tester, api, [descarga]);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Abrir ↗'));
+    await tester.pumpAndSettle();
+
+    expect(pedidas.any((r) => r.url.path.endsWith('/mi-panel/inventario/descarga/31')), isTrue,
+        reason: 'pide el MISMO detalle que Mi panel, no un enlace web');
+    // La ficha de atrás también dice «Descarga #31»: se identifica el dashboard nativo por su AppBar y por un texto
+    // que solo él pinta.
+    expect(find.widgetWithText(AppBar, 'Descarga #31'), findsOneWidget, reason: 'el dashboard nativo abierto, con el numero en su cabecera');
+    expect(find.text('Sin productos.'), findsOneWidget, reason: 'propio de InventarioDetallePantalla');
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('pide los botones de todas las fichas de una vez por tipo, los enseña y pone el estado de hoy', (tester) async {
     final pedidas = <http.Request>[];
     final api = apiCon(pedidas, porTipo: {

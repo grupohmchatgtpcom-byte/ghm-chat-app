@@ -10,6 +10,7 @@ import '../modelos/conteo.dart' show conteoDelEnlace;
 import '../pantallas/compra_telefono.dart';
 import '../pantallas/conteo_contar.dart';
 import '../pantallas/conteo_panel.dart';
+import '../pantallas/inventario_panel.dart' show InventarioDetallePantalla;
 import 'abrir_archivo.dart';
 import 'apariencia.dart';
 import 'ficha_comun.dart';
@@ -70,6 +71,15 @@ class _TarjetaInventarioState extends State<TarjetaInventario> {
       };
 
   static int _idDe(FichaAccion f) => aInt(f.snapshot['id']) > 0 ? aInt(f.snapshot['id']) : f.entidadId;
+
+  /// El tipo de la ficha (`solicitud_carga`/`descarga`) al del dashboard de Mi panel (`carga`/`descarga`,
+  /// `App\Inventario\EnMiPanel::TIPOS`): el conteo no tiene dashboard por esta puerta, va por
+  /// `abrirConteoDelPanel`.
+  static String? _tipoPanel(String tipo) => switch (tipo) {
+        'solicitud_carga' => 'carga',
+        'descarga' => 'descarga',
+        _ => null,
+      };
 
   String get _tipo => _tipoDe(widget.ficha);
 
@@ -249,17 +259,33 @@ class _TarjetaInventarioState extends State<TarjetaInventario> {
     _volverAPedir(api, tipo, id);
   }
 
-  /// «Abrir»: la pantalla del documento en el sistema. «Ver el conteo»: su detalle nativo de Mi panel (a quien no
-  /// entra ahí, el detalle le ofrece la pantalla web); al volver, los botones de la ficha se vuelven a pedir.
+  /// «Abrir»: el dashboard NATIVO de Mi panel (carga o descarga, 3 nov 2026: antes abría la pantalla web del
+  /// sistema). «Ver el conteo» ya lo hacía (`abrirConteoDelPanel`). A quien no tiene permiso para Mi panel
+  /// (`App\Inventario\EnMiPanel::puedeVer`) el detalle le ofrece el mismo error que la web; al volver, los
+  /// botones de la ficha se vuelven a pedir.
   Future<void> _verDocumento(String link) async {
-    if (_tipo != 'conteo' || _id <= 0) {
+    final tipo = _tipo;
+    final id = _id;
+    if (tipo == 'conteo' && id > 0) {
+      await abrirConteoDelPanel(context, widget.c.api, id, local: widget.c.local, miId: widget.c.miId, enlaceWeb: link);
+      if (_conBotones) _volverAPedir(widget.c.api, 'conteo', id);
+      return;
+    }
+    final panel = _tipoPanel(tipo);
+    if (panel == null || id <= 0) {
       await abrirEnlace(context, urlDelSitio(link));
       return;
     }
-    final api = widget.c.api;
-    final id = _id;
-    await abrirConteoDelPanel(context, api, id, local: widget.c.local, miId: widget.c.miId, enlaceWeb: link);
-    if (_conBotones) _volverAPedir(api, 'conteo', id);
+    await Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => InventarioDetallePantalla(
+        api: widget.c.api,
+        tipo: panel,
+        item: {'id': id},
+        local: widget.c.local,
+        miId: widget.c.miId,
+      ),
+    ));
+    if (_conBotones) _volverAPedir(widget.c.api, tipo, id);
   }
 
   @override
