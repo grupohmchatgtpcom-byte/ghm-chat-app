@@ -1,5 +1,6 @@
 import 'package:chat_ghm/api/api.dart';
 import 'package:chat_ghm/modelos/mi_panel.dart';
+import 'package:chat_ghm/pantallas/cashea.dart' show MontoCz;
 import 'package:chat_ghm/pantallas/ventas.dart';
 import 'package:chat_ghm/ui/apariencia.dart';
 import 'package:flutter/material.dart';
@@ -154,7 +155,7 @@ void main() {
     final datos = pedidas.firstWhere((u) => u.path.endsWith('/ventas/datos'));
     expect(datos.queryParameters, {'periodo': 'dia'}, reason: 'arranca en el día de hoy del servidor');
     expect(find.text('Hoy   Martes 3 de noviembre de 2026'), findsOneWidget);
-    expect(find.bySemanticsLabel('\$1.234,56'), findsOneWidget, reason: 'lo vendido, ya rodado hasta su valor');
+    expect(find.byWidgetPredicate((w) => w is MontoCz && w.valor == 1234.56), findsOneWidget, reason: 'lo vendido, ya rodado hasta su valor');
     expect(find.text('+12,5 %'), findsOneWidget);
     expect(find.text('Ver las 3 facturas'), findsOneWidget);
     expect(find.text('1 devolución'), findsOneWidget);
@@ -199,10 +200,12 @@ void main() {
     await tester.pumpAndSettle();
     expect(pedidas.lastWhere((u) => u.path.endsWith('/ventas/datos')).queryParameters['ubicacion'], '17');
     expect(pedidas.lastWhere((u) => u.path.endsWith('/ventas/facturas')).queryParameters['ubicacion'], '17', reason: 'las facturas, de la misma tienda');
-    await tester.scrollUntilVisible(find.text('Solo TECNOGHM'), -300, scrollable: find.byType(Scrollable).first);
+    await tester.ensureVisible(find.byKey(const ValueKey('v_quitar_tienda')));
+    await tester.pumpAndSettle();
+    expect(find.text('Solo TECNOGHM'), findsOneWidget);
     expect(find.text('Por tienda'), findsNothing, reason: 'con una elegida no sale «Por tienda»');
 
-    await tester.tap(find.byTooltip('Ver todas las tiendas'));
+    await tester.tap(find.descendant(of: find.byKey(const ValueKey('v_quitar_tienda')), matching: find.byIcon(Icons.close_rounded)));
     await tester.pumpAndSettle();
     expect(pedidas.lastWhere((u) => u.path.endsWith('/ventas/datos')).queryParameters.containsKey('ubicacion'), isFalse);
 
@@ -247,7 +250,9 @@ void main() {
     expect(find.text('20 und × \$4,13'), findsOneWidget, reason: '20 son 20: sin quitarle el cero al entero');
     expect(find.text('Desc. 10 %'), findsOneWidget);
     expect(find.text('Devuelto 1'), findsOneWidget);
-    expect(find.text('\$118,49'), findsOneWidget, reason: 'el total');
+    await tester.scrollUntilVisible(find.text('\$118,49'), 200, scrollable: find.descendant(of: find.byType(BottomSheet), matching: find.byType(Scrollable)).first);
+    await tester.pumpAndSettle();
+    expect(find.text('\$118,49'), findsOneWidget, reason: 'el total, al final de la hoja');
     expect(tester.takeException(), isNull);
   });
 
