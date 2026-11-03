@@ -186,7 +186,8 @@ void main() {
     expect(colabNombreCorto('JOSÉ', 'DE LA CRUZ PÉREZ'), 'José de la Cruz');
     expect(colabNombreCorto('Luis', ''), 'Luis');
     expect(colabBonito('Henry MAURERA'), 'Henry Maurera');
-    expect(colabBonito('MARÍA Y JOSÉ'), 'María y José', reason: 'la «y» de en medio va en minúscula');
+    expect(colabBonito('MARÍA DEL VALLE'), 'María del Valle', reason: 'las partículas de en medio van en minúscula');
+    expect(colabBonito('ANA Y'), 'Ana Y', reason: 'una sola letra no cuenta como MAYÚSCULAS, como en la web');
   });
 
   test('Mi panel enciende «Colaboradores» cuando el servidor lo dice', () {
