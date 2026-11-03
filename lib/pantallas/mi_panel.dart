@@ -763,7 +763,29 @@ class _FilaPedido extends StatelessWidget {
                   ],
                 ),
                 Padding(padding: const EdgeInsets.only(top: 3), child: Text(p.cliente, style: TextStyle(fontSize: 12.5, color: pal.gris))),
-                if (conVendedor) Padding(padding: const EdgeInsets.only(top: 2), child: Text('👤 ${p.vendedor}', style: TextStyle(fontSize: 12, color: pal.gris))),
+                // El vendedor (3 nov 2026, Marcos: «que se resalte más»): en su pastilla, en negrita y en tinta, como la web
+                // (`.db-vend` de chat/dashboard). Sin color propio: el color es del estado.
+                if (conVendedor)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Container(
+                      padding: const EdgeInsets.fromLTRB(7, 3, 10, 3),
+                      decoration: BoxDecoration(color: pal.claro(const Color(0xFFF1F5F9)), borderRadius: BorderRadius.circular(8)),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.person_outline_rounded, size: 16, color: pal.oscuro(const Color(0xFF475569))),
+                          const SizedBox(width: 5),
+                          Flexible(
+                            child: Text(p.vendedor,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: pal.tinta)),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
                 Padding(
                   padding: const EdgeInsets.only(top: 8),
                   child: Row(
