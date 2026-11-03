@@ -365,6 +365,76 @@ void main() {
       expect(publicar.bodyFields['price_view'], 'ambos');
     });
 
+    testWidgets('el botón de exportar (⤴) manda el PDF y el Excel con los filtros que se están mirando', (tester) async {
+      final pedidos = <http.Request>[];
+      final api = Api(cliente: MockClient((r) async {
+        pedidos.add(r);
+        if (r.url.path.endsWith('/catalogo/inicio')) {
+          return respuestaJson({
+            'success': true,
+            'ubicaciones': [
+              {
+                'id': 8,
+                'nombre': 'GHM Maturín',
+                'detal': [
+                  {'k': 'pd1', 'label': 'Precio detal'},
+                ],
+                'mayor': [
+                  {'k': 'pm1', 'label': 'Precio mayor'},
+                ],
+              },
+            ],
+            'location_id': 8,
+            'price_detal_type': 'pd1',
+            'price_mayor_type': 'pm1',
+            'categorias': [
+              {'id': 5, 'nombre': 'Aceites'},
+            ],
+            'marcas': [],
+            'label_detal': 'Precio detal',
+            'label_mayor': 'Precio mayor',
+          });
+        }
+        if (r.url.path.endsWith('/catalogo/productos')) {
+          return respuestaJson({'data': <Object>[], 'current_page': 1, 'last_page': 1, 'total': 0, 'label_detal': 'Precio detal', 'label_mayor': 'Precio mayor'});
+        }
+        if (r.url.path.endsWith('/catalogo/pdf') || r.url.path.endsWith('/catalogo/excel')) {
+          return http.Response.bytes(List<int>.filled(10, 1), 200, headers: {'content-type': 'application/octet-stream'});
+        }
+        return respuestaJson({'ok': false}, 404);
+      }));
+      await tester.pumpWidget(MaterialApp(
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: TextButton(onPressed: () => abrirCatalogoChat(context, api: api, conv: 0), child: const Text('abrir')),
+          ),
+        ),
+      ));
+      await tester.tap(find.text('abrir'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('cc_exportar')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('cc_exportar_excel')));
+      await tester.pumpAndSettle();
+      final excel = pedidos.lastWhere((r) => r.url.path.endsWith('/catalogo/excel'));
+      expect(excel.url.queryParameters['location_id'], '8');
+      expect(excel.url.queryParameters['price_detal_type'], 'pd1');
+      expect(excel.url.queryParameters['price_mayor_type'], 'pm1');
+      expect(excel.url.queryParameters['price_view'], 'ambos');
+      expect(excel.url.queryParameters['stock_filter'], 'con', reason: 'como la lista: por defecto, solo con existencia');
+
+      await tester.enterText(find.byType(TextField).first, 'filtro aceite');
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('cc_exportar')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('cc_exportar_pdf')));
+      await tester.pumpAndSettle();
+      final pdf = pedidos.lastWhere((r) => r.url.path.endsWith('/catalogo/pdf'));
+      expect(pdf.url.queryParameters['search'], 'filtro aceite');
+    });
+
     testWidgets('los filtros en una hoja: la fila ya no lleva las categorías, y elegir una la aplica y la deja con su ✕',
         (tester) async {
       tester.view.physicalSize = const Size(1170, 2532);

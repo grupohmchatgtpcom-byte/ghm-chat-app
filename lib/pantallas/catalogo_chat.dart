@@ -4,12 +4,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../api/api.dart';
+import '../config.dart';
 import '../modelos/fichas.dart';
 import '../modelos/util.dart';
+import '../ui/apariencia.dart';
 import '../ui/ficha_comun.dart';
+import '../ui/ficha_tarjetas.dart' show compartirPdf;
 import '../ui/tema.dart';
 import '../ui/texto_con_formato.dart' show normalNombre;
-import '../ui/apariencia.dart';
 
 /// Lo que devuelve: el texto para el aviso al publicar, o null si se cerró sin publicar.
 Future<String?> abrirCatalogoChat(BuildContext context, {required Api api, required int conv}) {
@@ -60,6 +62,7 @@ class _CatalogoChatPantallaState extends State<CatalogoChatPantalla> {
   /// Lo elegido, en el orden en que se tocó (así sale en la ficha).
   final _elegidos = <int, Map<String, dynamic>>{};
   bool _publicando = false;
+  bool _exportando = false;
 
   @override
   void initState() {
@@ -124,6 +127,31 @@ class _CatalogoChatPantallaState extends State<CatalogoChatPantalla> {
       _categoria = r.categoria;
     });
     _reiniciar();
+  }
+
+  /// PDF y Excel del catálogo (3 nov 2026), con los MISMOS filtros que se están mirando (la búsqueda, la categoría,
+  /// existencia, promo y la vista de precios): las rutas con el token de `catalogo/index` (`CatalogoController`).
+  /// El 422 de «más de N productos» llega como texto; igual que el Excel de la ficha, se reconoce porque no empieza
+  /// ni por `<` ni por `{`.
+  Future<void> _exportar(bool excel) async {
+    if (_exportando || _loc == null) return;
+    setState(() => _exportando = true);
+    final q = {
+      ..._filtros,
+      'search': _buscar.text.trim(),
+      if (_categoria != null) 'category_ids': '$_categoria',
+      'stock_filter': _conStock ? 'con' : '',
+      'promo': _promo ? '1' : '',
+    };
+    final url = Uri.parse('$apiBase/catalogo/${excel ? 'excel' : 'pdf'}').replace(queryParameters: q).toString();
+    final donde = aTexto(_ubicacion['nombre']);
+    final hoy = DateTime.now();
+    final fecha = '${hoy.day.toString().padLeft(2, '0')}-${hoy.month.toString().padLeft(2, '0')}-${hoy.year}';
+    final nombre = excel ? 'Catálogo${donde.isEmpty ? '' : ' $donde'} $fecha.xlsx' : 'Catálogo${donde.isEmpty ? '' : ' $donde'}.pdf';
+    final error = await compartirPdf(widget.api, url, nombre, 'Catálogo de productos${donde.isEmpty ? '' : ' de $donde'}', excel: excel);
+    if (!mounted) return;
+    setState(() => _exportando = false);
+    if (error != null) avisoCorto(context, error, mal: true);
   }
 
   Map<String, dynamic> get _ubicacion => aListaDeMapas(_inicio?['ubicaciones']).where((u) => aInt(u['id']) == _loc).firstOrNull ?? const {};
@@ -280,6 +308,22 @@ class _CatalogoChatPantallaState extends State<CatalogoChatPantalla> {
               ),
           ],
         ),
+        actions: [
+          if (inicio != null)
+            PopupMenuButton<bool>(
+              key: const ValueKey('cc_exportar'),
+              tooltip: 'Exportar el catálogo',
+              enabled: !_exportando,
+              icon: _exportando
+                  ? const SizedBox(width: 20, height: 20, child: Padding(padding: EdgeInsets.all(2), child: CircularProgressIndicator(strokeWidth: 2.2)))
+                  : const Icon(Icons.ios_share_rounded),
+              onSelected: _exportar,
+              itemBuilder: (_) => const [
+                PopupMenuItem(value: false, key: ValueKey('cc_exportar_pdf'), child: Row(children: [Icon(Icons.picture_as_pdf_rounded, size: 19), SizedBox(width: 10), Text('PDF')])),
+                PopupMenuItem(value: true, key: ValueKey('cc_exportar_excel'), child: Row(children: [Icon(Icons.table_chart_rounded, size: 19), SizedBox(width: 10), Text('Excel')])),
+              ],
+            ),
+        ],
       ),
       body: inicio == null
           ? CargandoFicha(error: _errorInicio, alReintentar: _errorInicio == null ? null : () => _cargarInicio())
