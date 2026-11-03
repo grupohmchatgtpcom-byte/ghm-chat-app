@@ -200,6 +200,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(pedidas.lastWhere((u) => u.path.endsWith('/ventas/datos')).queryParameters['ubicacion'], '17');
     expect(pedidas.lastWhere((u) => u.path.endsWith('/ventas/facturas')).queryParameters['ubicacion'], '17', reason: 'las facturas, de la misma tienda');
+    // Arriba del todo: la lectura (con «Solo TECNOGHM») queda lejos y la lista no la tiene construida.
+    await tester.fling(find.byType(Scrollable).first, const Offset(0, 3000), 4000);
+    await tester.pumpAndSettle();
     await tester.ensureVisible(find.byKey(const ValueKey('v_quitar_tienda')));
     await tester.pumpAndSettle();
     expect(find.text('Solo TECNOGHM'), findsOneWidget);
