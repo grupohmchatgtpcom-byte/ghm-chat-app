@@ -286,10 +286,14 @@ void main() {
     expect(find.text('2 productos'), findsOneWidget);
     expect(find.text('MEMORIA MICROSD 256GB MICRON'), findsOneWidget);
     expect(find.text('2 und × \$17,95'), findsOneWidget);
-    expect(find.text('20 und × \$4,13'), findsOneWidget, reason: '20 son 20: sin quitarle el cero al entero');
     expect(find.text('Desc. 10 %'), findsOneWidget);
     expect(find.text('Devuelto 1'), findsOneWidget);
-    await tester.scrollUntilVisible(find.text('\$118,49'), 200, scrollable: find.descendant(of: find.byType(BottomSheet), matching: find.byType(Scrollable)).first);
+    // «Cómo se pagó» va antes de los productos: el segundo queda más abajo en la hoja.
+    final dentro = find.descendant(of: find.byType(BottomSheet), matching: find.byType(Scrollable)).first;
+    await tester.scrollUntilVisible(find.text('20 und × \$4,13'), 120, scrollable: dentro);
+    await tester.pumpAndSettle();
+    expect(find.text('20 und × \$4,13'), findsOneWidget, reason: '20 son 20: sin quitarle el cero al entero');
+    await tester.scrollUntilVisible(find.text('\$118,49'), 200, scrollable: dentro);
     await tester.pumpAndSettle();
     expect(find.text('\$118,49'), findsOneWidget, reason: 'el total, al final de la hoja');
     expect(tester.takeException(), isNull);
