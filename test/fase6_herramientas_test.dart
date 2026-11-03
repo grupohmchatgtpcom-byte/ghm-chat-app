@@ -413,26 +413,36 @@ void main() {
       await tester.tap(find.text('abrir'));
       await tester.pumpAndSettle();
 
+      // El botón descarga y comparte con `compartirPdf` (path_provider / share_plus), que en el banco de pruebas no
+      // tiene plugin: falla y lo avisa, pero el PEDIDO ya salió. No se usa `pumpAndSettle` tras tocarlo: el aviso
+      // (SnackBar) y el giro del botón no importan aquí, solo que la URL lleve los filtros correctos.
       await tester.tap(find.byKey(const ValueKey('cc_exportar')));
-      await tester.pumpAndSettle();
+      await tester.pump();
       await tester.tap(find.byKey(const ValueKey('cc_exportar_excel')));
-      await tester.pumpAndSettle();
+      for (var i = 0; i < 10 && !pedidos.any((r) => r.url.path.endsWith('/catalogo/excel')); i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
       final excel = pedidos.lastWhere((r) => r.url.path.endsWith('/catalogo/excel'));
       expect(excel.url.queryParameters['location_id'], '8');
       expect(excel.url.queryParameters['price_detal_type'], 'pd1');
       expect(excel.url.queryParameters['price_mayor_type'], 'pm1');
       expect(excel.url.queryParameters['price_view'], 'ambos');
       expect(excel.url.queryParameters['stock_filter'], 'con', reason: 'como la lista: por defecto, solo con existencia');
+      await tester.pump(const Duration(seconds: 5)); // deja correr el SnackBar del error de «compartir» para no dejar timers pendientes
 
       await tester.enterText(find.byType(TextField).first, 'filtro aceite');
       await tester.pump(const Duration(milliseconds: 400));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('cc_exportar')));
-      await tester.pumpAndSettle();
+      await tester.pump();
       await tester.tap(find.byKey(const ValueKey('cc_exportar_pdf')));
-      await tester.pumpAndSettle();
+      for (var i = 0; i < 10 && !pedidos.any((r) => r.url.path.endsWith('/catalogo/pdf')); i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
       final pdf = pedidos.lastWhere((r) => r.url.path.endsWith('/catalogo/pdf'));
       expect(pdf.url.queryParameters['search'], 'filtro aceite');
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpWidget(const SizedBox());
     });
 
     testWidgets('los filtros en una hoja: la fila ya no lleva las categorías, y elegir una la aplica y la deja con su ✕',
