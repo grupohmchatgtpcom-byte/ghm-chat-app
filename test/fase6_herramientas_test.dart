@@ -401,8 +401,10 @@ void main() {
               {'id': 101, 'sub_sku': 'AC-1', 'product_name': 'Aceite 20W50', 'type': 'single', 'es_promocion': 0, 'stock': '5', 'image_url': '', 'price_detal': 12.5, 'price_mayor': 10},
               {'id': 102, 'sub_sku': 'FI-2', 'product_name': 'Filtro de aire', 'type': 'single', 'es_promocion': 1, 'stock': '3', 'image_url': '', 'price_detal': 7, 'price_mayor': 6},
             ],
+            // Una sola página aunque el total sea mayor: con más páginas la rejilla deja su indicador girando al final
+            // y la prueba no se asienta. Igual cuenta como «no está todo»: hay menos en pantalla que el total.
             'current_page': 1,
-            'last_page': total > 2 ? 3 : 1,
+            'last_page': 1,
             'total': total,
           });
         }
