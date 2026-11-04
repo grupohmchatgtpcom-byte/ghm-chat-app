@@ -427,10 +427,13 @@ void main() {
 
     await tocar(tester, find.byKey(const ValueKey('neg_sol_12')));
     expect(find.text('Factura F-1'), findsOneWidget);
-    expect(
-      find.descendant(of: find.byKey(const ValueKey('neg_hoja_factura')), matching: find.text('En qué va', skipOffstage: false), skipOffstage: false),
-      findsOneWidget,
+    // «En qué va» es lo último de la hoja: la lista solo arma lo que se ve, así que se baja dentro de ella.
+    await tester.scrollUntilVisible(
+      find.text('En qué va'),
+      200,
+      scrollable: find.descendant(of: find.byKey(const ValueKey('neg_hoja_factura')), matching: find.byType(Scrollable)).first,
     );
+    expect(find.text('En qué va'), findsOneWidget);
     await tocar(tester, find.byKey(const ValueKey('neg_hoja_accion_aprobar')));
     await tester.enterText(find.byKey(const ValueKey('neg_nota')), 'Hablé con él');
     await tester.pump();
