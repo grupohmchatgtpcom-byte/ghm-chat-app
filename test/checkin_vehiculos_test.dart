@@ -1360,8 +1360,8 @@ void main() {
       await tocar(tester, const ValueKey('vp_parte_bordo'));
       expect(find.text('Vencimientos'), findsOneWidget);
       expect(find.text('Gato'), findsOneWidget);
+      await tester.scrollUntilVisible(find.text('Va con el aire malo'), 200, scrollable: find.byType(Scrollable).first);
       expect(find.text('Vence el 01/02/2027'), findsOneWidget);
-      expect(find.text('Va con el aire malo'), findsOneWidget);
     });
 
     testWidgets('sin lectura del odómetro lo dice', (tester) async {
@@ -1387,6 +1387,7 @@ void main() {
       expect(find.text('Sí'), findsOneWidget);
       expect(find.text('Foto del frente'), findsNothing, reason: 'sin nada mal, plegada');
 
+      await tester.scrollUntilVisible(find.byKey(const ValueKey('vp_seccion_Exterior')), 200, scrollable: find.byType(Scrollable).first);
       await tocar(tester, const ValueKey('vp_seccion_Exterior'));
       expect(find.text('Foto del frente'), findsOneWidget);
       await tester.scrollUntilVisible(find.text('No estaba'), 200, scrollable: find.byType(Scrollable).first);

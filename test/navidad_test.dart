@@ -5,7 +5,7 @@ import 'package:chat_ghm/ui/navidad.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-// El tema de Navidad (4 nov 2026): se pone solo el 1 de diciembre, se quita solo en enero, se puede cambiar, y es una
+// El tema de Navidad (4 nov 2026): se pone solo el 15 de noviembre, se quita solo en enero, se puede cambiar, y es una
 // sorpresa hasta ese día.
 
 void main() {
@@ -28,26 +28,28 @@ void main() {
     expect(Paleta.de(temasChat[1], true).tgFondo.first, isNot(temasChat[1].fondo.first));
   });
 
-  test('antes de diciembre no se ofrece', () {
-    expect(a.temasVisibles(DateTime(2026, 11, 30)), isNot(contains(indiceTemaNavidad)));
-    expect(a.temasVisibles(DateTime(2026, 12, 1)), contains(indiceTemaNavidad));
+  test('antes del 15 de noviembre no se ofrece', () {
+    expect(a.temasVisibles(DateTime(2026, 11, 14, 23, 59)), isNot(contains(indiceTemaNavidad)));
+    expect(a.temasVisibles(DateTime(2026, 11, 15)), contains(indiceTemaNavidad));
+    expect(a.temasVisibles(DateTime(2026, 12, 31)), contains(indiceTemaNavidad));
     expect(a.temasVisibles(DateTime(2027, 1, 1)), isNot(contains(indiceTemaNavidad)));
+    expect(a.temasVisibles(DateTime(2026, 10, 20)), isNot(contains(indiceTemaNavidad)), reason: 'el día 15 de otro mes no cuenta');
   });
 
-  test('el 1 de diciembre se pone solo y saluda una vez', () {
+  test('el 15 de noviembre se pone solo y saluda una vez', () {
     a.ponerTema(3);
-    a.revisarNavidad(DateTime(2026, 11, 30, 23, 59));
+    a.revisarNavidad(DateTime(2026, 11, 14, 23, 59));
     expect(a.navidad, isFalse);
     expect(a.tomarSaludoNavidad(), isFalse);
 
-    a.revisarNavidad(DateTime(2026, 12, 1));
+    a.revisarNavidad(DateTime(2026, 11, 15));
     expect(a.navidad, isTrue);
     expect(a.tomarSaludoNavidad(), isTrue);
     expect(a.tomarSaludoNavidad(), isFalse, reason: 'el saludo sale una sola vez');
   });
 
-  test('quien lo cambia en diciembre se queda con el suyo', () {
-    a.revisarNavidad(DateTime(2026, 12, 2));
+  test('quien lo cambia se queda con el suyo, también al llegar diciembre', () {
+    a.revisarNavidad(DateTime(2026, 11, 20));
     a.ponerTema(1);
     a.revisarNavidad(DateTime(2026, 12, 3));
     expect(a.navidad, isFalse);
@@ -78,16 +80,16 @@ void main() {
     expect(a.tema, 0);
   });
 
-  test('vuelve a ponerse el diciembre siguiente', () {
-    a.revisarNavidad(DateTime(2026, 12, 1));
+  test('vuelve a ponerse el año siguiente', () {
+    a.revisarNavidad(DateTime(2026, 11, 15));
     a.tomarSaludoNavidad();
     a.revisarNavidad(DateTime(2027, 1, 1));
-    a.revisarNavidad(DateTime(2027, 12, 1));
+    a.revisarNavidad(DateTime(2027, 11, 15));
     expect(a.navidad, isTrue);
     expect(a.tomarSaludoNavidad(), isTrue);
   });
 
-  test('la vista previa funciona antes de diciembre y al apagarla vuelve al de siempre', () {
+  test('la vista previa funciona antes de tiempo y al apagarla vuelve al de siempre', () {
     a.ponerTema(5);
     a.alternarPruebaNavidad();
     expect(a.navidad, isTrue);

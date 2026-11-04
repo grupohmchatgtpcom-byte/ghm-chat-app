@@ -52,7 +52,7 @@ class AjustesChatsPantalla extends StatelessWidget {
                             tema: temasChat[i],
                             elegido: i == a.tema,
                             alTocar: () => a.ponerTema(i),
-                            // La vista previa del tema de Navidad, escondida hasta diciembre.
+                            // La vista previa del tema de Navidad, escondida hasta su temporada.
                             alMantener: i == 0 ? a.alternarPruebaNavidad : null,
                           );
                         },

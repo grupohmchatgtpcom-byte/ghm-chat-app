@@ -9,6 +9,9 @@ import 'package:path_provider/path_provider.dart';
 import 'tema.dart';
 import 'tema.dart' as tm;
 
+/// Del 15 de noviembre a fin de año: lo mismo que `App\Chat\Navidad::esTemporada` del servidor.
+bool esTemporadaDeNavidad(DateTime d) => d.month == 12 || (d.month == 11 && d.day >= 15);
+
 /// La apariencia del chat (26 oct 2026, «Ajustes de chats» como Telegram): modo diurno o nocturno (o el del
 /// teléfono), el tema de colores, el tamaño del texto de los mensajes y las esquinas de las burbujas.
 ///
@@ -35,7 +38,7 @@ class Apariencia extends ChangeNotifier with WidgetsBindingObserver {
   /// Adónde vuelve el chat cuando se quita el tema de Navidad.
   int _temaAntesDeNavidad = 0;
 
-  /// El año del último diciembre en que el tema ya se puso solo: si esa persona lo cambia, no se le vuelve a poner.
+  /// El año de la última temporada en que el tema ya se puso solo: si esa persona lo cambia, no se le vuelve a poner.
   int _navidadAnio = 0;
 
   /// La vista previa escondida (mantener pulsado «Clásico»): dura hasta cerrar la app, por eso no se guarda.
@@ -56,10 +59,10 @@ class Apariencia extends ChangeNotifier with WidgetsBindingObserver {
   /// El tema de Navidad está puesto: lleva gorro, luces y nieve además de los colores.
   bool get navidad => _tema == indiceTemaNavidad;
 
-  /// Los temas que se ofrecen: el de Navidad, solo en diciembre (es una sorpresa) o mientras se está viendo.
+  /// Los temas que se ofrecen: el de Navidad, solo en temporada (es una sorpresa) o mientras se está viendo.
   List<int> temasVisibles([DateTime? ahora]) => [
         for (var i = 0; i < temasChat.length; i++)
-          if (i != indiceTemaNavidad || (ahora ?? DateTime.now()).month == 12 || _navidadPrueba || navidad) i,
+          if (i != indiceTemaNavidad || esTemporadaDeNavidad(ahora ?? DateTime.now()) || _navidadPrueba || navidad) i,
       ];
 
   bool get nocturno => _modo == 'nocturno' || (_modo == 'sistema' && ui.PlatformDispatcher.instance.platformBrightness == Brightness.dark);
@@ -146,13 +149,13 @@ class Apariencia extends ChangeNotifier with WidgetsBindingObserver {
     _recalcular();
   }
 
-  /// El tema de Navidad se pone solo la primera vez que se abre la app en diciembre y se quita solo al pasar el mes,
-  /// volviendo al que tenía. Se mira con la fecha del teléfono, así funciona aunque no haya señal.
+  /// El tema de Navidad se pone solo la primera vez que se abre la app en temporada ([esTemporadaDeNavidad]) y se quita solo
+  /// en enero, volviendo al que tenía. Se mira con la fecha del teléfono, así funciona aunque no haya señal.
   ///
-  /// Quien lo cambia en diciembre se queda con el suyo: solo se pone una vez por año ([_navidadAnio]).
+  /// Quien lo cambia se queda con el suyo: solo se pone una vez por año ([_navidadAnio]).
   void revisarNavidad([DateTime? ahora]) {
     final hoy = ahora ?? DateTime.now();
-    if (hoy.month == 12) {
+    if (esTemporadaDeNavidad(hoy)) {
       if (_navidadAnio == hoy.year) return;
       _navidadAnio = hoy.year;
       _navidadPrueba = false;
@@ -179,7 +182,7 @@ class Apariencia extends ChangeNotifier with WidgetsBindingObserver {
     return hay;
   }
 
-  /// Para ver el tema antes de diciembre: mantener pulsado «Clásico» en los temas. Lo elegido así no dura: al volver a
+  /// Para ver el tema antes de tiempo: mantener pulsado «Clásico» en los temas. Lo elegido así no dura: al volver a
   /// abrir la app, el chat vuelve al de siempre.
   void alternarPruebaNavidad() {
     _navidadPrueba = !_navidadPrueba;
@@ -336,7 +339,7 @@ const temasChat = <TemaChat>[
     citaMia: Color(0xFF178F81),
     fondo: [Color(0xFFC9E3DF), Color(0xFF8CC5BD), Color(0xFFD7ECE8), Color(0xFF7FBDB3)],
   ),
-  // Siempre el último: los temas se guardan por su posición. Solo se ofrece en diciembre (`Apariencia.temasVisibles`).
+  // Siempre el último: los temas se guardan por su posición. Solo se ofrece en temporada (`Apariencia.temasVisibles`).
   TemaChat(
     nombre: 'Navidad',
     emoji: '🎄',

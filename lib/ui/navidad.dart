@@ -2,7 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
-// El tema de Navidad (4 nov 2026): lo que lleva además de los colores (`temasChat`). Se pone solo el 1 de diciembre y se
+// El tema de Navidad (4 nov 2026): lo que lleva además de los colores (`temasChat`). Se pone solo el 15 de noviembre y se
 // quita solo en enero (`Apariencia.revisarNavidad`), y no sale en las novedades a propósito: es una sorpresa.
 //
 // Todo lo que se mueve va sobre su propia capa (`RepaintBoundary`), no recibe toques y se queda quieto con «quitar
