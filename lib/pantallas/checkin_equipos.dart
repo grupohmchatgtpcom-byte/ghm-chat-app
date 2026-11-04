@@ -13,6 +13,7 @@ import '../modelos/util.dart';
 import '../ui/apariencia.dart';
 import '../ui/camara.dart';
 import '../ui/checkin_equipos_comun.dart';
+import '../ui/checkin_piezas.dart';
 import '../ui/ficha_cambio_negociacion.dart' show colorDeHex;
 import '../ui/ficha_comun.dart';
 import 'checkin_equipos_panel.dart';
@@ -235,7 +236,7 @@ class _CheckinEquiposPantallaState extends State<CheckinEquiposPantalla> {
                     if (_conPie) _pie(),
                   ],
                 ),
-              if (_e.enviando) _ventanaEnvio(),
+              if (_e.enviando) VentanaEnvioCheckin(titulo: _e.enviandoTitulo, texto: _e.enviandoTexto, detalle: _e.enviandoDetalle, avance: _e.enviandoAvance),
             ],
           ),
         ),
@@ -376,7 +377,7 @@ class _CheckinEquiposPantallaState extends State<CheckinEquiposPantalla> {
   Widget _cuerpo() {
     final f = _e.fase;
     final p = _e.paso;
-    return _Entra(
+    return EntraCheckin(
       key: ValueKey(f == FaseAuditoria.pregunta ? 'p${_e.i}' : f.name),
       atras: _e.haciaAtras,
       child: switch (f) {
@@ -557,7 +558,7 @@ class _CheckinEquiposPantallaState extends State<CheckinEquiposPantalla> {
                   controller: _buscar,
                   autocorrect: false,
                   onChanged: (_) => setState(() {}),
-                  decoration: _decoracion('Nombre, cargo o equipo', icono: Icons.search_rounded),
+                  decoration: decoracionCheckin('Nombre, cargo o equipo', icono: Icons.search_rounded),
                 ),
               ),
               if (lista.isEmpty) _vacio('Nadie coincide', 'Prueba con otro nombre.'),
@@ -720,7 +721,7 @@ class _CheckinEquiposPantallaState extends State<CheckinEquiposPantalla> {
               for (final (k, v) in escala.indexed) ...[
                 if (k > 0) const SizedBox(width: 8),
                 Expanded(
-                  child: _BotonPuntos(
+                  child: BotonPuntos(
                     key: ValueKey('eq_p_${v.$1}'),
                     puntos: v.$1,
                     texto: v.$2,
@@ -757,7 +758,7 @@ class _CheckinEquiposPantallaState extends State<CheckinEquiposPantalla> {
               runSpacing: 8,
               children: [
                 for (final f in frases)
-                  _Frase(
+                  FraseCheckin(
                     texto: f,
                     elegida: escrito == f,
                     alTocar: () {
@@ -771,7 +772,7 @@ class _CheckinEquiposPantallaState extends State<CheckinEquiposPantalla> {
           )
         else
           Padding(padding: const EdgeInsets.only(bottom: 10), child: Text('Marca cómo está y te damos frases para no escribir.', style: TextStyle(fontSize: 13.5, color: _gris))),
-        _CampoObs(key: ValueKey('eq_obs_${p.clave}'), valor: escrito, alCambiar: (t) => _e.escribir(p, t)),
+        CampoObsCheckin(key: ValueKey('eq_obs_${p.clave}'), valor: escrito, alCambiar: (t) => _e.escribir(p, t)),
       ],
     );
   }
@@ -854,7 +855,7 @@ class _CheckinEquiposPantallaState extends State<CheckinEquiposPantalla> {
                 maxLength: 120,
                 textInputAction: TextInputAction.done,
                 onSubmitted: (_) => _agregar(),
-                decoration: _decoracion(fem ? 'Nombre de la aplicación' : 'Nombre del programa'),
+                decoration: decoracionCheckin(fem ? 'Nombre de la aplicación' : 'Nombre del programa'),
               ),
             ),
             const SizedBox(width: 8),
@@ -884,11 +885,11 @@ class _CheckinEquiposPantallaState extends State<CheckinEquiposPantalla> {
                   spacing: 8,
                   runSpacing: 8,
                   children: [
-                    for (final f in frasesNoAutorizado) _Frase(texto: f, elegida: n.obs == f, alTocar: () => _e.escribirNoAutorizado(n, f)),
+                    for (final f in frasesNoAutorizado) FraseCheckin(texto: f, elegida: n.obs == f, alTocar: () => _e.escribirNoAutorizado(n, f)),
                   ],
                 ),
                 const SizedBox(height: 10),
-                _CampoObs(key: ValueKey('eq_noaut_obs_${n.id}'), valor: n.obs, alCambiar: (t) => _e.escribirNoAutorizado(n, t)),
+                CampoObsCheckin(key: ValueKey('eq_noaut_obs_${n.id}'), valor: n.obs, alCambiar: (t) => _e.escribirNoAutorizado(n, t)),
               ],
             ),
           ),
@@ -1004,7 +1005,7 @@ class _CheckinEquiposPantallaState extends State<CheckinEquiposPantalla> {
             ),
         ]),
         _rotulo('Observación final · opcional'),
-        _CampoObs(key: const ValueKey('eq_final'), valor: _e.observacionFinal, alCambiar: _e.escribirFinal, pista: 'Algo más que notaste en el equipo', max: 5000, lineas: 3),
+        CampoObsCheckin(key: const ValueKey('eq_final'), valor: _e.observacionFinal, alCambiar: _e.escribirFinal, pista: 'Algo más que notaste en el equipo', max: 5000, lineas: 3),
       ],
     );
   }
@@ -1046,42 +1047,6 @@ class _CheckinEquiposPantallaState extends State<CheckinEquiposPantalla> {
   }
 
   // ── Enviar y listo ─────────────────────────────────────────
-
-  Widget _ventanaEnvio() {
-    final pct = (_e.enviandoAvance * 100).round();
-    return Positioned.fill(
-      child: ColoredBox(
-        color: const Color(0x800F172A),
-        child: Center(
-          child: Container(
-            margin: const EdgeInsets.all(16),
-            padding: const EdgeInsets.all(20),
-            constraints: const BoxConstraints(maxWidth: 380),
-            decoration: BoxDecoration(color: _papel, borderRadius: BorderRadius.circular(18), boxShadow: const [BoxShadow(color: Color(0x4D0F172A), blurRadius: 40, offset: Offset(0, 18))]),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(_e.enviandoTitulo, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: _tinta)),
-                Padding(padding: const EdgeInsets.only(top: 2, bottom: 14), child: Text(_e.enviandoTexto, style: TextStyle(fontSize: 14, color: _suave))),
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(4),
-                  child: LinearProgressIndicator(value: _e.enviandoAvance, minHeight: 8, color: _verdeBoton, backgroundColor: _linea),
-                ),
-                const SizedBox(height: 6),
-                Row(
-                  children: [
-                    Expanded(child: Text(_e.enviandoDetalle, style: TextStyle(fontSize: 13, color: _gris, fontFeatures: const [FontFeature.tabularFigures()]))),
-                    Text('$pct %', style: TextStyle(fontSize: 13, color: _gris, fontFeatures: const [FontFeature.tabularFigures()])),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
 
   Widget _listo() {
     final r = _e.hecho ?? const <String, dynamic>{};
@@ -1135,168 +1100,4 @@ class _CheckinEquiposPantallaState extends State<CheckinEquiposPantalla> {
       ),
     );
   }
-}
-
-InputDecoration _decoracion(String pista, {IconData? icono}) => InputDecoration(
-      hintText: pista,
-      counterText: '',
-      isDense: true,
-      filled: true,
-      fillColor: _papel,
-      prefixIcon: icono == null ? null : Icon(icono),
-      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
-      border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: _linea)),
-      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: _linea)),
-    );
-
-/// Cada pantalla entra deslizándose un poco desde el lado hacia donde se avanza, y sin animación si el teléfono la quitó.
-class _Entra extends StatelessWidget {
-  const _Entra({required super.key, required this.atras, required this.child});
-
-  final bool atras;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    if (MediaQuery.maybeDisableAnimationsOf(context) ?? false) return child;
-    return TweenAnimationBuilder<double>(
-      tween: Tween(begin: 0, end: 1),
-      duration: const Duration(milliseconds: 220),
-      curve: const Cubic(0.23, 1, 0.32, 1),
-      builder: (_, t, hijo) => Opacity(opacity: t, child: Transform.translate(offset: Offset((atras ? -14 : 14) * (1 - t), 0), child: hijo)),
-      child: child,
-    );
-  }
-}
-
-/// Un puntaje: se encoge al apretarlo y al elegirlo toma el color de lo que dice.
-class _BotonPuntos extends StatefulWidget {
-  const _BotonPuntos({super.key, required this.puntos, required this.texto, required this.elegido, required this.alTocar});
-
-  final int puntos;
-  final String texto;
-  final bool elegido;
-  final VoidCallback alTocar;
-
-  @override
-  State<_BotonPuntos> createState() => _BotonPuntosState();
-}
-
-class _BotonPuntosState extends State<_BotonPuntos> {
-  bool _abajo = false;
-
-  Color get _color => switch (widget.puntos) {
-        10 => const Color(0xFF15803D),
-        8 => const Color(0xFF1D4ED8),
-        5 => const Color(0xFFB45309),
-        _ => const Color(0xFFB91C1C),
-      };
-
-  @override
-  Widget build(BuildContext context) {
-    final on = widget.elegido;
-    return Semantics(
-      button: true,
-      selected: on,
-      label: '${widget.puntos}, ${widget.texto}',
-      excludeSemantics: true,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTapDown: (_) => setState(() => _abajo = true),
-        onTapUp: (_) => setState(() => _abajo = false),
-        onTapCancel: () => setState(() => _abajo = false),
-        onTap: widget.alTocar,
-        child: AnimatedScale(
-          scale: _abajo ? 0.95 : 1,
-          duration: const Duration(milliseconds: 120),
-          curve: Curves.easeOut,
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 120),
-            curve: Curves.easeOut,
-            constraints: const BoxConstraints(minHeight: 72),
-            padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 2),
-            decoration: BoxDecoration(color: on ? _color : _papel, borderRadius: BorderRadius.circular(16), border: Border.all(color: on ? _color : _linea, width: 2)),
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text('${widget.puntos}', style: TextStyle(fontSize: 24, height: 1.1, fontWeight: FontWeight.w900, color: on ? Colors.white : _tinta, fontFeatures: const [FontFeature.tabularFigures()])),
-                  Text(widget.texto, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: on ? Colors.white : _suave)),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// Una frase de un toque.
-class _Frase extends StatelessWidget {
-  const _Frase({required this.texto, required this.elegida, required this.alTocar});
-
-  final String texto;
-  final bool elegida;
-  final VoidCallback alTocar;
-
-  @override
-  Widget build(BuildContext context) => Material(
-        color: elegida ? _azulBoton : _papel,
-        borderRadius: BorderRadius.circular(21),
-        child: InkWell(
-          key: ValueKey('eq_frase_$texto'),
-          borderRadius: BorderRadius.circular(21),
-          onTap: alTocar,
-          child: Container(
-            constraints: const BoxConstraints(minHeight: 42),
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-            decoration: BoxDecoration(borderRadius: BorderRadius.circular(21), border: Border.all(color: elegida ? _azulBoton : pal.claro(const Color(0xFFCBD5E1)))),
-            child: Text(texto, style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: elegida ? Colors.white : _tinta)),
-          ),
-        ),
-      );
-}
-
-/// La caja de una observación. Lo que le llega de fuera (una frase tocada) pisa lo escrito; lo que se teclea sube por
-/// [alCambiar] y vuelve igual, sin mover el cursor.
-class _CampoObs extends StatefulWidget {
-  const _CampoObs({super.key, required this.valor, required this.alCambiar, this.pista = 'O escribe la tuya', this.max = 500, this.lineas = 2});
-
-  final String valor;
-  final ValueChanged<String> alCambiar;
-  final String pista;
-  final int max;
-  final int lineas;
-
-  @override
-  State<_CampoObs> createState() => _CampoObsState();
-}
-
-class _CampoObsState extends State<_CampoObs> {
-  late final _c = TextEditingController(text: widget.valor);
-
-  @override
-  void didUpdateWidget(_CampoObs antes) {
-    super.didUpdateWidget(antes);
-    if (widget.valor != _c.text) _c.text = widget.valor;
-  }
-
-  @override
-  void dispose() {
-    _c.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => TextField(
-        controller: _c,
-        minLines: widget.lineas,
-        maxLines: 6,
-        maxLength: widget.max,
-        textCapitalization: TextCapitalization.sentences,
-        onChanged: widget.alCambiar,
-        decoration: _decoracion(widget.pista),
-      );
 }

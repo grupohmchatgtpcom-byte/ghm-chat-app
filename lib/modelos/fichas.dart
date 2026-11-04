@@ -52,6 +52,7 @@ enum TipoFicha {
   checkinDiario,
   checkinEquipo,
   equipoCheckin,
+  checkinVehiculo,
   tramite,
 }
 
@@ -87,6 +88,8 @@ TipoFicha tipoDeFicha(FichaAccion f) {
   // `renderizarTarjetaCheckinEquipo`), igual: se pintan del snapshot. Primero el equipo: las dos salen de la misma herramienta.
   if (t == 'equipo_checkin') return TipoFicha.equipoCheckin;
   if (t == 'checkin_equipo' || c == 'checkin_equipos') return TipoFicha.checkinEquipo;
+  // La inspección larga de un vehículo (4 nov 2026, `renderizarTarjetaCheckinVehiculo`), igual. No es la `checkin_diario`.
+  if (t == 'checkin_vehiculo' || c == 'checkin_vehiculos') return TipoFicha.checkinVehiculo;
   return TipoFicha.tramite;
 }
 
@@ -131,6 +134,7 @@ TipoFicha tipoDeFicha(FichaAccion f) {
     // Dos numeraciones: el id de la primera es una auditoría y el de la segunda, un equipo.
     TipoFicha.checkinEquipo => (tipo: 'checkin_equipo', id: id, titulo: 'Checkin de equipo${t('equipo').isEmpty ? '' : ' · ${t('equipo')}'}'),
     TipoFicha.equipoCheckin => (tipo: 'equipo_checkin', id: id, titulo: 'Equipo${t('equipo').isEmpty ? '' : ' · ${t('equipo')}'}'),
+    TipoFicha.checkinVehiculo => (tipo: 'checkin_vehiculo', id: id, titulo: 'Checkin de vehículo${t('placa').isEmpty ? '' : ' · ${t('placa')}'}'),
     _ => null,
   };
 }

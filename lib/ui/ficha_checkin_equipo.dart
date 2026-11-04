@@ -83,13 +83,13 @@ class TarjetaCheckinEquipo extends StatelessWidget {
                     for (var i = 0; i < n; i++)
                       // Sola, o la última de unas impares: a lo ancho (16:10); las demás, cuadradas.
                       n == 1 || (n.isOdd && i == n - 1)
-                          ? SizedBox(width: ancho, height: ancho * 10 / 16, child: _Foto(f: fotos[i], i: i, alTocar: () => ver(i)))
-                          : SizedBox(width: celda, height: celda, child: _Foto(f: fotos[i], i: i, alTocar: () => ver(i))),
+                          ? SizedBox(width: ancho, height: ancho * 10 / 16, child: FotoDeCheckin(f: fotos[i], i: i, alTocar: () => ver(i)))
+                          : SizedBox(width: celda, height: celda, child: FotoDeCheckin(f: fotos[i], i: i, alTocar: () => ver(i))),
                   ],
                 );
               }),
             ),
-          if (paso != null) _Recuadro(tono: paso.tono, titulo: paso.titulo, texto: paso.texto),
+          if (paso != null) RecuadroFicha(tono: paso.tono, titulo: paso.titulo, texto: paso.texto),
           if (!corta) _Estado(alertas: alertas, total: totalAlertas),
           if (!corta && observacion.isNotEmpty)
             Container(
@@ -108,7 +108,7 @@ class TarjetaCheckinEquipo extends StatelessWidget {
                 ],
               ),
             ),
-          _Datos([
+          DatosDeFicha([
             if (txt(s, 'codigo').isNotEmpty) ('Código', txt(s, 'codigo')),
             if (txt(s, 'por').isNotEmpty) ('Auditado por', txt(s, 'por')),
             if (txt(s, 'fecha').isNotEmpty) ('Fecha', cuando),
@@ -178,8 +178,8 @@ class TarjetaEquipoCheckin extends StatelessWidget {
                 ),
               ),
             ),
-          if (cambios.isNotEmpty) _Recuadro(tono: tonoGris, titulo: 'Cambió: ${cambios.join(', ')}', texto: ''),
-          _Datos([
+          if (cambios.isNotEmpty) RecuadroFicha(tono: tonoGris, titulo: 'Cambió: ${cambios.join(', ')}', texto: ''),
+          DatosDeFicha([
             ('Responsable', txt(s, 'responsable').isEmpty ? 'Sin responsable' : txt(s, 'responsable')),
             if (txt(s, 'codigo').isNotEmpty) ('Código', txt(s, 'codigo')),
             if (txt(s, 'serie').isNotEmpty) ('Serial', txt(s, 'serie')),
@@ -229,8 +229,8 @@ class _NombreDelEquipo extends StatelessWidget {
 }
 
 /// El recuadro de un paso, o de lo que cambió.
-class _Recuadro extends StatelessWidget {
-  const _Recuadro({required this.tono, required this.titulo, required this.texto});
+class RecuadroFicha extends StatelessWidget {
+  const RecuadroFicha({super.key, required this.tono, required this.titulo, required this.texto});
 
   final Tono tono;
   final String titulo;
@@ -304,8 +304,8 @@ class _Estado extends StatelessWidget {
 }
 
 /// Rótulo y valor, bajo una raya.
-class _Datos extends StatelessWidget {
-  const _Datos(this.datos);
+class DatosDeFicha extends StatelessWidget {
+  const DatosDeFicha(this.datos, {super.key});
 
   final List<(String, String)> datos;
 
@@ -335,8 +335,8 @@ class _Datos extends StatelessWidget {
 }
 
 /// Una foto de la cuadrícula, con su pregunta encima.
-class _Foto extends StatelessWidget {
-  const _Foto({required this.f, required this.i, required this.alTocar});
+class FotoDeCheckin extends StatelessWidget {
+  const FotoDeCheckin({super.key, required this.f, required this.i, required this.alTocar});
 
   final Map<String, dynamic> f;
   final int i;

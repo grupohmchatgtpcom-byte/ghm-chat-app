@@ -24,6 +24,7 @@ import 'checkin_equipos_panel.dart';
 import 'checkin_panel.dart';
 import 'colaboradores.dart' show BotonColaboradoresPanel, ColaboradoresPantalla;
 import 'prospectos.dart';
+import 'vehiculos_panel.dart';
 import 'ventas.dart';
 import '../ui/apariencia.dart';
 
@@ -349,6 +350,18 @@ class _Botones extends StatelessWidget {
         numero: p.checkinEquiposPorHacer,
         debajo: 'por hacer',
         alTocar: () => abrir(CheckinEquiposPanelPantalla(api: api)),
+      ));
+    }
+    // «Vehículos» (app 0.9.18, 4 nov 2026), como la web: a quien ve el módulo; el número son los trabajos vencidos. El servidor
+    // solo lo enciende para la app que lo abre (`MiPanelAppController::APP_CON_VEHICULOS`).
+    if (p.ve('vehiculos')) {
+      cuadros.add(_Cuadro(
+        icono: '🚚',
+        fondo: const Color(0xFFDBEAFE),
+        titulo: 'Vehículos',
+        numero: p.vehiculosVencidas,
+        debajo: p.vehiculosVencidas == 1 ? 'trabajo vencido' : 'trabajos vencidos',
+        alTocar: () => abrir(VehiculosPanelPantalla(api: api)),
       ));
     }
     return Column(

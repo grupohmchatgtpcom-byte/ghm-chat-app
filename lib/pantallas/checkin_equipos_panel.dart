@@ -7,6 +7,7 @@ import '../modelos/fichas.dart';
 import '../modelos/util.dart';
 import '../ui/apariencia.dart';
 import '../ui/checkin_equipos_comun.dart';
+import '../ui/checkin_piezas.dart';
 import '../ui/ficha_cambio_negociacion.dart' show colorDeHex;
 import '../ui/ficha_comun.dart';
 import 'checkin_equipos.dart';
@@ -41,45 +42,6 @@ Tono tonoDeProceso(String p) => switch (p) {
 
 Color _colorDe(Map<String, dynamic> m) => pal.oscuro(colorDeHex(aTexto(m['color']), _verdeBoton));
 
-Widget _cabeceraDePantalla(BuildContext context, {required String titulo, String subtitulo = ''}) => Container(
-      color: _papel,
-      padding: const EdgeInsets.fromLTRB(4, 4, 14, 8),
-      child: Row(
-        children: [
-          IconButton(tooltip: 'Volver', onPressed: () => Navigator.of(context).maybePop(), icon: Icon(Icons.arrow_back_rounded, color: _tinta)),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(titulo, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: _tinta)),
-                if (subtitulo.isNotEmpty) Text(subtitulo, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: _gris)),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-
-/// El botón grande del pie.
-Widget _botonDePie({required Key key, required String texto, required IconData icono, required Color color, required VoidCallback? alTocar, bool ocupado = false}) => Material(
-      color: _papel,
-      elevation: 8,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
-        child: SizedBox(
-          height: 50,
-          width: double.infinity,
-          child: FilledButton.icon(
-            key: key,
-            onPressed: alTocar,
-            icon: ocupado ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2.2, color: Colors.white)) : Icon(icono, size: 20),
-            label: Text(texto, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
-            style: FilledButton.styleFrom(backgroundColor: color, foregroundColor: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16))),
-          ),
-        ),
-      ),
-    );
-
 /// Dos botones en el pie: el secundario a la izquierda, como la web.
 Widget _pieDoble({required Widget izquierda, required Widget derecha}) => Material(
       color: _papel,
@@ -113,70 +75,6 @@ Widget _botonFuerte({required Key key, required String texto, required IconData 
     );
 
 /// Un bloque blanco de los detalles, con su título si lo lleva.
-class _Bloque extends StatelessWidget {
-  const _Bloque({this.titulo = '', this.lado, required this.child});
-
-  final String titulo;
-
-  /// Lo que va a la derecha del título.
-  final Widget? lado;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    final derecha = lado;
-    return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(color: _papel, borderRadius: BorderRadius.circular(16), border: Border.all(color: _linea)),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (titulo.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 10),
-              child: Row(
-                children: [
-                  Expanded(child: Text(titulo, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: _tinta))),
-                  if (derecha != null) ...[const SizedBox(width: 8), derecha],
-                ],
-              ),
-            ),
-          child,
-        ],
-      ),
-    );
-  }
-}
-
-/// Rótulo y valor, en dos columnas.
-class _Datos extends StatelessWidget {
-  const _Datos(this.datos);
-
-  final List<(String, String)> datos;
-
-  @override
-  Widget build(BuildContext context) => LayoutBuilder(
-        builder: (_, caja) => Wrap(
-          spacing: 14,
-          runSpacing: 10,
-          children: [
-            for (final d in datos)
-              SizedBox(
-                width: (caja.maxWidth - 14) / 2,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(d.$1, style: TextStyle(fontSize: 12.5, color: _gris)),
-                    Text(d.$2, style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: _tinta, fontFeatures: _cifras)),
-                  ],
-                ),
-              ),
-          ],
-        ),
-      );
-}
-
 /// Una auditoría en la lista: la persona, el equipo, el porcentaje y en qué paso va.
 class TarjetaAuditoria extends StatelessWidget {
   const TarjetaAuditoria({super.key, required this.api, required this.f, required this.alTocar});
@@ -320,7 +218,7 @@ class _CheckinEquiposPanelPantallaState extends State<CheckinEquiposPanelPantall
       body: SafeArea(
         child: Column(
           children: [
-            _cabeceraDePantalla(context, titulo: 'Checkin equipos'),
+            cabeceraCheckin(context, titulo: 'Checkin equipos'),
             Expanded(
               child: _e.cargando
                   ? const CargandoFicha()
@@ -334,9 +232,9 @@ class _CheckinEquiposPanelPantallaState extends State<CheckinEquiposPanelPantall
                 derecha: _botonFuerte(key: const ValueKey('ce_nuevo_equipo'), texto: 'Nuevo equipo', icono: Icons.add_rounded, alTocar: _nuevoEquipo),
               )
             else if (!_e.cargando && _e.error == null && _e.enEquipos && _e.puedeGestionar)
-              _botonDePie(key: const ValueKey('ce_nuevo_equipo'), texto: 'Nuevo equipo', icono: Icons.add_rounded, color: _azulBoton, alTocar: _nuevoEquipo)
+              botonDePieCheckin(key: const ValueKey('ce_nuevo_equipo'), texto: 'Nuevo equipo', icono: Icons.add_rounded, color: _azulBoton, alTocar: _nuevoEquipo)
             else if (!_e.cargando && _e.error == null && _e.puedeHacer)
-              _botonDePie(key: const ValueKey('ce_nueva'), texto: 'Nueva auditoría', icono: Icons.add_rounded, color: _azulBoton, alTocar: _nueva),
+              botonDePieCheckin(key: const ValueKey('ce_nueva'), texto: 'Nueva auditoría', icono: Icons.add_rounded, color: _azulBoton, alTocar: _nueva),
           ],
         ),
       ),
@@ -408,55 +306,16 @@ class _CheckinEquiposPanelPantallaState extends State<CheckinEquiposPanelPantall
         ),
       );
 
-  Widget _chip({required Key key, required String texto, required bool on, required VoidCallback alTocar, int? numero, bool resaltar = false, IconData? icono}) => Padding(
-        padding: const EdgeInsets.only(right: 6),
-        child: Semantics(
-          button: true,
-          selected: on,
-          child: Material(
-            color: on ? _azulBoton : _papel,
-            borderRadius: BorderRadius.circular(18),
-            child: InkWell(
-              key: key,
-              borderRadius: BorderRadius.circular(18),
-              onTap: alTocar,
-              child: Container(
-                constraints: const BoxConstraints(minHeight: 36),
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-                decoration: BoxDecoration(borderRadius: BorderRadius.circular(18), border: Border.all(color: on ? _azulBoton : _linea)),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (icono != null) Padding(padding: const EdgeInsets.only(right: 5), child: Icon(icono, size: 16, color: on ? Colors.white : _suave)),
-                    Text(texto, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: on ? Colors.white : _tinta)),
-                    if (numero != null)
-                      Padding(
-                        padding: const EdgeInsets.only(left: 5),
-                        child: Text('$numero', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: on ? Colors.white : (resaltar && numero > 0 ? _ambar : _gris), fontFeatures: _cifras)),
-                      ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-      );
-
-  Widget _tira(List<Widget> chips) => Padding(
-        padding: const EdgeInsets.only(bottom: 8),
-        child: SingleChildScrollView(scrollDirection: Axis.horizontal, child: Row(children: chips)),
-      );
-
   /// Primero lo que espera a alguien, como la web.
   Widget _chipsProceso() {
     final c = _e.cuentas;
     final orden = ['por_confirmar', 'por_verificar', 'terminada', 'borrador'];
     final textos = {for (final p in _e.procesos) p.clave: p.texto};
-    return _tira([
-      _chip(key: const ValueKey('ce_proceso_todas'), texto: 'Todas', numero: c == null ? null : _e.total, on: _e.proceso.isEmpty, alTocar: () => _e.filtrarProceso('')),
+    return tiraCheckin([
+      chipCheckin(key: const ValueKey('ce_proceso_todas'), texto: 'Todas', numero: c == null ? null : _e.total, on: _e.proceso.isEmpty, alTocar: () => _e.filtrarProceso('')),
       for (final k in orden)
         if (textos[k] != null)
-          _chip(
+          chipCheckin(
             key: ValueKey('ce_proceso_$k'),
             texto: textos[k]!,
             numero: c?[k] ?? (c == null ? null : 0),
@@ -467,22 +326,10 @@ class _CheckinEquiposPanelPantallaState extends State<CheckinEquiposPanelPantall
     ]);
   }
 
-  Widget _chipsTipo() => _tira([
-        _chip(key: const ValueKey('ce_tipo_todos'), texto: 'Todos', on: _e.tipo.isEmpty, alTocar: () => _e.filtrarTipo('')),
-        for (final t in _e.tipos) _chip(key: ValueKey('ce_tipo_${t.clave}'), texto: t.nombre, icono: iconoDeEquipo(t.clave), on: _e.tipo == t.clave, alTocar: () => _e.filtrarTipo(t.clave)),
+  Widget _chipsTipo() => tiraCheckin([
+        chipCheckin(key: const ValueKey('ce_tipo_todos'), texto: 'Todos', on: _e.tipo.isEmpty, alTocar: () => _e.filtrarTipo('')),
+        for (final t in _e.tipos) chipCheckin(key: ValueKey('ce_tipo_${t.clave}'), texto: t.nombre, icono: iconoDeEquipo(t.clave), on: _e.tipo == t.clave, alTocar: () => _e.filtrarTipo(t.clave)),
       ]);
-
-  Widget _vacio(String titulo, String texto, {VoidCallback? reintentar}) => Padding(
-        padding: const EdgeInsets.symmetric(vertical: 36, horizontal: 16),
-        child: Column(
-          children: [
-            Text(titulo, textAlign: TextAlign.center, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: _tinta)),
-            const SizedBox(height: 4),
-            Text(texto, textAlign: TextAlign.center, style: TextStyle(fontSize: 14, height: 1.35, color: _gris)),
-            if (reintentar != null) Padding(padding: const EdgeInsets.only(top: 10), child: OutlinedButton(onPressed: reintentar, child: const Text('Reintentar'))),
-          ],
-        ),
-      );
 
   List<Widget> _esqueleto() => [
         for (var k = 0; k < 3; k++)
@@ -490,17 +337,17 @@ class _CheckinEquiposPanelPantallaState extends State<CheckinEquiposPanelPantall
       ];
 
   List<Widget> _filas() {
-    if (_e.falloLista) return [_vacio('No se pudo cargar', 'Revisa la conexión.', reintentar: _e.recargar)];
+    if (_e.falloLista) return [vacioCheckin('No se pudo cargar', 'Revisa la conexión.', reintentar: _e.recargar)];
     if (_e.enEquipos) {
       final eqs = _e.equipos;
       if (_e.cargandoLista && eqs == null) return _esqueleto();
-      if (eqs == null || eqs.isEmpty) return [_vacio('Ningún equipo con esos filtros', 'Prueba quitando alguno.')];
+      if (eqs == null || eqs.isEmpty) return [vacioCheckin('Ningún equipo con esos filtros', 'Prueba quitando alguno.')];
       return [for (final q in eqs) _equipo(q)];
     }
     if (_e.cargandoLista && _e.filas.isEmpty) return _esqueleto();
     if (_e.filas.isEmpty) {
       final filtrada = _e.q.isNotEmpty || _e.proceso.isNotEmpty || _e.tipo.isNotEmpty;
-      return [_vacio(filtrada ? 'Ninguna auditoría con esos filtros' : 'Todavía no hay auditorías', filtrada ? 'Prueba quitando alguno.' : 'Las que se hagan salen aquí.')];
+      return [vacioCheckin(filtrada ? 'Ninguna auditoría con esos filtros' : 'Todavía no hay auditorías', filtrada ? 'Prueba quitando alguno.' : 'Las que se hagan salen aquí.')];
     }
     return [
       for (final f in _e.filas) TarjetaAuditoria(api: widget.api, f: f, alTocar: () => _abrirAuditoria(aInt(f['id']))),
@@ -629,18 +476,18 @@ class _AuditoriaEquipoPantallaState extends State<AuditoriaEquipoPantalla> {
       body: SafeArea(
         child: Column(
           children: [
-            _cabeceraDePantalla(
+            cabeceraCheckin(
               context,
               titulo: d == null ? 'Auditoría' : aTexto(d['codigo']),
               subtitulo: d == null ? '' : '${aTexto(d['equipo'])} · ${aTexto(d['tipo_nombre'])}',
             ),
             Expanded(child: d != null ? _detalle(d) : CargandoFicha(error: _error, alReintentar: _error == null ? null : _cargar)),
             if (d != null && aBool(d['puede_finalizar']))
-              _botonDePie(key: const ValueKey('ce_finalizar'), texto: 'Finalizar auditoría', icono: Icons.check_rounded, color: _verdeBoton, ocupado: _enviando, alTocar: _enviando ? null : () => _paso('finalizar')),
+              botonDePieCheckin(key: const ValueKey('ce_finalizar'), texto: 'Finalizar auditoría', icono: Icons.check_rounded, color: _verdeBoton, ocupado: _enviando, alTocar: _enviando ? null : () => _paso('finalizar')),
             if (d != null && aBool(d['puede_confirmar']))
-              _botonDePie(key: const ValueKey('ce_confirmar'), texto: 'Confirmar por Dirección', icono: Icons.check_rounded, color: _verdeBoton, ocupado: _enviando, alTocar: _enviando ? null : () => _paso('confirmar')),
+              botonDePieCheckin(key: const ValueKey('ce_confirmar'), texto: 'Confirmar por Dirección', icono: Icons.check_rounded, color: _verdeBoton, ocupado: _enviando, alTocar: _enviando ? null : () => _paso('confirmar')),
             if (d != null && aBool(d['puede_verificar']))
-              _botonDePie(key: const ValueKey('ce_verificar'), texto: 'Verificar por presidencia', icono: Icons.check_rounded, color: _verdeBoton, ocupado: _enviando, alTocar: _enviando ? null : () => _paso('verificar')),
+              botonDePieCheckin(key: const ValueKey('ce_verificar'), texto: 'Verificar por presidencia', icono: Icons.check_rounded, color: _verdeBoton, ocupado: _enviando, alTocar: _enviando ? null : () => _paso('verificar')),
           ],
         ),
       ),
@@ -667,7 +514,7 @@ class _AuditoriaEquipoPantallaState extends State<AuditoriaEquipoPantalla> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(14, 12, 14, 24),
       children: [
-        _Bloque(
+        BloqueCheckin(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -692,13 +539,13 @@ class _AuditoriaEquipoPantallaState extends State<AuditoriaEquipoPantalla> {
             ],
           ),
         ),
-        _Bloque(
+        BloqueCheckin(
           titulo: 'Proceso',
           lado: Sello(aTexto(d['proceso_texto']), tonoDeProceso(aTexto(d['proceso']))),
           child: _Pasos(pasos: aListaDeMapas(d['pasos'])),
         ),
-        if (datos.isNotEmpty) _Bloque(child: _Datos(datos)),
-        if (observacion.isNotEmpty) _Bloque(titulo: 'Observación final', child: Text(observacion, style: TextStyle(fontSize: 14, height: 1.4, color: _tinta))),
+        if (datos.isNotEmpty) BloqueCheckin(child: DatosCheckin(datos)),
+        if (observacion.isNotEmpty) BloqueCheckin(titulo: 'Observación final', child: Text(observacion, style: TextStyle(fontSize: 14, height: 1.4, color: _tinta))),
         for (final s in secciones) _seccion(s, conFoto),
       ],
     );
@@ -708,7 +555,7 @@ class _AuditoriaEquipoPantallaState extends State<AuditoriaEquipoPantalla> {
     final respuestas = aListaDeMapas(s['respuestas']);
     final prohibidas = aBool(s['prohibidas']);
     final n = respuestas.length;
-    return _Bloque(
+    return BloqueCheckin(
       titulo: aTexto(s['seccion']),
       lado: Text(
         prohibidas ? '$n ${n == 1 ? 'encontrada' : 'encontradas'}' : '${aInt(s['obtenidos'])} de ${aInt(s['maximo'])}',
@@ -890,7 +737,7 @@ class _EquipoAuditadoPantallaState extends State<EquipoAuditadoPantalla> {
       body: SafeArea(
         child: Column(
           children: [
-            _cabeceraDePantalla(
+            cabeceraCheckin(
               context,
               titulo: q == null ? 'Equipo' : aTexto(q['nombre']),
               subtitulo: q == null ? '' : '${aTexto(q['tipo_nombre'])}${codigo.isEmpty ? '' : ' · $codigo'}',
@@ -902,9 +749,9 @@ class _EquipoAuditadoPantallaState extends State<EquipoAuditadoPantalla> {
                 derecha: _botonFuerte(key: const ValueKey('ce_auditar'), texto: 'Auditar', icono: Icons.checklist_rounded, alTocar: _auditar),
               )
             else if (q != null && aBool(q['editable']))
-              _botonDePie(key: const ValueKey('ce_editar'), texto: 'Editar', icono: Icons.edit_outlined, color: _azulBoton, alTocar: _editar)
+              botonDePieCheckin(key: const ValueKey('ce_editar'), texto: 'Editar', icono: Icons.edit_outlined, color: _azulBoton, alTocar: _editar)
             else if (q != null && _puedeHacer && aBool(q['auditable']))
-              _botonDePie(key: const ValueKey('ce_auditar'), texto: 'Auditar este equipo', icono: Icons.checklist_rounded, color: _azulBoton, alTocar: _auditar),
+              botonDePieCheckin(key: const ValueKey('ce_auditar'), texto: 'Auditar este equipo', icono: Icons.checklist_rounded, color: _azulBoton, alTocar: _auditar),
           ],
         ),
       ),
@@ -927,7 +774,7 @@ class _EquipoAuditadoPantallaState extends State<EquipoAuditadoPantalla> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(14, 12, 14, 24),
       children: [
-        _Bloque(
+        BloqueCheckin(
           child: Row(
             children: [
               FotoEquipo(foto: aTexto(q['foto']), tipo: aTexto(q['tipo'])),
@@ -946,9 +793,9 @@ class _EquipoAuditadoPantallaState extends State<EquipoAuditadoPantalla> {
             ],
           ),
         ),
-        if (datos.isNotEmpty) _Bloque(child: _Datos(datos)),
+        if (datos.isNotEmpty) BloqueCheckin(child: DatosCheckin(datos)),
         if (fotos.isNotEmpty)
-          _Bloque(
+          BloqueCheckin(
             titulo: 'Fotos',
             child: Wrap(
               spacing: 8,
@@ -978,7 +825,7 @@ class _EquipoAuditadoPantallaState extends State<EquipoAuditadoPantalla> {
             ),
           ),
         if (trae.isNotEmpty)
-          _Bloque(
+          BloqueCheckin(
             titulo: 'Lo que trae',
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1008,7 +855,7 @@ class _EquipoAuditadoPantallaState extends State<EquipoAuditadoPantalla> {
             ),
           ),
         if (apps.isNotEmpty)
-          _Bloque(
+          BloqueCheckin(
             titulo: '$palabra autorizad${palabra.startsWith('Aplic') ? 'a' : 'o'}s',
             child: Wrap(
               spacing: 6,
@@ -1016,7 +863,7 @@ class _EquipoAuditadoPantallaState extends State<EquipoAuditadoPantalla> {
               children: [for (final a in apps) Pastilla(a, fondo: const Color(0xFFEFF6FF), letra: const Color(0xFF1D4ED8))],
             ),
           ),
-        if (observaciones.isNotEmpty) _Bloque(titulo: 'Observaciones', child: Text(observaciones, style: TextStyle(fontSize: 14, height: 1.4, color: _tinta))),
+        if (observaciones.isNotEmpty) BloqueCheckin(titulo: 'Observaciones', child: Text(observaciones, style: TextStyle(fontSize: 14, height: 1.4, color: _tinta))),
         Padding(
           padding: const EdgeInsets.fromLTRB(2, 2, 2, 8),
           child: Text('Auditorías (${auditorias.length})', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: _tinta)),

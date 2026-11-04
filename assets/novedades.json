@@ -13,6 +13,16 @@
         "emoji": "✅",
         "titulo": "Checkin equipos en Mi panel",
         "texto": "Las auditorías por paso (por confirmar, por verificar, terminadas), cada una con sus respuestas y sus fotos, «Confirmar por Dirección» y «Verificar por presidencia», y el inventario de equipos, donde quien tiene permiso los registra y los edita."
+      },
+      {
+        "emoji": "🚚",
+        "titulo": "Checkin de vehículos",
+        "texto": "Nueva herramienta del ⊞: la inspección del vehículo, sección por sección. Al marcar se abre la cámara y, si todo está bien, la foto pasa sola a la siguiente; lo que salió mal te pide la observación y se puede mandar al taller. Con el mapa de secciones paras y sigues cuando quieras, y lo que llevas se queda en el teléfono. Al final el chofer firma con el dedo, y la ficha llega al chat."
+      },
+      {
+        "emoji": "🛻",
+        "titulo": "Vehículos en Mi panel",
+        "texto": "Toda la flota con sus avisos, cada inspección entera con sus fotos, la gasolina por depósito y por vehículo, y lo que está vencido o pendiente en el taller. De cada vehículo, sus checkins, su kilometraje, sus cargas y lo que lleva a bordo."
       }
     ]
   },
