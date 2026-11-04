@@ -8,6 +8,11 @@
         "emoji": "🏷️",
         "titulo": "La factura con fotos y el descuento en %",
         "texto": "En la factura de un cobro («Ver la factura» de la ficha y «Ver qué compró»), cada producto lleva su foto al lado —tócala para verla en grande— y su descuento en dólares y en % del precio de lista. El descuento de la factura también dice su %."
+      },
+      {
+        "emoji": "☑️",
+        "titulo": "Catálogo: seleccionar todos",
+        "texto": "En el catálogo del chat, «Seleccionar todos» marca todo lo que estás viendo con tus filtros y lo envía al chat en una ficha. Si caben (hasta 30), van uno por uno y puedes quitar cualquiera; si son más, va todo lo filtrado y «Abrir catálogo» de la ficha los trae todos."
       }
     ]
   },

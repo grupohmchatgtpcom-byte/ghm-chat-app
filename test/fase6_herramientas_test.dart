@@ -367,6 +367,123 @@ void main() {
       expect(publicar.bodyFields['price_view'], 'ambos');
     });
 
+    /// «Seleccionar todos» (4 nov 2026). [total] es cuántos dice el servidor que hay con esos filtros; la página trae
+    /// los dos de siempre.
+    Future<(List<http.Request>, String? Function())> abrirConTotal(WidgetTester tester, int total) async {
+      final pedidos = <http.Request>[];
+      final api = Api(cliente: MockClient((r) async {
+        pedidos.add(r);
+        if (r.url.path.endsWith('/catalogo/inicio')) {
+          return respuestaJson({
+            'success': true,
+            'ubicaciones': [
+              {
+                'id': 8,
+                'nombre': 'GHM Maturín',
+                'detal': [
+                  {'k': 'pd1', 'label': 'Precio detal'},
+                ],
+                'mayor': [
+                  {'k': 'pm1', 'label': 'Precio mayor'},
+                ],
+              },
+            ],
+            'location_id': 8,
+            'price_detal_type': 'pd1',
+            'price_mayor_type': 'pm1',
+            'categorias': [],
+            'marcas': [],
+          });
+        }
+        if (r.url.path.endsWith('/catalogo/productos')) {
+          return respuestaJson({
+            'data': [
+              {'id': 101, 'sub_sku': 'AC-1', 'product_name': 'Aceite 20W50', 'type': 'single', 'es_promocion': 0, 'stock': '5', 'image_url': '', 'price_detal': 12.5, 'price_mayor': 10},
+              {'id': 102, 'sub_sku': 'FI-2', 'product_name': 'Filtro de aire', 'type': 'single', 'es_promocion': 1, 'stock': '3', 'image_url': '', 'price_detal': 7, 'price_mayor': 6},
+            ],
+            'current_page': 1,
+            'last_page': total > 2 ? 3 : 1,
+            'total': total,
+          });
+        }
+        return respuestaJson({'ok': true, 'mensaje_id': 50, 'total': total});
+      }));
+      String? resultado;
+      await tester.pumpWidget(MaterialApp(
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: TextButton(onPressed: () async => resultado = await abrirCatalogoChat(context, api: api, conv: 77), child: const Text('abrir')),
+          ),
+        ),
+      ));
+      await tester.tap(find.text('abrir'));
+      await tester.pumpAndSettle();
+      return (pedidos, () => resultado);
+    }
+
+    String cuenta(WidgetTester tester) => tester.widget<Text>(find.byKey(const ValueKey('cc_todos_cuenta'))).data ?? '';
+
+    testWidgets('«Seleccionar todos» con pocos: los marca uno por uno y se puede quitar cualquiera', (tester) async {
+      final (pedidos, resultado) = await abrirConTotal(tester, 2);
+      expect(find.text('Seleccionar todos'), findsOneWidget);
+      expect(cuenta(tester), '2 productos');
+
+      await tocar(tester, find.byKey(const ValueKey('cc_todos')));
+      expect(cuenta(tester), '2 de 2');
+      expect(find.text('Quitar la selección'), findsOneWidget, reason: 'con todos marcados, la misma fila los quita');
+      expect(find.text('Enviar 2 al chat'), findsOneWidget);
+
+      // Caben en una ficha: quitar uno se puede.
+      await tocar(tester, find.text('Filtro de aire'));
+      expect(cuenta(tester), '1 de 2');
+      expect(tester.widget<Checkbox>(find.byType(Checkbox)).value, isNull, reason: 'a medias');
+      await tocar(tester, find.byKey(const ValueKey('cc_todos')));
+      expect(find.text('Enviar 2 al chat'), findsOneWidget);
+
+      await tocar(tester, find.text('Enviar 2 al chat'));
+      expect(find.byKey(const ValueKey('cc_todos_aviso')), findsNothing, reason: 'son ellos, no todo lo filtrado');
+      await tocar(tester, find.text('Publicar en el chat'));
+      expect(resultado(), '🏷️ 2 productos publicados en el chat');
+      expect(pedidos.last.bodyFields['variation_ids'], '101,102');
+    });
+
+    testWidgets('«Seleccionar todos» con más de los que caben: va todo lo filtrado, con los filtros', (tester) async {
+      final (pedidos, resultado) = await abrirConTotal(tester, 120);
+      expect(cuenta(tester), '120 productos');
+
+      // Uno marcado aparte no viaja con «todos»: se dice.
+      await tocar(tester, find.text('Aceite 20W50'));
+      await tocar(tester, find.byKey(const ValueKey('cc_todos')));
+      expect(find.textContaining('lo que marcaste aparte se quitó'), findsOneWidget);
+      expect(cuenta(tester), '120 de 120');
+      expect(tester.widget<Checkbox>(find.byType(Checkbox)).value, isTrue);
+      expect(find.text('Enviar los 120 al chat'), findsOneWidget);
+
+      // Quitar uno solo no se puede: no caben en una ficha.
+      await tocar(tester, find.text('Filtro de aire'));
+      expect(find.textContaining('Para elegir uno por uno, quítalo'), findsOneWidget);
+      expect(find.text('Enviar los 120 al chat'), findsOneWidget);
+
+      // Sigue a los filtros: con «Promociones», van las promociones.
+      await tocar(tester, find.text('Promociones'));
+      expect(find.text('Enviar los 120 al chat'), findsOneWidget);
+
+      await tocar(tester, find.text('Enviar los 120 al chat'));
+      expect(find.text('Publicar los 120 productos'), findsOneWidget);
+      expect(find.byKey(const ValueKey('cc_todos_aviso')), findsOneWidget, reason: 'dice que va todo lo filtrado');
+      await tocar(tester, find.text('Publicar en el chat'));
+      expect(resultado(), '🏷️ 120 productos publicados en el chat');
+
+      final cuerpo = pedidos.last.bodyFields;
+      expect(pedidos.last.url.path, endsWith('/ajax/catalogo_publicar'));
+      expect(cuerpo.containsKey('variation_ids'), isFalse, reason: 'sin ids: el servidor publica todo lo filtrado');
+      expect(cuerpo['stock_filter'], 'con');
+      expect(cuerpo['promo'], '1');
+      expect(cuerpo['search'], '');
+      expect(cuerpo['page'], '1');
+      expect(cuerpo['location_id'], '8');
+    });
+
     testWidgets('el botón de exportar (⤴) manda el PDF y el Excel con los filtros que se están mirando', (tester) async {
       final pedidos = <http.Request>[];
       final api = Api(cliente: MockClient((r) async {

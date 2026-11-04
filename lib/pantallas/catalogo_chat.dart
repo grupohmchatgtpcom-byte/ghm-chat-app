@@ -21,6 +21,9 @@ Future<String?> abrirCatalogoChat(BuildContext context, {required Api api, requi
 /// Cuántos productos lleva una ficha como mucho (`CatalogoChat::MAX_ITEMS`).
 const maxProductosCatalogo = 30;
 
+/// Hasta cuántos productos sale el PDF del catálogo (`CatalogoController::TOPE_PDF`): más, y el servidor contesta 422.
+const topePdfCatalogo = 500;
+
 /// «Catálogo» (fase 6, 22 oct 2026): el catálogo del almacén con sus precios, para elegir productos y publicarlos en
 /// el chat, como el iframe de la web en modo chat (`catalogo?embedded=1&chat=`). Las opciones (almacenes, tipos de
 /// precio, categorías) salen de `catalogo/inicio`, el listado del MISMO `catalogo/productos` y la ficha la publica
@@ -61,6 +64,11 @@ class _CatalogoChatPantallaState extends State<CatalogoChatPantalla> {
 
   /// Lo elegido, en el orden en que se tocó (así sale en la ficha).
   final _elegidos = <int, Map<String, dynamic>>{};
+
+  /// «Seleccionar todos» con más de los que caben en una ficha (4 nov 2026): va TODO lo filtrado, como la página
+  /// filtrada de la web (`CatalogoChat::publicar` sin `variation_ids`): la ficha enseña los primeros y su enlace, el
+  /// PDF y el Excel llevan el resto. Sigue a los filtros: cambiarlos cambia cuántos van.
+  bool _todos = false;
   bool _publicando = false;
   bool _exportando = false;
 
@@ -207,8 +215,63 @@ class _CatalogoChatPantallaState extends State<CatalogoChatPantalla> {
     }
   }
 
+  /// Todo lo filtrado ya está en pantalla (no queda otra página por pedir).
+  bool get _todoCargado => _pagina >= _ultima && _productos.length >= _total;
+
+  /// Cómo está la casilla de «Seleccionar todos»: marcada (todos), a medias (algunos) o vacía.
+  bool? get _estadoTodos {
+    if (_todos) return true;
+    if (_elegidos.isEmpty) return false;
+    final todosDentro = _total > 0 && _todoCargado && _productos.every((p) => _elegidos.containsKey(aInt(p['id'])));
+    return todosDentro ? true : null;
+  }
+
+  /// «Seleccionar todos»: si caben en una ficha, se marcan uno por uno (se puede quitar cualquiera); si no, va todo lo
+  /// filtrado ([_todos]). Lo marcado aparte no viaja con «todos»: se avisa en vez de perderlo callado.
+  void _alternarTodos() {
+    if (_estadoTodos == true) {
+      setState(() {
+        _todos = false;
+        _elegidos.clear();
+      });
+      return;
+    }
+    if (_total == 0) return;
+    HapticFeedback.selectionClick();
+    final faltan = [for (final p in _productos) if (!_elegidos.containsKey(aInt(p['id']))) p];
+    if (_todoCargado && _elegidos.length + faltan.length <= maxProductosCatalogo) {
+      setState(() {
+        for (final p in faltan) {
+          _elegidos[aInt(p['id'])] = p;
+        }
+      });
+      return;
+    }
+    final habia = _elegidos.length;
+    setState(() {
+      _elegidos.clear();
+      _todos = true;
+    });
+    if (habia > 0) avisoCorto(context, 'Van los ${formatoEntero(_total)} de estos filtros; lo que marcaste aparte se quitó.');
+  }
+
   void _alterar(Map<String, dynamic> p) {
     final id = aInt(p['id']);
+    if (_todos) {
+      // Con «todos» puesto, quitar uno solo se puede si el resto cabe en una ficha: se pasa a elegirlos sueltos.
+      if (_todoCargado && _total <= maxProductosCatalogo) {
+        setState(() {
+          _todos = false;
+          for (final q in _productos) {
+            _elegidos[aInt(q['id'])] = q;
+          }
+          _elegidos.remove(id);
+        });
+      } else {
+        avisoCorto(context, 'Con «Seleccionar todos» van los ${formatoEntero(_total)}. Para elegir uno por uno, quítalo.');
+      }
+      return;
+    }
     setState(() {
       if (_elegidos.containsKey(id)) {
         _elegidos.remove(id);
@@ -220,7 +283,13 @@ class _CatalogoChatPantallaState extends State<CatalogoChatPantalla> {
     });
   }
 
+  /// Cuántos van a la ficha: lo marcado, o con «todos», todo lo filtrado.
+  int get _cuantos => _todos ? _total : _elegidos.length;
+
   Future<void> _publicar() async {
+    final todos = _todos;
+    final cuantos = _cuantos;
+    if (cuantos == 0) return;
     final nota = TextEditingController();
     final enviar = await showModalBottomSheet<bool>(
       context: context,
@@ -233,11 +302,23 @@ class _CatalogoChatPantallaState extends State<CatalogoChatPantalla> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(_elegidos.length == 1 ? 'Publicar 1 producto' : 'Publicar ${_elegidos.length} productos',
+            Text(cuantos == 1 ? 'Publicar 1 producto' : (todos ? 'Publicar los ${formatoEntero(cuantos)} productos' : 'Publicar $cuantos productos'),
                 style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: pal.tinta)),
             const SizedBox(height: 4),
             Text('${aTexto(_ubicacion['nombre'])} · ${_vista == 'detal' ? 'solo detal' : (_vista == 'mayor' ? 'solo mayor' : 'detal y mayor')}',
                 style: TextStyle(fontSize: 13.5, color: pal.gris)),
+            if (todos)
+              Container(
+                key: const ValueKey('cc_todos_aviso'),
+                margin: const EdgeInsets.only(top: 12),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(color: pal.superficie, borderRadius: BorderRadius.circular(12)),
+                child: Text(
+                  'Va todo lo que estás viendo con estos filtros. En el chat la ficha enseña los primeros, y «Abrir catálogo» '
+                  'los trae todos.${cuantos > topePdfCatalogo ? ' El PDF admite hasta $topePdfCatalogo: si lo van a pedir, filtra por categoría.' : ''}',
+                  style: TextStyle(fontSize: 13, height: 1.35, color: pal.tinta2),
+                ),
+              ),
             const SizedBox(height: 14),
             TextField(
               controller: nota,
@@ -271,8 +352,16 @@ class _CatalogoChatPantallaState extends State<CatalogoChatPantalla> {
       final r = exigirExito(await widget.api.post('/ajax/catalogo_publicar', {
         'conversacion_id': '${widget.conv}',
         ..._filtros,
-        // Separados por comas: el servidor no acepta una lista.
-        'variation_ids': _elegidos.keys.join(','),
+        if (todos) ...{
+          // Sin ids: el servidor publica todo lo filtrado, con los MISMOS filtros que el listado.
+          'search': _buscar.text.trim(),
+          if (_categoria != null) 'category_ids': '$_categoria',
+          'stock_filter': _conStock ? 'con' : '',
+          'promo': _promo ? '1' : '',
+          'page': '1',
+        } else
+          // Separados por comas: el servidor no acepta una lista.
+          'variation_ids': _elegidos.keys.join(','),
         if (texto.isNotEmpty) 'nota': texto,
       }));
       if (!mounted) return;
@@ -330,10 +419,11 @@ class _CatalogoChatPantallaState extends State<CatalogoChatPantalla> {
           : Column(
               children: [
                 _filtrosArriba(),
+                _barraTodos(),
                 Expanded(child: _rejilla()),
               ],
             ),
-      bottomNavigationBar: _elegidos.isEmpty
+      bottomNavigationBar: _elegidos.isEmpty && !_todos
           ? null
           : SafeArea(
               top: false,
@@ -342,20 +432,82 @@ class _CatalogoChatPantallaState extends State<CatalogoChatPantalla> {
                 decoration: BoxDecoration(color: pal.tarjeta, border: Border(top: BorderSide(color: pal.borde))),
                 child: Row(
                   children: [
-                    TextButton(onPressed: _publicando ? null : () => setState(_elegidos.clear), child: const Text('Quitar todo')),
+                    TextButton(
+                      onPressed: _publicando
+                          ? null
+                          : () => setState(() {
+                                _todos = false;
+                                _elegidos.clear();
+                              }),
+                      child: const Text('Quitar todo'),
+                    ),
                     const SizedBox(width: 8),
                     Expanded(
                       child: FilledButton.icon(
-                        onPressed: _publicando ? null : _publicar,
+                        key: const ValueKey('cc_enviar'),
+                        // Con «todos», mientras se recargan los filtros todavía no se sabe cuántos son.
+                        onPressed: _publicando || _cuantos == 0 ? null : _publicar,
                         style: FilledButton.styleFrom(minimumSize: const Size(0, 50), backgroundColor: azulGhm),
                         icon: const Icon(Icons.send_rounded, size: 19),
-                        label: Text(_publicando ? 'Publicando…' : 'Enviar ${_elegidos.length} al chat', style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700)),
+                        label: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            _publicando
+                                ? 'Publicando…'
+                                : (_todos ? (_total > 0 ? 'Enviar los ${formatoEntero(_total)} al chat' : 'Enviar al chat') : 'Enviar ${_elegidos.length} al chat'),
+                            style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700),
+                          ),
+                        ),
                       ),
                     ),
                   ],
                 ),
               ),
             ),
+    );
+  }
+
+  /// La casilla de «Seleccionar todos» (4 nov 2026, «la opción para seleccionar todos los productos y enviarlos al
+  /// chat»), sobre la rejilla, con cuántos hay y cuántos van.
+  Widget _barraTodos() {
+    final estado = _estadoTodos;
+    final marcados = _todos ? _total : _elegidos.length;
+    final titulo = estado == true ? 'Quitar la selección' : 'Seleccionar todos';
+    // Mientras se recargan los filtros no se sabe cuántos hay: la fila se queda (no salta la rejilla) y sin número.
+    final cuenta = _cargando && _productos.isEmpty
+        ? ''
+        : (marcados > 0 ? '${formatoEntero(marcados)} de ${formatoEntero(_total)}' : (_total == 1 ? '1 producto' : '${formatoEntero(_total)} productos'));
+    final alTocar = _publicando ? null : _alternarTodos;
+    return Semantics(
+      button: true,
+      checked: estado == true,
+      label: cuenta.isEmpty ? titulo : '$titulo, $cuenta',
+      excludeSemantics: true,
+      onTap: alTocar,
+      child: Material(
+        color: pal.pantalla(pal.superficie),
+        child: InkWell(
+          key: const ValueKey('cc_todos'),
+          onTap: alTocar,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(4, 0, 14, 0),
+            child: Row(
+              children: [
+                // Toda la fila recoge el toque (48 de alto, fácil de acertar); la casilla dice cómo está.
+                Checkbox(value: estado, tristate: true, activeColor: azulGhm, onChanged: alTocar == null ? null : (_) => _alternarTodos()),
+                Expanded(
+                  child: Text(titulo, style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: pal.oscuro(azulGhm))),
+                ),
+                Text(
+                  cuenta,
+                  key: const ValueKey('cc_todos_cuenta'),
+                  style: TextStyle(fontSize: 13, color: pal.gris, fontFeatures: const [FontFeature.tabularFigures()]),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 
@@ -396,7 +548,10 @@ class _CatalogoChatPantallaState extends State<CatalogoChatPantalla> {
                   tooltip: 'Almacén',
                   onSelected: (id) {
                     if (id == _loc) return;
-                    setState(_elegidos.clear);
+                    setState(() {
+                      _todos = false;
+                      _elegidos.clear();
+                    });
                     _cargarInicio(id);
                   },
                   itemBuilder: (_) => [
@@ -536,7 +691,7 @@ class _CatalogoChatPantallaState extends State<CatalogoChatPantalla> {
           final p = _productos[i];
           return _TarjetaProducto(
             p: p,
-            elegido: _elegidos.containsKey(aInt(p['id'])),
+            elegido: _todos || _elegidos.containsKey(aInt(p['id'])),
             labelDetal: _labelDetal,
             labelMayor: _labelMayor,
             alTocar: () => _alterar(p),
