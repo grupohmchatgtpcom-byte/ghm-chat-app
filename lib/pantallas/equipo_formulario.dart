@@ -15,7 +15,6 @@ import '../ui/apariencia.dart';
 import '../ui/camara.dart';
 import '../ui/checkin_equipos_comun.dart';
 import '../ui/ficha_comun.dart';
-import 'visor_imagenes.dart';
 
 // Registrar y editar un equipo (app 0.9.18, 4 nov 2026), como el formulario del chat web
 // (`chat/checkin_equipo_form.blade.php`): primero el tipo, y luego lo que pide ese tipo. Las fotos, con la cámara de la app.
