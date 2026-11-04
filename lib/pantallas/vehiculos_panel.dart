@@ -116,12 +116,14 @@ class _Fila extends StatelessWidget {
   }
 }
 
-/// Una inspección en una lista.
+/// Una inspección en una lista. La que quien mira puede seguir lleva «Continuar» a la vista: quien supervisa los borradores
+/// no tiene que entrar en cada uno para encontrarlo.
 class TarjetaInspeccion extends StatelessWidget {
-  const TarjetaInspeccion({super.key, required this.f, required this.alTocar});
+  const TarjetaInspeccion({super.key, required this.f, required this.alTocar, required this.alContinuar});
 
   final Map<String, dynamic> f;
   final VoidCallback alTocar;
+  final VoidCallback alContinuar;
 
   @override
   Widget build(BuildContext context) {
@@ -158,6 +160,25 @@ class TarjetaInspeccion extends StatelessWidget {
               Text(aTexto(f['fecha']), style: TextStyle(fontSize: 12.5, color: _gris, fontFeatures: _cifras)),
             ],
           ),
+          if (aBool(f['puede_seguir']))
+            Padding(
+              padding: const EdgeInsets.only(top: 10),
+              child: SizedBox(
+                height: 46,
+                child: FilledButton(
+                  key: ValueKey('vp_continuar_${aInt(f['id'])}'),
+                  onPressed: alContinuar,
+                  style: FilledButton.styleFrom(backgroundColor: _azulBoton, foregroundColor: Colors.white),
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Flexible(child: Text('Continuar', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700))),
+                      Icon(Icons.chevron_right_rounded, size: 20),
+                    ],
+                  ),
+                ),
+              ),
+            ),
         ],
       ),
     );
@@ -202,6 +223,11 @@ class _VehiculosPanelPantallaState extends State<VehiculosPanelPantalla> {
   Future<void> _hacerCheckin() async {
     final hecha = await abrirCheckinVehiculos(context, api: widget.api);
     if (hecha != null) await _e.cargar();
+  }
+
+  Future<void> _continuar(Map<String, dynamic> f) async {
+    await abrirCheckinVehiculos(context, api: widget.api, vehiculo: aInt(f['vehiculo_id']), checkin: aInt(f['id']));
+    await _e.cargar();
   }
 
   Future<void> _abrirVehiculo(int id) async {
@@ -434,7 +460,7 @@ class _VehiculosPanelPantallaState extends State<VehiculosPanelPantalla> {
       chips,
       const SizedBox(height: 2),
       if (filas.isEmpty) vacioCheckin('Ninguna inspección aquí', 'Las que se hagan salen en esta lista.'),
-      for (final f in filas) TarjetaInspeccion(f: f, alTocar: () => _abrirInspeccion(aInt(f['id']))),
+      for (final f in filas) TarjetaInspeccion(f: f, alTocar: () => _abrirInspeccion(aInt(f['id'])), alContinuar: () => _continuar(f)),
       if (_e.mas) Center(child: TextButton(key: const ValueKey('vp_mas'), onPressed: _e.cargandoMas ? null : _e.verMas, child: Text(_e.cargandoMas ? 'Cargando…' : 'Ver más'))),
     ];
   }
@@ -649,6 +675,11 @@ class _VehiculoPantallaState extends State<VehiculoPantalla> {
     await _cargar();
   }
 
+  Future<void> _continuar(Map<String, dynamic> f) async {
+    await abrirCheckinVehiculos(context, api: widget.api, vehiculo: widget.id, checkin: aInt(f['id']));
+    await _cargar();
+  }
+
   @override
   Widget build(BuildContext context) {
     final v = _v;
@@ -758,7 +789,7 @@ class _VehiculoPantallaState extends State<VehiculoPantalla> {
     final diario = aListaDeMapas(v['diario']);
     return [
       if (filas.isEmpty) vacioCheckin('Sin inspecciones', 'Todavía nadie ha inspeccionado este vehículo.'),
-      for (final f in filas) TarjetaInspeccion(f: f, alTocar: () => _abrirInspeccion(aInt(f['id']))),
+      for (final f in filas) TarjetaInspeccion(f: f, alTocar: () => _abrirInspeccion(aInt(f['id'])), alContinuar: () => _continuar(f)),
       if (diario.isNotEmpty)
         BloqueCheckin(
           titulo: 'Revisión diaria',

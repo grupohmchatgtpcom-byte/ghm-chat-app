@@ -570,6 +570,7 @@ class _CheckinVehiculosPantallaState extends State<CheckinVehiculosPantalla> {
     final v = _e.vehiculoDe(aInt(f['vehiculo_id'])) ?? const <String, dynamic>{};
     final preguntas = aInt(f['preguntas']);
     final hecho = preguntas > 0 ? (1 - (aInt(f['faltan_fotos']) + aInt(f['faltan_obs'])) / (preguntas * 2)).clamp(0.0, 1.0) : 0.0;
+    final de = f['mia'] == false && aTexto(f['quien']).isNotEmpty ? ' por ${aTexto(f['quien'])}' : '';
     return Container(
       key: ValueKey('vk_guardada_${aInt(f['id'])}'),
       margin: const EdgeInsets.only(bottom: 10),
@@ -578,7 +579,7 @@ class _CheckinVehiculosPantallaState extends State<CheckinVehiculosPantalla> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _cabezaVehiculo(v, aTexto(f['fecha']) == 'hoy' ? 'Guardada hoy' : 'Guardada el ${aTexto(f['fecha'])}'),
+          _cabezaVehiculo(v, '${aTexto(f['fecha']) == 'hoy' ? 'Guardada hoy' : 'Guardada el ${aTexto(f['fecha'])}'}$de'),
           Padding(padding: const EdgeInsets.only(top: 10), child: _barraPendiente(hecho)),
           Padding(padding: const EdgeInsets.only(top: 6, bottom: 10), child: Text(_textoFalta(f), style: TextStyle(fontSize: 13, color: _gris, fontFeatures: _cifras))),
           _botonContinuar(key: ValueKey('vk_seguir_guardada_${aInt(f['id'])}'), alTocar: () => _seguirGuardada(f)),
@@ -592,8 +593,11 @@ class _CheckinVehiculosPantallaState extends State<CheckinVehiculosPantalla> {
     final guardadas = _e.guardadasEnServidor;
     final n = _e.pendientes.length + guardadas.length;
     if (n == 0) return [_h('¿Qué vehículo vas a revisar?', sub: 'Lo que respondas se guarda en este teléfono.')];
+    // Con las de otros en la lista no son «tuyas»: quien supervisa las sigue igual.
+    final ajenas = guardadas.any((f) => f['mia'] == false);
+    final quien = ajenas ? 'Hay' : 'Tienes';
     return [
-      _h(n == 1 ? 'Tienes una inspección sin terminar' : 'Tienes $n inspecciones sin terminar', sub: 'Síguelas donde ibas o empieza una nueva más abajo.'),
+      _h(n == 1 ? '$quien una inspección sin terminar' : '$quien $n inspecciones sin terminar', sub: '${ajenas ? 'Sigue la que quieras' : 'Síguelas donde ibas'} o empieza una nueva más abajo.'),
       for (final x in _e.pendientes) _tarjetaPendiente(x),
       for (final f in guardadas) _tarjetaGuardada(f),
       const SizedBox(height: 12),

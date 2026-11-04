@@ -124,6 +124,14 @@ CheckinVehiculosEstado contestada(Api api, {int conv = 0, int extras = 0, bool c
   return e;
 }
 
+/// Lo que puede quedar fuera de la pantalla, como un filtro al final de su tira.
+Future<void> tocar(WidgetTester tester, Key k) async {
+  await tester.ensureVisible(find.byKey(k));
+  await tester.pumpAndSettle();
+  await tester.tap(find.byKey(k));
+  await tester.pumpAndSettle();
+}
+
 Future<void> pintar(WidgetTester tester, Widget w) async {
   tester.view.physicalSize = const Size(1080, 2340);
   tester.view.devicePixelRatio = 3;
@@ -826,10 +834,7 @@ void main() {
     });
 
     testWidgets('lo que va a bordo se marca de una vez, y el «No» deja escribir', (tester) async {
-      final e = contestada(Api());
-      e.respuestasDocs.clear();
-      final api = apiDeInicio();
-      final s = CheckinVehiculosEstado(api);
+      final s = CheckinVehiculosEstado(apiDeInicio());
       await pintar(tester, CheckinVehiculosPantalla(estado: s));
       await s.abrirVehiculo(1);
       s
@@ -959,6 +964,18 @@ void main() {
       expect(find.byKey(const ValueKey('vk_seguir_guardada_8')), findsOneWidget);
     });
 
+    testWidgets('quien supervisa ve las de otros, y con quién las empezó', (tester) async {
+      final s = CheckinVehiculosEstado(apiDeInicio(sinTerminar: [
+        {'id': 8, 'vehiculo_id': 2, 'fecha': 'hoy', 'faltan_fotos': 0, 'faltan_obs': 0, 'preguntas': 3, 'mia': false, 'quien': 'Ana Díaz'},
+        {'id': 7, 'vehiculo_id': 1, 'fecha': '01/11/2026', 'faltan_fotos': 0, 'faltan_obs': 0, 'preguntas': 3, 'mia': true, 'quien': 'Yo'},
+      ]));
+      await pintar(tester, CheckinVehiculosPantalla(estado: s));
+      expect(find.text('Hay 2 inspecciones sin terminar'), findsOneWidget);
+      expect(find.text('Sigue la que quieras o empieza una nueva más abajo.'), findsOneWidget);
+      expect(find.text('Guardada hoy por Ana Díaz'), findsOneWidget);
+      expect(find.text('Guardada el 01/11/2026'), findsOneWidget, reason: 'la propia no dice de quién es');
+    });
+
     testWidgets('desde un vehículo de Mi panel entra directo y al volver sale', (tester) async {
       final s = CheckinVehiculosEstado(apiDeInicio(), vehiculoInicial: 1);
       await tester.pumpWidget(MaterialApp(
@@ -1044,7 +1061,7 @@ void main() {
           'alertas': alertas,
           'urge': alertas.isNotEmpty,
         };
-    Map<String, dynamic> filaCheckin(int id, {bool firmada = true}) => {
+    Map<String, dynamic> filaCheckin(int id, {bool firmada = true, bool puedeSeguir = false}) => {
           'id': id,
           'codigo': 'CKV-$id',
           'fecha': '03/11/2026',
@@ -1059,6 +1076,7 @@ void main() {
           'estado': 'Excelente',
           'flujo': firmada ? 'finalizado' : 'borrador',
           'firmada': firmada,
+          'puede_seguir': puedeSeguir,
         };
     Map<String, dynamic> detalleVehiculo({bool puedeHacer = true}) => {
           ...filaFlota(1, 'ABC123', alertas: [
@@ -1124,7 +1142,7 @@ void main() {
             },
           ],
           'docs': [
-            {'titulo': 'Gato', 'tipo': 'herramienta', 'estaba': false, 'obs': 'No estaba'},
+            {'titulo': 'Gato', 'tipo': 'herramienta', 'estaba': false, 'obs': 'Se lo llevaron'},
           ],
           'reparaciones': [
             {'titulo': 'Nivel de aceite', 'tipo': 'Correctivo', 'descripcion': 'Rellenar', 'fecha': '', 'fotos': []},
@@ -1260,6 +1278,28 @@ void main() {
       expect(find.byKey(const ValueKey('vp_mas')), findsNothing);
     });
 
+    testWidgets('un borrador se sigue desde la lista, sin entrar en él', (tester) async {
+      final api = Api(cliente: MockClient((r) async {
+        if (r.url.path.endsWith('/mi-panel/vehiculos/inicio')) return respuestaJson({'ok': true, 've_todo': true, 've_checkins': true, 'puede_hacer': true});
+        if (r.url.path.endsWith('/flota')) {
+          return respuestaJson({
+            'resumen': {'activos': 1, 'vencidas': 0, 'litros_mes': 0, 'sin_firmar': 2},
+            'filas': [],
+          });
+        }
+        return respuestaJson({
+          'filas': [filaCheckin(5, firmada: false, puedeSeguir: true), filaCheckin(6, firmada: false)],
+          'mas': false,
+          'cuentas': {'borrador': 2, 'finalizado': 0},
+        });
+      }));
+      await pintar(tester, VehiculosPanelPantalla(api: api));
+      await tester.tap(find.byKey(const ValueKey('vp_tab_checkins')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('vp_continuar_5')), findsOneWidget);
+      expect(find.byKey(const ValueKey('vp_continuar_6')), findsNothing, reason: 'la que no puede seguir no lo ofrece');
+    });
+
     testWidgets('la gasolina: período, depósitos bajos y movimientos', (tester) async {
       final rutas = <String>[];
       await pintar(tester, VehiculosPanelPantalla(api: apiDelPanel(rutas)));
@@ -1269,14 +1309,13 @@ void main() {
       expect(find.text('1.200 L'), findsOneWidget);
       expect(find.text('Bajo el mínimo'), findsOneWidget);
       expect(find.text('En los depósitos'), findsOneWidget);
+
+      await tocar(tester, const ValueKey('vp_periodo_anio'));
+      expect(rutas.last, contains('periodo=anio'));
+
       await tester.scrollUntilVisible(find.text('+500 L'), 200, scrollable: find.byType(Scrollable).first);
       expect(find.text('−40 L'), findsOneWidget);
       expect(find.text('+500 L'), findsOneWidget);
-
-      await tester.scrollUntilVisible(find.byKey(const ValueKey('vp_periodo_anio')), -200, scrollable: find.byType(Scrollable).first);
-      await tester.tap(find.byKey(const ValueKey('vp_periodo_anio')));
-      await tester.pumpAndSettle();
-      expect(rutas.last, contains('periodo=anio'));
     });
 
     testWidgets('el taller: vencidos primero, y pendientes y hechos en sus chips', (tester) async {
@@ -1288,8 +1327,7 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('vp_taller_pendiente')));
       await tester.pumpAndSettle();
       expect(find.text('Neumáticos'), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('vp_taller_hecho')));
-      await tester.pumpAndSettle();
+      await tocar(tester, const ValueKey('vp_taller_hecho'));
       expect(find.text('Frenos'), findsOneWidget);
       expect(find.text('Hecho'), findsOneWidget);
     });
@@ -1307,23 +1345,19 @@ void main() {
       expect(find.text('Revisión diaria'), findsOneWidget);
       expect(find.text('1 aviso'), findsOneWidget);
 
-      await tester.tap(find.byKey(const ValueKey('vp_parte_km')));
-      await tester.pumpAndSettle();
+      await tocar(tester, const ValueKey('vp_parte_km'));
       expect(find.text('2.500 km'), findsOneWidget);
       expect(find.text('+500 km'), findsOneWidget);
 
-      await tester.tap(find.byKey(const ValueKey('vp_parte_gasolina')));
-      await tester.pumpAndSettle();
+      await tocar(tester, const ValueKey('vp_parte_gasolina'));
       expect(find.text('120,5 L'), findsOneWidget, reason: '`gasolina` son los litros');
       expect(find.text('−40 L'), findsOneWidget);
 
-      await tester.tap(find.byKey(const ValueKey('vp_parte_taller')));
-      await tester.pumpAndSettle();
+      await tocar(tester, const ValueKey('vp_parte_taller'));
       expect(find.text('Vencido'), findsOneWidget);
       expect(find.text('Frenos'), findsOneWidget);
 
-      await tester.tap(find.byKey(const ValueKey('vp_parte_bordo')));
-      await tester.pumpAndSettle();
+      await tocar(tester, const ValueKey('vp_parte_bordo'));
       expect(find.text('Vencimientos'), findsOneWidget);
       expect(find.text('Gato'), findsOneWidget);
       expect(find.text('Vence el 01/02/2027'), findsOneWidget);
@@ -1353,11 +1387,10 @@ void main() {
       expect(find.text('Sí'), findsOneWidget);
       expect(find.text('Foto del frente'), findsNothing, reason: 'sin nada mal, plegada');
 
-      await tester.tap(find.byKey(const ValueKey('vp_seccion_Exterior')));
-      await tester.pumpAndSettle();
+      await tocar(tester, const ValueKey('vp_seccion_Exterior'));
       expect(find.text('Foto del frente'), findsOneWidget);
       await tester.scrollUntilVisible(find.text('No estaba'), 200, scrollable: find.byType(Scrollable).first);
-      expect(find.text('No estaba'), findsWidgets);
+      expect(find.text('Se lo llevaron'), findsOneWidget);
     });
 
     testWidgets('«Continuar la inspección» solo a quien la puede seguir', (tester) async {
