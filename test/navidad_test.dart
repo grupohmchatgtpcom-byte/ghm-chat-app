@@ -20,6 +20,14 @@ void main() {
     expect(indiceTemaNavidad, temasChat.length - 1);
   });
 
+  test('de noche el fondo sigue siendo verde pino, y oscuro', () {
+    for (final c in Paleta.de(temasChat[indiceTemaNavidad], true).tgFondo) {
+      expect(c.g, greaterThan(c.r * 1.5), reason: 'el verde se tiene que notar');
+      expect(c.computeLuminance(), lessThan(0.08), reason: 'el texto blanco de las fechas se tiene que leer');
+    }
+    expect(Paleta.de(temasChat[1], true).tgFondo.first, isNot(temasChat[1].fondo.first));
+  });
+
   test('antes de diciembre no se ofrece', () {
     expect(a.temasVisibles(DateTime(2026, 11, 30)), isNot(contains(indiceTemaNavidad)));
     expect(a.temasVisibles(DateTime(2026, 12, 1)), contains(indiceTemaNavidad));

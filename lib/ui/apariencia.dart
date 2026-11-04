@@ -270,6 +270,7 @@ class TemaChat {
     required this.horaMia,
     required this.citaMia,
     required this.fondo,
+    this.oscuroDeNoche = 0.9,
   });
 
   final String nombre;
@@ -283,6 +284,9 @@ class TemaChat {
 
   /// Los cuatro colores del degradado del fondo del chat ([tgFondo]).
   final List<Color> fondo;
+
+  /// Cuánto se oscurece ese fondo de noche, de 0 a 1. Los temas pastel casi desaparecen; el de Navidad conserva su pino.
+  final double oscuroDeNoche;
 }
 
 const temasChat = <TemaChat>[
@@ -341,6 +345,7 @@ const temasChat = <TemaChat>[
     horaMia: Color(0xFFB4564C),
     citaMia: Color(0xFFB71C1C),
     fondo: [Color(0xFF2F7D5B), Color(0xFF14523C), Color(0xFF3E8F6B), Color(0xFF1B6148)],
+    oscuroDeNoche: 0.6,
   ),
 ];
 
@@ -480,7 +485,7 @@ class Paleta {
       tgIconosCaja: const Color(0xFF9AA8B5),
       tgTextoBandaNoLeidos: textoAcento,
       tgServicio: _mezcla(tarjeta, Colors.transparent, 0.35),
-      tgFondo: [for (final c in t.fondo) _mezcla(c, clasico ? agrupado : const Color(0xFF070709), clasico ? 0.84 : 0.9)],
+      tgFondo: [for (final c in t.fondo) _mezcla(c, clasico ? agrupado : const Color(0xFF070709), clasico ? 0.84 : t.oscuroDeNoche)],
       patron: const Color(0x30FFFFFF),
       seleccion: _mezcla(acentoNoche, fondo, 0.72),
       vidrio: tarjeta.withAlpha(0xF2),
