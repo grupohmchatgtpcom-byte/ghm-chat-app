@@ -51,6 +51,7 @@ enum TipoFicha {
   movimiento,
   checkinDiario,
   checkinEquipo,
+  equipoCheckin,
   tramite,
 }
 
@@ -82,7 +83,9 @@ TipoFicha tipoDeFicha(FichaAccion f) {
   // El check-in diario de un vehículo (31 oct 2026, `renderizarTarjetaCheckinDiario`): sin esto caía en trámite, y su
   // «Ver ficha completa» da 404 (`ajax/ficha_info` solo sirve trámites).
   if (t == 'checkin_diario' || c == 'checkin_diario') return TipoFicha.checkinDiario;
-  // La auditoría de un equipo (4 nov 2026, `renderizarTarjetaCheckinEquipo`), igual: se pinta del snapshot.
+  // Un equipo del inventario y la auditoría de un equipo (4 nov 2026, `renderizarTarjetaEquipoCheckin` y
+  // `renderizarTarjetaCheckinEquipo`), igual: se pintan del snapshot. Primero el equipo: las dos salen de la misma herramienta.
+  if (t == 'equipo_checkin') return TipoFicha.equipoCheckin;
   if (t == 'checkin_equipo' || c == 'checkin_equipos') return TipoFicha.checkinEquipo;
   return TipoFicha.tramite;
 }
@@ -125,6 +128,9 @@ TipoFicha tipoDeFicha(FichaAccion f) {
         titulo: '${t('numero').isEmpty ? '${switch (tipo) { TipoFicha.descarga => 'Descarga', TipoFicha.conteo => 'Conteo', _ => 'Carga' }} #$id' : t('numero')}'
             '${t('tienda').isEmpty ? '' : ' · ${t('tienda')}'}',
       ),
+    // Dos numeraciones: el id de la primera es una auditoría y el de la segunda, un equipo.
+    TipoFicha.checkinEquipo => (tipo: 'checkin_equipo', id: id, titulo: 'Checkin de equipo${t('equipo').isEmpty ? '' : ' · ${t('equipo')}'}'),
+    TipoFicha.equipoCheckin => (tipo: 'equipo_checkin', id: id, titulo: 'Equipo${t('equipo').isEmpty ? '' : ' · ${t('equipo')}'}'),
     _ => null,
   };
 }

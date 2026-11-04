@@ -108,7 +108,8 @@ class TarjetaFicha extends StatelessWidget {
       TipoFicha.movimiento => _Movimiento(ficha: ficha, c: contexto),
       TipoFicha.catalogo => _Catalogo(ficha: ficha, c: contexto),
       TipoFicha.checkinDiario => TarjetaCheckinDiario(ficha: ficha),
-      TipoFicha.checkinEquipo => TarjetaCheckinEquipo(ficha: ficha, c: contexto),
+      TipoFicha.checkinEquipo => TarjetaCheckinEquipo(ficha: ficha, c: contexto, comentar: _Comentar(ficha: ficha, c: contexto)),
+      TipoFicha.equipoCheckin => TarjetaEquipoCheckin(ficha: ficha, c: contexto, comentar: _Comentar(ficha: ficha, c: contexto)),
       TipoFicha.tramite => _Tramite(ficha: ficha, c: contexto),
     };
   }

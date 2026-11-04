@@ -51,6 +51,19 @@ class NoAutorizado {
   File? foto;
 }
 
+/// Una auditoría a medias en este teléfono: sale arriba de todo al abrir la herramienta.
+class PendienteAuditoria {
+  const PendienteAuditoria({required this.persona, required this.equipo, required this.cuando, required this.hechas, required this.total});
+
+  final Map<String, dynamic> persona;
+  final Map<String, dynamic> equipo;
+  final DateTime cuando;
+  final int hechas;
+  final int total;
+
+  int get equipoId => aInt(equipo['id']);
+}
+
 enum FaseAuditoria { personas, equipos, inicio, pregunta, noAutorizadas, revisar, listo }
 
 /// Las frases de un toque, por puntaje. La de otro puntaje ya no dice lo mismo: al cambiar de puntaje se quita.
@@ -94,6 +107,12 @@ class CheckinEquiposEstado extends ChangeNotifier {
   bool cargando = false;
   String? error;
   List<Map<String, dynamic>> personas = const [];
+
+  /// Las guardadas en el servidor sin finalizar (`EnMiPanel::sinFinalizar`): se cierran en su detalle.
+  List<Map<String, dynamic>> sinFinalizar = const [];
+
+  /// Las que quedaron a medias en este teléfono, la más reciente primero.
+  List<PendienteAuditoria> pendientes = const [];
   List<(int, String)> escala = const [(10, 'Excelente'), (8, 'Bueno'), (5, 'Regular'), (0, 'Deficiente')];
 
   FaseAuditoria fase = FaseAuditoria.personas;
@@ -157,6 +176,7 @@ class CheckinEquiposEstado extends ChangeNotifier {
     _avisar();
     try {
       leer(await api.get('/checkin-equipos/inicio', query: {'conv': '$conv'}));
+      await leerPendientes();
     } on ApiError catch (e) {
       error = e.sinRed ? '${e.avisoCorto}. Toca para reintentar.' : e.mensaje;
     }
@@ -165,9 +185,21 @@ class CheckinEquiposEstado extends ChangeNotifier {
     if (error == null && equipoInicial > 0) await _entrarAlInicial();
   }
 
+  /// Sin la pantalla de carga: al volver de finalizar una guardada.
+  Future<void> refrescarInicio() async {
+    try {
+      leer(await api.get('/checkin-equipos/inicio', query: {'conv': '$conv'}));
+      await leerPendientes();
+      _avisar();
+    } on ApiError {
+      // Lo que ya se ve sigue valiendo.
+    }
+  }
+
   @visibleForTesting
   void leer(Map<String, dynamic> r) {
     personas = aListaDeMapas(r['personas']);
+    sinFinalizar = aListaDeMapas(r['sin_finalizar']);
     final e = r['escala'];
     if (e is List) {
       final leida = [
@@ -215,7 +247,8 @@ class CheckinEquiposEstado extends ChangeNotifier {
     return null;
   }
 
-  Future<String?> elegirEquipo(Map<String, dynamic> e) async {
+  /// Con [directo] («Continuar»), a la pregunta donde iba si hay algo hecho.
+  Future<String?> elegirEquipo(Map<String, dynamic> e, {bool directo = false}) async {
     if (abriendoEquipo) return null;
     abriendoEquipo = true;
     _avisar();
@@ -225,7 +258,7 @@ class CheckinEquiposEstado extends ChangeNotifier {
       equipo = e;
       leerCuestionario(d);
       await _abrirBorrador(aInt(e['id']));
-      _ir(FaseAuditoria.inicio);
+      _ir(directo && _hayAlgo ? FaseAuditoria.pregunta : FaseAuditoria.inicio);
       return null;
     } on ApiError catch (x) {
       return x.sinRed ? 'No se pudo abrir ese equipo. Revisa la conexión.' : x.mensaje;
@@ -397,6 +430,9 @@ class CheckinEquiposEstado extends ChangeNotifier {
   bool get _hayAlgo => puntos.isNotEmpty || obs.isNotEmpty || fotos.isNotEmpty || noAutorizados.isNotEmpty || observacionFinal.isNotEmpty;
 
   Map<String, dynamic> _datos() => {
+        'cuando': DateTime.now().toIso8601String(),
+        'hechas': hechas,
+        'total': pasos.length,
         'i': i,
         'puntos': puntos,
         'obs': obs,
@@ -416,13 +452,18 @@ class CheckinEquiposEstado extends ChangeNotifier {
     i = 0;
   }
 
+  Borrador? _borradorDe(int equipoId) {
+    final l = local;
+    if (l == null || miId <= 0) return null;
+    return Borrador(l, clave: 'u${miId}_borrador_checkin_equipo_$equipoId', vigencia: vigencia);
+  }
+
   Future<void> _abrirBorrador(int equipoId) async {
-    _cerrarBorrador();
+    await _cerrarBorrador();
     _vaciar();
     medias = null;
-    final l = local;
-    if (l == null || miId <= 0) return;
-    final b = Borrador(l, clave: 'u${miId}_borrador_checkin_equipo_$equipoId', vigencia: vigencia);
+    final b = _borradorDe(equipoId);
+    if (b == null) return;
     _borrador = b;
     final d = await b.leer();
     if (d == null) return;
@@ -457,12 +498,46 @@ class CheckinEquiposEstado extends ChangeNotifier {
   }
 
   /// Lo que estaba por guardarse, se guarda ya: el «atrás» puede venir medio segundo después de la última tecla.
-  void _cerrarBorrador() {
+  Future<void> _cerrarBorrador() {
     final b = _borrador;
-    if (b == null) return;
-    if (_hayAlgo && fase != FaseAuditoria.listo) unawaited(b.guardar(_datos()));
+    if (b == null) return Future<void>.value();
+    final guardado = _hayAlgo && fase != FaseAuditoria.listo ? b.guardar(_datos()) : Future<void>.value();
     b.cerrar();
     _borrador = null;
+    return guardado;
+  }
+
+  /// Los borradores de quien mira, de los equipos que se pueden auditar. Una pregunta marcada sin su foto ya es trabajo
+  /// hecho aunque no cuente como respondida: por eso se mira lo que hay, no la cuenta.
+  Future<void> leerPendientes() async {
+    final encontrados = <PendienteAuditoria>[];
+    Future<void> mirar(Map<String, dynamic> p, Map<String, dynamic> q) async {
+      final d = await _borradorDe(aInt(q['id']))?.leer();
+      if (d == null) return;
+      final hay = aMapa(d['puntos']).isNotEmpty || aMapa(d['obs']).isNotEmpty || aMapa(d['fotos']).isNotEmpty || aListaDeMapas(d['no_autorizados']).isNotEmpty;
+      if (!hay) return;
+      encontrados.add(PendienteAuditoria(persona: p, equipo: q, cuando: DateTime.tryParse(aTexto(d['cuando'])) ?? DateTime.now(), hechas: aInt(d['hechas']), total: aInt(d['total'])));
+    }
+
+    await Future.wait([
+      for (final p in personas)
+        for (final q in aListaDeMapas(p['equipos'])) mirar(p, q),
+    ]);
+    encontrados.sort((a, b) => b.cuando.compareTo(a.cuando));
+    pendientes = encontrados;
+    _avisar();
+  }
+
+  /// «Continuar»: directo a la pregunta donde iba.
+  Future<String?> continuar(PendienteAuditoria x) {
+    persona = x.persona;
+    return elegirEquipo(x.equipo, directo: true);
+  }
+
+  /// «Descartar»: se pierde lo que llevaba, con sus fotos.
+  Future<void> descartar(PendienteAuditoria x) async {
+    await _borradorDe(x.equipoId)?.descartar();
+    await leerPendientes();
   }
 
   /// «Empezar de cero»: fuera lo guardado y sus fotos.
@@ -525,15 +600,17 @@ class CheckinEquiposEstado extends ChangeNotifier {
         }
       case FaseAuditoria.inicio:
         if (equipoInicial > 0) return false;
-        _cerrarBorrador();
+        final guardado = _cerrarBorrador();
         final varios = aListaDeMapas(persona?['equipos']).length > 1;
         equipo = null;
         if (!varios) persona = null;
         _vaciar();
         _ir(varios ? FaseAuditoria.equipos : FaseAuditoria.personas, atras: true);
+        unawaited(guardado.then((_) => leerPendientes()));
       case FaseAuditoria.equipos:
         persona = null;
         _ir(FaseAuditoria.personas, atras: true);
+        unawaited(leerPendientes());
       case FaseAuditoria.personas:
       case FaseAuditoria.listo:
         return false;
@@ -560,6 +637,7 @@ class CheckinEquiposEstado extends ChangeNotifier {
     _lote = null;
     _subidas.clear();
     _ir(FaseAuditoria.personas);
+    unawaited(refrescarInicio());
   }
 
   // ── Enviar ─────────────────────────────────────────────────
@@ -698,9 +776,19 @@ class CheckinEquiposEstado extends ChangeNotifier {
   }
 
   void cerrar() {
-    _cerrarBorrador();
+    unawaited(_cerrarBorrador());
     _cerrado = true;
   }
+}
+
+/// «hace 20 min», «ayer»: lo que lleva sin tocarse un borrador.
+String haceCuanto(DateTime t, [DateTime? ahora]) {
+  final min = (ahora ?? DateTime.now()).difference(t).inMinutes;
+  if (min < 2) return 'hace un momento';
+  if (min < 60) return 'hace $min min';
+  final h = (min / 60).round();
+  if (h < 24) return 'hace $h ${h == 1 ? 'hora' : 'horas'}';
+  return h < 48 ? 'ayer' : 'hace ${(h / 24).round()} días';
 }
 
 /// Sin mayúsculas ni acentos, para buscar.

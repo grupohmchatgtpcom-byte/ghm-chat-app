@@ -18,6 +18,7 @@ class CheckinEquiposPanelEstado extends ChangeNotifier {
   String? error;
   bool puedeHacer = false;
   bool veEquipos = false;
+  bool puedeGestionar = false;
 
   /// Los pasos del proceso, en orden: `borrador`, `por_confirmar`, `por_verificar`, `terminada`.
   List<({String clave, String texto})> procesos = const [];
@@ -67,6 +68,7 @@ class CheckinEquiposPanelEstado extends ChangeNotifier {
   void leerInicio(Map<String, dynamic> r) {
     puedeHacer = aBool(r['puede_hacer']);
     veEquipos = aBool(r['ve_equipos']);
+    puedeGestionar = aBool(r['puede_gestionar']);
     procesos = [for (final p in aListaDeMapas(r['procesos'])) (clave: aTexto(p['clave']), texto: aTexto(p['texto']))];
     tipos = [for (final t in aListaDeMapas(r['tipos'])) (clave: aTexto(t['clave']), nombre: aTexto(t['nombre']))];
   }

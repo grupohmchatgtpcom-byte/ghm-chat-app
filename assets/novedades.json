@@ -7,12 +7,12 @@
       {
         "emoji": "💻",
         "titulo": "Checkin de equipos",
-        "texto": "Nueva herramienta del ⊞: audita el teléfono, la PC o la laptop de un colaborador pregunta por pregunta, con frases de un toque y la foto de cada punto. Lo que llevas se queda en el teléfono: si la app se cierra, sigues donde ibas. Al enviar, la ficha llega al chat."
+        "texto": "Nueva herramienta del ⊞: audita el teléfono, la PC o la laptop de un colaborador pregunta por pregunta, con frases de un toque y la foto de cada punto. Lo que llevas se queda en el teléfono: si la app se cierra, al abrir la herramienta lo sigues con «Continuar». Cada paso de la auditoría llega al chat en su ficha, y se puede comentar."
       },
       {
         "emoji": "✅",
         "titulo": "Checkin equipos en Mi panel",
-        "texto": "Las auditorías por paso (por confirmar, por verificar, terminadas), cada una con sus respuestas y sus fotos, «Confirmar por Dirección» y «Verificar por presidencia», y el inventario de equipos para quien lo ve."
+        "texto": "Las auditorías por paso (por confirmar, por verificar, terminadas), cada una con sus respuestas y sus fotos, «Confirmar por Dirección» y «Verificar por presidencia», y el inventario de equipos, donde quien tiene permiso los registra y los edita."
       }
     ]
   },

@@ -10,6 +10,7 @@ import '../ui/checkin_equipos_comun.dart';
 import '../ui/ficha_cambio_negociacion.dart' show colorDeHex;
 import '../ui/ficha_comun.dart';
 import 'checkin_equipos.dart';
+import 'equipo_formulario.dart';
 import 'visor_imagenes.dart';
 
 // «Checkin equipos» de Mi panel (app 0.9.18, 4 nov 2026), como la página del chat web
@@ -76,6 +77,38 @@ Widget _botonDePie({required Key key, required String texto, required IconData i
             style: FilledButton.styleFrom(backgroundColor: color, foregroundColor: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16))),
           ),
         ),
+      ),
+    );
+
+/// Dos botones en el pie: el secundario a la izquierda, como la web.
+Widget _pieDoble({required Widget izquierda, required Widget derecha}) => Material(
+      color: _papel,
+      elevation: 8,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
+        child: Row(children: [Expanded(child: izquierda), const SizedBox(width: 8), Expanded(child: derecha)]),
+      ),
+    );
+
+Widget _botonClaro({required Key key, required String texto, required IconData icono, required VoidCallback alTocar}) => SizedBox(
+      height: 50,
+      child: OutlinedButton.icon(
+        key: key,
+        onPressed: alTocar,
+        icon: Icon(icono, size: 19),
+        label: Text(texto, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700)),
+        style: OutlinedButton.styleFrom(shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16))),
+      ),
+    );
+
+Widget _botonFuerte({required Key key, required String texto, required IconData icono, required VoidCallback alTocar}) => SizedBox(
+      height: 50,
+      child: FilledButton.icon(
+        key: key,
+        onPressed: alTocar,
+        icon: Icon(icono, size: 19),
+        label: Text(texto, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700)),
+        style: FilledButton.styleFrom(backgroundColor: _azulBoton, foregroundColor: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16))),
       ),
     );
 
@@ -258,6 +291,13 @@ class _CheckinEquiposPanelPantallaState extends State<CheckinEquiposPanelPantall
     if (hecha != null) await _e.recargar();
   }
 
+  Future<void> _nuevoEquipo() async {
+    final aviso = await abrirEquipoFormulario(context, api: widget.api);
+    if (aviso == null || !mounted) return;
+    avisoCorto(context, aviso);
+    await _e.recargar();
+  }
+
   Future<void> _abrirAuditoria(int id) async {
     var cambio = false;
     await Navigator.of(context).push<void>(MaterialPageRoute<void>(
@@ -288,7 +328,14 @@ class _CheckinEquiposPanelPantallaState extends State<CheckinEquiposPanelPantall
                       ? CargandoFicha(error: _e.error, alReintentar: _e.abrir)
                       : RefreshIndicator(onRefresh: _e.recargar, child: _lista()),
             ),
-            if (!_e.cargando && _e.error == null && _e.puedeHacer)
+            if (!_e.cargando && _e.error == null && _e.enEquipos && _e.puedeGestionar && _e.puedeHacer)
+              _pieDoble(
+                izquierda: _botonClaro(key: const ValueKey('ce_nueva'), texto: 'Nueva auditoría', icono: Icons.checklist_rounded, alTocar: _nueva),
+                derecha: _botonFuerte(key: const ValueKey('ce_nuevo_equipo'), texto: 'Nuevo equipo', icono: Icons.add_rounded, alTocar: _nuevoEquipo),
+              )
+            else if (!_e.cargando && _e.error == null && _e.enEquipos && _e.puedeGestionar)
+              _botonDePie(key: const ValueKey('ce_nuevo_equipo'), texto: 'Nuevo equipo', icono: Icons.add_rounded, color: _azulBoton, alTocar: _nuevoEquipo)
+            else if (!_e.cargando && _e.error == null && _e.puedeHacer)
               _botonDePie(key: const ValueKey('ce_nueva'), texto: 'Nueva auditoría', icono: Icons.add_rounded, color: _azulBoton, alTocar: _nueva),
           ],
         ),
@@ -561,7 +608,12 @@ class _AuditoriaEquipoPantallaState extends State<AuditoriaEquipoPantalla> {
         HapticFeedback.lightImpact();
         setState(() => _d = aMapa(r['auditoria']));
         widget.alCambiar?.call();
-        avisoCorto(context, accion == 'confirmar' ? 'Confirmada. Sigue la verificación de presidencia.' : 'Verificada: la auditoría quedó terminada.');
+        avisoCorto(context, const {
+              'finalizar': 'Finalizada. Sigue la confirmación de Dirección.',
+              'confirmar': 'Confirmada. Sigue la verificación de presidencia.',
+              'verificar': 'Verificada: la auditoría quedó terminada.',
+            }[accion] ??
+            'Listo.');
       }
     } on ApiError catch (e) {
       if (mounted) avisoCorto(context, e.sinRed ? 'Sin conexión: no se guardó. Vuelve a intentarlo.' : e.mensaje, mal: true);
@@ -583,6 +635,8 @@ class _AuditoriaEquipoPantallaState extends State<AuditoriaEquipoPantalla> {
               subtitulo: d == null ? '' : '${aTexto(d['equipo'])} · ${aTexto(d['tipo_nombre'])}',
             ),
             Expanded(child: d != null ? _detalle(d) : CargandoFicha(error: _error, alReintentar: _error == null ? null : _cargar)),
+            if (d != null && aBool(d['puede_finalizar']))
+              _botonDePie(key: const ValueKey('ce_finalizar'), texto: 'Finalizar auditoría', icono: Icons.check_rounded, color: _verdeBoton, ocupado: _enviando, alTocar: _enviando ? null : () => _paso('finalizar')),
             if (d != null && aBool(d['puede_confirmar']))
               _botonDePie(key: const ValueKey('ce_confirmar'), texto: 'Confirmar por Dirección', icono: Icons.check_rounded, color: _verdeBoton, ocupado: _enviando, alTocar: _enviando ? null : () => _paso('confirmar')),
             if (d != null && aBool(d['puede_verificar']))
@@ -772,11 +826,13 @@ class _Pasos extends StatelessWidget {
 
 /// El equipo: quién lo tiene, sus datos y fotos, lo que trae y sus auditorías.
 class EquipoAuditadoPantalla extends StatefulWidget {
-  const EquipoAuditadoPantalla({super.key, required this.api, required this.id, required this.puedeHacer});
+  const EquipoAuditadoPantalla({super.key, required this.api, required this.id, this.puedeHacer});
 
   final Api api;
   final int id;
-  final bool puedeHacer;
+
+  /// Si puede auditarlo. Null llegando por una ficha: se le pregunta al servidor.
+  final bool? puedeHacer;
 
   @override
   State<EquipoAuditadoPantalla> createState() => _EquipoAuditadoPantallaState();
@@ -785,11 +841,29 @@ class EquipoAuditadoPantalla extends StatefulWidget {
 class _EquipoAuditadoPantallaState extends State<EquipoAuditadoPantalla> {
   Map<String, dynamic>? _q;
   String? _error;
+  late bool _puedeHacer = widget.puedeHacer ?? false;
 
   @override
   void initState() {
     super.initState();
     _cargar();
+    if (widget.puedeHacer == null) _preguntarPermiso();
+  }
+
+  Future<void> _preguntarPermiso() async {
+    try {
+      final r = await widget.api.get('/mi-panel/checkin-equipos/inicio');
+      if (mounted) setState(() => _puedeHacer = aBool(r['puede_hacer']));
+    } on ApiError {
+      // Sin saberlo, sin el botón: el detalle se ve igual.
+    }
+  }
+
+  Future<void> _editar() async {
+    final aviso = await abrirEquipoFormulario(context, api: widget.api, id: widget.id);
+    if (aviso == null || !mounted) return;
+    avisoCorto(context, aviso);
+    await _cargar();
   }
 
   Future<void> _cargar() async {
@@ -822,7 +896,14 @@ class _EquipoAuditadoPantallaState extends State<EquipoAuditadoPantalla> {
               subtitulo: q == null ? '' : '${aTexto(q['tipo_nombre'])}${codigo.isEmpty ? '' : ' · $codigo'}',
             ),
             Expanded(child: q != null ? _detalle(q) : CargandoFicha(error: _error, alReintentar: _error == null ? null : _cargar)),
-            if (q != null && widget.puedeHacer && aBool(q['auditable']))
+            if (q != null && aBool(q['editable']) && _puedeHacer && aBool(q['auditable']))
+              _pieDoble(
+                izquierda: _botonClaro(key: const ValueKey('ce_editar'), texto: 'Editar', icono: Icons.edit_outlined, alTocar: _editar),
+                derecha: _botonFuerte(key: const ValueKey('ce_auditar'), texto: 'Auditar', icono: Icons.checklist_rounded, alTocar: _auditar),
+              )
+            else if (q != null && aBool(q['editable']))
+              _botonDePie(key: const ValueKey('ce_editar'), texto: 'Editar', icono: Icons.edit_outlined, color: _azulBoton, alTocar: _editar)
+            else if (q != null && _puedeHacer && aBool(q['auditable']))
               _botonDePie(key: const ValueKey('ce_auditar'), texto: 'Auditar este equipo', icono: Icons.checklist_rounded, color: _azulBoton, alTocar: _auditar),
           ],
         ),

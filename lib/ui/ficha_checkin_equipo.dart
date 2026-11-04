@@ -10,18 +10,36 @@ import 'ficha_cambio_negociacion.dart' show colorDeHex;
 import 'ficha_comun.dart';
 import 'ficha_tarjetas.dart' show ContextoFicha;
 
+/// Lo que dice el recuadro del paso, o null en una ficha sin paso: las viejas y la del hilo (`pasoCheckinEquipo` de la web).
+({Tono tono, String titulo, String texto})? pasoDeAuditoria(Map<String, dynamic> s) {
+  final q = txt(s, 'quien');
+  return switch (txt(s, 'evento')) {
+    'por_confirmar' => (tono: tonoAmbar, titulo: '⏳ Falta la confirmación de Dirección', texto: ''),
+    'por_verificar' => (tono: tonoAmbar, titulo: '⏳ Falta la verificación de presidencia', texto: q.isEmpty ? '' : 'Confirmada por $q'),
+    'terminada' => (tono: tonoVerde, titulo: '✅ Terminada', texto: q.isEmpty ? '' : 'Verificada por $q'),
+    'eliminada' => (tono: tonoRojo, titulo: '🗑️ Auditoría eliminada', texto: ''),
+    'borrador' => (tono: tonoGris, titulo: '📝 Guardada sin finalizar', texto: ''),
+    _ => null,
+  };
+}
+
 /// La auditoría de un equipo en el chat (app 0.9.18, 4 nov 2026), como la pinta la web (`renderizarTarjetaCheckinEquipo` de
-/// `chat/index.blade.php`, la ficha `checkin_equipo`). Se pinta del snapshot: es la foto de ese momento, y el paso del
-/// proceso se ve al abrirla. Las fotos son rutas relativas al sitio; «Ver la auditoría» abre su pantalla de Mi panel.
+/// `chat/index.blade.php`, la ficha `checkin_equipo`). Sale UNA POR PASO y se pinta del snapshot, que es la foto de ese
+/// momento: la primera lleva las fotos y lo que hay por revisar; las de por_verificar, terminada y eliminada son cortas,
+/// porque la auditoría ya está arriba. Las fotos son rutas relativas al sitio.
 class TarjetaCheckinEquipo extends StatelessWidget {
-  const TarjetaCheckinEquipo({super.key, required this.ficha, required this.c});
+  const TarjetaCheckinEquipo({super.key, required this.ficha, required this.c, required this.comentar});
 
   final FichaAccion ficha;
   final ContextoFicha c;
+  final Widget comentar;
 
   @override
   Widget build(BuildContext context) {
     final s = ficha.snapshot;
+    final evento = txt(s, 'evento');
+    final paso = pasoDeAuditoria(s);
+    final corta = const {'por_verificar', 'terminada', 'eliminada'}.contains(evento);
     final fotos = aListaDeMapas(s['fotos']);
     final alertas = aListaDeMapas(s['alertas']);
     final totalAlertas = aInt(s['alertas_total']) > 0 ? aInt(s['alertas_total']) : alertas.length;
@@ -49,24 +67,7 @@ class TarjetaCheckinEquipo extends StatelessWidget {
             color: const Color(0xFF1E3A8A),
             sello: Sello('${aInt(s['pct'])} % · ${txt(s, 'estado')}', Tono(const Color(0xFFF8FAFC), color, const Color(0xFFE2E8F0))),
           ),
-          Wrap(
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 8,
-            runSpacing: 4,
-            children: [
-              Text(txt(s, 'equipo').isEmpty ? 'Equipo' : txt(s, 'equipo'), style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, height: 1.2, letterSpacing: -0.2, color: pal.tinta)),
-              if (txt(s, 'tipo_nombre').isNotEmpty)
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: pal.claro(const Color(0xFFEFF6FF)),
-                    borderRadius: BorderRadius.circular(6),
-                    border: Border.all(color: pal.claro(const Color(0xFFBFDBFE))),
-                  ),
-                  child: Text(txt(s, 'tipo_nombre'), style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: 0.3, color: pal.oscuro(const Color(0xFF1E3A8A)))),
-                ),
-            ],
-          ),
+          _NombreDelEquipo(nombre: txt(s, 'equipo'), tipo: txt(s, 'tipo_nombre')),
           if (persona.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 3, bottom: 6), child: Text(persona, style: TextStyle(fontSize: 13, color: pal.oscuro(const Color(0xFF475569))))),
           if (fotos.isNotEmpty)
             Padding(
@@ -88,8 +89,9 @@ class TarjetaCheckinEquipo extends StatelessWidget {
                 );
               }),
             ),
-          _Estado(alertas: alertas, total: totalAlertas),
-          if (observacion.isNotEmpty)
+          if (paso != null) _Recuadro(tono: paso.tono, titulo: paso.titulo, texto: paso.texto),
+          if (!corta) _Estado(alertas: alertas, total: totalAlertas),
+          if (!corta && observacion.isNotEmpty)
             Container(
               margin: const EdgeInsets.only(top: 8),
               padding: const EdgeInsets.fromLTRB(11, 8, 11, 8),
@@ -106,32 +108,147 @@ class TarjetaCheckinEquipo extends StatelessWidget {
                 ],
               ),
             ),
-          Container(
-            margin: const EdgeInsets.only(top: 10),
-            padding: const EdgeInsets.only(top: 4),
-            decoration: BoxDecoration(border: Border(top: BorderSide(color: pal.rayaSuave))),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (txt(s, 'por').isNotEmpty) _Dato('Auditado por', txt(s, 'por')),
-                if (txt(s, 'fecha').isNotEmpty) _Dato('Fecha', cuando),
-                _Dato('Puntaje', '${aInt(s['total'])} de ${aInt(s['maximo'])}'),
-                if (totalFotos > 0) _Dato('Fotos', '$totalFotos ${totalFotos == 1 ? 'foto' : 'fotos'}'),
-              ],
+          _Datos([
+            if (txt(s, 'codigo').isNotEmpty) ('Código', txt(s, 'codigo')),
+            if (txt(s, 'por').isNotEmpty) ('Auditado por', txt(s, 'por')),
+            if (txt(s, 'fecha').isNotEmpty) ('Fecha', cuando),
+            ('Puntaje', '${aInt(s['total'])} de ${aInt(s['maximo'])}'),
+            if (totalFotos > 0) ('Fotos', '$totalFotos ${totalFotos == 1 ? 'foto' : 'fotos'}'),
+          ]),
+          if (evento != 'eliminada')
+            BotonFicha(
+              key: const ValueKey('ficha_ver_auditoria'),
+              texto: 'Ver la auditoría',
+              claro: true,
+              alTocar: id <= 0 ? null : () => Navigator.of(context).push<void>(MaterialPageRoute<void>(builder: (_) => AuditoriaEquipoPantalla(api: c.api, id: id))),
             ),
-          ),
-          BotonFicha(
-            key: const ValueKey('ficha_ver_auditoria'),
-            texto: 'Ver la auditoría',
-            claro: true,
-            alTocar: id <= 0
-                ? null
-                : () => Navigator.of(context).push<void>(MaterialPageRoute<void>(builder: (_) => AuditoriaEquipoPantalla(api: c.api, id: id))),
-          ),
+          comentar,
         ],
       ),
     );
   }
+}
+
+/// Un equipo del inventario en el chat (4 nov 2026, la ficha `equipo_checkin`, `renderizarTarjetaEquipoCheckin` de la web): lo
+/// que le pasó y, al editarlo, qué se tocó. Su número es el del equipo, no el de una auditoría.
+class TarjetaEquipoCheckin extends StatelessWidget {
+  const TarjetaEquipoCheckin({super.key, required this.ficha, required this.c, required this.comentar});
+
+  final FichaAccion ficha;
+  final ContextoFicha c;
+  final Widget comentar;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = ficha.snapshot;
+    final evento = txt(s, 'evento');
+    final titulo = switch (evento) {
+      'equipo_nuevo' => 'Equipo registrado',
+      'equipo_editado' => 'Equipo editado',
+      'equipo_eliminado' => 'Equipo eliminado',
+      _ => 'Equipo',
+    };
+    final id = ficha.entidadId > 0 ? ficha.entidadId : aInt(s['equipo_id']);
+    final cambios = s['cambios'] is List ? [for (final x in s['cambios'] as List) aTexto(x)] : const <String>[];
+    final foto = txt(s, 'foto');
+    final cuando = '${txt(s, 'fecha')}${txt(s, 'hora').isEmpty ? '' : ', ${txt(s, 'hora')}'}';
+    return CajaFicha(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          CabeceraFicha(
+            icono: '💻',
+            titulo: titulo,
+            color: const Color(0xFF1E3A8A),
+            sello: txt(s, 'tipo_nombre').isEmpty ? null : Sello(txt(s, 'tipo_nombre'), tonoGris),
+          ),
+          Text(txt(s, 'equipo').isEmpty ? 'Equipo' : txt(s, 'equipo'), style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, height: 1.2, letterSpacing: -0.2, color: pal.tinta)),
+          if (foto.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Semantics(
+                button: true,
+                label: 'Ver la foto de ${txt(s, 'equipo')}',
+                child: GestureDetector(
+                  onTap: () => verImagenes(context, [NetworkImage(urlDelSitio(foto))], titulo: txt(s, 'equipo')),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(10),
+                    child: AspectRatio(aspectRatio: 16 / 10, child: FotoDeRed(urlDelSitio(foto))),
+                  ),
+                ),
+              ),
+            ),
+          if (cambios.isNotEmpty) _Recuadro(tono: tonoGris, titulo: 'Cambió: ${cambios.join(', ')}', texto: ''),
+          _Datos([
+            ('Responsable', txt(s, 'responsable').isEmpty ? 'Sin responsable' : txt(s, 'responsable')),
+            if (txt(s, 'codigo').isNotEmpty) ('Código', txt(s, 'codigo')),
+            if (txt(s, 'serie').isNotEmpty) ('Serial', txt(s, 'serie')),
+            if (txt(s, 'estado_texto').isNotEmpty) ('Estado', txt(s, 'estado_texto')),
+            if (txt(s, 'quien').isNotEmpty) ('Por', txt(s, 'quien')),
+            if (txt(s, 'fecha').isNotEmpty) ('Fecha', cuando),
+          ]),
+          if (evento != 'equipo_eliminado')
+            BotonFicha(
+              key: const ValueKey('ficha_ver_equipo'),
+              texto: 'Ver el equipo',
+              claro: true,
+              alTocar: id <= 0 ? null : () => Navigator.of(context).push<void>(MaterialPageRoute<void>(builder: (_) => EquipoAuditadoPantalla(api: c.api, id: id))),
+            ),
+          comentar,
+        ],
+      ),
+    );
+  }
+}
+
+class _NombreDelEquipo extends StatelessWidget {
+  const _NombreDelEquipo({required this.nombre, required this.tipo});
+
+  final String nombre;
+  final String tipo;
+
+  @override
+  Widget build(BuildContext context) => Wrap(
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 8,
+        runSpacing: 4,
+        children: [
+          Text(nombre.isEmpty ? 'Equipo' : nombre, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, height: 1.2, letterSpacing: -0.2, color: pal.tinta)),
+          if (tipo.isNotEmpty)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+              decoration: BoxDecoration(
+                color: pal.claro(const Color(0xFFEFF6FF)),
+                borderRadius: BorderRadius.circular(6),
+                border: Border.all(color: pal.claro(const Color(0xFFBFDBFE))),
+              ),
+              child: Text(tipo, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: 0.3, color: pal.oscuro(const Color(0xFF1E3A8A)))),
+            ),
+        ],
+      );
+}
+
+/// El recuadro de un paso, o de lo que cambió.
+class _Recuadro extends StatelessWidget {
+  const _Recuadro({required this.tono, required this.titulo, required this.texto});
+
+  final Tono tono;
+  final String titulo;
+  final String texto;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        margin: const EdgeInsets.only(top: 8),
+        padding: const EdgeInsets.fromLTRB(11, 9, 11, 9),
+        decoration: BoxDecoration(color: tono.fondo, borderRadius: BorderRadius.circular(10), border: Border.all(color: tono.borde)),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(titulo, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: tono.letra)),
+            if (texto.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 2), child: Text(texto, style: TextStyle(fontSize: 12, color: tono.letra))),
+          ],
+        ),
+      );
 }
 
 /// Lo que hay por revisar, en rojo, o «Todo en orden», en verde.
@@ -186,21 +303,32 @@ class _Estado extends StatelessWidget {
   }
 }
 
-class _Dato extends StatelessWidget {
-  const _Dato(this.etiqueta, this.valor);
+/// Rótulo y valor, bajo una raya.
+class _Datos extends StatelessWidget {
+  const _Datos(this.datos);
 
-  final String etiqueta;
-  final String valor;
+  final List<(String, String)> datos;
 
   @override
-  Widget build(BuildContext context) => Padding(
+  Widget build(BuildContext context) => Container(
+        margin: const EdgeInsets.only(top: 10),
         padding: const EdgeInsets.only(top: 4),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
+        decoration: BoxDecoration(border: Border(top: BorderSide(color: pal.rayaSuave))),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            SizedBox(width: 84, child: Text(etiqueta, style: TextStyle(fontSize: 12, height: 1.35, fontWeight: FontWeight.w600, color: pal.oscuro(const Color(0xFF64748B))))),
-            const SizedBox(width: 10),
-            Expanded(child: Text(valor, style: TextStyle(fontSize: 12, height: 1.35, fontWeight: FontWeight.w700, color: pal.tinta))),
+            for (final d in datos)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SizedBox(width: 84, child: Text(d.$1, style: TextStyle(fontSize: 12, height: 1.35, fontWeight: FontWeight.w600, color: pal.oscuro(const Color(0xFF64748B))))),
+                    const SizedBox(width: 10),
+                    Expanded(child: Text(d.$2, style: TextStyle(fontSize: 12, height: 1.35, fontWeight: FontWeight.w700, color: pal.tinta))),
+                  ],
+                ),
+              ),
           ],
         ),
       );

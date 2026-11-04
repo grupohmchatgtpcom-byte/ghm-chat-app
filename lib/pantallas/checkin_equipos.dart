@@ -15,6 +15,7 @@ import '../ui/camara.dart';
 import '../ui/checkin_equipos_comun.dart';
 import '../ui/ficha_cambio_negociacion.dart' show colorDeHex;
 import '../ui/ficha_comun.dart';
+import 'checkin_equipos_panel.dart';
 import 'visor_imagenes.dart';
 
 // «Checkin de equipos» del ⊞ (app 0.9.18, 4 nov 2026), como la pantalla del chat web (`chat/checkin_equipos.blade.php`): la
@@ -156,6 +157,32 @@ class _CheckinEquiposPantallaState extends State<CheckinEquiposPantalla> {
   Future<void> _elegirEquipo(Map<String, dynamic> q) async {
     final fallo = await _e.elegirEquipo(q);
     if (fallo != null && mounted) _aviso(fallo, mal: true);
+  }
+
+  Future<void> _continuar(PendienteAuditoria x) async {
+    final fallo = await _e.continuar(x);
+    if (fallo != null && mounted) _aviso(fallo, mal: true);
+  }
+
+  Future<void> _descartar(PendienteAuditoria x) async {
+    final si = await showDialog<bool>(
+      context: context,
+      builder: (d) => AlertDialog(
+        title: const Text('¿Descartar este checkin?'),
+        content: const Text('Se pierde lo que llevas, con sus fotos.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(d).pop(false), child: const Text('Conservarlo')),
+          FilledButton(key: const ValueKey('eq_descartar_si'), onPressed: () => Navigator.of(d).pop(true), child: const Text('Descartar')),
+        ],
+      ),
+    );
+    if (si == true) await _e.descartar(x);
+  }
+
+  /// Una guardada en el servidor: las respuestas ya están, solo falta cerrarla en su detalle.
+  Future<void> _abrirSinFinalizar(Map<String, dynamic> f) async {
+    await Navigator.of(context).push<void>(MaterialPageRoute<void>(builder: (_) => AuditoriaEquipoPantalla(api: _e.api, id: aInt(f['id']))));
+    if (mounted) await _e.refrescarInicio();
   }
 
   Future<void> _tomar(ImageSource fuente, Future<void> Function(File) poner, {VoidCallback? despues}) async {
@@ -423,12 +450,93 @@ class _CheckinEquiposPantallaState extends State<CheckinEquiposPantalla> {
         ),
       );
 
+  Widget _tarjetaPendiente(PendienteAuditoria x) {
+    final nombre = aTexto(x.persona['nombre']);
+    final avance = x.total > 0 ? (x.hechas / x.total).clamp(0.0, 1.0) : 0.0;
+    final cuenta = x.hechas > 0 ? '${x.total > 0 ? '${x.hechas} de ${x.total}' : '${x.hechas}'} respondidas' : 'Recién empezada';
+    return Container(
+      key: ValueKey('eq_pendiente_${x.equipoId}'),
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(color: _papel, borderRadius: BorderRadius.circular(16), border: Border.all(color: _linea)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              CaraColaborador(api: _e.api, foto: aTexto(x.persona['foto']), nombre: nombre),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(nombre, style: TextStyle(fontSize: 16, height: 1.25, fontWeight: FontWeight.w800, color: _tinta)),
+                    Text('${aTexto(x.equipo['nombre'])} · ${aTexto(x.equipo['tipo_nombre'])}', style: TextStyle(fontSize: 13, color: _gris)),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          if (x.total > 0)
+            Padding(
+              padding: const EdgeInsets.only(top: 10),
+              child: ClipRRect(borderRadius: BorderRadius.circular(3), child: LinearProgressIndicator(value: avance, minHeight: 6, color: const Color(0xFFB45309), backgroundColor: _linea)),
+            ),
+          Padding(padding: const EdgeInsets.only(top: 6, bottom: 10), child: Text('$cuenta · ${haceCuanto(x.cuando)}', style: TextStyle(fontSize: 13, color: _gris, fontFeatures: const [FontFeature.tabularFigures()]))),
+          Row(
+            children: [
+              Expanded(
+                child: SizedBox(height: 46, child: OutlinedButton(key: ValueKey('eq_descartar_${x.equipoId}'), onPressed: () => _descartar(x), child: const Text('Descartar'))),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                flex: 2,
+                child: SizedBox(
+                  height: 46,
+                  child: FilledButton(
+                    key: ValueKey('eq_continuar_${x.equipoId}'),
+                    onPressed: _e.abriendoEquipo ? null : () => _continuar(x),
+                    style: FilledButton.styleFrom(backgroundColor: _azulBoton, foregroundColor: Colors.white),
+                    child: const Text('Continuar', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Lo que quedó sin terminar, encima de todo. Vacío si no hay nada.
+  List<Widget> _sinTerminar() {
+    final n = _e.pendientes.length + _e.sinFinalizar.length;
+    if (n == 0) return const [];
+    return [
+      _h(n == 1 ? 'Tienes un checkin sin terminar' : 'Tienes $n checkins sin terminar', sub: 'Síguelo donde ibas o empieza uno nuevo más abajo.'),
+      for (final x in _e.pendientes) _tarjetaPendiente(x),
+      for (final f in _e.sinFinalizar)
+        _fila(
+          key: ValueKey('eq_sin_finalizar_${aInt(f['id'])}'),
+          inicio: CaraColaborador(api: _e.api, foto: aTexto(f['cara']), nombre: aTexto(f['colaborador'])),
+          titulo: aTexto(f['colaborador']),
+          lineas: ['${aTexto(f['equipo'])} · ${aTexto(f['codigo'])}', 'Guardada sin finalizar · ${aTexto(f['fecha'])}'],
+          fin: Icon(Icons.chevron_right_rounded, color: _gris),
+          alTocar: () => _abrirSinFinalizar(f),
+        ),
+      const SizedBox(height: 12),
+    ];
+  }
+
   Widget _personas() {
-    final titulo = _h('¿A quién le auditas el equipo?', sub: 'Solo salen quienes tienen uno asignado.');
+    final arriba = _sinTerminar();
+    final titulo = arriba.isEmpty
+        ? _h('¿A quién le auditas el equipo?', sub: 'Solo salen quienes tienen uno asignado.')
+        : _h('Comenzar uno nuevo', sub: '¿A quién le auditas el equipo? Solo salen quienes tienen uno asignado.');
     if (_e.personas.isEmpty) {
       return ListView(
         padding: const EdgeInsets.fromLTRB(14, 16, 14, 24),
-        children: [titulo, _vacio('Nadie tiene un equipo asignado', 'Registra el equipo y su responsable en Checkins › Equipos.')],
+        children: [...arriba, titulo, _vacio('Nadie tiene un equipo asignado', 'Registra el equipo y su responsable en Checkins › Equipos.')],
       );
     }
     final lista = _e.personasCon(_buscar.text);
@@ -440,6 +548,7 @@ class _CheckinEquiposPantallaState extends State<CheckinEquiposPantalla> {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              ...arriba,
               titulo,
               Padding(
                 padding: const EdgeInsets.only(bottom: 12),

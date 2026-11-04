@@ -5,11 +5,14 @@ import 'package:chat_ghm/api/almacen_local.dart';
 import 'package:chat_ghm/api/api.dart';
 import 'package:chat_ghm/api/borradores.dart';
 import 'package:chat_ghm/estado/checkin_equipos_estado.dart';
+import 'package:chat_ghm/estado/equipo_formulario_estado.dart';
 import 'package:chat_ghm/modelos/fichas.dart';
 import 'package:chat_ghm/modelos/mensaje.dart';
 import 'package:chat_ghm/modelos/mi_panel.dart';
+import 'package:chat_ghm/modelos/util.dart';
 import 'package:chat_ghm/pantallas/checkin_equipos.dart';
 import 'package:chat_ghm/pantallas/checkin_equipos_panel.dart';
+import 'package:chat_ghm/pantallas/equipo_formulario.dart';
 import 'package:chat_ghm/ui/ficha_tarjetas.dart';
 import 'package:chat_ghm/ui/herramientas_chat.dart';
 import 'package:flutter/material.dart';
@@ -546,7 +549,9 @@ void main() {
     Map<String, dynamic> inicioPanel({bool equipos = true}) => {
           'ok': true,
           'puede_hacer': true,
+          've_lista': true,
           've_equipos': equipos,
+          'puede_gestionar': true,
           'procesos': [
             {'clave': 'borrador', 'texto': 'Borrador', 'falta': 'Sin finalizar'},
             {'clave': 'por_confirmar', 'texto': 'Por confirmar', 'falta': 'Falta Dirección'},
@@ -641,7 +646,7 @@ void main() {
           }
           if (p.contains('/equipos/')) {
             return respuestaJson({
-              'id': 10, 'tipo': 'laptop', 'tipo_nombre': 'Laptop', 'nombre': 'Dell Latitude', 'codigo': 'ACT-10', 'serie': 'S10', 'estado': 'activo', 'estado_texto': 'Activo', 'responsable': 'María Pérez', 'cargo': 'Vendedora', 'foto': null, 'auditable': true,
+              'id': 10, 'tipo': 'laptop', 'tipo_nombre': 'Laptop', 'nombre': 'Dell Latitude', 'codigo': 'ACT-10', 'serie': 'S10', 'estado': 'activo', 'estado_texto': 'Activo', 'responsable': 'María Pérez', 'cargo': 'Vendedora', 'foto': null, 'auditable': true, 'editable': true,
               'datos': [
                 ['Serial', 'S10'],
                 ['Procesador', 'i5'],
@@ -696,7 +701,8 @@ void main() {
       expect(find.text('Procesador'), findsOneWidget);
       expect(find.text('Lo que trae'), findsOneWidget);
       expect(find.text('Programas autorizados'), findsOneWidget);
-      expect(find.text('Auditar este equipo'), findsOneWidget);
+      expect(find.byKey(const ValueKey('ce_editar')), findsOneWidget);
+      expect(find.byKey(const ValueKey('ce_auditar')), findsOneWidget);
       await tester.scrollUntilVisible(find.text('Auditorías (1)'), 200, scrollable: find.byType(Scrollable).first);
       expect(find.text('Auditorías (1)'), findsOneWidget);
     });
@@ -721,6 +727,32 @@ void main() {
       await tester.pumpAndSettle();
     });
 
+    testWidgets('la guardada sin finalizar se cierra desde su detalle', (tester) async {
+      final rutas = <String>[];
+      final api = Api(cliente: MockClient((r) async {
+        rutas.add('${r.method} ${r.url.path}');
+        final d = {...detalle(confirmar: false), 'puede_confirmar': false, 'puede_finalizar': r.method == 'GET'};
+        return respuestaJson(r.method == 'GET' ? d : {'ok': true, 'auditoria': d});
+      }));
+      await pintar(tester, AuditoriaEquipoPantalla(api: api, id: 5));
+      expect(find.text('Finalizar auditoría'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('ce_finalizar')));
+      await tester.pump();
+      await tester.pump();
+      expect(rutas.last, endsWith('/5/finalizar'));
+      expect(find.text('Finalizar auditoría'), findsNothing);
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('en Equipos, quien gestiona registra uno nuevo', (tester) async {
+      await pintar(tester, CheckinEquiposPanelPantalla(api: apiDelPanel([])));
+      expect(find.byKey(const ValueKey('ce_nuevo_equipo')), findsNothing, reason: 'en Auditorías no');
+      await tester.tap(find.byKey(const ValueKey('ce_tab_Equipos')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('ce_nuevo_equipo')), findsOneWidget);
+      expect(find.byKey(const ValueKey('ce_nueva')), findsOneWidget);
+    });
+
     testWidgets('lo no autorizado sale marcado, sin puntos', (tester) async {
       await pintar(tester, AuditoriaEquipoPantalla(api: apiDelPanel([]), id: 5));
       await tester.scrollUntilVisible(find.text('No autorizada'), 200, scrollable: find.byType(Scrollable).first);
@@ -735,13 +767,376 @@ void main() {
     });
   });
 
+  group('lo que quedó sin terminar', () {
+    late Directory tmp;
+    late AlmacenEnMemoria local;
+
+    setUp(() {
+      tmp = Directory.systemTemp.createTempSync('eqkp');
+      Borrador.carpetaDePrueba = Directory('${tmp.path}/borradores');
+      local = AlmacenEnMemoria();
+    });
+    tearDown(() {
+      Borrador.carpetaDePrueba = null;
+      tmp.deleteSync(recursive: true);
+    });
+
+    Future<void> asentar() => Future<void>.delayed(const Duration(milliseconds: 60));
+
+    Api api({List<Map<String, dynamic>> sinFinalizar = const []}) => Api(cliente: MockClient((r) async {
+          if (r.url.path.endsWith('/inicio')) return respuestaJson({...inicioJson(), 'sin_finalizar': sinFinalizar});
+          return respuestaJson(cuestionarioJson(conFotos: true));
+        }));
+
+    /// Deja a medias una auditoría del equipo 10: una pregunta marcada, sin foto ni observación.
+    Future<void> dejarAMedias(Api a) async {
+      final e = CheckinEquiposEstado(a, local: local, miId: 35);
+      await e.abrir();
+      await e.elegirPersona(aMapa(e.personas.first));
+      e.siguiente();
+      e.marcar(e.pasos.first, 8);
+      e.cerrar();
+      await asentar();
+    }
+
+    test('sale al abrir, aunque ninguna pregunta esté completa', () async {
+      final a = api();
+      await dejarAMedias(a);
+      final e = CheckinEquiposEstado(a, local: local, miId: 35);
+      await e.abrir();
+      expect(e.pendientes.map((x) => x.equipoId), [10]);
+      expect(e.pendientes.single.hechas, 0);
+      expect(e.pendientes.single.total, 4);
+      expect(aTexto(e.pendientes.single.persona['nombre']), 'María Pérez');
+
+      final otro = CheckinEquiposEstado(a, local: local, miId: 36);
+      await otro.abrir();
+      expect(otro.pendientes, isEmpty, reason: 'los borradores son de quien los hizo');
+    });
+
+    test('«Continuar» va directo a la pregunta, y «Descartar» se lleva lo que había', () async {
+      final a = api();
+      await dejarAMedias(a);
+      final e = CheckinEquiposEstado(a, local: local, miId: 35);
+      await e.abrir();
+      expect(await e.continuar(e.pendientes.single), isNull);
+      expect(e.fase, FaseAuditoria.pregunta);
+      expect(e.puntos['a1'], 8);
+      e.cerrar();
+      await asentar();
+
+      final f = CheckinEquiposEstado(a, local: local, miId: 35);
+      await f.abrir();
+      await f.descartar(f.pendientes.single);
+      expect(f.pendientes, isEmpty);
+      final g = CheckinEquiposEstado(a, local: local, miId: 35);
+      await g.abrir();
+      expect(g.pendientes, isEmpty);
+    });
+
+    test('«hace cuánto» se lee como en la web', () {
+      final ahora = DateTime(2026, 11, 4, 12);
+      String h(Duration d) => haceCuanto(ahora.subtract(d), ahora);
+      expect(h(const Duration(seconds: 30)), 'hace un momento');
+      expect(h(const Duration(minutes: 20)), 'hace 20 min');
+      expect(h(const Duration(hours: 1)), 'hace 1 hora');
+      expect(h(const Duration(hours: 5)), 'hace 5 horas');
+      expect(h(const Duration(hours: 30)), 'ayer');
+      expect(h(const Duration(days: 3)), 'hace 3 días');
+    });
+
+    testWidgets('las dos fuentes salen encima, y debajo «Comenzar uno nuevo»', (tester) async {
+      final ahora = DateTime.now().toIso8601String();
+      await local.guardar('u35_borrador_checkin_equipo_10', jsonEncode({'_guardado': ahora, 'cuando': ahora, 'hechas': 3, 'total': 12, 'puntos': {'a1': 8}, 'obs': {}, 'fotos': {}, 'no_autorizados': []}));
+      final e = CheckinEquiposEstado(
+        api(sinFinalizar: [
+          {'id': 77, 'colaborador': 'Jose Gómez', 'cara': null, 'equipo': 'HP Pavilion', 'codigo': 'TCH-77', 'fecha': '03/11/2026'},
+        ]),
+        local: local,
+        miId: 35,
+      );
+      await pintar(tester, CheckinEquiposPantalla(estado: e));
+      expect(find.text('Tienes 2 checkins sin terminar'), findsOneWidget);
+      expect(find.byKey(const ValueKey('eq_continuar_10')), findsOneWidget);
+      expect(find.byKey(const ValueKey('eq_descartar_10')), findsOneWidget);
+      expect(find.textContaining('3 de 12 respondidas'), findsOneWidget);
+      expect(find.text('Guardada sin finalizar · 03/11/2026'), findsOneWidget);
+      expect(find.text('Comenzar uno nuevo'), findsOneWidget);
+    });
+  });
+
+  group('el formulario del equipo', () {
+    Map<String, dynamic> formularioJson({int id = 0}) => {
+          'ok': true,
+          'id': id,
+          'tipo': 'laptop',
+          'nombre_tipo': 'Laptop',
+          'rotulo_serial': 'Serial',
+          'palabra_apps': 'Programas',
+          'ejemplos': ['HP', 'ThinkPad', '5CD'],
+          'estados': [
+            {'clave': 'activo', 'texto': 'Activo'},
+            {'clave': 'mantenimiento', 'texto': 'En mantenimiento'},
+          ],
+          'estados_accesorio': [
+            {'clave': 'bueno', 'texto': 'Bueno'},
+          ],
+          'valores': {'estado': 'activo', 'marca': id > 0 ? 'HP' : '', 'modelo': id > 0 ? 'ProBook' : '', 'codigo_activo': 'ACT-LAP-009', 'numero_serie': '', 'procesador': '', 'ram': '', 'sistema_operativo': '', 'almacenamiento': '', 'color': '', 'observaciones': ''},
+          'apps': ['Correo'],
+          'perifericos': [],
+          'fotos': [
+            {'campo': 'foto_frontal', 'rotulo': 'Abierta y encendida', 'pista': 'Pantalla y teclado', 'url': id > 0 ? 'https://x/uploads/f.jpg' : null},
+          ],
+          'accesorios': [
+            {'clave': 'cargador', 'titulo': 'Cargador', 'rotulo_detalle': 'Detalles', 'ejemplo': 'ej. HP 65W', 'tiene': false, 'detalle': '', 'estado': '', 'foto': {'campo': 'foto_cargador', 'rotulo': 'Foto del cargador', 'pista': 'Opcional', 'url': null}},
+          ],
+          'responsable': 0,
+          'responsables': [
+            {'id': 4, 'nombre': 'María Pérez', 'cargo': 'Vendedora', 'foto': null},
+          ],
+        };
+
+    test('los campos son los del formulario web', () {
+      final e = EquipoFormularioEstado(Api())..leer(formularioJson(id: 9));
+      e.responsable = 4;
+      e.agregarApp('Office');
+      e.agregarApp('CORREO');
+      expect(e.apps, ['Correo', 'Office'], reason: 'sin repetir');
+      e.accesorios.first
+        ..tiene = true
+        ..detalle = ' Original '
+        ..estado = 'bueno';
+      e.quitarFoto(e.fotos.first);
+      final c = e.camposDelEnvio();
+      expect(c['tipo'], 'laptop');
+      expect(c['marca'], 'HP');
+      expect(c['responsable_id'], '4');
+      expect(c['apps_permitidas[0]'], 'Correo');
+      expect(c['apps_permitidas[1]'], 'Office');
+      expect(c['tiene_cargador'], '1');
+      expect(c['cargador_detalles'], 'Original');
+      expect(c['cargador_estado'], 'bueno');
+      expect(c['quitar_foto_frontal'], '1');
+      expect(c['quitar_foto_cargador'], '0');
+      expect(c.containsKey('numero_linea'), isFalse, reason: 'una laptop no tiene línea');
+      expect(c.containsKey('procesador'), isTrue);
+    });
+
+    test('sin marca ni modelo no sale, y lo dice', () async {
+      var pedidos = 0;
+      final api = Api(cliente: MockClient((r) async {
+        pedidos++;
+        return respuestaJson({});
+      }));
+      final e = EquipoFormularioEstado(api)..leer(formularioJson());
+      expect(await e.guardar(), 'Falta llenar lo que está en rojo.');
+      expect(e.faltaMarca, isTrue);
+      expect(e.faltaModelo, isTrue);
+      expect(pedidos, 0);
+      e.escribir('marca', 'HP');
+      expect(e.faltaMarca, isFalse);
+    });
+
+    test('el error del servidor se dice, y una foto que falló también', () async {
+      final mal = Api(cliente: MockClient((r) async => respuestaJson({
+            'message': 'Escribe la marca.',
+            'errors': {
+              'marca': ['Escribe la marca.'],
+            },
+          }, 422)));
+      final e = EquipoFormularioEstado(mal)..leer(formularioJson(id: 9));
+      expect(await e.guardar(), 'Escribe la marca.');
+
+      final bien = Api(cliente: MockClient((r) async => respuestaJson({'success': true, 'id': 9, 'fotos_fallidas': 1})));
+      final f = EquipoFormularioEstado(bien, id: 9)..leer(formularioJson(id: 9));
+      expect(await f.guardar(), isNull);
+      expect(f.enviado, 'Equipo guardado, pero 1 foto no se pudo guardar.');
+    });
+
+    test('al editar va a su dirección, y uno nuevo a la de crear', () async {
+      final rutas = <String>[];
+      final api = Api(cliente: MockClient((r) async {
+        rutas.add(r.url.path);
+        return respuestaJson({'success': true, 'id': 9, 'fotos_fallidas': 0});
+      }));
+      await (EquipoFormularioEstado(api, id: 9)..leer(formularioJson(id: 9))).guardar();
+      expect(rutas.last, endsWith('/mi-panel/checkin-equipos/equipos/9'));
+      final nuevo = EquipoFormularioEstado(api)..leer(formularioJson());
+      nuevo
+        ..escribir('marca', 'HP')
+        ..escribir('modelo', 'X');
+      await nuevo.guardar();
+      expect(rutas.last, endsWith('/mi-panel/checkin-equipos/equipos'));
+    });
+
+    test('lo llenado se queda en el teléfono', () async {
+      final tmp = Directory.systemTemp.createTempSync('eqf');
+      Borrador.carpetaDePrueba = Directory('${tmp.path}/b');
+      addTearDown(() {
+        Borrador.carpetaDePrueba = null;
+        tmp.deleteSync(recursive: true);
+      });
+      final local = AlmacenEnMemoria();
+      final api = Api(cliente: MockClient((r) async => respuestaJson(formularioJson())));
+      final a = EquipoFormularioEstado(api, local: local, miId: 35);
+      await a.elegirTipo('laptop');
+      a.escribir('marca', 'Lenovo');
+      a.agregarApp('Office');
+      a.cambiar(() => a.accesorios.first.tiene = true);
+      a.cerrar();
+      await Future<void>.delayed(const Duration(milliseconds: 60));
+
+      final b = EquipoFormularioEstado(api, local: local, miId: 35);
+      await b.elegirTipo('laptop');
+      expect(b.recuperado, isTrue);
+      expect(b.valores['marca'], 'Lenovo');
+      expect(b.apps, contains('Office'));
+      expect(b.accesorios.first.tiene, isTrue);
+      await b.empezarDeCero();
+      expect(b.recuperado, isFalse);
+      expect(b.valores['marca'], '');
+    });
+
+    testWidgets('primero el tipo, luego lo suyo, y guardar devuelve el aviso', (tester) async {
+      String? resultado;
+      final enviados = <String>[];
+      final api = Api(cliente: MockClient((r) async {
+        if (r.method == 'POST') {
+          enviados.add(utf8.decode(r.bodyBytes, allowMalformed: true));
+          return respuestaJson({'success': true, 'id': 9, 'fotos_fallidas': 0});
+        }
+        if (r.url.queryParameters['tipo'] == 'laptop') return respuestaJson(formularioJson());
+        return respuestaJson({
+          'ok': true,
+          'tipos': [
+            {'clave': 'telefono', 'nombre': 'Teléfono'},
+            {'clave': 'laptop', 'nombre': 'Laptop'},
+          ],
+        });
+      }));
+      tester.view.physicalSize = const Size(1080, 2340);
+      tester.view.devicePixelRatio = 3;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(MaterialApp(
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: TextButton(
+              onPressed: () async {
+                resultado = await Navigator.of(context).push<String>(MaterialPageRoute<String>(builder: (_) => EquipoFormularioPantalla(estado: EquipoFormularioEstado(api))));
+              },
+              child: const Text('abrir'),
+            ),
+          ),
+        ),
+      ));
+      await tester.tap(find.text('abrir'));
+      await tester.pumpAndSettle();
+      expect(find.text('¿Qué equipo vas a registrar?'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('ef_tipo_laptop')));
+      await tester.pumpAndSettle();
+      expect(find.text('Datos del equipo'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('ef_guardar')));
+      await tester.pump();
+      expect(find.text('Falta llenar lo que está en rojo.'), findsOneWidget);
+      expect(find.text('Escribe la marca.'), findsOneWidget);
+      await tester.pumpAndSettle();
+
+      await tester.enterText(find.descendant(of: find.byKey(const ValueKey('ef_marca_0')), matching: find.byType(TextField)), 'HP');
+      await tester.enterText(find.descendant(of: find.byKey(const ValueKey('ef_modelo_0')), matching: find.byType(TextField)), 'ProBook');
+      await tester.pump();
+
+      await tester.ensureVisible(find.byKey(const ValueKey('ef_responsable')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('ef_responsable')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('ef_persona_4')));
+      await tester.pumpAndSettle();
+      expect(find.text('María Pérez'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('ef_guardar')));
+      await tester.pumpAndSettle();
+      expect(resultado, 'Equipo guardado.');
+      expect(enviados.single, contains('name="marca"'));
+      expect(enviados.single, contains('name="responsable_id"'));
+      expect(enviados.single, contains('name="apps_permitidas[0]"'));
+    });
+  });
+
+  group('la ficha del equipo', () {
+    FichaAccion equipo({String evento = 'equipo_editado', List<String> cambios = const ['Responsable', 'Estado']}) => FichaAccion.fromJson({
+          'clave': 'checkin_equipos',
+          'entidad_tipo': 'equipo_checkin',
+          'entidad_id': 12,
+          'snapshot': {
+            'titulo': 'Equipo',
+            'evento': evento,
+            'evento_label': 'Equipo editado',
+            'quien': 'Marcos',
+            'equipo_id': 12,
+            'equipo': 'HP Pavilion',
+            'tipo': 'laptop',
+            'tipo_nombre': 'Laptop',
+            'codigo': 'ACT-LAP-001',
+            'serie': 'S1',
+            'estado_texto': 'Activo',
+            'responsable': '',
+            'cargo': '',
+            'foto': null,
+            'cambios': cambios,
+            'fecha': '04/11/2026',
+            'hora': '2:10 pm',
+          },
+        });
+
+    Future<void> verla(WidgetTester tester, FichaAccion f, {Api? api}) => pintar(
+          tester,
+          Scaffold(body: SingleChildScrollView(padding: const EdgeInsets.all(12), child: TarjetaFicha(ficha: f, contexto: ContextoFicha(api: api ?? Api())))),
+        );
+
+    test('es otra numeración: se distingue de la auditoría, y las dos se comentan', () {
+      expect(tipoDeFicha(equipo()), TipoFicha.equipoCheckin);
+      final c = comentariosDe(equipo());
+      expect(c?.tipo, 'equipo_checkin');
+      expect(c?.id, 12);
+      expect(c?.titulo, 'Equipo · HP Pavilion');
+      final a = FichaAccion.fromJson({'clave': 'checkin_equipos', 'entidad_tipo': 'checkin_equipo', 'entidad_id': 5, 'snapshot': {'equipo': 'Dell'}});
+      expect(comentariosDe(a)?.tipo, 'checkin_equipo');
+      expect(comentariosDe(a)?.titulo, 'Checkin de equipo · Dell');
+    });
+
+    testWidgets('dice qué cambió y abre el equipo', (tester) async {
+      final pedidas = <String>[];
+      final api = Api(cliente: MockClient((r) async {
+        pedidas.add(r.url.path);
+        return respuestaJson({'message': 'No'}, 404);
+      }));
+      await verla(tester, equipo(), api: api);
+      expect(find.text('Equipo editado'), findsOneWidget);
+      expect(find.text('Cambió: Responsable, Estado'), findsOneWidget);
+      expect(find.text('Sin responsable'), findsOneWidget);
+      expect(find.text('Marcos'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('ficha_ver_equipo')));
+      await tester.pumpAndSettle();
+      expect(pedidas, contains(endsWith('/mi-panel/checkin-equipos/equipos/12')));
+    });
+
+    testWidgets('eliminado no se puede abrir', (tester) async {
+      await verla(tester, equipo(evento: 'equipo_eliminado', cambios: const []));
+      expect(find.text('Equipo eliminado'), findsOneWidget);
+      expect(find.byKey(const ValueKey('ficha_ver_equipo')), findsNothing);
+    });
+  });
+
   group('la ficha', () {
-    FichaAccion ficha({int alertas = 2, String observacion = 'Revisar el cargador', int fotos = 3}) => FichaAccion.fromJson({
+    FichaAccion ficha({int alertas = 2, String observacion = 'Revisar el cargador', int fotos = 3, String? evento, String quien = ''}) => FichaAccion.fromJson({
           'clave': 'checkin_equipos',
           'entidad_tipo': 'checkin_equipo',
           'entidad_id': 5,
           'snapshot': {
             'titulo': 'Checkin de equipo',
+            if (evento != null) 'evento': evento,
+            'quien': quien,
             'auditoria_id': 5,
             'codigo': 'TCH-5',
             'equipo': 'Dell Latitude',
@@ -790,6 +1185,37 @@ void main() {
       expect(find.text('72 de 100'), findsOneWidget);
       expect(find.text('7 fotos'), findsOneWidget, reason: 'las que tiene, no solo las que trae la ficha');
       expect(find.text('Ver la auditoría'), findsOneWidget);
+    });
+
+    testWidgets('cada paso dice lo suyo', (tester) async {
+      await verFicha(tester, ficha(evento: 'por_confirmar'));
+      expect(find.text('⏳ Falta la confirmación de Dirección'), findsOneWidget);
+      expect(find.text('⚠️ Hay 2 cosas por revisar'), findsOneWidget, reason: 'la primera lleva todo');
+      expect(find.text('Revisar el cargador'), findsOneWidget);
+
+      await verFicha(tester, ficha(evento: 'borrador'));
+      expect(find.text('📝 Guardada sin finalizar'), findsOneWidget);
+    });
+
+    testWidgets('las de los pasos siguientes son cortas', (tester) async {
+      await verFicha(tester, ficha(evento: 'por_verificar', quien: 'Marcos', fotos: 0));
+      expect(find.text('⏳ Falta la verificación de presidencia'), findsOneWidget);
+      expect(find.text('Confirmada por Marcos'), findsOneWidget);
+      expect(find.text('⚠️ Hay 2 cosas por revisar'), findsNothing);
+      expect(find.text('✅ Todo en orden'), findsNothing);
+      expect(find.text('Revisar el cargador'), findsNothing);
+      expect(find.text('Ver la auditoría'), findsOneWidget);
+      expect(find.text('4 fotos'), findsOneWidget, reason: 'las fotos no se repiten, pero se dice cuántas tiene');
+
+      await verFicha(tester, ficha(evento: 'terminada', quien: 'Henry', fotos: 0));
+      expect(find.text('✅ Terminada'), findsOneWidget);
+      expect(find.text('Verificada por Henry'), findsOneWidget);
+    });
+
+    testWidgets('eliminada no se puede abrir', (tester) async {
+      await verFicha(tester, ficha(evento: 'eliminada', fotos: 0));
+      expect(find.text('🗑️ Auditoría eliminada'), findsOneWidget);
+      expect(find.byKey(const ValueKey('ficha_ver_auditoria')), findsNothing);
     });
 
     testWidgets('sin nada que revisar lo dice, y sin observación no deja hueco', (tester) async {
