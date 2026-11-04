@@ -15,6 +15,7 @@ import '../ui/avatar.dart';
 import '../ui/cambio_de_tema.dart';
 import '../ui/fechas.dart';
 import '../ui/hojas_chats.dart';
+import '../ui/navidad.dart';
 import '../ui/tarjeta_celebraciones.dart';
 import '../ui/tema.dart';
 import '../ui/texto_con_formato.dart';
@@ -87,14 +88,25 @@ class _ChatsPantallaState extends State<ChatsPantalla> {
     final app = context.read<AppEstado>();
     _celebraciones = CelebracionesEstado(app.api, local: app.local, miId: app.arranque?.usuarioId ?? 0)..addListener(_alCambiarCelebraciones);
     unawaited(_celebraciones.cargar());
+    Apariencia.instancia.addListener(_saludoDeNavidad);
+    _saludoDeNavidad();
   }
 
   void _alCambiarCelebraciones() {
     if (mounted) setState(() {});
   }
 
+  /// El día que el tema de Navidad se pone solo, una vez: también si la app ya estaba abierta y vuelve a primer plano.
+  void _saludoDeNavidad() {
+    if (!mounted || !Apariencia.instancia.tomarSaludoNavidad()) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(mostrarSaludoNavidad(context));
+    });
+  }
+
   @override
   void dispose() {
+    Apariencia.instancia.removeListener(_saludoDeNavidad);
     _celebraciones
       ..removeListener(_alCambiarCelebraciones)
       ..dispose();
@@ -506,6 +518,7 @@ class _ChatsPantallaState extends State<ChatsPantalla> {
                       alBuscar: _abrirBuscador,
                       alElegir: _menuMas,
                     ),
+                  if (Apariencia.instancia.navidad) const LucesNavidad(),
                   if (!_buscando && !enSub)
                     _BarraPestanas(
                       pestanas: pestanas,
@@ -535,6 +548,8 @@ class _ChatsPantallaState extends State<ChatsPantalla> {
                 ],
               ),
             ),
+            // De día, sobre la lista blanca, la nieve va en un azul muy claro: blanca no se vería.
+            if (Apariencia.instancia.navidad) NieveCayendo(copos: 16, color: pal.nocturno ? const Color(0xFFFFFFFF) : const Color(0xFFB5D5E8)),
             if (!_buscando && !enSub)
               Positioned(
                 right: 16,
@@ -568,6 +583,12 @@ class _Cabecera extends StatelessWidget {
   final VoidCallback alBuscar;
   final ValueChanged<String> alElegir;
 
+  /// «GHM Chat», con el gorro de Navidad sobre la G mientras dure el tema.
+  Widget _nombreDeLaApp() {
+    final nombre = Text('GHM Chat', style: TextStyle(fontSize: 21, fontWeight: FontWeight.w700, color: pal.tgAzulTexto, letterSpacing: -0.2));
+    return Apariencia.instancia.navidad ? Align(alignment: Alignment.centerLeft, child: ConGorro(child: nombre)) : nombre;
+  }
+
   @override
   Widget build(BuildContext context) {
     return SizedBox(
@@ -577,7 +598,7 @@ class _Cabecera extends StatelessWidget {
           const SizedBox(width: 14),
           if (nombre.isNotEmpty) ...[Avatar(id: miId, titulo: nombre, radio: 17, usuarioId: miId), const SizedBox(width: 12)],
           Expanded(
-            child: Text('GHM Chat', style: TextStyle(fontSize: 21, fontWeight: FontWeight.w700, color: pal.tgAzulTexto, letterSpacing: -0.2)),
+            child: _nombreDeLaApp(),
           ),
           if (campana case final c?) BotonCampana(campana: c, alTocar: () => alCampana(c)),
           IconButton(tooltip: 'Buscar', onPressed: alBuscar, icon: Icon(Icons.search_rounded, color: pal.tgIconoGris, size: 25)),

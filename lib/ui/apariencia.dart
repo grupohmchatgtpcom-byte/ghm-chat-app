@@ -32,6 +32,18 @@ class Apariencia extends ChangeNotifier with WidgetsBindingObserver {
   int _conservarDias = 0;
   bool _cargada = false;
 
+  /// Adónde vuelve el chat cuando se quita el tema de Navidad.
+  int _temaAntesDeNavidad = 0;
+
+  /// El año del último diciembre en que el tema ya se puso solo: si esa persona lo cambia, no se le vuelve a poner.
+  int _navidadAnio = 0;
+
+  /// La vista previa escondida (mantener pulsado «Clásico»): dura hasta cerrar la app, por eso no se guarda.
+  bool _navidadPrueba = false;
+
+  /// El tema se acaba de poner solo: la lista de chats enseña el saludo una vez.
+  bool _saludoPendiente = false;
+
   String get modo => _modo;
   int get tema => _tema;
   double get tamanoTexto => _tamanoTexto;
@@ -40,6 +52,15 @@ class Apariencia extends ChangeNotifier with WidgetsBindingObserver {
 
   /// «Conservar multimedia» de «Datos y almacenamiento»: días (0 = siempre).
   int get conservarDias => _conservarDias;
+
+  /// El tema de Navidad está puesto: lleva gorro, luces y nieve además de los colores.
+  bool get navidad => _tema == indiceTemaNavidad;
+
+  /// Los temas que se ofrecen: el de Navidad, solo en diciembre (es una sorpresa) o mientras se está viendo.
+  List<int> temasVisibles([DateTime? ahora]) => [
+        for (var i = 0; i < temasChat.length; i++)
+          if (i != indiceTemaNavidad || (ahora ?? DateTime.now()).month == 12 || _navidadPrueba || navidad) i,
+      ];
 
   bool get nocturno => _modo == 'nocturno' || (_modo == 'sistema' && ui.PlatformDispatcher.instance.platformBrightness == Brightness.dark);
 
@@ -73,11 +94,14 @@ class Apariencia extends ChangeNotifier with WidgetsBindingObserver {
           _tamanoTexto = ((j['texto'] as num?)?.toDouble() ?? 16).clamp(tamanoMinimo, tamanoMaximo);
           _esquinas = ((j['esquinas'] as num?)?.toDouble() ?? 17).clamp(esquinasMinimas, esquinasMaximas);
           _conservarDias = j['conservar'] is int ? (j['conservar'] as int).clamp(0, 365) : 0;
+          _temaAntesDeNavidad = (j['tema_antes'] is int ? j['tema_antes'] as int : 0).clamp(0, temasChat.length - 1);
+          _navidadAnio = j['navidad_anio'] is int ? j['navidad_anio'] as int : 0;
         }
       }
     } catch (_) {
       // Un archivo roto vale lo de fábrica.
     }
+    revisarNavidad();
     _recalcular();
   }
 
@@ -85,7 +109,15 @@ class Apariencia extends ChangeNotifier with WidgetsBindingObserver {
 
   Future<void> _guardar() async {
     try {
-      await (await _archivo()).writeAsString(jsonEncode({'modo': _modo, 'tema': _tema, 'texto': _tamanoTexto, 'esquinas': _esquinas, 'conservar': _conservarDias}));
+      await (await _archivo()).writeAsString(jsonEncode({
+        'modo': _modo,
+        'tema': _tema,
+        'texto': _tamanoTexto,
+        'esquinas': _esquinas,
+        'conservar': _conservarDias,
+        'tema_antes': _temaAntesDeNavidad,
+        'navidad_anio': _navidadAnio,
+      }));
     } catch (_) {}
   }
 
@@ -108,9 +140,55 @@ class Apariencia extends ChangeNotifier with WidgetsBindingObserver {
 
   void ponerTema(int i) {
     if (i == _tema || i < 0 || i >= temasChat.length) return;
+    if (i == indiceTemaNavidad) _temaAntesDeNavidad = _tema;
     _tema = i;
     _guardar();
     _recalcular();
+  }
+
+  /// El tema de Navidad se pone solo la primera vez que se abre la app en diciembre y se quita solo al pasar el mes,
+  /// volviendo al que tenía. Se mira con la fecha del teléfono, así funciona aunque no haya señal.
+  ///
+  /// Quien lo cambia en diciembre se queda con el suyo: solo se pone una vez por año ([_navidadAnio]).
+  void revisarNavidad([DateTime? ahora]) {
+    final hoy = ahora ?? DateTime.now();
+    if (hoy.month == 12) {
+      if (_navidadAnio == hoy.year) return;
+      _navidadAnio = hoy.year;
+      _navidadPrueba = false;
+      if (!navidad) {
+        _temaAntesDeNavidad = _tema;
+        _tema = indiceTemaNavidad;
+      }
+      _saludoPendiente = true;
+      _guardar();
+      _recalcular();
+      return;
+    }
+    if (navidad && !_navidadPrueba) {
+      _tema = _temaAntesDeNavidad == indiceTemaNavidad ? 0 : _temaAntesDeNavidad;
+      _guardar();
+      _recalcular();
+    }
+  }
+
+  /// El saludo del primer día, una sola vez.
+  bool tomarSaludoNavidad() {
+    final hay = _saludoPendiente;
+    _saludoPendiente = false;
+    return hay;
+  }
+
+  /// Para ver el tema antes de diciembre: mantener pulsado «Clásico» en los temas. Lo elegido así no dura: al volver a
+  /// abrir la app, el chat vuelve al de siempre.
+  void alternarPruebaNavidad() {
+    _navidadPrueba = !_navidadPrueba;
+    notifyListeners();
+    if (_navidadPrueba) {
+      ponerTema(indiceTemaNavidad);
+    } else {
+      revisarNavidad();
+    }
   }
 
   void ponerTamanoTexto(double v) {
@@ -144,6 +222,12 @@ class Apariencia extends ChangeNotifier with WidgetsBindingObserver {
     if (_modo == 'sistema') _recalcular();
   }
 
+  /// Un teléfono puede pasar días con la app abierta: el cambio de mes se mira también al volver a ella.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) revisarNavidad();
+  }
+
   @visibleForTesting
   void reiniciar() {
     _modo = 'diurno';
@@ -151,6 +235,10 @@ class Apariencia extends ChangeNotifier with WidgetsBindingObserver {
     _tamanoTexto = 16;
     _esquinas = 17;
     _conservarDias = 0;
+    _temaAntesDeNavidad = 0;
+    _navidadAnio = 0;
+    _navidadPrueba = false;
+    _saludoPendiente = false;
     _paleta = null;
     _material = null;
   }
@@ -244,7 +332,20 @@ const temasChat = <TemaChat>[
     citaMia: Color(0xFF178F81),
     fondo: [Color(0xFFC9E3DF), Color(0xFF8CC5BD), Color(0xFFD7ECE8), Color(0xFF7FBDB3)],
   ),
+  // Siempre el último: los temas se guardan por su posición. Solo se ofrece en diciembre (`Apariencia.temasVisibles`).
+  TemaChat(
+    nombre: 'Navidad',
+    emoji: '🎄',
+    acento: Color(0xFFC62828),
+    burbujaMia: Color(0xFFFFE3DF),
+    horaMia: Color(0xFFB4564C),
+    citaMia: Color(0xFFB71C1C),
+    fondo: [Color(0xFF2F7D5B), Color(0xFF14523C), Color(0xFF3E8F6B), Color(0xFF1B6148)],
+  ),
 ];
+
+/// La posición del tema de Navidad en [temasChat].
+const indiceTemaNavidad = 6;
 
 /// Los colores de las pantallas del chat. Los nombres son los de `tema.dart` (lo que reemplazan), para que una
 /// pantalla pase de `tinta` a `pal.tinta` sin cambiar de significado.

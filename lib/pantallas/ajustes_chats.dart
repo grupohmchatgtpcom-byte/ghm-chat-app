@@ -44,9 +44,18 @@ class AjustesChatsPantalla extends StatelessWidget {
                       child: ListView.separated(
                         scrollDirection: Axis.horizontal,
                         padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
-                        itemCount: temasChat.length,
+                        itemCount: a.temasVisibles().length,
                         separatorBuilder: (_, __) => const SizedBox(width: 10),
-                        itemBuilder: (context, i) => _TarjetaTema(tema: temasChat[i], elegido: i == a.tema, alTocar: () => a.ponerTema(i)),
+                        itemBuilder: (context, k) {
+                          final i = a.temasVisibles()[k];
+                          return _TarjetaTema(
+                            tema: temasChat[i],
+                            elegido: i == a.tema,
+                            alTocar: () => a.ponerTema(i),
+                            // La vista previa del tema de Navidad, escondida hasta diciembre.
+                            alMantener: i == 0 ? a.alternarPruebaNavidad : null,
+                          );
+                        },
                       ),
                     ),
                     Builder(
@@ -197,11 +206,12 @@ class _VistaPrevia extends StatelessWidget {
 
 /// La tarjeta de un tema, como las de Telegram: su fondo, una burbuja de cada lado y su emoji. La elegida, con borde.
 class _TarjetaTema extends StatelessWidget {
-  const _TarjetaTema({required this.tema, required this.elegido, required this.alTocar});
+  const _TarjetaTema({required this.tema, required this.elegido, required this.alTocar, this.alMantener});
 
   final TemaChat tema;
   final bool elegido;
   final VoidCallback alTocar;
+  final VoidCallback? alMantener;
 
   @override
   Widget build(BuildContext context) {
@@ -212,6 +222,7 @@ class _TarjetaTema extends StatelessWidget {
       label: 'Tema ${tema.nombre}',
       child: GestureDetector(
         onTap: alTocar,
+        onLongPress: alMantener,
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 180),
           curve: Curves.easeOut,

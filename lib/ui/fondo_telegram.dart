@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'apariencia.dart';
+import 'navidad.dart';
 
 /// El fondo de la conversación como el de Telegram (24 oct 2026, solo la app): su degradado libre de cuatro verdes
 /// ([tgFondo], los de `Theme.createDefaultWallpaper`) con el dibujo encima en verde oscuro, como su patrón. El dibujo es
@@ -65,6 +66,8 @@ class FondoTelegram extends StatelessWidget {
             ),
           ),
         ),
+        // Detrás de los mensajes: la nieve no tapa nada que haya que leer.
+        if (Apariencia.instancia.navidad) const NieveCayendo(),
       ],
     );
   }
