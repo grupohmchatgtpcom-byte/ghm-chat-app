@@ -20,6 +20,7 @@ import 'inventario_panel.dart';
 import 'metas.dart';
 import 'mi_aviso.dart';
 import 'proceso.dart';
+import 'checkin_equipos_panel.dart';
 import 'checkin_panel.dart';
 import 'colaboradores.dart' show BotonColaboradoresPanel, ColaboradoresPantalla;
 import 'prospectos.dart';
@@ -336,6 +337,18 @@ class _Botones extends StatelessWidget {
         numero: p.checkinHoy,
         debajo: p.checkinVehiculos > 0 ? 'de ${p.checkinVehiculos} revisados hoy' : 'revisados hoy',
         alTocar: () => abrir(CheckinPanelPantalla(api: api)),
+      ));
+    }
+    // «Checkin equipos» (app 0.9.18, 4 nov 2026), como la web: a quien ve el módulo; el número es lo que le toca confirmar o
+    // verificar. El servidor solo lo enciende para la app que lo abre (`MiPanelAppController::APP_CON_CHECKIN_EQUIPOS`).
+    if (p.ve('checkin_equipos')) {
+      cuadros.add(_Cuadro(
+        icono: '💻',
+        fondo: const Color(0xFFDBEAFE),
+        titulo: 'Checkin equipos',
+        numero: p.checkinEquiposPorHacer,
+        debajo: 'por hacer',
+        alTocar: () => abrir(CheckinEquiposPanelPantalla(api: api)),
       ));
     }
     return Column(

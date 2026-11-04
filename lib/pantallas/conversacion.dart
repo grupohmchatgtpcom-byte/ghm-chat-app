@@ -44,6 +44,7 @@ import '../ui/transiciones.dart';
 import 'cambio_negociacion.dart';
 import 'carga_compra.dart';
 import 'checkin_diario.dart';
+import 'checkin_equipos.dart';
 import 'catalogo_chat.dart';
 import 'cierre_cajas.dart';
 import 'cobro.dart';
@@ -907,6 +908,10 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
         // «Check-in diario» del vehículo (0.9.14): su ficha sale en este chat si tiene la herramienta.
         final checkinHecho = await abrirCheckinDiario(context, api: _estado.api, conv: widget.conversacion.id);
         if (checkinHecho != null) _alGuardarHerramienta(checkinHecho);
+      case 'checkin_equipos':
+        // «Checkin de equipos» (0.9.18): su ficha sale en este chat si tiene la herramienta.
+        final auditada = await abrirCheckinEquipos(context, api: _estado.api, conv: widget.conversacion.id);
+        if (auditada != null) _alGuardarHerramienta(auditada);
       case 'cambio_negociacion':
         // «Cambio de negociación» (0.9.17): la ficha queda en este chat si tiene la herramienta; si no, en «Tú», y le llega
         // al gerente que la aprueba (o a Dirección) por el servidor (`App\Negociacion\AvisoCambio`).

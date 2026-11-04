@@ -1,5 +1,22 @@
 [
   {
+    "version": "0.9.18",
+    "build": 42,
+    "fecha": "2026-11-04",
+    "novedades": [
+      {
+        "emoji": "💻",
+        "titulo": "Checkin de equipos",
+        "texto": "Nueva herramienta del ⊞: audita el teléfono, la PC o la laptop de un colaborador pregunta por pregunta, con frases de un toque y la foto de cada punto. Lo que llevas se queda en el teléfono: si la app se cierra, sigues donde ibas. Al enviar, la ficha llega al chat."
+      },
+      {
+        "emoji": "✅",
+        "titulo": "Checkin equipos en Mi panel",
+        "texto": "Las auditorías por paso (por confirmar, por verificar, terminadas), cada una con sus respuestas y sus fotos, «Confirmar por Dirección» y «Verificar por presidencia», y el inventario de equipos para quien lo ve."
+      }
+    ]
+  },
+  {
     "version": "0.9.17",
     "build": 41,
     "fecha": "2026-11-04",

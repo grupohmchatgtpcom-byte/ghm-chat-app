@@ -31,6 +31,7 @@ import 'abrir_archivo.dart';
 import 'eliminacion_cobro.dart';
 import 'ficha_cambio_negociacion.dart';
 import 'ficha_checkin_diario.dart';
+import 'ficha_checkin_equipo.dart';
 import 'ficha_comun.dart';
 import 'ficha_inventario.dart';
 import 'galeria_soportes.dart';
@@ -107,6 +108,7 @@ class TarjetaFicha extends StatelessWidget {
       TipoFicha.movimiento => _Movimiento(ficha: ficha, c: contexto),
       TipoFicha.catalogo => _Catalogo(ficha: ficha, c: contexto),
       TipoFicha.checkinDiario => TarjetaCheckinDiario(ficha: ficha),
+      TipoFicha.checkinEquipo => TarjetaCheckinEquipo(ficha: ficha, c: contexto),
       TipoFicha.tramite => _Tramite(ficha: ficha, c: contexto),
     };
   }
