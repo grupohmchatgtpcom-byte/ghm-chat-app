@@ -680,6 +680,8 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('ce_proceso_por_confirmar')));
       await tester.pumpAndSettle();
       expect(rutas.last, contains('proceso=por_confirmar'));
+      await tester.ensureVisible(find.byKey(const ValueKey('ce_tipo_laptop')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('ce_tipo_laptop')));
       await tester.pumpAndSettle();
       expect(rutas.last, contains('tipo=laptop'));

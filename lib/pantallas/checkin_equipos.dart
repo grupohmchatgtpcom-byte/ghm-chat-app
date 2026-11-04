@@ -336,7 +336,7 @@ class _CheckinEquiposPantallaState extends State<CheckinEquiposPantalla> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 if (revisar) const Padding(padding: EdgeInsets.only(right: 6), child: Icon(Icons.check_rounded, size: 20)),
-                Text(texto, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                Flexible(child: Text(texto, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700))),
                 if (!revisar && f != FaseAuditoria.inicio) const Padding(padding: EdgeInsets.only(left: 4), child: Icon(Icons.chevron_right_rounded, size: 22)),
               ],
             ),
