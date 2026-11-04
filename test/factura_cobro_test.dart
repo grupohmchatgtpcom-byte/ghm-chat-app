@@ -72,7 +72,11 @@ void main() {
 
     // La foto de cada producto, al lado; sin foto, el hueco.
     expect(tester.widgetList<FotoProducto>(find.byType(FotoProducto)).map((f) => f.ruta).toList(), ['/uploads/img/paila.jpg', '', '']);
-    expect(find.bySemanticsLabel('Ver la foto de PAILA 50 DIESEL MOGULLF'), findsOneWidget, reason: 'tocarla la abre en grande');
+    expect(
+      find.byWidgetPredicate((w) => w is Semantics && w.properties.button == true && w.properties.label == 'Ver la foto de PAILA 50 DIESEL MOGULLF'),
+      findsOneWidget,
+      reason: 'tocarla la abre en grande',
+    );
 
     // El descuento en dólares y en %, aparte de la cantidad por el precio.
     expect(find.text('2677 · 1 Pc(s) × \$114,00'), findsOneWidget);
