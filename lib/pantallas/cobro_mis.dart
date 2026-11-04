@@ -9,6 +9,7 @@ import '../modelos/util.dart';
 import '../ui/eliminacion_cobro.dart';
 import '../ui/ficha_comun.dart';
 import '../ui/ficha_tarjetas.dart';
+import '../ui/foto_producto.dart';
 import 'cobro.dart';
 import 'comentarios.dart';
 import '../ui/apariencia.dart';
@@ -918,10 +919,14 @@ List<Widget> _panelProductos(Map<String, dynamic> f, List<Map<String, dynamic>> 
       ),
     ];
   }
+  // El descuento de la factura (el de la cabecera, aparte del de cada producto), también en % de lo que sumaban los
+  // productos (4 nov 2026, «que los descuentos salgan en dólares y %»).
+  final descuento = aNum(f['descuento']);
+  final base = aNum(f['subtotal']);
   return [
     for (final l in lineas) _LineaFactura(l: l),
     const Divider(height: 18),
-    if (aNum(f['descuento']) > 0) _Total('Descuento', '−${cobUsd(aNum(f['descuento']))}'),
+    if (descuento > 0) _Total('Descuento', '−${cobUsd(descuento)}${base > 0.004 ? ' · ${porcentajeVe(descuento / base * 100)}' : ''}'),
     if (aNum(f['impuesto']) > 0) _Total('Impuesto', cobUsd(aNum(f['impuesto']))),
     if (aNum(f['envio']) > 0) _Total('Envío', cobUsd(aNum(f['envio']))),
     _Total('Total', cobUsd(aNum(f['total'])), fuerte: true),
@@ -968,6 +973,17 @@ class _Cifra extends StatelessWidget {
   }
 }
 
+/// El descuento de un producto de la factura en % de lo que valía la línea: el que manda el servidor
+/// (`descuento_pct`, exacto si se puso por %) y, de un servidor que todavía no lo manda, la cuenta con su precio de lista.
+double? pctDeLineaFactura(Map<String, dynamic> l) {
+  final descuento = aNum(l['descuento']);
+  if (descuento <= 0.004) return null;
+  final delServidor = aNumONulo(l['descuento_pct']);
+  if (delServidor != null && delServidor > 0) return delServidor;
+  final lista = aNum(l['precio']) * aNum(l['cantidad']);
+  return lista > 0.004 ? descuento / lista * 100 : null;
+}
+
 class _LineaFactura extends StatelessWidget {
   const _LineaFactura({required this.l});
 
@@ -976,24 +992,48 @@ class _LineaFactura extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final descuento = aNum(l['descuento']);
+    final pct = pctDeLineaFactura(l);
+    final producto = aTexto(l['producto']);
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
+      padding: const EdgeInsets.symmetric(vertical: 7),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          // La foto al lado (4 nov 2026); tocarla la abre en grande. Sin foto, el hueco con la caja.
+          FotoProducto(aTexto(l['imagen']), lado: 48, nombre: producto),
+          const SizedBox(width: 12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(aTexto(l['producto']), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: pal.oscuro(cobTinta))),
+                Text(producto, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: pal.oscuro(cobTinta))),
                 Text(
                   [
                     if (aTexto(l['codigo']).isNotEmpty) aTexto(l['codigo']),
                     '${cantidad(l['cantidad'])}${aTexto(l['unidad']).isNotEmpty ? ' ${aTexto(l['unidad'])}' : ''} × ${cobUsd(aNum(l['precio']))}',
-                    if (descuento > 0) 'desc. ${cobUsd(descuento)}',
                   ].join(' · '),
                   style: TextStyle(fontSize: 12.5, color: pal.oscuro(cobSuave)),
                 ),
+                // El descuento en dólares y en % (4 nov 2026), en verde: lo que se rebajó del precio de lista.
+                if (descuento > 0.004)
+                  Container(
+                    margin: const EdgeInsets.only(top: 5),
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    decoration: BoxDecoration(color: pal.claro(cobVerdeT), borderRadius: BorderRadius.circular(999)),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.sell_outlined, size: 13, color: pal.oscuro(cobVerde)),
+                        const SizedBox(width: 4),
+                        Flexible(
+                          child: Text(
+                            'Descuento −${cobUsd(descuento)}${pct == null ? '' : ' · ${porcentajeVe(pct)}'}',
+                            style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: pal.oscuro(cobVerde), fontFeatures: const [FontFeature.tabularFigures()]),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
               ],
             ),
           ),
