@@ -45,6 +45,7 @@ enum TipoFicha {
   solicitudCarga,
   descarga,
   conteo,
+  cambioNegociacion,
   cobro,
   ruta,
   movimiento,
@@ -70,6 +71,9 @@ TipoFicha tipoDeFicha(FichaAccion f) {
   // Un conteo de inventario (29 oct 2026, `App\Inventario\AvisoConteo::ficha`): la misma tarjeta, con lo que falta y lo
   // que sobra. Sin esto caía en trámite, y su «Ver Ficha Completa» da 404 (`ajax/ficha_info` solo sirve trámites).
   if (t == 'conteo') return TipoFicha.conteo;
+  // Una solicitud de cambio de negociación (4 nov 2026, `App\Negociacion\AvisoCambio::ficha`), con sus botones: antes que
+  // el cobro, como en la web (`ChatNegociacion.tarjeta`). Sin esto caía en trámite.
+  if (t == 'cambio_negociacion') return TipoFicha.cambioNegociacion;
   if (t == 'cobro') return TipoFicha.cobro;
   if (t == 'ruta' || c == 'ruta') return TipoFicha.ruta;
   // Un movimiento del flujo de caja (registrado, editado o eliminado; 23 oct 2026): `renderizarTarjetaMovimientoCaja`.

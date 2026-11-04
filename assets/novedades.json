@@ -13,6 +13,11 @@
         "emoji": "☑️",
         "titulo": "Catálogo: seleccionar todos",
         "texto": "En el catálogo del chat, «Seleccionar todos» marca todo lo que estás viendo con tus filtros y lo envía al chat en una ficha. Si caben (hasta 30), van uno por uno y puedes quitar cualquiera; si son más, va todo lo filtrado y «Abrir catálogo» de la ficha los trae todos."
+      },
+      {
+        "emoji": "🔁",
+        "titulo": "Cambio de negociación",
+        "texto": "Nueva herramienta del ⊞: pide cambiar la negociación de una factura con saldo en cuatro pasos (el cliente, la factura —con buscador—, la negociación nueva y por qué). La recibe tu gerente para aprobarla y Dirección la procesa. Su ficha llega al chat con el descuento de la factura, los productos y en qué va, y quien debe responder lo hace desde ahí con «Aprobar», «Procesar» o «Rechazar»."
       }
     ]
   },

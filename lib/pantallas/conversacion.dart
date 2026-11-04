@@ -41,6 +41,7 @@ import '../ui/quien_reacciono.dart';
 import '../ui/tema.dart';
 import '../ui/texto_con_formato.dart';
 import '../ui/transiciones.dart';
+import 'cambio_negociacion.dart';
 import 'carga_compra.dart';
 import 'checkin_diario.dart';
 import 'catalogo_chat.dart';
@@ -906,6 +907,11 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
         // «Check-in diario» del vehículo (0.9.14): su ficha sale en este chat si tiene la herramienta.
         final checkinHecho = await abrirCheckinDiario(context, api: _estado.api, conv: widget.conversacion.id);
         if (checkinHecho != null) _alGuardarHerramienta(checkinHecho);
+      case 'cambio_negociacion':
+        // «Cambio de negociación» (0.9.17): la ficha queda en este chat si tiene la herramienta; si no, en «Tú», y le llega
+        // al gerente que la aprueba (o a Dirección) por el servidor (`App\Negociacion\AvisoCambio`).
+        final pedida = await abrirCambioNegociacion(context, api: _estado.api, conv: widget.conversacion.id);
+        if (pedida != null) _alGuardarHerramienta(pedida);
       case 'carga_compra':
         // «Solicitud de carga de compra» (0.9.12): la guarda el `store()` de la web, y su ficha llega al grupo «Cargas de
         // compra» por las Reglas (no a este chat): aquí solo el aviso.

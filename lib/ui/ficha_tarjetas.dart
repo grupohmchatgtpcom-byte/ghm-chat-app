@@ -29,6 +29,7 @@ import '../pantallas/asistencias.dart';
 import '../pantallas/cobro_mis.dart';
 import 'abrir_archivo.dart';
 import 'eliminacion_cobro.dart';
+import 'ficha_cambio_negociacion.dart';
 import 'ficha_checkin_diario.dart';
 import 'ficha_comun.dart';
 import 'ficha_inventario.dart';
@@ -100,6 +101,7 @@ class TarjetaFicha extends StatelessWidget {
       TipoFicha.asistencia => _Asistencia(ficha: ficha, c: contexto),
       TipoFicha.cierreCaja => _CierreCaja(ficha: ficha, c: contexto),
       TipoFicha.solicitudCarga || TipoFicha.descarga || TipoFicha.conteo => TarjetaInventario(ficha: ficha, c: contexto, comentar: _Comentar(ficha: ficha, c: contexto)),
+      TipoFicha.cambioNegociacion => TarjetaCambioNegociacion(ficha: ficha, c: contexto),
       TipoFicha.cobro => _Cobro(ficha: ficha, c: contexto),
       TipoFicha.ruta => _Ruta(ficha: ficha, c: contexto),
       TipoFicha.movimiento => _Movimiento(ficha: ficha, c: contexto),
