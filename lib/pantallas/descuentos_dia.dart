@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -11,6 +13,9 @@ import '../ui/ficha_comun.dart';
 // editar (la tasa, las cuatro tarjetas con Vendedores | Gerentes y sus − y +, lo cambiado en ámbar con su «antes», y
 // las observaciones numeradas), revisar (antes → después, el aviso si una tasa se mueve más de 20 % y «Así queda hoy»)
 // y listo. Guarda por los mismos métodos del modal de la cabecera.
+//
+// Las observaciones se ordenan como en la web (5 nov 2026): mantener presionado el TÍTULO y arrastrar, o las flechas ↑ ↓.
+// El orden es el de la lista que se guarda y el del aviso; el contrato no cambia.
 
 Color get _suelo => pal.pantalla(pal.superficie);
 Color get _papel => pal.tarjeta;
@@ -34,6 +39,18 @@ const _tabular = [FontFeature.tabularFigures()];
 Future<String?> abrirDescuentosDia(BuildContext context, {required Api api}) =>
     Navigator.of(context).push<String>(MaterialPageRoute<String>(builder: (_) => DescuentosDiaPantalla(estado: DescuentosDiaEstado(api))));
 
+/// Una observación en pantalla. El texto y la llave son de la tarjeta y no del lugar: al moverla, lo escrito se va con ella.
+class _TarjetaObs {
+  _TarjetaObs(this.id);
+
+  /// Fijo mientras viva la tarjeta; lo que cambia es su lugar en `_obs`.
+  final int id;
+  final texto = TextEditingController();
+
+  /// Lleva la tarjeta de un lugar a otro sin rehacer su `TextField`: el que escribe no pierde el foco ni el cursor.
+  final llave = GlobalKey();
+}
+
 class DescuentosDiaPantalla extends StatefulWidget {
   const DescuentosDiaPantalla({super.key, required this.estado});
 
@@ -46,7 +63,8 @@ class DescuentosDiaPantalla extends StatefulWidget {
 class _DescuentosDiaPantallaState extends State<DescuentosDiaPantalla> {
   DescuentosDiaEstado get _e => widget.estado;
   final _controles = <String, TextEditingController>{};
-  final _obs = <TextEditingController>[];
+  final _obs = <_TarjetaObs>[];
+  var _idObs = 0;
   final _scroll = ScrollController();
   bool _guardado = false;
 
@@ -63,8 +81,8 @@ class _DescuentosDiaPantallaState extends State<DescuentosDiaPantalla> {
     for (final c in _controles.values) {
       c.dispose();
     }
-    for (final c in _obs) {
-      c.dispose();
+    for (final o in _obs) {
+      o.texto.dispose();
     }
     _scroll.dispose();
     super.dispose();
@@ -83,15 +101,50 @@ class _DescuentosDiaPantallaState extends State<DescuentosDiaPantalla> {
       }
     }
     while (_obs.length < _e.observaciones.length) {
-      _obs.add(TextEditingController());
+      _obs.add(_TarjetaObs(_idObs++));
     }
     while (_obs.length > _e.observaciones.length) {
-      _obs.removeLast().dispose();
+      _soltarObs(_obs.removeLast());
     }
     for (var i = 0; i < _obs.length; i++) {
-      _obs[i].text = _e.observaciones[i];
+      if (_obs[i].texto.text != _e.observaciones[i]) _obs[i].texto.text = _e.observaciones[i];
     }
     if (mounted) setState(() {});
+  }
+
+  /// El `TextField` de la tarjeta sigue montado hasta el próximo cuadro: su control se libera después.
+  void _soltarObs(_TarjetaObs o) => WidgetsBinding.instance.addPostFrameCallback((_) => o.texto.dispose());
+
+  /// Lo que se teclea va al lugar que la tarjeta tenga ahora, no al que tenía cuando se pintó.
+  void _escribirObs(_TarjetaObs o, String v) {
+    final i = _obs.indexOf(o);
+    if (i >= 0 && i < _e.observaciones.length) _e.observaciones[i] = v;
+  }
+
+  /// `_obs` y las observaciones del estado se mueven a la par: las dos listas van lugar por lugar.
+  void _moverObs(int de, int a) {
+    final o = _obs.removeAt(de);
+    _obs.insert(a, o);
+    _e.moverObservacion(de, a);
+    HapticFeedback.selectionClick();
+    // Como `scrollIntoView` de la web: si la tarjeta se salió de la pantalla, la pantalla va tras ella.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final c = o.llave.currentContext;
+      if (c == null || !c.mounted) return;
+      Scrollable.ensureVisible(
+        c,
+        duration: const Duration(milliseconds: 180),
+        curve: Curves.easeOut,
+        alignmentPolicy: a < de ? ScrollPositionAlignmentPolicy.keepVisibleAtStart : ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+      );
+    });
+  }
+
+  void _quitarObs(int i) {
+    // Se va la tarjeta de ese lugar, no la última; si es la única que queda, solo se vacía.
+    if (_obs.length > 1) _soltarObs(_obs.removeAt(i));
+    _e.quitarObservacion(i);
+    _sincronizar();
   }
 
   TextEditingController _control(String g, String k) => _controles.putIfAbsent('$g:$k', () => TextEditingController(text: _e.valor(g, k)));
@@ -175,12 +228,11 @@ class _DescuentosDiaPantallaState extends State<DescuentosDiaPantalla> {
         ),
         body: d == null
             ? CargandoFicha(error: _e.error, alReintentar: () => _e.abrir().then((_) => _sincronizar()))
-            : ListView(
+            : CustomScrollView(
                 controller: _scroll,
-                padding: const EdgeInsets.fromLTRB(14, 12, 14, 24),
-                children: switch (_e.fase) {
-                  'revisar' => _revisar(),
-                  'listo' => _listo(),
+                slivers: switch (_e.fase) {
+                  'revisar' => [_trozo(_revisar(), arriba: 12, abajo: 24)],
+                  'listo' => [_trozo(_listo(), arriba: 12, abajo: 24)],
                   _ => _editar(),
                 },
               ),
@@ -219,15 +271,27 @@ class _DescuentosDiaPantallaState extends State<DescuentosDiaPantalla> {
     );
   }
 
+  /// Un tramo de la pantalla: lo que antes eran los hijos del `ListView`, con su mismo margen.
+  Widget _trozo(List<Widget> hijos, {double arriba = 0, double abajo = 0}) => SliverPadding(
+        padding: EdgeInsets.fromLTRB(14, arriba, 14, abajo),
+        sliver: SliverList(delegate: SliverChildListDelegate(hijos)),
+      );
+
   // ── Editar ─────────────────────────────────────────────────
 
-  Widget _seccion(String titulo, {String? nota}) => Padding(
+  Widget _seccion(String titulo, {String? nota, String? ayuda}) => Padding(
         padding: const EdgeInsets.fromLTRB(4, 14, 4, 8),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.end,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Expanded(child: Text(titulo, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, letterSpacing: -0.2, color: _tinta))),
-            if (nota != null) ...[const SizedBox(width: 8), Flexible(child: Text(nota, textAlign: TextAlign.right, style: TextStyle(fontSize: 12.5, color: _gris)))],
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Expanded(child: Text(titulo, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, letterSpacing: -0.2, color: _tinta))),
+                if (nota != null) ...[const SizedBox(width: 8), Flexible(child: Text(nota, textAlign: TextAlign.right, style: TextStyle(fontSize: 12.5, color: _gris)))],
+              ],
+            ),
+            if (ayuda != null) Padding(padding: const EdgeInsets.only(top: 2), child: Text(ayuda, style: TextStyle(fontSize: 12.5, height: 1.3, color: _gris))),
           ],
         ),
       );
@@ -239,7 +303,130 @@ class _DescuentosDiaPantallaState extends State<DescuentosDiaPantalla> {
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: hijos),
       );
 
-  List<Widget> _editar() {
+  /// Las observaciones van en un sliver del MISMO scroll de la pantalla: en una lista con `shrinkWrap` el arrastre tendría
+  /// su propio `Scrollable`, que no se mueve, y la pantalla no avanzaría sola al llegar al borde.
+  List<Widget> _editar() => [
+        _trozo(_datosDelDia(), arriba: 12, abajo: _e.conObservaciones ? 0 : 24),
+        if (_e.conObservaciones) ...[
+          _trozo([_seccion('Observaciones', ayuda: 'Salen en este orden. Mantén presionado el título para moverlas.')]),
+          SliverPadding(
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            sliver: SliverReorderableList(
+              itemCount: math.min(_e.observaciones.length, _obs.length),
+              itemBuilder: _observacion,
+              proxyDecorator: _alzada,
+              onReorderStart: (_) {
+                FocusScope.of(context).unfocus();
+                HapticFeedback.mediumImpact();
+              },
+              // `a` cuenta con la tarjeta todavía en su sitio: bajando, queda un lugar antes.
+              onReorder: (de, a) => _moverObs(de, de < a ? a - 1 : a),
+            ),
+          ),
+          _trozo([
+            OutlinedButton.icon(
+              key: const ValueKey('dd_obs_mas'),
+              onPressed: () {
+                if (_e.observaciones.length >= _e.maxObservaciones) {
+                  _aviso('Hasta ${_e.maxObservaciones} observaciones.', mal: true);
+                  return;
+                }
+                _e.agregarObservacion();
+                _sincronizar();
+              },
+              style: OutlinedButton.styleFrom(minimumSize: const Size(0, 48), foregroundColor: _acento, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
+              icon: const Icon(Icons.add_rounded),
+              label: const Text('Añadir observación'),
+            ),
+          ], abajo: 24),
+        ],
+      ];
+
+  /// La tarjeta en la mano. Se pinta en el `Overlay`, fuera del `Scaffold`: sin un `Material` aquí, el `TextField` y los
+  /// botones de la tarjeta revientan. La sombra va en su propia capa porque el margen de abajo es parte de la tarjeta, y
+  /// la pila se mide por la tarjeta: aquí llega con alto libre, así que `StackFit.expand` no puede.
+  Widget _alzada(Widget hijo, int _, Animation<double> avance) => AnimatedBuilder(
+        animation: avance,
+        child: hijo,
+        builder: (_, c) {
+          final t = Curves.easeOut.transform(avance.value);
+          return IgnorePointer(
+            child: Transform.scale(
+              scale: 1 + 0.02 * t,
+              child: Stack(
+                children: [
+                  Positioned.fill(bottom: 10, child: Material(color: _papel, elevation: 10 * t, borderRadius: BorderRadius.circular(18))),
+                  Material(type: MaterialType.transparency, child: c),
+                ],
+              ),
+            ),
+          );
+        },
+      );
+
+  Widget _flecha(String llave, IconData icono, String ayuda, VoidCallback? alPulsar) => SizedBox(
+        width: 40,
+        height: 44,
+        child: IconButton(key: ValueKey(llave), tooltip: ayuda, padding: EdgeInsets.zero, color: _tinta2, onPressed: alPulsar, icon: Icon(icono, size: 20)),
+      );
+
+  /// Se agarra por el título y nada más: en el cuadro de texto, mantener presionado sigue siendo seleccionar y pegar.
+  Widget _observacion(BuildContext _, int i) {
+    final o = _obs[i];
+    return KeyedSubtree(
+      key: o.llave,
+      child: _tarjeta([
+        Row(
+          children: [
+            Expanded(
+              child: ReorderableDelayedDragStartListener(
+                index: i,
+                enabled: _obs.length > 1,
+                // Con color, aunque sea transparente, también responde en el hueco entre el asa y el texto.
+                child: Container(
+                  height: 44,
+                  color: Colors.transparent,
+                  child: Row(
+                    children: [
+                      Icon(Icons.drag_indicator_rounded, size: 18, color: _gris),
+                      const SizedBox(width: 6),
+                      Expanded(child: Text('Observación ${i + 1}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: _tinta2))),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            _flecha('dd_obs_sube_$i', Icons.arrow_upward_rounded, 'Subir la observación ${i + 1}', i == 0 ? null : () => _moverObs(i, i - 1)),
+            _flecha('dd_obs_baja_$i', Icons.arrow_downward_rounded, 'Bajar la observación ${i + 1}', i == _obs.length - 1 ? null : () => _moverObs(i, i + 1)),
+            TextButton(
+              onPressed: () => _quitarObs(i),
+              style: TextButton.styleFrom(foregroundColor: _rojo, minimumSize: const Size(0, 36)),
+              child: const Text('Quitar'),
+            ),
+          ],
+        ),
+        TextField(
+          key: ValueKey('dd_obs_${o.id}'),
+          controller: o.texto,
+          minLines: 2,
+          maxLines: 6,
+          maxLength: 1000,
+          textCapitalization: TextCapitalization.sentences,
+          onChanged: (v) => _escribirObs(o, v),
+          decoration: InputDecoration(
+            hintText: 'Ej: los pedidos a crédito de hoy pasan por gerencia',
+            counterText: '',
+            filled: true,
+            fillColor: _hueco,
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
+          ),
+        ),
+      ]),
+    );
+  }
+
+  /// La tasa y los porcentajes.
+  List<Widget> _datosDelDia() {
     final t = _e.datosTasa;
     return [
       if (t != null) ...[
@@ -285,55 +472,6 @@ class _DescuentosDiaPantallaState extends State<DescuentosDiaPantalla> {
           ],
         ),
       ),
-      if (_e.conObservaciones) ...[
-        _seccion('Observaciones', nota: 'Salen numeradas en el aviso'),
-        for (var i = 0; i < _e.observaciones.length && i < _obs.length; i++)
-          _tarjeta([
-            Row(
-              children: [
-                Expanded(child: Text('Observación ${i + 1}', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: _tinta2))),
-                TextButton(
-                  onPressed: () {
-                    _e.quitarObservacion(i);
-                    _sincronizar();
-                  },
-                  style: TextButton.styleFrom(foregroundColor: _rojo, minimumSize: const Size(0, 36)),
-                  child: const Text('Quitar'),
-                ),
-              ],
-            ),
-            TextField(
-              key: ValueKey('dd_obs_$i'),
-              controller: _obs[i],
-              minLines: 2,
-              maxLines: 6,
-              maxLength: 1000,
-              textCapitalization: TextCapitalization.sentences,
-              onChanged: (v) => _e.observaciones[i] = v,
-              decoration: InputDecoration(
-                hintText: 'Ej: los pedidos a crédito de hoy pasan por gerencia',
-                counterText: '',
-                filled: true,
-                fillColor: _hueco,
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
-              ),
-            ),
-          ]),
-        OutlinedButton.icon(
-          key: const ValueKey('dd_obs_mas'),
-          onPressed: () {
-            if (_e.observaciones.length >= _e.maxObservaciones) {
-              _aviso('Hasta ${_e.maxObservaciones} observaciones.', mal: true);
-              return;
-            }
-            _e.agregarObservacion();
-            _sincronizar();
-          },
-          style: OutlinedButton.styleFrom(minimumSize: const Size(0, 48), foregroundColor: _acento, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
-          icon: const Icon(Icons.add_rounded),
-          label: const Text('Añadir observación'),
-        ),
-      ],
     ];
   }
 
@@ -472,6 +610,7 @@ class _DescuentosDiaPantallaState extends State<DescuentosDiaPantalla> {
 
   List<Widget> _revisar() {
     final cambios = _e.cambios;
+    final obs = _e.obsCambiaron ? _e.observacionesLimpias : const <String>[];
     return [
       for (final a in _e.avisosTasa)
         Container(
@@ -498,12 +637,17 @@ class _DescuentosDiaPantallaState extends State<DescuentosDiaPantalla> {
               child: Row(
                 children: [
                   Expanded(child: Text(c.que, style: TextStyle(fontSize: 14, color: _tinta2))),
-                  Text(c.antes, style: TextStyle(fontSize: 13.5, color: _gris, decoration: TextDecoration.lineThrough, fontFeatures: _tabular)),
-                  Padding(padding: const EdgeInsets.symmetric(horizontal: 6), child: Icon(Icons.arrow_forward_rounded, size: 16, color: _gris)),
+                  if (c.antes.isNotEmpty) ...[
+                    Text(c.antes, style: TextStyle(fontSize: 13.5, color: _gris, decoration: TextDecoration.lineThrough, fontFeatures: _tabular)),
+                    Padding(padding: const EdgeInsets.symmetric(horizontal: 6), child: Icon(Icons.arrow_forward_rounded, size: 16, color: _gris)),
+                  ],
                   Text(c.ahora, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: _tinta, fontFeatures: _tabular)),
                 ],
               ),
             ),
+        // Como en la web: la lista tal como va a salir, que es lo único que dice en qué orden quedó.
+        for (var i = 0; i < obs.length; i++)
+          Padding(padding: const EdgeInsets.only(top: 6), child: Text('${i + 1}. ${obs[i]}', style: TextStyle(fontSize: 14, height: 1.35, color: _tinta2))),
       ]),
       _seccion('Así queda hoy'),
       _tarjeta([
