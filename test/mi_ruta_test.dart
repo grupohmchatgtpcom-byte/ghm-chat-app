@@ -95,6 +95,10 @@ void main() {
             ],
           });
         }
+        if (r.url.path.endsWith('/camino')) {
+          return respuestaJson({'success': 1, 'linea': [[-63.1, 9.7], [-63.2, 9.8]], 'exacta': true, 'metros': 3883, 'segundos': 474, 'desde': [9.7, -63.1]});
+        }
+        if (r.url.path.endsWith('/posicion')) return respuestaJson({'success': 1, 'posicion': null});
         return respuestaJson({'success': 1, 'ruta': ruta});
       }));
 
@@ -342,12 +346,84 @@ void main() {
       expect((d['salida'] as Map)['punto'], [9.7, -63.1]);
     });
 
-    test('en una parada, esa se marca, y si se devuelve lleva su regreso', () {
-      final d = datosDelMapa(r, enfoque: 3);
+    test('al elegir un cliente se ve solo su camino, sin los demás', () {
+      final camino = {
+        'linea': [[-63.15, 9.75], [-63.2, 9.8]],
+        'desde': [9.75, -63.15],
+      };
+      final carro = {'lat': 9.75, 'lng': -63.15};
+      final d = datosDeParada(r, lista[1], camino, carro);
 
-      expect((d['paradas'] as List).last['nombre'], 'Vuelve');
+      expect((d['paradas'] as List).map((p) => p['nombre']), ['Sigue']);
+      expect(d['linea'], camino['linea']);
+      expect(d['salida'], isNull, reason: 'el carro ya dice de dónde sale');
+      expect(d['carro'], carro);
+
+      final sinCarro = datosDeParada(r, lista[1], camino, null);
+      expect((sinCarro['salida'] as Map)['punto'], [9.75, -63.15]);
+    });
+
+    test('lo que se devuelve lleva el camino de vuelta a la salida, no a un cliente', () {
+      final d = datosDeParada(r, lista[2], null, null);
+
       expect(d['regreso'], [[-63.3, 9.9], [-63.1, 9.7]]);
-      expect(d['enfoque'], 3);
+      expect(d['linea'], isEmpty);
+      expect((d['salida'] as Map)['punto'], [9.7, -63.1]);
+    });
+
+    test('la llegada se dice en minutos y kilómetros', () {
+      expect(textoDeLlegada(474, 3883), '≈ 8 min · 3,9 km');
+      expect(textoDeLlegada(20, 90), '≈ 1 min · 0,1 km');
+    });
+
+    testWidgets('con punto, la ficha va sobre el mapa, baja hasta dejarlo solo y deja navegar a quien la lleva', (tester) async {
+      ruta = _ruta('en_curso', [
+        _parada(21, 'Guillermo Motors', mas: {'punto': [9.8, -63.2]}),
+      ]);
+      await abrirRuta(tester);
+      await tocar(tester, 'mr_ir');
+
+      expect(find.text('≈ 8 min · 3,9 km'), findsOneWidget);
+      expect(find.text('Navegar'), findsOneWidget);
+      expect(find.text('Google Maps'), findsOneWidget);
+      expect(find.byKey(const ValueKey('mr_llegue')).hitTestable(), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('hoja_asa')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey('mr_llegue')).hitTestable(), findsNothing, reason: 'solo el mapa');
+
+      await tester.tap(find.byKey(const ValueKey('hoja_asa')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey('mr_llegue')).hitTestable(), findsOneWidget);
+    });
+
+    testWidgets('sin ubicación no navega, y lo dice', (tester) async {
+      ruta = _ruta('en_curso', [
+        _parada(21, 'Guillermo Motors', mas: {'punto': [9.8, -63.2]}),
+      ]);
+      await abrirRuta(tester);
+      await tocar(tester, 'mr_ir');
+      await tester.tap(find.byKey(const ValueKey('mr_navegar')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Activa la ubicación del teléfono para navegar.'), findsOneWidget);
+    });
+
+    testWidgets('quien mira la ruta de otro no navega', (tester) async {
+      ruta = {
+        ..._ruta('en_curso', [
+          _parada(21, 'Guillermo Motors', mas: {'punto': [9.8, -63.2]}),
+        ]),
+        'mia': false,
+      };
+      await abrirRuta(tester);
+      await tocar(tester, 'mr_parada_21');
+
+      expect(find.text('Navegar'), findsNothing);
+      expect(find.text('Cómo llegar'), findsOneWidget);
+      expect(find.byKey(const ValueKey('mr_llegue')), findsNothing);
     });
 
     test('sin ningún punto no hay mapa', () {

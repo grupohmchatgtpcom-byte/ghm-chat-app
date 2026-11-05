@@ -18,6 +18,10 @@
          pide al empezar la primera visita. -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
+    <!-- La ruta en curso sigue enseñando por dónde va el chofer con la app en el fondo, porque abre Google Maps para la voz.
+         Android lo permite con un aviso fijo a la vista (`RastreoDeRuta`). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION"/>
     <!-- `open_filex` los trae para abrir archivos de la memoria compartida; la app solo abre los suyos (los bajados
          del chat, en su caché, por su FileProvider), así que no hace falta pedirle a nadie ver sus fotos. -->
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" tools:node="remove"/>
