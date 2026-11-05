@@ -50,13 +50,18 @@ Future<void> abrirDescuentos(WidgetTester tester, DescuentosDiaEstado e) async {
   await tester.pumpAndSettle();
 }
 
-/// Abre la pantalla y deja el título de las observaciones arriba: las tres tarjetas caben enteras debajo.
+/// Deja el título de las observaciones arriba: las tres tarjetas caben enteras debajo. Se llega bajando, porque lo que
+/// queda por encima de la pantalla, aunque siga montado en la caché del sliver, `find.text` no lo ve.
+Future<void> verObservaciones(WidgetTester tester) async {
+  final titulo = find.text('Observaciones');
+  await tester.scrollUntilVisible(titulo, 200, scrollable: find.byType(Scrollable).first);
+  await tester.ensureVisible(titulo);
+  await tester.pumpAndSettle();
+}
+
 Future<void> abrirObservaciones(WidgetTester tester, DescuentosDiaEstado e) async {
   await abrirDescuentos(tester, e);
-  await tester.scrollUntilVisible(find.byKey(const ValueKey('dd_obs_mas')), 200, scrollable: find.byType(Scrollable).first);
-  await tester.pumpAndSettle();
-  await tester.ensureVisible(find.text('Observaciones'));
-  await tester.pumpAndSettle();
+  await verObservaciones(tester);
 }
 
 /// Lo que se lee en los cuadros de texto ya pintados, de arriba abajo.
@@ -366,8 +371,7 @@ void main() {
 
       await tester.tap(find.text('Seguir editando'));
       await tester.pumpAndSettle();
-      await tester.scrollUntilVisible(find.byKey(const ValueKey('dd_obs_mas')), 200, scrollable: find.byType(Scrollable).first);
-      await tester.pumpAndSettle();
+      await verObservaciones(tester);
       expect(obsEnPantalla(tester), ['Primera', 'Tercera', 'Segunda']);
 
       await tester.tap(find.byKey(const ValueKey('dd_siguiente')));
