@@ -5,6 +5,21 @@
     "fecha": "2026-11-05",
     "novedades": [
       {
+        "emoji": "🔁",
+        "titulo": "Temas que se repiten",
+        "texto": "En Planificación, al crear un tema eliges si se repite cada día, semana, quincena o mes. Sus tareas vuelven a salir solas a ese ritmo, sin pulsar «Agregar»."
+      },
+      {
+        "emoji": "🗑",
+        "titulo": "Lo que eliminas ya no vuelve",
+        "texto": "Las tareas que se repiten ahora se pueden quitar: una ✕ deja de repetirlas, y al eliminar una eliges si se va solo esa o también las que vienen."
+      },
+      {
+        "emoji": "📝",
+        "titulo": "Agregar una tarea es más rápido",
+        "texto": "Ya no pide fecha límite: escribes qué hay que hacer y listo. Y si buscas un tema, salen todas sus tareas."
+      },
+      {
         "emoji": "🛡️",
         "titulo": "Lo que envías no se pierde",
         "texto": "Cuando el servidor se pone a verificar tu conexión, la app ya no descarta lo que estabas enviando ni te saca de la sesión: te avisa, lo guarda y lo manda sola en cuanto te deje pasar."

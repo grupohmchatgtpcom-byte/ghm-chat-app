@@ -53,6 +53,10 @@ class PlanificacionEstado extends ChangeNotifier {
   DateTime get hoyFecha => fechaPlan(hoy) ?? DateTime.now().toUtc();
   bool puede(String accion) => aBool(aMapa(inicio?['puede'])[accion]);
   bool get coordina => aBool(inicio?['coordina']);
+
+  /// Los ritmos a los que puede repetirse un tema, clave y nombre (`Recurrencia::TIPOS`).
+  Map<String, String> get recurrencias => aMapa(inicio?['recurrencias']).map((k, v) => MapEntry(k, aTexto(v)));
+
   Map<String, dynamic> get yo => aMapa(inicio?['yo']);
   bool get viendoAOtro => usuarioId != null && usuarioId != aInt(yo['id']);
   String get periodo => '${foco.year}-${'${foco.month}'.padLeft(2, '0')}';
@@ -173,11 +177,12 @@ class PlanificacionEstado extends ChangeNotifier {
 
   Future<String> crearTareaDelDia(String descripcion, String fecha) => _escribir('dia', {'descripcion': descripcion, 'fecha_limite': fecha, ..._para});
 
-  Future<String> crearTema(String titulo, String detalle) =>
-      _escribir('tareas', {'titulo': titulo, if (detalle.isNotEmpty) 'descripcion': detalle, 'periodo': periodo, ..._para});
+  /// [repite]: la clave del ritmo, o `ninguna`. Sus tareas se repiten a ese ritmo y salen solas.
+  Future<String> crearTema(String titulo, String detalle, String repite) =>
+      _escribir('tareas', {'titulo': titulo, if (detalle.isNotEmpty) 'descripcion': detalle, 'periodo': periodo, 'recurrencia': repite, ..._para});
 
-  Future<String> crearSubtarea(int tema, String descripcion, String fecha) =>
-      _escribir('tareas/$tema/subtareas', {'descripcion': descripcion, if (fecha.isNotEmpty) 'fecha_limite': fecha});
+  /// Sin fecha ni ritmo: la tarea suelta nace sin fecha, y en un tema que se repite el servidor pone el suyo y empieza hoy.
+  Future<String> crearSubtarea(int tema, String descripcion) => _escribir('tareas/$tema/subtareas', {'descripcion': descripcion});
 
   Future<String> estadoSubtarea(int id, String estado) => _escribir('subtareas/$id/estado', {'estado': estado});
   Future<String> estadoTema(int id, String estado) => _escribir('tareas/$id/estado', {'estado': estado});
@@ -208,7 +213,11 @@ class PlanificacionEstado extends ChangeNotifier {
         'prioridad': aTexto(t['prioridad']).isEmpty ? 'media' : aTexto(t['prioridad']),
       });
 
-  Future<String> eliminarSubtarea(int id) => _escribir('subtareas/$id', {'_method': 'DELETE'});
+  /// Con [serie], de una ocurrencia se va también lo que viene; lo ya hecho se queda.
+  Future<String> eliminarSubtarea(int id, {bool serie = false}) => _escribir('subtareas/$id', {'_method': 'DELETE', if (serie) 'serie': '1'});
+
+  /// La fila que se propone: su serie no se ve en ningún otro sitio de la app.
+  Future<String> dejarDeRepetir(int plantilla) => eliminarSubtarea(plantilla);
   Future<String> eliminarTema(int id) => _escribir('tareas/$id', {'_method': 'DELETE'});
   Future<String> materializar(int plantilla, String fecha) => _escribir('series/$plantilla/ocurrencias', {'fecha': fecha});
 

@@ -78,15 +78,26 @@ class _PlanificacionPantallaState extends State<PlanificacionPantalla> {
     if (mounted) setState(() {});
   }
 
-  /// Hace una escritura: el aviso con el texto del servidor y el tablero al día.
-  Future<void> _hacer(Future<String> Function() accion) async {
+  /// Hace una escritura: el aviso con el texto del servidor y el tablero al día. Dice si salió.
+  Future<bool> _hacer(Future<String> Function() accion) async {
     try {
       final msg = await accion();
       if (mounted) avisoCorto(context, msg);
       await _e.cargar();
+      return true;
     } on ApiError catch (err) {
       if (mounted) avisoCorto(context, err.sinRed ? 'Sin conexión: no se guardó.' : err.mensaje, mal: true);
+      return false;
     }
+  }
+
+  /// Lo recién guardado tiene que verse. Buscando puede no coincidir con lo escrito en el buscador y desaparecer, que se
+  /// lee como «no se guardó»: entonces se quita la búsqueda. Si sale, se deja, que se pueden estar agregando varias.
+  Future<void> _mostrarLoGuardado(String descripcion) async {
+    if (_e.q.trim().isEmpty || _temas.any((t) => aListaDeMapas(t['subtareas']).any((s) => aTexto(s['descripcion']) == descripcion))) return;
+    _buscar.clear();
+    setState(() => _buscando = false);
+    _e.buscar('');
   }
 
   bool get _equipo => _e.vista == 'equipo';
@@ -430,6 +441,7 @@ class _PlanificacionPantallaState extends State<PlanificacionPantalla> {
     final fecha = aTexto(t['fecha']);
     final observaciones = aListaDeMapas(t['observaciones']);
     final programadas = aListaDeMapas(t['programadas']);
+    final ritmo = e.recurrencias[aTexto(t['recurrencia'])];
     // La raya de color va aparte: un borde de colores distintos no admite esquinas redondeadas.
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
@@ -465,6 +477,7 @@ class _PlanificacionPantallaState extends State<PlanificacionPantalla> {
                                   ? Pastilla('⚠ venció ${relativa(fecha, e.hoyFecha)}', fondo: const Color(0xFFFEE2E2), letra: _rojo)
                                   : Pastilla('📅 ${relativa(fecha, e.hoyFecha)}', fondo: const Color(0xFFEEF2FF), letra: _indigo),
                             if (fijada) const Pastilla('fijada', fondo: Color(0xFFFEF3C7), letra: Color(0xFF92400E)),
+                            if (ritmo != null) Pastilla('🔁 $ritmo', fondo: const Color(0xFFEEF2FF), letra: _indigo),
                             if (aInt(t['veces_pospuesta']) > 0) Pastilla('📌 ${aInt(t['veces_pospuesta'])}x', fondo: const Color(0xFFF1F5F9), letra: pal.gris),
                             if (subs.isNotEmpty)
                               Pastilla('$hechas/${subs.length}', fondo: hechas == subs.length ? const Color(0xFFDCFCE7) : const Color(0xFFF1F5F9), letra: hechas == subs.length ? _verde : pal.gris),
@@ -506,6 +519,16 @@ class _PlanificacionPantallaState extends State<PlanificacionPantalla> {
                       TextButton(
                         onPressed: e.enviando ? null : () => _hacer(() => e.materializar(aInt(p['plantilla_id']), aTexto(p['fecha']))),
                         child: const Text('Agregar'),
+                      ),
+                    if (e.puede('eliminar'))
+                      IconButton(
+                        key: ValueKey('quitar-serie-${aInt(p['plantilla_id'])}'),
+                        tooltip: 'Dejar de repetir',
+                        visualDensity: VisualDensity.compact,
+                        onPressed: e.enviando
+                            ? null
+                            : () => _confirmarEliminar('¿Dejar de repetir «${aTexto(p['titulo'])}»? Lo ya hecho se conserva.', () => e.dejarDeRepetir(aInt(p['plantilla_id'])), boton: 'Dejar de repetir'),
+                        icon: Icon(Icons.close_rounded, size: 20, color: pal.gris),
                       ),
                   ],
                 ),
@@ -609,28 +632,32 @@ class _PlanificacionPantallaState extends State<PlanificacionPantalla> {
   Future<void> _menu(String titulo, List<(String, VoidCallback?)> opciones) {
     return showModalBottomSheet<void>(
       context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
       showDragHandle: true,
       backgroundColor: pal.tarjeta,
       builder: (h) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-              child: Text(titulo, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: pal.tinta)),
-            ),
-            for (final o in opciones)
-              if (o.$2 != null)
-                ListTile(
-                  title: Text(o.$1, style: TextStyle(color: pal.oscuro(o.$1.startsWith('🗑') ? _rojo : pal.tinta))),
-                  onTap: () {
-                    Navigator.of(h).pop();
-                    o.$2!();
-                  },
-                ),
-            ListTile(title: Text('Cancelar', style: TextStyle(color: pal.gris)), onTap: () => Navigator.of(h).pop()),
-          ],
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+                child: Text(titulo, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: pal.tinta)),
+              ),
+              for (final o in opciones)
+                if (o.$2 != null)
+                  ListTile(
+                    title: Text(o.$1, style: TextStyle(color: pal.oscuro(o.$1.startsWith('🗑') ? _rojo : pal.tinta))),
+                    onTap: () {
+                      Navigator.of(h).pop();
+                      o.$2!();
+                    },
+                  ),
+              ListTile(title: Text('Cancelar', style: TextStyle(color: pal.gris)), onTap: () => Navigator.of(h).pop()),
+            ],
+          ),
         ),
       ),
     );
@@ -651,7 +678,11 @@ class _PlanificacionPantallaState extends State<PlanificacionPantalla> {
       ],
       ('💬 Observación', editar ? () => _hojaObservacion(s, esTema: false) : null),
       ('✏️ Editar', editar ? () => _hojaEditarSubtarea(s) : null),
-      ('🗑 Eliminar', e.puede('eliminar') ? () => _confirmarEliminar('¿Eliminar «$texto»?', () => e.eliminarSubtarea(id)) : null),
+      if (aInt(s['plantilla_id']) > 0) ...[
+        ('🗑 Eliminar solo esta', e.puede('eliminar') ? () => _confirmarEliminar('¿Eliminar «$texto»? La serie sigue.', () => e.eliminarSubtarea(id)) : null),
+        ('🗑 Eliminar y dejar de repetir', e.puede('eliminar') ? () => _confirmarEliminar('¿Eliminar «$texto» y dejar de repetirla? Lo ya hecho se conserva.', () => e.eliminarSubtarea(id, serie: true)) : null),
+      ] else
+        ('🗑 Eliminar', e.puede('eliminar') ? () => _confirmarEliminar('¿Eliminar «$texto»?', () => e.eliminarSubtarea(id)) : null),
     ]);
   }
 
@@ -674,14 +705,14 @@ class _PlanificacionPantallaState extends State<PlanificacionPantalla> {
     ]);
   }
 
-  Future<void> _confirmarEliminar(String pregunta, Future<String> Function() accion) async {
+  Future<void> _confirmarEliminar(String pregunta, Future<String> Function() accion, {String boton = 'Eliminar'}) async {
     final si = await showDialog<bool>(
       context: context,
       builder: (d) => AlertDialog(
         content: Text(pregunta),
         actions: [
           TextButton(onPressed: () => Navigator.of(d).pop(false), child: const Text('Cancelar')),
-          FilledButton(onPressed: () => Navigator.of(d).pop(true), style: FilledButton.styleFrom(backgroundColor: _rojo), child: const Text('Eliminar')),
+          FilledButton(onPressed: () => Navigator.of(d).pop(true), style: FilledButton.styleFrom(backgroundColor: _rojo), child: Text(boton)),
         ],
       ),
     );
@@ -716,7 +747,7 @@ class _PlanificacionPantallaState extends State<PlanificacionPantalla> {
       boton: 'Agregar tarea',
     );
     if (r == null) return;
-    await _hacer(() => e.crearTareaDelDia(r.texto, r.fecha));
+    final salio = await _hacer(() => e.crearTareaDelDia(r.texto, r.fecha));
     // En «Hoy», si la puso en otro día, se va a ese día.
     if (e.modo == 'hoy' && r.fecha != ymdPlan(e.foco)) {
       final d = fechaPlan(r.fecha);
@@ -725,37 +756,39 @@ class _PlanificacionPantallaState extends State<PlanificacionPantalla> {
         await e.cargar();
       }
     }
+    if (salio) await _mostrarLoGuardado(r.texto);
   }
 
   Future<void> _hojaNuevoTema() async {
     final e = _e;
     final r = await _hojaTexto(
       titulo: e.viendoAOtro ? 'Asignar tema a ${e.nombreViendo}' : 'Nuevo tema',
-      sub: e.viendoAOtro ? 'Le llega al instante a su chat personal.' : 'Un tema agrupa tareas. Las fechas se ponen en cada tarea.',
+      sub: e.viendoAOtro ? 'Le llega al instante a su chat personal.' : 'Un tema agrupa tareas. Si se repite, sus tareas vuelven a salir solas.',
       etiqueta: '¿De qué es el tema?',
       max: 200,
       detalle: true,
+      ritmos: e.recurrencias,
       faltaTexto: 'Escribe de qué es el tema.',
       boton: 'Crear tema',
     );
     if (r == null) return;
-    await _hacer(() => e.crearTema(r.texto, r.detalle));
+    await _hacer(() => e.crearTema(r.texto, r.detalle, r.repite));
   }
 
   Future<void> _hojaSubtarea(Map<String, dynamic> t) async {
     final e = _e;
+    final ritmo = e.recurrencias[aTexto(t['recurrencia'])];
     final r = await _hojaTexto(
       titulo: 'Nueva tarea',
-      sub: 'En el tema «${aTexto(t['titulo'])}»',
+      sub: 'En el tema «${aTexto(t['titulo'])}»${ritmo == null ? '' : ' · se repite: $ritmo'}',
       etiqueta: '¿Qué hay que hacer?',
       max: 1000,
-      fecha: _fechaPorDefecto,
       faltaTexto: 'Escribe qué hay que hacer.',
       boton: 'Agregar tarea',
     );
     if (r == null) return;
     _abiertos.add(aInt(t['id']));
-    await _hacer(() => e.crearSubtarea(aInt(t['id']), r.texto, r.fecha));
+    if (await _hacer(() => e.crearSubtarea(aInt(t['id']), r.texto))) await _mostrarLoGuardado(r.texto);
   }
 
   Future<void> _hojaPosponer(Map<String, dynamic> x, {required bool esTema}) async {
@@ -824,8 +857,8 @@ class _PlanificacionPantallaState extends State<PlanificacionPantalla> {
     await _hacer(() => e.editarTema(t, r.texto, r.detalle, r.fecha));
   }
 
-  /// Una hoja de texto (y, si se pide, detalle y fecha). Devuelve lo escrito, o null si se cerró.
-  Future<({String texto, String detalle, String fecha})?> _hojaTexto({
+  /// Una hoja de texto (y, si se pide, detalle, fecha y si se repite). Devuelve lo escrito, o null si se cerró.
+  Future<({String texto, String detalle, String fecha, String repite})?> _hojaTexto({
     required String titulo,
     String sub = '',
     required String etiqueta,
@@ -836,11 +869,12 @@ class _PlanificacionPantallaState extends State<PlanificacionPantalla> {
     String detalleInicial = '',
     String? fecha,
     bool fechaOpcional = false,
+    Map<String, String> ritmos = const {},
     String faltaTexto = '',
     bool textoOpcional = false,
     required String boton,
   }) {
-    return showModalBottomSheet<({String texto, String detalle, String fecha})>(
+    return showModalBottomSheet<({String texto, String detalle, String fecha, String repite})>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
@@ -857,6 +891,7 @@ class _PlanificacionPantallaState extends State<PlanificacionPantalla> {
         detalleInicial: detalleInicial,
         fecha: fecha,
         fechaOpcional: fechaOpcional,
+        ritmos: ritmos,
         faltaTexto: faltaTexto,
         textoOpcional: textoOpcional,
         boton: boton,
@@ -980,6 +1015,7 @@ class _HojaTexto extends StatefulWidget {
     required this.detalleInicial,
     required this.fecha,
     required this.fechaOpcional,
+    required this.ritmos,
     required this.faltaTexto,
     required this.textoOpcional,
     required this.boton,
@@ -996,6 +1032,7 @@ class _HojaTexto extends StatefulWidget {
   final String detalleInicial;
   final String? fecha;
   final bool fechaOpcional;
+  final Map<String, String> ritmos;
   final String faltaTexto;
   final bool textoOpcional;
   final String boton;
@@ -1009,6 +1046,7 @@ class _HojaTextoState extends State<_HojaTexto> {
   late final _texto = TextEditingController(text: widget.inicial);
   late final _detalle = TextEditingController(text: widget.detalleInicial);
   late String _fecha = widget.fecha ?? '';
+  String _repite = 'ninguna';
   String? _error;
 
   @override
@@ -1044,7 +1082,7 @@ class _HojaTextoState extends State<_HojaTexto> {
       setState(() => _error = 'Elige la fecha.');
       return;
     }
-    Navigator.of(context).pop((texto: t, detalle: _detalle.text.trim(), fecha: _fecha));
+    Navigator.of(context).pop((texto: t, detalle: _detalle.text.trim(), fecha: _fecha, repite: _repite));
   }
 
   @override
@@ -1100,6 +1138,20 @@ class _HojaTextoState extends State<_HojaTexto> {
                   if (widget.fechaOpcional && _fecha.isNotEmpty)
                     IconButton(tooltip: 'Quitar la fecha', onPressed: () => setState(() => _fecha = ''), icon: const Icon(Icons.close_rounded)),
                 ],
+              ),
+            ],
+            if (widget.ritmos.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              DropdownButtonFormField<String>(
+                key: const ValueKey('hoja-repite'),
+                value: _repite,
+                isExpanded: true,
+                decoration: InputDecoration(labelText: '¿Se repite?', filled: true, fillColor: pal.superficie, border: OutlineInputBorder(borderRadius: BorderRadius.circular(12))),
+                items: [
+                  const DropdownMenuItem(value: 'ninguna', child: Text('No se repite')),
+                  for (final r in widget.ritmos.entries) DropdownMenuItem(value: r.key, child: Text(r.value)),
+                ],
+                onChanged: (v) => setState(() => _repite = v ?? 'ninguna'),
               ),
             ],
             if (_error != null) Padding(padding: const EdgeInsets.only(top: 10), child: Text(_error!, style: TextStyle(color: pal.oscuro(_rojo), fontWeight: FontWeight.w600))),
