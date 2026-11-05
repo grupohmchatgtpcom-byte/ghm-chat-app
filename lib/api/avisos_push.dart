@@ -46,6 +46,9 @@ class AvisosPush {
   /// El chat que hay que abrir porque se tocó su aviso (lo escucha la pantalla de inicio).
   final ValueNotifier<int?> conversacionPedida = ValueNotifier<int?>(null);
 
+  /// La ruta cuya llamada hay que enseñar (lo escucha la pantalla de inicio).
+  final ValueNotifier<int?> rutaPedida = ValueNotifier<int?>(null);
+
   /// El chat que se está mirando (lo pone `ChatsEstado`): con la app abierta, de ese no se avisa.
   int convAbierta = 0;
 
@@ -73,10 +76,16 @@ class AvisosPush {
         _abiertos = FirebaseMessaging.onMessageOpenedApp.listen(_alTocar);
         _refresco = FirebaseMessaging.instance.onTokenRefresh.listen(_registrar);
         // Con la app delante el servidor casi nunca avisa (el sondeo la marca vista), pero si llega uno, de otro chat.
-        _enPrimerPlano = FirebaseMessaging.onMessage.listen((m) => unawaited(BandejaAvisos.recibir(m.data, convAbierta: convAbierta)));
-        await BandejaAvisos.preparar(alTocar: (conv) => conversacionPedida.value = conv);
+        _enPrimerPlano = FirebaseMessaging.onMessage.listen((m) {
+          unawaited(BandejaAvisos.recibir(m.data, convAbierta: convAbierta));
+          // Con la app delante Android no abre nada solo: la llamada la enseña la app.
+          if (aTexto(m.data['tipo']) == 'ruta_nueva') rutaPedida.value = aInt(m.data['ruta']);
+        });
+        await BandejaAvisos.preparar(alTocar: (conv) => conversacionPedida.value = conv, alRuta: (ruta) => rutaPedida.value = ruta);
         final lanzada = await BandejaAvisos.lanzadaPor();
         if (lanzada > 0) conversacionPedida.value = lanzada;
+        final ruta = await BandejaAvisos.rutaLanzada();
+        if (ruta > 0) rutaPedida.value = ruta;
       }
       final m = FirebaseMessaging.instance;
       // Android 13 o más pregunta si se pueden enseñar avisos; antes, ya se puede.
@@ -115,6 +124,18 @@ class AvisosPush {
       // Sin el canal (pruebas) no pasa nada.
     }
     await BandejaAvisos.quitar(conv);
+  }
+
+  /// Calla la llamada de una ruta y la app deja de salir encima del bloqueo. [desbloquear]: al atender, pide desbloquear
+  /// el teléfono, porque lo que sigue ya es la ruta.
+  Future<void> colgarRuta(int ruta, {bool desbloquear = false}) async {
+    if (!configurado) return;
+    await BandejaAvisos.quitarRuta(ruta);
+    try {
+      await _canal.invokeMethod<void>('finLlamada', {'desbloquear': desbloquear});
+    } catch (_) {
+      // Sin el canal (pruebas) no pasa nada.
+    }
   }
 
   /// Al cerrar sesión: este teléfono deja de recibir avisos de esa cuenta (el servidor ya revocó el token).

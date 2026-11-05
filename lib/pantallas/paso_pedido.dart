@@ -3,15 +3,14 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:image_picker/image_picker.dart';
 
 import '../api/api.dart';
 import '../modelos/fichas.dart';
 import '../modelos/util.dart';
 import '../ui/abrir_archivo.dart';
-import '../ui/camara.dart';
 import '../ui/ficha_comun.dart';
 import '../ui/firma.dart';
+import '../ui/zona_fotos.dart';
 import 'ficha_pedido.dart';
 import 'visor_imagenes.dart';
 import '../ui/apariencia.dart';
@@ -56,7 +55,6 @@ class _PasoPedidoPantallaState extends State<PasoPedidoPantalla> {
 
   /// La foto de la factura del predespacho, aparte de las de los productos: va en su propio campo y es una sola.
   final _factura = <File>[];
-  final _picker = ImagePicker();
   bool _denegando = false;
   int? _chofer;
 
@@ -271,31 +269,6 @@ class _PasoPedidoPantallaState extends State<PasoPedidoPantalla> {
           fotos: _fotos,
           alProgreso: (p) => setState(() => _progreso = p),
         ));
-  }
-
-  Future<void> _tomarFoto(ImageSource origen, List<File> lista, int max) async {
-    final libres = max - lista.length;
-    if (libres <= 0) {
-      avisoCorto(context, 'Son hasta $max fotos.');
-      return;
-    }
-    try {
-      final List<XFile> xs;
-      if (origen == ImageSource.camera) {
-        final x = await tomarFotoEnLaApp(context, lado: 1600, calidad: 72);
-        xs = x == null ? const [] : [x];
-      } else if (libres == 1) {
-        // Para una sola, la galería de una: la de varias deja marcar más y el resto se perdería sin avisar.
-        final x = await _picker.pickImage(source: ImageSource.gallery, maxWidth: 1600, maxHeight: 1600, imageQuality: 72);
-        xs = x == null ? const [] : [x];
-      } else {
-        xs = await _picker.pickMultiImage(maxWidth: 1600, maxHeight: 1600, imageQuality: 72, limit: libres);
-      }
-      if (!mounted || xs.isEmpty) return;
-      setState(() => lista.addAll(xs.take(libres).map((x) => File(x.path))));
-    } on PlatformException {
-      if (mounted) avisoCorto(context, 'No se pudo abrir la cámara o la galería.');
-    }
   }
 
   @override
@@ -700,65 +673,7 @@ class _PasoPedidoPantallaState extends State<PasoPedidoPantalla> {
     return _Bloque(
       titulo: titulo,
       derecha: derecha,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (lista.isNotEmpty)
-            SizedBox(
-              height: 86,
-              child: ListView(
-                scrollDirection: Axis.horizontal,
-                children: [
-                  for (var i = 0; i < lista.length; i++)
-                    Padding(
-                      padding: const EdgeInsets.only(right: 8),
-                      child: Stack(
-                        children: [
-                          GestureDetector(
-                            onTap: () => verImagenes(context, [for (final f in lista) FileImage(f)], inicial: i, titulo: titulo),
-                            child: ClipRRect(borderRadius: BorderRadius.circular(10), child: Image.file(lista[i], width: 80, height: 80, fit: BoxFit.cover)),
-                          ),
-                          Positioned(
-                            right: 2,
-                            top: 2,
-                            child: GestureDetector(
-                              onTap: _ocupado ? null : () => setState(() => lista.removeAt(i)),
-                              child: Container(
-                                decoration: const BoxDecoration(color: Color(0xB30F172A), shape: BoxShape.circle),
-                                padding: const EdgeInsets.all(2),
-                                child: const Icon(Icons.close_rounded, size: 16, color: Colors.white),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              Expanded(
-                child: FilledButton.icon(
-                  key: ValueKey('camara-$clave'),
-                  onPressed: _ocupado || lista.length >= max ? null : () => _tomarFoto(ImageSource.camera, lista, max),
-                  icon: const Icon(Icons.photo_camera_rounded),
-                  label: Text(lista.isEmpty ? 'Tomar foto' : (lista.length >= max ? 'Ya tienes $max' : 'Tomar otra')),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: _ocupado || lista.length >= max ? null : () => _tomarFoto(ImageSource.gallery, lista, max),
-                  icon: const Icon(Icons.photo_library_outlined),
-                  label: const Text('Galería'),
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
+      child: ZonaFotos(clave: clave, titulo: titulo, lista: lista, max: max, ocupado: _ocupado, alCambiar: () => setState(() {})),
     );
   }
 

@@ -1,6 +1,7 @@
 package com.grupohmvenezuela.chat_ghm
 
 import android.Manifest
+import android.app.KeyguardManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
@@ -13,6 +14,7 @@ import android.graphics.drawable.Icon
 import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.os.SystemClock
 import android.provider.Settings
 import android.view.WindowManager
@@ -22,6 +24,22 @@ import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        sobreElBloqueo(intent)
+        super.onCreate(savedInstanceState)
+    }
+
+    /**
+     * La llamada de una ruta nueva sale con el teléfono bloqueado y enciende la pantalla. Solo ella: con esto en el manifiesto
+     * el chat entero se vería encima del bloqueo, sin desbloquear. La marca es la carga del aviso (`BandejaAvisos`).
+     */
+    private fun sobreElBloqueo(pedido: Intent?) {
+        if (pedido?.getStringExtra("payload")?.contains("\"ruta\"") != true) return
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O_MR1) return
+        setShowWhenLocked(true)
+        setTurnScreenOn(true)
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         crearCanalDeMensajes()
@@ -41,6 +59,16 @@ class MainActivity : FlutterActivity() {
                     }
                     "quitarTodos" -> {
                         avisos.cancelAll()
+                        resultado.success(null)
+                    }
+                    "finLlamada" -> {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+                            if (llamada.argument<Boolean>("desbloquear") == true) {
+                                (getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager).requestDismissKeyguard(this, null)
+                            }
+                            setShowWhenLocked(false)
+                            setTurnScreenOn(false)
+                        }
                         resultado.success(null)
                     }
                     else -> resultado.notImplemented()
@@ -213,6 +241,7 @@ class MainActivity : FlutterActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        sobreElBloqueo(intent)
         setIntent(intent)
         val conv = convDe(intent)
         if (conv > 0) {

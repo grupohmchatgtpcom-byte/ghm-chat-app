@@ -3,6 +3,8 @@
     <!-- La plantilla solo lo pone en debug y profile: sin esto, el APK de
          release no podría hablar con sistema.grupohmvenezuela.com. -->
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- La llamada de una ruta nueva: sale a pantalla completa aunque el teléfono esté bloqueado. -->
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT"/>
     <!-- La app se actualiza sola (fase 8): abre el instalador con el APK nuevo que baja del servidor. La primera vez
          Android pide permitir «instalar apps de este origen». -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>

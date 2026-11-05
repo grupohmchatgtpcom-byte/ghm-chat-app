@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- El timbre solo se nombra desde Dart: sin esto, la reducción de recursos de la versión final lo quitaría. -->
+<resources xmlns:tools="http://schemas.android.com/tools" tools:keep="@raw/timbre_ruta" />

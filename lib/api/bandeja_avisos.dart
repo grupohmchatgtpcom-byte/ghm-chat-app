@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 import 'dart:ui' show Color, DartPluginRegistrant;
 
 import 'package:flutter/foundation.dart';
@@ -130,6 +131,12 @@ class BandejaAvisos {
   /// El id del paquete. Los de cada chat son el id de su conversación: el plugin arma con él el «abrir» de cada aviso,
   /// y con uno igual para todos, tocar un chat abriría el del último que llegó.
   static const idPaquete = 1 << 26;
+
+  /// Los avisos de ruta: este id más el de la ruta, lejos de los de los chats.
+  static const idRuta = 1 << 27;
+
+  /// Su canal, aparte: el sonido de un canal no se puede cambiar una vez creado, y este suena como una llamada.
+  static const _canalRuta = 'rutas_llamada';
   static const _azul = Color(0xFF00286A);
 
   /// El dueño del teléfono, en el estilo «mensajes» de Android.
@@ -140,12 +147,16 @@ class BandejaAvisos {
   /// Lo que hace la app al tocar el aviso de un chat (abrirlo). Fuera de la app, nada: Android ya la abre.
   static void Function(int conv)? _alTocar;
 
+  /// Lo que hace la app al tocar la llamada de una ruta, o al saltar sola con la pantalla bloqueada.
+  static void Function(int ruta)? _alRuta;
+
   static AndroidFlutterLocalNotificationsPlugin? get _android =>
       _plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
 
   /// Prepara el plugin. En la app, con lo que hace al tocar un aviso.
-  static Future<void> preparar({void Function(int conv)? alTocar}) async {
+  static Future<void> preparar({void Function(int conv)? alTocar, void Function(int ruta)? alRuta}) async {
     if (alTocar != null) _alTocar = alTocar;
+    if (alRuta != null) _alRuta = alRuta;
     if (_listo) return;
     await _plugin.initialize(
       settings: const InitializationSettings(android: AndroidInitializationSettings('ic_notificacion')),
@@ -168,8 +179,74 @@ class BandejaAvisos {
     }
   }
 
+  /// La ruta cuya llamada abrió la app (con la app cerrada del todo). 0 si no fue eso.
+  static Future<int> rutaLanzada() async {
+    try {
+      final d = await _plugin.getNotificationAppLaunchDetails();
+      if (d == null || !d.didNotificationLaunchApp) return 0;
+      return aInt(leerCarga(d.notificationResponse?.payload)['ruta']);
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  /// La ruta nueva, como una llamada: suena con el volumen del timbre y sin parar (`FLAG_INSISTENT`) hasta atenderla o
+  /// pasados dos minutos, vibra y, con la pantalla bloqueada, abre la app encima (`MainActivity`).
+  static Future<void> _llamarRuta(Map<String, dynamic> datos) async {
+    final ruta = aInt(datos['ruta']);
+    if (ruta <= 0) return;
+    try {
+      await preparar();
+      await _plugin.show(
+        id: idRuta + ruta,
+        title: aTexto(datos['titulo']).isEmpty ? 'Ruta nueva' : aTexto(datos['titulo']),
+        body: aTexto(datos['cuerpo']),
+        payload: jsonEncode({'ruta': ruta}),
+        notificationDetails: NotificationDetails(
+          android: AndroidNotificationDetails(
+            _canalRuta,
+            'Rutas de entrega',
+            channelDescription: 'Una ruta nueva suena como una llamada',
+            importance: Importance.max,
+            priority: Priority.max,
+            category: AndroidNotificationCategory.call,
+            fullScreenIntent: true,
+            sound: const RawResourceAndroidNotificationSound('timbre_ruta'),
+            audioAttributesUsage: AudioAttributesUsage.notificationRingtone,
+            enableVibration: true,
+            vibrationPattern: Int64List.fromList(const [0, 900, 600, 900, 600]),
+            additionalFlags: Int32List.fromList(const [4]),
+            ongoing: true,
+            autoCancel: false,
+            timeoutAfter: 120000,
+            visibility: NotificationVisibility.public,
+            icon: 'ic_notificacion',
+            color: _azul,
+            actions: const [AndroidNotificationAction('atender', 'Atender', showsUserInterface: true, cancelNotification: true)],
+          ),
+        ),
+      );
+    } catch (e) {
+      debugPrint('Avisos: no se pudo llamar por la ruta: $e');
+    }
+  }
+
+  /// Calla la llamada de una ruta.
+  static Future<void> quitarRuta(int ruta) async {
+    try {
+      await preparar();
+      await _plugin.cancel(id: idRuta + ruta);
+    } catch (e) {
+      debugPrint('Avisos: no se pudo callar la ruta: $e');
+    }
+  }
+
   /// Un aviso del servidor. [convAbierta]: el chat que se está mirando, que no se avisa.
   static Future<void> recibir(Map<String, dynamic> datos, {int convAbierta = 0}) async {
+    if (aTexto(datos['tipo']) == 'ruta_nueva') {
+      await _llamarRuta(datos);
+      return;
+    }
     final a = AvisoDeMensaje.desde(datos);
     if (a.conv <= 0) return;
     try {
@@ -325,6 +402,11 @@ class BandejaAvisos {
   /// Un aviso tocado o uno de sus botones, en la app o con ella cerrada.
   static Future<void> atender(NotificationResponse r) async {
     final carga = leerCarga(r.payload);
+    final ruta = aInt(carga['ruta']);
+    if (ruta > 0) {
+      _alRuta?.call(ruta);
+      return;
+    }
     final conv = aInt(carga['conv']);
     if (conv <= 0) return;
     switch (r.actionId) {

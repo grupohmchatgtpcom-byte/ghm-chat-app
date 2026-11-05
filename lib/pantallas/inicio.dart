@@ -22,6 +22,7 @@ import '../ui/tema.dart';
 import '../ui/transiciones.dart';
 import 'chats.dart';
 import 'conversacion.dart';
+import 'llamada_ruta.dart';
 import 'mi_panel.dart';
 import 'nuevo_mensaje.dart';
 import 'perfil.dart';
@@ -68,7 +69,11 @@ class _InicioPantallaState extends State<InicioPantalla> with WidgetsBindingObse
     _campana = CampanaEstado(context.read<AppEstado>().api)..arrancar();
     WidgetsBinding.instance.addObserver(this);
     AvisosPush.instancia.conversacionPedida.addListener(_abrirPedida);
-    WidgetsBinding.instance.addPostFrameCallback((_) => _abrirPedida());
+    AvisosPush.instancia.rutaPedida.addListener(_abrirLlamadaDeRuta);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _abrirPedida();
+      _abrirLlamadaDeRuta();
+    });
     // El acceso directo de un chat que abrió la app (y los que se toquen con ella abierta) piden ese chat igual.
     AccesosDirectos.escuchar();
     WidgetsBinding.instance.addPostFrameCallback((_) => _avisoDeCuenta());
@@ -130,6 +135,7 @@ class _InicioPantallaState extends State<InicioPantalla> with WidgetsBindingObse
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     AvisosPush.instancia.conversacionPedida.removeListener(_abrirPedida);
+    AvisosPush.instancia.rutaPedida.removeListener(_abrirLlamadaDeRuta);
     _campana.dispose();
     super.dispose();
   }
@@ -142,6 +148,16 @@ class _InicioPantallaState extends State<InicioPantalla> with WidgetsBindingObse
     if (aviso == null) return;
     app.avisoCuentaVisto();
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Volviste a tu cuenta. $aviso')));
+  }
+
+  /// Llegó una ruta nueva: la llamada, encima de lo que se esté haciendo.
+  void _abrirLlamadaDeRuta() {
+    final id = AvisosPush.instancia.rutaPedida.value;
+    if (id == null || !mounted) return;
+    AvisosPush.instancia.rutaPedida.value = null;
+    if (LlamadaRutaPantalla.abierta) return;
+    final api = context.read<AppEstado>().api;
+    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => LlamadaRutaPantalla(api: api, rutaId: id)));
   }
 
   /// Se tocó el aviso de un chat: se abre ese (si la lista todavía no lo tiene, se pide de nuevo).
