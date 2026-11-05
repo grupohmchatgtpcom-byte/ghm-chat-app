@@ -7,6 +7,7 @@ import '../modelos/fichas.dart';
 import '../modelos/util.dart';
 import '../ui/abrir_archivo.dart';
 import '../ui/ficha_comun.dart';
+import 'armar_ruta.dart';
 import 'comentarios.dart';
 import 'ficha_pedido.dart';
 import 'paso_pedido.dart';
@@ -23,6 +24,7 @@ const _textoAccion = {
   'apartar': '📦 Preparar predespacho',
   'verificar': '🔍 Verificar',
   'ruta': '🚚 Asignar chofer',
+  'armar_ruta': '🚚 Armar ruta',
   'entregar': '📷 Marcar entregado',
 };
 
@@ -372,6 +374,24 @@ class _ProcesoPasoPantallaState extends State<ProcesoPasoPantalla> {
       _cargar();
       return;
     }
+    if (a == 'armar_ruta') {
+      final hecho = await Navigator.of(context).push<bool>(MaterialPageRoute(
+        builder: (_) => ArmarRutaPantalla(api: widget.api, pedidoId: aInt(p['id']), folio: txt(p, 'folio')),
+      ));
+      if (hecho == true) _cargar();
+      return;
+    }
+    if (a == 'cerrar_ruta' || a == 'sacar_ruta') {
+      final ruta = aMapa(p['ruta']);
+      try {
+        final r = exigirExito(await widget.api.post(a == 'cerrar_ruta' ? '/mi-panel/rutas/${aInt(ruta['id'])}/cerrar' : '/mi-panel/rutas/paradas/${aInt(ruta['parada'])}/quitar'));
+        if (mounted) avisoCorto(context, txt(r, 'msg').isEmpty ? 'Listo.' : txt(r, 'msg'));
+        _cargar();
+      } on ApiError catch (e) {
+        if (mounted) avisoCorto(context, e.sinRed ? '${e.avisoCorto}: no se guardó.' : e.mensaje, mal: true);
+      }
+      return;
+    }
     final paso = switch (a) {
       'autorizar' || 'autorizar_con_carta' => PasoPedido.autorizar,
       'apartar' => PasoPedido.apartar,
@@ -525,7 +545,9 @@ class _PedidoDelProceso extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final acciones = (p['acciones'] is List ? p['acciones'] as List : const []).map(aTexto).toList();
-    final principal = acciones.firstOrNull;
+    // `armar_ruta` va detrás de `ruta` para las apps de antes; aquí manda ella.
+    final principal = acciones.contains('armar_ruta') ? 'armar_ruta' : acciones.firstOrNull;
+    final ruta = p['ruta'] is Map<String, dynamic> ? p['ruta'] as Map<String, dynamic> : null;
     final tipo = txt(p, 'tipo');
     final devuelto = p['devuelto'] is Map<String, dynamic> ? p['devuelto'] as Map<String, dynamic> : null;
     final fotos = aMapa(p['fotos']);
@@ -534,6 +556,7 @@ class _PedidoDelProceso extends StatelessWidget {
       if (tipo == 'pop') const Pastilla('🎁 POP · no se cobra', fondo: Color(0xFFF3E8FF), letra: Color(0xFF6D28D9)),
       if (tipo == 'comodato') const Pastilla('🤝 Comodato · no se cobra', fondo: Color(0xFFCCFBF1), letra: Color(0xFF0F766E)),
       if (aBool(p['mora'])) const Pastilla('⚠ Cliente en mora', fondo: Color(0xFFFEE2E2), letra: Color(0xFFB91C1C)),
+      if (ruta != null) Pastilla('🚚 Ruta · ${txt(ruta, 'nombre')}', fondo: const Color(0xFFDBEAFE), letra: const Color(0xFF1D4ED8)),
       if (txt(p, 'chofer').isNotEmpty) Pastilla('👤 ${txt(p, 'chofer')}', fondo: const Color(0xFFF1F5F9), letra: const Color(0xFF475569)),
       if (txt(p, 'factura').isNotEmpty) Pastilla('🧾 ${txt(p, 'factura')}', fondo: const Color(0xFFDCFCE7), letra: const Color(0xFF15803D)),
     ];
@@ -579,7 +602,7 @@ class _PedidoDelProceso extends StatelessWidget {
           _Fotos(urls: (fotos['factura'] is List ? fotos['factura'] as List : const []).map(aTexto).toList(), etiqueta: 'Factura'),
           _Fotos(urls: (fotos['apartado'] is List ? fotos['apartado'] as List : const []).map(aTexto).toList(), etiqueta: 'Predespacho'),
           _Fotos(urls: (fotos['entregado'] is List ? fotos['entregado'] as List : const []).map(aTexto).toList(), etiqueta: 'Entrega'),
-          if (principal == null && _quien[estado] != null)
+          if (principal == null && ruta == null && _quien[estado] != null)
             Padding(
               padding: const EdgeInsets.only(top: 6),
               child: Text(
@@ -594,6 +617,15 @@ class _PedidoDelProceso extends StatelessWidget {
               spacing: 6,
               runSpacing: 6,
               children: [
+                if (ruta != null && aBool(ruta['tocar'])) ...[
+                  FilledButton(
+                    key: ValueKey('cerrar-ruta-${aInt(p['id'])}'),
+                    onPressed: () => alAccion('cerrar_ruta'),
+                    style: FilledButton.styleFrom(minimumSize: const Size(0, 40), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10))),
+                    child: const Text('✓ Cerrar y enviar'),
+                  ),
+                  OutlinedButton(key: ValueKey('sacar-ruta-${aInt(p['id'])}'), onPressed: () => alAccion('sacar_ruta'), child: const Text('Sacar de la ruta')),
+                ],
                 if (principal != null)
                   FilledButton(
                     onPressed: () => alAccion(principal),
