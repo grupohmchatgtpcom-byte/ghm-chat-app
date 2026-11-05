@@ -15,6 +15,7 @@ import 'mi_ruta.dart';
 import 'paso_pedido.dart';
 import 'pos_solicitud.dart';
 import 'proceso_devoluciones.dart';
+import 'rutas_panel.dart';
 import 'visor_imagenes.dart';
 import '../ui/apariencia.dart';
 
@@ -369,7 +370,10 @@ class ProcesoPasoPantalla extends StatefulWidget {
 }
 
 class _ProcesoPasoPantallaState extends State<ProcesoPasoPantalla> {
-  late String _vista = aListaDeMapas(widget.paso['vistas']).isEmpty ? '' : txt(aListaDeMapas(widget.paso['vistas']).first, 'clave');
+  late String _vista = _vistas.isEmpty ? '' : txt(_vistas.first, 'clave');
+
+  /// Sube para que el panel de rutas vuelva a pedir lo suyo.
+  int _panelRutas = 0;
   String _periodo = 'todo';
   DateTimeRange? _rango;
   final _buscar = TextEditingController();
@@ -383,6 +387,19 @@ class _ProcesoPasoPantallaState extends State<ProcesoPasoPantalla> {
 
   String get _clave => txt(widget.paso, 'clave');
   int get _conv => aInt(widget.inicio['conv_propia']);
+
+  /// Las pestañas. En «Ruta de entrega», las rutas primero y, de las listas de antes, las que le queden a quien mira
+  /// (`App\Entregas\Panel`). Sin panel, el paso se queda como estaba.
+  List<Map<String, dynamic>> get _vistas {
+    final todas = aListaDeMapas(widget.paso['vistas']);
+    final panel = widget.inicio['rutas_panel'];
+    if (_clave != 'ruta' || panel is! Map) return todas;
+    final dejar = ((panel['vistas'] as List?) ?? const []).map((v) => '$v').toSet();
+    return [
+      {'clave': 'rutas', 'nombre': 'Rutas'},
+      ...todas.where((v) => dejar.contains(txt(v, 'clave'))),
+    ];
+  }
 
   @override
   void initState() {
@@ -402,6 +419,13 @@ class _ProcesoPasoPantallaState extends State<ProcesoPasoPantalla> {
 
   Future<void> _cargar({bool mas = false}) async {
     final mia = ++_pedido;
+    if (_vista == 'rutas') {
+      setState(() {
+        _cargando = false;
+        _panelRutas++;
+      });
+      return;
+    }
     setState(() {
       _cargando = true;
       _error = null;
@@ -489,7 +513,8 @@ class _ProcesoPasoPantallaState extends State<ProcesoPasoPantalla> {
 
   @override
   Widget build(BuildContext context) {
-    final vistas = aListaDeMapas(widget.paso['vistas']);
+    final vistas = _vistas;
+    final enRutas = _vista == 'rutas';
     final periodos = aListaDeMapas(widget.inicio['periodos']);
     final contar = aMapa(_conteos[_clave]);
     final vista = vistas.where((v) => txt(v, 'clave') == _vista).firstOrNull ?? const <String, dynamic>{};
@@ -536,7 +561,7 @@ class _ProcesoPasoPantallaState extends State<ProcesoPasoPantalla> {
                   ],
                 ),
               ),
-            TextField(
+            if (!enRutas) TextField(
               controller: _buscar,
               textInputAction: TextInputAction.search,
               onChanged: (_) {
@@ -553,7 +578,7 @@ class _ProcesoPasoPantallaState extends State<ProcesoPasoPantalla> {
                 enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: pal.borde)),
               ),
             ),
-            SizedBox(
+            if (!enRutas) SizedBox(
               height: 44,
               child: ListView(
                 scrollDirection: Axis.horizontal,
@@ -573,8 +598,10 @@ class _ProcesoPasoPantallaState extends State<ProcesoPasoPantalla> {
                 ],
               ),
             ),
-            const SizedBox(height: 8),
-            if (_error != null && _pedidos.isEmpty)
+            if (!enRutas) const SizedBox(height: 8),
+            if (enRutas)
+              PanelDeRutas(key: ValueKey('panel-$_panelRutas'), api: widget.api)
+            else if (_error != null && _pedidos.isEmpty)
               CargandoFicha(error: _error, alReintentar: _cargar)
             else if (_pedidos.isEmpty && !_cargando)
               Padding(

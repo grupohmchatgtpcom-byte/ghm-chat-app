@@ -1,0 +1,199 @@
+import 'package:chat_ghm/api/api.dart';
+import 'package:chat_ghm/pantallas/proceso.dart';
+import 'package:chat_ghm/pantallas/rutas_panel.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/testing.dart';
+
+import 'apoyo.dart';
+
+Map<String, dynamic> _resumen(int id, String estado, String nombre, {Map<String, dynamic> mas = const {}}) => {
+      'id': id,
+      'estado': estado,
+      'nombre': nombre,
+      'paradas': 5,
+      'hechas': 0,
+      'entregadas': 0,
+      'no_entregadas': 0,
+      'devueltas': 0,
+      'fecha': '05/11 11:00',
+      ...mas,
+    };
+
+Map<String, dynamic> _paso() => {
+      'clave': 'ruta',
+      'titulo': 'Ruta de entrega',
+      'ico': '🚚',
+      'vistas': [
+        {'clave': 'por_asignar', 'nombre': 'Por asignar'},
+        {'clave': 'en_camino', 'nombre': 'En camino'},
+        {'clave': 'entregados', 'nombre': 'Entregados', 'hecho': true},
+      ],
+    };
+
+/// «Ruta de entrega» por chofer (`App\Entregas\Panel`): quien ve todo, a los choferes; cada chofer, sus rutas.
+void main() {
+  late List<String> pedidos;
+  late bool todos;
+
+  Api api() => Api(cliente: MockClient((r) async {
+        pedidos.add('${r.url.path}?${r.url.query}');
+        if (r.url.path.endsWith('/rutas/panel')) {
+          if (todos && !r.url.queryParameters.containsKey('chofer')) {
+            return respuestaJson({
+              'success': 1,
+              'todos': true,
+              'choferes': [
+                {
+                  'id': 77,
+                  'nombre': 'Luis Gómez',
+                  'foto': null,
+                  'vehiculo': {'placa': 'A12BC3D', 'nombre': 'Chevrolet NPR'},
+                  'hoy': 3,
+                  'rutas': [
+                    _resumen(55, 'en_curso', 'En curso', mas: {'hechas': 3, 'entregadas': 3}),
+                  ],
+                },
+                {'id': 79, 'nombre': 'Ana Pérez', 'foto': null, 'vehiculo': null, 'hoy': 0, 'rutas': []},
+              ],
+            });
+          }
+          return respuestaJson({
+            'success': 1,
+            'todos': false,
+            'chofer': 'Luis Gómez',
+            'rutas': [
+              _resumen(58, 'cerrada', 'Sin aceptar'),
+              _resumen(44, 'terminada', 'Terminada', mas: {'hechas': 5, 'entregadas': 4, 'devueltas': 1, 'fecha': '04/11 16:20'}),
+            ],
+          });
+        }
+        if (r.url.path.contains('/rutas/')) {
+          return respuestaJson({
+            'success': 1,
+            'ruta': {
+              'id': 58,
+              'estado': 'cerrada',
+              'mia': !todos,
+              'chofer': 'Luis Gómez',
+              'salida': {'nombre': 'GHMOIL'},
+              'lista': [
+                {'id': 21, 'pedido': 421, 'estado': 'pendiente', 'cliente': 'El Tornillo', 'fotos': {}, 'lineas': []},
+              ],
+            },
+          });
+        }
+        return respuestaJson({'success': true, 'pedidos': [], 'hay_mas': false, 'conteos': {}});
+      }));
+
+  setUp(() {
+    pedidos = [];
+    todos = true;
+  });
+
+  Future<void> abrir(WidgetTester tester, Widget Function() pantalla) async {
+    tester.view.physicalSize = const Size(800, 1200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(MaterialApp(
+      builder: (c, hijo) => MediaQuery(data: MediaQuery.of(c).copyWith(disableAnimations: true), child: hijo!),
+      home: Builder(
+        builder: (c) => TextButton(
+          onPressed: () => Navigator.of(c).push(MaterialPageRoute<void>(builder: (_) => pantalla())),
+          child: const Text('abrir'),
+        ),
+      ),
+    ));
+    await tester.tap(find.text('abrir'));
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> tocar(WidgetTester tester, String clave) async {
+    await tester.tap(find.byKey(ValueKey(clave)));
+    await tester.pumpAndSettle();
+  }
+
+  Widget panel() => Scaffold(body: ListView(children: [PanelDeRutas(api: api())]));
+
+  test('la cuenta de una ruta dice lo que pasó', () {
+    expect(cuentaDeRuta({'paradas': 5, 'hechas': 0}), '5 entregas');
+    expect(cuentaDeRuta({'paradas': 1, 'hechas': 0}), '1 entrega');
+    expect(cuentaDeRuta({'paradas': 5, 'hechas': 4, 'entregadas': 2, 'no_entregadas': 1, 'devueltas': 1}), '2 de 5 entregas · 1 sin entregar · 1 devuelta');
+  });
+
+  testWidgets('quien ve todo ve a los choferes con su vehículo, sus rutas y lo de hoy', (tester) async {
+    await abrir(tester, panel);
+
+    expect(find.text('Luis Gómez'), findsOneWidget);
+    expect(find.text('Chevrolet NPR · A12BC3D'), findsOneWidget);
+    expect(find.text('En curso · 3/5'), findsOneWidget);
+    expect(find.text('3'), findsOneWidget);
+    expect(find.text('Sin ruta activa'), findsOneWidget);
+  });
+
+  testWidgets('al abrir un chofer salen sus rutas, y las de otro se leen sin poder llevarlas', (tester) async {
+    await abrir(tester, panel);
+
+    await tocar(tester, 'rp_chofer_77');
+    expect(pedidos.last, contains('chofer=77'));
+    expect(find.text('Activas'), findsOneWidget);
+    expect(find.text('Terminadas'), findsOneWidget);
+    expect(find.text('4 de 5 entregas · 1 devuelta'), findsOneWidget);
+
+    await tocar(tester, 'rp_ruta_58');
+    expect(find.text('Ruta de Luis Gómez'), findsOneWidget);
+    expect(find.byKey(const ValueKey('ll_atender')), findsNothing, reason: 'no es su llamada');
+    expect(find.byKey(const ValueKey('mr_atender')), findsNothing);
+  });
+
+  testWidgets('el chofer ve sus rutas, y la que está sin atender abre la llamada', (tester) async {
+    todos = false;
+    await abrir(tester, panel);
+
+    expect(find.text('Sin aceptar'), findsOneWidget);
+    await tocar(tester, 'rp_ruta_58');
+
+    expect(find.byKey(const ValueKey('ll_atender')), findsOneWidget);
+  });
+
+  group('el paso', () {
+    Map<String, dynamic> inicio(Map<String, dynamic>? panel) => {'rutas_panel': panel, 'periodos': [], 'conteos': {}, 'dias_hechos': 45, 'conv_propia': 0};
+
+    testWidgets('con panel abre en las rutas, sin buscador y con solo las listas que le quedan', (tester) async {
+      await abrir(
+        tester,
+        () => ProcesoPasoPantalla(api: api(), paso: _paso(), inicio: inicio({'todos': true, 'vistas': ['por_asignar']})),
+      );
+
+      expect(find.text('Rutas'), findsOneWidget);
+      expect(find.text('Por asignar'), findsOneWidget);
+      expect(find.text('En camino'), findsNothing);
+      expect(find.text('Luis Gómez'), findsOneWidget);
+      expect(find.byType(TextField), findsNothing);
+      expect(pedidos.where((p) => p.contains('/proceso/datos')), isEmpty, reason: 'las rutas no piden pedidos');
+
+      await tester.tap(find.text('Por asignar'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(TextField), findsOneWidget);
+      expect(pedidos.last, contains('vista=por_asignar'));
+    });
+
+    testWidgets('a quien solo lleva rutas no le salen pestañas', (tester) async {
+      todos = false;
+      await abrir(tester, () => ProcesoPasoPantalla(api: api(), paso: _paso(), inicio: inicio({'todos': false, 'vistas': []})));
+
+      expect(find.text('Rutas'), findsNothing);
+      expect(find.text('Sin aceptar'), findsOneWidget);
+    });
+
+    testWidgets('sin panel, el paso sigue como estaba', (tester) async {
+      await abrir(tester, () => ProcesoPasoPantalla(api: api(), paso: _paso(), inicio: inicio(null)));
+
+      expect(find.text('Rutas'), findsNothing);
+      expect(find.text('Por asignar'), findsOneWidget);
+      expect(find.text('En camino'), findsOneWidget);
+      expect(pedidos.last, contains('vista=por_asignar'));
+    });
+  });
+}

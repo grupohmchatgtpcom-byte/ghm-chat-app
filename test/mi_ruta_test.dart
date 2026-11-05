@@ -45,6 +45,8 @@ Map<String, dynamic> _parada(int id, String cliente, {Map<String, dynamic> mas =
 Map<String, dynamic> _ruta(String estado, List<Map<String, dynamic>> lista) => {
       'id': 55,
       'estado': estado,
+      'mia': true,
+      'chofer': 'Luis Gómez',
       'nombre': estado,
       'paradas': lista.length,
       'hechas': lista.where((p) => p['estado'] != 'pendiente').length,

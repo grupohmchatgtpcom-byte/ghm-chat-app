@@ -79,6 +79,9 @@ class _MiRutaPantallaState extends State<MiRutaPantalla> with WidgetsBindingObse
   Map<String, dynamic> get _salida => aMapa(_r?['salida']);
   String get _nombreSalida => txt(_salida, 'nombre').isEmpty ? 'el almacén' : txt(_salida, 'nombre');
 
+  /// La lleva quien mira. Coordinación también la abre, pero solo para leerla.
+  bool get _mia => aBool(_r?['mia']);
+
   @override
   void initState() {
     super.initState();
@@ -153,7 +156,7 @@ class _MiRutaPantallaState extends State<MiRutaPantalla> with WidgetsBindingObse
         turno: turnoDeParada(_lista, p),
         total: _lista.length,
         salida: _salida,
-        puedeActuar: _estado == 'en_curso',
+        puedeActuar: _estado == 'en_curso' && _mia,
         borrador: _borradores.putIfAbsent(id, BorradorDeParada.new),
       ),
     ));
@@ -165,11 +168,15 @@ class _MiRutaPantallaState extends State<MiRutaPantalla> with WidgetsBindingObse
     unawaited(_cargar(quieto: !(hecho ?? false)));
   }
 
-  String get _titulo => switch (_estado) {
-        'aceptada' => 'Ve por la mercancía',
-        'terminada' => 'Ruta terminada',
-        _ => 'Tu ruta',
-      };
+  String get _titulo {
+    final r = _r;
+    if (r != null && !_mia) return 'Ruta de ${txt(r, 'chofer')}';
+    return switch (_estado) {
+      'aceptada' => 'Ve por la mercancía',
+      'terminada' => 'Ruta terminada',
+      _ => 'Tu ruta',
+    };
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -184,7 +191,7 @@ class _MiRutaPantallaState extends State<MiRutaPantalla> with WidgetsBindingObse
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(14, 8, 14, 20),
                 children: switch (_estado) {
-                  'aceptada' => _almacen(),
+                  'aceptada' when _mia => _almacen(),
                   'terminada' => _fin(),
                   _ => _recorrido(),
                 },
@@ -260,7 +267,7 @@ class _MiRutaPantallaState extends State<MiRutaPantalla> with WidgetsBindingObse
               child: Icon(Icons.check_rounded, size: 40, color: pal.oscuro(_verde)),
             ),
             const SizedBox(height: 12),
-            Text('¡Terminaste la ruta!', style: TextStyle(fontSize: 21, fontWeight: FontWeight.w800, color: pal.tinta)),
+            Text(_mia ? '¡Terminaste la ruta!' : 'Ruta terminada', style: TextStyle(fontSize: 21, fontWeight: FontWeight.w800, color: pal.tinta)),
             const SizedBox(height: 2),
             Text(partes.join(' · '), textAlign: TextAlign.center, style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600, color: pal.gris)),
           ],
@@ -271,6 +278,7 @@ class _MiRutaPantallaState extends State<MiRutaPantalla> with WidgetsBindingObse
   }
 
   Widget? _pie() {
+    if (!_mia && _estado != 'terminada') return null;
     final Widget hijo;
     switch (_estado) {
       case 'aceptada':
@@ -528,7 +536,7 @@ class _Tarjeta extends StatelessWidget {
                 Padding(
                   padding: const EdgeInsets.only(top: 6),
                   child: hecha
-                      ? _SelloDeParada(estado: txt(p, 'estado'))
+                      ? _SelloDeParada(estado: txt(p, 'estado'), hora: txt(p, 'hecho'))
                       : (dev
                           ? Pastilla('Devolución: regrésalo a $salida', fondo: pal.claro(const Color(0xFFFEE2E2)), letra: pal.oscuro(const Color(0xFF991B1B)))
                           : Pastilla(txt(p, 'tipo').toUpperCase(), fondo: pal.claro(const Color(0xFFEDE9FE)), letra: pal.oscuro(const Color(0xFF6D28D9)))),
@@ -542,16 +550,20 @@ class _Tarjeta extends StatelessWidget {
 }
 
 class _SelloDeParada extends StatelessWidget {
-  const _SelloDeParada({required this.estado});
+  const _SelloDeParada({required this.estado, required this.hora});
 
   final String estado;
+  final String hora;
 
   @override
-  Widget build(BuildContext context) => switch (estado) {
-        'entregada' => Pastilla('Entregada', fondo: pal.claro(const Color(0xFFDCFCE7)), letra: pal.oscuro(const Color(0xFF166534))),
-        'devuelta' => Pastilla('Devuelta', fondo: pal.claro(const Color(0xFFFEE2E2)), letra: pal.oscuro(const Color(0xFF991B1B))),
-        _ => Pastilla('No se pudo entregar', fondo: pal.claro(const Color(0xFFFEF3C7)), letra: pal.oscuro(const Color(0xFF92400E))),
-      };
+  Widget build(BuildContext context) {
+    final cuando = hora.isEmpty ? '' : ' · $hora';
+    return switch (estado) {
+      'entregada' => Pastilla('Entregada$cuando', fondo: pal.claro(const Color(0xFFDCFCE7)), letra: pal.oscuro(const Color(0xFF166534))),
+      'devuelta' => Pastilla('Devuelta$cuando', fondo: pal.claro(const Color(0xFFFEE2E2)), letra: pal.oscuro(const Color(0xFF991B1B))),
+      _ => Pastilla('No se pudo entregar$cuando', fondo: pal.claro(const Color(0xFFFEF3C7)), letra: pal.oscuro(const Color(0xFF92400E))),
+    };
+  }
 }
 
 /// Una cantidad con coma y sin decimales de sobra: 24, 2,5.
@@ -751,7 +763,7 @@ class _ParadaPantallaState extends State<ParadaPantalla> {
             child: Text(direccion.isEmpty ? 'Sin dirección' : direccion, style: TextStyle(fontSize: 14.5, color: pal.gris)),
           ),
           Padding(padding: const EdgeInsets.only(top: 6), child: Text(meta, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: pal.gris))),
-          if (_hecha) Padding(padding: const EdgeInsets.only(top: 8), child: Align(alignment: Alignment.centerLeft, child: _SelloDeParada(estado: txt(p, 'estado')))),
+          if (_hecha) Padding(padding: const EdgeInsets.only(top: 8), child: Align(alignment: Alignment.centerLeft, child: _SelloDeParada(estado: txt(p, 'estado'), hora: txt(p, 'hecho')))),
           const SizedBox(height: 14),
           if (!_hecha)
             Padding(

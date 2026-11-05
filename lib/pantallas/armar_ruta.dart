@@ -229,7 +229,7 @@ class _ArmarRutaPantallaState extends State<ArmarRutaPantalla> {
               padding: const EdgeInsets.all(10),
               child: Row(
                 children: [
-                  _FotoPersona(foto: txt(c, 'foto'), nombre: txt(c, 'nombre')),
+                  FotoPersona(foto: txt(c, 'foto'), nombre: txt(c, 'nombre')),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Column(
@@ -323,8 +323,8 @@ class _ArmarRutaPantallaState extends State<ArmarRutaPantalla> {
 }
 
 /// La foto de quien lleva el pedido, o sus iniciales.
-class _FotoPersona extends StatelessWidget {
-  const _FotoPersona({required this.foto, required this.nombre});
+class FotoPersona extends StatelessWidget {
+  const FotoPersona({required this.foto, required this.nombre});
 
   final String foto;
   final String nombre;
