@@ -1,5 +1,17 @@
 [
   {
+    "version": "0.9.20",
+    "build": 44,
+    "fecha": "2026-11-05",
+    "novedades": [
+      {
+        "emoji": "🧾",
+        "titulo": "Predespacho con la factura",
+        "texto": "Para confirmar el predespacho ahora se toma la foto de la factura y de 1 a 10 fotos de los productos. Quien sigue el pedido ve la factura junto a esas fotos."
+      }
+    ]
+  },
+  {
     "version": "0.9.19",
     "build": 43,
     "fecha": "2026-11-05",

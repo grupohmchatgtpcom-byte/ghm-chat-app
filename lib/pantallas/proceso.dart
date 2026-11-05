@@ -372,28 +372,6 @@ class _ProcesoPasoPantallaState extends State<ProcesoPasoPantalla> {
       _cargar();
       return;
     }
-    if (a == 'sin_factura') {
-      final si = await showDialog<bool>(
-        context: context,
-        builder: (d) => AlertDialog(
-          title: const Text('Facturado sin factura'),
-          content: Text('¿Marcar el pedido ${txt(p, 'folio')} como facturado sin hacer la factura?'),
-          actions: [
-            TextButton(onPressed: () => Navigator.of(d).pop(false), child: const Text('Cancelar')),
-            FilledButton(onPressed: () => Navigator.of(d).pop(true), child: const Text('Marcar facturado')),
-          ],
-        ),
-      );
-      if (si != true || !mounted) return;
-      try {
-        final r = exigirExito(await widget.api.post('/sales-order/${aInt(p['id'])}/advance-status'));
-        if (mounted) avisoCorto(context, txt(r, 'msg').isEmpty ? 'Listo.' : txt(r, 'msg'));
-        _cargar();
-      } on ApiError catch (e) {
-        if (mounted) avisoCorto(context, e.sinRed ? '${e.avisoCorto}: no se marcó.' : e.mensaje, mal: true);
-      }
-      return;
-    }
     final paso = switch (a) {
       'autorizar' || 'autorizar_con_carta' => PasoPedido.autorizar,
       'apartar' => PasoPedido.apartar,
@@ -547,7 +525,7 @@ class _PedidoDelProceso extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final acciones = (p['acciones'] is List ? p['acciones'] as List : const []).map(aTexto).toList();
-    final principal = acciones.where((a) => a != 'sin_factura').firstOrNull;
+    final principal = acciones.firstOrNull;
     final tipo = txt(p, 'tipo');
     final devuelto = p['devuelto'] is Map<String, dynamic> ? p['devuelto'] as Map<String, dynamic> : null;
     final fotos = aMapa(p['fotos']);
@@ -598,6 +576,7 @@ class _PedidoDelProceso extends StatelessWidget {
                 ],
               ),
             ),
+          _Fotos(urls: (fotos['factura'] is List ? fotos['factura'] as List : const []).map(aTexto).toList(), etiqueta: 'Factura'),
           _Fotos(urls: (fotos['apartado'] is List ? fotos['apartado'] as List : const []).map(aTexto).toList(), etiqueta: 'Predespacho'),
           _Fotos(urls: (fotos['entregado'] is List ? fotos['entregado'] as List : const []).map(aTexto).toList(), etiqueta: 'Entrega'),
           if (principal == null && _quien[estado] != null)
@@ -623,8 +602,6 @@ class _PedidoDelProceso extends StatelessWidget {
                         ? '📦 Volver a preparar'
                         : (principal == 'ruta' && tipo == 'pop' ? '🎁 Entregar al vendedor' : (_textoAccion[principal] ?? principal))),
                   ),
-                if (acciones.contains('sin_factura'))
-                  OutlinedButton(onPressed: () => alAccion('sin_factura'), child: const Text('Facturado sin factura')),
                 OutlinedButton(onPressed: alComentar, child: const Text('💬 Comentar')),
                 OutlinedButton(onPressed: alFicha, child: const Text('Ficha')),
                 if (mapa.isNotEmpty && const ['verificado', 'ruta', 'despachado', 'completed'].contains(estado))

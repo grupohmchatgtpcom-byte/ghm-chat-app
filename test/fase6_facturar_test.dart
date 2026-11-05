@@ -293,7 +293,7 @@ void main() {
         return respuestaJson({
           'success': true,
           'pedidos': [
-            {'id': 77, 'folio': 'PED-0077', 'cliente': 'Ferretería El Tornillo', 'total': 9, 'estado': 'ordered', 'acciones': ['facturar', 'sin_factura']},
+            {'id': 77, 'folio': 'PED-0077', 'cliente': 'Ferretería El Tornillo', 'total': 9, 'estado': 'ordered', 'acciones': ['facturar']},
           ],
           'hay_mas': false,
         });

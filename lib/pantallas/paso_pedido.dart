@@ -16,8 +16,7 @@ import 'ficha_pedido.dart';
 import 'visor_imagenes.dart';
 import '../ui/apariencia.dart';
 
-/// Los pasos del pedido que se hacen con su pantalla. «Facturar» abre el POS y «Facturado sin factura» es un clic: no
-/// están aquí.
+/// Los pasos del pedido que se hacen con su pantalla. «Facturar» abre el POS: no está aquí.
 enum PasoPedido { autorizar, apartar, verificar, ruta, entregar }
 
 /// Un paso del pedido, como la hoja de «Proceso de facturación» de la web (`chat/proceso.blade.php`): los datos salen de
@@ -54,11 +53,16 @@ class _PasoPedidoPantallaState extends State<PasoPedidoPantalla> {
   final _direccion = TextEditingController();
   final _firma = FirmaControl();
   final _fotos = <File>[];
+
+  /// La foto de la factura del predespacho, aparte de las de los productos: va en su propio campo y es una sola.
+  final _factura = <File>[];
   final _picker = ImagePicker();
   bool _denegando = false;
   int? _chofer;
 
-  static const _maxFotos = 4;
+  /// Cuántas caben, como `FotosDelPedido::MAXIMOS`.
+  static const _maxEntrega = 4;
+  static const _maxPredespacho = 10;
 
   @override
   void initState() {
@@ -190,14 +194,21 @@ class _PasoPedidoPantallaState extends State<PasoPedidoPantalla> {
       avisoCorto(context, 'Faltan $faltan producto(s) por marcar como apartados.', mal: true);
       return;
     }
-    if (_fotos.isEmpty) {
-      avisoCorto(context, 'Falta la foto del predespacho: es obligatoria.', mal: true);
+    if (_factura.isEmpty) {
+      avisoCorto(context, 'Falta la foto de la factura: es obligatoria.', mal: true);
       return;
     }
-    await _hacer(() => widget.api.enviarConFotos(
+    if (_fotos.isEmpty) {
+      avisoCorto(context, 'Falta la foto de los productos: mínimo 1.', mal: true);
+      return;
+    }
+    await _hacer(() => widget.api.enviarConArchivos(
           '/mi-panel/proceso/${widget.pedidoId}/apartar',
           campos: {'lineas': _lineasJson(), 'notas': _notas.text.trim(), 'confirmar': '1'},
-          fotos: _fotos,
+          archivos: [
+            (campo: 'foto_factura', archivo: _factura.first, nombre: 'factura.jpg', tipo: null),
+            for (var i = 0; i < _fotos.length; i++) (campo: 'fotos[]', archivo: _fotos[i], nombre: 'foto${i + 1}.jpg', tipo: null),
+          ],
           alProgreso: (p) => setState(() => _progreso = p),
         ));
   }
@@ -262,10 +273,10 @@ class _PasoPedidoPantallaState extends State<PasoPedidoPantalla> {
         ));
   }
 
-  Future<void> _tomarFoto(ImageSource origen) async {
-    final libres = _maxFotos - _fotos.length;
+  Future<void> _tomarFoto(ImageSource origen, List<File> lista, int max) async {
+    final libres = max - lista.length;
     if (libres <= 0) {
-      avisoCorto(context, 'Son hasta $_maxFotos fotos.');
+      avisoCorto(context, 'Son hasta $max fotos.');
       return;
     }
     try {
@@ -273,11 +284,15 @@ class _PasoPedidoPantallaState extends State<PasoPedidoPantalla> {
       if (origen == ImageSource.camera) {
         final x = await tomarFotoEnLaApp(context, lado: 1600, calidad: 72);
         xs = x == null ? const [] : [x];
+      } else if (libres == 1) {
+        // Para una sola, la galería de una: la de varias deja marcar más y el resto se perdería sin avisar.
+        final x = await _picker.pickImage(source: ImageSource.gallery, maxWidth: 1600, maxHeight: 1600, imageQuality: 72);
+        xs = x == null ? const [] : [x];
       } else {
-        xs = await _picker.pickMultiImage(maxWidth: 1600, maxHeight: 1600, imageQuality: 72, limit: libres > 1 ? libres : null);
+        xs = await _picker.pickMultiImage(maxWidth: 1600, maxHeight: 1600, imageQuality: 72, limit: libres);
       }
       if (!mounted || xs.isEmpty) return;
-      setState(() => _fotos.addAll(xs.take(libres).map((x) => File(x.path))));
+      setState(() => lista.addAll(xs.take(libres).map((x) => File(x.path))));
     } on PlatformException {
       if (mounted) avisoCorto(context, 'No se pudo abrir la cámara o la galería.');
     }
@@ -354,13 +369,16 @@ class _PasoPedidoPantallaState extends State<PasoPedidoPantalla> {
         if (devuelto != null) hijos.add(_Aviso(titulo: '↩ Lo devolvió logística${txt(devuelto, 'quien').isEmpty ? '' : ' · ${txt(devuelto, 'quien')}'}', texto: txt(devuelto, 'notas')));
         hijos
           ..add(_bloqueLineas(marcar: true))
-          ..add(_zonaFotos('del predespacho'))
+          ..add(_zonaFotos(clave: 'factura', titulo: '🧾 Foto de la factura', derecha: 'obligatoria · solo una', lista: _factura, max: 1))
+          ..add(_zonaFotos(clave: 'productos', titulo: '📷 Fotos de los productos', derecha: 'obligatoria · de 1 a $_maxPredespacho', lista: _fotos, max: _maxPredespacho))
           ..add(_Bloque(child: _campoNotas('Nota para logística (opcional)', _notas)))
           ..add(_historial(d));
         }
       case PasoPedido.verificar:
         {
-        final fotos = (aMapa(d['fotos'])['apartado'] is List ? aMapa(d['fotos'])['apartado'] as List : const []).map(aTexto).toList();
+        final fotos = _fotosDe(d, 'apartado');
+        final factura = _fotosDe(d, 'factura');
+        if (factura.isNotEmpty) hijos.add(_Bloque(titulo: 'Factura', child: _Miniaturas(urls: factura)));
         if (fotos.isNotEmpty) hijos.add(_Bloque(titulo: 'Así lo dejó el almacén', child: _Miniaturas(urls: fotos)));
         hijos
           ..add(_bloqueLineas(marcar: true, conNota: true))
@@ -370,7 +388,8 @@ class _PasoPedidoPantallaState extends State<PasoPedidoPantalla> {
       case PasoPedido.ruta:
         {
         final choferes = aListaDeMapas(d['choferes']);
-        final fotos = (aMapa(d['fotos'])['apartado'] is List ? aMapa(d['fotos'])['apartado'] as List : const []).map(aTexto).toList();
+        final fotos = _fotosDe(d, 'apartado');
+        final factura = _fotosDe(d, 'factura');
         final popVendedor = txt(d, 'pop_vendedor');
         final entrega = aMapa(d['entrega']);
         // Sin `entrega` (un servidor anterior al 26 oct 2026), la dirección de siempre, en texto.
@@ -473,6 +492,7 @@ class _PasoPedidoPantallaState extends State<PasoPedidoPantalla> {
             ],
           ),
         ));
+        if (factura.isNotEmpty) hijos.add(_Bloque(titulo: 'Factura', child: _Miniaturas(urls: factura)));
         if (fotos.isNotEmpty) hijos.add(_Bloque(titulo: 'Predespacho', child: _Miniaturas(urls: fotos)));
         hijos.add(_historial(d));
         }
@@ -496,7 +516,7 @@ class _PasoPedidoPantallaState extends State<PasoPedidoPantalla> {
             ),
           ))
           ..add(_bloqueLineas(marcar: false))
-          ..add(_zonaFotos('de la entrega'))
+          ..add(_zonaFotos(clave: 'entrega', titulo: '📷 Foto de la entrega', derecha: 'obligatoria · hasta $_maxEntrega', lista: _fotos, max: _maxEntrega))
           ..add(_Bloque(child: _campoNotas('Nota de la entrega (opcional)', _notas)));
         }
     }
@@ -670,33 +690,39 @@ class _PasoPedidoPantallaState extends State<PasoPedidoPantalla> {
     );
   }
 
-  Widget _zonaFotos(String de) {
+  /// Las fotos de una etapa, como las da el detalle (`fotos.apartado`, `fotos.factura`).
+  List<String> _fotosDe(Map<String, dynamic> d, String cual) {
+    final l = aMapa(d['fotos'])[cual];
+    return l is List ? l.map(aTexto).toList() : const [];
+  }
+
+  Widget _zonaFotos({required String clave, required String titulo, required String derecha, required List<File> lista, required int max}) {
     return _Bloque(
-      titulo: '📷 Foto $de',
-      derecha: 'obligatoria · hasta $_maxFotos',
+      titulo: titulo,
+      derecha: derecha,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (_fotos.isNotEmpty)
+          if (lista.isNotEmpty)
             SizedBox(
               height: 86,
               child: ListView(
                 scrollDirection: Axis.horizontal,
                 children: [
-                  for (var i = 0; i < _fotos.length; i++)
+                  for (var i = 0; i < lista.length; i++)
                     Padding(
                       padding: const EdgeInsets.only(right: 8),
                       child: Stack(
                         children: [
                           GestureDetector(
-                            onTap: () => verImagenes(context, [for (final f in _fotos) FileImage(f)], inicial: i, titulo: 'Foto $de'),
-                            child: ClipRRect(borderRadius: BorderRadius.circular(10), child: Image.file(_fotos[i], width: 80, height: 80, fit: BoxFit.cover)),
+                            onTap: () => verImagenes(context, [for (final f in lista) FileImage(f)], inicial: i, titulo: titulo),
+                            child: ClipRRect(borderRadius: BorderRadius.circular(10), child: Image.file(lista[i], width: 80, height: 80, fit: BoxFit.cover)),
                           ),
                           Positioned(
                             right: 2,
                             top: 2,
                             child: GestureDetector(
-                              onTap: _ocupado ? null : () => setState(() => _fotos.removeAt(i)),
+                              onTap: _ocupado ? null : () => setState(() => lista.removeAt(i)),
                               child: Container(
                                 decoration: const BoxDecoration(color: Color(0xB30F172A), shape: BoxShape.circle),
                                 padding: const EdgeInsets.all(2),
@@ -715,15 +741,16 @@ class _PasoPedidoPantallaState extends State<PasoPedidoPantalla> {
             children: [
               Expanded(
                 child: FilledButton.icon(
-                  onPressed: _ocupado || _fotos.length >= _maxFotos ? null : () => _tomarFoto(ImageSource.camera),
+                  key: ValueKey('camara-$clave'),
+                  onPressed: _ocupado || lista.length >= max ? null : () => _tomarFoto(ImageSource.camera, lista, max),
                   icon: const Icon(Icons.photo_camera_rounded),
-                  label: Text(_fotos.isEmpty ? 'Tomar foto' : (_fotos.length >= _maxFotos ? 'Ya tienes $_maxFotos' : 'Tomar otra')),
+                  label: Text(lista.isEmpty ? 'Tomar foto' : (lista.length >= max ? 'Ya tienes $max' : 'Tomar otra')),
                 ),
               ),
               const SizedBox(width: 8),
               Expanded(
                 child: OutlinedButton.icon(
-                  onPressed: _ocupado || _fotos.length >= _maxFotos ? null : () => _tomarFoto(ImageSource.gallery),
+                  onPressed: _ocupado || lista.length >= max ? null : () => _tomarFoto(ImageSource.gallery, lista, max),
                   icon: const Icon(Icons.photo_library_outlined),
                   label: const Text('Galería'),
                 ),

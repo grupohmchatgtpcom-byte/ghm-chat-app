@@ -88,30 +88,6 @@ class _FichaPedidoPantallaState extends State<FichaPedidoPantalla> {
       }
       return;
     }
-    if (clave == 'procesar') {
-      final si = await showDialog<bool>(
-        context: context,
-        builder: (d) => AlertDialog(
-          title: const Text('Facturado sin factura'),
-          content: Text(txt(a, 'confirm').isEmpty ? '¿Marcar el pedido $folio como facturado sin hacer la factura?' : txt(a, 'confirm')),
-          actions: [
-            TextButton(onPressed: () => Navigator.of(d).pop(false), child: const Text('Cancelar')),
-            FilledButton(onPressed: () => Navigator.of(d).pop(true), child: const Text('Marcar facturado')),
-          ],
-        ),
-      );
-      if (si != true || !mounted) return;
-      try {
-        final r = exigirExito(await widget.api.post('/sales-order/$_id/advance-status'));
-        if (!mounted) return;
-        avisoCorto(context, aTexto(r['msg']).isEmpty ? 'Listo.' : aTexto(r['msg']));
-        _cambio = true;
-        await _cargar();
-      } on ApiError catch (e) {
-        if (mounted) avisoCorto(context, e.sinRed ? '${e.avisoCorto}: no se marcó.' : e.mensaje, mal: true);
-      }
-      return;
-    }
     // «Facturar en el POS» (27 oct 2026): el POS de venta de la app con el pedido cargado, como el `?so_id=` de la web.
     // La ficha pasa a Facturado en la conversación de donde se abrió (`conversacion_id` de `ajax/pedido`).
     if (clave == 'facturar') {

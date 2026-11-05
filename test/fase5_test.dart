@@ -492,7 +492,7 @@ void main() {
       expect(find.text('2 de 2'), findsOneWidget);
       await tester.tap(find.text('✓ Confirmar'));
       await tester.pump();
-      expect(find.text('Falta la foto del predespacho: es obligatoria.'), findsOneWidget);
+      expect(find.text('Falta la foto de la factura: es obligatoria.'), findsOneWidget);
       expect(enviados, isEmpty);
 
       await tester.tap(find.text('Guardar avance'));
