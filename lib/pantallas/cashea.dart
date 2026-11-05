@@ -145,7 +145,8 @@ class MontoCz extends StatelessWidget {
 
 /// El botón de Mi panel: amarillo con la C negra y lo que debe Cashea hoy; debajo, en rojo, lo vencido. El número llega
 /// después de pintarse el panel (`mi-panel/cashea/resumen`, que recorre las ventas Cashea del negocio). Sin señal se
-/// queda sin número, nunca con un 0. [vez] cambia cada vez que el panel se pone al día: entonces lo vuelve a pedir.
+/// queda sin número, nunca con un 0. [vez] cambia cada vez que el panel se pone al día: entonces lo vuelve a pedir. Es
+/// siempre lo del grupo: `resumen` no mira tienda, y aquí no hay filtro.
 class BotonCasheaPanel extends StatefulWidget {
   const BotonCasheaPanel({super.key, required this.api, required this.alTocar, this.vez});
 
@@ -397,7 +398,7 @@ class _CasheaPantallaState extends State<CasheaPantalla> with SingleTickerProvid
   }
 
   void _pdfSemana(String lunes) =>
-      _bajarYAbrir(_e.urlReporte('/mi-panel/cashea/semana/$lunes/pdf', conFiltros: false), 'Cashea_semana_$lunes.pdf', 'application/pdf');
+      _bajarYAbrir(_e.urlReporte('/mi-panel/cashea/semana/$lunes/pdf'), 'Cashea_semana_$lunes.pdf', 'application/pdf');
 
   // ── Pintar ──
 
@@ -547,7 +548,7 @@ class _CasheaPantallaState extends State<CasheaPantalla> with SingleTickerProvid
     final v = e.ventas;
     final ind = aMapa(v['indicadores']);
     final c = e.cuenta;
-    final ubi = e.nombreUbicacion;
+    final ubi = e.tiendaDeDatos;
     final porUbicacion = aListaDeMapas(v['por_ubicacion']);
     final cvc = aMapa(v['contado_vs_cashea']);
     final contado = aMapa(cvc['contado']);
@@ -641,6 +642,8 @@ class _CasheaPantallaState extends State<CasheaPantalla> with SingleTickerProvid
 
   Widget _contadoYCashea(Map<String, dynamic> contado, Map<String, dynamic> cashea, double totalSede, String ubi) {
     final pc = czPct(aNum(cashea['monto']), totalSede);
+    final financiado = aNum(cashea['financiado']);
+    final inicial = aNum(cashea['inicial']);
     return _Tarjeta(
       titulo: 'Contado y Cashea',
       sub: 'Lo facturado en las tiendas de contado${ubi.isNotEmpty ? ' ($ubi)' : ''}',
@@ -655,22 +658,14 @@ class _CasheaPantallaState extends State<CasheaPantalla> with SingleTickerProvid
         )),
         const SizedBox(height: 12),
         Semantics(
-          label: '${czPctTxt(pc)} con Cashea',
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(6),
-            child: Container(
-              height: 12,
-              color: czPista,
-              alignment: Alignment.centerLeft,
-              child: FractionallySizedBox(
-                widthFactor: (math.max(0.6, math.min(100, pc)) / 100),
-                child: Container(decoration: BoxDecoration(color: czTinta, borderRadius: BorderRadius.circular(6))),
-              ),
-            ),
-          ),
+          label: '${czPctTxt(czPct(financiado, totalSede))} financiado por Cashea, ${czPctTxt(czPct(inicial, totalSede))} de inicial del cliente',
+          // Lo de contado va del color de la pista: la barra se llena solo con lo de Cashea, como el medidor de la web.
+          child: _BarraPartes(alto: 12, fondo: czPista, separacion: 2, partes: [(financiado, czTinta), (inicial, czAmMarca), (aNum(contado['monto']), czPista)], minimo: 6),
         ),
         const SizedBox(height: 10),
-        _FilaLeyenda(color: czTinta, texto: 'Con Cashea · ${czPlural(aInt(cashea['facturas']), 'factura', 'facturas')}', valor: czUsd(cashea['monto'])),
+        _FilaLeyenda(color: czTinta, texto: 'Financiado Cashea · ${czPlural(aInt(cashea['facturas']), 'factura', 'facturas')}', valor: czUsd(financiado)),
+        const SizedBox(height: 7),
+        _FilaLeyenda(color: czAmMarca, texto: 'Inicial del cliente · ${czPlural(aInt(cashea['con_inicial']), 'factura', 'facturas')}', valor: czUsd(inicial)),
         const SizedBox(height: 7),
         _FilaLeyenda(color: czPista, borde: czVacio, texto: 'Contado · ${czPlural(aInt(contado['facturas']), 'factura', 'facturas')}', valor: czUsd(contado['monto'])),
         if (_e.q.isNotEmpty) const _Nota('Esta comparación no mira la búsqueda.'),
@@ -684,7 +679,7 @@ class _CasheaPantallaState extends State<CasheaPantalla> with SingleTickerProvid
     final semana = _e.semana.isNotEmpty;
     return _Tarjeta(
       titulo: 'Lo que pagó Cashea',
-      sub: 'Aplicado a las semanas ${semana ? 'elegida' : 'del periodo'}',
+      sub: '${_e.estimado ? 'Estimado, aplicado' : 'Aplicado'} a las semanas ${semana ? 'elegida' : 'del periodo'}',
       hijos: hay
           ? [
               Padding(padding: const EdgeInsets.only(top: 12, bottom: 2), child: MontoCz(aNum(c['pagado']), tamano: 34, color: czTinta)),
@@ -742,7 +737,8 @@ class _CasheaPantallaState extends State<CasheaPantalla> with SingleTickerProvid
           ),
         ),
       ],
-      const _Nota('Las semanas son del grupo: no cambian con la tienda ni con la búsqueda. Toca una para ver sus facturas, sus pagos y su estado de cuenta.'),
+      _Nota('${e.estimado ? 'Lo financiado es exacto; pagado y saldo son estimados por lo que la tienda financió cada semana.' : 'Las semanas son del grupo: no cambian con la búsqueda.'}'
+          ' Toca una para ver sus facturas, sus pagos y su estado de cuenta.'),
     ];
   }
 
@@ -884,7 +880,7 @@ class _CasheaPantallaState extends State<CasheaPantalla> with SingleTickerProvid
           if (tel.isNotEmpty) ('Teléfono', tel),
           ('Tienda', txt(f, 'ubicacion')),
           ('Total de la factura', czUsd(f['total'])),
-          ('Inicial en la tienda', czUsd(f['inicial'])),
+          ('Inicial en la tienda', '${czUsd(f['inicial'])} · ${czPctTxt(czPctInicial(f))}'),
           ('Orden Cashea', txt(f, 'orden').isEmpty ? '—' : txt(f, 'orden')),
           ('Semana', txt(f, 'semana')),
           if (aNum(f['devuelto']) > czCero) ('Devuelto', czUsd(f['devuelto'])),
@@ -1023,7 +1019,10 @@ class _TarjetaDeuda extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text('Cashea le debe al grupo', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: Color(0xFFD8D7CE))),
+          Text(
+            e.estimado ? 'Cashea le debe a ${e.tiendaDeDatos.isEmpty ? 'esta tienda' : e.tiendaDeDatos}' : 'Cashea le debe al grupo',
+            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: Color(0xFFD8D7CE)),
+          ),
           Padding(
             padding: const EdgeInsets.only(top: 2, bottom: 14),
             child: SizedBox(
@@ -1105,11 +1104,13 @@ class _TarjetaDeuda extends StatelessWidget {
               ],
             ),
           ),
-          const Padding(
-            padding: EdgeInsets.only(top: 10),
+          Padding(
+            padding: const EdgeInsets.only(top: 10),
             child: Text(
-              'Es la deuda de todo el grupo: Cashea paga todo junto, así que no cambia con la tienda ni con el periodo.',
-              style: TextStyle(fontSize: 12, color: Color(0xFF8D8C83), height: 1.4),
+              e.estimado
+                  ? 'Estimado: lo financiado es exacto y lo pagado sale de lo que esta tienda financió cada semana, porque Cashea paga todo junto.'
+                  : 'Es la deuda de todo el grupo: Cashea paga todo junto, así que no cambia con el periodo.',
+              style: const TextStyle(fontSize: 12, color: Color(0xFF8D8C83), height: 1.4),
             ),
           ),
         ],
@@ -1983,6 +1984,7 @@ class _FilaFactura extends StatelessWidget {
                   runSpacing: 6,
                   children: [
                     _Etiqueta('Cashea ${aInt(f['porcentaje'])} %', fondo: czAmVelo, letra: czAmTexto),
+                    if (czPctInicial(f) > 0) _Etiqueta('Inicial ${czPctTxt(czPctInicial(f))}', fondo: czSuelo, letra: czTinta2),
                     if (aBool(f['historico'])) _Etiqueta('Antes del módulo', fondo: czSuelo, letra: czTinta2),
                     if (aNum(f['devuelto']) > czCero) _Etiqueta('Devuelto ${czUsd(f['devuelto'])}', fondo: czRojoVelo, letra: czRojo),
                     _Etiqueta('Total ${czUsd(f['total'])}', fondo: czSuelo, letra: czTinta2),
@@ -2007,6 +2009,8 @@ class _FilaPago extends StatelessWidget {
   Widget build(BuildContext context) {
     final anulado = p['anulado'] is Map<String, dynamic> ? p['anulado'] as Map<String, dynamic> : null;
     final ajuste = txt(p, 'tipo') == 'ajuste';
+    // Con una tienda elegida cada pago trae su parte: es lo que se enseña, y el monto real queda dicho al lado.
+    final parte = p['estimado'] is Map<String, dynamic> ? p['estimado'] as Map<String, dynamic> : null;
     final (fondo, letra, nombre) = anulado != null
         ? (czSuelo, czGris, ajuste ? 'Ajuste anulado' : 'Pago anulado')
         : ajuste
@@ -2016,6 +2020,7 @@ class _FilaPago extends StatelessWidget {
       czFechaCorta(txt(p, 'fecha'), hoy),
       if (txt(p, 'referencia').isNotEmpty) 'Ref. ${txt(p, 'referencia')}',
       if (p['monto_bs'] != null) '${czBs(p['monto_bs'])}${p['tasa'] != null && aNum(p['tasa']) > 0 ? ' a ${czTasa(p['tasa'])}' : ''}',
+      if (parte != null) 'Estimado, de ${czUsd(p['monto_usd'])}',
     ];
     final soporte = txt(p, 'soporte_url');
     final sem = aListaDeMapas(p['semanas']);
@@ -2031,7 +2036,7 @@ class _FilaPago extends StatelessWidget {
               _Etiqueta(nombre, fondo: fondo, letra: letra),
               const Spacer(),
               Text(
-                czUsd(p['monto_usd']),
+                czUsd(parte != null ? parte['usd'] : p['monto_usd']),
                 style: TextStyle(
                   fontSize: 20,
                   fontWeight: FontWeight.w800,
@@ -2055,7 +2060,7 @@ class _FilaPago extends StatelessWidget {
               child: Wrap(
                 spacing: 6,
                 runSpacing: 6,
-                children: [for (final s in sem) _Etiqueta('${txt(s, 'etiqueta')} · ${czUsd(s['monto'])}', fondo: czSuelo, letra: czTinta2)],
+                children: [for (final s in sem) _Etiqueta('${txt(s, 'etiqueta')} · ${czUsd(parte != null ? s['estimado'] : s['monto'])}', fondo: czSuelo, letra: czTinta2)],
               ),
             ),
           if (txt(p, 'registro').isNotEmpty || soporte.isNotEmpty)

@@ -13,7 +13,9 @@ import '../modelos/util.dart';
 // `CasheaController` con el token, y el pago se guarda con su `registrarPago`, que lo valida entero (semanas, suma,
 // repetidos): aquí solo se guía, con los mismos mensajes que la web.
 //
-// Lo que debe Cashea es del GRUPO y no cambia con los filtros; lo vendido, sí (`App\Cashea\Cuenta` contra `Ventas`).
+// Lo que debe Cashea es del GRUPO o, con una tienda elegida, de esa tienda: lo financiado exacto y lo pagado estimado
+// (`estimado` en `datos` y en cada pago, `App\Cashea\Cuenta::cuotas`). Lo vendido sigue todos los filtros (`Ventas`).
+// Registrar un pago va siempre contra el saldo del grupo, porque Cashea paga todo junto.
 
 /// Un saldo hasta esta cifra, en dólares, es cero (`Semana::SALDO_CERO`).
 const czCero = 0.005;
@@ -65,6 +67,9 @@ double czPct(num a, num b) => b > czCero ? (a / b * 1000).round() / 10 : 0;
 
 /// «12,5 %», «50 %».
 String czPctTxt(double p) => '${p == p.roundToDouble() ? p.round() : p}'.replaceFirst('.', ',') + ' %';
+
+/// El % de la inicial de una factura: el resto de lo que financia Cashea, y los dos suman 100 (`pctInicial` de la web).
+double czPctInicial(Map<String, dynamic> f) => aNum(f['total']) > 0 ? r2(100 - aNum(f['porcentaje'])) : 0;
 
 /// «26 oct» (y el año si no es el de [hoy]) de una fecha `YYYY-MM-DD…`.
 String czFechaCorta(String ymd, String hoy) {
@@ -234,6 +239,10 @@ class CasheaEstado extends ChangeNotifier {
 
   // ── Lo que pinta: la deuda, el periodo, las semanas, lo vendido y lo pagado ──
   Map<String, dynamic>? datos;
+
+  /// La tienda de lo que hay en [datos]; vacía si es del grupo. Se apunta al pedirlo, no se lee del filtro: al cambiar
+  /// de tienda, lo de antes sigue pintado hasta que llega lo nuevo, y llevaría el nombre de la otra.
+  String tiendaDeDatos = '';
   String? errorDatos;
   bool cargandoDatos = false;
   DateTime? ultimaCarga;
@@ -291,6 +300,9 @@ class CasheaEstado extends ChangeNotifier {
   List<Map<String, dynamic>> get semanas => aListaDeMapas(datos?['semanas']);
   Map<String, dynamic> get ventas => aMapa(datos?['ventas']);
   Map<String, dynamic> get cuenta => aMapa(datos?['cuenta']);
+
+  /// Lo que hay en [datos] es de una tienda: lo financiado es exacto y lo pagado, estimado (`Filtros::estimado`).
+  bool get estimado => aBool(datos?['estimado']);
 
   /// El nombre de la tienda elegida; vacío con «Todas».
   String get nombreUbicacion {
@@ -357,12 +369,14 @@ class CasheaEstado extends ChangeNotifier {
   /// Lo que pinta la página para estos filtros. Con algo ya pintado, un fallo no la vacía: solo se avisa.
   Future<void> cargarDatos({bool silencio = false}) async {
     final vez = ++_vezDatos;
+    final tienda = nombreUbicacion;
     cargandoDatos = true;
     _avisar();
     try {
       final d = exigirExito(await api.get('/mi-panel/cashea/datos', query: query()));
       if (vez != _vezDatos || _cerrado) return;
       datos = d;
+      tiendaDeDatos = tienda;
       errorDatos = null;
       ultimaCarga = DateTime.now();
       final p = aMapa(d['periodo']);
@@ -536,12 +550,9 @@ class CasheaEstado extends ChangeNotifier {
     if (pestana == PestanaCashea.pagos) cargarPagos();
   }
 
-  /// La dirección de un reporte con el token: la semana (`semana/{lunes}/pdf`, sin filtros) o el reporte y el Excel
-  /// (con los filtros de la pantalla).
-  Uri urlReporte(String ruta, {bool conFiltros = true}) {
-    final u = Uri.parse('$apiBase$ruta');
-    return conFiltros ? u.replace(queryParameters: query()) : u;
-  }
+  /// La dirección de un reporte con el token, con los filtros de la pantalla como la web (`qs()`): el reporte, el Excel
+  /// y el estado de cuenta de una semana (`semana/{lunes}/pdf`), que de ellos solo mira la tienda.
+  Uri urlReporte(String ruta) => Uri.parse('$apiBase$ruta').replace(queryParameters: query());
 }
 
 // ── Registrar un pago ──
