@@ -13,11 +13,14 @@ const _verde = Color(0xFF15803D);
 /// Armar la ruta de un pedido (`mi-panel/rutas/pedido/{id}`), como la hoja de `chat/proceso.blade.php`: dónde se entrega,
 /// quién lo lleva y si la ruta se queda abierta para sumarle más pedidos o se cierra y le llega al chofer.
 class ArmarRutaPantalla extends StatefulWidget {
-  const ArmarRutaPantalla({super.key, required this.api, required this.pedidoId, required this.folio});
+  const ArmarRutaPantalla({super.key, required this.api, required this.pedidoId, required this.folio, this.recienVerificado = false});
 
   final Api api;
   final int pedidoId;
   final String folio;
+
+  /// Se viene de verificarlo: quien verifica arma la ruta ahí mismo, y puede dejarla para después.
+  final bool recienVerificado;
 
   @override
   State<ArmarRutaPantalla> createState() => _ArmarRutaPantallaState();
@@ -114,11 +117,40 @@ class _ArmarRutaPantallaState extends State<ArmarRutaPantalla> {
           : ListView(
               padding: const EdgeInsets.all(12),
               children: [
+                if (widget.recienVerificado) _verificado(),
                 _donde(),
                 BloqueCheckin(titulo: aBool(d['pop']) ? 'Lo lleva quien lo pidió' : '¿Quién lo lleva?', child: _quien()),
               ],
             ),
       bottomNavigationBar: d == null ? null : _pie(),
+    );
+  }
+
+  Widget _verificado() {
+    final tinta = pal.oscuro(const Color(0xFF166534));
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.fromLTRB(12, 6, 4, 6),
+      decoration: BoxDecoration(color: pal.claro(const Color(0xFFF0FDF4)), borderRadius: BorderRadius.circular(12), border: Border.all(color: const Color(0xFFBBF7D0))),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('✓ Pedido verificado', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: tinta)),
+                Text('Elige quién lo lleva. Si no es ahora, queda en «Por asignar».', style: TextStyle(fontSize: 13, color: tinta)),
+              ],
+            ),
+          ),
+          TextButton(
+            key: const ValueKey('ar_despues'),
+            onPressed: () => Navigator.of(context).pop(),
+            style: TextButton.styleFrom(foregroundColor: tinta, minimumSize: const Size(0, 44)),
+            child: const Text('Después'),
+          ),
+        ],
+      ),
     );
   }
 

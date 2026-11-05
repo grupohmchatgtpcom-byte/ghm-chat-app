@@ -25,9 +25,19 @@ Map<String, dynamic> _paso() => {
       'titulo': 'Ruta de entrega',
       'ico': '🚚',
       'vistas': [
-        {'clave': 'por_asignar', 'nombre': 'Por asignar'},
         {'clave': 'en_camino', 'nombre': 'En camino'},
         {'clave': 'entregados', 'nombre': 'Entregados', 'hecho': true},
+      ],
+    };
+
+Map<String, dynamic> _verificacion({bool conRutas = true}) => {
+      'clave': 'verificacion',
+      'titulo': 'Verificación',
+      'ico': '🔍',
+      'vistas': [
+        {'clave': 'por_verificar', 'nombre': 'Por verificar'},
+        if (conRutas) {'clave': 'por_asignar', 'nombre': 'Por asignar'},
+        {'clave': 'verificados', 'nombre': 'Verificados', 'hecho': true},
       ],
     };
 
@@ -162,21 +172,21 @@ void main() {
     testWidgets('con panel abre en las rutas, sin buscador y con solo las listas que le quedan', (tester) async {
       await abrir(
         tester,
-        () => ProcesoPasoPantalla(api: api(), paso: _paso(), inicio: inicio({'todos': true, 'vistas': ['por_asignar']})),
+        () => ProcesoPasoPantalla(api: api(), paso: _paso(), inicio: inicio({'todos': true, 'vistas': ['en_camino']})),
       );
 
       expect(find.text('Rutas'), findsOneWidget);
-      expect(find.text('Por asignar'), findsOneWidget);
-      expect(find.text('En camino'), findsNothing);
+      expect(find.text('En camino'), findsOneWidget);
+      expect(find.text('Entregados'), findsNothing);
       expect(find.text('Luis Gómez'), findsOneWidget);
       expect(find.byType(TextField), findsNothing);
       expect(pedidos.where((p) => p.contains('/proceso/datos')), isEmpty, reason: 'las rutas no piden pedidos');
 
-      await tester.tap(find.text('Por asignar'));
+      await tester.tap(find.text('En camino'));
       await tester.pumpAndSettle();
 
       expect(find.byType(TextField), findsOneWidget);
-      expect(pedidos.last, contains('vista=por_asignar'));
+      expect(pedidos.last, contains('vista=en_camino'));
     });
 
     testWidgets('a quien solo lleva rutas no le salen pestañas', (tester) async {
@@ -191,9 +201,104 @@ void main() {
       await abrir(tester, () => ProcesoPasoPantalla(api: api(), paso: _paso(), inicio: inicio(null)));
 
       expect(find.text('Rutas'), findsNothing);
-      expect(find.text('Por asignar'), findsOneWidget);
       expect(find.text('En camino'), findsOneWidget);
+      expect(find.text('Entregados'), findsOneWidget);
+      expect(pedidos.last, contains('vista=en_camino'));
+    });
+  });
+
+  group('verificar y armar la ruta', () {
+    late List<String> escritos;
+
+    Map<String, dynamic> inicio({Map<String, dynamic> conteos = const {}}) => {'rutas_panel': null, 'periodos': [], 'conteos': conteos, 'dias_hechos': 45, 'conv_propia': 0};
+
+    Api apiDelPaso() => Api(cliente: MockClient((r) async {
+          pedidos.add('${r.url.path}?${r.url.query}');
+          if (r.method == 'POST') {
+            escritos.add(r.url.path);
+            return respuestaJson({'success': 1, 'msg': 'Salida aprobada.'});
+          }
+          if (r.url.path.endsWith('/proceso/datos')) {
+            return respuestaJson({
+              'success': true,
+              'pedidos': [
+                {'id': 442, 'folio': '2026/0442', 'cliente': 'Julio Vicente', 'estado': 'apartado', 'acciones': ['verificar'], 'fotos': {}},
+              ],
+              'hay_mas': false,
+              'conteos': {},
+            });
+          }
+          if (r.url.path.contains('/rutas/pedido/')) {
+            return respuestaJson({
+              'success': 1,
+              'pedido': {'id': 442, 'folio': '2026/0442'},
+              'pop': false,
+              'entrega': {'guardada': 'https://maps.app.goo.gl/abc', 'mapa': 'https://maps.app.goo.gl/abc'},
+              'gente': [],
+            });
+          }
+          return respuestaJson({
+            'success': true,
+            'id': 442,
+            'status': 'apartado',
+            'resumen': {'subtotal': 100, 'descuento': 0, 'impuesto': 0, 'envio': 0, 'total': 100, 'negociacion': null, 'nota': '', 'nota_interna': '', 'costo_pop': null},
+            'lineas': [
+              {'id': 901, 'producto': 'Aceite 20W50', 'variante': null, 'sku': 'AC-20', 'cantidad': 2, 'unidad': 'Und', 'imagen': null, 'precio': 50, 'subtotal': 100, 'apartado': false, 'ok': false, 'nota': ''},
+            ],
+            'historial': [],
+            'fotos': {},
+            'acciones': ['verificar'],
+          });
+        }));
+
+    setUp(() => escritos = []);
+
+    Future<void> aprobar(WidgetTester tester) async {
+      await tester.tap(find.text('🔍 Verificar'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Marcar todo'));
+      await tester.pump();
+      await tester.tap(find.text('✓ Aprobar salida'));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('al aprobar la salida siguen las opciones de la ruta, y se puede dejar para después', (tester) async {
+      await abrir(tester, () => ProcesoPasoPantalla(api: apiDelPaso(), paso: _verificacion(), inicio: inicio()));
+      await aprobar(tester);
+
+      expect(escritos.single, endsWith('/sales-order/442/verificar'));
+      expect(find.text('Armar ruta · 2026/0442'), findsOneWidget);
+      expect(find.text('✓ Pedido verificado'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('ar_despues')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('🔍 Verificación'), findsOneWidget);
+      expect(escritos, hasLength(1), reason: 'después no arma nada');
+    });
+
+    testWidgets('con un servidor sin rutas vuelve a la lista', (tester) async {
+      await abrir(tester, () => ProcesoPasoPantalla(api: apiDelPaso(), paso: _verificacion(conRutas: false), inicio: inicio()));
+      await aprobar(tester);
+
+      expect(find.text('🔍 Verificación'), findsOneWidget);
+      expect(find.text('✓ Pedido verificado'), findsNothing);
+    });
+
+    testWidgets('sin nada por revisar abre en lo que falta por asignar', (tester) async {
+      final conteos = {
+        'verificacion': {'por_verificar': 0, 'por_asignar': 3},
+      };
+      await abrir(tester, () => ProcesoPasoPantalla(api: apiDelPaso(), paso: _verificacion(), inicio: inicio(conteos: conteos)));
+
       expect(pedidos.last, contains('vista=por_asignar'));
+    });
+
+    test('el número del botón cuenta lo que espera a quien mira', () {
+      final mias = {'rutas_panel': {'todos': false, 'vistas': []}, 'mis_rutas': [{'id': 1}, {'id': 2}]};
+      expect(esperanEnElPaso(_verificacion(), {'por_verificar': 2, 'por_asignar': 3}, const {}), 5);
+      expect(esperanEnElPaso(_paso(), {'en_camino': 9}, mias), 2, reason: 'sin listas, sus rutas');
+      expect(esperanEnElPaso(_paso(), {'en_camino': 9}, const {}), 9, reason: 'sin panel, la primera lista');
     });
   });
 }

@@ -23,7 +23,7 @@ enum PasoPedido { autorizar, apartar, verificar, ruta, entregar }
 /// llama al MISMO método del servidor que la web. El predespacho y la entrega van con su foto, obligatoria, por la
 /// puerta de `mi-panel/proceso/{id}/apartar|entregar`.
 class PasoPedidoPantalla extends StatefulWidget {
-  const PasoPedidoPantalla({super.key, required this.api, required this.paso, required this.pedidoId, required this.folio, this.pedido = const {}});
+  const PasoPedidoPantalla({super.key, required this.api, required this.paso, required this.pedidoId, required this.folio, this.pedido = const {}, this.alAprobarSalida});
 
   final Api api;
   final PasoPedido paso;
@@ -32,6 +32,9 @@ class PasoPedidoPantalla extends StatefulWidget {
 
   /// La ficha del chat, si se abrió desde ella: dirección y chofer de la entrega.
   final Map<String, dynamic> pedido;
+
+  /// Verificado y aprobado, no al devolverlo al almacén: lo que sigue. Sin esto, se avisa y se vuelve.
+  final VoidCallback? alAprobarSalida;
 
   @override
   State<PasoPedidoPantalla> createState() => _PasoPedidoPantallaState();
@@ -120,7 +123,7 @@ class _PasoPedidoPantallaState extends State<PasoPedidoPantalla> {
       };
 
   /// El paso hecho: el aviso del servidor y de vuelta a la ficha, que se pone al día.
-  Future<void> _hacer(Future<Map<String, dynamic>> Function() pedir, {bool cerrar = true}) async {
+  Future<void> _hacer(Future<Map<String, dynamic>> Function() pedir, {bool cerrar = true, VoidCallback? alLograr}) async {
     if (_ocupado) return;
     setState(() {
       _ocupado = true;
@@ -129,7 +132,9 @@ class _PasoPedidoPantallaState extends State<PasoPedidoPantalla> {
     try {
       final r = exigirExito(await pedir());
       if (!mounted) return;
-      avisoCorto(context, aTexto(r['msg']).isEmpty ? 'Listo.' : aTexto(r['msg']));
+      // Quien sigue en otra pantalla lo dice ahí, y el aviso le taparía lo que hay que elegir.
+      if (alLograr == null) avisoCorto(context, aTexto(r['msg']).isEmpty ? 'Listo.' : aTexto(r['msg']));
+      alLograr?.call();
       if (cerrar) {
         Navigator.of(context).pop(true);
         return;
@@ -217,7 +222,7 @@ class _PasoPedidoPantallaState extends State<PasoPedidoPantalla> {
       avisoCorto(context, 'Faltan $faltan producto(s) por marcar como correctos. Si no cuadran, devuélvelo al almacén.', mal: true);
       return;
     }
-    await _hacer(() => widget.api.post('/sales-order/${widget.pedidoId}/verificar', {'lineas': _lineasJson(), 'notas': _notas.text.trim(), 'decision': 'aprobar'}));
+    await _hacer(() => widget.api.post('/sales-order/${widget.pedidoId}/verificar', {'lineas': _lineasJson(), 'notas': _notas.text.trim(), 'decision': 'aprobar'}), alLograr: widget.alAprobarSalida);
   }
 
   Future<void> _devolver() async {

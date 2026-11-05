@@ -134,6 +134,7 @@ class _ProcesoPantallaState extends State<ProcesoPantalla> {
                               numero: n + 1,
                               paso: pasos[n],
                               conteo: aMapa(conteos[txt(pasos[n], 'clave')]),
+                              esperan: esperanEnElPaso(pasos[n], aMapa(conteos[txt(pasos[n], 'clave')]), i),
                               alTocar: () async {
                                 await Navigator.of(context).push(MaterialPageRoute<void>(
                                   builder: (_) => ProcesoPasoPantalla(api: widget.api, paso: pasos[n], inicio: i),
@@ -285,19 +286,36 @@ class _BotonDevoluciones extends StatelessWidget {
   }
 }
 
+/// El número del botón de un paso, como `esperan` de la web: lo que espera en su primera lista. En Verificación, también lo
+/// revisado que aún no tiene ruta; en «Ruta de entrega», a quien ya no le queda ninguna lista, sus rutas.
+int esperanEnElPaso(Map<String, dynamic> paso, Map<String, dynamic> conteo, Map<String, dynamic> inicio) {
+  final clave = txt(paso, 'clave');
+  var vistas = aListaDeMapas(paso['vistas']);
+  final panel = inicio['rutas_panel'];
+  if (clave == 'ruta' && panel is Map) {
+    final dejar = ((panel['vistas'] as List?) ?? const []).map((v) => '$v').toSet();
+    vistas = vistas.where((v) => dejar.contains(txt(v, 'clave'))).toList();
+    if (vistas.isEmpty) return aListaDeMapas(inicio['mis_rutas']).length;
+  }
+  final n = vistas.isEmpty ? 0 : aInt(conteo[txt(vistas.first, 'clave')]);
+  return clave == 'verificacion' ? n + aInt(conteo['por_asignar']) : n;
+}
+
 class _BotonPaso extends StatelessWidget {
-  const _BotonPaso({required this.numero, required this.paso, required this.conteo, required this.alTocar});
+  const _BotonPaso({required this.numero, required this.paso, required this.conteo, required this.esperan, required this.alTocar});
 
   final int numero;
   final Map<String, dynamic> paso;
   final Map<String, dynamic> conteo;
+  final int esperan;
   final VoidCallback alTocar;
 
   @override
   Widget build(BuildContext context) {
-    final vistas = aListaDeMapas(paso['vistas']);
-    final n = vistas.isEmpty ? 0 : aInt(conteo[txt(vistas.first, 'clave')]);
+    final n = esperan;
     final devueltos = aInt(conteo['devueltos']);
+    // Un servidor de antes lo manda en «Ruta de entrega», donde es el número del botón.
+    final asignar = txt(paso, 'clave') == 'verificacion' ? aInt(conteo['por_asignar']) : 0;
     final tono = aColor(paso['tono']) ?? pal.azulPrimario;
     return Material(
       color: pal.tarjeta,
@@ -349,6 +367,11 @@ class _BotonPaso extends StatelessWidget {
                   padding: const EdgeInsets.only(top: 6),
                   child: Pastilla('↩ $devueltos devuelto${devueltos == 1 ? '' : 's'}', fondo: const Color(0xFFFEE2E2), letra: const Color(0xFFB91C1C)),
                 ),
+              if (asignar > 0)
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Pastilla('🚚 $asignar por asignar', fondo: const Color(0xFFDBEAFE), letra: const Color(0xFF1D4ED8)),
+                ),
             ],
           ),
         ),
@@ -370,7 +393,7 @@ class ProcesoPasoPantalla extends StatefulWidget {
 }
 
 class _ProcesoPasoPantallaState extends State<ProcesoPasoPantalla> {
-  late String _vista = _vistas.isEmpty ? '' : txt(_vistas.first, 'clave');
+  late String _vista = _vistaInicial();
 
   /// Sube para que el panel de rutas vuelva a pedir lo suyo.
   int _panelRutas = 0;
@@ -387,6 +410,14 @@ class _ProcesoPasoPantallaState extends State<ProcesoPasoPantalla> {
 
   String get _clave => txt(widget.paso, 'clave');
   int get _conv => aInt(widget.inicio['conv_propia']);
+
+  /// Sin nada por revisar, quien verifica entra a lo que le falta por asignar.
+  String _vistaInicial() {
+    final vistas = _vistas;
+    if (vistas.isEmpty) return '';
+    final c = aMapa(aMapa(widget.inicio['conteos'])[_clave]);
+    return _clave == 'verificacion' && aInt(c['por_verificar']) == 0 && aInt(c['por_asignar']) > 0 ? 'por_asignar' : txt(vistas.first, 'clave');
+  }
 
   /// Las pestañas. En «Ruta de entrega», las rutas primero y, de las listas de antes, las que le queden a quien mira
   /// (`App\Entregas\Panel`). Sin panel, el paso se queda como estaba.
@@ -479,10 +510,7 @@ class _ProcesoPasoPantallaState extends State<ProcesoPasoPantalla> {
       return;
     }
     if (a == 'armar_ruta') {
-      final hecho = await Navigator.of(context).push<bool>(MaterialPageRoute(
-        builder: (_) => ArmarRutaPantalla(api: widget.api, pedidoId: aInt(p['id']), folio: txt(p, 'folio')),
-      ));
-      if (hecho == true) _cargar();
+      await _armarRuta(p);
       return;
     }
     if (a == 'cerrar_ruta' || a == 'sacar_ruta') {
@@ -505,8 +533,26 @@ class _ProcesoPasoPantallaState extends State<ProcesoPasoPantalla> {
       _ => null,
     };
     if (paso == null) return;
+    // Quien verifica arma la ruta ahí mismo. Un servidor sin rutas no trae «Por asignar» en este paso.
+    final conRutas = _vistas.any((v) => txt(v, 'clave') == 'por_asignar');
+    var aprobada = false;
     final hecho = await Navigator.of(context).push<bool>(MaterialPageRoute(
-      builder: (_) => PasoPedidoPantalla(api: widget.api, paso: paso, pedidoId: aInt(p['id']), folio: txt(p, 'folio'), pedido: p),
+      builder: (_) => PasoPedidoPantalla(
+        api: widget.api,
+        paso: paso,
+        pedidoId: aInt(p['id']),
+        folio: txt(p, 'folio'),
+        pedido: p,
+        alAprobarSalida: conRutas ? () => aprobada = true : null,
+      ),
+    ));
+    if (hecho == true) _cargar();
+    if (aprobada && mounted) await _armarRuta(p, recienVerificado: true);
+  }
+
+  Future<void> _armarRuta(Map<String, dynamic> p, {bool recienVerificado = false}) async {
+    final hecho = await Navigator.of(context).push<bool>(MaterialPageRoute(
+      builder: (_) => ArmarRutaPantalla(api: widget.api, pedidoId: aInt(p['id']), folio: txt(p, 'folio'), recienVerificado: recienVerificado),
     ));
     if (hecho == true) _cargar();
   }
@@ -622,7 +668,7 @@ class _ProcesoPasoPantallaState extends State<ProcesoPasoPantalla> {
               for (final p in _pedidos)
                 _PedidoDelProceso(
                   p: p,
-                  enRuta: _clave == 'ruta',
+                  enRuta: _clave == 'ruta' || _vista == 'por_asignar',
                   alAccion: (a) => _accion(a, p),
                   alFicha: () async {
                     await abrirFichaPedido(context, widget.api, pedidoId: aInt(p['id']), conv: _conv);
