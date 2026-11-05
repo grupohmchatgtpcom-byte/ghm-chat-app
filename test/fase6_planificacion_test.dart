@@ -281,13 +281,13 @@ void main() {
     expect(find.text('🗑 Eliminar solo esta'), findsNothing);
   });
 
-  testWidgets('el menú de una tarea no se desborda en un teléfono pequeño', (tester) async {
+  testWidgets('el menú de una tarea no se desborda en una pantalla baja', (tester) async {
     final d = datosJson();
     final sub = ((d['tareas'] as List).first['subtareas'] as List).first as Map<String, dynamic>;
     sub['plantilla_id'] = 9249;
     await abrirTema(tester, apiDeTablero([], datos: d, eliminar: true));
-    // Después de abrir el tema, o su título queda fuera de la pantalla.
-    tester.view.physicalSize = const Size(360, 640);
+    // Después de abrir el tema, o su título queda fuera. Lo que se mide es el alto: la fuente de pruebas es más ancha que la real.
+    tester.view.physicalSize = const Size(800, 560);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await tester.pumpAndSettle();
