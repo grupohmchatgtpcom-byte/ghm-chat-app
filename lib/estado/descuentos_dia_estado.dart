@@ -162,13 +162,24 @@ class DescuentosDiaEstado extends ChangeNotifier {
     return n < 0 || n > 100 ? 'De 0 a 100.' : null;
   }
 
-  List<String> get _observacionesLimpias => observaciones.map((o) => o.trim()).where((o) => o.isNotEmpty).toList();
+  /// Las que salen en el aviso, en su orden. El orden no es un campo: es el de esta lista, y el servidor lo respeta.
+  List<String> get observacionesLimpias => observaciones.map((o) => o.trim()).where((o) => o.isNotEmpty).toList();
 
-  bool get obsCambiaron => conObservaciones && !listEquals(_observacionesLimpias, _obsAntes.map((o) => o.trim()).where((o) => o.isNotEmpty).toList());
+  List<String> get _obsAntesLimpias => _obsAntes.map((o) => o.trim()).where((o) => o.isNotEmpty).toList();
+
+  /// También cuenta si solo cambió el orden: `listEquals` compara lugar por lugar.
+  bool get obsCambiaron => conObservaciones && !listEquals(observacionesLimpias, _obsAntesLimpias);
 
   void agregarObservacion() {
     if (observaciones.length >= maxObservaciones) return;
     observaciones.add('');
+    _avisar();
+  }
+
+  /// Lleva la observación del lugar `de` al lugar `a` (donde queda, contando ya sin ella).
+  void moverObservacion(int de, int a) {
+    if (de == a || de < 0 || a < 0 || de >= observaciones.length || a >= observaciones.length) return;
+    observaciones.insert(a, observaciones.removeAt(de));
     _avisar();
   }
 
@@ -210,7 +221,12 @@ class DescuentosDiaEstado extends ChangeNotifier {
       if (cambio('v', e.key)) out.add((que: '${e.value} · Vendedores', antes: pct(_vendedoresAntes[e.key]), ahora: pct(numeroDia(vendedores[e.key]))));
       if (conGerentes && cambio('g', e.key)) out.add((que: '${e.value} · Gerentes', antes: pct(_gerentesAntes[e.key]), ahora: pct(numeroDia(gerentes[e.key]))));
     }
-    if (obsCambiaron) out.add((que: 'Observaciones', antes: '${_obsAntes.where((o) => o.trim().isNotEmpty).length}', ahora: '${_observacionesLimpias.length}'));
+    if (obsCambiaron) {
+      final antes = _obsAntesLimpias, ahora = observacionesLimpias;
+      // Las mismas en otro lugar: contarlas diría «2 → 2» y parecería que no cambió nada.
+      final soloElOrden = listEquals([...antes]..sort(), [...ahora]..sort());
+      out.add(soloElOrden ? (que: 'Observaciones', antes: '', ahora: 'Nuevo orden') : (que: 'Observaciones', antes: '${antes.length}', ahora: '${ahora.length}'));
+    }
     return out;
   }
 
@@ -251,7 +267,7 @@ class DescuentosDiaEstado extends ChangeNotifier {
     return {
       'vendedores': {for (final k in filas.keys) k: limpio(vendedores[k])},
       'gerentes': conGerentes ? {for (final k in filas.keys) k: limpio(gerentes[k])} : null,
-      'observaciones': conObservaciones ? _observacionesLimpias : null,
+      'observaciones': conObservaciones ? observacionesLimpias : null,
       if (tasaEditable) 'tasa': {'bcv': numeroDia(tasa['bcv'])?.toString() ?? '', 'usdt': numeroDia(tasa['usdt'])?.toString() ?? ''},
     };
   }
@@ -272,7 +288,7 @@ class DescuentosDiaEstado extends ChangeNotifier {
       _vendedoresAntes = {for (final k in filas.keys) k: numeroDia(vendedores[k])};
       if (conGerentes) _gerentesAntes = {for (final k in filas.keys) k: numeroDia(gerentes[k])};
       if (tasaEditable) _tasaAntes = {for (final k in const ['bcv', 'usdt']) k: numeroDia(tasa[k])};
-      _obsAntes = _observacionesLimpias;
+      _obsAntes = observacionesLimpias;
       fase = 'listo';
       _avisar();
       return null;

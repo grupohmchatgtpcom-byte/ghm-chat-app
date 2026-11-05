@@ -24,18 +24,68 @@ void telefono(WidgetTester tester) {
   addTearDown(tester.view.reset);
 }
 
-Map<String, dynamic> descuentosJson({bool editable = true, bool conGerentes = true}) => {
+Map<String, dynamic> descuentosJson({bool editable = true, bool conGerentes = true, List<String> obs = const ['DESCUENTO VOLTEX CONTADO BCV 5%']}) => {
       'ok': true,
       'filas': {'vendedor': 'Contado BCV', 'credito': 'Crédito BCV', 'divisa_contado': 'Contado \$', 'divisa_credito': 'Crédito \$'},
       'tasa': {'bcv': 889.26, 'usdt': 1010.0, 'editable': editable, 've_calculado': true, 'puesto': {'valor': '.80', 'pct': '20 %'}},
       'vendedores': {'vendedor': 12.0, 'credito': 10.0, 'divisa_contado': 40.0, 'divisa_credito': 35.0},
       'gerentes': conGerentes ? {'vendedor': 12.0, 'credito': 10.0, 'divisa_contado': null, 'divisa_credito': null} : null,
       'observaciones': {
-        'lista': ['DESCUENTO VOLTEX CONTADO BCV 5%'],
+        'lista': obs,
         'max': 100,
       },
       'ultimo': {'cuando': '2026-10-31T09:44:00-04:00', 'por': 'Henry'},
     };
+
+/// La herramienta con esas observaciones guardadas.
+DescuentosDiaEstado estadoCon(List<String> obs, {List<http.Request>? pedidas}) => DescuentosDiaEstado(Api(cliente: MockClient((r) async {
+      pedidas?.add(r);
+      if (r.method == 'POST') return respuestaJson({'ok': true, 'msg': 'Descuentos del día guardados.'});
+      return respuestaJson(descuentosJson(obs: obs));
+    })));
+
+Future<void> abrirDescuentos(WidgetTester tester, DescuentosDiaEstado e) async {
+  telefono(tester);
+  await tester.pumpWidget(MaterialApp(home: DescuentosDiaPantalla(estado: e)));
+  await tester.pumpAndSettle();
+}
+
+/// Abre la pantalla y baja hasta las observaciones.
+Future<void> abrirObservaciones(WidgetTester tester, DescuentosDiaEstado e) async {
+  await abrirDescuentos(tester, e);
+  await tester.scrollUntilVisible(find.byKey(const ValueKey('dd_obs_mas')), 200, scrollable: find.byType(Scrollable).first);
+  await tester.pumpAndSettle();
+}
+
+/// Lo que se lee en los cuadros de texto ya pintados, de arriba abajo.
+List<String> obsEnPantalla(WidgetTester tester) {
+  final cajas = find.byWidgetPredicate((w) => w is TextField && w.maxLength == 1000);
+  final filas = [
+    for (var i = 0; i < cajas.evaluate().length; i++) (y: tester.getTopLeft(cajas.at(i)).dy, texto: tester.widget<TextField>(cajas.at(i)).controller!.text),
+  ]..sort((a, b) => a.y.compareTo(b.y));
+  return filas.map((f) => f.texto).toList();
+}
+
+/// «Observación 1, 2…» de arriba abajo, una por tarjeta y ninguna de más.
+void expectNumeradas(WidgetTester tester, int cuantas) {
+  final alturas = [for (var i = 1; i <= cuantas; i++) tester.getTopLeft(find.text('Observación $i')).dy];
+  expect(alturas, orderedEquals([...alturas]..sort()));
+  expect(find.text('Observación ${cuantas + 1}'), findsNothing);
+}
+
+IconButton flechaObs(WidgetTester tester, String cual) => tester.widget<IconButton>(find.byKey(ValueKey('dd_obs_$cual')));
+
+/// Mantener presionado y arrastrar, como un dedo: se queda quieto hasta que la tarjeta sube a la mano.
+Future<void> arrastrar(WidgetTester tester, Finder desde, double dy) async {
+  final dedo = await tester.startGesture(tester.getCenter(desde));
+  await tester.pump(const Duration(milliseconds: 600));
+  for (var i = 0; i < 10; i++) {
+    await dedo.moveBy(Offset(0, dy / 10));
+    await tester.pump(const Duration(milliseconds: 16));
+  }
+  await dedo.up();
+  await tester.pumpAndSettle();
+}
 
 Map<String, dynamic> checkinJson() => {
       'ok': true,
@@ -136,6 +186,191 @@ void main() {
       expect(post.url.path, endsWith('/api/chat/v1/descuentos-dia'));
       expect((jsonDecode(post.body) as Map)['vendedores'], {'vendedor': '12', 'credito': '10', 'divisa_contado': '40', 'divisa_credito': '35'});
       expect(find.text('Descuentos del día guardados'), findsOneWidget);
+    });
+  });
+
+  // El orden no es un campo: es el de la lista que se guarda y el del aviso. Lo mismo que la web (`chat/descuentos_dia`).
+  group('Ordenar las observaciones', () {
+    const tres = ['Primera', 'Segunda', 'Tercera'];
+
+    test('mover cambia lo que se guarda; de vuelta en su sitio no hay nada que guardar', () {
+      final e = DescuentosDiaEstado(Api())..leer(descuentosJson(obs: tres));
+
+      e.moverObservacion(2, 0);
+      expect(e.observaciones, ['Tercera', 'Primera', 'Segunda']);
+      expect(e.obsCambiaron, isTrue, reason: 'solo cambió el orden, y eso también es un cambio');
+      final cambio = e.cambios.single;
+      expect((cambio.que, cambio.antes, cambio.ahora), ('Observaciones', '', 'Nuevo orden'), reason: 'contarlas diría «3 → 3»');
+      expect(e.cuerpo()['observaciones'], ['Tercera', 'Primera', 'Segunda']);
+
+      e.moverObservacion(0, 2);
+      expect(e.observaciones, tres);
+      expect(e.obsCambiaron, isFalse);
+      expect(e.cambios, isEmpty);
+
+      e.moverObservacion(0, 3);
+      e.moverObservacion(-1, 0);
+      e.moverObservacion(1, 1);
+      expect(e.observaciones, tres, reason: 'fuera de la lista no se mueve nada');
+
+      e.agregarObservacion();
+      e.moverObservacion(3, 0);
+      expect(e.obsCambiaron, isFalse, reason: 'una vacía no sale en el aviso: moverla no cambia nada');
+
+      e.observaciones[0] = 'Cuarta';
+      expect((e.cambios.single.antes, e.cambios.single.ahora), ('3', '4'), reason: 'con una nueva sí se cuentan');
+    });
+
+    testWidgets('las flechas mueven, se apagan en los extremos y renumeran', (tester) async {
+      await abrirObservaciones(tester, estadoCon(tres));
+      expect(flechaObs(tester, 'sube_0').onPressed, isNull);
+      expect(flechaObs(tester, 'baja_0').onPressed, isNotNull);
+      expect(flechaObs(tester, 'sube_2').onPressed, isNotNull);
+      expect(flechaObs(tester, 'baja_2').onPressed, isNull);
+
+      await tester.tap(find.byKey(const ValueKey('dd_obs_sube_1')));
+      await tester.pumpAndSettle();
+      expect(obsEnPantalla(tester), ['Segunda', 'Primera', 'Tercera']);
+      expectNumeradas(tester, 3);
+
+      await tester.tap(find.byKey(const ValueKey('dd_obs_baja_1')));
+      await tester.pumpAndSettle();
+      expect(obsEnPantalla(tester), ['Segunda', 'Tercera', 'Primera']);
+      expect(flechaObs(tester, 'sube_0').onPressed, isNull, reason: 'el extremo es el lugar, no la tarjeta');
+      expect(flechaObs(tester, 'baja_2').onPressed, isNull);
+    });
+
+    testWidgets('con una sola no hay a dónde moverla', (tester) async {
+      await abrirObservaciones(tester, estadoCon(const ['Sola']));
+      expect(flechaObs(tester, 'sube_0').onPressed, isNull);
+      expect(flechaObs(tester, 'baja_0').onPressed, isNull);
+    });
+
+    testWidgets('lo escrito viaja con su tarjeta, y lo que se teclea luego va a su lugar nuevo', (tester) async {
+      final e = estadoCon(tres);
+      await abrirObservaciones(tester, e);
+      final cuadro = find.byKey(const ValueKey('dd_obs_1'));
+      await tester.enterText(cuadro, 'Escrita a mano');
+      await tester.pump();
+
+      await tester.tap(find.byKey(const ValueKey('dd_obs_sube_1')));
+      await tester.pumpAndSettle();
+      expect(obsEnPantalla(tester), ['Escrita a mano', 'Primera', 'Tercera']);
+      expect(e.observaciones, ['Escrita a mano', 'Primera', 'Tercera']);
+      expect(tester.widget<EditableText>(find.descendant(of: cuadro, matching: find.byType(EditableText))).focusNode.hasFocus, isTrue,
+          reason: 'es el mismo cuadro: quien escribe no pierde el teclado');
+
+      await tester.enterText(cuadro, 'Corregida');
+      await tester.pump();
+      expect(e.observaciones, ['Corregida', 'Primera', 'Tercera']);
+    });
+
+    testWidgets('«Quitar» se lleva la de ese lugar, ya movida o no', (tester) async {
+      final e = estadoCon(tres);
+      await abrirObservaciones(tester, e);
+      await tester.tap(find.byKey(const ValueKey('dd_obs_baja_0')));
+      await tester.pumpAndSettle();
+      expect(obsEnPantalla(tester), ['Segunda', 'Primera', 'Tercera']);
+
+      await tester.tap(find.text('Quitar').at(1));
+      await tester.pumpAndSettle();
+      expect(obsEnPantalla(tester), ['Segunda', 'Tercera']);
+      expect(e.observaciones, ['Segunda', 'Tercera']);
+      expectNumeradas(tester, 2);
+    });
+
+    testWidgets('mantener presionado el título y arrastrar mueve la tarjeta con su texto', (tester) async {
+      final e = estadoCon(tres);
+      await abrirObservaciones(tester, e);
+
+      await arrastrar(tester, find.text('Observación 3'), -420);
+      expect(obsEnPantalla(tester), ['Tercera', 'Primera', 'Segunda']);
+      expect(e.observaciones, ['Tercera', 'Primera', 'Segunda']);
+      expectNumeradas(tester, 3);
+
+      await arrastrar(tester, find.text('Observación 1'), 420);
+      expect(obsEnPantalla(tester), ['Primera', 'Segunda', 'Tercera']);
+      expect(e.observaciones, tres);
+      expectNumeradas(tester, 3);
+    });
+
+    testWidgets('el cuadro de texto queda libre: mantener presionado ahí no arrastra', (tester) async {
+      final e = estadoCon(tres);
+      await abrirObservaciones(tester, e);
+      await arrastrar(tester, find.byKey(const ValueKey('dd_obs_0')), 300);
+      expect(e.observaciones, tres);
+      expect(obsEnPantalla(tester), tres);
+    });
+
+    testWidgets('mover el dedo enseguida sobre el título es desplazar la pantalla, no arrastrar', (tester) async {
+      final e = estadoCon(tres);
+      await abrirObservaciones(tester, e);
+      final scroll = tester.state<ScrollableState>(find.byType(Scrollable).first).position;
+      final antes = scroll.pixels;
+
+      await tester.drag(find.text('Observación 2'), const Offset(0, 120));
+      await tester.pumpAndSettle();
+      expect(scroll.pixels, lessThan(antes));
+      expect(e.observaciones, tres);
+    });
+
+    testWidgets('arrastrada hasta el borde, la pantalla avanza sola y la lista sigue a la par', (tester) async {
+      final lista = [for (var i = 1; i <= 12; i++) 'Nota $i'];
+      final e = estadoCon(lista);
+      await abrirDescuentos(tester, e);
+      await tester.scrollUntilVisible(find.text('Observación 1'), 200, scrollable: find.byType(Scrollable).first);
+      await tester.pumpAndSettle();
+      final pantalla = find.byType(Scrollable).first;
+      final scroll = tester.state<ScrollableState>(pantalla).position;
+      final antes = scroll.pixels;
+
+      final dedo = await tester.startGesture(tester.getCenter(find.text('Observación 1')));
+      await tester.pump(const Duration(milliseconds: 600));
+      await dedo.moveTo(tester.getBottomLeft(pantalla) + const Offset(120, -4));
+      await tester.pump();
+      for (var i = 0; i < 300; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      expect(scroll.pixels, greaterThan(antes + 300), reason: 'el dedo está quieto en el borde: la pantalla se mueve sola');
+
+      await dedo.up();
+      await tester.pumpAndSettle();
+      expect(e.observaciones.indexOf('Nota 1'), greaterThan(2), reason: 'llegó adonde no se veía al agarrarla');
+      expect([...e.observaciones]..sort(), [...lista]..sort(), reason: 'ninguna se perdió por el camino');
+
+      final vistas = obsEnPantalla(tester);
+      final desde = e.observaciones.indexOf(vistas.first);
+      expect(e.observaciones.sublist(desde, desde + vistas.length), vistas, reason: 'cada tarjeta sigue con su texto');
+    });
+
+    testWidgets('si solo cambia el orden, «Revisar» lo enseña y se envía en el orden nuevo', (tester) async {
+      final pedidas = <http.Request>[];
+      await abrirObservaciones(tester, estadoCon(tres, pedidas: pedidas));
+      await tester.tap(find.byKey(const ValueKey('dd_obs_sube_2')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('dd_siguiente')));
+      await tester.pumpAndSettle();
+      expect(find.text('Lo que cambia'), findsOneWidget);
+      expect(find.text('Nuevo orden'), findsOneWidget);
+      expect(find.text('2. Tercera'), findsOneWidget, reason: 'la lista como va a salir');
+      expect(find.text('Guardar y enviar'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('dd_siguiente')));
+      await tester.pumpAndSettle();
+      final post = pedidas.singleWhere((r) => r.method == 'POST');
+      expect((jsonDecode(post.body) as Map)['observaciones'], ['Primera', 'Tercera', 'Segunda']);
+      expect(find.text('Descuentos del día guardados'), findsOneWidget);
+
+      await tester.tap(find.text('Seguir editando'));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(find.byKey(const ValueKey('dd_obs_mas')), 200, scrollable: find.byType(Scrollable).first);
+      await tester.pumpAndSettle();
+      expect(obsEnPantalla(tester), ['Primera', 'Tercera', 'Segunda']);
+
+      await tester.tap(find.byKey(const ValueKey('dd_siguiente')));
+      await tester.pumpAndSettle();
+      expect(find.text('Enviar el aviso de hoy'), findsOneWidget, reason: 'lo guardado pasa a ser lo de antes');
     });
   });
 
