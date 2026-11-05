@@ -1,5 +1,32 @@
 [
   {
+    "version": "0.9.21",
+    "build": 45,
+    "fecha": "2026-11-05",
+    "novedades": [
+      {
+        "emoji": "🚚",
+        "titulo": "Rutas de entrega",
+        "texto": "Quien verifica un pedido arma ahí mismo su ruta: elige el chofer y la deja abierta para sumar más pedidos, o la envía."
+      },
+      {
+        "emoji": "📞",
+        "titulo": "La ruta te llama",
+        "texto": "Al chofer le suena como una llamada y atiende para aceptarla. Recibe la mercancía pedido por pedido, con foto de los productos."
+      },
+      {
+        "emoji": "🗺️",
+        "titulo": "Mapa y navegación",
+        "texto": "Los clientes salen en orden por cercanía, con indicaciones por voz. Quien arma las rutas ve el carro de cada chofer casi en tiempo real."
+      },
+      {
+        "emoji": "📦",
+        "titulo": "Entrega con fotos",
+        "texto": "Cada entrega lleva de 1 a 10 fotos, la factura firmada y una observación. Un pedido con devolución sale en rojo y te lleva de regreso al almacén."
+      }
+    ]
+  },
+  {
     "version": "0.9.20",
     "build": 44,
     "fecha": "2026-11-05",
