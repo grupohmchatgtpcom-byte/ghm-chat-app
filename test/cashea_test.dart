@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
@@ -12,6 +13,7 @@ import 'package:chat_ghm/pantallas/cashea_pago.dart';
 import 'package:chat_ghm/pantallas/mi_panel.dart';
 import 'package:chat_ghm/ui/apariencia.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -81,7 +83,8 @@ Map<String, dynamic> datosJson(Map<String, String> q) => {
         'siguiente': q['periodo'] == 'rango' ? null : '2026-11-01',
         'semana': q['semana'],
       },
-      'solo_grupo': q.containsKey('ubicacion') || q.containsKey('q'),
+      'solo_grupo': !q.containsKey('ubicacion') && q.containsKey('q'),
+      'estimado': q.containsKey('ubicacion'),
       'deuda': {
         'total': 1530.4,
         'vencido': 420.25,
@@ -126,7 +129,7 @@ Map<String, dynamic> datosJson(Map<String, String> q) => {
         ],
         'contado_vs_cashea': {
           'contado': {'facturas': 40, 'monto': 9800},
-          'cashea': {'facturas': 12, 'monto': 4200},
+          'cashea': {'facturas': 12, 'monto': 4200, 'financiado': 2310.4, 'inicial': 1889.6, 'con_inicial': 9},
         },
       },
       'cuenta': {'pagado': 779.75, 'ajustes': 0, 'pagos': 1, 'bs': 27900.5, 'demora': 6.4},
@@ -163,7 +166,7 @@ Map<String, dynamic> facturasJson(int pagina) => pagina == 1
         'por_pagina': 2,
       }
     : {
-        'filas': [facturaJson(id: 3, factura: 'F-0985', cliente: 'Carlos Ruiz')],
+        'filas': [facturaJson(id: 3, factura: 'F-0985', cliente: 'Carlos Ruiz', cashea: 350)],
         'total': 3,
         'pagina': 2,
         'por_pagina': 2,
@@ -227,6 +230,26 @@ Map<String, dynamic> pagosJson({bool puedePagar = true}) => {
       'puede_pagar': puedePagar,
     };
 
+/// `Cuenta::pagos` de una tienda: los montos siguen siendo los reales, y cada pago y cada semana llevan su parte (aquí, el
+/// 40 %) en `estimado`. Las semanas con saldo no cambian: son del grupo.
+Map<String, dynamic> pagosDeTiendaJson({bool puedePagar = true}) {
+  double parte(dynamic v) => double.parse(((v as num) * 0.4).toStringAsFixed(2));
+  final r = pagosJson(puedePagar: puedePagar);
+  return {
+    ...r,
+    'pagos': [
+      for (final p in r['pagos'] as List)
+        {
+          ...p as Map,
+          'estimado': {'usd': parte(p['monto_usd']), 'bs': p['monto_bs'] == null ? null : parte(p['monto_bs'])},
+          'semanas': [
+            for (final s in p['semanas'] as List) {...s as Map, 'estimado': parte(s['monto'])},
+          ],
+        },
+    ],
+  };
+}
+
 /// Lo que contesta el servidor de mentira con las rutas de Cashea (y Mi panel).
 http.Response responder(http.Request r, {bool puedePagar = true, Map<String, dynamic>? resumen, http.Response? inicio}) {
   final ruta = r.url.path;
@@ -253,7 +276,9 @@ http.Response responder(http.Request r, {bool puedePagar = true, Map<String, dyn
   if (ruta.endsWith('/mi-panel/cashea/inicio')) return inicio ?? respuestaJson(inicioJson(puedePagar: puedePagar));
   if (ruta.endsWith('/mi-panel/cashea/datos')) return respuestaJson(datosJson(q));
   if (ruta.endsWith('/mi-panel/cashea/facturas')) return respuestaJson(facturasJson(int.tryParse(q['pagina'] ?? '1') ?? 1));
-  if (ruta.endsWith('/mi-panel/cashea/pagos') && r.method == 'GET') return respuestaJson(pagosJson(puedePagar: puedePagar));
+  if (ruta.endsWith('/mi-panel/cashea/pagos') && r.method == 'GET') {
+    return respuestaJson(q.containsKey('ubicacion') ? pagosDeTiendaJson(puedePagar: puedePagar) : pagosJson(puedePagar: puedePagar));
+  }
   if (ruta.endsWith('/mi-panel/cashea/tasa')) return respuestaJson({'fecha': q['fecha'], 'tasa': 36.5957});
   return respuestaJson({'success': true, 'msg': 'Pago registrado', 'id': 10});
 }
@@ -304,6 +329,15 @@ Future<void> tocarPestana(WidgetTester t, String nombre) async {
   pos.jumpTo(pos.maxScrollExtent);
   await t.pumpAndSettle();
   await t.tap(find.widgetWithText(Tab, nombre));
+  await t.pumpAndSettle();
+}
+
+/// Elige [nombre] en el selector de tienda (la página tiene que estar arriba: el selector no sigue a las pestañas).
+Future<void> elegirTienda(WidgetTester t, String nombre) async {
+  await verEnMedio(t, find.byType(DropdownButton<String>));
+  await t.tap(find.byType(DropdownButton<String>));
+  await t.pumpAndSettle();
+  await t.tap(find.text(nombre).last);
   await t.pumpAndSettle();
 }
 
@@ -363,6 +397,12 @@ void main() {
           reason: 'borrar quita el último dígito');
       expect(m.formatEditUpdate(TextEditingValue.empty, const TextEditingValue(text: '00')).text, '');
       expect(MascaraCz(4).formatEditUpdate(TextEditingValue.empty, const TextEditingValue(text: '365957')).text, '36,5957');
+    });
+
+    test('el % de la inicial es el resto de lo que financia Cashea; sin total, no hay', () {
+      expect(czPctInicial({'total': 350, 'porcentaje': 55}), 45);
+      expect(czPctInicial({'total': 350, 'porcentaje': 100}), 0);
+      expect(czPctInicial({'total': 0, 'porcentaje': 0}), 0, reason: 'una factura en 0 no tiene inicial del 100 %');
     });
 
     test('el soporte: foto o PDF, y su tipo', () {
@@ -475,8 +515,50 @@ void main() {
           {'periodo': 'rango', 'ref': hoy, 'desde': '2026-10-01', 'hasta': '2026-10-15', 'ubicacion': '4'});
       expect(e.seMueve, isFalse);
       expect(e.urlReporte('/mi-panel/cashea/excel').toString(), endsWith('/mi-panel/cashea/excel?periodo=rango&ref=$hoy&desde=2026-10-01&hasta=2026-10-15&ubicacion=4'));
-      expect(e.urlReporte('/mi-panel/cashea/semana/2026-10-19/pdf', conFiltros: false).toString(), endsWith('/mi-panel/cashea/semana/2026-10-19/pdf'));
+      expect(e.urlReporte('/mi-panel/cashea/semana/2026-10-19/pdf').toString(),
+          endsWith('/mi-panel/cashea/semana/2026-10-19/pdf?periodo=rango&ref=$hoy&desde=2026-10-01&hasta=2026-10-15&ubicacion=4'),
+          reason: 'el estado de cuenta sale de la tienda elegida, como en la web');
+      e.ponerUbicacion('');
+      await soltar();
+      expect(e.urlReporte('/mi-panel/cashea/semana/2026-10-19/pdf').queryParameters.containsKey('ubicacion'), isFalse);
       expect(avisos, isEmpty);
+    });
+
+    test('lo pintado lleva el nombre de la tienda que se pidió, no el del filtro, que cambia antes', () async {
+      var freno = Completer<void>()..complete();
+      final e = CasheaEstado(Api(cliente: MockClient((r) async {
+        if (r.url.path.endsWith('/datos')) await freno.future;
+        return responder(r);
+      })));
+      await e.abrir();
+      expect(e.estimado, isFalse);
+      expect(e.tiendaDeDatos, '');
+
+      e.ponerUbicacion('4');
+      await soltar();
+      expect(e.estimado, isTrue);
+      expect(e.tiendaDeDatos, 'GHM TIENDA CENTRO');
+
+      // De una tienda a otra: hasta que llega lo nuevo, los números son de la primera.
+      freno = Completer<void>();
+      e.ponerUbicacion('5');
+      await soltar();
+      expect(e.nombreUbicacion, 'GHM TIENDA ESTE');
+      expect(e.tiendaDeDatos, 'GHM TIENDA CENTRO');
+      freno.complete();
+      await soltar();
+      expect(e.tiendaDeDatos, 'GHM TIENDA ESTE');
+
+      // A «Todas»: con el filtro vacío, el título se quedaría en «Cashea le debe a ».
+      freno = Completer<void>();
+      e.ponerUbicacion('');
+      await soltar();
+      expect(e.estimado, isTrue);
+      expect(e.tiendaDeDatos, 'GHM TIENDA ESTE');
+      freno.complete();
+      await soltar();
+      expect(e.estimado, isFalse);
+      expect(e.tiendaDeDatos, '');
     });
 
     test('con algo ya pintado, un fallo no vacía la pantalla: se avisa abajo', () async {
@@ -603,6 +685,17 @@ void main() {
       e.dispose();
     });
 
+    test('con una tienda elegida, el pago se reparte igual contra el saldo del grupo', () async {
+      final pedidas = <http.Request>[];
+      final e = PagoCasheaEstado(api: apiCashea(pedidas), hoy: hoy, decimal: ',', filtros: const {'periodo': 'mes', 'ref': hoy, 'ubicacion': '4'});
+      await e.abrir();
+      expect(de(pedidas, '/mi-panel/cashea/pagos').single.url.queryParameters['ubicacion'], '4');
+      expect([for (final s in e.semanas) s['saldo']], [420.25, 610.15, 500]);
+      e.ponerBs(3659570);
+      expect(e.reparto, [42025, 57975, 0]);
+      e.dispose();
+    });
+
     test('el pago sin semanas con saldo no se puede guardar', () async {
       final e = PagoCasheaEstado(
         api: Api(cliente: MockClient((r) async => r.url.path.endsWith('/tasa') ? respuestaJson({'tasa': 0}) : respuestaJson({'pagos': [], 'semanas_con_saldo': []}))),
@@ -696,7 +789,16 @@ void main() {
       await tester.scrollUntilVisible(find.text('Por tienda'), 200, scrollable: lista);
       expect(find.text('GHM TIENDA ESTE'), findsWidgets);
       await tester.scrollUntilVisible(find.text('30 % de lo facturado fue con Cashea', findRichText: true), 200, scrollable: lista);
-      expect(find.text('Con Cashea · 12 facturas'), findsOneWidget);
+      // Lo de Cashea en sus dos partes y lo de contado, como la dona del módulo: 16,5 % + 13,5 % de $14.000.
+      expect(find.text('Con Cashea · 12 facturas'), findsNothing);
+      await tester.scrollUntilVisible(find.text('Contado · 40 facturas'), 200, scrollable: lista);
+      expect(find.text('Financiado Cashea · 12 facturas'), findsOneWidget);
+      expect(find.text('Inicial del cliente · 9 facturas'), findsOneWidget);
+      expect(find.text('\$2.310,40'), findsWidgets);
+      expect(find.text('\$1.889,60'), findsWidgets);
+      expect(find.text('\$9.800,00'), findsOneWidget);
+      final medidor = '${czPctTxt(16.5)} financiado por Cashea, ${czPctTxt(13.5)} de inicial del cliente';
+      expect(find.byWidgetPredicate((w) => w is Semantics && w.properties.label == medidor), findsOneWidget);
       await tester.scrollUntilVisible(find.text('Lo que pagó Cashea'), 200, scrollable: lista);
       await tester.scrollUntilVisible(find.text('6 días'), 200, scrollable: lista);
       expect(find.text('Bs 27.900,50 en transferencias'), findsOneWidget);
@@ -743,6 +845,7 @@ void main() {
       expect(find.text('Semana del 19 al 25 oct'), findsWidgets, reason: 'el chip y la cabecera de la lista');
       expect(find.text('María Pérez'), findsOneWidget);
       expect(find.text('Cashea 55 %'), findsWidgets);
+      expect(find.text('Inicial ${czPctTxt(45)}'), findsWidgets);
       expect(find.text('Antes del módulo'), findsOneWidget);
       expect(find.text('Devuelto \$40,00'), findsOneWidget);
 
@@ -752,6 +855,7 @@ void main() {
       expect(find.text('CSH-998877'), findsOneWidget);
       expect(find.text('V-12345678'), findsOneWidget);
       expect(find.text('Lo que financia Cashea: el 55 % de la factura'), findsOneWidget);
+      expect(find.text('\$157,50 · ${czPctTxt(45)}'), findsOneWidget, reason: 'la inicial en la ficha');
       await tester.tap(find.byTooltip('Cerrar'));
       await tester.pumpAndSettle();
       expect(find.text('Factura F-1001'), findsNothing);
@@ -761,6 +865,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(de(pedidas, '/mi-panel/cashea/facturas').last.url.queryParameters['pagina'], '2');
       expect(find.text('Carlos Ruiz'), findsOneWidget);
+      expect(find.text('Cashea 100 %'), findsOneWidget);
+      expect(find.text('Inicial ${czPctTxt(0)}'), findsNothing, reason: 'sin inicial no se enseña');
       expect(find.textContaining('Ver '), findsNothing);
 
       await arriba(tester);
@@ -778,6 +884,111 @@ void main() {
       await tester.tap(find.byTooltip('Quitar la semana'));
       await tester.pumpAndSettle();
       expect(de(pedidas, '/mi-panel/cashea/facturas').last.url.queryParameters.containsKey('semana'), isFalse);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('sin tienda todo dice que es del grupo; con una, es suyo y lo pagado se enseña estimado', (tester) async {
+      telefono(tester);
+      final pedidas = <http.Request>[];
+      await tester.pumpWidget(MaterialApp(home: CasheaPantalla(api: apiCashea(pedidas))));
+      await tester.pumpAndSettle();
+
+      const notaGrupo = 'Es la deuda de todo el grupo: Cashea paga todo junto, así que no cambia con el periodo.';
+      const notaTienda = 'Estimado: lo financiado es exacto y lo pagado sale de lo que esta tienda financió cada semana, porque Cashea paga todo junto.';
+      const semanasGrupo = 'Las semanas son del grupo: no cambian con la búsqueda. Toca una para ver sus facturas, sus pagos y su estado de cuenta.';
+      const semanasTienda =
+          'Lo financiado es exacto; pagado y saldo son estimados por lo que la tienda financió cada semana. Toca una para ver sus facturas, sus pagos y su estado de cuenta.';
+
+      // Sin tienda.
+      expect(find.text('Cashea le debe al grupo'), findsOneWidget);
+      expect(find.text(notaGrupo), findsOneWidget);
+      expect(find.text(notaTienda), findsNothing);
+      await tester.scrollUntilVisible(find.text('Aplicado a las semanas del periodo'), 200, scrollable: lista);
+      await tocarPestana(tester, 'Semanas');
+      await verEnMedio(tester, find.text(semanasGrupo));
+      await tocarPestana(tester, 'Pagos');
+      expect(find.text('\$779,75'), findsOneWidget);
+      expect(find.text('12 al 18 oct · \$779,75'), findsOneWidget);
+      expect(find.text('20 oct · Ref. 00123 · Bs 28.535,31 a 36,5957'), findsOneWidget);
+      expect(find.textContaining('Estimado'), findsNothing);
+
+      // Con una: lo de la pestaña que se está viendo se vuelve a pedir ya.
+      await arriba(tester);
+      await elegirTienda(tester, 'GHM TIENDA CENTRO');
+      expect(de(pedidas, '/mi-panel/cashea/datos').last.url.queryParameters['ubicacion'], '4');
+      expect(de(pedidas, '/mi-panel/cashea/pagos').last.url.queryParameters['ubicacion'], '4');
+      await arriba(tester);
+      expect(find.text('Cashea le debe a GHM TIENDA CENTRO'), findsOneWidget);
+      expect(find.text('Cashea le debe al grupo'), findsNothing);
+      expect(find.text(notaTienda), findsOneWidget);
+      expect(find.text(notaGrupo), findsNothing);
+
+      // Pagos: su parte en grande, y el monto real dicho al lado.
+      await tocarPestana(tester, 'Pagos');
+      expect(find.text('\$311,90'), findsOneWidget);
+      expect(find.text('\$779,75'), findsNothing);
+      expect(find.text('12 al 18 oct · \$311,90'), findsOneWidget);
+      expect(find.text('20 oct · Ref. 00123 · Bs 28.535,31 a 36,5957 · Estimado, de \$779,75'), findsOneWidget);
+      expect(find.text('\$10,96'), findsOneWidget, reason: 'el anulado también, tachado');
+      expect(find.text('18 oct · Estimado, de \$12,00'), findsOneWidget, reason: 'un ajuste no tiene Bs');
+
+      await tocarPestana(tester, 'Semanas');
+      await verEnMedio(tester, find.text(semanasTienda));
+      expect(find.text(semanasGrupo), findsNothing);
+      await tocarPestana(tester, 'Resumen');
+      await tester.scrollUntilVisible(find.text('Lo facturado en las tiendas de contado (GHM TIENDA CENTRO)'), 200, scrollable: lista);
+      await tester.scrollUntilVisible(find.text('Estimado, aplicado a las semanas del periodo'), 200, scrollable: lista);
+
+      // Vuelta a todas.
+      await arriba(tester);
+      await elegirTienda(tester, 'Todas las tiendas');
+      await arriba(tester);
+      expect(find.text('Cashea le debe al grupo'), findsOneWidget);
+      expect(find.text(notaGrupo), findsOneWidget);
+      expect(find.textContaining('con la tienda'), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('una tienda que ya no sale en la lista no deja el título a medias', (tester) async {
+      telefono(tester);
+      final api = apiCashea([]);
+      await tester.pumpWidget(MaterialApp(home: CasheaPantalla(api: api, estado: CasheaEstado(api)..ubicacion = '99')));
+      await tester.pumpAndSettle();
+      expect(find.text('Cashea le debe a esta tienda'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('el estado de cuenta de una semana se pide de la tienda elegida', (tester) async {
+      telefono(tester);
+      // Baja a la carpeta temporal (path_provider, sin plugin aquí: una carpeta de verdad). El servidor de mentira
+      // contesta 500: lo que importa es la URL, y así no se intenta abrir nada con un visor que aquí no existe.
+      final tmp = Directory.systemTemp.createTempSync('cashea_pdf_');
+      addTearDown(() => tmp.deleteSync(recursive: true));
+      const canal = MethodChannel('plugins.flutter.io/path_provider');
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(canal, (_) async => tmp.path);
+      addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(canal, null));
+      final pedidas = <http.Request>[];
+      final api = Api(cliente: MockClient((r) async {
+        pedidas.add(r);
+        return r.url.path.endsWith('/pdf') ? respuestaJson({'message': 'Server Error'}, 500) : responder(r);
+      }));
+      await tester.pumpWidget(MaterialApp(home: CasheaPantalla(api: api)));
+      await tester.pumpAndSettle();
+      await elegirTienda(tester, 'GHM TIENDA CENTRO');
+
+      await tocarPestana(tester, 'Semanas');
+      await verEnMedio(tester, find.text('19 al 25 oct'));
+      await tester.tap(find.text('19 al 25 oct'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Estado de cuenta en PDF'));
+      await tester.tap(find.text('Estado de cuenta en PDF'));
+      for (var i = 0; i < 100 && de(pedidas, '/pdf').isEmpty; i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      await tester.pumpAndSettle();
+      expect(de(pedidas, '/mi-panel/cashea/semana/2026-10-19/pdf').single.url.queryParameters['ubicacion'], '4');
+      expect(find.text('El servidor dio un error. Prueba otra vez.'), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
     });
 
