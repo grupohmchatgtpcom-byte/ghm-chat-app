@@ -204,6 +204,17 @@ void main() {
       await tester.pumpAndSettle();
     }
 
+    /// Una foto: leer el archivo para subirlo es de verdad, y en una prueba de pantalla solo avanza con `runAsync`.
+    Future<void> tomarFoto(WidgetTester tester, String clave) async {
+      final antes = enviados.length;
+      await tocar(tester, clave);
+      for (var i = 0; i < 100 && enviados.length == antes; i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+        await tester.pump();
+      }
+      await tester.pumpAndSettle();
+    }
+
     Future<void> buscar(WidgetTester tester) async {
       await tester.enterText(find.byKey(const ValueKey('rv_cedula')), '12345678');
       await tocar(tester, 'rv_buscar');
@@ -226,7 +237,7 @@ void main() {
       await tocar(tester, 'rv_guardar_carro');
       expect(find.text('Falta la foto frontal del carro.'), findsOneWidget);
 
-      await tocar(tester, 'rv_foto_carro');
+      await tomarFoto(tester, 'rv_foto_carro');
       await tocar(tester, 'rv_guardar_carro');
 
       final c = enviados.last.bodyFields;
@@ -252,7 +263,7 @@ void main() {
       await tocar(tester, 'rv_seguir');
       expect(find.text('Falta la foto de «Batería»: en Atención o Cambiar es obligatoria.'), findsOneWidget);
 
-      await tocar(tester, 'rv_foto_bateria');
+      await tomarFoto(tester, 'rv_foto_bateria');
       await tocar(tester, 'rv_todo_bien');
       await tocar(tester, 'rv_seguir');
       await tocar(tester, 'rv_seguir');
@@ -371,7 +382,7 @@ void main() {
       await abrir(tester, api());
       expect(find.text('12'), findsOneWidget);
 
-      await tester.tap(find.text('Por contactar').first);
+      await tester.tap(find.widgetWithText(Tab, 'Por contactar'));
       await tester.pumpAndSettle();
       expect(find.text('Venció hace 3 días'), findsOneWidget);
 
