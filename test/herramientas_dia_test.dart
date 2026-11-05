@@ -50,10 +50,12 @@ Future<void> abrirDescuentos(WidgetTester tester, DescuentosDiaEstado e) async {
   await tester.pumpAndSettle();
 }
 
-/// Abre la pantalla y baja hasta las observaciones.
+/// Abre la pantalla y deja el título de las observaciones arriba: las tres tarjetas caben enteras debajo.
 Future<void> abrirObservaciones(WidgetTester tester, DescuentosDiaEstado e) async {
   await abrirDescuentos(tester, e);
   await tester.scrollUntilVisible(find.byKey(const ValueKey('dd_obs_mas')), 200, scrollable: find.byType(Scrollable).first);
+  await tester.pumpAndSettle();
+  await tester.ensureVisible(find.text('Observaciones'));
   await tester.pumpAndSettle();
 }
 

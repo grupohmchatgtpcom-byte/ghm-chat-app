@@ -343,7 +343,8 @@ class _DescuentosDiaPantallaState extends State<DescuentosDiaPantalla> {
       ];
 
   /// La tarjeta en la mano. Se pinta en el `Overlay`, fuera del `Scaffold`: sin un `Material` aquí, el `TextField` y los
-  /// botones de la tarjeta revientan. La sombra va en su propia capa porque el margen de abajo es parte de la tarjeta.
+  /// botones de la tarjeta revientan. La sombra va en su propia capa porque el margen de abajo es parte de la tarjeta, y
+  /// la pila se mide por la tarjeta: aquí llega con alto libre, así que `StackFit.expand` no puede.
   Widget _alzada(Widget hijo, int _, Animation<double> avance) => AnimatedBuilder(
         animation: avance,
         child: hijo,
@@ -353,7 +354,6 @@ class _DescuentosDiaPantallaState extends State<DescuentosDiaPantalla> {
             child: Transform.scale(
               scale: 1 + 0.02 * t,
               child: Stack(
-                fit: StackFit.expand,
                 children: [
                   Positioned.fill(bottom: 10, child: Material(color: _papel, elevation: 10 * t, borderRadius: BorderRadius.circular(18))),
                   Material(type: MaterialType.transparency, child: c),
