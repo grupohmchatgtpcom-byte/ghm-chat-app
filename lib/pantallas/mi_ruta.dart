@@ -242,7 +242,7 @@ class _MiRutaPantallaState extends State<MiRutaPantalla> with WidgetsBindingObse
     );
   }
 
-  Widget _lista2(List<Widget> hijos, {double arriba = 8}) {
+  Widget _desplazable(List<Widget> hijos, {double arriba = 8}) {
     return RefreshIndicator(
       onRefresh: _cargar,
       child: ListView(padding: EdgeInsets.fromLTRB(14, arriba, 14, 20), children: hijos),
@@ -281,12 +281,12 @@ class _MiRutaPantallaState extends State<MiRutaPantalla> with WidgetsBindingObse
                           borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
                           boxShadow: const [BoxShadow(color: Color(0x33000000), blurRadius: 18, offset: Offset(0, -6))],
                         ),
-                        child: _lista2(hijos, arriba: 18),
+                        child: _desplazable(hijos, arriba: 18),
                       ),
                     ),
                   ],
                 )
-              : _lista2(hijos)),
+              : _desplazable(hijos)),
       bottomNavigationBar: r == null ? null : _pie(),
     );
   }
