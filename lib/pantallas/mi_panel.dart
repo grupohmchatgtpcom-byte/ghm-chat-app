@@ -24,6 +24,7 @@ import 'checkin_equipos_panel.dart';
 import 'checkin_panel.dart';
 import 'colaboradores.dart' show BotonColaboradoresPanel, ColaboradoresPantalla;
 import 'prospectos.dart';
+import 'revision_panel.dart';
 import 'vehiculos_panel.dart';
 import 'ventas.dart';
 import '../ui/apariencia.dart';
@@ -362,6 +363,18 @@ class _Botones extends StatelessWidget {
         numero: p.vehiculosVencidas,
         debajo: p.vehiculosVencidas == 1 ? 'trabajo vencido' : 'trabajos vencidos',
         alTocar: () => abrir(VehiculosPanelPantalla(api: api)),
+      ));
+    }
+    // «Revisión gratis» (app 0.9.22, 5 nov 2026), como la web. El servidor solo lo enciende para la app que lo abre
+    // (`MiPanelAppController::APP_CON_REVISION`).
+    if (p.ve('revision_gratis')) {
+      cuadros.add(_Cuadro(
+        icono: '🔧',
+        fondo: const Color(0xFFDCFCE7),
+        titulo: 'Revisión gratis',
+        numero: p.revisionPorContactar,
+        debajo: 'por contactar',
+        alTocar: () => abrir(RevisionPanelPantalla(api: api)),
       ));
     }
     return Column(

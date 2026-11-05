@@ -46,6 +46,7 @@ import 'carga_compra.dart';
 import 'checkin_diario.dart';
 import 'checkin_equipos.dart';
 import 'checkin_vehiculos.dart';
+import 'revision_gratis.dart';
 import 'catalogo_chat.dart';
 import 'cierre_cajas.dart';
 import 'cobro.dart';
@@ -917,6 +918,9 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
         // «Checkin de vehículos» (0.9.18): su ficha sale en este chat si tiene la herramienta.
         final inspeccion = await abrirCheckinVehiculos(context, api: _estado.api, conv: widget.conversacion.id);
         if (inspeccion != null) _alGuardarHerramienta(inspeccion);
+      case 'revision_gratis':
+        // «Revisión gratis» (0.9.22): no deja ficha en el chat, como en la web.
+        await abrirRevisionGratis(context, api: _estado.api);
       case 'cambio_negociacion':
         // «Cambio de negociación» (0.9.17): la ficha queda en este chat si tiene la herramienta; si no, en «Tú», y le llega
         // al gerente que la aprueba (o a Dirección) por el servidor (`App\Negociacion\AvisoCambio`).

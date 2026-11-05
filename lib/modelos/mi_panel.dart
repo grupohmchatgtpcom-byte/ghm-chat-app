@@ -120,6 +120,7 @@ class MiPanel {
     this.checkinVehiculos = 0,
     this.checkinEquiposPorHacer = 0,
     this.vehiculosVencidas = 0,
+    this.revisionPorContactar = 0,
     required this.porHacerPasos,
     required this.estados,
     required this.periodos,
@@ -154,6 +155,7 @@ class MiPanel {
       checkinVehiculos: aInt(j['checkin_diario_vehiculos']),
       checkinEquiposPorHacer: aInt(j['checkin_equipos_por_hacer']),
       vehiculosVencidas: aInt(j['vehiculos_vencidas']),
+      revisionPorContactar: aInt(j['revision_por_contactar']),
       porHacerPasos: etiquetas(j['por_hacer_pasos']),
       estados: etiquetas(j['estados_pedido']),
       periodos: etiquetas(j['periodos_pedido']),
@@ -203,6 +205,9 @@ class MiPanel {
 
   /// «Vehículos» (0.9.18): los trabajos de taller vencidos.
   final int vehiculosVencidas;
+
+  /// Los clientes de «Revisión gratis» a los que ya les toca.
+  final int revisionPorContactar;
   final Map<String, String> porHacerPasos;
   final Map<String, String> estados;
   final Map<String, String> periodos;

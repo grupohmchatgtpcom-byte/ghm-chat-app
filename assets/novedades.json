@@ -1,5 +1,27 @@
 [
   {
+    "version": "0.9.22",
+    "build": 46,
+    "fecha": "2026-11-05",
+    "novedades": [
+      {
+        "emoji": "🔧",
+        "titulo": "Revisión gratis",
+        "texto": "El mecánico busca al cliente por su cédula y le hace el cambio de aceite y la revisión de 14 puntos desde el teléfono, con foto de lo que encuentre."
+      },
+      {
+        "emoji": "📊",
+        "titulo": "Revisión gratis en Mi panel",
+        "texto": "Las cifras de las tiendas, a quién le toca el próximo cambio para llamarlo, las revisiones, los clientes y el QR de cada tienda."
+      },
+      {
+        "emoji": "🏷️",
+        "titulo": "Ordenar las observaciones",
+        "texto": "En Descuentos del día ya se pueden poner las observaciones en el orden que quieras."
+      }
+    ]
+  },
+  {
     "version": "0.9.21",
     "build": 45,
     "fecha": "2026-11-05",
