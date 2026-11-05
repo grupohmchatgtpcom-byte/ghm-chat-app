@@ -237,7 +237,7 @@ void main() {
       expect(find.text('Recibir: Guillermo Motors'), findsOneWidget);
     });
 
-    testWidgets('es el paso del predespacho: marcar todo, foto de la mercancía y de la factura', (tester) async {
+    testWidgets('es como el predespacho: marcar todo y foto de la mercancía, sin pedir la factura', (tester) async {
       await abrirRuta(tester);
       await tocar(tester, 'mr_recibir');
       expect(find.text('Recibir · Guillermo Motors'), findsOneWidget);
@@ -255,18 +255,16 @@ void main() {
       await tocar(tester, 'mr_recibido');
       expect(find.text('Falta la foto de la mercancía: mínimo 1.'), findsOneWidget);
 
-      await tocar(tester, 'camara-carga');
-      await tocar(tester, 'mr_recibido');
-      expect(find.text('Falta la foto de la factura: es obligatoria.'), findsOneWidget);
       expect(enviados, isEmpty);
+      expect(find.byKey(const ValueKey('camara-carga_factura')), findsNothing);
 
-      await tocar(tester, 'camara-carga_factura');
+      await tocar(tester, 'camara-carga');
       await tester.tap(find.byKey(const ValueKey('mr_recibido')));
       await esperarEnvio(tester, 1);
 
       expect(enviados.single.url.path, endsWith('/rutas/paradas/21/cargada'));
       final cuerpo = utf8.decode(enviados.single.bodyBytes, allowMalformed: true);
-      expect('name="foto_factura"'.allMatches(cuerpo).length, 1);
+      expect(cuerpo, isNot(contains('name="foto_factura"')));
       expect('name="fotos[]"'.allMatches(cuerpo).length, 1);
       expect(cuerpo, contains('"211":{"ok":1}'));
       expect(cuerpo, contains('"212":{"ok":1}'));
@@ -281,7 +279,6 @@ void main() {
       await tocar(tester, 'mr_recibir');
       await tocar(tester, 'mr_todo');
       await tocar(tester, 'camara-carga');
-      await tocar(tester, 'camara-carga_factura');
       await tester.tap(find.byKey(const ValueKey('mr_recibido')));
       await esperarEnvio(tester, 1);
 
@@ -379,6 +376,25 @@ void main() {
       expect(RastreoDeRuta.creible(9.72, -63.19, 3000, ruta), isFalse, reason: 'demasiado imprecisa');
       expect(RastreoDeRuta.creible(25.76, -80.19, 12, ruta), isFalse, reason: 'en Miami');
       expect(RastreoDeRuta.creible(25.76, -80.19, 12, null), isTrue, reason: 'sin saber dónde es la ruta, no se juzga');
+    });
+
+    test('cada giro se dice una vez con tiempo y otra al llegar', () {
+      final dicho = <int, int>{};
+      Map<String, dynamic> g(int metros) => {'paso': 7, 'metros': metros, 'texto': 'Gira a la derecha', 'calle': 'Calle 6'};
+
+      expect(fraseDelGiro(g(800), dicho), isNull, reason: 'todavía lejos');
+      expect(fraseDelGiro(g(280), dicho), 'En 280 metros, gira a la derecha en Calle 6');
+      expect(fraseDelGiro(g(200), dicho), isNull, reason: 'ya se dijo');
+      expect(fraseDelGiro(g(50), dicho), 'Gira a la derecha en Calle 6');
+      expect(fraseDelGiro(g(20), dicho), isNull);
+    });
+
+    test('las distancias y la hora se dicen como en la calle', () {
+      expect(distanciaDicha(148), '150 m');
+      expect(distanciaDicha(3), '10 m');
+      expect(distanciaDicha(2340), '2,3 km');
+      expect(horaDeLlegada(DateTime(2026, 11, 5, 15, 9)), '3:09 p. m.');
+      expect(horaDeLlegada(DateTime(2026, 11, 5, 0, 5)), '12:05 a. m.');
     });
 
     test('la llegada se dice en minutos y kilómetros', () {

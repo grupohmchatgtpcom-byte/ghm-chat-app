@@ -17,13 +17,54 @@ import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.provider.Settings
+import android.speech.tts.TextToSpeech
 import android.view.WindowManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
+import java.util.Locale
 
 class MainActivity : FlutterActivity() {
+    /** La voz de la navegación de una ruta. Se enciende la primera vez que hace falta. */
+    private var voz: TextToSpeech? = null
+
+    override fun onDestroy() {
+        voz?.shutdown()
+        voz = null
+        super.onDestroy()
+    }
+
+    private fun vozDeNavegacion(flutterEngine: FlutterEngine) {
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "ghm.chat/voz")
+            .setMethodCallHandler { llamada, resultado ->
+                when (llamada.method) {
+                    "decir" -> {
+                        val texto = llamada.argument<String>("texto") ?: ""
+                        val lista = voz
+                        if (lista != null) {
+                            lista.speak(texto, TextToSpeech.QUEUE_FLUSH, null, "ruta")
+                        } else {
+                            var nueva: TextToSpeech? = null
+                            nueva = TextToSpeech(this) { estado ->
+                                if (estado == TextToSpeech.SUCCESS) {
+                                    nueva?.language = Locale("es")
+                                    voz = nueva
+                                    nueva?.speak(texto, TextToSpeech.QUEUE_FLUSH, null, "ruta")
+                                }
+                            }
+                        }
+                        resultado.success(null)
+                    }
+                    "callar" -> {
+                        voz?.stop()
+                        resultado.success(null)
+                    }
+                    else -> resultado.notImplemented()
+                }
+            }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         sobreElBloqueo(intent)
         super.onCreate(savedInstanceState)
@@ -46,6 +87,7 @@ class MainActivity : FlutterActivity() {
         relojDelArranque(flutterEngine)
         permisoDeCamara(flutterEngine)
         accesosDirectos(flutterEngine)
+        vozDeNavegacion(flutterEngine)
         tonos(flutterEngine)
         // Quitar de la bandeja el aviso de un chat al abrirlo (el servidor lo pone con la etiqueta «conv-N», y FCM
         // lo muestra con el id 0), y todos al cerrar sesión.

@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 
 import '../api/api.dart';
 import '../api/rastreo_ruta.dart';
+import '../api/voz.dart';
 import '../modelos/fichas.dart';
 import '../modelos/util.dart';
 import '../ui/abrir_archivo.dart';
@@ -103,7 +104,39 @@ Map<String, dynamic> datosDeParada(Map<String, dynamic> ruta, Map<String, dynami
     'salida': dev ? d['salida'] : (inicio != null && carro == null ? {'punto': inicio, 'nombre': ''} : null),
     'linea': dev ? const [] : (linea ?? const []),
     'regreso': dev ? (linea ?? aMapa(aMapa(ruta['mapa'])['regresos'])['$id']) : null,
+    'pasos': camino?['pasos'] ?? const [],
   };
+}
+
+/// «150 m» o «2,3 km».
+String distanciaDicha(num metros) {
+  if (metros >= 1000) return '${cantidadDeRuta((metros / 100).round() / 10)} km';
+  final m = (metros / 10).round() * 10;
+  return '${m < 10 ? 10 : m} m';
+}
+
+/// «3:09 p. m.»
+String horaDeLlegada(DateTime t) {
+  final h = t.hour % 12 == 0 ? 12 : t.hour % 12;
+  return '$h:${'${t.minute}'.padLeft(2, '0')} ${t.hour < 12 ? 'a. m.' : 'p. m.'}';
+}
+
+/// Lo que se dice de un giro. A 60 m se dice sin más; antes, con tiempo para prepararse. Null: ya se dijo.
+String? fraseDelGiro(Map<String, dynamic> g, Map<int, int> dicho) {
+  final paso = aInt(g['paso']);
+  final metros = aInt(g['metros']);
+  if (paso < 0) return null;
+  final calle = txt(g, 'calle');
+  final frase = '${txt(g, 'texto')}${calle.isEmpty ? '' : ' en $calle'}';
+  if (metros < 60 && dicho[paso] != 2) {
+    dicho[paso] = 2;
+    return frase;
+  }
+  if (metros < 300 && dicho[paso] == null) {
+    dicho[paso] = 1;
+    return 'En ${distanciaDicha(metros).replaceAll(' m', ' metros')}, ${frase[0].toLowerCase()}${frase.substring(1)}';
+  }
+  return null;
 }
 
 /// «≈ 8 min · 3,9 km».
@@ -133,7 +166,6 @@ Map<String, dynamic> _marcaDelMapa(List<Map<String, dynamic>> lista, Map<String,
 class BorradorDeParada {
   final marcadas = <int>{};
   final fotosCarga = <File>[];
-  final facturaCarga = <File>[];
   String notaCarga = '';
   final fotos = <File>[];
   final firmada = <File>[];
@@ -893,7 +925,9 @@ class _ParadaPantallaState extends State<ParadaPantalla> {
   Map<String, dynamic>? _camino;
   bool _navegando = false;
   bool _suelto = false;
-  String _falta = '';
+  bool _conVoz = true;
+  Map<String, dynamic>? _guia;
+  final _dicho = <int, int>{};
 
   Map<String, dynamic>? get _carro => widget.mia ? (RastreoDeRuta.instancia.posicion.value ?? widget.carro) : widget.carro;
   bool get _conMapa => !widget.enAlmacen && _p['punto'] != null;
@@ -908,6 +942,7 @@ class _ParadaPantallaState extends State<ParadaPantalla> {
   @override
   void dispose() {
     RastreoDeRuta.instancia.posicion.removeListener(_alMoverse);
+    if (_navegando) unawaited(VozDeRuta.callar());
     _hoja.dispose();
     super.dispose();
   }
@@ -915,6 +950,10 @@ class _ParadaPantallaState extends State<ParadaPantalla> {
   void _alMoverse() {
     final c = RastreoDeRuta.instancia.posicion.value;
     if (c != null && widget.mia) _mapa.moverCarro(c);
+  }
+
+  void _hablar(String texto) {
+    if (_conVoz) unawaited(VozDeRuta.decir(texto));
   }
 
   Future<void> _pedirCamino(Map<String, dynamic>? desde) async {
@@ -934,31 +973,46 @@ class _ParadaPantallaState extends State<ParadaPantalla> {
       avisoCorto(context, 'No tengo tu ubicación: activa el GPS del teléfono para navegar.', mal: true);
       return;
     }
+    _dicho.clear();
     setState(() {
       _navegando = true;
       _suelto = false;
+      _guia = null;
     });
     _hoja.animateTo(HojaSobreMapa.baja, duration: const Duration(milliseconds: 260), curve: Curves.easeOutCubic);
     _mapa.navegar(true);
+    _hablar('Vamos a ${txt(_p, 'cliente')}');
   }
 
-  /// Lo que falta navegando. Al llegar la ficha sube sola, con el botón de entregar a mano.
-  void _alAvanzar(int metros) {
-    if (!_navegando || !mounted) return;
-    final total = aInt(_camino?['metros']);
-    final segundos = total > 0 ? metros * aInt(_camino?['segundos']) ~/ total : metros ~/ 8;
-    if (metros >= 60) {
-      setState(() => _falta = textoDeLlegada(segundos, metros));
-      return;
-    }
+  void _salirDeNavegacion() {
     _mapa.navegar(false);
+    unawaited(VozDeRuta.callar());
     _hoja.animateTo(HojaSobreMapa.media, duration: const Duration(milliseconds: 260), curve: Curves.easeOutCubic);
     setState(() {
       _navegando = false;
       _suelto = false;
-      _falta = '';
+      _guia = null;
     });
-    avisoCorto(context, '¡Llegaste!');
+  }
+
+  /// La indicación que toca. Al llegar la ficha sube sola, con el botón de entregar a mano.
+  void _alGuiar(Map<String, dynamic> g) {
+    if (!_navegando || !mounted) return;
+    if (aInt(g['total']) < 60) {
+      _salirDeNavegacion();
+      _hablar('Llegaste');
+      avisoCorto(context, '¡Llegaste!');
+      return;
+    }
+    setState(() => _guia = g);
+    final frase = fraseDelGiro(g, _dicho);
+    if (frase != null) _hablar(frase);
+  }
+
+  int get _segundosQueFaltan {
+    final total = aInt(_camino?['metros']);
+    final falta = aInt(_guia?['total']);
+    return total > 0 ? falta * aInt(_camino?['segundos']) ~/ total : falta ~/ 8;
   }
 
   Map<String, dynamic> get _p => widget.parada;
@@ -992,7 +1046,7 @@ class _ParadaPantallaState extends State<ParadaPantalla> {
     final p = _p;
     final lineas = aListaDeMapas(p['lineas']);
     final direccion = txt(p, 'direccion');
-    final factura = _fotos('carga_factura').isEmpty ? _fotos('factura') : _fotos('carga_factura');
+    final factura = _fotos('factura');
     final conMapa = _conMapa;
     final puedeNavegar = widget.mia && widget.puedeActuar && conMapa;
     final telefono = txt(p, 'telefono').replaceAll(RegExp(r'[^\d+]'), '');
@@ -1077,15 +1131,14 @@ class _ParadaPantallaState extends State<ParadaPantalla> {
             for (final (etapa, titulo) in const [('entregado', 'La entrega'), ('firmada', 'Factura firmada'), ('no_entrega', 'Lo que pasó')])
               if (_fotos(etapa).isNotEmpty) BloqueCheckin(titulo: titulo, child: _FotosHechas(urls: _fotos(etapa), titulo: titulo)),
           if (aBool(p['cargada']))
-            for (final (etapa, titulo) in const [('carga', 'La mercancía'), ('carga_factura', 'La factura')])
-              if (_fotos(etapa).isNotEmpty) BloqueCheckin(titulo: titulo, child: _FotosHechas(urls: _fotos(etapa), titulo: titulo)),
+            if (_fotos('carga').isNotEmpty) BloqueCheckin(titulo: 'La mercancía', child: _FotosHechas(urls: _fotos('carga'), titulo: 'La mercancía')),
     ];
-    final pie = _hecha ? null : (widget.puedeActuar || (widget.enAlmacen && _dev) ? _pie() : null);
-    final titulo = _navegando && _falta.isNotEmpty ? _falta : 'Parada ${widget.turno} de ${widget.total}';
+    final pie = _hecha || _navegando ? null : (widget.puedeActuar || (widget.enAlmacen && _dev) ? _pie() : null);
+    final titulo = 'Parada ${widget.turno} de ${widget.total}';
     return Scaffold(
       backgroundColor: pal.pantalla(pal.superficie),
       extendBodyBehindAppBar: conMapa,
-      appBar: conMapa ? barraSobreElMapa(titulo) : AppBar(title: Text(titulo), backgroundColor: pal.pantalla(pal.superficie)),
+      appBar: conMapa ? (_navegando ? null : barraSobreElMapa(titulo)) : AppBar(title: Text(titulo), backgroundColor: pal.pantalla(pal.superficie)),
       body: conMapa
           ? HojaSobreMapa(
               hoja: _hoja,
@@ -1095,26 +1148,31 @@ class _ParadaPantallaState extends State<ParadaPantalla> {
               mapa: MapaDeRuta(
                 control: _mapa,
                 datos: datosDeParada(widget.ruta, p, _camino, _carro),
-                alAvanzar: _alAvanzar,
+                alGuiar: _alGuiar,
                 alSoltar: () => setState(() => _suelto = true),
                 alDesviarse: (lat, lng) => _pedirCamino({'lat': lat, 'lng': lng}),
               ),
-              encima: _suelto
-                  ? Positioned(
-                      right: 14,
-                      top: MediaQuery.paddingOf(context).top + 72,
-                      child: FloatingActionButton.small(
-                        key: const ValueKey('mr_centrar'),
-                        backgroundColor: pal.tarjeta,
-                        foregroundColor: const Color(0xFF7C3AED),
-                        onPressed: () {
+              encima: !_navegando
+                  ? null
+                  : Positioned.fill(
+                      child: _PanelDeNavegacion(
+                        guia: _guia,
+                        cliente: txt(p, 'cliente'),
+                        segundos: _segundosQueFaltan,
+                        conVoz: _conVoz,
+                        suelto: _suelto,
+                        telefono: telefono,
+                        alSalir: _salirDeNavegacion,
+                        alCambiarVoz: () {
+                          setState(() => _conVoz = !_conVoz);
+                          if (!_conVoz) unawaited(VozDeRuta.callar());
+                        },
+                        alCentrar: () {
                           setState(() => _suelto = false);
                           _mapa.centrar();
                         },
-                        child: const Icon(Icons.my_location_rounded),
                       ),
-                    )
-                  : null,
+                    ),
             )
           : ListView(padding: const EdgeInsets.fromLTRB(14, 8, 14, 20), children: hijos),
       bottomNavigationBar: conMapa ? null : pie,
@@ -1150,6 +1208,170 @@ class _ParadaPantallaState extends State<ParadaPantalla> {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Navegar, como un navegador de carro: la indicación arriba, el tiempo abajo y la voz a mano.
+class _PanelDeNavegacion extends StatelessWidget {
+  const _PanelDeNavegacion({
+    required this.guia,
+    required this.cliente,
+    required this.segundos,
+    required this.conVoz,
+    required this.suelto,
+    required this.telefono,
+    required this.alSalir,
+    required this.alCambiarVoz,
+    required this.alCentrar,
+  });
+
+  static const _morado = Color(0xFF4C1D95);
+
+  final Map<String, dynamic>? guia;
+  final String cliente;
+  final int segundos;
+  final bool conVoz;
+  final bool suelto;
+  final String telefono;
+  final VoidCallback alSalir;
+  final VoidCallback alCambiarVoz;
+  final VoidCallback alCentrar;
+
+  IconData _flecha(String icono) => switch (icono) {
+        'izq' => Icons.turn_left_rounded,
+        'der' => Icons.turn_right_rounded,
+        'izq_suave' => Icons.turn_slight_left_rounded,
+        'der_suave' => Icons.turn_slight_right_rounded,
+        'vuelta' => Icons.u_turn_left_rounded,
+        'redoma' => Icons.roundabout_right_rounded,
+        'llegada' => Icons.flag_rounded,
+        _ => Icons.straight_rounded,
+      };
+
+  @override
+  Widget build(BuildContext context) {
+    final g = guia;
+    final calle = g == null ? cliente : (txt(g, 'calle').isEmpty ? txt(g, 'texto') : txt(g, 'calle'));
+    final detalle = g == null ? '' : 'En ${distanciaDicha(aInt(g['metros']))}${txt(g, 'calle').isEmpty ? '' : ' · ${txt(g, 'texto')}'}';
+    final luego = g == null ? '' : txt(g, 'luego');
+    final arriba = MediaQuery.paddingOf(context).top;
+    return Stack(
+      children: [
+        Positioned(
+          top: arriba + 10,
+          left: 10,
+          right: 10,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                decoration: BoxDecoration(
+                  color: _morado,
+                  borderRadius: BorderRadius.circular(16),
+                  boxShadow: const [BoxShadow(color: Color(0x66000000), blurRadius: 14, offset: Offset(0, 4))],
+                ),
+                child: Row(
+                  children: [
+                    Icon(_flecha(g == null ? 'recto' : txt(g, 'icono')), size: 48, color: Colors.white),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(calle, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.w800, height: 1.15)),
+                          if (detalle.isNotEmpty) Text(detalle, style: const TextStyle(color: Color(0xFFDDD6FE), fontSize: 14, fontWeight: FontWeight.w700)),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (luego.isNotEmpty)
+                Container(
+                  padding: const EdgeInsets.fromLTRB(14, 8, 14, 8),
+                  decoration: const BoxDecoration(color: Color(0xFF3B1578), borderRadius: BorderRadius.vertical(bottom: Radius.circular(14))),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Text('Luego', style: TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w700)),
+                      const SizedBox(width: 8),
+                      Icon(_flecha(luego), size: 24, color: Colors.white),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        ),
+        Positioned(
+          right: 12,
+          bottom: 112,
+          child: FloatingActionButton.small(
+            key: const ValueKey('mr_voz'),
+            heroTag: null,
+            backgroundColor: Colors.white,
+            foregroundColor: _morado,
+            tooltip: conVoz ? 'Apagar la voz' : 'Encender la voz',
+            onPressed: alCambiarVoz,
+            child: Icon(conVoz ? Icons.volume_up_rounded : Icons.volume_off_rounded),
+          ),
+        ),
+        if (suelto)
+          Positioned(
+            left: 12,
+            bottom: 112,
+            child: FloatingActionButton.extended(
+              key: const ValueKey('mr_centrar'),
+              heroTag: null,
+              backgroundColor: Colors.white,
+              foregroundColor: const Color(0xFF6D28D9),
+              onPressed: alCentrar,
+              label: const Text('Centrar', style: TextStyle(fontWeight: FontWeight.w800)),
+            ),
+          ),
+        Positioned(
+          left: 0,
+          right: 0,
+          bottom: 0,
+          child: Material(
+            color: pal.tarjeta,
+            elevation: 8,
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+            child: SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+                child: Row(
+                  children: [
+                    IconButton.outlined(key: const ValueKey('mr_salir_nav'), tooltip: 'Salir de la navegación', onPressed: alSalir, icon: const Icon(Icons.close_rounded)),
+                    Expanded(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            g == null ? '…' : '${(segundos / 60).round() < 1 ? 1 : (segundos / 60).round()} min',
+                            style: TextStyle(fontSize: 25, fontWeight: FontWeight.w800, height: 1.15, color: pal.oscuro(_verde)),
+                          ),
+                          if (g != null)
+                            Text(
+                              '${distanciaDicha(aInt(g['total']))} · ${horaDeLlegada(DateTime.now().add(Duration(seconds: segundos)))}',
+                              style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600, color: pal.gris),
+                            ),
+                        ],
+                      ),
+                    ),
+                    if (telefono.isEmpty)
+                      const SizedBox(width: 48)
+                    else
+                      IconButton.outlined(tooltip: 'Llamar al cliente', onPressed: () => abrirEnlace(context, 'tel:$telefono'), icon: const Icon(Icons.call_rounded)),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }
@@ -1220,8 +1442,8 @@ class _FotosHechas extends StatelessWidget {
   }
 }
 
-/// Recibir la mercancía de un pedido, con el paso del predespacho: marcar lo que se lleva, foto de la mercancía y de la
-/// factura. Con el último pedido la ruta sale sola.
+/// Recibir la mercancía de un pedido, como el predespacho: marcar lo que se lleva y foto de la mercancía. La factura ya la
+/// fotografió el almacén. Con el último pedido la ruta sale sola.
 class RecibirPedidoPantalla extends StatefulWidget {
   const RecibirPedidoPantalla({super.key, required this.api, required this.parada, required this.borrador, this.maxFotos = 10});
 
@@ -1272,10 +1494,6 @@ class _RecibirPedidoPantallaState extends State<RecibirPedidoPantalla> {
       avisoCorto(context, 'Falta la foto de la mercancía: mínimo 1.', mal: true);
       return;
     }
-    if (_b.facturaCarga.isEmpty) {
-      avisoCorto(context, 'Falta la foto de la factura: es obligatoria.', mal: true);
-      return;
-    }
     setState(() => _ocupado = true);
     try {
       final r = exigirExito(await widget.api.enviarConArchivos(
@@ -1285,7 +1503,6 @@ class _RecibirPedidoPantallaState extends State<RecibirPedidoPantalla> {
           'notas': _nota.text.trim(),
         },
         archivos: [
-          (campo: 'foto_factura', archivo: _b.facturaCarga.first, nombre: 'factura.jpg', tipo: null),
           for (var i = 0; i < _b.fotosCarga.length; i++) (campo: 'fotos[]', archivo: _b.fotosCarga[i], nombre: 'foto${i + 1}.jpg', tipo: null),
         ],
         alProgreso: (p) {
@@ -1355,11 +1572,6 @@ class _RecibirPedidoPantallaState extends State<RecibirPedidoPantalla> {
             titulo: 'Fotos de la mercancía',
             lado: Text('mínimo 1 · máximo ${widget.maxFotos}', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: pal.gris)),
             child: ZonaFotos(clave: 'carga', titulo: 'La mercancía', lista: _b.fotosCarga, max: widget.maxFotos, ocupado: _ocupado, alCambiar: () => setState(() {})),
-          ),
-          BloqueCheckin(
-            titulo: 'Foto de la factura',
-            lado: Text('obligatoria', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: pal.gris)),
-            child: ZonaFotos(clave: 'carga_factura', titulo: 'La factura', lista: _b.facturaCarga, max: 1, ocupado: _ocupado, alCambiar: () => setState(() {})),
           ),
           BloqueCheckin(
             titulo: 'Observación (opcional)',

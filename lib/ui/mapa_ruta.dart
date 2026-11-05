@@ -25,7 +25,7 @@ class ControlDelMapa {
 /// su dibujo se cambian sin publicar la app. La página no lleva datos ni sesión: [datos] se le pasa desde aquí.
 /// Sin WebView (las pruebas, un teléfono sin él) sale solo el fondo: la lista de abajo tiene todo lo que hace falta.
 class MapaDeRuta extends StatefulWidget {
-  const MapaDeRuta({super.key, required this.datos, this.control, this.alTocar, this.alAvanzar, this.alDesviarse, this.alSoltar});
+  const MapaDeRuta({super.key, required this.datos, this.control, this.alTocar, this.alGuiar, this.alDesviarse, this.alSoltar});
 
   final Map<String, dynamic> datos;
   final ControlDelMapa? control;
@@ -33,8 +33,8 @@ class MapaDeRuta extends StatefulWidget {
   /// Se tocó una parada en el mapa.
   final void Function(int parada)? alTocar;
 
-  /// Navegando: los metros que faltan.
-  final void Function(int metros)? alAvanzar;
+  /// Navegando: la indicación que toca, `{texto, calle, icono, metros, total, luego, paso}`.
+  final void Function(Map<String, dynamic> guia)? alGuiar;
 
   /// Navegando: se salió del camino.
   final void Function(double lat, double lng)? alDesviarse;
@@ -61,7 +61,10 @@ class _MapaDeRutaState extends State<MapaDeRuta> {
         ..setJavaScriptMode(JavaScriptMode.unrestricted)
         ..setBackgroundColor(_fondoDelMapa)
         ..addJavaScriptChannel('AlTocarParada', onMessageReceived: (m) => widget.alTocar?.call(int.tryParse(m.message) ?? 0))
-        ..addJavaScriptChannel('AlAvanzar', onMessageReceived: (m) => widget.alAvanzar?.call(int.tryParse(m.message) ?? 0))
+        ..addJavaScriptChannel('AlGuiar', onMessageReceived: (m) {
+          final g = jsonDecode(m.message);
+          if (g is Map<String, dynamic>) widget.alGuiar?.call(g);
+        })
         ..addJavaScriptChannel('AlSoltarMapa', onMessageReceived: (_) => widget.alSoltar?.call())
         ..addJavaScriptChannel('AlDesviarse', onMessageReceived: (m) {
           final p = m.message.split(',');
