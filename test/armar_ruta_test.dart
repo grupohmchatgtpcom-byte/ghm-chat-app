@@ -14,7 +14,7 @@ Map<String, dynamic> _luis() => {
       'foto': null,
       'vehiculo': {'placa': 'A12BC3D', 'nombre': 'Chevrolet NPR', 'tipo': 'Camión', 'color': 'Blanco'},
       'rutas': [
-        {'id': 9, 'estado': 'abierta', 'nombre': 'Abierta', 'paradas': 3, 'se_puede_sumar': true},
+        {'id': 9, 'estado': 'abierta', 'nombre': 'Abierta', 'paradas': 3, 'se_puede_sumar': true, 'clientes': ['Julio Vicente']},
         {'id': 7, 'estado': 'cerrada', 'nombre': 'Sin aceptar', 'paradas': 2, 'se_puede_sumar': false},
       ],
     };
@@ -47,11 +47,11 @@ void main() {
   setUp(() => enviados = []);
 
   /// Con una ruta debajo: al terminar, la pantalla vuelve a ella.
-  Future<void> abrir(WidgetTester tester, Api api) async {
+  Future<void> abrir(WidgetTester tester, Api api, {bool existente = false}) async {
     await tester.pumpWidget(MaterialApp(
       home: Builder(
         builder: (c) => TextButton(
-          onPressed: () => Navigator.of(c).push(MaterialPageRoute(builder: (_) => ArmarRutaPantalla(api: api, pedidoId: 442, folio: '2026/0442'))),
+          onPressed: () => Navigator.of(c).push(MaterialPageRoute(builder: (_) => ArmarRutaPantalla(api: api, pedidoId: 442, folio: '2026/0442', existente: existente))),
           child: const Text('abrir'),
         ),
       ),
@@ -94,10 +94,11 @@ void main() {
     expect(enviados, isEmpty);
   });
 
-  testWidgets('quien tiene una ruta abierta propone sumarse a ella', (tester) async {
+  testWidgets('a una ruta existente se asigna eligiéndola, y se reconoce por sus clientes', (tester) async {
     await abrir(tester, apiCon(_armar()));
-    await tocar(tester, 'ar_persona_77');
-    expect(find.text('Sumar a su ruta abierta · 3 pedidos'), findsOneWidget);
+    await tocar(tester, 'ar_existente');
+    expect(find.text('Asignar a ruta · 2026/0442'), findsOneWidget);
+    expect(find.text('3 pedidos · Julio Vicente y 2 más'), findsOneWidget);
 
     await tocar(tester, 'ar_dejar');
 
@@ -110,10 +111,20 @@ void main() {
     expect(find.byType(ArmarRutaPantalla), findsNothing, reason: 'hecho, vuelve a la lista');
   });
 
-  testWidgets('también puede ser una ruta nueva, y cerrarla al momento', (tester) async {
+  testWidgets('desde el botón del pedido abre en las rutas abiertas, y sin ninguna en armar una', (tester) async {
+    await abrir(tester, apiCon(_armar()), existente: true);
+    expect(find.text('¿A qué ruta va?'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
+    await abrir(tester, apiCon(_armar(gente: [{'id': 78, 'nombre': 'José Marcano', 'chofer': true, 'foto': null, 'vehiculo': null, 'rutas': []}])), existente: true);
+    expect(find.text('Armar ruta · 2026/0442'), findsOneWidget);
+    expect(find.byKey(const ValueKey('ar_existente')), findsNothing);
+  });
+
+  testWidgets('quien tiene una ruta abierta también puede llevar una nueva, y cerrarla al momento', (tester) async {
     await abrir(tester, apiCon(_armar()));
     await tocar(tester, 'ar_persona_77');
-    await tocar(tester, 'ar_destino_nueva');
 
     await tocar(tester, 'ar_enviar');
 

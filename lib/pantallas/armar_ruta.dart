@@ -10,10 +10,20 @@ import '../ui/ficha_comun.dart';
 
 const _verde = Color(0xFF15803D);
 
+/// Lo que dice una ruta abierta para reconocerla al elegirla: cuántos pedidos lleva y a quién.
+String textoDeRutaAbierta(Map<String, dynamic> r) {
+  final n = aInt(r['paradas']);
+  final clientes = ((r['clientes'] as List?) ?? const []).map((c) => '$c').toList();
+  final pedidos = '$n ${n == 1 ? 'pedido' : 'pedidos'}';
+  if (clientes.isEmpty) return pedidos;
+  final resto = n - clientes.length;
+  return '$pedidos · ${clientes.join(', ')}${resto > 0 ? ' y $resto más' : ''}';
+}
+
 /// Armar la ruta de un pedido (`mi-panel/rutas/pedido/{id}`), como la hoja de `chat/proceso.blade.php`: dónde se entrega,
 /// quién lo lleva y si la ruta se queda abierta para sumarle más pedidos o se cierra y le llega al chofer.
 class ArmarRutaPantalla extends StatefulWidget {
-  const ArmarRutaPantalla({super.key, required this.api, required this.pedidoId, required this.folio, this.recienVerificado = false});
+  const ArmarRutaPantalla({super.key, required this.api, required this.pedidoId, required this.folio, this.recienVerificado = false, this.existente = false});
 
   final Api api;
   final int pedidoId;
@@ -21,6 +31,9 @@ class ArmarRutaPantalla extends StatefulWidget {
 
   /// Se viene de verificarlo: quien verifica arma la ruta ahí mismo, y puede dejarla para después.
   final bool recienVerificado;
+
+  /// Abre eligiendo entre las rutas abiertas, en vez de armar una nueva.
+  final bool existente;
 
   @override
   State<ArmarRutaPantalla> createState() => _ArmarRutaPantallaState();
@@ -34,6 +47,7 @@ class _ArmarRutaPantallaState extends State<ArmarRutaPantalla> {
 
   /// La ruta abierta a la que se suma; null, una nueva.
   int? _ruta;
+  late bool _existente = widget.existente;
   bool _cambiarDonde = false;
   bool _verOtros = false;
   bool _ocupado = false;
@@ -61,7 +75,7 @@ class _ArmarRutaPantallaState extends State<ArmarRutaPantalla> {
       final r = exigirExito(await widget.api.get('/mi-panel/rutas/pedido/${widget.pedidoId}'));
       if (!mounted) return;
       setState(() => _d = r);
-      if (_gente.length == 1) _elegir(_gente.first);
+      _modo(_existente);
     } on ApiError catch (e) {
       if (mounted) setState(() => _error = e.sinRed ? '${e.avisoCorto}. Inténtalo de nuevo.' : e.mensaje);
     }
@@ -69,11 +83,30 @@ class _ArmarRutaPantallaState extends State<ArmarRutaPantalla> {
 
   List<Map<String, dynamic>> _abiertas(Map<String, dynamic> c) => aListaDeMapas(c['rutas']).where((r) => aBool(r['se_puede_sumar'])).toList();
 
-  void _elegir(Map<String, dynamic> c) {
-    final abiertas = _abiertas(c);
+  /// Las rutas que admiten pedidos, de quien sea: quién la lleva y cuál es.
+  List<(Map<String, dynamic>, Map<String, dynamic>)> get _rutasAbiertas => [
+        for (final c in _gente)
+          for (final r in _abiertas(c)) (c, r),
+      ];
+
+  void _elegir(Map<String, dynamic> c) => setState(() {
+        _chofer = aInt(c['id']);
+        _ruta = null;
+      });
+
+  /// Ruta nueva o una de las abiertas. Si solo hay una opción, ya queda elegida.
+  void _modo(bool existente) {
+    final abiertas = _rutasAbiertas;
     setState(() {
-      _chofer = aInt(c['id']);
-      _ruta = abiertas.isEmpty ? null : aInt(abiertas.first['id']);
+      _existente = existente && abiertas.isNotEmpty;
+      _chofer = null;
+      _ruta = null;
+      if (_existente && abiertas.length == 1) {
+        _chofer = aInt(abiertas.first.$1['id']);
+        _ruta = aInt(abiertas.first.$2['id']);
+      } else if (!_existente && _gente.length == 1) {
+        _chofer = aInt(_gente.first['id']);
+      }
     });
   }
 
@@ -85,7 +118,7 @@ class _ArmarRutaPantallaState extends State<ArmarRutaPantalla> {
     }
     final chofer = _chofer;
     if (chofer == null) {
-      avisoCorto(context, 'Elige quién lo lleva.', mal: true);
+      avisoCorto(context, _existente ? 'Elige la ruta.' : 'Elige quién lo lleva.', mal: true);
       return;
     }
     setState(() => _ocupado = true);
@@ -111,7 +144,7 @@ class _ArmarRutaPantallaState extends State<ArmarRutaPantalla> {
     final d = _d;
     return Scaffold(
       backgroundColor: pal.pantalla(pal.superficie),
-      appBar: AppBar(title: Text('Armar ruta · ${widget.folio}')),
+      appBar: AppBar(title: Text('${_existente ? 'Asignar a ruta' : 'Armar ruta'} · ${widget.folio}')),
       body: d == null
           ? CargandoFicha(error: _error, alReintentar: _error == null ? null : _cargar)
           : ListView(
@@ -119,7 +152,7 @@ class _ArmarRutaPantallaState extends State<ArmarRutaPantalla> {
               children: [
                 if (widget.recienVerificado) _verificado(),
                 _donde(),
-                BloqueCheckin(titulo: aBool(d['pop']) ? 'Lo lleva quien lo pidió' : '¿Quién lo lleva?', child: _quien()),
+                BloqueCheckin(titulo: _existente ? '¿A qué ruta va?' : (aBool(d['pop']) ? 'Lo lleva quien lo pidió' : '¿Quién lo lleva?'), child: _quien()),
               ],
             ),
       bottomNavigationBar: d == null ? null : _pie(),
@@ -139,7 +172,7 @@ class _ArmarRutaPantallaState extends State<ArmarRutaPantalla> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text('✓ Pedido verificado', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: tinta)),
-                Text('Elige quién lo lleva. Si no es ahora, queda en «Por asignar».', style: TextStyle(fontSize: 13, color: tinta)),
+                Text('Asígnalo a una ruta. Si no es ahora, queda en «Por asignar».', style: TextStyle(fontSize: 13, color: tinta)),
               ],
             ),
           ),
@@ -221,99 +254,121 @@ class _ArmarRutaPantallaState extends State<ArmarRutaPantalla> {
     final otros = gente.where((c) => !aBool(c['chofer'])).toList();
     // Si la persona elegida es de los otros, la lista se queda abierta.
     final ver = _verOtros || otros.any((c) => aInt(c['id']) == _chofer);
+    final abiertas = _rutasAbiertas;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        for (final c in choferes.isEmpty ? otros : choferes) ..._persona(c),
-        if (choferes.isNotEmpty && otros.isNotEmpty) ...[
-          TextButton(
-            key: const ValueKey('ar_otros'),
-            onPressed: () => setState(() => _verOtros = !ver),
-            style: TextButton.styleFrom(alignment: Alignment.centerLeft),
-            child: Text('${ver ? '▾' : '▸'} Otros usuarios · ${otros.length}'),
+        if (abiertas.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: SegmentedButton<bool>(
+              showSelectedIcon: false,
+              segments: [
+                const ButtonSegment(value: false, label: Text('Ruta nueva', key: ValueKey('ar_nueva'))),
+                ButtonSegment(value: true, label: Text('Ruta existente · ${abiertas.length}', key: const ValueKey('ar_existente'))),
+              ],
+              selected: {_existente},
+              onSelectionChanged: _ocupado ? null : (s) => _modo(s.first),
+            ),
           ),
-          if (ver)
-            for (final c in otros) ..._persona(c),
+        if (_existente) ...[
+          for (final (c, r) in abiertas) _rutaAbierta(c, r),
+        ] else ...[
+          for (final c in choferes.isEmpty ? otros : choferes) _persona(c),
+          if (choferes.isNotEmpty && otros.isNotEmpty) ...[
+            TextButton(
+              key: const ValueKey('ar_otros'),
+              onPressed: () => setState(() => _verOtros = !ver),
+              style: TextButton.styleFrom(alignment: Alignment.centerLeft),
+              child: Text('${ver ? '▾' : '▸'} Otros usuarios · ${otros.length}'),
+            ),
+            if (ver)
+              for (final c in otros) _persona(c),
+          ],
         ],
       ],
     );
   }
 
-  List<Widget> _persona(Map<String, dynamic> c) {
+  Widget _persona(Map<String, dynamic> c) {
     final id = aInt(c['id']);
-    final on = _chofer == id;
-    final v = aMapa(c['vehiculo']);
-    final vehiculo = [txt(v, 'nombre'), txt(v, 'placa')].where((x) => x.isNotEmpty).join(' · ');
     final rutas = aListaDeMapas(c['rutas']);
-    final abiertas = _abiertas(c);
-    final acento = pal.azulPrimario;
-    return [
-      Padding(
-        padding: const EdgeInsets.only(bottom: 8),
-        child: Material(
-          color: on ? pal.claro(const Color(0xFFEFF6FF)) : pal.tarjeta,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: BorderSide(color: on ? acento : pal.borde, width: 1.5)),
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            key: ValueKey('ar_persona_$id'),
-            onTap: _ocupado ? null : () => _elegir(c),
-            child: Padding(
-              padding: const EdgeInsets.all(10),
-              child: Row(
+    return _fila(
+      clave: ValueKey('ar_persona_$id'),
+      on: _chofer == id,
+      c: c,
+      alTocar: () => _elegir(c),
+      debajo: rutas.isEmpty
+          ? null
+          : Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Wrap(
+                spacing: 4,
+                runSpacing: 4,
                 children: [
-                  FotoPersona(foto: txt(c, 'foto'), nombre: txt(c, 'nombre')),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(txt(c, 'nombre'), style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: pal.tinta)),
-                        Text(vehiculo.isEmpty ? 'Sin vehículo asignado' : vehiculo, style: TextStyle(fontSize: 12.5, color: pal.gris)),
-                        if (rutas.isNotEmpty)
-                          Padding(
-                            padding: const EdgeInsets.only(top: 4),
-                            child: Wrap(
-                              spacing: 4,
-                              runSpacing: 4,
-                              children: [
-                                for (final r in rutas)
-                                  Pastilla(
-                                    'Ruta ${txt(r, 'nombre').toLowerCase()} · ${aInt(r['paradas'])}',
-                                    fondo: aBool(r['se_puede_sumar']) ? const Color(0xFFDBEAFE) : const Color(0xFFF1F5F9),
-                                    letra: aBool(r['se_puede_sumar']) ? const Color(0xFF1D4ED8) : pal.gris,
-                                  ),
-                              ],
-                            ),
-                          ),
-                      ],
+                  for (final r in rutas)
+                    Pastilla(
+                      'Ruta ${txt(r, 'nombre').toLowerCase()} · ${aInt(r['paradas'])}',
+                      fondo: aBool(r['se_puede_sumar']) ? const Color(0xFFDBEAFE) : const Color(0xFFF1F5F9),
+                      letra: aBool(r['se_puede_sumar']) ? const Color(0xFF1D4ED8) : pal.gris,
                     ),
-                  ),
-                  Icon(on ? Icons.radio_button_checked_rounded : Icons.radio_button_unchecked_rounded, color: on ? acento : pal.borde),
                 ],
               ),
+            ),
+    );
+  }
+
+  /// Se reconoce por quién la lleva y a quién va.
+  Widget _rutaAbierta(Map<String, dynamic> c, Map<String, dynamic> r) {
+    final id = aInt(r['id']);
+    return _fila(
+      clave: ValueKey('ar_ruta_$id'),
+      on: _ruta == id,
+      c: c,
+      alTocar: () => setState(() {
+        _ruta = id;
+        _chofer = aInt(c['id']);
+      }),
+      debajo: Text(textoDeRutaAbierta(r), style: TextStyle(fontSize: 12.5, color: pal.tinta2)),
+    );
+  }
+
+  Widget _fila({required Key clave, required bool on, required Map<String, dynamic> c, required VoidCallback alTocar, Widget? debajo}) {
+    final v = aMapa(c['vehiculo']);
+    final vehiculo = [txt(v, 'nombre'), txt(v, 'placa')].where((x) => x.isNotEmpty).join(' · ');
+    final acento = pal.azulPrimario;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Material(
+        color: on ? pal.claro(const Color(0xFFEFF6FF)) : pal.tarjeta,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: BorderSide(color: on ? acento : pal.borde, width: 1.5)),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          key: clave,
+          onTap: _ocupado ? null : alTocar,
+          child: Padding(
+            padding: const EdgeInsets.all(10),
+            child: Row(
+              children: [
+                FotoPersona(foto: txt(c, 'foto'), nombre: txt(c, 'nombre')),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(txt(c, 'nombre'), style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: pal.tinta)),
+                      Text(vehiculo.isEmpty ? 'Sin vehículo asignado' : vehiculo, style: TextStyle(fontSize: 12.5, color: pal.gris)),
+                      if (debajo != null) debajo,
+                    ],
+                  ),
+                ),
+                Icon(on ? Icons.radio_button_checked_rounded : Icons.radio_button_unchecked_rounded, color: on ? acento : pal.borde),
+              ],
             ),
           ),
         ),
       ),
-      if (on && abiertas.isNotEmpty)
-        Container(
-          margin: const EdgeInsets.only(bottom: 8),
-          padding: const EdgeInsets.symmetric(horizontal: 4),
-          decoration: BoxDecoration(color: pal.superficie, borderRadius: BorderRadius.circular(12)),
-          child: Column(
-            children: [
-              for (final r in abiertas)
-                _Destino(
-                  key: ValueKey('ar_destino_${aInt(r['id'])}'),
-                  texto: 'Sumar a su ruta abierta · ${aInt(r['paradas'])} ${aInt(r['paradas']) == 1 ? 'pedido' : 'pedidos'}',
-                  on: _ruta == aInt(r['id']),
-                  alTocar: () => setState(() => _ruta = aInt(r['id'])),
-                ),
-              _Destino(key: const ValueKey('ar_destino_nueva'), texto: 'Ruta nueva', on: _ruta == null, alTocar: () => setState(() => _ruta = null)),
-            ],
-          ),
-        ),
-    ];
+    );
   }
 
   Widget _pie() {
@@ -373,34 +428,5 @@ class FotoPersona extends StatelessWidget {
       child: Text(_iniciales, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: pal.oscuro(const Color(0xFF3730A3)))),
     );
     return ClipOval(child: foto.isEmpty ? iniciales : FotoDeRed(urlDelSitio(foto), ancho: 46, alto: 46, respaldo: iniciales));
-  }
-}
-
-class _Destino extends StatelessWidget {
-  const _Destino({super.key, required this.texto, required this.on, required this.alTocar});
-
-  final String texto;
-  final bool on;
-  final VoidCallback alTocar;
-
-  @override
-  Widget build(BuildContext context) {
-    return InkWell(
-      onTap: alTocar,
-      borderRadius: BorderRadius.circular(10),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 44),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-          child: Row(
-            children: [
-              Icon(on ? Icons.radio_button_checked_rounded : Icons.radio_button_unchecked_rounded, size: 20, color: on ? pal.azulPrimario : pal.borde),
-              const SizedBox(width: 10),
-              Expanded(child: Text(texto, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: pal.tinta))),
-            ],
-          ),
-        ),
-      ),
-    );
   }
 }

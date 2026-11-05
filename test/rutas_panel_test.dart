@@ -212,20 +212,22 @@ void main() {
 
     Map<String, dynamic> inicio({Map<String, dynamic> conteos = const {}}) => {'rutas_panel': null, 'periodos': [], 'conteos': conteos, 'dias_hechos': 45, 'conv_propia': 0};
 
-    Api apiDelPaso() => Api(cliente: MockClient((r) async {
+    Api apiDelPaso({int abiertas = 0}) => Api(cliente: MockClient((r) async {
           pedidos.add('${r.url.path}?${r.url.query}');
           if (r.method == 'POST') {
             escritos.add(r.url.path);
             return respuestaJson({'success': 1, 'msg': 'Salida aprobada.'});
           }
           if (r.url.path.endsWith('/proceso/datos')) {
+            final asignar = r.url.queryParameters['vista'] == 'por_asignar';
             return respuestaJson({
               'success': true,
               'pedidos': [
-                {'id': 442, 'folio': '2026/0442', 'cliente': 'Julio Vicente', 'estado': 'apartado', 'acciones': ['verificar'], 'fotos': {}},
+                {'id': 442, 'folio': '2026/0442', 'cliente': 'Julio Vicente', 'estado': asignar ? 'verificado' : 'apartado', 'acciones': asignar ? ['ruta', 'armar_ruta'] : ['verificar'], 'fotos': {}},
               ],
               'hay_mas': false,
               'conteos': {},
+              'rutas_abiertas': asignar ? abiertas : 0,
             });
           }
           if (r.url.path.contains('/rutas/pedido/')) {
@@ -234,7 +236,19 @@ void main() {
               'pedido': {'id': 442, 'folio': '2026/0442'},
               'pop': false,
               'entrega': {'guardada': 'https://maps.app.goo.gl/abc', 'mapa': 'https://maps.app.goo.gl/abc'},
-              'gente': [],
+              'gente': [
+                if (abiertas > 0)
+                  {
+                    'id': 77,
+                    'nombre': 'Luis Gómez',
+                    'chofer': true,
+                    'foto': null,
+                    'vehiculo': null,
+                    'rutas': [
+                      {'id': 9, 'estado': 'abierta', 'nombre': 'Abierta', 'paradas': 3, 'se_puede_sumar': true, 'clientes': []},
+                    ],
+                  },
+              ],
             });
           }
           return respuestaJson({
@@ -292,6 +306,29 @@ void main() {
       await abrir(tester, () => ProcesoPasoPantalla(api: apiDelPaso(), paso: _verificacion(), inicio: inicio(conteos: conteos)));
 
       expect(pedidos.last, contains('vista=por_asignar'));
+    });
+
+    testWidgets('con una ruta abierta el pedido ofrece asignarse a ella; sin ninguna, no', (tester) async {
+      final conteos = {
+        'verificacion': {'por_verificar': 0, 'por_asignar': 1},
+      };
+      await abrir(tester, () => ProcesoPasoPantalla(api: apiDelPaso(abiertas: 1), paso: _verificacion(), inicio: inicio(conteos: conteos)));
+
+      await tester.tap(find.text('➕ Asignar a ruta existente'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Asignar a ruta · 2026/0442'), findsOneWidget);
+      expect(find.text('¿A qué ruta va?'), findsOneWidget);
+    });
+
+    testWidgets('sin rutas abiertas solo se arma una', (tester) async {
+      final conteos = {
+        'verificacion': {'por_verificar': 0, 'por_asignar': 1},
+      };
+      await abrir(tester, () => ProcesoPasoPantalla(api: apiDelPaso(), paso: _verificacion(), inicio: inicio(conteos: conteos)));
+
+      expect(find.text('🚚 Armar ruta'), findsOneWidget);
+      expect(find.text('➕ Asignar a ruta existente'), findsNothing);
     });
 
     test('el número del botón cuenta lo que espera a quien mira', () {

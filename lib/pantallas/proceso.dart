@@ -408,6 +408,9 @@ class _ProcesoPasoPantallaState extends State<ProcesoPasoPantalla> {
   Map<String, dynamic> _conteos = const {};
   int _pedido = 0;
 
+  /// Sin ninguna no hay a cuál asignar.
+  int _rutasAbiertas = 0;
+
   String get _clave => txt(widget.paso, 'clave');
   int get _conv => aInt(widget.inicio['conv_propia']);
 
@@ -475,6 +478,7 @@ class _ProcesoPasoPantallaState extends State<ProcesoPasoPantalla> {
         if (!mas) _pedidos.clear();
         _pedidos.addAll(aListaDeMapas(r['pedidos']));
         _hayMas = aBool(r['hay_mas']);
+        _rutasAbiertas = aInt(r['rutas_abiertas']);
         _conteos = r['conteos_vista'] is Map<String, dynamic> ? r['conteos_vista'] as Map<String, dynamic> : aMapa(r['conteos']);
       });
     } on ApiError catch (e) {
@@ -509,8 +513,8 @@ class _ProcesoPasoPantallaState extends State<ProcesoPasoPantalla> {
       _cargar();
       return;
     }
-    if (a == 'armar_ruta') {
-      await _armarRuta(p);
+    if (a == 'armar_ruta' || a == 'sumar_ruta') {
+      await _armarRuta(p, existente: a == 'sumar_ruta');
       return;
     }
     if (a == 'cerrar_ruta' || a == 'sacar_ruta') {
@@ -550,9 +554,9 @@ class _ProcesoPasoPantallaState extends State<ProcesoPasoPantalla> {
     if (aprobada && mounted) await _armarRuta(p, recienVerificado: true);
   }
 
-  Future<void> _armarRuta(Map<String, dynamic> p, {bool recienVerificado = false}) async {
+  Future<void> _armarRuta(Map<String, dynamic> p, {bool recienVerificado = false, bool existente = false}) async {
     final hecho = await Navigator.of(context).push<bool>(MaterialPageRoute(
-      builder: (_) => ArmarRutaPantalla(api: widget.api, pedidoId: aInt(p['id']), folio: txt(p, 'folio'), recienVerificado: recienVerificado),
+      builder: (_) => ArmarRutaPantalla(api: widget.api, pedidoId: aInt(p['id']), folio: txt(p, 'folio'), recienVerificado: recienVerificado, existente: existente),
     ));
     if (hecho == true) _cargar();
   }
@@ -669,6 +673,7 @@ class _ProcesoPasoPantallaState extends State<ProcesoPasoPantalla> {
                 _PedidoDelProceso(
                   p: p,
                   enRuta: _clave == 'ruta' || _vista == 'por_asignar',
+                  hayRutasAbiertas: _rutasAbiertas > 0,
                   alAccion: (a) => _accion(a, p),
                   alFicha: () async {
                     await abrirFichaPedido(context, widget.api, pedidoId: aInt(p['id']), conv: _conv);
@@ -687,10 +692,11 @@ class _ProcesoPasoPantallaState extends State<ProcesoPasoPantalla> {
 }
 
 class _PedidoDelProceso extends StatelessWidget {
-  const _PedidoDelProceso({required this.p, required this.enRuta, required this.alAccion, required this.alFicha, required this.alComentar});
+  const _PedidoDelProceso({required this.p, required this.enRuta, required this.hayRutasAbiertas, required this.alAccion, required this.alFicha, required this.alComentar});
 
   final Map<String, dynamic> p;
   final bool enRuta;
+  final bool hayRutasAbiertas;
   final void Function(String accion) alAccion;
   final VoidCallback alFicha;
   final VoidCallback alComentar;
@@ -787,6 +793,9 @@ class _PedidoDelProceso extends StatelessWidget {
                         ? '📦 Volver a preparar'
                         : (principal == 'ruta' && tipo == 'pop' ? '🎁 Entregar al vendedor' : (_textoAccion[principal] ?? principal))),
                   ),
+                // A la vista, sin tener que elegir antes al chofer. Un POP lo lleva quien lo pidió.
+                if (principal == 'armar_ruta' && hayRutasAbiertas && tipo != 'pop')
+                  OutlinedButton(key: ValueKey('sumar-ruta-${aInt(p['id'])}'), onPressed: () => alAccion('sumar_ruta'), child: const Text('➕ Asignar a ruta existente')),
                 OutlinedButton(onPressed: alComentar, child: const Text('💬 Comentar')),
                 OutlinedButton(onPressed: alFicha, child: const Text('Ficha')),
                 if (mapa.isNotEmpty && const ['verificado', 'ruta', 'despachado', 'completed'].contains(estado))
