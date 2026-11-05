@@ -91,7 +91,7 @@ void main() {
 
     await tomar(tester, 'factura');
     await tester.tap(find.text('✓ Confirmar'));
-    await tester.pump();
+    await tester.pumpAndSettle(); // El aviso nuevo sale cuando termina de irse el anterior.
     expect(find.text('Falta la foto de los productos: mínimo 1.'), findsOneWidget);
     expect(enviados, isEmpty);
   });
