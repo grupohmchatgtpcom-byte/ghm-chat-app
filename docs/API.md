@@ -2,7 +2,7 @@
 
 > **Revisar con `docs/CAMBIOS_WEB.md`** (22 oct 2026): los `ajax/*` responden
 > `{ok:false, error}` sin `motivo`; el anti-bots del hosting puede devolver un 200
-> con HTML (o un 415 en archivos); `ajax/poll` sale como `text/html`; y hay
+> con HTML (o un 415 en archivos, o un 403 que nombra a Imunify360); `ajax/poll` sale como `text/html`; y hay
 > endpoints nuevos (`info_mensaje`, `audio_escuchado`, `cobro`, `cotizacion`…).
 
 El lado del servidor vive en el repositorio del sistema: `routes/chat_app.php`,

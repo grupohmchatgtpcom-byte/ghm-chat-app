@@ -300,7 +300,8 @@ class AppEstado extends ChangeNotifier {
       await _cargarArranque();
       return const ResultadoVinculo.bien();
     } on ApiError catch (e) {
-      return ResultadoVinculo.mal(e.mensaje, e.motivo);
+      // Vincular no se reintenta solo: el texto de la verificación lo promete, y aquí sería mentira.
+      return ResultadoVinculo.mal(e.motivo == 'verificacion' ? '${e.avisoCorto}. Inténtalo de nuevo.' : e.mensaje, e.motivo);
     }
   }
 

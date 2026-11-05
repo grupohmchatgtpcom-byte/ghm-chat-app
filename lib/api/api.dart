@@ -13,7 +13,8 @@ import 'cliente_http.dart';
 class ApiError implements Exception {
   ApiError(this.status, this.mensaje, [this.motivo, this.cuerpo]);
 
-  /// 0 cuando ni siquiera hubo respuesta (sin red).
+  /// 0 cuando ni siquiera hubo respuesta (sin red), o cuando el 403 no es del sistema sino del anti-bots: las pantallas
+  /// leen un 403 como «tu rol no puede» y le dirían eso a quien solo está bloqueado por su IP.
   final int status;
   final String mensaje;
   final String? motivo;
@@ -294,7 +295,7 @@ class Api {
         if (primero && trozo.isNotEmpty) {
           primero = false;
           if (esHtml && _esPagina(trozo)) {
-            throw ApiError(r.statusCode, 'El servidor está verificando la conexión. Se reintenta solo.', 'verificacion');
+            throw ApiError(r.statusCode, _verificando, 'verificacion');
           }
         }
         salida.add(trozo);
@@ -347,8 +348,13 @@ class Api {
     // desafío: se trata como sin red, para no sacar mensajes de la cola ni mandar a vincular. Un 5xx en HTML es una
     // página de error del servidor y sigue siendo eso.
     // A una subida, el mismo anti-bots no le manda su página: le responde 415 (el servidor del chat no lo usa nunca).
+    // Y a una llamada sin su cookie de verificación, que Chrome consigue navegando y la app no, un 403 de 107 bytes que
+    // no empieza por `<` (5 nov 2026): por eso va antes de leer el JSON, donde su texto en inglés pasaba por el del sistema.
+    if (r.statusCode == 403 && _nombraAlAntiBots(r.bodyBytes)) {
+      throw ApiError(0, _verificando, 'verificacion');
+    }
     if ((r.statusCode < 500 && _esPagina(r.bodyBytes)) || r.statusCode == 415) {
-      throw ApiError(r.statusCode, 'El servidor está verificando la conexión. Se reintenta solo.', 'verificacion');
+      throw ApiError(r.statusCode, _verificando, 'verificacion');
     }
     Map<String, dynamic>? cuerpo;
     try {
@@ -385,6 +391,11 @@ class Api {
     }
     throw error;
   }
+
+  static const _verificando = 'El servidor está verificando la conexión. Se reintenta solo.';
+
+  /// ¿El cuerpo nombra a Imunify360? Se mira en crudo y no una clave: de ese 403 solo se conocen sus 107 bytes y su texto.
+  static bool _nombraAlAntiBots(List<int> bytes) => utf8.decode(bytes, allowMalformed: true).toLowerCase().contains('imunify360');
 
   /// ¿Empieza por `<` (saltando espacios y la marca BOM)? Entonces es una página, no los datos.
   static bool _esPagina(List<int> bytes) {

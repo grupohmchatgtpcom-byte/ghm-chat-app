@@ -31,7 +31,9 @@ Las rutas de `public/chat-module/` se llaman desde la app como `/api/chat/v1/aja
    error propio (`motivo: 'verificacion'`) que se trata como sin red: conservar la cola con su `cliente_uuid`,
    quedarse en `Fase.sinRed`, avisar «El servidor está verificando la conexión», reintentar con espera y **nunca
    borrar el token**. La app no puede pasar el desafío (no ejecuta JS). La cura de verdad es del hosting: excluir
-   `/api/chat/v1` de WebShield (pendiente, ver `docs/entorno-despliegue.md` del sistema). La web lo trata en el
+   `/api/chat/v1` de WebShield (pendiente, ver `docs/entorno-despliegue.md` del sistema). Desde la 0.9.19 también es
+   verificación el 403 de 107 bytes que da a quien no tiene su cookie (`_leer`, si el cuerpo nombra a Imunify360), con
+   `status` 0 para que las pantallas no digan «tu rol no puede»; un 403 del sistema sigue igual. La web lo trata en el
    envoltorio de `fetch` (`esPaginaEnVezDeDatos`, por el contenido, nunca por el content-type: `ajax/poll` sale como
    `text/html`); prueba `ChatVerificacionDelHostingTest`.
 2. **Las notas de voz se ven como texto**: la 0.2.1 no conoce el tipo `audio` (ver la fase 3).

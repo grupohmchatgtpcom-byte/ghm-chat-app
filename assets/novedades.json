@@ -1,5 +1,17 @@
 [
   {
+    "version": "0.9.19",
+    "build": 43,
+    "fecha": "2026-11-05",
+    "novedades": [
+      {
+        "emoji": "🛡️",
+        "titulo": "Lo que envías no se pierde",
+        "texto": "Cuando el servidor se pone a verificar tu conexión, la app ya no descarta lo que estabas enviando ni te saca de la sesión: te avisa, lo guarda y lo manda sola en cuanto te deje pasar."
+      }
+    ]
+  },
+  {
     "version": "0.9.18",
     "build": 42,
     "fecha": "2026-11-04",

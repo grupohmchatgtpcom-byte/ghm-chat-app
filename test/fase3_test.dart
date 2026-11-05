@@ -248,6 +248,15 @@ void main() {
       );
     });
 
+    test('el 403 de Imunify360 a una subida también cuenta como sin red', () async {
+      final f = archivoDePrueba('a.jpg');
+      final api = Api(cliente: MockClient((r) async => http.Response('Access denied by Imunify360 bot-protection.', 403)));
+      await expectLater(
+        api.subir('/ajax/upload', campos: const {}, archivo: f, nombre: 'a.jpg'),
+        throwsA(isA<ApiError>().having((e) => e.motivo, 'motivo', 'verificacion')),
+      );
+    });
+
     test('la foto se pinta YA y pasa a ser la real, con su archivo local y la cita', () async {
       final f = archivoDePrueba('foto.jpg');
       late http.Request pedido;
@@ -356,6 +365,18 @@ void main() {
       await expectLater(archivos.obtener(a), throwsA(isA<ApiError>().having((e) => e.motivo, 'motivo', 'verificacion')));
       expect(archivos.yaGuardado(a), isNull);
       expect(tmp.listSync(recursive: true).whereType<File>(), isEmpty, reason: 'ni el archivo ni el .parcial');
+    });
+
+    test('el 403 de Imunify360 a una descarga no se lleva lo ya bajado', () async {
+      final destino = File('${tmp.path}/app.apk');
+      final parcial = File('${destino.path}.parcial')..writeAsBytesSync([1, 2, 3]);
+      final api = Api(cliente: MockClient((r) async => http.Response('Access denied by Imunify360 bot-protection.', 403)));
+      await expectLater(
+        api.descargar('https://sistema.test/app.apk', destino, continuar: true),
+        throwsA(isA<ApiError>().having((e) => e.motivo, 'motivo', 'verificacion')),
+      );
+      expect(parcial.readAsBytesSync(), [1, 2, 3], reason: 'la actualización sigue por donde iba');
+      expect(destino.existsSync(), isFalse);
     });
   });
 

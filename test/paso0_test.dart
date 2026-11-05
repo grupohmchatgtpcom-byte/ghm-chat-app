@@ -5,6 +5,7 @@ import 'package:chat_ghm/api/api.dart';
 import 'package:chat_ghm/estado/app_estado.dart';
 import 'package:chat_ghm/estado/cola_envio.dart';
 import 'package:chat_ghm/estado/conversacion_estado.dart';
+import 'package:chat_ghm/estado/planificacion_estado.dart';
 import 'package:chat_ghm/modelos/conversacion.dart';
 import 'package:chat_ghm/modelos/mensaje.dart';
 import 'package:chat_ghm/ui/burbuja.dart';
@@ -20,6 +21,11 @@ import 'apoyo.dart';
 /// Con su `charset`: sin él, `http.Response` codifica en latin1 y la «…» no cabe.
 http.Response paginaAntiBots() => http.Response('<!DOCTYPE html><html><body>Verificando tu navegador…</body></html>', 200,
     headers: {'content-type': 'text/html; charset=utf-8'});
+
+/// Lo que el mismo anti-bots le da a una llamada sin su cookie (5 nov 2026): un 403 de 107 bytes. Su cuerpo exacto no se
+/// ha visto: que llegara su texto al aviso dice que es JSON, y por eso las pruebas cubren también texto suelto y HTML.
+const textoImunify = 'Access denied by Imunify360 bot-protection. IPs used for automation should be whitelisted';
+http.Response bloqueoImunify() => http.Response(jsonEncode({'message': textoImunify}), 403);
 
 /// Lo que ya le pasaba a la 0.2.1 (`docs/CAMBIOS_WEB.md`, primera sección) y el aspecto de la PWA.
 void main() {
@@ -81,6 +87,93 @@ void main() {
 
       expect(estado.fase, Fase.sinRed);
       expect(almacen.token, 'ghmc_x');
+    });
+  });
+
+  group('El 403 de Imunify360 es verificación, no «sin permiso»', () {
+    for (final (forma, cuerpo) in [
+      ('JSON', jsonEncode({'message': textoImunify})),
+      ('texto suelto', textoImunify),
+      ('una página', '<html><body>$textoImunify</body></html>'),
+    ]) {
+      test('venga en $forma: en español, sin red y sin el 403', () async {
+        final api = Api(cliente: MockClient((_) async => http.Response(cuerpo, 403)));
+        await expectLater(
+          api.get('/conversaciones'),
+          throwsA(isA<ApiError>()
+              .having((e) => e.motivo, 'motivo', 'verificacion')
+              .having((e) => e.sinRed, 'sinRed', isTrue)
+              .having((e) => e.mensaje, 'mensaje', 'El servidor está verificando la conexión. Se reintenta solo.')
+              .having((e) => e.avisoCorto, 'avisoCorto', 'El servidor está verificando la conexión')
+              .having((e) => e.status, 'status', 0)),
+        );
+      });
+    }
+
+    test('un 403 del sistema sigue siendo «sin permiso»', () async {
+      final api = Api(cliente: MockClient((_) async => respuestaJson({'ok': false, 'error': 'No tienes acceso a esta conversación.'}, 403)));
+      await expectLater(
+        api.get('/conversaciones'),
+        throwsA(isA<ApiError>()
+            .having((e) => e.status, 'status', 403)
+            .having((e) => e.sinRed, 'sinRed', isFalse)
+            .having((e) => e.mensaje, 'mensaje', 'No tienes acceso a esta conversación.')),
+      );
+    });
+
+    test('nombrarlo no basta: un mensaje que hable de Imunify360 llega como siempre', () async {
+      final api = Api(cliente: MockClient((_) async => respuestaJson({'ok': true, 'texto': textoImunify})));
+      expect((await api.get('/conversaciones'))['texto'], textoImunify);
+    });
+
+    test('la cola NO saca el mensaje y sale cuando el anti-bots deja pasar', () async {
+      var bloqueado = true;
+      final enviados = <String>[];
+      final api = Api(cliente: MockClient((r) async {
+        if (bloqueado) return bloqueoImunify();
+        enviados.add(r.bodyFields['cliente_uuid']!);
+        return respuestaJson({'ok': true, 'mensaje': mensajeJson(id: 99, esMio: true, usuarioId: 3)});
+      }));
+      final cola = ColaEnvio(api, AlmacenEnMemoria(), 3);
+      await cola.agregar(Pendiente(conv: 5, contenido: 'Voy llegando', clienteUuid: 'u-403', fecha: DateTime.now()));
+      String? rechazo;
+
+      await cola.vaciar(alRechazar: (p, e) => rechazo = e);
+      expect(cola.pendientes.single.clienteUuid, 'u-403', reason: 'la 0.9.18 lo sacaba de la cola y lo daba por rechazado');
+      expect(rechazo, isNull);
+
+      bloqueado = false;
+      await cola.vaciar();
+      expect(cola.pendientes, isEmpty);
+      expect(enviados.single, 'u-403');
+    });
+
+    test('al arrancar sin nada guardado no saca de la sesión ni enseña el inglés', () async {
+      final almacen = AlmacenFalso('ghmc_x');
+      final estado = AppEstado(api: Api(cliente: MockClient((_) async => bloqueoImunify())), almacen: almacen, local: AlmacenEnMemoria());
+
+      await estado.iniciar();
+
+      expect(estado.fase, Fase.sinRed);
+      expect(estado.avisoSalida, isNull);
+      expect(almacen.token, 'ghmc_x');
+    });
+
+    test('al vincular no promete reintentar solo, porque ahí nadie reintenta', () async {
+      final estado = AppEstado(api: Api(cliente: MockClient((_) async => bloqueoImunify())), almacen: AlmacenFalso(), local: AlmacenEnMemoria());
+
+      final r = await estado.vincular('henry', 'clave', modelo: 'SM-S948B');
+
+      expect(r.ok, isFalse);
+      expect(r.error, 'El servidor está verificando la conexión. Inténtalo de nuevo.');
+    });
+
+    test('una pantalla no le dice «tu rol no puede» a quien solo está bloqueado por su IP', () async {
+      final e = PlanificacionEstado(Api(cliente: MockClient((_) async => bloqueoImunify())));
+
+      await e.iniciar();
+
+      expect(e.error, 'El servidor está verificando la conexión. Inténtalo de nuevo.');
     });
   });
 
