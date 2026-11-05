@@ -245,7 +245,7 @@ class _MiRutaPantallaState extends State<MiRutaPantalla> with WidgetsBindingObse
     _vigia?.cancel();
     _vigia = null;
     _carroAjeno = _mia ? null : (_r?['posicion'] is Map ? aMapa(_r?['posicion']) : null);
-    if (enCurso && !_mia) _vigia = Timer.periodic(const Duration(seconds: 15), (_) => _preguntarPosicion());
+    if (enCurso && !_mia) _vigia = Timer.periodic(const Duration(seconds: 5), (_) => _preguntarPosicion());
   }
 
   Future<void> _preguntarPosicion() async {
@@ -253,10 +253,11 @@ class _MiRutaPantallaState extends State<MiRutaPantalla> with WidgetsBindingObse
       final c = aMapa(exigirExito(await widget.api.get('/mi-panel/rutas/${widget.rutaId}/posicion'))['posicion']);
       if (mounted && c.isNotEmpty) {
         _carroAjeno = c;
-        _mapa.moverCarro(c);
+        // Tarda en llegar lo mismo que el siguiente aviso: así anda seguido, sin saltos.
+        _mapa.moverCarro({...c, 'ms': 5000});
       }
     } on ApiError {
-      // Se vuelve a preguntar en 15 segundos.
+      // Se vuelve a preguntar en 5 segundos.
     }
   }
 

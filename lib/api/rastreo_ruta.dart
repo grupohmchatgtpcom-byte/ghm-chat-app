@@ -7,13 +7,14 @@ import 'api.dart';
 
 /// Por dónde va quien lleva la ruta (5 nov 2026). Corre mientras la ruta está en curso, también con la app en el fondo, porque
 /// el chofer abre Google Maps para la voz: para eso Android pide un aviso fijo a la vista, y por eso sale «Ruta en curso». Al
-/// servidor le manda dónde está cada 20 segundos; a la pantalla, cada paso.
+/// servidor le manda dónde está cada 5 segundos; a la pantalla, cada paso. Parado también: si no, quien mira su ruta creería que
+/// perdió la señal.
 class RastreoDeRuta {
   RastreoDeRuta._();
 
   static final instancia = RastreoDeRuta._();
 
-  static const _cadaCuanto = Duration(seconds: 20);
+  static const _cadaCuanto = Duration(seconds: 5);
 
   /// Un punto menos preciso, o tan lejos de la ruta, no es el carro: no sirve para navegar.
   static const _precision = 500.0;
@@ -44,8 +45,8 @@ class RastreoDeRuta {
       _gps = Geolocator.getPositionStream(
         locationSettings: AndroidSettings(
           accuracy: LocationAccuracy.high,
-          distanceFilter: 10,
-          intervalDuration: const Duration(seconds: 3),
+          distanceFilter: 0,
+          intervalDuration: const Duration(seconds: 2),
           foregroundNotificationConfig: const ForegroundNotificationConfig(
             notificationTitle: 'Ruta en curso',
             notificationText: 'GHM Chat enseña por dónde vas mientras haces la ruta.',
