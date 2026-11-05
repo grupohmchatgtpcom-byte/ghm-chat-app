@@ -23,6 +23,11 @@
         "emoji": "📦",
         "titulo": "Entrega con fotos",
         "texto": "Cada entrega lleva de 1 a 10 fotos, la factura firmada y una observación. Un pedido con devolución sale en rojo y te lleva de regreso al almacén."
+      },
+      {
+        "emoji": "💳",
+        "titulo": "Cashea por tienda",
+        "texto": "En Mi panel, al elegir una tienda, ves lo que Cashea le debe a esa tienda y la parte que le toca de cada pago."
       }
     ]
   },
