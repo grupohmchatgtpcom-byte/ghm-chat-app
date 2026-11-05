@@ -205,7 +205,8 @@ class _MiRutaPantallaState extends State<MiRutaPantalla> with WidgetsBindingObse
   void _seguirCarro() {
     final enCurso = _estado == 'en_curso';
     if (enCurso && _mia) {
-      unawaited(RastreoDeRuta.instancia.seguir(widget.api, widget.rutaId));
+      final punto = _lista.map((p) => p['punto']).whereType<List>().firstOrNull;
+      unawaited(RastreoDeRuta.instancia.seguir(widget.api, widget.rutaId, cerca: punto == null ? null : [for (final x in punto) (x as num).toDouble()]));
     } else if (_mia) {
       unawaited(RastreoDeRuta.instancia.pararSiEs(widget.rutaId));
     }
@@ -930,7 +931,7 @@ class _ParadaPantallaState extends State<ParadaPantalla> {
 
   void _navegar() {
     if (RastreoDeRuta.instancia.posicion.value == null) {
-      avisoCorto(context, 'Activa la ubicación del teléfono para navegar.', mal: true);
+      avisoCorto(context, 'No tengo tu ubicación: activa el GPS del teléfono para navegar.', mal: true);
       return;
     }
     setState(() {

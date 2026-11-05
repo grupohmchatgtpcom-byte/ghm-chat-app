@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:chat_ghm/api/api.dart';
+import 'package:chat_ghm/api/rastreo_ruta.dart';
 import 'package:chat_ghm/pantallas/llamada_ruta.dart';
 import 'package:chat_ghm/pantallas/mi_ruta.dart';
 import 'package:chat_ghm/pantallas/proceso.dart';
@@ -371,6 +372,15 @@ void main() {
       expect((d['salida'] as Map)['punto'], [9.7, -63.1]);
     });
 
+    test('una posición imposible no es el carro', () {
+      const ruta = [9.75, -63.18];
+
+      expect(RastreoDeRuta.creible(9.72, -63.19, 12, ruta), isTrue);
+      expect(RastreoDeRuta.creible(9.72, -63.19, 3000, ruta), isFalse, reason: 'demasiado imprecisa');
+      expect(RastreoDeRuta.creible(25.76, -80.19, 12, ruta), isFalse, reason: 'en Miami');
+      expect(RastreoDeRuta.creible(25.76, -80.19, 12, null), isTrue, reason: 'sin saber dónde es la ruta, no se juzga');
+    });
+
     test('la llegada se dice en minutos y kilómetros', () {
       expect(textoDeLlegada(474, 3883), '≈ 8 min · 3,9 km');
       expect(textoDeLlegada(20, 90), '≈ 1 min · 0,1 km');
@@ -408,7 +418,7 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('mr_navegar')));
       await tester.pumpAndSettle();
 
-      expect(find.text('Activa la ubicación del teléfono para navegar.'), findsOneWidget);
+      expect(find.text('No tengo tu ubicación: activa el GPS del teléfono para navegar.'), findsOneWidget);
     });
 
     testWidgets('quien mira la ruta de otro no navega', (tester) async {

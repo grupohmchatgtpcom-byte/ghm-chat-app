@@ -15,6 +15,10 @@ class RastreoDeRuta {
 
   static const _cadaCuanto = Duration(seconds: 20);
 
+  /// Un punto menos preciso, o tan lejos de la ruta, no es el carro: no sirve para navegar.
+  static const _precision = 500.0;
+  static const _lejos = 200000.0;
+
   /// Dónde está, con la forma que lee `moverCarro` de `public/js/mapa_ruta.js`.
   final posicion = ValueNotifier<Map<String, dynamic>?>(null);
 
@@ -22,9 +26,12 @@ class RastreoDeRuta {
   Api? _api;
   int? _ruta;
   DateTime _envio = DateTime(2000);
+  List<double>? _cerca;
 
   /// Empieza a seguir esa ruta. Sin permiso o sin GPS no pasa nada: la ruta se hace igual, sin el carro en el mapa.
-  Future<void> seguir(Api api, int ruta) async {
+  /// [cerca]: un punto de la ruta, `[lat, lng]`.
+  Future<void> seguir(Api api, int ruta, {List<double>? cerca}) async {
+    _cerca = cerca;
     if (_ruta == ruta && _gps != null) return;
     await parar();
     try {
@@ -53,7 +60,15 @@ class RastreoDeRuta {
     }
   }
 
+  /// ¿Es un punto creíble? [cerca]: un punto de la ruta.
+  @visibleForTesting
+  static bool creible(double lat, double lng, double precision, List<double>? cerca) {
+    if (precision > _precision) return false;
+    return cerca == null || Geolocator.distanceBetween(lat, lng, cerca[0], cerca[1]) < _lejos;
+  }
+
   void _alMoverse(Position p) {
+    if (!creible(p.latitude, p.longitude, p.accuracy, _cerca)) return;
     // Parado, el rumbo del GPS no vale: el mapa se queda con el que traía.
     final rumbo = p.speed > 1 && p.heading >= 0 ? p.heading : null;
     posicion.value = {'lat': p.latitude, 'lng': p.longitude, 'rumbo': rumbo, 'hace': 0};
