@@ -35,8 +35,8 @@ Map<String, dynamic> _parada(int id, String cliente, {Map<String, dynamic> mas =
         'factura': ['https://x.test/factura.jpg'],
       },
       'lineas': [
-        {'producto': 'Aceite 20W50', 'cantidad': 24, 'unidad': 'Und', 'imagen': null},
-        {'producto': 'Filtro PH-3593', 'cantidad': 2.5, 'unidad': 'Caja', 'imagen': null},
+        {'id': id * 10 + 1, 'producto': 'Aceite 20W50', 'cantidad': 24, 'unidad': 'Und', 'imagen': null},
+        {'id': id * 10 + 2, 'producto': 'Filtro PH-3593', 'cantidad': 2.5, 'unidad': 'Caja', 'imagen': null},
       ],
       'motivo': null,
       ...mas,
@@ -68,14 +68,18 @@ void main() {
           enviados.add(r);
           final u = r.url.path;
           if (u.endsWith('/aceptar')) ruta['estado'] = 'aceptada';
-          if (u.endsWith('/recibi')) ruta['estado'] = 'en_curso';
           void marcar(Map<String, dynamic> p, String e) {
             p['estado'] = e;
             if (lista.every((x) => x['estado'] != 'pendiente')) ruta['estado'] = 'terminada';
           }
 
           final parada = RegExp(r'paradas/(\d+)/').firstMatch(u);
-          if (parada != null) marcar(lista.firstWhere((p) => '${p['id']}' == parada[1]), u.endsWith('/devuelta') ? 'devuelta' : 'no_entregada');
+          if (parada != null && u.endsWith('/cargada')) {
+            lista.firstWhere((p) => '${p['id']}' == parada[1])['cargada'] = true;
+            if (lista.every((p) => p['cargada'] == true)) ruta['estado'] = 'en_curso';
+          } else if (parada != null) {
+            marcar(lista.firstWhere((p) => '${p['id']}' == parada[1]), u.endsWith('/devuelta') ? 'devuelta' : 'no_entregada');
+          }
           final pedido = RegExp(r'proceso/(\d+)/entregar').firstMatch(u);
           if (pedido != null) marcar(lista.firstWhere((p) => '${p['pedido']}' == pedido[1]), 'entregada');
           return respuestaJson({'success': 1, 'msg': 'Entregado.'});
@@ -219,42 +223,136 @@ void main() {
   group('la mercancía', () {
     setUp(() => ruta['estado'] = 'aceptada');
 
-    testWidgets('dice adónde ir y qué se lleva', (tester) async {
+    testWidgets('dice adónde ir y qué falta por recibir', (tester) async {
       await abrirRuta(tester);
 
       expect(find.text('GHM OIL'), findsOneWidget);
-      expect(find.text('Recoge 2 pedidos y confírmalo abajo.'), findsOneWidget);
-      expect(find.text('Guillermo Motors'), findsOneWidget);
-      expect(find.text('12621 · 2 productos'), findsOneWidget);
-
-      await tocar(tester, 'mr_carga_21');
-
-      expect(find.text('24 Und'), findsOneWidget);
-      expect(find.text('2,5 Caja'), findsOneWidget);
+      expect(find.text('Recibe cada pedido: cuando termines, te carga la ruta.'), findsOneWidget);
+      expect(find.text('Factura 12621 · 2 productos'), findsOneWidget);
+      expect(find.text('Recibir: Guillermo Motors'), findsOneWidget);
     });
 
-    testWidgets('deslizar poco no confirma, y hasta el final sí', (tester) async {
+    testWidgets('es el paso del predespacho: marcar todo, foto de la mercancía y de la factura', (tester) async {
       await abrirRuta(tester);
-      final bola = find.byKey(const ValueKey('mr_recibi'));
+      await tocar(tester, 'mr_recibir');
+      expect(find.text('Recibir · Guillermo Motors'), findsOneWidget);
+      expect(find.text('24 Und'), findsOneWidget);
+      expect(find.text('2,5 Caja'), findsOneWidget);
 
-      await tester.tap(bola);
-      await tester.pumpAndSettle();
-      await tester.timedDrag(bola, const Offset(120, 0), const Duration(milliseconds: 900));
-      await tester.pumpAndSettle();
-      expect(enviados, isEmpty, reason: 'ni un toque ni medio camino');
+      await tocar(tester, 'mr_recibido');
+      expect(find.text('Faltan 2 producto(s) por marcar como recibidos.'), findsOneWidget);
 
-      await tester.timedDrag(bola, const Offset(780, 0), const Duration(milliseconds: 900));
-      await tester.pumpAndSettle();
+      await tocar(tester, 'mr_linea_211');
+      await tocar(tester, 'mr_recibido');
+      expect(find.text('Faltan 1 producto(s) por marcar como recibidos.'), findsOneWidget);
 
-      expect(enviados.single.url.path, endsWith('/rutas/55/recibi'));
+      await tocar(tester, 'mr_todo');
+      await tocar(tester, 'mr_recibido');
+      expect(find.text('Falta la foto de la mercancía: mínimo 1.'), findsOneWidget);
+
+      await tocar(tester, 'camara-carga');
+      await tocar(tester, 'mr_recibido');
+      expect(find.text('Falta la foto de la factura: es obligatoria.'), findsOneWidget);
+      expect(enviados, isEmpty);
+
+      await tocar(tester, 'camara-carga_factura');
+      await tester.tap(find.byKey(const ValueKey('mr_recibido')));
+      await esperarEnvio(tester, 1);
+
+      expect(enviados.single.url.path, endsWith('/rutas/paradas/21/cargada'));
+      final cuerpo = utf8.decode(enviados.single.bodyBytes, allowMalformed: true);
+      expect('name="foto_factura"'.allMatches(cuerpo).length, 1);
+      expect('name="fotos[]"'.allMatches(cuerpo).length, 1);
+      expect(cuerpo, contains('"211":{"ok":1}'));
+      expect(cuerpo, contains('"212":{"ok":1}'));
+      expect(find.text('Recibido'), findsOneWidget, reason: 'vuelve a la lista con ese marcado');
+      expect(find.text('Recibir: El Tornillo'), findsOneWidget);
+      expect(find.text('Ve por la mercancía'), findsOneWidget, reason: 'la ruta no sale hasta recibir todos');
+    });
+
+    testWidgets('con el último pedido la ruta se carga sola', (tester) async {
+      (ruta['lista'] as List).first['cargada'] = true;
+      await abrirRuta(tester);
+      await tocar(tester, 'mr_recibir');
+      await tocar(tester, 'mr_todo');
+      await tocar(tester, 'camara-carga');
+      await tocar(tester, 'camara-carga_factura');
+      await tester.tap(find.byKey(const ValueKey('mr_recibido')));
+      await esperarEnvio(tester, 1);
+
       expect(find.text('Tu ruta'), findsOneWidget);
     });
 
-    testWidgets('un pedido con devolución avisa que no se cargue', (tester) async {
+    testWidgets('ir atrás no pierde lo marcado ni las fotos', (tester) async {
+      await abrirRuta(tester);
+      await tocar(tester, 'mr_recibir');
+      await tocar(tester, 'mr_todo');
+      await tocar(tester, 'camara-carga');
+
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await tocar(tester, 'mr_recibir');
+
+      expect(find.text('Desmarcar todo'), findsOneWidget);
+      expect(find.text('Tomar otra'), findsOneWidget);
+    });
+
+    testWidgets('lo que tiene una devolución no se recibe: se deja', (tester) async {
       (ruta['lista'] as List).first['devolucion'] = {'solicitud': 9, 'motivo': 'Otra viscosidad'};
       await abrirRuta(tester);
 
       expect(find.text('Devolución pedida: no lo cargues'), findsOneWidget);
+      expect(find.text('Recibir: El Tornillo'), findsOneWidget, reason: 'el botón va al que sí se recibe');
+
+      await tocar(tester, 'mr_carga_21');
+      expect(find.text('No lo cargues: se queda en GHM OIL.'), findsOneWidget);
+      expect(find.byKey(const ValueKey('mr_recibido')), findsNothing);
+
+      await tocar(tester, 'mr_devuelto');
+      expect(enviados.single.url.path, endsWith('/rutas/paradas/21/devuelta'));
+    });
+  });
+
+  group('el mapa', () {
+    final lista = [
+      _parada(1, 'Hecha', mas: {'estado': 'entregada', 'punto': [9.7, -63.1]}),
+      _parada(2, 'Sigue', mas: {'punto': [9.8, -63.2]}),
+      _parada(3, 'Vuelve', mas: {
+        'punto': [9.9, -63.3],
+        'devolucion': {'solicitud': 9, 'motivo': 'x'},
+      }),
+      _parada(4, 'Sin punto'),
+    ];
+    final r = {
+      ..._ruta('en_curso', lista),
+      'mapa': {
+        'linea': [[-63.1, 9.7], [-63.2, 9.8]],
+        'regresos': {'3': [[-63.3, 9.9], [-63.1, 9.7]]},
+      },
+    };
+
+    test('marca lo que sigue, lo hecho y lo que se devuelve, sin las paradas sin punto', () {
+      final d = datosDelMapa(r);
+      final paradas = (d['paradas'] as List).cast<Map<String, dynamic>>();
+
+      expect(paradas.map((p) => p['clase']), ['hecha', 'sigue', 'dev']);
+      expect(paradas.map((p) => p['etiqueta']), ['✓', '2', '↩']);
+      expect(paradas.map((p) => p['nombre']), ['', 'Sigue', '']);
+      expect(d['regreso'], isNull);
+      expect((d['salida'] as Map)['punto'], [9.7, -63.1]);
+    });
+
+    test('en una parada, esa se marca, y si se devuelve lleva su regreso', () {
+      final d = datosDelMapa(r, enfoque: 3);
+
+      expect((d['paradas'] as List).last['nombre'], 'Vuelve');
+      expect(d['regreso'], [[-63.3, 9.9], [-63.1, 9.7]]);
+      expect(d['enfoque'], 3);
+    });
+
+    test('sin ningún punto no hay mapa', () {
+      expect(rutaConMapa(r), isTrue);
+      expect(rutaConMapa({'salida': {}, 'lista': [_parada(1, 'A')]}), isFalse);
     });
   });
 

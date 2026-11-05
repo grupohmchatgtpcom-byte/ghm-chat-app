@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -10,8 +11,8 @@ import '../modelos/util.dart';
 import '../ui/abrir_archivo.dart';
 import '../ui/apariencia.dart';
 import '../ui/checkin_piezas.dart';
-import '../ui/deslizar_para_confirmar.dart';
 import '../ui/ficha_comun.dart';
+import '../ui/mapa_ruta.dart';
 import '../ui/zona_fotos.dart';
 import 'visor_imagenes.dart';
 
@@ -43,8 +44,50 @@ int turnoDeParada(List<Map<String, dynamic>> lista, Map<String, dynamic> p) {
   return hechas.length + ordenDelHilo(lista).where(paradaPendiente).toList().indexWhere(esElla) + 1;
 }
 
+/// ¿Hay algo que pintar en el mapa?
+bool rutaConMapa(Map<String, dynamic> ruta) => aMapa(ruta['salida'])['punto'] != null || aListaDeMapas(ruta['lista']).any((p) => p['punto'] != null);
+
+/// Lo que se le pasa a `pintar` de `public/js/mapa_ruta.js`, como `datosDelMapa` de la web. [enfoque]: la parada que se mira.
+Map<String, dynamic> datosDelMapa(Map<String, dynamic> ruta, {int? enfoque}) {
+  final lista = aListaDeMapas(ruta['lista']);
+  final sigue = ordenDelHilo(lista).where(paradaPendiente).firstOrNull;
+  final mapa = aMapa(ruta['mapa']);
+  final salida = aMapa(ruta['salida'])['punto'];
+  return {
+    'salida': salida == null ? null : {'punto': salida},
+    'linea': mapa['linea'] ?? const [],
+    'regreso': enfoque == null ? null : aMapa(mapa['regresos'])['$enfoque'],
+    'enfoque': enfoque,
+    'paradas': [
+      for (final p in lista)
+        if (p['punto'] != null) _marcaDelMapa(lista, p, enfoque == null ? aInt(sigue?['id']) == aInt(p['id']) : enfoque == aInt(p['id'])),
+    ],
+  };
+}
+
+Map<String, dynamic> _marcaDelMapa(List<Map<String, dynamic>> lista, Map<String, dynamic> p, bool on) {
+  final estado = txt(p, 'estado');
+  final dev = paradaConDevolucion(p) && paradaPendiente(p);
+  return {
+    'id': aInt(p['id']),
+    'punto': p['punto'],
+    'nombre': on ? txt(p, 'cliente') : '',
+    'clase': switch (estado) {
+      'entregada' => 'hecha',
+      'devuelta' => 'dev',
+      'no_entregada' => 'fallo',
+      _ => dev ? 'dev' : (on ? 'sigue' : ''),
+    },
+    'etiqueta': estado == 'entregada' ? '✓' : (estado == 'no_entregada' ? '!' : (dev || estado == 'devuelta' ? '↩' : '${turnoDeParada(lista, p)}')),
+  };
+}
+
 /// Lo que ya se escribió o se fotografió de una parada: sobrevive a ir atrás, porque nadie repite diez fotos por un toque.
 class BorradorDeParada {
+  final marcadas = <int>{};
+  final fotosCarga = <File>[];
+  final facturaCarga = <File>[];
+  String notaCarga = '';
   final fotos = <File>[];
   final firmada = <File>[];
   final fotoMotivo = <File>[];
@@ -125,19 +168,6 @@ class _MiRutaPantallaState extends State<MiRutaPantalla> with WidgetsBindingObse
     }
   }
 
-  Future<bool> _recibi() async {
-    try {
-      exigirExito(await widget.api.post('/mi-panel/rutas/${widget.rutaId}/recibi'));
-      if (!mounted) return true;
-      avisoCorto(context, '¡Buen camino!');
-      await _cargar();
-      return true;
-    } on ApiError catch (e) {
-      if (mounted) avisoCorto(context, _textoDelError(e), mal: true);
-      return false;
-    }
-  }
-
   Future<void> _atender() async {
     try {
       exigirExito(await widget.api.post('/mi-panel/rutas/${widget.rutaId}/aceptar'));
@@ -149,16 +179,22 @@ class _MiRutaPantallaState extends State<MiRutaPantalla> with WidgetsBindingObse
 
   Future<void> _abrirParada(Map<String, dynamic> p) async {
     final id = aInt(p['id']);
+    final borrador = _borradores.putIfAbsent(id, BorradorDeParada.new);
+    final enAlmacen = _estado == 'aceptada' && _mia;
     final hecho = await Navigator.of(context).push<bool>(MaterialPageRoute(
-      builder: (_) => ParadaPantalla(
-        api: widget.api,
-        parada: p,
-        turno: turnoDeParada(_lista, p),
-        total: _lista.length,
-        salida: _salida,
-        puedeActuar: _estado == 'en_curso' && _mia,
-        borrador: _borradores.putIfAbsent(id, BorradorDeParada.new),
-      ),
+      builder: (_) => enAlmacen && paradaPendiente(p) && !aBool(p['cargada']) && !paradaConDevolucion(p)
+          ? RecibirPedidoPantalla(api: widget.api, parada: p, borrador: borrador)
+          : ParadaPantalla(
+              api: widget.api,
+              ruta: _r!,
+              parada: p,
+              turno: turnoDeParada(_lista, p),
+              total: _lista.length,
+              salida: _salida,
+              puedeActuar: _estado == 'en_curso' && _mia,
+              enAlmacen: enAlmacen,
+              borrador: borrador,
+            ),
     ));
     if (!mounted) return;
     if (hecho ?? false) {
@@ -178,37 +214,92 @@ class _MiRutaPantallaState extends State<MiRutaPantalla> with WidgetsBindingObse
     };
   }
 
+  void _alTocarMapa(int id) {
+    final p = _lista.where((x) => aInt(x['id']) == id).firstOrNull;
+    if (p != null) _abrirParada(p);
+  }
+
+  /// La barra encima del mapa, como en una app de viajes.
+  PreferredSizeWidget _barraSobreElMapa() {
+    return AppBar(
+      backgroundColor: Colors.transparent,
+      surfaceTintColor: Colors.transparent,
+      elevation: 0,
+      scrolledUnderElevation: 0,
+      leading: Padding(
+        padding: const EdgeInsets.all(6),
+        child: Material(color: pal.tarjeta, shape: const CircleBorder(), elevation: 3, child: BackButton(color: pal.tinta)),
+      ),
+      title: Material(
+        color: pal.tarjeta,
+        elevation: 3,
+        borderRadius: BorderRadius.circular(14),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          child: Text(_titulo, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: pal.tinta)),
+        ),
+      ),
+    );
+  }
+
+  Widget _lista2(List<Widget> hijos, {double arriba = 8}) {
+    return RefreshIndicator(
+      onRefresh: _cargar,
+      child: ListView(padding: EdgeInsets.fromLTRB(14, arriba, 14, 20), children: hijos),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final r = _r;
+    final enAlmacen = _estado == 'aceptada' && _mia;
+    final conMapa = r != null && !enAlmacen && rutaConMapa(r);
+    final hijos = r == null
+        ? const <Widget>[]
+        : switch (_estado) {
+            'aceptada' when _mia => _almacen(),
+            'terminada' => _fin(),
+            _ => _recorrido(),
+          };
+    final alto = MediaQuery.sizeOf(context).height * .42;
     return Scaffold(
       backgroundColor: pal.pantalla(pal.superficie),
-      appBar: AppBar(title: Text(_titulo), backgroundColor: pal.pantalla(pal.superficie)),
+      extendBodyBehindAppBar: conMapa,
+      appBar: conMapa ? _barraSobreElMapa() : AppBar(title: Text(_titulo), backgroundColor: pal.pantalla(pal.superficie)),
       body: r == null
           ? CargandoFicha(error: _error, alReintentar: _error == null ? null : _cargar)
-          : RefreshIndicator(
-              onRefresh: _cargar,
-              child: ListView(
-                padding: const EdgeInsets.fromLTRB(14, 8, 14, 20),
-                children: switch (_estado) {
-                  'aceptada' when _mia => _almacen(),
-                  'terminada' => _fin(),
-                  _ => _recorrido(),
-                },
-              ),
-            ),
+          : (conMapa
+              ? Stack(
+                  children: [
+                    Positioned(top: 0, left: 0, right: 0, height: alto, child: MapaDeRuta(datos: datosDelMapa(r), alTocar: _alTocarMapa)),
+                    Positioned.fill(
+                      top: alto - 18,
+                      child: Container(
+                        clipBehavior: Clip.antiAlias,
+                        decoration: BoxDecoration(
+                          color: pal.pantalla(pal.superficie),
+                          borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+                          boxShadow: const [BoxShadow(color: Color(0x33000000), blurRadius: 18, offset: Offset(0, -6))],
+                        ),
+                        child: _lista2(hijos, arriba: 18),
+                      ),
+                    ),
+                  ],
+                )
+              : _lista2(hijos)),
       bottomNavigationBar: r == null ? null : _pie(),
     );
   }
 
   List<Widget> _almacen() {
     final mapa = txt(_salida, 'mapa');
-    final n = _lista.length;
+    final cuentan = _lista.where((p) => aBool(p['cargada']) || !paradaConDevolucion(p)).toList();
+    final hechos = cuentan.where((p) => aBool(p['cargada'])).length;
     return [
       Text(_nombreSalida, style: TextStyle(fontSize: 21, fontWeight: FontWeight.w800, height: 1.2, color: pal.tinta)),
       Padding(
         padding: const EdgeInsets.only(top: 4, bottom: 12),
-        child: Text('Recoge $n ${n == 1 ? 'pedido' : 'pedidos'} y confírmalo abajo.', style: TextStyle(fontSize: 14.5, color: pal.gris)),
+        child: Text('Recibe cada pedido: cuando termines, te carga la ruta.', style: TextStyle(fontSize: 14.5, color: pal.gris)),
       ),
       if (mapa.isNotEmpty)
         Padding(
@@ -221,11 +312,29 @@ class _MiRutaPantallaState extends State<MiRutaPantalla> with WidgetsBindingObse
             label: const Text('Cómo llegar', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
           ),
         ),
-      Padding(
-        padding: const EdgeInsets.only(left: 2, bottom: 8),
-        child: Text('Lo que te llevas', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: pal.tinta)),
+      Row(
+        children: [
+          for (var i = 0; i < cuentan.length; i++)
+            Expanded(
+              child: Container(
+                height: 6,
+                margin: EdgeInsets.only(left: i == 0 ? 0 : 4),
+                decoration: BoxDecoration(color: aBool(cuentan[i]['cargada']) ? _verde : pal.borde, borderRadius: BorderRadius.circular(3)),
+              ),
+            ),
+        ],
       ),
-      for (final p in _lista) _CargaDelPedido(parada: p),
+      Padding(
+        padding: const EdgeInsets.only(top: 6, bottom: 12),
+        child: Text.rich(
+          TextSpan(children: [
+            TextSpan(text: '$hechos de ${cuentan.length}', style: TextStyle(fontWeight: FontWeight.w800, color: pal.tinta)),
+            TextSpan(text: cuentan.length == 1 ? ' pedido recibido' : ' pedidos recibidos'),
+          ]),
+          style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: pal.gris),
+        ),
+      ),
+      for (final p in _lista) _FilaCarga(parada: p, alTocar: () => _abrirParada(p)),
     ];
   }
 
@@ -282,7 +391,9 @@ class _MiRutaPantallaState extends State<MiRutaPantalla> with WidgetsBindingObse
     final Widget hijo;
     switch (_estado) {
       case 'aceptada':
-        hijo = DeslizarParaConfirmar(key: const ValueKey('mr_recibi'), texto: 'Desliza: recibí la mercancía', color: _verde, alConfirmar: _recibi);
+        final sig = _lista.where((p) => paradaPendiente(p) && !aBool(p['cargada']) && !paradaConDevolucion(p)).firstOrNull;
+        if (sig == null) return null;
+        hijo = _BotonGrande(clave: 'mr_recibir', texto: 'Recibir: ${txt(sig, 'cliente')}', color: pal.tinta, letra: pal.tarjeta, alTocar: () => _abrirParada(sig));
       case 'terminada':
         hijo = _BotonGrande(clave: 'mr_listo', texto: 'Listo', color: pal.tinta, letra: pal.tarjeta, alTocar: () => Navigator.of(context).maybePop());
       case 'cerrada':
@@ -575,44 +686,56 @@ String cantidadDeRuta(dynamic n) {
 /// Un monto con sus dos decimales y coma: 321,50.
 String _dinero(dynamic n) => (num.tryParse('$n') ?? 0).toStringAsFixed(2).replaceAll('.', ',');
 
-/// Un pedido por recoger: se abre para ver lo que lleva.
-class _CargaDelPedido extends StatelessWidget {
-  const _CargaDelPedido({required this.parada});
+/// Un pedido por recibir en el almacén.
+class _FilaCarga extends StatelessWidget {
+  const _FilaCarga({required this.parada, required this.alTocar});
 
   final Map<String, dynamic> parada;
+  final VoidCallback alTocar;
 
   @override
   Widget build(BuildContext context) {
     final p = parada;
-    final dev = paradaConDevolucion(p);
-    final lineas = aListaDeMapas(p['lineas']);
-    final factura = txt(p, 'factura').isEmpty ? txt(p, 'folio') : txt(p, 'factura');
-    return Container(
-      margin: const EdgeInsets.only(bottom: 8),
-      decoration: BoxDecoration(
+    final cargada = aBool(p['cargada']);
+    final dev = paradaConDevolucion(p) && !cargada && paradaPendiente(p);
+    final lineas = aListaDeMapas(p['lineas']).length;
+    final factura = txt(p, 'factura').isEmpty ? txt(p, 'folio') : 'Factura ${txt(p, 'factura')}';
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Material(
         color: dev ? pal.claro(const Color(0xFFFEF2F2)) : pal.tarjeta,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: dev ? const Color(0xFFFCA5A5) : pal.borde),
-      ),
-      child: Theme(
-        data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
-        child: ExpansionTile(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: BorderSide(color: dev ? const Color(0xFFFCA5A5) : pal.borde)),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
           key: ValueKey('mr_carga_${aInt(p['id'])}'),
-          tilePadding: const EdgeInsets.symmetric(horizontal: 14),
-          childrenPadding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
-          title: Text(txt(p, 'cliente'), style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: pal.tinta)),
-          subtitle: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('$factura · ${lineas.length} ${lineas.length == 1 ? 'producto' : 'productos'}', style: TextStyle(fontSize: 12.5, color: pal.gris)),
-              if (dev)
-                Padding(
-                  padding: const EdgeInsets.only(top: 4),
-                  child: Pastilla('Devolución pedida: no lo cargues', fondo: pal.claro(const Color(0xFFFEE2E2)), letra: pal.oscuro(const Color(0xFF991B1B))),
+          onTap: alTocar,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(txt(p, 'cliente'), style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: pal.tinta)),
+                      Text('$factura · $lineas ${lineas == 1 ? 'producto' : 'productos'}', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: pal.gris)),
+                      if (dev)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 4),
+                          child: Pastilla('Devolución pedida: no lo cargues', fondo: pal.claro(const Color(0xFFFEE2E2)), letra: pal.oscuro(const Color(0xFF991B1B))),
+                        ),
+                    ],
+                  ),
                 ),
-            ],
+                if (cargada)
+                  Padding(
+                    padding: const EdgeInsets.only(left: 8),
+                    child: Pastilla('Recibido', fondo: pal.claro(const Color(0xFFDCFCE7)), letra: pal.oscuro(const Color(0xFF166534))),
+                  ),
+                Icon(Icons.chevron_right_rounded, color: pal.gris),
+              ],
+            ),
           ),
-          children: [_Productos(lineas: lineas)],
         ),
       ),
     );
@@ -671,20 +794,26 @@ class ParadaPantalla extends StatefulWidget {
   const ParadaPantalla({
     super.key,
     required this.api,
+    required this.ruta,
     required this.parada,
     required this.turno,
     required this.total,
     required this.salida,
     required this.puedeActuar,
+    required this.enAlmacen,
     required this.borrador,
   });
 
   final Api api;
+  final Map<String, dynamic> ruta;
   final Map<String, dynamic> parada;
   final int turno;
   final int total;
   final Map<String, dynamic> salida;
   final bool puedeActuar;
+
+  /// Todavía se está recibiendo la mercancía: lo que tiene una devolución ni se carga.
+  final bool enAlmacen;
   final BorradorDeParada borrador;
 
   @override
@@ -725,7 +854,8 @@ class _ParadaPantallaState extends State<ParadaPantalla> {
     final p = _p;
     final lineas = aListaDeMapas(p['lineas']);
     final direccion = txt(p, 'direccion');
-    final factura = _fotos('factura');
+    final factura = _fotos('carga_factura').isEmpty ? _fotos('factura') : _fotos('carga_factura');
+    final conMapa = !widget.enAlmacen && p['punto'] != null;
     final telefono = txt(p, 'telefono').replaceAll(RegExp(r'[^\d+]'), '');
     final mapa = _dev ? txt(widget.salida, 'mapa') : txt(p, 'mapa');
     final meta = [
@@ -735,7 +865,10 @@ class _ParadaPantallaState extends State<ParadaPantalla> {
     return Scaffold(
       backgroundColor: pal.pantalla(pal.superficie),
       appBar: AppBar(title: Text('Parada ${widget.turno} de ${widget.total}'), backgroundColor: pal.pantalla(pal.superficie)),
-      body: ListView(
+      body: Column(
+        children: [
+          if (conMapa) SizedBox(height: 200, child: MapaDeRuta(datos: datosDelMapa(widget.ruta, enfoque: aInt(p['id'])))),
+          Expanded(child: ListView(
         padding: const EdgeInsets.fromLTRB(14, 8, 14, 20),
         children: [
           if (_dev)
@@ -748,7 +881,10 @@ class _ParadaPantallaState extends State<ParadaPantalla> {
                 children: [
                   const Text('Devolución pedida', style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w800)),
                   const SizedBox(height: 4),
-                  Text('No lo entregues: regrésalo a $_nombreSalida.', style: const TextStyle(color: Color(0xFFFEE2E2), fontSize: 14)),
+                  Text(
+                    widget.enAlmacen ? 'No lo cargues: se queda en $_nombreSalida.' : 'No lo entregues: regrésalo a $_nombreSalida.',
+                    style: const TextStyle(color: Color(0xFFFEE2E2), fontSize: 14),
+                  ),
                   if (txt(aMapa(p['devolucion']), 'motivo').isNotEmpty)
                     Padding(
                       padding: const EdgeInsets.only(top: 4),
@@ -797,15 +933,21 @@ class _ParadaPantallaState extends State<ParadaPantalla> {
           if (_hecha)
             for (final (etapa, titulo) in const [('entregado', 'La entrega'), ('firmada', 'Factura firmada'), ('no_entrega', 'Lo que pasó')])
               if (_fotos(etapa).isNotEmpty) BloqueCheckin(titulo: titulo, child: _FotosHechas(urls: _fotos(etapa), titulo: titulo)),
+          if (aBool(p['cargada']))
+            for (final (etapa, titulo) in const [('carga', 'La mercancía'), ('carga_factura', 'La factura')])
+              if (_fotos(etapa).isNotEmpty) BloqueCheckin(titulo: titulo, child: _FotosHechas(urls: _fotos(etapa), titulo: titulo)),
+        ],
+          )),
         ],
       ),
-      bottomNavigationBar: _hecha || !widget.puedeActuar ? null : _pie(),
+      bottomNavigationBar: _hecha ? null : (widget.puedeActuar || (widget.enAlmacen && _dev) ? _pie() : null),
     );
   }
 
   Widget _pie() {
     if (_dev) {
-      return _Pie(child: _BotonGrande(clave: 'mr_devuelto', texto: _ocupado ? 'Enviando…' : 'Ya lo devolví', color: _rojo, alTocar: _ocupado ? null : _devuelto));
+      final texto = widget.enAlmacen ? 'No lo cargué' : 'Ya lo devolví';
+      return _Pie(child: _BotonGrande(clave: 'mr_devuelto', texto: _ocupado ? 'Enviando…' : texto, color: _rojo, alTocar: _ocupado ? null : _devuelto));
     }
     return _Pie(
       child: Row(
@@ -893,6 +1035,175 @@ class _FotosHechas extends StatelessWidget {
               ),
             ),
         ],
+      ),
+    );
+  }
+}
+
+/// Recibir la mercancía de un pedido, con el paso del predespacho: marcar lo que se lleva, foto de la mercancía y de la
+/// factura. Con el último pedido la ruta sale sola.
+class RecibirPedidoPantalla extends StatefulWidget {
+  const RecibirPedidoPantalla({super.key, required this.api, required this.parada, required this.borrador, this.maxFotos = 10});
+
+  final Api api;
+  final Map<String, dynamic> parada;
+  final BorradorDeParada borrador;
+  final int maxFotos;
+
+  @override
+  State<RecibirPedidoPantalla> createState() => _RecibirPedidoPantallaState();
+}
+
+class _RecibirPedidoPantallaState extends State<RecibirPedidoPantalla> {
+  late final _nota = TextEditingController(text: widget.borrador.notaCarga);
+  bool _ocupado = false;
+  double? _progreso;
+
+  BorradorDeParada get _b => widget.borrador;
+  List<Map<String, dynamic>> get _lineas => aListaDeMapas(widget.parada['lineas']);
+
+  @override
+  void dispose() {
+    _b.notaCarga = _nota.text;
+    _nota.dispose();
+    super.dispose();
+  }
+
+  void _marcar(int id) => setState(() => _b.marcadas.contains(id) ? _b.marcadas.remove(id) : _b.marcadas.add(id));
+
+  void _marcarTodo() {
+    final todas = _lineas.map((l) => aInt(l['id'])).toSet();
+    setState(() {
+      if (_b.marcadas.containsAll(todas)) {
+        _b.marcadas.clear();
+      } else {
+        _b.marcadas.addAll(todas);
+      }
+    });
+  }
+
+  Future<void> _recibir() async {
+    final faltan = _lineas.where((l) => !_b.marcadas.contains(aInt(l['id']))).length;
+    if (faltan > 0) {
+      avisoCorto(context, 'Faltan $faltan producto(s) por marcar como recibidos.', mal: true);
+      return;
+    }
+    if (_b.fotosCarga.isEmpty) {
+      avisoCorto(context, 'Falta la foto de la mercancía: mínimo 1.', mal: true);
+      return;
+    }
+    if (_b.facturaCarga.isEmpty) {
+      avisoCorto(context, 'Falta la foto de la factura: es obligatoria.', mal: true);
+      return;
+    }
+    setState(() => _ocupado = true);
+    try {
+      final r = exigirExito(await widget.api.enviarConArchivos(
+        '/mi-panel/rutas/paradas/${aInt(widget.parada['id'])}/cargada',
+        campos: {
+          'lineas': jsonEncode({for (final l in _lineas) '${aInt(l['id'])}': {'ok': 1}}),
+          'notas': _nota.text.trim(),
+        },
+        archivos: [
+          (campo: 'foto_factura', archivo: _b.facturaCarga.first, nombre: 'factura.jpg', tipo: null),
+          for (var i = 0; i < _b.fotosCarga.length; i++) (campo: 'fotos[]', archivo: _b.fotosCarga[i], nombre: 'foto${i + 1}.jpg', tipo: null),
+        ],
+        alProgreso: (p) {
+          if (mounted) setState(() => _progreso = p);
+        },
+      ));
+      if (!mounted) return;
+      avisoCorto(context, txt(r, 'msg').isEmpty ? 'Recibido.' : txt(r, 'msg'));
+      Navigator.of(context).pop(true);
+    } on ApiError catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _ocupado = false;
+        _progreso = null;
+      });
+      avisoCorto(context, _textoDelError(e), mal: true);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final lineas = _lineas;
+    final todas = lineas.isNotEmpty && lineas.every((l) => _b.marcadas.contains(aInt(l['id'])));
+    final marcadas = lineas.where((l) => _b.marcadas.contains(aInt(l['id']))).length;
+    return Scaffold(
+      backgroundColor: pal.pantalla(pal.superficie),
+      appBar: AppBar(title: Text('Recibir · ${txt(widget.parada, 'cliente')}'), backgroundColor: pal.pantalla(pal.superficie)),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(14, 8, 14, 20),
+        children: [
+          BloqueCheckin(
+            titulo: 'Productos',
+            lado: Text('$marcadas de ${lineas.length}', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: pal.gris)),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton(
+                    key: const ValueKey('mr_todo'),
+                    onPressed: _ocupado ? null : _marcarTodo,
+                    child: Text(todas ? 'Desmarcar todo' : 'Marcar todo', style: const TextStyle(fontWeight: FontWeight.w800)),
+                  ),
+                ),
+                for (final l in lineas)
+                  InkWell(
+                    key: ValueKey('mr_linea_${aInt(l['id'])}'),
+                    onTap: _ocupado ? null : () => _marcar(aInt(l['id'])),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                      child: Row(
+                        children: [
+                          Checkbox(value: _b.marcadas.contains(aInt(l['id'])), activeColor: _verde, onChanged: _ocupado ? null : (_) => _marcar(aInt(l['id']))),
+                          _FotoProducto(url: txt(l, 'imagen')),
+                          const SizedBox(width: 10),
+                          Expanded(child: Text(txt(l, 'producto'), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: pal.tinta))),
+                          const SizedBox(width: 8),
+                          Text('${cantidadDeRuta(l['cantidad'])} ${txt(l, 'unidad')}', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: pal.tinta)),
+                        ],
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          BloqueCheckin(
+            titulo: 'Fotos de la mercancía',
+            lado: Text('mínimo 1 · máximo ${widget.maxFotos}', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: pal.gris)),
+            child: ZonaFotos(clave: 'carga', titulo: 'La mercancía', lista: _b.fotosCarga, max: widget.maxFotos, ocupado: _ocupado, alCambiar: () => setState(() {})),
+          ),
+          BloqueCheckin(
+            titulo: 'Foto de la factura',
+            lado: Text('obligatoria', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: pal.gris)),
+            child: ZonaFotos(clave: 'carga_factura', titulo: 'La factura', lista: _b.facturaCarga, max: 1, ocupado: _ocupado, alCambiar: () => setState(() {})),
+          ),
+          BloqueCheckin(
+            titulo: 'Observación (opcional)',
+            child: TextField(
+              key: const ValueKey('mr_nota_carga'),
+              controller: _nota,
+              enabled: !_ocupado,
+              minLines: 2,
+              maxLines: 5,
+              maxLength: 500,
+              textCapitalization: TextCapitalization.sentences,
+              decoration: decoracionCheckin('Lo que haga falta saber'),
+            ),
+          ),
+        ],
+      ),
+      bottomNavigationBar: _Pie(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (_ocupado) Padding(padding: const EdgeInsets.only(bottom: 8), child: LinearProgressIndicator(value: _progreso)),
+            _BotonGrande(clave: 'mr_recibido', texto: _ocupado ? 'Enviando…' : 'Marcar recibido', color: _verde, alTocar: _ocupado ? null : _recibir),
+          ],
+        ),
       ),
     );
   }
