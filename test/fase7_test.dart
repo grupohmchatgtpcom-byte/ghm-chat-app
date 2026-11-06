@@ -5,6 +5,7 @@ import 'package:chat_ghm/modelos/arranque.dart';
 import 'package:chat_ghm/modelos/mi_panel.dart';
 import 'package:chat_ghm/pantallas/metas.dart';
 import 'package:chat_ghm/pantallas/mi_panel.dart';
+import 'package:chat_ghm/ui/ficha_comun.dart';
 import 'package:chat_ghm/pantallas/proceso.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -152,6 +153,48 @@ void main() {
     expect(ultima.queryParameters['estado'], 'en_proceso');
     expect(ultima.queryParameters['alcance'], 'equipo');
     expect(ultima.queryParameters['periodo'], '30d');
+  });
+
+  testWidgets('un pedido finalizado sale con todos sus pasos en verde; a medias, en azul', (tester) async {
+    bool verde(Widget w) => w is Container && w.decoration is BoxDecoration && (w.decoration as BoxDecoration).color == verdePedido;
+
+    await tester.pumpWidget(const MaterialApp(home: Scaffold(body: LineaDePasos(paso: 7, denegado: false))));
+    expect(find.text('✓'), findsNWidgets(7));
+    expect(find.text('7'), findsNothing);
+    expect(find.byWidgetPredicate(verde), findsNWidgets(7));
+
+    await tester.pumpWidget(const MaterialApp(home: Scaffold(body: LineaDePasos(paso: 6, denegado: false))));
+    expect(find.text('✓'), findsNWidgets(5));
+    expect(find.text('6'), findsOneWidget);
+    expect(find.byWidgetPredicate(verde), findsNothing);
+
+    await tester.pumpWidget(const MaterialApp(home: Scaffold(body: LineaDePasos(paso: 7, denegado: true))));
+    expect(find.byWidgetPredicate(verde), findsNothing, reason: 'denegado no es finalizado');
+  });
+
+  testWidgets('el número de comentarios sale en la esquina de la ficha', (tester) async {
+    var conteo = 12;
+    final api = Api(cliente: MockClient((r) async {
+      if (r.url.path.endsWith('/avisos/mios/pedido')) {
+        return respuestaJson({
+          'ok': true,
+          'ids': [77],
+          'conteos': {'77': conteo},
+          'sin_leer': {'77': 1},
+          'autores': {},
+        });
+      }
+      return respuestaJson(panelJson(equipo: true));
+    }));
+    await tester.pumpWidget(ChangeNotifierProvider.value(
+      value: appCon(api),
+      child: MaterialApp(home: PedidosDelPanelPantalla(api: api, inicial: MiPanel.fromJson(panelJson(equipo: true)))),
+    ));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+    expect(find.text('12'), findsOneWidget);
+    expect(find.text('💬 1 nuevo'), findsOneWidget, reason: 'el botón sigue diciendo lo nuevo');
+    await tester.pumpWidget(const SizedBox());
   });
 
   testWidgets('las solicitudes de pago con su sello y el enlace al sistema', (tester) async {

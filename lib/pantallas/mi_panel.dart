@@ -793,92 +793,139 @@ class _FilaPedido extends StatelessWidget {
   Widget build(BuildContext context) {
     final tono = tonoDelPedido(p);
     final conVendedor = (panel.alcance == 'equipo' || panel.alcance == 'por_hacer') && p.vendedor.isNotEmpty;
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
-      child: Material(
-        color: pal.tarjeta,
+    final tarjeta = Material(
+      color: pal.tarjeta,
+      borderRadius: BorderRadius.circular(12),
+      child: InkWell(
         borderRadius: BorderRadius.circular(12),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(12),
-          onTap: alTocar,
-          child: Container(
-            padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
-            decoration: BoxDecoration(borderRadius: BorderRadius.circular(12), border: Border.all(color: pal.claro(Color(0xFFE7E9EC)))),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.baseline,
-                  textBaseline: TextBaseline.alphabetic,
-                  children: [
-                    Expanded(child: Text(p.folio, style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: pal.tinta))),
-                    Text(usd(p.total), style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: pal.tinta, fontFeatures: [FontFeature.tabularFigures()])),
-                  ],
-                ),
-                Padding(padding: const EdgeInsets.only(top: 3), child: Text(p.cliente, style: TextStyle(fontSize: 12.5, color: pal.gris))),
-                // El vendedor (3 nov 2026, Marcos: «que se resalte más»): en su pastilla, en negrita y en tinta, como la web
-                // (`.db-vend` de chat/dashboard). Sin color propio: el color es del estado.
-                if (conVendedor)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 6),
-                    child: Container(
-                      padding: const EdgeInsets.fromLTRB(7, 3, 10, 3),
-                      decoration: BoxDecoration(color: pal.claro(const Color(0xFFF1F5F9)), borderRadius: BorderRadius.circular(8)),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.person_outline_rounded, size: 16, color: pal.oscuro(const Color(0xFF475569))),
-                          const SizedBox(width: 5),
-                          Flexible(
-                            child: Text(p.vendedor,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: pal.tinta)),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
+        onTap: alTocar,
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
+          decoration: BoxDecoration(borderRadius: BorderRadius.circular(12), border: Border.all(color: pal.claro(Color(0xFFE7E9EC)))),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.baseline,
+                textBaseline: TextBaseline.alphabetic,
+                children: [
+                  Expanded(child: Text(p.folio, style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: pal.tinta))),
+                  Text(usd(p.total), style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: pal.tinta, fontFeatures: [FontFeature.tabularFigures()])),
+                ],
+              ),
+              Padding(padding: const EdgeInsets.only(top: 3), child: Text(p.cliente, style: TextStyle(fontSize: 12.5, color: pal.gris))),
+              // El vendedor (3 nov 2026, Marcos: «que se resalte más»): en su pastilla, en negrita y en tinta, como la web
+              // (`.db-vend` de chat/dashboard). Sin color propio: el color es del estado.
+              if (conVendedor)
                 Padding(
-                  padding: const EdgeInsets.only(top: 8),
-                  child: Row(
-                    children: [
-                      Flexible(child: Sello(p.estadoLabel, tono)),
-                      const Spacer(),
-                      Text(panel.conFiltros ? p.hace : '', style: TextStyle(fontSize: 11.5, color: pal.gris)),
-                    ],
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Container(
+                    padding: const EdgeInsets.fromLTRB(7, 3, 10, 3),
+                    decoration: BoxDecoration(color: pal.claro(const Color(0xFFF1F5F9)), borderRadius: BorderRadius.circular(8)),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.person_outline_rounded, size: 16, color: pal.oscuro(const Color(0xFF475569))),
+                        const SizedBox(width: 5),
+                        Flexible(
+                          child: Text(p.vendedor,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: pal.tinta)),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
-                if (p.paso > 0 || p.denegado)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 12),
-                    child: LineaDePasos(paso: p.paso, denegado: p.denegado, etiquetas: [for (var n = 1; n <= 7; n++) panel.pasos[n] ?? pasosPedido[n - 1]]),
-                  ),
-                Row(
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Row(
                   children: [
-                    ListenableBuilder(
-                      listenable: comentarios,
-                      builder: (context, _) {
-                        final info = comentarios.de('pedido', p.id);
-                        if (info == null) return const SizedBox.shrink();
-                        return TextButton(
-                          onPressed: () async {
-                            await abrirComentarios(context, api, tipo: 'pedido', id: p.id, titulo: 'Pedido ${p.folio}');
-                            await comentarios.repasar();
-                          },
-                          child: Text(info.sinLeer > 0 ? '💬 ${info.sinLeer} nuevo${info.sinLeer == 1 ? '' : 's'}' : '💬 Comentarios',
-                              style: TextStyle(color: info.sinLeer > 0 ? pal.oscuro(Color(0xFFEA580C)) : pal.azulPrimario, fontWeight: FontWeight.w700)),
-                        );
-                      },
-                    ),
+                    Flexible(child: Sello(p.estadoLabel, tono)),
                     const Spacer(),
-                    Text('Ver completo ›', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: pal.azulPrimario)),
+                    Text(panel.conFiltros ? p.hace : '', style: TextStyle(fontSize: 11.5, color: pal.gris)),
                   ],
                 ),
-              ],
-            ),
+              ),
+              if (p.paso > 0 || p.denegado)
+                Padding(
+                  padding: const EdgeInsets.only(top: 12),
+                  child: LineaDePasos(paso: p.paso, denegado: p.denegado, etiquetas: [for (var n = 1; n <= 7; n++) panel.pasos[n] ?? pasosPedido[n - 1]]),
+                ),
+              Row(
+                children: [
+                  ListenableBuilder(
+                    listenable: comentarios,
+                    builder: (context, _) {
+                      final info = comentarios.de('pedido', p.id);
+                      if (info == null) return const SizedBox.shrink();
+                      return TextButton(
+                        onPressed: () async {
+                          await abrirComentarios(context, api, tipo: 'pedido', id: p.id, titulo: 'Pedido ${p.folio}');
+                          await comentarios.repasar();
+                        },
+                        child: Text(info.sinLeer > 0 ? '💬 ${info.sinLeer} nuevo${info.sinLeer == 1 ? '' : 's'}' : '💬 Comentarios',
+                            style: TextStyle(color: info.sinLeer > 0 ? pal.oscuro(Color(0xFFEA580C)) : pal.azulPrimario, fontWeight: FontWeight.w700)),
+                      );
+                    },
+                  ),
+                  const Spacer(),
+                  Text('Ver completo ›', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: pal.azulPrimario)),
+                ],
+              ),
+            ],
           ),
         ),
+      ),
+    );
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          tarjeta,
+          Positioned(
+            top: -7,
+            right: -5,
+            child: IgnorePointer(
+              child: ListenableBuilder(
+                listenable: comentarios,
+                builder: (context, _) {
+                  final info = comentarios.de('pedido', p.id);
+                  return info == null || info.conteo <= 0 ? const SizedBox.shrink() : _NumeroDeComentarios(info: info);
+                },
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Cuántos comentarios tiene el pedido, en la esquina de su ficha (6 nov 2026, como la web). El naranja lleno es que hay
+/// alguno sin leer; el suave, que ya los leíste.
+class _NumeroDeComentarios extends StatelessWidget {
+  const _NumeroDeComentarios({required this.info});
+
+  final InfoComentarios info;
+
+  @override
+  Widget build(BuildContext context) {
+    final nuevos = info.sinLeer > 0;
+    return Container(
+      constraints: const BoxConstraints(minWidth: 24),
+      height: 24,
+      padding: const EdgeInsets.symmetric(horizontal: 6),
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: nuevos ? const Color(0xFFF97316) : pal.claro(const Color(0xFFFFEDD5)),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: pal.tarjeta, width: 2),
+      ),
+      child: Text(
+        info.conteo > 99 ? '99+' : '${info.conteo}',
+        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, height: 1, color: nuevos ? Colors.white : pal.oscuro(const Color(0xFFC2410C))),
       ),
     );
   }

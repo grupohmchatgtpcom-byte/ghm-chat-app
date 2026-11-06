@@ -10,6 +10,7 @@ import 'apariencia.dart';
 // botones. Las medidas son las de `.ped-card` y sus vecinas en `chat/index.blade.php`.
 
 const azulPedido = Color(0xFF1D4ED8);
+const verdePedido = Color(0xFF15803D);
 const grisClaro = Color(0xFFCBD5E1);
 
 /// La caja blanca de una ficha, dentro de la burbuja.
@@ -154,14 +155,18 @@ class LineaDePasos extends StatelessWidget {
 
   static const _rojo = Color(0xFFB91C1C);
 
-  bool _hecho(int n) => denegado ? n == 1 : n < paso;
-  bool _actual(int n) => !denegado && n == paso;
+  /// Finalizado: todos con su ✓ y en verde, como `ped-tl-fin` de la web.
+  bool get _fin => !denegado && paso >= etiquetas.length;
+  Color get _tono => _fin ? verdePedido : azulPedido;
+
+  bool _hecho(int n) => denegado ? n == 1 : (_fin || n < paso);
+  bool _actual(int n) => !denegado && !_fin && n == paso;
 
   @override
   Widget build(BuildContext context) {
     final d = compacta ? 18.0 : 22.0;
     final pasos = etiquetas.length;
-    Color raya(int n) => !denegado && (_hecho(n) || _actual(n)) ? azulPedido : pal.borde;
+    Color raya(int n) => !denegado && (_hecho(n) || _actual(n)) ? _tono : pal.borde;
     final fila = Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -180,12 +185,12 @@ class LineaDePasos extends StatelessWidget {
                         alignment: Alignment.center,
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
-                          color: _hecho(n) ? (denegado ? _rojo : azulPedido) : pal.tarjeta,
+                          color: _hecho(n) ? (denegado ? _rojo : _tono) : pal.tarjeta,
                           border: Border.all(
-                            color: _hecho(n) ? (denegado ? _rojo : azulPedido) : (_actual(n) ? azulPedido : grisClaro),
+                            color: _hecho(n) ? (denegado ? _rojo : _tono) : (_actual(n) ? _tono : grisClaro),
                             width: 2,
                           ),
-                          boxShadow: _actual(n) ? [BoxShadow(color: azulPedido.withValues(alpha: 0.18), spreadRadius: 4)] : null,
+                          boxShadow: _actual(n) ? [BoxShadow(color: _tono.withValues(alpha: 0.18), spreadRadius: 4)] : null,
                         ),
                         child: Text(
                           _hecho(n) ? '✓' : '$n',
@@ -193,7 +198,7 @@ class LineaDePasos extends StatelessWidget {
                             fontSize: compacta ? 9 : 10,
                             fontWeight: FontWeight.w800,
                             height: 1,
-                            color: pal.oscuro(_hecho(n) ? Colors.white : (_actual(n) ? azulPedido : pal.gris2)),
+                            color: pal.oscuro(_hecho(n) ? Colors.white : (_actual(n) ? _tono : pal.gris2)),
                           ),
                         ),
                       ),
@@ -212,7 +217,7 @@ class LineaDePasos extends StatelessWidget {
                         style: TextStyle(
                           fontSize: 9.5,
                           fontWeight: FontWeight.w700,
-                          color: pal.oscuro(_hecho(n) || _actual(n) ? (denegado ? _rojo : azulPedido) : pal.gris2),
+                          color: pal.oscuro(_hecho(n) || _actual(n) ? (denegado ? _rojo : _tono) : pal.gris2),
                         ),
                       ),
                     ),
@@ -230,7 +235,7 @@ class LineaDePasos extends StatelessWidget {
         Padding(padding: const EdgeInsets.only(top: 6, bottom: 4), child: fila),
         Padding(
           padding: const EdgeInsets.only(top: 2, bottom: 6),
-          child: Text(actual, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: pal.oscuro(denegado ? _rojo : azulPedido))),
+          child: Text(actual, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: pal.oscuro(denegado ? _rojo : _tono))),
         ),
       ],
     );

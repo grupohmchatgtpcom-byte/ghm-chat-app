@@ -1,5 +1,22 @@
 [
   {
+    "version": "0.9.24",
+    "build": 48,
+    "fecha": "2026-11-06",
+    "novedades": [
+      {
+        "emoji": "✅",
+        "titulo": "Pedidos finalizados",
+        "texto": "Los pedidos entregados salen con todos sus pasos en verde, y en la lista de Pedidos hay un filtro para verlos."
+      },
+      {
+        "emoji": "💬",
+        "titulo": "Comentarios a la vista",
+        "texto": "El número de comentarios sale en naranja en la esquina de cada pedido."
+      }
+    ]
+  },
+  {
     "version": "0.9.23",
     "build": 47,
     "fecha": "2026-11-06",
