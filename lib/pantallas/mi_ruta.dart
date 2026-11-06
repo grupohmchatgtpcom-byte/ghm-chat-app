@@ -199,6 +199,7 @@ class _MiRutaPantallaState extends State<MiRutaPantalla> with WidgetsBindingObse
   final _mapa = ControlDelMapa();
   final _hoja = DraggableScrollableController();
   Map<String, dynamic>? _carroAjeno;
+  bool _gpsPreguntado = false;
 
   String get _estado => txt(_r ?? const {}, 'estado');
   List<Map<String, dynamic>> get _lista => aListaDeMapas(_r?['lista']);
@@ -238,7 +239,7 @@ class _MiRutaPantallaState extends State<MiRutaPantalla> with WidgetsBindingObse
     final enCurso = _estado == 'en_curso';
     if (enCurso && _mia) {
       final punto = _lista.map((p) => p['punto']).whereType<List>().firstOrNull;
-      unawaited(RastreoDeRuta.instancia.seguir(widget.api, widget.rutaId, cerca: punto == null ? null : [for (final x in punto) (x as num).toDouble()]));
+      unawaited(RastreoDeRuta.instancia.seguir(widget.api, widget.rutaId, cerca: punto == null ? null : [for (final x in punto) (x as num).toDouble()]).then((_) => _pedirGpsSiempre()));
     } else if (_mia) {
       unawaited(RastreoDeRuta.instancia.pararSiEs(widget.rutaId));
     }
@@ -246,6 +247,32 @@ class _MiRutaPantallaState extends State<MiRutaPantalla> with WidgetsBindingObse
     _vigia = null;
     _carroAjeno = _mia ? null : (_r?['posicion'] is Map ? aMapa(_r?['posicion']) : null);
     if (enCurso && !_mia) _vigia = Timer.periodic(const Duration(seconds: 5), (_) => _preguntarPosicion());
+  }
+
+  /// Con la app cerrada, el GPS sigue solo si Android lo deja. Se pregunta una vez cada vez que se abre la ruta.
+  Future<void> _pedirGpsSiempre() async {
+    if (_gpsPreguntado) return;
+    _gpsPreguntado = true;
+    final p = await RastreoDeRuta.instancia.permisos();
+    if (!mounted || (p.siempre && p.bateria)) return;
+    final configurar = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('Deja el GPS siempre activo'),
+        content: Text([
+          'Para que vean por dónde vas aunque cierres la app:',
+          if (!p.siempre) '• En Ubicación, elige «Permitir todo el tiempo».',
+          if (!p.bateria) '• Si te pregunta por la batería, acepta.',
+        ].join('\n\n')),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Ahora no')),
+          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Configurar')),
+        ],
+      ),
+    );
+    if (configurar != true) return;
+    if (!p.siempre) await RastreoDeRuta.instancia.pedirSiempre();
+    if (!p.bateria) await RastreoDeRuta.instancia.pedirBateria();
   }
 
   Future<void> _preguntarPosicion() async {

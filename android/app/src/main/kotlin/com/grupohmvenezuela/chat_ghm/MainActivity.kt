@@ -15,6 +15,7 @@ import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
 import android.speech.tts.TextToSpeech
@@ -33,6 +34,56 @@ class MainActivity : FlutterActivity() {
         voz?.shutdown()
         voz = null
         super.onDestroy()
+    }
+
+    /** Lo que espera a que vuelva de elegir «Permitir todo el tiempo». */
+    private var pedidoGps: MethodChannel.Result? = null
+
+    private fun gpsSiempre() = Build.VERSION.SDK_INT < Build.VERSION_CODES.Q ||
+        checkSelfPermission(Manifest.permission.ACCESS_BACKGROUND_LOCATION) == PackageManager.PERMISSION_GRANTED
+
+    private fun sinLimiteDeBateria() =
+        (getSystemService(Context.POWER_SERVICE) as PowerManager).isIgnoringBatteryOptimizations(packageName)
+
+    /** El GPS de la ruta en curso (`RutaGpsService`), que `RastreoDeRuta` enciende y sigue solo con la app cerrada. */
+    private fun gpsDeRuta(flutterEngine: FlutterEngine) {
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "ghm.chat/gps")
+            .setMethodCallHandler { llamada, resultado ->
+                when (llamada.method) {
+                    "iniciar" -> resultado.success(
+                        RutaGpsService.iniciar(
+                            this,
+                            llamada.argument<String>("url") ?: "",
+                            llamada.argument<String>("token") ?: "",
+                            llamada.argument<String>("version") ?: "",
+                            llamada.argument<String>("agente") ?: "",
+                        ),
+                    )
+                    "comprobar" -> {
+                        RutaGpsService.comprobar()
+                        resultado.success(null)
+                    }
+                    "permisos" -> resultado.success(mapOf("siempre" to gpsSiempre(), "bateria" to sinLimiteDeBateria()))
+                    "pedirSiempre" -> {
+                        if (gpsSiempre()) {
+                            resultado.success(true)
+                        } else {
+                            pedidoGps?.success(false)
+                            pedidoGps = resultado
+                            requestPermissions(arrayOf(Manifest.permission.ACCESS_BACKGROUND_LOCATION), PEDIDO_GPS)
+                        }
+                    }
+                    "pedirBateria" -> {
+                        try {
+                            startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
+                        } catch (e: RuntimeException) {
+                            // Hay teléfonos que no traen esa pantalla.
+                        }
+                        resultado.success(null)
+                    }
+                    else -> resultado.notImplemented()
+                }
+            }
     }
 
     private fun vozDeNavegacion(flutterEngine: FlutterEngine) {
@@ -88,6 +139,7 @@ class MainActivity : FlutterActivity() {
         permisoDeCamara(flutterEngine)
         accesosDirectos(flutterEngine)
         vozDeNavegacion(flutterEngine)
+        gpsDeRuta(flutterEngine)
         tonos(flutterEngine)
         // Quitar de la bandeja el aviso de un chat al abrirlo (el servidor lo pone con la etiqueta «conv-N», y FCM
         // lo muestra con el id 0), y todos al cerrar sesión.
@@ -213,9 +265,14 @@ class MainActivity : FlutterActivity() {
             pedidoCamara?.success(grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED)
             pedidoCamara = null
         }
+        if (requestCode == PEDIDO_GPS) {
+            pedidoGps?.success(gpsSiempre())
+            pedidoGps = null
+        }
     }
 
     companion object {
+        private const val PEDIDO_GPS = 4713
         private const val PEDIDO_CAMARA = 4711
         private const val PEDIDO_TONO = 4712
         private const val EXTRA_CONV = "ghm_conv"

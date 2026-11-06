@@ -29,6 +29,7 @@ const _textoAccion = {
   'ruta': '🚚 Asignar chofer',
   'armar_ruta': '🚚 Armar ruta',
   'entregar': '📷 Marcar entregado',
+  'entregar_oficina': '🏢 Entregar a cliente por oficina',
 };
 
 /// Y quién lo hace, para quien solo mira.
@@ -533,7 +534,7 @@ class _ProcesoPasoPantallaState extends State<ProcesoPasoPantalla> {
       'apartar' => PasoPedido.apartar,
       'verificar' => PasoPedido.verificar,
       'ruta' => PasoPedido.ruta,
-      'entregar' => PasoPedido.entregar,
+      'entregar' || 'entregar_oficina' => PasoPedido.entregar,
       _ => null,
     };
     if (paso == null) return;
@@ -547,7 +548,8 @@ class _ProcesoPasoPantallaState extends State<ProcesoPasoPantalla> {
         pedidoId: aInt(p['id']),
         folio: txt(p, 'folio'),
         pedido: p,
-        alAprobarSalida: conRutas ? () => aprobada = true : null,
+        // Contado oficina no lleva ruta: aprobar ya lo deja entregado.
+        alAprobarSalida: conRutas && !aBool(p['oficina']) ? () => aprobada = true : null,
       ),
     ));
     if (hecho == true) _cargar();
@@ -716,10 +718,11 @@ class _PedidoDelProceso extends StatelessWidget {
       if (tipo == 'comodato') const Pastilla('🤝 Comodato · no se cobra', fondo: Color(0xFFCCFBF1), letra: Color(0xFF0F766E)),
       if (aBool(p['mora'])) const Pastilla('⚠ Cliente en mora', fondo: Color(0xFFFEE2E2), letra: Color(0xFFB91C1C)),
       if (ruta != null) Pastilla('🚚 Ruta · ${txt(ruta, 'nombre')}', fondo: const Color(0xFFDBEAFE), letra: const Color(0xFF1D4ED8)),
+      if (aBool(p['oficina'])) const Pastilla('🏢 Retira en oficina', fondo: Color(0xFFDBEAFE), letra: Color(0xFF1D4ED8)),
       if (txt(p, 'chofer').isNotEmpty) Pastilla('👤 ${txt(p, 'chofer')}', fondo: const Color(0xFFF1F5F9), letra: const Color(0xFF475569)),
       if (txt(p, 'factura').isNotEmpty) Pastilla('🧾 ${txt(p, 'factura')}', fondo: const Color(0xFFDCFCE7), letra: const Color(0xFF15803D)),
     ];
-    final mapa = txt(p, 'mapa');
+    final mapa = aBool(p['oficina']) ? '' : txt(p, 'mapa');
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
       padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
@@ -738,7 +741,7 @@ class _PedidoDelProceso extends StatelessWidget {
           ),
           Padding(padding: const EdgeInsets.only(top: 2), child: Text(txt(p, 'cliente'), style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: pal.tinta2))),
           Text([txt(p, 'vendedor'), txt(p, 'hace'), txt(p, 'estado_label')].where((x) => x.isNotEmpty).join(' · '), style: TextStyle(fontSize: 12, color: pal.gris)),
-          if (enRuta && txt(p, 'direccion').isNotEmpty) Text('📍 ${txt(p, 'direccion')}', style: TextStyle(fontSize: 12, color: pal.gris)),
+          if (enRuta && !aBool(p['oficina']) && txt(p, 'direccion').isNotEmpty) Text('📍 ${txt(p, 'direccion')}', style: TextStyle(fontSize: 12, color: pal.gris)),
           if (sellos.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8), child: Wrap(spacing: 6, runSpacing: 6, children: sellos)),
           if (devuelto != null)
             Container(

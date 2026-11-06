@@ -114,12 +114,18 @@ class _PasoPedidoPantallaState extends State<PasoPedidoPantalla> {
   /// (26 oct 2026, `App\Pedidos\Entrega`). Lo dicen el detalle (`pop_vendedor`), la lista (`tipo`) o la ficha (`pop`).
   bool get _esPop => txt(_d ?? const {}, 'pop_vendedor').isNotEmpty || txt(widget.pedido, 'tipo') == 'pop' || aBool(widget.pedido['pop']);
 
+  /// Contado oficina (6 nov 2026): el cliente lo retira, así que no lleva ruta y aprobar la verificación lo deja entregado.
+  bool get _oficina => aBool(_d?['oficina']) || aBool(widget.pedido['oficina']);
+
+  /// El que ya estaba Verificado cuando esto salió: se entrega por su puerta. Si ya iba en una ruta, sigue con ella.
+  bool get _entregaEnOficina => _oficina && txt(_d ?? const {}, 'status') == 'verificado';
+
   String get _titulo => switch (widget.paso) {
         PasoPedido.autorizar => 'Aprobar',
         PasoPedido.apartar => 'Predespacho',
         PasoPedido.verificar => 'Verificación',
         PasoPedido.ruta => _esPop ? 'Entregar al vendedor' : 'Asignar chofer',
-        PasoPedido.entregar => 'Entrega',
+        PasoPedido.entregar => _entregaEnOficina ? 'Entrega en oficina' : 'Entrega',
       };
 
   /// El paso hecho: el aviso del servidor y de vuelta a la ficha, que se pone al día.
@@ -222,6 +228,19 @@ class _PasoPedidoPantallaState extends State<PasoPedidoPantalla> {
       avisoCorto(context, 'Faltan $faltan producto(s) por marcar como correctos. Si no cuadran, devuélvelo al almacén.', mal: true);
       return;
     }
+    if (_oficina) {
+      if (_fotos.isEmpty) {
+        avisoCorto(context, 'Falta la foto de la entrega: es obligatoria.', mal: true);
+        return;
+      }
+      await _hacer(() => widget.api.enviarConFotos(
+            '/mi-panel/proceso/${widget.pedidoId}/verificar-oficina',
+            campos: {'lineas': _lineasJson(), 'notas': _notas.text.trim()},
+            fotos: _fotos,
+            alProgreso: (p) => setState(() => _progreso = p),
+          ));
+      return;
+    }
     await _hacer(() => widget.api.post('/sales-order/${widget.pedidoId}/verificar', {'lineas': _lineasJson(), 'notas': _notas.text.trim(), 'decision': 'aprobar'}), alLograr: widget.alAprobarSalida);
   }
 
@@ -269,7 +288,7 @@ class _PasoPedidoPantallaState extends State<PasoPedidoPantalla> {
       return;
     }
     await _hacer(() => widget.api.enviarConFotos(
-          '/mi-panel/proceso/${widget.pedidoId}/entregar',
+          '/mi-panel/proceso/${widget.pedidoId}/${_entregaEnOficina ? 'entregar-oficina' : 'entregar'}',
           campos: {'notas': _notas.text.trim()},
           fotos: _fotos,
           alProgreso: (p) => setState(() => _progreso = p),
@@ -298,11 +317,12 @@ class _PasoPedidoPantallaState extends State<PasoPedidoPantalla> {
           _Boton(texto: '✓ Confirmar', color: const Color(0xFF16A34A), alTocar: _confirmarApartado),
         ],
       PasoPedido.verificar => [
-          _Boton(texto: '↩ Devolver al almacén', color: const Color(0xFFDC2626), claro: true, alTocar: _devolver),
-          _Boton(texto: '✓ Aprobar salida', color: const Color(0xFF16A34A), alTocar: _aprobarSalida),
+          // Juntos no caben en un teléfono de 360.
+          _Boton(texto: _oficina ? '↩ Devolver' : '↩ Devolver al almacén', color: const Color(0xFFDC2626), claro: true, alTocar: _devolver),
+          _Boton(texto: _oficina ? '✓ Aprobar y entregar' : '✓ Aprobar salida', color: const Color(0xFF16A34A), alTocar: _aprobarSalida),
         ],
       PasoPedido.ruta => [_Boton(texto: _esPop ? '🎁 Entregar al vendedor' : '🚚 Poner en ruta', color: const Color(0xFF16A34A), alTocar: _ponerEnRuta)],
-      PasoPedido.entregar => [_Boton(texto: '✓ Marcar entregado', color: const Color(0xFF16A34A), alTocar: _entregado)],
+      PasoPedido.entregar => [_Boton(texto: _entregaEnOficina ? '🏢 Entregar a cliente por oficina' : '✓ Marcar entregado', color: const Color(0xFF16A34A), alTocar: _entregado)],
     };
     return Material(
       color: pal.tarjeta,
@@ -360,8 +380,13 @@ class _PasoPedidoPantallaState extends State<PasoPedidoPantalla> {
         if (fotos.isNotEmpty) hijos.add(_Bloque(titulo: 'Así lo dejó el almacén', child: _Miniaturas(urls: fotos)));
         hijos
           ..add(_bloqueLineas(marcar: true, conNota: true))
-          ..add(_Bloque(child: _campoNotas('Observación (obligatoria para devolver)', _notas)))
-          ..add(_historial(d));
+          ..add(_Bloque(child: _campoNotas('Observación (obligatoria para devolver)', _notas)));
+        if (_oficina) {
+          hijos
+            ..add(_Bloque(child: Text('🏢 El cliente lo retira en la oficina: al aprobar queda entregado, sin ruta.', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: pal.tinta))))
+            ..add(_zonaFotos(clave: 'entrega', titulo: '📷 Foto de la entrega', derecha: 'obligatoria · hasta $_maxEntrega', lista: _fotos, max: _maxEntrega));
+        }
+        hijos.add(_historial(d));
         }
       case PasoPedido.ruta:
         {
@@ -483,8 +508,8 @@ class _PasoPedidoPantallaState extends State<PasoPedidoPantalla> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const MiniEtiqueta('Dirección'),
-                Text(direccion.isEmpty ? 'Sin dirección' : direccion, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: pal.tinta)),
+                MiniEtiqueta(_entregaEnOficina ? 'Entrega' : 'Dirección'),
+                Text(_entregaEnOficina ? '🏢 El cliente lo retira en la oficina' : (direccion.isEmpty ? 'Sin dirección' : direccion), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: pal.tinta)),
                 if (chofer.isNotEmpty) ...[
                   const SizedBox(height: 8),
                   MiniEtiqueta(_esPop ? 'Lo entrega (vendedor)' : 'Chofer'),

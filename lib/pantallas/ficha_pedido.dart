@@ -75,7 +75,7 @@ class _FichaPedidoPantallaState extends State<FichaPedidoPantalla> {
       'apartar' => PasoPedido.apartar,
       'verificar' => PasoPedido.verificar,
       'ruta' => PasoPedido.ruta,
-      'entregado' => PasoPedido.entregar,
+      'entregado' || 'entregar_oficina' => PasoPedido.entregar,
       _ => null,
     };
     if (paso != null) {

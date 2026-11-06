@@ -1,5 +1,22 @@
 [
   {
+    "version": "0.9.26",
+    "build": 50,
+    "fecha": "2026-11-06",
+    "novedades": [
+      {
+        "emoji": "📍",
+        "titulo": "La ruta con la app cerrada",
+        "texto": "Mientras llevas una ruta, tu ubicación sigue llegando aunque cierres la app. Cuando te lo pida, elige «Permitir todo el tiempo»."
+      },
+      {
+        "emoji": "🏢",
+        "titulo": "Contado oficina sin ruta",
+        "texto": "Al verificar un pedido Contado oficina ya no se arma ruta: queda entregado ahí mismo, con su foto."
+      }
+    ]
+  },
+  {
     "version": "0.9.25",
     "build": 49,
     "fecha": "2026-11-06",

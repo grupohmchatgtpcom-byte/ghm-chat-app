@@ -18,10 +18,14 @@
          pide al empezar la primera visita. -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
-    <!-- La ruta en curso sigue enseñando por dónde va el chofer con la app en el fondo, porque abre Google Maps para la voz.
-         Android lo permite con un aviso fijo a la vista (`RastreoDeRuta`). -->
+    <!-- La ruta en curso sigue enseñando por dónde va el chofer aunque cierre la app (`RutaGpsService`). Android lo permite
+         con un aviso fijo a la vista; para seguir tras reiniciar el teléfono hace falta «Permitir todo el tiempo». -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION"/>
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION"/>
+    <uses-permission android:name="android.permission.WAKE_LOCK"/>
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"/>
     <!-- `open_filex` los trae para abrir archivos de la memoria compartida; la app solo abre los suyos (los bajados
          del chat, en su caché, por su FileProvider), así que no hace falta pedirle a nadie ver sus fotos. -->
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" tools:node="remove"/>
@@ -54,6 +58,20 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
+        <!-- El GPS de la ruta en curso: no muere con la app (`stopWithTask`) y sigue tras reiniciar el teléfono. -->
+        <service
+            android:name=".RutaGpsService"
+            android:exported="false"
+            android:foregroundServiceType="location"
+            android:stopWithTask="false" />
+        <receiver
+            android:name=".RutaGpsArranque"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED"/>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
+            </intent-filter>
+        </receiver>
         <!-- Los avisos con la app cerrada (FCM, fase 4): el canal, el icono y el color por defecto, por si un aviso
              llega sin ellos. El canal lo crea MainActivity. -->
         <meta-data
