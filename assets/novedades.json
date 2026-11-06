@@ -1,5 +1,22 @@
 [
   {
+    "version": "0.9.23",
+    "build": 47,
+    "fecha": "2026-11-06",
+    "novedades": [
+      {
+        "emoji": "📅",
+        "titulo": "Cashea por día",
+        "texto": "En Cashea ya puedes ver lo vendido de un día, moverte de día en día y mirar la semana en sus siete días."
+      },
+      {
+        "emoji": "🗺️",
+        "titulo": "El mapa de la ruta",
+        "texto": "Navegando, la línea va por las calles y dobla en las esquinas, y las calles se ven mejor."
+      }
+    ]
+  },
+  {
     "version": "0.9.22",
     "build": 46,
     "fecha": "2026-11-05",

@@ -97,6 +97,21 @@ Map<String, dynamic> datosJson(Map<String, String> q) => {
         'ultimo_pago': {'fecha': '2026-10-20', 'usd': 980.5, 'bs': 35000},
       },
       'semanas': semanasDelMes,
+      // `Ventas::diasDeLaSemana`: solo en «Día». [hoy] es jueves: viernes, sábado y domingo aún no llegan.
+      'dias_semana': q['periodo'] == 'dia'
+          ? [
+              for (final (f, v, n) in const [
+                ('2026-10-26', 120.5, 2),
+                ('2026-10-27', 0.0, 0),
+                ('2026-10-28', 310.0, 3),
+                ('2026-10-29', 80.25, 1),
+                ('2026-10-30', 0.0, 0),
+                ('2026-10-31', 0.0, 0),
+                ('2026-11-01', 0.0, 0),
+              ])
+                {'fecha': f, 'financiado': v, 'facturas': n, 'futuro': f.compareTo(hoy) > 0},
+            ]
+          : null,
       'ventas': {
         'indicadores': {
           'facturas': 12,
@@ -446,6 +461,33 @@ void main() {
   });
 
   group('El estado de la página', () {
+    test('«Día»: pide ese día, abre otro de la semana y pasa a la semana entera', () async {
+      final pedidas = <http.Request>[];
+      final e = CasheaEstado(apiCashea(pedidas));
+      await e.abrir();
+      await soltar();
+      expect(e.diasSemana, isEmpty, reason: 'solo viene en «Día»');
+
+      e.ponerPeriodo('dia');
+      await soltar();
+      expect(de(pedidas, '/mi-panel/cashea/datos').last.url.queryParameters, {'periodo': 'dia', 'ref': hoy});
+      expect(e.diasSemana.length, 7);
+
+      final antes = de(pedidas, '/mi-panel/cashea/datos').length;
+      e.abrirDia(hoy);
+      expect(de(pedidas, '/mi-panel/cashea/datos').length, antes, reason: 'el que ya está abierto no se vuelve a pedir');
+
+      e.abrirDia('2026-10-28');
+      await soltar();
+      expect(de(pedidas, '/mi-panel/cashea/datos').last.url.queryParameters, {'periodo': 'dia', 'ref': '2026-10-28'});
+      expect(e.urlReporte('/mi-panel/cashea/excel').toString(), endsWith('/mi-panel/cashea/excel?periodo=dia&ref=2026-10-28'), reason: 'el Excel sale de ese día');
+
+      e.verSemanaEntera('2026-10-26');
+      await soltar();
+      expect(de(pedidas, '/mi-panel/cashea/datos').last.url.queryParameters, {'periodo': 'semana', 'ref': '2026-10-26'});
+      expect(e.diasSemana, isEmpty);
+    });
+
     test('el inicio, los filtros como la web y lo que se vuelve a pedir', () async {
       final pedidas = <http.Request>[];
       final e = CasheaEstado(apiCashea(pedidas));
@@ -811,6 +853,44 @@ void main() {
       await tester.tap(find.text('Año'));
       await tester.pumpAndSettle();
       expect(de(pedidas, '/mi-panel/cashea/datos').last.url.queryParameters, {'periodo': 'anio', 'ref': hoy});
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('«Día»: la tira de la semana abre un día y pasa a la semana entera', (tester) async {
+      telefono(tester);
+      final pedidas = <http.Request>[];
+      await tester.pumpWidget(MaterialApp(home: CasheaPantalla(api: apiCashea(pedidas))));
+      await tester.pumpAndSettle();
+      expect(find.text('La semana día a día'), findsNothing);
+
+      await verEnMedio(tester, find.text('Día'));
+      await tester.tap(find.text('Día'));
+      await tester.pumpAndSettle();
+      expect(de(pedidas, '/mi-panel/cashea/datos').last.url.queryParameters, {'periodo': 'dia', 'ref': hoy});
+      expect(find.text('La semana día a día'), findsOneWidget);
+      expect(find.text('Lo financiado por Cashea del 26 oct al 1 nov'), findsOneWidget);
+      expect(find.text('Jue 29'), findsOneWidget);
+      expect(find.text('aún no llega'), findsNWidgets(3));
+
+      // Un día que aún no llega no se abre.
+      final antes = de(pedidas, '/mi-panel/cashea/datos').length;
+      await tester.ensureVisible(find.text('Vie 30'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Vie 30'));
+      await tester.pumpAndSettle();
+      expect(de(pedidas, '/mi-panel/cashea/datos').length, antes);
+
+      await tester.ensureVisible(find.text('Mié 28'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Mié 28'));
+      await tester.pumpAndSettle();
+      expect(de(pedidas, '/mi-panel/cashea/datos').last.url.queryParameters, {'periodo': 'dia', 'ref': '2026-10-28'});
+
+      await verEnMedio(tester, find.text('Ver la semana entera · \$510,75'));
+      await tester.tap(find.text('Ver la semana entera · \$510,75'));
+      await tester.pumpAndSettle();
+      expect(de(pedidas, '/mi-panel/cashea/datos').last.url.queryParameters, {'periodo': 'semana', 'ref': '2026-10-26'});
+      expect(find.text('La semana día a día'), findsNothing);
       await tester.pumpWidget(const SizedBox());
     });
 

@@ -23,7 +23,7 @@ const czCero = 0.005;
 const czMeses = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
 
 /// Los periodos de la pantalla, en el orden de la web (`Filtros::PERIODOS`), con su nombre.
-const czPeriodos = [('semana', 'Semana'), ('mes', 'Mes'), ('anio', 'Año'), ('rango', 'Rango'), ('todo', 'Todo')];
+const czPeriodos = [('dia', 'Día'), ('semana', 'Semana'), ('mes', 'Mes'), ('anio', 'Año'), ('rango', 'Rango'), ('todo', 'Todo')];
 
 // ── Formatos, como los de la página (`Intl.NumberFormat('es-VE')`) ──
 
@@ -301,6 +301,9 @@ class CasheaEstado extends ChangeNotifier {
   Map<String, dynamic> get ventas => aMapa(datos?['ventas']);
   Map<String, dynamic> get cuenta => aMapa(datos?['cuenta']);
 
+  /// En «Día», los siete días de su semana (`Ventas::diasDeLaSemana`). En los demás periodos no viene.
+  List<Map<String, dynamic>> get diasSemana => aListaDeMapas(datos?['dias_semana']);
+
   /// Lo que hay en [datos] es de una tienda: lo financiado es exacto y lo pagado, estimado (`Filtros::estimado`).
   bool get estimado => aBool(datos?['estimado']);
 
@@ -324,7 +327,7 @@ class CasheaEstado extends ChangeNotifier {
   String? get anterior => _textoONulo(periodoInfo['anterior']);
   String? get siguiente => _textoONulo(periodoInfo['siguiente']);
 
-  /// Las flechas: solo en Semana, Mes y Año.
+  /// Las flechas: solo en Día, Semana, Mes y Año.
   bool get seMueve => anterior != null || siguiente != null;
 
   /// Un periodo que empieza después de hoy no tiene nada todavía.
@@ -503,6 +506,22 @@ class CasheaEstado extends ChangeNotifier {
     final nuevo = paso < 0 ? anterior : (puedeSiguiente ? siguiente : null);
     if (nuevo == null) return;
     ref = nuevo;
+    semana = '';
+    _alCambiarFiltros();
+  }
+
+  /// «Día»: abre otro día de la semana.
+  void abrirDia(String fecha) {
+    if (fecha == ref) return;
+    ref = fecha;
+    semana = '';
+    _alCambiarFiltros();
+  }
+
+  /// «Ver la semana entera»: de «Día» a «Semana», con ese lunes.
+  void verSemanaEntera(String lunes) {
+    periodo = 'semana';
+    ref = lunes;
     semana = '';
     _alCambiarFiltros();
   }

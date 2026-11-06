@@ -557,6 +557,8 @@ class _CasheaPantallaState extends State<CasheaPantalla> with SingleTickerProvid
     final facturas = aInt(ind['facturas']);
 
     final tarjetas = <Widget>[
+      if (e.periodo == 'dia' && e.diasSemana.isNotEmpty)
+        _DiasDeLaSemana(dias: e.diasSemana, abierto: e.ref, hoy: e.hoy, alAbrir: e.abrirDia, alVerSemana: e.verSemanaEntera),
       // Lo vendido.
       _Tarjeta(
         titulo: 'Lo vendido con Cashea',
@@ -1293,7 +1295,8 @@ class _Filtros extends StatelessWidget {
       );
 }
 
-/// Semana, Mes, Año, Rango y Todo: la píldora elegida en amarillo.
+/// Día, Semana, Mes, Año, Rango y Todo: la píldora elegida en amarillo. Son seis en un teléfono de 360: cada una ocupa según su
+/// nombre, porque a partes iguales «Semana» no cabe.
 class _Segmentado extends StatelessWidget {
   const _Segmentado({required this.valor, required this.opciones, required this.alElegir});
 
@@ -1310,6 +1313,7 @@ class _Segmentado extends StatelessWidget {
         children: [
           for (final o in opciones)
             Expanded(
+              flex: o.$2.length + 3,
               child: Semantics(
                 button: true,
                 selected: o.$1 == valor,
@@ -1458,6 +1462,201 @@ class _Tarjeta extends StatelessWidget {
           if (sub != null) Padding(padding: const EdgeInsets.only(top: 2), child: Text(sub!, style: TextStyle(fontSize: 13, color: czGris))),
           ...hijos,
         ],
+      ),
+    );
+  }
+}
+
+const _diasCortos = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
+
+/// «La semana día a día» (periodo Día), como en la web: los siete días con lo financiado y las facturas de cada uno. Tocar uno
+/// lo abre y «Ver la semana entera» pasa a Semana. Los que aún no llegan, apagados; hoy lleva su punto.
+class _DiasDeLaSemana extends StatefulWidget {
+  const _DiasDeLaSemana({required this.dias, required this.abierto, required this.hoy, required this.alAbrir, required this.alVerSemana});
+
+  final List<Map<String, dynamic>> dias;
+  final String abierto;
+  final String hoy;
+  final ValueChanged<String> alAbrir;
+  final ValueChanged<String> alVerSemana;
+
+  @override
+  State<_DiasDeLaSemana> createState() => _DiasDeLaSemanaState();
+}
+
+class _DiasDeLaSemanaState extends State<_DiasDeLaSemana> {
+  static const _ancho = 104.0;
+  static const _hueco = 8.0;
+
+  final _scroll = ScrollController();
+
+  @override
+  void initState() {
+    super.initState();
+    _aLaVista(animar: false);
+  }
+
+  @override
+  void didUpdateWidget(_DiasDeLaSemana antes) {
+    super.didUpdateWidget(antes);
+    if (antes.abierto != widget.abierto) _aLaVista(animar: true);
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  /// El día abierto queda a la vista: las flechas pueden llevarlo a un extremo de la tira.
+  void _aLaVista({required bool animar}) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scroll.hasClients) return;
+      final i = widget.dias.indexWhere((d) => aTexto(d['fecha']) == widget.abierto);
+      if (i < 0) return;
+      final p = _scroll.position;
+      final meta = (i * (_ancho + _hueco) - (p.viewportDimension - _ancho) / 2).clamp(0.0, p.maxScrollExtent);
+      if (animar && !MediaQuery.disableAnimationsOf(context)) {
+        _scroll.animateTo(meta, duration: const Duration(milliseconds: 220), curve: Curves.easeOutCubic);
+      } else {
+        _scroll.jumpTo(meta);
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final dias = widget.dias;
+    final lunes = aTexto(dias.first['fecha']);
+    final total = dias.fold<double>(0, (a, d) => a + aNum(d['financiado']));
+    final mayor = dias.fold<double>(0, (a, d) => math.max(a, aNum(d['financiado'])));
+    return _Tarjeta(
+      titulo: 'La semana día a día',
+      sub: 'Lo financiado por Cashea del ${czEtiquetaSemana(lunes)}',
+      hijos: [
+        const SizedBox(height: 12),
+        SingleChildScrollView(
+          controller: _scroll,
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (var i = 0; i < dias.length; i++)
+                Padding(
+                  padding: EdgeInsets.only(right: i == dias.length - 1 ? 0 : _hueco),
+                  child: _Dia(
+                    ancho: _ancho,
+                    dia: dias[i],
+                    mayor: mayor,
+                    abierto: aTexto(dias[i]['fecha']) == widget.abierto,
+                    esHoy: aTexto(dias[i]['fecha']) == widget.hoy,
+                    alTocar: aBool(dias[i]['futuro']) ? null : () => widget.alAbrir(aTexto(dias[i]['fecha'])),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 14),
+        _BotonClaro(texto: 'Ver la semana entera · ${czUsd(total)}', alTocar: () => widget.alVerSemana(lunes)),
+      ],
+    );
+  }
+}
+
+class _Dia extends StatefulWidget {
+  const _Dia({required this.ancho, required this.dia, required this.mayor, required this.abierto, required this.esHoy, required this.alTocar});
+
+  final double ancho;
+  final Map<String, dynamic> dia;
+  final double mayor;
+  final bool abierto;
+  final bool esHoy;
+  final VoidCallback? alTocar;
+
+  @override
+  State<_Dia> createState() => _DiaState();
+}
+
+class _DiaState extends State<_Dia> {
+  bool _pulsado = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final d = widget.dia;
+    final fecha = czDia(aTexto(d['fecha']));
+    final nombre = fecha == null ? '' : '${_diasCortos[fecha.weekday - 1]} ${fecha.day}';
+    final futuro = aBool(d['futuro']);
+    final financiado = aNum(d['financiado']);
+    final facturas = czPlural(aInt(d['facturas']), 'factura', 'facturas');
+    final on = widget.abierto;
+    // Sobre el amarillo la tinta es siempre la oscura, también de noche.
+    final tinta = on ? czTintaFija : czTinta;
+    final alto = widget.mayor > czCero ? math.max(3.0, financiado / widget.mayor * 44) : 3.0;
+    final radio = BorderRadius.circular(16);
+    return Semantics(
+      button: true,
+      selected: on,
+      enabled: !futuro,
+      excludeSemantics: true,
+      onTap: widget.alTocar,
+      label: '$nombre${widget.esHoy ? ' (hoy)' : ''}${futuro ? ': aún no llega' : ': ${czUsd(financiado)}, $facturas'}',
+      child: Opacity(
+        opacity: futuro ? 0.5 : 1,
+        child: AnimatedScale(
+          scale: _pulsado ? 0.97 : 1,
+          duration: const Duration(milliseconds: 120),
+          curve: Curves.easeOut,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 160),
+            width: widget.ancho,
+            decoration: BoxDecoration(color: on ? czAmarillo : czTarjeta, borderRadius: radio, border: Border.all(color: on ? czAmMarca : czLinea)),
+            child: Material(
+              type: MaterialType.transparency,
+              child: InkWell(
+                borderRadius: radio,
+                onTap: widget.alTocar,
+                onHighlightChanged: (v) => setState(() => _pulsado = v),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(child: Text(nombre, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: tinta))),
+                          if (widget.esHoy) Container(width: 7, height: 7, decoration: BoxDecoration(color: tinta, shape: BoxShape.circle)),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      SizedBox(
+                        height: 46,
+                        child: Align(
+                          alignment: Alignment.bottomLeft,
+                          child: Container(
+                            width: 14,
+                            height: alto,
+                            decoration: BoxDecoration(
+                              color: futuro ? czLinea : tinta,
+                              borderRadius: const BorderRadius.vertical(top: Radius.circular(4), bottom: Radius.circular(2)),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(futuro ? '—' : czUsd(financiado),
+                          maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, letterSpacing: -0.15, color: tinta)),
+                      const SizedBox(height: 4),
+                      Text(futuro ? 'aún no llega' : facturas,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: on ? czTintaFija.withAlpha(0xB3) : czGris)),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }

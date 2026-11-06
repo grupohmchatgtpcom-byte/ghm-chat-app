@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
+import '../config.dart';
 import '../modelos/fichas.dart';
 import 'apariencia.dart';
 
@@ -76,7 +77,9 @@ class _MapaDeRutaState extends State<MapaDeRuta> {
           _pendiente.forEach(_js);
           _pendiente.clear();
         }))
-        ..loadRequest(Uri.parse(urlDelSitio('/mapa_ruta.html')));
+        // Con la versión en la dirección: el WebView guarda el html varias horas, y cada app estrena el suyo. El js lo pide el html
+        // con la hora, así que lo del mapa sigue cambiando sin publicar la app.
+        ..loadRequest(Uri.parse(urlDelSitio('/mapa_ruta.html?v=$buildApp')));
     } catch (_) {
       _web = null;
     }
