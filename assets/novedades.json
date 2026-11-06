@@ -13,6 +13,11 @@
         "emoji": "💬",
         "titulo": "Comentarios a la vista",
         "texto": "El número de comentarios sale en naranja en la esquina de cada pedido."
+      },
+      {
+        "emoji": "🔎",
+        "titulo": "Filtros del catálogo",
+        "texto": "Al hacer un pedido ya puedes filtrar los productos por categoría, marca y referencia, y en el catálogo del chat, por marca y referencia."
       }
     ]
   },

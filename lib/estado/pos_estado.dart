@@ -213,6 +213,12 @@ class PosEstado extends ChangeNotifier {
   String? errorBusqueda;
   int _busqueda = 0;
 
+  // Los filtros del catálogo, como los tres del POS web (vacío = sin filtro). Categoría y referencia viajan por `category_id`:
+  // elegir una quita la otra.
+  String filtroCategoria = '';
+  String filtroMarca = '';
+  String filtroReferencia = '';
+
   final lineas = <LineaPos>[];
   String nota = '';
   bool guardando = false;
@@ -587,6 +593,24 @@ class PosEstado extends ChangeNotifier {
       ]);
   }
 
+  /// Lo que ofrecen los filtros (`pos/inicio`); una solicitud de material o un servidor de antes no los trae.
+  Map<String, dynamic> get filtros => aMapa(inicio?['filtros']);
+  bool get conFiltros => filtroCategoria.isNotEmpty || filtroMarca.isNotEmpty || filtroReferencia.isNotEmpty;
+
+  /// Cambia un filtro y vuelve a pedir la lista. Vacío lo quita.
+  void ponerFiltro({String? categoria, String? marca, String? referencia}) {
+    if (categoria != null) {
+      filtroCategoria = categoria;
+      if (categoria.isNotEmpty) filtroReferencia = '';
+    }
+    if (referencia != null) {
+      filtroReferencia = referencia;
+      if (referencia.isNotEmpty) filtroCategoria = '';
+    }
+    if (marca != null) filtroMarca = marca;
+    buscar(termino);
+  }
+
   /// El catálogo (`pos/productos`, la consulta del POS web).
   Future<void> buscar(String t, {bool mas = false}) async {
     final n = ++_busqueda;
@@ -600,6 +624,8 @@ class PosEstado extends ChangeNotifier {
         'formato': 'json',
         'location_id': '$ubicacion',
         'term': t.trim(),
+        if (filtroReferencia.isNotEmpty) 'category_id': filtroReferencia else if (filtroCategoria.isNotEmpty) 'category_id': filtroCategoria,
+        if (filtroMarca.isNotEmpty) 'brand_id': filtroMarca,
         // Un pedido enseña también lo que no tiene stock; una venta, lo que se puede vender.
         if (!esVenta) 'is_sales_order': '1',
         if (aTexto(inicio?['parametro']).isNotEmpty) aTexto(inicio?['parametro']): '1',

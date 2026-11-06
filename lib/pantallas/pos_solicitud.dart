@@ -11,6 +11,7 @@ import '../modelos/fichas.dart';
 import '../modelos/util.dart';
 import '../ui/abrir_archivo.dart';
 import '../ui/ficha_comun.dart';
+import '../ui/filtro_de_lista.dart';
 import '../ui/tema.dart';
 import 'pos_cobro.dart';
 import '../ui/apariencia.dart';
@@ -301,6 +302,18 @@ class _PosSolicitudPantallaState extends State<PosSolicitudPantalla> {
                             _espera = Timer(const Duration(milliseconds: 350), () => _e.buscar(t));
                           },
                         ),
+                        if (_e.filtros.isNotEmpty) ...[
+                          const SizedBox(height: 8),
+                          Row(
+                            children: [
+                              _botonFiltro('Categoría', 'Todas las categorías', _e.filtros['categorias'], _e.filtroCategoria, (v) => _e.ponerFiltro(categoria: v)),
+                              const SizedBox(width: 6),
+                              _botonFiltro('Marca', 'Todas las marcas', _e.filtros['marcas'], _e.filtroMarca, (v) => _e.ponerFiltro(marca: v)),
+                              const SizedBox(width: 6),
+                              _botonFiltro('Referencia', 'Todas las referencias', _e.filtros['referencias'], _e.filtroReferencia, (v) => _e.ponerFiltro(referencia: v)),
+                            ],
+                          ),
+                        ],
                       ],
                     ),
                   ),
@@ -355,6 +368,22 @@ class _PosSolicitudPantallaState extends State<PosSolicitudPantalla> {
     );
   }
 
+  /// Uno de los tres filtros del catálogo, a partes iguales como en el POS web.
+  Widget _botonFiltro(String titulo, String todas, dynamic lista, String elegida, ValueChanged<String> poner) {
+    final opciones = opcionesDeFiltro(lista);
+    return Expanded(
+      child: BotonDeFiltro(
+        titulo: titulo,
+        valor: nombreDeFiltro(opciones, elegida),
+        alTocar: () async {
+          final r = await elegirDeLista(context, titulo: titulo, todas: todas, opciones: opciones, elegida: elegida);
+          if (r != null && mounted) poner(r);
+        },
+        alQuitar: () => poner(''),
+      ),
+    );
+  }
+
   Widget _resultados() {
     if (_e.errorBusqueda != null && _e.resultados.isEmpty) {
       return CargandoFicha(error: _e.errorBusqueda, alReintentar: _e.reintentar);
@@ -368,7 +397,9 @@ class _PosSolicitudPantallaState extends State<PosSolicitudPantalla> {
                 child: Text(
                   _e.termino.trim().isNotEmpty
                       ? 'Nada con «${_e.termino.trim()}».'
-                      : (_e.esMaterial ? 'Esta tienda no tiene productos de esta solicitud.' : 'Busca el producto por su nombre o su código.'),
+                      : (_e.conFiltros
+                          ? 'Nada con estos filtros en esta tienda.'
+                          : (_e.esMaterial ? 'Esta tienda no tiene productos de esta solicitud.' : 'Busca el producto por su nombre o su código.')),
                   textAlign: TextAlign.center,
                   style: TextStyle(fontSize: 14, color: pal.gris),
                 ),

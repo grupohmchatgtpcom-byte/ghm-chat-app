@@ -10,6 +10,7 @@ import '../modelos/util.dart';
 import '../ui/apariencia.dart';
 import '../ui/ficha_comun.dart';
 import '../ui/ficha_tarjetas.dart' show compartirPdf;
+import '../ui/filtro_de_lista.dart';
 import '../ui/tema.dart';
 import '../ui/texto_con_formato.dart' show normalNombre;
 
@@ -46,6 +47,10 @@ class _CatalogoChatPantallaState extends State<CatalogoChatPantalla> {
   String? _pmt;
   String _vista = 'ambos';
   int? _categoria;
+  String _marca = '';
+
+  /// Una subcategoría: viaja por `category_ids`, y elegirla quita la categoría.
+  String _referencia = '';
   bool _conStock = true;
   bool _promo = false;
   final _buscar = TextEditingController();
@@ -102,6 +107,8 @@ class _CatalogoChatPantallaState extends State<CatalogoChatPantalla> {
         _pdt = aTexto(d['price_detal_type']).isEmpty ? null : aTexto(d['price_detal_type']);
         _pmt = aTexto(d['price_mayor_type']).isEmpty ? null : aTexto(d['price_mayor_type']);
         _categoria = null;
+        _marca = '';
+        _referencia = '';
       });
       _reiniciar();
     } on ApiError catch (e) {
@@ -110,7 +117,17 @@ class _CatalogoChatPantallaState extends State<CatalogoChatPantalla> {
   }
 
   /// Cuántos filtros se apartan de lo de siempre (detal y mayor, con existencia, sin promo, todas las categorías).
-  int get _filtrosActivos => (_vista != 'ambos' ? 1 : 0) + (_conStock ? 0 : 1) + (_promo ? 1 : 0) + (_categoria != null ? 1 : 0);
+  int get _filtrosActivos =>
+      (_vista != 'ambos' ? 1 : 0) + (_conStock ? 0 : 1) + (_promo ? 1 : 0) + (_categoria != null ? 1 : 0) + (_marca.isNotEmpty ? 1 : 0) + (_referencia.isNotEmpty ? 1 : 0);
+
+  List<OpcionDeFiltro> get _marcas => opcionesDeFiltro(_inicio?['marcas']);
+  List<OpcionDeFiltro> get _referencias => opcionesDeFiltro(_inicio?['referencias']);
+
+  /// Lo que acota la lista, igual en el listado, el PDF, el Excel y la ficha.
+  Map<String, String> get _acota => {
+        if (_referencia.isNotEmpty) 'category_ids': _referencia else if (_categoria != null) 'category_ids': '$_categoria',
+        if (_marca.isNotEmpty) 'brand_ids': _marca,
+      };
 
   /// La hoja de los filtros (27 oct 2026, el usuario: «le doy a la derecha infinitamente por tantos botones»): las
   /// categorías, en bloque y con buscador, en vez de una fila sin fin. Lo elegido se aplica al cerrarla con una
@@ -122,8 +139,10 @@ class _CatalogoChatPantallaState extends State<CatalogoChatPantalla> {
       showDragHandle: true,
       backgroundColor: pal.tarjeta,
       builder: (_) => _HojaFiltros(
-        inicial: _Filtros(vista: _vista, conStock: _conStock, promo: _promo, categoria: _categoria),
+        inicial: _Filtros(vista: _vista, conStock: _conStock, promo: _promo, categoria: _categoria, marca: _marca, referencia: _referencia),
         categorias: aListaDeMapas(_inicio?['categorias']),
+        marcas: _marcas,
+        referencias: _referencias,
         conVista: _tiposDetal.isNotEmpty && _tiposMayor.isNotEmpty,
       ),
     );
@@ -133,6 +152,8 @@ class _CatalogoChatPantallaState extends State<CatalogoChatPantalla> {
       _conStock = r.conStock;
       _promo = r.promo;
       _categoria = r.categoria;
+      _marca = r.marca;
+      _referencia = r.referencia;
     });
     _reiniciar();
   }
@@ -147,7 +168,7 @@ class _CatalogoChatPantallaState extends State<CatalogoChatPantalla> {
     final q = {
       ..._filtros,
       'search': _buscar.text.trim(),
-      if (_categoria != null) 'category_ids': '$_categoria',
+      ..._acota,
       'stock_filter': _conStock ? 'con' : '',
       'promo': _promo ? '1' : '',
     };
@@ -190,7 +211,7 @@ class _CatalogoChatPantallaState extends State<CatalogoChatPantalla> {
       final r = await widget.api.get('/catalogo/productos', query: {
         ..._filtros,
         'search': _buscar.text.trim(),
-        if (_categoria != null) 'category_ids': '$_categoria',
+        ..._acota,
         'stock_filter': _conStock ? 'con' : '',
         'promo': _promo ? '1' : '',
         'per_page': '50',
@@ -355,7 +376,7 @@ class _CatalogoChatPantallaState extends State<CatalogoChatPantalla> {
         if (todos) ...{
           // Sin ids: el servidor publica todo lo filtrado, con los MISMOS filtros que el listado.
           'search': _buscar.text.trim(),
-          if (_categoria != null) 'category_ids': '$_categoria',
+          ..._acota,
           'stock_filter': _conStock ? 'con' : '',
           'promo': _promo ? '1' : '',
           'page': '1',
@@ -591,6 +612,28 @@ class _CatalogoChatPantallaState extends State<CatalogoChatPantalla> {
                     etiqueta: 'Quitar la categoría ${aTexto(elegida['nombre'])}',
                     alTocar: () {
                       setState(() => _categoria = null);
+                      _reiniciar();
+                    },
+                  ),
+                if (_referencia.isNotEmpty)
+                  _Chip(
+                    texto: nombreDeFiltro(_referencias, _referencia),
+                    activa: true,
+                    icono: Icons.close_rounded,
+                    etiqueta: 'Quitar la referencia ${nombreDeFiltro(_referencias, _referencia)}',
+                    alTocar: () {
+                      setState(() => _referencia = '');
+                      _reiniciar();
+                    },
+                  ),
+                if (_marca.isNotEmpty)
+                  _Chip(
+                    texto: nombreDeFiltro(_marcas, _marca),
+                    activa: true,
+                    icono: Icons.close_rounded,
+                    etiqueta: 'Quitar la marca ${nombreDeFiltro(_marcas, _marca)}',
+                    alTocar: () {
+                      setState(() => _marca = '');
                       _reiniciar();
                     },
                   ),
@@ -855,22 +898,26 @@ class _Chip extends StatelessWidget {
 
 /// Lo que se elige en la hoja de los filtros.
 class _Filtros {
-  const _Filtros({required this.vista, required this.conStock, required this.promo, required this.categoria});
+  const _Filtros({required this.vista, required this.conStock, required this.promo, required this.categoria, required this.marca, required this.referencia});
 
   final String vista;
   final bool conStock;
   final bool promo;
   final int? categoria;
+  final String marca;
+  final String referencia;
 }
 
 /// La hoja de los filtros del catálogo: la vista de precios, existencia y promociones, y las categorías en bloque con
 /// buscador. Tocar una categoría la elige y cierra (lo más común); «Ver productos» aplica lo demás; «Limpiar» vuelve a
 /// lo de siempre.
 class _HojaFiltros extends StatefulWidget {
-  const _HojaFiltros({required this.inicial, required this.categorias, required this.conVista});
+  const _HojaFiltros({required this.inicial, required this.categorias, required this.marcas, required this.referencias, required this.conVista});
 
   final _Filtros inicial;
   final List<Map<String, dynamic>> categorias;
+  final List<OpcionDeFiltro> marcas;
+  final List<OpcionDeFiltro> referencias;
 
   /// La ubicación tiene detal y mayor: se puede ver uno solo.
   final bool conVista;
@@ -884,6 +931,8 @@ class _HojaFiltrosState extends State<_HojaFiltros> {
   late bool _conStock = widget.inicial.conStock;
   late bool _promo = widget.inicial.promo;
   late int? _categoria = widget.inicial.categoria;
+  late String _marca = widget.inicial.marca;
+  late String _referencia = widget.inicial.referencia;
   final _q = TextEditingController();
 
   @override
@@ -892,12 +941,27 @@ class _HojaFiltrosState extends State<_HojaFiltros> {
     super.dispose();
   }
 
-  _Filtros get _actual => _Filtros(vista: _vista, conStock: _conStock, promo: _promo, categoria: _categoria);
+  _Filtros get _actual => _Filtros(vista: _vista, conStock: _conStock, promo: _promo, categoria: _categoria, marca: _marca, referencia: _referencia);
 
   void _elegir(int? categoria) {
     HapticFeedback.selectionClick();
     _categoria = categoria;
+    if (categoria != null) _referencia = '';
     Navigator.of(context).pop(_actual);
+  }
+
+  Future<void> _elegirMarca() async {
+    final r = await elegirDeLista(context, titulo: 'Marca', todas: 'Todas las marcas', opciones: widget.marcas, elegida: _marca);
+    if (r != null && mounted) setState(() => _marca = r);
+  }
+
+  Future<void> _elegirReferencia() async {
+    final r = await elegirDeLista(context, titulo: 'Referencia', todas: 'Todas las referencias', opciones: widget.referencias, elegida: _referencia);
+    if (r == null || !mounted) return;
+    setState(() {
+      _referencia = r;
+      if (r.isNotEmpty) _categoria = null;
+    });
   }
 
   void _limpiar() => setState(() {
@@ -905,6 +969,8 @@ class _HojaFiltrosState extends State<_HojaFiltros> {
         _conStock = true;
         _promo = false;
         _categoria = null;
+        _marca = '';
+        _referencia = '';
         _q.clear();
       });
 
@@ -970,6 +1036,32 @@ class _HojaFiltrosState extends State<_HojaFiltros> {
                     value: _promo,
                     onChanged: (v) => setState(() => _promo = v),
                   ),
+                  if (widget.marcas.isNotEmpty || widget.referencias.isNotEmpty) ...[
+                    _titulo('Marca y referencia'),
+                    Row(
+                      children: [
+                        if (widget.marcas.isNotEmpty)
+                          Expanded(
+                            child: BotonDeFiltro(
+                              titulo: 'Marca',
+                              valor: nombreDeFiltro(widget.marcas, _marca),
+                              alTocar: _elegirMarca,
+                              alQuitar: () => setState(() => _marca = ''),
+                            ),
+                          ),
+                        if (widget.marcas.isNotEmpty && widget.referencias.isNotEmpty) const SizedBox(width: 8),
+                        if (widget.referencias.isNotEmpty)
+                          Expanded(
+                            child: BotonDeFiltro(
+                              titulo: 'Referencia',
+                              valor: nombreDeFiltro(widget.referencias, _referencia),
+                              alTocar: _elegirReferencia,
+                              alQuitar: () => setState(() => _referencia = ''),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ],
                   if (widget.categorias.isNotEmpty) ...[
                     _titulo('Categoría · ${widget.categorias.length}'),
                     if (widget.categorias.length > 8)
@@ -992,7 +1084,7 @@ class _HojaFiltrosState extends State<_HojaFiltros> {
                       spacing: 8,
                       runSpacing: 8,
                       children: [
-                        if (q.isEmpty) _Chip(texto: 'Todas', activa: _categoria == null, margen: 0, alTocar: () => _elegir(null)),
+                        if (q.isEmpty) _Chip(texto: 'Todas', activa: _categoria == null && _referencia.isEmpty, margen: 0, alTocar: () => _elegir(null)),
                         for (final c in categorias)
                           _Chip(texto: aTexto(c['nombre']), activa: _categoria == aInt(c['id']), margen: 0, alTocar: () => _elegir(aInt(c['id']))),
                       ],
