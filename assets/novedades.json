@@ -1,5 +1,17 @@
 [
   {
+    "version": "0.9.25",
+    "build": 49,
+    "fecha": "2026-11-06",
+    "novedades": [
+      {
+        "emoji": "🖥️",
+        "titulo": "Equipos al día",
+        "texto": "Si el colaborador de un equipo ya no está activo, sale en rojo para cambiarlo, y un equipo dañado ya se puede desincorporar desde su ficha."
+      }
+    ]
+  },
+  {
     "version": "0.9.24",
     "build": 48,
     "fecha": "2026-11-06",

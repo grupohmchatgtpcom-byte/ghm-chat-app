@@ -416,7 +416,7 @@ class _CheckinEquiposPantallaState extends State<CheckinEquiposPantalla> {
         ),
       );
 
-  Widget _fila({required Key key, required Widget inicio, required String titulo, required List<String> lineas, required Widget fin, required VoidCallback alTocar}) => Padding(
+  Widget _fila({required Key key, required Widget inicio, required String titulo, required List<String> lineas, required Widget fin, required VoidCallback alTocar, String alerta = ''}) => Padding(
         padding: const EdgeInsets.only(bottom: 10),
         child: Material(
           color: _papel,
@@ -439,6 +439,11 @@ class _CheckinEquiposPantallaState extends State<CheckinEquiposPantalla> {
                         Text(titulo, style: TextStyle(fontSize: 16, height: 1.25, fontWeight: FontWeight.w800, color: _tinta)),
                         for (final l in lineas)
                           if (l.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 2), child: Text(l, style: TextStyle(fontSize: 13, color: _gris))),
+                        if (alerta.isNotEmpty)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 3),
+                            child: Text(alerta, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: pal.oscuro(const Color(0xFFB91C1C)))),
+                          ),
                       ],
                     ),
                   ),
@@ -573,6 +578,7 @@ class _CheckinEquiposPantallaState extends State<CheckinEquiposPantalla> {
           inicio: CaraColaborador(api: _e.api, foto: aTexto(p['foto']), nombre: aTexto(p['nombre'])),
           titulo: aTexto(p['nombre']),
           lineas: [aTexto(p['cargo'])],
+          alerta: aBool(p['debe_cambiar']) ? 'Debe cambiar de colaborador: ${aTexto(p['responsable_estado'])}' : '',
           fin: Row(
             mainAxisSize: MainAxisSize.min,
             children: [

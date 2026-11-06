@@ -27,6 +27,8 @@ Color get _linea => pal.claro(const Color(0xFFE2E8F0));
 Color get _rojo => pal.oscuro(const Color(0xFFB91C1C));
 Color get _ambar => pal.oscuro(const Color(0xFFB45309));
 Color get _verde => pal.oscuro(const Color(0xFF15803D));
+Color get _fondoAlerta => pal.claro(const Color(0xFFFEF2F2));
+Color get _bordeAlerta => pal.claro(const Color(0xFFFECACA));
 
 const _azulBoton = Color(0xFF1D4ED8);
 const _verdeBoton = Color(0xFF15803D);
@@ -362,10 +364,12 @@ class _CheckinEquiposPanelPantallaState extends State<CheckinEquiposPanelPantall
     final u = q['ultima'] is Map ? aMapa(q['ultima']) : null;
     final codigo = aTexto(q['codigo']).isEmpty ? aTexto(q['tipo_nombre']) : aTexto(q['codigo']);
     final inactivo = aTexto(q['estado']) != 'activo';
+    // La regla es del servidor (`Equipo::debeCambiarResponsable`): el responsable ya no está activo.
+    final alerta = aBool(q['debe_cambiar']);
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: Material(
-        color: _papel,
+        color: alerta ? _fondoAlerta : _papel,
         borderRadius: BorderRadius.circular(16),
         child: InkWell(
           key: ValueKey('ce_equipo_${aInt(q['id'])}'),
@@ -373,7 +377,7 @@ class _CheckinEquiposPanelPantallaState extends State<CheckinEquiposPanelPantall
           onTap: () => _abrirEquipo(aInt(q['id'])),
           child: Container(
             padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(borderRadius: BorderRadius.circular(16), border: Border.all(color: _linea)),
+            decoration: BoxDecoration(borderRadius: BorderRadius.circular(16), border: Border.all(color: alerta ? _bordeAlerta : _linea)),
             child: Row(
               children: [
                 FotoEquipo(foto: aTexto(q['foto']), tipo: aTexto(q['tipo'])),
@@ -385,6 +389,11 @@ class _CheckinEquiposPanelPantallaState extends State<CheckinEquiposPanelPantall
                       Text(aTexto(q['nombre']), style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800, color: _tinta)),
                       Text(aTexto(q['responsable']).isEmpty ? 'Sin responsable' : aTexto(q['responsable']), style: TextStyle(fontSize: 13, color: _gris)),
                       Text('$codigo${inactivo ? ' · ${aTexto(q['estado_texto'])}' : ''}', style: TextStyle(fontSize: 13, color: _gris)),
+                      if (alerta)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 3),
+                          child: Text('Debe cambiar de colaborador: ${aTexto(q['responsable_estado'])}', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: _rojo)),
+                        ),
                     ],
                   ),
                 ),
@@ -689,6 +698,7 @@ class _EquipoAuditadoPantallaState extends State<EquipoAuditadoPantalla> {
   Map<String, dynamic>? _q;
   String? _error;
   late bool _puedeHacer = widget.puedeHacer ?? false;
+  bool _desincorporando = false;
 
   @override
   void initState() {
@@ -726,6 +736,36 @@ class _EquipoAuditadoPantallaState extends State<EquipoAuditadoPantalla> {
   Future<void> _auditar() async {
     final hecha = await abrirCheckinEquipos(context, api: widget.api, equipo: widget.id);
     if (hecha != null && mounted) await _cargar();
+  }
+
+  /// «Desincorporar por dañado», como la ficha de la web: pide confirmación porque sale del inventario.
+  Future<void> _desincorporar(String nombre) async {
+    final si = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        content: Text('¿Desincorporar $nombre por dañado? Sale del inventario activo y ya no se audita.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(c).pop(false), child: const Text('Cancelar')),
+          TextButton(
+            key: const ValueKey('ce_desincorporar_si'),
+            onPressed: () => Navigator.of(c).pop(true),
+            child: Text('Desincorporar', style: TextStyle(color: _rojo, fontWeight: FontWeight.w700)),
+          ),
+        ],
+      ),
+    );
+    if (si != true || !mounted) return;
+    setState(() => _desincorporando = true);
+    try {
+      final r = exigirExito(await widget.api.post('/mi-panel/checkin-equipos/equipos/${widget.id}/desincorporar'));
+      if (!mounted) return;
+      HapticFeedback.lightImpact();
+      avisoCorto(context, aTexto(r['msg']).isEmpty ? 'Equipo desincorporado.' : aTexto(r['msg']));
+      await _cargar();
+    } on ApiError catch (e) {
+      if (mounted) avisoCorto(context, e.sinRed ? 'Sin conexión: no se guardó. Vuelve a intentarlo.' : e.mensaje, mal: true);
+    }
+    if (mounted) setState(() => _desincorporando = false);
   }
 
   @override
@@ -774,22 +814,59 @@ class _EquipoAuditadoPantallaState extends State<EquipoAuditadoPantalla> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(14, 12, 14, 24),
       children: [
-        BloqueCheckin(
-          child: Row(
-            children: [
-              FotoEquipo(foto: aTexto(q['foto']), tipo: aTexto(q['tipo'])),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(responsable.isEmpty ? 'Sin responsable' : responsable, style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800, color: _tinta)),
-                    Text(aTexto(q['cargo']).isEmpty ? aTexto(q['tipo_nombre']) : aTexto(q['cargo']), style: TextStyle(fontSize: 13, color: _gris)),
-                  ],
+        if (aBool(q['debe_cambiar']))
+          Container(
+            key: const ValueKey('ce_alerta'),
+            margin: const EdgeInsets.only(bottom: 12),
+            padding: const EdgeInsets.fromLTRB(14, 12, 8, 12),
+            decoration: BoxDecoration(color: _fondoAlerta, borderRadius: BorderRadius.circular(16), border: Border.all(color: _bordeAlerta)),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Debe cambiar de colaborador', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: _rojo)),
+                      Text('$responsable figura como ${aTexto(q['responsable_estado'])}.', style: TextStyle(fontSize: 13, color: _suave)),
+                    ],
+                  ),
                 ),
+                if (aBool(q['editable'])) TextButton(key: const ValueKey('ce_cambiar'), onPressed: _editar, child: const Text('Cambiar')),
+              ],
+            ),
+          ),
+        BloqueCheckin(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  FotoEquipo(foto: aTexto(q['foto']), tipo: aTexto(q['tipo'])),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(responsable.isEmpty ? 'Sin responsable' : responsable, style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800, color: _tinta)),
+                        Text(aTexto(q['cargo']).isEmpty ? aTexto(q['tipo_nombre']) : aTexto(q['cargo']), style: TextStyle(fontSize: 13, color: _gris)),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Sello(aTexto(q['estado_texto']), activo ? tonoVerde : tonoGris),
+                ],
               ),
-              const SizedBox(width: 8),
-              Sello(aTexto(q['estado_texto']), activo ? tonoVerde : tonoGris),
+              if (aBool(q['puede_desincorporar']))
+                Padding(
+                  padding: const EdgeInsets.only(top: 10),
+                  child: OutlinedButton.icon(
+                    key: const ValueKey('ce_desincorporar'),
+                    onPressed: _desincorporando ? null : () => _desincorporar(aTexto(q['nombre'])),
+                    style: OutlinedButton.styleFrom(foregroundColor: _rojo, side: BorderSide(color: _bordeAlerta)),
+                    icon: const Icon(Icons.delete_outline_rounded, size: 19),
+                    label: Text(_desincorporando ? 'Desincorporando…' : 'Desincorporar por dañado'),
+                  ),
+                ),
             ],
           ),
         ),

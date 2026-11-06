@@ -707,6 +707,55 @@ void main() {
       expect(find.text('Auditorías (1)'), findsOneWidget);
     });
 
+    testWidgets('el responsable que salió sale en rojo, y el equipo se desincorpora con confirmación', (tester) async {
+      final rutas = <String>[];
+      var desincorporado = false;
+      Map<String, dynamic> equipo() => {
+            'id': 10, 'tipo': 'laptop', 'tipo_nombre': 'Laptop', 'nombre': 'Dell Latitude', 'codigo': 'ACT-10', 'estado': desincorporado ? 'desincorporado' : 'activo',
+            'estado_texto': desincorporado ? 'Desincorporado' : 'Activo', 'responsable': 'María Pérez', 'cargo': 'Vendedora', 'foto': null, 'editable': !desincorporado,
+            'auditable': false, 'debe_cambiar': !desincorporado, 'responsable_estado': 'Egreso', 'puede_desincorporar': !desincorporado, 'datos': [], 'trae': [], 'apps': [],
+            'fotos': [], 'observaciones': '', 'auditorias': [],
+          };
+      final api = Api(cliente: MockClient((r) async {
+        rutas.add('${r.method} ${r.url.path}');
+        final p = r.url.path;
+        if (p.endsWith('/inicio')) return respuestaJson(inicioPanel());
+        if (p.endsWith('/datos')) return respuestaJson({'filas': [], 'mas': false, 'cuentas': {}, 'total': 0});
+        if (p.endsWith('/desincorporar')) {
+          desincorporado = true;
+          return respuestaJson({'ok': true, 'msg': 'Equipo desincorporado.', 'equipo': equipo()});
+        }
+        if (p.endsWith('/checkin-equipos/equipos')) return respuestaJson({'filas': [equipo()]});
+        return respuestaJson(equipo());
+      }));
+      await pintar(tester, CheckinEquiposPanelPantalla(api: api));
+      await tester.tap(find.byKey(const ValueKey('ce_tab_Equipos')));
+      await tester.pumpAndSettle();
+      expect(find.text('Debe cambiar de colaborador: Egreso'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('ce_equipo_10')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('ce_alerta')), findsOneWidget);
+      expect(find.text('María Pérez figura como Egreso.'), findsOneWidget);
+      expect(find.byKey(const ValueKey('ce_cambiar')), findsOneWidget, reason: 'editable: lleva a cambiarlo');
+
+      await tester.tap(find.byKey(const ValueKey('ce_desincorporar')));
+      await tester.pumpAndSettle();
+      expect(find.text('¿Desincorporar Dell Latitude por dañado? Sale del inventario activo y ya no se audita.'), findsOneWidget);
+      await tester.tap(find.text('Cancelar'));
+      await tester.pumpAndSettle();
+      expect(rutas.where((r) => r.endsWith('/desincorporar')), isEmpty, reason: 'sin confirmar no se toca nada');
+
+      await tester.tap(find.byKey(const ValueKey('ce_desincorporar')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('ce_desincorporar_si')));
+      await tester.pumpAndSettle();
+      expect(rutas.where((r) => r == 'POST /api/chat/v1/mi-panel/checkin-equipos/equipos/10/desincorporar'), hasLength(1));
+      expect(find.byKey(const ValueKey('ce_desincorporar')), findsNothing, reason: 'la ficha se pone al día');
+      expect(find.byKey(const ValueKey('ce_alerta')), findsNothing);
+      await tester.pump(const Duration(seconds: 5));
+    });
+
     testWidgets('confirmar por Dirección actualiza la auditoría y avisa a la lista', (tester) async {
       var cambio = 0;
       final rutas = <String>[];
