@@ -415,6 +415,9 @@ void main() {
       expect(find.text('F-1 \$60,00 · F-2 \$40,00'), findsOneWidget);
       expect(find.text('Escribirle'), findsOneWidget, reason: 'quien mira no es quien lo reportó');
       expect(find.text('Abrir en CxC2'), findsNothing);
+      // El comprobante de ESE cobro en PDF (7 nov 2026), para quien ve la ficha.
+      expect(find.byKey(const ValueKey('cobro_comprobante_pdf')), findsOneWidget);
+      expect(find.text('Comprobante PDF'), findsOneWidget);
 
       // «Ver la factura» (30 oct 2026): la factura del cobro y todo lo que le ha pasado, abierta en los movimientos.
       await tester.ensureVisible(find.text('Ver las facturas'));

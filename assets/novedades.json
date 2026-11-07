@@ -1,5 +1,22 @@
 [
   {
+    "version": "0.9.28",
+    "build": 52,
+    "fecha": "2026-11-07",
+    "novedades": [
+      {
+        "emoji": "📄",
+        "titulo": "Comprobante del cobro",
+        "texto": "La ficha de cada cobro trae «Comprobante PDF»: el monto, cómo pagó, la factura con sus productos y el soporte, listo para mandárselo al cliente."
+      },
+      {
+        "emoji": "💵",
+        "titulo": "Egreso en efectivo",
+        "texto": "Un egreso en efectivo ya no pide número de referencia."
+      }
+    ]
+  },
+  {
     "version": "0.9.27",
     "build": 51,
     "fecha": "2026-11-07",

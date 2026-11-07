@@ -1375,6 +1375,7 @@ class _CobroState extends State<_Cobro> {
 
   StreamSubscription<void>? _escucha;
   Timer? _cada;
+  bool _bajandoPdf = false;
 
   int get _id {
     final s = widget.ficha.snapshot;
@@ -1431,6 +1432,20 @@ class _CobroState extends State<_Cobro> {
   Future<void> _verComprobante(int total) => verComprobanteCobro(context, widget.c.api, _id, total);
 
   Future<void> _escribirle(int usuario) => escribirleA(context, widget.c.api, widget.c.chats, usuario);
+
+  /// El comprobante de ESTE cobro en PDF (7 nov 2026, el usuario: «el documento de ese cobro: el monto, la factura exacta,
+  /// los productos, cómo está pagando el cliente, el vendedor, todo»): `cobro/{id}/pdf` con el token, el mismo
+  /// `CobroComprobanteController` de la web. Se comparte (WhatsApp, correo), como la factura en PDF de Mis clientes.
+  Future<void> _comprobantePdf(String cliente) async {
+    if (_bajandoPdf) return;
+    setState(() => _bajandoPdf = true);
+    final id = _id;
+    final nombre = 'Cobro $id${cliente.isEmpty ? '' : ' - $cliente'}.pdf';
+    final error = await compartirPdf(widget.c.api, '$apiBase/cobro/$id/pdf', nombre, 'Comprobante del cobro #$id');
+    if (!mounted) return;
+    setState(() => _bajandoPdf = false);
+    if (error != null) avisoCorto(context, error, mal: true);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -1492,6 +1507,13 @@ class _CobroState extends State<_Cobro> {
           texto: numerosDeFacturas.length == 1 ? 'Ver la factura' : 'Ver las facturas',
           alTocar: () => verFacturaDeLaFicha(context, widget.c.api, id, numerosDeFacturas),
         ),
+      // El comprobante de ESTE cobro en PDF (7 nov 2026): el monto, cómo pagó, sus facturas con los productos y el soporte.
+      _BotonCobro(
+        key: const ValueKey('cobro_comprobante_pdf'),
+        icono: _bajandoPdf ? Icons.hourglass_top_rounded : Icons.picture_as_pdf_rounded,
+        texto: _bajandoPdf ? 'Preparando el PDF…' : 'Comprobante PDF',
+        alTocar: () => _comprobantePdf(txt(cliente, 'nombre')),
+      ),
       if (_puedeCxc2 == true) _BotonCobro(icono: Icons.open_in_new_rounded, texto: 'Abrir en CxC2', alTocar: () => abrirEnlace(context, '$servidor/cxc2/$id')),
       if (!soyQuienReporta && aInt(reporto['id']) > 0)
         _BotonCobro(icono: Icons.chat_bubble_outline_rounded, texto: 'Escribirle', alTocar: () => _escribirle(aInt(reporto['id']))),
@@ -1745,7 +1767,7 @@ class _LineaCobro extends StatelessWidget {
 }
 
 class _BotonCobro extends StatelessWidget {
-  const _BotonCobro({required this.icono, required this.texto, required this.alTocar});
+  const _BotonCobro({super.key, required this.icono, required this.texto, required this.alTocar});
 
   final IconData icono;
   final String texto;
