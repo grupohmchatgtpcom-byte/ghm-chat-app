@@ -23,6 +23,7 @@ import '../ui/apariencia.dart';
 const _textoAccion = {
   'autorizar': 'Revisar y aprobar',
   'autorizar_con_carta': 'Aprobar con carta (mora)',
+  'verificar_negociacion': '🤝 Verificar negociación',
   'facturar': '🧾 Facturar',
   'apartar': '📦 Preparar predespacho',
   'verificar': '🔍 Verificar',
@@ -36,6 +37,7 @@ const _textoAccion = {
 const _quien = {
   'pending_auth': 'el gerente',
   'pending_auth_mora': 'el gerente (cliente en mora)',
+  'pending_neg': 'quien verifica la negociación',
   'ordered': 'facturación',
   'processed': 'el almacén',
   'apartado': 'logística',
@@ -43,8 +45,9 @@ const _quien = {
   'ruta': 'el chofer',
 };
 
-/// «Proceso de facturación» de Mi panel (`chat/proceso.blade.php`): los cinco pasos del pedido —solicitados,
-/// facturación, predespacho, verificación y ruta— con lo que espera en cada uno, y cada pedido con el botón de su paso.
+/// «Proceso de facturación» de Mi panel (`chat/proceso.blade.php`): los pasos del pedido —solicitados, verificación de
+/// negociación (7 nov 2026), facturación, predespacho, verificación y ruta— con lo que espera en cada uno, y cada pedido
+/// con el botón de su paso. Los pasos los manda el servidor: uno sin la verificación de negociación no la trae.
 /// Las fotos del predespacho y de la entrega van con la pantalla del paso.
 ///
 /// Debajo, aparte y sin número, las devoluciones de contado y crédito (27 oct 2026, `inicio['devoluciones']`, null si
@@ -531,6 +534,7 @@ class _ProcesoPasoPantallaState extends State<ProcesoPasoPantalla> {
     }
     final paso = switch (a) {
       'autorizar' || 'autorizar_con_carta' => PasoPedido.autorizar,
+      'verificar_negociacion' => PasoPedido.verificarNegociacion,
       'apartar' => PasoPedido.apartar,
       'verificar' => PasoPedido.verificar,
       'ruta' => PasoPedido.ruta,

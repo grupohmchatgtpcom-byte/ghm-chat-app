@@ -72,6 +72,8 @@ class _FichaPedidoPantallaState extends State<FichaPedidoPantalla> {
     final folio = txt(_pedido, 'folio');
     final paso = switch (clave) {
       'autorizar' => PasoPedido.autorizar,
+      // La verificación de negociación (7 nov 2026): la ficha la manda como `modal` desde la 0.9.28.
+      'verificar_negociacion' => PasoPedido.verificarNegociacion,
       'apartar' => PasoPedido.apartar,
       'verificar' => PasoPedido.verificar,
       'ruta' => PasoPedido.ruta,
@@ -285,7 +287,7 @@ class _FichaPedidoPantallaState extends State<FichaPedidoPantalla> {
             Sello('${e.icono} ${e.texto}', e.tono, grande: true),
           ],
         ),
-        Padding(padding: const EdgeInsets.only(top: 10, bottom: 14), child: LineaDePasos(paso: aInt(p['paso']), denegado: aBool(p['denegado']))),
+        Padding(padding: const EdgeInsets.only(top: 10, bottom: 14), child: LineaDePasos(paso: pasoPedidoV2(p), denegado: aBool(p['denegado']))),
         RejillaDatos(datos: [
           ('Cliente', txt(p, 'cliente').isEmpty ? '—' : txt(p, 'cliente'), null),
           ('Vendedor', txt(p, 'vendedor').isEmpty ? '—' : txt(p, 'vendedor'), null),

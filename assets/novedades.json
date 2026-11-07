@@ -13,6 +13,11 @@
         "emoji": "💵",
         "titulo": "Egreso en efectivo",
         "texto": "Un egreso en efectivo ya no pide número de referencia."
+      },
+      {
+        "emoji": "🤝",
+        "titulo": "Verificación de negociación",
+        "texto": "Después de que el gerente lo aprueba, el pedido pasa por la verificación de negociación: se revisa que la negociación y la nota correspondan antes de facturar. Si se rechaza, el vendedor lo monta de nuevo."
       }
     ]
   },

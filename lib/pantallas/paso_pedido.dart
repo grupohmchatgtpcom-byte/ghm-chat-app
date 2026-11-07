@@ -15,8 +15,9 @@ import 'ficha_pedido.dart';
 import 'visor_imagenes.dart';
 import '../ui/apariencia.dart';
 
-/// Los pasos del pedido que se hacen con su pantalla. «Facturar» abre el POS: no está aquí.
-enum PasoPedido { autorizar, apartar, verificar, ruta, entregar }
+/// Los pasos del pedido que se hacen con su pantalla. «Facturar» abre el POS: no está aquí. [verificarNegociacion] es la
+/// «Verificación de negociación» (7 nov 2026), entre el gerente y facturación; [verificar] es la de logística.
+enum PasoPedido { autorizar, verificarNegociacion, apartar, verificar, ruta, entregar }
 
 /// Un paso del pedido, como la hoja de «Proceso de facturación» de la web (`chat/proceso.blade.php`): los datos salen de
 /// `mi-panel/proceso/{id}` (los únicos que traen el número de cada línea, los choferes y la carta de mora) y cada botón
@@ -59,6 +60,10 @@ class _PasoPedidoPantallaState extends State<PasoPedidoPantalla> {
   /// La foto de la factura del predespacho, aparte de las de los productos: va en su propio campo y es una sola.
   final _factura = <File>[];
   bool _denegando = false;
+
+  /// La verificación de negociación rechazada: el primer toque abre el motivo, que es obligatorio.
+  bool _rechazando = false;
+  final _motivoRechazo = TextEditingController();
   int? _chofer;
 
   /// Cuántas caben, como `FotosDelPedido::MAXIMOS`.
@@ -79,6 +84,7 @@ class _PasoPedidoPantallaState extends State<PasoPedidoPantalla> {
     }
     _notas.dispose();
     _motivoDenegar.dispose();
+    _motivoRechazo.dispose();
     _motivoCarta.dispose();
     _direccion.dispose();
     _firma.dispose();
@@ -122,6 +128,7 @@ class _PasoPedidoPantallaState extends State<PasoPedidoPantalla> {
 
   String get _titulo => switch (widget.paso) {
         PasoPedido.autorizar => 'Aprobar',
+        PasoPedido.verificarNegociacion => 'Verificación de negociación',
         PasoPedido.apartar => 'Predespacho',
         PasoPedido.verificar => 'Verificación',
         PasoPedido.ruta => _esPop ? 'Entregar al vendedor' : 'Asignar chofer',
@@ -192,6 +199,23 @@ class _PasoPedidoPantallaState extends State<PasoPedidoPantalla> {
       return;
     }
     await _hacer(() => widget.api.post('/sales-order/${widget.pedidoId}/deny', {'motivo': _motivoDenegar.text.trim()}));
+  }
+
+  /// La negociación y la nota están bien: el pedido pasa a facturación (`SalesOrderController::verificarNegociacion`).
+  Future<void> _aprobarNegociacion() => _hacer(() => widget.api.post('/sales-order/${widget.pedidoId}/verificar-negociacion'));
+
+  /// Rechazada: el pedido queda denegado y el vendedor lo monta de nuevo, así que el motivo es obligatorio.
+  Future<void> _rechazarNegociacion() async {
+    if (!_rechazando) {
+      setState(() => _rechazando = true);
+      return;
+    }
+    final motivo = _motivoRechazo.text.trim();
+    if (motivo.length < 3) {
+      avisoCorto(context, 'Escribe el motivo del rechazo: el vendedor lo necesita para montarlo de nuevo.', mal: true);
+      return;
+    }
+    await _hacer(() => widget.api.post('/sales-order/${widget.pedidoId}/rechazar-negociacion', {'motivo': motivo}));
   }
 
   Future<void> _guardarAvance() =>
@@ -312,6 +336,10 @@ class _PasoPedidoPantallaState extends State<PasoPedidoPantalla> {
           _Boton(texto: _denegando ? 'Confirmar denegar' : 'Denegar', color: const Color(0xFFDC2626), claro: !_denegando, alTocar: _denegar),
           _Boton(texto: carta.isEmpty ? '✓ Aprobar pedido' : '✓ Autorizar con carta', color: const Color(0xFF16A34A), alTocar: _aprobar),
         ],
+      PasoPedido.verificarNegociacion => [
+          _Boton(texto: _rechazando ? 'Confirmar rechazo' : 'Rechazar', color: const Color(0xFFDC2626), claro: !_rechazando, alTocar: _rechazarNegociacion),
+          _Boton(texto: '✓ Negociación correcta', color: const Color(0xFF16A34A), alTocar: _aprobarNegociacion),
+        ],
       PasoPedido.apartar => [
           _Boton(texto: 'Guardar avance', color: pal.azulPrimario, claro: true, alTocar: _guardarAvance),
           _Boton(texto: '✓ Confirmar', color: const Color(0xFF16A34A), alTocar: _confirmarApartado),
@@ -361,6 +389,8 @@ class _PasoPedidoPantallaState extends State<PasoPedidoPantalla> {
     switch (widget.paso) {
       case PasoPedido.autorizar:
         hijos.addAll(_autorizar(d));
+      case PasoPedido.verificarNegociacion:
+        hijos.addAll(_verificarNegociacion(d));
       case PasoPedido.apartar:
         {
         final devuelto = _devuelto(d);
@@ -582,6 +612,74 @@ class _PasoPedidoPantallaState extends State<PasoPedidoPantalla> {
         ),
       if (carta.isNotEmpty) _carta(carta),
       if (_denegando) _Bloque(child: _campoNotas('Motivo para denegar (opcional)', _motivoDenegar, enfocar: true)),
+      _historial(d),
+    ];
+  }
+
+  /// «Verificación de negociación» (7 nov 2026): lo que se revisa va ARRIBA, en un bloque —la negociación en grande, el
+  /// descuento, el total y la nota—, y el motivo del rechazo justo debajo; los productos con su precio y la cuenta,
+  /// después. Es la hoja de la web (`verificaNegHtml` de `chat/proceso.blade.php`).
+  List<Widget> _verificarNegociacion(Map<String, dynamic> d) {
+    final resumen = aMapa(d['resumen']);
+    final material = materialDePedido(widget.pedido);
+    final tipo = txt(widget.pedido, 'tipo');
+    final esMaterial = material != null || tipo.isNotEmpty || resumen['costo_pop'] != null;
+    final neg = txt(aMapa(resumen['negociacion']), 'base');
+    const morado = Color(0xFFA21CAF);
+    Widget fila(String a, String b, {bool ahorro = false}) => Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Row(
+            children: [
+              Expanded(child: Text(a, style: TextStyle(fontSize: 13.5, color: pal.tinta2))),
+              Text(b,
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w800,
+                    color: ahorro ? pal.oscuro(const Color(0xFF15803D)) : pal.tinta,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  )),
+            ],
+          ),
+        );
+    return [
+      Container(
+        margin: const EdgeInsets.only(bottom: 12),
+        padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
+        decoration: BoxDecoration(
+          color: pal.claro(const Color(0xFFFDF4FF)),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: pal.claro(const Color(0xFFF0ABFC))),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text('🤝 Lo que se verifica', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: pal.oscuro(const Color(0xFF86198F)))),
+            const SizedBox(height: 8),
+            if (esMaterial)
+              Text('${material?.nombre ?? (tipo == 'pop' ? 'Solicitud de POP' : 'Solicitud de comodato')} · 0 al cliente',
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: pal.oscuro(morado)))
+            else ...[
+              Text(neg.isEmpty ? '⚠ Sin negociación registrada' : neg,
+                  style: TextStyle(fontSize: neg.isEmpty ? 16 : 20, fontWeight: FontWeight.w900, color: pal.oscuro(neg.isEmpty ? const Color(0xFFB91C1C) : morado))),
+              if (aNum(resumen['descuento']) > 0.009)
+                fila('Descuento del pedido', '${txt(resumen, 'descuento_etiqueta').isEmpty ? '' : '${txt(resumen, 'descuento_etiqueta')} · '}− ${usd(resumen['descuento'])}', ahorro: true),
+              fila('Total del pedido', usd(resumen['total'])),
+            ],
+            const SizedBox(height: 10),
+            if (txt(resumen, 'nota').isNotEmpty)
+              NotaBloque(texto: txt(resumen, 'nota'))
+            else
+              Padding(
+                padding: const EdgeInsets.only(bottom: 4),
+                child: Text('Sin nota de venta', style: TextStyle(fontSize: 13, fontStyle: FontStyle.italic, color: pal.gris)),
+              ),
+            if (txt(resumen, 'nota_interna').isNotEmpty) NotaBloque(texto: txt(resumen, 'nota_interna'), interna: true),
+          ],
+        ),
+      ),
+      if (_rechazando) _Bloque(child: _campoNotas('Motivo del rechazo · el vendedor lo monta de nuevo *', _motivoRechazo, enfocar: true)),
+      _bloqueLineas(marcar: false, conPrecio: true),
+      _Bloque(titulo: 'La cuenta', child: TotalesPedido(r: resumen, lineas: _lineas, material: material)),
       _historial(d),
     ];
   }

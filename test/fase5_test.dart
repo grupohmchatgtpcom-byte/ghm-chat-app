@@ -224,7 +224,7 @@ void main() {
     testWidgets('el pedido: folio, el paso en el que va, el cliente y el total', (tester) async {
       await tester.pumpWidget(enPantalla(TarjetaFicha(ficha: ficha('pedido', pedidoSnap(), id: 77), contexto: ContextoFicha(api: Api(), mensajeId: 5))));
       expect(find.text('PED-0077'), findsOneWidget);
-      expect(find.text('Paso 3 de 7 · Facturado'), findsOneWidget);
+      expect(find.text('Paso 4 de 8 · Facturado'), findsOneWidget, reason: 'sin `paso_v2`, el de siete se corre uno desde Facturado');
       expect(find.text('🏢 Ferretería El Tornillo'), findsOneWidget);
       expect(find.text('\$150,50'), findsOneWidget);
       expect(find.text('3 ítems'), findsOneWidget);

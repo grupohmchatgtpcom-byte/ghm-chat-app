@@ -292,7 +292,7 @@ class _Pedido extends StatelessWidget {
           _Folio(txt(s, 'folio').isEmpty ? '#$id' : txt(s, 'folio')),
           if (aBool(s['eliminacion_pendiente']))
             const Padding(padding: EdgeInsets.only(bottom: 6), child: Sello('🗑️ Eliminación solicitada', tonoRojo)),
-          LineaDePasos(paso: aInt(s['paso']), denegado: aBool(s['denegado']), compacta: true),
+          LineaDePasos(paso: pasoPedidoV2(s), denegado: aBool(s['denegado']), compacta: true),
           _Cliente(txt(s, 'cliente')),
           DatosFicha([
             '📍 ${txt(s, 'ubicacion').isEmpty ? '—' : txt(s, 'ubicacion')}',

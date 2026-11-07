@@ -158,17 +158,18 @@ void main() {
   testWidgets('un pedido finalizado sale con todos sus pasos en verde; a medias, en azul', (tester) async {
     bool verde(Widget w) => w is Container && w.decoration is BoxDecoration && (w.decoration as BoxDecoration).color == verdePedido;
 
-    await tester.pumpWidget(const MaterialApp(home: Scaffold(body: LineaDePasos(paso: 7, denegado: false))));
-    expect(find.text('✓'), findsNWidgets(7));
-    expect(find.text('7'), findsNothing);
-    expect(find.byWidgetPredicate(verde), findsNWidgets(7));
+    // Ocho pasos desde el 7 nov 2026 (la verificación de negociación es el tercero).
+    await tester.pumpWidget(const MaterialApp(home: Scaffold(body: LineaDePasos(paso: 8, denegado: false))));
+    expect(find.text('✓'), findsNWidgets(8));
+    expect(find.text('8'), findsNothing);
+    expect(find.byWidgetPredicate(verde), findsNWidgets(8));
 
-    await tester.pumpWidget(const MaterialApp(home: Scaffold(body: LineaDePasos(paso: 6, denegado: false))));
-    expect(find.text('✓'), findsNWidgets(5));
-    expect(find.text('6'), findsOneWidget);
+    await tester.pumpWidget(const MaterialApp(home: Scaffold(body: LineaDePasos(paso: 7, denegado: false))));
+    expect(find.text('✓'), findsNWidgets(6));
+    expect(find.text('7'), findsOneWidget);
     expect(find.byWidgetPredicate(verde), findsNothing);
 
-    await tester.pumpWidget(const MaterialApp(home: Scaffold(body: LineaDePasos(paso: 7, denegado: true))));
+    await tester.pumpWidget(const MaterialApp(home: Scaffold(body: LineaDePasos(paso: 8, denegado: true))));
     expect(find.byWidgetPredicate(verde), findsNothing, reason: 'denegado no es finalizado');
   });
 

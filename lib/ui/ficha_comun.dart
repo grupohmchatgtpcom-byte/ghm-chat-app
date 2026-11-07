@@ -142,9 +142,9 @@ class MiniEtiqueta extends StatelessWidget {
   }
 }
 
-/// La línea de los siete pasos del pedido (`pedidoTimelineHtml`): ✓ en lo hecho, el anillo en el actual y la raya que
-/// los une. Denegado: solo el primero, en rojo. [compacta] es la de la burbuja, sin nombres y con «Paso 3 de 7 ·
-/// Facturado» debajo.
+/// La línea de los pasos del pedido (`pedidoTimelineHtml`; ocho desde el 7 nov 2026): ✓ en lo hecho, el anillo en el
+/// actual y la raya que los une. Denegado: solo el primero, en rojo. [compacta] es la de la burbuja, sin nombres y con
+/// «Paso 4 de 8 · Facturado» debajo. [paso] va en la línea de ocho (`pasoPedidoV2`).
 class LineaDePasos extends StatelessWidget {
   const LineaDePasos({super.key, required this.paso, required this.denegado, this.compacta = false, this.etiquetas = pasosPedido});
 

@@ -168,6 +168,8 @@ Tono tonoDePresidencia(bool hecho) => hecho ? _tonoIndigo : tonoAmbar;
 const _estadosPedido = <String, (String, Tono)>{
   'pending_auth': ('⏳', tonoAmbar),
   'pending_auth_mora': ('⚠️', tonoRojo),
+  // «Verificación de negociación» (7 nov 2026): aprobado por el gerente, falta verificar la negociación y la nota.
+  'pending_neg': ('🤝', Tono(Color(0xFFFAE8FF), Color(0xFFA21CAF), Color(0xFFF0ABFC))),
   'ordered': ('✅', tonoAzul),
   'processed': ('🧾', Tono(Color(0xFFE0E7FF), Color(0xFF4338CA), Color(0xFFC7D2FE))),
   'apartado': ('📦', tonoNaranja),
@@ -189,8 +191,18 @@ const _estadosPedido = <String, (String, Tono)>{
   return (icono: e.$1, texto: texto.isEmpty ? clave : texto, tono: e.$2);
 }
 
-/// Los siete pasos, con las etiquetas cortas de `Etapas::PASOS` (con las largas no caben siete).
-const pasosPedido = ['Solicitado', 'Autorizado', 'Facturado', 'Apartado', 'Verificado', 'En ruta', 'Entregado'];
+/// Los ocho pasos (7 nov 2026), con las etiquetas cortas de `Etapas::PASOS_V2`: la «Verificación de negociación» es el
+/// tercero, «Negociación» (el «Verificado» es el de logística). Con las largas no caben.
+const pasosPedido = ['Solicitado', 'Autorizado', 'Negociación', 'Facturado', 'Apartado', 'Verificado', 'En ruta', 'Entregado'];
+
+/// El paso del pedido en esa línea de ocho: `paso_v2` del servidor; una ficha guardada antes solo trae `paso`, el de la
+/// línea de siete, que se corre uno desde Facturado. Un pedido Autorizado de antes (`ordered`) ya no espera la verificación.
+int pasoPedidoV2(Map<String, dynamic> p) {
+  if (p['paso_v2'] != null) return aInt(p['paso_v2']);
+  if (aTexto(p['estado']) == 'ordered') return 3;
+  final viejo = aInt(p['paso']);
+  return viejo >= 3 ? viejo + 1 : viejo;
+}
 
 /// La solicitud de material a 0 para el cliente (POP o comodato): su nombre, icono y color; null si es de venta.
 ({String nombre, String icono, Color color, String material})? materialDePedido(Map<String, dynamic> p) {

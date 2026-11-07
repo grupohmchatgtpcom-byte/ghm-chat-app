@@ -850,7 +850,12 @@ class _FilaPedido extends StatelessWidget {
               if (p.paso > 0 || p.denegado)
                 Padding(
                   padding: const EdgeInsets.only(top: 12),
-                  child: LineaDePasos(paso: p.paso, denegado: p.denegado, etiquetas: [for (var n = 1; n <= 7; n++) panel.pasos[n] ?? pasosPedido[n - 1]]),
+                  child: LineaDePasos(
+                    paso: p.paso,
+                    denegado: p.denegado,
+                    // Las etiquetas del servidor si trae la línea de ocho (`pasos_v2`); si no, las de la app.
+                    etiquetas: panel.pasos.length == pasosPedido.length ? [for (var n = 1; n <= pasosPedido.length; n++) panel.pasos[n] ?? pasosPedido[n - 1]] : pasosPedido,
+                  ),
                 ),
               Row(
                 children: [

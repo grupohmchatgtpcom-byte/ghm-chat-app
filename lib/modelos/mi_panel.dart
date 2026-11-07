@@ -1,3 +1,4 @@
+import 'fichas.dart' show pasoPedidoV2;
 import 'util.dart';
 
 /// Un pedido de la lista de Mi panel (`MiDashboard::pedidos`, con su estado de `Etapas::estadoDe`).
@@ -24,7 +25,7 @@ class PedidoDelPanel {
         hace: aTexto(j['hace']),
         estado: aTexto(j['estado']),
         estadoLabel: aTexto(j['estado_label']),
-        paso: aInt(j['paso']),
+        paso: pasoPedidoV2(j),
         denegado: aBool(j['denegado']),
       );
 
@@ -37,7 +38,7 @@ class PedidoDelPanel {
   final String estado;
   final String estadoLabel;
 
-  /// De 1 (Solicitado) a 7 (Entregado); 0 si está denegado.
+  /// De 1 (Solicitado) a 8 (Entregado) en la línea de ocho (`pasoPedidoV2`); 0 si está denegado.
   final int paso;
   final bool denegado;
 }
@@ -136,7 +137,8 @@ class MiPanel {
       return {for (final e in m.entries) e.key: e.value is Map ? aTexto((e.value as Map)['label']) : aTexto(e.value)};
     }
 
-    final pasos = aMapa(j['pasos']);
+    // La línea de ocho (7 nov 2026), si el servidor la manda; si no, la de siete de antes, con la que no casa `paso`.
+    final pasos = aMapa(j['pasos_v2'] ?? j['pasos']);
     return MiPanel(
       secciones: {for (final e in aMapa(d['secciones']).entries) e.key: aBool(e.value)},
       pedidos: aListaDeMapas(d['pedidos']).map(PedidoDelPanel.fromJson).toList(),
