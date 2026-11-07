@@ -681,6 +681,9 @@ class _TramiteNuevoPantallaState extends State<TramiteNuevoPantalla> {
   List<FormaEgreso> get _formas => _esIngreso ? formasIngreso : formasEgreso;
   FormaEgreso get _formaActual => _formas.firstWhere((f) => f.clave == _forma, orElse: () => _formas.first);
 
+  /// El efectivo no tiene referencia (7 nov 2026): el egreso no la pide ni la manda.
+  bool get _efectivo => _forma == 'divisas' || _forma == 'bs_efectivo';
+
   String get _titulo => widget.titulo.isNotEmpty
       ? widget.titulo
       : switch (widget.clave) {
@@ -1055,7 +1058,7 @@ class _TramiteNuevoPantallaState extends State<TramiteNuevoPantalla> {
       'payload[categoria_id]': _categoria,
       'payload[categoria_otro_nombre]': _categoria == 'otro' ? _catOtro.text.trim() : '',
       'payload[descripcion]': _desc.text.trim(),
-      'payload[referencia]': _ref.text.trim(),
+      'payload[referencia]': _efectivo ? '' : _ref.text.trim(),
       'payload[forma_pago]': f.clave,
       if (f.cuenta != null) 'payload[${f.cuenta}]': _cuenta?.toString() ?? '',
       'payload[${f.monto}]': numeroParaServidor(leerMonto(_monto.text)),
@@ -1546,7 +1549,7 @@ class _TramiteNuevoPantallaState extends State<TramiteNuevoPantalla> {
           ),
           if (_categoria == 'otro') _Campo(etiqueta: 'Nombre de la nueva categoría *', ctrl: _catOtro, max: 100),
           _Campo(etiqueta: 'Descripción *', ctrl: _desc, lineas: 2, mayusculas: TextCapitalization.sentences),
-          _Campo(etiqueta: 'Referencia / comprobante', ctrl: _ref, max: 120),
+          if (!_efectivo) _Campo(etiqueta: 'Referencia / comprobante', ctrl: _ref, max: 120),
         ],
       ),
       _Seccion(
