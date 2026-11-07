@@ -334,6 +334,36 @@ void main() {
     expect(find.text('Se agregó 1 cliente a tu ruta de hoy.'), findsOneWidget);
   });
 
+  // 7 nov 2026 (Marcos): la factura en PDF de la hoja del documento, como la web (`chatDocumentoPdf`).
+  testWidgets('la hoja de la factura ofrece bajarla en PDF', (tester) async {
+    final pedidas = <Uri>[];
+    final api = Api(cliente: MockClient((r) async {
+      pedidas.add(r.url);
+      return respuestaJson({
+        'success': true,
+        'moneda': r'$',
+        'cliente': {'id': 55, 'nombre': 'ZZ Bodega La Esquina'},
+        'documento': {'tipo': 'Factura', 'numero': '122454', 'sede': 'GHMOIL', 'fecha': '2026-11-06 10:00:00', 'total': 120, 'abonado': 20, 'saldo': 100, 'es_pedido': false},
+        'lineas': [
+          {'producto': 'Aceite 20W50', 'cantidad': 2, 'unidad': 'und', 'precio': 60, 'subtotal': 120, 'imagen': null},
+        ],
+        'pagos': [],
+        'pasos': [],
+      });
+    }));
+    await tester.pumpWidget(MaterialApp(
+      home: Builder(builder: (context) => Scaffold(body: TextButton(onPressed: () => verDocumento(context, api, 122454), child: const Text('abrir')))),
+    ));
+    await tester.tap(find.text('abrir'));
+    await tester.pumpAndSettle();
+    expect(pedidas.single.path, endsWith('/rutas/chat/documento/122454'));
+    final boton = find.byKey(const ValueKey('mc_doc_pdf'));
+    expect(boton, findsOneWidget);
+    expect(find.text('Descargar factura en PDF'), findsOneWidget);
+    expect(tester.widget<ButtonStyleButton>(boton).onPressed, isNotNull);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('Planificar rutas: el asistente arma la ruta del vendedor con sus clientes', (tester) async {
     tester.view.physicalSize = const Size(1170, 2532);
     tester.view.devicePixelRatio = 3;

@@ -1,8 +1,13 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
+import 'package:open_filex/open_filex.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:provider/provider.dart';
 
 import '../api/almacen_local.dart';
 import '../api/api.dart';
+import '../config.dart';
 import '../estado/app_estado.dart';
 import '../estado/asistencias_estado.dart';
 import '../modelos/mensaje.dart';
@@ -53,6 +58,33 @@ List<Map<String, dynamic>> filasDeExtras(List<Map<String, dynamic>> filas) {
     con[i]['puesto_extras'] = puesto;
   }
   return con;
+}
+
+/// El PDF del ranking (7 nov 2026, `AsistenciasChatController::rankingPdf`): el período y la vista que se miran
+/// (`asistencia` u `extras`), cada persona en una fila con su cara, cargo y puesto.
+String urlPdfRanking(String periodo, String fecha, String orden) => Uri.parse('$apiBase/mi-panel/asistencias/ranking/pdf')
+    .replace(queryParameters: {'periodo': periodo, if (fecha.isNotEmpty) 'fecha': fecha, 'orden': orden}).toString();
+
+/// El nombre con que lo manda el servidor (`ReporteRanking::nombreArchivo`).
+String archivoPdfRanking(String periodo, String fecha, String orden) => '${orden == 'extras' ? 'Horas-extras' : 'Ranking-asistencia'}-$periodo-$fecha.pdf';
+
+/// Baja un PDF de Asistencias con el token y lo abre con el visor del teléfono: el del día y el del ranking. Los avisos
+/// van a [mensajero], tomado antes de bajar: la pantalla puede cerrarse mientras tanto.
+Future<void> abrirPdfDeAsistencias(ScaffoldMessengerState mensajero, Api api, String url, String archivo) async {
+  try {
+    final dir = await getTemporaryDirectory();
+    final f = await api.descargar(url, File('${dir.path}/$archivo'));
+    final r = await OpenFilex.open(f.path, type: 'application/pdf');
+    if (r.type == ResultType.noAppToOpen) {
+      mensajero.showSnackBar(const SnackBar(content: Text('No hay en el teléfono una app que abra PDF.')));
+    } else if (r.type != ResultType.done) {
+      mensajero.showSnackBar(SnackBar(content: Text(r.message.isEmpty ? 'No se pudo abrir el PDF.' : r.message)));
+    }
+  } on ApiError catch (e) {
+    mensajero.showSnackBar(SnackBar(content: Text(e.sinRed ? '${e.avisoCorto}: el PDF no se pudo bajar.' : e.mensaje)));
+  } catch (_) {
+    mensajero.showSnackBar(const SnackBar(content: Text('No se pudo abrir el PDF.')));
+  }
 }
 
 /// El almacén del teléfono si la pantalla cuelga de la app. Suelta (en una prueba) no hay `AppEstado` y no se recuerda.
@@ -161,6 +193,7 @@ class _RankingPantallaState extends State<RankingPantalla> {
   bool _cargando = false;
   final _buscar = TextEditingController();
   bool _verSin = false;
+  bool _bajandoPdf = false;
 
   /// «Horas extras» (27 oct 2026, Marcos: «en el ranking un filtro de horas extras»): `asistencia` es el ranking de
   /// siempre; `extras`, solo quien las hizo, de más a menos. Se recuerda en el teléfono, como `rk_orden` de la web.
@@ -216,6 +249,18 @@ class _RankingPantallaState extends State<RankingPantalla> {
     }
   }
 
+  /// El PDF del ranking que se mira: el período de la respuesta (su comienzo, como lo nombra el servidor) y la vista.
+  Future<void> _pdf() async {
+    final d = _d;
+    if (_bajandoPdf || d == null) return;
+    final mensajero = ScaffoldMessenger.of(context);
+    final periodo = aTexto(d['periodo']).isEmpty ? _periodo : aTexto(d['periodo']);
+    final fecha = aTexto(d['fecha']);
+    setState(() => _bajandoPdf = true);
+    await abrirPdfDeAsistencias(mensajero, widget.e.api, urlPdfRanking(periodo, fecha, _orden), archivoPdfRanking(periodo, fecha, _orden));
+    if (mounted) setState(() => _bajandoPdf = false);
+  }
+
   @override
   Widget build(BuildContext context) {
     final d = _d;
@@ -235,7 +280,18 @@ class _RankingPantallaState extends State<RankingPantalla> {
         surfaceTintColor: Colors.white,
         foregroundColor: pal.tinta,
         title: const Text('Ranking de asistencia', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
-        actions: [IconButton(tooltip: 'Actualizar', onPressed: _cargando ? null : _cargar, icon: const Icon(Icons.refresh_rounded))],
+        actions: [
+          // El PDF del ranking que se mira (7 nov 2026): período y vista, con la cara, el cargo y el puesto de cada uno.
+          IconButton(
+            key: const ValueKey('rk_pdf'),
+            tooltip: _orden == 'extras' ? 'PDF de las horas extras' : 'PDF del ranking',
+            onPressed: _bajandoPdf || d == null ? null : _pdf,
+            icon: _bajandoPdf
+                ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+                : const Icon(Icons.picture_as_pdf_outlined),
+          ),
+          IconButton(tooltip: 'Actualizar', onPressed: _cargando ? null : _cargar, icon: const Icon(Icons.refresh_rounded)),
+        ],
       ),
       body: Column(
         children: [

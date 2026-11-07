@@ -1,5 +1,32 @@
 [
   {
+    "version": "0.9.27",
+    "build": 51,
+    "fecha": "2026-11-07",
+    "novedades": [
+      {
+        "emoji": "🏬",
+        "titulo": "Varias tiendas en Ventas",
+        "texto": "En Ventas, el botón de la tienda deja marcar dos, tres o las que quieras para ver lo que vendieron juntas."
+      },
+      {
+        "emoji": "📦",
+        "titulo": "Catálogo con varios almacenes",
+        "texto": "Marca varios almacenes y salen los productos de todos, con lo que hay en cada uno. Cada producto dice su presentación: 1x6, 1x4…"
+      },
+      {
+        "emoji": "🏆",
+        "titulo": "Ranking de asistencia en PDF",
+        "texto": "El ranking se baja en PDF, con la foto, el nombre y el cargo de cada uno, en orden."
+      },
+      {
+        "emoji": "📄",
+        "titulo": "Factura en PDF",
+        "texto": "En Mis clientes, la hoja de una factura trae «Descargar en PDF» para pasársela al cliente."
+      }
+    ]
+  },
+  {
     "version": "0.9.26",
     "build": 50,
     "fecha": "2026-11-06",

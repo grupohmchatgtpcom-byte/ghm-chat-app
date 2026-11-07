@@ -104,6 +104,11 @@ void main() {
     await pintar({'nombre': 'Filtro', 'sku': 'FI-1', 'stock': 3, 'mayor': 5, 'imagen': ''});
     expect(find.textContaining('Presentación'), findsNothing);
     expect(find.text('Stock: 3'), findsOneWidget, reason: 'sin presentación, unidades, como siempre');
+
+    // 7 nov 2026: `empaque` se enseña en toda ubicación; el stock sigue en unidades donde no se cuenta por caja.
+    await pintar({'nombre': 'Aceite 15W40', 'sku': 'AC-15', 'stock': 4, 'empaque': '1x12', 'detal': 9, 'imagen': ''});
+    expect(find.text('Presentación: 1x12'), findsOneWidget);
+    expect(find.text('Stock: 4'), findsOneWidget);
   });
 
   testWidgets('un descuento de CxC2 llega por la ficha del cobro y se ve como descuento, no como un pago', (tester) async {

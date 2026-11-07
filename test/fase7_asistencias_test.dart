@@ -301,6 +301,11 @@ void main() {
       expect(find.text('Ana Pérez'), findsOneWidget);
       expect(find.text('92 %'), findsOneWidget);
       expect(find.text('Deficiente'), findsOneWidget);
+      // El PDF del ranking que se mira (7 nov 2026): el período, su comienzo y la vista, con el nombre del servidor.
+      expect(tester.widget<IconButton>(find.byKey(const ValueKey('rk_pdf'))).onPressed, isNotNull);
+      expect(urlPdfRanking('mes', '2026-10-01', 'extras'), endsWith('/api/chat/v1/mi-panel/asistencias/ranking/pdf?periodo=mes&fecha=2026-10-01&orden=extras'));
+      expect(archivoPdfRanking('mes', '2026-10-01', 'asistencia'), 'Ranking-asistencia-mes-2026-10-01.pdf');
+      expect(archivoPdfRanking('semana', '2026-10-19', 'extras'), 'Horas-extras-semana-2026-10-19.pdf');
       e.dispose();
     });
   });

@@ -1874,6 +1874,15 @@ class _Ruta extends StatelessWidget {
 /// « cajas» tras el stock de un producto con presentación: en esa ubicación `qty_available` está en cajas.
 String _enCajas(Map<String, dynamic> it, num stock) => txt(it, 'presentacion').isEmpty ? '' : (stock == 1 ? ' caja' : ' cajas');
 
+/// La presentación que se enseña: `empaque` («1x6», o «1»), o en una ficha de antes, `presentacion`.
+String _empaque(Map<String, dynamic> it) => txt(it, 'empaque').isNotEmpty ? txt(it, 'empaque') : txt(it, 'presentacion');
+
+/// En la fila corta de una ficha con varios: «· 1x6», nada si va suelto.
+String _empaqueCorto(Map<String, dynamic> it) {
+  final e = _empaque(it);
+  return e.isEmpty || e == '1' ? '' : ' · $e';
+}
+
 class _Catalogo extends StatelessWidget {
   const _Catalogo({required this.ficha, required this.c});
 
@@ -1942,10 +1951,11 @@ class _Catalogo extends StatelessWidget {
           const SizedBox(height: 8),
           Text(txt(it, 'nombre'), textAlign: TextAlign.center, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: pal.tinta, height: 1.3)),
           Text('${txt(it, 'sku')}${txt(it, 'marca').isEmpty ? '' : ' · ${txt(it, 'marca')}'}', style: TextStyle(fontSize: 11, color: pal.gris)),
-          // «1x6» donde la ubicación cuenta por caja: ahí el stock son cajas (`CatalogoChat`, 24 oct 2026).
-          if (txt(it, 'presentacion').isNotEmpty)
+          // Lo que se enseña es `empaque` («1x6», o «1»; 7 nov 2026); una ficha de antes solo trae `presentacion`, que sale
+          // donde la ubicación cuenta por caja (ahí el stock son cajas).
+          if (_empaque(it).isNotEmpty)
             Text.rich(
-              TextSpan(children: [const TextSpan(text: 'Presentación: '), TextSpan(text: txt(it, 'presentacion'), style: const TextStyle(fontWeight: FontWeight.w700))]),
+              TextSpan(children: [const TextSpan(text: 'Presentación: '), TextSpan(text: _empaque(it), style: const TextStyle(fontWeight: FontWeight.w700))]),
               style: TextStyle(fontSize: 11.5, color: pal.tinta2),
             ),
           Padding(padding: const EdgeInsets.only(top: 6), child: Wrap(spacing: 8, runSpacing: 4, alignment: WrapAlignment.center, children: _precios(it, s))),
@@ -1977,7 +1987,7 @@ class _Catalogo extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text('${txt(it, 'nombre')}${txt(it, 'presentacion').isEmpty ? '' : ' · ${txt(it, 'presentacion')}'}',
+                        Text('${txt(it, 'nombre')}${_empaqueCorto(it)}',
                             maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: pal.tinta)),
                         Wrap(spacing: 8, children: _precios(it, s)),
                       ],

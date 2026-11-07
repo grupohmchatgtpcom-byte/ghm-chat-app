@@ -25,7 +25,9 @@ Map<String, dynamic> datosJson(Uri u) {
   final q = u.queryParameters;
   final periodo = q['periodo'] ?? 'dia';
   final ref = q['ref'] ?? '2026-11-03';
-  final tienda = q['ubicacion'] == null ? null : int.parse(q['ubicacion']!);
+  // Una tienda («17») o varias («17,19», 7 nov 2026).
+  final ids = (q['ubicacion'] ?? '').split(',').where((x) => x.isNotEmpty).map(int.parse).toList();
+  final tienda = ids.length == 1 ? ids.first : null;
   final enCurso = periodo == 'rango' || ref == '2026-11-03';
   // «Cómo pagaron» y «Negociación» (878cbee9): con un filtro de pago, las devoluciones no cuentan.
   final metodo = q['metodo'];
@@ -89,6 +91,7 @@ Map<String, dynamic> datosJson(Uri u) {
       {'id': 17, 'nombre': 'TECNOGHM', 'vendido': 500, 'facturas': 1, 'pct': 40.5},
     ],
     'filtro': tienda == null ? null : {'id': tienda, 'nombre': tienda == 17 ? 'TECNOGHM' : 'GHMOIL'},
+    'filtros': [for (final id in ids) {'id': id, 'nombre': id == 17 ? 'TECNOGHM' : 'GHMOIL'}],
     'ubicaciones': [
       {'id': 19, 'nombre': 'GHMOIL'},
       {'id': 17, 'nombre': 'TECNOGHM'},
@@ -250,6 +253,42 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('v_atajo_30')));
     await tester.pumpAndSettle();
     expect(pedidas.lastWhere((u) => u.path.endsWith('/ventas/datos')).queryParameters, {'periodo': 'rango', 'desde': '2026-10-05', 'hasta': '2026-11-03'});
+    expect(tester.takeException(), isNull);
+  });
+
+  // 7 nov 2026 (el usuario: «poder seleccionar varias tiendas… modo checklist»).
+  testWidgets('se marcan varias tiendas en la hoja y viajan juntas; «Todas las tiendas» las quita', (tester) async {
+    telefono(tester);
+    final pedidas = <Uri>[];
+    await tester.pumpWidget(MaterialApp(home: VentasPantalla(api: apiDeVentas(pedidas))));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('v_tsel')));
+    await tester.pumpAndSettle();
+    expect(find.text('Ver todas las tiendas'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('v_hoja_tienda_17')));
+    await tester.pumpAndSettle();
+    expect(find.text('Ver esta tienda'), findsOneWidget, reason: 'marcar no cierra la hoja');
+    await tester.tap(find.byKey(const ValueKey('v_hoja_tienda_19')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Ver estas 2 tiendas'));
+    await tester.pumpAndSettle();
+
+    expect(pedidas.lastWhere((u) => u.path.endsWith('/ventas/datos')).queryParameters['ubicacion'], '17,19');
+    expect(pedidas.lastWhere((u) => u.path.endsWith('/ventas/facturas')).queryParameters['ubicacion'], '17,19');
+    expect(find.text('2 tiendas'), findsOneWidget, reason: 'el botón de la cabecera');
+    expect(find.text('Solo TECNOGHM y GHMOIL'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Las tiendas elegidas'), 200, scrollable: find.byType(Scrollable).first);
+    expect(find.text('Las tiendas elegidas'), findsOneWidget, reason: 'con varias, «Por tienda» enseña solo esas');
+
+    await tester.fling(find.byType(Scrollable).first, const Offset(0, 3000), 4000);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('v_tsel')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('v_tienda_todas')));
+    await tester.pumpAndSettle();
+    expect(pedidas.lastWhere((u) => u.path.endsWith('/ventas/datos')).queryParameters.containsKey('ubicacion'), isFalse);
+    expect(find.text('Todas'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

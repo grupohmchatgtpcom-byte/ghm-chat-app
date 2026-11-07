@@ -1,9 +1,6 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter/material.dart';
-import 'package:open_filex/open_filex.dart';
-import 'package:path_provider/path_provider.dart';
 
 import '../api/api.dart';
 import '../config.dart';
@@ -635,20 +632,7 @@ class _ElDiaState extends State<_ElDia> with AutomaticKeepAliveClientMixin {
     if (_bajandoPdf || fecha.isEmpty) return;
     final mensajero = ScaffoldMessenger.of(context);
     setState(() => _bajandoPdf = true);
-    try {
-      final dir = await getTemporaryDirectory();
-      final f = await widget.e.api.descargar(urlPdfAsistencias(fecha), File('${dir.path}/Asistencia-$fecha.pdf'));
-      final r = await OpenFilex.open(f.path, type: 'application/pdf');
-      if (r.type == ResultType.noAppToOpen) {
-        mensajero.showSnackBar(const SnackBar(content: Text('No hay en el teléfono una app que abra PDF.')));
-      } else if (r.type != ResultType.done) {
-        mensajero.showSnackBar(SnackBar(content: Text(r.message.isEmpty ? 'No se pudo abrir el PDF.' : r.message)));
-      }
-    } on ApiError catch (e) {
-      mensajero.showSnackBar(SnackBar(content: Text(e.sinRed ? '${e.avisoCorto}: el PDF no se pudo bajar.' : e.mensaje)));
-    } catch (_) {
-      mensajero.showSnackBar(const SnackBar(content: Text('No se pudo abrir el PDF.')));
-    }
+    await abrirPdfDeAsistencias(mensajero, widget.e.api, urlPdfAsistencias(fecha), 'Asistencia-$fecha.pdf');
     if (mounted) setState(() => _bajandoPdf = false);
   }
 

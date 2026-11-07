@@ -222,7 +222,8 @@ void main() {
       expect(campo(cuerpo, 'payload[cuenta_bancaria_id]'), '2');
       expect(campo(cuerpo, 'payload[total_bs_tr]'), '1500');
       expect(campo(cuerpo, 'payload[tasa_tr]'), '36.5');
-      expect(campo(cuerpo, 'payload[observacion]'), '', reason: 'en singular, no como la solicitud');
+      // 7 nov 2026: el egreso ya no lleva observación (ni el campo ni lo que se manda), como la web y el chat.
+      expect(campo(cuerpo, 'payload[observacion]'), isNull);
     });
   });
 
@@ -365,6 +366,80 @@ void main() {
       expect(publicar.bodyFields['conversacion_id'], '77');
       expect(publicar.bodyFields['location_id'], '8');
       expect(publicar.bodyFields['price_view'], 'ambos');
+    });
+
+    // 7 nov 2026 (el usuario): la presentación en la tarjeta, y varios almacenes marcados con casillas.
+    testWidgets('la tarjeta dice la presentación y se marcan varios almacenes, que viajan en location_ids', (tester) async {
+      final pedidos = <http.Request>[];
+      final api = Api(cliente: MockClient((r) async {
+        pedidos.add(r);
+        Map<String, dynamic> ubic(int id, String nombre) => {
+              'id': id,
+              'nombre': nombre,
+              'detal': [
+                {'k': 'pd1', 'label': 'Precio detal'},
+              ],
+              'mayor': [],
+            };
+        if (r.url.path.endsWith('/catalogo/inicio')) {
+          return respuestaJson({
+            'success': true,
+            'ubicaciones': [ubic(8, 'GHM Maturín'), ubic(9, 'GHM Anzoátegui'), ubic(10, 'Galpón')],
+            'location_id': 8,
+            'price_detal_type': 'pd1',
+            'categorias': [],
+            'marcas': [],
+          });
+        }
+        if (r.url.path.endsWith('/catalogo/productos')) {
+          final varios = (r.url.queryParameters['location_ids'] ?? '').isNotEmpty;
+          return respuestaJson({
+            'data': [
+              {
+                'id': 101, 'sub_sku': 'AC-1', 'product_name': 'Aceite 20W50', 'type': 'single', 'es_promocion': 0, 'image_url': '',
+                'price_detal': 12.5, 'empaque': '1x6', 'stock': varios ? 13 : 11,
+                if (varios) 'stock_detalle': 'GHM Maturín: 11 · Galpón: 2',
+              },
+            ],
+            'current_page': 1,
+            'last_page': 1,
+            'total': 1,
+            'location_name': varios ? 'GHM Maturín + 2 más' : 'GHM Maturín',
+            'label_detal': 'Precio detal',
+          });
+        }
+        return respuestaJson({'ok': true, 'mensaje_id': 50, 'total': 1});
+      }));
+      await tester.pumpWidget(MaterialApp(
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: TextButton(onPressed: () => abrirCatalogoChat(context, api: api, conv: 77), child: const Text('abrir')),
+          ),
+        ),
+      ));
+      await tester.tap(find.text('abrir'));
+      await tester.pumpAndSettle();
+      expect(find.text('Presentación: 1x6'), findsOneWidget);
+      expect(find.text('GHM Maturín · 1 producto'), findsOneWidget);
+
+      await tocar(tester, find.byKey(const ValueKey('cc_almacenes')));
+      expect(find.text('Ver este almacén'), findsOneWidget);
+      await tocar(tester, find.byKey(const ValueKey('cc_alm_9')));
+      await tocar(tester, find.byKey(const ValueKey('cc_alm_10')));
+      expect(find.text('Precios'), findsOneWidget, reason: 'el primero marcado manda en los precios');
+      await tocar(tester, find.text('Ver estos 3 almacenes'));
+
+      final listado = pedidos.lastWhere((r) => r.url.path.endsWith('/catalogo/productos'));
+      expect(listado.url.queryParameters['location_id'], '8');
+      expect(listado.url.queryParameters['location_ids'], '9,10');
+      expect(find.text('GHM Maturín + 2 más · 1 producto'), findsOneWidget);
+      expect(find.text('GHM Maturín: 11 · Galpón: 2'), findsOneWidget);
+
+      // La ficha del chat es de un almacén: lo dice antes de publicar.
+      await tester.tap(find.text('Aceite 20W50'));
+      await tester.pumpAndSettle();
+      await tocar(tester, find.text('Enviar 1 al chat'));
+      expect(find.byKey(const ValueKey('cc_varios_aviso')), findsOneWidget);
     });
 
     /// «Seleccionar todos» (4 nov 2026). [total] es cuántos dice el servidor que hay con esos filtros; la página trae

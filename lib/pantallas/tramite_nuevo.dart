@@ -1056,7 +1056,6 @@ class _TramiteNuevoPantallaState extends State<TramiteNuevoPantalla> {
       'payload[categoria_otro_nombre]': _categoria == 'otro' ? _catOtro.text.trim() : '',
       'payload[descripcion]': _desc.text.trim(),
       'payload[referencia]': _ref.text.trim(),
-      'payload[observacion]': _obsEgreso.text.trim(),
       'payload[forma_pago]': f.clave,
       if (f.cuenta != null) 'payload[${f.cuenta}]': _cuenta?.toString() ?? '',
       'payload[${f.monto}]': numeroParaServidor(leerMonto(_monto.text)),
@@ -1650,10 +1649,7 @@ class _TramiteNuevoPantallaState extends State<TramiteNuevoPantalla> {
           ),
         ],
       ),
-      _Seccion(
-        titulo: 'Observación',
-        children: [_Campo(etiqueta: 'Opcional', ctrl: _obsEgreso, lineas: 2)],
-      ),
+      // 7 nov 2026: el egreso ya no lleva «Observación» (pedido del usuario, como la web y el chat). El ingreso sí.
     ];
   }
 

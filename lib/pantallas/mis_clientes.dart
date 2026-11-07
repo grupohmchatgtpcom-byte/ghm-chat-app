@@ -4,11 +4,13 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../api/api.dart';
+import '../config.dart' show apiBase;
 import '../modelos/fichas.dart';
 import '../modelos/mensaje.dart' show formatoMonto;
 import '../modelos/util.dart';
 import '../ui/abrir_archivo.dart';
 import '../ui/ficha_comun.dart';
+import '../ui/ficha_tarjetas.dart' show compartirPdf;
 import '../ui/tema.dart';
 import 'ficha_pedido.dart';
 import 'visita_nueva.dart';
@@ -1673,6 +1675,26 @@ class _HojaDocumento extends StatefulWidget {
 class _HojaDocumentoState extends State<_HojaDocumento> {
   Map<String, dynamic>? _d;
   String? _error;
+  bool _bajando = false;
+
+  /// La factura (o el pedido) en PDF, con la foto de cada producto (7 nov 2026, Marcos; `chatDocumentoPdf`, el mismo de
+  /// la web): se baja con el token y se comparte, para pasárselo al cliente por WhatsApp.
+  Future<void> _pdf(Map<String, dynamic> doc, String cliente) async {
+    if (_bajando) return;
+    setState(() => _bajando = true);
+    final hoy = DateTime.now();
+    final fecha = '${hoy.day.toString().padLeft(2, '0')}-${hoy.month.toString().padLeft(2, '0')}-${hoy.year}';
+    final titulo = '${aTexto(doc['tipo'])} ${aTexto(doc['numero'])}'.trim();
+    final error = await compartirPdf(
+      widget.api,
+      '$apiBase/rutas/chat/documento/${widget.transaccion}/pdf',
+      '$titulo - ${cliente.isEmpty ? 'cliente' : cliente} - $fecha.pdf',
+      cliente.isEmpty ? titulo : '$titulo · $cliente',
+    );
+    if (!mounted) return;
+    setState(() => _bajando = false);
+    if (error != null) avisoCorto(context, error, mal: true);
+  }
 
   @override
   void initState() {
@@ -1703,6 +1725,19 @@ class _HojaDocumentoState extends State<_HojaDocumento> {
               children: [
                 Text('${aTexto(doc['tipo'])} ${aTexto(doc['numero'])}', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: pal.tinta)),
                 Text([aTexto(aMapa(d['cliente'])['nombre']), aTexto(doc['sede']), fechaErp(aTexto(doc['fecha']))].where((x) => x.isNotEmpty).join(' · '), style: TextStyle(fontSize: 12.5, color: pal.gris)),
+                Padding(
+                  padding: const EdgeInsets.only(top: 10),
+                  child: FilledButton.icon(
+                    key: const ValueKey('mc_doc_pdf'),
+                    onPressed: _bajando ? null : () => _pdf(doc, aTexto(aMapa(d['cliente'])['nombre'])),
+                    style: FilledButton.styleFrom(minimumSize: const Size(0, 46), backgroundColor: azulGhm),
+                    icon: _bajando
+                        ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2.2, color: Colors.white))
+                        : const Icon(Icons.picture_as_pdf_rounded, size: 19),
+                    label: Text(_bajando ? 'Preparando el PDF…' : 'Descargar ${aTexto(doc['tipo']).toLowerCase()} en PDF',
+                        style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700)),
+                  ),
+                ),
                 if (pasos.isNotEmpty) ...[
                   const SizedBox(height: 10),
                   for (final p in pasos)

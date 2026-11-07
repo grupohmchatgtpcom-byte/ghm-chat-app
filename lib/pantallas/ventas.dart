@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../api/api.dart';
 import '../estado/cashea_estado.dart' show czCompacto, czNumero, czPlural, czUsd;
@@ -234,7 +235,10 @@ class _VentasPantallaState extends State<VentasPantalla> {
   String? _ref;
   String? _desde;
   String? _hasta;
-  int? _ubicacion;
+
+  /// Las tiendas elegidas; vacía = todas. Desde el 7 nov 2026 pueden ser varias (el usuario: «poder seleccionar varias
+  /// tiendas para ver las ventas de esas dos tiendas o 3, modo checklist»): viajan en `ubicacion` separadas por coma.
+  List<int> _tiendas = [];
 
   /// «Cómo pagaron» y «Negociación» (app 0.9.16, la web de 878cbee9): la clave elegida de cada lista, o null. Filtran toda
   /// la pantalla, como la tienda; la que vale es la que el servidor dice que aplicó (`filtro_pago`).
@@ -313,7 +317,7 @@ class _VentasPantallaState extends State<VentasPantalla> {
         if (_periodo != 'rango' && _ref != null && _ref!.isNotEmpty) 'ref': _ref!,
         if (_periodo == 'rango' && _desde != null) 'desde': _desde!,
         if (_periodo == 'rango' && _hasta != null) 'hasta': _hasta!,
-        if (_ubicacion != null) 'ubicacion': '$_ubicacion',
+        if (_tiendas.isNotEmpty) 'ubicacion': _tiendas.join(','),
         if (_metodo != null) 'metodo': _metodo!,
         if (_negociacion != null) 'negociacion': _negociacion!,
       };
@@ -326,7 +330,6 @@ class _VentasPantallaState extends State<VentasPantalla> {
       final r = exigirExito(await widget.api.get('/mi-panel/ventas/datos', query: _query()));
       if (!mounted || mia != _peticion) return;
       final p = aMapa(r['periodo']);
-      final filtro = r['filtro'] is Map ? aMapa(r['filtro']) : null;
       setState(() {
         _d = r;
         _error = null;
@@ -338,8 +341,8 @@ class _VentasPantallaState extends State<VentasPantalla> {
         } else {
           _ref = txt(p, 'ref');
         }
-        // La que el servidor aceptó: una que no puede ver vuelve a «todas».
-        _ubicacion = filtro == null ? null : aInt(filtro['id']);
+        // Las que el servidor aceptó: una que no puede ver se cae, y sin ninguna son «todas».
+        _tiendas = tiendasFiltradas(r).map((t) => aInt(t['id'])).toList();
         // Igual con cómo pagaron y la negociación: lo que no reconoció no filtra.
         final fp = aMapa(r['filtro_pago']);
         _metodo = txt(fp, 'metodo').isEmpty ? null : txt(fp, 'metodo');
@@ -440,9 +443,12 @@ class _VentasPantallaState extends State<VentasPantalla> {
     _cargar();
   }
 
-  void _elegirTienda(int? id) {
-    if (id == _ubicacion) return;
-    setState(() => _ubicacion = id);
+  /// Ver solo esa tienda (tocarla en «Por tienda»), o todas con null.
+  void _elegirTienda(int? id) => _elegirTiendas(id == null ? const [] : [id]);
+
+  void _elegirTiendas(List<int> ids) {
+    if (ids.join(',') == _tiendas.join(',')) return;
+    setState(() => _tiendas = List.of(ids));
     _cargar();
   }
 
@@ -499,35 +505,20 @@ class _VentasPantallaState extends State<VentasPantalla> {
         _ => 50,
       };
 
+  /// La hoja de las tiendas (7 nov 2026): una casilla por tienda, se marcan varias sin cerrarla y «Ver» aplica;
+  /// «Todas las tiendas» aplica al instante. Devuelve las marcadas (vacía = todas), o null si se cerró sin elegir.
   Future<void> _elegirTiendaHoja() async {
     final lista = aListaDeMapas(_d?['ubicaciones']);
-    final elegida = await showModalBottomSheet<int>(
+    final elegidas = await showModalBottomSheet<List<int>>(
       context: context,
       backgroundColor: _vPapel,
       showDragHandle: true,
       isScrollControlled: true,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
-      builder: (c) => SafeArea(
-        child: ConstrainedBox(
-          constraints: BoxConstraints(maxHeight: MediaQuery.of(c).size.height * 0.7),
-          child: ListView(
-            shrinkWrap: true,
-            padding: const EdgeInsets.fromLTRB(8, 0, 8, 12),
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-                child: Text('Tienda', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: _vTinta)),
-              ),
-              _OpcionTienda(nombre: 'Todas las tiendas', elegida: _ubicacion == null, alTocar: () => Navigator.of(c).pop(0)),
-              for (final u in lista)
-                _OpcionTienda(nombre: txt(u, 'nombre'), elegida: aInt(u['id']) == _ubicacion, alTocar: () => Navigator.of(c).pop(aInt(u['id']))),
-            ],
-          ),
-        ),
-      ),
+      builder: (c) => _HojaTiendas(ubicaciones: lista, elegidas: _tiendas),
     );
-    if (elegida == null || !mounted) return;
-    _elegirTienda(elegida == 0 ? null : elegida);
+    if (elegidas == null || !mounted) return;
+    _elegirTiendas(elegidas);
   }
 
   Future<void> _verFactura(Map<String, dynamic> f) {
@@ -552,7 +543,7 @@ class _VentasPantallaState extends State<VentasPantalla> {
   Widget build(BuildContext context) {
     final d = _d;
     final p = aMapa(d?['periodo']);
-    final filtro = d?['filtro'] is Map ? aMapa(d!['filtro']) : null;
+    final filtros = d == null ? const <Map<String, dynamic>>[] : tiendasFiltradas(d);
     final ubicaciones = aListaDeMapas(d?['ubicaciones']);
     final enCurso = aBool(p['en_curso']);
     return Scaffold(
@@ -565,10 +556,14 @@ class _VentasPantallaState extends State<VentasPantalla> {
         actions: [
           if (d != null && _periodo != 'rango' && !enCurso)
             TextButton(key: const ValueKey('v_hoy'), onPressed: _irAHoy, child: Text('Hoy', style: TextStyle(fontWeight: FontWeight.w800, color: _vAzul))),
-          if (d != null && (ubicaciones.length >= 2 || filtro != null))
+          if (d != null && (ubicaciones.length >= 2 || filtros.isNotEmpty))
             Padding(
               padding: const EdgeInsets.only(left: 4, right: 10),
-              child: _BotonTienda(nombre: filtro == null ? null : txt(filtro, 'nombre'), alTocar: _elegirTiendaHoja),
+              child: _BotonTienda(
+                nombre: filtros.isEmpty ? null : (filtros.length == 1 ? txt(filtros.first, 'nombre') : '${filtros.length} tiendas'),
+                todas: nombresDeTiendas(filtros),
+                alTocar: _elegirTiendaHoja,
+              ),
             ),
         ],
         bottom: PreferredSize(
@@ -597,9 +592,10 @@ class _VentasPantallaState extends State<VentasPantalla> {
                 physics: const AlwaysScrollableScrollPhysics(),
                 padding: const EdgeInsets.fromLTRB(12, 4, 12, 32),
                 children: [
-                  _panelLectura(d, p, filtro),
+                  _panelLectura(d, p, filtros),
                   _panelEvolucion(aMapa(d['evolucion'])),
-                  if (filtro == null && aListaDeMapas(d['tiendas']).isNotEmpty) _panelTiendas(aListaDeMapas(d['tiendas'])),
+                  // Con una tienda no hay «Por tienda»; con varias, solo esas, para compararlas.
+                  if (filtros.length != 1 && _tiendasDelPanel(d, filtros).isNotEmpty) _panelTiendas(_tiendasDelPanel(d, filtros), elegidas: filtros.isNotEmpty),
                   // Un servidor sin el filtro de pago (antes del 3 nov 2026) no manda `metodos`: no se enseña.
                   if (d.containsKey('metodos')) _panelPagos(aListaDeMapas(d['metodos'])),
                   if (aListaDeMapas(d['negociaciones']).isNotEmpty) _panelNegociaciones(aListaDeMapas(d['negociaciones'])),
@@ -620,7 +616,15 @@ class _VentasPantallaState extends State<VentasPantalla> {
 
   // ── La lectura: la tira (o el rango), lo vendido y cómo va ──
 
-  Widget _panelLectura(Map<String, dynamic> d, Map<String, dynamic> p, Map<String, dynamic>? filtro) {
+  /// Las filas de «Por tienda»: todas, o con varias elegidas, solo esas.
+  List<Map<String, dynamic>> _tiendasDelPanel(Map<String, dynamic> d, List<Map<String, dynamic>> filtros) {
+    final todas = aListaDeMapas(d['tiendas']);
+    if (filtros.isEmpty) return todas;
+    final ids = filtros.map((f) => aInt(f['id'])).toSet();
+    return todas.where((t) => ids.contains(aInt(t['id']))).toList();
+  }
+
+  Widget _panelLectura(Map<String, dynamic> d, Map<String, dynamic> p, List<Map<String, dynamic>> filtros) {
     final t = aMapa(d['total']);
     final a = aMapa(d['anterior']);
     final tira = d['tira'] is List ? aListaDeMapas(d['tira']) : null;
@@ -634,8 +638,8 @@ class _VentasPantallaState extends State<VentasPantalla> {
     final metodo = txt(fp, 'metodo');
     final negociacion = txt(fp, 'negociacion');
     final quitan = <Widget>[
-      if (filtro != null)
-        _ChipQuitar(clave: 'v_quitar_tienda', icono: Icons.storefront_outlined, texto: 'Solo ${txt(filtro, 'nombre')}', ayuda: 'Ver todas las tiendas', alQuitar: () => _elegirTienda(null)),
+      if (filtros.isNotEmpty)
+        _ChipQuitar(clave: 'v_quitar_tienda', icono: Icons.storefront_outlined, texto: 'Solo ${nombresDeTiendas(filtros)}', ayuda: 'Ver todas las tiendas', alQuitar: () => _elegirTienda(null)),
       if (metodo.isNotEmpty)
         _ChipQuitar(
           clave: 'v_quitar_metodo',
@@ -839,10 +843,10 @@ class _VentasPantallaState extends State<VentasPantalla> {
 
   // ── Las tiendas ──
 
-  Widget _panelTiendas(List<Map<String, dynamic>> tiendas) {
+  Widget _panelTiendas(List<Map<String, dynamic>> tiendas, {bool elegidas = false}) {
     final max = tiendas.fold<double>(0, (m, x) => math.max(m, aNum(x['vendido'])));
     return _Panel(
-      titulo: 'Por tienda',
+      titulo: elegidas ? 'Las tiendas elegidas' : 'Por tienda',
       sub: tiendas.length > 1 ? 'Toca una para ver solo esa' : null,
       hijos: [
         for (var i = 0; i < tiendas.length; i++)
@@ -1070,19 +1074,35 @@ class _Segmentado extends StatelessWidget {
   }
 }
 
-/// El botón de la tienda en la cabecera: «Todas» o la elegida (en tinta). El nombre entero va en la lectura.
+/// Las tiendas que el servidor de verdad filtró: `filtros` (7 nov 2026) o, de un servidor de antes, `filtro`.
+List<Map<String, dynamic>> tiendasFiltradas(Map<String, dynamic> d) {
+  if (d['filtros'] is List) return aListaDeMapas(d['filtros']);
+  return d['filtro'] is Map ? [aMapa(d['filtro'])] : const [];
+}
+
+/// «ABANICO», «ABANICO y CARVAJAL», «ABANICO, CARVAJAL y JUNCAL».
+String nombresDeTiendas(List<Map<String, dynamic>> tiendas) {
+  final n = tiendas.map((t) => txt(t, 'nombre')).toList();
+  return n.length < 2 ? (n.isEmpty ? '' : n.first) : '${n.sublist(0, n.length - 1).join(', ')} y ${n.last}';
+}
+
+/// El botón de la tienda en la cabecera: «Todas», la elegida o «3 tiendas» (en tinta). Los nombres enteros van en la
+/// lectura.
 class _BotonTienda extends StatelessWidget {
-  const _BotonTienda({required this.nombre, required this.alTocar});
+  const _BotonTienda({required this.nombre, required this.alTocar, this.todas = ''});
 
   final String? nombre;
   final VoidCallback alTocar;
+
+  /// Los nombres de todas las elegidas, para el lector de pantalla.
+  final String todas;
 
   @override
   Widget build(BuildContext context) {
     final on = nombre != null;
     return Semantics(
       button: true,
-      label: 'Tienda: ${nombre ?? 'todas'}. Toca para elegir otra',
+      label: 'Tienda: ${on ? (todas.isEmpty ? nombre : todas) : 'todas'}. Toca para elegir',
       excludeSemantics: true,
       child: Material(
         key: const ValueKey('v_tsel'),
@@ -1115,22 +1135,111 @@ class _BotonTienda extends StatelessWidget {
   }
 }
 
-class _OpcionTienda extends StatelessWidget {
-  const _OpcionTienda({required this.nombre, required this.elegida, required this.alTocar});
+/// Elegir las tiendas: «Todas las tiendas» (aplica al instante) y una casilla por tienda; se marcan varias y «Ver»
+/// aplica. Como la hoja de la web (`chat/ventas`).
+class _HojaTiendas extends StatefulWidget {
+  const _HojaTiendas({required this.ubicaciones, required this.elegidas});
 
-  final String nombre;
-  final bool elegida;
-  final VoidCallback alTocar;
+  final List<Map<String, dynamic>> ubicaciones;
+  final List<int> elegidas;
+
+  @override
+  State<_HojaTiendas> createState() => _HojaTiendasState();
+}
+
+class _HojaTiendasState extends State<_HojaTiendas> {
+  late final List<int> _sel = [...widget.elegidas];
+
+  void _alternar(int id) {
+    HapticFeedback.selectionClick();
+    setState(() {
+      if (!_sel.remove(id)) _sel.add(id);
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
-    return ListTile(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      leading: Icon(Icons.storefront_outlined, color: elegida ? _vTinta : _vGris),
-      title: Text(nombre, style: TextStyle(fontWeight: elegida ? FontWeight.w800 : FontWeight.w600, color: _vTinta)),
-      trailing: elegida ? Icon(Icons.check_rounded, color: _vTinta) : null,
-      selected: elegida,
-      onTap: alTocar,
+    final n = _sel.length;
+    return SafeArea(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.8),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 2),
+              child: Text('Tiendas', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: _vTinta)),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+              child: Text('Marca una o varias para ver lo que vendieron juntas.', style: TextStyle(fontSize: 13, color: _vGris)),
+            ),
+            Flexible(
+              child: ListView(
+                shrinkWrap: true,
+                padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+                children: [
+                  ListTile(
+                    key: const ValueKey('v_tienda_todas'),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    leading: Icon(Icons.storefront_outlined, color: n == 0 ? _vTinta : _vGris),
+                    title: Text('Todas las tiendas', style: TextStyle(fontWeight: n == 0 ? FontWeight.w800 : FontWeight.w600, color: _vTinta)),
+                    trailing: n == 0 ? Icon(Icons.check_rounded, color: _vTinta) : null,
+                    onTap: () => Navigator.of(context).pop(const <int>[]),
+                  ),
+                  Divider(height: 9, indent: 12, endIndent: 12, color: _vLinea),
+                  for (final u in widget.ubicaciones) _fila(aInt(u['id']), txt(u, 'nombre')),
+                ],
+              ),
+            ),
+            Container(
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
+              decoration: BoxDecoration(border: Border(top: BorderSide(color: _vLinea))),
+              child: FilledButton(
+                key: const ValueKey('v_tiendas_ver'),
+                onPressed: () => Navigator.of(context).pop(List<int>.of(_sel)),
+                style: FilledButton.styleFrom(minimumSize: const Size(0, 50), backgroundColor: _vTinta, foregroundColor: pal.fondo),
+                child: Text(
+                  n == 0 ? 'Ver todas las tiendas' : (n == 1 ? 'Ver esta tienda' : 'Ver estas $n tiendas'),
+                  style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _fila(int id, String nombre) {
+    final marcada = _sel.contains(id);
+    return Semantics(
+      checked: marcada,
+      button: true,
+      label: nombre,
+      excludeSemantics: true,
+      child: Material(
+        color: marcada ? _vHueco : Colors.transparent,
+        borderRadius: BorderRadius.circular(12),
+        child: InkWell(
+          key: ValueKey('v_hoja_tienda_$id'),
+          borderRadius: BorderRadius.circular(12),
+          onTap: () => _alternar(id),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 52),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(4, 2, 12, 2),
+              child: Row(
+                children: [
+                  Checkbox(value: marcada, activeColor: _vTinta, checkColor: pal.fondo, onChanged: (_) => _alternar(id)),
+                  Expanded(child: Text(nombre, style: TextStyle(fontSize: 15, fontWeight: marcada ? FontWeight.w800 : FontWeight.w600, color: _vTinta))),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

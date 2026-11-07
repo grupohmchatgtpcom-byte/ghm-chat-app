@@ -42,7 +42,17 @@ class CatalogoChatPantalla extends StatefulWidget {
 class _CatalogoChatPantallaState extends State<CatalogoChatPantalla> {
   Map<String, dynamic>? _inicio;
   String? _errorInicio;
+
+  /// El almacén principal: manda en los tipos de precio y en la ficha que se publica.
   int? _loc;
+
+  /// Los almacenes que se miran ADEMÁS del principal, en el orden en que se marcaron (7 nov 2026, el usuario: «poder
+  /// checkear varias ubicaciones para que me salgan productos de esas ubicaciones»). Viajan en `location_ids` y la lista
+  /// es la unión de todos, con el stock de cada uno (`stocks`).
+  List<int> _extras = [];
+
+  /// Cómo nombra el servidor lo que se mira: «GHMOIL», «GHMOIL + GALPON» o «GHMOIL + 4 más».
+  String _nombreLugar = '';
   String? _pdt;
   String? _pmt;
   String _vista = 'ambos';
@@ -173,7 +183,7 @@ class _CatalogoChatPantallaState extends State<CatalogoChatPantalla> {
       'promo': _promo ? '1' : '',
     };
     final url = Uri.parse('$apiBase/catalogo/${excel ? 'excel' : 'pdf'}').replace(queryParameters: q).toString();
-    final donde = aTexto(_ubicacion['nombre']);
+    final donde = _lugar;
     final hoy = DateTime.now();
     final fecha = '${hoy.day.toString().padLeft(2, '0')}-${hoy.month.toString().padLeft(2, '0')}-${hoy.year}';
     final nombre = excel ? 'Catálogo${donde.isEmpty ? '' : ' $donde'} $fecha.xlsx' : 'Catálogo${donde.isEmpty ? '' : ' $donde'}.pdf';
@@ -184,6 +194,38 @@ class _CatalogoChatPantallaState extends State<CatalogoChatPantalla> {
   }
 
   Map<String, dynamic> get _ubicacion => aListaDeMapas(_inicio?['ubicaciones']).where((u) => aInt(u['id']) == _loc).firstOrNull ?? const {};
+
+  /// Lo que se mira: el nombre que dio el servidor con la última página, o el del principal mientras llega.
+  String get _lugar => _extras.isNotEmpty && _nombreLugar.isNotEmpty ? _nombreLugar : aTexto(_ubicacion['nombre']);
+
+  /// Elegir los almacenes (7 nov 2026): una hoja con una casilla por almacén. El primero marcado es el principal; si
+  /// cambia, se vuelven a pedir sus tipos de precio (`catalogo/inicio`), como al cambiar de almacén antes.
+  Future<void> _elegirAlmacenes() async {
+    final ubicaciones = aListaDeMapas(_inicio?['ubicaciones']);
+    if (_loc == null || ubicaciones.length < 2) return;
+    final r = await showModalBottomSheet<List<int>>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      backgroundColor: pal.tarjeta,
+      builder: (_) => HojaAlmacenesCatalogo(ubicaciones: ubicaciones, elegidos: [_loc!, ..._extras]),
+    );
+    if (r == null || r.isEmpty || !mounted) return;
+    final principal = r.first;
+    final extras = r.skip(1).toList();
+    if (principal == _loc && extras.join(',') == _extras.join(',')) return;
+    setState(() {
+      _todos = false;
+      _elegidos.clear();
+      _extras = extras;
+      _nombreLugar = '';
+    });
+    if (principal != _loc) {
+      _cargarInicio(principal);
+    } else {
+      _reiniciar();
+    }
+  }
   List<Map<String, dynamic>> get _tiposDetal => aListaDeMapas(_ubicacion['detal']);
   List<Map<String, dynamic>> get _tiposMayor => aListaDeMapas(_ubicacion['mayor']);
 
@@ -198,6 +240,7 @@ class _CatalogoChatPantallaState extends State<CatalogoChatPantalla> {
 
   Map<String, String> get _filtros => {
         'location_id': '${_loc ?? ''}',
+        if (_extras.isNotEmpty) 'location_ids': _extras.join(','),
         if (_pdt != null) 'price_detal_type': _pdt!,
         if (_pmt != null) 'price_mayor_type': _pmt!,
         'price_view': _vista,
@@ -225,6 +268,7 @@ class _CatalogoChatPantallaState extends State<CatalogoChatPantalla> {
         _total = aInt(r['total']);
         _labelDetal = aTexto(r['label_detal']);
         _labelMayor = aTexto(r['label_mayor']);
+        _nombreLugar = aTexto(r['location_name']);
         _cargando = false;
       });
     } on ApiError catch (e) {
@@ -328,6 +372,16 @@ class _CatalogoChatPantallaState extends State<CatalogoChatPantalla> {
             const SizedBox(height: 4),
             Text('${aTexto(_ubicacion['nombre'])} · ${_vista == 'detal' ? 'solo detal' : (_vista == 'mayor' ? 'solo mayor' : 'detal y mayor')}',
                 style: TextStyle(fontSize: 13.5, color: pal.gris)),
+            // La ficha del chat es de UN almacén (con su enlace firmado): con varios, se publica con el principal.
+            if (_extras.isNotEmpty)
+              Padding(
+                key: const ValueKey('cc_varios_aviso'),
+                padding: const EdgeInsets.only(top: 6),
+                child: Text(
+                  'Se publica con los precios y el stock de ${aTexto(_ubicacion['nombre'])}: lo que solo está en los otros almacenes no sale en la ficha.',
+                  style: TextStyle(fontSize: 12.5, height: 1.35, color: pal.tinta2),
+                ),
+              ),
             if (todos)
               Container(
                 key: const ValueKey('cc_todos_aviso'),
@@ -411,7 +465,7 @@ class _CatalogoChatPantallaState extends State<CatalogoChatPantalla> {
             const Text('Catálogo', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
             if (inicio != null)
               Text(
-                _total == 1 ? '${aTexto(_ubicacion['nombre'])} · 1 producto' : '${aTexto(_ubicacion['nombre'])} · ${formatoEntero(_total)} productos',
+                _total == 1 ? '$_lugar · 1 producto' : '$_lugar · ${formatoEntero(_total)} productos',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(fontSize: 12.5, color: pal.gris),
@@ -565,25 +619,33 @@ class _CatalogoChatPantallaState extends State<CatalogoChatPantalla> {
               ),
               if (ubicaciones.length > 1) ...[
                 const SizedBox(width: 8),
-                PopupMenuButton<int>(
-                  tooltip: 'Almacén',
-                  onSelected: (id) {
-                    if (id == _loc) return;
-                    setState(() {
-                      _todos = false;
-                      _elegidos.clear();
-                    });
-                    _cargarInicio(id);
-                  },
-                  itemBuilder: (_) => [
-                    for (final u in ubicaciones)
-                      CheckedPopupMenuItem<int>(value: aInt(u['id']), checked: aInt(u['id']) == _loc, child: Text(aTexto(u['nombre']))),
-                  ],
-                  child: Container(
-                    height: 44,
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
-                    decoration: BoxDecoration(color: pal.superficie, borderRadius: BorderRadius.circular(12)),
-                    child: Row(children: [Icon(Icons.warehouse_rounded, size: 19, color: pal.oscuro(azulGhm)), Icon(Icons.arrow_drop_down_rounded, color: pal.gris)]),
+                // Con varios almacenes marcados, el botón lo dice con su número en azul.
+                Semantics(
+                  button: true,
+                  label: _extras.isEmpty ? 'Almacén: ${aTexto(_ubicacion['nombre'])}' : 'Almacenes: ${_extras.length + 1} marcados',
+                  excludeSemantics: true,
+                  child: Material(
+                    color: _extras.isEmpty ? pal.superficie : pal.claro(Color(0xFFDBEAFE)),
+                    borderRadius: BorderRadius.circular(12),
+                    child: InkWell(
+                      key: const ValueKey('cc_almacenes'),
+                      borderRadius: BorderRadius.circular(12),
+                      onTap: _elegirAlmacenes,
+                      child: Container(
+                        height: 44,
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        child: Row(
+                          children: [
+                            Icon(Icons.warehouse_rounded, size: 19, color: pal.oscuro(azulGhm)),
+                            if (_extras.isNotEmpty) ...[
+                              const SizedBox(width: 4),
+                              Text('${_extras.length + 1}', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: pal.oscuro(azulGhm))),
+                            ],
+                            Icon(Icons.arrow_drop_down_rounded, color: pal.gris),
+                          ],
+                        ),
+                      ),
+                    ),
                   ),
                 ),
               ],
@@ -761,6 +823,11 @@ class _TarjetaProducto extends StatelessWidget {
     final mayor = aNumONulo(p['price_mayor']);
     final stock = aNum(p['stock']);
     final imagen = aTexto(p['image_url']);
+    // `presentacion` solo viene donde el stock se cuenta por caja; lo que se enseña es `empaque` («1x6», o «1»).
+    final empaque = aTexto(p['empaque']);
+    final enCajas = aTexto(p['presentacion']).isNotEmpty;
+    // Con varios almacenes: «GHMOIL: 11 cajas · GALPON: 2», solo los que tienen (con dos, los dos).
+    final detalle = aTexto(p['stock_detalle']);
     return Material(
       color: pal.tarjeta,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: BorderSide(color: elegido ? azulGhm : pal.borde, width: elegido ? 2.2 : 1)),
@@ -808,11 +875,25 @@ class _TarjetaProducto extends StatelessWidget {
                   Text(nombre, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: pal.tinta, height: 1.25)),
                   if (aTexto(p['sub_sku']).isNotEmpty)
                     Text(aTexto(p['sub_sku']), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11.5, color: pal.gris)),
+                  // 7 nov 2026 (el usuario: «no muestra la presentación 1x6, 1x4»), como la web y el PDF.
+                  if (empaque.isNotEmpty)
+                    Text.rich(
+                      key: const ValueKey('cc_empaque'),
+                      TextSpan(children: [const TextSpan(text: 'Presentación: '), TextSpan(text: empaque, style: TextStyle(fontWeight: FontWeight.w800, color: pal.tinta))]),
+                      maxLines: 1,
+                      style: TextStyle(fontSize: 11.5, color: pal.gris),
+                    ),
                   const SizedBox(height: 4),
                   if (detal != null) _Precio(etiqueta: labelDetal.isEmpty ? 'Detal' : labelDetal, valor: usd(detal)),
                   if (mayor != null) _Precio(etiqueta: labelMayor.isEmpty ? 'Mayor' : labelMayor, valor: usd(mayor)),
-                  Text(stock > 0 ? 'Existencia: ${cantidad(stock)}' : 'Sin existencia',
+                  Text(stock > 0 ? 'Existencia: ${cantidad(stock)}${enCajas ? (stock == 1 ? ' caja' : ' cajas') : ''}' : 'Sin existencia',
                       style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: stock > 0 ? pal.oscuro(Color(0xFF13753C)) : pal.oscuro(Color(0xFFB42318)))),
+                  if (detalle.isNotEmpty)
+                    Text(detalle,
+                        key: const ValueKey('cc_stocks'),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 10.5, height: 1.3, color: pal.gris)),
                 ],
               ),
             ),
@@ -1121,4 +1202,124 @@ class _Separador extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Container(width: 1, margin: const EdgeInsets.fromLTRB(4, 8, 10, 8), color: pal.borde);
+}
+
+/// Elegir los almacenes del catálogo (7 nov 2026): una casilla por almacén, marcar varios sin cerrar, y «Ver» aplica.
+/// Devuelve los marcados en el orden en que se marcaron: el primero es el principal (manda en los precios), igual que
+/// en la web (`ubicSel` de `catalogo/index`). Siempre queda al menos uno.
+class HojaAlmacenesCatalogo extends StatefulWidget {
+  const HojaAlmacenesCatalogo({super.key, required this.ubicaciones, required this.elegidos});
+
+  final List<Map<String, dynamic>> ubicaciones;
+  final List<int> elegidos;
+
+  @override
+  State<HojaAlmacenesCatalogo> createState() => _HojaAlmacenesCatalogoState();
+}
+
+class _HojaAlmacenesCatalogoState extends State<HojaAlmacenesCatalogo> {
+  late final List<int> _sel = [...widget.elegidos];
+
+  void _alternar(int id) {
+    HapticFeedback.selectionClick();
+    setState(() {
+      if (_sel.contains(id)) {
+        _sel.remove(id);
+      } else {
+        _sel.add(id);
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final todos = widget.ubicaciones.map((u) => aInt(u['id'])).toList();
+    final n = _sel.length;
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.85),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 8, 0),
+            child: Row(
+              children: [
+                Expanded(child: Text('Almacenes', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: pal.tinta))),
+                TextButton(
+                  key: const ValueKey('cc_alm_todos'),
+                  onPressed: n == todos.length ? null : () => setState(() => _sel.addAll(todos.where((id) => !_sel.contains(id)))),
+                  child: const Text('Todos'),
+                ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 6),
+            child: Text('Marca los que quieras ver. El primero manda en los precios.', style: TextStyle(fontSize: 13, color: pal.gris)),
+          ),
+          Flexible(
+            child: ListView(
+              shrinkWrap: true,
+              padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+              children: [
+                for (final u in widget.ubicaciones) _fila(aInt(u['id']), aTexto(u['nombre'])),
+              ],
+            ),
+          ),
+          SafeArea(
+            top: false,
+            child: Container(
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+              decoration: BoxDecoration(border: Border(top: BorderSide(color: pal.borde))),
+              child: FilledButton(
+                key: const ValueKey('cc_alm_ver'),
+                onPressed: n == 0 ? null : () => Navigator.of(context).pop(List<int>.of(_sel)),
+                style: FilledButton.styleFrom(minimumSize: const Size(0, 50), backgroundColor: azulGhm),
+                child: Text(
+                  n == 0 ? 'Marca al menos uno' : (n == 1 ? 'Ver este almacén' : 'Ver estos $n almacenes'),
+                  style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _fila(int id, String nombre) {
+    final marcado = _sel.contains(id);
+    final principal = marcado && _sel.first == id && _sel.length > 1;
+    return Semantics(
+      checked: marcado,
+      button: true,
+      label: principal ? '$nombre, manda en los precios' : nombre,
+      excludeSemantics: true,
+      child: Material(
+        color: marcado ? pal.claro(Color(0xFFEFF6FF)) : Colors.transparent,
+        borderRadius: BorderRadius.circular(14),
+        child: InkWell(
+          key: ValueKey('cc_alm_$id'),
+          borderRadius: BorderRadius.circular(14),
+          onTap: () => _alternar(id),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 54),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(4, 4, 12, 4),
+              child: Row(
+                children: [
+                  Checkbox(value: marcado, activeColor: azulGhm, onChanged: (_) => _alternar(id)),
+                  Expanded(
+                    child: Text(nombre, style: TextStyle(fontSize: 15, fontWeight: marcado ? FontWeight.w700 : FontWeight.w500, color: pal.tinta)),
+                  ),
+                  if (principal) const Pastilla('Precios', fondo: Color(0xFFDBEAFE), letra: Color(0xFF1E40AF)),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
