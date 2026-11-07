@@ -630,21 +630,28 @@ class NotaBloque extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // El borde redondeado tiene que ser de UN color (Flutter no pinta esquinas con lados de colores distintos: en debug
+    // es una aserción). La raya de color de la izquierda va dentro, recortada por las mismas esquinas.
     return Container(
       width: double.infinity,
       margin: const EdgeInsets.only(bottom: 7),
-      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
-      decoration: BoxDecoration(
-        color: interna ? pal.claro(Color(0xFFFFFBEB)) : pal.superficie,
-        borderRadius: BorderRadius.circular(8),
-        border: Border(
-          left: BorderSide(color: interna ? const Color(0xFFB45309) : const Color(0xFF0F766E), width: 3),
-          top: BorderSide(color: pal.borde),
-          right: BorderSide(color: pal.borde),
-          bottom: BorderSide(color: pal.borde),
+      decoration: BoxDecoration(borderRadius: BorderRadius.circular(8), border: Border.all(color: pal.borde)),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(7),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
+          decoration: BoxDecoration(
+            color: interna ? pal.claro(Color(0xFFFFFBEB)) : pal.superficie,
+            border: Border(left: BorderSide(color: interna ? const Color(0xFFB45309) : const Color(0xFF0F766E), width: 3)),
+          ),
+          child: _texto(),
         ),
       ),
-      child: Text.rich(TextSpan(
+    );
+  }
+
+  Widget _texto() {
+    return Text.rich(TextSpan(
         style: TextStyle(fontSize: 13, color: pal.oscuro(Color(0xFF334155))),
         children: [
           if (interna)
@@ -663,8 +670,7 @@ class NotaBloque extends StatelessWidget {
             ),
           TextSpan(text: texto),
         ],
-      )),
-    );
+      ));
   }
 }
 
