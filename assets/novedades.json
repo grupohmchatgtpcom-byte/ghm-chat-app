@@ -23,6 +23,11 @@
         "emoji": "📄",
         "titulo": "Factura en PDF",
         "texto": "En Mis clientes, la hoja de una factura trae «Descargar en PDF» para pasársela al cliente."
+      },
+      {
+        "emoji": "🔧",
+        "titulo": "Revisión gratis por tienda",
+        "texto": "Eliges la tienda al entrar y la cédula se marca con teclas grandes. Salen las preguntas de esa tienda y lo que el cliente compró ahí."
       }
     ]
   },

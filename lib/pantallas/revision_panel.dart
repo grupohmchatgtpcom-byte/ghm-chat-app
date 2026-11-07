@@ -81,6 +81,11 @@ class _RevisionPanelPantallaState extends State<RevisionPanelPantalla> {
     final ver = aBool(i['ver']);
     final gestionar = aBool(i['gestionar']);
     final ubicaciones = aListaDeMapas(i['ubicaciones']);
+    // Las preguntas de cada tienda (6 nov 2026, `revision_gratis.plantilla`), como la pestaña «Preguntas» de la web.
+    void abrirPreguntas() => Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) => PlantillaRevisionPantalla(api: widget.api, ubicaciones: ubicaciones, tienda: _ubicacion)));
+    final preguntas = aBool(i['plantilla'])
+        ? TextButton.icon(key: const ValueKey('rp_plantilla'), onPressed: abrirPreguntas, icon: const Icon(Icons.edit_note_rounded), label: const Text('Preguntas'))
+        : null;
     final q = {if (_ubicacion != 0) 'ubicacion': '$_ubicacion'};
     final api = widget.api;
     final pestanas = <(String, Widget)>[
@@ -128,12 +133,28 @@ class _RevisionPanelPantallaState extends State<RevisionPanelPantalla> {
       ],
       if (gestionar) ('Tiendas', _Tiendas(api: api)),
     ];
+    // Quien solo cambia las preguntas no tiene pestañas: va directo a lo suyo.
+    if (pestanas.isEmpty) {
+      return Scaffold(
+        backgroundColor: pal.pantalla(pal.superficie),
+        appBar: AppBar(title: const Text('🔧 Revisión gratis')),
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: preguntas == null
+                ? Text('No tienes permiso para ver Revisión gratis.', textAlign: TextAlign.center, style: TextStyle(fontSize: 14, color: pal.gris))
+                : FilledButton.icon(key: const ValueKey('rp_plantilla'), onPressed: abrirPreguntas, icon: const Icon(Icons.edit_note_rounded), label: const Text('Preguntas de la revisión')),
+          ),
+        ),
+      );
+    }
     return DefaultTabController(
       length: pestanas.length,
       child: Scaffold(
         backgroundColor: pal.pantalla(pal.superficie),
         appBar: AppBar(
           title: const Text('🔧 Revisión gratis'),
+          actions: [if (preguntas != null) preguntas],
           bottom: TabBar(isScrollable: true, tabAlignment: TabAlignment.start, tabs: [for (final p in pestanas) Tab(text: p.$1)]),
         ),
         body: Column(
@@ -500,6 +521,8 @@ class _ClientePantallaState extends State<_ClientePantalla> {
   Widget build(BuildContext context) {
     final c = _c;
     final compra = c == null ? const <String, dynamic>{} : aMapa(c['compra']);
+    // Su historial en tus tiendas (6 nov 2026, `Compras::historialDe`); de un servidor de antes, solo la última compra.
+    final compras = c == null ? const <String, dynamic>{} : aMapa(c['compras']);
     final telefono = c == null ? '' : txt(c, 'telefono');
     final whatsapp = c == null ? '' : txt(c, 'whatsapp');
     return Scaffold(
@@ -527,7 +550,9 @@ class _ClientePantallaState extends State<_ClientePantalla> {
                     ],
                   ),
                 ),
-                if (compra.isNotEmpty)
+                if (aInt(compras['total']) > 0)
+                  BloqueCheckin(titulo: 'Compras · ${aInt(compras['total'])}', child: ComprasDelCliente(compras: compras, tope: 3))
+                else if (compra.isNotEmpty)
                   BloqueCheckin(
                     titulo: 'Lo último que compró · ${txt(compra, 'fecha')}',
                     child: Column(

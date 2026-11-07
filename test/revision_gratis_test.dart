@@ -8,6 +8,7 @@ import 'package:chat_ghm/pantallas/revision_gratis.dart';
 import 'package:chat_ghm/pantallas/revision_panel.dart';
 import 'package:chat_ghm/ui/camara.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -17,27 +18,40 @@ import 'apoyo.dart';
 
 final _png = base64Decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC');
 
-Map<String, dynamic> _inicio() => {
+const _filtros = [
+  {'clave': 'MILLARD', 'nombre': 'Millard', 'ejemplo': 'ML-9443'},
+  {'clave': 'WIX', 'nombre': 'Wix', 'ejemplo': '51060'},
+  {'clave': 'WEB', 'nombre': 'Web', 'ejemplo': 'W-4558'},
+];
+
+/// Las de siempre: dos preguntas bajo el capó.
+const _zonas = [
+  {
+    'clave': 'capo',
+    'titulo': 'Bajo el capó',
+    'puntos': [
+      {'clave': 'bateria', 'titulo': 'Batería'},
+      {'clave': 'refrigerante', 'titulo': 'Refrigerante'},
+    ],
+  },
+];
+
+Map<String, dynamic> _inicio({List<Map<String, dynamic>>? ubicaciones, List<Map<String, dynamic>> plantillas = const [], bool plantilla = false}) => {
       'ok': true,
-      'zonas': [
-        {
-          'clave': 'capo',
-          'titulo': 'Bajo el capó',
-          'puntos': [
-            {'clave': 'bateria', 'titulo': 'Batería'},
-            {'clave': 'refrigerante', 'titulo': 'Refrigerante'},
-          ],
-        },
-      ],
+      'zonas': _zonas,
       'aceites': ['VOLTEX', 'SHELL'],
       'viscosidades': ['15W40', '20W50'],
       'tipos': ['Mineral', 'Sintético'],
+      'filtros': _filtros,
       'marcas_carro': ['TOYOTA', 'FORD'],
       'proximos_km': [3000, 5000],
       'proximos_meses': [1, 2],
-      'ubicaciones': [
-        {'id': 19, 'nombre': 'GHMOIL'},
-      ],
+      'ubicaciones': ubicaciones ??
+          [
+            {'id': 19, 'nombre': 'GHMOIL'},
+          ],
+      'plantillas': plantillas,
+      'puede_plantilla': plantilla,
       'hoy': [],
     };
 
@@ -53,15 +67,58 @@ Map<String, dynamic> _carro() => {
       'proximo': null,
     };
 
-Map<String, dynamic> _ficha({bool conCarro = true, String? nombre = 'Zoila Prueba'}) => {
+Map<String, dynamic> _compras([int n = 1]) => {
+      'total': n,
+      'filas': [
+        for (var i = 0; i < n; i++)
+          {
+            'fecha': '${3 + i} nov 2026',
+            'tienda': 'GHMOIL',
+            'lineas': [
+              {'nombre': 'ACEITE VOLTEX 15W40', 'cantidad': '4'},
+            ],
+            'mas': 0,
+          },
+      ],
+    };
+
+Map<String, dynamic> _ficha({bool conCarro = true, String? nombre = 'Zoila Prueba', bool compraAqui = true}) => {
       'ok': true,
       'cliente': {'id': nombre == null ? null : 7, 'cedula': '12345678', 'nombre': nombre, 'telefono': null, 'contact_id': null},
       'vehiculos': [if (conCarro) _carro()],
+      'compra_aqui': compraAqui,
+      'compras': compraAqui ? _compras(2) : {'total': 0, 'filas': []},
     };
 
-/// «Revisión gratis» (app 0.9.22): lo que se manda y lo que se pide antes de guardar. Las reglas son las del servidor
-/// (`App\RevisionGratis\Registro`); el recorrido, el de `chat/revision_gratis.blade.php`.
+/// «Revisión gratis» (app 0.9.22, y por tienda en la 0.9.27): lo que se manda y lo que se pide antes de guardar. Las reglas son
+/// las del servidor (`App\RevisionGratis\Registro`); el recorrido, el de `chat/revision_gratis.blade.php`.
 void main() {
+  group('la cédula', () {
+    test('solo dígitos, sin ceros delante y hasta 10', () {
+      expect(limpiarCedula('V-27.941.664'), '27941664');
+      expect(limpiarCedula('0027941664'), '27941664');
+      expect(limpiarCedula('123456789012'), '1234567890');
+      expect(cedulaLegible('27941664'), '27.941.664');
+      expect(cedulaLegible('5123'), '5.123');
+    });
+
+    test('lo pegado: un RIF de persona pierde su dígito verificador, como en el servidor', () {
+      expect(cedulaPegada('V-27941664-0'), '27941664');
+      expect(cedulaPegada('V-27.941.664'), '27941664');
+      expect(cedulaPegada(' 27.941.664 '), '27941664');
+      expect(cedulaPegada('hola'), '');
+    });
+
+    test('el teclado: sin cero delante, hasta el tope, y ⌫ quita el último', () {
+      expect(conTecla('', '0'), '');
+      expect(conTecla('', '2'), '2');
+      expect(conTecla('2', '0'), '20');
+      expect(conTecla('1234567890', '1'), '1234567890');
+      expect(conTecla('123', 'borrar'), '12');
+      expect(conTecla('', 'borrar'), '');
+    });
+  });
+
   group('la revisión', () {
     final hoy = DateTime(2026, 11, 5);
     const titulos = {'bateria': 'Batería'};
@@ -134,22 +191,83 @@ void main() {
       expect(sumarMeses(DateTime(2026, 12, 31), 2), '2027-02-28');
     });
 
-    test('«Igual que la última vez» copia el aceite, y una marca que no está queda como otra', () {
+    test('«Igual que la última vez» copia el aceite: una marca o un tipo que no están quedan como otros, y el filtro se parte', () {
       final r = RevisionNueva(vehiculoId: 5)
-        ..igualQue({'aceite_marca': 'CASTROL', 'aceite_viscosidad': '20W50', 'aceite_tipo': 'Mineral', 'aceite_cantidad': '5 potes', 'filtro': 'LP-101'}, ['VOLTEX']);
+        ..igualQue({'aceite_marca': 'CASTROL', 'aceite_viscosidad': '20W50', 'aceite_tipo': 'Mineral 10W', 'aceite_cantidad': '5 potes', 'filtro': 'WIX 51060'}, ['VOLTEX'],
+            tipos: ['Mineral', 'Sintético']);
 
       expect(r.aceiteOtra, isTrue);
+      expect(r.aceiteTipoOtro, isTrue);
       expect(r.potes, 5);
-      expect(r.filtro, 'LP-101');
+      expect(r.filtroRef, 'WIX');
+      expect(r.filtroNum, '51060');
+
+      r.igualQue({'filtro': 'LP-101 LUBRIPLUS', 'aceite_tipo': 'Mineral'}, ['VOLTEX'], tipos: ['Mineral']);
+      expect(r.filtroRef, 'OTRA', reason: 'lo que no empieza por una referencia');
+      expect(r.filtroTexto, 'LP-101 LUBRIPLUS');
+      expect(r.aceiteTipoOtro, isFalse);
+    });
+
+    test('el filtro se guarda como «WIX 51060»; sin elegir, no se anota', () {
+      final r = RevisionNueva(vehiculoId: 5);
+      expect(r.aEnvio()['filtro'], '');
+
+      r
+        ..filtroRef = 'WIX'
+        ..filtroNum = ' 51060 ';
+      expect(r.aEnvio()['filtro'], 'WIX 51060');
+
+      r.filtroNum = '';
+      expect(r.filtroTexto, 'WIX');
+
+      r
+        ..filtroRef = 'OTRA'
+        ..filtroNum = 'lp-101';
+      expect(r.filtroTexto, 'LP-101');
+    });
+
+    test('un borrador de antes del 7 nov trae el filtro entero, y se parte al leerlo', () {
+      final viejo = RevisionNueva(vehiculoId: 5).aBorrador()
+        ..remove('filtro_ref')
+        ..remove('filtro_num')
+        ..['filtro'] = 'MILLARD ML-9443';
+      final r = RevisionNueva.desdeBorrador(viejo);
+
+      expect(r.filtroRef, 'MILLARD');
+      expect(r.filtroNum, 'ML-9443');
+    });
+
+    test('cada tienda con sus preguntas; sin plantilla propia, las de siempre', () {
+      final c = CatalogoRevision(_inicio(plantillas: [
+        {
+          'location_id': 20,
+          'propia': true,
+          'zonas': [
+            {
+              'clave': 'capo',
+              'titulo': 'Bajo el capó',
+              'puntos': [
+                {'clave': 'pabc', 'titulo': 'Goteras de caja'},
+              ],
+            },
+          ],
+        },
+      ]));
+
+      expect(c.titulosDe(20), {'pabc': 'Goteras de caja'});
+      expect(c.titulosDe(19), {'bateria': 'Batería', 'refrigerante': 'Refrigerante'});
+      expect(c.clavesFiltro, ['MILLARD', 'WIX', 'WEB']);
     });
   });
 
   group('la herramienta', () {
     late List<http.Request> enviados;
+    late List<Uri> pedidas;
     late Directory carpeta;
 
     setUp(() {
       enviados = [];
+      pedidas = [];
       carpeta = Directory.systemTemp.createTempSync('revision');
       final foto = File('${carpeta.path}/foto.png')..writeAsBytesSync(_png);
       camaraDePrueba = (lado, calidad, frontal) async => XFile(foto.path);
@@ -160,7 +278,7 @@ void main() {
       carpeta.deleteSync(recursive: true);
     });
 
-    Api api({Map<String, dynamic>? ficha}) => Api(cliente: MockClient((r) async {
+    Api api({Map<String, dynamic>? ficha, Map<String, dynamic>? inicio, List<Map<String, dynamic>>? porTelefono}) => Api(cliente: MockClient((r) async {
           final ruta = r.url.path;
           if (r.method == 'POST') {
             enviados.add(r);
@@ -173,9 +291,11 @@ void main() {
               'hoy': [],
             });
           }
-          if (ruta.endsWith('/inicio')) return respuestaJson(_inicio());
+          pedidas.add(r.url);
+          if (ruta.endsWith('/inicio')) return respuestaJson(inicio ?? _inicio());
           if (ruta.endsWith('/ficha')) return respuestaJson(ficha ?? _ficha());
           if (ruta.contains('/carro/')) return respuestaJson({'ok': true, 'vehiculo': _carro(), 'visitas': []});
+          if (ruta.endsWith('/telefono')) return respuestaJson({'ok': true, 'clientes': porTelefono ?? []});
           return respuestaJson({'ok': true, 'clientes': []});
         }));
 
@@ -215,19 +335,127 @@ void main() {
       await tester.pumpAndSettle();
     }
 
+    /// La cédula con el teclado de la pantalla.
+    Future<void> marcar(WidgetTester tester, String cedula) async {
+      for (final d in cedula.split('')) {
+        await tester.tap(find.byKey(ValueKey('rv_tecla_$d')));
+        await tester.pump();
+      }
+    }
+
     Future<void> buscar(WidgetTester tester) async {
-      await tester.enterText(find.byKey(const ValueKey('rv_cedula')), '12345678');
+      await marcar(tester, '12345678');
       await tocar(tester, 'rv_buscar');
     }
 
-    testWidgets('una cédula que no está pide el nombre, y el cliente nace con su primer carro', (tester) async {
-      await abrir(tester, api(ficha: _ficha(conCarro: false, nombre: null)));
+    /// El teléfono del cliente: la búsqueda espera a que se deje de escribir.
+    Future<void> escribirTelefono(WidgetTester tester, String telefono) async {
+      await tester.enterText(find.byKey(const ValueKey('rv_telefono')), telefono);
+      await tester.pump(const Duration(milliseconds: 450));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('la cédula se marca con el teclado, con sus puntos, y se pega limpia', (tester) async {
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (llamada) async {
+        if (llamada.method == 'Clipboard.getData') return <String, dynamic>{'text': 'V-27941664-0'};
+        return null;
+      });
+      addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
+      await abrir(tester, api());
+
+      await marcar(tester, '0123');
+      expect(find.text('123'), findsOneWidget, reason: 'sin cero delante');
+      await marcar(tester, '4567');
+      expect(find.text('1.234.567'), findsOneWidget);
+      await tocar(tester, 'rv_tecla_borrar');
+      expect(find.text('123.456'), findsOneWidget);
+
+      await tocar(tester, 'rv_cedula_borrar');
+      expect(find.text('Cédula'), findsOneWidget);
+      await tocar(tester, 'rv_pegar');
+      expect(find.text('27.941.664'), findsOneWidget, reason: 'sin la V ni el dígito del RIF');
+
+      await tester.longPress(find.byKey(const ValueKey('rv_tecla_borrar')));
+      await tester.pumpAndSettle();
+      expect(find.text('Cédula'), findsOneWidget, reason: 'mantener ⌫ borra todo');
+
+      await marcar(tester, '123');
+      await tocar(tester, 'rv_buscar');
+      expect(find.text('Escribe la cédula completa.'), findsOneWidget);
+      expect(pedidas.where((u) => u.path.endsWith('/ficha')), isEmpty);
+    });
+
+    testWidgets('con varias tiendas se elige al entrar: viaja en la búsqueda y trae sus preguntas', (tester) async {
+      final inicio = _inicio(
+        ubicaciones: [
+          {'id': 19, 'nombre': 'GHMOIL'},
+          {'id': 20, 'nombre': 'KIN-KIN'},
+        ],
+        plantillas: [
+          {'location_id': 19, 'propia': false, 'zonas': _zonas},
+          {
+            'location_id': 20,
+            'propia': true,
+            'zonas': [
+              {
+                'clave': 'capo',
+                'titulo': 'Bajo el capó',
+                'puntos': [
+                  {'clave': 'pabc', 'titulo': 'Goteras de caja'},
+                ],
+              },
+            ],
+          },
+        ],
+      );
+      await abrir(tester, api(inicio: inicio));
+      expect(find.text('Elige dónde estás'), findsOneWidget);
+
+      await buscar(tester);
+      expect(find.text('Elige la tienda donde estás.'), findsOneWidget);
+      expect(pedidas.where((u) => u.path.endsWith('/ficha')), isEmpty);
+
+      await tocar(tester, 'rv_tienda');
+      await tocar(tester, 'rv_tienda_20');
+      expect(find.text('KIN-KIN'), findsOneWidget);
+      await tocar(tester, 'rv_buscar');
+      expect(pedidas.lastWhere((u) => u.path.endsWith('/ficha')).queryParameters, {'cedula': '12345678', 'location_id': '20'});
+
+      expect(find.text('Historial de compras'), findsOneWidget);
+      await tocar(tester, 'rv_compras');
+      expect(find.text('ACEITE VOLTEX 15W40'), findsNWidgets(2));
+      await tester.tapAt(const Offset(400, 40));
+      await tester.pumpAndSettle();
+
+      await tocar(tester, 'rv_carro_5');
+      await tocar(tester, 'rv_nueva');
+      await tocar(tester, 'rv_solo_revision');
+      await tocar(tester, 'rv_no_marca');
+      await tocar(tester, 'rv_seguir');
+      expect(find.text('Goteras de caja'), findsOneWidget, reason: 'las preguntas de KIN-KIN');
+      expect(find.text('Batería'), findsNothing);
+    });
+
+    testWidgets('quien no compró aquí se busca por su teléfono; elegido, nace con su primer carro', (tester) async {
+      await abrir(
+        tester,
+        api(ficha: _ficha(conCarro: false, nombre: null, compraAqui: false), porTelefono: [
+          {'contact_id': 33, 'nombre': 'ZOILA PRUEBA', 'telefono': '04141234567', 'compras': _compras()},
+        ]),
+      );
       await buscar(tester);
 
-      expect(find.text('Cliente nuevo'), findsOneWidget);
-      await tester.enterText(find.byKey(const ValueKey('rv_nombre')), 'Zoila Prueba');
+      expect(find.text('Esa cédula no tiene compras aquí'), findsOneWidget);
+      expect(find.byKey(const ValueKey('rv_cliente_seguir')), findsNothing, reason: 'sin elegir a uno que compró no se sigue');
+      await escribirTelefono(tester, '04141234567');
+      expect(pedidas.lastWhere((u) => u.path.endsWith('/telefono')).queryParameters['location_id'], '19');
+      expect(find.text('04141234567 · compró el 3 nov 2026'), findsOneWidget);
+
+      await tocar(tester, 'rv_sugerido_33');
+      expect(find.text('Compró aquí el 3 nov 2026'), findsOneWidget);
       await tocar(tester, 'rv_cliente_seguir');
       expect(find.text('Ficha del cliente'), findsOneWidget);
+      expect(find.text('Historial de compras'), findsOneWidget);
       expect(enviados, isEmpty, reason: 'todavía no se crea');
 
       await tocar(tester, 'rv_agregar_carro');
@@ -242,11 +470,21 @@ void main() {
 
       final c = enviados.last.bodyFields;
       expect(enviados.last.url.path, endsWith('/revision-gratis/vehiculo'));
-      expect(c['nombre'], 'Zoila Prueba');
+      expect(c['nombre'], 'ZOILA PRUEBA');
+      expect(c['contact_id'], '33');
       expect(c['marca'], 'TOYOTA');
       expect(c['foto'], 'firmada');
       expect(c['location_id'], '19');
       expect(find.text('TOYOTA COROLLA 2015'), findsOneWidget);
+    });
+
+    testWidgets('nadie con ese teléfono compró aquí: se dice, y no se puede seguir', (tester) async {
+      await abrir(tester, api(ficha: _ficha(conCarro: false, nombre: null, compraAqui: false)));
+      await buscar(tester);
+      await escribirTelefono(tester, '04249999999');
+
+      expect(find.text('Nadie con ese teléfono compró aquí'), findsOneWidget);
+      expect(find.byKey(const ValueKey('rv_cliente_seguir')), findsNothing);
     });
 
     testWidgets('de la ficha a guardar una revisión sin cambio de aceite, con su foto', (tester) async {
@@ -279,6 +517,37 @@ void main() {
 
       await tocar(tester, 'rv_otra');
       expect(find.byKey(const ValueKey('rv_cedula')), findsOneWidget);
+    });
+
+    testWidgets('el cambio de aceite: el filtro por su referencia y el tipo «Otro»', (tester) async {
+      await abrir(tester, api());
+      await buscar(tester);
+      await tocar(tester, 'rv_carro_5');
+      await tocar(tester, 'rv_nueva');
+
+      await tester.enterText(find.byKey(const ValueKey('rv_km')), '120000');
+      await tocar(tester, 'rv_seguir');
+
+      await tocar(tester, 'rv_chip_VOLTEX');
+      await tocar(tester, 'rv_chip_15W40');
+      await tocar(tester, 'rv_chip_Otro');
+      await tester.enterText(find.byKey(const ValueKey('rv_tipo_otro')), 'Mineral 10W');
+      await tocar(tester, 'rv_filtro_WIX');
+      await tester.enterText(find.byKey(const ValueKey('rv_filtro')), '51060');
+      await tocar(tester, 'rv_seguir');
+
+      await tocar(tester, 'rv_todo_bien');
+      await tocar(tester, 'rv_seguir');
+      await tocar(tester, 'rv_seguir');
+      expect(find.text('WIX 51060'), findsOneWidget, reason: 'el resumen antes de guardar');
+      await tocar(tester, 'rv_seguir');
+
+      final c = jsonDecode(enviados.last.body) as Map<String, dynamic>;
+      expect(c['filtro'], 'WIX 51060');
+      expect(c['aceite_tipo'], 'Mineral 10W');
+      expect(c['aceite_marca'], 'VOLTEX');
+      expect(c['kilometraje'], '120000');
+      expect(c['proximo_km'], 125000);
     });
 
     testWidgets('el error del servidor se enseña tal cual, y se puede reintentar con el mismo token', (tester) async {
@@ -314,10 +583,83 @@ void main() {
     });
   });
 
+  group('las preguntas de cada tienda', () {
+    testWidgets('se mueven entre zonas, se agregan, y se guarda la lista entera en su orden', (tester) async {
+      final enviados = <http.Request>[];
+      final a = Api(cliente: MockClient((r) async {
+        if (r.method == 'POST') {
+          enviados.add(r);
+          return respuestaJson({'ok': true, 'plantillas': []});
+        }
+        return respuestaJson({
+          'ok': true,
+          'max_puntos': 40,
+          'max_titulo': 80,
+          'zonas': [
+            ..._zonas,
+            {'clave': 'frenos', 'titulo': 'Frenos y llantas', 'puntos': []},
+          ],
+        });
+      }));
+      List<Map<String, dynamic>>? guardadas;
+      tester.view.physicalSize = const Size(800, 1600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(MaterialApp(
+        home: PlantillaRevisionPantalla(
+          api: a,
+          ubicaciones: const [
+            {'id': 19, 'nombre': 'GHMOIL'},
+          ],
+          tienda: 19,
+          alGuardar: (p) => guardadas = p,
+        ),
+      ));
+      await tester.pumpAndSettle();
+      expect(find.text('Bajo el capó · 2'), findsOneWidget);
+
+      // Refrigerante es la última del capó: bajarla la pasa a la zona de abajo.
+      await tester.tap(find.byKey(const ValueKey('pz_bajar_0_1')));
+      await tester.pumpAndSettle();
+      expect(find.text('Frenos y llantas · 1'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('pz_agregar_0')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('pz_guardar')));
+      await tester.pumpAndSettle();
+      expect(find.text('Hay una pregunta vacía. Escríbela o quítala.'), findsOneWidget);
+      expect(enviados, isEmpty);
+
+      await tester.enterText(find.byKey(const ValueKey('pz_campo_0_1')), 'Correa');
+      await tester.tap(find.byKey(const ValueKey('pz_guardar')));
+      await tester.pumpAndSettle();
+
+      final c = jsonDecode(enviados.single.body) as Map<String, dynamic>;
+      expect(enviados.single.url.path, endsWith('/mi-panel/revision-gratis/plantilla'));
+      expect(c['location_id'], 19);
+      expect(c['zonas'], [
+        {
+          'clave': 'capo',
+          'puntos': [
+            {'clave': 'bateria', 'titulo': 'Batería'},
+            {'clave': '', 'titulo': 'Correa'},
+          ],
+        },
+        {
+          'clave': 'frenos',
+          'puntos': [
+            {'clave': 'refrigerante', 'titulo': 'Refrigerante'},
+          ],
+        },
+      ]);
+      expect(guardadas, isNotNull);
+    });
+  });
+
   group('el panel', () {
     late List<http.Request> enviados;
 
-    Api api({bool ver = true, bool gestionar = true}) => Api(cliente: MockClient((r) async {
+    Api api({bool ver = true, bool gestionar = true, bool plantilla = false}) => Api(cliente: MockClient((r) async {
           final ruta = r.url.path;
           if (r.method == 'POST') {
             enviados.add(r);
@@ -329,6 +671,7 @@ void main() {
               'ver': ver,
               'gestionar': gestionar,
               'hacer': false,
+              'plantilla': plantilla,
               'ubicaciones': [
                 {'id': 19, 'nombre': 'GHMOIL'},
               ],
@@ -357,6 +700,22 @@ void main() {
               ],
             });
           }
+          if (ruta.endsWith('/clientes')) {
+            return respuestaJson({
+              'ok': true,
+              'total': 1,
+              'mas': false,
+              'filas': [
+                {'id': 7, 'nombre': 'Zoila Prueba', 'cedula': '12.345.678', 'carros': 0, 'ultima': '5 nov 2026'},
+              ],
+            });
+          }
+          if (ruta.endsWith('/clientes/7')) {
+            return respuestaJson({
+              'ok': true,
+              'cliente': {'id': 7, 'nombre': 'Zoila Prueba', 'cedula': '12.345.678', 'telefono': null, 'whatsapp': null, 'compra': null, 'compras': _compras(4), 'vehiculos': []},
+            });
+          }
           if (ruta.endsWith('/tiendas')) {
             return respuestaJson({
               'ok': true,
@@ -381,6 +740,7 @@ void main() {
     testWidgets('resume las cifras, y marcar contactado saca al cliente de la lista', (tester) async {
       await abrir(tester, api());
       expect(find.text('12'), findsOneWidget);
+      expect(find.byKey(const ValueKey('rp_plantilla')), findsNothing, reason: 'sin el permiso de las preguntas');
 
       await tester.tap(find.widgetWithText(Tab, 'Por contactar'));
       await tester.pumpAndSettle();
@@ -393,6 +753,23 @@ void main() {
 
       expect(enviados.single.url.path, endsWith('/mi-panel/revision-gratis/contactar/8'));
       expect(find.text('Venció hace 3 días'), findsNothing);
+    });
+
+    testWidgets('la ficha del cliente trae su historial: las 3 últimas y el resto al pedirlo', (tester) async {
+      await abrir(tester, api(plantilla: true));
+      expect(find.byKey(const ValueKey('rp_plantilla')), findsOneWidget);
+
+      await tester.tap(find.widgetWithText(Tab, 'Clientes'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('rp_cliente_7')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Compras · 4'), findsOneWidget);
+      expect(find.text('5 nov 2026'), findsOneWidget);
+      expect(find.text('6 nov 2026'), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('rv_compras_todas')));
+      await tester.pumpAndSettle();
+      expect(find.text('6 nov 2026'), findsOneWidget);
     });
 
     testWidgets('quien solo gestiona ve las tiendas, y crea el portal', (tester) async {

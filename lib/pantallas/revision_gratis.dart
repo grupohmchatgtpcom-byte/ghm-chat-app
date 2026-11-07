@@ -20,8 +20,13 @@ import '../ui/ficha_comun.dart';
 import 'visor_imagenes.dart';
 
 // «Revisión gratis» del ⊞ (app 0.9.22, 5 nov 2026), la herramienta del mecánico de `chat/revision_gratis.blade.php`: pide la
-// cédula, trae la ficha del cliente y hace el cambio de aceite y la revisión de 14 puntos. Son los MISMOS métodos de la web con
-// el token (`RevisionGratisController`); el inicio, de `Api\RevisionGratisAppController`. El portal del cliente no va en la app.
+// cédula, trae la ficha del cliente y hace el cambio de aceite y la revisión. Son los MISMOS métodos de la web con el token
+// (`RevisionGratisController`); el inicio, de `Api\RevisionGratisAppController`. El portal del cliente no va en la app.
+//
+// Desde la 0.9.27 (6-7 nov 2026, como la web): la tienda se elige al entrar y con ella vienen sus preguntas (`plantillas`) y sus
+// clientes (solo quien compró ahí, `compra_aqui`); la ficha trae su historial de compras; quien puede, cambia las preguntas de
+// cada tienda; el filtro va por su referencia (Millard, Wix, Web) y el tipo de aceite admite «Otro». La cédula se escribe con
+// un teclado propio, grande, como la web.
 
 const _verde = Color(0xFF15803D);
 const _ambar = Color(0xFFB45309);
@@ -59,29 +64,83 @@ Future<void> abrirRevisionGratis(BuildContext context, {required Api api}) {
 
 /// Lo que comparten las pantallas de la herramienta.
 class SesionRevision {
-  SesionRevision({required this.api, required this.catalogo, this.local, this.miId = 0});
+  SesionRevision({required this.api, required this.catalogo, this.local, this.miId = 0}) {
+    final u = catalogo.ubicaciones;
+    if (u.length == 1) tienda = aInt(u.first['id']);
+  }
 
   final Api api;
   final CatalogoRevision catalogo;
   final AlmacenLocal? local;
   final int miId;
 
-  /// La tienda de la última revisión: un mecánico suele estar siempre en la misma.
-  int ultimaTienda = 0;
+  /// La tienda donde se trabaja: se elige al entrar (6 nov 2026) y de ella salen las preguntas y los clientes. Con una sola,
+  /// es esa. Un mecánico suele estar siempre en la misma: se recuerda en el teléfono.
+  int tienda = 0;
+
+  String get _claveTienda => 'u${miId}_revision_tienda';
 
   Borrador? nuevoBorrador() => local == null || miId <= 0 ? null : Borrador(local, clave: 'u${miId}_borrador_revision_gratis', vigencia: const Duration(days: 3));
 
-  int get tiendaPropuesta {
-    final u = catalogo.ubicaciones;
-    if (u.length == 1) return aInt(u.first['id']);
-    return u.any((x) => aInt(x['id']) == ultimaTienda) ? ultimaTienda : 0;
+  bool _esMia(int id) => catalogo.ubicaciones.any((u) => aInt(u['id']) == id);
+
+  Future<void> leerTienda() async {
+    if (tienda != 0 || local == null || miId <= 0) return;
+    final g = aInt(await local!.leer(_claveTienda));
+    if (_esMia(g)) tienda = g;
   }
+
+  Future<void> elegirTienda(int id) async {
+    if (!_esMia(id)) return;
+    tienda = id;
+    if (local != null && miId > 0) await local!.guardar(_claveTienda, '$id');
+  }
+
+  String nombreTienda(int id) => txt(catalogo.ubicaciones.where((u) => aInt(u['id']) == id).firstOrNull ?? const <String, dynamic>{}, 'nombre');
 
   /// Cada foto se sube al tomarla: lo que se guarda después es su referencia.
   Future<({String ref, String url})> subirFoto(String ruta) async {
     final r = exigirExito(await api.subir('/revision-gratis/foto', campos: const {}, archivo: File(ruta), nombre: 'foto.jpg', campoArchivo: 'foto'));
     return (ref: aTexto(r['ref']), url: aTexto(r['url']));
   }
+}
+
+/// Elegir la tienda: una hoja con las del mecánico. Devuelve su id, o null si se cerró.
+Future<int?> elegirTiendaDeRevision(BuildContext context, List<Map<String, dynamic>> ubicaciones, int actual) {
+  return showModalBottomSheet<int>(
+    context: context,
+    showDragHandle: true,
+    isScrollControlled: true,
+    backgroundColor: pal.tarjeta,
+    builder: (c) => SafeArea(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(c).height * 0.7),
+        child: ListView(
+          shrinkWrap: true,
+          padding: const EdgeInsets.fromLTRB(8, 0, 8, 12),
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 2),
+              child: Text('¿En qué tienda estás?', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: pal.tinta)),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+              child: Text('Las preguntas y los clientes son los de esa tienda.', style: TextStyle(fontSize: 13, color: pal.gris)),
+            ),
+            for (final u in ubicaciones)
+              ListTile(
+                key: ValueKey('rv_tienda_${aInt(u['id'])}'),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                leading: Icon(Icons.storefront_outlined, color: aInt(u['id']) == actual ? pal.oscuro(_verde) : pal.gris),
+                title: Text(txt(u, 'nombre'), style: TextStyle(fontWeight: aInt(u['id']) == actual ? FontWeight.w800 : FontWeight.w600, color: pal.tinta)),
+                trailing: aInt(u['id']) == actual ? Icon(Icons.check_rounded, color: pal.oscuro(_verde)) : null,
+                onTap: () => Navigator.of(c).pop(aInt(u['id'])),
+              ),
+          ],
+        ),
+      ),
+    ),
+  );
 }
 
 /// El botón grande de abajo.
@@ -190,7 +249,7 @@ class _PuntoVisto extends StatelessWidget {
   }
 }
 
-/// El inicio: la cédula, la revisión sin terminar y lo de hoy.
+/// El inicio: la tienda, la cédula con su teclado, la revisión sin terminar y lo de hoy.
 class RevisionInicioPantalla extends StatefulWidget {
   const RevisionInicioPantalla({super.key, required this.api, this.local, this.miId = 0});
 
@@ -203,7 +262,8 @@ class RevisionInicioPantalla extends StatefulWidget {
 }
 
 class _RevisionInicioPantallaState extends State<RevisionInicioPantalla> {
-  final _cedula = TextEditingController();
+  /// La cédula que se va escribiendo: solo dígitos, sin cero delante (`conTecla`).
+  String _num = '';
   SesionRevision? _s;
   String? _error;
   bool _buscando = false;
@@ -216,17 +276,18 @@ class _RevisionInicioPantallaState extends State<RevisionInicioPantalla> {
     _cargar();
   }
 
-  @override
-  void dispose() {
-    _cedula.dispose();
-    super.dispose();
-  }
-
   Future<void> _cargar() async {
     setState(() => _error = null);
     try {
       final r = exigirExito(await widget.api.get('/revision-gratis/inicio'));
-      final s = _s ?? SesionRevision(api: widget.api, catalogo: CatalogoRevision(r), local: widget.local, miId: widget.miId);
+      var s = _s;
+      if (s == null) {
+        s = SesionRevision(api: widget.api, catalogo: CatalogoRevision(r), local: widget.local, miId: widget.miId);
+        await s.leerTienda();
+      } else {
+        // Las preguntas pudieron cambiar mientras tanto (el editor, u otra persona).
+        s.catalogo.plantillas = aListaDeMapas(r['plantillas']);
+      }
       final b = await s.nuevoBorrador()?.leer();
       if (!mounted) return;
       setState(() {
@@ -239,28 +300,66 @@ class _RevisionInicioPantallaState extends State<RevisionInicioPantalla> {
     }
   }
 
+  void _tecla(String t) {
+    HapticFeedback.selectionClick();
+    setState(() => _num = conTecla(_num, t));
+  }
+
+  void _vaciar() {
+    HapticFeedback.mediumImpact();
+    setState(() => _num = '');
+  }
+
+  /// Pegar lo copiado (un WhatsApp con «V-27.941.664»): se queda con los dígitos.
+  Future<void> _pegar() async {
+    final d = await Clipboard.getData(Clipboard.kTextPlain);
+    final c = cedulaPegada(d?.text ?? '');
+    if (!mounted) return;
+    if (c.isEmpty) {
+      avisoCorto(context, 'No hay una cédula copiada.', mal: true);
+      return;
+    }
+    setState(() => _num = c);
+  }
+
+  Future<void> _elegirTienda() async {
+    final s = _s;
+    if (s == null) return;
+    final t = await elegirTiendaDeRevision(context, s.catalogo.ubicaciones, s.tienda);
+    if (t == null || !mounted) return;
+    await s.elegirTienda(t);
+    if (mounted) setState(() {});
+  }
+
   Future<void> _buscar([String? cedula]) async {
     final s = _s;
-    final c = (cedula ?? _cedula.text).replaceAll(RegExp(r'\D'), '');
     if (s == null || _buscando) return;
-    if (c.isEmpty) {
-      avisoCorto(context, 'Escribe la cédula del cliente.', mal: true);
+    if (s.tienda == 0) {
+      avisoCorto(context, 'Elige la tienda donde estás.', mal: true);
+      return;
+    }
+    final c = limpiarCedula(cedula ?? _num);
+    if (c.length < cedulaMinima) {
+      avisoCorto(context, c.isEmpty ? 'Escribe la cédula del cliente.' : 'Escribe la cédula completa.', mal: true);
       return;
     }
     setState(() => _buscando = true);
     try {
-      var datos = exigirExito(await s.api.get('/revision-gratis/ficha', query: {'cedula': c}));
+      var datos = exigirExito(await s.api.get('/revision-gratis/ficha', query: {'cedula': c, 'location_id': '${s.tienda}'}));
       if (!mounted) return;
       setState(() => _buscando = false);
-      // Sin nombre, la cédula no está en ningún lado: se registra, y nace de verdad con su primer carro.
+      // Sin nombre: o no compró en esta tienda (se le busca por su teléfono, `compra_aqui` falso), o su ficha no lo trae y se
+      // escribe. El cliente nace de verdad con su primer carro.
       if (txt(aMapa(datos['cliente']), 'nombre').isEmpty) {
-        final nuevo = await Navigator.of(context).push<Map<String, dynamic>>(MaterialPageRoute(builder: (_) => RevisionClientePantalla(sesion: s, cliente: aMapa(datos['cliente']))));
+        final nuevo = await Navigator.of(context).push<Map<String, dynamic>>(MaterialPageRoute(
+          builder: (_) => RevisionClientePantalla(sesion: s, cliente: aMapa(datos['cliente']), sinCompra: datos['compra_aqui'] == false),
+        ));
         if (nuevo == null || !mounted) return;
         datos = nuevo;
       }
       await Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) => RevisionFichaPantalla(sesion: s, datos: datos)));
       if (!mounted) return;
-      _cedula.clear();
+      setState(() => _num = '');
       _cargar();
     } on ApiError catch (e) {
       if (!mounted) return;
@@ -290,43 +389,33 @@ class _RevisionInicioPantallaState extends State<RevisionInicioPantalla> {
     if (mounted) setState(() => _borrador = null);
   }
 
+  Future<void> _abrirPlantilla() async {
+    final s = _s;
+    if (s == null) return;
+    await Navigator.of(context).push<void>(MaterialPageRoute(
+      builder: (_) => PlantillaRevisionPantalla(
+        api: s.api,
+        ubicaciones: s.catalogo.ubicaciones,
+        tienda: s.tienda,
+        alGuardar: (p) => s.catalogo.plantillas = p,
+      ),
+    ));
+  }
+
   @override
   Widget build(BuildContext context) {
+    final s = _s;
     final b = _borrador;
     return Scaffold(
       backgroundColor: pal.pantalla(pal.superficie),
       appBar: AppBar(title: const Text('🔧 Revisión gratis')),
-      body: _s == null
+      body: s == null
           ? CargandoFicha(error: _error, alReintentar: _error == null ? null : _cargar)
           : ListView(
               padding: const EdgeInsets.all(12),
               children: [
-                BloqueCheckin(
-                  titulo: 'Cédula del cliente',
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          key: const ValueKey('rv_cedula'),
-                          controller: _cedula,
-                          keyboardType: TextInputType.number,
-                          textInputAction: TextInputAction.search,
-                          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                          maxLength: 10,
-                          onSubmitted: (_) => _buscar(),
-                          decoration: decoracionCheckin('Solo los números'),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      FilledButton(
-                        key: const ValueKey('rv_buscar'),
-                        onPressed: _buscando ? null : _buscar,
-                        style: FilledButton.styleFrom(minimumSize: const Size(0, 48), backgroundColor: _verde),
-                        child: Text(_buscando ? 'Buscando…' : 'Buscar'),
-                      ),
-                    ],
-                  ),
-                ),
+                if (s.catalogo.ubicaciones.length > 1) _BotonTienda(nombre: s.nombreTienda(s.tienda), alTocar: _elegirTienda),
+                PantallaCedula(numero: _num, alBorrar: _vaciar, alPegar: _pegar),
                 if (b != null)
                   BloqueCheckin(
                     titulo: 'Revisión sin terminar',
@@ -355,19 +444,257 @@ class _RevisionInicioPantallaState extends State<RevisionInicioPantalla> {
                       ],
                     ),
                   ),
+                if (s.catalogo.puedePlantilla)
+                  Material(
+                    color: pal.tarjeta,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: BorderSide(color: pal.borde)),
+                    clipBehavior: Clip.antiAlias,
+                    child: ListTile(
+                      key: const ValueKey('rv_plantilla'),
+                      leading: Icon(Icons.edit_note_rounded, color: pal.oscuro(_verde)),
+                      title: Text('Preguntas de la revisión', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: pal.tinta)),
+                      subtitle: Text('Agregar, cambiar y ordenar', style: TextStyle(fontSize: 12.5, color: pal.gris)),
+                      trailing: Icon(Icons.chevron_right_rounded, color: pal.gris),
+                      onTap: _abrirPlantilla,
+                    ),
+                  ),
               ],
             ),
+      bottomNavigationBar: s == null
+          ? null
+          : TecladoCedula(alTecla: _tecla, alVaciar: _vaciar, alBuscar: _buscar, listo: _num.length >= cedulaMinima && s.tienda != 0, buscando: _buscando),
     );
   }
 }
 
-/// Registrar a quien no aparece, o corregirlo. Devuelve `{cliente, vehiculos}`.
+/// La tienda donde se trabaja, arriba de todo: se ve siempre cuál es, y se cambia con un toque.
+class _BotonTienda extends StatelessWidget {
+  const _BotonTienda({required this.nombre, required this.alTocar});
+
+  final String nombre;
+  final VoidCallback alTocar;
+
+  @override
+  Widget build(BuildContext context) {
+    final falta = nombre.isEmpty;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Material(
+        color: pal.tarjeta,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: BorderSide(color: falta ? _ambar : pal.borde, width: falta ? 1.6 : 1)),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          key: const ValueKey('rv_tienda'),
+          onTap: alTocar,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 10, 10, 10),
+            child: Row(
+              children: [
+                Icon(Icons.storefront_rounded, color: falta ? _ambar : pal.oscuro(_verde)),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Tienda', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: pal.gris)),
+                      Text(falta ? 'Elige dónde estás' : nombre,
+                          maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800, color: falta ? _ambar : pal.tinta)),
+                    ],
+                  ),
+                ),
+                Icon(Icons.expand_more_rounded, color: pal.gris),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// La cédula que se escribe, en grande y con sus puntos (27.941.664), para leerla de un vistazo al sol. Mantenerla apretada
+/// pega lo copiado; con algo escrito, la ✕ la borra.
+class PantallaCedula extends StatelessWidget {
+  const PantallaCedula({super.key, required this.numero, required this.alBorrar, required this.alPegar});
+
+  final String numero;
+  final VoidCallback alBorrar;
+  final VoidCallback alPegar;
+
+  @override
+  Widget build(BuildContext context) {
+    final vacio = numero.isEmpty;
+    return Container(
+      key: const ValueKey('rv_cedula'),
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.fromLTRB(16, 12, 6, 12),
+      decoration: BoxDecoration(color: pal.tarjeta, borderRadius: BorderRadius.circular(18), border: Border.all(color: pal.borde)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text('¿Cuál es la cédula del cliente?', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: pal.gris)),
+          const SizedBox(height: 2),
+          Row(
+            children: [
+              Expanded(
+                child: Semantics(
+                  label: vacio ? 'Cédula del cliente, sin escribir' : 'Cédula ${cedulaLegible(numero)}',
+                  liveRegion: true,
+                  excludeSemantics: true,
+                  child: GestureDetector(
+                    onLongPress: alPegar,
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        vacio ? 'Cédula' : cedulaLegible(numero),
+                        key: const ValueKey('rv_cedula_txt'),
+                        style: TextStyle(
+                          fontSize: 40,
+                          height: 1.15,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 0.5,
+                          color: vacio ? pal.gris2 : pal.tinta,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              if (vacio)
+                TextButton.icon(key: const ValueKey('rv_pegar'), onPressed: alPegar, icon: const Icon(Icons.content_paste_rounded, size: 18), label: const Text('Pegar'))
+              else
+                IconButton(key: const ValueKey('rv_cedula_borrar'), tooltip: 'Borrar la cédula', onPressed: alBorrar, icon: Icon(Icons.cancel_rounded, color: pal.gris2, size: 26)),
+            ],
+          ),
+          Text('Solo los números: la V o la E no hacen falta.', style: TextStyle(fontSize: 12, color: pal.gris)),
+        ],
+      ),
+    );
+  }
+}
+
+/// El teclado de la cédula, abajo y al alcance del pulgar (7 nov 2026, como el de la web): teclas grandes, ⌫ (mantenerla
+/// borra todo) y la lupa, que se enciende con la cédula completa y la tienda elegida.
+class TecladoCedula extends StatelessWidget {
+  const TecladoCedula({super.key, required this.alTecla, required this.alVaciar, required this.alBuscar, required this.listo, this.buscando = false});
+
+  final void Function(String) alTecla;
+  final VoidCallback alVaciar;
+  final VoidCallback alBuscar;
+  final bool listo;
+  final bool buscando;
+
+  @override
+  Widget build(BuildContext context) {
+    Widget fila(List<Widget> h) => Row(children: [for (var i = 0; i < h.length; i++) ...[if (i > 0) const SizedBox(width: 8), Expanded(child: h[i])]]);
+    Widget n(String d) => _Tecla(
+          clave: 'rv_tecla_$d',
+          etiqueta: d,
+          alTocar: () => alTecla(d),
+          child: Text(d, style: TextStyle(fontSize: 28, fontWeight: FontWeight.w700, color: pal.tinta, fontFeatures: const [FontFeature.tabularFigures()])),
+        );
+    return Material(
+      color: pal.tarjeta,
+      elevation: 8,
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              fila([n('1'), n('2'), n('3')]),
+              const SizedBox(height: 8),
+              fila([n('4'), n('5'), n('6')]),
+              const SizedBox(height: 8),
+              fila([n('7'), n('8'), n('9')]),
+              const SizedBox(height: 8),
+              fila([
+                _Tecla(
+                  clave: 'rv_tecla_borrar',
+                  etiqueta: 'Borrar',
+                  alTocar: () => alTecla('borrar'),
+                  alMantener: alVaciar,
+                  child: Icon(Icons.backspace_outlined, size: 26, color: pal.tinta),
+                ),
+                n('0'),
+                _Tecla(
+                  clave: 'rv_buscar',
+                  etiqueta: 'Buscar',
+                  alTocar: buscando ? null : alBuscar,
+                  fondo: listo ? _verde : _verde.withValues(alpha: 0.4),
+                  child: buscando
+                      ? const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2.6, color: Colors.white))
+                      : const Icon(Icons.search_rounded, size: 30, color: Colors.white),
+                ),
+              ]),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Una tecla: se hunde un poco al apretarla (110 ms) y vibra en la mano; sin más animación, que se toca cientos de veces.
+class _Tecla extends StatefulWidget {
+  const _Tecla({required this.clave, required this.etiqueta, required this.alTocar, required this.child, this.alMantener, this.fondo});
+
+  final String clave;
+  final String etiqueta;
+  final VoidCallback? alTocar;
+  final VoidCallback? alMantener;
+  final Widget child;
+  final Color? fondo;
+
+  @override
+  State<_Tecla> createState() => _TeclaState();
+}
+
+class _TeclaState extends State<_Tecla> {
+  bool _abajo = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final radio = BorderRadius.circular(16);
+    return Semantics(
+      button: true,
+      label: widget.etiqueta,
+      excludeSemantics: true,
+      child: AnimatedScale(
+        scale: _abajo ? 0.95 : 1,
+        duration: const Duration(milliseconds: 110),
+        curve: Curves.easeOut,
+        child: Material(
+          color: widget.fondo ?? pal.superficie,
+          borderRadius: radio,
+          child: InkWell(
+            key: ValueKey(widget.clave),
+            borderRadius: radio,
+            onTap: widget.alTocar,
+            onLongPress: widget.alMantener,
+            onHighlightChanged: (v) => setState(() => _abajo = v),
+            child: SizedBox(height: 56, child: Center(child: widget.child)),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Registrar a quien no aparece, o corregirlo. Devuelve `{cliente, vehiculos, compras}`.
+///
+/// Con [sinCompra] (6 nov 2026: esa cédula no tiene compras en esta tienda) se le busca primero por su teléfono: casi nadie
+/// tiene la cédula en su ficha y casi todos tienen teléfono. Sin elegir a uno que compró no se sigue: el servidor lo rechaza.
 class RevisionClientePantalla extends StatefulWidget {
-  const RevisionClientePantalla({super.key, required this.sesion, required this.cliente, this.editando = false});
+  const RevisionClientePantalla({super.key, required this.sesion, required this.cliente, this.editando = false, this.sinCompra = false});
 
   final SesionRevision sesion;
   final Map<String, dynamic> cliente;
   final bool editando;
+  final bool sinCompra;
 
   @override
   State<RevisionClientePantalla> createState() => _RevisionClientePantallaState();
@@ -377,9 +704,18 @@ class _RevisionClientePantallaState extends State<RevisionClientePantalla> {
   late final _nombre = TextEditingController(text: txt(widget.cliente, 'nombre'));
   late final _telefono = TextEditingController(text: txt(widget.cliente, 'telefono'));
   late int _contacto = aInt(widget.cliente['contact_id']);
+
+  /// Buscando por el teléfono a quien compró aquí; al elegirlo, se confirman sus datos.
+  late bool _porTelefono = widget.sinCompra && !widget.editando;
+  Map<String, dynamic>? _compras;
   Timer? _espera;
   List<Map<String, dynamic>> _sugeridos = const [];
+
+  /// Ya se buscó con un número completo: sin resultados se dice, no se queda en blanco.
+  bool _busco = false;
   bool _ocupado = false;
+
+  String get _cedula => cedulaLegible(txt(widget.cliente, 'cedula'));
 
   @override
   void dispose() {
@@ -389,29 +725,41 @@ class _RevisionClientePantallaState extends State<RevisionClientePantalla> {
     super.dispose();
   }
 
-  /// Quien no aparece por la cédula puede estar por su teléfono: en las tiendas casi nadie tiene cédula en su ficha.
   void _alEscribirTelefono(String t) {
+    if (!_porTelefono) return;
     _espera?.cancel();
     if (t.replaceAll(RegExp(r'\D'), '').length < 7) {
-      if (_sugeridos.isNotEmpty) setState(() => _sugeridos = const []);
+      if (_sugeridos.isNotEmpty || _busco) {
+        setState(() {
+          _sugeridos = const [];
+          _busco = false;
+        });
+      }
       return;
     }
     _espera = Timer(const Duration(milliseconds: 400), () async {
       try {
-        final r = exigirExito(await widget.sesion.api.get('/revision-gratis/telefono', query: {'telefono': t}));
-        if (mounted) setState(() => _sugeridos = aListaDeMapas(r['clientes']));
-      } on ApiError {
-        // Es solo una ayuda: sin ella se sigue escribiendo.
+        final r = exigirExito(await widget.sesion.api.get('/revision-gratis/telefono', query: {'telefono': t, 'location_id': '${widget.sesion.tienda}'}));
+        if (!mounted) return;
+        setState(() {
+          _sugeridos = aListaDeMapas(r['clientes']);
+          _busco = true;
+        });
+      } on ApiError catch (e) {
+        if (mounted) avisoCorto(context, _textoDe(e), mal: true);
       }
     });
   }
 
   void _usar(Map<String, dynamic> c) {
+    HapticFeedback.selectionClick();
     setState(() {
       _nombre.text = txt(c, 'nombre');
       _telefono.text = txt(c, 'telefono');
       _contacto = aInt(c['contact_id']);
+      _compras = aMapa(c['compras']);
       _sugeridos = const [];
+      _porTelefono = false;
     });
   }
 
@@ -423,7 +771,7 @@ class _RevisionClientePantallaState extends State<RevisionClientePantalla> {
     }
     final c = {...widget.cliente, 'nombre': nombre, 'telefono': _telefono.text.trim(), 'contact_id': _contacto == 0 ? null : _contacto};
     if (!widget.editando) {
-      Navigator.of(context).pop(<String, dynamic>{'cliente': c, 'vehiculos': const <dynamic>[]});
+      Navigator.of(context).pop(<String, dynamic>{'cliente': c, 'vehiculos': const <dynamic>[], if (_compras != null) 'compras': _compras});
       return;
     }
     setState(() => _ocupado = true);
@@ -433,6 +781,7 @@ class _RevisionClientePantallaState extends State<RevisionClientePantalla> {
         'nombre': nombre,
         'telefono': _telefono.text.trim(),
         if (_contacto != 0) 'contact_id': '$_contacto',
+        if (widget.sesion.tienda != 0) 'location_id': '${widget.sesion.tienda}',
       }));
       if (mounted) Navigator.of(context).pop(r);
     } on ApiError catch (e) {
@@ -442,8 +791,80 @@ class _RevisionClientePantallaState extends State<RevisionClientePantalla> {
     }
   }
 
+  Widget _buscarPorTelefono() {
+    return ListView(
+      padding: const EdgeInsets.all(12),
+      children: [
+        BloqueCheckin(
+          titulo: 'Esa cédula no tiene compras aquí',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text('Cédula $_cedula. Búscalo por su teléfono: la revisión es para quien compró en esta tienda.', style: TextStyle(fontSize: 13.5, height: 1.35, color: pal.tinta2)),
+              const SizedBox(height: 10),
+              TextField(
+                key: const ValueKey('rv_telefono'),
+                controller: _telefono,
+                autofocus: true,
+                keyboardType: TextInputType.phone,
+                maxLength: 30,
+                onChanged: _alEscribirTelefono,
+                style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+                decoration: decoracionCheckin('Teléfono del cliente'),
+              ),
+            ],
+          ),
+        ),
+        if (_sugeridos.isNotEmpty)
+          BloqueCheckin(
+            titulo: '¿Es alguno de estos clientes?',
+            child: Column(
+              children: [
+                for (final c in _sugeridos)
+                  ListTile(
+                    key: ValueKey('rv_sugerido_${aInt(c['contact_id'])}'),
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(txt(c, 'nombre'), style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: pal.tinta)),
+                    subtitle: Text(_conCompra(c), style: TextStyle(fontSize: 12.5, color: pal.gris)),
+                    trailing: Text('Es este', style: TextStyle(fontWeight: FontWeight.w800, color: pal.oscuro(_verde))),
+                    onTap: () => _usar(c),
+                  ),
+              ],
+            ),
+          )
+        else if (_busco)
+          Container(
+            key: const ValueKey('rv_sin_resultados'),
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(color: pal.tarjeta, borderRadius: BorderRadius.circular(14), border: Border.all(color: pal.borde)),
+            child: Column(
+              children: [
+                Text('Nadie con ese teléfono compró aquí', textAlign: TextAlign.center, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: pal.tinta)),
+                const SizedBox(height: 4),
+                Text('Revisa el número. Sin una compra en esta tienda no se puede registrar.', textAlign: TextAlign.center, style: TextStyle(fontSize: 13, color: pal.gris)),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+
+  /// «0414… · compró el 3 nov 2026»: su última compra, para reconocerlo.
+  static String _conCompra(Map<String, dynamic> c) {
+    final u = aListaDeMapas(aMapa(c['compras'])['filas']).firstOrNull;
+    return [txt(c, 'telefono'), if (u != null) 'compró el ${txt(u, 'fecha')}'].where((x) => x.isNotEmpty).join(' · ');
+  }
+
   @override
   Widget build(BuildContext context) {
+    if (_porTelefono) {
+      return Scaffold(
+        backgroundColor: pal.pantalla(pal.superficie),
+        appBar: AppBar(title: const Text('Buscar cliente')),
+        body: _buscarPorTelefono(),
+      );
+    }
+    final ultima = aListaDeMapas(_compras?['filas']).firstOrNull;
     return Scaffold(
       backgroundColor: pal.pantalla(pal.superficie),
       appBar: AppBar(title: Text(widget.editando ? 'Corregir el cliente' : 'Cliente nuevo')),
@@ -451,33 +872,21 @@ class _RevisionClientePantallaState extends State<RevisionClientePantalla> {
         padding: const EdgeInsets.all(12),
         children: [
           BloqueCheckin(
-            titulo: widget.editando ? 'Cédula ${milesKm(aInt(widget.cliente['cedula']))}' : 'Esa cédula no aparece: ${milesKm(aInt(widget.cliente['cedula']))}',
+            titulo: widget.editando ? 'Cédula $_cedula' : 'Confirma sus datos · Cédula $_cedula',
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                if (ultima != null)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Text('Compró aquí el ${txt(ultima, 'fecha')}', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: pal.oscuro(_verde))),
+                  ),
                 TextField(key: const ValueKey('rv_nombre'), controller: _nombre, textCapitalization: TextCapitalization.words, maxLength: 150, decoration: decoracionCheckin('Nombre y apellido')),
                 const SizedBox(height: 8),
-                TextField(key: const ValueKey('rv_telefono'), controller: _telefono, keyboardType: TextInputType.phone, maxLength: 30, onChanged: _alEscribirTelefono, decoration: decoracionCheckin('Teléfono')),
+                TextField(key: const ValueKey('rv_telefono'), controller: _telefono, keyboardType: TextInputType.phone, maxLength: 30, decoration: decoracionCheckin('Teléfono')),
               ],
             ),
           ),
-          if (_sugeridos.isNotEmpty)
-            BloqueCheckin(
-              titulo: 'Con ese teléfono',
-              child: Column(
-                children: [
-                  for (final c in _sugeridos)
-                    ListTile(
-                      key: ValueKey('rv_sugerido_${aInt(c['contact_id'])}'),
-                      contentPadding: EdgeInsets.zero,
-                      title: Text(txt(c, 'nombre'), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: pal.tinta)),
-                      subtitle: Text(txt(c, 'telefono'), style: TextStyle(fontSize: 12.5, color: pal.gris)),
-                      trailing: const Text('Es este'),
-                      onTap: () => _usar(c),
-                    ),
-                ],
-              ),
-            ),
         ],
       ),
       bottomNavigationBar: _Pie(hijos: [_botonPrincipal(clave: const ValueKey('rv_cliente_seguir'), texto: widget.editando ? 'Guardar' : 'Seguir', alTocar: _ocupado ? null : _seguir)]),
@@ -500,16 +909,20 @@ class _RevisionFichaPantallaState extends State<RevisionFichaPantalla> {
   late Map<String, dynamic> _cliente = aMapa(widget.datos['cliente']);
   late List<Map<String, dynamic>> _vehiculos = aListaDeMapas(widget.datos['vehiculos']);
 
+  /// Lo que compró en esta tienda (`Compras::historial`): fecha y productos, sin montos.
+  late Map<String, dynamic> _compras = aMapa(widget.datos['compras']);
+
   void _poner(Map<String, dynamic> r) {
     setState(() {
       _cliente = aMapa(r['cliente']);
       _vehiculos = aListaDeMapas(r['vehiculos']);
+      if (r.containsKey('compras')) _compras = aMapa(r['compras']);
     });
   }
 
   Future<void> _refrescar() async {
     try {
-      final r = exigirExito(await widget.sesion.api.get('/revision-gratis/ficha', query: {'cedula': txt(_cliente, 'cedula')}));
+      final r = exigirExito(await widget.sesion.api.get('/revision-gratis/ficha', query: {'cedula': txt(_cliente, 'cedula'), 'location_id': '${widget.sesion.tienda}'}));
       if (mounted && aListaDeMapas(r['vehiculos']).isNotEmpty) _poner(r);
     } on ApiError {
       // Se queda lo que ya se ve.
@@ -548,7 +961,7 @@ class _RevisionFichaPantallaState extends State<RevisionFichaPantalla> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(txt(_cliente, 'nombre'), style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: pal.tinta)),
-                      Text('Cédula ${milesKm(aInt(_cliente['cedula']))}', style: TextStyle(fontSize: 13, color: pal.gris)),
+                      Text('Cédula ${cedulaLegible(txt(_cliente, 'cedula'))}', style: TextStyle(fontSize: 13, color: pal.gris)),
                       if (telefono.isNotEmpty) Text(telefono, style: TextStyle(fontSize: 13, color: pal.gris)),
                     ],
                   ),
@@ -557,6 +970,23 @@ class _RevisionFichaPantallaState extends State<RevisionFichaPantalla> {
               ],
             ),
           ),
+          if (aInt(_compras['total']) > 0)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Material(
+                color: pal.tarjeta,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: BorderSide(color: pal.borde)),
+                clipBehavior: Clip.antiAlias,
+                child: ListTile(
+                  key: const ValueKey('rv_compras'),
+                  leading: Icon(Icons.receipt_long_rounded, color: pal.oscuro(_verde)),
+                  title: Text('Historial de compras', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: pal.tinta)),
+                  subtitle: Text(_resumenCompras(_compras), style: TextStyle(fontSize: 12.5, color: pal.gris)),
+                  trailing: Icon(Icons.chevron_right_rounded, color: pal.gris),
+                  onTap: () => verComprasDelCliente(context, _compras),
+                ),
+              ),
+            ),
           if (_vehiculos.isEmpty)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 24),
@@ -566,6 +996,124 @@ class _RevisionFichaPantallaState extends State<RevisionFichaPantalla> {
         ],
       ),
       bottomNavigationBar: _Pie(hijos: [_botonPrincipal(clave: const ValueKey('rv_agregar_carro'), texto: '＋ Agregar carro', alTocar: _nuevoCarro)]),
+    );
+  }
+}
+
+/// «12 compras · última 3 nov 2026».
+String _resumenCompras(Map<String, dynamic> compras) {
+  final n = aInt(compras['total']);
+  final u = aListaDeMapas(compras['filas']).firstOrNull;
+  return '$n ${n == 1 ? 'compra' : 'compras'}${u == null ? '' : ' · última ${txt(u, 'fecha')}'}';
+}
+
+/// El historial de compras en una hoja, como «Historial de compras» de la web.
+Future<void> verComprasDelCliente(BuildContext context, Map<String, dynamic> compras) {
+  return showModalBottomSheet<void>(
+    context: context,
+    showDragHandle: true,
+    isScrollControlled: true,
+    backgroundColor: pal.tarjeta,
+    builder: (c) => SafeArea(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(c).height * 0.85),
+        child: ListView(
+          shrinkWrap: true,
+          padding: const EdgeInsets.fromLTRB(18, 0, 18, 16),
+          children: [
+            Text('Historial de compras', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: pal.tinta)),
+            const SizedBox(height: 8),
+            ComprasDelCliente(compras: compras),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+/// Lo que compró (`Compras::historial`: `{total, filas: [{fecha, tienda, lineas: [{nombre, cantidad}], mas}]}`), sin montos.
+/// Con [tope] se ven esas y el resto al pedirlo (`RevisionFicha.compras` de la web).
+class ComprasDelCliente extends StatefulWidget {
+  const ComprasDelCliente({super.key, required this.compras, this.tope});
+
+  final Map<String, dynamic> compras;
+  final int? tope;
+
+  @override
+  State<ComprasDelCliente> createState() => _ComprasDelClienteState();
+}
+
+class _ComprasDelClienteState extends State<ComprasDelCliente> {
+  bool _todas = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final filas = aListaDeMapas(widget.compras['filas']);
+    if (filas.isEmpty) return Text('Sin compras en esta tienda.', style: TextStyle(fontSize: 13, color: pal.gris));
+    final conTienda = filas.any((c) => txt(c, 'tienda') != txt(filas.first, 'tienda'));
+    final tope = widget.tope;
+    final ver = tope == null || _todas ? filas : filas.take(tope).toList();
+    final resto = filas.length - ver.length;
+    final total = aInt(widget.compras['total']);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (var i = 0; i < ver.length; i++) ...[if (i > 0) Divider(height: 14, color: pal.borde), _Compra(c: ver[i], conTienda: conTienda)],
+        if (resto > 0)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton(
+              key: const ValueKey('rv_compras_todas'),
+              onPressed: () => setState(() => _todas = true),
+              child: Text(resto == 1 ? 'Ver la otra' : 'Ver las otras $resto'),
+            ),
+          ),
+        if (total > filas.length)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text('Son las últimas ${filas.length} de $total compras.', style: TextStyle(fontSize: 12, color: pal.gris)),
+          ),
+      ],
+    );
+  }
+}
+
+class _Compra extends StatelessWidget {
+  const _Compra({required this.c, required this.conTienda});
+
+  final Map<String, dynamic> c;
+  final bool conTienda;
+
+  @override
+  Widget build(BuildContext context) {
+    final mas = aInt(c['mas']);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text.rich(
+          TextSpan(children: [
+            TextSpan(text: txt(c, 'fecha'), style: TextStyle(fontWeight: FontWeight.w800, color: pal.tinta)),
+            if (conTienda && txt(c, 'tienda').isNotEmpty) TextSpan(text: ' · ${txt(c, 'tienda')}', style: TextStyle(color: pal.gris)),
+          ]),
+          style: const TextStyle(fontSize: 13.5),
+        ),
+        const SizedBox(height: 3),
+        for (final l in aListaDeMapas(c['lineas']))
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 1.5),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SizedBox(
+                  width: 40,
+                  child: Text(txt(l, 'cantidad'), style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: pal.tinta, fontFeatures: const [FontFeature.tabularFigures()])),
+                ),
+                Expanded(child: Text(txt(l, 'nombre'), style: TextStyle(fontSize: 13, color: pal.tinta2))),
+              ],
+            ),
+          ),
+        if (mas > 0) Text('y $mas ${mas == 1 ? 'producto' : 'productos'} más', style: TextStyle(fontSize: 12, color: pal.gris)),
+      ],
     );
   }
 }
@@ -633,7 +1181,8 @@ class _RevisionCarroNuevoPantallaState extends State<RevisionCarroNuevoPantalla>
   final _otra = TextEditingController();
   String _marca = '';
   bool _esOtra = false;
-  late int _tienda = widget.sesion.tiendaPropuesta;
+  /// La de la sesión: se eligió al entrar.
+  late final int _tienda = widget.sesion.tienda;
   String _ref = '';
   String _url = '';
   bool _subiendo = false;
@@ -698,7 +1247,6 @@ class _RevisionCarroNuevoPantallaState extends State<RevisionCarroNuevoPantalla>
         'location_id': '$_tienda',
       }));
       if (!mounted) return;
-      widget.sesion.ultimaTienda = _tienda;
       Navigator.of(context).pop(r);
     } on ApiError catch (e) {
       if (!mounted) return;
@@ -753,7 +1301,6 @@ class _RevisionCarroNuevoPantallaState extends State<RevisionCarroNuevoPantalla>
               ],
             ),
           ),
-          if (cat.ubicaciones.length > 1) BloqueCheckin(titulo: 'Tienda', child: SelectorDeTienda(ubicaciones: cat.ubicaciones, valor: _tienda, alCambiar: (t) => setState(() => _tienda = t))),
           BloqueCheckin(
             titulo: 'Foto frontal completa',
             child: Row(
@@ -913,7 +1460,7 @@ class FilaDeVisita extends StatelessWidget {
   }
 }
 
-/// Una revisión paso a paso: kilometraje, aceite, los 14 puntos, próximo cambio y guardar.
+/// Una revisión paso a paso: kilometraje, aceite, las preguntas de la tienda, próximo cambio y guardar.
 class RevisionNuevaPantalla extends StatefulWidget {
   const RevisionNuevaPantalla({super.key, required this.sesion, required this.cliente, required this.carro, this.revision, this.paso = 0});
 
@@ -930,12 +1477,13 @@ class RevisionNuevaPantalla extends StatefulWidget {
 }
 
 class _RevisionNuevaPantallaState extends State<RevisionNuevaPantalla> {
-  late final RevisionNueva _r = widget.revision ?? (RevisionNueva(vehiculoId: aInt(widget.carro['id']))..locationId = widget.sesion.tiendaPropuesta);
+  late final RevisionNueva _r = widget.revision ?? (RevisionNueva(vehiculoId: aInt(widget.carro['id']))..locationId = widget.sesion.tienda);
   late int _i = widget.paso.clamp(0, _r.pasos.length - 1);
   late final Borrador? _borrador = widget.sesion.nuevoBorrador();
   late final _km = TextEditingController(text: _r.km);
   late final _marcaOtra = TextEditingController(text: _r.aceiteOtra ? _r.aceiteMarca : '');
-  late final _filtro = TextEditingController(text: _r.filtro);
+  late final _tipoOtro = TextEditingController(text: _r.aceiteTipoOtro ? _r.aceiteTipo : '');
+  late final _filtroNum = TextEditingController(text: _r.filtroNum);
   late final _proximoKm = TextEditingController(text: _r.proximoKm == 0 ? '' : '${_r.proximoKm}');
   late final _observaciones = TextEditingController(text: _r.observaciones);
   final _notas = <String, TextEditingController>{};
@@ -945,11 +1493,23 @@ class _RevisionNuevaPantallaState extends State<RevisionNuevaPantalla> {
   CatalogoRevision get _cat => widget.sesion.catalogo;
   String get _paso => _r.pasos[_i];
 
+  /// Las preguntas de la tienda de la revisión (6 nov 2026): cada tienda puede tener las suyas.
+  List<Map<String, dynamic>> get _zonas => _cat.zonasDe(_r.locationId);
+  Map<String, String> get _titulos => _cat.titulosDe(_r.locationId);
+
+  @override
+  void initState() {
+    super.initState();
+    // Un borrador de una versión que elegía la tienda al guardar puede venir sin ella: es la de la sesión.
+    if (_r.locationId == 0) _r.locationId = widget.sesion.tienda;
+  }
+
   @override
   void dispose() {
     _km.dispose();
     _marcaOtra.dispose();
-    _filtro.dispose();
+    _tipoOtro.dispose();
+    _filtroNum.dispose();
     _proximoKm.dispose();
     _observaciones.dispose();
     for (final c in _notas.values) {
@@ -970,7 +1530,7 @@ class _RevisionNuevaPantallaState extends State<RevisionNuevaPantalla> {
 
   void _seguir() {
     final hoy = DateTime.now();
-    final falta = _r.faltaEn(_paso, hoy: hoy, titulos: _cat.titulos);
+    final falta = _r.faltaEn(_paso, hoy: hoy, titulos: _titulos);
     if (falta != null) {
       avisoCorto(context, falta, mal: true);
       return;
@@ -996,7 +1556,6 @@ class _RevisionNuevaPantallaState extends State<RevisionNuevaPantalla> {
       final r = exigirExito(await widget.sesion.api.postJson('/revision-gratis/visita', _r.aEnvio()));
       await _borrador?.descartar();
       if (!mounted) return;
-      widget.sesion.ultimaTienda = _r.locationId;
       Navigator.of(context).pushReplacement(MaterialPageRoute<void>(
         builder: (_) => RevisionListoPantalla(visita: aMapa(r['visita']), carro: widget.carro, cliente: widget.cliente),
       ));
@@ -1080,9 +1639,10 @@ class _RevisionNuevaPantallaState extends State<RevisionNuevaPantalla> {
             child: OutlinedButton(
               key: const ValueKey('rv_igual'),
               onPressed: () => _cambio(() {
-                _r.igualQue(previo, _cat.aceites);
+                _r.igualQue(previo, _cat.aceites, tipos: _cat.tipos, filtros: _cat.clavesFiltro);
                 _marcaOtra.text = _r.aceiteOtra ? _r.aceiteMarca : '';
-                _filtro.text = _r.filtro;
+                _tipoOtro.text = _r.aceiteTipoOtro ? _r.aceiteTipo : '';
+                _filtroNum.text = _r.filtroNum;
               }),
               child: const Text('Igual que la última vez'),
             ),
@@ -1114,7 +1674,33 @@ class _RevisionNuevaPantallaState extends State<RevisionNuevaPantalla> {
           ),
         ),
         BloqueCheckin(titulo: 'Viscosidad', child: _chips(_cat.viscosidades, _r.aceiteViscosidad, (v) => _cambio(() => _r.aceiteViscosidad = v))),
-        BloqueCheckin(titulo: 'Tipo', child: _chips(_cat.tipos, _r.aceiteTipo, (v) => _cambio(() => _r.aceiteTipo = v))),
+        // «Otro» (7 nov 2026): el tipo escrito, hasta 20 letras.
+        BloqueCheckin(
+          titulo: 'Tipo',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _chips([..._cat.tipos, 'Otro'], _r.aceiteTipoOtro ? 'Otro' : _r.aceiteTipo, (v) {
+                _cambio(() {
+                  _r.aceiteTipoOtro = v == 'Otro';
+                  _r.aceiteTipo = _r.aceiteTipoOtro ? _tipoOtro.text.trim() : v;
+                });
+              }),
+              if (_r.aceiteTipoOtro)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: TextField(
+                    key: const ValueKey('rv_tipo_otro'),
+                    controller: _tipoOtro,
+                    maxLength: 20,
+                    textCapitalization: TextCapitalization.sentences,
+                    onChanged: (t) => _cambio(() => _r.aceiteTipo = t),
+                    decoration: decoracionCheckin('¿Cuál tipo?'),
+                  ),
+                ),
+            ],
+          ),
+        ),
         BloqueCheckin(
           titulo: 'Cantidad de potes',
           child: Row(
@@ -1126,17 +1712,44 @@ class _RevisionNuevaPantallaState extends State<RevisionNuevaPantalla> {
             ],
           ),
         ),
-        BloqueCheckin(
-          titulo: 'Filtro',
-          child: TextField(
-            key: const ValueKey('rv_filtro'),
-            controller: _filtro,
-            textCapitalization: TextCapitalization.characters,
-            maxLength: 40,
-            onChanged: (t) => _cambio(() => _r.filtro = t),
-            decoration: decoracionCheckin('LP-101, WL-7171…'),
-          ),
+        BloqueCheckin(titulo: 'Filtro', child: _filtro()),
+      ],
+    );
+  }
+
+  /// El filtro por su referencia (7 nov 2026, Marcos): Millard, Wix o Web y el número; «Otra», la marca y la referencia. Tocar
+  /// la elegida la quita: el filtro no es obligatorio. Se guarda como «WIX 51060».
+  Widget _filtro() {
+    final ref = _cat.filtros.where((f) => aTexto(f['clave']).toUpperCase() == _r.filtroRef).firstOrNull;
+    Widget chip(String clave, String nombre) => ChoiceChip(
+          key: ValueKey('rv_filtro_$clave'),
+          label: Text(nombre),
+          selected: _r.filtroRef == clave,
+          onSelected: (_) => _cambio(() => _r.filtroRef = _r.filtroRef == clave ? '' : clave),
+        );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          children: [
+            for (final f in _cat.filtros) chip(aTexto(f['clave']).toUpperCase(), txt(f, 'nombre')),
+            chip('OTRA', 'Otra'),
+          ],
         ),
+        if (_r.filtroRef.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: TextField(
+              key: const ValueKey('rv_filtro'),
+              controller: _filtroNum,
+              textCapitalization: TextCapitalization.characters,
+              maxLength: 30,
+              onChanged: (t) => _cambio(() => _r.filtroNum = t),
+              decoration: decoracionCheckin(ref == null ? 'Marca y referencia: LP-101 LUBRIPLUS' : 'Referencia ${txt(ref, 'nombre')}: ${txt(ref, 'ejemplo')}'),
+            ),
+          ),
       ],
     );
   }
@@ -1196,12 +1809,12 @@ class _RevisionNuevaPantallaState extends State<RevisionNuevaPantalla> {
   }
 
   Widget _pasoPuntos() {
-    final titulos = _cat.titulos;
+    final titulos = _titulos;
     final faltan = titulos.keys.where((k) => !_r.puntos.containsKey(k)).toList();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        for (final z in _cat.zonas) BloqueCheckin(titulo: txt(z, 'titulo'), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [for (final p in aListaDeMapas(z['puntos'])) _punto(p)])),
+        for (final z in _zonas) BloqueCheckin(titulo: txt(z, 'titulo'), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [for (final p in aListaDeMapas(z['puntos'])) _punto(p)])),
         if (faltan.isNotEmpty) OutlinedButton(key: const ValueKey('rv_todo_bien'), onPressed: () => _cambio(() => _r.todoBien(faltan)), child: Text('Los ${faltan.length} que faltan, bien')),
       ],
     );
@@ -1280,7 +1893,7 @@ class _RevisionNuevaPantallaState extends State<RevisionNuevaPantalla> {
       );
 
   Widget _pasoRevisar() {
-    final total = _cat.titulos.length;
+    final total = _titulos.length;
     final sinRevisar = total - _r.puntos.length;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1291,10 +1904,11 @@ class _RevisionNuevaPantallaState extends State<RevisionNuevaPantalla> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               _dato('Cliente', txt(widget.cliente, 'nombre')),
+              if (_cat.ubicaciones.length > 1) _dato('Tienda', widget.sesion.nombreTienda(_r.locationId)),
               _dato('Kilometraje', _r.noMarca ? 'No marca' : '${milesKm(_r.kmEntero ?? 0)} km'),
               if (_r.cambio) ...[
                 _dato('Aceite', [_r.aceiteMarca, '${_r.aceiteViscosidad} ${_r.aceiteTipo}', _r.cantidadTexto].join(' · ')),
-                if (_r.filtro.trim().isNotEmpty) _dato('Filtro', _r.filtro.trim().toUpperCase()),
+                if (_r.filtroTexto.isNotEmpty) _dato('Filtro', _r.filtroTexto),
                 _dato('Próximo cambio', _r.proximaFecha),
                 if (!_r.noMarca) _dato('A los', '${milesKm(_r.proximoKm)} km'),
               ] else
@@ -1318,12 +1932,11 @@ class _RevisionNuevaPantallaState extends State<RevisionNuevaPantalla> {
             decoration: decoracionCheckin('Lo que quieras que lea el cliente'),
           ),
         ),
-        if (_cat.ubicaciones.length > 1) BloqueCheckin(titulo: 'Tienda', child: SelectorDeTienda(ubicaciones: _cat.ubicaciones, valor: _r.locationId, alCambiar: (t) => _cambio(() => _r.locationId = t))),
       ],
     );
   }
 
-  static const _subtitulos = {'km': 'Kilometraje', 'aceite': 'Aceite y filtro', 'puntos': 'Los 14 puntos', 'proximo': 'Próximo cambio', 'revisar': 'Guardar'};
+  static const _subtitulos = {'km': 'Kilometraje', 'aceite': 'Aceite y filtro', 'puntos': 'Las preguntas', 'proximo': 'Próximo cambio', 'revisar': 'Guardar'};
 
   @override
   Widget build(BuildContext context) {
@@ -1496,6 +2109,306 @@ class _RevisionVisitaPantallaState extends State<RevisionVisitaPantalla> {
                 ZonasDeRevision(zonas: aListaDeMapas(v['zonas'])),
               ],
             ),
+    );
+  }
+}
+
+const _rutaPlantilla = '/mi-panel/revision-gratis/plantilla';
+
+class _Pregunta {
+  _Pregunta(this.clave, String titulo) : ctrl = TextEditingController(text: titulo);
+
+  /// Vacía: es nueva y el servidor le pone la suya al guardar.
+  final String clave;
+  final TextEditingController ctrl;
+}
+
+class _ZonaPlantilla {
+  _ZonaPlantilla(this.clave, this.titulo, this.preguntas);
+
+  final String clave;
+  final String titulo;
+  final List<_Pregunta> preguntas;
+}
+
+/// Las preguntas de cada tienda (6 nov 2026), como el editor de la web (`plantilla` de `chat/revision_gratis.blade.php`): cada
+/// pregunta en su fila, sus flechas la mueven (pasado el borde de su zona entra en la de al lado), ✕ la quita y «Agregar
+/// pregunta» suma una a la zona. Guardar manda la lista entera en su orden; lo que no va queda apagado. Las revisiones ya
+/// hechas conservan lo que se preguntó.
+class PlantillaRevisionPantalla extends StatefulWidget {
+  const PlantillaRevisionPantalla({super.key, required this.api, required this.ubicaciones, required this.tienda, this.alGuardar});
+
+  final Api api;
+  final List<Map<String, dynamic>> ubicaciones;
+  final int tienda;
+
+  /// Las plantillas de todas las tiendas, como quedaron (`plantillas` de la respuesta): la herramienta las usa al momento.
+  final void Function(List<Map<String, dynamic>>)? alGuardar;
+
+  @override
+  State<PlantillaRevisionPantalla> createState() => _PlantillaRevisionPantallaState();
+}
+
+class _PlantillaRevisionPantallaState extends State<PlantillaRevisionPantalla> {
+  late int _tienda = widget.tienda != 0 ? widget.tienda : (widget.ubicaciones.length == 1 ? aInt(widget.ubicaciones.first['id']) : 0);
+  List<_ZonaPlantilla>? _zonas;
+  int _maxPuntos = 40;
+  int _maxTitulo = 80;
+  String? _error;
+  bool _sucia = false;
+  bool _guardando = false;
+  int _pedido = 0;
+
+  /// La recién agregada, para ponerle el cursor.
+  _Pregunta? _nueva;
+
+  /// Sube si se cancela el cambio de tienda: el desplegable vuelve a la que se está editando.
+  int _vez = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    if (_tienda != 0) _cargar();
+  }
+
+  @override
+  void dispose() {
+    _soltar(_zonas);
+    super.dispose();
+  }
+
+  void _soltar(List<_ZonaPlantilla>? zonas) {
+    for (final z in zonas ?? const <_ZonaPlantilla>[]) {
+      for (final p in z.preguntas) {
+        p.ctrl.dispose();
+      }
+    }
+  }
+
+  Future<void> _cargar() async {
+    final mio = ++_pedido;
+    final tienda = _tienda;
+    setState(() => _error = null);
+    try {
+      final r = exigirExito(await widget.api.get(_rutaPlantilla, query: {'location_id': '$tienda'}));
+      if (!mounted || mio != _pedido) return;
+      final viejas = _zonas;
+      setState(() {
+        _zonas = [
+          for (final z in aListaDeMapas(r['zonas']))
+            _ZonaPlantilla(aTexto(z['clave']), aTexto(z['titulo']), [for (final p in aListaDeMapas(z['puntos'])) _Pregunta(aTexto(p['clave']), aTexto(p['titulo']))]),
+        ];
+        if (aInt(r['max_puntos']) > 0) _maxPuntos = aInt(r['max_puntos']);
+        if (aInt(r['max_titulo']) > 0) _maxTitulo = aInt(r['max_titulo']);
+        _sucia = false;
+        _nueva = null;
+      });
+      WidgetsBinding.instance.addPostFrameCallback((_) => _soltar(viejas));
+    } on ApiError catch (e) {
+      if (mounted && mio == _pedido) setState(() => _error = _textoDe(e));
+    }
+  }
+
+  Future<bool> _puedeDejarlo() async {
+    if (!_sucia) return true;
+    final si = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('¿Salir sin guardar?'),
+        content: const Text('Tienes cambios en las preguntas que no se guardaron.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(c).pop(false), child: const Text('Seguir editando')),
+          TextButton(key: const ValueKey('pz_descartar'), onPressed: () => Navigator.of(c).pop(true), child: const Text('Salir sin guardar')),
+        ],
+      ),
+    );
+    return si == true;
+  }
+
+  Future<void> _cambiarTienda(int t) async {
+    if (t == _tienda) return;
+    if (!await _puedeDejarlo()) {
+      if (mounted) setState(() => _vez++);
+      return;
+    }
+    if (!mounted) return;
+    final viejas = _zonas;
+    setState(() {
+      _tienda = t;
+      _zonas = null;
+      _sucia = false;
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) => _soltar(viejas));
+    _cargar();
+  }
+
+  void _tocado() {
+    if (!_sucia) setState(() => _sucia = true);
+  }
+
+  void _agregar(int z) {
+    final p = _Pregunta('', '');
+    setState(() {
+      _zonas![z].preguntas.add(p);
+      _nueva = p;
+      _sucia = true;
+    });
+  }
+
+  void _quitar(int z, int i) {
+    final p = _zonas![z].preguntas[i];
+    setState(() {
+      _zonas![z].preguntas.removeAt(i);
+      _sucia = true;
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) => p.ctrl.dispose());
+  }
+
+  /// Sube o baja una pregunta; pasado el borde de su zona, entra en la de al lado (`pzMover` de la web).
+  void _mover(int z, int i, int d) {
+    final zonas = _zonas!;
+    final lista = zonas[z].preguntas;
+    final j = i + d;
+    setState(() {
+      if (j >= 0 && j < lista.length) {
+        final q = lista[i];
+        lista[i] = lista[j];
+        lista[j] = q;
+      } else {
+        final nz = z + d;
+        if (nz < 0 || nz >= zonas.length) return;
+        final m = lista.removeAt(i);
+        if (d < 0) {
+          zonas[nz].preguntas.add(m);
+        } else {
+          zonas[nz].preguntas.insert(0, m);
+        }
+      }
+      _sucia = true;
+    });
+  }
+
+  Future<void> _guardar() async {
+    final zonas = _zonas;
+    if (zonas == null || _guardando) return;
+    if (zonas.any((z) => z.preguntas.any((p) => p.ctrl.text.trim().length < 2))) {
+      avisoCorto(context, 'Hay una pregunta vacía. Escríbela o quítala.', mal: true);
+      return;
+    }
+    final total = zonas.fold<int>(0, (a, z) => a + z.preguntas.length);
+    if (total > _maxPuntos) {
+      avisoCorto(context, 'Son demasiadas preguntas: hasta $_maxPuntos.', mal: true);
+      return;
+    }
+    setState(() => _guardando = true);
+    try {
+      final r = exigirExito(await widget.api.postJson(_rutaPlantilla, {
+        'location_id': _tienda,
+        'zonas': [
+          for (final z in zonas) {'clave': z.clave, 'puntos': [for (final p in z.preguntas) {'clave': p.clave, 'titulo': p.ctrl.text.trim()}]},
+        ],
+      }));
+      widget.alGuardar?.call(aListaDeMapas(r['plantillas']));
+      if (!mounted) return;
+      setState(() {
+        _guardando = false;
+        _sucia = false;
+      });
+      avisoCorto(context, 'Preguntas guardadas. Valen desde la próxima revisión.');
+      _cargar(); // las nuevas ya tienen su clave
+    } on ApiError catch (e) {
+      if (!mounted) return;
+      setState(() => _guardando = false);
+      avisoCorto(context, _textoDe(e), mal: true);
+    }
+  }
+
+  Widget _fila(int zi, int i) {
+    final zonas = _zonas!;
+    final p = zonas[zi].preguntas[i];
+    final primera = zi == 0 && i == 0;
+    final ultima = zi == zonas.length - 1 && i == zonas[zi].preguntas.length - 1;
+    return Padding(
+      key: ObjectKey(p),
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        children: [
+          Expanded(
+            child: TextField(
+              key: ValueKey('pz_campo_${zi}_$i'),
+              controller: p.ctrl,
+              autofocus: identical(p, _nueva),
+              maxLength: _maxTitulo,
+              textCapitalization: TextCapitalization.sentences,
+              onChanged: (_) => _tocado(),
+              decoration: decoracionCheckin('Escribe la pregunta').copyWith(counterText: ''),
+            ),
+          ),
+          IconButton(key: ValueKey('pz_subir_${zi}_$i'), tooltip: 'Subir', visualDensity: VisualDensity.compact, onPressed: primera ? null : () => _mover(zi, i, -1), icon: const Icon(Icons.arrow_upward_rounded)),
+          IconButton(key: ValueKey('pz_bajar_${zi}_$i'), tooltip: 'Bajar', visualDensity: VisualDensity.compact, onPressed: ultima ? null : () => _mover(zi, i, 1), icon: const Icon(Icons.arrow_downward_rounded)),
+          IconButton(key: ValueKey('pz_quitar_${zi}_$i'), tooltip: 'Quitar', visualDensity: VisualDensity.compact, onPressed: () => _quitar(zi, i), icon: Icon(Icons.close_rounded, color: pal.oscuro(_rojo))),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final zonas = _zonas;
+    return PopScope(
+      canPop: !_sucia,
+      onPopInvokedWithResult: (didPop, _) async {
+        if (didPop) return;
+        if (await _puedeDejarlo() && mounted) {
+          setState(() => _sucia = false);
+          Navigator.of(this.context).pop();
+        }
+      },
+      child: Scaffold(
+        backgroundColor: pal.pantalla(pal.superficie),
+        appBar: AppBar(title: const Text('Preguntas de la revisión')),
+        body: ListView(
+          padding: const EdgeInsets.all(12),
+          children: [
+            if (widget.ubicaciones.length > 1)
+              Padding(
+                key: ValueKey('pz_tienda_${_tienda}_$_vez'),
+                padding: const EdgeInsets.only(bottom: 10),
+                child: SelectorDeTienda(ubicaciones: widget.ubicaciones, valor: _tienda, alCambiar: _cambiarTienda),
+              ),
+            if (_tienda == 0)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 30),
+                child: Text('Elige la tienda: cada una tiene sus preguntas.', textAlign: TextAlign.center, style: TextStyle(fontSize: 14, color: pal.gris)),
+              )
+            else if (zonas == null)
+              SizedBox(height: 260, child: CargandoFicha(error: _error, alReintentar: _error == null ? null : _cargar))
+            else ...[
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Text('Valen para las revisiones nuevas. Las que ya se hicieron conservan lo que se preguntó.', style: TextStyle(fontSize: 13, color: pal.gris)),
+              ),
+              for (var zi = 0; zi < zonas.length; zi++)
+                BloqueCheckin(
+                  titulo: '${zonas[zi].titulo} · ${zonas[zi].preguntas.length}',
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (var i = 0; i < zonas[zi].preguntas.length; i++) _fila(zi, i),
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: TextButton.icon(key: ValueKey('pz_agregar_$zi'), onPressed: () => _agregar(zi), icon: const Icon(Icons.add_rounded), label: const Text('Agregar pregunta')),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          ],
+        ),
+        bottomNavigationBar: zonas == null
+            ? null
+            : _Pie(hijos: [_botonPrincipal(clave: const ValueKey('pz_guardar'), texto: _guardando ? 'Guardando…' : 'Guardar preguntas', alTocar: _guardando ? null : _guardar)]),
+      ),
     );
   }
 }

@@ -10,6 +10,40 @@ const estadoBien = 'bien';
 const estadoAtencion = 'atencion';
 const estadoCambiar = 'cambiar';
 
+// ── La cédula (7 nov 2026: teclado propio, como la web) ──
+// El servidor la compara solo en dígitos y sin ceros delante (`App\RevisionGratis\Cedula`): la letra no cuenta.
+
+const cedulaMinima = 5;
+const cedulaMaxima = 10;
+
+/// Solo los dígitos, sin ceros delante y hasta [cedulaMaxima]: «V-27.941.664» queda en 27941664.
+String limpiarCedula(String texto) {
+  final d = texto.replaceAll(RegExp(r'\D'), '').replaceFirst(RegExp(r'^0+'), '');
+  return d.length > cedulaMaxima ? d.substring(0, cedulaMaxima) : d;
+}
+
+/// Lo pegado: un RIF de persona («V-27941664-0») trae al final su dígito verificador, que el cliente no se sabe, y se quita
+/// como hace `Cedula::deFicha`.
+String cedulaPegada(String texto) {
+  final t = texto.trim();
+  final rif = RegExp(r'^(.*\d)\s*-\s*\d$').firstMatch(t);
+  final base = rif != null && RegExp(r'^[A-Za-z]').hasMatch(t) ? rif.group(1)! : t;
+  return limpiarCedula(base);
+}
+
+/// Una tecla del teclado: un dígito se suma (sin cero delante y hasta el tope); `borrar` quita el último.
+String conTecla(String actual, String tecla) {
+  if (tecla == 'borrar') return actual.isEmpty ? actual : actual.substring(0, actual.length - 1);
+  if (!RegExp(r'^\d$').hasMatch(tecla) || actual.length >= cedulaMaxima || (actual.isEmpty && tecla == '0')) return actual;
+  return actual + tecla;
+}
+
+/// 27941664 → «27.941.664».
+String cedulaLegible(String cedula) => cedula.replaceAllMapped(RegExp(r'\B(?=(\d{3})+(?!\d))'), (_) => '.');
+
+/// Las referencias del filtro si el servidor no las manda (`Puntos::FILTROS`, 7 nov 2026).
+const clavesDeFiltro = ['MILLARD', 'WIX', 'WEB'];
+
 /// Lo que se elige en la revisión, del inicio de la herramienta (`Puntos::paraLaHerramienta`).
 class CatalogoRevision {
   CatalogoRevision(Map<String, dynamic> j)
@@ -20,8 +54,12 @@ class CatalogoRevision {
         marcasCarro = _textos(j['marcas_carro']),
         proximosKm = _enteros(j['proximos_km']),
         proximosMeses = _enteros(j['proximos_meses']),
-        ubicaciones = aListaDeMapas(j['ubicaciones']);
+        ubicaciones = aListaDeMapas(j['ubicaciones']),
+        filtros = aListaDeMapas(j['filtros']),
+        puedePlantilla = aBool(j['puede_plantilla']),
+        plantillas = aListaDeMapas(j['plantillas']);
 
+  /// Las de siempre: las de una tienda que no tocó su plantilla (y las de un servidor de antes del 6 nov 2026).
   final List<Map<String, dynamic>> zonas;
   final List<String> aceites;
   final List<String> viscosidades;
@@ -31,14 +69,35 @@ class CatalogoRevision {
   final List<int> proximosMeses;
   final List<Map<String, dynamic>> ubicaciones;
 
+  /// Las referencias del filtro (`{clave, nombre, ejemplo}`: Millard, Wix, Web).
+  final List<Map<String, dynamic>> filtros;
+
+  /// Puede cambiar las preguntas de sus tiendas (`revision_gratis.plantilla`).
+  final bool puedePlantilla;
+
+  /// Las preguntas de cada tienda (`Plantilla::deTiendas`: `{location_id, propia, zonas}`). Cambian al guardar el editor.
+  List<Map<String, dynamic>> plantillas;
+
   static List<String> _textos(dynamic v) => v is List ? v.map(aTexto).toList() : const [];
   static List<int> _enteros(dynamic v) => v is List ? v.map(aInt).toList() : const [];
 
-  /// Clave y título de los 14, en orden.
-  Map<String, String> get titulos => {
-        for (final z in zonas)
+  List<String> get clavesFiltro => filtros.isEmpty ? clavesDeFiltro : [for (final f in filtros) aTexto(f['clave']).toUpperCase()];
+
+  /// Las preguntas de esa tienda: las suyas si tiene, o las de siempre (6 nov 2026, `usarPlantilla` de la web).
+  List<Map<String, dynamic>> zonasDe(int tienda) {
+    final p = plantillas.where((x) => aInt(x['location_id']) == tienda).firstOrNull;
+    final propias = p == null ? const <Map<String, dynamic>>[] : aListaDeMapas(p['zonas']).where((z) => aListaDeMapas(z['puntos']).isNotEmpty).toList();
+    return propias.isNotEmpty ? propias : zonas;
+  }
+
+  /// Clave y título de las preguntas de esa tienda, en orden.
+  Map<String, String> titulosDe(int tienda) => {
+        for (final z in zonasDe(tienda))
           for (final p in aListaDeMapas(z['puntos'])) aTexto(p['clave']): aTexto(p['titulo']),
       };
+
+  /// Clave y título de las de siempre.
+  Map<String, String> get titulos => titulosDe(0);
 }
 
 /// Un punto marcado. La foto se sube al tomarla: lo que viaja al guardar es su referencia.
@@ -87,8 +146,14 @@ class RevisionNueva {
   bool aceiteOtra = false;
   String aceiteViscosidad = '';
   String aceiteTipo = '';
+
+  /// El tipo escrito a mano («Otro», 7 nov 2026): hasta 20 letras.
+  bool aceiteTipoOtro = false;
   int potes = 4;
-  String filtro = '';
+
+  /// El filtro por su referencia (7 nov 2026): `MILLARD`, `WIX`, `WEB`, `OTRA` o vacío (sin filtro), y el número.
+  String filtroRef = '';
+  String filtroNum = '';
   int proximoKm = 0;
   String proximaFecha = '';
   String observaciones = '';
@@ -101,6 +166,21 @@ class RevisionNueva {
 
   /// Siempre en potes (Marcos, 5 nov 2026): se quitaron el galón y el tambor.
   String get cantidadTexto => '$potes ${potes == 1 ? 'pote' : 'potes'}';
+
+  /// El filtro como se guarda: «WIX 51060», o lo escrito si es de otra referencia (`filtroTxt` de la web).
+  String get filtroTexto {
+    final n = filtroNum.trim().toUpperCase();
+    if (filtroRef.isEmpty) return '';
+    return filtroRef == 'OTRA' ? n : (n.isEmpty ? filtroRef : '$filtroRef $n');
+  }
+
+  /// Lo contrario: «WIX 51060» elige Wix y deja 51060; lo que no empiece por una referencia va a «Otra».
+  void partirFiltro(String texto, List<String> claves) {
+    final t = texto.trim().toUpperCase();
+    final ref = claves.where((c) => t == c || t.startsWith('$c ')).firstOrNull;
+    filtroRef = t.isEmpty ? '' : (ref ?? 'OTRA');
+    filtroNum = ref == null ? t : t.substring(ref.length).trim();
+  }
 
   bool get subiendoFotos => puntos.values.any((p) => p.subiendo);
 
@@ -125,12 +205,13 @@ class RevisionNueva {
   }
 
   /// El aceite del último cambio del carro (`cambio` de `Ficha::vehiculo`).
-  void igualQue(Map<String, dynamic> cambioAnterior, List<String> aceites) {
+  void igualQue(Map<String, dynamic> cambioAnterior, List<String> aceites, {List<String> tipos = const [], List<String> filtros = clavesDeFiltro}) {
     aceiteMarca = aTexto(cambioAnterior['aceite_marca']);
     aceiteOtra = aceiteMarca.isNotEmpty && !aceites.contains(aceiteMarca);
     aceiteViscosidad = aTexto(cambioAnterior['aceite_viscosidad']);
     aceiteTipo = aTexto(cambioAnterior['aceite_tipo']);
-    filtro = aTexto(cambioAnterior['filtro']);
+    aceiteTipoOtro = aceiteTipo.isNotEmpty && tipos.isNotEmpty && !tipos.contains(aceiteTipo);
+    partirFiltro(aTexto(cambioAnterior['filtro']), filtros);
     final n = RegExp(r'^(\d+)').firstMatch(aTexto(cambioAnterior['aceite_cantidad']));
     if (n != null) potes = int.parse(n.group(1)!).clamp(1, 30);
   }
@@ -148,7 +229,7 @@ class RevisionNueva {
       case 'km':
         if (!noMarca && (kmEntero == null || kmEntero! < 0)) return 'Escribe el kilometraje, o marca «No marca».';
       case 'aceite':
-        if (aceiteMarca.trim().isEmpty || aceiteViscosidad.isEmpty || aceiteTipo.isEmpty) return 'Completa el aceite: marca, viscosidad y tipo.';
+        if (aceiteMarca.trim().isEmpty || aceiteViscosidad.isEmpty || aceiteTipo.trim().isEmpty) return 'Completa el aceite: marca, viscosidad y tipo.';
       case 'puntos':
         if (subiendoFotos) return 'Espera a que terminen de subir las fotos.';
         if (!cambio && puntos.isEmpty) return 'Marca al menos un punto de la revisión.';
@@ -175,9 +256,9 @@ class RevisionNueva {
         'kilometraje': noMarca ? '' : km.trim(),
         'aceite_marca': aceiteMarca.trim(),
         'aceite_viscosidad': aceiteViscosidad,
-        'aceite_tipo': aceiteTipo,
+        'aceite_tipo': aceiteTipo.trim(),
         'aceite_cantidad': cantidadTexto,
-        'filtro': filtro.trim(),
+        'filtro': filtroTexto,
         'proximo_km': noMarca ? '' : proximoKm,
         'proxima_fecha': proximaFecha,
         'observaciones': observaciones.trim(),
@@ -196,8 +277,10 @@ class RevisionNueva {
         'aceite_otra': aceiteOtra,
         'aceite_viscosidad': aceiteViscosidad,
         'aceite_tipo': aceiteTipo,
+        'aceite_tipo_otro': aceiteTipoOtro,
         'potes': potes,
-        'filtro': filtro,
+        'filtro_ref': filtroRef,
+        'filtro_num': filtroNum,
         'proximo_km': proximoKm,
         'proxima_fecha': proximaFecha,
         'observaciones': observaciones,
@@ -214,12 +297,20 @@ class RevisionNueva {
       ..aceiteOtra = aBool(j['aceite_otra'])
       ..aceiteViscosidad = aTexto(j['aceite_viscosidad'])
       ..aceiteTipo = aTexto(j['aceite_tipo'])
+      ..aceiteTipoOtro = aBool(j['aceite_tipo_otro'])
       ..potes = aInt(j['potes']).clamp(1, 30)
-      ..filtro = aTexto(j['filtro'])
       ..proximoKm = aInt(j['proximo_km'])
       ..proximaFecha = aTexto(j['proxima_fecha'])
       ..observaciones = aTexto(j['observaciones'])
       ..locationId = aInt(j['location_id']);
+    // Un borrador de antes del 7 nov 2026 traía el filtro entero.
+    if (j.containsKey('filtro_ref')) {
+      r
+        ..filtroRef = aTexto(j['filtro_ref'])
+        ..filtroNum = aTexto(j['filtro_num']);
+    } else {
+      r.partirFiltro(aTexto(j['filtro']), clavesDeFiltro);
+    }
     for (final e in aMapa(j['puntos']).entries) {
       r.puntos[e.key] = PuntoMarcado.desde(aMapa(e.value));
     }
