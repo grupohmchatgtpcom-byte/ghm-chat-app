@@ -528,6 +528,11 @@ class FilaProducto extends StatelessWidget {
                           semanticsLabel: 'Caja de $empaque',
                           style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: pal.oscuro(Color(0xFF475569)), fontFeatures: [FontFeature.tabularFigures()])),
                     ),
+                  // El total de la línea sin el descuento, tachado, encima del que se cobra (7 nov 2026).
+                  if (conPrecio && l['subtotal'] != null && antes != null && antes > aNum(precio))
+                    Text(usd(antes * aNum(l['cantidad'])),
+                        key: const ValueKey('fila_total_antes'),
+                        style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: pal.gris, decoration: TextDecoration.lineThrough)),
                   if (conPrecio && l['subtotal'] != null)
                     Text(usd(l['subtotal']), style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: pal.tinta)),
                 ],
