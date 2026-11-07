@@ -160,6 +160,20 @@ String _iniciales(Map<String, dynamic> p) {
 List<String> _avisos(Map<String, dynamic> p) =>
     p['avisos'] is List ? [for (final a in p['avisos'] as List) if (aTexto(a).trim().isNotEmpty) aTexto(a).trim()] : const <String>[];
 
+/// Los estados del contrato (7 nov 2026, `Contrato::estadoDe` del servidor), en el orden de los chips.
+const _estadosContrato = [('vigente', 'Contrato vigente'), ('por_vencer', 'Por vencer'), ('vencido', 'Vencido'), ('sin', 'Sin contrato')];
+
+/// El estado del contrato de un activo (`vigente`, `por_vencer`, `vencido` o `sin`), o '' si no se sabe (un servidor de antes).
+String _estadoContrato(Map<String, dynamic> p) => txt(p, 'estado') == 'activo' && p['contrato'] is Map ? txt(aMapa(p['contrato']), 'estado') : '';
+
+/// El color del punto de cada estado del contrato.
+Color _colorContrato(String estado) => switch (estado) {
+      'vigente' => _cVerde,
+      'por_vencer' => _cAnillo,
+      'vencido' => _cRojo,
+      _ => _cGris2,
+    };
+
 /// La cara viene como la dirección de la web (`/chat/mi-panel/colaboradores/foto/{id}?v=…`, con la sesión); la app la
 /// pide a la del token, con la misma marca de tiempo (una foto nueva es otra dirección).
 String _urlFoto(String u) {
@@ -372,6 +386,9 @@ class _ColaboradoresPantallaState extends State<ColaboradoresPantalla> {
   /// `activo`, `suspendido`, `retirado`, `egreso` o `todos`.
   String _estado = 'activo';
   bool _atencion = false;
+
+  /// El estado del contrato que se filtra (de los activos), o '' para todos.
+  String _contrato = '';
   int? _tienda;
   String _q = '';
 
@@ -428,7 +445,12 @@ class _ColaboradoresPantallaState extends State<ColaboradoresPantalla> {
 
   List<Map<String, dynamic>> get _visibles => [
         for (final p in _gente)
-          if ((_estado == 'todos' || txt(p, 'estado') == _estado) && (!_atencion || _avisos(p).isNotEmpty) && _enTienda(p) && _coincide(p)) p,
+          if ((_estado == 'todos' || txt(p, 'estado') == _estado) &&
+              (!_atencion || _avisos(p).isNotEmpty) &&
+              (_contrato.isEmpty || _estadoContrato(p) == _contrato) &&
+              _enTienda(p) &&
+              _coincide(p))
+            p,
       ];
 
   void _arriba() {
@@ -438,7 +460,19 @@ class _ColaboradoresPantallaState extends State<ColaboradoresPantalla> {
   void _elegirEstado(String e) {
     setState(() {
       _estado = e;
-      if (e != 'activo') _atencion = false;
+      if (e != 'activo') {
+        _atencion = false;
+        _contrato = '';
+      }
+    });
+    _arriba();
+  }
+
+  /// Ver solo los activos con ese estado del contrato; tocar el elegido lo quita.
+  void _alternarContrato(String k) {
+    setState(() {
+      _contrato = _contrato == k ? '' : k;
+      if (_contrato.isNotEmpty) _estado = 'activo';
     });
     _arriba();
   }
@@ -510,6 +544,7 @@ class _ColaboradoresPantallaState extends State<ColaboradoresPantalla> {
 
   List<Widget> _chips() {
     final cuenta = <String, int>{'todos': 0};
+    final contratos = <String, int>{};
     var atencion = 0;
     for (final p in _gente) {
       if (!_enTienda(p)) continue;
@@ -517,6 +552,8 @@ class _ColaboradoresPantallaState extends State<ColaboradoresPantalla> {
       cuenta[e] = (cuenta[e] ?? 0) + 1;
       cuenta['todos'] = cuenta['todos']! + 1;
       if (_avisos(p).isNotEmpty) atencion++;
+      final k = _estadoContrato(p);
+      if (k.isNotEmpty) contratos[k] = (contratos[k] ?? 0) + 1;
     }
     Widget? estado(String k, String nombre) {
       final n = cuenta[k] ?? 0;
@@ -542,6 +579,11 @@ class _ColaboradoresPantallaState extends State<ColaboradoresPantalla> {
           flecha: true,
           alTocar: _elegirTienda,
         ),
+      // El contrato de los activos (7 nov 2026), con su punto de color; un servidor de antes no lo manda y no salen.
+      if (_gente.any((p) => p['contrato'] is Map))
+        for (final (k, nombre) in _estadosContrato)
+          if ((contratos[k] ?? 0) > 0 || _contrato == k)
+            _Chip(clave: 'c_contrato_$k', texto: nombre, numero: contratos[k] ?? 0, pulsado: _contrato == k, punto: _colorContrato(k), alTocar: () => _alternarContrato(k)),
     ];
     for (final (k, n) in const [('suspendido', 'Suspendidos'), ('retirado', 'Retirados'), ('egreso', 'Egreso'), ('todos', 'Todos')]) {
       final c = estado(k, n);
@@ -686,6 +728,7 @@ class _Chip extends StatelessWidget {
     this.ambar = false,
     this.icono,
     this.flecha = false,
+    this.punto,
   });
 
   final String clave;
@@ -695,6 +738,9 @@ class _Chip extends StatelessWidget {
   final bool ambar;
   final IconData? icono;
   final bool flecha;
+
+  /// El punto de color delante del texto (el estado del contrato).
+  final Color? punto;
   final VoidCallback alTocar;
 
   @override
@@ -732,6 +778,14 @@ class _Chip extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 if (icono != null) ...[Icon(icono, size: 17, color: letra), const SizedBox(width: 6)],
+                if (punto != null) ...[
+                  Container(
+                    width: 8,
+                    height: 8,
+                    decoration: BoxDecoration(color: punto, shape: BoxShape.circle, border: pulsado ? Border.all(color: Colors.white.withAlpha(0xD9), width: 1.5) : null),
+                  ),
+                  const SizedBox(width: 7),
+                ],
                 Text(texto, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: letra)),
                 if (numero != null) ...[
                   const SizedBox(width: 6),
@@ -796,6 +850,15 @@ class _Celda extends StatelessWidget {
     final id = aInt(p['id']);
     final avisos = _avisos(p);
     final cumple = p['cumple'] == null ? null : aInt(p['cumple']);
+    // El contrato que no está vigente va debajo del cargo, en su color; si está vigente, lo demás que pide atención.
+    final k = _estadoContrato(p);
+    final dias = p['contrato'] is Map ? aInt(aMapa(p['contrato'])['dias']) : 0;
+    final kTexto = switch (k) {
+      'vencido' => 'Vencido',
+      'sin' => 'Sin contrato',
+      'por_vencer' => dias == 0 ? 'Vence hoy' : 'Vence en $dias ${dias == 1 ? 'día' : 'días'}',
+      _ => '',
+    };
     final cargo = _frase(txt(p, 'cargo'));
     final debajo = cargo.isNotEmpty ? cargo : txt(p, 'tienda');
     final etiqueta = '${txt(p, 'nombre')} ${txt(p, 'apellido')}'
@@ -842,14 +905,30 @@ class _Celda extends StatelessWidget {
                   textAlign: TextAlign.center,
                   style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: _cTinta, height: 1.25)),
               const SizedBox(height: 2),
-              if (avisos.isNotEmpty)
-                Text(avisos.first,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: _cAmbar, height: 1.3))
-              else
-                Text(debajo.isEmpty ? ' ' : debajo, maxLines: 1, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center, style: TextStyle(fontSize: 12.5, color: _cGris)),
+              Text(debajo.isEmpty ? ' ' : debajo, maxLines: 1, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center, style: TextStyle(fontSize: 12.5, color: _cGris)),
+              if (kTexto.isNotEmpty)
+                Container(
+                  key: ValueKey('c_contrato_cara_$id'),
+                  margin: const EdgeInsets.only(top: 4),
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: switch (k) { 'vencido' => _cRojoVelo, 'por_vencer' => _cAmbarVelo, _ => _cLinea },
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(kTexto,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: switch (k) { 'vencido' => _cRojo, 'por_vencer' => _cAmbar, _ => _cTinta2 })),
+                )
+              else if (avisos.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: Text(avisos.first,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: _cAmbar, height: 1.3)),
+                ),
             ],
           ),
         ),

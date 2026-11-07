@@ -18,6 +18,11 @@
         "emoji": "🤝",
         "titulo": "Verificación de negociación",
         "texto": "Después de que el gerente lo aprueba, el pedido pasa por la verificación de negociación: se revisa que la negociación y la nota correspondan antes de facturar. Si se rechaza, el vendedor lo monta de nuevo."
+      },
+      {
+        "emoji": "📋",
+        "titulo": "Contratos en Colaboradores",
+        "texto": "Cada colaborador dice si su contrato está vigente, por vencer, vencido o si no tiene, y puedes filtrar por cada uno."
       }
     ]
   },

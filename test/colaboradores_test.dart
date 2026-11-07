@@ -234,8 +234,8 @@ void main() {
     expect(find.text('Ana De León'), findsOneWidget);
     expect(find.text('Luis Pérez'), findsOneWidget);
     expect(find.text('Carla Gómez'), findsNothing, reason: 'suspendida: no sale entre los activos');
-    expect(find.text('Vence en 3 días'), findsOneWidget, reason: 'quien pide atención enseña su primer aviso en vez del cargo');
-    expect(find.text('Director general'), findsNothing);
+    expect(find.text('Vence en 3 días'), findsOneWidget, reason: 'quien pide atención enseña su primer aviso');
+    expect(find.text('Director general'), findsOneWidget, reason: 'el cargo sale siempre, y el aviso debajo (7 nov 2026)');
     expect(find.text('Chofer'), findsOneWidget);
     expect(find.byIcon(Icons.cake_outlined), findsOneWidget, reason: 'Ana cumple años hoy');
     final foto = tester.widget<Image>(find.descendant(of: find.byKey(const ValueKey('c_cara_8')), matching: find.byType(Image)));
@@ -278,6 +278,44 @@ void main() {
     expect(cuenta(tester), '1 persona');
     expect(find.text('Ana De León'), findsOneWidget);
     expect(find.text('TECNOGHM'), findsOneWidget, reason: 'el chip dice la tienda elegida');
+    expect(tester.takeException(), isNull);
+  });
+
+  // 7 nov 2026 (el usuario): el estado del contrato en cada cara y un chip por estado, con su número.
+  testWidgets('el contrato: vigente, por vencer, vencido o sin contrato, en la cara y en los chips', (tester) async {
+    telefono(tester);
+    final datos = listaJson();
+    final gente = (datos['gente'] as List).cast<Map<String, dynamic>>();
+    gente[0]['contrato'] = {'estado': 'por_vencer', 'vence': '2026-11-06', 'dias': 3, 'firmado': true};
+    gente[1]['contrato'] = {'estado': 'vigente', 'vence': '2027-01-31', 'dias': 89, 'firmado': true};
+    gente[2]['contrato'] = {'estado': 'sin', 'vence': null, 'dias': null, 'firmado': null};
+    gente[2]['avisos'] = ['Sin contrato'];
+    gente[3]['contrato'] = {'estado': 'vencido', 'vence': '2026-10-01', 'dias': -33, 'firmado': false};
+    await tester.pumpWidget(MaterialApp(home: ColaboradoresPantalla(api: Api(cliente: MockClient((r) async => respuestaJson(datos))))));
+    await tester.pumpAndSettle();
+
+    // En la cara, debajo del cargo: por vencer y sin contrato; el vigente, nada.
+    expect(find.descendant(of: find.byKey(const ValueKey('c_contrato_cara_7')), matching: find.text('Vence en 3 días')), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const ValueKey('c_contrato_cara_9')), matching: find.text('Sin contrato')), findsOneWidget);
+    expect(find.byKey(const ValueKey('c_contrato_cara_8')), findsNothing);
+    expect(find.text('Chofer'), findsOneWidget, reason: 'el cargo sigue a la vista');
+
+    // Los chips cuentan solo los activos: la suspendida con el contrato vencido no sale.
+    expect(find.byKey(const ValueKey('c_contrato_vencido')), findsNothing);
+    await tocarChip(tester, 'c_contrato_sin');
+    expect(cuenta(tester), '1 persona · 1 pide atención');
+    expect(find.text('Luis Pérez'), findsOneWidget);
+    expect(find.text('Henry Maurera'), findsNothing);
+    await tocarChip(tester, 'c_contrato_sin');
+    expect(cuenta(tester), '3 personas · 2 piden atención');
+    await tocarChip(tester, 'c_contrato_vigente');
+    expect(cuenta(tester), '1 persona');
+    expect(find.text('Ana De León'), findsOneWidget);
+
+    // Pasar a otro estado quita el filtro del contrato.
+    await tocarChip(tester, 'c_estado_suspendido');
+    expect(cuenta(tester), '1 persona');
+    expect(find.text('Carla Gómez'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
