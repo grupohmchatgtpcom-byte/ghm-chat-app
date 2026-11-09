@@ -1,17 +1,5 @@
 [
   {
-    "version": "0.9.31",
-    "build": 55,
-    "fecha": "2026-11-09",
-    "novedades": [
-      {
-        "emoji": "🚚",
-        "titulo": "Cámaras, Wi-Pods y GPS de los vehículos",
-        "texto": "En Checkin equipos se registran y se auditan las cámaras, los Wi-Pods y los GPS, instalados en un vehículo de la flota en vez de asignados a un colaborador, con dónde van en el vehículo. Arriba de la lista, «Colaboradores» o «Vehículos»."
-      }
-    ]
-  },
-  {
     "version": "0.9.30",
     "build": 54,
     "fecha": "2026-11-09",
@@ -25,6 +13,11 @@
         "emoji": "📷",
         "titulo": "Fotos opcionales en las devoluciones",
         "texto": "La foto de la mercancía y la de la factura (hasta 3) ya no son obligatorias al verificar, aprobar o rechazar. Lo que ha pasado enseña quién autorizó y las fotos de la factura."
+      },
+      {
+        "emoji": "🚚",
+        "titulo": "Cámaras, Wi-Pods y GPS de los vehículos",
+        "texto": "En Checkin equipos se registran y se auditan las cámaras, los Wi-Pods y los GPS, instalados en un vehículo de la flota en vez de asignados a un colaborador, con dónde van en el vehículo. Arriba de la lista, «Colaboradores» o «Vehículos»."
       }
     ]
   },

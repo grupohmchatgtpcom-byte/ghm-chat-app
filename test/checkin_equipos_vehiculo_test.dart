@@ -9,7 +9,7 @@ import 'package:http/testing.dart';
 
 import 'apoyo.dart';
 
-// Cámaras, Wi-Pods y GPS en «Checkin equipos» (app 0.9.31, 9 nov 2026): van en un vehículo de la flota, no en un
+// Cámaras, Wi-Pods y GPS en «Checkin equipos» (app 0.9.30, 9 nov 2026): van en un vehículo de la flota, no en un
 // colaborador. Contra lo que devuelven `CheckinEquiposAppController` y `EnMiPanel` (`CheckinEquiposDeVehiculoTest` en el
 // servidor).
 
