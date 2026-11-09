@@ -1,5 +1,27 @@
 [
   {
+    "version": "0.9.29",
+    "build": 53,
+    "fecha": "2026-11-09",
+    "novedades": [
+      {
+        "emoji": "🏛️",
+        "titulo": "Crédito oficina",
+        "texto": "En la Negociación del pedido, Crédito → Divisa o BCV → «Oficina». Lo aprueba Dirección, sin pasar por el gerente, y el cliente lo retira en la oficina."
+      },
+      {
+        "emoji": "🏢",
+        "titulo": "Lo de oficina se entrega en Predespacho",
+        "texto": "Contado y Crédito oficina, ya facturados, se entregan en Predespacho con la foto de la entrega y la de la factura firmada por el cliente, sin Verificación ni ruta."
+      },
+      {
+        "emoji": "🎁",
+        "titulo": "Promociones",
+        "texto": "«Combo» ahora se llama «Promoción». El catálogo dice cuántas alcanzan en la tienda y la agotada no se puede agregar; la que lleva material POP avisa que es máximo 2 por cliente al mes y cuántas le quedan."
+      }
+    ]
+  },
+  {
     "version": "0.9.28",
     "build": 52,
     "fecha": "2026-11-07",

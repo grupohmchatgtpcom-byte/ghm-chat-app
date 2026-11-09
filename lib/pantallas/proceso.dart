@@ -33,6 +33,9 @@ const _textoAccion = {
   'entregar_oficina': '🏢 Entregar a cliente por oficina',
 };
 
+/// El de Predespacho (7 nov 2026): lo que se retira en oficina se entrega ahí mismo, con la factura firmada.
+const _textoEntregarEnPredespacho = '🏢 Entregar (retira en oficina)';
+
 /// Y quién lo hace, para quien solo mira.
 const _quien = {
   'pending_auth': 'el gerente',
@@ -722,7 +725,10 @@ class _PedidoDelProceso extends StatelessWidget {
       if (tipo == 'comodato') const Pastilla('🤝 Comodato · no se cobra', fondo: Color(0xFFCCFBF1), letra: Color(0xFF0F766E)),
       if (aBool(p['mora'])) const Pastilla('⚠ Cliente en mora', fondo: Color(0xFFFEE2E2), letra: Color(0xFFB91C1C)),
       if (ruta != null) Pastilla('🚚 Ruta · ${txt(ruta, 'nombre')}', fondo: const Color(0xFFDBEAFE), letra: const Color(0xFF1D4ED8)),
-      if (aBool(p['oficina'])) const Pastilla('🏢 Retira en oficina', fondo: Color(0xFFDBEAFE), letra: Color(0xFF1D4ED8)),
+      if (aBool(p['oficina']))
+        Pastilla(aBool(p['credito_oficina']) ? '🏢 Crédito oficina · retira en oficina' : '🏢 Retira en oficina', fondo: const Color(0xFFDBEAFE), letra: const Color(0xFF1D4ED8)),
+      // Crédito oficina (7 nov 2026): espera a Dirección antes de facturarse.
+      if (aBool(p['por_direccion'])) const Pastilla('🏛️ Espera a Dirección', fondo: Color(0xFFFEE2E2), letra: Color(0xFFB91C1C)),
       if (txt(p, 'chofer').isNotEmpty) Pastilla('👤 ${txt(p, 'chofer')}', fondo: const Color(0xFFF1F5F9), letra: const Color(0xFF475569)),
       if (txt(p, 'factura').isNotEmpty) Pastilla('🧾 ${txt(p, 'factura')}', fondo: const Color(0xFFDCFCE7), letra: const Color(0xFF15803D)),
     ];
@@ -773,7 +779,7 @@ class _PedidoDelProceso extends StatelessWidget {
               padding: const EdgeInsets.only(top: 6),
               child: Text(
                 // Un POP en ruta lo entrega el vendedor que lo pidió (26 oct 2026).
-                'Lo hace ${estado == 'ruta' && tipo == 'pop' ? 'el vendedor que lo pidió' : _quien[estado]}.',
+                'Lo hace ${estado == 'ruta' && tipo == 'pop' ? 'el vendedor que lo pidió' : (aBool(p['por_direccion']) ? 'Dirección' : _quien[estado])}.',
                 style: TextStyle(fontSize: 12, color: pal.gris, fontStyle: FontStyle.italic),
               ),
             ),
@@ -798,7 +804,9 @@ class _PedidoDelProceso extends StatelessWidget {
                     style: FilledButton.styleFrom(minimumSize: const Size(0, 40), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10))),
                     child: Text(principal == 'apartar' && devuelto != null
                         ? '📦 Volver a preparar'
-                        : (principal == 'ruta' && tipo == 'pop' ? '🎁 Entregar al vendedor' : (_textoAccion[principal] ?? principal))),
+                        : (principal == 'ruta' && tipo == 'pop'
+                            ? '🎁 Entregar al vendedor'
+                            : (principal == 'entregar_oficina' && estado == 'processed' ? _textoEntregarEnPredespacho : (_textoAccion[principal] ?? principal)))),
                   ),
                 // A la vista, sin tener que elegir antes al chofer. Un POP lo lleva quien lo pidió.
                 if (principal == 'armar_ruta' && hayRutasAbiertas && tipo != 'pop')

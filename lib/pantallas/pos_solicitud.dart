@@ -416,12 +416,14 @@ class _PosSolicitudPantallaState extends State<PosSolicitudPantalla> {
         }
         final p = _e.resultados[i];
         final l = _e.lineaDe(p);
+        // La promoción agotada no entra: el toque dice por qué, con el texto de la web.
+        void agotada() => avisoCorto(context, 'La promoción «${p.nombre}» está agotada en esta tienda: no alcanzan sus productos.', mal: true);
         return _TarjetaProducto(
           producto: p,
           linea: l,
           color: _color,
-          alAgregar: () => _e.agregar(p),
-          alCambiar: (n) => l == null ? _e.agregar(p, n) : _e.cambiarCantidad(l, n),
+          alAgregar: p.agotado && l == null ? agotada : () => _e.agregar(p),
+          alCambiar: (n) => l == null ? (p.agotado ? agotada() : _e.agregar(p, n)) : _e.cambiarCantidad(l, n),
         );
       },
     );
@@ -587,9 +589,22 @@ class _PreciosTarjeta extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = producto;
     if (p.combo) {
-      return (p.precioCombo ?? 0) > 0
-          ? Text('Combo ${usd(p.precioCombo)}', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: pal.oscuro(Color(0xFF92400E))))
-          : Text('Sin precio', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: pal.oscuro(_rojo)));
+      // «Combo» se llama «Promoción» desde el 7 nov 2026, y dice cuántas alcanzan y si lleva material POP, como la web.
+      return Wrap(
+        spacing: 6,
+        runSpacing: 4,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          (p.precioCombo ?? 0) > 0
+              ? Text('Promoción ${usd(p.precioCombo)}', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: pal.oscuro(Color(0xFF92400E))))
+              : Text('Sin precio', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: pal.oscuro(_rojo))),
+          if (p.comboAlcanza != null)
+            p.agotado
+                ? Pastilla('Agotada', fondo: pal.claro(const Color(0xFFFEE2E2)), letra: pal.oscuro(const Color(0xFF991B1B)))
+                : Pastilla('Alcanzan ${_cantidad(p.comboAlcanza!)}', fondo: pal.claro(const Color(0xFFD1FAE5)), letra: pal.oscuro(const Color(0xFF065F46))),
+          if (p.comboPop) Pastilla('Máx. 2 por cliente al mes', fondo: pal.claro(const Color(0xFFFEF3C7)), letra: pal.oscuro(const Color(0xFF92400E))),
+        ],
+      );
     }
     if (p.precios.isEmpty) {
       return p.precioFicha != null
@@ -623,7 +638,9 @@ class _TarjetaProducto extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = producto;
-    return Container(
+    // Una promoción agotada no se vende ni se pide (`App\Ventas\ComboAgotado`): la tarjeta se apaga, como en la web.
+    final apagada = p.agotado && linea == null;
+    final tarjeta = Container(
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(color: pal.tarjeta, borderRadius: BorderRadius.circular(14), border: Border.all(color: linea != null ? color : pal.borde, width: linea != null ? 1.5 : 1)),
@@ -648,12 +665,19 @@ class _TarjetaProducto extends StatelessWidget {
           ),
           const SizedBox(width: 6),
           linea == null
-              ? IconButton.filledTonal(tooltip: 'Añadir', onPressed: alAgregar, icon: const Icon(Icons.add_rounded))
+              ? IconButton.filledTonal(tooltip: apagada ? 'Agotada' : 'Añadir', onPressed: alAgregar, icon: Icon(apagada ? Icons.block_rounded : Icons.add_rounded))
               : _Cantidad(valor: linea!.cantidad, alCambiar: alCambiar),
         ],
       ),
     );
+    return apagada ? Opacity(opacity: 0.6, child: tarjeta) : tarjeta;
   }
+}
+
+/// «Crédito oficina» → «Oficina», como la casilla de la web al lado de Crédito.
+String _sinCredito(String nombre) {
+  final t = nombre.replaceFirst(RegExp(r'^cr[eé]dito\s+', caseSensitive: false), '');
+  return t.isEmpty ? nombre : '${t[0].toUpperCase()}${t.substring(1)}';
 }
 
 /// − n + ; tocar el número deja escribirlo (con coma o punto).
@@ -1209,7 +1233,7 @@ class _RevisarState extends State<_Revisar> {
         Padding(
           padding: const EdgeInsets.only(top: 6),
           child: Text(
-            'Negociación del pedido: ${_e.condicion == 'contado' ? (_e.nombreModalidad.isEmpty ? 'Contado' : _e.nombreModalidad) : 'Crédito'} · '
+            'Negociación del pedido: ${_e.etiquetaNegociacion} · '
             '${_e.moneda == 'bcv' ? 'pago en Bs a tasa BCV' : 'pago en divisas'}'
             '${(_e.dias ?? 0) > 0 ? ' · a ${_e.dias} días' : ''}',
             style: TextStyle(fontSize: 12.5, color: pal.gris),
@@ -1240,17 +1264,19 @@ class _RevisarState extends State<_Revisar> {
             ),
           ],
         ),
-        // Las tres casillas del contado (26 oct 2026, la barra de la web): una o ninguna; con Crédito no salen.
-        if (_e.condicion == 'contado')
+        // Las tres casillas del contado (26 oct 2026, la barra de la web) y, con Crédito, «Oficina» (7 nov 2026): una o
+        // ninguna, de la condición elegida.
+        if (_e.modalidadesDeLaCondicion.isNotEmpty)
           Padding(
             padding: const EdgeInsets.only(top: 8),
             child: Wrap(
               spacing: 6,
               runSpacing: 6,
               children: [
-                for (final m in _e.modalidades)
+                for (final m in _e.modalidadesDeLaCondicion)
                   ChoiceChip(
-                    label: Text(aTexto(m['nombre'])),
+                    // La web la rotula «Oficina» al lado de Crédito: el nombre entero sale en la línea de abajo.
+                    label: Text(_e.condicion == 'credito' ? _sinCredito(aTexto(m['nombre'])) : aTexto(m['nombre'])),
                     selected: _e.modalidad == aTexto(m['clave']),
                     showCheckmark: false,
                     onSelected: (_) => _e.cambiarModalidad(aTexto(m['clave'])),
@@ -1261,7 +1287,7 @@ class _RevisarState extends State<_Revisar> {
         Padding(
           padding: const EdgeInsets.only(top: 4),
           child: Text(
-            '${_e.condicion == 'contado' ? (_e.nombreModalidad.isEmpty ? 'Contado' : _e.nombreModalidad) : 'Crédito'} · ${_e.moneda == 'bcv' ? 'pago en Bs a tasa BCV' : 'pago en divisas'}'
+            '${_e.etiquetaNegociacion} · ${_e.moneda == 'bcv' ? 'pago en Bs a tasa BCV' : 'pago en divisas'}'
             '${aNum(carrito?['negociacion_pct']) > 0 ? ' · descuento del día hasta ${_pct(aNum(carrito!['negociacion_pct']))}' : ''}',
             style: TextStyle(fontSize: 12.5, color: pal.gris),
           ),
@@ -1272,6 +1298,13 @@ class _RevisarState extends State<_Revisar> {
             padding: const EdgeInsets.only(top: 4),
             child: Text('${_e.nombreModalidad}: al agendarlo, facturación registra el cobro en CxC2.',
                 style: TextStyle(fontSize: 12.5, color: pal.oscuro(const Color(0xFF1D4ED8)))),
+          ),
+        // Crédito oficina: no pasa por el gerente; lo aprueba Dirección y el cliente lo retira en la oficina.
+        if (_e.creditoOficina && _e.tipo == 'pedido')
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text('🏛️ Crédito oficina: lo aprueba Dirección, y el cliente lo retira en la oficina.',
+                style: TextStyle(fontSize: 12.5, color: pal.oscuro(_violeta), fontWeight: FontWeight.w600)),
           ),
       ],
       if (!_e.facturando && _e.condicion == 'credito' && _e.puedeDias) ...[
@@ -1697,6 +1730,9 @@ class _LineaPedido extends StatelessWidget {
                       Text('Precio mayor por la cantidad', style: TextStyle(fontSize: 12, color: pal.oscuro(_verdePm), fontWeight: FontWeight.w600)),
                     if (aTexto(c?['aviso_stock']).isNotEmpty)
                       Text(aTexto(c!['aviso_stock']), style: TextStyle(fontSize: 12, color: pal.oscuro(Color(0xFF93540A)), fontWeight: FontWeight.w600)),
+                    // La promoción con material POP (7 nov 2026): lo que le queda a este cliente este mes.
+                    if (error.isEmpty && aTexto(c?['aviso_combo']).isNotEmpty)
+                      Text('🎁 ${aTexto(c!['aviso_combo'])}', style: TextStyle(fontSize: 12, color: pal.oscuro(Color(0xFF92400E)), fontWeight: FontWeight.w600)),
                     // La línea de un pedido: cuánto queda de ella por facturar y, en el material a 0, su costo interno.
                     if (l.pendiente != null)
                       Text('Del pedido: ${_cantidad(l.pendiente!)} por facturar', style: TextStyle(fontSize: 12, color: pal.gris)),

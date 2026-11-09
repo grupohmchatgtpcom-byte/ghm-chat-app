@@ -41,6 +41,9 @@ class ProductoPos {
         precios = aListaDeMapas(j['precios']),
         combo = aBool(j['combo']),
         precioCombo = j['precio_combo'] == null ? null : aNum(j['precio_combo']),
+        comboPop = aBool(j['combo_pop']),
+        comboAlcanza = j['combo_alcanza'] == null ? null : aNum(j['combo_alcanza']),
+        agotado = aBool(j['agotado']),
         precioFicha = j['precio_ficha'] == null ? null : aNum(j['precio_ficha']),
         costo = j['costo'] == null ? null : aNum(j['costo']);
 
@@ -59,6 +62,16 @@ class ProductoPos {
   final List<Map<String, dynamic>> precios;
   final bool combo;
   final double? precioCombo;
+
+  /// La promoción lleva material POP: máximo 2 por cliente al mes (7 nov 2026, `App\Ventas\ComboConPop`).
+  final bool comboPop;
+
+  /// Cuántas promociones alcanzan en esta tienda con lo que hay de sus productos (`App\Ventas\ComboAgotado`); null =
+  /// sin límite (o un servidor de antes).
+  final double? comboAlcanza;
+
+  /// No alcanza ni una: no se vende ni se pide, y la tarjeta no la deja agregar.
+  final bool agotado;
   final double? precioFicha;
 
   /// POP y comodato: su costo interno (el PD1). Para el cliente vale 0.
@@ -79,6 +92,9 @@ class ProductoPos {
         'precios': precios,
         'combo': combo,
         'precio_combo': precioCombo,
+        'combo_pop': comboPop,
+        'combo_alcanza': comboAlcanza,
+        'agotado': agotado,
         'precio_ficha': precioFicha,
         'costo': costo,
       };
@@ -230,7 +246,8 @@ class PosEstado extends ChangeNotifier {
   double descuentoPct = 0;
 
   /// La modalidad del contado (26 oct 2026, la barra Negociación de la web: «al tildar Contado se abren tres casillas
-  /// más»): `prepagado`, `contado_oficina`, `contado_camion` o vacía. Una o ninguna; con Crédito se limpia.
+  /// más»): `prepagado`, `contado_oficina`, `contado_camion` o vacía; y la del crédito (7 nov 2026, «Crédito → Divisa o
+  /// BCV → Oficina → días»): `credito_oficina`. Una o ninguna, y solo la de la condición elegida: al cambiarla se limpia.
   String modalidad = '';
 
   /// El panel de descuentos (`App\PosApp\Descuentos`, el de la web): el modo (`ninguno`, `producto`, `general`; null =
@@ -357,9 +374,34 @@ class PosEstado extends ChangeNotifier {
     return m.isNotEmpty ? m : modalidadesDeLaWeb;
   }
 
-  /// El nombre de la modalidad elegida («Contado oficina»), o vacío.
-  String get nombreModalidad =>
-      modalidad.isEmpty ? '' : aTexto((modalidades.where((m) => aTexto(m['clave']) == modalidad).firstOrNull ?? const <String, dynamic>{})['nombre']);
+  /// La casilla que se abre con Crédito (`negociacion.modalidades_credito`, 7 nov 2026: «Oficina», que aprueba
+  /// Dirección y se entrega en Predespacho). Un servidor de antes no la manda, ni la guardaría: entonces no sale.
+  List<Map<String, dynamic>> get modalidadesCredito => aListaDeMapas(aMapa(inicio?['negociacion'])['modalidades_credito']);
+
+  /// Las casillas de la condición elegida.
+  List<Map<String, dynamic>> get modalidadesDeLaCondicion => condicion == 'credito' ? modalidadesCredito : modalidades;
+
+  /// ¿Esa clave es de esa condición? Sin el inicio (un borrador de antes), las de la web y la del crédito conocida.
+  bool _modalidadDe(String cond, String clave) {
+    if (clave.isEmpty) return false;
+    final lista = cond == 'credito'
+        ? (inicio == null ? const <Map<String, dynamic>>[{'clave': 'credito_oficina'}] : modalidadesCredito)
+        : (inicio == null ? modalidadesDeLaWeb : modalidades);
+    return lista.any((m) => aTexto(m['clave']) == clave);
+  }
+
+  /// El nombre de la modalidad elegida («Contado oficina», «Crédito oficina»), o vacío.
+  String get nombreModalidad => modalidad.isEmpty
+      ? ''
+      : aTexto(([...modalidades, ...modalidadesCredito].where((m) => aTexto(m['clave']) == modalidad).firstOrNull ??
+              (modalidad == 'credito_oficina' ? const <String, dynamic>{'nombre': 'Crédito oficina'} : const <String, dynamic>{}))['nombre']);
+
+  /// La negociación como la rotula la web: la modalidad, o Contado / Crédito.
+  String get etiquetaNegociacion => nombreModalidad.isNotEmpty ? nombreModalidad : (condicion == 'contado' ? 'Contado' : 'Crédito');
+
+  /// Crédito oficina (7 nov 2026, `App\Pedidos\CreditoOficina`): el pedido no pasa por el gerente ni por la verificación
+  /// de negociación, lo aprueba Dirección, y el cliente lo retira en la oficina.
+  bool get creditoOficina => condicion == 'credito' && modalidad == 'credito_oficina';
 
   /// Prepagado y Contado oficina piden su cobro en CxC2 al agendar el pedido (`App\Pedidos\CobroAnticipado`).
   bool get modalidadConCobro => modalidad == 'prepagado' || modalidad == 'contado_oficina';
@@ -458,7 +500,7 @@ class PosEstado extends ChangeNotifier {
     if (cond == 'contado' || cond == 'credito') condicion = cond;
     final mon = aTexto(b['moneda']);
     if (mon == 'divisa' || mon == 'bcv') moneda = mon;
-    modalidad = condicion == 'contado' ? aTexto(b['modalidad']) : '';
+    modalidad = _modalidadDe(condicion, aTexto(b['modalidad'])) ? aTexto(b['modalidad']) : '';
     if (aBool(b['negociacion_nueva'])) _negociacionesElegidas = _negociacionesVistas + 1;
     dias = b['dias'] == null ? null : aInt(b['dias']);
     descuentoPct = aNum(b['descuento_pct']);
@@ -779,14 +821,15 @@ class PosEstado extends ChangeNotifier {
   void cambiarNegociacion({String? condicion, String? moneda}) {
     if (condicion != null) this.condicion = condicion;
     if (moneda != null) this.moneda = moneda;
-    if (this.condicion != 'contado') modalidad = '';
+    // La modalidad es de una condición: la del contado no vale con Crédito, ni «Oficina» del crédito con Contado.
+    if (!_modalidadDe(this.condicion, modalidad)) modalidad = '';
     _negociacionesElegidas++;
     _cambioDelCarrito();
   }
 
-  /// Una casilla del contado, o ninguna: tocar la marcada la quita, como la web (`modalidades`).
+  /// Una casilla de la condición elegida, o ninguna: tocar la marcada la quita, como la web (`modalidades`).
   void cambiarModalidad(String clave) {
-    if (condicion != 'contado') return;
+    if (!_modalidadDe(condicion, clave)) return;
     modalidad = modalidad == clave ? '' : clave;
     _cambioDelCarrito();
   }
@@ -867,7 +910,8 @@ class PosEstado extends ChangeNotifier {
         if (cliente != null) 'contact_id': aInt(cliente!['id']),
         'condicion': condicion,
         'moneda': moneda,
-        if (condicion == 'contado' && modalidad.isNotEmpty) 'modalidad': modalidad,
+        // La del contado o «Crédito oficina»: el servidor solo toma la de su condición (`Carrito::modalidadValida`).
+        if (modalidad.isNotEmpty) 'modalidad': modalidad,
         if (_negociacionesElegidas != _negociacionesVistas) 'negociacion_nueva': true,
         if (dias != null) 'dias': dias,
         // Al facturar va siempre: un 0 del Admin quita el descuento del pedido, y sin él el servidor pone el del pedido.

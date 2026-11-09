@@ -59,6 +59,9 @@ class _PasoPedidoPantallaState extends State<PasoPedidoPantalla> {
 
   /// La foto de la factura del predespacho, aparte de las de los productos: va en su propio campo y es una sola.
   final _factura = <File>[];
+
+  /// La de la factura firmada por el cliente, al entregar en Predespacho lo que se retira en oficina: una sola, aparte.
+  final _firmada = <File>[];
   bool _denegando = false;
 
   /// La verificación de negociación rechazada: el primer toque abre el motivo, que es obligatorio.
@@ -66,8 +69,9 @@ class _PasoPedidoPantallaState extends State<PasoPedidoPantalla> {
   final _motivoRechazo = TextEditingController();
   int? _chofer;
 
-  /// Cuántas caben, como `FotosDelPedido::MAXIMOS`.
+  /// Cuántas caben, como `FotosDelPedido::MAXIMOS`. La entrega en Predespacho admite las 10 del servidor.
   static const _maxEntrega = 4;
+  static const _maxEntregaPredespacho = 10;
   static const _maxPredespacho = 10;
 
   @override
@@ -124,10 +128,18 @@ class _PasoPedidoPantallaState extends State<PasoPedidoPantalla> {
   bool get _oficina => aBool(_d?['oficina']) || aBool(widget.pedido['oficina']);
 
   /// El que ya estaba Verificado cuando esto salió: se entrega por su puerta. Si ya iba en una ruta, sigue con ella.
-  bool get _entregaEnOficina => _oficina && txt(_d ?? const {}, 'status') == 'verificado';
+  /// Y desde el 7 nov 2026, el ya facturado: se entrega en Predespacho ([_entregaEnPredespacho]).
+  bool get _entregaEnOficina => _oficina && (txt(_d ?? const {}, 'status') == 'verificado' || _entregaEnPredespacho);
+
+  /// Lo que se retira en oficina, ya facturado (7 nov 2026, `RetiroEnOficina`): sin Verificación ni ruta, el almacén lo
+  /// entrega en Predespacho con la foto de la entrega y la de la factura firmada por el cliente, y pasa a Entregadas.
+  bool get _entregaEnPredespacho => _oficina && txt(_d ?? const {}, 'status') == 'processed';
+
+  /// Crédito oficina (7 nov 2026): no lo aprueba el gerente, sino Dirección. Lo dicen el detalle o la fila de la lista.
+  bool get _creditoOficina => aBool(_d?['credito_oficina']) || aBool(widget.pedido['credito_oficina']);
 
   String get _titulo => switch (widget.paso) {
-        PasoPedido.autorizar => 'Aprobar',
+        PasoPedido.autorizar => _creditoOficina ? 'Aprobar · Dirección' : 'Aprobar',
         PasoPedido.verificarNegociacion => 'Verificación de negociación',
         PasoPedido.apartar => 'Predespacho',
         PasoPedido.verificar => 'Verificación',
@@ -311,6 +323,22 @@ class _PasoPedidoPantallaState extends State<PasoPedidoPantalla> {
       avisoCorto(context, 'Falta la foto de la entrega: es obligatoria.', mal: true);
       return;
     }
+    if (_entregaEnPredespacho) {
+      if (_firmada.isEmpty) {
+        avisoCorto(context, 'Falta la foto de la factura firmada por el cliente: es obligatoria.', mal: true);
+        return;
+      }
+      await _hacer(() => widget.api.enviarConArchivos(
+            '/mi-panel/proceso/${widget.pedidoId}/entregar-oficina',
+            campos: {'notas': _notas.text.trim()},
+            archivos: [
+              (campo: 'foto_firmada', archivo: _firmada.first, nombre: 'firmada.jpg', tipo: null),
+              for (var i = 0; i < _fotos.length; i++) (campo: 'fotos[]', archivo: _fotos[i], nombre: 'foto${i + 1}.jpg', tipo: null),
+            ],
+            alProgreso: (p) => setState(() => _progreso = p),
+          ));
+      return;
+    }
     await _hacer(() => widget.api.enviarConFotos(
           '/mi-panel/proceso/${widget.pedidoId}/${_entregaEnOficina ? 'entregar-oficina' : 'entregar'}',
           campos: {'notas': _notas.text.trim()},
@@ -350,7 +378,9 @@ class _PasoPedidoPantallaState extends State<PasoPedidoPantalla> {
           _Boton(texto: _oficina ? '✓ Aprobar y entregar' : '✓ Aprobar salida', color: const Color(0xFF16A34A), alTocar: _aprobarSalida),
         ],
       PasoPedido.ruta => [_Boton(texto: _esPop ? '🎁 Entregar al vendedor' : '🚚 Poner en ruta', color: const Color(0xFF16A34A), alTocar: _ponerEnRuta)],
-      PasoPedido.entregar => [_Boton(texto: _entregaEnOficina ? '🏢 Entregar a cliente por oficina' : '✓ Marcar entregado', color: const Color(0xFF16A34A), alTocar: _entregado)],
+      PasoPedido.entregar => [
+          _Boton(texto: _entregaEnPredespacho ? '🏢 Entregar al cliente' : (_entregaEnOficina ? '🏢 Entregar a cliente por oficina' : '✓ Marcar entregado'), color: const Color(0xFF16A34A), alTocar: _entregado),
+        ],
     };
     return Material(
       color: pal.tarjeta,
@@ -388,6 +418,12 @@ class _PasoPedidoPantallaState extends State<PasoPedidoPantalla> {
     final hijos = <Widget>[_cabecera()];
     switch (widget.paso) {
       case PasoPedido.autorizar:
+        if (_creditoOficina) {
+          hijos.add(_Bloque(
+            child: Text('🏛️ Crédito oficina: lo aprueba Dirección, sin pasar por el gerente ni por la verificación de negociación. Aprobado, va a facturación, y el cliente lo retira en la oficina.',
+                style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: pal.oscuro(const Color(0xFF6D28D9)), height: 1.35)),
+          ));
+        }
         hijos.addAll(_autorizar(d));
       case PasoPedido.verificarNegociacion:
         hijos.addAll(_verificarNegociacion(d));
@@ -533,13 +569,18 @@ class _PasoPedidoPantallaState extends State<PasoPedidoPantalla> {
         {
         final direccion = txt(widget.pedido, 'direccion');
         final chofer = txt(widget.pedido, 'chofer');
+        final enPredespacho = _entregaEnPredespacho;
         hijos
           ..add(_Bloque(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 MiniEtiqueta(_entregaEnOficina ? 'Entrega' : 'Dirección'),
-                Text(_entregaEnOficina ? '🏢 El cliente lo retira en la oficina' : (direccion.isEmpty ? 'Sin dirección' : direccion), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: pal.tinta)),
+                Text(
+                    _entregaEnOficina
+                        ? (enPredespacho ? '🏢 El cliente lo retira en la oficina: se entrega aquí, sin Verificación ni ruta' : '🏢 El cliente lo retira en la oficina')
+                        : (direccion.isEmpty ? 'Sin dirección' : direccion),
+                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: pal.tinta)),
                 if (chofer.isNotEmpty) ...[
                   const SizedBox(height: 8),
                   MiniEtiqueta(_esPop ? 'Lo entrega (vendedor)' : 'Chofer'),
@@ -548,8 +589,15 @@ class _PasoPedidoPantallaState extends State<PasoPedidoPantalla> {
               ],
             ),
           ))
-          ..add(_bloqueLineas(marcar: false))
-          ..add(_zonaFotos(clave: 'entrega', titulo: '📷 Foto de la entrega', derecha: 'obligatoria · hasta $_maxEntrega', lista: _fotos, max: _maxEntrega))
+          ..add(_bloqueLineas(marcar: false));
+        if (enPredespacho) {
+          final factura = _fotosDe(d, 'factura');
+          if (factura.isNotEmpty) hijos.add(_Bloque(titulo: 'Factura', child: _Miniaturas(urls: factura)));
+          hijos.add(_zonaFotos(clave: 'firmada', titulo: '🧾 Foto de la factura firmada por el cliente', derecha: 'obligatoria · solo una', lista: _firmada, max: 1));
+        }
+        final max = enPredespacho ? _maxEntregaPredespacho : _maxEntrega;
+        hijos
+          ..add(_zonaFotos(clave: 'entrega', titulo: '📷 Foto de la entrega', derecha: enPredespacho ? 'obligatoria · de 1 a $max' : 'obligatoria · hasta $max', lista: _fotos, max: max))
           ..add(_Bloque(child: _campoNotas('Nota de la entrega (opcional)', _notas)));
         }
     }

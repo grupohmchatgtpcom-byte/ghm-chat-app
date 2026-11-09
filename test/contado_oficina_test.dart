@@ -72,8 +72,8 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  Future<void> tomarFoto(WidgetTester tester) async {
-    final boton = find.byKey(const ValueKey('camara-entrega'));
+  Future<void> tomarFoto(WidgetTester tester, [String clave = 'entrega']) async {
+    final boton = find.byKey(ValueKey('camara-$clave'));
     await tester.scrollUntilVisible(boton, 200, scrollable: find.byType(Scrollable).first);
     await tester.ensureVisible(boton);
     await tester.pumpAndSettle();
@@ -132,6 +132,29 @@ void main() {
     await esperarEnvio(tester);
 
     expect(enviados.single.url.path, endsWith('/mi-panel/proceso/77/entregar-oficina'));
+  });
+
+  /// 7 nov 2026 (`RetiroEnOficina::APP_PREDESPACHO`): ya facturado, lo de oficina no va a Verificación; el almacén lo
+  /// entrega en Predespacho con la foto de la entrega y la de la factura firmada, y pasa a Entregadas.
+  testWidgets('lo de oficina ya facturado se entrega en Predespacho con la factura firmada', (tester) async {
+    await abrir(tester, PasoPedido.entregar, status: 'processed', oficina: true);
+    expect(find.text('🏢 El cliente lo retira en la oficina: se entrega aquí, sin Verificación ni ruta'), findsOneWidget);
+    expect(find.text('obligatoria · de 1 a 10'), findsOneWidget, reason: 'las 10 del servidor');
+
+    await tomarFoto(tester);
+    await tester.tap(find.text('🏢 Entregar al cliente'));
+    await tester.pump();
+    expect(find.text('Falta la foto de la factura firmada por el cliente: es obligatoria.'), findsOneWidget);
+    expect(enviados, isEmpty);
+
+    await tomarFoto(tester, 'firmada');
+    await tester.tap(find.text('🏢 Entregar al cliente'));
+    await esperarEnvio(tester);
+
+    expect(enviados.single.url.path, endsWith('/mi-panel/proceso/77/entregar-oficina'));
+    final cuerpo = utf8.decode(enviados.single.bodyBytes, allowMalformed: true);
+    expect('name="foto_firmada"'.allMatches(cuerpo), hasLength(1));
+    expect('name="fotos[]"'.allMatches(cuerpo), hasLength(1));
   });
 
   testWidgets('uno que ya iba en una ruta sigue con ella aunque sea de oficina', (tester) async {
