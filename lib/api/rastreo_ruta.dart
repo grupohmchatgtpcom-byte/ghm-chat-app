@@ -19,8 +19,9 @@ class RastreoDeRuta {
 
   static const _nativo = MethodChannel('ghm.chat/gps');
 
-  /// Como mucho cada 30 s; quieto (menos de 25 m), cada 2 min (9 nov 2026, como `RutaGpsService`).
-  static const _cadaCuanto = Duration(seconds: 30);
+  /// Como mucho cada 15 s, para que el carro se vea avanzar en el mapa; quieto (menos de 25 m), cada 2 min (9 nov 2026, como
+  /// `RutaGpsService`).
+  static const _cadaCuanto = Duration(seconds: 15);
   static const _movimiento = 25.0;
   static const _quieto = Duration(minutes: 2);
 

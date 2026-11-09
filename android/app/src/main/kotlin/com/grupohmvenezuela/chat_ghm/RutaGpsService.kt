@@ -232,8 +232,11 @@ class RutaGpsService : Service() {
         private const val AVISO = 7301
         private const val CANAL = "ruta_gps"
         private const val ARCHIVO = "ruta_gps.json"
-        /** Como mucho un punto cada 30 s (antes 5): el servidor se cayó el 9 nov 2026 con el ruido de las peticiones. */
-        private const val CADA_CUANTO = 30_000L
+        /**
+         * Como mucho un punto cada 15 s (antes 5): el servidor se cayó el 9 nov 2026 con el ruido de las peticiones, y con 15 s
+         * el carro se sigue viendo avanzar en el mapa en vivo (el usuario lo quiso así, no 30).
+         */
+        private const val CADA_CUANTO = 15_000L
         private const val MOVIMIENTO = 25f
         private const val QUIETO = 120_000L
         private const val PRECISION = 500f
