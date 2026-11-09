@@ -248,6 +248,25 @@ class Api {
     return _pedir(() async => http.Response.fromStream(await _cliente.send(pedido)), espera: const Duration(minutes: 5));
   }
 
+  /// Un formulario con UNA foto que está en memoria, sin pasar por el disco (9 nov 2026: el rostro de quien autoriza una
+  /// devolución en almacén, que el motor de rostros entrega en JPEG).
+  Future<Map<String, dynamic>> enviarConBytes(
+    String ruta, {
+    required Map<String, String> campos,
+    required String campo,
+    required List<int> datos,
+    String nombre = 'foto.jpg',
+    String tipo = 'image/jpeg',
+  }) {
+    return _pedir(() async {
+      final pedido = http.MultipartRequest('POST', _uri(ruta))
+        ..headers.addAll(cabeceras)
+        ..fields.addAll(campos)
+        ..files.add(http.MultipartFile.fromBytes(campo, datos, filename: nombre, contentType: MediaType.parse(tipo)));
+      return http.Response.fromStream(await _cliente.send(pedido));
+    }, espera: const Duration(minutes: 2));
+  }
+
   /// Baja un adjunto a [destino] con el token (los del chat no son públicos). Se escribe en un `.parcial` y se
   /// renombra al acabar: una descarga cortada no deja un archivo roto que luego parezca bueno.
   ///

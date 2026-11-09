@@ -1,5 +1,22 @@
 [
   {
+    "version": "0.9.30",
+    "build": 54,
+    "fecha": "2026-11-09",
+    "novedades": [
+      {
+        "emoji": "👤",
+        "titulo": "Quién autoriza en almacén",
+        "texto": "Al verificar una devolución en almacén, la persona de almacén que la autoriza se identifica con su rostro: la cámara la reconoce y la devolución guarda su nombre y su foto."
+      },
+      {
+        "emoji": "📷",
+        "titulo": "Fotos opcionales en las devoluciones",
+        "texto": "La foto de la mercancía y la de la factura (hasta 3) ya no son obligatorias al verificar, aprobar o rechazar. Lo que ha pasado enseña quién autorizó y las fotos de la factura."
+      }
+    ]
+  },
+  {
     "version": "0.9.29",
     "build": 53,
     "fecha": "2026-11-09",

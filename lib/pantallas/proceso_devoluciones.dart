@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -13,12 +14,17 @@ import '../ui/apariencia.dart';
 import '../ui/camara.dart';
 import '../ui/ficha_comun.dart';
 import 'ficha_pedido.dart';
+import 'rostro_autoriza.dart';
 import 'visor_imagenes.dart';
 
 // «Devoluciones» dentro del Proceso de facturación (27 oct 2026, `App\Devoluciones\EnElProceso`), como la web
 // (`chat/proceso.blade.php`): solo contado y crédito; los reembolsos siguen en el módulo de Devoluciones del sistema.
 // Aquí solo se lee y se llama a los pasos de siempre (`ProcesoDevolucionesController::accion` →
 // `ReturnRequestController`), que lo vuelven a comprobar todo: qué botón sale lo dice el servidor (`acciones`).
+//
+// Desde el 9 nov 2026 (app 0.9.30, `App\Devoluciones\AutorizaAlmacen`): al verificar en almacén es obligatorio el rostro
+// de quien autoriza (`pide_rostro`, `rostro_autoriza.dart`), y las fotos de la mercancía y de la factura son opcionales
+// en verificar, aprobar y rechazar (`admite_fotos`). Con un servidor anterior, lo de antes: `requiere_fotos` obliga.
 
 /// El botón de cada devolución en la lista, según el paso que le toca a quien mira (`DEV_ACCION` de la web).
 const _textoAccion = {
@@ -168,8 +174,9 @@ class _ProcesoDevolucionesPantallaState extends State<ProcesoDevolucionesPantall
 
   Future<void> _abrir(Map<String, dynamic> d) async {
     final max = aInt(widget.dev['max_fotos']);
+    final maxFactura = aInt(widget.dev['max_fotos_factura']);
     final hecho = await Navigator.of(context).push<bool>(MaterialPageRoute(
-      builder: (_) => ProcesoDevolucionPantalla(api: widget.api, devolucion: d, maxFotos: max > 0 ? max : 5),
+      builder: (_) => ProcesoDevolucionPantalla(api: widget.api, devolucion: d, maxFotos: max > 0 ? max : 5, maxFotosFactura: maxFactura > 0 ? maxFactura : 3),
     ));
     if (hecho == true && mounted) _cargar();
   }
@@ -433,10 +440,20 @@ class _Sellos extends StatelessWidget {
 }
 
 /// La hoja de una devolución (`pintarHojaDev` de la web): lo que se devuelve, por qué, la factura, lo que ha pasado con
-/// las fotos de la mercancía de cada paso, y abajo los botones de los pasos que le tocan a quien mira. En crédito sin
-/// aprobar, verificar, aprobar y rechazar llevan la foto de la mercancía (`requiere_fotos`), que va en `soportes[]`.
+/// las fotos de cada paso y quién autorizó en almacén, y abajo los botones de los pasos que le tocan a quien mira.
+///
+/// Verificar en almacén pide el rostro de quien autoriza (`pide_rostro`): su token viaja en `autoriza_token`. Las fotos
+/// de la mercancía (`soportes[]`) y de la factura (`soportes_factura[]`) son opcionales (`admite_fotos`); con un servidor
+/// anterior al 9 nov 2026, la de la mercancía es obligatoria en crédito sin aprobar (`requiere_fotos`).
 class ProcesoDevolucionPantalla extends StatefulWidget {
-  const ProcesoDevolucionPantalla({super.key, required this.api, required this.devolucion, this.maxFotos = 5});
+  const ProcesoDevolucionPantalla({
+    super.key,
+    required this.api,
+    required this.devolucion,
+    this.maxFotos = 5,
+    this.maxFotosFactura = 3,
+    this.identificar,
+  });
 
   final Api api;
 
@@ -445,6 +462,12 @@ class ProcesoDevolucionPantalla extends StatefulWidget {
 
   /// Cuántas fotos de la mercancía caben (`max_fotos` del inicio).
   final int maxFotos;
+
+  /// Cuántas fotos de la factura caben (`max_fotos_factura` del inicio).
+  final int maxFotosFactura;
+
+  /// Quién autoriza en almacén, por su rostro: la cámara de [identificarQuienAutoriza]; las pruebas ponen la suya.
+  final Future<QuienAutoriza?> Function(BuildContext context, int devolucionId)? identificar;
 
   @override
   State<ProcesoDevolucionPantalla> createState() => _ProcesoDevolucionPantallaState();
@@ -457,14 +480,25 @@ class _ProcesoDevolucionPantallaState extends State<ProcesoDevolucionPantalla> {
   double _progreso = 0;
   final _notas = TextEditingController();
   final _fotos = <File>[];
+  final _fotosFactura = <File>[];
   final _picker = ImagePicker();
+
+  /// Quien autoriza en almacén, ya reconocido por su rostro.
+  QuienAutoriza? _rostro;
+  final _cajaRostro = GlobalKey();
 
   int get _id => aInt(widget.devolucion['id']);
 
   /// Manda el detalle, que es más fresco que la lista: el paso pudo cambiar mientras tanto.
   Map<String, dynamic> get _datos => _d ?? widget.devolucion;
 
-  bool get _pideFotos => aBool(_d?['requiere_fotos']);
+  /// El servidor del 9 nov 2026 dice si el paso admite fotos (`admite_fotos`); uno anterior, si son obligatorias.
+  bool get _servidorNuevo => _d?.containsKey('admite_fotos') ?? false;
+  bool get _fotosObligatorias => !_servidorNuevo && aBool(_d?['requiere_fotos']);
+  bool get _ofreceFotos => _fotosObligatorias || aBool(_d?['admite_fotos']);
+
+  /// Verificar en almacén pide el rostro de quien autoriza.
+  bool get _pideRostro => aBool(_d?['pide_rostro']) && _principal(_accionesDe(_datos)) == 'verificar';
 
   String get _titulo => '${_tituloPaso[_principal(_accionesDe(_datos))] ?? 'Devolución'} · #$_id';
 
@@ -491,7 +525,7 @@ class _ProcesoDevolucionPantallaState extends State<ProcesoDevolucionPantalla> {
   }
 
   bool _faltaFoto() {
-    if (_pideFotos && _fotos.isEmpty) {
+    if (_fotosObligatorias && _fotos.isEmpty) {
       avisoCorto(context, 'Falta la foto de la mercancía: es obligatoria.', mal: true);
       return true;
     }
@@ -517,6 +551,14 @@ class _ProcesoDevolucionPantallaState extends State<ProcesoDevolucionPantalla> {
   /// El paso que toca. Procesar mueve el stock y registra la devolución de la factura: no se deshace desde aquí.
   Future<void> _hacerPaso(String que) async {
     if (_ocupado || _faltaFoto()) return;
+    if (que == 'verificar' && _pideRostro && _rostro == null) {
+      avisoCorto(context, 'Falta identificar con el rostro a quien autoriza en almacén: es obligatorio.', mal: true);
+      final caja = _cajaRostro.currentContext;
+      if (caja != null) {
+        unawaited(Scrollable.ensureVisible(caja, alignment: 0.3, duration: const Duration(milliseconds: 260), curve: const Cubic(0.23, 1, 0.32, 1)));
+      }
+      return;
+    }
     if (que == 'procesar') {
       final factura = txt(_datos, 'factura');
       final si = await showDialog<bool>(
@@ -543,33 +585,59 @@ class _ProcesoDevolucionPantallaState extends State<ProcesoDevolucionPantalla> {
       _progreso = 0;
     });
     final ruta = '/mi-panel/proceso/devoluciones/$_id/$que';
+    final rostro = _rostro;
+    final campos = {'nota': nota, if (que == 'verificar' && rostro != null) 'autoriza_token': rostro.token};
+    // Las fotos van en los pasos que las ofrecen, las que haya: la mercancía en `soportes[]`, la factura en
+    // `soportes_factura[]`.
+    final conFotos = _ofreceFotos && const ['verificar', 'aprobar', 'rechazar'].contains(que);
+    final archivos = <({String campo, File archivo, String nombre, String? tipo})>[
+      if (conFotos)
+        for (var i = 0; i < _fotos.length; i++) (campo: 'soportes[]', archivo: _fotos[i], nombre: 'mercancia${i + 1}.jpg', tipo: null),
+      if (conFotos)
+        for (var i = 0; i < _fotosFactura.length; i++) (campo: 'soportes_factura[]', archivo: _fotosFactura[i], nombre: 'factura${i + 1}.jpg', tipo: null),
+    ];
     try {
-      final conFotos = _pideFotos && _fotos.isNotEmpty;
-      final r = exigirExito(await (conFotos
-          ? widget.api.enviarConFotos(
+      final r = exigirExito(await (archivos.isNotEmpty
+          ? widget.api.enviarConArchivos(
               ruta,
-              campos: {'nota': nota},
-              fotos: _fotos,
-              campo: 'soportes[]',
+              campos: campos,
+              archivos: archivos,
               alProgreso: (p) {
                 if (mounted) setState(() => _progreso = p);
               },
             )
-          : widget.api.post(ruta, {'nota': nota})));
+          : widget.api.post(ruta, campos)));
       if (!mounted) return;
       avisoCorto(context, txt(r, 'msg').isEmpty ? 'Listo.' : txt(r, 'msg'));
       Navigator.of(context).pop(true);
       return;
     } on ApiError catch (e) {
-      if (mounted) avisoCorto(context, e.sinRed ? '${e.avisoCorto}: no se guardó. Inténtalo de nuevo.' : e.mensaje, mal: true);
+      if (mounted) {
+        avisoCorto(context, e.sinRed ? '${e.avisoCorto}: no se guardó. Inténtalo de nuevo.' : e.mensaje, mal: true);
+        // La identificación venció o no es de esta devolución: hay que volver a tomarla.
+        if (rostro != null && e.status == 200 && e.mensaje.contains('rostro')) setState(() => _rostro = null);
+      }
     }
     if (mounted) setState(() => _ocupado = false);
   }
 
-  Future<void> _tomarFoto(ImageSource origen) async {
-    final libres = widget.maxFotos - _fotos.length;
+  /// La cámara de quien autoriza: el nombre y la foto de quien reconoció quedan en la hoja.
+  Future<void> _identificar() async {
+    if (_ocupado) return;
+    final propio = widget.identificar;
+    final motor = aMapa(_d?['motor']);
+    final q = propio != null
+        ? await propio(context, _id)
+        : await identificarQuienAutoriza(context, api: widget.api, devolucionId: _id, motor: motor.isEmpty ? null : motor);
+    if (q == null || !mounted) return;
+    setState(() => _rostro = q);
+    avisoCorto(context, 'Autoriza ${q.nombre}${q.cargo.isEmpty ? '' : ' (${q.cargo})'}.');
+  }
+
+  Future<void> _tomarFoto(ImageSource origen, List<File> fotos, int max) async {
+    final libres = max - fotos.length;
     if (libres <= 0) {
-      avisoCorto(context, 'Son hasta ${widget.maxFotos} fotos.');
+      avisoCorto(context, max == 1 ? 'Ya tienes la foto: quítala para tomar otra.' : 'Son hasta $max fotos.');
       return;
     }
     try {
@@ -581,7 +649,7 @@ class _ProcesoDevolucionPantallaState extends State<ProcesoDevolucionPantalla> {
         xs = await _picker.pickMultiImage(maxWidth: 1600, maxHeight: 1600, imageQuality: 72, limit: libres > 1 ? libres : null);
       }
       if (!mounted || xs.isEmpty) return;
-      setState(() => _fotos.addAll(xs.take(libres).map((x) => File(x.path))));
+      setState(() => fotos.addAll(xs.take(libres).map((x) => File(x.path))));
     } on PlatformException {
       if (mounted) avisoCorto(context, 'No se pudo abrir la cámara o la galería.');
     }
@@ -633,7 +701,12 @@ class _ProcesoDevolucionPantallaState extends State<ProcesoDevolucionPantalla> {
             ],
           ),
         ),
-        if (acciones.isNotEmpty && _pideFotos) _zonaFotos(),
+        if (_pideRostro) _bloqueRostro(),
+        if (acciones.isNotEmpty && _ofreceFotos) ...[
+          _zonaFotos(titulo: '📷 Foto de la mercancía', nombre: 'Foto de la mercancía', fotos: _fotos, max: widget.maxFotos, obligatoria: _fotosObligatorias, clave: 'mercancia'),
+          if (_servidorNuevo)
+            _zonaFotos(titulo: '🧾 Foto de la factura', nombre: 'Foto de la factura', fotos: _fotosFactura, max: widget.maxFotosFactura, obligatoria: false, clave: 'factura'),
+        ],
         if (principal.isNotEmpty) _Bloque(child: _campoNotas('${_notaPaso[principal] ?? 'Nota'} (opcional)')),
         _Historial(eventos: aListaDeMapas(d['historial'])),
         if (url.isNotEmpty)
@@ -669,7 +742,7 @@ class _ProcesoDevolucionPantallaState extends State<ProcesoDevolucionPantalla> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              if (_ocupado && _fotos.isNotEmpty && _progreso > 0 && _progreso < 1)
+              if (_ocupado && (_fotos.isNotEmpty || _fotosFactura.isNotEmpty) && _progreso > 0 && _progreso < 1)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 8),
                   child: LinearProgressIndicator(value: _progreso, color: pal.azulPrimario, backgroundColor: pal.borde),
@@ -689,36 +762,95 @@ class _ProcesoDevolucionPantallaState extends State<ProcesoDevolucionPantalla> {
     );
   }
 
-  Widget _zonaFotos() {
+  /// Quien autoriza en almacén: el botón de la cámara o, ya reconocido, su foto, su nombre y su cargo (`rostroHtml`).
+  Widget _bloqueRostro() {
+    final q = _rostro;
+    return KeyedSubtree(
+      key: _cajaRostro,
+      child: _Bloque(
+        titulo: '👤 Quién autoriza en almacén',
+        derecha: 'obligatorio',
+        child: q == null
+            ? Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    'La persona de almacén que recibe la mercancía, frente a la cámara. Tiene que estar registrada en Biometría de RRHH.',
+                    style: TextStyle(fontSize: 13, color: pal.gris, height: 1.4),
+                  ),
+                  const SizedBox(height: 10),
+                  FilledButton.icon(
+                    key: const ValueKey('rostro'),
+                    onPressed: _ocupado ? null : _identificar,
+                    style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
+                    icon: const Icon(Icons.face_retouching_natural_rounded),
+                    label: const Text('Identificar con el rostro', style: TextStyle(fontWeight: FontWeight.w800)),
+                  ),
+                ],
+              )
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      _FotoRostro(memoria: q.foto, url: q.fotoUrl, lado: 72),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(q.nombre, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: pal.tinta, height: 1.25)),
+                            if (q.cargo.isNotEmpty) Text(q.cargo, style: TextStyle(fontSize: 13, color: pal.gris)),
+                            const SizedBox(height: 2),
+                            Text('✓ Reconocido por su rostro', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: pal.oscuro(const Color(0xFF047857)))),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  OutlinedButton(
+                    onPressed: _ocupado ? null : _identificar,
+                    style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(44), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
+                    child: const Text('Tomar otra vez'),
+                  ),
+                ],
+              ),
+      ),
+    );
+  }
+
+  /// Una zona de fotos (la mercancía o la factura): las tomadas, que se pueden quitar, y la cámara o la galería.
+  Widget _zonaFotos({required String titulo, required String nombre, required List<File> fotos, required int max, required bool obligatoria, required String clave}) {
     return _Bloque(
-      titulo: '📷 Foto de la mercancía',
-      derecha: 'obligatoria · hasta ${widget.maxFotos}',
+      titulo: titulo,
+      derecha: '${obligatoria ? 'obligatoria' : 'opcional'} · hasta $max',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (_fotos.isNotEmpty)
+          if (fotos.isNotEmpty)
             SizedBox(
               height: 86,
               child: ListView(
                 scrollDirection: Axis.horizontal,
                 children: [
-                  for (var i = 0; i < _fotos.length; i++)
+                  for (var i = 0; i < fotos.length; i++)
                     Padding(
                       padding: const EdgeInsets.only(right: 8),
                       child: Stack(
                         children: [
                           GestureDetector(
-                            onTap: () => verImagenes(context, [for (final f in _fotos) FileImage(f)], inicial: i, titulo: 'Foto de la mercancía'),
-                            child: ClipRRect(borderRadius: BorderRadius.circular(10), child: Image.file(_fotos[i], width: 80, height: 80, fit: BoxFit.cover)),
+                            onTap: () => verImagenes(context, [for (final f in fotos) FileImage(f)], inicial: i, titulo: nombre),
+                            child: ClipRRect(borderRadius: BorderRadius.circular(10), child: Image.file(fotos[i], width: 80, height: 80, fit: BoxFit.cover)),
                           ),
                           Positioned(
                             right: 2,
                             top: 2,
                             child: Semantics(
                               button: true,
-                              label: 'Quitar la foto ${i + 1}',
+                              label: 'Quitar la foto ${i + 1} de «$nombre»',
                               child: GestureDetector(
-                                onTap: _ocupado ? null : () => setState(() => _fotos.removeAt(i)),
+                                onTap: _ocupado ? null : () => setState(() => fotos.removeAt(i)),
                                 child: Container(
                                   decoration: const BoxDecoration(color: Color(0xB30F172A), shape: BoxShape.circle),
                                   padding: const EdgeInsets.all(2),
@@ -738,15 +870,17 @@ class _ProcesoDevolucionPantallaState extends State<ProcesoDevolucionPantalla> {
             children: [
               Expanded(
                 child: FilledButton.icon(
-                  onPressed: _ocupado || _fotos.length >= widget.maxFotos ? null : () => _tomarFoto(ImageSource.camera),
+                  key: ValueKey('camara-$clave'),
+                  onPressed: _ocupado || fotos.length >= max ? null : () => _tomarFoto(ImageSource.camera, fotos, max),
                   icon: const Icon(Icons.photo_camera_rounded),
-                  label: Text(_fotos.isEmpty ? 'Tomar foto' : (_fotos.length >= widget.maxFotos ? 'Ya tienes ${widget.maxFotos}' : 'Tomar otra')),
+                  label: Text(fotos.isEmpty ? 'Tomar foto' : (fotos.length >= max ? 'Ya tienes $max' : 'Tomar otra')),
                 ),
               ),
               const SizedBox(width: 8),
               Expanded(
                 child: OutlinedButton.icon(
-                  onPressed: _ocupado || _fotos.length >= widget.maxFotos ? null : () => _tomarFoto(ImageSource.gallery),
+                  key: ValueKey('galeria-$clave'),
+                  onPressed: _ocupado || fotos.length >= max ? null : () => _tomarFoto(ImageSource.gallery, fotos, max),
                   icon: const Icon(Icons.photo_library_outlined),
                   label: const Text('Galería'),
                 ),
@@ -818,8 +952,9 @@ class _PedirMotivoState extends State<_PedirMotivo> {
   }
 }
 
-/// Lo que ha pasado, lo último arriba: cada paso con quién, cuándo, su nota y las fotos de la mercancía que se pusieron
-/// ahí (`historialHtml`). El motivo de la solicitud no se repite: va arriba, entero.
+/// Lo que ha pasado, lo último arriba: cada paso con quién, cuándo, su nota, quién autorizó en almacén con su foto y las
+/// fotos de la mercancía y de la factura que se pusieron ahí (`historialHtml`). El motivo de la solicitud no se repite:
+/// va arriba, entero.
 class _Historial extends StatelessWidget {
   const _Historial({required this.eventos});
 
@@ -856,10 +991,17 @@ class _Historial extends StatelessWidget {
                           ],
                         )),
                         if (txt(lista[i], 'notas').isNotEmpty) NotaCitada(txt(lista[i], 'notas')),
+                        if (txt(aMapa(lista[i]['autoriza']), 'nombre').isNotEmpty)
+                          Padding(padding: const EdgeInsets.only(top: 8), child: _Autorizo(a: aMapa(lista[i]['autoriza']))),
                         if (lista[i]['fotos'] is List && (lista[i]['fotos'] as List).isNotEmpty)
                           Padding(
                             padding: const EdgeInsets.only(top: 6),
                             child: _Miniaturas(urls: (lista[i]['fotos'] as List).map(aTexto).toList(), titulo: 'Fotos de la mercancía'),
+                          ),
+                        if (lista[i]['fotos_factura'] is List && (lista[i]['fotos_factura'] as List).isNotEmpty)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 6),
+                            child: _Miniaturas(urls: (lista[i]['fotos_factura'] as List).map(aTexto).toList(), titulo: 'Fotos de la factura'),
                           ),
                       ],
                     ),
@@ -868,6 +1010,69 @@ class _Historial extends StatelessWidget {
               ),
             ),
         ],
+      ),
+    );
+  }
+}
+
+/// «Autorizó en almacén»: la foto redonda de quien se reconoció, su nombre y su cargo. Tocar la foto la abre grande.
+class _Autorizo extends StatelessWidget {
+  const _Autorizo({required this.a});
+
+  final Map<String, dynamic> a;
+
+  @override
+  Widget build(BuildContext context) {
+    final foto = txt(a, 'foto');
+    return Row(
+      children: [
+        Semantics(
+          button: foto.isNotEmpty,
+          label: 'Foto de ${txt(a, 'nombre')}',
+          child: GestureDetector(
+            onTap: foto.isEmpty ? null : () => verImagenes(context, [NetworkImage(urlDelSitio(foto))], titulo: 'Autorizó ${txt(a, 'nombre')}'),
+            child: _FotoRostro(url: foto, lado: 52),
+          ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Autorizó en almacén', style: TextStyle(fontSize: 11.5, color: pal.gris)),
+              Text(txt(a, 'nombre'), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: pal.tinta, height: 1.25)),
+              if (txt(a, 'cargo').isNotEmpty) Text(txt(a, 'cargo'), style: TextStyle(fontSize: 12, color: pal.gris)),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// La foto redonda de quien autorizó, con el aro verde de «reconocido»: de la memoria si está (recién tomada), si no
+/// del servidor.
+class _FotoRostro extends StatelessWidget {
+  const _FotoRostro({this.memoria, this.url = '', required this.lado});
+
+  final Uint8List? memoria;
+  final String url;
+  final double lado;
+
+  @override
+  Widget build(BuildContext context) {
+    final hueco = Icon(Icons.person_rounded, size: lado * 0.55, color: pal.gris2);
+    final m = memoria;
+    return Container(
+      width: lado,
+      height: lado,
+      decoration: BoxDecoration(shape: BoxShape.circle, color: pal.borde, border: Border.all(color: const Color(0xFF10B981), width: 3)),
+      child: ClipOval(
+        child: m != null
+            ? Image.memory(m, width: lado, height: lado, fit: BoxFit.cover, errorBuilder: (_, __, ___) => hueco)
+            : url.isNotEmpty
+                ? FotoDeRed(urlDelSitio(url), ancho: lado, alto: lado, respaldo: hueco)
+                : hueco,
       ),
     );
   }

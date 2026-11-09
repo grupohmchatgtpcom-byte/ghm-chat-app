@@ -12,7 +12,26 @@ import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_android/webview_flutter_android.dart';
 
 import '../api/api.dart';
+import '../config.dart';
 import '../modelos/util.dart';
+
+/// face-api y sus tres modelos en el servidor, como los manda `AsistenciaTerminalController::config` (`motor`). Lo usa
+/// quien autoriza una devolución en almacén (9 nov 2026), que no tiene por qué poder tomar asistencia: sin esa
+/// configuración del servidor, la de aquí. Si el servidor cambia la versión o la carpeta, cambia aquí también. Con la
+/// misma versión, los archivos se bajan una sola vez para los dos (`faceapi/<versión>`).
+const motorFaceApiDelSistema = <String, dynamic>{
+  'version': '1.7.15',
+  'script': '$servidor/assets/faceapi/face-api.min.js',
+  'modelos': '$servidor/assets/faceapi/models',
+  'archivos': [
+    'tiny_face_detector_model-weights_manifest.json',
+    'tiny_face_detector_model.bin',
+    'face_landmark_68_model-weights_manifest.json',
+    'face_landmark_68_model.bin',
+    'face_recognition_model-weights_manifest.json',
+    'face_recognition_model.bin',
+  ],
+};
 
 /// Una foto que tomó el motor con un rostro: su descriptor (de la foto tal cual, como se enroló el padrón) y la foto
 /// en JPEG.

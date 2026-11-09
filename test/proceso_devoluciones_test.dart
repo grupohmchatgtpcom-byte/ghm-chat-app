@@ -1,11 +1,19 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
 import 'package:chat_ghm/api/api.dart';
+import 'package:chat_ghm/asistencia/motor_rostros.dart';
 import 'package:chat_ghm/modelos/fichas.dart';
 import 'package:chat_ghm/pantallas/proceso.dart';
 import 'package:chat_ghm/pantallas/proceso_devoluciones.dart';
+import 'package:chat_ghm/pantallas/rostro_autoriza.dart';
+import 'package:chat_ghm/ui/camara.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:image_picker/image_picker.dart';
 
 import 'apoyo.dart';
 
@@ -73,21 +81,84 @@ Map<String, dynamic> listaJson({Map<String, dynamic>? fila}) => {
       'mias': devJson()['mias'],
     };
 
-/// `mi-panel/proceso/devoluciones/{id}` (`EnElProceso::detalle`).
-Map<String, dynamic> detalleJson({String tipo = 'contado', List<String> acciones = const ['aprobar', 'rechazar'], bool fotos = false}) => {
+/// `mi-panel/proceso/devoluciones/{id}` (`EnElProceso::detalle`). Con [nuevo], el del 9 nov 2026: fotos opcionales
+/// (`admite_fotos`) y, con [rostro], el rostro de quien autoriza en almacén (`pide_rostro`).
+Map<String, dynamic> detalleJson({
+  String tipo = 'contado',
+  List<String> acciones = const ['aprobar', 'rechazar'],
+  bool fotos = false,
+  bool nuevo = false,
+  bool rostro = false,
+  List<Map<String, dynamic>>? historial,
+}) =>
+    {
       'success': true,
       ...filaJson(tipo: tipo, acciones: acciones),
       'lineas': [
         {'id': 5, 'producto': 'Aceite 20W50', 'variante': null, 'sku': 'AC-20', 'cantidad': 2.0, 'unidad': 'Und', 'imagen': null, 'precio': 10.0, 'subtotal': 20.0},
       ],
-      'historial': [
-        {'label': 'Solicitada', 'quien': 'Ana Pérez', 'cuando': '27/10 10:48', 'notas': '', 'fotos': []},
-      ],
+      'historial': historial ??
+          [
+            {'label': 'Solicitada', 'quien': 'Ana Pérez', 'cuando': '27/10 10:48', 'notas': '', 'fotos': []},
+          ],
       'fotos': [],
       'factura_info': {'numero': 'F-0100', 'fecha': '27/10/2026', 'total': 100.0, 'tienda': 'GHM Maturín'},
-      'requiere_fotos': fotos,
+      'requiere_fotos': nuevo ? false : fotos,
+      if (nuevo) ...{
+        'admite_fotos': true,
+        'pide_rostro': rostro,
+        'rostro_url': 'https://sistema.grupohmvenezuela.com/chat/mi-panel/proceso/devoluciones/31/rostro',
+      },
       'url': 'https://sistema.grupohmvenezuela.com/return-requests/31',
     };
+
+final _png = base64Decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC');
+
+/// El motor de rostros sin cámara: «Tomar ahora» entrega una captura con este descriptor.
+class _MotorFalso extends MotorDeRostros {
+  _MotorFalso(this.descriptor);
+
+  final List<double> descriptor;
+  int tomadas = 0;
+  int reanudado = 0;
+
+  @override
+  bool get listo => true;
+  @override
+  String? get error => null;
+  @override
+  double get progreso => 1;
+  @override
+  String get fase => 'buscando';
+  @override
+  String get aviso => 'Mira a la cámara';
+  @override
+  String get calculo => 'wasm';
+  @override
+  double? get avance => null;
+  @override
+  Future<void> preparar(Map<String, dynamic> motor) async {}
+  @override
+  Future<void> pausar() async {}
+  @override
+  Future<void> reanudar() async => reanudado++;
+  @override
+  Future<void> tomarAhora() async {
+    tomadas++;
+    alCapturar?.call([descriptor], Uint8List.fromList(_png));
+  }
+
+  @override
+  Future<void> voltear() async {}
+  @override
+  Future<void> apagarCamara() async {}
+  @override
+  Future<void> encenderCamara() async {}
+  @override
+  Future<List<List<double>>> analizar(Uint8List jpeg) async => [descriptor];
+  @override
+  Widget vista() => const SizedBox.shrink();
+}
 
 /// Un teléfono alto: la hoja entera cabe sin desplazarse.
 void telefonoAlto(WidgetTester tester) {
@@ -198,7 +269,7 @@ void main() {
     expect(find.text('Solicitud rechazada.'), findsOneWidget);
   });
 
-  testWidgets('en crédito sin aprobar, verificar y rechazar piden la foto de la mercancía', (tester) async {
+  testWidgets('con un servidor anterior al 9 nov, en crédito sin aprobar verificar y rechazar piden la foto de la mercancía', (tester) async {
     telefonoAlto(tester);
     final pedidas = <http.Request>[];
     const acciones = ['verificar', 'rechazar'];
@@ -227,5 +298,217 @@ void main() {
     expect(find.byType(AlertDialog), findsNothing, reason: 'sin la foto ni siquiera pide el motivo');
     expect(find.text('Falta la foto de la mercancía: es obligatoria.'), findsOneWidget);
     expect(pedidas.where((r) => r.method == 'POST'), isEmpty);
+  });
+
+  group('desde el 9 nov 2026: el rostro de quien autoriza y las fotos opcionales', () {
+    late Directory carpeta;
+
+    setUp(() {
+      carpeta = Directory.systemTemp.createTempSync('devolucion');
+      final foto = File('${carpeta.path}/foto.png')..writeAsBytesSync(_png);
+      camaraDePrueba = (lado, calidad, frontal) async => XFile(foto.path);
+    });
+
+    tearDown(() {
+      camaraDePrueba = null;
+      motorDeRostrosDePrueba = null;
+      carpeta.deleteSync(recursive: true);
+    });
+
+    /// La hoja, empujada desde un botón (al terminar un paso se cierra sola, de vuelta a la lista).
+    Future<void> abrirHoja(WidgetTester tester, Api api, Map<String, dynamic> fila, {Future<QuienAutoriza?> Function(BuildContext, int)? identificar}) async {
+      await tester.pumpWidget(MaterialApp(
+        home: Builder(
+          builder: (c) => TextButton(
+            onPressed: () => Navigator.of(c).push(MaterialPageRoute<bool>(
+              builder: (_) => ProcesoDevolucionPantalla(api: api, devolucion: fila, identificar: identificar),
+            )),
+            child: const Text('abrir hoja'),
+          ),
+        ),
+      ));
+      await tester.tap(find.text('abrir hoja'));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('verificar en almacén pide el rostro de quien autoriza y manda su token', (tester) async {
+      telefonoAlto(tester);
+      final pedidas = <http.Request>[];
+      const acciones = ['verificar', 'rechazar'];
+      final api = Api(cliente: MockClient((r) async {
+        pedidas.add(r);
+        if (r.method == 'POST') return respuestaJson({'success': 1, 'msg': 'Solicitud ahora en estado: Verificada por almacén.'});
+        return respuestaJson(detalleJson(tipo: 'credito', acciones: acciones, nuevo: true, rostro: true));
+      }));
+      var pedidos = 0;
+      await abrirHoja(tester, api, filaJson(tipo: 'credito', acciones: acciones), identificar: (_, id) async {
+        pedidos++;
+        expect(id, 31);
+        return const QuienAutoriza(token: 'tok-1', nombre: 'Luis Gómez', cargo: 'Almacenista');
+      });
+
+      expect(find.text('👤 Quién autoriza en almacén'), findsOneWidget);
+      expect(find.text('obligatorio'), findsOneWidget);
+      expect(find.text('📷 Foto de la mercancía'), findsOneWidget);
+      expect(find.text('opcional · hasta 5'), findsOneWidget, reason: 'la mercancía ya no es obligatoria');
+      expect(find.text('🧾 Foto de la factura'), findsOneWidget);
+      expect(find.text('opcional · hasta 3'), findsOneWidget);
+
+      await tester.tap(find.text('✓ Mercancía verificada'));
+      await tester.pumpAndSettle();
+      expect(find.text('Falta identificar con el rostro a quien autoriza en almacén: es obligatorio.'), findsOneWidget);
+      expect(pedidas.where((r) => r.method == 'POST'), isEmpty);
+
+      await tester.tap(find.byKey(const ValueKey('rostro')));
+      await tester.pumpAndSettle();
+      expect(pedidos, 1);
+      expect(find.text('Luis Gómez'), findsOneWidget);
+      expect(find.text('Almacenista'), findsOneWidget);
+      expect(find.text('✓ Reconocido por su rostro'), findsOneWidget);
+      expect(find.text('Tomar otra vez'), findsOneWidget);
+
+      await tester.tap(find.text('✓ Mercancía verificada'));
+      await tester.pumpAndSettle();
+      final envio = pedidas.lastWhere((r) => r.method == 'POST');
+      expect(envio.url.path, endsWith('/mi-panel/proceso/devoluciones/31/verificar'));
+      expect(envio.bodyFields['autoriza_token'], 'tok-1');
+      expect(find.text('Solicitud ahora en estado: Verificada por almacén.'), findsOneWidget);
+    });
+
+    testWidgets('aprobar no pide el rostro y lleva la foto de la factura en soportes_factura[]', (tester) async {
+      telefonoAlto(tester);
+      final enviados = <http.Request>[];
+      final api = Api(cliente: MockClient((r) async {
+        if (r.method == 'POST') {
+          enviados.add(r);
+          return respuestaJson({'success': 1, 'msg': 'Listo.'});
+        }
+        return respuestaJson(detalleJson(nuevo: true));
+      }));
+      await abrirHoja(tester, api, filaJson());
+      expect(find.text('👤 Quién autoriza en almacén'), findsNothing, reason: 'el rostro solo se pide al verificar');
+
+      final boton = find.byKey(const ValueKey('camara-factura'));
+      await tester.ensureVisible(boton);
+      await tester.pumpAndSettle();
+      await tester.tap(boton);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('✓ Aprobar'));
+      for (var i = 0; i < 100 && enviados.isEmpty; i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+        await tester.pump();
+      }
+
+      expect(enviados.single.url.path, endsWith('/mi-panel/proceso/devoluciones/31/aprobar'));
+      final cuerpo = utf8.decode(enviados.single.bodyBytes, allowMalformed: true);
+      expect('name="soportes_factura[]"'.allMatches(cuerpo), hasLength(1));
+      expect(cuerpo, isNot(contains('name="soportes[]"')), reason: 'no se tomó ninguna de la mercancía');
+      expect(cuerpo, isNot(contains('autoriza_token')));
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('el historial dice quién autorizó en almacén y enseña las fotos de la factura', (tester) async {
+      telefonoAlto(tester);
+      final api = Api(cliente: MockClient((r) async => respuestaJson(detalleJson(nuevo: true, historial: [
+            {'label': 'Solicitada', 'quien': 'Ana Pérez', 'cuando': '27/10 10:48', 'notas': '', 'fotos': [], 'fotos_factura': [], 'autoriza': null},
+            {
+              'label': 'Verificada por almacén',
+              'quien': 'Pedro Ruiz',
+              'cuando': '09/11 11:20',
+              'notas': '',
+              'fotos': [],
+              'fotos_factura': ['https://sistema.grupohmvenezuela.com/uploads/devoluciones_factura/f1.jpg'],
+              'autoriza': {'nombre': 'Luis Gómez', 'cargo': 'Almacenista', 'foto': null},
+            },
+          ]))));
+      await abrirHoja(tester, api, filaJson());
+      await tester.scrollUntilVisible(find.text('Autorizó en almacén'), 200, scrollable: find.byType(Scrollable).first);
+      expect(find.text('Autorizó en almacén'), findsOneWidget);
+      expect(find.text('Luis Gómez'), findsOneWidget);
+      expect(find.text('Almacenista'), findsOneWidget);
+      expect(find.text('Fotos de la factura'), findsOneWidget);
+    });
+
+    /// La cámara de quien autoriza, abierta desde un botón: lo que devuelve al cerrarse queda en la lista.
+    Future<List<QuienAutoriza?>> abrirRostro(WidgetTester tester, Api api) async {
+      final vuelta = <QuienAutoriza?>[];
+      await tester.pumpWidget(MaterialApp(
+        home: Builder(
+          builder: (c) => TextButton(
+            onPressed: () async => vuelta.add(await identificarQuienAutoriza(c, api: api, devolucionId: 31)),
+            child: const Text('abrir'),
+          ),
+        ),
+      ));
+      await tester.tap(find.text('abrir'));
+      await tester.pumpAndSettle();
+      return vuelta;
+    }
+
+    testWidgets('el rostro: tres capturas y la foto van al servidor, y vuelve quien autoriza', (tester) async {
+      final descriptor = List<double>.generate(128, (i) => i / 1000);
+      final motor = _MotorFalso(descriptor);
+      motorDeRostrosDePrueba = (_) => motor;
+      final enviados = <http.Request>[];
+      final api = Api(cliente: MockClient((r) async {
+        enviados.add(r);
+        return respuestaJson({
+          'success': 1,
+          'token': 'tok-9',
+          'nombre': 'Luis Gómez',
+          'cargo': 'Almacenista',
+          'foto': 'https://sistema.grupohmvenezuela.com/uploads/devoluciones_autoriza/a.jpg',
+          'vence_min': 20,
+          'msg': 'Autoriza Luis Gómez (Almacenista).',
+        });
+      }));
+      final vuelta = await abrirRostro(tester, api);
+      expect(find.text('Quién autoriza en almacén'), findsOneWidget);
+
+      await tester.tap(find.text('Tomar ahora'));
+      await tester.pump();
+      expect(find.text('Quieto… 1 de 3'), findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pumpAndSettle();
+
+      expect(motor.tomadas, 3, reason: 'la primera al tocar y las otras dos solas, cada 300 ms');
+      expect(enviados.single.url.path, endsWith('/mi-panel/proceso/devoluciones/31/rostro'));
+      final cuerpo = utf8.decode(enviados.single.bodyBytes, allowMalformed: true);
+      expect(cuerpo, contains(jsonEncode([descriptor, descriptor, descriptor])));
+      expect(cuerpo, contains('name="foto"; filename="rostro.jpg"'));
+      final q = vuelta.single;
+      expect(q?.token, 'tok-9');
+      expect(q?.nombre, 'Luis Gómez');
+      expect(q?.cargo, 'Almacenista');
+      expect(q?.foto, isNotNull, reason: 'la foto en memoria, para verla sin bajarla');
+    });
+
+    testWidgets('el rostro no reconocido dice por qué y espera a «Probar otra vez»', (tester) async {
+      final motor = _MotorFalso(List<double>.filled(128, 0.2));
+      motorDeRostrosDePrueba = (_) => motor;
+      var enviados = 0;
+      final api = Api(cliente: MockClient((r) async {
+        enviados++;
+        return respuestaJson({'success': 0, 'msg': 'No se reconoce el rostro. Quien autoriza tiene que estar registrado en Biometría de RRHH.'});
+      }));
+      await abrirRostro(tester, api);
+
+      await tester.tap(find.text('Tomar ahora'));
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pumpAndSettle();
+      expect(enviados, 1);
+      expect(find.text('No se reconoce el rostro. Quien autoriza tiene que estar registrado en Biometría de RRHH.'), findsOneWidget);
+      expect(find.byKey(const ValueKey('rostro-otra-vez')), findsOneWidget);
+
+      await tester.pump(const Duration(seconds: 2));
+      expect(motor.tomadas, 3, reason: 'no repite solo: el servidor frena tras 8 fallos');
+
+      await tester.tap(find.byKey(const ValueKey('rostro-otra-vez')));
+      await tester.pumpAndSettle();
+      expect(motor.reanudado, 1);
+      expect(find.text('Tomar ahora'), findsOneWidget);
+    });
   });
 }

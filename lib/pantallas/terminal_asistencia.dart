@@ -11,6 +11,7 @@ import '../asistencia/motor_rostros.dart';
 import '../asistencia/terminal_estado.dart';
 import '../estado/app_estado.dart';
 import '../ui/camara.dart';
+import '../ui/marco_rostro.dart';
 import '../ui/tema.dart';
 
 /// «Tomar asistencia» (0.7.3): el terminal de la web, nativo. Devuelve el último aviso (para el chat) o null.
@@ -29,7 +30,7 @@ Future<String?> abrirTerminalAsistencia(BuildContext context, {required Api api,
 const _verde = Color(0xFF15803D);
 const _ambar = Color(0xFF93540A);
 const _rojo = Color(0xFFB42318);
-const _fondoCamara = Color(0xFF0B0C0E);
+const _fondoCamara = fondoCamaraRostro;
 
 /// La cámara abierta, quién es, qué marca le toca y registrarla (0.7.6). Con o sin señal: sin ella la marca se guarda
 /// con la hora del servidor y sube sola (`TerminalAsistencia`).
@@ -447,9 +448,9 @@ class _TerminalAsistenciaPantallaState extends State<TerminalAsistenciaPantalla>
                       m.vista(),
                       // Mientras se prepara: el marco de escaneo, el paso en que va y su barra (antes, el triángulo de
                       // «reproducir» que Android pinta en un video vacío).
-                      if (!listo && fallo == null) _Preparando(texto: estadoTexto, avance: m.progreso < 1 ? m.progreso * 0.2 : m.avance),
+                      if (!listo && fallo == null) PreparandoRostro(texto: estadoTexto, avance: m.progreso < 1 ? m.progreso * 0.2 : m.avance),
                       // Ya lista: dónde poner la cara, tenue, mientras busca.
-                      if (listo && _etapa == null && (m.fase == 'buscando' || m.fase == 'lejos')) const IgnorePointer(child: Center(child: _MarcoCara(animado: false))),
+                      if (listo && _etapa == null && (m.fase == 'buscando' || m.fase == 'lejos')) const IgnorePointer(child: Center(child: MarcoCara(animado: false))),
                       if (listo)
                         Positioned(
                           left: 12,
@@ -560,147 +561,4 @@ class _Banda extends StatelessWidget {
       child: Text(texto, style: TextStyle(fontSize: 13.5, color: color, fontWeight: FontWeight.w600, height: 1.35)),
     );
   }
-}
-
-/// La preparación del reconocimiento, sobre la caja de la cámara: el marco de escaneo con su línea que baja, el paso en
-/// que va y una barra fina. Oscuro y quieto: es lo primero que se ve y no debe distraer.
-class _Preparando extends StatelessWidget {
-  const _Preparando({required this.texto, required this.avance});
-
-  final String texto;
-  final double? avance;
-
-  @override
-  Widget build(BuildContext context) {
-    return ColoredBox(
-      color: _fondoCamara,
-      child: Center(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 28),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const _MarcoCara(animado: true),
-              const SizedBox(height: 26),
-              Text(texto, textAlign: TextAlign.center, style: const TextStyle(fontSize: 14.5, color: Colors.white, fontWeight: FontWeight.w600, height: 1.35)),
-              const SizedBox(height: 14),
-              SizedBox(
-                width: 168,
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(99),
-                  child: TweenAnimationBuilder<double>(
-                    tween: Tween(end: (avance ?? 0).clamp(0.0, 1.0)),
-                    duration: const Duration(milliseconds: 380),
-                    curve: const Cubic(0.23, 1, 0.32, 1),
-                    builder: (_, v, __) => LinearProgressIndicator(
-                      value: avance == null ? null : v,
-                      minHeight: 3,
-                      color: Colors.white,
-                      backgroundColor: Colors.white.withValues(alpha: 0.12),
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// El marco de la cara: cuatro esquinas redondeadas y, si [animado], una línea suave que baja y sube (sin animación si
-/// el teléfono pide menos movimiento).
-class _MarcoCara extends StatefulWidget {
-  const _MarcoCara({required this.animado});
-
-  final bool animado;
-
-  @override
-  State<_MarcoCara> createState() => _MarcoCaraState();
-}
-
-class _MarcoCaraState extends State<_MarcoCara> with SingleTickerProviderStateMixin {
-  late final AnimationController _linea = AnimationController(vsync: this, duration: const Duration(milliseconds: 1800));
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    final quieto = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
-    if (widget.animado && !quieto) {
-      if (!_linea.isAnimating) _linea.repeat(reverse: true);
-    } else {
-      _linea.stop();
-    }
-  }
-
-  @override
-  void dispose() {
-    _linea.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      width: 168,
-      height: 212,
-      child: AnimatedBuilder(
-        animation: _linea,
-        builder: (_, __) => CustomPaint(
-          painter: _PintorMarco(
-            linea: widget.animado ? Curves.easeInOut.transform(_linea.value) : null,
-            opacidad: widget.animado ? 0.9 : 0.45,
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _PintorMarco extends CustomPainter {
-  _PintorMarco({required this.linea, required this.opacidad});
-
-  /// Dónde va la línea de escaneo (0 arriba, 1 abajo); null sin línea.
-  final double? linea;
-  final double opacidad;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final w = size.width, h = size.height, l = w * 0.22, r = w * 0.1;
-    final p = Paint()
-      ..color = Colors.white.withValues(alpha: opacidad)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 3.5
-      ..strokeCap = StrokeCap.round;
-    final esquinas = Path()
-      ..moveTo(0, l)
-      ..lineTo(0, r)
-      ..quadraticBezierTo(0, 0, r, 0)
-      ..lineTo(l, 0)
-      ..moveTo(w - l, 0)
-      ..lineTo(w - r, 0)
-      ..quadraticBezierTo(w, 0, w, r)
-      ..lineTo(w, l)
-      ..moveTo(w, h - l)
-      ..lineTo(w, h - r)
-      ..quadraticBezierTo(w, h, w - r, h)
-      ..lineTo(w - l, h)
-      ..moveTo(l, h)
-      ..lineTo(r, h)
-      ..quadraticBezierTo(0, h, 0, h - r)
-      ..lineTo(0, h - l);
-    canvas.drawPath(esquinas, p);
-    final t = linea;
-    if (t != null) {
-      final y = 18 + (h - 36) * t;
-      final brillo = Paint()
-        ..shader = LinearGradient(colors: [Colors.white.withValues(alpha: 0), Colors.white.withValues(alpha: 0.75), Colors.white.withValues(alpha: 0)])
-            .createShader(Rect.fromLTWH(14, y - 1, w - 28, 2));
-      canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(14, y - 1, w - 28, 2), const Radius.circular(2)), brillo);
-    }
-  }
-
-  @override
-  bool shouldRepaint(_PintorMarco viejo) => viejo.linea != linea || viejo.opacidad != opacidad;
 }
