@@ -17,6 +17,7 @@ import '../ui/checkin_piezas.dart';
 import '../ui/ficha_cambio_negociacion.dart' show colorDeHex;
 import '../ui/ficha_comun.dart';
 import 'checkin_equipos_panel.dart';
+import 'equipo_formulario.dart';
 import 'visor_imagenes.dart';
 
 // «Checkin de equipos» del ⊞ (app 0.9.18, 4 nov 2026), como la pantalla del chat web (`chat/checkin_equipos.blade.php`): la
@@ -574,13 +575,21 @@ class _CheckinEquiposPantallaState extends State<CheckinEquiposPantalla> {
     );
   }
 
+  /// «Registrar equipo» desde la lista vacía de vehículos: al volver, la lista se pone al día.
+  Future<void> _registrarEquipo() async {
+    final aviso = await abrirEquipoFormulario(context, api: _e.api);
+    if (!mounted || aviso == null) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(aviso)));
+    await _e.refrescarInicio();
+  }
+
   Widget _personas() {
     final arriba = _sinTerminar();
     final vehiculos = _e.enVehiculos;
     final pregunta = vehiculos ? '¿A qué vehículo le auditas el equipo?' : '¿A quién le auditas el equipo?';
     final quienes = vehiculos ? 'Solo salen los que tienen una cámara, un Wi-Pod o un GPS instalado.' : 'Solo salen quienes tienen uno asignado.';
     final titulo = arriba.isEmpty ? _h(pregunta, sub: quienes) : _h('Comenzar uno nuevo', sub: '$pregunta $quienes');
-    if (_e.personas.isEmpty && _e.vehiculos.isEmpty) {
+    if (_e.personas.isEmpty && !_e.conVehiculos) {
       return ListView(
         padding: const EdgeInsets.fromLTRB(14, 16, 14, 24),
         children: [...arriba, titulo, _vacio('Nadie tiene un equipo asignado', 'Registra el equipo y su responsable en Checkins › Equipos.')],
@@ -597,12 +606,24 @@ class _CheckinEquiposPantallaState extends State<CheckinEquiposPantalla> {
             children: [
               ...arriba,
               titulo,
-              if (_e.vehiculos.isNotEmpty) _selectorGrupo(),
-              if (_e.delGrupo.isEmpty)
+              if (_e.conVehiculos) _selectorGrupo(),
+              if (_e.delGrupo.isEmpty && vehiculos) ...[
                 _vacio(
-                  vehiculos ? 'Ningún vehículo tiene un equipo instalado' : 'Nadie tiene un equipo asignado',
-                  vehiculos ? 'Registra la cámara, el Wi-Pod o el GPS y su vehículo en Checkins › Equipos.' : 'Registra el equipo y su responsable en Checkins › Equipos.',
-                )
+                  'Ningún vehículo tiene equipos todavía',
+                  'Para auditarlo, registra primero la cámara, el Wi-Pod o el GPS con su vehículo en Checkins › Equipos.',
+                ),
+                if (_e.puedeRegistrar)
+                  Center(
+                    child: FilledButton.icon(
+                      key: const ValueKey('eq_registrar_equipo'),
+                      onPressed: _registrarEquipo,
+                      style: FilledButton.styleFrom(backgroundColor: _azulBoton, foregroundColor: Colors.white, minimumSize: const Size(0, 48)),
+                      icon: const Icon(Icons.add_rounded),
+                      label: const Text('Registrar equipo', style: TextStyle(fontWeight: FontWeight.w700)),
+                    ),
+                  ),
+              ] else if (_e.delGrupo.isEmpty)
+                _vacio('Nadie tiene un equipo asignado', 'Registra el equipo y su responsable en Checkins › Equipos.')
               else ...[
                 Padding(
                   padding: const EdgeInsets.only(bottom: 12),

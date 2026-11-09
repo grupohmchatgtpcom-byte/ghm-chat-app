@@ -152,6 +152,28 @@ void main() {
       expect(e.pideNoAutorizadas, isTrue);
     });
 
+    testWidgets('«Vehículos» sale siempre, también con 0, y ofrece registrar a quien puede', (tester) async {
+      final inicio = _inicio()
+        ..['vehiculos'] = []
+        ..['puede_gestionar'] = true;
+      final api = Api(cliente: MockClient((r) async => respuestaJson(inicio)));
+      await _pintar(tester, CheckinEquiposPantalla(estado: CheckinEquiposEstado(api, conv: 7)));
+      expect(find.text('Vehículos 0'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('eq_grupo_vehiculos')));
+      await tester.pumpAndSettle();
+      expect(find.text('Ningún vehículo tiene equipos todavía'), findsOneWidget);
+      expect(find.byKey(const ValueKey('eq_buscar')), findsNothing, reason: 'sin vehículos no hay qué buscar');
+      expect(find.byKey(const ValueKey('eq_registrar_equipo')), findsOneWidget);
+    });
+
+    test('un servidor que no sabe de vehículos no enseña el selector', () {
+      final viejo = _inicio()..remove('vehiculos');
+      final e = CheckinEquiposEstado(Api())..leer(viejo);
+      expect(e.conVehiculos, isFalse);
+      e.elegirGrupo('vehiculos');
+      expect(e.enVehiculos, isFalse);
+    });
+
     testWidgets('«Colaboradores / Vehículos» y el vehículo con su responsable', (tester) async {
       final api = Api(cliente: MockClient((r) async {
         if (r.url.path.endsWith('/checkin-equipos/inicio')) return respuestaJson(_inicio());

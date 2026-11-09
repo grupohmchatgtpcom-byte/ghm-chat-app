@@ -115,6 +115,13 @@ class CheckinEquiposEstado extends ChangeNotifier {
   /// En qué lista se elige: `personas` o `vehiculos`. El id de una persona y el de un vehículo pueden coincidir.
   String grupo = 'personas';
 
+  /// El servidor sabe de vehículos (manda `vehiculos`, aunque vacío): «Colaboradores / Vehículos» sale SIEMPRE, también
+  /// con «Vehículos 0»; escondido, no se sabía dónde estaban hasta registrar el primer equipo.
+  bool conVehiculos = false;
+
+  /// Puede registrar equipos (`puede_gestionar`): con 0 vehículos se le ofrece «Registrar equipo».
+  bool puedeRegistrar = false;
+
   /// Las guardadas en el servidor sin finalizar (`EnMiPanel::sinFinalizar`): se cierran en su detalle.
   List<Map<String, dynamic>> sinFinalizar = const [];
 
@@ -180,7 +187,7 @@ class CheckinEquiposEstado extends ChangeNotifier {
   bool get enAuditoria => fase == FaseAuditoria.pregunta || fase == FaseAuditoria.noAutorizadas || fase == FaseAuditoria.revisar;
 
   /// Se está eligiendo entre los vehículos.
-  bool get enVehiculos => grupo == 'vehiculos' && vehiculos.isNotEmpty;
+  bool get enVehiculos => grupo == 'vehiculos' && conVehiculos;
 
   /// La lista del grupo elegido.
   List<Map<String, dynamic>> get delGrupo => enVehiculos ? vehiculos : personas;
@@ -229,9 +236,11 @@ class CheckinEquiposEstado extends ChangeNotifier {
   void leer(Map<String, dynamic> r) {
     personas = aListaDeMapas(r['personas']);
     vehiculos = aListaDeMapas(r['vehiculos']);
-    if (vehiculos.isEmpty) {
+    conVehiculos = r.containsKey('vehiculos');
+    puedeRegistrar = aBool(r['puede_gestionar']);
+    if (!conVehiculos) {
       grupo = 'personas';
-    } else if (personas.isEmpty) {
+    } else if (personas.isEmpty && vehiculos.isNotEmpty) {
       grupo = 'vehiculos';
     }
     sinFinalizar = aListaDeMapas(r['sin_finalizar']);
