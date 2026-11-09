@@ -13,6 +13,10 @@ import '../modelos/util.dart';
 // `CheckinTelefonosController::guardarEquipo`, con los MISMOS campos: son 6 fotos como mucho, así que cabe en un envío.
 //
 // Primero se elige el tipo: cada uno pide lo suyo y después ya no cambia. Lo llenado se queda en el teléfono con sus fotos.
+//
+// Las cámaras, Wi-Pods y GPS (9 nov 2026, `Equipo::DE_VEHICULO`) van en un vehículo de la flota, no en un colaborador:
+// llevan `vehiculo_id` y `ubicacion`, y ni responsable, ni aplicaciones, ni color. Qué pide cada tipo lo dice el servidor
+// (`es_pc`, `lleva_linea`, `rotulo_almacenamiento`); uno anterior no lo dice, y entonces es lo de antes: teléfono o PC.
 
 /// Una foto del equipo: la guardada ([url]), la que se va a subir ([nueva]) o [quitar] la guardada.
 class FotoDelEquipo {
@@ -63,8 +67,8 @@ class EquipoFormularioEstado extends ChangeNotifier {
   bool cargando = false;
   String? error;
 
-  /// Los tipos para elegir, antes de saber cuál.
-  List<({String clave, String nombre})> tipos = const [];
+  /// Los tipos para elegir, antes de saber cuál. [deVehiculo]: se instala en un vehículo.
+  List<({String clave, String nombre, bool deVehiculo})> tipos = const [];
   String tipo = '';
   String nombreTipo = '';
   String rotuloSerial = 'Serial';
@@ -79,6 +83,19 @@ class EquipoFormularioEstado extends ChangeNotifier {
   List<FotoDelEquipo> fotos = const [];
   int responsable = 0;
   List<Map<String, dynamic>> responsables = const [];
+
+  /// El equipo va en un vehículo: se elige [vehiculo] de [vehiculos] ({id, nombre, placa, detalle, responsable}).
+  bool deVehiculo = false;
+  int vehiculo = 0;
+  List<Map<String, dynamic>> vehiculos = const [];
+
+  bool? _esPc;
+  bool? _llevaLinea;
+
+  /// El rótulo del almacenamiento («Memoria», «Disco»…), o null si este tipo no lo pide. [_sabeAlmacenamiento] es false
+  /// con un servidor anterior al 9 nov 2026, que no lo dice.
+  String? _rotuloAlmacenamiento;
+  bool _sabeAlmacenamiento = false;
 
   /// Se recuperó lo que se llevaba sin guardar.
   bool recuperado = false;
@@ -99,6 +116,21 @@ class EquipoFormularioEstado extends ChangeNotifier {
 
   bool get elegido => tipo.isNotEmpty;
   bool get esTelefono => tipo == 'telefono';
+
+  /// Lleva procesador, memoria RAM y sistema operativo.
+  bool get esPc => _esPc ?? !esTelefono;
+
+  /// Lleva su línea (el teléfono, el Wi-Pod y el GPS).
+  bool get llevaLinea => _llevaLinea ?? esTelefono;
+  bool get pideAlmacenamiento => !_sabeAlmacenamiento || _rotuloAlmacenamiento != null;
+  String get rotuloAlmacenamiento => _sabeAlmacenamiento ? (_rotuloAlmacenamiento ?? '') : (esTelefono ? 'Almacenamiento' : 'Disco');
+
+  Map<String, dynamic>? get elVehiculo {
+    for (final v in vehiculos) {
+      if (aInt(v['id']) == vehiculo) return v;
+    }
+    return null;
+  }
   bool get palabraFemenina => palabraApps.startsWith('Aplic');
   Map<String, dynamic>? get elResponsable {
     for (final p in responsables) {
@@ -125,7 +157,7 @@ class EquipoFormularioEstado extends ChangeNotifier {
     try {
       final d = await api.get('$_ruta/formulario', query: query);
       if (d['tipos'] is List) {
-        tipos = [for (final t in aListaDeMapas(d['tipos'])) (clave: aTexto(t['clave']), nombre: aTexto(t['nombre']))];
+        tipos = [for (final t in aListaDeMapas(d['tipos'])) (clave: aTexto(t['clave']), nombre: aTexto(t['nombre']), deVehiculo: aBool(t['de_vehiculo']))];
       } else {
         leer(d);
         await _abrirBorrador();
@@ -171,6 +203,14 @@ class EquipoFormularioEstado extends ChangeNotifier {
     ];
     responsable = aInt(d['responsable']);
     responsables = aListaDeMapas(d['responsables']);
+    deVehiculo = aBool(d['de_vehiculo']);
+    vehiculo = aInt(d['vehiculo']);
+    vehiculos = aListaDeMapas(d['vehiculos']);
+    _esPc = d.containsKey('es_pc') ? aBool(d['es_pc']) : null;
+    _llevaLinea = d.containsKey('lleva_linea') ? aBool(d['lleva_linea']) : null;
+    _sabeAlmacenamiento = d.containsKey('rotulo_almacenamiento');
+    final rotulo = aTexto(d['rotulo_almacenamiento']);
+    _rotuloAlmacenamiento = rotulo.isEmpty ? null : rotulo;
   }
 
   // ── Lo que se llena ────────────────────────────────────────
@@ -234,6 +274,7 @@ class EquipoFormularioEstado extends ChangeNotifier {
         'valores': valores,
         'apps': apps,
         'responsable': responsable,
+        'vehiculo': vehiculo,
         'perifericos': [for (final p in perifericos) _pieza(p)],
         'accesorios': [for (final a in accesorios) _pieza(a)],
         'fotos': {
@@ -257,6 +298,7 @@ class EquipoFormularioEstado extends ChangeNotifier {
     valores.addAll({for (final x in aMapa(d['valores']).entries) x.key: aTexto(x.value)});
     if (d['apps'] is List) apps = [for (final x in d['apps'] as List) aTexto(x)];
     responsable = aInt(d['responsable']);
+    if (d.containsKey('vehiculo')) vehiculo = aInt(d['vehiculo']);
     void piezas(dynamic guardadas, List<PiezaDelEquipo> lista) {
       for (final g in aListaDeMapas(guardadas)) {
         for (final p in lista) {
@@ -304,20 +346,25 @@ class EquipoFormularioEstado extends ChangeNotifier {
       'modelo': v('modelo'),
       'codigo_activo': v('codigo_activo'),
       'numero_serie': v('numero_serie'),
-      'almacenamiento': v('almacenamiento'),
-      'color': v('color'),
+      if (pideAlmacenamiento) 'almacenamiento': v('almacenamiento'),
+      if (!deVehiculo) 'color': v('color'),
       'observaciones': v('observaciones'),
     };
-    if (responsable > 0) c['responsable_id'] = '$responsable';
-    if (esTelefono) {
-      c['numero_linea'] = v('numero_linea');
-    } else {
+    if (deVehiculo) {
+      // Vacío = sin vehículo. Ni responsable ni aplicaciones: el servidor los vacía.
+      c['vehiculo_id'] = vehiculo > 0 ? '$vehiculo' : '';
+      c['ubicacion'] = v('ubicacion');
+    } else if (responsable > 0) {
+      c['responsable_id'] = '$responsable';
+    }
+    if (llevaLinea) c['numero_linea'] = v('numero_linea');
+    if (esPc) {
       c['procesador'] = v('procesador');
       c['ram'] = v('ram');
       c['sistema_operativo'] = v('sistema_operativo');
     }
     // Un mapa no repite claves: con índice, PHP lo lee igual que `apps_permitidas[]`.
-    for (final (k, a) in apps.indexed) {
+    for (final (k, a) in (deVehiculo ? const <String>[] : apps).indexed) {
       c['apps_permitidas[$k]'] = a;
     }
     for (final p in perifericos) {

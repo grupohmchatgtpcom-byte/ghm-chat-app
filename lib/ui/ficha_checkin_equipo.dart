@@ -180,7 +180,10 @@ class TarjetaEquipoCheckin extends StatelessWidget {
             ),
           if (cambios.isNotEmpty) RecuadroFicha(tono: tonoGris, titulo: 'Cambió: ${cambios.join(', ')}', texto: ''),
           DatosDeFicha([
-            ('Responsable', txt(s, 'responsable').isEmpty ? 'Sin responsable' : txt(s, 'responsable')),
+            if (aBool(s['de_vehiculo']))
+              ('Vehículo', txt(s, 'responsable').isEmpty ? 'Sin vehículo' : txt(s, 'responsable'))
+            else
+              ('Responsable', txt(s, 'responsable').isEmpty ? 'Sin responsable' : txt(s, 'responsable')),
             if (txt(s, 'codigo').isNotEmpty) ('Código', txt(s, 'codigo')),
             if (txt(s, 'serie').isNotEmpty) ('Serial', txt(s, 'serie')),
             if (txt(s, 'estado_texto').isNotEmpty) ('Estado', txt(s, 'estado_texto')),

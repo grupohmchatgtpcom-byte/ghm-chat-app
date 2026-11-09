@@ -18,6 +18,7 @@ import '../ui/ficha_comun.dart';
 
 // Registrar y editar un equipo (app 0.9.18, 4 nov 2026), como el formulario del chat web
 // (`chat/checkin_equipo_form.blade.php`): primero el tipo, y luego lo que pide ese tipo. Las fotos, con la cámara de la app.
+// Las cámaras, Wi-Pods y GPS (9 nov 2026) se instalan en un vehículo: en vez del responsable, el vehículo y dónde va.
 
 Color get _suelo => pal.pantalla(pal.superficie);
 Color get _papel => pal.tarjeta;
@@ -133,6 +134,18 @@ class _EquipoFormularioPantallaState extends State<EquipoFormularioPantalla> {
     if (id != null) _e.cambiar(() => _e.responsable = id);
   }
 
+  Future<void> _elegirVehiculo() async {
+    final id = await showModalBottomSheet<int>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      backgroundColor: _suelo,
+      builder: (_) => _HojaResponsable(api: _e.api, responsables: _e.vehiculos, actual: _e.vehiculo, deVehiculo: true),
+    );
+    if (id != null) _e.cambiar(() => _e.vehiculo = id);
+  }
+
   @override
   Widget build(BuildContext context) {
     final titulo = _e.id > 0 ? 'Editar equipo' : 'Nuevo equipo';
@@ -198,13 +211,29 @@ class _EquipoFormularioPantallaState extends State<EquipoFormularioPantalla> {
     );
   }
 
-  Widget _tipos() => ListView(
-        padding: const EdgeInsets.fromLTRB(14, 16, 14, 24),
-        children: [
-          Text('¿Qué equipo vas a registrar?', style: TextStyle(fontSize: 22, height: 1.2, fontWeight: FontWeight.w800, letterSpacing: -0.2, color: _tinta)),
-          Padding(padding: const EdgeInsets.only(top: 4, bottom: 14), child: Text('Cada uno pide lo suyo, y después ya no se cambia.', style: TextStyle(fontSize: 14, color: _gris))),
-          for (final t in _e.tipos)
-            Padding(
+  /// Los tipos; si hay de vehículo, en dos grupos: «Asignados a un colaborador» e «Instalados en un vehículo».
+  Widget _tipos() {
+    final conVehiculo = _e.tipos.any((t) => t.deVehiculo);
+    Widget grupo(String t) => Padding(
+          padding: const EdgeInsets.fromLTRB(2, 6, 2, 8),
+          child: Text(t, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: _suave)),
+        );
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(14, 16, 14, 24),
+      children: [
+        Text('¿Qué equipo vas a registrar?', style: TextStyle(fontSize: 22, height: 1.2, fontWeight: FontWeight.w800, letterSpacing: -0.2, color: _tinta)),
+        Padding(padding: const EdgeInsets.only(top: 4, bottom: 14), child: Text('Cada uno pide lo suyo, y después ya no se cambia.', style: TextStyle(fontSize: 14, color: _gris))),
+        if (conVehiculo) grupo('Asignados a un colaborador'),
+        for (final t in _e.tipos.where((t) => !t.deVehiculo)) _tipo(t),
+        if (conVehiculo) ...[
+          grupo('Instalados en un vehículo'),
+          for (final t in _e.tipos.where((t) => t.deVehiculo)) _tipo(t),
+        ],
+      ],
+    );
+  }
+
+  Widget _tipo(({String clave, String nombre, bool deVehiculo}) t) => Padding(
               padding: const EdgeInsets.only(bottom: 10),
               child: Material(
                 color: _papel,
@@ -227,9 +256,7 @@ class _EquipoFormularioPantallaState extends State<EquipoFormularioPantalla> {
                   ),
                 ),
               ),
-            ),
-        ],
-      );
+            );
 
   Widget _bloque(String titulo, List<Widget> hijos) => Container(
         margin: const EdgeInsets.only(bottom: 12),
@@ -364,7 +391,7 @@ class _EquipoFormularioPantallaState extends State<EquipoFormularioPantalla> {
   Widget _formulario() {
     final ej = _e.ejemplos;
     final r = _e.elResponsable;
-    final telefono = _e.esTelefono;
+    final veh = _e.elVehiculo;
     return ListView(
       padding: const EdgeInsets.fromLTRB(14, 12, 14, 24),
       children: [
@@ -380,6 +407,46 @@ class _EquipoFormularioPantallaState extends State<EquipoFormularioPantalla> {
               ],
             ),
           ),
+        if (_e.deVehiculo)
+          _bloque('Vehículo', [
+            Material(
+              color: Colors.transparent,
+              child: InkWell(
+                key: const ValueKey('ef_vehiculo'),
+                borderRadius: BorderRadius.circular(12),
+                onTap: _elegirVehiculo,
+                child: Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(borderRadius: BorderRadius.circular(12), border: Border.all(color: _linea)),
+                  child: Row(
+                    children: [
+                      CaraColaborador(api: _e.api, foto: '', nombre: '', lado: 40, vehiculo: true),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(veh == null ? 'Sin vehículo' : aTexto(veh['nombre']), style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: _tinta)),
+                            Text(
+                              veh == null
+                                  ? 'Sin vehículo no se puede auditar. Toca para elegirlo.'
+                                  : (aTexto(veh['responsable']).isEmpty ? 'Sin responsable' : 'Responsable: ${aTexto(veh['responsable'])}'),
+                              style: TextStyle(fontSize: 13, color: _gris),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Icon(Icons.chevron_right_rounded, color: _gris),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
+            _campo('ubicacion', 'Ubicación en el vehículo', pista: 'ej. Parabrisas, lado del copiloto', max: 120),
+            _selector('Estado', _e.valores['estado'] ?? 'activo', _e.estados, (v) => _e.escribir('estado', v), key: const ValueKey('ef_estado')),
+          ])
+        else
         _bloque('Responsable', [
           Material(
             color: Colors.transparent,
@@ -419,20 +486,25 @@ class _EquipoFormularioPantallaState extends State<EquipoFormularioPantalla> {
           ),
           _campo('codigo_activo', 'Código de activo', max: 100),
           _campo('numero_serie', _e.rotuloSerial, pista: 'ej. ${ej[2]}'),
-          if (telefono)
-            _campo('numero_linea', 'Línea', pista: 'ej. 0414-1234567', max: 50, teclado: TextInputType.phone)
-          else ...[
+          if (_e.llevaLinea) _campo('numero_linea', 'Línea', pista: 'ej. 0414-1234567', max: 50, teclado: TextInputType.phone),
+          if (_e.esPc) ...[
             _campo('procesador', 'Procesador', pista: 'ej. Intel Core i5-10400', max: 120),
             _par(_campo('ram', 'Memoria RAM', pista: 'ej. 16 GB', max: 50), _campo('sistema_operativo', 'Sistema operativo', pista: 'ej. Windows 11', max: 100)),
           ],
-          _par(
-            _campo('almacenamiento', telefono ? 'Almacenamiento' : 'Disco', pista: telefono ? 'ej. 128 GB' : 'ej. 512 GB SSD', max: 50),
+          if (_e.pideAlmacenamiento && !_e.deVehiculo)
+            _par(
+              _campo('almacenamiento', _e.rotuloAlmacenamiento, pista: _e.esPc ? 'ej. 512 GB SSD' : 'ej. 128 GB', max: 50),
+              _campo('color', 'Color', pista: 'ej. Negro', max: 50),
+            )
+          else if (_e.pideAlmacenamiento)
+            _campo('almacenamiento', _e.rotuloAlmacenamiento, pista: 'ej. 64 GB', max: 50)
+          else if (!_e.deVehiculo)
             _campo('color', 'Color', pista: 'ej. Negro', max: 50),
-          ),
         ]),
         _bloque('Fotos', [_fotos(_e.fotos)]),
         if (_e.perifericos.isNotEmpty) _bloque('Periféricos', [for (final p in _e.perifericos) _pieza(p)]),
         if (_e.accesorios.isNotEmpty) _bloque('Lo que se entrega', [for (final a in _e.accesorios) _pieza(a)]),
+        if (!_e.deVehiculo)
         _bloque('${_e.palabraApps} autorizad${_e.palabraFemenina ? 'a' : 'o'}s', [
           if (_e.apps.isNotEmpty)
             Padding(
@@ -462,7 +534,10 @@ class _EquipoFormularioPantallaState extends State<EquipoFormularioPantalla> {
             ],
           ),
         ]),
-        _bloque('', [_campo('observaciones', 'Observaciones', pista: 'Rayones previos, condiciones de entrega o historial', max: 5000, lineas: 3)]),
+        _bloque('', [
+          _campo('observaciones', 'Observaciones',
+              pista: _e.deVehiculo ? 'Detalles de la instalación, fallas previas o historial' : 'Rayones previos, condiciones de entrega o historial', max: 5000, lineas: 3),
+        ]),
       ],
     );
   }
@@ -556,13 +631,15 @@ class _CampoState extends State<_Campo> {
       );
 }
 
-/// Elegir el responsable, con buscador. Devuelve el id; 0 = sin responsable.
+/// Elegir el responsable, con buscador. Devuelve el id; 0 = sin responsable. Con [deVehiculo], el vehículo de la flota
+/// ({id, nombre, placa, detalle, responsable}), con su dibujo en vez de la cara; 0 = sin vehículo.
 class _HojaResponsable extends StatefulWidget {
-  const _HojaResponsable({required this.api, required this.responsables, required this.actual});
+  const _HojaResponsable({required this.api, required this.responsables, required this.actual, this.deVehiculo = false});
 
   final Api api;
   final List<Map<String, dynamic>> responsables;
   final int actual;
+  final bool deVehiculo;
 
   @override
   State<_HojaResponsable> createState() => _HojaResponsableState();
@@ -579,7 +656,7 @@ class _HojaResponsableState extends State<_HojaResponsable> {
         color: _papel,
         borderRadius: BorderRadius.circular(14),
         child: InkWell(
-          key: ValueKey('ef_persona_$id'),
+          key: ValueKey(widget.deVehiculo ? 'ef_vehiculo_$id' : 'ef_persona_$id'),
           borderRadius: BorderRadius.circular(14),
           onTap: () => Navigator.of(context).pop(id),
           child: Container(
@@ -587,7 +664,7 @@ class _HojaResponsableState extends State<_HojaResponsable> {
             decoration: BoxDecoration(borderRadius: BorderRadius.circular(14), border: Border.all(color: elegido ? _azulBoton : _linea, width: elegido ? 2 : 1)),
             child: Row(
               children: [
-                CaraColaborador(api: widget.api, foto: foto, nombre: id == 0 ? '?' : nombre, lado: 40),
+                CaraColaborador(api: widget.api, foto: foto, nombre: id == 0 ? '?' : nombre, lado: 40, vehiculo: widget.deVehiculo),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Column(
@@ -610,9 +687,13 @@ class _HojaResponsableState extends State<_HojaResponsable> {
   @override
   Widget build(BuildContext context) {
     final q = sinAcentos(_q).trim();
+    final veh = widget.deVehiculo;
+    String detalle(Map<String, dynamic> p) => veh
+        ? [aTexto(p['detalle']), if (aTexto(p['responsable']).isNotEmpty) 'Responsable: ${aTexto(p['responsable'])}'].where((x) => x.isNotEmpty).join(' · ')
+        : aTexto(p['cargo']);
     final lista = [
       for (final p in widget.responsables)
-        if (q.isEmpty || sinAcentos('${aTexto(p['nombre'])} ${aTexto(p['cargo'])}').contains(q)) p,
+        if (q.isEmpty || sinAcentos('${aTexto(p['nombre'])} ${aTexto(p['placa'])} ${detalle(p)}').contains(q)) p,
     ];
     return DraggableScrollableSheet(
       expand: false,
@@ -625,11 +706,11 @@ class _HojaResponsableState extends State<_HojaResponsable> {
           Padding(
             padding: const EdgeInsets.fromLTRB(14, 0, 14, 10),
             child: TextField(
-              key: const ValueKey('ef_buscar_persona'),
+              key: ValueKey(veh ? 'ef_buscar_vehiculo' : 'ef_buscar_persona'),
               autocorrect: false,
               onChanged: (t) => setState(() => _q = t),
               decoration: InputDecoration(
-                hintText: 'Nombre o cargo',
+                hintText: veh ? 'Placa, marca o responsable' : 'Nombre o cargo',
                 prefixIcon: const Icon(Icons.search_rounded),
                 isDense: true,
                 filled: true,
@@ -644,10 +725,14 @@ class _HojaResponsableState extends State<_HojaResponsable> {
               controller: scroll,
               padding: const EdgeInsets.fromLTRB(14, 0, 14, 24),
               children: [
-                if (q.isEmpty) _fila(0, 'Sin responsable', '', ''),
-                for (final p in lista) _fila(aInt(p['id']), aTexto(p['nombre']), aTexto(p['cargo']), aTexto(p['foto'])),
+                if (q.isEmpty) _fila(0, veh ? 'Sin vehículo' : 'Sin responsable', '', ''),
+                for (final p in lista) _fila(aInt(p['id']), aTexto(p['nombre']), detalle(p), veh ? '' : aTexto(p['foto'])),
                 if (lista.isEmpty && q.isNotEmpty)
-                  Padding(padding: const EdgeInsets.all(24), child: Text('Nadie coincide. Prueba con otro nombre.', textAlign: TextAlign.center, style: TextStyle(fontSize: 14, color: _gris))),
+                  Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Text(veh ? 'Ningún vehículo coincide. Prueba con otra placa.' : 'Nadie coincide. Prueba con otro nombre.',
+                        textAlign: TextAlign.center, style: TextStyle(fontSize: 14, color: _gris)),
+                  ),
               ],
             ),
           ),

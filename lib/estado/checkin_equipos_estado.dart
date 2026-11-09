@@ -108,6 +108,13 @@ class CheckinEquiposEstado extends ChangeNotifier {
   String? error;
   List<Map<String, dynamic>> personas = const [];
 
+  /// Los vehículos con cámara, Wi-Pod o GPS (9 nov 2026), con la MISMA forma que [personas]: el nombre es la placa y el
+  /// vehículo, y el cargo, su responsable. Un servidor anterior no los manda.
+  List<Map<String, dynamic>> vehiculos = const [];
+
+  /// En qué lista se elige: `personas` o `vehiculos`. El id de una persona y el de un vehículo pueden coincidir.
+  String grupo = 'personas';
+
   /// Las guardadas en el servidor sin finalizar (`EnMiPanel::sinFinalizar`): se cierran en su detalle.
   List<Map<String, dynamic>> sinFinalizar = const [];
 
@@ -127,6 +134,12 @@ class CheckinEquiposEstado extends ChangeNotifier {
 
   /// «Aplicaciones» o «Programas», con mayúscula.
   String palabra = 'Aplicaciones';
+
+  /// Si al final se preguntan las aplicaciones no autorizadas: los equipos de un vehículo no tienen (9 nov 2026).
+  bool pideNoAutorizadas = true;
+
+  /// El equipo va en un vehículo: lo que se audita es del vehículo, con su responsable de ese día si lo hay.
+  bool deVehiculo = false;
   int maximo = 0;
   List<PasoAuditoria> pasos = const [];
 
@@ -166,6 +179,22 @@ class CheckinEquiposEstado extends ChangeNotifier {
   PasoAuditoria? get paso => fase == FaseAuditoria.pregunta && i >= 0 && i < pasos.length ? pasos[i] : null;
   bool get enAuditoria => fase == FaseAuditoria.pregunta || fase == FaseAuditoria.noAutorizadas || fase == FaseAuditoria.revisar;
 
+  /// Se está eligiendo entre los vehículos.
+  bool get enVehiculos => grupo == 'vehiculos' && vehiculos.isNotEmpty;
+
+  /// La lista del grupo elegido.
+  List<Map<String, dynamic>> get delGrupo => enVehiculos ? vehiculos : personas;
+
+  /// [p] es un vehículo de la flota, no un colaborador.
+  bool esVehiculo(Map<String, dynamic>? p) => p != null && vehiculos.any((v) => identical(v, p));
+
+  /// Cambiar entre colaboradores y vehículos.
+  void elegirGrupo(String g) {
+    if (g == grupo) return;
+    grupo = g;
+    _avisar();
+  }
+
   /// «programas» o «aplicaciones», para las frases.
   String get palabraMinuscula => palabra.toLowerCase();
   bool get palabraFemenina => palabra.startsWith('Aplic');
@@ -199,6 +228,12 @@ class CheckinEquiposEstado extends ChangeNotifier {
   @visibleForTesting
   void leer(Map<String, dynamic> r) {
     personas = aListaDeMapas(r['personas']);
+    vehiculos = aListaDeMapas(r['vehiculos']);
+    if (vehiculos.isEmpty) {
+      grupo = 'personas';
+    } else if (personas.isEmpty) {
+      grupo = 'vehiculos';
+    }
     sinFinalizar = aListaDeMapas(r['sin_finalizar']);
     final e = r['escala'];
     if (e is List) {
@@ -211,10 +246,11 @@ class CheckinEquiposEstado extends ChangeNotifier {
   }
 
   Future<void> _entrarAlInicial() async {
-    for (final p in personas) {
+    for (final p in [...personas, ...vehiculos]) {
       for (final q in aListaDeMapas(p['equipos'])) {
         if (aInt(q['id']) == equipoInicial) {
           persona = p;
+          grupo = esVehiculo(p) ? 'vehiculos' : 'personas';
           final fallo = await elegirEquipo(q);
           if (fallo != null) {
             error = fallo;
@@ -224,17 +260,27 @@ class CheckinEquiposEstado extends ChangeNotifier {
         }
       }
     }
-    error = 'Ese equipo no se puede auditar: tiene que estar activo y tener responsable.';
+    error = 'Ese equipo no se puede auditar: tiene que estar activo y tener responsable, o estar instalado en un vehículo.';
     _avisar();
   }
 
-  /// Quienes coinciden con [q], sin mirar los acentos: por nombre, cargo, equipo o código.
+  /// Quienes coinciden con [q] en el grupo elegido, sin mirar los acentos: por nombre, cargo, equipo o código, y un
+  /// vehículo también por su placa y su responsable.
   List<Map<String, dynamic>> personasCon(String q) {
     final b = sinAcentos(q).trim();
-    if (b.isEmpty) return personas;
+    final lista = delGrupo;
+    if (b.isEmpty) return lista;
     return [
-      for (final p in personas)
-        if (sinAcentos([aTexto(p['nombre']), aTexto(p['cargo']), for (final e in aListaDeMapas(p['equipos'])) '${aTexto(e['nombre'])} ${aTexto(e['codigo'])}'].join(' ')).contains(b)) p,
+      for (final p in lista)
+        if (sinAcentos([
+          aTexto(p['nombre']),
+          aTexto(p['cargo']),
+          aTexto(p['placa']),
+          aTexto(p['responsable']),
+          for (final e in aListaDeMapas(p['equipos'])) '${aTexto(e['nombre'])} ${aTexto(e['codigo'])}',
+        ].join(' '))
+            .contains(b))
+          p,
     ];
   }
 
@@ -272,6 +318,9 @@ class CheckinEquiposEstado extends ChangeNotifier {
   void leerCuestionario(Map<String, dynamic> d) {
     palabra = aTexto(d['palabra']).isEmpty ? 'Aplicaciones' : aTexto(d['palabra']);
     maximo = aInt(d['maximo']);
+    // Un servidor anterior al 9 nov 2026 no lo dice: siempre las pedía.
+    pideNoAutorizadas = d.containsKey('pide_no_autorizadas') ? aBool(d['pide_no_autorizadas']) : true;
+    deVehiculo = aBool(d['de_vehiculo']);
     final lista = <PasoAuditoria>[];
     for (final s in aListaDeMapas(d['secciones'])) {
       // Sin el emoji con que empiezan las secciones de SIGEH.
@@ -520,7 +569,7 @@ class CheckinEquiposEstado extends ChangeNotifier {
     }
 
     await Future.wait([
-      for (final p in personas)
+      for (final p in [...personas, ...vehiculos])
         for (final q in aListaDeMapas(p['equipos'])) mirar(p, q),
     ]);
     encontrados.sort((a, b) => b.cuando.compareTo(a.cuando));
@@ -531,6 +580,7 @@ class CheckinEquiposEstado extends ChangeNotifier {
   /// «Continuar»: directo a la pregunta donde iba.
   Future<String?> continuar(PendienteAuditoria x) {
     persona = x.persona;
+    if (vehiculos.isNotEmpty) grupo = esVehiculo(x.persona) ? 'vehiculos' : 'personas';
     return elegirEquipo(x.equipo, directo: true);
   }
 
@@ -567,7 +617,7 @@ class CheckinEquiposEstado extends ChangeNotifier {
           haciaAtras = false;
           _cambio();
         } else {
-          _ir(FaseAuditoria.noAutorizadas);
+          _ir(pideNoAutorizadas ? FaseAuditoria.noAutorizadas : FaseAuditoria.revisar);
         }
       case FaseAuditoria.noAutorizadas:
         final f = faltaNoAutorizados();
@@ -584,7 +634,12 @@ class CheckinEquiposEstado extends ChangeNotifier {
     if (enviando) return true;
     switch (fase) {
       case FaseAuditoria.revisar:
-        _ir(FaseAuditoria.noAutorizadas, atras: true);
+        if (pideNoAutorizadas) {
+          _ir(FaseAuditoria.noAutorizadas, atras: true);
+        } else {
+          i = max(0, pasos.length - 1);
+          _ir(FaseAuditoria.pregunta, atras: true);
+        }
       case FaseAuditoria.noAutorizadas:
         i = max(0, pasos.length - 1);
         _ir(FaseAuditoria.pregunta, atras: true);
@@ -668,7 +723,7 @@ class CheckinEquiposEstado extends ChangeNotifier {
       if (p.puntuable) c['puntos[${p.clave}]'] = '${puntos[p.clave] ?? ''}';
       c['obs[${p.clave}]'] = o;
     }
-    for (final n in noAutorizados) {
+    for (final n in pideNoAutorizadas ? noAutorizados : const <NoAutorizado>[]) {
       c['apps_no_aut_nombre[${n.id}]'] = n.nombre;
       c['apps_no_aut_obs[${n.id}]'] = n.obs.trim();
     }
@@ -681,7 +736,7 @@ class CheckinEquiposEstado extends ChangeNotifier {
     final l = <({String campo, File archivo})>[
       for (final p in pasos)
         if (fotos[p.clave] != null) (campo: 'foto[${p.clave}]', archivo: fotos[p.clave]!),
-      for (final n in noAutorizados)
+      for (final n in pideNoAutorizadas ? noAutorizados : const <NoAutorizado>[])
         if (n.foto != null) (campo: 'noaut[${n.id}]', archivo: n.foto!),
     ];
     return l.where((x) => _subidas[x.campo] != x.archivo.path).toList();
@@ -735,7 +790,7 @@ class CheckinEquiposEstado extends ChangeNotifier {
       irA(k);
       return f;
     }
-    final fn = faltaNoAutorizados();
+    final fn = pideNoAutorizadas ? faltaNoAutorizados() : null;
     if (fn != null) {
       _ir(FaseAuditoria.noAutorizadas, atras: true);
       return fn;

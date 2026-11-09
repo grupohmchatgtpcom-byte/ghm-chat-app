@@ -105,7 +105,7 @@ class TarjetaAuditoria extends StatelessWidget {
               children: [
                 Row(
                   children: [
-                    CaraColaborador(api: api, foto: aTexto(f['cara']), nombre: aTexto(f['colaborador']), lado: 44),
+                    CaraColaborador(api: api, foto: aTexto(f['cara']), nombre: aTexto(f['colaborador']), lado: 44, vehiculo: aBool(f['de_vehiculo'])),
                     const SizedBox(width: 12),
                     Expanded(
                       child: Column(
@@ -387,7 +387,7 @@ class _CheckinEquiposPanelPantallaState extends State<CheckinEquiposPanelPantall
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(aTexto(q['nombre']), style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800, color: _tinta)),
-                      Text(aTexto(q['responsable']).isEmpty ? 'Sin responsable' : aTexto(q['responsable']), style: TextStyle(fontSize: 13, color: _gris)),
+                      Text(_asignadoA(q), style: TextStyle(fontSize: 13, color: _gris)),
                       Text('$codigo${inactivo ? ' · ${aTexto(q['estado_texto'])}' : ''}', style: TextStyle(fontSize: 13, color: _gris)),
                       if (alerta)
                         Padding(
@@ -510,8 +510,14 @@ class _AuditoriaEquipoPantallaState extends State<AuditoriaEquipoPantalla> {
         for (final r in aListaDeMapas(s['respuestas']))
           if (aTexto(r['foto']).isNotEmpty) r,
     ];
+    // De un vehículo (9 nov 2026), `colaborador` es el vehículo, y su responsable de ese día va aparte.
+    final enVehiculo = aBool(d['de_vehiculo']);
     final datos = [
-      ('Responsable', aTexto(d['colaborador'])),
+      if (enVehiculo) ...[
+        ('Vehículo', aTexto(d['colaborador'])),
+        ('Responsable', aTexto(d['responsable_del_vehiculo']).isEmpty ? 'Sin responsable' : aTexto(d['responsable_del_vehiculo'])),
+      ] else
+        ('Responsable', aTexto(d['colaborador'])),
       (aTexto(d['serial_rotulo']), aTexto(d['serie'])),
       ('Código', aTexto(d['codigo_activo'])),
       ('Línea', aTexto(d['linea'])),
@@ -847,7 +853,7 @@ class _EquipoAuditadoPantallaState extends State<EquipoAuditadoPantalla> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(responsable.isEmpty ? 'Sin responsable' : responsable, style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800, color: _tinta)),
+                        Text(_asignadoA(q), style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800, color: _tinta)),
                         Text(aTexto(q['cargo']).isEmpty ? aTexto(q['tipo_nombre']) : aTexto(q['cargo']), style: TextStyle(fontSize: 13, color: _gris)),
                       ],
                     ),
@@ -957,4 +963,13 @@ class _EquipoAuditadoPantallaState extends State<EquipoAuditadoPantalla> {
       ],
     );
   }
+}
+
+/// A quién va asignado un equipo: su responsable o, en una cámara, un Wi-Pod o un GPS (9 nov 2026), su vehículo. Sin
+/// nadie, lo que dice el servidor («Sin vehículo», «Sin responsable»).
+String _asignadoA(Map<String, dynamic> q) {
+  final r = aTexto(q['responsable']);
+  if (r.isNotEmpty) return r;
+  final sin = aTexto(q['sin_asignar']);
+  return sin.isNotEmpty ? sin : (aBool(q['de_vehiculo']) ? 'Sin vehículo' : 'Sin responsable');
 }

@@ -470,7 +470,7 @@ class _CheckinEquiposPantallaState extends State<CheckinEquiposPantalla> {
         children: [
           Row(
             children: [
-              CaraColaborador(api: _e.api, foto: aTexto(x.persona['foto']), nombre: nombre),
+              CaraColaborador(api: _e.api, foto: aTexto(x.persona['foto']), nombre: nombre, vehiculo: _e.esVehiculo(x.persona)),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
@@ -524,7 +524,7 @@ class _CheckinEquiposPantallaState extends State<CheckinEquiposPantalla> {
       for (final f in _e.sinFinalizar)
         _fila(
           key: ValueKey('eq_sin_finalizar_${aInt(f['id'])}'),
-          inicio: CaraColaborador(api: _e.api, foto: aTexto(f['cara']), nombre: aTexto(f['colaborador'])),
+          inicio: CaraColaborador(api: _e.api, foto: aTexto(f['cara']), nombre: aTexto(f['colaborador']), vehiculo: aBool(f['de_vehiculo'])),
           titulo: aTexto(f['colaborador']),
           lineas: ['${aTexto(f['equipo'])} · ${aTexto(f['codigo'])}', 'Guardada sin finalizar · ${aTexto(f['fecha'])}'],
           fin: Icon(Icons.chevron_right_rounded, color: _gris),
@@ -534,12 +534,53 @@ class _CheckinEquiposPantallaState extends State<CheckinEquiposPantalla> {
     ];
   }
 
+  /// «Colaboradores N / Vehículos N»: solo si hay vehículos con cámara, Wi-Pod o GPS (9 nov 2026).
+  Widget _selectorGrupo() {
+    Widget lado(String clave, String texto, int n) {
+      final on = _e.grupo == clave;
+      return Expanded(
+        child: Semantics(
+          button: true,
+          selected: on,
+          child: GestureDetector(
+            key: ValueKey('eq_grupo_$clave'),
+            onTap: () {
+              _buscar.clear();
+              _e.elegirGrupo(clave);
+            },
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 180),
+              curve: const Cubic(0.23, 1, 0.32, 1),
+              padding: const EdgeInsets.symmetric(vertical: 10),
+              decoration: BoxDecoration(
+                color: on ? _papel : Colors.transparent,
+                borderRadius: BorderRadius.circular(10),
+                boxShadow: on ? const [BoxShadow(color: Color(0x140F172A), blurRadius: 6, offset: Offset(0, 1))] : null,
+              ),
+              child: Text('$texto $n',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: on ? _tinta : _gris, fontFeatures: const [FontFeature.tabularFigures()])),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(color: _linea, borderRadius: BorderRadius.circular(13)),
+      child: Row(children: [lado('personas', 'Colaboradores', _e.personas.length), lado('vehiculos', 'Vehículos', _e.vehiculos.length)]),
+    );
+  }
+
   Widget _personas() {
     final arriba = _sinTerminar();
-    final titulo = arriba.isEmpty
-        ? _h('¿A quién le auditas el equipo?', sub: 'Solo salen quienes tienen uno asignado.')
-        : _h('Comenzar uno nuevo', sub: '¿A quién le auditas el equipo? Solo salen quienes tienen uno asignado.');
-    if (_e.personas.isEmpty) {
+    final vehiculos = _e.enVehiculos;
+    final pregunta = vehiculos ? '¿A qué vehículo le auditas el equipo?' : '¿A quién le auditas el equipo?';
+    final quienes = vehiculos ? 'Solo salen los que tienen una cámara, un Wi-Pod o un GPS instalado.' : 'Solo salen quienes tienen uno asignado.';
+    final titulo = arriba.isEmpty ? _h(pregunta, sub: quienes) : _h('Comenzar uno nuevo', sub: '$pregunta $quienes');
+    if (_e.personas.isEmpty && _e.vehiculos.isEmpty) {
       return ListView(
         padding: const EdgeInsets.fromLTRB(14, 16, 14, 24),
         children: [...arriba, titulo, _vacio('Nadie tiene un equipo asignado', 'Registra el equipo y su responsable en Checkins › Equipos.')],
@@ -556,17 +597,25 @@ class _CheckinEquiposPantallaState extends State<CheckinEquiposPantalla> {
             children: [
               ...arriba,
               titulo,
-              Padding(
-                padding: const EdgeInsets.only(bottom: 12),
-                child: TextField(
-                  key: const ValueKey('eq_buscar'),
-                  controller: _buscar,
-                  autocorrect: false,
-                  onChanged: (_) => setState(() {}),
-                  decoration: decoracionCheckin('Nombre, cargo o equipo', icono: Icons.search_rounded),
+              if (_e.vehiculos.isNotEmpty) _selectorGrupo(),
+              if (_e.delGrupo.isEmpty)
+                _vacio(
+                  vehiculos ? 'Ningún vehículo tiene un equipo instalado' : 'Nadie tiene un equipo asignado',
+                  vehiculos ? 'Registra la cámara, el Wi-Pod o el GPS y su vehículo en Checkins › Equipos.' : 'Registra el equipo y su responsable en Checkins › Equipos.',
+                )
+              else ...[
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: TextField(
+                    key: const ValueKey('eq_buscar'),
+                    controller: _buscar,
+                    autocorrect: false,
+                    onChanged: (_) => setState(() {}),
+                    decoration: decoracionCheckin(vehiculos ? 'Placa, marca o responsable' : 'Nombre, cargo o equipo', icono: Icons.search_rounded),
+                  ),
                 ),
-              ),
-              if (lista.isEmpty) _vacio('Nadie coincide', 'Prueba con otro nombre.'),
+                if (lista.isEmpty) _vacio(vehiculos ? 'Ningún vehículo coincide' : 'Nadie coincide', vehiculos ? 'Prueba con otra placa.' : 'Prueba con otro nombre.'),
+              ],
             ],
           );
         }
@@ -574,8 +623,8 @@ class _CheckinEquiposPantallaState extends State<CheckinEquiposPantalla> {
         final suyos = aListaDeMapas(p['equipos']);
         final tipos = suyos.map((q) => aTexto(q['tipo'])).toSet();
         return _fila(
-          key: ValueKey('eq_persona_${aInt(p['id'])}'),
-          inicio: CaraColaborador(api: _e.api, foto: aTexto(p['foto']), nombre: aTexto(p['nombre'])),
+          key: ValueKey(vehiculos ? 'eq_vehiculo_${aInt(p['id'])}' : 'eq_persona_${aInt(p['id'])}'),
+          inicio: CaraColaborador(api: _e.api, foto: aTexto(p['foto']), nombre: aTexto(p['nombre']), vehiculo: vehiculos),
           titulo: aTexto(p['nombre']),
           lineas: [aTexto(p['cargo'])],
           alerta: aBool(p['debe_cambiar']) ? 'Debe cambiar de colaborador: ${aTexto(p['responsable_estado'])}' : '',
@@ -598,7 +647,7 @@ class _CheckinEquiposPantallaState extends State<CheckinEquiposPantalla> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(14, 16, 14, 24),
       children: [
-        _h('¿Cuál equipo?', sub: '${aTexto(p?['nombre'])} tiene ${suyos.length} asignados.'),
+        _h('¿Cuál equipo?', sub: _e.esVehiculo(p) ? 'En ${aTexto(p?['nombre'])} hay ${suyos.length} instalados.' : '${aTexto(p?['nombre'])} tiene ${suyos.length} asignados.'),
         for (final q in suyos)
           _fila(
             key: ValueKey('eq_equipo_${aInt(q['id'])}'),
@@ -618,8 +667,14 @@ class _CheckinEquiposPantallaState extends State<CheckinEquiposPantalla> {
   Widget _inicio() {
     final q = _e.equipo ?? const <String, dynamic>{};
     final conFoto = _e.pasos.where((p) => p.exigeFoto).length;
+    final enVehiculo = _e.esVehiculo(_e.persona);
     final datos = [
-      ('Responsable', aTexto(_e.persona?['nombre'])),
+      if (enVehiculo) ...[
+        ('Vehículo', aTexto(_e.persona?['nombre'])),
+        ('Responsable', aTexto(_e.persona?['responsable']).isEmpty ? 'Sin responsable' : aTexto(_e.persona?['responsable'])),
+        ('Ubicación', aTexto(q['ubicacion'])),
+      ] else
+        ('Responsable', aTexto(_e.persona?['nombre'])),
       ('Código', aTexto(q['codigo'])),
       ('Serial', aTexto(q['serie'])),
       ('Línea', aTexto(q['linea'])),
