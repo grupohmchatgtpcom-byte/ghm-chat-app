@@ -138,7 +138,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('el tablero: el anillo, lo que falta en $ y en productos, el ritmo, y las facturas de hoy', (tester) async {
+  testWidgets('el tablero: el anillo, lo que falta en dólares y en productos, el ritmo, y las facturas de hoy', (tester) async {
     telefono(tester);
     final pedidas = <Uri>[];
     await tester.pumpWidget(MaterialApp(home: MetaTiendaPantalla(api: apiDeMeta(pedidas))));
