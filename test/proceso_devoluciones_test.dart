@@ -327,13 +327,16 @@ void main() {
 
     /// La hoja, empujada desde un botón (al terminar un paso se cierra sola, de vuelta a la lista).
     Future<void> abrirHoja(WidgetTester tester, Api api, Map<String, dynamic> fila, {Future<QuienAutoriza?> Function(BuildContext, int)? identificar}) async {
+      // Con su Scaffold: el aviso del paso sale al volver.
       await tester.pumpWidget(MaterialApp(
-        home: Builder(
-          builder: (c) => TextButton(
-            onPressed: () => Navigator.of(c).push(MaterialPageRoute<bool>(
-              builder: (_) => ProcesoDevolucionPantalla(api: api, devolucion: fila, identificar: identificar),
-            )),
-            child: const Text('abrir hoja'),
+        home: Scaffold(
+          body: Builder(
+            builder: (c) => TextButton(
+              onPressed: () => Navigator.of(c).push(MaterialPageRoute<bool>(
+                builder: (_) => ProcesoDevolucionPantalla(api: api, devolucion: fila, identificar: identificar),
+              )),
+              child: const Text('abrir hoja'),
+            ),
           ),
         ),
       ));
@@ -436,7 +439,7 @@ void main() {
       expect(find.text('Autorizó en almacén'), findsOneWidget);
       expect(find.text('Luis Gómez'), findsOneWidget);
       expect(find.text('Almacenista'), findsOneWidget);
-      expect(find.text('Fotos de la factura'), findsOneWidget);
+      expect(find.text('FOTOS DE LA FACTURA'), findsOneWidget, reason: 'MiniEtiqueta va en mayúsculas');
     });
 
     /// La cámara de quien autoriza, abierta desde un botón: lo que devuelve al cerrarse queda en la lista.
