@@ -2,12 +2,15 @@ import 'package:flutter/foundation.dart';
 
 import '../api/api.dart';
 import '../modelos/util.dart';
+import 'control_diario_estado.dart';
 
 // «Check-in de vehículos» de Mi panel (app 0.9.15, 31 oct 2026), como la página del chat web
 // (`chat/checkin_diario_panel.blade.php`). Dos pestañas:
 //  - «Check-ins»: por período (Hoy, Ayer, 7 y 30 días) y por carro, con los que faltan hoy, y el detalle con sus fotos;
 //  - «Plantilla»: las preguntas, su tipo, sus opciones (y cuáles son un problema), si piden foto y si son obligatorias.
 // Lo lee y lo guarda el MISMO `CheckinDiarioController` de la web, con el token (`mi-panel/checkin-diario/*`).
+// Desde la 0.9.31 (9 nov 2026) es el «Control diario de vehículo»: con un servidor que lo tiene, [control] trae además
+// «El día», «Avisos» y «Ranking» (`control_diario_estado.dart`).
 
 /// Una pregunta de la plantilla mientras se edita (la web la guarda igual: `{id, texto, tipo, opciones, con_foto, obligatoria}`).
 class PreguntaPlantilla {
@@ -46,6 +49,9 @@ class CheckinPanelEstado extends ChangeNotifier {
   CheckinPanelEstado(this.api);
 
   final Api api;
+
+  /// El «Control diario de vehículo» (0.9.31): el día, los avisos y el ranking.
+  late final ControlDiarioEstado control = ControlDiarioEstado(api);
 
   static const periodos = [('hoy', 'Hoy'), ('ayer', 'Ayer'), ('7', '7 días'), ('30', '30 días')];
 
@@ -88,7 +94,8 @@ class CheckinPanelEstado extends ChangeNotifier {
       leerInicio(await api.get('/mi-panel/checkin-diario/inicio'));
       cargando = false;
       _avisar();
-      await cargar();
+      // Con el control diario se abre en «El día»; los check-ins se cargan igual, para su pestaña.
+      await Future.wait([cargar(), if (control.hay) control.cargarDia()]);
     } on ApiError catch (e) {
       error = e.sinRed ? '${e.avisoCorto}. Toca para reintentar.' : e.mensaje;
       cargando = false;
@@ -108,6 +115,7 @@ class CheckinPanelEstado extends ChangeNotifier {
     guardada = aListaDeMapas(r['preguntas']).map(PreguntaPlantilla.fromJson).toList();
     plantilla = [for (final p in guardada) p.copia()];
     sucia = false;
+    control.leerInicio(r);
   }
 
   String nombreTipo(String clave) => tipos.firstWhere((t) => t.clave == clave, orElse: () => (clave: clave, nombre: clave)).nombre;
@@ -262,5 +270,8 @@ class CheckinPanelEstado extends ChangeNotifier {
     }
   }
 
-  void cerrar() => _cerrado = true;
+  void cerrar() {
+    _cerrado = true;
+    control.cerrar();
+  }
 }

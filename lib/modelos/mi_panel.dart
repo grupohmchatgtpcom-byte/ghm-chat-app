@@ -119,6 +119,7 @@ class MiPanel {
     this.prospectosPorRevisar = 0,
     this.checkinHoy = 0,
     this.checkinVehiculos = 0,
+    this.controlDiario,
     this.checkinEquiposPorHacer = 0,
     this.vehiculosVencidas = 0,
     this.revisionPorContactar = 0,
@@ -155,6 +156,7 @@ class MiPanel {
       prospectosPorRevisar: aInt(j['prospectos_por_revisar']),
       checkinHoy: aInt(j['checkin_diario_hoy']),
       checkinVehiculos: aInt(j['checkin_diario_vehiculos']),
+      controlDiario: j['control_diario'] is Map<String, dynamic> ? j['control_diario'] as Map<String, dynamic> : null,
       checkinEquiposPorHacer: aInt(j['checkin_equipos_por_hacer']),
       vehiculosVencidas: aInt(j['vehiculos_vencidas']),
       revisionPorContactar: aInt(j['revision_por_contactar']),
@@ -201,6 +203,9 @@ class MiPanel {
   /// «Check-in de vehículos» (0.9.15): los vehículos revisados hoy, y cuántos hay.
   final int checkinHoy;
   final int checkinVehiculos;
+
+  /// «Control diario de vehículo» (0.9.31): {hechos, total, avisos} de hoy, o null con un servidor que no lo tiene.
+  final Map<String, dynamic>? controlDiario;
 
   /// «Checkin equipos» (0.9.18): lo que le toca a quien mira, por confirmar o por verificar.
   final int checkinEquiposPorHacer;

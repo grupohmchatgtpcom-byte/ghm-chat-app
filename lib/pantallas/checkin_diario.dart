@@ -11,6 +11,7 @@ import '../modelos/util.dart';
 import '../ui/apariencia.dart';
 import '../ui/camara.dart';
 import '../ui/ficha_comun.dart';
+import 'control_diario.dart';
 import 'visor_imagenes.dart';
 
 // «Check-in diario» del vehículo, del ⊞ (app 0.9.14, 31 oct 2026), como la pantalla del chat web
@@ -30,6 +31,8 @@ Color get _rojo => pal.oscuro(const Color(0xFFB91C1C));
 Color get _rojoVelo => pal.claro(const Color(0xFFFEE2E2));
 Color get _verde => pal.oscuro(const Color(0xFF15803D));
 Color get _verdeVelo => pal.claro(const Color(0xFFDCFCE7));
+Color get _ambar => pal.oscuro(const Color(0xFFB45309));
+Color get _ambarVelo => pal.claro(const Color(0xFFFEF3C7));
 
 /// Abre la herramienta. Devuelve el aviso para el chat, o null si se cerró sin enviar.
 Future<String?> abrirCheckinDiario(BuildContext context, {required Api api, int conv = 0}) =>
@@ -275,9 +278,11 @@ class _CheckinDiarioPantallaState extends State<CheckinDiarioPantalla> {
         Expanded(
           child: ListView.builder(
             padding: const EdgeInsets.fromLTRB(14, 12, 14, 24),
-            itemCount: lista.length,
+            itemCount: lista.length + (_e.ofreceAviso ? 1 : 0),
             itemBuilder: (_, i) {
+              if (i == lista.length) return _botonAviso();
               final v = lista[i];
+              final aviso = _e.avisoVivo(v);
               final hoy = v['hoy'] is Map ? aMapa(v['hoy']) : null;
               final alertas = aInt(hoy?['alertas']);
               return Padding(
@@ -328,6 +333,16 @@ class _CheckinDiarioPantallaState extends State<CheckinDiarioPantalla> {
                                       '${alertas > 0 ? '⚠️ $alertas por revisar' : '✅ Hecho hoy'} · ${aTexto(hoy['hora'])}${aTexto(hoy['por']).isEmpty ? '' : ' · ${aTexto(hoy['por'])}'}',
                                       style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: alertas > 0 ? _rojo : _verde),
                                     ),
+                                  )
+                                else if (_e.conControl)
+                                  // El control diario (0.9.31): lo que pasa hoy con un carro sin chequeo.
+                                  Padding(
+                                    padding: const EdgeInsets.only(top: 6),
+                                    child: switch (aviso) {
+                                      'pendiente' => _chip('⚠ Aviso por aprobar', _ambarVelo, _ambar, ValueKey('cd_chip_${aInt(v['id'])}')),
+                                      'aprobado' => _chip('Justificado hoy', _acentoVelo, _acento, ValueKey('cd_chip_${aInt(v['id'])}')),
+                                      _ => _chip('Pendiente hoy', _suelo, _gris, ValueKey('cd_chip_${aInt(v['id'])}')),
+                                    },
                                   ),
                               ],
                             ),
@@ -344,6 +359,46 @@ class _CheckinDiarioPantallaState extends State<CheckinDiarioPantalla> {
         ),
       ],
     );
+  }
+
+  Widget _chip(String t, Color fondo, Color letra, Key key) => Align(
+        alignment: Alignment.centerLeft,
+        child: Container(
+          key: key,
+          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+          decoration: BoxDecoration(color: fondo, borderRadius: BorderRadius.circular(20), border: Border.all(color: _linea)),
+          child: Text(t, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: letra)),
+        ),
+      );
+
+  /// «⚠ No se le pudo hacer a un carro»: el aviso de hoy, que queda por aprobar (0.9.31).
+  Widget _botonAviso() => Padding(
+        padding: const EdgeInsets.only(top: 6),
+        child: OutlinedButton(
+          key: const ValueKey('cd_no_se_pudo'),
+          onPressed: _avisar,
+          style: OutlinedButton.styleFrom(
+            foregroundColor: _ambar,
+            side: BorderSide(color: _ambar.withValues(alpha: 0.45), width: 1.5),
+            minimumSize: const Size.fromHeight(52),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          ),
+          child: const Text('⚠ No se le pudo hacer a un carro', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
+        ),
+      );
+
+  Future<void> _avisar() async {
+    final msg = await abrirAvisoNoSePudo(
+      context,
+      api: _e.api,
+      fecha: _e.hoy,
+      motivos: _e.motivos.isEmpty ? motivosDeAvisoDeLaApp : _e.motivos,
+      vehiculos: _e.sinHacerHoy,
+      conv: _e.conv,
+    );
+    if (msg == null || !mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg), behavior: SnackBarBehavior.floating));
+    await _e.abrir();
   }
 
   // ── Una pregunta ───────────────────────────────────────────

@@ -1,5 +1,22 @@
 [
   {
+    "version": "0.9.31",
+    "build": 55,
+    "fecha": "2026-11-09",
+    "novedades": [
+      {
+        "emoji": "🚐",
+        "titulo": "Control diario de vehículo",
+        "texto": "Mi panel › «Check-in de vehículos» ahora es el «Control diario de vehículo», como Asistencias: «El día» con el estado de cada carro de lunes a sábado, «Avisos» y «Ranking»."
+      },
+      {
+        "emoji": "⚠️",
+        "titulo": "No se le pudo hacer a un carro",
+        "texto": "En «Check-in diario», si a un carro no se le pudo hacer hoy, pones un aviso con el motivo. Quien aprueba lo justifica o lo rechaza, y aprobado, ese día no cuenta como no hecho."
+      }
+    ]
+  },
+  {
     "version": "0.9.30",
     "build": 54,
     "fecha": "2026-11-09",

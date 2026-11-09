@@ -11,6 +11,9 @@ import '../modelos/util.dart';
 // revisar y enviar. Guarda con `CheckinDiarioController::guardar` → `App\Vehiculos\Diario\CheckinDiario::registrar` por
 // `checkin-diario` con el token, que vuelve a mirar cada pregunta (obligatoria, una de las opciones, un número, la
 // foto). La ficha sale en el chat desde donde se abrió si ese chat tiene la herramienta.
+//
+// Desde la 0.9.31 (9 nov 2026, el «Control diario de vehículo»), cada carro trae `aviso_hoy` y el inicio, `motivos` y
+// `hoy`: al carro que no se le pudo hacer se le pone un aviso, que alguien aprueba (`control_diario.dart`).
 
 /// Una pregunta de la plantilla (`CheckinDiario::preguntas`).
 class PreguntaCheckin {
@@ -47,6 +50,11 @@ class CheckinDiarioEstado extends ChangeNotifier {
   List<Map<String, dynamic>> vehiculos = const [];
   List<PreguntaCheckin> preguntas = const [];
   int bytes = 5000000;
+
+  /// El control diario (0.9.31): el servidor manda `motivos` y la fecha de hoy (la de Caracas).
+  bool conControl = false;
+  List<String> motivos = const [];
+  String hoy = '';
 
   /// 0 = elegir el carro; 1..N = cada pregunta; N+1 = revisar.
   int paso = 0;
@@ -86,7 +94,29 @@ class CheckinDiarioEstado extends ChangeNotifier {
     vehiculos = aListaDeMapas(r['vehiculos']);
     preguntas = aListaDeMapas(r['preguntas']).map(PreguntaCheckin.fromJson).where((p) => p.id > 0).toList();
     bytes = aInt(r['bytes']) > 0 ? aInt(r['bytes']) : 5000000;
+    conControl = r.containsKey('motivos');
+    motivos = r['motivos'] is List ? [for (final x in r['motivos'] as List) aTexto(x)].where((x) => x.isNotEmpty).toList() : const [];
+    hoy = aTexto(r['hoy']);
   }
+
+  /// El aviso de hoy de un carro que sigue valiendo: por aprobar o aprobado. Uno rechazado es como si no hubiera.
+  String avisoVivo(Map<String, dynamic> v) {
+    final a = v['aviso_hoy'] is Map ? aMapa(v['aviso_hoy']) : null;
+    final e = aTexto(a?['estado']);
+    return e == 'pendiente' || e == 'aprobado' ? e : '';
+  }
+
+  /// Los carros a los que se les puede poner el aviso hoy: sin chequeo y sin aviso vivo.
+  List<Map<String, dynamic>> get sinHacerHoy => [
+        for (final v in vehiculos)
+          if (v['hoy'] is! Map && avisoVivo(v).isEmpty) v,
+      ];
+
+  /// El domingo no lleva control: el servidor rechaza el aviso.
+  bool get esDomingo => DateTime.tryParse(hoy)?.weekday == DateTime.sunday;
+
+  /// «⚠ No se le pudo hacer a un carro».
+  bool get ofreceAviso => conControl && !esDomingo && sinHacerHoy.isNotEmpty;
 
   void elegirVehiculo(Map<String, dynamic> v) {
     vehiculo = v;

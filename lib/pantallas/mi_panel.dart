@@ -331,15 +331,29 @@ class _Botones extends StatelessWidget {
     // «Check-in de vehículos» (app 0.9.15, 31 oct 2026), como la web: a quien ve todos los check-ins
     // (`vehiculos.ver_checkin`); el número son los vehículos revisados hoy (la web dice «N hoy»). El servidor solo lo
     // enciende para la app que lo abre (`MiPanelAppController::APP_CON_CHECKIN_PANEL`).
+    // Desde la 0.9.31 (9 nov 2026) es el «Control diario de vehículo», como la web: «hechos/total» de hoy y, en ámbar, los
+    // avisos por aprobar (`control_diario`). Con un servidor anterior, lo de antes.
     if (p.ve('checkin_diario')) {
-      cuadros.add(_Cuadro(
-        icono: '🚐',
-        fondo: const Color(0xFFDBEAFE),
-        titulo: 'Check-in de vehículos',
-        numero: p.checkinHoy,
-        debajo: p.checkinVehiculos > 0 ? 'de ${p.checkinVehiculos} revisados hoy' : 'revisados hoy',
-        alTocar: () => abrir(CheckinPanelPantalla(api: api)),
-      ));
+      final c = p.controlDiario;
+      final avisos = aInt(c?['avisos']);
+      cuadros.add(c == null
+          ? _Cuadro(
+              icono: '🚐',
+              fondo: const Color(0xFFDBEAFE),
+              titulo: 'Check-in de vehículos',
+              numero: p.checkinHoy,
+              debajo: p.checkinVehiculos > 0 ? 'de ${p.checkinVehiculos} revisados hoy' : 'revisados hoy',
+              alTocar: () => abrir(CheckinPanelPantalla(api: api)),
+            )
+          : _Cuadro(
+              icono: '🚐',
+              fondo: const Color(0xFFDBEAFE),
+              titulo: 'Control diario de vehículo',
+              cifra: '${aInt(c['hechos'])}/${aInt(c['total'])}',
+              debajo: 'hechos hoy',
+              alerta: avisos <= 0 ? null : (avisos == 1 ? '1 aviso por aprobar' : '$avisos avisos por aprobar'),
+              alTocar: () => abrir(CheckinPanelPantalla(api: api)),
+            ));
     }
     // «Checkin equipos» (app 0.9.18, 4 nov 2026), como la web: a quien ve el módulo; el número es lo que le toca confirmar o
     // verificar. El servidor solo lo enciende para la app que lo abre (`MiPanelAppController::APP_CON_CHECKIN_EQUIPOS`).
@@ -451,7 +465,7 @@ class _Metas extends StatelessWidget {
 
 /// Un cuadro del inicio: icono con su color, el número a la derecha, el título y la pastilla morada.
 class _Cuadro extends StatelessWidget {
-  const _Cuadro({required this.icono, required this.fondo, required this.titulo, required this.alTocar, this.numero, this.pastilla, this.debajo});
+  const _Cuadro({required this.icono, required this.fondo, required this.titulo, required this.alTocar, this.numero, this.cifra, this.pastilla, this.debajo, this.alerta});
 
   final String icono;
   final Color fondo;
@@ -459,6 +473,12 @@ class _Cuadro extends StatelessWidget {
   final int? numero;
   final String? pastilla;
   final String? debajo;
+
+  /// En vez de [numero], un texto («3/8»).
+  final String? cifra;
+
+  /// Lo que espera a alguien, en ámbar («2 avisos por aprobar»).
+  final String? alerta;
   final VoidCallback alTocar;
 
   @override
@@ -490,7 +510,8 @@ class _Cuadro extends StatelessWidget {
                     child: Text(icono, style: const TextStyle(fontSize: 21)),
                   ),
                   const Spacer(),
-                  if (numero != null) Text('$numero', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: pal.tinta)),
+                  if (cifra != null || numero != null)
+                    Text(cifra ?? '$numero', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: pal.tinta, fontFeatures: const [FontFeature.tabularFigures()])),
                 ],
               ),
               const SizedBox(height: 10),
@@ -504,6 +525,11 @@ class _Cuadro extends StatelessWidget {
                 Padding(
                   padding: const EdgeInsets.only(top: 4),
                   child: Text(debajo!, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11.5, color: pal.gris)),
+                ),
+              if (alerta != null && alerta!.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Text(alerta!, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: pal.oscuro(const Color(0xFFB45309)))),
                 ),
             ],
           ),

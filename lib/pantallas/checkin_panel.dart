@@ -7,12 +7,16 @@ import '../modelos/fichas.dart' show urlDelSitio;
 import '../modelos/util.dart';
 import '../ui/apariencia.dart';
 import '../ui/ficha_comun.dart';
+import 'control_diario.dart';
 import 'visor_imagenes.dart';
 
 // «Check-in de vehículos» de Mi panel (app 0.9.15, 31 oct 2026), como la página del chat web
 // (`chat/checkin_diario_panel.blade.php`): «Check-ins» por período y carro, con lo que falta hoy y el detalle con sus
 // fotos, y «Plantilla», donde quien tiene «Editar check-in» cambia las preguntas. Lo hecho vale para los próximos
 // check-ins: los ya hechos se quedan como estaban (el servidor apaga la pregunta quitada, no la borra).
+//
+// Desde la 0.9.31 (9 nov 2026) es el «Control diario de vehículo», como Asistencias: con un servidor que lo tiene, abre en
+// «El día» y suma «Avisos» y «Ranking» (`control_diario.dart`) a las dos de antes.
 
 Color get _suelo => pal.pantalla(pal.superficie);
 Color get _papel => pal.tarjeta;
@@ -43,17 +47,24 @@ class CheckinPanelPantalla extends StatefulWidget {
 
 class _CheckinPanelPantallaState extends State<CheckinPanelPantalla> {
   late final CheckinPanelEstado _e = widget.estado ?? CheckinPanelEstado(widget.api);
-  bool _plantilla = false;
+
+  /// La pestaña: `dia`, `avisos`, `ranking`, `checkins` o `plantilla`. Sin elegir, «El día» si el servidor tiene el
+  /// control diario, y si no, «Check-ins».
+  String? _tab;
+  String get _vista => _tab ?? (_e.control.hay ? 'dia' : 'checkins');
+  bool get _plantilla => _vista == 'plantilla';
 
   @override
   void initState() {
     super.initState();
     _e.addListener(_alCambiar);
+    _e.control.addListener(_alCambiar);
     if (widget.estado == null) _e.abrir();
   }
 
   @override
   void dispose() {
+    _e.control.removeListener(_alCambiar);
     _e.removeListener(_alCambiar);
     _e.cerrar();
     super.dispose();
@@ -106,7 +117,13 @@ class _CheckinPanelPantallaState extends State<CheckinPanelPantalla> {
                     ? const CargandoFicha()
                     : _e.error != null
                         ? CargandoFicha(error: _e.error, alReintentar: _e.abrir)
-                        : (_plantilla ? _vistaPlantilla() : _vistaCheckins()),
+                        : switch (_vista) {
+                            'plantilla' => _vistaPlantilla(),
+                            'dia' => VistaDiaControl(e: _e.control, alVerCheckin: _verDetalle, alAvisar: _avisarDesdeElDia),
+                            'avisos' => VistaAvisosControl(e: _e.control, alAprobar: _aprobar, alRechazar: _rechazar),
+                            'ranking' => VistaRankingControl(e: _e.control, alElegirFechas: _elegirFechas),
+                            _ => _vistaCheckins(),
+                          },
               ),
               if (_plantilla && _e.sucia) _barraGuardar(),
             ],
@@ -126,8 +143,8 @@ class _CheckinPanelPantallaState extends State<CheckinPanelPantalla> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('Check-in de vehículos', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: _tinta)),
-                  Text('El de todos los días, carro por carro', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: _gris)),
+                  Text(_e.control.hay ? 'Control diario de vehículo' : 'Check-in de vehículos', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: _tinta)),
+                  Text(_e.control.hay ? 'Cada carro, de lunes a sábado' : 'El de todos los días, carro por carro', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: _gris)),
                 ],
               ),
             ),
@@ -135,7 +152,18 @@ class _CheckinPanelPantallaState extends State<CheckinPanelPantalla> {
         ),
       );
 
-  Widget _pestanas() => Container(
+  /// Cambiar de pestaña; las del control diario se cargan la primera vez que se abren.
+  void _irA(String tab) {
+    setState(() => _tab = tab);
+    final c = _e.control;
+    if (tab == 'dia' && c.dia == null && !c.cargandoDia) c.cargarDia();
+    if (tab == 'avisos' && !c.cargandoAvisos) c.cargarAvisos();
+    if (tab == 'ranking' && c.ranking == null && !c.cargandoRanking) c.cargarRanking();
+  }
+
+  Widget _pestanas() {
+    if (!_e.control.hay) {
+      return Container(
         color: _papel,
         padding: const EdgeInsets.fromLTRB(14, 0, 14, 10),
         child: Container(
@@ -143,20 +171,95 @@ class _CheckinPanelPantallaState extends State<CheckinPanelPantalla> {
           decoration: BoxDecoration(color: _suelo, borderRadius: BorderRadius.circular(12)),
           child: Row(
             children: [
-              Expanded(child: _pestana('Check-ins', !_plantilla, () => setState(() => _plantilla = false), const ValueKey('cp_tab_checkins'))),
-              Expanded(child: _pestana('Plantilla · ${_e.plantilla.length}', _plantilla, () => setState(() => _plantilla = true), const ValueKey('cp_tab_plantilla'))),
+              Expanded(child: _pestana('Check-ins', !_plantilla, () => _irA('checkins'), const ValueKey('cp_tab_checkins'))),
+              Expanded(child: _pestana('Plantilla · ${_e.plantilla.length}', _plantilla, () => _irA('plantilla'), const ValueKey('cp_tab_plantilla'))),
             ],
           ),
         ),
       );
+    }
+    // Cinco no caben en 360 px: van en una fila que se desliza, como las de la web en el teléfono.
+    final avisos = _e.control.porAprobar;
+    final tabs = [
+      ('dia', 'El día'),
+      ('avisos', avisos > 0 ? 'Avisos · $avisos' : 'Avisos'),
+      ('ranking', 'Ranking'),
+      ('checkins', 'Check-ins'),
+      ('plantilla', 'Plantilla · ${_e.plantilla.length}'),
+    ];
+    return Container(
+      color: _papel,
+      padding: const EdgeInsets.fromLTRB(14, 0, 14, 10),
+      child: Container(
+        padding: const EdgeInsets.all(3),
+        decoration: BoxDecoration(color: _suelo, borderRadius: BorderRadius.circular(12)),
+        child: SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: [
+              for (final (clave, texto) in tabs)
+                ConstrainedBox(
+                  constraints: const BoxConstraints(minWidth: 84),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 1),
+                    child: _pestana(texto, _vista == clave, () => _irA(clave), ValueKey('cp_tab_$clave'), ancho: true),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 
-  Widget _pestana(String t, bool on, VoidCallback alTocar, Key key) => GestureDetector(
+  /// «⚠ Poner aviso» desde «El día», con la fecha de ese día.
+  Future<void> _avisarDesdeElDia(Map<String, dynamic> v, String fecha) async {
+    final c = _e.control;
+    final msg = await abrirAvisoNoSePudo(context, api: widget.api, fecha: fecha, motivos: c.motivos, fijo: v, esHoy: fecha == c.hoy || c.esHoy);
+    if (msg == null || !mounted) return;
+    _aviso(msg);
+    await c.cargarDia();
+  }
+
+  Future<void> _aprobar(Map<String, dynamic> a) async {
+    final error = await _e.control.resolver(aInt(a['id']), aprobar: true);
+    if (!mounted) return;
+    _aviso(error ?? 'Aviso aprobado: ese día queda justificado.', mal: error != null);
+  }
+
+  /// Rechazar pide la nota: es lo que lee quien puso el aviso.
+  Future<void> _rechazar(Map<String, dynamic> a) async {
+    final nota = await showDialog<String>(context: context, builder: (_) => const _NotaRechazo());
+    if (nota == null || !mounted) return;
+    final error = await _e.control.resolver(aInt(a['id']), aprobar: false, nota: nota);
+    if (!mounted) return;
+    _aviso(error ?? 'Aviso rechazado: ese día cuenta como no hecho.', mal: error != null);
+  }
+
+  /// «Elegir» del ranking: desde y hasta con el calendario, sin pasar de hoy ni antes del control.
+  Future<void> _elegirFechas() async {
+    final c = _e.control;
+    final hoy = DateTime.tryParse(c.hoy) ?? DateTime.now();
+    final desde = DateTime.tryParse(c.desde) ?? DateTime(hoy.year, 1, 1);
+    final r = await showDateRangePicker(
+      context: context,
+      firstDate: desde.isAfter(hoy) ? hoy : desde,
+      lastDate: hoy,
+      initialDateRange: DateTimeRange(start: hoy.subtract(Duration(days: hoy.day - 1)).isBefore(desde) ? desde : hoy.subtract(Duration(days: hoy.day - 1)), end: hoy),
+    );
+    if (r == null || !mounted) return;
+    String iso(DateTime d) => '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+    await c.cargarRanking(clave: 'elegir', desde: iso(r.start), hasta: iso(r.end));
+  }
+
+  Widget _pestana(String t, bool on, VoidCallback alTocar, Key key, {bool ancho = false}) => GestureDetector(
         key: key,
         onTap: alTocar,
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 160),
           curve: Curves.easeOut,
           height: 38,
+          padding: ancho ? const EdgeInsets.symmetric(horizontal: 12) : null,
           alignment: Alignment.center,
           decoration: BoxDecoration(
             color: on ? _papel : Colors.transparent,
@@ -950,4 +1053,50 @@ class _Tipo extends StatelessWidget {
           ),
         ),
       );
+}
+
+/// El motivo de rechazar un aviso: obligatorio, así que el botón no se enciende sin él.
+class _NotaRechazo extends StatefulWidget {
+  const _NotaRechazo();
+
+  @override
+  State<_NotaRechazo> createState() => _NotaRechazoState();
+}
+
+class _NotaRechazoState extends State<_NotaRechazo> {
+  final _t = TextEditingController();
+
+  @override
+  void dispose() {
+    _t.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final listo = _t.text.trim().isNotEmpty;
+    return AlertDialog(
+      title: const Text('Rechazar el aviso'),
+      content: TextField(
+        key: const ValueKey('cd_nota_rechazo'),
+        controller: _t,
+        autofocus: true,
+        minLines: 2,
+        maxLines: 4,
+        maxLength: 500,
+        textCapitalization: TextCapitalization.sentences,
+        onChanged: (_) => setState(() {}),
+        decoration: const InputDecoration(labelText: '¿Por qué se rechaza?', border: OutlineInputBorder()),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cancelar')),
+        FilledButton(
+          key: const ValueKey('cd_confirmar_rechazo'),
+          onPressed: listo ? () => Navigator.of(context).pop(_t.text.trim()) : null,
+          style: FilledButton.styleFrom(backgroundColor: const Color(0xFFB91C1C)),
+          child: const Text('Rechazar'),
+        ),
+      ],
+    );
+  }
 }
