@@ -114,13 +114,16 @@ Map<String, dynamic> detalleJson({
 
 final _png = base64Decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC');
 
-/// El motor de rostros sin cámara: «Tomar ahora» entrega una captura con este descriptor.
+/// El motor de rostros sin cámara: «Tomar ahora» entrega una captura con este descriptor, y [espejo] es el de la otra
+/// orientación (null: el motor no lo da).
 class _MotorFalso extends MotorDeRostros {
-  _MotorFalso(this.descriptor);
+  _MotorFalso(this.descriptor, {this.espejo});
 
   final List<double> descriptor;
+  final List<double>? espejo;
   int tomadas = 0;
   int reanudado = 0;
+  int espejosPedidos = 0;
 
   @override
   bool get listo => true;
@@ -156,6 +159,13 @@ class _MotorFalso extends MotorDeRostros {
   Future<void> encenderCamara() async {}
   @override
   Future<List<List<double>>> analizar(Uint8List jpeg) async => [descriptor];
+  @override
+  Future<List<List<double>>> otraOrientacion() async {
+    espejosPedidos++;
+    final e = espejo;
+    return e == null ? const [] : [e];
+  }
+
   @override
   Widget vista() => const SizedBox.shrink();
 }
@@ -509,6 +519,34 @@ void main() {
       await tester.pumpAndSettle();
       expect(motor.reanudado, 1);
       expect(find.text('Tomar ahora'), findsOneWidget);
+    });
+
+    testWidgets('como el terminal de asistencia: si tal cual no reconoce, prueba una vez en espejo', (tester) async {
+      final descriptor = List<double>.filled(128, 0.1);
+      final espejo = List<double>.filled(128, 0.3);
+      final motor = _MotorFalso(descriptor, espejo: espejo);
+      motorDeRostrosDePrueba = (_) => motor;
+      final enviados = <http.Request>[];
+      final api = Api(cliente: MockClient((r) async {
+        enviados.add(r);
+        if (enviados.length == 1) {
+          return respuestaJson({'success': 0, 'msg': 'No se reconoce el rostro. Quien autoriza tiene que estar registrado en Biometría de RRHH.'});
+        }
+        return respuestaJson({'success': 1, 'token': 'tok-e', 'nombre': 'Ana Ruiz', 'cargo': '', 'foto': null});
+      }));
+      final vuelta = await abrirRostro(tester, api);
+
+      await tester.tap(find.text('Tomar ahora'));
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pumpAndSettle();
+
+      expect(motor.espejosPedidos, 3, reason: 'el espejo de cada captura, antes de la siguiente');
+      expect(enviados, hasLength(2));
+      String cuerpo(http.Request r) => utf8.decode(r.bodyBytes, allowMalformed: true);
+      expect(cuerpo(enviados[0]), contains(jsonEncode([descriptor, descriptor, descriptor])));
+      expect(cuerpo(enviados[1]), contains(jsonEncode([espejo, espejo, espejo])));
+      expect(vuelta.single?.token, 'tok-e');
     });
   });
 }

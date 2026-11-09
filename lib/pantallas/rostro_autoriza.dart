@@ -16,11 +16,14 @@ import '../ui/marco_rostro.dart';
 // asistencias que le abra la cámara, le analice el rostro, le tome la foto y ponga el nombre del colaborador y la
 // foto»). Es `public/js/rostro_autoriza.js` de la web, en la app:
 //
-// - El motor es el de «Tomar asistencia» (`MotorFaceApi`: el MISMO face-api del sistema en un WebView), con la receta
-//   del registro del padrón. Otro motor daría números que no casan con nadie.
+// - El motor es el NUESTRO, el de «Tomar asistencia» en la app (`MotorFaceApi`: la cámara dentro de la pantalla y el
+//   mismo face-api del sistema), con la receta del registro del padrón. Otro motor daría números que no casan con nadie.
 // - Se toman `_capturas` seguidas del rostro (`AutorizaAlmacen::CAPTURAS`), la primera cuando la cara se queda quieta y
 //   las otras cada `_pausa`, como la web; con la foto de la primera, se mandan a `…/devoluciones/{id}/rostro`, que la
-//   busca en TODO el padrón de Biometría y devuelve el nombre, el cargo, la foto y el token que pide «Verificar».
+//   busca en TODO el padrón de Biometría y devuelve el nombre, el cargo, la foto y el token que pide «Verificar». La
+//   comparación la hace el servidor: es quien da el token, y quien autoriza no tiene por qué poder bajar el padrón.
+// - Como el terminal de asistencia, cada captura lleva también su espejo (`otraOrientacion`): el padrón mezcla
+//   enrolamientos tal cual y en espejo. Si el servidor no reconoce el rostro tal cual, se prueba una vez en espejo.
 // - Si no la reconoce, se dice por qué y se espera a «Probar otra vez»: el servidor frena tras 8 fallos, y repetir solo
 //   los gastaría en segundos.
 
@@ -80,11 +83,17 @@ class _RostroAutorizaPantallaState extends State<RostroAutorizaPantalla> with Wi
 
   late final MotorDeRostros _m = motorDeRostrosDePrueba?.call(widget.api) ?? MotorFaceApi(widget.api);
   final _lista = <List<double>>[];
+
+  /// El espejo de cada captura (null si el motor no lo dio), en el mismo orden.
+  final _espejos = <List<double>?>[];
   Uint8List? _foto;
 
   /// Lo que hace la pantalla («Analizando la foto…», «Reconociendo…»); manda sobre el aviso del motor.
   String? _etapa;
   bool _enviando = false;
+
+  /// Calculando el espejo de la última captura: la siguiente espera.
+  bool _espejando = false;
 
   /// Por qué no se reconoció: hasta «Probar otra vez» no se toman más capturas.
   String? _fallo;
@@ -135,37 +144,55 @@ class _RostroAutorizaPantallaState extends State<RostroAutorizaPantalla> with Wi
   /// Una foto con rostro que tomó el motor: se suma y, si faltan, la siguiente enseguida.
   void _alCapturar(List<List<double>> descriptores, Uint8List foto) {
     if (!mounted || _enviando || _fallo != null || descriptores.isEmpty) return;
-    _sumar(descriptores.first, foto);
-    if (_lista.length >= _capturas) return;
-    final mia = _vuelta;
-    unawaited(Future<void>.delayed(_pausa, () {
-      if (mounted && mia == _vuelta && !_enviando && _fallo == null) unawaited(_m.tomarAhora());
-    }));
+    unawaited(_sumar(descriptores.first, foto, seguir: true));
   }
 
-  void _sumar(List<double> descriptor, Uint8List foto) {
+  /// Suma una captura y su espejo; con las que hacen falta, al servidor. Con [seguir], la siguiente enseguida (la de la
+  /// pantalla); con la cámara del teléfono, la siguiente la toma la persona.
+  Future<void> _sumar(List<double> descriptor, Uint8List foto, {required bool seguir}) async {
+    final mia = _vuelta;
     HapticFeedback.selectionClick();
     setState(() {
       _lista.add(descriptor);
       _foto ??= foto;
       _etapa = null;
+      _espejando = true;
     });
-    if (_lista.length >= _capturas) unawaited(_enviar());
+    // El espejo de ESTA captura, antes de tomar la siguiente: el motor solo guarda la última.
+    List<double>? espejo;
+    try {
+      final e = await _m.otraOrientacion();
+      if (e.isNotEmpty) espejo = e.first;
+    } catch (_) {}
+    if (!mounted || mia != _vuelta || _fallo != null || _enviando) return;
+    setState(() {
+      _espejos.add(espejo);
+      _espejando = false;
+    });
+    if (_lista.length >= _capturas) {
+      unawaited(_enviar());
+      return;
+    }
+    if (!seguir) return;
+    await Future<void>.delayed(_pausa);
+    if (mounted && mia == _vuelta && !_enviando && _fallo == null) unawaited(_m.tomarAhora());
   }
 
-  /// Al servidor: las capturas y la foto. Si la reconoce, de vuelta a la hoja con quien autoriza.
-  Future<void> _enviar() async {
+  /// Al servidor: las capturas y la foto. Si la reconoce, de vuelta a la hoja con quien autoriza. Con [espejo], las
+  /// mismas capturas en espejo.
+  Future<void> _enviar({bool espejo = false}) async {
     final foto = _foto;
-    if (foto == null || _enviando) return;
+    if (foto == null || (_enviando && !espejo)) return;
+    final lista = espejo ? [for (final e in _espejos) e!] : List.of(_lista);
     setState(() {
       _enviando = true;
-      _etapa = 'Reconociendo…';
+      _etapa = espejo ? 'Probando con la otra orientación…' : 'Reconociendo…';
     });
     unawaited(_m.pausar());
     try {
       final r = exigirExito(await widget.api.enviarConBytes(
         '/mi-panel/proceso/devoluciones/${widget.devolucionId}/rostro',
-        campos: {'descriptores': jsonEncode(_lista)},
+        campos: {'descriptores': jsonEncode(lista)},
         campo: 'foto',
         datos: foto,
         nombre: 'rostro.jpg',
@@ -178,6 +205,16 @@ class _RostroAutorizaPantallaState extends State<RostroAutorizaPantalla> with Wi
       Navigator.of(context).pop(QuienAutoriza(token: token, nombre: txt(r, 'nombre'), cargo: txt(r, 'cargo'), fotoUrl: txt(r, 'foto'), foto: foto));
     } on ApiError catch (e) {
       if (!mounted) return;
+      // Como el terminal de asistencia: si tal cual no se parece a nadie, la misma cara en espejo, una sola vez.
+      final enEspejo = !espejo &&
+          e.status == 200 &&
+          e.mensaje.startsWith('No se reconoce') &&
+          _espejos.length == _capturas &&
+          _espejos.every((x) => x != null);
+      if (enEspejo) {
+        await _enviar(espejo: true);
+        return;
+      }
       setState(() {
         _enviando = false;
         _etapa = null;
@@ -190,6 +227,8 @@ class _RostroAutorizaPantallaState extends State<RostroAutorizaPantalla> with Wi
     setState(() {
       _vuelta++;
       _lista.clear();
+      _espejos.clear();
+      _espejando = false;
       _foto = null;
       _fallo = null;
       _etapa = null;
@@ -204,7 +243,7 @@ class _RostroAutorizaPantallaState extends State<RostroAutorizaPantalla> with Wi
 
   /// La cámara del teléfono, si la de la pantalla no arrancó: una foto por captura, hasta tener las que hacen falta.
   Future<void> _conLaDelTelefono() async {
-    if (!_m.listo || _enviando || _etapa != null) return;
+    if (!_m.listo || _enviando || _etapa != null || _espejando) return;
     final prueba = widget.tomarFoto;
     final Uint8List? foto;
     if (prueba != null) {
@@ -224,7 +263,7 @@ class _RostroAutorizaPantallaState extends State<RostroAutorizaPantalla> with Wi
         avisoCorto(context, 'No se ve el rostro en esa foto: de frente, sin gorra y con luz.', mal: true);
         return;
       }
-      _sumar(d.first, foto);
+      await _sumar(d.first, foto, seguir: false);
     } catch (e) {
       if (!mounted) return;
       setState(() => _etapa = null);
@@ -254,7 +293,7 @@ class _RostroAutorizaPantallaState extends State<RostroAutorizaPantalla> with Wi
     final sinCamara = m.fase == 'sin_camara';
     final preparando = m.progreso < 1 ? 'Bajando el reconocimiento (${(m.progreso * 100).round()} %)…' : m.aviso;
     final (texto, color, icono) = _estado;
-    final ocupado = _enviando || _etapa != null;
+    final ocupado = _enviando || _etapa != null || _espejando;
     return Scaffold(
       backgroundColor: pal.pantalla(pal.superficie),
       appBar: AppBar(title: const Text('Quién autoriza en almacén'), backgroundColor: pal.pantalla(pal.superficie)),
