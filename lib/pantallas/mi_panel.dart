@@ -26,6 +26,7 @@ import 'colaboradores.dart' show BotonColaboradoresPanel, ColaboradoresPantalla;
 import 'prospectos.dart';
 import 'revision_panel.dart';
 import 'vehiculos_panel.dart';
+import 'meta_tienda.dart';
 import 'ventas.dart';
 import '../ui/apariencia.dart';
 
@@ -309,6 +310,12 @@ class _Botones extends StatelessWidget {
     // Lo enciende el servidor a quien tiene `dashboard.data` (`MiPanelAppController::APP_CON_VENTAS`).
     if (p.ve('ventas')) {
       cuadros.add(BotonVentasPanel(api: api, vez: p, alTocar: () => abrir(VentasPantalla(api: api))));
+    }
+    // «Meta de la tienda» (app 0.9.31, 9 nov 2026), como el botón de la web: el % del mes de su tienda y lo que falta, que el
+    // propio botón pide después de pintarse el panel (`mi-panel/meta-tienda/resumen`). Lo enciende el servidor a quien tiene
+    // entre sus ubicaciones una tienda con meta este mes (`MiPanelAppController::APP_CON_META_TIENDA`).
+    if (p.ve('meta_tienda')) {
+      cuadros.add(BotonMetaTiendaPanel(api: api, vez: p, alTocar: () => abrir(MetaTiendaPantalla(api: api))));
     }
     // «Colaboradores» (app 0.9.15, 3 nov 2026), como la web: la cuadrícula de caras y la ficha de cada uno con su resumen
     // por temas. El número, los activos y cuántos piden atención, lo pide el propio botón (`mi-panel/colaboradores/resumen`).

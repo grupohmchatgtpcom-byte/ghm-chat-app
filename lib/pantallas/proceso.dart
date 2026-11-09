@@ -628,7 +628,8 @@ class _ProcesoPasoPantallaState extends State<ProcesoPasoPantalla> {
                 _esperaBuscar = Timer(const Duration(milliseconds: 350), _cargar);
               },
               decoration: InputDecoration(
-                hintText: 'Buscar por folio o cliente',
+                // Desde el 9 nov 2026 el servidor busca también por el número de la factura (`ProcesoFacturacion::lista`).
+                hintText: 'Buscar por pedido, factura o cliente',
                 prefixIcon: const Icon(Icons.search_rounded),
                 isDense: true,
                 filled: true,

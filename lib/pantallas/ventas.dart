@@ -521,23 +521,7 @@ class _VentasPantallaState extends State<VentasPantalla> {
     _elegirTiendas(elegidas);
   }
 
-  Future<void> _verFactura(Map<String, dynamic> f) {
-    return showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: _vPapel,
-      isScrollControlled: true,
-      useSafeArea: true,
-      showDragHandle: true,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
-      builder: (_) => DraggableScrollableSheet(
-        expand: false,
-        initialChildSize: 0.86,
-        minChildSize: 0.4,
-        maxChildSize: 0.95,
-        builder: (_, scroll) => _HojaFactura(api: widget.api, id: aInt(f['id']), numero: txt(f, 'numero'), scroll: scroll),
-      ),
-    );
-  }
+  Future<void> _verFactura(Map<String, dynamic> f) => abrirHojaFactura(context, widget.api, id: aInt(f['id']), numero: txt(f, 'numero'));
 
   @override
   Widget build(BuildContext context) {
@@ -1777,14 +1761,47 @@ class _FilaFactura extends StatelessWidget {
 
 // ── La hoja de una factura ──
 
-/// Una factura entera (`mi-panel/ventas/factura/{id}`): quién, dónde, la negociación y cada producto con su foto.
+/// La hoja de una factura con cada producto y su foto, para «Ventas» y para otras pantallas de Mi panel: la meta de la
+/// tienda (0.9.31) la pide por su [ruta] (`mi-panel/meta-tienda/factura`), que no exige los totales del tablero.
+Future<void> abrirHojaFactura(BuildContext context, Api api, {required int id, required String numero, String ruta = '/mi-panel/ventas/factura'}) {
+  return showModalBottomSheet<void>(
+    context: context,
+    backgroundColor: _vPapel,
+    isScrollControlled: true,
+    useSafeArea: true,
+    showDragHandle: true,
+    shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
+    builder: (_) => DraggableScrollableSheet(
+      expand: false,
+      initialChildSize: 0.86,
+      minChildSize: 0.4,
+      maxChildSize: 0.95,
+      builder: (_, scroll) => _HojaFactura(api: api, id: id, numero: numero, ruta: ruta, scroll: scroll),
+    ),
+  );
+}
+
+/// Una fila de la lista de facturas de «Ventas» (la hora, el cliente, cómo se pagó y el total), para otras pantallas.
+class FilaFacturaVentas extends StatelessWidget {
+  const FilaFacturaVentas({super.key, required this.f, required this.alTocar});
+
+  final Map<String, dynamic> f;
+  final VoidCallback alTocar;
+
+  @override
+  Widget build(BuildContext context) => _FilaFactura(f: f, conHora: true, alTocar: alTocar);
+}
+
+/// Una factura entera (`mi-panel/ventas/factura/{id}`, o la [ruta] que se le dé): quién, dónde, la negociación y cada
+/// producto con su foto.
 class _HojaFactura extends StatefulWidget {
-  const _HojaFactura({required this.api, required this.id, required this.numero, required this.scroll});
+  const _HojaFactura({required this.api, required this.id, required this.numero, required this.scroll, this.ruta = '/mi-panel/ventas/factura'});
 
   final Api api;
   final int id;
   final String numero;
   final ScrollController scroll;
+  final String ruta;
 
   @override
   State<_HojaFactura> createState() => _HojaFacturaState();
@@ -1803,7 +1820,7 @@ class _HojaFacturaState extends State<_HojaFactura> {
   Future<void> _pedir() async {
     setState(() => _error = null);
     try {
-      final r = exigirExito(await widget.api.get('/mi-panel/ventas/factura/${widget.id}'));
+      final r = exigirExito(await widget.api.get('${widget.ruta}/${widget.id}'));
       if (mounted) setState(() => _f = r);
     } on ApiError catch (e) {
       if (mounted) setState(() => _error = e.sinRed ? '${e.avisoCorto}. Inténtalo de nuevo.' : e.mensaje);

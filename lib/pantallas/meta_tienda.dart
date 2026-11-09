@@ -1,0 +1,1332 @@
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:flutter/material.dart';
+
+import '../api/api.dart';
+import '../estado/cashea_estado.dart' show czNumero, czPlural, czUsd;
+import '../modelos/util.dart';
+import '../ui/apariencia.dart';
+import '../ui/ficha_comun.dart';
+import '../ui/foto_producto.dart';
+import 'cashea.dart' show MontoCz;
+import 'ventas.dart' show FilaFacturaVentas, abrirHojaFactura;
+
+// «Meta de la tienda» de Mi panel (app 0.9.31, 9 nov 2026). El usuario: «un dashboard de metas para las tiendas, que puedan
+// ver cuánto han vendido y cuánto les falta para la meta, y cuántos productos deben vender para alcanzarla… y en el chat
+// poder ver las facturas de su día». Es la página de la web (`chat/metas_tienda.blade.php`, el «Anillo y tira del mes» que
+// eligió el usuario) en nativo: el anillo que se llena con el % del mes, lo que falta en $, en productos y por día, en
+// cuánto cierra al ritmo de los días cerrados; la tira de los días del mes contra la raya de lo que toca vender por día
+// (tocar un día abre sus facturas, y una factura, lo que se vendió con sus fotos); y lo que más vende la tienda.
+//
+// Todas las cuentas son del servidor (`App\Metas\MetaTienda`, por `mi-panel/meta-tienda/*` con los métodos de la web): aquí
+// solo se pinta lo que llega. La ve quien tiene la tienda entre sus ubicaciones y solo si la tienda tiene meta ese mes.
+
+// ── El mundo de la página (`:root` de `chat/metas_tienda.blade.php`), con sus capas de noche ──
+
+Color get _mSuelo => pal.pantalla(const Color(0xFFF1F5F9));
+Color get _mPapel => pal.tarjeta;
+Color get _mHueco => pal.claro(const Color(0xFFF1F5F9));
+Color get _mTinta => pal.tinta;
+Color get _mGris => pal.gris;
+Color get _mLinea => pal.claro(const Color(0xFFE2E8F0));
+Color get _mBarra => pal.claro(const Color(0xFFCBD5E1));
+Color get _mRaya => pal.nocturno ? pal.gris2 : const Color(0xFF64748B);
+Color get _mVerde => pal.oscuro(const Color(0xFF15803D));
+Color get _mVerdeVivo => pal.oscuro(const Color(0xFF16A34A));
+Color get _mVerdeVelo => pal.claro(const Color(0xFFDCFCE7));
+Color get _mRojo => pal.oscuro(const Color(0xFFB91C1C));
+Color get _mRojoVelo => pal.claro(const Color(0xFFFEE2E2));
+Color get _mAzul => pal.oscuro(const Color(0xFF1D4ED8));
+Color get _mAmbarVelo => pal.claro(const Color(0xFFFEF3C7));
+
+const _tabular = [FontFeature.tabularFigures()];
+
+const _meses = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+const _dias = ['lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado', 'domingo'];
+
+/// «$4.760»: los montos de la lectura, sin céntimos.
+String metaUsd0(num v) => '${v < -0.004 ? '−' : ''}\$${czNumero(v.abs().round(), 0)}';
+
+/// «noviembre 2026» de un `YYYY-MM`.
+String metaNombreMes(String ym) {
+  final p = ym.split('-');
+  final m = p.length == 2 ? int.tryParse(p[1]) ?? 0 : 0;
+  return m >= 1 && m <= 12 ? '${_meses[m - 1]} ${p[0]}' : ym;
+}
+
+/// «Sábado 19 de septiembre» de un `YYYY-MM-DD`.
+String metaDiaLargo(String ymd) {
+  final d = DateTime.tryParse(ymd.length >= 10 ? ymd.substring(0, 10) : ymd);
+  if (d == null) return ymd;
+  final t = '${_dias[d.weekday - 1]} ${d.day} de ${_meses[d.month - 1]}';
+  return t[0].toUpperCase() + t.substring(1);
+}
+
+/// El día que se abre al llegar: el pedido si es del mes y ya pasó; si no, hoy; en un mes cerrado, el último con ventas
+/// (o el último que pasó). Vacío si todavía no pasó ninguno (un mes que no empieza).
+String metaDiaInicial(List<Map<String, dynamic>> tira, String pedido) {
+  bool valido(String k) => tira.any((x) => txt(x, 'dia') == k && !aBool(x['futuro']));
+  if (pedido.isNotEmpty && valido(pedido)) return pedido;
+  for (final x in tira) {
+    if (aBool(x['hoy'])) return txt(x, 'dia');
+  }
+  final pasados = tira.where((x) => !aBool(x['futuro'])).toList();
+  final conVentas = pasados.where((x) => aInt(x['facturas']) > 0).toList();
+  if (conVentas.isNotEmpty) return txt(conVentas.last, 'dia');
+  return pasados.isEmpty ? '' : txt(pasados.last, 'dia');
+}
+
+// ── El botón de Mi panel ──
+
+/// Lo que dice el botón (`MetaTienda::resumen`): el % del mes de su tienda (o de todas las suyas) y lo que falta. Sin
+/// señal, o sin meta, null: el botón se queda sin número, nunca con un 0 falso.
+Future<Map<String, dynamic>?> pedirResumenMetaTienda(Api api) async {
+  try {
+    final r = exigirExito(await api.get('/mi-panel/meta-tienda/resumen'));
+    return aInt(r['tiendas']) > 0 ? r : null;
+  } on ApiError {
+    return null;
+  }
+}
+
+/// El botón «Meta de la tienda» de Mi panel, como el de la web: la 🎯, el % del mes y, debajo, lo que falta (o «¡Meta
+/// lograda!» en verde). El número llega después de pintarse el panel; [vez] cambia cada vez que el panel se pone al día.
+class BotonMetaTiendaPanel extends StatefulWidget {
+  const BotonMetaTiendaPanel({super.key, required this.api, required this.alTocar, this.vez});
+
+  final Api api;
+  final VoidCallback alTocar;
+  final Object? vez;
+
+  @override
+  State<BotonMetaTiendaPanel> createState() => _BotonMetaTiendaPanelState();
+}
+
+class _BotonMetaTiendaPanelState extends State<BotonMetaTiendaPanel> {
+  Map<String, dynamic>? _r;
+
+  @override
+  void initState() {
+    super.initState();
+    _pedir();
+  }
+
+  @override
+  void didUpdateWidget(covariant BotonMetaTiendaPanel old) {
+    super.didUpdateWidget(old);
+    if (!identical(old.vez, widget.vez)) _pedir();
+  }
+
+  Future<void> _pedir() async {
+    final r = await pedirResumenMetaTienda(widget.api);
+    if (mounted && r != null) setState(() => _r = r);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final r = _r;
+    final pct = r == null ? null : aNumONulo(r['pct']);
+    final falta = r == null ? 0.0 : aNum(r['falta']);
+    final logro = r != null && falta <= 0.004;
+    final tiendas = r == null ? 0 : aInt(r['tiendas']);
+    final sub = r == null ? 'La meta del mes' : (logro ? '¡Meta lograda!' : 'Faltan ${metaUsd0(falta)}${tiendas > 1 ? ' · $tiendas tiendas' : ''}');
+    final etiqueta = r == null
+        ? 'Meta de la tienda'
+        : 'Meta de la tienda: ${pct == null ? '' : '${pct.floor()} por ciento del mes, '}${logro ? 'meta lograda' : 'faltan ${metaUsd0(falta)}'}';
+    return Semantics(
+      button: true,
+      label: etiqueta,
+      excludeSemantics: true,
+      child: Material(
+        color: pal.tarjeta,
+        borderRadius: BorderRadius.circular(18),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(18),
+          onTap: widget.alTocar,
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 118),
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: pal.claro(const Color(0xFFE7E9EC))),
+              boxShadow: const [BoxShadow(color: Color(0x0D11111A), blurRadius: 2, offset: Offset(0, 1))],
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      width: 42,
+                      height: 42,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(color: _mAmbarVelo, borderRadius: BorderRadius.circular(13)),
+                      child: const Text('🎯', style: TextStyle(fontSize: 21)),
+                    ),
+                    const Spacer(),
+                    if (pct != null)
+                      Text('${czNumero(pct.floor(), 0)} %',
+                          style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: pal.tinta, letterSpacing: -0.2, fontFeatures: _tabular)),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Text('Meta de la tienda', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: pal.tinta, height: 1.2)),
+                const SizedBox(height: 4),
+                Text(sub,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: logro ? _mVerde : _mGris, fontFeatures: _tabular)),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ── La pantalla ──
+
+class MetaTiendaPantalla extends StatefulWidget {
+  const MetaTiendaPantalla({super.key, required this.api});
+
+  final Api api;
+
+  @override
+  State<MetaTiendaPantalla> createState() => _MetaTiendaPantallaState();
+}
+
+class _MetaTiendaPantallaState extends State<MetaTiendaPantalla> {
+  /// Lo de `mi-panel/meta-tienda/inicio`.
+  bool _iniciado = false;
+  String _mesHoy = '';
+  bool _verFacturas = false;
+  bool _gestiona = false;
+
+  /// El mes, la tienda y el día que se miran.
+  String _mes = '';
+  int? _tienda;
+  String _dia = '';
+
+  Map<String, dynamic>? _d;
+  String? _error;
+  bool _cargando = false;
+  int _peticion = 0;
+
+  final _tira = ScrollController();
+  bool _tiraPrimera = true;
+  final _lista = ScrollController();
+
+  // Las facturas del día abierto: de 40 en 40, con la búsqueda.
+  final _fac = <Map<String, dynamic>>[];
+  int _facPagina = 0;
+  int _facTotal = 0;
+  bool _facCargando = false;
+  bool _facLista = false;
+  String? _facError;
+  int _facPeticion = 0;
+  final _q = TextEditingController();
+  Timer? _qEspera;
+
+  static const _anchoCelda = 50.0;
+
+  @override
+  void initState() {
+    super.initState();
+    _iniciar();
+  }
+
+  @override
+  void dispose() {
+    _qEspera?.cancel();
+    _q.dispose();
+    _tira.dispose();
+    _lista.dispose();
+    super.dispose();
+  }
+
+  String _mensaje(ApiError e) => e.sinRed ? '${e.avisoCorto}. Inténtalo de nuevo.' : e.mensaje;
+
+  Future<void> _iniciar() async {
+    setState(() => _error = null);
+    try {
+      final r = exigirExito(await widget.api.get('/mi-panel/meta-tienda/inicio'));
+      _mesHoy = txt(r, 'mes');
+      if (_mes.isEmpty) _mes = _mesHoy;
+      _verFacturas = aBool(r['facturas']);
+      _gestiona = aBool(r['gestionar']);
+      _iniciado = true;
+      await _cargar();
+    } on ApiError catch (e) {
+      if (mounted) setState(() => _error = _mensaje(e));
+    }
+  }
+
+  Future<void> _cargar() async {
+    if (!_iniciado) return _iniciar();
+    final mia = ++_peticion;
+    setState(() => _cargando = true);
+    try {
+      final r = exigirExito(await widget.api.get('/mi-panel/meta-tienda/datos', query: {
+        if (_mes.isNotEmpty) 'mes': _mes,
+        if (_tienda != null) 'ubicacion': '$_tienda',
+      }));
+      if (!mounted || mia != _peticion) return;
+      final t = aMapa(r['tablero']);
+      setState(() {
+        _d = r;
+        _error = null;
+        _mes = txt(r, 'mes').isEmpty ? _mes : txt(r, 'mes');
+        final tienda = aMapa(r['tienda']);
+        _tienda = tienda.isEmpty ? null : aInt(tienda['id']);
+        _dia = r['tablero'] == null ? '' : metaDiaInicial(aListaDeMapas(t['tira']), _dia);
+      });
+      _centrarTira();
+      if (_verFacturas) unawaited(_cargarFacturas(primera: true));
+    } on ApiError catch (e) {
+      if (!mounted || mia != _peticion) return;
+      if (_d == null) {
+        setState(() => _error = _mensaje(e));
+      } else {
+        avisoCorto(context, _mensaje(e), mal: true);
+      }
+    }
+    if (mounted && mia == _peticion) setState(() => _cargando = false);
+  }
+
+  Future<void> _cargarFacturas({bool primera = false}) async {
+    if (_dia.isEmpty || _tienda == null) {
+      setState(() {
+        _fac.clear();
+        _facTotal = 0;
+        _facLista = true;
+      });
+      return;
+    }
+    final mia = ++_facPeticion;
+    final pagina = primera ? 1 : _facPagina + 1;
+    setState(() {
+      _facCargando = true;
+      _facError = null;
+      if (primera) _facLista = false;
+    });
+    try {
+      final q = _q.text.trim();
+      final r = exigirExito(await widget.api.get('/mi-panel/meta-tienda/facturas', query: {
+        'ubicacion': '$_tienda',
+        'dia': _dia,
+        'pagina': '$pagina',
+        if (q.isNotEmpty) 'q': q,
+      }));
+      if (!mounted || mia != _facPeticion) return;
+      setState(() {
+        if (primera) _fac.clear();
+        _fac.addAll(aListaDeMapas(r['facturas']));
+        _facPagina = aInt(r['pagina']) > 0 ? aInt(r['pagina']) : pagina;
+        _facTotal = aInt(r['total']);
+        _facLista = true;
+      });
+    } on ApiError catch (e) {
+      if (!mounted || mia != _facPeticion) return;
+      setState(() => _facError = _mensaje(e));
+    }
+    if (mounted && mia == _facPeticion) setState(() => _facCargando = false);
+  }
+
+  void _buscar(String _) {
+    _qEspera?.cancel();
+    _qEspera = Timer(const Duration(milliseconds: 350), () => _cargarFacturas(primera: true));
+  }
+
+  void _abrirDia(String dia) {
+    if (dia == _dia) return;
+    setState(() {
+      _dia = dia;
+      _q.clear();
+    });
+    _centrarTira();
+    if (_verFacturas) _cargarFacturas(primera: true);
+  }
+
+  void _irAMes(String? mes) {
+    if (mes == null || mes.isEmpty || mes == _mes) return;
+    setState(() {
+      _mes = mes;
+      _dia = '';
+      _tiraPrimera = true;
+    });
+    _arriba();
+    _cargar();
+  }
+
+  void _arriba() {
+    if (!_lista.hasClients || _lista.offset <= 0) return;
+    if (MediaQuery.of(context).disableAnimations) {
+      _lista.jumpTo(0);
+    } else {
+      _lista.animateTo(0, duration: const Duration(milliseconds: 320), curve: Curves.easeOutCubic);
+    }
+  }
+
+  /// El día abierto, al centro de la tira: deslizándose al cambiar, en su sitio la primera vez.
+  void _centrarTira() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_tira.hasClients) return;
+      final tira = aListaDeMapas(aMapa(_d?['tablero'])['tira']);
+      final i = tira.indexWhere((x) => txt(x, 'dia') == _dia);
+      if (i < 0) return;
+      final pos = _tira.position;
+      final destino = (8 + i * _anchoCelda - (pos.viewportDimension - _anchoCelda) / 2).clamp(0.0, pos.maxScrollExtent);
+      if (_tiraPrimera || MediaQuery.of(context).disableAnimations) {
+        _tira.jumpTo(destino);
+      } else {
+        _tira.animateTo(destino, duration: const Duration(milliseconds: 360), curve: Curves.easeOutCubic);
+      }
+      _tiraPrimera = false;
+    });
+  }
+
+  /// Con varias tiendas, la hoja para elegir otra (con el % de cada una).
+  Future<void> _elegirTienda() async {
+    final tiendas = aListaDeMapas(_d?['tiendas']);
+    final id = await showModalBottomSheet<int>(
+      context: context,
+      backgroundColor: _mPapel,
+      showDragHandle: true,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
+      builder: (c) => SafeArea(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: MediaQuery.of(c).size.height * 0.8),
+          child: ListView(
+            shrinkWrap: true,
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+                child: Text('Ver la meta de', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: _mTinta)),
+              ),
+              for (final t in tiendas)
+                _OpcionTienda(
+                  key: ValueKey('mt_tienda_${aInt(t['id'])}'),
+                  t: t,
+                  elegida: aInt(t['id']) == _tienda,
+                  alTocar: () => Navigator.of(c).pop(aInt(t['id'])),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (id == null || id == _tienda || !mounted) return;
+    setState(() {
+      _tienda = id;
+      _dia = '';
+      _tiraPrimera = true;
+    });
+    _arriba();
+    _cargar();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final d = _d;
+    final t = aMapa(d?['tablero']);
+    final hay = d != null && d['tablero'] != null;
+    return Scaffold(
+      backgroundColor: _mSuelo,
+      appBar: AppBar(
+        backgroundColor: _mSuelo,
+        surfaceTintColor: Colors.transparent,
+        titleSpacing: 0,
+        title: const Text('Meta de la tienda'),
+        actions: [
+          if (d != null && _mesHoy.isNotEmpty && _mes != _mesHoy)
+            TextButton(
+              key: const ValueKey('mt_este_mes'),
+              onPressed: () => _irAMes(_mesHoy),
+              child: Text('Este mes', style: TextStyle(fontWeight: FontWeight.w800, color: _mAzul)),
+            ),
+        ],
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(56),
+          child: Column(
+            children: [
+              Padding(padding: const EdgeInsets.fromLTRB(14, 0, 14, 8), child: _selectorMes(d, t, hay)),
+              SizedBox(height: 2, child: _cargando && d != null ? const LinearProgressIndicator(minHeight: 2) : null),
+            ],
+          ),
+        ),
+      ),
+      body: d == null
+          ? CargandoFicha(error: _error, alReintentar: _error == null ? null : _iniciar)
+          : RefreshIndicator(
+              onRefresh: _cargar,
+              child: ListView(
+                controller: _lista,
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: const EdgeInsets.fromLTRB(12, 4, 12, 32),
+                children: hay
+                    ? [
+                        _panelMeta(d, t),
+                        _panelDias(t),
+                        if (aListaDeMapas(t['top']).isNotEmpty) _panelTop(d, t),
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(6, 6, 6, 0),
+                          child: Text(
+                            'Lo vendido son las facturas de la tienda en dólares menos lo devuelto, del 1 al último día del mes. '
+                            'Los productos que faltan se cuentan al precio promedio de lo que vende la tienda.',
+                            style: TextStyle(fontSize: 12, color: _mGris, height: 1.4),
+                          ),
+                        ),
+                      ]
+                    : [_sinMeta(d)],
+              ),
+            ),
+    );
+  }
+
+  /// ‹ Septiembre 2026 · Día 20 de 30 ›: los meses vecinos con meta.
+  Widget _selectorMes(Map<String, dynamic>? d, Map<String, dynamic> t, bool hay) {
+    final titulo = d == null ? '' : txt(d, 'titulo');
+    final estado = txt(t, 'estado');
+    final dias = aMapa(t['dias']);
+    final sub = d == null
+        ? ''
+        : (!hay
+            ? 'Sin meta'
+            : (estado == 'en_curso' ? 'Día ${aInt(dias['hoy'])} de ${aInt(dias['mes'])}' : (estado == 'cerrado' ? 'Ya cerró' : 'Todavía no empieza')));
+    final ant = d == null ? '' : txt(d, 'anterior');
+    final sig = d == null ? '' : txt(d, 'siguiente');
+    return Container(
+      height: 44,
+      padding: const EdgeInsets.all(2),
+      decoration: BoxDecoration(color: _mLinea, borderRadius: BorderRadius.circular(14)),
+      child: Row(
+        children: [
+          IconButton(
+            key: const ValueKey('mt_mes_ant'),
+            tooltip: ant.isEmpty ? 'No hay metas antes' : 'Ver ${metaNombreMes(ant)}',
+            onPressed: ant.isEmpty ? null : () => _irAMes(ant),
+            icon: const Icon(Icons.chevron_left_rounded),
+            visualDensity: VisualDensity.compact,
+          ),
+          Expanded(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Text(titulo.isEmpty ? '' : titulo[0].toUpperCase() + titulo.substring(1),
+                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: _mTinta, height: 1.1)),
+                if (sub.isNotEmpty) Text(sub, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: _mGris, height: 1.2)),
+              ],
+            ),
+          ),
+          IconButton(
+            key: const ValueKey('mt_mes_sig'),
+            tooltip: sig.isEmpty ? 'No hay metas después' : 'Ver ${metaNombreMes(sig)}',
+            onPressed: sig.isEmpty ? null : () => _irAMes(sig),
+            icon: const Icon(Icons.chevron_right_rounded),
+            visualDensity: VisualDensity.compact,
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ── El anillo y su lectura ──
+
+  Widget _panelMeta(Map<String, dynamic> d, Map<String, dynamic> t) {
+    final tienda = aMapa(d['tienda']);
+    final varias = aListaDeMapas(d['tiendas']).length > 1;
+    final estado = txt(t, 'estado');
+    final pct = aNum(t['pct']);
+    final llego = aBool(t['llego']);
+    final p = t['productos'] is Map ? aMapa(t['productos']) : null;
+    final dias = aMapa(t['dias']);
+    final quedan = aInt(dias['quedan']);
+    final nombreMes = txt(d, 'nombre_mes');
+
+    String falta;
+    String faltaSub;
+    if (estado == 'futuro') {
+      falta = 'Empieza el 1 de $nombreMes';
+      faltaSub = 'Para llegar: ${metaUsd0(aNum(t['por_dia']))} por día en ${czPlural(aInt(dias['mes']), 'día', 'días')}';
+    } else if (llego) {
+      falta = estado == 'cerrado' ? 'Llegó a la meta' : '¡Meta lograda!';
+      faltaSub = aNum(t['superado']) > 0.5 ? '${estado == 'cerrado' ? 'Cerró' : 'Van'} ${metaUsd0(aNum(t['superado']))} por encima' : 'Justo en la meta';
+    } else if (estado == 'cerrado') {
+      falta = 'Le faltaron ${metaUsd0(aNum(t['falta']))}';
+      faltaSub = 'Cerró en ${czNumero(pct.floor(), 0)} % de la meta';
+    } else {
+      falta = 'Te faltan ${metaUsd0(aNum(t['falta']))}';
+      faltaSub = p != null && aInt(p['faltan']) > 0 ? 'Son unos ${czPlural(aInt(p['faltan']), 'producto', 'productos')} más' : '';
+    }
+
+    final cifras = <Widget>[];
+    if (estado == 'en_curso' && !llego) {
+      if (p != null && aInt(p['faltan']) > 0) {
+        cifras.add(_Cifra('Productos que faltan', '≈ ${czNumero(aInt(p['faltan']), 0)}', sub: 'a ${czUsd(p['precio_promedio'])} cada uno en promedio'));
+      }
+      if (quedan > 0) {
+        final porDiaP = p == null ? 0 : aInt(p['por_dia']);
+        cifras.add(_Cifra('Por día', metaUsd0(aNum(t['por_dia'])),
+            sub: '${quedan == 1 ? 'en el día que queda' : 'en los $quedan días que quedan'}${porDiaP > 0 ? ' · unos ${czPlural(porDiaP, 'producto', 'productos')}' : ''}'));
+      }
+    }
+    if (estado == 'futuro' && p != null && aNum(p['precio_promedio']) > 0) {
+      cifras.add(_Cifra('Productos para la meta', '≈ ${czNumero((aNum(t['meta']) / aNum(p['precio_promedio'])).ceil(), 0)}',
+          sub: 'a ${czUsd(p['precio_promedio'])}, el promedio del mes pasado'));
+    }
+    final pr = t['proyeccion'] is Map ? aMapa(t['proyeccion']) : null;
+    if (pr != null) {
+      final llega = aBool(pr['llega']);
+      cifras.add(_Cifra(
+        'Al ritmo que vas, cierras en',
+        metaUsd0(aNum(pr['monto'])),
+        sub: 'si cada día que queda vende como el promedio hasta ayer',
+        pastilla: llega
+            ? _PastillaEstado('Llegas', bien: true, icono: Icons.check_rounded)
+            : _PastillaEstado('Faltarían ${metaUsd0(-aNum(pr['diferencia']))}', bien: false),
+      ));
+    }
+    if (estado == 'en_curso') {
+      final hoy = aMapa(t['hoy']);
+      cifras.add(_Cifra('Hoy', czUsd(hoy['neto']),
+          sub: '${czPlural(aInt(hoy['facturas']), 'factura', 'facturas')}${aNum(t['por_dia']) > 0 ? ' · tocan ${metaUsd0(aNum(t['por_dia']))} al día' : ''}'));
+    }
+    final comp = t['comparacion'] is Map ? aMapa(t['comparacion']) : null;
+    if (comp != null) {
+      final cp = aNumONulo(comp['pct']);
+      cifras.add(_Cifra(txt(comp, 'texto'), metaUsd0(aNum(comp['neto'])),
+          pastilla: cp == null ? null : _PastillaEstado('${cp > 0.04 ? '+' : (cp < -0.04 ? '−' : '')}${czNumero(cp.abs(), 1)} %', bien: cp >= -0.04, igual: cp.abs() < 0.05)));
+    }
+    if (estado != 'futuro') {
+      final n = aInt(t['facturas']);
+      cifras.add(_Cifra('Facturas', czNumero(n, 0), sub: n > 0 ? 'ticket de ${czUsd(t['ticket'])}' : null));
+    }
+    if (aNum(t['devuelto']) > 0.004) {
+      cifras.add(_Cifra('Devuelto', '−${czUsd(t['devuelto'])}', sub: 'ya restado de lo vendido (${czUsd(t['vendido'])})'));
+    }
+
+    return _Panel(
+      relleno: const EdgeInsets.fromLTRB(18, 16, 18, 16),
+      hijos: [
+        if (tienda.isNotEmpty)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: varias
+                ? Material(
+                    color: _mHueco,
+                    borderRadius: BorderRadius.circular(12),
+                    child: InkWell(
+                      key: const ValueKey('mt_tienda'),
+                      borderRadius: BorderRadius.circular(12),
+                      onTap: _elegirTienda,
+                      child: Container(
+                        constraints: const BoxConstraints(minHeight: 40),
+                        padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
+                        decoration: BoxDecoration(borderRadius: BorderRadius.circular(12), border: Border.all(color: _mLinea)),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.storefront_outlined, size: 18, color: _mGris),
+                            const SizedBox(width: 7),
+                            Flexible(child: Text(txt(tienda, 'nombre'), style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: _mTinta))),
+                            const SizedBox(width: 4),
+                            Icon(Icons.expand_more_rounded, size: 18, color: _mGris),
+                          ],
+                        ),
+                      ),
+                    ),
+                  )
+                : Row(
+                    children: [
+                      Icon(Icons.storefront_outlined, size: 18, color: _mGris),
+                      const SizedBox(width: 7),
+                      Flexible(child: Text(txt(tienda, 'nombre'), style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: _mTinta))),
+                    ],
+                  ),
+          ),
+        const SizedBox(height: 14),
+        Center(child: _Anillo(pct: pct, llego: llego, clave: '${txt(d, 'mes')}#${aInt(tienda['id'])}')),
+        const SizedBox(height: 14),
+        Center(child: _LlevaRodante(valor: aNum(t['neto']))),
+        const SizedBox(height: 2),
+        Text('de ${metaUsd0(aNum(t['meta']))} de meta${estado == 'cerrado' ? '' : ' en $nombreMes'}',
+            textAlign: TextAlign.center, style: TextStyle(fontSize: 14, color: _mGris, fontFeatures: _tabular)),
+        const SizedBox(height: 14),
+        _Rayado(color: _mBarra),
+        const SizedBox(height: 14),
+        Text(falta,
+            key: const ValueKey('mt_falta'),
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, letterSpacing: -0.4, color: llego ? _mVerde : _mTinta, fontFeatures: _tabular)),
+        if (faltaSub.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 3),
+            child: Text(faltaSub, textAlign: TextAlign.center, style: TextStyle(fontSize: 13.5, color: _mGris, fontFeatures: _tabular)),
+          ),
+        if (cifras.isNotEmpty) const SizedBox(height: 8),
+        for (var i = 0; i < cifras.length; i++) ...[
+          if (i > 0) Divider(height: 1, color: _mLinea),
+          cifras[i],
+        ],
+      ],
+    );
+  }
+
+  // ── Los días ──
+
+  Widget _panelDias(Map<String, dynamic> t) {
+    final tira = aListaDeMapas(t['tira']);
+    final ritmo = aNum(t['ritmo_meta']);
+    final estado = txt(t, 'estado');
+    final tope = math.max(ritmo * 1.25, tira.fold<double>(0, (a, x) => math.max(a, aNum(x['neto']))));
+    final abierto = tira.firstWhere((x) => txt(x, 'dia') == _dia, orElse: () => <String, dynamic>{});
+    return _Panel(
+      relleno: const EdgeInsets.fromLTRB(0, 14, 0, 8),
+      hijos: [
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Semantics(header: true, child: Text('Los días', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: _mTinta, letterSpacing: -0.2))),
+              const SizedBox(height: 3),
+              Row(
+                children: [
+                  if (ritmo > 0) ...[
+                    SizedBox(width: 18, child: _Rayado(color: _mRaya, grosor: 2)),
+                    const SizedBox(width: 5),
+                  ],
+                  Expanded(
+                    child: Text(
+                      ritmo > 0
+                          ? 'La raya: ${metaUsd0(ritmo)} por día para llegar${estado == 'en_curso' ? ' · en verde, los días que la pasaron' : ''}'
+                          : 'Toca un día para ver sus facturas',
+                      style: TextStyle(fontSize: 12.5, color: _mGris, fontFeatures: _tabular),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        SizedBox(
+          height: 128,
+          child: ListView.builder(
+            controller: _tira,
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.fromLTRB(8, 10, 8, 4),
+            itemCount: tira.length,
+            itemExtent: _anchoCelda,
+            itemBuilder: (_, i) => _CeldaDia(
+              x: tira[i],
+              tope: tope <= 0 ? 1 : tope,
+              ritmo: ritmo,
+              abierto: txt(tira[i], 'dia') == _dia,
+              alTocar: () => _abrirDia(txt(tira[i], 'dia')),
+            ),
+          ),
+        ),
+        if (abierto.isNotEmpty) _diaAbierto(abierto, ritmo),
+        if (_verFacturas && abierto.isNotEmpty) ..._facturas(),
+      ],
+    );
+  }
+
+  Widget _diaAbierto(Map<String, dynamic> x, double ritmo) {
+    final hoy = aBool(x['hoy']);
+    final neto = aNum(x['neto']);
+    final cumplio = aBool(x['cumplio']);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 2),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Divider(height: 1, color: _mLinea),
+          const SizedBox(height: 12),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.baseline,
+            textBaseline: TextBaseline.alphabetic,
+            children: [
+              Expanded(
+                child: Text(hoy ? 'Hoy' : metaDiaLargo(txt(x, 'dia')),
+                    key: const ValueKey('mt_dia_t'), style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: _mTinta, letterSpacing: -0.2)),
+              ),
+              Text(czUsd(neto), style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: _mTinta, fontFeatures: _tabular)),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text(czPlural(aInt(x['facturas']), 'factura', 'facturas'), style: TextStyle(fontSize: 13, color: _mGris, fontFeatures: _tabular)),
+              if (ritmo > 0 && cumplio) _PastillaEstado('Pasó la raya', bien: true, icono: Icons.check_rounded),
+              if (ritmo > 0 && !cumplio)
+                Text(hoy ? '· faltan ${metaUsd0(math.max(0, ritmo - neto))} para la raya' : '· la raya es ${metaUsd0(ritmo)}',
+                    style: TextStyle(fontSize: 13, color: _mGris, fontFeatures: _tabular)),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  List<Widget> _facturas() {
+    final quedan = _facTotal - _fac.length;
+    return [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
+        child: TextField(
+          key: const ValueKey('mt_buscar'),
+          controller: _q,
+          onChanged: _buscar,
+          textInputAction: TextInputAction.search,
+          onSubmitted: (_) => _cargarFacturas(primera: true),
+          style: const TextStyle(fontSize: 16),
+          decoration: InputDecoration(
+            isDense: true,
+            hintText: 'Buscar por número o cliente',
+            prefixIcon: Icon(Icons.search_rounded, color: _mGris),
+            filled: true,
+            fillColor: _mHueco,
+            contentPadding: const EdgeInsets.symmetric(vertical: 12),
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: _mLinea, width: 1.5)),
+            enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: _mLinea, width: 1.5)),
+            focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: _mAzul, width: 2)),
+          ),
+        ),
+      ),
+      if (!_facLista && _facCargando)
+        const Padding(padding: EdgeInsets.all(24), child: Center(child: CircularProgressIndicator()))
+      else if (_facError != null && _fac.isEmpty)
+        Padding(padding: const EdgeInsets.all(12), child: CargandoFicha(error: _facError, alReintentar: () => _cargarFacturas(primera: true)))
+      else if (_fac.isEmpty)
+        _Vacio(_q.text.trim().isNotEmpty ? 'Ninguna factura coincide' : 'No hay facturas', _q.text.trim().isNotEmpty ? 'con «${_q.text.trim()}» en este día.' : 'en este día.')
+      else ...[
+        for (final f in _fac)
+          Padding(
+            key: ValueKey('mt_fac_${aInt(f['id'])}'),
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: FilaFacturaVentas(
+              f: f,
+              alTocar: () => abrirHojaFactura(context, widget.api, id: aInt(f['id']), numero: txt(f, 'numero'), ruta: '/mi-panel/meta-tienda/factura'),
+            ),
+          ),
+        if (quedan > 0)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 6, 16, 6),
+            child: OutlinedButton(
+              key: const ValueKey('mt_fac_mas'),
+              onPressed: _facCargando ? null : () => _cargarFacturas(),
+              style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(46), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
+              child: Text(_facCargando ? 'Cargando…' : 'Ver ${math.min(quedan, 40)} más · van ${_fac.length} de $_facTotal'),
+            ),
+          ),
+      ],
+    ];
+  }
+
+  // ── Lo que más vende ──
+
+  Widget _panelTop(Map<String, dynamic> d, Map<String, dynamic> t) {
+    final lista = aListaDeMapas(t['top']);
+    final faltaAlgo = aNum(t['falta']) > 0.004 && txt(t, 'estado') != 'cerrado';
+    final p = t['productos'] is Map ? aMapa(t['productos']) : null;
+    final delPasado = p != null && txt(p, 'de') == 'mes_anterior';
+    return _Panel(
+      titulo: faltaAlgo ? 'Con lo que más vendes' : 'Lo que más se vendió',
+      sub: faltaAlgo
+          ? 'Cuántos de cada uno, solos, cubren lo que falta${delPasado ? ' (con los precios del mes pasado)' : ''}'
+          : 'En ${txt(d, 'nombre_mes')}, por lo cobrado',
+      hijos: [
+        for (var i = 0; i < lista.length; i++) ...[
+          if (i > 0) Divider(height: 1, color: _mLinea),
+          _FilaTop(x: lista[i], faltaAlgo: faltaAlgo),
+        ],
+      ],
+    );
+  }
+
+  Widget _sinMeta(Map<String, dynamic> d) {
+    final ant = txt(d, 'anterior');
+    final mesActual = txt(d, 'mes') == _mesHoy;
+    return _Panel(
+      relleno: const EdgeInsets.fromLTRB(22, 28, 22, 24),
+      hijos: [
+        Center(
+          child: Container(
+            width: 64,
+            height: 64,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(color: _mHueco, borderRadius: BorderRadius.circular(20), border: Border.all(color: _mLinea)),
+            child: Icon(Icons.track_changes_rounded, size: 30, color: _mGris),
+          ),
+        ),
+        const SizedBox(height: 12),
+        Text(aListaDeMapas(d['tiendas']).isEmpty && mesActual ? 'Tu tienda no tiene meta este mes' : 'Sin meta en ${txt(d, 'titulo')}',
+            textAlign: TextAlign.center, style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: _mTinta)),
+        const SizedBox(height: 6),
+        Text(
+          _gestiona ? 'Las metas se ponen en el sistema, en «Metas de tiendas».' : 'La meta de cada tienda la pone la oficina. Cuando la pongan, sale aquí.',
+          textAlign: TextAlign.center,
+          style: TextStyle(fontSize: 14, color: _mGris, height: 1.4),
+        ),
+        if (ant.isNotEmpty) ...[
+          const SizedBox(height: 16),
+          Center(
+            child: FilledButton(
+              key: const ValueKey('mt_sin_ant'),
+              onPressed: () => _irAMes(ant),
+              style: FilledButton.styleFrom(backgroundColor: _mTinta, minimumSize: const Size(0, 46), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
+              child: Text('Ver ${metaNombreMes(ant)}'),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+// ── Piezas ──
+
+class _Panel extends StatelessWidget {
+  const _Panel({this.titulo, this.sub, required this.hijos, this.relleno = const EdgeInsets.fromLTRB(16, 14, 16, 12)});
+
+  final String? titulo;
+  final String? sub;
+  final List<Widget> hijos;
+  final EdgeInsets relleno;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: relleno,
+      decoration: BoxDecoration(
+        color: _mPapel,
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(color: _mLinea),
+        boxShadow: const [BoxShadow(color: Color(0x0A0F172A), blurRadius: 3, offset: Offset(0, 1))],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (titulo != null) Semantics(header: true, child: Text(titulo!, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: _mTinta, letterSpacing: -0.2))),
+          if (sub != null) Padding(padding: const EdgeInsets.only(top: 2), child: Text(sub!, style: TextStyle(fontSize: 12.5, color: _mGris, fontFeatures: _tabular))),
+          if (titulo != null) const SizedBox(height: 8),
+          ...hijos,
+        ],
+      ),
+    );
+  }
+}
+
+/// El anillo de la meta: se llena hasta el % con una salida exponencial (y sin moverse si el teléfono pide menos
+/// movimiento); lograda, en verde y con su ✓. [clave] es el mes y la tienda: al cambiar de uno a otro vuelve a llenarse.
+class _Anillo extends StatelessWidget {
+  const _Anillo({required this.pct, required this.llego, required this.clave});
+
+  final double pct;
+  final bool llego;
+  final String clave;
+
+  @override
+  Widget build(BuildContext context) {
+    final quieto = MediaQuery.of(context).disableAnimations;
+    final color = llego ? _mVerdeVivo : _mTinta;
+    return Semantics(
+      label: '${czNumero(pct.floor(), 0)} por ciento de la meta${llego ? ': meta lograda' : ''}',
+      excludeSemantics: true,
+      child: SizedBox(
+        width: 188,
+        height: 188,
+        child: TweenAnimationBuilder<double>(
+          key: ValueKey(clave),
+          tween: Tween<double>(begin: quieto ? pct : 0, end: pct),
+          duration: quieto ? Duration.zero : const Duration(milliseconds: 1100),
+          curve: Curves.easeOutExpo,
+          builder: (_, v, __) => Stack(
+            children: [
+              Positioned.fill(child: CustomPaint(painter: _PintorAnillo(pct: v, carril: _mLinea, color: color))),
+              Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text.rich(
+                      TextSpan(children: [
+                        TextSpan(text: czNumero(math.max(0, v).floor(), 0), style: TextStyle(fontSize: 46, fontWeight: FontWeight.w800, letterSpacing: -1.6, color: _mTinta, height: 1)),
+                        TextSpan(text: '%', style: TextStyle(fontSize: 23, fontWeight: FontWeight.w800, color: pal.tinta2, height: 1)),
+                      ]),
+                      key: const ValueKey('mt_pct'),
+                      style: const TextStyle(fontFeatures: _tabular),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(llego ? '¡Meta lograda!' : 'de la meta', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: llego ? _mVerde : _mGris)),
+                  ],
+                ),
+              ),
+              Positioned(
+                top: 12,
+                right: 12,
+                child: AnimatedScale(
+                  scale: llego ? 1 : 0.6,
+                  duration: quieto ? Duration.zero : const Duration(milliseconds: 420),
+                  curve: Curves.easeOutBack,
+                  child: AnimatedOpacity(
+                    opacity: llego ? 1 : 0,
+                    duration: quieto ? Duration.zero : const Duration(milliseconds: 220),
+                    child: Container(
+                      width: 40,
+                      height: 40,
+                      decoration: BoxDecoration(color: _mVerdeVivo, shape: BoxShape.circle, border: Border.all(color: _mPapel, width: 4)),
+                      child: const Icon(Icons.check_rounded, color: Colors.white, size: 22),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _PintorAnillo extends CustomPainter {
+  _PintorAnillo({required this.pct, required this.carril, required this.color});
+
+  final double pct;
+  final Color carril;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const grosor = 15.0;
+    final centro = size.center(Offset.zero);
+    final radio = math.min(size.width, size.height) / 2 - grosor / 2 - 1;
+    final rect = Rect.fromCircle(center: centro, radius: radio);
+    canvas.drawCircle(centro, radio, Paint()
+      ..color = carril
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = grosor);
+    final f = pct.clamp(0.0, 100.0) / 100;
+    if (f <= 0.0005) return;
+    canvas.drawArc(
+      rect,
+      -math.pi / 2,
+      2 * math.pi * f,
+      false,
+      Paint()
+        ..color = color
+        ..style = PaintingStyle.stroke
+        ..strokeCap = StrokeCap.round
+        ..strokeWidth = grosor,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_PintorAnillo old) => old.pct != pct || old.color != color || old.carril != carril;
+}
+
+/// Lo que lleva la tienda, grande: rueda hasta su valor al cambiar de mes o de tienda.
+class _LlevaRodante extends StatelessWidget {
+  const _LlevaRodante({required this.valor});
+
+  final double valor;
+
+  @override
+  Widget build(BuildContext context) {
+    final quieto = MediaQuery.of(context).disableAnimations;
+    return TweenAnimationBuilder<double>(
+      tween: Tween<double>(begin: quieto ? valor : 0, end: valor),
+      duration: quieto ? Duration.zero : const Duration(milliseconds: 620),
+      curve: Curves.easeOutExpo,
+      builder: (_, v, __) => MontoCz((v * 100).round() / 100, tamano: 30, color: _mTinta),
+    );
+  }
+}
+
+/// Una cifra de la lectura: lo que es (con su explicación debajo) y el monto (con su pastilla debajo, si la lleva).
+class _Cifra extends StatelessWidget {
+  const _Cifra(this.titulo, this.valor, {this.sub, this.pastilla});
+
+  final String titulo;
+  final String valor;
+  final String? sub;
+  final Widget? pastilla;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 10),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(titulo, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: _mGris, height: 1.3)),
+                if (sub != null && sub!.isNotEmpty) Text(sub!, style: TextStyle(fontSize: 12, color: _mGris, height: 1.35, fontFeatures: _tabular)),
+              ],
+            ),
+          ),
+          const SizedBox(width: 12),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Text(valor, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: _mTinta, fontFeatures: _tabular)),
+              if (pastilla != null) Padding(padding: const EdgeInsets.only(top: 5), child: pastilla),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// «Llegas» en verde, «Faltarían $183» en rojo, o el delta contra el mes anterior.
+class _PastillaEstado extends StatelessWidget {
+  const _PastillaEstado(this.texto, {required this.bien, this.igual = false, this.icono});
+
+  final String texto;
+  final bool bien;
+  final bool igual;
+  final IconData? icono;
+
+  @override
+  Widget build(BuildContext context) {
+    final fondo = igual ? _mHueco : (bien ? _mVerdeVelo : _mRojoVelo);
+    final letra = igual ? pal.tinta2 : (bien ? _mVerde : _mRojo);
+    return Container(
+      height: 26,
+      padding: EdgeInsets.fromLTRB(icono == null ? 10.0 : 7.0, 0, 10, 0),
+      decoration: BoxDecoration(color: fondo, borderRadius: BorderRadius.circular(999)),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (icono != null) ...[Icon(icono, size: 15, color: letra), const SizedBox(width: 3)],
+          Text(texto, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: letra, fontFeatures: _tabular)),
+        ],
+      ),
+    );
+  }
+}
+
+/// Una línea discontinua: el separador de la lectura y la raya de la tira.
+class _Rayado extends StatelessWidget {
+  const _Rayado({required this.color, this.grosor = 1});
+
+  final Color color;
+  final double grosor;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(height: grosor, child: CustomPaint(painter: _PintorRayado(color: color, grosor: grosor)));
+}
+
+class _PintorRayado extends CustomPainter {
+  _PintorRayado({required this.color, required this.grosor});
+
+  final Color color;
+  final double grosor;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final p = Paint()
+      ..color = color
+      ..strokeWidth = grosor;
+    const trazo = 5.0;
+    const hueco = 4.0;
+    for (var x = 0.0; x < size.width; x += trazo + hueco) {
+      canvas.drawLine(Offset(x, grosor / 2), Offset(math.min(x + trazo, size.width), grosor / 2), p);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_PintorRayado old) => old.color != color || old.grosor != grosor;
+}
+
+/// Un día de la tira: su barra contra la raya (la meta entre los días del mes); verde si la pasó, punteado si no ha
+/// llegado, el abierto en tinta y hoy con su punto azul.
+class _CeldaDia extends StatelessWidget {
+  const _CeldaDia({required this.x, required this.tope, required this.ritmo, required this.abierto, required this.alTocar});
+
+  final Map<String, dynamic> x;
+  final double tope;
+  final double ritmo;
+  final bool abierto;
+  final VoidCallback alTocar;
+
+  @override
+  Widget build(BuildContext context) {
+    final futuro = aBool(x['futuro']);
+    final hoy = aBool(x['hoy']);
+    final cumplio = aBool(x['cumplio']);
+    final neto = aNum(x['neto']);
+    const alto = 62.0;
+    final double h = futuro ? 10.0 : math.max(3.0, math.max(0.0, neto) / tope * alto);
+    final double? raya = ritmo > 0 ? (ritmo / tope * alto).clamp(0.0, alto).toDouble() : null;
+    final barra = abierto
+        ? (cumplio ? const Color(0xFF4ADE80) : Colors.white)
+        : (cumplio ? _mVerdeVivo : (neto <= 0 ? _mLinea : _mBarra));
+    final letra = abierto ? Colors.white : (futuro ? _mGris : pal.tinta2);
+    final nombre = '${metaDiaLargo(txt(x, 'dia'))}${hoy ? ' (hoy)' : ''}'
+        '${futuro ? ': todavía no' : ': ${czUsd(neto)}, ${czPlural(aInt(x['facturas']), 'factura', 'facturas')}${cumplio ? ', pasó la raya' : ''}'}';
+    return Semantics(
+      button: !futuro,
+      selected: abierto,
+      label: nombre,
+      excludeSemantics: true,
+      child: InkWell(
+        key: ValueKey('mt_dia_${txt(x, 'dia')}'),
+        borderRadius: BorderRadius.circular(14),
+        onTap: futuro || abierto ? null : alTocar,
+        child: Container(
+          margin: const EdgeInsets.symmetric(horizontal: 2),
+          padding: const EdgeInsets.only(top: 6, bottom: 5),
+          decoration: abierto ? BoxDecoration(color: _mTinta, borderRadius: BorderRadius.circular(14)) : null,
+          child: Column(
+            children: [
+              SizedBox(
+                height: alto,
+                child: Stack(
+                  clipBehavior: Clip.none,
+                  alignment: Alignment.bottomCenter,
+                  children: [
+                    if (raya != null)
+                      Positioned(
+                        left: -2,
+                        right: -2,
+                        bottom: raya,
+                        child: Opacity(opacity: abierto ? 0.5 : 0.55, child: _Rayado(color: abierto ? Colors.white : _mRaya, grosor: 2)),
+                      ),
+                    AnimatedContainer(
+                      duration: const Duration(milliseconds: 280),
+                      curve: Curves.easeOutCubic,
+                      width: 16,
+                      height: h,
+                      decoration: futuro
+                          ? BoxDecoration(border: Border.all(color: _mBarra, width: 1.5), borderRadius: BorderRadius.circular(4))
+                          : BoxDecoration(color: barra, borderRadius: const BorderRadius.vertical(top: Radius.circular(5), bottom: Radius.circular(2))),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(txt(x, 'sem'), maxLines: 1, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: abierto ? Colors.white : _mGris)),
+              Text('${aInt(x['d'])}', maxLines: 1, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: letra, fontFeatures: _tabular)),
+              const SizedBox(height: 3),
+              Container(width: 5, height: 5, decoration: hoy ? BoxDecoration(color: abierto ? const Color(0xFF93C5FD) : _mAzul, shape: BoxShape.circle) : null),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Una de las tiendas en la hoja para elegir: su nombre, su % (en verde si ya llegó) y la ✓ de la elegida.
+class _OpcionTienda extends StatelessWidget {
+  const _OpcionTienda({super.key, required this.t, required this.elegida, required this.alTocar});
+
+  final Map<String, dynamic> t;
+  final bool elegida;
+  final VoidCallback alTocar;
+
+  @override
+  Widget build(BuildContext context) {
+    final pct = aNumONulo(t['pct']);
+    return Material(
+      color: elegida ? _mHueco : Colors.transparent,
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: alTocar,
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 52),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          child: Row(
+            children: [
+              Expanded(child: Text(txt(t, 'nombre'), style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700, color: _mTinta))),
+              if (pct != null)
+                Text('${czNumero(pct.floor(), 0)} %',
+                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: pct >= 100 ? _mVerde : _mGris, fontFeatures: _tabular)),
+              const SizedBox(width: 10),
+              SizedBox(width: 22, child: elegida ? Icon(Icons.check_rounded, color: _mAzul, size: 22) : null),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Un producto de lo que más vende: su foto, cuántos se vendieron y a cuánto, y cuántos de él solo cubren lo que falta.
+class _FilaTop extends StatelessWidget {
+  const _FilaTop({required this.x, required this.faltaAlgo});
+
+  final Map<String, dynamic> x;
+  final bool faltaAlgo;
+
+  @override
+  Widget build(BuildContext context) {
+    final unidades = aNum(x['unidades']);
+    final faltan = aInt(x['faltan']);
+    final uds = unidades == unidades.roundToDouble() ? czNumero(unidades, 0) : czNumero(unidades, 2);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 10),
+      child: Row(
+        children: [
+          FotoProducto(txt(x, 'imagen'), lado: 56, nombre: txt(x, 'nombre')),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(txt(x, 'nombre'), maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: _mTinta, height: 1.3)),
+                const SizedBox(height: 2),
+                Text('$uds vendidos · a ${czUsd(x['precio'])}', style: TextStyle(fontSize: 12, color: _mGris, fontFeatures: _tabular)),
+              ],
+            ),
+          ),
+          const SizedBox(width: 10),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Text(faltaAlgo && faltan > 0 ? '≈ ${czNumero(faltan, 0)}' : uds,
+                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, letterSpacing: -0.4, color: _mTinta, fontFeatures: _tabular)),
+              Text(faltaAlgo && faltan > 0 ? 'más de este' : 'vendidos', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: _mGris)),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Vacio extends StatelessWidget {
+  const _Vacio(this.titulo, this.texto);
+
+  final String titulo;
+  final String texto;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: const EdgeInsets.fromLTRB(12, 8, 12, 10),
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(color: _mHueco, borderRadius: BorderRadius.circular(16)),
+      child: Column(
+        children: [
+          Text(titulo, textAlign: TextAlign.center, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: _mTinta)),
+          const SizedBox(height: 2),
+          Text(texto, textAlign: TextAlign.center, style: TextStyle(fontSize: 14, color: _mGris)),
+        ],
+      ),
+    );
+  }
+}

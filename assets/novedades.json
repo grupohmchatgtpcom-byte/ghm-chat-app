@@ -5,6 +5,11 @@
     "fecha": "2026-11-09",
     "novedades": [
       {
+        "emoji": "🎯",
+        "titulo": "Meta de la tienda",
+        "texto": "Mi panel › «Meta de la tienda»: el anillo con cuánto lleva tu tienda del mes contra su meta, cuánto falta en dólares, en productos y por día, en cuánto cierras al ritmo que vas, los días del mes contra lo que toca vender cada día y las facturas de cada día."
+      },
+      {
         "emoji": "🚐",
         "titulo": "Control diario de vehículo",
         "texto": "Mi panel › «Check-in de vehículos» ahora es el «Control diario de vehículo», como Asistencias: «El día» con el estado de cada carro de lunes a sábado, «Avisos» y «Ranking»."
@@ -13,6 +18,11 @@
         "emoji": "⚠️",
         "titulo": "No se le pudo hacer a un carro",
         "texto": "En «Check-in diario», si a un carro no se le pudo hacer hoy, pones un aviso con el motivo. Quien aprueba lo justifica o lo rechaza, y aprobado, ese día no cuenta como no hecho."
+      },
+      {
+        "emoji": "🔎",
+        "titulo": "Buscar por factura en el Proceso",
+        "texto": "En cada paso del Proceso de facturación, el buscador encuentra el pedido también por el número de su factura, entero o un trozo."
       }
     ]
   },
