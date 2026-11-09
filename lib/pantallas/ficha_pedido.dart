@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 
 import '../api/api.dart';
+import '../config.dart' show apiBase;
 import '../modelos/fichas.dart';
 import '../modelos/util.dart';
 import '../ui/abrir_archivo.dart';
 import '../ui/ficha_comun.dart';
+import 'asistencias_ranking.dart' show abrirPdfDeAsistencias;
 import 'comentarios.dart';
 import 'paso_pedido.dart';
 import 'pos_solicitud.dart';
@@ -63,6 +65,15 @@ class _FichaPedidoPantallaState extends State<FichaPedidoPantalla> {
   int get _id {
     final p = _pedido;
     return aInt(p['pedido_id']) > 0 ? aInt(p['pedido_id']) : widget.pedidoId;
+  }
+
+  /// La carta de exposición de motivos con que el gerente autorizó el pedido de un cliente en mora (9 nov 2026), en PDF
+  /// y con el token (`pedidos/{id}/carta-mora/pdf`): la de la web (`historial[].carta`) pide la sesión del navegador.
+  Future<void> _verCarta() async {
+    final m = ScaffoldMessenger.of(context);
+    final folio = txt(_pedido, 'folio').replaceAll(RegExp(r'[^A-Za-z0-9_-]+'), '-');
+    m.showSnackBar(const SnackBar(content: Text('Abriendo la carta de exposición de motivos…'), duration: Duration(seconds: 2)));
+    await abrirPdfDeAsistencias(m, widget.api, '$apiBase/pedidos/$_id/carta-mora/pdf', 'Exposicion-de-motivos-${folio.isEmpty ? '$_id' : folio}.pdf');
   }
 
   /// Lo que se puede hacer sobre el pedido. La web abre aquí los modales del sistema; la app hace cada paso con su
@@ -355,7 +366,7 @@ class _FichaPedidoPantallaState extends State<FichaPedidoPantalla> {
         if (historial.isEmpty)
           Text('Sin movimientos todavía.', style: TextStyle(color: pal.gris2, fontSize: 12))
         else
-          for (final h in historial) _FilaHistorial(h: h),
+          for (final h in historial) _FilaHistorial(h: h, alVerCarta: txt(h, 'carta').isEmpty ? null : _verCarta),
       ],
     );
   }
@@ -680,9 +691,12 @@ class NotaBloque extends StatelessWidget {
 }
 
 class _FilaHistorial extends StatelessWidget {
-  const _FilaHistorial({required this.h});
+  const _FilaHistorial({required this.h, this.alVerCarta});
 
   final Map<String, dynamic> h;
+
+  /// El paso trae la carta de exposición de motivos (autorizado con cliente en mora).
+  final VoidCallback? alVerCarta;
 
   @override
   Widget build(BuildContext context) {
@@ -705,6 +719,23 @@ class _FilaHistorial extends StatelessWidget {
                   ],
                 )),
                 if (txt(h, 'notas').isNotEmpty) NotaCitada(txt(h, 'notas')),
+                if (alVerCarta != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: OutlinedButton.icon(
+                      key: const ValueKey('ver_carta_mora'),
+                      onPressed: alVerCarta,
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size(0, 40),
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        foregroundColor: pal.oscuro(const Color(0xFF9A3412)),
+                        side: BorderSide(color: pal.claro(const Color(0xFFFDBA74))),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                      ),
+                      icon: const Icon(Icons.description_outlined, size: 18),
+                      label: const Text('Ver la carta de exposición de motivos', style: TextStyle(fontWeight: FontWeight.w700)),
+                    ),
+                  ),
               ],
             ),
           ),

@@ -18,6 +18,11 @@
         "emoji": "🚚",
         "titulo": "Cámaras, Wi-Pods y GPS de los vehículos",
         "texto": "En Checkin equipos se registran y se auditan las cámaras, los Wi-Pods y los GPS, instalados en un vehículo de la flota en vez de asignados a un colaborador, con dónde van en el vehículo. Arriba de la lista, «Colaboradores» o «Vehículos»."
+      },
+      {
+        "emoji": "📄",
+        "titulo": "La carta de exposición de motivos en el estatus",
+        "texto": "En el estatus del pedido de un cliente en mora, el paso «Autorizado» trae «Ver la carta de exposición de motivos»: la carta que firmó el gerente, en PDF."
       }
     ]
   },
