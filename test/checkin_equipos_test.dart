@@ -541,7 +541,7 @@ void main() {
       expect(find.text('Nadie tiene un equipo asignado'), findsOneWidget);
 
       await pintar(tester, CheckinEquiposPantalla(key: const ValueKey('otra'), estado: CheckinEquiposEstado(apiDeAuditoria(), equipoInicial: 999)));
-      expect(find.text('Ese equipo no se puede auditar: tiene que estar activo y tener responsable.'), findsOneWidget);
+      expect(find.text('Ese equipo no se puede auditar: tiene que estar activo y tener responsable, o estar instalado en un vehículo.'), findsOneWidget);
     });
   });
 
