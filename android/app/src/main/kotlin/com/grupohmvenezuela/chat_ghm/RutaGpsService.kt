@@ -48,6 +48,9 @@ class RutaGpsService : Service() {
     private var candado: PowerManager.WakeLock? = null
     private var escuchando = false
     private var ultimoEnvio = 0L
+
+    /** El último punto que se mandó: sin moverse, no hace falta mandar otro (9 nov 2026). */
+    private var ultimoPunto: Location? = null
     private var ultimoGps = -GPS_RECIENTE
 
     // Hay que escribirlos todos: hasta Android 10 no traen cuerpo, y faltando uno la app se cae al apagar el GPS.
@@ -166,7 +169,11 @@ class RutaGpsService : Service() {
         }
         // Medio segundo de holgura: el GPS no llega exacto, y por unos milisegundos se perdería un punto de cada dos.
         if (ahora - ultimoEnvio < CADA_CUANTO - 500) return
+        // Quieto (menos de MOVIMIENTO desde el último), uno cada QUIETO: una sola ruta mandó 2.611 posiciones el 9 nov 2026.
+        val antes = ultimoPunto
+        if (antes != null && punto.distanceTo(antes) < MOVIMIENTO && ahora - ultimoEnvio < QUIETO) return
         ultimoEnvio = ahora
+        ultimoPunto = punto
         var campos = "lat=${punto.latitude}&lng=${punto.longitude}"
         // Parado, el rumbo del GPS no vale: el mapa se queda con el que traía.
         if (punto.hasBearing() && punto.hasSpeed() && punto.speed > 1f) {
@@ -225,7 +232,10 @@ class RutaGpsService : Service() {
         private const val AVISO = 7301
         private const val CANAL = "ruta_gps"
         private const val ARCHIVO = "ruta_gps.json"
-        private const val CADA_CUANTO = 5_000L
+        /** Como mucho un punto cada 30 s (antes 5): el servidor se cayó el 9 nov 2026 con el ruido de las peticiones. */
+        private const val CADA_CUANTO = 30_000L
+        private const val MOVIMIENTO = 25f
+        private const val QUIETO = 120_000L
         private const val PRECISION = 500f
         private const val GPS_RECIENTE = 30_000L
         private const val PREGUNTAR = 120_000L

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../api/api.dart';
+import '../api/ritmo.dart';
 import '../config.dart';
 import '../estado/asistencias_estado.dart';
 import '../modelos/util.dart';
@@ -45,9 +46,9 @@ class _AsistenciasPantallaState extends State<AsistenciasPantalla> with WidgetsB
     WidgetsBinding.instance.addObserver(this);
     _e.addListener(_alCambiar);
     _iniciar();
-    // Cada 30 s, como la web, mientras la pantalla está a la vista.
-    _sondeo = Timer.periodic(const Duration(seconds: 30), (_) {
-      if (mounted && (ModalRoute.of(context)?.isCurrent ?? true)) _refrescar();
+    // Cada 60 s (9 nov 2026; antes 30), mientras la pantalla está a la vista y la app en primer plano.
+    _sondeo = Timer.periodic(const Duration(seconds: 60), (_) {
+      if (mounted && Ritmo.instancia.puedePedir && (ModalRoute.of(context)?.isCurrent ?? true)) _refrescar();
     });
   }
 

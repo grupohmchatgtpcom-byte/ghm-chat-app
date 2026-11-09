@@ -21,7 +21,8 @@ class CampanaEstado extends ChangeNotifier with WidgetsBindingObserver {
   final Api api;
   final bool observarCicloDeVida;
 
-  static const cadaCuanto = Duration(minutes: 2);
+  /// Cada 5 min (9 nov 2026; antes 2), y solo con la app a la vista: el servidor se cayó con el ruido de los repasos.
+  static const cadaCuanto = Duration(minutes: 5);
 
   /// Las últimas 40, leídas o no, la más nueva primero.
   List<Notificacion> items = const [];

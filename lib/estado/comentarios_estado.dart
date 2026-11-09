@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 
 import '../api/api.dart';
+import '../api/ritmo.dart';
 import '../modelos/mensaje.dart';
 import '../modelos/util.dart';
 
@@ -18,17 +19,37 @@ class InfoComentarios {
 
 /// Qué fichas de la conversación tienen conversación de comentarios para mí (`avisos/mios/{tipo}`, las Reglas de
 /// notificación). Se pregunta por lotes —una conversación pinta muchas fichas— y se repasa cada 20 segundos mientras
-/// el chat está abierto, como el botón de la web. Una ficha sin conversación no enseña el botón: uno que lleva a «no
+/// el chat está abierto, como el botón de la web; con Ably, cada 2 minutos y al sonar `coment` de una ficha que está
+/// aquí (9 nov 2026: era la segundo petición más pedida del servidor). Con la app en segundo plano, nunca. Una ficha sin conversación no enseña el botón: uno que lleva a «no
 /// formas parte de nada» es peor que no tenerlo.
 class ComentariosEstado extends ChangeNotifier {
-  ComentariosEstado(this.api);
+  ComentariosEstado(this.api) {
+    _timbre = Ritmo.instancia.comentarios.listen((c) {
+      if (_ids[c.tipo]?.contains(c.id) ?? false) _pedirPronto();
+    });
+  }
 
   final Api api;
   final _ids = <String, Set<int>>{};
   final _info = <String, InfoComentarios>{};
   Timer? _espera;
   Timer? _repaso;
+  StreamSubscription<({String tipo, int id})>? _timbre;
+  DateTime _ultimo = DateTime(2000);
   bool _cerrado = false;
+
+  void _pedirPronto() {
+    _espera?.cancel();
+    _espera = Timer(const Duration(milliseconds: 250), repasar);
+  }
+
+  /// El repaso fijo: cada 20 s; con Ably, cada 2 min. Nunca en segundo plano.
+  void _alReloj() {
+    final r = Ritmo.instancia;
+    if (!r.puedePedir) return;
+    if (DateTime.now().difference(_ultimo) < r.cada(const Duration(minutes: 2), const Duration(seconds: 20)) - const Duration(seconds: 1)) return;
+    repasar();
+  }
 
   InfoComentarios? de(String tipo, int id) => _info['$tipo:$id'];
 
@@ -40,15 +61,15 @@ class ComentariosEstado extends ChangeNotifier {
       if ((_ids[f.tipo] ??= <int>{}).add(f.id)) nuevas = true;
     }
     if (nuevas) {
-      _espera?.cancel();
-      _espera = Timer(const Duration(milliseconds: 250), repasar);
-      _repaso ??= Timer.periodic(const Duration(seconds: 20), (_) => repasar());
+      _pedirPronto();
+      _repaso ??= Timer.periodic(const Duration(seconds: 20), (_) => _alReloj());
     }
   }
 
   /// Vuelve a preguntar por todas (al volver de una conversación de comentarios, o cada 20 segundos).
   Future<void> repasar() async {
     if (_ids.isEmpty) return;
+    _ultimo = DateTime.now();
     for (final e in _ids.entries.toList()) {
       final lista = e.value.toList();
       // El servidor mira 200 como mucho: se mandan los últimos, que son los que están en pantalla.
@@ -84,6 +105,7 @@ class ComentariosEstado extends ChangeNotifier {
     _cerrado = true;
     _espera?.cancel();
     _repaso?.cancel();
+    _timbre?.cancel();
     super.dispose();
   }
 }
@@ -149,7 +171,12 @@ class Comentario {
 /// La conversación de comentarios de un documento: el hilo, sus comentarios y la ficha del documento como está hoy
 /// (`avisos/hilos/{tipo}/{id}`). Se repasa cada 5 segundos mientras está abierta, como la web.
 class HiloEstado extends ChangeNotifier {
-  HiloEstado({required this.api, required this.tipo, required this.entidad});
+  HiloEstado({required this.api, required this.tipo, required this.entidad}) {
+    // El timbre `coment` de este documento (9 nov 2026): lo nuevo llega enseguida, sin esperar al repaso.
+    _timbre = Ritmo.instancia.comentarios.listen((c) {
+      if (c.tipo == tipo && c.id == entidad && !cargando && pendientes.isEmpty) cargar(callado: true);
+    });
+  }
 
   final Api api;
   final String tipo;
@@ -185,9 +212,12 @@ class HiloEstado extends ChangeNotifier {
   /// Mientras el servidor no conteste lo que acabo de escribir.
   final pendientes = <Comentario>[];
   Timer? _repaso;
+  StreamSubscription<({String tipo, int id})>? _timbre;
+  DateTime _ultimaCarga = DateTime(2000);
   bool _cerrado = false;
 
   Future<void> cargar({bool callado = false}) async {
+    _ultimaCarga = DateTime.now();
     if (!callado) {
       cargando = true;
       error = null;
@@ -227,8 +257,12 @@ class HiloEstado extends ChangeNotifier {
     }
     cargando = false;
     _avisar();
+    // Cada 5 s; con Ably, cada 30 s (el timbre trae lo nuevo). Con la app en segundo plano, nunca.
     _repaso ??= Timer.periodic(const Duration(seconds: 5), (_) {
-      if (!cargando && pendientes.isEmpty) cargar(callado: true);
+      final r = Ritmo.instancia;
+      if (!r.puedePedir || cargando || pendientes.isNotEmpty) return;
+      if (DateTime.now().difference(_ultimaCarga) < r.cada(const Duration(seconds: 30), const Duration(seconds: 5)) - const Duration(milliseconds: 500)) return;
+      cargar(callado: true);
     });
   }
 
@@ -337,6 +371,7 @@ class HiloEstado extends ChangeNotifier {
   void dispose() {
     _cerrado = true;
     _repaso?.cancel();
+    _timbre?.cancel();
     super.dispose();
   }
 }

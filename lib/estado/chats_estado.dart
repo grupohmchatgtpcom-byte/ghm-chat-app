@@ -12,6 +12,7 @@ import '../modelos/carpeta.dart';
 import '../modelos/conversacion.dart';
 import '../modelos/detalle_chat.dart';
 import '../modelos/util.dart';
+import '../api/ritmo.dart';
 import 'cola_envio.dart';
 import 'conversacion_estado.dart';
 
@@ -21,8 +22,10 @@ import 'conversacion_estado.dart';
 /// último `hash`: es la respuesta del 95 % de las veces, y pesa casi nada.
 ///
 /// Con el tiempo real (Ably) conectado, un toque del timbre sondea AL
-/// INSTANTE y el sondeo fijo se espacia; sin él, se sondea cada 4-8 s. Con la
-/// app en segundo plano no se sondea ni se escucha.
+/// INSTANTE y el sondeo fijo es solo un LATIDO cada 100 s (9 nov 2026: el
+/// servidor se cayó y el chat era el 40 % de lo que recibía); sin él, se
+/// sondea cada 4-8 s. Con la app en segundo plano no se sondea ni se escucha:
+/// los avisos van por FCM.
 class ChatsEstado extends ChangeNotifier with WidgetsBindingObserver {
   ChatsEstado(this.api, {Map<String, dynamic>? tiempoReal, this.observarCicloDeVida = true, this.local, this.miId = 0})
       : cola = ColaEnvio(api, local, miId) {
@@ -30,9 +33,13 @@ class ChatsEstado extends ChangeNotifier with WidgetsBindingObserver {
       WidgetsBinding.instance.addObserver(this);
     }
     final canal = aTexto(tiempoReal?['canal']);
+    // Los nombres de los timbres nuevos (9 nov 2026) los dice el arranque.
+    if (aTexto(tiempoReal?['leido']).isNotEmpty) _evLeido = aTexto(tiempoReal?['leido']);
+    if (aTexto(tiempoReal?['coment']).isNotEmpty) _evComent = aTexto(tiempoReal?['coment']);
     if (canal.isNotEmpty) {
       _tr = TiempoReal(api, canal: canal)
         ..alCambiarEstado = () {
+          Ritmo.instancia.tiempoReal = _tr?.conectado ?? false;
           // Al conectarse se pregunta en el acto: lo que llegó durante el corte no sonó (la web, igual).
           if (_tr?.conectado ?? false) {
             sondear();
@@ -95,13 +102,28 @@ class ChatsEstado extends ChangeNotifier with WidgetsBindingObserver {
   bool _enPrimerPlano = true;
   bool _cerrado = false;
 
+  /// Los timbres de Ably: `leido` {conv} (leyeron mensajes míos) y `coment` {t, id} (comentario en la conversación de una
+  /// ficha). Sus nombres vienen en `arranque.tiempo_real`.
+  String _evLeido = 'leido';
+  String _evComent = 'coment';
+
+  /// Los timbres seguidos se juntan en un solo sondeo.
+  Timer? _junta;
+  static const juntar = Duration(milliseconds: 150);
+
+  /// Las veces seguidas que el servidor falló (5xx, 508), y hasta cuándo no se le vuelve a pedir.
+  int _fallosServidor = 0;
+  DateTime _noAntesDe = DateTime(2000);
+
   bool get tiempoRealConectado => _tr?.conectado ?? false;
 
+  /// Con Ably conectado, el LATIDO: dice al servidor que la app está a la vista, que es lo que marca «viendo» (no le
+  /// suenan avisos del chat que tiene delante) y «en línea». Sus ventanas son de 150 s (`Push::VIENDO_SEGUNDOS`,
+  /// `CHAT_PRESENCIA_SEGUNDOS`): el latido tiene que quedar por debajo.
+  static const latido = Duration(seconds: 100);
+
   Duration get intervalo {
-    if (tiempoRealConectado) {
-      // El timbre avisa al instante; el sondeo queda de respaldo.
-      return abierta != null ? const Duration(seconds: 15) : const Duration(seconds: 25);
-    }
+    if (tiempoRealConectado) return latido;
     return abierta != null ? const Duration(seconds: 4) : const Duration(seconds: 8);
   }
 
@@ -352,6 +374,11 @@ class ChatsEstado extends ChangeNotifier with WidgetsBindingObserver {
 
   Future<void> sondear() async {
     if (_cerrado) return;
+    // El servidor falló hace poco: se espera, aunque suene un timbre. Reintentar seguido lo mantenía caído.
+    if (DateTime.now().isBefore(_noAntesDe)) {
+      _programar();
+      return;
+    }
     if (_sondeando) {
       // Un toque mientras se sondeaba: otra vuelta en cuanto termine.
       _otroSondeo = true;
@@ -411,9 +438,14 @@ class ChatsEstado extends ChangeNotifier with WidgetsBindingObserver {
       if (cola.pendientes.isNotEmpty) vaciarCola();
       error = null;
       sinRed = false;
+      _fallosServidor = 0;
     } on ApiError catch (e) {
       error = e.sinRed ? e.avisoCorto : e.mensaje;
       sinRed = e.sinRed;
+      if (e.status >= 500) {
+        _fallosServidor++;
+        _noAntesDe = DateTime.now().add(esperaTrasFallos(_fallosServidor)!);
+      }
     } finally {
       _sondeando = false;
       _avisar();
@@ -453,13 +485,31 @@ class ChatsEstado extends ChangeNotifier with WidgetsBindingObserver {
     sondear();
   }
 
+  /// Un sondeo enseguida, juntando los timbres que lleguen seguidos.
+  void _sondearPronto() {
+    _junta?.cancel();
+    _junta = Timer(juntar, sondear);
+  }
+
   void _alToque(Toque t) {
+    if (t.evento == _evLeido) {
+      // Leyeron mensajes míos: los vistos azules, solo del chat abierto y a la vista.
+      if (_enPrimerPlano && abierta != null && abierta!.id == t.conv) _sondearPronto();
+      return;
+    }
+    if (t.evento == _evComent) {
+      // Comentario en la conversación de una ficha: lo repasa quien la tenga en pantalla, y el sondeo trae el «@» de
+      // una mención.
+      Ritmo.instancia.comento(aTexto(t.datos['t']), aInt(t.datos['id']));
+      _sondearPronto();
+      return;
+    }
     switch (t.evento) {
       case 'chat':
         // Lo que el sondeo no trae (reacciones, fijados y borrados en mensajes ya pintados) se repasa solo si el
         // sondeo vuelve sin mensajes nuevos (`sondear`).
         if (abierta != null && abierta!.id == t.conv) _toqueDelAbierto = true;
-        sondear();
+        _sondearPronto();
       case 'efecto':
         // Tocaron un emoji grande en el privado abierto: aquí se ve el mismo efecto.
         if (abierta != null && abierta!.id == t.conv) {
@@ -479,7 +529,10 @@ class ChatsEstado extends ChangeNotifier with WidgetsBindingObserver {
   void _programar() {
     _timer?.cancel();
     if (!_enPrimerPlano || _cerrado) return;
-    _timer = Timer(intervalo, sondear);
+    var cuando = intervalo;
+    final resto = _noAntesDe.difference(DateTime.now());
+    if (resto > cuando) cuando = resto;
+    _timer = Timer(cuando, sondear);
   }
 
   @override
@@ -487,6 +540,7 @@ class ChatsEstado extends ChangeNotifier with WidgetsBindingObserver {
     switch (state) {
       case AppLifecycleState.resumed:
         _enPrimerPlano = true;
+        Ritmo.instancia.primerPlano = true;
         _tr?.arrancar();
         sondear();
         vaciarCola();
@@ -498,7 +552,9 @@ class ChatsEstado extends ChangeNotifier with WidgetsBindingObserver {
       case AppLifecycleState.hidden:
       case AppLifecycleState.detached:
         _enPrimerPlano = false;
+        Ritmo.instancia.primerPlano = false;
         _timer?.cancel();
+        _junta?.cancel();
         _tr?.parar();
     }
   }
@@ -551,6 +607,7 @@ class ChatsEstado extends ChangeNotifier with WidgetsBindingObserver {
     _timer?.cancel();
     _repaso?.cancel();
     _relojEscribiendo?.cancel();
+    _junta?.cancel();
     _toques?.cancel();
     _tr?.cerrar();
     if (observarCicloDeVida) {

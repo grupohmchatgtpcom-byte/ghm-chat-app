@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../api/api.dart';
+import '../api/ritmo.dart';
 import '../modelos/fichas.dart';
 import '../modelos/mensaje.dart';
 import '../modelos/util.dart';
@@ -450,7 +451,10 @@ class _TarjetaCambioNegociacionState extends State<TarjetaCambioNegociacion> {
       if (mounted) setState(() {});
     });
     EstadosNegociacion.pedir(widget.c.api, _id);
-    _cada = Timer.periodic(const Duration(seconds: 60), (_) => EstadosNegociacion.pedir(widget.c.api, _id));
+    // Cada 2 min (9 nov 2026; antes 1 por ficha) y solo con la app a la vista.
+    _cada = Timer.periodic(const Duration(minutes: 2), (_) {
+      if (Ritmo.instancia.puedePedir) EstadosNegociacion.pedir(widget.c.api, _id);
+    });
   }
 
   @override

@@ -19,7 +19,10 @@ class RastreoDeRuta {
 
   static const _nativo = MethodChannel('ghm.chat/gps');
 
-  static const _cadaCuanto = Duration(seconds: 5);
+  /// Como mucho cada 30 s; quieto (menos de 25 m), cada 2 min (9 nov 2026, como `RutaGpsService`).
+  static const _cadaCuanto = Duration(seconds: 30);
+  static const _movimiento = 25.0;
+  static const _quieto = Duration(minutes: 2);
 
   /// Un punto menos preciso, o tan lejos de la ruta, no es el carro: no sirve para navegar.
   static const _precision = 500.0;
@@ -32,6 +35,7 @@ class RastreoDeRuta {
   Api? _api;
   int? _ruta;
   DateTime _envio = DateTime(2000);
+  (double, double)? _enviado;
   List<double>? _cerca;
 
   /// Lo manda el servicio: aquí ya no hay que mandarlo.
@@ -117,7 +121,10 @@ class RastreoDeRuta {
     final ruta = _ruta;
     final ahora = DateTime.now();
     if (api == null || ruta == null || ahora.difference(_envio) < _cadaCuanto) return;
+    final antes = _enviado;
+    if (antes != null && Geolocator.distanceBetween(antes.$1, antes.$2, p.latitude, p.longitude) < _movimiento && ahora.difference(_envio) < _quieto) return;
     _envio = ahora;
+    _enviado = (p.latitude, p.longitude);
     unawaited(api.post('/mi-panel/rutas/$ruta/posicion', {
       'lat': '${p.latitude}',
       'lng': '${p.longitude}',
