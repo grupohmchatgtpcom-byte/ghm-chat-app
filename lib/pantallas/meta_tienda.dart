@@ -48,6 +48,12 @@ const _dias = ['lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado', 
 /// «$4.760»: los montos de la lectura, sin céntimos.
 String metaUsd0(num v) => '${v < -0.004 ? '−' : ''}\$${czNumero(v.abs().round(), 0)}';
 
+/// Lo que falta: sin céntimos, salvo que sea menos de un dólar («$0,40», no «$0», que diría que ya se llegó).
+String metaFaltaTxt(num v) => v > 0.004 && v < 1 ? czUsd(v) : metaUsd0(v);
+
+/// Un % para enseñar: entero hacia abajo y nunca negativo (el neto puede serlo, con más devoluciones que ventas).
+String metaPct(num p) => czNumero(math.max(0, p).floor(), 0);
+
 /// «noviembre 2026» de un `YYYY-MM`.
 String metaNombreMes(String ym) {
   final p = ym.split('-');
@@ -130,10 +136,10 @@ class _BotonMetaTiendaPanelState extends State<BotonMetaTiendaPanel> {
     final falta = r == null ? 0.0 : aNum(r['falta']);
     final logro = r != null && falta <= 0.004;
     final tiendas = r == null ? 0 : aInt(r['tiendas']);
-    final sub = r == null ? 'La meta del mes' : (logro ? '¡Meta lograda!' : 'Faltan ${metaUsd0(falta)}${tiendas > 1 ? ' · $tiendas tiendas' : ''}');
+    final sub = r == null ? 'La meta del mes' : (logro ? '¡Meta lograda!' : 'Faltan ${metaFaltaTxt(falta)}${tiendas > 1 ? ' · $tiendas tiendas' : ''}');
     final etiqueta = r == null
         ? 'Meta de la tienda'
-        : 'Meta de la tienda: ${pct == null ? '' : '${pct.floor()} por ciento del mes, '}${logro ? 'meta lograda' : 'faltan ${metaUsd0(falta)}'}';
+        : 'Meta de la tienda: ${pct == null ? '' : '${metaPct(pct)} por ciento del mes, '}${logro ? 'meta lograda' : 'faltan ${metaFaltaTxt(falta)}'}';
     return Semantics(
       button: true,
       label: etiqueta,
@@ -166,7 +172,7 @@ class _BotonMetaTiendaPanelState extends State<BotonMetaTiendaPanel> {
                     ),
                     const Spacer(),
                     if (pct != null)
-                      Text('${czNumero(pct.floor(), 0)} %',
+                      Text('${metaPct(pct)} %',
                           style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: pal.tinta, letterSpacing: -0.2, fontFeatures: _tabular)),
                   ],
                 ),
@@ -202,7 +208,12 @@ class _MetaTiendaPantallaState extends State<MetaTiendaPantalla> {
   bool _iniciado = false;
   String _mesHoy = '';
   bool _verFacturas = false;
+  bool _parcial = false;
   bool _gestiona = false;
+
+  /// El mes, la tienda y el día que de verdad están en pantalla: si falla un cambio, se vuelve a ellos (si no, al tocar un
+  /// día se pedían las facturas de la tienda nueva bajo el tablero de la vieja).
+  ({String mes, int? tienda, String dia})? _vigente;
 
   /// El mes, la tienda y el día que se miran.
   String _mes = '';
@@ -252,9 +263,11 @@ class _MetaTiendaPantallaState extends State<MetaTiendaPantalla> {
     setState(() => _error = null);
     try {
       final r = exigirExito(await widget.api.get('/mi-panel/meta-tienda/inicio'));
+      if (!mounted) return;
       _mesHoy = txt(r, 'mes');
       if (_mes.isEmpty) _mes = _mesHoy;
       _verFacturas = aBool(r['facturas']);
+      _parcial = aBool(r['parcial']);
       _gestiona = aBool(r['gestionar']);
       _iniciado = true;
       await _cargar();
@@ -281,6 +294,7 @@ class _MetaTiendaPantallaState extends State<MetaTiendaPantalla> {
         final tienda = aMapa(r['tienda']);
         _tienda = tienda.isEmpty ? null : aInt(tienda['id']);
         _dia = r['tablero'] == null ? '' : metaDiaInicial(aListaDeMapas(t['tira']), _dia);
+        _vigente = (mes: _mes, tienda: _tienda, dia: _dia);
       });
       _centrarTira();
       if (_verFacturas) unawaited(_cargarFacturas(primera: true));
@@ -289,6 +303,14 @@ class _MetaTiendaPantallaState extends State<MetaTiendaPantalla> {
       if (_d == null) {
         setState(() => _error = _mensaje(e));
       } else {
+        final v = _vigente;
+        if (v != null) {
+          setState(() {
+            _mes = v.mes;
+            _tienda = v.tienda;
+            _dia = v.dia;
+          });
+        }
         avisoCorto(context, _mensaje(e), mal: true);
       }
     }
@@ -309,7 +331,11 @@ class _MetaTiendaPantallaState extends State<MetaTiendaPantalla> {
     setState(() {
       _facCargando = true;
       _facError = null;
-      if (primera) _facLista = false;
+      if (primera) {
+        _facLista = false;
+        _fac.clear();
+        _facTotal = 0;
+      }
     });
     try {
       final q = _q.text.trim();
@@ -322,7 +348,8 @@ class _MetaTiendaPantallaState extends State<MetaTiendaPantalla> {
       if (!mounted || mia != _facPeticion) return;
       setState(() {
         if (primera) _fac.clear();
-        _fac.addAll(aListaDeMapas(r['facturas']));
+        final ya = {for (final f in _fac) aInt(f['id'])};
+        _fac.addAll(aListaDeMapas(r['facturas']).where((f) => ya.add(aInt(f['id']))));
         _facPagina = aInt(r['pagina']) > 0 ? aInt(r['pagina']) : pagina;
         _facTotal = aInt(r['total']);
         _facLista = true;
@@ -343,6 +370,8 @@ class _MetaTiendaPantallaState extends State<MetaTiendaPantalla> {
     if (dia == _dia) return;
     setState(() {
       _dia = dia;
+      final v = _vigente;
+      if (v != null) _vigente = (mes: v.mes, tienda: v.tienda, dia: dia);
       _q.clear();
     });
     _centrarTira();
@@ -429,11 +458,15 @@ class _MetaTiendaPantallaState extends State<MetaTiendaPantalla> {
     _cargar();
   }
 
+  /// Cuánto agranda la letra el teléfono (1 a 2): las alturas fijas de la barra del mes y de la tira crecen con ella.
+  double _escalaLetra(BuildContext context) => MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 2.0).toDouble();
+
   @override
   Widget build(BuildContext context) {
     final d = _d;
     final t = aMapa(d?['tablero']);
     final hay = d != null && d['tablero'] != null;
+    final altoMes = math.max(44.0, 31 * _escalaLetra(context) + 10);
     return Scaffold(
       backgroundColor: _mSuelo,
       appBar: AppBar(
@@ -450,10 +483,10 @@ class _MetaTiendaPantallaState extends State<MetaTiendaPantalla> {
             ),
         ],
         bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(56),
+          preferredSize: Size.fromHeight(altoMes + 12),
           child: Column(
             children: [
-              Padding(padding: const EdgeInsets.fromLTRB(14, 0, 14, 8), child: _selectorMes(d, t, hay)),
+              Padding(padding: const EdgeInsets.fromLTRB(14, 0, 14, 8), child: _selectorMes(d, t, hay, altoMes)),
               SizedBox(height: 2, child: _cargando && d != null ? const LinearProgressIndicator(minHeight: 2) : null),
             ],
           ),
@@ -466,6 +499,8 @@ class _MetaTiendaPantallaState extends State<MetaTiendaPantalla> {
               child: ListView(
                 controller: _lista,
                 physics: const AlwaysScrollableScrollPhysics(),
+                // Son pocos paneles: se quedan construidos, y la tira de los días no vuelve al 1 al bajar a las facturas.
+                cacheExtent: 4000,
                 padding: const EdgeInsets.fromLTRB(12, 4, 12, 32),
                 children: hay
                     ? [
@@ -488,7 +523,7 @@ class _MetaTiendaPantallaState extends State<MetaTiendaPantalla> {
   }
 
   /// ‹ Septiembre 2026 · Día 20 de 30 ›: los meses vecinos con meta.
-  Widget _selectorMes(Map<String, dynamic>? d, Map<String, dynamic> t, bool hay) {
+  Widget _selectorMes(Map<String, dynamic>? d, Map<String, dynamic> t, bool hay, double alto) {
     final titulo = d == null ? '' : txt(d, 'titulo');
     final estado = txt(t, 'estado');
     final dias = aMapa(t['dias']);
@@ -500,7 +535,7 @@ class _MetaTiendaPantallaState extends State<MetaTiendaPantalla> {
     final ant = d == null ? '' : txt(d, 'anterior');
     final sig = d == null ? '' : txt(d, 'siguiente');
     return Container(
-      height: 44,
+      height: alto,
       padding: const EdgeInsets.all(2),
       decoration: BoxDecoration(color: _mLinea, borderRadius: BorderRadius.circular(14)),
       child: Row(
@@ -556,10 +591,10 @@ class _MetaTiendaPantallaState extends State<MetaTiendaPantalla> {
       falta = estado == 'cerrado' ? 'Llegó a la meta' : '¡Meta lograda!';
       faltaSub = aNum(t['superado']) > 0.5 ? '${estado == 'cerrado' ? 'Cerró' : 'Van'} ${metaUsd0(aNum(t['superado']))} por encima' : 'Justo en la meta';
     } else if (estado == 'cerrado') {
-      falta = 'Le faltaron ${metaUsd0(aNum(t['falta']))}';
-      faltaSub = 'Cerró en ${czNumero(pct.floor(), 0)} % de la meta';
+      falta = 'Le faltaron ${metaFaltaTxt(aNum(t['falta']))}';
+      faltaSub = 'Cerró en ${metaPct(pct)} % de la meta';
     } else {
-      falta = 'Te faltan ${metaUsd0(aNum(t['falta']))}';
+      falta = 'Te faltan ${metaFaltaTxt(aNum(t['falta']))}';
       faltaSub = p != null && aInt(p['faltan']) > 0 ? 'Son unos ${czPlural(aInt(p['faltan']), 'producto', 'productos')} más' : '';
     }
 
@@ -713,8 +748,10 @@ class _MetaTiendaPantallaState extends State<MetaTiendaPantalla> {
             ],
           ),
         ),
+        // La barra (62), el día de la semana, el número y el punto de hoy, con su relleno: 146 con la letra normal (con 128
+        // se desbordaba 10 px), y más con la letra grande del teléfono.
         SizedBox(
-          height: 128,
+          height: 104 + 42 * _escalaLetra(context),
           child: ListView.builder(
             controller: _tira,
             scrollDirection: Axis.horizontal,
@@ -779,6 +816,12 @@ class _MetaTiendaPantallaState extends State<MetaTiendaPantalla> {
   List<Widget> _facturas() {
     final quedan = _facTotal - _fac.length;
     return [
+      if (_parcial)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+          child: Text('Ves solo las facturas que hiciste tú; el total del día es el de toda la tienda.',
+              style: TextStyle(fontSize: 12.5, color: _mGris, height: 1.35)),
+        ),
       Padding(
         padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
         child: TextField(
@@ -806,7 +849,8 @@ class _MetaTiendaPantallaState extends State<MetaTiendaPantalla> {
       else if (_facError != null && _fac.isEmpty)
         Padding(padding: const EdgeInsets.all(12), child: CargandoFicha(error: _facError, alReintentar: () => _cargarFacturas(primera: true)))
       else if (_fac.isEmpty)
-        _Vacio(_q.text.trim().isNotEmpty ? 'Ninguna factura coincide' : 'No hay facturas', _q.text.trim().isNotEmpty ? 'con «${_q.text.trim()}» en este día.' : 'en este día.')
+        _Vacio(_q.text.trim().isNotEmpty ? 'Ninguna factura coincide' : (_parcial ? 'No hay facturas tuyas' : 'No hay facturas'),
+            _q.text.trim().isNotEmpty ? 'con «${_q.text.trim()}» en este día.' : 'en este día.')
       else ...[
         for (final f in _fac)
           Padding(
@@ -882,7 +926,8 @@ class _MetaTiendaPantallaState extends State<MetaTiendaPantalla> {
             child: FilledButton(
               key: const ValueKey('mt_sin_ant'),
               onPressed: () => _irAMes(ant),
-              style: FilledButton.styleFrom(backgroundColor: _mTinta, minimumSize: const Size(0, 46), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
+              style: FilledButton.styleFrom(
+                  backgroundColor: _mTinta, foregroundColor: pal.fondo, minimumSize: const Size(0, 46), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
               child: Text('Ver ${metaNombreMes(ant)}'),
             ),
           ),
@@ -940,7 +985,7 @@ class _Anillo extends StatelessWidget {
     final quieto = MediaQuery.of(context).disableAnimations;
     final color = llego ? _mVerdeVivo : _mTinta;
     return Semantics(
-      label: '${czNumero(pct.floor(), 0)} por ciento de la meta${llego ? ': meta lograda' : ''}',
+      label: '${metaPct(pct)} por ciento de la meta${llego ? ': meta lograda' : ''}',
       excludeSemantics: true,
       child: SizedBox(
         width: 188,
@@ -1170,10 +1215,15 @@ class _CeldaDia extends StatelessWidget {
     const alto = 62.0;
     final double h = futuro ? 10.0 : math.max(3.0, math.max(0.0, neto) / tope * alto);
     final double? raya = ritmo > 0 ? (ritmo / tope * alto).clamp(0.0, alto).toDouble() : null;
+    // Lo que va sobre la pastilla de tinta del día abierto: el color del fondo (blanco de día; oscuro de noche, cuando la
+    // tinta es clara), y el verde y el azul que se leen sobre ella.
+    final sobre = pal.fondo;
+    final verdeSobre = pal.nocturno ? const Color(0xFF15803D) : const Color(0xFF4ADE80);
+    final azulSobre = pal.nocturno ? const Color(0xFF1D4ED8) : const Color(0xFF93C5FD);
     final barra = abierto
-        ? (cumplio ? const Color(0xFF4ADE80) : Colors.white)
+        ? (cumplio ? verdeSobre : sobre)
         : (cumplio ? _mVerdeVivo : (neto <= 0 ? _mLinea : _mBarra));
-    final letra = abierto ? Colors.white : (futuro ? _mGris : pal.tinta2);
+    final letra = abierto ? sobre : (futuro ? _mGris : pal.tinta2);
     final nombre = '${metaDiaLargo(txt(x, 'dia'))}${hoy ? ' (hoy)' : ''}'
         '${futuro ? ': todavía no' : ': ${czUsd(neto)}, ${czPlural(aInt(x['facturas']), 'factura', 'facturas')}${cumplio ? ', pasó la raya' : ''}'}';
     return Semantics(
@@ -1193,6 +1243,7 @@ class _CeldaDia extends StatelessWidget {
             children: [
               SizedBox(
                 height: alto,
+                width: double.infinity,
                 child: Stack(
                   clipBehavior: Clip.none,
                   alignment: Alignment.bottomCenter,
@@ -1202,7 +1253,7 @@ class _CeldaDia extends StatelessWidget {
                         left: -2,
                         right: -2,
                         bottom: raya,
-                        child: Opacity(opacity: abierto ? 0.5 : 0.55, child: _Rayado(color: abierto ? Colors.white : _mRaya, grosor: 2)),
+                        child: Opacity(opacity: abierto ? 0.5 : 0.55, child: _Rayado(color: abierto ? sobre : _mRaya, grosor: 2)),
                       ),
                     AnimatedContainer(
                       duration: const Duration(milliseconds: 280),
@@ -1217,10 +1268,10 @@ class _CeldaDia extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 6),
-              Text(txt(x, 'sem'), maxLines: 1, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: abierto ? Colors.white : _mGris)),
+              Text(txt(x, 'sem'), maxLines: 1, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: abierto ? sobre : _mGris)),
               Text('${aInt(x['d'])}', maxLines: 1, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: letra, fontFeatures: _tabular)),
               const SizedBox(height: 3),
-              Container(width: 5, height: 5, decoration: hoy ? BoxDecoration(color: abierto ? const Color(0xFF93C5FD) : _mAzul, shape: BoxShape.circle) : null),
+              Container(width: 5, height: 5, decoration: hoy ? BoxDecoration(color: abierto ? azulSobre : _mAzul, shape: BoxShape.circle) : null),
             ],
           ),
         ),
@@ -1253,7 +1304,7 @@ class _OpcionTienda extends StatelessWidget {
             children: [
               Expanded(child: Text(txt(t, 'nombre'), style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700, color: _mTinta))),
               if (pct != null)
-                Text('${czNumero(pct.floor(), 0)} %',
+                Text('${metaPct(pct)} %',
                     style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: pct >= 100 ? _mVerde : _mGris, fontFeatures: _tabular)),
               const SizedBox(width: 10),
               SizedBox(width: 22, child: elegida ? Icon(Icons.check_rounded, color: _mAzul, size: 22) : null),

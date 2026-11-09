@@ -22,11 +22,11 @@ List<Map<String, dynamic>> tiraJson({int hoy = 20}) => [
           'dia': '2026-09-${d.toString().padLeft(2, '0')}',
           'd': d,
           'sem': const ['lun', 'mar', 'mié', 'jue', 'vie', 'sáb', 'dom'][(d) % 7],
-          'neto': d < hoy ? (d == 17 ? 900.0 : 400.0) : (d == hoy ? 120.0 : 0),
+          'neto': d < hoy ? (d == 19 ? 900.0 : 400.0) : (d == hoy ? 120.0 : 0),
           'facturas': d <= hoy ? 20 : 0,
           'hoy': d == hoy,
           'futuro': d > hoy,
-          'cumplio': d == 17,
+          'cumplio': d == 19,
         },
     ];
 
@@ -81,9 +81,12 @@ Map<String, dynamic> facturasJson(String dia) => {
       ],
     };
 
-Api apiDeMeta(List<Uri> pedidas, {bool conMeta = true, bool lograda = false}) => Api(cliente: MockClient((r) async {
+Api apiDeMeta(List<Uri> pedidas, {bool conMeta = true, bool lograda = false, bool fallaOtraTienda = false}) => Api(cliente: MockClient((r) async {
       pedidas.add(r.url);
       final p = r.url.path;
+      if (fallaOtraTienda && p.endsWith('/mi-panel/meta-tienda/datos') && r.url.queryParameters['ubicacion'] == '4') {
+        return respuestaJson({'ok': false, 'msg': 'El servidor dio un error.'}, 500);
+      }
       if (p.endsWith('/mi-panel/meta-tienda/inicio')) {
         return respuestaJson({'ok': true, 'hoy': '2026-09-20', 'mes': '2026-09', 'facturas': true, 'parcial': false, 'gestionar': false});
       }
@@ -121,6 +124,10 @@ void main() {
     expect(metaNombreMes('2026-11'), 'noviembre 2026');
     expect(metaUsd0(5015.6), '\$5.016');
     expect(metaUsd0(-182.55), '−\$183');
+    expect(metaFaltaTxt(0.4), '\$0,40', reason: '«\$0» diría que ya se llegó');
+    expect(metaFaltaTxt(5015.6), '\$5.016');
+    expect(metaPct(-0.2), '0', reason: 'con más devoluciones que ventas, 0 %, no «1 %»');
+    expect(metaPct(99.9), '99');
   });
 
   testWidgets('el botón de Mi panel dice el % del mes y lo que falta', (tester) async {
@@ -164,14 +171,16 @@ void main() {
     expect(fac.queryParameters['ubicacion'], '3');
     expect(fac.queryParameters['dia'], '2026-09-20');
     await tester.scrollUntilVisible(find.text('SAMUEL'), 300, scrollable: find.byType(Scrollable).first);
+    await tester.pumpAndSettle();
     expect(find.text('Hoy'), findsWidgets);
 
-    // Otro día de la tira pide sus facturas.
-    await tester.scrollUntilVisible(find.byKey(const ValueKey('mt_dia_2026-09-17')), -200, scrollable: find.byType(Scrollable).first);
-    await tester.tap(find.byKey(const ValueKey('mt_dia_2026-09-17')));
+    // Otro día de la tira (el de ayer, al lado de hoy) pide sus facturas.
+    await tester.scrollUntilVisible(find.byKey(const ValueKey('mt_dia_2026-09-19')), -200, scrollable: find.byType(Scrollable).first);
     await tester.pumpAndSettle();
-    expect(pedidas.where((u) => u.path.endsWith('/meta-tienda/facturas')).last.queryParameters['dia'], '2026-09-17');
-    expect(find.text('Jueves 17 de septiembre'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('mt_dia_2026-09-19')));
+    await tester.pumpAndSettle();
+    expect(pedidas.where((u) => u.path.endsWith('/meta-tienda/facturas')).last.queryParameters['dia'], '2026-09-19');
+    expect(find.text('Sábado 19 de septiembre'), findsOneWidget);
     expect(find.text('Pasó la raya'), findsOneWidget);
 
     // Un día que no ha llegado no se abre.
@@ -189,6 +198,7 @@ void main() {
     await tester.pumpAndSettle();
 
     await tester.scrollUntilVisible(find.text('SAMUEL'), 300, scrollable: find.byType(Scrollable).first);
+    await tester.pumpAndSettle();
     await tester.tap(find.text('SAMUEL'));
     await tester.pumpAndSettle();
     expect(pedidas.last.path, endsWith('/mi-panel/meta-tienda/factura/501'));
@@ -197,6 +207,7 @@ void main() {
     await tester.pumpAndSettle();
 
     await tester.scrollUntilVisible(find.byKey(const ValueKey('mt_tienda')), -300, scrollable: find.byType(Scrollable).first);
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('mt_tienda')));
     await tester.pumpAndSettle();
     expect(find.text('Ver la meta de'), findsOneWidget);
@@ -204,6 +215,28 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('mt_tienda_4')));
     await tester.pumpAndSettle();
     expect(pedidas.where((u) => u.path.endsWith('/meta-tienda/datos')).last.queryParameters['ubicacion'], '4');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('si falla el cambio de tienda, todo sigue en la de antes: las facturas de un día son las suyas', (tester) async {
+    telefono(tester);
+    final pedidas = <Uri>[];
+    await tester.pumpWidget(MaterialApp(home: MetaTiendaPantalla(api: apiDeMeta(pedidas, fallaOtraTienda: true))));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('mt_tienda')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('mt_tienda_4')));
+    await tester.pumpAndSettle();
+    expect(pedidas.where((u) => u.path.endsWith('/meta-tienda/datos')).last.queryParameters['ubicacion'], '4');
+    await tester.pump(const Duration(seconds: 5));
+
+    await tester.scrollUntilVisible(find.byKey(const ValueKey('mt_dia_2026-09-19')), 200, scrollable: find.byType(Scrollable).first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('mt_dia_2026-09-19')));
+    await tester.pumpAndSettle();
+    final fac = pedidas.where((u) => u.path.endsWith('/meta-tienda/facturas')).last;
+    expect(fac.queryParameters['ubicacion'], '3', reason: 'el tablero sigue siendo el de la tienda 3');
+    expect(fac.queryParameters['dia'], '2026-09-19');
     expect(tester.takeException(), isNull);
   });
 
