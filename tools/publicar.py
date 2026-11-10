@@ -116,6 +116,15 @@ for intento in range(1, 7):
     if d.returncode == 0 and os.path.exists(os.path.join(tmp, 'app-release.apk')):
         apk = os.path.join(tmp, 'app-release.apk')
         break
+    # Sin artefacto (la cuota de artefactos llena, 10 nov 2026), el del release `apk-compilaciones`, con el sha.
+    nombre = f'app-release-{commit[:12]}.apk'
+    d2 = subprocess.run(['gh', 'release', 'download', 'apk-compilaciones', '-R', REPO, '-p', nombre, '-D', tmp, '--clobber'],
+                        cwd=APP, capture_output=True)
+    if d2.returncode == 0 and os.path.exists(os.path.join(tmp, nombre)):
+        apk = os.path.join(tmp, nombre)
+        print(f'  sin artefacto: el APK del release ({nombre})')
+        break
+    d = d if d2.returncode == 0 else d2
     print(f'  la descarga del APK se cortó (intento {intento} de 6): {d.stderr.decode(errors="replace").strip()[:160]}')
     time.sleep(10 * intento)
 if apk is None:
