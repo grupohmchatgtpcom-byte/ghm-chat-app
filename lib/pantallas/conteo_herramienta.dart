@@ -1,0 +1,473 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../api/almacen_local.dart';
+import '../api/api.dart';
+import '../modelos/util.dart';
+import '../ui/apariencia.dart';
+import '../ui/ficha_comun.dart';
+import 'conteo_contar.dart';
+
+// «Conteo de inventario», la herramienta del ⊞ del chat (app 0.9.33, 10 nov 2026), como `chat/conteo_inventario.blade.php`:
+// arriba el conteo abierto más reciente («Sigue donde quedaste»), y debajo los otros abiertos, los rechazados para
+// reabrirlos, «Empezar un conteo» y lo que ya se envió. Los datos, de `mi-panel/conteo-inventario`
+// (`HerramientaConteo::inicio`). Contar es la pantalla de siempre (`ContarConteoPantalla`); la herramienta no publica nada:
+// la ficha sale en los grupos de las Reglas al terminar.
+
+String _textoDe(ApiError e) => e.sinRed ? '${e.avisoCorto}. Inténtalo de nuevo.' : e.mensaje;
+
+const _verde = Color(0xFF15803D);
+const _ambar = Color(0xFFB45309);
+const _rojo = Color(0xFFB91C1C);
+
+/// Los colores de los estados de lo enviado (`AvisoConteo::ESTADOS`): fondo y letra.
+(Color, Color) colorDeEstadoConteo(String color) => switch (color) {
+      'info' => (const Color(0xFFE0F2FE), const Color(0xFF0369A1)),
+      'teal' => (const Color(0xFFCCFBF1), const Color(0xFF0F766E)),
+      'primary' => (const Color(0xFFDBEAFE), const Color(0xFF1D4ED8)),
+      'warning' => (const Color(0xFFFEF3C7), const Color(0xFFB45309)),
+      'success' => (const Color(0xFFDCFCE7), const Color(0xFF15803D)),
+      'danger' => (const Color(0xFFFEE2E2), const Color(0xFFB91C1C)),
+      _ => (const Color(0xFFF1F5F9), const Color(0xFF475569)),
+    };
+
+Future<void> abrirConteoInventario(BuildContext context, {required Api api, AlmacenLocal? local, int miId = 0}) =>
+    Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) => ConteoInventarioPantalla(api: api, local: local, miId: miId)));
+
+class ConteoInventarioPantalla extends StatefulWidget {
+  const ConteoInventarioPantalla({super.key, required this.api, this.local, this.miId = 0});
+
+  final Api api;
+  final AlmacenLocal? local;
+  final int miId;
+
+  @override
+  State<ConteoInventarioPantalla> createState() => _ConteoInventarioPantallaState();
+}
+
+class _ConteoInventarioPantallaState extends State<ConteoInventarioPantalla> {
+  Map<String, dynamic>? _d;
+  String? _error;
+  int? _reabriendo;
+
+  @override
+  void initState() {
+    super.initState();
+    _cargar();
+  }
+
+  Future<void> _cargar() async {
+    setState(() => _error = null);
+    try {
+      final r = exigirExito(await widget.api.get('/mi-panel/conteo-inventario'));
+      if (mounted) setState(() => _d = r);
+    } on ApiError catch (e) {
+      if (mounted) setState(() => _error = _textoDe(e));
+    }
+  }
+
+  /// Contar (seguir uno o empezar otro). Terminado con «Volver al chat», se cierra la herramienta; si no, se vuelve aquí.
+  Future<void> _contar({int? id}) async {
+    HapticFeedback.selectionClick();
+    final alChat = await abrirContarConteo(context, widget.api, id: id, local: widget.local, miId: widget.miId, desdeHerramienta: true);
+    if (!mounted) return;
+    if (alChat) {
+      Navigator.of(context).pop();
+      return;
+    }
+    await _cargar();
+  }
+
+  /// «Reabrir y corregir» un rechazado: vuelve a abierto (`accion=reabrir`) y se abre para contar.
+  Future<void> _reabrir(Map<String, dynamic> c) async {
+    final id = aInt(c['id']);
+    setState(() => _reabriendo = id);
+    try {
+      exigirExito(await widget.api.post('/mi-panel/conteos/$id/accion', {'accion': 'reabrir', 'nota': ''}));
+      if (!mounted) return;
+      setState(() => _reabriendo = null);
+      await _contar(id: id);
+    } on ApiError catch (e) {
+      if (!mounted) return;
+      setState(() => _reabriendo = null);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(_textoDe(e))));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final d = _d;
+    return Scaffold(
+      backgroundColor: pal.pantalla(pal.superficie),
+      appBar: AppBar(title: const Text('🧮 Conteo de inventario')),
+      body: d == null
+          ? CargandoFicha(error: _error, alReintentar: _error == null ? null : _cargar)
+          : RefreshIndicator(
+              onRefresh: _cargar,
+              child: ListView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: const EdgeInsets.fromLTRB(14, 10, 14, 30),
+                children: _contenido(d),
+              ),
+            ),
+    );
+  }
+
+  List<Widget> _contenido(Map<String, dynamic> d) {
+    final abiertos = aListaDeMapas(d['abiertos']);
+    final rechazados = aListaDeMapas(d['rechazados']);
+    final enviados = aListaDeMapas(d['enviados']);
+    final grupos = [if (d['grupos'] is List) for (final g in d['grupos'] as List) if (aTexto(g).trim().isNotEmpty) aTexto(g).trim()];
+    final bloqueo = aTexto(d['bloqueo']).trim();
+    return [
+      if (bloqueo.isNotEmpty)
+        _Nota(
+          key: const ValueKey('ci_bloqueo'),
+          titulo: 'Tienes un cierre de caja pendiente',
+          texto: '$bloqueo\nMientras esté pendiente, el sistema no deja guardar el conteo.',
+          color: _ambar,
+        ),
+      if (abiertos.isNotEmpty) ...[
+        _Principal(c: abiertos.first, alSeguir: () => _contar(id: aInt(abiertos.first['id']))),
+        if (abiertos.length > 1) ...[
+          const _Titulo('También abiertos'),
+          _Caja(children: [
+            for (var i = 1; i < abiertos.length; i++) ...[
+              if (i > 1) Divider(height: 1, color: pal.rayaSuave),
+              _FilaAbierto(c: abiertos[i], alTocar: () => _contar(id: aInt(abiertos[i]['id']))),
+            ],
+          ]),
+        ],
+      ] else
+        _Empezar(grande: true, alTocar: () => _contar()),
+      if (rechazados.isNotEmpty) ...[
+        const _Titulo('Rechazados'),
+        for (final c in rechazados) _FilaRechazado(c: c, reabriendo: _reabriendo == aInt(c['id']), alReabrir: () => _reabrir(c)),
+      ],
+      if (abiertos.isNotEmpty) ...[
+        const SizedBox(height: 14),
+        _Empezar(grande: false, alTocar: () => _contar()),
+      ],
+      if (grupos.isNotEmpty)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(4, 12, 4, 0),
+          child: Text(
+            'Al terminar, la ficha sale en «${grupos.join('», «')}».',
+            key: const ValueKey('ci_grupos'),
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 12.5, color: pal.gris, height: 1.35),
+          ),
+        ),
+      if (enviados.isNotEmpty) ...[
+        const _Titulo('Lo que enviaste'),
+        _Caja(children: [
+          for (var i = 0; i < enviados.length; i++) ...[
+            if (i > 0) Divider(height: 1, color: pal.rayaSuave),
+            _FilaEnviado(c: enviados[i]),
+          ],
+        ]),
+      ],
+    ];
+  }
+}
+
+class _Titulo extends StatelessWidget {
+  const _Titulo(this.texto);
+
+  final String texto;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.fromLTRB(4, 18, 4, 8),
+        child: Text(texto, style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800, color: pal.tinta)),
+      );
+}
+
+class _Caja extends StatelessWidget {
+  const _Caja({required this.children});
+
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        decoration: BoxDecoration(color: pal.tarjeta, borderRadius: BorderRadius.circular(16)),
+        clipBehavior: Clip.antiAlias,
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children),
+      );
+}
+
+class _Nota extends StatelessWidget {
+  const _Nota({super.key, required this.titulo, required this.texto, required this.color});
+
+  final String titulo;
+  final String texto;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        margin: const EdgeInsets.only(bottom: 10),
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: pal.claro(color.withValues(alpha: 0.10)),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: pal.claro(color.withValues(alpha: 0.35))),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(titulo, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: pal.oscuro(color))),
+            if (texto.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 3), child: Text(texto, style: TextStyle(fontSize: 13, color: pal.tinta2, height: 1.35))),
+          ],
+        ),
+      );
+}
+
+/// Lo que le falta a un conteo, en píldoras: sin cantidad, sin foto y lo de la tienda sin agregar.
+List<Widget> _pildorasDe(Map<String, dynamic> c) {
+  final sinCantidad = aInt(c['sin_cantidad']);
+  final sinFoto = aInt(c['sin_foto']);
+  final deLaTienda = c['de_la_tienda'] == null ? 0 : aInt(c['de_la_tienda']);
+  return [
+    if (sinCantidad > 0) Pastilla('$sinCantidad sin cantidad', fondo: const Color(0xFFFEE2E2), letra: _rojo, grande: true),
+    if (sinFoto > 0) Pastilla('$sinFoto sin foto', fondo: const Color(0xFFFEF3C7), letra: _ambar, grande: true),
+    if (deLaTienda > 0) Pastilla('$deLaTienda de la tienda sin agregar', fondo: const Color(0xFFE0E7FF), letra: const Color(0xFF3730A3), grande: true),
+  ];
+}
+
+/// «Sigue donde quedaste»: el abierto más reciente, grande.
+class _Principal extends StatelessWidget {
+  const _Principal({required this.c, required this.alSeguir});
+
+  final Map<String, dynamic> c;
+  final VoidCallback alSeguir;
+
+  @override
+  Widget build(BuildContext context) {
+    final lineas = aInt(c['lineas']);
+    final listos = aInt(c['listos']);
+    final completo = lineas > 0 && listos >= lineas;
+    final pildoras = _pildorasDe(c);
+    final cuando = txt(c, 'guardado_hace');
+    return Container(
+      key: const ValueKey('ci_principal'),
+      padding: const EdgeInsets.fromLTRB(18, 16, 18, 18),
+      decoration: BoxDecoration(color: pal.tarjeta, borderRadius: BorderRadius.circular(20), border: Border.all(color: pal.borde)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text('Sigue donde quedaste', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: pal.gris, letterSpacing: 0.2)),
+          const SizedBox(height: 4),
+          Text(txt(c, 'tienda'), style: TextStyle(fontSize: 21, fontWeight: FontWeight.w800, color: pal.tinta, height: 1.2)),
+          const SizedBox(height: 2),
+          Text(
+            '${txt(c, 'numero')}${cuando.isEmpty ? '' : ' · guardado $cuando'}${aBool(c['por_empaque']) ? ' · por caja' : ''}',
+            style: TextStyle(fontSize: 13, color: pal.gris),
+          ),
+          const SizedBox(height: 14),
+          Text.rich(TextSpan(children: [
+            TextSpan(text: '$listos', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800, color: pal.tinta)),
+            TextSpan(text: ' de $lineas listos', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: pal.gris)),
+          ])),
+          const SizedBox(height: 8),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(99),
+            child: LinearProgressIndicator(
+              value: lineas > 0 ? listos / lineas : 0,
+              minHeight: 10,
+              backgroundColor: pal.claro(const Color(0xFFE2E8F0)),
+              color: _verde,
+            ),
+          ),
+          if (pildoras.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Wrap(spacing: 6, runSpacing: 6, children: pildoras),
+          ],
+          const SizedBox(height: 16),
+          FilledButton(
+            key: const ValueKey('ci_seguir'),
+            onPressed: alSeguir,
+            style: FilledButton.styleFrom(
+              backgroundColor: pal.tinta,
+              foregroundColor: pal.tarjeta,
+              minimumSize: const Size.fromHeight(54),
+              textStyle: const TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800),
+            ),
+            child: Text(completo ? 'Seguir y terminar' : 'Seguir contando'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _FilaAbierto extends StatelessWidget {
+  const _FilaAbierto({required this.c, required this.alTocar});
+
+  final Map<String, dynamic> c;
+  final VoidCallback alTocar;
+
+  @override
+  Widget build(BuildContext context) {
+    final lineas = aInt(c['lineas']);
+    final listos = aInt(c['listos']);
+    final completo = lineas > 0 && listos >= lineas;
+    return InkWell(
+      key: ValueKey('ci_abierto_${aInt(c['id'])}'),
+      onTap: alTocar,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(txt(c, 'tienda'), style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: pal.tinta)),
+                  Text(
+                    '${txt(c, 'numero')}${txt(c, 'guardado_hace').isEmpty ? '' : ' · ${txt(c, 'guardado_hace')}'}',
+                    style: TextStyle(fontSize: 12.5, color: pal.gris),
+                  ),
+                ],
+              ),
+            ),
+            Text(
+              '$listos/$lineas listos',
+              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: completo ? pal.oscuro(_verde) : pal.tinta2),
+            ),
+            Icon(Icons.chevron_right_rounded, color: pal.gris2),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _FilaRechazado extends StatelessWidget {
+  const _FilaRechazado({required this.c, required this.reabriendo, required this.alReabrir});
+
+  final Map<String, dynamic> c;
+  final bool reabriendo;
+  final VoidCallback alReabrir;
+
+  @override
+  Widget build(BuildContext context) {
+    final motivo = txt(c, 'motivo');
+    return Container(
+      key: ValueKey('ci_rechazado_${aInt(c['id'])}'),
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+      decoration: BoxDecoration(
+        color: pal.tarjeta,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: pal.claro(_rojo.withValues(alpha: 0.35))),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(child: Text(txt(c, 'tienda'), style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: pal.tinta))),
+              const Pastilla('Rechazado', fondo: Color(0xFFFEE2E2), letra: _rojo),
+            ],
+          ),
+          Text(
+            '${txt(c, 'numero')}${txt(c, 'hace').isEmpty ? '' : ' · ${txt(c, 'hace')}'} · ${aInt(c['listos'])}/${aInt(c['lineas'])} listos',
+            style: TextStyle(fontSize: 12.5, color: pal.gris),
+          ),
+          if (motivo.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Text('«$motivo»', style: TextStyle(fontSize: 13, color: pal.tinta2, height: 1.35, fontStyle: FontStyle.italic)),
+          ],
+          const SizedBox(height: 10),
+          OutlinedButton.icon(
+            key: ValueKey('ci_reabrir_${aInt(c['id'])}'),
+            onPressed: reabriendo ? null : alReabrir,
+            style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(44)),
+            icon: reabriendo ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.edit_note_rounded),
+            label: Text(reabriendo ? 'Reabriendo…' : 'Reabrir y corregir'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Empezar extends StatelessWidget {
+  const _Empezar({required this.grande, required this.alTocar});
+
+  final bool grande;
+  final VoidCallback alTocar;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!grande) {
+      return OutlinedButton.icon(
+        key: const ValueKey('ci_empezar'),
+        onPressed: alTocar,
+        style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(50)),
+        icon: const Icon(Icons.add_rounded),
+        label: const Text('Empezar un conteo'),
+      );
+    }
+    return Container(
+      padding: const EdgeInsets.fromLTRB(18, 22, 18, 18),
+      decoration: BoxDecoration(color: pal.tarjeta, borderRadius: BorderRadius.circular(20), border: Border.all(color: pal.borde)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Text('🧮', textAlign: TextAlign.center, style: TextStyle(fontSize: 40)),
+          const SizedBox(height: 8),
+          Text('Empieza un conteo', textAlign: TextAlign.center, style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: pal.tinta)),
+          const SizedBox(height: 4),
+          Text(
+            'Elige la tienda, busca cada producto, pon cuántos hay y tómale su foto. Se guarda solo.',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 13.5, color: pal.gris, height: 1.4),
+          ),
+          const SizedBox(height: 16),
+          FilledButton.icon(
+            key: const ValueKey('ci_empezar'),
+            onPressed: alTocar,
+            style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(54), textStyle: const TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800)),
+            icon: const Icon(Icons.add_rounded),
+            label: const Text('Empezar un conteo'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _FilaEnviado extends StatelessWidget {
+  const _FilaEnviado({required this.c});
+
+  final Map<String, dynamic> c;
+
+  @override
+  Widget build(BuildContext context) {
+    final (fondo, letra) = colorDeEstadoConteo(txt(c, 'color'));
+    final fase = txt(c, 'fase');
+    return Padding(
+      key: ValueKey('ci_enviado_${aInt(c['id'])}'),
+      padding: const EdgeInsets.fromLTRB(14, 11, 14, 11),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(txt(c, 'tienda'), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: pal.tinta)),
+                Text(
+                  [txt(c, 'numero'), if (fase.isNotEmpty) fase, if (txt(c, 'hace').isNotEmpty) txt(c, 'hace')].join(' · '),
+                  style: TextStyle(fontSize: 12.5, color: pal.gris),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          Pastilla(txt(c, 'estado'), fondo: fondo, letra: letra),
+        ],
+      ),
+    );
+  }
+}

@@ -224,6 +224,14 @@ class ConteoContarEstado extends ChangeNotifier {
   String msgCerrado = '';
   String msgFin = '';
   ResumenConteo? resumenFin;
+
+  /// Los productos de la tienda con stock que el conteo todavía no tiene (`conteo.de_la_tienda`, 10 nov 2026, la herramienta
+  /// del chat): los de «Buscar». Null si no se sabe (un conteo nuevo, o un servidor de antes). Aquí se lleva la cuenta: uno
+  /// menos al agregar un producto que el sistema tiene, uno más al quitarlo.
+  int? deLaTienda;
+
+  /// Los grupos donde sale la ficha al terminar (`grupos_ficha`, las Reglas de `conteo.terminado`).
+  List<String> gruposFicha = const [];
   bool terminando = false;
 
   // El guardado.
@@ -269,6 +277,11 @@ class ConteoContarEstado extends ChangeNotifier {
     try {
       final r = exigirExito(await api.get(pedido == null ? '/mi-panel/conteos/contar' : '/mi-panel/conteos/contar/$pedido'));
       ubicaciones = aListaDeMapas(r['ubicaciones']);
+      gruposFicha = [
+        if (r['grupos_ficha'] is List)
+          for (final g in r['grupos_ficha'] as List)
+            if (aTexto(g).trim().isNotEmpty) aTexto(g).trim(),
+      ];
       final c = aMapa(r['conteo']);
       final bloqueo = aTexto(r['bloqueo']);
       if (c.isNotEmpty) {
@@ -282,6 +295,7 @@ class ConteoContarEstado extends ChangeNotifier {
         esMio = true;
         supervisor = '';
         _firmaGuardada = '';
+        deLaTienda = null;
       }
       if (bloqueo.isNotEmpty) {
         msgBloqueo = bloqueo;
@@ -321,6 +335,7 @@ class ConteoContarEstado extends ChangeNotifier {
     esMio = c['es_mio'] != false;
     supervisor = aTexto(c['supervisor']);
     _firmaGuardada = _firma();
+    deLaTienda = c['de_la_tienda'] == null ? null : aInt(c['de_la_tienda']);
   }
 
   /// Los conteos abiertos de quien mira, para avisar antes de empezar otro en la misma tienda. Sin la lista se empieza igual.
@@ -350,6 +365,7 @@ class ConteoContarEstado extends ChangeNotifier {
     esMio = true;
     _firmaGuardada = '';
     errorGuardar = null;
+    deLaTienda = null;
     etapa = EtapaContar.contando;
     _avisar();
   }
@@ -418,6 +434,9 @@ class ConteoContarEstado extends ChangeNotifier {
       return (linea: ya, yaEstaba: true);
     }
     lineas.add(l);
+    // Uno de la lista de la tienda (con stock en el sistema) ya no está «sin agregar».
+    final d = deLaTienda;
+    if (d != null && l.sistema != 0) deLaTienda = max(0, d - 1);
     _programar(150);
     if (l.imagen.isEmpty) unawaited(traerImagenes([l.variationId]));
     return (linea: l, yaEstaba: false);
@@ -446,6 +465,8 @@ class ConteoContarEstado extends ChangeNotifier {
   String? quitar(LineaConteo l) {
     if (id != null && lineas.length == 1) return 'El conteo no puede quedar vacío: agrega otro producto antes de quitar este.';
     lineas.remove(l);
+    final d = deLaTienda;
+    if (d != null && l.sistema != 0) deLaTienda = d + 1;
     if (lineas.isNotEmpty) {
       _programar(300);
     } else {
@@ -502,6 +523,11 @@ class ConteoContarEstado extends ChangeNotifier {
   List<LineaConteo> get sinContar => [for (final l in lineas) if (l.sinContar) l];
 
   List<LineaConteo> get sinFoto => [for (final l in lineas) if (l.fotos.isEmpty) l];
+
+  /// Lista para terminar: con su cantidad (el 0 vale) Y su foto (`AvisoConteo::faltaParaTerminar`).
+  static bool estaLista(LineaConteo l) => l.contado != null && l.fotos.isNotEmpty;
+
+  int get listos => lineas.where(estaLista).length;
 
   // ── Buscar y la foto ────────────────────────────────────────────
 

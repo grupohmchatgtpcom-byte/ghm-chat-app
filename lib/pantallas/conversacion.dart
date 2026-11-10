@@ -47,6 +47,7 @@ import 'checkin_diario.dart';
 import 'checkin_equipos.dart';
 import 'checkin_vehiculos.dart';
 import 'revision_gratis.dart';
+import 'conteo_herramienta.dart';
 import 'catalogo_chat.dart';
 import 'cierre_cajas.dart';
 import 'cobro.dart';
@@ -921,6 +922,11 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
       case 'revision_gratis':
         // «Revisión gratis» (0.9.22): no deja ficha en el chat, como en la web.
         await abrirRevisionGratis(context, api: _estado.api);
+      case 'conteo_inventario':
+        // «Conteo de inventario» (0.9.33): seguir el conteo o empezar otro. La ficha sale por las Reglas al terminar, en su
+        // grupo, no en este chat.
+        final app = context.read<AppEstado>();
+        await abrirConteoInventario(context, api: _estado.api, local: app.local, miId: app.arranque?.usuarioId ?? 0);
       case 'cambio_negociacion':
         // «Cambio de negociación» (0.9.17): la ficha queda en este chat si tiene la herramienta; si no, en «Tú», y le llega
         // al gerente que la aprueba (o a Dirección) por el servidor (`App\Negociacion\AvisoCambio`).

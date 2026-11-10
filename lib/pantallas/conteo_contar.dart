@@ -27,10 +27,14 @@ const _verde = Color(0xFF15803D);
 const _ambar = Color(0xFFB45309);
 const _azul = Color(0xFF1D4ED8);
 
+/// Lo que devuelve contar cuando, terminado desde la herramienta del chat, se elige «Volver al chat».
+const _alChat = -1;
+
 /// Abre la pantalla nativa de contar: con [id], para seguir ese conteo abierto; sin él, uno nuevo. La tarjeta del chat la
 /// usa para «Continuar». Terminado, «Ver el conteo» abre su detalle (si [abrirElDetalle]: la hoja del conteo, que ya
-/// está detrás, no lo necesita).
-Future<void> abrirContarConteo(
+/// está detrás, no lo necesita). [desdeHerramienta] (la herramienta «Conteo de inventario» del chat, 10 nov 2026): al
+/// terminar ofrece «Volver al chat», y entonces devuelve true.
+Future<bool> abrirContarConteo(
   BuildContext context,
   Api api, {
   int? id,
@@ -38,20 +42,29 @@ Future<void> abrirContarConteo(
   int miId = 0,
   bool abrirElDetalle = true,
   List<Map<String, dynamic>>? fases,
+  bool desdeHerramienta = false,
 }) async {
   final ver = await Navigator.of(context).push<int>(MaterialPageRoute<int>(
-    builder: (_) => ContarConteoPantalla(api: api, id: id, local: local, miId: miId),
+    builder: (_) => ContarConteoPantalla(api: api, id: id, local: local, miId: miId, desdeHerramienta: desdeHerramienta),
   ));
-  if (ver == null || !abrirElDetalle || !context.mounted) return;
+  if (ver == _alChat) return true;
+  if (ver == null || !abrirElDetalle || !context.mounted) return false;
   await Navigator.of(context).push(MaterialPageRoute<void>(
     builder: (_) => ConteoDetallePantalla(api: api, id: ver, fases: fases, local: local, miId: miId),
   ));
+  return false;
 }
 
+/// Las tres vistas de lo contado (10 nov 2026, como la web): lo que falta por completar, lo listo y todo.
+enum _Vista { falta, hecho, todo }
+
 class ContarConteoPantalla extends StatefulWidget {
-  const ContarConteoPantalla({super.key, required this.api, this.id, this.local, this.miId = 0});
+  const ContarConteoPantalla({super.key, required this.api, this.id, this.local, this.miId = 0, this.desdeHerramienta = false});
 
   final Api api;
+
+  /// Abierta desde la herramienta del chat: al terminar, «Volver al chat».
+  final bool desdeHerramienta;
 
   /// El conteo abierto que se sigue; null, uno nuevo.
   final int? id;
@@ -70,6 +83,23 @@ class _ContarConteoPantallaState extends State<ContarConteoPantalla> with Widget
   final _filtroTiendas = TextEditingController();
   bool _saliendo = false;
 
+  /// La vista de lo contado; null hasta que hay líneas (abre en «Falta» si algo está por completar).
+  _Vista? _vista;
+
+  /// En «Falta», las que se acaban de completar: se quedan 2,5 s sin tocarlas (o hasta tocar otra) y salen.
+  final Map<int, Timer> _retenidas = {};
+
+  /// Las que están saliendo (el anillo verde y se cierran).
+  final Set<int> _salen = {};
+
+  /// Las listas la última vez que se miró, para saber cuáles se acaban de completar.
+  Set<int> _listasAntes = {};
+  int? _conteoVisto;
+
+  /// La fila cuya cantidad se está escribiendo (no sale mientras tanto) y si hay una hoja abierta (salen al cerrarla).
+  int? _escribiendo;
+  bool _hojaAbierta = false;
+
   @override
   void initState() {
     super.initState();
@@ -85,11 +115,79 @@ class _ContarConteoPantallaState extends State<ContarConteoPantalla> with Widget
     _e.dispose();
     _filtro.dispose();
     _filtroTiendas.dispose();
+    for (final t in _retenidas.values) {
+      t.cancel();
+    }
     super.dispose();
   }
 
   void _alCambiar() {
+    _revisarListas();
     if (mounted) setState(() {});
+  }
+
+  // ── Lo que se completa en «Falta» ───────────────────────────────
+
+  void _revisarListas() {
+    final e = _e;
+    if (e.etapa != EtapaContar.contando) return;
+    final ahora = {for (final l in e.lineas) if (ConteoContarEstado.estaLista(l)) l.variationId};
+    // Otro conteo (o el primero que se ve): lo que ya estaba listo no «se acaba de completar».
+    if (_conteoVisto != (e.id ?? 0) || _vista == null) {
+      _conteoVisto = e.id ?? 0;
+      _listasAntes = ahora;
+      if (e.lineas.isNotEmpty || e.id != null) {
+        _vista ??= e.lineas.isNotEmpty && e.lineas.every(ConteoContarEstado.estaLista) ? _Vista.todo : _Vista.falta;
+      }
+      return;
+    }
+    for (final v in [..._retenidas.keys]) {
+      if (!ahora.contains(v)) _retenidas.remove(v)?.cancel();
+    }
+    _salen.removeWhere((v) => !ahora.contains(v));
+    if (_vista == _Vista.falta) {
+      for (final v in ahora.difference(_listasAntes)) {
+        if (!_salen.contains(v)) _retener(v);
+      }
+    }
+    _listasAntes = ahora;
+  }
+
+  void _retener(int v) {
+    _retenidas.remove(v)?.cancel();
+    _retenidas[v] = Timer(const Duration(milliseconds: 2500), () => _soltar(v));
+  }
+
+  /// Que salga ya (con su anillo verde). Mientras se escribe su cantidad o con una hoja abierta, espera.
+  void _soltar(int v) {
+    if (!mounted || !_retenidas.containsKey(v) || _escribiendo == v || _hojaAbierta) return;
+    _retenidas.remove(v)?.cancel();
+    setState(() => _salen.add(v));
+  }
+
+  void _soltarTodas() {
+    for (final v in [..._retenidas.keys]) {
+      _soltar(v);
+    }
+  }
+
+  /// Tocar una fila suelta las demás que esperaban, y a ella le vuelve a dar sus 2,5 s.
+  void _tocar(int v) {
+    for (final o in [..._retenidas.keys]) {
+      if (o != v) _soltar(o);
+    }
+    if (_retenidas.containsKey(v)) _retener(v);
+  }
+
+  void _elegirVista(_Vista v) {
+    if (v == _vista) return;
+    HapticFeedback.selectionClick();
+    for (final t in _retenidas.values) {
+      t.cancel();
+    }
+    _retenidas.clear();
+    _salen.clear();
+    setState(() => _vista = v);
   }
 
   /// Al irse a segundo plano (otra app, la pantalla apagada) se guarda ya: Android puede cerrar la app.
@@ -188,12 +286,15 @@ class _ContarConteoPantallaState extends State<ContarConteoPantalla> with Widget
       avisoCorto(context, 'Primero decide qué hacer con los cambios de este teléfono: recupéralos o descártalos.', mal: true);
       return;
     }
+    _hojaAbierta = true;
     final r = await showModalBottomSheet<_Elegido>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
       builder: (_) => _HojaBuscar(e: _e),
     );
+    _hojaAbierta = false;
+    _soltarTodas();
     if (r == null || !mounted) return;
     final ya = _e.lineaDe(r.variationId);
     if (ya != null) {
@@ -208,28 +309,29 @@ class _ContarConteoPantallaState extends State<ContarConteoPantalla> with Widget
   }
 
   Future<void> _abrirProducto(LineaConteo l, {bool nuevo = false, bool sumado = false}) async {
+    _hojaAbierta = true;
     final otro = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
       builder: (_) => _HojaProducto(e: _e, l: l, nuevo: nuevo, sumado: sumado),
     );
+    _hojaAbierta = false;
+    _soltarTodas();
     if (otro == true && mounted) await _buscar();
   }
 
   Future<void> _escribirCantidad(LineaConteo l) async {
+    _escribiendo = l.variationId;
     final r = await _pedirCantidad(context, l.contado, titulo: l.nombre, etiqueta: '¿Cuántos hay?${l.unidad.isEmpty ? '' : ' (${l.unidad})'}');
+    _escribiendo = null;
     if (r != null) _e.poner(l, r.cantidad);
-  }
-
-  Future<void> _quitar(LineaConteo l) async {
-    final si = await _preguntar(titulo: '¿Quitar este producto del conteo?', texto: l.nombre, si: 'Sí, quitarlo', no: 'No');
-    if (si != true || !mounted) return;
-    final no = _e.quitar(l);
-    avisoCorto(context, no ?? 'Quitado: ${l.nombre}', mal: no != null);
+    // Lo que esperaba mientras se escribía vuelve a contar sus 2,5 s desde ahora.
+    if (_retenidas.containsKey(l.variationId)) _retener(l.variationId);
   }
 
   Future<void> _terminar() async {
+    _soltarTodas();
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -463,7 +565,12 @@ class _ContarConteoPantallaState extends State<ContarConteoPantalla> with Widget
   Widget _contando() {
     final e = _e;
     final f = _filtro.text.trim().toLowerCase();
-    final todas = e.lineas.reversed.toList();
+    final todas = e.lineas.reversed.where((l) => switch (_vista ?? _Vista.todo) {
+          // En «Falta», las que se acaban de completar se quedan hasta que salen.
+          _Vista.falta => !ConteoContarEstado.estaLista(l) || _retenidas.containsKey(l.variationId) || _salen.contains(l.variationId),
+          _Vista.hecho => ConteoContarEstado.estaLista(l),
+          _Vista.todo => true,
+        });
     final lista = todas.where((l) => f.isEmpty || '${l.nombre} ${l.sku} ${l.marca}'.toLowerCase().contains(f)).toList();
     final err = e.errorGuardar;
     final b = e.borrador;
@@ -510,6 +617,8 @@ class _ContarConteoPantallaState extends State<ContarConteoPantalla> with Widget
             style: FilledButton.styleFrom(minimumSize: const Size(0, 50)),
           ),
         ] else ...[
+          _avance(),
+          _vistas(),
           if (e.lineas.length >= 5)
             Padding(
               padding: const EdgeInsets.only(bottom: 8),
@@ -522,7 +631,14 @@ class _ContarConteoPantallaState extends State<ContarConteoPantalla> with Widget
           if (lista.isEmpty)
             Padding(
               padding: const EdgeInsets.all(20),
-              child: Text('Nada con «${_filtro.text.trim()}». Busca por nombre, código o marca.', textAlign: TextAlign.center, style: TextStyle(color: pal.gris)),
+              child: Text(
+                f.isNotEmpty
+                    ? 'Nada con «${_filtro.text.trim()}». Busca por nombre, código o marca.'
+                    : (_vista == _Vista.falta ? 'Nada por completar: todo tiene su cantidad y su foto.' : 'Nada aquí todavía.'),
+                key: const ValueKey('cc_vista_vacia'),
+                textAlign: TextAlign.center,
+                style: TextStyle(color: pal.gris),
+              ),
             ),
           IgnorePointer(
             ignoring: b != null,
@@ -531,16 +647,34 @@ class _ContarConteoPantallaState extends State<ContarConteoPantalla> with Widget
               child: Column(
                 children: [
                   for (final l in lista)
-                    _FilaLinea(
+                    _Saliente(
                       key: ValueKey(l.variationId),
-                      l: l,
-                      imagen: _e.imagenDe(l.variationId, l.imagen),
-                      api: widget.api,
-                      alAbrir: () => _abrirProducto(l),
-                      alMenos: () => _e.cambiar(l, -1),
-                      alMas: () => _e.cambiar(l, 1),
-                      alEscribir: () => _escribirCantidad(l),
-                      alQuitar: () => _quitar(l),
+                      saliendo: _salen.contains(l.variationId),
+                      alTerminar: () {
+                        if (mounted) setState(() => _salen.remove(l.variationId));
+                      },
+                      child: _FilaLinea(
+                        l: l,
+                        imagen: _e.imagenDe(l.variationId, l.imagen),
+                        api: widget.api,
+                        anillo: _salen.contains(l.variationId),
+                        alAbrir: () {
+                          _tocar(l.variationId);
+                          _abrirProducto(l);
+                        },
+                        alMenos: () {
+                          _tocar(l.variationId);
+                          _e.cambiar(l, -1);
+                        },
+                        alMas: () {
+                          _tocar(l.variationId);
+                          _e.cambiar(l, 1);
+                        },
+                        alEscribir: () {
+                          _tocar(l.variationId);
+                          _escribirCantidad(l);
+                        },
+                      ),
                     ),
                 ],
               ),
@@ -552,6 +686,86 @@ class _ContarConteoPantallaState extends State<ContarConteoPantalla> with Widget
           ),
         ],
       ],
+    );
+  }
+
+  /// «N de M listos», lo que falta, la barra y lo de la tienda sin agregar (10 nov 2026, como la web).
+  Widget _avance() {
+    final e = _e;
+    final total = e.lineas.length;
+    final listos = e.listos;
+    final sinCantidad = e.sinContar.length;
+    final sinFoto = e.sinFoto.length;
+    final falta = [if (sinCantidad > 0) '$sinCantidad sin cantidad', if (sinFoto > 0) '$sinFoto sin foto'].join(' · ');
+    final deLaTienda = e.deLaTienda ?? 0;
+    return Container(
+      key: const ValueKey('cc_avance'),
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+      decoration: BoxDecoration(color: pal.tarjeta, borderRadius: BorderRadius.circular(14), border: Border.all(color: pal.borde)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text.rich(TextSpan(children: [
+            TextSpan(text: '$listos', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: pal.tinta)),
+            TextSpan(text: ' de $total listos', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600, color: pal.gris)),
+          ])),
+          const SizedBox(height: 2),
+          Text(
+            falta.isEmpty ? 'Todo tiene su cantidad y su foto: ya puedes terminar.' : 'Falta: $falta',
+            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: pal.oscuro(falta.isEmpty ? _verde : _ambar)),
+          ),
+          const SizedBox(height: 8),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(99),
+            child: LinearProgressIndicator(value: total > 0 ? listos / total : 0, minHeight: 8, backgroundColor: pal.claro(const Color(0xFFE2E8F0)), color: _verde),
+          ),
+          if (deLaTienda > 0)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '$deLaTienda ${deLaTienda == 1 ? 'producto' : 'productos'} de la tienda sin agregar',
+                      key: const ValueKey('cc_de_la_tienda'),
+                      style: TextStyle(fontSize: 12.5, color: pal.tinta2),
+                    ),
+                  ),
+                  TextButton(onPressed: _e.borrador != null ? null : _buscar, child: const Text('Agregar')),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  /// Falta · Hecho · Todo, con su número.
+  Widget _vistas() {
+    final e = _e;
+    final hecho = e.listos;
+    final opciones = [
+      (_Vista.falta, 'Falta', e.lineas.length - hecho),
+      (_Vista.hecho, 'Hecho', hecho),
+      (_Vista.todo, 'Todo', e.lineas.length),
+    ];
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Wrap(
+        spacing: 8,
+        runSpacing: 6,
+        children: [
+          for (final o in opciones)
+            ChoiceChip(
+              key: ValueKey('cc_vista_${o.$1.name}'),
+              selected: (_vista ?? _Vista.todo) == o.$1,
+              onSelected: (_) => _elegirVista(o.$1),
+              showCheckmark: false,
+              label: Text('${o.$2} · ${o.$3}'),
+            ),
+        ],
+      ),
     );
   }
 
@@ -586,11 +800,86 @@ class _ContarConteoPantallaState extends State<ContarConteoPantalla> with Widget
           ('Igual que el sistema', '${r.exactos}', null),
           ('Diferencia neta', dineroConteo(r.neta), null),
         ]),
+        if (e.gruposFicha.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          _nota(
+            'La ficha salió en «${e.gruposFicha.join('», «')}»',
+            'Ahí la revisan y le dan sus pasos: te avisan por el chat.',
+            _verde,
+          ),
+        ],
         const SizedBox(height: 14),
-        FilledButton(onPressed: () => Navigator.of(context).pop(e.id), child: const Text('Ver el conteo')),
-        const SizedBox(height: 8),
-        OutlinedButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Volver a los conteos')),
+        if (widget.desdeHerramienta) ...[
+          FilledButton(
+            key: const ValueKey('cc_al_chat'),
+            onPressed: () => Navigator.of(context).pop(_alChat),
+            child: const Text('Volver al chat'),
+          ),
+          const SizedBox(height: 8),
+          OutlinedButton(onPressed: () => Navigator.of(context).pop(e.id), child: const Text('Ver el conteo')),
+        ] else ...[
+          FilledButton(onPressed: () => Navigator.of(context).pop(e.id), child: const Text('Ver el conteo')),
+          const SizedBox(height: 8),
+          OutlinedButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Volver a los conteos')),
+        ],
       ],
+    );
+  }
+}
+
+/// La fila que sale de «Falta» al completarse: el anillo verde un instante, se apaga y se cierra, y lo de abajo sube.
+class _Saliente extends StatefulWidget {
+  const _Saliente({super.key, required this.saliendo, required this.alTerminar, required this.child});
+
+  final bool saliendo;
+  final VoidCallback alTerminar;
+  final Widget child;
+
+  @override
+  State<_Saliente> createState() => _SalienteState();
+}
+
+class _SalienteState extends State<_Saliente> with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 720));
+  late final Animation<double> _cerrar = CurvedAnimation(parent: _c, curve: const Interval(0.4, 1, curve: Curves.easeInOutCubic));
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.saliendo) _empezar();
+  }
+
+  @override
+  void didUpdateWidget(_Saliente antes) {
+    super.didUpdateWidget(antes);
+    if (widget.saliendo && !antes.saliendo) _empezar();
+    if (!widget.saliendo && antes.saliendo) _c.value = 0;
+  }
+
+  void _empezar() {
+    _c.forward(from: 0).whenComplete(() {
+      if (mounted && widget.saliendo) widget.alTerminar();
+    });
+  }
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _cerrar,
+      builder: (context, hijo) {
+        final t = _cerrar.value;
+        if (t == 0) return hijo!;
+        return ClipRect(
+          child: Align(alignment: Alignment.topCenter, heightFactor: 1 - t, child: Opacity(opacity: 1 - t, child: hijo)),
+        );
+      },
+      child: widget.child,
     );
   }
 }
@@ -607,8 +896,9 @@ class _Elegido {
 }
 
 /// Un producto contado en la lista (`filaHtml` de la web): su foto, el nombre, cuánto falta o sobra, −/+ y lo contado
-/// (tocarlo lo escribe), sus fotos y «Quitar». Tocar la fila abre su hoja. La foto es la del conteo y, mientras no
-/// la haya, la del producto ([imagen]), para reconocerlo antes de contarlo.
+/// (tocarlo lo escribe) y sus fotos. Tocar la fila abre su hoja. «Quitar» ya no va aquí (10 nov 2026, como la web): estaba
+/// junto al «+» y se tocaba sin querer; va en la hoja, con su confirmación. La foto es la del conteo y, mientras no la
+/// haya, la del producto ([imagen]), para reconocerlo antes de contarlo.
 class _FilaLinea extends StatelessWidget {
   const _FilaLinea({
     super.key,
@@ -619,7 +909,7 @@ class _FilaLinea extends StatelessWidget {
     required this.alMenos,
     required this.alMas,
     required this.alEscribir,
-    required this.alQuitar,
+    this.anillo = false,
   });
 
   final LineaConteo l;
@@ -629,7 +919,9 @@ class _FilaLinea extends StatelessWidget {
   final VoidCallback alMenos;
   final VoidCallback alMas;
   final VoidCallback alEscribir;
-  final VoidCallback alQuitar;
+
+  /// Se acaba de completar y sale de «Falta».
+  final bool anillo;
 
   @override
   Widget build(BuildContext context) {
@@ -645,7 +937,11 @@ class _FilaLinea extends StatelessWidget {
     );
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
-      decoration: BoxDecoration(color: pal.tarjeta, borderRadius: BorderRadius.circular(12), border: Border.all(color: pal.borde)),
+      decoration: BoxDecoration(
+        color: pal.tarjeta,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: anillo ? _verde : pal.borde, width: anillo ? 2.5 : 1),
+      ),
       child: Column(
         children: [
           InkWell(
@@ -688,7 +984,6 @@ class _FilaLinea extends StatelessWidget {
                   style: TextButton.styleFrom(foregroundColor: l.fotos.isEmpty ? pal.oscuro(_rojo) : pal.tinta2),
                   child: Text(l.fotos.isEmpty ? 'Sin foto' : '📷 ${l.fotos.length}'),
                 ),
-                TextButton(onPressed: alQuitar, style: TextButton.styleFrom(foregroundColor: pal.gris), child: const Text('Quitar')),
               ],
             ),
           ),

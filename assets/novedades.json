@@ -1,5 +1,27 @@
 [
   {
+    "version": "0.9.33",
+    "build": 57,
+    "fecha": "2026-11-10",
+    "novedades": [
+      {
+        "emoji": "🧮",
+        "titulo": "Conteo de inventario, en el chat",
+        "texto": "Una herramienta nueva en el ⊞: sigue tu conteo donde lo dejaste, reabre y corrige uno rechazado, empieza otro y mira cómo van los que enviaste."
+      },
+      {
+        "emoji": "✅",
+        "titulo": "Lo que falta, a la vista",
+        "texto": "Al contar: cuántos van listos, lo que falta (sin cantidad o sin foto) y lo de la tienda sin agregar. Las vistas Falta, Hecho y Todo; lo que completas en Falta sale solo."
+      },
+      {
+        "emoji": "🗑️",
+        "titulo": "Quitar, dentro del producto",
+        "texto": "«Quitar» ya no va en la fila, junto al +: está en la hoja del producto, con su confirmación. Al terminar te dice en qué grupo salió la ficha."
+      }
+    ]
+  },
+  {
     "version": "0.9.32",
     "build": 56,
     "fecha": "2026-11-10",
