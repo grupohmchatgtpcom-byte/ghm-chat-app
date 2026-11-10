@@ -225,7 +225,8 @@ void main() {
 
       await tester.tap(find.byKey(const ValueKey('cbf_ver')));
       await tester.pumpAndSettle();
-      expect(find.textContaining('· VOLTEX', findRichText: true), findsOneWidget, reason: 'el avance dice de qué es');
+      final avance = tester.widget<Text>(find.byKey(const ValueKey('cb_avance'))).textSpan!.toPlainText();
+      expect(avance, endsWith('con código · VOLTEX'), reason: 'el avance dice de qué es');
       expect(find.text('Sin código · 150'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
