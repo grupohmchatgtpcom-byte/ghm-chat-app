@@ -29,8 +29,8 @@ const _code128 = [
   '11110101110', '11010000100', '11010010000', '11010011100', '1100011101011',
 ];
 
-/// Code 128 como lo arma JsBarcode: solo cifras (4 o más) en el juego C, de dos en dos, y si sobra una, la última en el B; lo
-/// demás en el B. null si lleva algo que el juego B no tiene (acentos, ñ…).
+/// Code 128 como lo arma JsBarcode: solo cifras (4 o más) en el juego C, de dos en dos, y si sobra una, la última en el A
+/// (como JsBarcode; en el A y el B una cifra vale lo mismo); lo demás en el B. null si lleva algo que el juego B no tiene (acentos, ñ…).
 String? modulosCode128(String valor) {
   if (valor.isEmpty) return null;
   final v = <int>[];
@@ -42,7 +42,7 @@ String? modulosCode128(String valor) {
     }
     if (valor.length.isOdd) {
       v
-        ..add(100)
+        ..add(101)
         ..add(valor.codeUnitAt(valor.length - 1) - 32);
     }
   } else {

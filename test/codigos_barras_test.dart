@@ -514,7 +514,7 @@ void main() {
     String bits(List<bool> m) => m.map((b) => b ? '1' : '0').join();
     String sinMargen(String s) => s.replaceAll(RegExp(r'^0+|0+$'), '');
 
-    test('Code 128: juego C para las cifras (la impar en B) y B para lo demás', () {
+    test('Code 128: juego C para las cifras (la impar en A) y B para lo demás', () {
       expect(modulosCode128('1234'), '110100111001011001110010001011000100100111101100011101011');
       expect(modulosCode128('12345'), '1101001110010110011100100010110001110101111011011100100111011010001100011101011');
       expect(modulosCode128('ABC-123'),
