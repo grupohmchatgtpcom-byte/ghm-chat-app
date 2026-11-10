@@ -307,23 +307,20 @@ class _CodigosBarrasPantallaState extends State<CodigosBarrasPantalla> {
       ('con', 'Con código', aInt(_conteos['con']), const Color(0xFF16A34A)),
       ('todos', 'Todos', aInt(_conteos['todos']), pal.gris),
     ];
-    return SizedBox(
-      height: 46,
-      child: ListView(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.fromLTRB(12, 6, 12, 0),
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 6, 12, 0),
+      child: Wrap(
+        spacing: 8,
+        runSpacing: 6,
         children: [
           for (final o in opciones)
-            Padding(
-              padding: const EdgeInsets.only(right: 8),
-              child: ChoiceChip(
-                key: ValueKey('cb_chip_${o.$1}'),
-                selected: _estado == o.$1,
-                onSelected: (_) => _elegir(o.$1),
-                showCheckmark: false,
-                avatar: o.$1 == 'todos' ? null : CircleAvatar(radius: 5, backgroundColor: o.$4),
-                label: Text('${o.$2} · ${o.$3}'),
-              ),
+            ChoiceChip(
+              key: ValueKey('cb_chip_${o.$1}'),
+              selected: _estado == o.$1,
+              onSelected: (_) => _elegir(o.$1),
+              showCheckmark: false,
+              avatar: o.$1 == 'todos' ? null : CircleAvatar(radius: 5, backgroundColor: o.$4),
+              label: Text('${o.$2} · ${o.$3}'),
             ),
         ],
       ),
@@ -547,48 +544,7 @@ class _FichaCodigoPantallaState extends State<FichaCodigoPantalla> {
   }
 
   Future<void> _escribir() async {
-    final texto = TextEditingController();
-    String? error;
-    final escrito = await showDialog<String>(
-      context: context,
-      builder: (d) => StatefulBuilder(
-        builder: (d, poner) => AlertDialog(
-          title: const Text('Escribe el código'),
-          content: TextField(
-            key: const ValueKey('cb_escribir'),
-            controller: texto,
-            autofocus: true,
-            maxLength: 48,
-            textCapitalization: TextCapitalization.characters,
-            decoration: InputDecoration(hintText: 'Los números debajo de las barras', errorText: error),
-            onSubmitted: (_) {
-              final e = errorDelCodigo(texto.text);
-              if (e != null) {
-                poner(() => error = e);
-              } else {
-                Navigator.of(d).pop(texto.text.trim());
-              }
-            },
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.of(d).pop(), child: const Text('Cancelar')),
-            FilledButton(
-              key: const ValueKey('cb_escribir_ok'),
-              onPressed: () {
-                final e = errorDelCodigo(texto.text);
-                if (e != null) {
-                  poner(() => error = e);
-                } else {
-                  Navigator.of(d).pop(texto.text.trim());
-                }
-              },
-              child: const Text('Usar este'),
-            ),
-          ],
-        ),
-      ),
-    );
-    texto.dispose();
+    final escrito = await showDialog<String>(context: context, builder: (_) => const _DialogoCodigo());
     if (escrito == null || !mounted) return;
     await _ponerCodigo(escrito, formato: '', origen: 'escrito');
   }
@@ -598,10 +554,12 @@ class _FichaCodigoPantallaState extends State<FichaCodigoPantalla> {
     final como = await showModalBottomSheet<String>(
       context: context,
       showDragHandle: true,
+      isScrollControlled: true,
       backgroundColor: pal.tarjeta,
       builder: (h) => SafeArea(
         top: false,
-        child: Column(
+        child: SingleChildScrollView(
+          child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -619,6 +577,7 @@ class _FichaCodigoPantallaState extends State<FichaCodigoPantalla> {
             ListTile(leading: const Icon(Icons.keyboard_rounded), title: const Text('Escribirlo a mano'), onTap: () => Navigator.of(h).pop('escribir')),
             const SizedBox(height: 8),
           ],
+          ),
         ),
       ),
     );
@@ -761,10 +720,11 @@ class _FichaCodigoPantallaState extends State<FichaCodigoPantalla> {
     final r = await showModalBottomSheet<String>(
       context: context,
       showDragHandle: true,
+      isScrollControlled: true,
       backgroundColor: pal.tarjeta,
       builder: (h) => SafeArea(
         top: false,
-        child: Padding(
+        child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -1106,6 +1066,54 @@ class _FichaCodigoPantallaState extends State<FichaCodigoPantalla> {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// «Escríbelo a mano»: el código, con lo que un código de barras puede llevar.
+class _DialogoCodigo extends StatefulWidget {
+  const _DialogoCodigo();
+
+  @override
+  State<_DialogoCodigo> createState() => _DialogoCodigoState();
+}
+
+class _DialogoCodigoState extends State<_DialogoCodigo> {
+  final _texto = TextEditingController();
+  String? _error;
+
+  @override
+  void dispose() {
+    _texto.dispose();
+    super.dispose();
+  }
+
+  void _usar() {
+    final e = errorDelCodigo(_texto.text);
+    if (e != null) {
+      setState(() => _error = e);
+      return;
+    }
+    Navigator.of(context).pop(_texto.text.trim());
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Escribe el código'),
+      content: TextField(
+        key: const ValueKey('cb_escribir'),
+        controller: _texto,
+        autofocus: true,
+        maxLength: 48,
+        textCapitalization: TextCapitalization.characters,
+        decoration: InputDecoration(hintText: 'Los números debajo de las barras', errorText: _error),
+        onSubmitted: (_) => _usar(),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cancelar')),
+        FilledButton(key: const ValueKey('cb_escribir_ok'), onPressed: _usar, child: const Text('Usar este')),
+      ],
     );
   }
 }

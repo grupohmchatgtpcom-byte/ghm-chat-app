@@ -238,7 +238,12 @@ void main() {
       }));
       final vueltas = await abrir(tester, api, 1);
       expect(find.text('Sin código'), findsWidgets);
+      // Los precios van abajo: lo que no está a la vista no lo encuentra la prueba.
+      await tester.scrollUntilVisible(find.text('PD1 \$12,50'), 300, scrollable: find.byType(Scrollable).first);
+      await tester.pumpAndSettle();
       expect(find.text('PD1 \$12,50'), findsOneWidget);
+      await tester.scrollUntilVisible(find.byKey(const ValueKey('cb_escanear')), -300, scrollable: find.byType(Scrollable).first);
+      await tester.pumpAndSettle();
 
       await tester.tap(find.byKey(const ValueKey('cb_escanear')));
       await tester.pumpAndSettle();
@@ -414,12 +419,17 @@ void main() {
     expect(pedidas.single.path, endsWith('/mi-panel/codigos-barras/datos'));
     expect(find.text('40 %'), findsOneWidget);
     expect(find.text('Hoy 4 · 7 días 43'), findsOneWidget, reason: '4+5+6+7+8+9 y los 4 de hoy');
+    final lista = find.byType(Scrollable).first;
+    await tester.scrollUntilVisible(find.byKey(const ValueKey('cbp_marca_VOLTEX')), 200, scrollable: lista);
+    await tester.pumpAndSettle();
     expect(find.text('María Figueroa'), findsOneWidget);
     expect(find.text('60/120'), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('cbp_marca_VOLTEX')));
     await tester.pumpAndSettle();
     expect(pedidas.last.queryParameters['marca'], 'VOLTEX');
+    await tester.scrollUntilVisible(find.text('Con código · VOLTEX'), 200, scrollable: lista);
+    await tester.pumpAndSettle();
     expect(find.text('Con código · VOLTEX'), findsOneWidget);
 
     await tester.scrollUntilVisible(find.byKey(const ValueKey('cbp_fila_7')), 300, scrollable: find.byType(Scrollable).first);

@@ -112,10 +112,11 @@ Future<void> verEtiquetaCodigo(BuildContext context, {required String codigo, re
   return showModalBottomSheet<void>(
     context: context,
     showDragHandle: true,
+    isScrollControlled: true,
     backgroundColor: pal.tarjeta,
     builder: (hoja) => SafeArea(
       top: false,
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
         child: Column(
           mainAxisSize: MainAxisSize.min,
