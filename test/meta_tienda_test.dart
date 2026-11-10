@@ -79,6 +79,7 @@ Map<String, dynamic> datosJson({bool conMeta = true, bool lograda = false, int t
               'top': [
                 {'producto_id': 1240, 'nombre': 'PAILA 20W50 MINERAL DROP OIL 20LT', 'imagen': null, 'unidades': 23, 'monto': 1265, 'precio': 55, 'faltan': 92},
               ],
+              'top_de': 'mes',
               'tira': tiraJson(),
               'comparacion': {'texto': 'En agosto a esta altura', 'neto': 11597.8, 'pct': 29.2},
             },
@@ -289,6 +290,11 @@ void main() {
     expect(find.text('¡Meta lograda!'), findsWidgets);
     expect(find.text('Van \$840 por encima'), findsOneWidget);
     expect(find.text('Productos que faltan'), findsNothing);
+    // Lograda no hay recomendados: lo que más se vendió, y de ESTE mes (`top_de`).
+    await tester.scrollUntilVisible(find.text('En septiembre, por lo cobrado'), 300, scrollable: find.byType(Scrollable).first);
+    await tester.pumpAndSettle();
+    expect(find.text('Lo que más se vendió'), findsOneWidget);
+    expect(find.text('Te recomendamos vender'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 

@@ -643,7 +643,9 @@ class _MetaTiendaPantallaState extends State<MetaTiendaPantalla> {
                           padding: const EdgeInsets.fromLTRB(6, 6, 6, 0),
                           child: Text(
                             'Lo vendido son las facturas de la tienda en dólares menos lo devuelto, del 1 al último día del mes. '
-                            'Lo recomendado sale de lo que más vendió la tienda en los últimos 90 días y tiene en existencia.',
+                            // 90 días, o menos mientras no haya tantos con el tipo de precio guardado (desde el 7 oct 2026).
+                            'Lo recomendado sale de lo que más vendió la tienda en los últimos '
+                            '${aInt(aMapa(t['recomendados'])['dias']) > 0 ? aInt(aMapa(t['recomendados'])['dias']) : 90} días y tiene en existencia.',
                             style: TextStyle(fontSize: 12, color: _mGris, height: 1.4),
                           ),
                         ),
@@ -1040,7 +1042,8 @@ class _MetaTiendaPantallaState extends State<MetaTiendaPantalla> {
     final lista = aListaDeMapas(t['top']);
     return _Panel(
       titulo: 'Lo que más se vendió',
-      sub: 'En ${txt(d, 'nombre_mes')}, por lo cobrado',
+      // En un mes que no empieza, o sin ventas todavía, es lo del mes anterior.
+      sub: '${txt(t, 'top_de') == 'mes_anterior' ? 'El mes pasado' : 'En ${txt(d, 'nombre_mes')}'}, por lo cobrado',
       hijos: [
         for (var i = 0; i < lista.length; i++) ...[
           if (i > 0) Divider(height: 1, color: _mLinea),
