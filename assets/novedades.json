@@ -1,5 +1,27 @@
 [
   {
+    "version": "0.9.32",
+    "build": 56,
+    "fecha": "2026-11-10",
+    "novedades": [
+      {
+        "emoji": "🎯",
+        "titulo": "La meta de la tienda, arriba",
+        "texto": "En las tiendas, «Meta de la tienda» sale a lo ancho arriba en Mi panel, como «Metas y logros»: el %, lo que falta, los días que quedan y la barra del mes."
+      },
+      {
+        "emoji": "🛒",
+        "titulo": "Te recomendamos vender",
+        "texto": "En la meta de la tienda: lo que más vende la tienda y hay en existencia, con cuántos vender de cada uno y cuánto suma para llegar a la meta."
+      },
+      {
+        "emoji": "📦",
+        "titulo": "CM y CX vendidos",
+        "texto": "La meta de la tienda dice cuántos productos CM y CX vendió la tienda en el mes. Y ya no sale «Productos que faltan»."
+      }
+    ]
+  },
+  {
     "version": "0.9.31",
     "build": 55,
     "fecha": "2026-11-09",

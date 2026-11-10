@@ -54,6 +54,9 @@ String metaFaltaTxt(num v) => v > 0.004 && v < 1 ? czUsd(v) : metaUsd0(v);
 /// Un % para enseñar: entero hacia abajo y nunca negativo (el neto puede serlo, con más devoluciones que ventas).
 String metaPct(num p) => czNumero(math.max(0, p).floor(), 0);
 
+/// «12», «12,5»: una cantidad de productos, sin ceros de más.
+String metaCantidad(num n) => n == n.roundToDouble() ? czNumero(n, 0) : czNumero(n, 2).replaceFirst(RegExp(r'0+$'), '').replaceFirst(RegExp(r',$'), '');
+
 /// «noviembre 2026» de un `YYYY-MM`.
 String metaNombreMes(String ym) {
   final p = ym.split('-');
@@ -184,6 +187,135 @@ class _BotonMetaTiendaPanelState extends State<BotonMetaTiendaPanel> {
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: logro ? _mVerde : _mGris, fontFeatures: _tabular)),
               ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// La franja «Meta de la tienda» de Mi panel (app 0.9.32, 10 nov 2026, el usuario: «a las tiendas como una franja y a los
+/// demás como un botón normal»), como la de «Metas y logros» pero en verde azulado: el %, lo que falta, los días que
+/// quedan y la barra del mes con la marca de dónde debería ir hoy. Los números llegan después de pintarse el panel.
+class FranjaMetaTiendaPanel extends StatefulWidget {
+  const FranjaMetaTiendaPanel({super.key, required this.api, required this.alTocar, this.vez});
+
+  final Api api;
+  final VoidCallback alTocar;
+  final Object? vez;
+
+  @override
+  State<FranjaMetaTiendaPanel> createState() => _FranjaMetaTiendaPanelState();
+}
+
+class _FranjaMetaTiendaPanelState extends State<FranjaMetaTiendaPanel> {
+  Map<String, dynamic>? _r;
+
+  @override
+  void initState() {
+    super.initState();
+    _pedir();
+  }
+
+  @override
+  void didUpdateWidget(covariant FranjaMetaTiendaPanel old) {
+    super.didUpdateWidget(old);
+    if (!identical(old.vez, widget.vez)) _pedir();
+  }
+
+  Future<void> _pedir() async {
+    final r = await pedirResumenMetaTienda(widget.api);
+    if (mounted && r != null) setState(() => _r = r);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final r = _r;
+    final pct = r == null ? null : aNumONulo(r['pct']);
+    final falta = r == null ? 0.0 : aNum(r['falta']);
+    final logro = r != null && falta <= 0.004;
+    final tiendas = r == null ? 0 : aInt(r['tiendas']);
+    final quedan = r == null ? 0 : aInt(r['quedan']);
+    final diasMes = r == null ? 0 : aInt(r['dias_mes']);
+    final hoy = r == null ? 0 : aInt(r['hoy']);
+    final sub = r == null
+        ? 'La meta del mes'
+        : (logro
+            ? '¡Meta lograda!'
+            : 'Faltan ${metaFaltaTxt(falta)}${tiendas > 1 ? ' · $tiendas tiendas' : ''}${quedan > 0 ? ' · ${quedan == 1 ? 'queda 1 día' : 'quedan $quedan días'}' : ''}');
+    final avance = pct == null ? 0.0 : (math.max(0, math.min(100, pct)) / 100).toDouble();
+    final quieto = MediaQuery.of(context).disableAnimations;
+    return Semantics(
+      button: true,
+      label: r == null ? 'Meta de la tienda' : 'Meta de la tienda: ${pct == null ? '' : '${metaPct(pct)} por ciento del mes, '}${logro ? 'meta lograda' : 'faltan ${metaFaltaTxt(falta)}'}',
+      excludeSemantics: true,
+      child: DecoratedBox(
+        key: const ValueKey('mt_franja'),
+        decoration: const BoxDecoration(
+          borderRadius: BorderRadius.all(Radius.circular(18)),
+          gradient: LinearGradient(colors: [Color(0xFF0F766E), Color(0xFF0E7490), Color(0xFF1D4ED8)], stops: [0, 0.52, 1], begin: Alignment.topLeft, end: Alignment.bottomRight),
+          boxShadow: [BoxShadow(color: Color(0x470E7490), blurRadius: 22, offset: Offset(0, 10))],
+        ),
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(18),
+            onTap: widget.alTocar,
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Row(
+                children: [
+                  Container(
+                    width: 50,
+                    height: 50,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(color: const Color(0x33FFFFFF), borderRadius: BorderRadius.circular(13)),
+                    child: const Text('🎯', style: TextStyle(fontSize: 26)),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text('Meta de la tienda', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: Colors.white)),
+                        const SizedBox(height: 2),
+                        Text(sub,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: logro ? const Color(0xFFBBF7D0) : const Color(0xE6FFFFFF), fontFeatures: _tabular)),
+                        const SizedBox(height: 8),
+                        LayoutBuilder(
+                          builder: (context, caja) => Stack(
+                            clipBehavior: Clip.none,
+                            children: [
+                              Container(height: 6, decoration: BoxDecoration(color: const Color(0x40FFFFFF), borderRadius: BorderRadius.circular(999))),
+                              AnimatedContainer(
+                                duration: quieto ? Duration.zero : const Duration(milliseconds: 600),
+                                curve: Curves.easeOutCubic,
+                                height: 6,
+                                width: caja.maxWidth * avance,
+                                decoration: BoxDecoration(color: logro ? const Color(0xFF86EFAC) : Colors.white, borderRadius: BorderRadius.circular(999)),
+                              ),
+                              if (diasMes > 0 && hoy > 0 && quedan > 0)
+                                Positioned(
+                                  left: caja.maxWidth * hoy / diasMes - 1,
+                                  top: -3,
+                                  child: Container(width: 2, height: 12, decoration: BoxDecoration(color: const Color(0xBFFFFFFF), borderRadius: BorderRadius.circular(2))),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  if (pct != null)
+                    Text('${metaPct(pct)} %', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: Colors.white, letterSpacing: -0.4, fontFeatures: _tabular)),
+                  const SizedBox(width: 6),
+                  const Text('›', style: TextStyle(fontSize: 26, color: Color(0xCCFFFFFF))),
+                ],
+              ),
             ),
           ),
         ),
@@ -505,13 +637,13 @@ class _MetaTiendaPantallaState extends State<MetaTiendaPantalla> {
                 children: hay
                     ? [
                         _panelMeta(d, t),
+                        if (aListaDeMapas(aMapa(t['recomendados'])['lista']).isNotEmpty || aListaDeMapas(t['top']).isNotEmpty) _panelTop(d, t),
                         _panelDias(t),
-                        if (aListaDeMapas(t['top']).isNotEmpty) _panelTop(d, t),
                         Padding(
                           padding: const EdgeInsets.fromLTRB(6, 6, 6, 0),
                           child: Text(
                             'Lo vendido son las facturas de la tienda en dólares menos lo devuelto, del 1 al último día del mes. '
-                            'Los productos que faltan se cuentan al precio promedio de lo que vende la tienda.',
+                            'Lo recomendado sale de lo que más vendió la tienda en los últimos 90 días y tiene en existencia.',
                             style: TextStyle(fontSize: 12, color: _mGris, height: 1.4),
                           ),
                         ),
@@ -577,7 +709,6 @@ class _MetaTiendaPantallaState extends State<MetaTiendaPantalla> {
     final estado = txt(t, 'estado');
     final pct = aNum(t['pct']);
     final llego = aBool(t['llego']);
-    final p = t['productos'] is Map ? aMapa(t['productos']) : null;
     final dias = aMapa(t['dias']);
     final quedan = aInt(dias['quedan']);
     final nombreMes = txt(d, 'nombre_mes');
@@ -595,23 +726,12 @@ class _MetaTiendaPantallaState extends State<MetaTiendaPantalla> {
       faltaSub = 'Cerró en ${metaPct(pct)} % de la meta';
     } else {
       falta = 'Te faltan ${metaFaltaTxt(aNum(t['falta']))}';
-      faltaSub = p != null && aInt(p['faltan']) > 0 ? 'Son unos ${czPlural(aInt(p['faltan']), 'producto', 'productos')} más' : '';
+      faltaSub = quedan > 0 ? (quedan == 1 ? 'Queda 1 día, hoy' : 'Quedan $quedan días, hoy incluido') : '';
     }
 
     final cifras = <Widget>[];
-    if (estado == 'en_curso' && !llego) {
-      if (p != null && aInt(p['faltan']) > 0) {
-        cifras.add(_Cifra('Productos que faltan', '≈ ${czNumero(aInt(p['faltan']), 0)}', sub: 'a ${czUsd(p['precio_promedio'])} cada uno en promedio'));
-      }
-      if (quedan > 0) {
-        final porDiaP = p == null ? 0 : aInt(p['por_dia']);
-        cifras.add(_Cifra('Por día', metaUsd0(aNum(t['por_dia'])),
-            sub: '${quedan == 1 ? 'en el día que queda' : 'en los $quedan días que quedan'}${porDiaP > 0 ? ' · unos ${czPlural(porDiaP, 'producto', 'productos')}' : ''}'));
-      }
-    }
-    if (estado == 'futuro' && p != null && aNum(p['precio_promedio']) > 0) {
-      cifras.add(_Cifra('Productos para la meta', '≈ ${czNumero((aNum(t['meta']) / aNum(p['precio_promedio'])).ceil(), 0)}',
-          sub: 'a ${czUsd(p['precio_promedio'])}, el promedio del mes pasado'));
+    if (estado == 'en_curso' && !llego && quedan > 0) {
+      cifras.add(_Cifra('Por día', metaUsd0(aNum(t['por_dia'])), sub: quedan == 1 ? 'en el día que queda' : 'en los $quedan días que quedan'));
     }
     final pr = t['proyeccion'] is Map ? aMapa(t['proyeccion']) : null;
     if (pr != null) {
@@ -629,6 +749,16 @@ class _MetaTiendaPantallaState extends State<MetaTiendaPantalla> {
       final hoy = aMapa(t['hoy']);
       cifras.add(_Cifra('Hoy', czUsd(hoy['neto']),
           sub: '${czPlural(aInt(hoy['facturas']), 'factura', 'facturas')}${aNum(t['por_dia']) > 0 ? ' · tocan ${metaUsd0(aNum(t['por_dia']))} al día' : ''}'));
+    }
+    // Cuántos productos CM y CX vendió la tienda en el mes (10 nov 2026, el usuario: «pon también cuántos CX y CM han vendido»).
+    final cmcx = t['cmcx'] is Map ? aMapa(t['cmcx']) : null;
+    if (cmcx != null) {
+      for (final k in const ['CM', 'CX']) {
+        final c = aMapa(cmcx[k]);
+        final cuando = estado == 'cerrado' ? 'en $nombreMes' : 'este mes';
+        cifras.add(_Cifra('Productos $k vendidos', metaCantidad(aNum(c['unidades'])),
+            sub: aNum(c['monto']) > 0.004 ? '${czUsd(c['monto'])} $cuando' : 'ninguno $cuando'));
+      }
     }
     final comp = t['comparacion'] is Map ? aMapa(t['comparacion']) : null;
     if (comp != null) {
@@ -875,22 +1005,46 @@ class _MetaTiendaPantallaState extends State<MetaTiendaPantalla> {
     ];
   }
 
-  // ── Lo que más vende ──
+  // ── «Te recomendamos vender» (10 nov 2026); lograda o cerrada, lo que más se vendió ──
 
   Widget _panelTop(Map<String, dynamic> d, Map<String, dynamic> t) {
+    final rec = aMapa(t['recomendados']);
+    final recomendados = aListaDeMapas(rec['lista']);
+    if (recomendados.isNotEmpty) {
+      final cubre = aNum(rec['cubre']);
+      final falta = aNum(t['falta']);
+      return _Panel(
+        titulo: 'Te recomendamos vender',
+        sub: 'Lo que más vende la tienda y tienes en existencia, con cuántos vender de cada uno para llegar a la meta',
+        hijos: [
+          for (var i = 0; i < recomendados.length; i++) ...[
+            if (i > 0) Divider(height: 1, color: _mLinea),
+            _FilaRecomendado(x: recomendados[i]),
+          ],
+          Container(
+            key: const ValueKey('mt_rec_pie'),
+            margin: const EdgeInsets.only(top: 6),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            decoration: BoxDecoration(color: _mHueco, borderRadius: BorderRadius.circular(14)),
+            child: Text(
+              cubre + 0.5 >= falta
+                  ? 'Vendiendo esto suman ${metaUsd0(cubre)}: con eso llegas a la meta.'
+                  : 'Vendiendo esto suman ${metaUsd0(cubre)} de los ${metaUsd0(falta)} que faltan: es lo que hay en existencia de lo que más vendes. '
+                      'Lo demás, con el resto de la tienda.',
+              style: TextStyle(fontSize: 13, color: _mGris, height: 1.4, fontFeatures: _tabular),
+            ),
+          ),
+        ],
+      );
+    }
     final lista = aListaDeMapas(t['top']);
-    final faltaAlgo = aNum(t['falta']) > 0.004 && txt(t, 'estado') != 'cerrado';
-    final p = t['productos'] is Map ? aMapa(t['productos']) : null;
-    final delPasado = p != null && txt(p, 'de') == 'mes_anterior';
     return _Panel(
-      titulo: faltaAlgo ? 'Con lo que más vendes' : 'Lo que más se vendió',
-      sub: faltaAlgo
-          ? 'Cuántos de cada uno, solos, cubren lo que falta${delPasado ? ' (con los precios del mes pasado)' : ''}'
-          : 'En ${txt(d, 'nombre_mes')}, por lo cobrado',
+      titulo: 'Lo que más se vendió',
+      sub: 'En ${txt(d, 'nombre_mes')}, por lo cobrado',
       hijos: [
         for (var i = 0; i < lista.length; i++) ...[
           if (i > 0) Divider(height: 1, color: _mLinea),
-          _FilaTop(x: lista[i], faltaAlgo: faltaAlgo),
+          _FilaTop(x: lista[i], faltaAlgo: false),
         ],
       ],
     );
@@ -1351,6 +1505,47 @@ class _FilaTop extends StatelessWidget {
               Text(faltaAlgo && faltan > 0 ? '≈ ${czNumero(faltan, 0)}' : uds,
                   style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, letterSpacing: -0.4, color: _mTinta, fontFeatures: _tabular)),
               Text(faltaAlgo && faltan > 0 ? 'más de este' : 'vendidos', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: _mGris)),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Un recomendado: su foto, su precio y lo que hay en existencia, y cuántos vender y cuánto suman a la meta. Nunca el costo.
+class _FilaRecomendado extends StatelessWidget {
+  const _FilaRecomendado({required this.x});
+
+  final Map<String, dynamic> x;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 10),
+      child: Row(
+        children: [
+          FotoProducto(txt(x, 'imagen'), lado: 56, nombre: txt(x, 'nombre')),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(txt(x, 'nombre'), maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: _mTinta, height: 1.3)),
+                const SizedBox(height: 2),
+                Text('a ${czUsd(x['precio'])} · tienes ${metaCantidad(aNum(x['existencia']))}', style: TextStyle(fontSize: 12, color: _mGris, fontFeatures: _tabular)),
+              ],
+            ),
+          ),
+          const SizedBox(width: 10),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Text(czNumero(aInt(x['vender']), 0),
+                  key: ValueKey('mt_rec_${aInt(x['producto_id'])}'),
+                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, letterSpacing: -0.4, color: _mTinta, fontFeatures: _tabular)),
+              Text('por vender', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: _mGris)),
+              Text('+${metaUsd0(aNum(x['aporte']))}', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: pal.tinta2, fontFeatures: _tabular)),
             ],
           ),
         ],

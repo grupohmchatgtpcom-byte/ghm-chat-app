@@ -61,7 +61,21 @@ Map<String, dynamic> datosJson({bool conMeta = true, bool lograda = false, int t
               'facturas': 678,
               'ticket': 22.14,
               'hoy': {'fecha': '2026-09-20', 'neto': 120, 'facturas': 3},
-              'productos': {'precio_promedio': 10.47, 'unidades': 879, 'de': 'mes', 'faltan': 480, 'por_dia': 44},
+              'productos': null,
+              'recomendados': lograda
+                  ? null
+                  : {
+                      'dias': 90,
+                      'cubre': 3395.67,
+                      'lista': [
+                        {'producto_id': 1305, 'nombre': 'ACEITE 20w50 TAMBOR MOGULLF (920ml)', 'imagen': null, 'precio': 5, 'existencia': 90, 'vendidos': 730, 'vender': 90, 'aporte': 450},
+                        {'producto_id': 1240, 'nombre': 'PAILA 20W50 MINERAL DROP OIL 20LT', 'imagen': null, 'precio': 55, 'existencia': 10, 'vendidos': 41, 'vender': 10, 'aporte': 550},
+                      ],
+                    },
+              'cmcx': {
+                'CM': {'unidades': 260, 'monto': 2333.73},
+                'CX': {'unidades': 7, 'monto': 31},
+              },
               'top': [
                 {'producto_id': 1240, 'nombre': 'PAILA 20W50 MINERAL DROP OIL 20LT', 'imagen': null, 'unidades': 23, 'monto': 1265, 'precio': 55, 'faltan': 92},
               ],
@@ -92,7 +106,7 @@ Api apiDeMeta(List<Uri> pedidas, {bool conMeta = true, bool lograda = false, boo
       }
       if (p.endsWith('/mi-panel/meta-tienda/datos')) return respuestaJson(datosJson(conMeta: conMeta, lograda: lograda));
       if (p.endsWith('/mi-panel/meta-tienda/resumen')) {
-        return respuestaJson({'tiendas': 1, 'nombre': 'KIN-KIN', 'meta': 20000, 'neto': 14984.4, 'pct': 74.9, 'falta': 5015.6, 'lograron': 0});
+        return respuestaJson({'tiendas': 1, 'nombre': 'KIN-KIN', 'meta': 20000, 'neto': 14984.4, 'pct': 74.9, 'falta': 5015.6, 'lograron': 0, 'quedan': 11, 'dias_mes': 30, 'hoy': 20});
       }
       if (p.endsWith('/mi-panel/meta-tienda/facturas')) return respuestaJson(facturasJson(r.url.queryParameters['dia'] ?? ''));
       if (p.contains('/mi-panel/meta-tienda/factura/')) {
@@ -102,8 +116,10 @@ Api apiDeMeta(List<Uri> pedidas, {bool conMeta = true, bool lograda = false, boo
     }));
 
 void main() {
-  test('Mi panel enciende «Meta de la tienda» cuando el servidor lo dice', () {
+  test('Mi panel enciende «Meta de la tienda» cuando el servidor lo dice, como franja o como botón', () {
     expect(MiPanel.fromJson({'datos': {'secciones': {'meta_tienda': true}}}).ve('meta_tienda'), isTrue);
+    expect(MiPanel.fromJson({'datos': {'secciones': {'meta_tienda': true}}, 'meta_tienda_franja': true}).metaTiendaFranja, isTrue);
+    expect(MiPanel.fromJson({'datos': {'secciones': {'meta_tienda': true}}}).metaTiendaFranja, isFalse, reason: 'un servidor de antes: el botón');
     expect(MiPanel.fromJson({'datos': {'secciones': {}}}).ve('meta_tienda'), isFalse);
   });
 
@@ -128,6 +144,21 @@ void main() {
     expect(metaFaltaTxt(5015.6), '\$5.016');
     expect(metaPct(-0.2), '0', reason: 'con más devoluciones que ventas, 0 %, no «1 %»');
     expect(metaPct(99.9), '99');
+  });
+
+  testWidgets('la franja de la tienda dice el %, lo que falta y los días que quedan', (tester) async {
+    telefono(tester);
+    final pedidas = <Uri>[];
+    var abierto = false;
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: Padding(padding: const EdgeInsets.all(12), child: FranjaMetaTiendaPanel(api: apiDeMeta(pedidas), alTocar: () => abierto = true)))));
+    expect(find.text('La meta del mes'), findsOneWidget, reason: 'mientras llega, sin número');
+    await tester.pumpAndSettle();
+    expect(pedidas.single.path, endsWith('/mi-panel/meta-tienda/resumen'));
+    expect(find.text('74 %'), findsOneWidget);
+    expect(find.text('Faltan \$5.016 · quedan 11 días'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('mt_franja')));
+    expect(abierto, isTrue);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('el botón de Mi panel dice el % del mes y lo que falta', (tester) async {
@@ -159,9 +190,20 @@ void main() {
     expect(find.text('KIN-KIN MOTORS C.A.'), findsOneWidget);
     expect(find.text('de la meta'), findsOneWidget);
     expect(find.text('Te faltan \$5.016'), findsOneWidget);
-    expect(find.text('Son unos 480 productos más'), findsOneWidget);
-    expect(find.text('≈ 480'), findsOneWidget);
+    expect(find.text('Quedan 11 días, hoy incluido'), findsOneWidget);
+    expect(find.text('Productos que faltan'), findsNothing, reason: 'se quitó (10 nov 2026)');
     expect(find.text('\$456'), findsOneWidget, reason: 'por día');
+    expect(find.text('Productos CM vendidos'), findsOneWidget);
+    expect(find.text('260'), findsOneWidget);
+    expect(find.text('Productos CX vendidos'), findsOneWidget);
+
+    // Los recomendados, debajo de la meta: cuántos vender de cada uno, y lo que suman contra lo que falta.
+    await tester.scrollUntilVisible(find.byKey(const ValueKey('mt_rec_pie')), 300, scrollable: find.byType(Scrollable).first);
+    await tester.pumpAndSettle();
+    expect(find.text('Te recomendamos vender'), findsOneWidget);
+    expect(find.text('a \$5,00 · tienes 90'), findsOneWidget);
+    expect(find.text('+\$550'), findsOneWidget);
+    expect(find.textContaining('Vendiendo esto suman \$3.396 de los \$5.016 que faltan'), findsOneWidget);
     expect(find.text('Faltarían \$183'), findsOneWidget);
     expect(find.text('+29,2 %'), findsOneWidget);
     expect(find.byKey(const ValueKey('mt_este_mes')), findsNothing, reason: 'ya es este mes');

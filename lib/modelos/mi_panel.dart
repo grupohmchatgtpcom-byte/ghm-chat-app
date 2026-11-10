@@ -129,6 +129,7 @@ class MiPanel {
     required this.puedeSolicitar,
     required this.puedePresupuestar,
     required this.puedeMetas,
+    this.metaTiendaFranja = false,
   });
 
   factory MiPanel.fromJson(Map<String, dynamic> j) {
@@ -166,6 +167,7 @@ class MiPanel {
       puedeSolicitar: aBool(j['puede_solicitar']),
       puedePresupuestar: aBool(j['puede_presupuestar']),
       puedeMetas: aBool(j['puede_metas']),
+      metaTiendaFranja: aBool(j['meta_tienda_franja']),
     );
   }
 
@@ -223,6 +225,9 @@ class MiPanel {
   final bool puedeSolicitar;
   final bool puedePresupuestar;
   final bool puedeMetas;
+
+  /// «Meta de la tienda» como franja a lo ancho (la gente de la tienda) o como botón (los demás). 0.9.32, 10 nov 2026.
+  final bool metaTiendaFranja;
 
   bool ve(String seccion) => secciones[seccion] ?? false;
 

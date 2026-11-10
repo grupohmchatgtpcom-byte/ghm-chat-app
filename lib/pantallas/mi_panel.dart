@@ -314,7 +314,7 @@ class _Botones extends StatelessWidget {
     // «Meta de la tienda» (app 0.9.31, 9 nov 2026), como el botón de la web: el % del mes de su tienda y lo que falta, que el
     // propio botón pide después de pintarse el panel (`mi-panel/meta-tienda/resumen`). Lo enciende el servidor a quien tiene
     // entre sus ubicaciones una tienda con meta este mes (`MiPanelAppController::APP_CON_META_TIENDA`).
-    if (p.ve('meta_tienda')) {
+    if (p.ve('meta_tienda') && !p.metaTiendaFranja) {
       cuadros.add(BotonMetaTiendaPanel(api: api, vez: p, alTocar: () => abrir(MetaTiendaPantalla(api: api))));
     }
     // «Colaboradores» (app 0.9.15, 3 nov 2026), como la web: la cuadrícula de caras y la ficha de cada uno con su resumen
@@ -401,6 +401,12 @@ class _Botones extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        // «Meta de la tienda» como franja, para la gente de la tienda (0.9.32, 10 nov 2026); a los demás, el botón.
+        if (p.ve('meta_tienda') && p.metaTiendaFranja)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: FranjaMetaTiendaPanel(api: api, vez: p, alTocar: () => abrir(MetaTiendaPantalla(api: api))),
+          ),
         if (p.puedeMetas)
           Padding(
             padding: const EdgeInsets.only(bottom: 10),
