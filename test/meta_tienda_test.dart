@@ -196,6 +196,9 @@ void main() {
     expect(find.text('Productos CM vendidos'), findsOneWidget);
     expect(find.text('260'), findsOneWidget);
     expect(find.text('Productos CX vendidos'), findsOneWidget);
+    expect(find.text('Faltarían \$183'), findsOneWidget);
+    expect(find.text('+29,2 %'), findsOneWidget);
+    expect(find.byKey(const ValueKey('mt_este_mes')), findsNothing, reason: 'ya es este mes');
 
     // Los recomendados, debajo de la meta: cuántos vender de cada uno, y lo que suman contra lo que falta.
     await tester.scrollUntilVisible(find.byKey(const ValueKey('mt_rec_pie')), 300, scrollable: find.byType(Scrollable).first);
@@ -204,9 +207,6 @@ void main() {
     expect(find.text('a \$5,00 · tienes 90'), findsOneWidget);
     expect(find.text('+\$550'), findsOneWidget);
     expect(find.textContaining('Vendiendo esto suman \$3.396 de los \$5.016 que faltan'), findsOneWidget);
-    expect(find.text('Faltarían \$183'), findsOneWidget);
-    expect(find.text('+29,2 %'), findsOneWidget);
-    expect(find.byKey(const ValueKey('mt_este_mes')), findsNothing, reason: 'ya es este mes');
 
     // Las facturas del día abierto (hoy), con su tienda y su día.
     final fac = pedidas.firstWhere((u) => u.path.endsWith('/meta-tienda/facturas'));
