@@ -752,6 +752,16 @@ class _PedidoDelProceso extends StatelessWidget {
           ),
           Padding(padding: const EdgeInsets.only(top: 2), child: Text(txt(p, 'cliente'), style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: pal.tinta2))),
           Text([txt(p, 'vendedor'), txt(p, 'hace'), txt(p, 'estado_label')].where((x) => x.isNotEmpty).join(' · '), style: TextStyle(fontSize: 12, color: pal.gris)),
+          // Cuándo y quién lo entregó (10 nov 2026, como la web): «Entregadas» va por la fecha de la entrega.
+          if (p['entregado'] case final Map<String, dynamic> ent when txt(ent, 'cuando').isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: Text(
+                '✅ Entregado ${txt(ent, 'cuando')}${txt(ent, 'quien').isEmpty ? '' : ' · ${txt(ent, 'quien')}'}',
+                key: ValueKey('proceso_entregado_${aInt(p['id'])}'),
+                style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: pal.oscuro(const Color(0xFF15803D))),
+              ),
+            ),
           if (enRuta && !aBool(p['oficina']) && txt(p, 'direccion').isNotEmpty) Text('📍 ${txt(p, 'direccion')}', style: TextStyle(fontSize: 12, color: pal.gris)),
           if (sellos.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8), child: Wrap(spacing: 6, runSpacing: 6, children: sellos)),
           if (devuelto != null)
