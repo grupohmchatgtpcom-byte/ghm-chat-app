@@ -18,6 +18,21 @@
         "emoji": "🗑️",
         "titulo": "Quitar, dentro del producto",
         "texto": "«Quitar» ya no va en la fila, junto al +: está en la hoja del producto, con su confirmación. Al terminar te dice en qué grupo salió la ficha."
+      },
+      {
+        "emoji": "🔖",
+        "titulo": "Códigos de barras",
+        "texto": "Una herramienta nueva: la lista de productos en rojo (sin código), ámbar (sin sus fotos) y verde (listo). Escanea su código con la cámara, genera uno si no trae, y tómale sus 3 fotos seguidas sin salir de la cámara."
+      },
+      {
+        "emoji": "🏷️",
+        "titulo": "La etiqueta para pegar",
+        "texto": "Al código generado le sale su etiqueta: compártela para imprimirla y pegarla en el producto. El POS lo encuentra con el lector."
+      },
+      {
+        "emoji": "📊",
+        "titulo": "Cuánto va, en Mi panel",
+        "texto": "«Códigos de barras» en Mi panel: cuántos tienen código, la semana, quién carga, por marca y los que ya lo tienen con su descripción, sus precios y sus fotos."
       }
     ]
   },
