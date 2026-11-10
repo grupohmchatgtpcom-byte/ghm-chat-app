@@ -901,7 +901,6 @@ class _Elegido {
 /// haya, la del producto ([imagen]), para reconocerlo antes de contarlo.
 class _FilaLinea extends StatelessWidget {
   const _FilaLinea({
-    super.key,
     required this.l,
     required this.api,
     this.imagen = '',
