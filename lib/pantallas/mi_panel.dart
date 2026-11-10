@@ -399,7 +399,7 @@ class _Botones extends StatelessWidget {
         alTocar: () => abrir(RevisionPanelPantalla(api: api)),
       ));
     }
-    // «Códigos de barras» (app 0.9.33, 10 nov 2026), como la web: a quien ve su panel (`codigos_barras.ver`); el número son
+    // «Códigos de barras» (app 0.9.32, 10 nov 2026), como la web: a quien ve su panel (`codigos_barras.ver`); el número son
     // los que faltan por código. El servidor solo lo enciende para la app que lo abre (`MiPanelAppController::APP_CON_CODIGOS_BARRAS`).
     if (p.ve('codigos_barras')) {
       cuadros.add(_Cuadro(

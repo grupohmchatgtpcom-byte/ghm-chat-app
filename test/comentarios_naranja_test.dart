@@ -12,7 +12,7 @@ import 'package:provider/provider.dart';
 
 import 'apoyo.dart';
 
-// Los comentarios nuevos de las fichas, en el chat (app 0.9.34, 10 nov 2026, el usuario: «cuando comentan una ficha o
+// Los comentarios nuevos de las fichas, en el chat (app 0.9.32, 10 nov 2026, el usuario: «cuando comentan una ficha o
 // hilo, que salga un símbolo de mensaje en naranja, y al entrar al chat el símbolo con la cantidad de comentarios, y al
 // darle me lleve a las fichas que comentaron, como lo hace con las menciones»). Contra `comentarios` de la lista de chats
 // y `nuevos` de `ajax/menciones` (`ComentariosNuevosTest` en el servidor).

@@ -16,7 +16,7 @@ import 'package:http/testing.dart';
 
 import 'apoyo.dart';
 
-// «Códigos de barras» (app 0.9.33, 10 nov 2026) contra lo que devuelven `CodigosBarrasController::productos`, `producto`,
+// «Códigos de barras» (app 0.9.32, 10 nov 2026) contra lo que devuelven `CodigosBarrasController::productos`, `producto`,
 // `guardar` y `tablero` (`CodigosDeBarrasTest` en el servidor).
 
 void telefono(WidgetTester tester) {

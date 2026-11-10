@@ -8,7 +8,7 @@ import 'package:http/testing.dart';
 
 import 'apoyo.dart';
 
-// «Conteo de inventario», la herramienta del chat (app 0.9.33, 10 nov 2026), contra `mi-panel/conteo-inventario`
+// «Conteo de inventario», la herramienta del chat (app 0.9.32, 10 nov 2026), contra `mi-panel/conteo-inventario`
 // (`HerramientaConteo::inicio`) y `mi-panel/conteos/contar/{id}` con `de_la_tienda` y `grupos_ficha`
 // (`ConteoEnMiPanelAppTest` en el servidor).
 

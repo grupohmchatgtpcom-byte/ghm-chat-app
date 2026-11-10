@@ -12,7 +12,7 @@ import '../ui/ficha_comun.dart';
 import 'codigos_barras.dart';
 import 'visor_imagenes.dart';
 
-// «Códigos de barras» en Mi panel (app 0.9.33, 10 nov 2026), como `chat/codigos_barras_panel.blade.php`: cuánto va (con
+// «Códigos de barras» en Mi panel (app 0.9.32, 10 nov 2026), como `chat/codigos_barras_panel.blade.php`: cuánto va (con
 // código, listos, sin sus fotos, sin código, generados y de fábrica), lo de hoy y la semana, quién carga, por marca, y los
 // que ya tienen código con su descripción, sus precios y sus fotos. `mi-panel/codigos-barras/datos`, permiso
 // `codigos_barras.ver`; el `resumen` llega solo en la página 1.

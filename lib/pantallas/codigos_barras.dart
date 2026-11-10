@@ -16,7 +16,7 @@ import '../ui/ficha_comun.dart';
 import '../ui/foto_producto.dart';
 import 'visor_imagenes.dart';
 
-// «Códigos de barras» (app 0.9.33, 10 nov 2026), la herramienta del ⊞ como `chat/codigos_barras.blade.php`: la lista de los
+// «Códigos de barras» (app 0.9.32, 10 nov 2026), la herramienta del ⊞ como `chat/codigos_barras.blade.php`: la lista de los
 // productos en rojo (sin código), ámbar (con código y sin sus 3 fotos) y verde (listo); y, por producto, su código
 // (escanearlo, generar uno o escribirlo) y sus 3 fotos. Lo guarda `CodigosBarrasController::guardar`, el mismo de la web, con
 // las rutas del token (`routes/chat_app.php`). El código generado lo da el servidor en `generado`: aquí no se calcula.

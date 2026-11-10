@@ -220,7 +220,7 @@ class MiPanel {
   /// Los clientes de «Revisión gratis» a los que ya les toca.
   final int revisionPorContactar;
 
-  /// «Códigos de barras» (0.9.33): los productos que faltan por código.
+  /// «Códigos de barras» (0.9.32): los productos que faltan por código.
   final int codigosBarrasSin;
   final Map<String, String> porHacerPasos;
   final Map<String, String> estados;

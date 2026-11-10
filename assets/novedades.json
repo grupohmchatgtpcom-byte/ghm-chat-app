@@ -1,21 +1,24 @@
 [
   {
-    "version": "0.9.34",
-    "build": 58,
+    "version": "0.9.32",
+    "build": 56,
     "fecha": "2026-11-10",
     "novedades": [
       {
-        "emoji": "💬",
-        "titulo": "Comentarios nuevos, en naranja",
-        "texto": "Cuando comentan una ficha, el chat donde está sale con un globo naranja y cuántos comentarios. Dentro, el botón naranja te lleva a la ficha y abre sus comentarios, como con las menciones."
-      }
-    ]
-  },
-  {
-    "version": "0.9.33",
-    "build": 57,
-    "fecha": "2026-11-10",
-    "novedades": [
+        "emoji": "🎯",
+        "titulo": "La meta de la tienda, arriba",
+        "texto": "En las tiendas, «Meta de la tienda» sale a lo ancho arriba en Mi panel, como «Metas y logros»: el %, lo que falta, los días que quedan y la barra del mes."
+      },
+      {
+        "emoji": "🛒",
+        "titulo": "Te recomendamos vender",
+        "texto": "En la meta de la tienda: lo que más vende la tienda y hay en existencia, con cuántos vender de cada uno y cuánto suma para llegar a la meta."
+      },
+      {
+        "emoji": "📦",
+        "titulo": "CM y CX vendidos",
+        "texto": "La meta de la tienda dice cuántos productos CM y CX vendió la tienda en el mes. Y ya no sale «Productos que faltan»."
+      },
       {
         "emoji": "🧮",
         "titulo": "Conteo de inventario, en el chat",
@@ -45,28 +48,11 @@
         "emoji": "📊",
         "titulo": "Cuánto va, en Mi panel",
         "texto": "«Códigos de barras» en Mi panel: cuántos tienen código, la semana, quién carga, por marca y los que ya lo tienen con su descripción, sus precios y sus fotos."
-      }
-    ]
-  },
-  {
-    "version": "0.9.32",
-    "build": 56,
-    "fecha": "2026-11-10",
-    "novedades": [
-      {
-        "emoji": "🎯",
-        "titulo": "La meta de la tienda, arriba",
-        "texto": "En las tiendas, «Meta de la tienda» sale a lo ancho arriba en Mi panel, como «Metas y logros»: el %, lo que falta, los días que quedan y la barra del mes."
       },
       {
-        "emoji": "🛒",
-        "titulo": "Te recomendamos vender",
-        "texto": "En la meta de la tienda: lo que más vende la tienda y hay en existencia, con cuántos vender de cada uno y cuánto suma para llegar a la meta."
-      },
-      {
-        "emoji": "📦",
-        "titulo": "CM y CX vendidos",
-        "texto": "La meta de la tienda dice cuántos productos CM y CX vendió la tienda en el mes. Y ya no sale «Productos que faltan»."
+        "emoji": "💬",
+        "titulo": "Comentarios nuevos, en naranja",
+        "texto": "Cuando comentan una ficha, el chat donde está sale con un globo naranja y cuántos comentarios. Dentro, el botón naranja te lleva a la ficha y abre sus comentarios, como con las menciones."
       }
     ]
   },

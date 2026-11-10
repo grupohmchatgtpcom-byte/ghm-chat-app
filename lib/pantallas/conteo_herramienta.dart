@@ -8,7 +8,7 @@ import '../ui/apariencia.dart';
 import '../ui/ficha_comun.dart';
 import 'conteo_contar.dart';
 
-// «Conteo de inventario», la herramienta del ⊞ del chat (app 0.9.33, 10 nov 2026), como `chat/conteo_inventario.blade.php`:
+// «Conteo de inventario», la herramienta del ⊞ del chat (app 0.9.32, 10 nov 2026), como `chat/conteo_inventario.blade.php`:
 // arriba el conteo abierto más reciente («Sigue donde quedaste»), y debajo los otros abiertos, los rechazados para
 // reabrirlos, «Empezar un conteo» y lo que ya se envió. Los datos, de `mi-panel/conteo-inventario`
 // (`HerramientaConteo::inicio`). Contar es la pantalla de siempre (`ContarConteoPantalla`); la herramienta no publica nada:
