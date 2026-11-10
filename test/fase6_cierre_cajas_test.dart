@@ -129,4 +129,72 @@ void main() {
     expect(cuerpo['ok'], ['5531|dolares']);
     expect(cuerpo['observacion'], 'Falta el soporte de la transferencia');
   });
+
+  // «Recibir con faltante» (0.9.34, 10 nov 2026, `Revision::recibir` con `recibir_faltante`): con faltante, algo sin marcar y
+  // ningún soporte rechazado se recibe igual; lo asume la tienda.
+  Future<List<http.Request>> abrirCierre(WidgetTester tester, Map<String, dynamic> cierre) async {
+    final pedidos = <http.Request>[];
+    final api = Api(cliente: MockClient((r) async {
+      pedidos.add(r);
+      if (r.method == 'GET') return respuestaJson(cierre);
+      return respuestaJson({'success': true, 'fichas': 1, 'msg': 'Cierre recibido con faltante de \$ 12,50: lo asume la tienda.'});
+    }));
+    await tester.pumpWidget(MaterialApp(
+      key: UniqueKey(),
+      home: Builder(
+        builder: (context) => Scaffold(
+          body: TextButton(
+            onPressed: () => Navigator.of(context).push(MaterialPageRoute<String>(builder: (_) => CierrePantalla(api: api, id: 812, conv: 40))),
+            child: const Text('abrir'),
+          ),
+        ),
+      ),
+    ));
+    await tester.tap(find.text('abrir'));
+    await tester.pumpAndSettle();
+    return pedidos;
+  }
+
+  Map<String, dynamic> conFaltante(double falta, {Map<String, dynamic>? extra}) {
+    final j = cierreJson();
+    (j['cierre'] as Map<String, dynamic>)
+      ..['faltante'] = falta
+      ..['diferencia'] = '-12,50'
+      ..['color'] = 'mal'
+      ..addAll(extra ?? const {});
+    return j;
+  }
+
+  testWidgets('con faltante y algo sin marcar sale «Recibir con faltante» y manda «recibir_faltante»', (tester) async {
+    final pedidos = await abrirCierre(tester, conFaltante(12.5));
+    await tester.tap(find.byTooltip('Monto correcto').first);
+    await tester.pumpAndSettle();
+
+    expect(find.text('⚠ Recibir con faltante de \$ 12,50'), findsOneWidget);
+    expect(find.text('↩ Devolver para corrección'), findsOneWidget, reason: 'devolver sigue estando');
+    await tester.tap(find.byKey(const ValueKey('cierre_recibir_faltante')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Falta \$ 12,50. Se recibe así y el faltante lo asume la tienda.'), findsOneWidget);
+    expect(find.textContaining('1 monto queda sin marcar.'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'Recibir con faltante'));
+    await tester.pumpAndSettle();
+
+    final cuerpo = jsonDecode(pedidos.lastWhere((r) => r.method == 'POST').body) as Map<String, dynamic>;
+    expect(cuerpo['accion'], 'recibir_faltante');
+    expect(cuerpo['ok'], ['5531|dolares']);
+    expect(cuerpo['rechazados'], isEmpty);
+  });
+
+  testWidgets('sin faltante, o con un soporte rechazado, no se ofrece; recibido, lo dice en rojo', (tester) async {
+    await abrirCierre(tester, cierreJson());
+    expect(find.byKey(const ValueKey('cierre_recibir_faltante')), findsNothing, reason: 'cuadra: no hay faltante');
+
+    await abrirCierre(tester, conFaltante(12.5, extra: {
+      'por_recibir': false,
+      'estado': 'recibido',
+      'recibido': {'por': 'Marcos', 'en': '10/11/2026 6:10 pm', 'observacion': ''},
+    }));
+    expect(find.text('⚠️ Recibido con faltante de \$ 12,50 · Lo asume la tienda'), findsOneWidget);
+    expect(find.byKey(const ValueKey('cierre_recibir_faltante')), findsNothing, reason: 'ya recibido: sin pie');
+  });
 }

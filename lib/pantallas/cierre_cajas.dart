@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../api/api.dart';
+import '../modelos/mensaje.dart' show formatoMonto;
 import '../modelos/util.dart';
 import '../ui/abrir_archivo.dart';
 import '../ui/ficha_comun.dart';
@@ -383,6 +384,11 @@ class _CierrePantallaState extends State<CierrePantalla> {
   int get _totalCampos => _cajas.fold<int>(0, (a, c) => a + aListaDeMapas(c['campos']).length);
   bool get _porRecibir => _c?['por_recibir'] == true;
 
+  /// Lo que le falta al cierre (0 si cuadra o sobra), 10 nov 2026 (`Revision::faltante`): por recibir, se ofrece «Recibir con
+  /// faltante»; recibido, se enseña en rojo porque lo asume la tienda.
+  double get _faltante => aNum(_c?['faltante']);
+  String get _faltanteTexto => '\$ ${formatoMonto(_faltante)}';
+
   Future<void> _verSoportes(Map<String, dynamic> caja, List<String> claves, {Map<String, dynamic>? campo}) async {
     final soportes = aListaDeMapas(caja['soportes']).where((s) => claves.contains(aTexto(s['clave']))).toList();
     if (soportes.isEmpty) return;
@@ -400,15 +406,32 @@ class _CierrePantallaState extends State<CierrePantalla> {
     if (marcar == true && campo != null) setState(() => _ok.add('$registro|${aTexto(campo['clave'])}'));
   }
 
-  Future<void> _terminar() async {
+  /// Recibir (todo marcado y nada rechazado), recibir con faltante (`conFaltante`: aunque quede algo sin marcar; lo asume la
+  /// tienda) o devolver.
+  Future<void> _terminar({bool conFaltante = false}) async {
     final sinMarcar = _totalCampos - _ok.length;
-    final recibir = sinMarcar <= 0 && _rechazados.isEmpty;
-    if (recibir) {
+    final recibir = conFaltante || (sinMarcar <= 0 && _rechazados.isEmpty);
+    if (conFaltante) {
+      final si = await showDialog<bool>(
+        context: context,
+        builder: (d) => AlertDialog(
+          title: const Text('¿Recibir con faltante?'),
+          content: Text('Falta $_faltanteTexto. Se recibe así y el faltante lo asume la tienda.'
+              '${sinMarcar > 0 ? '\n\n$sinMarcar ${sinMarcar == 1 ? 'monto queda' : 'montos quedan'} sin marcar.' : ''}'),
+          actions: [
+            TextButton(onPressed: () => Navigator.of(d).pop(false), child: const Text('Cancelar')),
+            FilledButton(onPressed: () => Navigator.of(d).pop(true), style: FilledButton.styleFrom(backgroundColor: _rojo), child: const Text('Recibir con faltante')),
+          ],
+        ),
+      );
+      if (si != true) return;
+    } else if (recibir) {
       final si = await showDialog<bool>(
         context: context,
         builder: (d) => AlertDialog(
           title: const Text('¿Marcar como recibido?'),
-          content: const Text('Todos los montos están revisados y ningún soporte rechazado.'),
+          content: Text('Todos los montos están revisados y ningún soporte rechazado.'
+              '${_faltante > 0 ? '\n\nTiene un faltante de $_faltanteTexto: lo asume la tienda.' : ''}'),
           actions: [
             TextButton(onPressed: () => Navigator.of(d).pop(false), child: const Text('Cancelar')),
             FilledButton(onPressed: () => Navigator.of(d).pop(true), style: FilledButton.styleFrom(backgroundColor: _verde), child: const Text('Marcar recibido')),
@@ -424,7 +447,7 @@ class _CierrePantallaState extends State<CierrePantalla> {
     setState(() => _enviando = true);
     try {
       final r = exigirExito(await widget.api.postJson('/caja-tienda/chat/cierres/${widget.id}', {
-        'accion': recibir ? 'recibir' : 'devolver',
+        'accion': conFaltante ? 'recibir_faltante' : (recibir ? 'recibir' : 'devolver'),
         'ok': _ok.toList(),
         'rechazados': _rechazados.toList(),
         'observacion': _obs.text.trim(),
@@ -556,6 +579,7 @@ class _CierrePantallaState extends State<CierrePantalla> {
           _Aviso('Devuelto por ${aTexto(dev['por'])} · ${aTexto(dev['en'])} — Esperando a que la tienda lo corrija.${aTexto(dev['observacion']).isEmpty ? '' : '\n«${aTexto(dev['observacion'])}»'}', _ambar),
         if (c['corregido'] == true) const _Aviso('Corregido por la tienda. Lo marcado en ámbar es lo que se devolvió: míralo primero.', _ambar),
         if (rec != null) _Aviso('✓ Recibido por ${aTexto(rec['por'])} · ${aTexto(rec['en'])}${aTexto(rec['observacion']).isEmpty ? '' : '\n«${aTexto(rec['observacion'])}»'}', _verde),
+        if (rec != null && _faltante > 0) _Aviso('⚠️ Recibido con faltante de $_faltanteTexto · Lo asume la tienda', _rojo),
         for (final caja in _cajas) _caja(caja, revisadoOk),
         if (_porRecibir) ...[
           const SizedBox(height: 12),
@@ -665,6 +689,9 @@ class _CierrePantallaState extends State<CierrePantalla> {
   Widget _pie() {
     final sinMarcar = _totalCampos - _ok.length;
     final recibir = sinMarcar <= 0 && _rechazados.isEmpty;
+    // Con faltante, algo sin marcar y ningún soporte rechazado se puede recibir igual (lo asume la tienda). Un soporte
+    // rechazado es para devolver: el servidor lo rechaza.
+    final conFaltante = !recibir && _faltante > 0 && _rechazados.isEmpty;
     return SafeArea(
       top: false,
       child: Container(
@@ -684,6 +711,19 @@ class _CierrePantallaState extends State<CierrePantalla> {
                 style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: pal.oscuro(recibir ? _verde : _ambar)),
               ),
             ),
+            if (conFaltante) ...[
+              OutlinedButton(
+                key: const ValueKey('cierre_recibir_faltante'),
+                onPressed: _enviando ? null : () => _terminar(conFaltante: true),
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size(0, 48),
+                  foregroundColor: pal.oscuro(_rojo),
+                  side: BorderSide(color: pal.oscuro(_rojo), width: 1.5),
+                ),
+                child: Text('⚠ Recibir con faltante de $_faltanteTexto', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+              ),
+              const SizedBox(height: 8),
+            ],
             FilledButton(
               onPressed: _enviando ? null : _terminar,
               style: FilledButton.styleFrom(minimumSize: const Size(0, 50), backgroundColor: recibir ? _verde : _rojo),

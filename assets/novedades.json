@@ -1,5 +1,17 @@
 [
   {
+    "version": "0.9.34",
+    "build": 58,
+    "fecha": "2026-11-10",
+    "novedades": [
+      {
+        "emoji": "🧾",
+        "titulo": "Recibir un cierre con faltante",
+        "texto": "En «Cierre de cajas», si al cierre le falta dinero y lo demás está bien, «Recibir con faltante» lo recibe aunque quede algo sin marcar: el faltante lo asume la tienda y la ficha lo marca en rojo."
+      }
+    ]
+  },
+  {
     "version": "0.9.33",
     "build": 57,
     "fecha": "2026-11-10",

@@ -1175,6 +1175,29 @@ class _CierreCaja extends StatelessWidget {
                       ],
                     ),
                   ),
+                  // Recibido con faltante (10 nov 2026): en rojo bajo las cifras, porque lo asume la tienda.
+                  if (aBool(a['con_faltante']))
+                    Container(
+                      key: const ValueKey('cierre_con_faltante'),
+                      width: double.infinity,
+                      margin: const EdgeInsets.only(top: 8),
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                      decoration: BoxDecoration(
+                        color: pal.claro(Color(0xFFFEF2F2)),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: pal.claro(Color(0xFFFECACA))),
+                      ),
+                      child: Text.rich(
+                        TextSpan(children: [
+                          TextSpan(
+                            text: '⚠️ Recibido con faltante${txt(a, 'faltante').isEmpty ? '' : ' de \$ ${txt(a, 'faltante')}'}',
+                            style: const TextStyle(fontWeight: FontWeight.w800),
+                          ),
+                          const TextSpan(text: ' · Lo asume la tienda'),
+                        ]),
+                        style: TextStyle(fontSize: 12.5, color: pal.oscuro(const Color(0xFFB91C1C))),
+                      ),
+                    ),
                   if (evento) ...[
                     if (txt(a, 'estado').isNotEmpty)
                       Container(
@@ -1249,7 +1272,7 @@ class _CierreCaja extends StatelessWidget {
                       decoration: BoxDecoration(color: pal.superficie, borderRadius: BorderRadius.circular(8), border: Border.all(color: pal.borde)),
                       child: Text('📝 ${txt(a, 'observacion')}', style: TextStyle(fontSize: 12, color: pal.tinta2)),
                     ),
-                  if (!evento && txt(a, 'instruccion').isNotEmpty)
+                  if (!evento && txt(a, 'instruccion').isNotEmpty && !aBool(a['con_faltante']))
                     Container(
                       width: double.infinity,
                       margin: const EdgeInsets.only(top: 8),
