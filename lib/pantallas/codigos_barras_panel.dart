@@ -7,7 +7,9 @@ import '../api/api.dart';
 import '../modelos/fichas.dart';
 import '../modelos/util.dart';
 import '../ui/apariencia.dart';
+import '../ui/codigo_barras_dibujo.dart';
 import '../ui/escaner.dart';
+import '../ui/etiqueta_codigo.dart';
 import '../ui/ficha_comun.dart';
 import 'codigos_barras.dart';
 import 'visor_imagenes.dart';
@@ -465,9 +467,8 @@ class _TarjetaConCodigo extends StatelessWidget {
       decoration: BoxDecoration(color: pal.tarjeta, borderRadius: BorderRadius.circular(16)),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
-        onTap: () => Navigator.of(context).push<String>(
-          MaterialPageRoute(builder: (_) => FichaCodigoPantalla(api: api, id: aInt(f['id']), nombre: txt(f, 'nombre'))),
-        ),
+        // Como la web (0.9.34): la hoja del producto con su código grande, sus fotos, sus precios y quién se lo puso.
+        onTap: () => verHojaCodigo(context, api: api, fila: f),
         child: Padding(
           padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
           child: Column(
@@ -485,21 +486,32 @@ class _TarjetaConCodigo extends StatelessWidget {
                         Text(txt(f, 'nombre'), maxLines: 2, overflow: TextOverflow.ellipsis,
                             style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: pal.tinta, height: 1.25)),
                         if (datos.isNotEmpty) Text(datos, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: pal.gris)),
-                        const SizedBox(height: 4),
-                        Row(
-                          children: [
-                            Flexible(
-                              child: Text(txt(f, 'codigo'), maxLines: 1, overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: pal.tinta, fontFamily: 'monospace', letterSpacing: 0.6)),
-                            ),
-                            const SizedBox(width: 6),
-                            Pastilla(aBool(f['interno']) ? 'Generado' : 'De fábrica', fondo: const Color(0xFFF1F5F9), letra: const Color(0xFF334155)),
-                            const SizedBox(width: 4),
-                            Pastilla(s.texto, fondo: s.fondo, letra: s.letra),
-                          ],
-                        ),
                       ],
                     ),
+                  ),
+                ],
+              ),
+              // El código dibujado, como la web (sobre blanco: se puede leer con un lector desde la pantalla).
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Flexible(
+                    child: Container(
+                      key: ValueKey('cbp_codigo_${aInt(f['id'])}'),
+                      padding: const EdgeInsets.fromLTRB(6, 6, 6, 4),
+                      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(10), border: Border.all(color: const Color(0xFFE2E8F0))),
+                      child: CodigoBarras(valor: txt(f, 'codigo'), tipo: txt(f, 'tipo'), alto: 46, modulo: 1.5, letra: 12),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Pastilla(aBool(f['interno']) ? 'Generado' : 'De fábrica', fondo: const Color(0xFFF1F5F9), letra: const Color(0xFF334155)),
+                      const SizedBox(height: 4),
+                      Pastilla(s.texto, fondo: s.fondo, letra: s.letra),
+                    ],
                   ),
                 ],
               ),
@@ -549,6 +561,304 @@ class _TarjetaConCodigo extends StatelessWidget {
                 const SizedBox(height: 8),
                 Text(quien, style: TextStyle(fontSize: 11.5, color: pal.gris)),
               ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Los nombres cortos de las 3 fotos, como la hoja de la web.
+const _fotoCorta = {1: 'Frente', 2: 'Detrás', 3: 'Etiqueta'};
+
+/// «2026-11-10 09:12» → «10/11/2026».
+String _fecha(String s) {
+  final m = RegExp(r'^(\d{4})-(\d{2})-(\d{2})').firstMatch(s);
+  return m == null ? s : '${m[3]}/${m[2]}/${m[1]}';
+}
+
+/// La hoja de un producto con su código (0.9.34, como `abrirHoja` de `chat/codigos_barras_panel.blade.php`): el nombre, el
+/// código grande dibujado con su tipo y «Etiqueta», sus fotos, la descripción, sus precios y quién le puso el código. Abre con lo
+/// de la fila y después pide el producto (`codigos-barras/producto/{id}`) para la descripción entera y las cargas.
+Future<void> verHojaCodigo(BuildContext context, {required Api api, required Map<String, dynamic> fila}) {
+  HapticFeedback.selectionClick();
+  return showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    showDragHandle: true,
+    backgroundColor: pal.tarjeta,
+    shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
+    builder: (_) => _HojaCodigo(api: api, fila: fila),
+  );
+}
+
+class _HojaCodigo extends StatefulWidget {
+  const _HojaCodigo({required this.api, required this.fila});
+
+  final Api api;
+  final Map<String, dynamic> fila;
+
+  @override
+  State<_HojaCodigo> createState() => _HojaCodigoState();
+}
+
+class _HojaCodigoState extends State<_HojaCodigo> {
+  Map<String, dynamic>? _producto;
+
+  @override
+  void initState() {
+    super.initState();
+    _cargar();
+  }
+
+  Future<void> _cargar() async {
+    final id = aInt(widget.fila['id']);
+    try {
+      final r = exigirExito(await widget.api.get('/codigos-barras/producto/$id'));
+      final p = aMapa(r['producto']);
+      if (mounted && aInt(p['id']) == id) setState(() => _producto = p);
+    } on ApiError {
+      // La hoja ya tiene lo de la fila.
+    }
+  }
+
+  Widget _seccion(String titulo, Widget hijo) => Padding(
+        padding: const EdgeInsets.only(top: 22),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(titulo, style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800, color: pal.tinta)),
+            const SizedBox(height: 10),
+            hijo,
+          ],
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final f = {...widget.fila, ...?_producto};
+    final nombre = txt(f, 'nombre');
+    final codigo = txt(f, 'codigo');
+    final tipo = txt(f, 'tipo');
+    final sub = [if (txt(f, 'sku').isNotEmpty) 'SKU ${txt(f, 'sku')}', txt(f, 'marca'), txt(f, 'categoria')].where((x) => x.isNotEmpty).join(' · ');
+    final fotos = {
+      for (final x in aListaDeMapas(f['fotos_lista']))
+        if (txt(x, 'url').isNotEmpty) aInt(x['orden']): txt(x, 'url'),
+    };
+    final conFoto = [for (final o in _fotoCorta.keys) if (fotos.containsKey(o)) o];
+    final precios = aListaDeMapas(f['precios']);
+    final cargas = aListaDeMapas(f['cargas']);
+    const de = {'escaneado': 'lo escaneó', 'escrito': 'lo escribió', 'generado': 'lo generó'};
+    final quien = cargas.isNotEmpty
+        ? [
+            for (final k in cargas)
+              '${txt(k, 'quien').isEmpty ? 'Alguien' : txt(k, 'quien')} ${de[txt(k, 'origen')] ?? 'lo puso'} el ${_fecha(txt(k, 'cuando'))}'
+                  '${txt(k, 'antes').isEmpty ? '' : ' (antes era ${txt(k, 'antes')})'}',
+          ]
+        : [
+            txt(f, 'cargado_por').isNotEmpty
+                ? '${txt(f, 'cargado_por')}${txt(f, 'cargado_en').isEmpty ? '' : ', el ${_fecha(txt(f, 'cargado_en'))}'}'
+                : 'Se cargó en la ficha del producto.',
+          ];
+
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.9),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(22, 0, 14, 0),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Text(nombre, key: const ValueKey('cb_hoja_titulo'), style: TextStyle(fontSize: 21, fontWeight: FontWeight.w800, color: pal.tinta, height: 1.22)),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                IconButton.filledTonal(
+                  key: const ValueKey('cb_hoja_cerrar'),
+                  tooltip: 'Cerrar',
+                  onPressed: () => Navigator.of(context).pop(),
+                  style: IconButton.styleFrom(backgroundColor: pal.superficie, foregroundColor: pal.tinta, minimumSize: const Size(48, 48)),
+                  icon: const Icon(Icons.close_rounded),
+                ),
+              ],
+            ),
+          ),
+          if (sub.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(22, 4, 22, 0),
+              child: Text(sub, style: TextStyle(fontSize: 14, color: pal.gris)),
+            ),
+          Flexible(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(22, 16, 22, 28),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  // El código, siempre sobre blanco: es para leerlo con un lector, también en modo oscuro.
+                  Container(
+                    key: const ValueKey('cb_hoja_codigo'),
+                    padding: const EdgeInsets.fromLTRB(16, 18, 14, 14),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(color: const Color(0xFFE2E8F0)),
+                    ),
+                    child: Column(
+                      children: [
+                        Center(child: CodigoBarras(valor: codigo, tipo: tipo, alto: 96, modulo: 2.6, letra: 18)),
+                        const SizedBox(height: 14),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text.rich(
+                                TextSpan(children: [
+                                  TextSpan(text: nombreDelTipo(tipo), style: const TextStyle(fontWeight: FontWeight.w800, color: Color(0xFF0F172A))),
+                                  TextSpan(text: ' · ${aBool(f['interno']) ? 'interno' : 'de fábrica'}'),
+                                ]),
+                                style: const TextStyle(fontSize: 14.5, color: Color(0xFF475569)),
+                              ),
+                            ),
+                            OutlinedButton.icon(
+                              key: const ValueKey('cb_hoja_etiqueta'),
+                              onPressed: () => verEtiquetaCodigo(context, codigo: codigo, nombre: nombre, tipo: tipo),
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: const Color(0xFF0F172A),
+                                backgroundColor: const Color(0xFFF8FAFC),
+                                side: const BorderSide(color: Color(0xFFE2E8F0)),
+                                minimumSize: const Size(0, 46),
+                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                                textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                              ),
+                              icon: const Icon(Icons.file_download_outlined, size: 20),
+                              label: const Text('Etiqueta'),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                  _seccion(
+                    'Sus fotos',
+                    Row(
+                      children: [
+                        for (final o in _fotoCorta.keys) ...[
+                          if (o > 1) const SizedBox(width: 10),
+                          Expanded(
+                            child: AspectRatio(
+                              aspectRatio: 1,
+                              child: _FotoHoja(
+                                etiqueta: _fotoCorta[o]!,
+                                url: fotos[o],
+                                alTocar: fotos[o] == null
+                                    ? null
+                                    : () => verImagenes(
+                                          context,
+                                          [for (final x in conFoto) NetworkImage(urlDelSitio(fotos[x]!))],
+                                          inicial: conFoto.indexOf(o),
+                                          titulo: nombre,
+                                          titulos: [for (final x in conFoto) _fotoCorta[x]!],
+                                        ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  if (txt(f, 'descripcion').isNotEmpty)
+                    _seccion('Descripción', Text(txt(f, 'descripcion'), style: TextStyle(fontSize: 14.5, color: pal.tinta2, height: 1.45))),
+                  _seccion(
+                    'Sus precios',
+                    precios.isEmpty
+                        ? Text('No tiene precios cargados.', style: TextStyle(fontSize: 14.5, color: pal.gris))
+                        : Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              for (final x in precios)
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
+                                  decoration: BoxDecoration(
+                                    color: pal.superficie,
+                                    borderRadius: BorderRadius.circular(999),
+                                    border: Border.all(color: pal.borde),
+                                  ),
+                                  child: Text.rich(
+                                    TextSpan(children: [
+                                      TextSpan(text: '${txt(x, 'codigo')} ', style: TextStyle(fontWeight: FontWeight.w600, color: pal.tinta2)),
+                                      TextSpan(text: usd(x['valor']), style: TextStyle(fontWeight: FontWeight.w800, color: pal.tinta)),
+                                    ]),
+                                    style: const TextStyle(fontSize: 14.5, fontFeatures: [FontFeature.tabularFigures()]),
+                                  ),
+                                ),
+                            ],
+                          ),
+                  ),
+                  _seccion(
+                    'Quién le puso el código',
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        for (final q in quien)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 4),
+                            child: Text(q, style: TextStyle(fontSize: 14.5, color: pal.tinta2, height: 1.4)),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Una de las 3 fotos de la hoja, con su nombre encima; sin foto, la cámara.
+class _FotoHoja extends StatelessWidget {
+  const _FotoHoja({required this.etiqueta, required this.url, required this.alTocar});
+
+  final String etiqueta;
+  final String? url;
+  final VoidCallback? alTocar;
+
+  @override
+  Widget build(BuildContext context) {
+    final u = url;
+    return Semantics(
+      button: alTocar != null,
+      label: u == null ? 'Falta la foto $etiqueta' : 'Ver la foto $etiqueta',
+      child: GestureDetector(
+        onTap: alTocar,
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(16),
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              if (u != null)
+                FotoDeRed(urlDelSitio(u), fit: BoxFit.cover)
+              else
+                ColoredBox(color: pal.superficie, child: Icon(Icons.photo_camera_outlined, color: pal.gris2, size: 28)),
+              Positioned(
+                left: 8,
+                bottom: 8,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                  decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.62), borderRadius: BorderRadius.circular(999)),
+                  child: Text(etiqueta, style: const TextStyle(color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.w700)),
+                ),
+              ),
             ],
           ),
         ),

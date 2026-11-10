@@ -7,6 +7,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
 import 'apariencia.dart';
+import 'codigo_barras_dibujo.dart';
 
 // La etiqueta del código GENERADO (10 nov 2026, «Códigos de barras»): el EAN-13 interno que da el servidor («20» + el id del
 // producto + su dígito de control), dibujado aquí para pegarlo en el producto. La web la baja en PNG («Descargar la
@@ -47,16 +48,40 @@ List<bool>? modulosEan13(String codigo) {
   return [for (final c in b.toString().split('')) c == '1'];
 }
 
-/// La etiqueta: el nombre del producto, las barras y el código debajo. Siempre en blanco y negro (es para imprimir).
+/// Los 67 módulos de un EAN-8 (true = barra), o null si no es un EAN-8 con su dígito de control bueno.
+List<bool>? modulosEan8(String codigo) {
+  if (!RegExp(r'^\d{8}$').hasMatch(codigo)) return null;
+  final d = [for (final c in codigo.codeUnits) c - 48];
+  var suma = 0;
+  for (var i = 0; i < 7; i++) {
+    suma += d[i] * (i.isEven ? 3 : 1);
+  }
+  if ((10 - suma % 10) % 10 != d[7]) return null;
+  final b = StringBuffer('101');
+  for (var i = 0; i < 4; i++) {
+    b.write(_l[d[i]]);
+  }
+  b.write('01010');
+  for (var i = 4; i < 8; i++) {
+    b.write(_r[d[i]]);
+  }
+  b.write('101');
+  return [for (final c in b.toString().split('')) c == '1'];
+}
+
+/// La etiqueta: el nombre del producto, las barras y el código debajo. Siempre en blanco y negro (es para imprimir). Desde la
+/// 0.9.34 dibuja cualquier tipo ([tipo], el del producto), como la web; sin tipo, EAN-13 si lo es y si no Code 128.
 class EtiquetaCodigo extends StatelessWidget {
-  const EtiquetaCodigo({super.key, required this.codigo, required this.nombre});
+  const EtiquetaCodigo({super.key, required this.codigo, required this.nombre, this.tipo = ''});
 
   final String codigo;
   final String nombre;
+  final String tipo;
 
   @override
   Widget build(BuildContext context) {
-    final modulos = modulosEan13(codigo);
+    final t = tipo.isNotEmpty ? tipo : (esEan13(codigo) ? 'EAN13' : 'C128');
+    final barras = barrasDe(codigo, t);
     return Container(
       color: Colors.white,
       padding: const EdgeInsets.fromLTRB(18, 14, 18, 12),
@@ -71,13 +96,13 @@ class EtiquetaCodigo extends StatelessWidget {
             style: const TextStyle(color: Colors.black, fontSize: 13, fontWeight: FontWeight.w700, height: 1.25),
           ),
           const SizedBox(height: 8),
-          if (modulos != null)
-            SizedBox(width: 113 * 2.4, height: 78, child: CustomPaint(painter: _Barras(modulos)))
+          if (barras != null)
+            CodigoBarras(valor: codigo, tipo: t, alto: 78, modulo: 2.4, conTexto: false)
           else
-            const SizedBox(height: 78, child: Center(child: Text('Este código no es un EAN-13', style: TextStyle(color: Colors.black54)))),
+            const SizedBox(height: 78, child: Center(child: Text('Este código no se puede dibujar', style: TextStyle(color: Colors.black54)))),
           const SizedBox(height: 4),
           Text(
-            codigo.length == 13 ? '${codigo[0]}  ${codigo.substring(1, 7)}  ${codigo.substring(7)}' : codigo,
+            barras?.formato == 'EAN13' ? '${codigo[0]}  ${codigo.substring(1, 7)}  ${codigo.substring(7)}' : codigo,
             style: const TextStyle(color: Colors.black, fontSize: 16, fontWeight: FontWeight.w600, letterSpacing: 2, fontFamily: 'monospace'),
           ),
         ],
@@ -86,28 +111,8 @@ class EtiquetaCodigo extends StatelessWidget {
   }
 }
 
-class _Barras extends CustomPainter {
-  _Barras(this.modulos);
-
-  final List<bool> modulos;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    // 11 módulos de margen a la izquierda y 7 a la derecha (la zona en blanco que pide el lector).
-    final ancho = size.width / (modulos.length + 18);
-    final negro = Paint()..color = Colors.black;
-    for (var i = 0; i < modulos.length; i++) {
-      if (!modulos[i]) continue;
-      canvas.drawRect(Rect.fromLTWH((11 + i) * ancho, 0, ancho + 0.01, size.height), negro);
-    }
-  }
-
-  @override
-  bool shouldRepaint(_Barras old) => old.modulos != modulos;
-}
-
 /// La hoja con la etiqueta y «Compartir la etiqueta» (PNG): para guardarla o imprimirla.
-Future<void> verEtiquetaCodigo(BuildContext context, {required String codigo, required String nombre}) {
+Future<void> verEtiquetaCodigo(BuildContext context, {required String codigo, required String nombre, String tipo = ''}) {
   final llave = GlobalKey();
   return showModalBottomSheet<void>(
     context: context,
@@ -129,7 +134,7 @@ Future<void> verEtiquetaCodigo(BuildContext context, {required String codigo, re
             Center(
               child: DecoratedBox(
                 decoration: BoxDecoration(border: Border.all(color: pal.borde), borderRadius: BorderRadius.circular(6)),
-                child: RepaintBoundary(key: llave, child: EtiquetaCodigo(codigo: codigo, nombre: nombre)),
+                child: RepaintBoundary(key: llave, child: EtiquetaCodigo(codigo: codigo, nombre: nombre, tipo: tipo)),
               ),
             ),
             const SizedBox(height: 16),

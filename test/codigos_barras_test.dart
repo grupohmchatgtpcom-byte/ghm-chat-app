@@ -7,6 +7,7 @@ import 'package:chat_ghm/modelos/mi_panel.dart';
 import 'package:chat_ghm/pantallas/codigos_barras.dart';
 import 'package:chat_ghm/pantallas/codigos_barras_panel.dart';
 import 'package:chat_ghm/ui/camara.dart';
+import 'package:chat_ghm/ui/codigo_barras_dibujo.dart';
 import 'package:chat_ghm/ui/escaner.dart';
 import 'package:chat_ghm/ui/etiqueta_codigo.dart';
 import 'package:flutter/material.dart';
@@ -504,6 +505,134 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('PD1 \$12,50'), findsOneWidget);
     expect(find.text('María Figueroa · 2026-11-10 09:12 · escaneado'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  // El código DIBUJADO (0.9.34), como JsBarcode en la web: las barras de cada uno son las que saca JsBarcode con esos mismos
+  // códigos (`node` con public/js/jsbarcode/JsBarcode.all.min.js, 10 nov 2026). Sin los ceros del margen.
+  group('el código dibujado, como JsBarcode', () {
+    String bits(List<bool> m) => m.map((b) => b ? '1' : '0').join();
+    String sinMargen(String s) => s.replaceAll(RegExp(r'^0+|0+$'), '');
+
+    test('Code 128: juego C para las cifras (la impar en B) y B para lo demás', () {
+      expect(modulosCode128('1234'), '110100111001011001110010001011000100100111101100011101011');
+      expect(modulosCode128('12345'), '1101001110010110011100100010110001110101111011011100100111011010001100011101011');
+      expect(modulosCode128('ABC-123'),
+          '1101001000010100011000100010110001000100011010011011100100111001101100111001011001011100101100001001100011101011');
+      expect(modulosCode128('AC-20'), '110100100001010001100010001000110100110111001100111001010011101100110110111101100011101011');
+      expect(modulosCode128('7591234567890'),
+          '110100111001100001001011110110110111011011101011101100010000101100110110111101110101111010011101100110100011101100011101011');
+      expect(modulosCode128('AÑO'), isNull, reason: 'la ñ no está en el juego B');
+    });
+
+    test('EAN-13, EAN-8 y UPC-A por su tipo; un EAN-13 malo, en Code 128 como la web', () {
+      final ean13 = barrasDe('7599659000729', 'EAN13')!;
+      expect(ean13.formato, 'EAN13');
+      expect(bits(ean13.modulos),
+          sinMargen('00000000000010101100010010111000101100001010110001001011101010111001011100101110010100010011011001110100101'));
+      final ean8 = barrasDe('96385074', 'EAN8')!;
+      expect(ean8.formato, 'EAN8');
+      expect(bits(ean8.modulos), '1010001011010111101111010110111010101001110111001010001001011100101');
+      final upc = barrasDe('036000291452', 'UPCA')!;
+      expect(upc.formato, 'UPCA');
+      expect(bits(upc.modulos),
+          sinMargen('000000001010001101011110101011110001101000110100011010101011011001110100110011010111001001110110110010100000000'));
+      expect(barrasDe('7599659000728', 'EAN13')!.formato, 'C128', reason: 'el dígito de control no cuadra');
+      expect(barrasDe('AC-20', 'C128')!.formato, 'C128');
+    });
+
+    test('el tipo de lo leído o escrito, y su nombre', () {
+      expect(tipoDeFormato('EAN_13', '7599659000729'), 'EAN13');
+      expect(tipoDeFormato('', '7599659000729'), 'EAN13');
+      expect(tipoDeFormato('', '96385074'), 'EAN8');
+      expect(tipoDeFormato('', '036000291452'), 'UPCA');
+      expect(tipoDeFormato('CODE_128', 'AC-20'), 'C128');
+      expect(nombreDelTipo('C128'), 'Code 128');
+      expect(nombreDelTipo('EAN13'), 'EAN-13');
+    });
+
+    testWidgets('se dibuja en el ancho que haya, sin desbordar', (tester) async {
+      await tester.pumpWidget(const MaterialApp(
+        home: Scaffold(body: Center(child: SizedBox(width: 120, child: CodigoBarras(valor: '7591234567890', tipo: 'C128', alto: 46, modulo: 1.5)))),
+      ));
+      expect(tester.getSize(find.byType(CodigoBarras)).width, lessThanOrEqualTo(120));
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  testWidgets('el panel: tocar un producto abre su hoja, como la web (código grande, fotos, precios y quién)', (tester) async {
+    telefono(tester);
+    final pedidas = <Uri>[];
+    final api = Api(cliente: MockClient((r) async {
+      pedidas.add(r.url);
+      if (r.url.path.endsWith('/codigos-barras/producto/7')) {
+        return respuestaJson({
+          'ok': true,
+          'producto': {
+            ...detalle(7, codigo: '7599659000729', fotos: 2),
+            'tipo': 'EAN13',
+            'cargas': [
+              {'codigo': '7599659000729', 'antes': null, 'origen': 'escaneado', 'quien': 'ANGEL VELASQUEZ', 'cuando': '2026-11-10 14:02'},
+            ],
+          },
+        });
+      }
+      return respuestaJson({
+        'ok': true,
+        'resumen': {
+          'total': 1, 'con': 1, 'sin': 0, 'faltan_fotos': 0, 'listos': 1, 'generados': 0, 'de_fabrica': 1, 'hoy': 1,
+          'semana': [
+            for (var d = 4; d <= 10; d++) {'fecha': '2026-11-${d.toString().padLeft(2, '0')}', 'n': d == 10 ? 1 : 0},
+          ],
+          'quienes': const [], 'marcas': const [],
+        },
+        'filas': [
+          {
+            ...fila(7, 'listo', codigo: '7599659000729', fotos: 2),
+            'tipo': 'EAN13',
+            'precios': [
+              {'codigo': 'PD1', 'valor': 11.77, 'clase': 'detal'},
+              {'codigo': 'PM5', 'valor': 7018, 'clase': 'mayor'},
+            ],
+            'fotos_lista': [
+              {'orden': 1, 'url': 'https://ejemplo.test/1.jpg'},
+              {'orden': 2, 'url': 'https://ejemplo.test/2.jpg'},
+            ],
+            'cargado_por': 'ANGEL VELASQUEZ',
+            'cargado_en': '2026-11-10 14:02',
+            'origen': 'escaneado',
+          },
+        ],
+        'total': 1,
+        'pagina': 1,
+        'hay_mas': false,
+      });
+    }));
+    await tester.pumpWidget(MaterialApp(home: CodigosBarrasPanelPantalla(api: api)));
+    await tester.pumpAndSettle();
+    final lista = find.byType(Scrollable).first;
+    await tester.scrollUntilVisible(find.byKey(const ValueKey('cbp_codigo_7')), 300, scrollable: lista);
+    await tester.pumpAndSettle();
+    expect(find.descendant(of: find.byKey(const ValueKey('cbp_codigo_7')), matching: find.byType(CodigoBarras)), findsOneWidget,
+        reason: 'la fila lleva el código dibujado');
+
+    await tester.tap(find.byKey(const ValueKey('cbp_fila_7')));
+    await tester.pumpAndSettle();
+    expect(pedidas.last.path, endsWith('/codigos-barras/producto/7'));
+    expect(find.byKey(const ValueKey('cb_hoja_titulo')), findsOneWidget);
+    expect(find.text('SKU SKU7 · VOLTEX · ACEITES'), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const ValueKey('cb_hoja_codigo')), matching: find.byType(CodigoBarras)), findsOneWidget);
+    expect(find.text('EAN-13 · de fábrica'), findsOneWidget);
+    expect(find.byKey(const ValueKey('cb_hoja_etiqueta')), findsOneWidget);
+    for (final t in ['Sus fotos', 'Frente', 'Detrás', 'Etiqueta', 'Sus precios', 'PD1 \$11,77', 'PM5 \$7.018,00', 'Quién le puso el código']) {
+      expect(find.text(t), findsWidgets, reason: t);
+    }
+    expect(find.text('ANGEL VELASQUEZ lo escaneó el 10/11/2026'), findsOneWidget, reason: 'las cargas del producto');
+
+    await tester.tap(find.byKey(const ValueKey('cb_hoja_etiqueta')));
+    await tester.pumpAndSettle();
+    expect(find.byType(EtiquetaCodigo), findsOneWidget);
+    expect(find.text('7  599659  000729'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

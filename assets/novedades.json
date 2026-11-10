@@ -5,6 +5,11 @@
     "fecha": "2026-11-10",
     "novedades": [
       {
+        "emoji": "🔖",
+        "titulo": "Los códigos de barras, dibujados",
+        "texto": "En «Códigos de barras» cada producto enseña su código con sus barras, como la web; al tocarlo se abre su hoja con el código grande, «Etiqueta», sus fotos, sus precios y quién le puso el código."
+      },
+      {
         "emoji": "🧾",
         "titulo": "Recibir un cierre con faltante",
         "texto": "En «Cierre de cajas», si al cierre le falta dinero y lo demás está bien, «Recibir con faltante» lo recibe aunque quede algo sin marcar: el faltante lo asume la tienda y la ficha lo marca en rojo."

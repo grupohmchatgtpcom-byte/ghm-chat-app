@@ -11,6 +11,7 @@ import '../modelos/util.dart';
 import '../ui/apariencia.dart';
 import '../ui/camara.dart';
 import '../ui/escaner.dart';
+import '../ui/codigo_barras_dibujo.dart';
 import '../ui/etiqueta_codigo.dart';
 import '../ui/ficha_comun.dart';
 import '../ui/foto_producto.dart';
@@ -965,12 +966,21 @@ class _FichaCodigoPantallaState extends State<FichaCodigoPantalla> {
     ]);
   }
 
-  Widget _codigoGrande(String codigo, String debajo) => Container(
+  /// El código dibujado (sobre blanco, para que se pueda leer con un lector) y su número, que se puede copiar.
+  Widget _codigoGrande(String codigo, String debajo, {String tipo = ''}) => Container(
         padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
         decoration: BoxDecoration(color: pal.claro(const Color(0xFFF8FAFC)), borderRadius: BorderRadius.circular(12), border: Border.all(color: pal.borde)),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            Container(
+              key: const ValueKey('cb_dibujo'),
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
+              decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(10)),
+              child: Center(child: CodigoBarras(valor: codigo, tipo: tipo, alto: 64, modulo: 2.2, conTexto: false)),
+            ),
+            const SizedBox(height: 8),
             SelectableText(codigo, key: const ValueKey('cb_codigo'), style: TextStyle(fontSize: 21, fontWeight: FontWeight.w800, color: pal.tinta, fontFamily: 'monospace', letterSpacing: 1.2)),
             const SizedBox(height: 2),
             Text(debajo, style: TextStyle(fontSize: 12.5, color: pal.gris)),
@@ -986,13 +996,13 @@ class _FichaCodigoPantallaState extends State<FichaCodigoPantalla> {
           ? 'Generado aquí (EAN-13 interno) · falta guardarlo'
           : (_origen == 'escaneado' ? 'Escaneado · falta guardarlo' : 'Escrito a mano · falta guardarlo');
       hijos
-        ..add(_codigoGrande(nuevo, _reemplazar ? '$de · cambia el ${txt(p, 'codigo')}' : de))
+        ..add(_codigoGrande(nuevo, _reemplazar ? '$de · cambia el ${txt(p, 'codigo')}' : de, tipo: _generar ? 'EAN13' : tipoDeFormato(_formato, nuevo)))
         ..add(const SizedBox(height: 8))
         ..add(Wrap(spacing: 8, runSpacing: 4, children: [
           if (_generar)
             OutlinedButton.icon(
               key: const ValueKey('cb_etiqueta'),
-              onPressed: () => verEtiquetaCodigo(context, codigo: nuevo, nombre: txt(p, 'nombre')),
+              onPressed: () => verEtiquetaCodigo(context, codigo: nuevo, nombre: txt(p, 'nombre'), tipo: 'EAN13'),
               icon: const Icon(Icons.print_outlined),
               label: const Text('Ver la etiqueta'),
             ),
@@ -1012,13 +1022,13 @@ class _FichaCodigoPantallaState extends State<FichaCodigoPantalla> {
     } else if (_tieneCodigo) {
       final interno = aBool(p['interno']);
       hijos
-        ..add(_codigoGrande(txt(p, 'codigo'), '${txt(p, 'tipo')} · ${interno ? 'generado aquí' : 'de fábrica'}'))
+        ..add(_codigoGrande(txt(p, 'codigo'), '${nombreDelTipo(txt(p, 'tipo'))} · ${interno ? 'generado aquí' : 'de fábrica'}', tipo: txt(p, 'tipo')))
         ..add(const SizedBox(height: 8))
         ..add(Wrap(spacing: 8, runSpacing: 4, children: [
           if (interno && esEan13(txt(p, 'codigo')))
             OutlinedButton.icon(
               key: const ValueKey('cb_etiqueta'),
-              onPressed: () => verEtiquetaCodigo(context, codigo: txt(p, 'codigo'), nombre: txt(p, 'nombre')),
+              onPressed: () => verEtiquetaCodigo(context, codigo: txt(p, 'codigo'), nombre: txt(p, 'nombre'), tipo: txt(p, 'tipo')),
               icon: const Icon(Icons.print_outlined),
               label: const Text('Ver la etiqueta'),
             ),
