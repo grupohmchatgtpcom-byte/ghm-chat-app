@@ -8,6 +8,11 @@
         "emoji": "💬",
         "titulo": "Los botones te llevan a la ficha",
         "texto": "El globo naranja y la «@» de un comentario te llevan a la ficha y la marcan, sin abrir sus comentarios: los abres tú desde la ficha, que dice cuántos nuevos tiene."
+      },
+      {
+        "emoji": "🔖",
+        "titulo": "La ficha del código de barras",
+        "texto": "Cuando alguien le pone su código a un producto, la ficha sale en su grupo con el código, sus fotos y quién lo cargó; «Ver el producto» la abre, y se puede comentar."
       }
     ]
   },

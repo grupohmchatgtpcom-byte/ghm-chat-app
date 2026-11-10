@@ -53,6 +53,7 @@ enum TipoFicha {
   checkinEquipo,
   equipoCheckin,
   checkinVehiculo,
+  codigoBarras,
   tramite,
 }
 
@@ -90,6 +91,8 @@ TipoFicha tipoDeFicha(FichaAccion f) {
   if (t == 'checkin_equipo' || c == 'checkin_equipos') return TipoFicha.checkinEquipo;
   // La inspección larga de un vehículo (4 nov 2026, `renderizarTarjetaCheckinVehiculo`), igual. No es la `checkin_diario`.
   if (t == 'checkin_vehiculo' || c == 'checkin_vehiculos') return TipoFicha.checkinVehiculo;
+  // El código de barras de un producto (10 nov 2026, `AvisoCodigo`): sale por las Reglas; su número es el del producto.
+  if (t == 'codigo_barras' || c == 'codigo_barras') return TipoFicha.codigoBarras;
   return TipoFicha.tramite;
 }
 
@@ -105,7 +108,9 @@ TipoFicha tipoDeFicha(FichaAccion f) {
     if (id <= 0) return null;
     return (tipo: 'pedido', id: id, titulo: t('folio').isEmpty ? 'Pedido' : 'Pedido ${t('folio')}');
   }
-  final id = aInt(s['id']) > 0 ? aInt(s['id']) : f.entidadId;
+  final id = tipo == TipoFicha.codigoBarras
+      ? (f.entidadId > 0 ? f.entidadId : aInt(s['producto_id']))
+      : (aInt(s['id']) > 0 ? aInt(s['id']) : f.entidadId);
   if (id <= 0) return null;
   final cliente = aTexto(aMapa(s['cliente'])['nombre']).trim();
   return switch (tipo) {
@@ -135,6 +140,7 @@ TipoFicha tipoDeFicha(FichaAccion f) {
     TipoFicha.checkinEquipo => (tipo: 'checkin_equipo', id: id, titulo: 'Checkin de equipo${t('equipo').isEmpty ? '' : ' · ${t('equipo')}'}'),
     TipoFicha.equipoCheckin => (tipo: 'equipo_checkin', id: id, titulo: 'Equipo${t('equipo').isEmpty ? '' : ' · ${t('equipo')}'}'),
     TipoFicha.checkinVehiculo => (tipo: 'checkin_vehiculo', id: id, titulo: 'Checkin de vehículo${t('placa').isEmpty ? '' : ' · ${t('placa')}'}'),
+    TipoFicha.codigoBarras => (tipo: 'codigo_barras', id: id, titulo: 'Código de barras${t('producto').isEmpty ? '' : ' · ${t('producto')}'}'),
     _ => null,
   };
 }

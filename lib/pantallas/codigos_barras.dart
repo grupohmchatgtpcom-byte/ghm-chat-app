@@ -560,6 +560,9 @@ class _FichaCodigoPantallaState extends State<FichaCodigoPantalla> {
   bool _guardando = false;
   double _progreso = 0;
 
+  /// Dónde salió el soporte de lo guardado (las Reglas, `soporte.grupos`); vacío si no salió.
+  String _soporte = '';
+
   @override
   void initState() {
     super.initState();
@@ -765,6 +768,9 @@ class _FichaCodigoPantallaState extends State<FichaCodigoPantalla> {
         },
       ));
       if (!mounted) return;
+      final soporte = aMapa(r['soporte']);
+      final grupos = [if (soporte['grupos'] is List) for (final g in soporte['grupos'] as List) if (aTexto(g).trim().isNotEmpty) aTexto(g).trim()];
+      _soporte = aBool(soporte['enviado']) && grupos.isNotEmpty ? 'Soporte en «${grupos.join('», «')}»' : '';
       final hecho = aMapa(r['producto']);
       setState(() {
         if (hecho.isNotEmpty) _p = hecho;
@@ -780,7 +786,7 @@ class _FichaCodigoPantallaState extends State<FichaCodigoPantalla> {
       if (txt(_p!, 'estado') == 'listo') {
         await _listo();
       } else {
-        _aviso(txt(r, 'msg').isEmpty ? 'Guardado.' : txt(r, 'msg'));
+        _aviso([txt(r, 'msg').isEmpty ? 'Guardado.' : txt(r, 'msg'), if (_soporte.isNotEmpty) _soporte].join(' · '));
       }
     } on ApiError catch (e) {
       if (!mounted) return;
@@ -824,6 +830,11 @@ class _FichaCodigoPantallaState extends State<FichaCodigoPantalla> {
               Text('¡Listo!', key: const ValueKey('cb_listo'), textAlign: TextAlign.center, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: pal.tinta)),
               const SizedBox(height: 4),
               Text('Tiene su código y sus 3 fotos.', textAlign: TextAlign.center, style: TextStyle(fontSize: 14, color: pal.gris)),
+              if (_soporte.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Text(_soporte, key: const ValueKey('cb_soporte'), textAlign: TextAlign.center, style: TextStyle(fontSize: 13, color: pal.gris)),
+                ),
               const SizedBox(height: 16),
               FilledButton.icon(
                 key: const ValueKey('cb_siguiente'),
