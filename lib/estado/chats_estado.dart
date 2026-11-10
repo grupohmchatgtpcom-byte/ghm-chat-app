@@ -181,6 +181,14 @@ class ChatsEstado extends ChangeNotifier with WidgetsBindingObserver {
     _avisar();
   }
 
+  /// Igual con los comentarios nuevos de sus fichas (el 💬 naranja, 10 nov 2026).
+  void ponerComentarios(int conv, int n) {
+    final i = conversaciones.indexWhere((x) => x.id == conv);
+    if (i < 0 || conversaciones[i].comentarios == n) return;
+    conversaciones = [...conversaciones]..[i] = Conversacion.fromJson({...conversaciones[i].toJson(), 'comentarios': n});
+    _avisar();
+  }
+
   Future<void> cargar() async {
     // Lo guardado, al instante; la red lo pone al día enseguida.
     if (conversaciones.isEmpty) {
@@ -431,7 +439,7 @@ class ChatsEstado extends ChangeNotifier with WidgetsBindingObserver {
         // Una mención en un comentario no trae mensaje: si la lista dice más de las que tiene el botón «@», se piden.
         if (a != null && identical(a, abierta)) {
           final c = conversaciones.where((x) => x.id == a.id).firstOrNull;
-          if (c != null) a.siLaListaTraeMas(c.menciones);
+          if (c != null) a.siLaListaTraeMas(c.menciones, c.comentarios);
         }
       }
       // Volvió la señal (o nunca se fue): lo que esperaba en la cola, sale.

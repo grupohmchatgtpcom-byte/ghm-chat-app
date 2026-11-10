@@ -38,7 +38,7 @@ class _Pestana {
   bool incluye(Conversacion c, Set<int> enCarpetas) {
     if (c.archivado || enCarpetas.contains(c.id)) return false;
     return switch (clave) {
-      'no_leidas' => c.noLeidos > 0 || c.menciones > 0,
+      'no_leidas' => c.noLeidos > 0 || c.menciones > 0 || c.comentarios > 0,
       'grupos' => c.esGrupo,
       'privados' => !c.esGrupo,
       'favoritos' => c.favorito,
@@ -1036,6 +1036,7 @@ class _FilaCarpeta extends StatelessWidget {
   Widget build(BuildContext context) {
     final noLeidos = chats.fold(0, (a, c) => a + c.noLeidos);
     final menciones = chats.fold(0, (a, c) => a + c.menciones);
+    final comentarios = chats.fold(0, (a, c) => a + c.comentarios);
     final ordenados = [...chats]..sort((a, b) => (b.fechaUltimoMensaje ?? DateTime(2000)).compareTo(a.fechaUltimoMensaje ?? DateTime(2000)));
     final nombres = ordenados.take(2).map((c) => c.titulo).join(', ');
     final resto = ordenados.length > 2 ? ' +${ordenados.length - 2}' : '';
@@ -1053,10 +1054,11 @@ class _FilaCarpeta extends StatelessWidget {
       titulo: carpeta.nombre,
       hora: ultima == null ? null : fechaDeLista(ultima),
       linea: Text(chats.isEmpty ? 'Vacía' : '$nombres$resto', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 15, color: pal.tgMensaje)),
-      derecha: noLeidos > 0 || menciones > 0
+      derecha: noLeidos > 0 || menciones > 0 || comentarios > 0
           ? Row(
               mainAxisSize: MainAxisSize.min,
               children: [
+                if (comentarios > 0) InsigniaComentarios(n: comentarios, conMargen: menciones > 0 || noLeidos > 0),
                 if (menciones > 0)
                   Container(
                     width: 22,
@@ -1243,10 +1245,12 @@ class _FilaChat extends StatelessWidget {
       );
     }
     final Widget? derecha;
-    if (c.menciones > 0 || c.noLeidos > 0) {
+    if (c.menciones > 0 || c.noLeidos > 0 || c.comentarios > 0) {
       derecha = Row(
         mainAxisSize: MainAxisSize.min,
         children: [
+          // Los comentarios nuevos de sus fichas: el 💬 naranja con cuántos (10 nov 2026, como la web).
+          if (c.comentarios > 0) InsigniaComentarios(n: c.comentarios, conMargen: c.menciones > 0 || c.noLeidos > 0),
           if (c.menciones > 0)
             Container(
               width: 22,
@@ -1308,6 +1312,34 @@ class _Contador extends StatelessWidget {
       alignment: Alignment.center,
       decoration: BoxDecoration(color: silenciado ? pal.tgContadorSilenciado : pal.tgAzul, borderRadius: BorderRadius.circular(11)),
       child: Text(n > 9999 ? '9999+' : '$n', style: TextStyle(color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.w700, height: 1)),
+    );
+  }
+}
+
+/// El 💬 naranja de la lista de chats (10 nov 2026, el usuario: «un símbolo de mensaje en naranja con la cantidad de
+/// comentarios»): cuántos comentarios nuevos tienen las fichas de ese chat. Naranja como la «@» de la web, con su globo.
+class InsigniaComentarios extends StatelessWidget {
+  const InsigniaComentarios({super.key, required this.n, this.conMargen = false});
+
+  final int n;
+  final bool conMargen;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      key: const ValueKey('chat_coment_nuevos'),
+      height: 22,
+      margin: EdgeInsets.only(right: conMargen ? 5 : 0),
+      padding: const EdgeInsets.symmetric(horizontal: 7),
+      decoration: BoxDecoration(color: const Color(0xFFF97316), borderRadius: BorderRadius.circular(11)),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.mode_comment_rounded, size: 13, color: Colors.white),
+          const SizedBox(width: 3),
+          Text(n > 99 ? '99+' : '$n', style: const TextStyle(color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.w800, height: 1)),
+        ],
+      ),
     );
   }
 }

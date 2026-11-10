@@ -75,6 +75,16 @@ class ConversacionEstado extends ChangeNotifier {
   /// Para que la lista de chats baje su «@» en el acto (`ChatsEstado.ponerMenciones`).
   void Function(int quedan)? alCambiarMenciones;
 
+  /// Los comentarios nuevos de las fichas de este chat (`ajax/menciones` → `nuevos`, 10 nov 2026), aunque no me nombren:
+  /// el botón 💬 naranja. Una por ficha, de la más vieja a la más nueva.
+  List<({int mensajeId, String tipo, int entidad, int n})> comentariosNuevos = [];
+
+  /// Lo que dice el botón 💬.
+  int get totalComentariosNuevos => comentariosNuevos.fold(0, (a, x) => a + x.n);
+
+  /// Para que la lista de chats baje su 💬 en el acto (`ChatsEstado.ponerComentarios`).
+  void Function(int quedan)? alCambiarComentarios;
+
   final _efectos = StreamController<({int mensajeId, int toques})>.broadcast();
   Timer? _esperaMenciones;
 
@@ -683,13 +693,18 @@ class ConversacionEstado extends ChangeNotifier {
 
   /// Fuera de un grupo solo hay menciones en comentarios: se piden si la lista dice que hay ([forzar]).
   Future<void> cargarMencionesPendientes({bool forzar = false}) async {
-    if (!conversacion.esGrupo && conversacion.menciones <= 0 && !forzar) return;
+    if (!conversacion.esGrupo && conversacion.menciones <= 0 && conversacion.comentarios <= 0 && !forzar) return;
     try {
       final r = await api.get('/ajax/menciones', query: {'accion': 'pendientes', 'conv': '$id'});
       final p = r['pendientes'];
       mencionesPendientes = conversacion.esGrupo && p is List ? p.map(aInt).where((x) => x > 0).toList() : <int>[];
       mencionesComentarios = [
         for (final c in aListaDeMapas(r['comentarios']))
+          if (aTexto(c['tipo']).isNotEmpty && aInt(c['entidad']) > 0)
+            (mensajeId: aInt(c['mensaje_id']), tipo: aTexto(c['tipo']), entidad: aInt(c['entidad']), n: aInt(c['n']) > 0 ? aInt(c['n']) : 1),
+      ];
+      comentariosNuevos = [
+        for (final c in aListaDeMapas(r['nuevos']))
           if (aTexto(c['tipo']).isNotEmpty && aInt(c['entidad']) > 0)
             (mensajeId: aInt(c['mensaje_id']), tipo: aTexto(c['tipo']), entidad: aInt(c['entidad']), n: aInt(c['n']) > 0 ? aInt(c['n']) : 1),
       ];
@@ -701,19 +716,22 @@ class ConversacionEstado extends ChangeNotifier {
 
   /// El sondeo trae para este chat más menciones de las que tiene el botón (una en un comentario, que no trae
   /// mensaje): se vuelven a pedir (la web, `mencSiLaListaTraeMas`).
-  void siLaListaTraeMas(int menciones) {
-    if (menciones > totalMenciones) cargarMencionesPendientes(forzar: true);
+  void siLaListaTraeMas(int menciones, [int comentarios = 0]) {
+    if (menciones > totalMenciones || comentarios > totalComentariosNuevos) cargarMencionesPendientes(forzar: true);
   }
 
   /// Se abrieron los comentarios de esa ficha: el servidor ya las marcó vistas al abrirlos; aquí se quitan del botón.
   void comentariosVistos(String tipo, int entidad) {
-    final antes = mencionesComentarios.length;
+    final antes = mencionesComentarios.length + comentariosNuevos.length;
     mencionesComentarios = mencionesComentarios.where((x) => !(x.tipo == tipo && x.entidad == entidad)).toList();
-    if (mencionesComentarios.length != antes) _avisarMenciones();
+    // Y sus comentarios nuevos (el 💬): abrirlos es leerlos (10 nov 2026).
+    comentariosNuevos = comentariosNuevos.where((x) => !(x.tipo == tipo && x.entidad == entidad)).toList();
+    if (mencionesComentarios.length + comentariosNuevos.length != antes) _avisarMenciones();
   }
 
   void _avisarMenciones() {
     alCambiarMenciones?.call(totalMenciones);
+    alCambiarComentarios?.call(totalComentariosNuevos);
     _avisar();
   }
 

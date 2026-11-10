@@ -113,6 +113,9 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
   final _picker = ImagePicker();
   StreamSubscription<({int mensajeId, int toques})>? _efectos;
 
+  /// Se abrieron los comentarios de una ficha (desde donde sea): se quita de los botones «@» y 💬.
+  StreamSubscription<({String tipo, int id})>? _comentAbiertos;
+
   /// Las filas que se pintaron la última vez (mensajes, días y la banda), de la más nueva a la más vieja.
   List<Object> _filas = const [];
 
@@ -222,6 +225,9 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
     widget.chats.abrir(_estado);
     // La «@» de la lista baja en cuanto aquí se ven las menciones.
     _estado.alCambiarMenciones = (n) => widget.chats.ponerMenciones(widget.conversacion.id, n);
+    // Y el 💬 de los comentarios nuevos de sus fichas (10 nov 2026).
+    _estado.alCambiarComentarios = (n) => widget.chats.ponerComentarios(widget.conversacion.id, n);
+    _comentAbiertos = comentariosAbiertos.stream.listen((x) => _estado.comentariosVistos(x.tipo, x.id));
     _estado.cargar().then((_) {
       _vistoHasta = _estado.ultimoIdServidor;
     });
@@ -245,6 +251,7 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
     _estado.removeListener(_alCambiarEstado);
     _posiciones.itemPositions.removeListener(_alMoverLista);
     _efectos?.cancel();
+    _comentAbiertos?.cancel();
     for (final t in _toques.values) {
       t.t.cancel();
     }
@@ -548,6 +555,17 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
       return;
     }
     final f = _estado.mencionesComentarios.firstOrNull;
+    if (f == null) return;
+    if (f.mensajeId > 0) await _irAMensaje(f.mensajeId);
+    _estado.comentariosVistos(f.tipo, f.entidad);
+    if (!mounted) return;
+    await abrirComentarios(context, _estado.api, tipo: f.tipo, id: f.entidad, titulo: '${_nombreDeFicha(f.tipo)} #${f.entidad}');
+  }
+
+  /// A la ficha comentada más vieja sin ver, y se abren sus comentarios (el botón 💬, 10 nov 2026; la web,
+  /// `comentIrAlSiguiente`). Abrirlos es lo que los da por vistos.
+  Future<void> _irAlComentarioNuevo() async {
+    final f = _estado.comentariosNuevos.firstOrNull;
     if (f == null) return;
     if (f.mensajeId > 0) await _irAMensaje(f.mensajeId);
     _estado.comentariosVistos(f.tipo, f.entidad);
@@ -1119,6 +1137,29 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
                                 child: Column(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
+                                    // Los comentarios nuevos de las fichas de este chat: el 💬 naranja (10 nov 2026).
+                                    AnimatedScale(
+                                      scale: e.totalComentariosNuevos > 0 ? 1 : 0.6,
+                                      duration: const Duration(milliseconds: 200),
+                                      curve: tgSalida,
+                                      child: AnimatedOpacity(
+                                        opacity: e.totalComentariosNuevos > 0 ? 1 : 0,
+                                        duration: const Duration(milliseconds: 160),
+                                        child: IgnorePointer(
+                                          ignoring: e.totalComentariosNuevos == 0,
+                                          child: _BotonFlotante(
+                                            key: const ValueKey('chat_boton_coment'),
+                                            etiqueta: 'Ir a la ficha que comentaron',
+                                            numero: e.totalComentariosNuevos,
+                                            alTocar: _irAlComentarioNuevo,
+                                            fondo: const Color(0xFFF97316),
+                                            fondoNumero: const Color(0xFFC2410C),
+                                            child: const Icon(Icons.mode_comment_rounded, size: 22, color: Colors.white),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(height: 10),
                                     AnimatedScale(
                                       scale: e.totalMenciones > 0 ? 1 : 0.6,
                                       duration: const Duration(milliseconds: 200),
@@ -1658,12 +1699,16 @@ class _EntradaState extends State<_Entrada> with SingleTickerProviderStateMixin 
 
 /// Los botones redondos sobre la lista, a la derecha: «@» e «ir al final», blancos con su contador azul (Telegram).
 class _BotonFlotante extends StatelessWidget {
-  const _BotonFlotante({required this.etiqueta, required this.numero, required this.alTocar, required this.child});
+  const _BotonFlotante({super.key, required this.etiqueta, required this.numero, required this.alTocar, required this.child, this.fondo, this.fondoNumero});
 
   final String etiqueta;
   final int numero;
   final VoidCallback alTocar;
   final Widget child;
+
+  /// El 💬 de los comentarios va en naranja; los demás, en el vidrio de siempre.
+  final Color? fondo;
+  final Color? fondoNumero;
 
   @override
   Widget build(BuildContext context) {
@@ -1677,7 +1722,7 @@ class _BotonFlotante extends StatelessWidget {
             width: 46,
             height: 46,
             decoration: BoxDecoration(
-              color: pal.vidrio,
+              color: fondo ?? pal.vidrio,
               shape: BoxShape.circle,
               boxShadow: const [BoxShadow(color: Color(0x2E000000), blurRadius: 8, offset: Offset(0, 2))],
             ),
@@ -1697,7 +1742,11 @@ class _BotonFlotante extends StatelessWidget {
                   padding: const EdgeInsets.symmetric(horizontal: 6),
                   constraints: const BoxConstraints(minWidth: 22, minHeight: 22),
                   alignment: Alignment.center,
-                  decoration: BoxDecoration(color: pal.tgAzul, borderRadius: BorderRadius.circular(11)),
+                  decoration: BoxDecoration(
+                    color: fondoNumero ?? pal.tgAzul,
+                    borderRadius: BorderRadius.circular(11),
+                    border: fondoNumero == null ? null : Border.all(color: Colors.white, width: 1.5),
+                  ),
                   child: Text(numero > 999 ? '999+' : '$numero', style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700, height: 1)),
                 ),
               ),

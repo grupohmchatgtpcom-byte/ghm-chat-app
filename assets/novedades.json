@@ -1,5 +1,17 @@
 [
   {
+    "version": "0.9.34",
+    "build": 58,
+    "fecha": "2026-11-10",
+    "novedades": [
+      {
+        "emoji": "💬",
+        "titulo": "Comentarios nuevos, en naranja",
+        "texto": "Cuando comentan una ficha, el chat donde está sale con un globo naranja y cuántos comentarios. Dentro, el botón naranja te lleva a la ficha y abre sus comentarios, como con las menciones."
+      }
+    ]
+  },
+  {
     "version": "0.9.33",
     "build": 57,
     "fecha": "2026-11-10",

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -25,7 +26,13 @@ import '../ui/apariencia.dart';
 
 /// Abre la conversación de comentarios de un documento (las Reglas de notificación: pedido, observación, asistencia,
 /// aviso, cierre de caja, cobro).
+/// Se abrieron los comentarios de un documento (10 nov 2026): el chat abierto quita esa ficha de sus botones «@» y 💬, que
+/// el servidor ya da por vistos al abrirlos (`AvisosController::hilos`). Entre por donde entre: el botón de la ficha
+/// también.
+final comentariosAbiertos = StreamController<({String tipo, int id})>.broadcast();
+
 Future<void> abrirComentarios(BuildContext context, Api api, {required String tipo, required int id, required String titulo}) {
+  comentariosAbiertos.add((tipo: tipo, id: id));
   return Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => ComentariosPantalla(api: api, tipo: tipo, entidad: id, titulo: titulo)));
 }
 

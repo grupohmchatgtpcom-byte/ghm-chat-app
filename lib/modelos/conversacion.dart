@@ -15,6 +15,7 @@ class Conversacion {
     required this.silenciado,
     required this.noLeidos,
     required this.menciones,
+    this.comentarios = 0,
     required this.ultimoLeidoId,
     required this.ultimoMensajeId,
     required this.ultimoMensajeTexto,
@@ -36,6 +37,7 @@ class Conversacion {
       silenciado: aBool(j['silenciado']),
       noLeidos: aInt(j['no_leidos']),
       menciones: aInt(j['menciones']),
+      comentarios: aInt(j['comentarios']),
       ultimoLeidoId: aInt(j['ultimo_leido_id']),
       ultimoMensajeId: aInt(j['ultimo_mensaje_id']),
       ultimoMensajeTexto: aTexto(j['ultimo_mensaje_texto']),
@@ -62,6 +64,9 @@ class Conversacion {
   final bool silenciado;
   final int noLeidos;
   final int menciones;
+
+  /// Los comentarios nuevos de las fichas de este chat que no he visto (10 nov 2026, `ComentariosNuevos`): el 💬 naranja.
+  final int comentarios;
   final int ultimoLeidoId;
   final int ultimoMensajeId;
   final String ultimoMensajeTexto;
@@ -86,6 +91,7 @@ class Conversacion {
         'silenciado': silenciado,
         'no_leidos': noLeidos,
         'menciones': menciones,
+        'comentarios': comentarios,
         'ultimo_leido_id': ultimoLeidoId,
         'ultimo_mensaje_id': ultimoMensajeId,
         'ultimo_mensaje_texto': ultimoMensajeTexto,
