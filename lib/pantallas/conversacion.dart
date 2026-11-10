@@ -544,8 +544,9 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
     }
   }
 
-  /// Primero las menciones de los mensajes y después las de los comentarios de las fichas: va a la ficha y abre sus
-  /// comentarios (la web, `mencIrALaSiguiente` y `mencIrAFichaComentada`).
+  /// Primero las menciones de los mensajes y después las de los comentarios de las fichas: lleva a la ficha y se queda
+  /// ahí, SIN abrir sus comentarios (10 nov 2026, el usuario: «solo te tiene que mostrar la ficha donde está el
+  /// comentario, no lo debe abrir»; la web, `mencIrAFichaComentada`). La ficha queda vista en el botón y pasa a la siguiente.
   Future<void> _irALaMencion() async {
     final pend = _estado.mencionesPendientes;
     if (pend.isNotEmpty) {
@@ -557,37 +558,17 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
     final f = _estado.mencionesComentarios.firstOrNull;
     if (f == null) return;
     if (f.mensajeId > 0) await _irAMensaje(f.mensajeId);
-    _estado.comentariosVistos(f.tipo, f.entidad);
-    if (!mounted) return;
-    await abrirComentarios(context, _estado.api, tipo: f.tipo, id: f.entidad, titulo: '${_nombreDeFicha(f.tipo)} #${f.entidad}');
+    await _estado.fichaVista(f.tipo, f.entidad);
   }
 
-  /// A la ficha comentada más vieja sin ver, y se abren sus comentarios (el botón 💬, 10 nov 2026; la web,
-  /// `comentIrAlSiguiente`). Abrirlos es lo que los da por vistos.
+  /// A la ficha comentada más vieja sin ver (el botón 💬, 10 nov 2026; la web, `comentIrAlSiguiente`), sin abrir sus
+  /// comentarios: los abre quien quiera desde la ficha, que sigue diciendo «N nuevos».
   Future<void> _irAlComentarioNuevo() async {
     final f = _estado.comentariosNuevos.firstOrNull;
     if (f == null) return;
     if (f.mensajeId > 0) await _irAMensaje(f.mensajeId);
-    _estado.comentariosVistos(f.tipo, f.entidad);
-    if (!mounted) return;
-    await abrirComentarios(context, _estado.api, tipo: f.tipo, id: f.entidad, titulo: '${_nombreDeFicha(f.tipo)} #${f.entidad}');
+    await _estado.fichaVista(f.tipo, f.entidad);
   }
-
-  static String _nombreDeFicha(String tipo) => const {
-        'pedido': 'Pedido',
-        'cobro': 'Cobro',
-        'observacion': 'Observación',
-        'cierre_caja': 'Cierre de caja',
-        'gasto': 'Movimiento de caja',
-        'presupuesto': 'Presupuesto',
-        'asistencia': 'Asistencia',
-        'asistencia_aviso': 'Aviso de asistencia',
-        'precios_dia': 'Precios del día',
-        'solicitud_carga': 'Solicitud de carga',
-        'descarga': 'Descarga',
-        'conteo': 'Conteo de inventario',
-      }[tipo] ??
-      'Documento';
 
   // ── El buscador ────────────────────────────────────────────────────────
 

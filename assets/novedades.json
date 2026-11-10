@@ -1,5 +1,17 @@
 [
   {
+    "version": "0.9.33",
+    "build": 57,
+    "fecha": "2026-11-10",
+    "novedades": [
+      {
+        "emoji": "💬",
+        "titulo": "Los botones te llevan a la ficha",
+        "texto": "El globo naranja y la «@» de un comentario te llevan a la ficha y la marcan, sin abrir sus comentarios: los abres tú desde la ficha, que dice cuántos nuevos tiene."
+      }
+    ]
+  },
+  {
     "version": "0.9.32",
     "build": 56,
     "fecha": "2026-11-10",

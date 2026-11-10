@@ -729,6 +729,17 @@ class ConversacionEstado extends ChangeNotifier {
     if (mencionesComentarios.length + comentariosNuevos.length != antes) _avisarMenciones();
   }
 
+  /// Los botones «@» y 💬 llevaron a esa ficha (10 nov 2026): queda vista en ellos aquí y, en el servidor
+  /// (`ajax/menciones` → `ficha_vista`), en todos sus chats, SIN abrir sus comentarios.
+  Future<void> fichaVista(String tipo, int entidad) async {
+    comentariosVistos(tipo, entidad);
+    try {
+      await api.post('/ajax/menciones', {'accion': 'ficha_vista', 'conv': '$id', 'tipo': tipo, 'entidad': '$entidad'});
+    } on ApiError {
+      // Un servidor de antes no la conoce: vuelve a salir la próxima vez que se pidan, hasta abrir sus comentarios.
+    }
+  }
+
   void _avisarMenciones() {
     alCambiarMenciones?.call(totalMenciones);
     alCambiarComentarios?.call(totalComentariosNuevos);

@@ -62,6 +62,36 @@ void main() {
     expect(avisos.last, 1);
   });
 
+  test('llevar a la ficha la da por vista con ficha_vista, sin abrir sus comentarios', () async {
+    final posts = <http.Request>[];
+    final api = Api(cliente: MockClient((r) async {
+      if (r.method == 'POST') {
+        posts.add(r);
+        return respuestaJson({'ok': true, 'marcadas': 2});
+      }
+      return respuestaJson({
+        'ok': true,
+        'pendientes': [],
+        'comentarios': [
+          {'mensaje_id': 40, 'tipo': 'pedido', 'entidad': 7, 'n': 1},
+        ],
+        'nuevos': [
+          {'mensaje_id': 40, 'tipo': 'pedido', 'entidad': 7, 'n': 2},
+          {'mensaje_id': 44, 'tipo': 'observacion', 'entidad': 9, 'n': 1},
+        ],
+      });
+    }));
+    final e = ConversacionEstado(api, Conversacion.fromJson({...conversacionJson(id: 8, tipo: 'grupo'), 'comentarios': 3}), miId: 3, miNombre: 'Yo');
+    await e.cargarMenciones();
+    expect(e.totalComentariosNuevos, 3);
+    expect(e.totalMenciones, 1);
+
+    await e.fichaVista('pedido', 7);
+    expect(posts.single.bodyFields, {'accion': 'ficha_vista', 'conv': '8', 'tipo': 'pedido', 'entidad': '7'});
+    expect(e.totalComentariosNuevos, 1, reason: 'el botón pasa a la siguiente ficha');
+    expect(e.totalMenciones, 0, reason: 'y la «@» de esa ficha también');
+  });
+
   test('sin nada en la lista, un privado no gasta el viaje', () async {
     final pedidos = <http.Request>[];
     final api = Api(cliente: MockClient((r) async {
