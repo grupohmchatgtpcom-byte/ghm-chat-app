@@ -1,5 +1,5 @@
 import 'package:chat_ghm/api/api.dart';
-import 'package:chat_ghm/modelos/fichas.dart';
+import 'package:chat_ghm/modelos/mensaje.dart';
 import 'package:chat_ghm/ui/ficha_tarjetas.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
