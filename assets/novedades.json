@@ -1,5 +1,27 @@
 [
   {
+    "version": "0.9.33",
+    "build": 57,
+    "fecha": "2026-11-10",
+    "novedades": [
+      {
+        "emoji": "🔖",
+        "titulo": "Códigos de barras",
+        "texto": "Una herramienta nueva: la lista de productos en rojo (sin código), ámbar (sin sus fotos) y verde (listo). Escanea su código con la cámara, genera uno si no trae, y tómale sus 3 fotos seguidas sin salir de la cámara."
+      },
+      {
+        "emoji": "🏷️",
+        "titulo": "La etiqueta para pegar",
+        "texto": "Al código generado le sale su etiqueta: compártela para imprimirla y pegarla en el producto. El POS lo encuentra con el lector."
+      },
+      {
+        "emoji": "📊",
+        "titulo": "Cuánto va, en Mi panel",
+        "texto": "«Códigos de barras» en Mi panel: cuántos tienen código, la semana, quién carga, por marca y los que ya lo tienen con su descripción, sus precios y sus fotos."
+      }
+    ]
+  },
+  {
     "version": "0.9.32",
     "build": 56,
     "fecha": "2026-11-10",

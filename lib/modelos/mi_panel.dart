@@ -123,6 +123,7 @@ class MiPanel {
     this.checkinEquiposPorHacer = 0,
     this.vehiculosVencidas = 0,
     this.revisionPorContactar = 0,
+    this.codigosBarrasSin = 0,
     required this.porHacerPasos,
     required this.estados,
     required this.periodos,
@@ -161,6 +162,7 @@ class MiPanel {
       checkinEquiposPorHacer: aInt(j['checkin_equipos_por_hacer']),
       vehiculosVencidas: aInt(j['vehiculos_vencidas']),
       revisionPorContactar: aInt(j['revision_por_contactar']),
+      codigosBarrasSin: aInt(j['codigos_barras_sin']),
       porHacerPasos: etiquetas(j['por_hacer_pasos']),
       estados: etiquetas(j['estados_pedido']),
       periodos: etiquetas(j['periodos_pedido']),
@@ -217,6 +219,9 @@ class MiPanel {
 
   /// Los clientes de «Revisión gratis» a los que ya les toca.
   final int revisionPorContactar;
+
+  /// «Códigos de barras» (0.9.33): los productos que faltan por código.
+  final int codigosBarrasSin;
   final Map<String, String> porHacerPasos;
   final Map<String, String> estados;
   final Map<String, String> periodos;

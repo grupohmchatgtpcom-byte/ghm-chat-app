@@ -4,7 +4,7 @@ publish_to: 'none'
 
 # versión visible + número de compilación. El número SIEMPRE sube: Android no
 # instala encima una compilación con un número menor o igual.
-version: 0.9.32+56
+version: 0.9.33+57
 
 environment:
   sdk: ^3.5.0
@@ -36,6 +36,9 @@ dependencies:
   # un teléfono con poca memoria la cierra, y la foto se pierde. Y lo que la achica y la endereza antes de subirla.
   camera: ^0.11.0
   image: ^4.2.0
+  # El lector de códigos de barras (10 nov 2026, «Códigos de barras»): ML Kit en el teléfono, sin red. Lee los códigos de
+  # los productos (EAN, UPC, CODE 39 y 128) como el ZXing de la web.
+  mobile_scanner: ^7.0.1
   # Documentos y audios de cualquier tipo.
   file_picker: ^11.0.3
   # El editor de fotos (dibujar, texto, recortar y girar, emojis, filtros y desenfoque), como el de la web.

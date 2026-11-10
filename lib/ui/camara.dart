@@ -50,6 +50,37 @@ Future<XFile?> tomarFotoEnLaApp(BuildContext context, {int lado = 1600, int cali
   );
 }
 
+/// Varias fotos seguidas SIN SALIR de la cámara (10 nov 2026, «Códigos de barras»: de frente, por detrás y la etiqueta):
+/// arriba dice cuál toca ([titulos]) y, al usar una, pasa a la siguiente. Devuelve las tomadas en orden, también si se
+/// cierra a medias (las que haya); null si no se tomó ninguna.
+Future<List<XFile>?> tomarFotosEnSerie(BuildContext context, List<String> titulos, {int lado = 1600, int calidad = 85}) async {
+  if (titulos.isEmpty) return null;
+  final prueba = camaraDePrueba;
+  if (prueba != null) {
+    final hechas = <XFile>[];
+    for (var i = 0; i < titulos.length; i++) {
+      final x = await prueba(lado, calidad, false);
+      if (x == null) break;
+      hechas.add(x);
+    }
+    return hechas.isEmpty ? null : hechas;
+  }
+  final r = await Navigator.of(context).push<Object>(MaterialPageRoute(
+    fullscreenDialog: true,
+    builder: (_) => CamaraPantalla(lado: lado, calidad: calidad, serie: titulos),
+  ));
+  if (r is List<XFile>) return r.isEmpty ? null : r;
+  if (r != _conLaDelTelefono) return null;
+  // Sin la de la app, una por una con la del teléfono.
+  final hechas = <XFile>[];
+  for (var i = 0; i < titulos.length; i++) {
+    final x = await ImagePicker().pickImage(source: ImageSource.camera, maxWidth: lado.toDouble(), maxHeight: lado.toDouble(), imageQuality: calidad);
+    if (x == null) break;
+    hechas.add(x);
+  }
+  return hechas.isEmpty ? null : hechas;
+}
+
 /// La foto tomada, derecha (la cámara guarda el giro en el EXIF y no en los píxeles: el servidor la vería acostada),
 /// con su lado mayor en [lado] como mucho y en JPEG de [calidad]. Fuera del hilo de la pantalla: tarda un momento.
 Future<String> achicarFoto(String ruta, int lado, int calidad) => compute(_achicar, (ruta, lado, calidad));
@@ -70,11 +101,14 @@ Future<String> _achicar((String, int, int) p) async {
 }
 
 class CamaraPantalla extends StatefulWidget {
-  const CamaraPantalla({super.key, this.lado = 1600, this.calidad = 72, this.frontal = false});
+  const CamaraPantalla({super.key, this.lado = 1600, this.calidad = 72, this.frontal = false, this.serie});
 
   final int lado;
   final int calidad;
   final bool frontal;
+
+  /// Con [serie], toma una foto por título sin cerrarse ([tomarFotosEnSerie]) y devuelve la lista.
+  final List<String>? serie;
 
   @override
   State<CamaraPantalla> createState() => _CamaraPantallaState();
@@ -99,6 +133,12 @@ class _CamaraPantallaState extends State<CamaraPantalla> with WidgetsBindingObse
   /// La tomada, para revisarla antes de usarla.
   XFile? _tomada;
   bool _preparando = false;
+
+  /// En una serie, las ya usadas (la siguiente es la de `_hechas.length`).
+  final List<XFile> _hechas = [];
+
+  /// Lo que devuelve al cerrarse: en una serie, las usadas; si no, nada.
+  Object? get _alCerrar => widget.serie == null ? null : List<XFile>.of(_hechas);
 
   /// Dónde se tocó para enfocar (se borra solo).
   Offset? _enfoque;
@@ -296,7 +336,33 @@ class _CamaraPantallaState extends State<CamaraPantalla> with WidgetsBindingObse
       ruta = x.path;
     }
     if (!mounted) return;
-    Navigator.of(context).pop(XFile(ruta, mimeType: 'image/jpeg'));
+    final usada = XFile(ruta, mimeType: 'image/jpeg');
+    final serie = widget.serie;
+    if (serie == null) {
+      Navigator.of(context).pop(usada);
+      return;
+    }
+    _hechas.add(usada);
+    if (_hechas.length >= serie.length) {
+      Navigator.of(context).pop(List<XFile>.of(_hechas));
+      return;
+    }
+    // La siguiente de la serie, sin salir de la cámara.
+    HapticFeedback.selectionClick();
+    setState(() {
+      _tomada = null;
+      _preparando = false;
+    });
+    final c = _c;
+    if (c == null) {
+      if (_camaras.isNotEmpty && !_abriendo) await _abrir(_camaras[_indice]);
+      return;
+    }
+    try {
+      await c.resumePreview();
+    } on CameraException {
+      await _abrir(_camaras[_indice]);
+    }
   }
 
   @override
@@ -304,10 +370,15 @@ class _CamaraPantallaState extends State<CamaraPantalla> with WidgetsBindingObse
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.light,
       child: PopScope(
-        // Con una foto en revisión, «atrás» vuelve a la cámara en vez de cerrar.
-        canPop: _tomada == null,
+        // Con una foto en revisión, «atrás» vuelve a la cámara en vez de cerrar. En una serie, cerrar devuelve las ya usadas.
+        canPop: _tomada == null && widget.serie == null,
         onPopInvokedWithResult: (hecho, _) {
-          if (!hecho && _tomada != null) _repetir();
+          if (hecho) return;
+          if (_tomada != null) {
+            _repetir();
+          } else {
+            Navigator.of(context).pop(_alCerrar);
+          }
         },
         child: Scaffold(
           backgroundColor: Colors.black,
@@ -336,7 +407,19 @@ class _CamaraPantallaState extends State<CamaraPantalla> with WidgetsBindingObse
             onPressed: () => Navigator.of(context).maybePop(),
             icon: const Icon(Icons.close_rounded, color: Colors.white, size: 26),
           ),
-          const Spacer(),
+          if (widget.serie case final serie?)
+            Expanded(
+              child: Text(
+                'Foto ${math.min(_hechas.length + 1, serie.length)} de ${serie.length} · ${serie[math.min(_hechas.length, serie.length - 1)]}',
+                key: const ValueKey('camara_serie'),
+                textAlign: TextAlign.center,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(color: Colors.white, fontSize: 15.5, fontWeight: FontWeight.w700),
+              ),
+            )
+          else
+            const Spacer(),
           if (_conFlash && _tomada == null)
             IconButton(
               tooltip: switch (_flash) { FlashMode.always => 'Flash: siempre', FlashMode.off => 'Flash: apagado', _ => 'Flash: automático' },
@@ -488,7 +571,9 @@ class _CamaraPantallaState extends State<CamaraPantalla> with WidgetsBindingObse
                 icon: _preparando
                     ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.black54))
                     : const Icon(Icons.check_rounded),
-                label: Text(_preparando ? 'Preparando…' : 'Usar la foto'),
+                label: Text(_preparando
+                    ? 'Preparando…'
+                    : (widget.serie != null && _hechas.length + 1 < widget.serie!.length ? 'Usar y seguir' : 'Usar la foto')),
               ),
             ),
           ],
