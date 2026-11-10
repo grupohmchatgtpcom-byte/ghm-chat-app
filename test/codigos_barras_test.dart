@@ -142,6 +142,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(pedidas.single.path, endsWith('/codigos-barras/productos'));
       expect(pedidas.single.queryParameters['estado'], 'sin');
+      expect(find.byKey(const ValueKey('cb_filtros')), findsNothing, reason: 'un servidor sin filtros: el chip no sale');
       expect(find.text('Sin código · 180'), findsOneWidget);
       expect(find.text('Faltan fotos · 20'), findsOneWidget);
       expect(find.textContaining('100 listos'), findsOneWidget, reason: 'con código (120) menos los que no tienen sus fotos (20)');
@@ -160,6 +161,72 @@ void main() {
       await tester.pumpAndSettle();
       expect(pedidas.last.queryParameters['q'], 'voltex');
       expect(pedidas.last.queryParameters['estado'], 'todos', reason: 'al buscar pasa a «todos», como la web');
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('los filtros: el chip, la hoja, elegir una marca recarga y el avance dice de qué es', (tester) async {
+      telefono(tester);
+      final pedidas = <Uri>[];
+      final api = Api(cliente: MockClient((r) async {
+        pedidas.add(r.url);
+        final q = r.url.queryParameters;
+        if (r.url.path.endsWith('/codigos-barras/filtros')) {
+          return respuestaJson({
+            'ok': true,
+            'marcas': [
+              {'id': '4', 'nombre': 'VOLTEX', 'n': 153, 'sin': 150},
+              {'id': '9', 'nombre': 'LUBRIPLUS', 'n': 20, 'sin': 0},
+              {'id': 'sin', 'nombre': 'Sin marca', 'n': 3, 'sin': 3},
+            ],
+            'categorias': [
+              {'id': '2', 'nombre': 'ACEITES', 'n': 100, 'sin': 90},
+            ],
+            'referencias': [
+              {'id': '30', 'nombre': 'ML-13', 'n': 10, 'sin': 9, 'categoria': 'ACEITES'},
+            ],
+            'tiendas': [
+              {'id': '3', 'nombre': 'KIN-KIN', 'n': 80, 'sin': 70},
+            ],
+            'filtros': {'marca': q['marca'] ?? '', 'categoria': '', 'referencia': '', 'tienda': ''},
+          });
+        }
+        final conMarca = q['marca'] == '4';
+        return respuestaJson({
+          'ok': true,
+          'filas': [fila(1, 'sin')],
+          'total': 1,
+          'pagina': 1,
+          'hay_mas': false,
+          'conteos': conMarca ? {'todos': 153, 'sin': 150, 'con': 3, 'fotos': 1} : {'todos': 300, 'sin': 180, 'con': 120, 'fotos': 20},
+          'filtros': {'marca': q['marca'] ?? '', 'categoria': '', 'referencia': '', 'tienda': ''},
+        });
+      }));
+      await tester.pumpWidget(MaterialApp(home: CodigosBarrasPantalla(api: api)));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('cb_filtros')), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('cb_filtros')));
+      await tester.pumpAndSettle();
+      expect(pedidas.last.path, endsWith('/codigos-barras/filtros'));
+      expect(find.text('Ver 180 sin código'), findsOneWidget);
+      expect(find.byKey(const ValueKey('cbf_quitar')), findsNothing, reason: 'sin filtros puestos no hay qué quitar');
+
+      await tester.tap(find.byKey(const ValueKey('cbf_fila_marca')));
+      await tester.pumpAndSettle();
+      expect(find.text('Todas las marcas'), findsOneWidget);
+      expect(find.text('153 productos · 150 sin código'), findsOneWidget);
+      expect(find.text('20 productos · todos con código'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('cbf_op_marca_4')));
+      await tester.pumpAndSettle();
+      final lista = pedidas.lastWhere((u) => u.path.endsWith('/codigos-barras/productos'));
+      expect(lista.queryParameters['marca'], '4', reason: 'elegir aplica ya');
+      expect(find.text('Ver 150 sin código'), findsOneWidget, reason: 'vuelve al resumen con lo ya filtrado');
+      expect(find.byKey(const ValueKey('cbf_quitar')), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('cbf_ver')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('· VOLTEX', findRichText: true), findsOneWidget, reason: 'el avance dice de qué es');
+      expect(find.text('Sin código · 150'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 

@@ -23,6 +23,24 @@ import 'visor_imagenes.dart';
 
 const _base = '/codigos-barras';
 
+/// Los filtros de la lista, en el orden de la hoja (la web), con lo que dicen y cómo se llama su lista en `filtros`.
+const _clavesFiltro = ['marca', 'categoria', 'referencia', 'tienda'];
+const _filtroTitulo = {'marca': 'Marca', 'categoria': 'Categoría', 'referencia': 'Referencia', 'tienda': 'Tienda'};
+const _filtroTodas = {'marca': 'Todas las marcas', 'categoria': 'Todas las categorías', 'referencia': 'Todas las referencias', 'tienda': 'Todas las tiendas'};
+const _filtroLista = {'marca': 'marcas', 'categoria': 'categorias', 'referencia': 'referencias', 'tienda': 'tiendas'};
+
+/// Para buscar sin acentos («categoria» encuentra «Categoría»).
+String _sinAcentos(String t) {
+  const de = 'áéíóúüñÁÉÍÓÚÜÑ';
+  const a = 'aeiouunAEIOUUN';
+  final b = StringBuffer();
+  for (final c in t.split('')) {
+    final i = de.indexOf(c);
+    b.write(i < 0 ? c : a[i]);
+  }
+  return b.toString().toLowerCase();
+}
+
 /// Las 3 fotos, en su orden (`CodigosDeBarras::QUE_FOTO`). No son la foto del catálogo (`products.image`).
 const queFotoCodigo = {1: 'De frente', 2: 'Por detrás', 3: 'La etiqueta de cerca'};
 
@@ -104,6 +122,16 @@ class _CodigosBarrasPantallaState extends State<CodigosBarrasPantalla> {
   /// La vuelta de la última lista pedida: una respuesta vieja (otro filtro) no pisa la nueva.
   int _vez = 0;
 
+  /// Los filtros (10 nov 2026, como la web): marca, categoría, referencia y tienda, con un id o `sin`; vacío = todos.
+  /// Y el nombre de lo elegido, para el resumen. No se guardan entre sesiones.
+  final Map<String, String> _filtros = {for (final k in _clavesFiltro) k: ''};
+  final Map<String, String> _nombresFiltro = {for (final k in _clavesFiltro) k: ''};
+
+  /// El servidor entiende los filtros: su lista trae `filtros`. Uno de antes no: el chip no sale.
+  bool _hayFiltros = false;
+
+  int get _filtrosPuestos => _filtros.values.where((v) => v.isNotEmpty).length;
+
   @override
   void initState() {
     super.initState();
@@ -129,9 +157,12 @@ class _CodigosBarrasPantallaState extends State<CodigosBarrasPantalla> {
         'estado': _estado,
         'pagina': '${mas ? _pagina + 1 : 1}',
         if (_buscar.text.trim().isNotEmpty) 'q': _buscar.text.trim(),
+        for (final e in _filtros.entries)
+          if (e.value.isNotEmpty) e.key: e.value,
       }));
       if (!mounted || vez != _vez) return;
       setState(() {
+        _hayFiltros = r['filtros'] is Map;
         final nuevas = aListaDeMapas(r['filas']);
         _filas = mas ? [..._filas, ...nuevas] : nuevas;
         _pagina = aInt(r['pagina']);
@@ -171,6 +202,35 @@ class _CodigosBarrasPantallaState extends State<CodigosBarrasPantalla> {
     await _cargar();
   }
 
+  /// Pone los filtros y recarga la lista. Devuelve el semáforo ya filtrado (la hoja dice «Ver N…» con él).
+  Future<Map<String, dynamic>> _aplicarFiltros(Map<String, String> filtros, Map<String, String> nombres) async {
+    setState(() {
+      _filtros.addAll(filtros);
+      _nombresFiltro.addAll(nombres);
+    });
+    await _cargar();
+    return _conteos;
+  }
+
+  Future<void> _abrirFiltros() async {
+    HapticFeedback.selectionClick();
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      backgroundColor: pal.tarjeta,
+      builder: (_) => HojaFiltrosCodigos(
+        api: widget.api,
+        filtros: Map.of(_filtros),
+        nombres: Map.of(_nombresFiltro),
+        estado: _estado,
+        conteos: _conteos,
+        q: _buscar.text.trim(),
+        aplicar: _aplicarFiltros,
+      ),
+    );
+  }
+
   void _elegir(String estado) {
     if (estado == _estado) return;
     HapticFeedback.selectionClick();
@@ -207,7 +267,7 @@ class _CodigosBarrasPantallaState extends State<CodigosBarrasPantalla> {
   @override
   Widget build(BuildContext context) {
     final hijos = <Widget>[
-      _Avance(conteos: _conteos),
+      _Avance(conteos: _conteos, de: [for (final k in _clavesFiltro) if (_filtros[k]!.isNotEmpty) _nombresFiltro[k]!].join(' · ')),
       _buscador(),
       _chips(),
       const SizedBox(height: 6),
@@ -228,6 +288,15 @@ class _CodigosBarrasPantallaState extends State<CodigosBarrasPantalla> {
           style: TextStyle(fontSize: 15, color: pal.gris, height: 1.4),
         ),
       ));
+      if (_filtrosPuestos > 0) {
+        hijos.add(Center(
+          child: TextButton(
+            key: const ValueKey('cb_quitar_filtros'),
+            onPressed: () => _aplicarFiltros({for (final k in _clavesFiltro) k: ''}, {for (final k in _clavesFiltro) k: ''}),
+            child: const Text('Quitar los filtros'),
+          ),
+        ));
+      }
     } else {
       hijos.add(Container(
         margin: const EdgeInsets.fromLTRB(12, 0, 12, 0),
@@ -312,7 +381,25 @@ class _CodigosBarrasPantallaState extends State<CodigosBarrasPantalla> {
       child: Wrap(
         spacing: 8,
         runSpacing: 6,
+        crossAxisAlignment: WrapCrossAlignment.center,
         children: [
+          // «Filtros» antes del semáforo, separado por una rayita (como la web). Con filtros, borde en tinta y cuántos.
+          if (_hayFiltros) ...[
+            Badge(
+              isLabelVisible: _filtrosPuestos > 0,
+              label: Text('$_filtrosPuestos'),
+              backgroundColor: pal.tinta,
+              textColor: pal.tarjeta,
+              child: ActionChip(
+                key: const ValueKey('cb_filtros'),
+                avatar: Icon(Icons.tune_rounded, size: 18, color: pal.tinta),
+                label: const Text('Filtros'),
+                side: _filtrosPuestos > 0 ? BorderSide(color: pal.tinta, width: 1.5) : null,
+                onPressed: _abrirFiltros,
+              ),
+            ),
+            Container(width: 1, height: 22, color: pal.borde),
+          ],
           for (final o in opciones)
             ChoiceChip(
               key: ValueKey('cb_chip_${o.$1}'),
@@ -328,11 +415,12 @@ class _CodigosBarrasPantallaState extends State<CodigosBarrasPantalla> {
   }
 }
 
-/// «N de M con código» y su barra.
+/// «N de M con código» y su barra; con filtros, de qué es («3 de 153 con código · LUBRIPLUS»).
 class _Avance extends StatelessWidget {
-  const _Avance({required this.conteos});
+  const _Avance({required this.conteos, this.de = ''});
 
   final Map<String, dynamic> conteos;
+  final String de;
 
   @override
   Widget build(BuildContext context) {
@@ -352,6 +440,7 @@ class _Avance extends StatelessWidget {
             TextSpan(children: [
               TextSpan(text: formatoEntero(con), style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800, color: pal.tinta)),
               TextSpan(text: ' de ${formatoEntero(todos)} con código', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: pal.gris)),
+              if (de.isNotEmpty) TextSpan(text: ' · $de', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: pal.tinta2)),
             ]),
             key: const ValueKey('cb_avance'),
           ),
@@ -1178,6 +1267,294 @@ class _HuecoFoto extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// La hoja «Filtros» (10 nov 2026, como la web): cuatro filas (Marca, Categoría, Referencia, Tienda) que dicen «Todas» o lo
+/// elegido; tocar una abre su lista en la misma hoja, con «‹» para volver. Elegir aplica ya (recarga la lista detrás) y
+/// vuelve al resumen; el «atrás» del teléfono también vuelve al resumen antes de cerrar. Las opciones
+/// (`codigos-barras/filtros`) cuentan con la búsqueda y con los OTROS filtros puestos.
+class HojaFiltrosCodigos extends StatefulWidget {
+  const HojaFiltrosCodigos({
+    super.key,
+    required this.api,
+    required this.filtros,
+    required this.nombres,
+    required this.estado,
+    required this.conteos,
+    required this.q,
+    required this.aplicar,
+  });
+
+  final Api api;
+  final Map<String, String> filtros;
+  final Map<String, String> nombres;
+  final String estado;
+  final Map<String, dynamic> conteos;
+  final String q;
+  final Future<Map<String, dynamic>> Function(Map<String, String> filtros, Map<String, String> nombres) aplicar;
+
+  @override
+  State<HojaFiltrosCodigos> createState() => _HojaFiltrosCodigosState();
+}
+
+class _HojaFiltrosCodigosState extends State<HojaFiltrosCodigos> {
+  late final Map<String, String> _f = Map.of(widget.filtros);
+  late final Map<String, String> _n = Map.of(widget.nombres);
+  late Map<String, dynamic> _conteos = widget.conteos;
+  Map<String, dynamic>? _opciones;
+  String? _error;
+  bool _aplicando = false;
+
+  /// La lista abierta (marca, categoria…); null, el resumen.
+  String? _abierta;
+  final _buscar = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    _cargarOpciones();
+  }
+
+  @override
+  void dispose() {
+    _buscar.dispose();
+    super.dispose();
+  }
+
+  Future<void> _cargarOpciones() async {
+    setState(() => _error = null);
+    try {
+      final r = exigirExito(await widget.api.get('$_base/filtros', query: {
+        if (widget.q.isNotEmpty) 'q': widget.q,
+        for (final e in _f.entries)
+          if (e.value.isNotEmpty) e.key: e.value,
+      }));
+      if (mounted) setState(() => _opciones = r);
+    } on ApiError catch (e) {
+      if (mounted) setState(() => _error = e.status == 404 ? 'Los filtros todavía no están en el sistema.' : _textoDe(e));
+    }
+  }
+
+  Future<void> _elegir(String clave, String id, String nombre) async {
+    HapticFeedback.selectionClick();
+    setState(() {
+      _f[clave] = id;
+      _n[clave] = id.isEmpty ? '' : nombre;
+      // Otra categoría: la referencia de la anterior ya no vale.
+      if (clave == 'categoria') {
+        _f['referencia'] = '';
+        _n['referencia'] = '';
+      }
+      _abierta = null;
+      _buscar.clear();
+      _aplicando = true;
+    });
+    final c = await widget.aplicar(Map.of(_f), Map.of(_n));
+    if (!mounted) return;
+    setState(() {
+      _conteos = c;
+      _aplicando = false;
+    });
+    await _cargarOpciones();
+  }
+
+  Future<void> _quitar() async {
+    setState(() {
+      for (final k in _clavesFiltro) {
+        _f[k] = '';
+        _n[k] = '';
+      }
+      _aplicando = true;
+    });
+    final c = await widget.aplicar(Map.of(_f), Map.of(_n));
+    if (!mounted) return;
+    setState(() {
+      _conteos = c;
+      _aplicando = false;
+    });
+    await _cargarOpciones();
+  }
+
+  String get _textoVer {
+    final todos = aInt(_conteos['todos']);
+    if (todos == 0) return 'Ningún producto con estos filtros';
+    final (n, que) = switch (widget.estado) {
+      'fotos' => (aInt(_conteos['fotos']), 'sin sus 3 fotos'),
+      'con' => (aInt(_conteos['con']), 'con código'),
+      'todos' => (todos, 'productos'),
+      _ => (aInt(_conteos['sin']), 'sin código'),
+    };
+    return 'Ver ${formatoEntero(n)} $que';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final abierta = _abierta;
+    final opciones = abierta == null ? const <Map<String, dynamic>>[] : aListaDeMapas((_opciones ?? const {})[_filtroLista[abierta]]);
+    final alta = abierta != null && opciones.length > 8;
+    return PopScope(
+      canPop: abierta == null,
+      onPopInvokedWithResult: (hecho, _) {
+        if (!hecho) setState(() => _abierta = null);
+      },
+      child: SafeArea(
+        top: false,
+        child: SizedBox(
+          height: alta ? MediaQuery.sizeOf(context).height * 0.82 : null,
+          child: abierta == null ? _resumen() : _lista(abierta, opciones, alta),
+        ),
+      ),
+    );
+  }
+
+  Widget _resumen() {
+    final puestos = _f.values.where((v) => v.isNotEmpty).length;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text('Filtros', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: pal.tinta)),
+          const SizedBox(height: 8),
+          if (_error != null)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 10),
+              child: Text(_error!, key: const ValueKey('cbf_error'), style: TextStyle(fontSize: 14, color: pal.gris)),
+            ),
+          for (final k in _clavesFiltro)
+            ListTile(
+              key: ValueKey('cbf_fila_$k'),
+              contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+              title: Text(_filtroTitulo[k]!, style: TextStyle(fontSize: 15, color: pal.tinta)),
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 190),
+                    child: Text(
+                      _f[k]!.isEmpty ? 'Todas' : _n[k]!,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: _f[k]!.isEmpty ? pal.gris : pal.tinta),
+                    ),
+                  ),
+                  Icon(Icons.chevron_right_rounded, color: pal.gris2),
+                ],
+              ),
+              onTap: _opciones == null ? null : () => setState(() => _abierta = k),
+            ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              if (puestos > 0) ...[
+                OutlinedButton(
+                  key: const ValueKey('cbf_quitar'),
+                  onPressed: _aplicando ? null : _quitar,
+                  style: OutlinedButton.styleFrom(minimumSize: const Size(0, 50)),
+                  child: const Text('Quitar'),
+                ),
+                const SizedBox(width: 8),
+              ],
+              Expanded(
+                child: FilledButton(
+                  key: const ValueKey('cbf_ver'),
+                  onPressed: _aplicando ? null : () => Navigator.of(context).pop(),
+                  style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50)),
+                  child: Text(_aplicando ? 'Buscando…' : _textoVer, textAlign: TextAlign.center),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _lista(String clave, List<Map<String, dynamic>> opciones, bool alta) {
+    final buscado = _sinAcentos(_buscar.text.trim());
+    final visibles = buscado.isEmpty ? opciones : opciones.where((o) => _sinAcentos('${txt(o, 'nombre')} ${txt(o, 'categoria')}').contains(buscado)).toList();
+    final elegido = _f[clave]!;
+    final conCategoria = clave == 'referencia' && _f['categoria']!.isEmpty;
+    final filas = <Widget>[
+      _Opcion(
+        key: ValueKey('cbf_op_${clave}_todas'),
+        titulo: _filtroTodas[clave]!,
+        elegida: elegido.isEmpty,
+        alTocar: () => _elegir(clave, '', ''),
+      ),
+      for (final o in visibles)
+        _Opcion(
+          key: ValueKey('cbf_op_${clave}_${txt(o, 'id')}'),
+          titulo: conCategoria && txt(o, 'categoria').isNotEmpty ? '${txt(o, 'categoria')} · ${txt(o, 'nombre')}' : txt(o, 'nombre'),
+          debajo: aInt(o['sin']) == 0
+              ? '${formatoEntero(aInt(o['n']))} ${aInt(o['n']) == 1 ? 'producto' : 'productos'} · todos con código'
+              : '${formatoEntero(aInt(o['n']))} ${aInt(o['n']) == 1 ? 'producto' : 'productos'} · ${formatoEntero(aInt(o['sin']))} sin código',
+          verde: aInt(o['sin']) == 0,
+          elegida: elegido == txt(o, 'id'),
+          alTocar: () => _elegir(clave, txt(o, 'id'), txt(o, 'nombre')),
+        ),
+    ];
+    return Column(
+      mainAxisSize: alta ? MainAxisSize.max : MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            IconButton(
+              key: const ValueKey('cbf_volver'),
+              tooltip: 'Volver',
+              onPressed: () => setState(() {
+                _abierta = null;
+                _buscar.clear();
+              }),
+              icon: const Icon(Icons.chevron_left_rounded, size: 28),
+            ),
+            Text(_filtroTitulo[clave]!, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: pal.tinta)),
+          ],
+        ),
+        if (opciones.length > 8)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+            child: TextField(
+              key: const ValueKey('cbf_buscar'),
+              controller: _buscar,
+              onChanged: (_) => setState(() {}),
+              decoration: InputDecoration(
+                hintText: 'Buscar',
+                prefixIcon: const Icon(Icons.search_rounded),
+                isDense: true,
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+              ),
+            ),
+          ),
+        if (alta)
+          Expanded(child: ListView(padding: const EdgeInsets.only(bottom: 12), children: filas))
+        else
+          Flexible(child: ListView(shrinkWrap: true, padding: const EdgeInsets.only(bottom: 12), children: filas)),
+      ],
+    );
+  }
+}
+
+class _Opcion extends StatelessWidget {
+  const _Opcion({super.key, required this.titulo, this.debajo = '', this.verde = false, required this.elegida, required this.alTocar});
+
+  final String titulo;
+  final String debajo;
+  final bool verde;
+  final bool elegida;
+  final VoidCallback alTocar;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListTile(
+      onTap: alTocar,
+      title: Text(titulo, style: TextStyle(fontSize: 15, fontWeight: elegida ? FontWeight.w800 : FontWeight.w600, color: pal.tinta)),
+      subtitle: debajo.isEmpty ? null : Text(debajo, style: TextStyle(fontSize: 12.5, color: verde ? pal.oscuro(const Color(0xFF15803D)) : pal.gris)),
+      trailing: elegida ? Icon(Icons.check_rounded, color: pal.tinta) : null,
     );
   }
 }
