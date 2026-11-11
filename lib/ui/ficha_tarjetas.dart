@@ -37,6 +37,7 @@ import 'ficha_checkin_vehiculo.dart';
 import 'ficha_codigo_barras.dart';
 import 'ficha_comun.dart';
 import 'ficha_inventario.dart';
+import 'ficha_sugerencia.dart';
 import 'galeria_soportes.dart';
 import 'tema.dart';
 import 'apariencia.dart';
@@ -117,6 +118,7 @@ class TarjetaFicha extends StatelessWidget {
       TipoFicha.checkinLlave => TarjetaCheckinLlave(ficha: ficha, c: contexto, comentar: _Comentar(ficha: ficha, c: contexto)),
       TipoFicha.llavesJuego => TarjetaJuegoLlaves(ficha: ficha, c: contexto, comentar: _Comentar(ficha: ficha, c: contexto)),
       TipoFicha.codigoBarras => TarjetaCodigoBarras(ficha: ficha, c: contexto, comentar: _Comentar(ficha: ficha, c: contexto)),
+      TipoFicha.sugerencia => TarjetaSugerencia(ficha: ficha, c: contexto, comentar: _Comentar(ficha: ficha, c: contexto)),
       TipoFicha.tramite => _Tramite(ficha: ficha, c: contexto),
     };
   }

@@ -190,6 +190,7 @@ class FichaAccion {
         'solicitud_carga': 'Solicitud de carga',
         'descarga': 'Solicitud de descarga',
         'conteo': 'Conteo de inventario',
+        'revision_sugerencia': 'Sugerencia de un cliente',
       }[entidadTipo] ??
       'Ficha';
 

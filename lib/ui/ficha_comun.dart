@@ -54,32 +54,53 @@ class CajaFicha extends StatelessWidget {
 
 /// La cabecera: el icono y el nombre del tipo, el sello a la derecha y la raya de debajo.
 class CabeceraFicha extends StatelessWidget {
-  const CabeceraFicha({super.key, required this.icono, required this.titulo, required this.color, this.sello});
+  const CabeceraFicha({super.key, required this.icono, required this.titulo, required this.color, this.sello, this.envolver = false});
 
   final String icono;
   final String titulo;
   final Color color;
   final Widget? sello;
 
+  /// Si el título y el sello no caben en una línea, el sello baja a la siguiente en vez de cortar el título. La sugerencia de
+  /// un cliente (11 nov 2026): su título es largo y su sello, la tienda; en la burbuja de un grupo no caben juntos.
+  final bool envolver;
+
   @override
   Widget build(BuildContext context) {
+    final estilo = TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: pal.oscuro(color));
     return Container(
       padding: const EdgeInsets.only(bottom: 8),
       margin: const EdgeInsets.only(bottom: 8),
       decoration: BoxDecoration(border: Border(bottom: BorderSide(color: pal.rayaSuave))),
-      child: Row(
-        children: [
-          Text(icono, style: const TextStyle(fontSize: 16)),
-          const SizedBox(width: 6),
-          Expanded(
-            child: Text(titulo, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: pal.oscuro(color))),
-          ),
-          if (sello != null) ...[
-            const SizedBox(width: 6),
-            ConstrainedBox(constraints: const BoxConstraints(maxWidth: 170), child: sello!),
-          ],
-        ],
-      ),
+      child: envolver
+          ? Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(icono, style: const TextStyle(fontSize: 16)),
+                    const SizedBox(width: 6),
+                    Flexible(child: Text(titulo, maxLines: 1, overflow: TextOverflow.ellipsis, style: estilo)),
+                  ],
+                ),
+                if (sello != null) sello!,
+              ],
+            )
+          : Row(
+              children: [
+                Text(icono, style: const TextStyle(fontSize: 16)),
+                const SizedBox(width: 6),
+                Expanded(child: Text(titulo, maxLines: 1, overflow: TextOverflow.ellipsis, style: estilo)),
+                if (sello != null) ...[
+                  const SizedBox(width: 6),
+                  ConstrainedBox(constraints: const BoxConstraints(maxWidth: 170), child: sello!),
+                ],
+              ],
+            ),
     );
   }
 }
@@ -371,12 +392,18 @@ class DatosFicha extends StatelessWidget {
 
 /// El botón grande de la ficha (`.ped-btn-ver`): lleno, o con borde si es el secundario.
 class BotonFicha extends StatelessWidget {
-  const BotonFicha({super.key, required this.texto, required this.alTocar, this.color = azulPedido, this.claro = false});
+  const BotonFicha({super.key, required this.texto, required this.alTocar, this.color = azulPedido, this.claro = false, this.alto = 40, this.etiqueta});
 
   final String texto;
   final VoidCallback? alTocar;
   final Color color;
   final bool claro;
+
+  /// Su alto mínimo: el área que se toca.
+  final double alto;
+
+  /// Lo que dice el lector de pantalla, si el texto solo no basta.
+  final String? etiqueta;
 
   @override
   Widget build(BuildContext context) {
@@ -394,12 +421,13 @@ class BotonFicha extends StatelessWidget {
             borderRadius: BorderRadius.circular(8),
             onTap: alTocar,
             child: ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: 40),
+              constraints: BoxConstraints(minHeight: alto),
               child: Center(
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
                   child: Text(
                     texto,
+                    semanticsLabel: etiqueta,
                     textAlign: TextAlign.center,
                     style: TextStyle(color: pal.oscuro(claro ? color : Colors.white), fontSize: 12.5, fontWeight: FontWeight.w800),
                   ),

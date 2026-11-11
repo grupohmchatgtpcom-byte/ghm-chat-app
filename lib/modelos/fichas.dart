@@ -30,6 +30,9 @@ const tonoGris = Tono(Color(0xFFF1F5F9), Color(0xFF475569), Color(0xFFCBD5E1));
 const tonoNaranja = Tono(Color(0xFFFFEDD5), Color(0xFFC2410C), Color(0xFFFDBA74));
 const tonoCeleste = Tono(Color(0xFFE0F2FE), Color(0xFF0369A1), Color(0xFF7DD3FC));
 
+/// El `ped-badge` azul claro de la web: la tienda de una sugerencia de un cliente (11 nov 2026).
+const tonoAzulClaro = Tono(Color(0xFFEFF6FF), Color(0xFF1D4ED8), Color(0xFFBFDBFE));
+
 /// Qué tarjeta lleva una ficha. El orden de [tipoDeFicha] es el de la web: el aviso de asistencia va ANTES que el
 /// resto de asistencia (comparten clave) y lo que no es nada de lo demás es un trámite (solicitud de pago,
 /// presupuesto, egreso).
@@ -56,6 +59,7 @@ enum TipoFicha {
   checkinLlave,
   llavesJuego,
   codigoBarras,
+  sugerencia,
   tramite,
 }
 
@@ -99,6 +103,9 @@ TipoFicha tipoDeFicha(FichaAccion f) {
   if (t == 'checkin_llave' || c == 'checkin_llaves') return TipoFicha.checkinLlave;
   // El código de barras de un producto (10 nov 2026, `AvisoCodigo`): sale por las Reglas; su número es el del producto.
   if (t == 'codigo_barras' || c == 'codigo_barras') return TipoFicha.codigoBarras;
+  // Lo que un cliente escribió en el buzón de su ficha, en el portal de «Revisión gratis» (10 nov 2026, `AvisoSugerencia`):
+  // sale por las Reglas y su clave es la de la regla, así que solo la dice el tipo. Su número es el de la sugerencia.
+  if (t == 'revision_sugerencia') return TipoFicha.sugerencia;
   return TipoFicha.tramite;
 }
 
@@ -119,6 +126,7 @@ TipoFicha tipoDeFicha(FichaAccion f) {
     // Dos numeraciones: el de un checkin de llaves y el de un juego.
     TipoFicha.checkinLlave => f.entidadId > 0 ? f.entidadId : aInt(s['checkin_id']),
     TipoFicha.llavesJuego => f.entidadId > 0 ? f.entidadId : aInt(s['juego_id']),
+    TipoFicha.sugerencia => f.entidadId > 0 ? f.entidadId : aInt(s['sugerencia_id']),
     _ => aInt(s['id']) > 0 ? aInt(s['id']) : f.entidadId,
   };
   if (id <= 0) return null;
@@ -153,6 +161,8 @@ TipoFicha tipoDeFicha(FichaAccion f) {
     TipoFicha.checkinLlave => (tipo: 'checkin_llave', id: id, titulo: 'Checkin de llaves${t('ubicacion').isEmpty ? '' : ' · ${t('ubicacion')}'}'),
     TipoFicha.llavesJuego => (tipo: 'llaves_juego', id: id, titulo: 'Juego de llaves${t('ubicacion').isEmpty ? '' : ' · ${t('ubicacion')}'}'),
     TipoFicha.codigoBarras => (tipo: 'codigo_barras', id: id, titulo: 'Código de barras${t('producto').isEmpty ? '' : ' · ${t('producto')}'}'),
+    // «Sugerencia · María Pérez», el `data-coment-titulo` de la web.
+    TipoFicha.sugerencia => (tipo: 'revision_sugerencia', id: id, titulo: t('cliente').isEmpty ? 'Sugerencia de un cliente' : 'Sugerencia · ${t('cliente')}'),
     _ => null,
   };
 }
