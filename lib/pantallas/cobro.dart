@@ -60,10 +60,12 @@ Future<void> abrirCobro(BuildContext context, {required Api api, required Almace
   ));
 }
 
-/// «Registrar un cobro» (`chat-cobro.js`): foto del comprobante, cliente, qué facturas paga, cómo y cuánto pagó, la
-/// cuenta y la referencia (o los billetes), cómo se reparte entre las facturas, y revisar y enviar a cobranza. Desde el
-/// 27 oct 2026 las facturas van antes que el método, porque el método lo manda su negociación (divisa o BCV). El
-/// servidor valida todo otra vez al guardar.
+/// «Registrar un cobro» (`chat-cobro.js`): el cliente, qué facturas paga, cómo y cuánto pagó, la foto del comprobante,
+/// la cuenta y la referencia (o los billetes), cómo se reparte entre las facturas, y revisar y enviar a cobranza. Desde
+/// el 27 oct 2026 las facturas van antes que el método, porque el método lo manda su negociación (divisa o BCV); desde
+/// el 11 nov 2026 se empieza por el cliente y la foto va después del método (Marcos: «la foto y la referencia se piden
+/// DESPUÉS de la factura y el método»), y quien tiene remanente puede pagar con él, sin foto ni referencia. El servidor
+/// valida todo otra vez al guardar.
 class CobroPantalla extends StatefulWidget {
   const CobroPantalla({super.key, required this.api, required this.local, required this.miId, this.conv = 0, this.chats});
 
@@ -122,6 +124,7 @@ class _CobroPantallaState extends State<CobroPantalla> {
   Future<void> _abrir() async {
     final hayBorrador = await _e.iniciar();
     if (!mounted) return;
+    var conCliente = false;
     if (hayBorrador) {
       setState(() => _preguntando = true);
       final seguir = await showDialog<bool>(
@@ -138,7 +141,7 @@ class _CobroPantallaState extends State<CobroPantalla> {
       );
       // El «atrás» del teléfono cierra el diálogo sin respuesta: cuenta como seguir. Solo «Empezar otro» lo borra.
       if (seguir != false) {
-        await _e.seguirBorrador();
+        conCliente = await _e.seguirBorrador();
       } else {
         await _e.descartarBorrador();
       }
@@ -152,6 +155,8 @@ class _CobroPantallaState extends State<CobroPantalla> {
         _abriendo = false;
         _preguntando = false;
       });
+      // Un borrador con su cliente sigue en las facturas (el cliente queda atrás, en el «atrás»), como la web.
+      if (conCliente) _ir(2);
     }
   }
 
@@ -161,7 +166,7 @@ class _CobroPantallaState extends State<CobroPantalla> {
       _pila.add(_paso);
       _paso = paso;
     });
-    if (paso == 4) _e.ajustarALaNegociacion();
+    if (paso == 3) _e.ajustarALaNegociacion();
     if (paso == 5) _e.bancoPorDefecto();
     if (paso == 7) _e.revisar();
   }
@@ -172,16 +177,23 @@ class _CobroPantallaState extends State<CobroPantalla> {
     if (i >= 0 && i < pasos.length - 1) _ir(pasos[i + 1]);
   }
 
-  /// «Corregir» o «Elegir»: vuelve a ese paso, quitando de la pila lo que viene después.
-  void _saltarA(int paso) {
+  /// «Corregir» o «Elegir»: vuelve a ese paso, quitando de la pila lo que viene después. Un paso que este cobro no tiene
+  /// (la foto, con remanente) cae en el anterior que sí.
+  Future<void> _saltarA(int paso) async {
+    final pasos = _e.pasos;
+    final destino = pasos.contains(paso) ? paso : pasos.lastWhere((p) => p < paso, orElse: () => 1);
+    // Con remanente, lo que dice el servidor («ya va en otro cobro», «cubre $X de la factura») viene de un saldo que
+    // cambió: se vuelve a pedir el del cliente, para que «Cómo pagó» y el reparto enseñen lo que hay de verdad.
+    if (_e.esRemanente && _e.errores.isNotEmpty && (destino == 3 || destino == 6)) await _e.refrescarCliente();
+    if (!mounted) return;
     setState(() {
-      while (_pila.isNotEmpty && _pila.last >= paso) {
+      while (_pila.isNotEmpty && _pila.last >= destino) {
         _pila.removeLast();
       }
-      _paso = paso;
+      _paso = destino;
     });
     // El servidor dijo que el método no vale para esas facturas: en «Cómo pagó» ya no sale, y hay que elegir otro.
-    if (paso == 4) _e.ajustarALaNegociacion();
+    if (destino == 3) _e.ajustarALaNegociacion();
   }
 
   bool _atras() {
@@ -194,11 +206,10 @@ class _CobroPantallaState extends State<CobroPantalla> {
 
   // ── Las fotos ──
 
-  Future<void> _camara({bool efectivo = false}) async {
+  Future<void> _camara() async {
     try {
       final x = await tomarFotoEnLaApp(context, lado: 1600, calidad: 60);
       if (x == null || !mounted) return;
-      if (efectivo) await _e.efectivoBs();
       final aviso = _e.agregarFotos([File(x.path)]);
       if (aviso != null && mounted) _aviso(aviso, mal: true);
     } on PlatformException {
@@ -276,13 +287,17 @@ class _CobroPantallaState extends State<CobroPantalla> {
     );
   }
 
-  void _otroDelCliente() {
+  /// «Otro de este cliente»: de cero con el mismo cliente, con sus facturas y su remanente pedidos otra vez (lo de
+  /// antes ya no dice lo que queda), y directo a las facturas, como la web.
+  Future<void> _otroDelCliente() async {
+    final c = _e.cliente;
     _e.nuevo(mismoCliente: true);
     _limpiarCampos();
     setState(() {
       _pila.clear();
       _paso = 1;
     });
+    if (c != null) await _elegir(c);
   }
 
   void _nuevo() {
@@ -308,11 +323,14 @@ class _CobroPantallaState extends State<CobroPantalla> {
   Widget _cabecera() {
     final pasos = _e.pasos;
     final i = pasos.indexOf(_paso);
-    final titulo = _paso == 5
-        ? (_e.metodo == 'transferencia' ? '¿A qué cuenta entró?' : (_e.esBinance ? 'La referencia de Binance' : 'Los billetes'))
-        : (titulosCobro[_paso] ?? '');
-    final sub = _paso <= 2 || _e.cliente == null ? 'Paso ${i + 1} de ${pasos.length}' : _e.cliente!.nombre;
-    final primera = _e.fotos.where((f) => !f.path.toLowerCase().endsWith('.pdf')).firstOrNull;
+    final titulo = switch (_paso) {
+      4 => _e.esEfectivo ? 'Foto de los billetes' : (titulosCobro[4] ?? ''),
+      5 => _e.metodo == 'transferencia' ? '¿A qué cuenta entró?' : (_e.esBinance ? 'La referencia de Binance' : 'Los billetes'),
+      _ => titulosCobro[_paso] ?? '',
+    };
+    final sub = _paso <= 1 || _e.cliente == null ? 'Paso ${i + 1} de ${pasos.length}' : _e.cliente!.nombre;
+    // La foto ya tomada, en la cabecera de los pasos que vienen después de ella (para copiar la referencia), como la web.
+    final primera = _paso > 4 && !_e.esRemanente ? _e.fotos.where((f) => !f.path.toLowerCase().endsWith('.pdf')).firstOrNull : null;
     return Container(
       color: pal.tarjeta,
       padding: const EdgeInsets.fromLTRB(4, 4, 14, 12),
@@ -335,8 +353,11 @@ class _CobroPantallaState extends State<CobroPantalla> {
                   ],
                 ),
               ),
-              if (_paso >= 2 && primera != null)
+              // «Mis cobros» vive en la cabecera del primer paso (11 nov 2026): siempre a la vista, sin empujar la lista.
+              if (_paso == 1) _BotonMisCobros(alTocar: _misCobros),
+              if (primera != null)
                 GestureDetector(
+                  key: const ValueKey('cobro_foto_cabecera'),
                   onTap: () => _verFotos(0),
                   child: ClipRRect(borderRadius: BorderRadius.circular(9), child: Image.file(primera, width: 40, height: 40, fit: BoxFit.cover)),
                 ),
@@ -366,10 +387,10 @@ class _CobroPantallaState extends State<CobroPantalla> {
 
   Widget _cuerpo() {
     return switch (_paso) {
-      1 => _paso1(),
-      2 => _paso2(),
-      3 => _pasoElegir(),
-      4 => _pasoMonto(),
+      1 => _pasoCliente(),
+      2 => _pasoElegir(),
+      3 => _pasoMonto(),
+      4 => _pasoFoto(),
       5 => _pasoDatos(),
       6 => _pasoReparto(),
       _ => _pasoRevisar(),
@@ -380,10 +401,9 @@ class _CobroPantallaState extends State<CobroPantalla> {
     final Widget contenido;
     switch (_paso) {
       case 1:
-        contenido = _BotonCob(texto: 'Siguiente', alTocar: _e.fotos.isEmpty ? null : _siguiente);
-      case 2:
+        // Aquí no hay botón: elegir el cliente ya es avanzar.
         return const SizedBox.shrink();
-      case 3:
+      case 2:
         if (_e.facturas.isEmpty) return const SizedBox.shrink();
         final n = _e.elegidas.length;
         contenido = _BotonCob(
@@ -391,12 +411,16 @@ class _CobroPantallaState extends State<CobroPantalla> {
           extra: n == 0 ? null : '${n == 1 ? '1 factura' : '$n facturas'} · ${cobUsd(_e.sumaElegidas)}',
           alTocar: _e.puedeSeguirDeFacturas ? _siguiente : null,
         );
-      case 4:
+      case 3:
+        // Con remanente, el dato es lo que se usa de él; si no, lo que pagó en dólares.
         contenido = _BotonCob(
           texto: 'Siguiente',
-          extra: _e.puedeSeguirDelMonto ? cobUsd(_e.totalUsd) : null,
+          extra: _e.puedeSeguirDelMonto ? cobUsd(_e.pagado) : null,
           alTocar: _e.puedeSeguirDelMonto ? _siguiente : null,
         );
+      case 4:
+        // El efectivo también lleva comprobante (20 oct 2026, «deben subir el comprobante a juro»): sin foto no se sigue.
+        contenido = _BotonCob(texto: 'Siguiente', alTocar: _e.fotos.isEmpty ? null : _siguiente);
       case 5:
         contenido = _BotonCob(texto: 'Siguiente', alTocar: _e.puedeSeguirDeDatos ? _siguiente : null);
       case 6:
@@ -486,15 +510,19 @@ class _CobroPantallaState extends State<CobroPantalla> {
     final error = await _e.enviar();
     if (error == null || !mounted) return;
     _aviso(error, mal: true);
-    // Lo que el servidor rechazó sale otra vez en la lista, con su «Corregir».
-    if (!error.startsWith('Sin conexión')) _e.revisar();
+    // Lo que el servidor rechazó por paso ya está en la lista, con su «Corregir» (como la web); si no dijo el paso, se
+    // revisa otra vez para que salga.
+    if (_e.errores.isEmpty && !error.startsWith('Sin conexión')) _e.revisar();
   }
 
-  // ── Paso 1 ──
+  // ── Paso 4: la foto ──
+  // 11 nov 2026: después de la factura y el método, así que ya se sabe qué foto es: la del pago o la de los billetes.
+  // El atajo «Efectivo en Bs» se quitó (el método se elige en su paso) y «Mis cobros» vive en la cabecera del paso 1.
 
-  Widget _paso1() {
+  Widget _pasoFoto() {
     final fotos = _e.fotos;
     if (fotos.isEmpty) {
+      final efectivo = _e.esEfectivo;
       return ListView(
         padding: const EdgeInsets.fromLTRB(18, 24, 18, 24),
         children: [
@@ -503,16 +531,22 @@ class _CobroPantallaState extends State<CobroPantalla> {
               width: 76,
               height: 76,
               decoration: const BoxDecoration(color: cobAzulT, shape: BoxShape.circle),
-              child: Icon(Icons.receipt_long_rounded, size: 36, color: pal.oscuro(cobAzul)),
+              child: Icon(efectivo ? Icons.payments_rounded : Icons.receipt_long_rounded, size: 36, color: pal.oscuro(cobAzul)),
             ),
           ),
           const SizedBox(height: 14),
-          Text('Toma la foto del pago', textAlign: TextAlign.center, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: pal.oscuro(cobTinta))),
+          Text(efectivo ? 'Toma la foto de los billetes' : 'Toma la foto del pago',
+              textAlign: TextAlign.center, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: pal.oscuro(cobTinta))),
           const SizedBox(height: 6),
-          Text('La foto o el PDF del comprobante. Cobranza la revisa antes de aplicar el pago.',
-              textAlign: TextAlign.center, style: TextStyle(fontSize: 14.5, color: pal.oscuro(cobSuave), height: 1.4)),
+          Text(
+            _e.metodo == 'efectivo_bs'
+                ? 'Los billetes que recibiste, o el recibo que le diste al cliente.'
+                : (efectivo ? 'Los dólares que recibiste, todos en una foto.' : 'La pantalla del pago que te enseñó el cliente, o la captura que te mandó por WhatsApp.'),
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 14.5, color: pal.oscuro(cobSuave), height: 1.4),
+          ),
           const SizedBox(height: 22),
-          _BotonCob(texto: 'Tomar foto', icono: Icons.photo_camera_rounded, alTocar: () => _camara()),
+          _BotonCob(texto: 'Tomar foto', icono: Icons.photo_camera_rounded, alTocar: _camara),
           const SizedBox(height: 10),
           Row(
             children: [
@@ -521,16 +555,6 @@ class _CobroPantallaState extends State<CobroPantalla> {
               Expanded(child: _BotonCob(texto: 'PDF', icono: Icons.picture_as_pdf_rounded, secundario: true, alTocar: _pdf)),
             ],
           ),
-          const SizedBox(height: 22),
-          _ListaCob(children: [
-            _FilaCob(
-              icono: Icons.payments_rounded,
-              titulo: 'Efectivo en Bs',
-              sub: 'Toma la foto de los billetes o del recibo',
-              alTocar: () => _camara(efectivo: true),
-            ),
-            _FilaCob(icono: Icons.history_rounded, titulo: 'Mis cobros', sub: 'Lo que has registrado y en qué va', alTocar: _misCobros),
-          ]),
         ],
       );
     }
@@ -607,9 +631,10 @@ class _CobroPantallaState extends State<CobroPantalla> {
 
   static String _peso(int b) => b >= 1048576 ? '${formatoMonto(b / 1048576).replaceFirst(RegExp(r'0$'), '')} MB' : '${(b / 1024).round()} KB';
 
-  // ── Paso 2 ──
+  // ── Paso 1: el cliente ──
+  // 11 nov 2026: al principio solo se elige el cliente (Marcos). Elegirlo ya es avanzar: aquí no hay botón.
 
-  Widget _paso2() {
+  Widget _pasoCliente() {
     final q = _buscar.text.trim();
     final buscando = q.length >= 2;
     final lista = buscando ? _e.resultados : _e.recientes;
@@ -647,7 +672,8 @@ class _CobroPantallaState extends State<CobroPantalla> {
               borderRadius: BorderRadius.circular(14),
               child: InkWell(
                 borderRadius: BorderRadius.circular(14),
-                onTap: _siguiente,
+                // Seguir con el mismo cliente vuelve a pedir sus facturas: un borrador sin red las dejó sin cargar.
+                onTap: () => _elegir(c),
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(14, 10, 10, 10),
                   child: Row(
@@ -710,10 +736,11 @@ class _CobroPantallaState extends State<CobroPantalla> {
       _aviso(error, mal: true);
       return;
     }
-    _ir(3);
+    // Solo desde el paso del cliente: si mientras cargaba ya se siguió por otro lado, no se salta dos veces.
+    if (_paso == 1) _ir(2);
   }
 
-  // ── Paso 3: las facturas que paga ──
+  // ── Paso 2: las facturas que paga ──
   // 27 oct 2026 (Marcos): primero la factura y después cómo pagó. Se eligen sin monto (el pago se reparte en el paso 6,
   // en el orden en que se tocaron), y las de la OTRA negociación que la ya elegida no se pueden marcar: se cobran aparte.
 
@@ -850,24 +877,24 @@ class _CobroPantallaState extends State<CobroPantalla> {
               : Pastilla('Desc.2 ${cobUsd(f.desc2)} · no aplica, hay vencidas', fondo: const Color(0xFFEEF1F5), letra: cobSuave),
       ];
 
-  // ── Paso 4: cómo pagó, cuánto, la tasa y la fecha ──
+  // ── Paso 3: cómo pagó, cuánto, la tasa y la fecha ──
 
   Widget _pasoMonto() {
     final e = _e;
-    final neg = e.monedaElegida;
-    final tiposTasa = [if (!e.soloUsdt) 'bcv', 'usdt', if (e.esCobranza) 'otra'];
-    final hoy = e.hoy;
-    final ayer = e.ayer;
-    final fechaFija = e.esEfectivo && !e.esCobranza;
-    final eq = e.esBs
-        ? (e.montoNumero > 0 ? (e.tasa > 0 ? '${bolivares(e.montoNumero)} = ${cobUsd(e.totalUsd)}' : 'elige la tasa') : 'Se puede pegar desde el mensaje del banco.')
-        : (e.montoNumero > 0 ? cobUsd(e.montoNumero) : 'Se puede pegar desde el mensaje del banco.');
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(14, 14, 14, 24),
+    // El remanente no trae dinero nuevo: no se mira la negociación ni sale su aviso.
+    final neg = e.esRemanente ? null : e.monedaElegida;
+    final rem = e.remanenteDisponible;
+    final metodos = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const _TituloCob('Cómo pagó'),
         // El método lo manda la negociación de las facturas elegidas: solo salen los que deja.
         if (neg == 'divisa' || neg == 'bcv') _AvisoNegociacion(moneda: neg!),
+        // «Usar remanente» (11 nov 2026): solo a quien lo tiene, de primero y a lo ancho, con cuánto hay.
+        if (rem != null) ...[
+          _TileRemanente(disponible: rem.disponible, activa: e.esRemanente, alTocar: _usarRemanente),
+          const SizedBox(height: 8),
+        ],
         LayoutBuilder(builder: (context, caja) {
           final ancho = (caja.maxWidth - 8) / 2;
           return Wrap(
@@ -887,6 +914,25 @@ class _CobroPantallaState extends State<CobroPantalla> {
             ],
           );
         }),
+      ],
+    );
+    if (e.esRemanente && rem != null) {
+      return ListView(
+        padding: const EdgeInsets.fromLTRB(14, 14, 14, 24),
+        children: [metodos, _detalleRemanente(rem)],
+      );
+    }
+    final tiposTasa = [if (!e.soloUsdt) 'bcv', 'usdt', if (e.esCobranza) 'otra'];
+    final hoy = e.hoy;
+    final ayer = e.ayer;
+    final fechaFija = e.esEfectivo && !e.esCobranza;
+    final eq = e.esBs
+        ? (e.montoNumero > 0 ? (e.tasa > 0 ? '${bolivares(e.montoNumero)} = ${cobUsd(e.totalUsd)}' : 'elige la tasa') : 'Se puede pegar desde el mensaje del banco.')
+        : (e.montoNumero > 0 ? cobUsd(e.montoNumero) : 'Se puede pegar desde el mensaje del banco.');
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(14, 14, 14, 24),
+      children: [
+        metodos,
         const SizedBox(height: 16),
         const _TituloCob('Cuánto pagó'),
         Container(
@@ -987,6 +1033,95 @@ class _CobroPantallaState extends State<CobroPantalla> {
               style: TextStyle(fontSize: 13, color: pal.oscuro(cobSuave))),
         ),
       ],
+    );
+  }
+
+  /// «Usar remanente»: el estado quita el IVA, el sobrante y la fecha que no sea hoy; aquí, sus campos.
+  void _usarRemanente() {
+    FocusScope.of(context).unfocus();
+    _iva.clear();
+    _editandoIva = false;
+    _e.elegirMetodo(metodoRemanente, null);
+  }
+
+  /// Con remanente no hay monto, tasa ni fecha que poner: cuánto tiene el cliente a favor, de dónde viene y cuánto se
+  /// usa en las facturas elegidas (`detalleRemanente` de la web). Cuánto va a cada una se cambia en el reparto.
+  Widget _detalleRemanente(RemanenteCobro rem) {
+    final e = _e;
+    final r = e.reparto;
+    final total = e.totalRemanente;
+    final falta = e.faltaRemanente;
+    final en = r.rep.length == 1 ? 'la factura ${r.rep.single.numero}' : '${r.rep.length} facturas';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Container(
+          key: const ValueKey('cobro_remanente_detalle'),
+          margin: const EdgeInsets.only(top: 14),
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(color: pal.tarjeta, borderRadius: BorderRadius.circular(16), boxShadow: _sombra),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Expanded(child: Text('Remanente del cliente', style: TextStyle(fontSize: 14, color: pal.oscuro(cobSuave)))),
+                  Text(cobUsd(rem.disponible),
+                      style: TextStyle(fontSize: 24, fontWeight: FontWeight.w700, color: pal.oscuro(cobTinta), fontFeatures: const [FontFeature.tabularFigures()])),
+                ],
+              ),
+              if (rem.pendiente > 0.004)
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Text('Tiene ${cobUsd(rem.saldo)} a favor, pero ${cobUsd(rem.pendiente)} ya van en otro cobro sin procesar.',
+                      style: TextStyle(fontSize: 13, height: 1.4, color: pal.oscuro(cobAmbar))),
+                ),
+              if (rem.origen.isNotEmpty) ...[
+                const Padding(padding: EdgeInsets.only(top: 12, bottom: 10), child: Divider(height: 1, color: cobLinea)),
+                Text('De dónde viene', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: pal.oscuro(cobSuave))),
+                for (var i = 0; i < rem.origen.length; i++) ...[
+                  if (i > 0) const Divider(height: 1, color: cobLinea),
+                  _filaOrigen(rem.origen[i]),
+                ],
+              ],
+            ],
+          ),
+        ),
+        if (total > 0.004)
+          _AlertaCob(
+            texto: 'Se usan ${cobUsd(total)} del remanente en $en. No lleva foto ni referencia: cobranza lo verifica y lo procesa como siempre.',
+            tono: 'verde',
+          )
+        else
+          const _AlertaCob(texto: 'El remanente no cubre nada de las facturas elegidas. Elige otra forma de pago.', tono: 'rojo'),
+        if (total > 0.004 && falta > 0.004)
+          _AlertaCob(texto: 'No alcanza para todo: quedan ${cobUsd(falta)} por pagar. Eso se registra después como otro cobro.', tono: 'ambar'),
+      ],
+    );
+  }
+
+  /// Un movimiento de «De dónde viene»: qué fue, su fecha (el saldo «de antes» no la tiene) y cuánto.
+  Widget _filaOrigen(OrigenRemanente o) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 7),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(o.texto, style: TextStyle(fontSize: 14, height: 1.3, color: pal.oscuro(cobTexto))),
+                if (o.fecha.isNotEmpty) Text(fechaErp(o.fecha), style: TextStyle(fontSize: 12.5, color: pal.oscuro(cobSuave))),
+              ],
+            ),
+          ),
+          const SizedBox(width: 12),
+          Text(cobUsd(o.monto),
+              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: pal.oscuro(cobTinta), fontFeatures: const [FontFeature.tabularFigures()])),
+        ],
+      ),
     );
   }
 
@@ -1189,133 +1324,163 @@ class _CobroPantallaState extends State<CobroPantalla> {
   }
 
   // ── Paso 6: cómo se reparte el pago entre las facturas elegidas ──
-  // 27 oct 2026: solo las elegidas en el paso 3, en el orden en que se tocaron (el del reparto). A la que el pago no
-  // le alcanza se queda elegida: si se sube el monto atrás, vuelve a recibir.
+  // 27 oct 2026: solo las elegidas en el paso 2, en el orden en que se tocaron (el del reparto). A la que el pago no
+  // le alcanza se queda elegida: si se sube el monto atrás, vuelve a recibir. Con remanente (11 nov 2026) cada una
+  // recibe lo que el remanente le cubre, no sobra nada y no hay IVA ni «pagó con descuento»: no entra dinero.
 
   Widget _pasoReparto() {
     final e = _e;
+    final conRem = e.esRemanente;
     final elegidas = [for (final n in e.elegidas) ...e.facturas.where((f) => f.numero == n)];
     final r = e.reparto;
     final repartido = r.rep.fold<double>(0, (a, x) => a + x.monto);
     final total = e.paraFacturas;
     final porNumero = {for (final x in r.rep) x.numero: x.monto};
+    final rem = e.remanenteDisponible;
+    final leQuedan = rem == null ? 0.0 : r2(rem.disponible - e.totalRemanente);
     return ListView(
       padding: const EdgeInsets.fromLTRB(14, 14, 14, 24),
       children: [
         Container(
+          key: conRem ? const ValueKey('cobro_reparto_remanente') : null,
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(color: pal.tarjeta, borderRadius: BorderRadius.circular(16), boxShadow: _sombra),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('Pagó ${cobUsd(e.totalUsd)}', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: pal.oscuro(cobTinta))),
-              if (e.conIva && e.ivaUsd > 0) Text('IVA ${cobUsd(e.ivaUsd)} · para facturas ${cobUsd(total)}', style: TextStyle(fontSize: 13, color: pal.oscuro(cobSuave))),
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 8),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(6),
-                  child: LinearProgressIndicator(value: total > 0 ? (repartido / total).clamp(0.0, 1.0) : 0, minHeight: 6, color: cobVerde, backgroundColor: cobLinea),
+          child: conRem
+              // «Del remanente $T · El cliente tiene $X a favor · le quedan $Y», como la web (sin la barra: no sobra nada).
+              ? Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Del remanente ${cobUsd(e.totalRemanente)}', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: pal.oscuro(cobTinta))),
+                    const SizedBox(height: 4),
+                    Text(
+                      'El cliente tiene ${cobUsd(rem?.disponible ?? 0)} a favor${leQuedan > 0.004 ? ' · le quedan ${cobUsd(leQuedan)}' : ''}',
+                      style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: pal.oscuro(cobTexto)),
+                    ),
+                  ],
+                )
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Pagó ${cobUsd(e.totalUsd)}', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: pal.oscuro(cobTinta))),
+                    if (e.conIva && e.ivaUsd > 0) Text('IVA ${cobUsd(e.ivaUsd)} · para facturas ${cobUsd(total)}', style: TextStyle(fontSize: 13, color: pal.oscuro(cobSuave))),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(6),
+                        child: LinearProgressIndicator(value: total > 0 ? (repartido / total).clamp(0.0, 1.0) : 0, minHeight: 6, color: cobVerde, backgroundColor: cobLinea),
+                      ),
+                    ),
+                    Text(
+                      r.rep.isEmpty ? 'Todavía no elegiste ninguna factura' : (r.sobra < 0.005 ? 'Repartido completo' : 'Repartido ${cobUsd(repartido)} · quedan ${cobUsd(r.sobra)}'),
+                      style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: pal.oscuro(r.rep.isNotEmpty && r.sobra < 0.005 ? cobVerde : cobTexto)),
+                    ),
+                  ],
                 ),
-              ),
-              Text(
-                r.rep.isEmpty ? 'Todavía no elegiste ninguna factura' : (r.sobra < 0.005 ? 'Repartido completo' : 'Repartido ${cobUsd(repartido)} · quedan ${cobUsd(r.sobra)}'),
-                style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: pal.oscuro(r.rep.isNotEmpty && r.sobra < 0.005 ? cobVerde : cobTexto)),
-              ),
-            ],
-          ),
         ),
         const SizedBox(height: 12),
         if (elegidas.isEmpty)
-          _AlertaCob(texto: 'No queda ninguna factura elegida.', tono: 'ambar', accion: ('Elegir', () => _saltarA(3)))
+          _AlertaCob(texto: 'No queda ninguna factura elegida.', tono: 'ambar', accion: ('Elegir', () => _saltarA(2)))
         else
           Padding(
             padding: const EdgeInsets.fromLTRB(4, 0, 4, 10),
             child: Text(
-              elegidas.length > 1
-                  ? 'El pago llena primero la primera factura que elegiste y lo que sobra pasa a la siguiente. Puedes cambiar cuánto va a cada una.'
-                  : 'Puedes cambiar cuánto va a la factura.',
+              conRem
+                  ? (elegidas.length > 1
+                      ? 'El remanente llena primero la primera factura que elegiste y lo que queda pasa a la siguiente. Puedes cambiar cuánto va a cada una.'
+                      : 'Puedes usar menos: cambia cuánto va a la factura.')
+                  : (elegidas.length > 1
+                      ? 'El pago llena primero la primera factura que elegiste y lo que sobra pasa a la siguiente. Puedes cambiar cuánto va a cada una.'
+                      : 'Puedes cambiar cuánto va a la factura.'),
               style: TextStyle(fontSize: 13.5, color: pal.oscuro(cobSuave), height: 1.4),
             ),
           ),
         for (final f in elegidas) _facturaDelReparto(f, porNumero[f.numero] ?? 0),
-        const SizedBox(height: 6),
-        _Casilla(
-          valor: e.conIva,
-          titulo: 'El pago incluye IVA',
-          sub: 'Esa parte no se abona a la factura, como en CxC2.',
-          alCambiar: (v) {
-            e.conIva = v;
-            if (!v) {
-              e.iva = '';
-              _iva.clear();
-            }
-            _editandoIva = v;
-            e.sobrante = null;
-            e.cambio();
-          },
-        ),
-        if (e.conIva)
-          _editandoIva || e.ivaUsd <= 0
-              ? Row(
-                  children: [
-                    Expanded(
-                      child: Container(
-                        height: 52,
-                        padding: const EdgeInsets.symmetric(horizontal: 14),
-                        decoration: BoxDecoration(color: pal.tarjeta, borderRadius: BorderRadius.circular(14), border: Border.all(color: cobLinea, width: 1.5)),
-                        child: Row(
-                          children: [
-                            Text('\$', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: pal.oscuro(cobSuave))),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: TextField(
-                                controller: _iva,
-                                keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                                textAlign: TextAlign.right,
-                                style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
-                                decoration: const InputDecoration(border: InputBorder.none, hintText: '0,00'),
-                                onChanged: (t) => e.iva = t,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    FilledButton(
-                      onPressed: () {
-                        setState(() => _editandoIva = false);
-                        e.sobrante = null;
-                        e.cambio();
-                      },
-                      style: FilledButton.styleFrom(backgroundColor: cobAzul, minimumSize: const Size(0, 52)),
-                      child: const Text('Listo'),
-                    ),
-                  ],
-                )
-              : Padding(
-                  padding: const EdgeInsets.only(left: 4, bottom: 6),
-                  child: Row(
-                    children: [
-                      Flexible(child: Text('IVA incluido ${cobUsd(e.ivaUsd)} · ', style: TextStyle(fontSize: 14, color: pal.oscuro(cobTexto)))),
-                      GestureDetector(
-                        onTap: () => setState(() => _editandoIva = true),
-                        child: Text('Cambiar', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: pal.oscuro(cobAzul))),
-                      ),
-                    ],
-                  ),
-                ),
-        if (e.ivaDemasiado) const _AlertaCob(texto: 'El IVA no puede ser todo el pago: a las facturas no les llegaría nada.', tono: 'rojo'),
-        _Casilla(
-          valor: e.pagoConDescuento,
-          titulo: 'El cliente pagó con descuento: avisar a cobranza',
-          alCambiar: (v) {
-            e.pagoConDescuento = v;
-            e.cambio();
-          },
-        ),
+        if (!conRem) ..._casillasDelPago(),
       ],
     );
+  }
+
+  /// El IVA y «pagó con descuento», al pie del reparto: solo cuando entra dinero (con remanente no salen).
+  List<Widget> _casillasDelPago() {
+    final e = _e;
+    return [
+      const SizedBox(height: 6),
+      _Casilla(
+        valor: e.conIva,
+        titulo: 'El pago incluye IVA',
+        sub: 'Esa parte no se abona a la factura, como en CxC2.',
+        alCambiar: (v) {
+          e.conIva = v;
+          if (!v) {
+            e.iva = '';
+            _iva.clear();
+          }
+          _editandoIva = v;
+          e.sobrante = null;
+          e.cambio();
+        },
+      ),
+      if (e.conIva)
+        _editandoIva || e.ivaUsd <= 0
+            ? Row(
+                children: [
+                  Expanded(
+                    child: Container(
+                      height: 52,
+                      padding: const EdgeInsets.symmetric(horizontal: 14),
+                      decoration: BoxDecoration(color: pal.tarjeta, borderRadius: BorderRadius.circular(14), border: Border.all(color: cobLinea, width: 1.5)),
+                      child: Row(
+                        children: [
+                          Text('\$', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: pal.oscuro(cobSuave))),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: TextField(
+                              controller: _iva,
+                              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                              textAlign: TextAlign.right,
+                              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+                              decoration: const InputDecoration(border: InputBorder.none, hintText: '0,00'),
+                              onChanged: (t) => e.iva = t,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  FilledButton(
+                    onPressed: () {
+                      setState(() => _editandoIva = false);
+                      e.sobrante = null;
+                      e.cambio();
+                    },
+                    style: FilledButton.styleFrom(backgroundColor: cobAzul, minimumSize: const Size(0, 52)),
+                    child: const Text('Listo'),
+                  ),
+                ],
+              )
+            : Padding(
+                padding: const EdgeInsets.only(left: 4, bottom: 6),
+                child: Row(
+                  children: [
+                    Flexible(child: Text('IVA incluido ${cobUsd(e.ivaUsd)} · ', style: TextStyle(fontSize: 14, color: pal.oscuro(cobTexto)))),
+                    GestureDetector(
+                      onTap: () => setState(() => _editandoIva = true),
+                      child: Text('Cambiar', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: pal.oscuro(cobAzul))),
+                    ),
+                  ],
+                ),
+              ),
+      if (e.ivaDemasiado) const _AlertaCob(texto: 'El IVA no puede ser todo el pago: a las facturas no les llegaría nada.', tono: 'rojo'),
+      _Casilla(
+        valor: e.pagoConDescuento,
+        titulo: 'El cliente pagó con descuento: avisar a cobranza',
+        alCambiar: (v) {
+          e.pagoConDescuento = v;
+          e.cambio();
+        },
+      ),
+    ];
   }
 
   /// Una factura del reparto: cuánto recibe y lo que le queda. No se toca entera (ya no se marca aquí), solo sus
@@ -1350,7 +1515,7 @@ class _CobroPantallaState extends State<CobroPantalla> {
                 children: [
                   Text(cobUsd(monto), style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: pal.oscuro(tonoMonto))),
                   Text(
-                    recibe ? (queda > 0.004 ? 'queda ${cobUsd(queda)}' : 'completa') : 'el pago no alcanza',
+                    recibe ? (queda > 0.004 ? 'queda ${cobUsd(queda)}' : 'completa') : (_e.esRemanente ? 'el remanente no alcanza' : 'el pago no alcanza'),
                     style: TextStyle(fontSize: 12, color: pal.oscuro(recibe ? cobSuave : cobAmbar)),
                   ),
                 ],
@@ -1428,16 +1593,20 @@ class _CobroPantallaState extends State<CobroPantalla> {
     final e = _e;
     final r = e.reparto;
     final rev = e.revision;
+    final conRem = e.esRemanente;
     final metodo = metodosCobro.where((m) => m.metodo == e.metodo && m.divisa == e.divisa).firstOrNull;
-    final como = e.metodo == 'transferencia' ? 'Transferencia a ${e.banco ?? ''}' : (metodo?.texto ?? '');
+    final como = conRem ? 'Remanente del cliente' : (e.metodo == 'transferencia' ? 'Transferencia a ${e.banco ?? ''}' : (metodo?.texto ?? ''));
+    // Con remanente: de dónde viene (los dos primeros, como la web), sin fecha (la pone el servidor) ni comprobante.
+    final vieneDe = conRem ? (e.remanenteDisponible?.origen ?? const <OrigenRemanente>[]).take(2).map((o) => o.texto).where((t) => t.isNotEmpty).join('\n') : '';
     final filas = <(String, String)>[
       ('Cómo pagó', como),
       if (e.ivaUsd > 0) ('IVA incluido', '${cobUsd(e.ivaUsd)} · no se abona a la factura'),
       if (e.metodo == 'transferencia' || e.esBinance) ('Referencia', e.ref),
-      ('Fecha del pago', cobDiaMes(e.fecha)),
+      if (!conRem) ('Fecha del pago', cobDiaMes(e.fecha)),
       if (r.sobra >= 0.005) ('Sobran', '${cobUsd(r.sobra)} · ${e.sobrante == '1' ? 'a favor del cliente' : 'sin asignar'}'),
-      ('Comprobante', '${e.fotos.length} foto${e.fotos.length == 1 ? '' : 's'}'),
-      if (e.pagoConDescuento) ('Aviso', 'Pagó con descuento'),
+      if (vieneDe.isNotEmpty) ('Viene de', vieneDe),
+      ('Comprobante', conRem ? 'No lleva: es saldo a favor' : '${e.fotos.length} foto${e.fotos.length == 1 ? '' : 's'}'),
+      if (e.pagoConDescuento && !conRem) ('Aviso', 'Pagó con descuento'),
       if (rev != null && aTexto(rev['vendedor']).isNotEmpty) ('Comisiona', aTexto(rev['vendedor'])),
     ];
     return ListView(
@@ -1451,7 +1620,7 @@ class _CobroPantallaState extends State<CobroPantalla> {
             children: [
               Text(e.cliente?.nombre ?? '', style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700, color: pal.oscuro(cobTinta))),
               const SizedBox(height: 2),
-              Text(cobUsd(e.totalUsd), style: TextStyle(fontSize: 28, fontWeight: FontWeight.w800, color: pal.oscuro(cobTinta), fontFeatures: [FontFeature.tabularFigures()])),
+              Text(cobUsd(e.pagado), style: TextStyle(fontSize: 28, fontWeight: FontWeight.w800, color: pal.oscuro(cobTinta), fontFeatures: [FontFeature.tabularFigures()])),
               if (e.esBs) Text('${bolivares(e.montoNumero)} · ${(e.tasaTipo ?? '').toUpperCase()} ${formatoMonto(e.tasa)}', style: TextStyle(fontSize: 13, color: pal.oscuro(cobSuave))),
               const Divider(height: 22),
               for (final f in filas)
@@ -1800,6 +1969,93 @@ class _Tile extends StatelessWidget {
                 ),
                 const SizedBox(width: 10),
                 Expanded(child: Text(texto, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: pal.oscuro(cobTinta), height: 1.25))),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// «Usar remanente» (11 nov 2026, `.cob-tile-rem` de la web): de primero entre los métodos y a lo ancho, con lo que
+/// el cliente tiene disponible a la derecha. Solo sale a quien tiene remanente.
+class _TileRemanente extends StatelessWidget {
+  const _TileRemanente({required this.disponible, required this.activa, required this.alTocar});
+
+  final double disponible;
+  final bool activa;
+  final VoidCallback alTocar;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      key: const ValueKey('cobro_usar_remanente'),
+      color: activa ? cobAzulT : pal.tarjeta,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: BorderSide(color: activa ? cobAzul : cobLinea, width: activa ? 2 : 1.5)),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: alTocar,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 60),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+            child: Row(
+              children: [
+                Container(
+                  width: 34,
+                  height: 34,
+                  decoration: BoxDecoration(color: activa ? cobAzul : cobFondo, borderRadius: BorderRadius.circular(10)),
+                  child: Icon(Icons.account_balance_wallet_rounded, size: 19, color: pal.oscuro(activa ? Colors.white : cobTexto)),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Usar remanente', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: pal.oscuro(cobTinta), height: 1.25)),
+                      Text('Saldo a favor del cliente', style: TextStyle(fontSize: 12.5, color: pal.oscuro(cobSuave), height: 1.25)),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Text(cobUsd(disponible),
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: pal.oscuro(cobVerde), fontFeatures: const [FontFeature.tabularFigures()])),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// «Mis cobros» en la cabecera del primer paso (11 nov 2026, `.cob-head-mis`): siempre a la vista, sin empujar la lista
+/// de clientes.
+class _BotonMisCobros extends StatelessWidget {
+  const _BotonMisCobros({required this.alTocar});
+
+  final VoidCallback alTocar;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      key: const ValueKey('cobro_mis_cobros'),
+      color: pal.claro(cobAzulT),
+      borderRadius: BorderRadius.circular(12),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: alTocar,
+        child: SizedBox(
+          height: 40,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.history_rounded, size: 18, color: pal.oscuro(cobAzul)),
+                const SizedBox(width: 6),
+                Text('Mis cobros', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: pal.oscuro(cobAzul))),
               ],
             ),
           ),

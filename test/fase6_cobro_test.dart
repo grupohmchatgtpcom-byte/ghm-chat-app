@@ -55,7 +55,9 @@ List<Map<String, dynamic>> facturasNegociadas() => [
     ];
 
 /// `ajax/cobro`, como lo contesta `public/chat-module/ajax_cobro.php`. [negociacion] null: un servidor de antes, que no
-/// la manda.
+/// la manda. [remanente]: el saldo a favor que trae `cliente` (11 nov 2026; null, el cliente no tiene), o
+/// [remanenteAhora], el de ese momento (cambia entre una petición y otra). [guardar]: otra respuesta para el POST (un 422
+/// con sus `errores`). [mios] y [detalle]: lo que contestan «Mis cobros» y su detalle.
 MockClient servidorCobro({
   List<http.Request>? pedidos,
   Map<String, dynamic>? revisar,
@@ -63,10 +65,18 @@ MockClient servidorCobro({
   Object? negociacion = negociacionJson,
   double usdt = 0,
   bool esCobranza = false,
+  Map<String, dynamic>? remanente,
+  Map<String, dynamic>? Function()? remanenteAhora,
+  http.Response Function()? guardar,
+  List<Map<String, dynamic>>? mios,
+  Map<String, dynamic>? detalle,
 }) =>
     MockClient((r) async {
       pedidos?.add(r);
       final accion = r.url.queryParameters['accion'] ?? (r.method == 'POST' ? 'guardar' : '');
+      if (accion == 'guardar' && guardar != null) return guardar();
+      if (accion == 'mis_cobros' && mios != null) return respuestaJson({'ok': true, 'mios': mios, 'de_mis_clientes': []});
+      if (accion == 'detalle' && detalle != null) return respuestaJson({'ok': true, 'cobro': detalle});
       switch (accion) {
         case 'inicio':
           return respuestaJson({
@@ -90,6 +100,7 @@ MockClient servidorCobro({
           return respuestaJson({
             'ok': true,
             'facturas': facturas ?? facturasDeAntes(),
+            'remanente': remanenteAhora != null ? remanenteAhora() : remanente,
             'tasa_habitual': 'bcv',
             'tasas': tasasJson(usdt: usdt),
             'vendedor': 'Ana Pérez',
@@ -182,10 +193,25 @@ Future<CobroEstado> abiertoCon({
   double usdt = 0,
   bool esCobranza = false,
   Map<String, dynamic>? revisar,
+  Map<String, dynamic>? remanente,
+  List<http.Request>? pedidos,
+  http.Response Function()? guardar,
+  AlmacenLocal? local,
 }) async {
   final e = CobroEstado(
-    api: Api(cliente: servidorCobro(negociacion: negociacion, facturas: facturas ?? facturasNegociadas(), usdt: usdt, esCobranza: esCobranza, revisar: revisar)),
-    local: AlmacenEnMemoria(),
+    api: Api(
+      cliente: servidorCobro(
+        negociacion: negociacion,
+        facturas: facturas ?? facturasNegociadas(),
+        usdt: usdt,
+        esCobranza: esCobranza,
+        revisar: revisar,
+        remanente: remanente,
+        pedidos: pedidos,
+        guardar: guardar,
+      ),
+    ),
+    local: local ?? AlmacenEnMemoria(),
     miId: 3,
   );
   await e.iniciar();
@@ -203,16 +229,17 @@ const errTasa = 'La factura 0001 se vendió en divisa: en bolívares se cobra a 
 const errFacturas = 'La factura 0001 se vendió en divisa y la 0002 a BCV: se cobran por separado.';
 
 /// Abre la pantalla con un borrador que ya trae la foto (un PDF: una imagen de mentira no se decodifica en la prueba) y
-/// el cliente, y la lleva hasta «¿Qué factura paga?».
-Future<void> hastaLasFacturas(WidgetTester tester, {required Api api, Map<String, dynamic> borrador = const {}}) async {
+/// el cliente: desde el 11 nov 2026 sigue directo en «¿Qué factura paga?», como la web. [local]: otro almacén, para
+/// leer después lo guardado.
+Future<void> hastaLasFacturas(WidgetTester tester, {required Api api, Map<String, dynamic> borrador = const {}, AlmacenEnMemoria? local}) async {
   tester.view.physicalSize = const Size(1170, 2532);
   tester.view.devicePixelRatio = 3;
   addTearDown(tester.view.reset);
   final carpeta = Directory.systemTemp.createTempSync('cobro');
   addTearDown(() => carpeta.deleteSync(recursive: true));
   final pdf = File('${carpeta.path}/comprobante.pdf')..writeAsBytesSync([37, 80, 68, 70]);
-  final local = AlmacenEnMemoria();
-  await local.guardar(
+  final almacen = local ?? AlmacenEnMemoria();
+  await almacen.guardar(
     'ghm_cobro_b_3',
     jsonEncode({
       'uuid': 'abc',
@@ -223,15 +250,11 @@ Future<void> hastaLasFacturas(WidgetTester tester, {required Api api, Map<String
       ...borrador,
     }),
   );
-  await tester.pumpWidget(MaterialApp(home: CobroPantalla(api: api, local: local, miId: 3)));
+  await tester.pumpWidget(MaterialApp(home: CobroPantalla(api: api, local: almacen, miId: 3)));
   await tester.pumpAndSettle();
   await tester.tap(find.text('Seguir'));
   await tester.pumpAndSettle();
-  await tester.tap(find.text('Siguiente'));
-  await tester.pumpAndSettle();
-  await tester.tap(find.text('Seguir ›'));
-  await tester.pumpAndSettle();
-  expect(find.text('¿Qué factura paga?'), findsOneWidget, reason: 'después del cliente, las facturas (27 oct 2026)');
+  expect(find.text('¿Qué factura paga?'), findsOneWidget, reason: 'un borrador con su cliente sigue en las facturas (11 nov 2026)');
 }
 
 /// El «Corregir» del aviso de ese error.
@@ -410,8 +433,9 @@ void pruebasDeLaNegociacion() {
       });
       await e.revisar();
       expect(e.errores, {'monto': errMonto, 'tasa': errTasa, 'facturas': errFacturas});
-      expect(pasoDelError['monto'], 4);
-      expect(pasoDelError['tasa'], 4);
+      // 11 nov 2026: «Cómo pagó» es el paso 3 (antes, el 4).
+      expect(pasoDelError['monto'], 3);
+      expect(pasoDelError['tasa'], 3);
       expect(pasoDelError['facturas'], 6);
       e.dispose();
     });
@@ -513,6 +537,9 @@ void pruebasDeLaNegociacion() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Siguiente'));
       await tester.pumpAndSettle();
+      expect(find.text('Foto del comprobante'), findsOneWidget, reason: 'la foto va después del método (11 nov 2026)');
+      await tester.tap(find.text('Siguiente'));
+      await tester.pumpAndSettle();
 
       expect(find.text('Así se reparte'), findsOneWidget, reason: 'Zelle no tiene el paso de los datos');
       expect(find.text('el pago no alcanza', skipOffstage: false), findsOneWidget, reason: 'la 0002 sigue elegida aunque no le llegue nada');
@@ -551,6 +578,9 @@ void pruebasDeLaNegociacion() {
       expect(find.text('¿Cómo pagó?'), findsOneWidget);
       await tester.tap(find.text('Siguiente'));
       await tester.pumpAndSettle();
+      expect(find.text('Foto del comprobante'), findsOneWidget, reason: 'la foto del borrador sigue ahí');
+      await tester.tap(find.text('Siguiente'));
+      await tester.pumpAndSettle();
       expect(find.text('Así se reparte'), findsOneWidget);
       expect(find.text('Puedes cambiar cuánto va a la factura.'), findsOneWidget);
       await tester.tap(find.text('Revisar y enviar'));
@@ -569,6 +599,8 @@ void pruebasDeLaNegociacion() {
       await tester.pumpAndSettle();
       expect(find.text('¿Cómo pagó?'), findsOneWidget, reason: 'la tasa se corrige en «Cómo pagó»');
 
+      await tester.tap(find.text('Siguiente'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Siguiente'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Revisar y enviar'));
@@ -645,7 +677,7 @@ void main() {
       e.ajustarTasa();
       e.monto = '4.000,00';
       expect(e.totalUsd, 100);
-      expect(e.pasos, [1, 2, 3, 4, 5, 6, 7], reason: 'facturas (3) antes que cómo pagó (4), y el reparto (6) aparte');
+      expect(e.pasos, [1, 2, 3, 4, 5, 6, 7], reason: 'cliente (1), facturas (2), cómo pagó (3), la foto (4) y los datos (5), y el reparto (6) aparte');
       e.elegirMetodo('divisa', 'zelle');
       expect(e.pasos, [1, 2, 3, 4, 6, 7], reason: 'Zelle no tiene el paso de los datos (5)');
       expect(e.esEfectivo, isFalse);
@@ -716,7 +748,7 @@ void main() {
   });
 
   group('Las pantallas', () {
-    testWidgets('el paso 1 pide la foto; con un cobro a medias pregunta si seguirlo', (tester) async {
+    testWidgets('el paso 1 es el cliente, con «Mis cobros» arriba; con un cobro a medias pregunta si seguirlo', (tester) async {
       final local = AlmacenEnMemoria();
       await local.guardar(
         'ghm_cobro_b_3',
@@ -738,11 +770,18 @@ void main() {
       expect(find.text('Tienes un cobro a medias'), findsOneWidget);
       await tester.tap(find.text('Empezar otro'));
       await tester.pumpAndSettle();
-      expect(find.text('Toma la foto del pago'), findsOneWidget);
+      // 11 nov 2026 (Marcos): al principio solo se elige el cliente; la foto va después de la factura y el método.
+      expect(find.text('¿Quién te pagó?'), findsOneWidget);
+      expect(find.text('Toma la foto del pago'), findsNothing);
       expect(find.text('Paso 1 de 6'), findsOneWidget, reason: 'sin método elegido no hay paso de la cuenta');
-      expect(find.text('Efectivo en Bs'), findsOneWidget);
-      expect(find.text('Mis cobros'), findsOneWidget);
+      expect(find.text('Efectivo en Bs'), findsNothing, reason: 'el atajo del paso de la foto se quitó');
+      expect(find.byKey(const ValueKey('cobro_mis_cobros')), findsOneWidget, reason: '«Mis cobros» va en la cabecera del paso 1');
+      expect(find.text('Con deuda: 1'), findsOneWidget);
       expect(await local.leer('ghm_cobro_b_3'), '', reason: 'el borrador descartado se borra');
+
+      await tester.tap(find.byKey(const ValueKey('cobro_mis_cobros')));
+      await tester.pumpAndSettle();
+      expect(find.text('Últimos 30 días'), findsOneWidget, reason: 'abre «Mis cobros»');
     });
 
     testWidgets('Mis cobros: la lista, el detalle con su línea de tiempo y «Ver qué compró»', (tester) async {

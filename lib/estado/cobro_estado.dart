@@ -21,6 +21,12 @@ export '../modelos/montos.dart';
 // los dice el servidor (`inicio.negociacion`), no la app. La regla es `App\Cxc2\MetodoPorNegociacion` y el servidor la
 // vuelve a mirar al revisar y al guardar (`errores.monto` / `errores.tasa` / `errores.facturas`); aquí solo se enseña
 // lo que deja. Con eso se fue `elegidasAlMarcar`: las facturas ya no se marcan contra un monto, que todavía no existe.
+//
+// 11 nov 2026 (Marcos, `f5204db8` en la web): al principio solo se elige el cliente; la foto y la referencia se piden
+// DESPUÉS de la factura y el método (cliente → facturas → cómo pagó → foto → datos del pago → reparto → revisar). Y si
+// el cliente tiene REMANENTE (su saldo a favor, `contacts.balance`: lo que sobró de otro cobro, un anticipo o una
+// devolución; no el remanente de caja del POS), «Usar remanente» paga la factura sin foto ni referencia y dice de dónde
+// viene. Es el «Anticipo» del formulario de CxC2 (`App\Cxc2\SaldoAFavor`); el servidor lo vuelve a mirar todo al guardar.
 
 /// Las seis formas de pago del chat. `metodo` es lo que se manda; con divisa, además `tipo_divisa`.
 const metodosCobro = <({String metodo, String? divisa, String texto})>[
@@ -32,13 +38,17 @@ const metodosCobro = <({String metodo, String? divisa, String texto})>[
   (metodo: 'divisa', divisa: 'banesco_panama', texto: 'Banesco Panamá'),
 ];
 
-/// El título de cada paso (`PASOS` de la web). Desde el 27 oct 2026 las facturas van antes (3) que cómo pagó (4), y el
-/// reparto entre ellas es un paso aparte (6).
+/// Pagar con el remanente del cliente (`SaldoAFavor::METODO`, el «Anticipo · Saldo a favor» de CxC2). No está entre
+/// [metodosCobro] ni en `inicio.metodos`, que son los que traen dinero: solo se ofrece a quien tiene remanente.
+const metodoRemanente = 'anticipo_cliente';
+
+/// El título de cada paso (`PASOS` de la web). Desde el 11 nov 2026 primero el cliente (1) y la foto (4) después de las
+/// facturas (2) y de cómo pagó (3); el reparto entre las facturas sigue siendo un paso aparte (6).
 const titulosCobro = {
-  1: 'Foto del comprobante',
-  2: '¿Quién te pagó?',
-  3: '¿Qué factura paga?',
-  4: '¿Cómo pagó?',
+  1: '¿Quién te pagó?',
+  2: '¿Qué factura paga?',
+  3: '¿Cómo pagó?',
+  4: 'Foto del comprobante',
   5: 'Datos del pago',
   6: 'Así se reparte',
   7: 'Revisa y envía',
@@ -46,8 +56,9 @@ const titulosCobro = {
 
 /// En qué paso se corrige cada error del servidor (`PASO_DEL_ERROR`). Un método que la negociación no deja llega en
 /// `monto` y una tasa menor que la USDT en una factura en divisa, en `tasa` (los dos a «Cómo pagó»); facturas de las
-/// dos negociaciones, en `facturas` (al reparto, donde se quita una).
-const pasoDelError = {'foto': 1, 'cliente': 2, 'monto': 4, 'fecha': 4, 'tasa': 4, 'datos': 5, 'facturas': 6, 'revisar': 7, 'general': 7};
+/// dos negociaciones, en `facturas` (al reparto, donde se quita una). Con remanente, «no tiene» o «ya va en otro cobro»
+/// llegan en `monto` (a «Cómo pagó») y «cubre $X de la factura N», en `facturas` (al reparto, a bajar el monto).
+const pasoDelError = {'foto': 4, 'cliente': 1, 'monto': 3, 'fecha': 3, 'tasa': 3, 'datos': 5, 'facturas': 6, 'revisar': 7, 'general': 7};
 
 /// La tabla de la negociación de `inicio` (`MetodoPorNegociacion::METODOS`): `'divisa'` / `'bcv'` => los métodos con que
 /// se cobra. Vacía si el servidor no la manda (uno de antes del 27 oct 2026): entonces no se restringe nada, como antes.
@@ -187,15 +198,70 @@ class TasaCobro {
   final String motivo;
 }
 
+/// Un movimiento que explica el remanente («De dónde viene», `SaldoAFavor::origen`): `tipo` es `devolucion`,
+/// `sobrante`, `anticipo`, `caja` o `anterior` (este, sin fecha).
+class OrigenRemanente {
+  const OrigenRemanente({required this.tipo, required this.texto, required this.monto, required this.fecha});
+
+  factory OrigenRemanente.fromJson(Map<String, dynamic> j) =>
+      OrigenRemanente(tipo: aTexto(j['tipo']).trim(), texto: aTexto(j['texto']).trim(), monto: aNum(j['monto']), fecha: aTexto(j['fecha']).trim());
+
+  final String tipo;
+  final String texto;
+  final double monto;
+
+  /// `YYYY-MM-DD`, o vacía (el saldo «de antes» no la trae).
+  final String fecha;
+}
+
+/// El remanente del cliente: su saldo a favor (`remanente` de la acción `cliente`, `SaldoAFavor::paraLaPantalla`).
+class RemanenteCobro {
+  const RemanenteCobro({required this.saldo, required this.pendiente, required this.disponible, required this.origen, required this.cubre});
+
+  /// Null si el servidor no lo manda (el cliente no tiene saldo a favor, o un servidor de antes del 11 nov 2026).
+  static RemanenteCobro? fromJson(dynamic v) {
+    if (v is! Map<String, dynamic>) return null;
+    return RemanenteCobro(
+      saldo: aNum(v['saldo']),
+      pendiente: aNum(v['pendiente']),
+      disponible: aNum(v['disponible']),
+      origen: aListaDeMapas(v['origen']).map(OrigenRemanente.fromJson).toList(),
+      // Sin facturas que cubrir, el PHP lo manda como lista vacía (`[]`) y no como objeto: queda vacío.
+      cubre: {for (final e in aMapa(v['cubre']).entries) e.key: aNum(e.value)},
+    );
+  }
+
+  /// Todo lo que tiene a favor.
+  final double saldo;
+
+  /// Lo que ya va en cobros con remanente sin procesar: no se puede gastar dos veces.
+  final double pendiente;
+
+  /// [saldo] menos [pendiente]: lo que se puede usar ahora.
+  final double disponible;
+  final List<OrigenRemanente> origen;
+
+  /// Número de factura => los dólares de ESA factura que cubre [disponible], cada una por separado (con una factura de
+  /// la otra tasa, menos que el saldo). Las de número repetido no vienen.
+  final Map<String, double> cubre;
+}
+
 /// El reparto del pago entre las facturas elegidas, en el orden en que se tocaron (`calcularReparto`).
+///
+/// Con remanente ([cubre], 11 nov 2026) no hay un total escrito: cada factura recibe hasta lo que el remanente le cubre
+/// y lo que gasta una ya no está para la siguiente (`parte` es la fracción del remanente que queda, como la web). No
+/// sobra nada: el total es la suma del reparto. Una factura que no viene en [cubre] no recibe nada.
 ({List<({String numero, double monto})> rep, double sobra}) calcularReparto(
   List<FacturaCobro> facturas,
   double total,
   List<String> elegidas,
-  Map<String, double> manual,
-) {
+  Map<String, double> manual, {
+  Map<String, double>? cubre,
+}) {
   final porNumero = {for (final f in facturas) f.numero: f};
+  final conRemanente = cubre != null;
   var resto = total;
+  var parte = 1.0;
   final rep = <({String numero, double monto})>[];
   for (final n in elegidas) {
     final f = porNumero[n];
@@ -203,13 +269,19 @@ class TasaCobro {
     var tope = math.max(0.0, r2(f.disponible - (f.reservaDesc2 ? f.desc2 : 0)));
     final m = manual[n];
     if (m != null) tope = math.min(f.disponible, m);
-    final aplica = r2(math.max(0.0, math.min(resto, tope)));
+    final cubreN = conRemanente ? (cubre[n] ?? 0.0) : 0.0;
+    if (conRemanente) tope = math.min(tope, (cubreN * parte * 100 + 1e-6).floorToDouble() / 100);
+    final aplica = r2(math.max(0.0, conRemanente ? tope : math.min(resto, tope)));
     if (aplica > 0.004) {
       rep.add((numero: n, monto: aplica));
-      resto = r2(resto - aplica);
+      if (conRemanente) {
+        parte = math.max(0.0, parte - aplica / cubreN);
+      } else {
+        resto = r2(resto - aplica);
+      }
     }
   }
-  return (rep: rep, sobra: math.max(0.0, r2(resto)));
+  return (rep: rep, sobra: conRemanente ? 0.0 : math.max(0.0, r2(resto)));
 }
 
 /// El cobro en curso (el `S` de la web) y lo que el servidor dijo al abrir (`inicio`). Se guarda como borrador en el
@@ -236,6 +308,9 @@ class CobroEstado extends ChangeNotifier {
   final fotos = <File>[];
   ClienteCobro? cliente;
   List<FacturaCobro> facturas = const [];
+
+  /// El remanente del cliente que manda `cliente` (11 nov 2026), o null si no tiene.
+  RemanenteCobro? remanente;
   String? tasaHabitual;
   String? metodo;
   String? divisa;
@@ -273,6 +348,10 @@ class CobroEstado extends ChangeNotifier {
   String get _claveBorrador => 'ghm_cobro_b_$miId';
   String get _claveMetodo => 'ghm_cobro_metodo_$miId';
 
+  /// El último método usado, el que se guarda en [_claveMetodo]: con él empieza un cobro nuevo, como `ultimoMetodo()` de
+  /// la web. El remanente nunca es «el último»: cada cliente tiene el suyo, o no lo tiene.
+  ({String metodo, String? divisa})? _ultimoMetodo;
+
   String get hoy => aTexto(inicio['hoy']);
   String get minima => aTexto(inicio['minima']);
   bool get esCobranza => aBool(inicio['es_cobranza']);
@@ -297,16 +376,53 @@ class CobroEstado extends ChangeNotifier {
   /// El paso 5 solo existe donde hay algo que poner: la cuenta y la referencia, la referencia de Binance o los billetes
   /// (`conDatos`).
   bool get conDatos => metodo == 'transferencia' || (metodo == 'divisa' && divisa == 'dolares') || esBinance;
-  List<int> get pasos => [1, 2, 3, 4, if (conDatos) 5, 6, 7];
+
+  /// Pagar con el remanente del cliente (11 nov 2026): no entra dinero nuevo, así que no lleva foto ni referencia.
+  bool get esRemanente => metodo == metodoRemanente;
+
+  /// El remanente que se puede usar, o null: el botón «Usar remanente» solo sale con algo disponible (`remanenteCliente`
+  /// de la web). Con todo su saldo ya en otro cobro sin procesar, no sale.
+  RemanenteCobro? get remanenteDisponible {
+    final r = remanente;
+    return r != null && r.disponible > 0.004 ? r : null;
+  }
+
+  /// Los pasos de este cobro: con remanente, de «Cómo pagó» (3) al reparto (6), sin foto (4) ni datos del pago (5).
+  List<int> get pasos => [1, 2, 3, if (!esRemanente) 4, if (conDatos) 5, 6, 7];
 
   double get montoNumero => leerMonto(monto);
   double get totalUsd => esBs ? (tasa > 0 ? r2(montoNumero / tasa) : 0) : montoNumero;
-  double get ivaUsd => conIva ? leerMonto(iva) : 0;
+
+  /// Con remanente no hay IVA: no entra dinero.
+  double get ivaUsd => conIva && !esRemanente ? leerMonto(iva) : 0;
 
   /// Lo que se reparte entre las facturas: el pago menos el IVA.
   double get paraFacturas => r2(totalUsd - math.min(ivaUsd, totalUsd));
-  bool get ivaDemasiado => conIva && ivaUsd >= totalUsd - 0.004 && ivaUsd > 0;
-  ({List<({String numero, double monto})> rep, double sobra}) get reparto => calcularReparto(facturas, paraFacturas, elegidas, manual);
+  bool get ivaDemasiado => conIva && !esRemanente && ivaUsd >= totalUsd - 0.004 && ivaUsd > 0;
+
+  /// Con remanente se reparte lo que cubre de cada factura (`rem.cubre`), sin un monto escrito; sin remanente que usar,
+  /// no cubre nada.
+  ({List<({String numero, double monto})> rep, double sobra}) get reparto => esRemanente
+      ? calcularReparto(facturas, 0, elegidas, manual, cubre: remanenteDisponible?.cubre ?? const {})
+      : calcularReparto(facturas, paraFacturas, elegidas, manual);
+
+  /// Lo que se usa del remanente: la suma del reparto (no sobra nada).
+  double get totalRemanente => r2(reparto.rep.fold<double>(0, (a, x) => a + x.monto));
+
+  /// El total del cobro en dólares: lo que pagó o, con remanente, lo que se usa de él (`pagado` de la web).
+  double get pagado => esRemanente ? totalRemanente : totalUsd;
+
+  /// Lo que el remanente no alcanza a cubrir de las elegidas (sin el Desc.2 que se reserva): se registra después como
+  /// otro cobro (`porCubrir - total` de `detalleRemanente`).
+  double get faltaRemanente {
+    var porCubrir = 0.0;
+    for (final n in elegidas) {
+      final f = facturas.where((x) => x.numero == n).firstOrNull;
+      if (f != null) porCubrir += math.max(0.0, f.disponible - (f.reservaDesc2 ? f.desc2 : 0));
+    }
+    return r2(r2(porCubrir) - totalRemanente);
+  }
+
   int get sumaBilletes => billetes.entries.fold(0, (a, e) => a + e.key * e.value);
 
   bool get refValida => RegExp(r'^\d{6,12}$').hasMatch(ref);
@@ -365,9 +481,10 @@ class CobroEstado extends ChangeNotifier {
 
   /// Al llegar a «Cómo pagó» (como `pasoMonto` de la web): un método que la negociación no deja (el último que se usó,
   /// o uno de antes de volver atrás y cambiar las facturas) se quita, y hay que elegir; y en divisa pagado en
-  /// bolívares, la tasa BCV pasa a la USDT.
+  /// bolívares, la tasa BCV pasa a la USDT. El remanente no mira la negociación (no trae dinero nuevo), pero se quita
+  /// si el cliente ya no tiene nada disponible (un borrador, o el servidor que dijo que ya va en otro cobro).
   void ajustarALaNegociacion() {
-    if (metodo != null && !metodoPermitido) {
+    if (esRemanente ? remanenteDisponible == null : (metodo != null && !metodoPermitido)) {
       metodo = null;
       divisa = null;
     }
@@ -393,6 +510,7 @@ class CobroEstado extends ChangeNotifier {
         if (metodosCobro.any((x) => x.metodo == p[0] && (x.divisa ?? '') == p[1])) {
           metodo = p[0];
           divisa = p[1].isEmpty ? null : p[1];
+          _ultimoMetodo = (metodo: p[0], divisa: divisa);
         }
       }
       cargando = false;
@@ -419,10 +537,13 @@ class CobroEstado extends ChangeNotifier {
 
   Map<String, TasaCobro> _leerTasas(dynamic v) => {for (final e in aMapa(v).entries) e.key: TasaCobro.fromJson(e.value)};
 
-  /// Sigue el cobro a medias: todo lo guardado, también las fotos que sigan en el teléfono.
-  Future<void> seguirBorrador() async {
+  /// Sigue el cobro a medias: todo lo guardado, también las fotos que sigan en el teléfono. Dice si quedó con su
+  /// cliente y sus facturas cargadas: entonces se sigue en las facturas, como la web (`if (S.cliente && S.datosCliente)
+  /// ir(2)`). Un borrador del orden de antes (la foto primero, hasta la 0.9.35) tiene las mismas claves y abre igual: no
+  /// guardaba el paso, solo el cobro.
+  Future<bool> seguirBorrador() async {
     final b = await local.leer(_claveBorrador);
-    if (b == null || b.isEmpty) return;
+    if (b == null || b.isEmpty) return false;
     final j = aMapa(jsonDecode(b));
     uuid = aTexto(j['uuid']).isEmpty ? uuid : aTexto(j['uuid']);
     metodo = aTexto(j['metodo']).isEmpty ? null : aTexto(j['metodo']);
@@ -451,12 +572,19 @@ class CobroEstado extends ChangeNotifier {
     fotos
       ..clear()
       ..addAll((j['fotos'] is List ? j['fotos'] as List : const []).map((p) => File(aTexto(p))).where((f) => f.existsSync()));
+    // Con remanente la fecha es la de hoy (la pone el servidor): un borrador de anoche no la cambia.
+    if (esRemanente) {
+      fecha = hoy;
+      otraFecha = false;
+    }
+    var listo = false;
     final c = j['cliente'];
     if (c is Map<String, dynamic>) {
       cliente = ClienteCobro.fromJson(c);
-      await _cargarCliente(cliente!, conservar: true);
+      listo = await _cargarCliente(cliente!, conservar: true) == null;
     }
     _avisar();
+    return listo;
   }
 
   Future<void> descartarBorrador() async {
@@ -501,7 +629,9 @@ class CobroEstado extends ChangeNotifier {
     _guardarBorrador();
   }
 
-  // ── Paso 1: las fotos ──
+  // ── Paso 4: las fotos ──
+  // 11 nov 2026: después de la factura y el método, así que ya se sabe qué foto es (la del pago o la de los billetes).
+  // El atajo «Efectivo en Bs» que tenía cuando era el primer paso se quitó: el método se elige en su paso.
 
   /// Agrega fotos o PDF. Devuelve el aviso de lo que no entró, o null.
   String? agregarFotos(List<File> nuevas) {
@@ -532,15 +662,7 @@ class CobroEstado extends ChangeNotifier {
     cambio();
   }
 
-  /// El atajo «Efectivo en Bs» del paso 1: el método y la fecha de hoy.
-  Future<void> efectivoBs() async {
-    metodo = 'efectivo_bs';
-    divisa = null;
-    await local.guardar(_claveMetodo, 'efectivo_bs|');
-    await ponerFecha(hoy);
-  }
-
-  // ── Paso 2: el cliente ──
+  // ── Paso 1: el cliente ──
 
   Future<void> buscar(String q) async {
     final mia = ++_busqueda;
@@ -584,6 +706,7 @@ class CobroEstado extends ChangeNotifier {
     try {
       final r = exigirExito(await api.get('/ajax/cobro', query: {'accion': 'cliente', 'contact_id': '${c.id}', 'fecha': fecha.isEmpty ? hoy : fecha}));
       facturas = aListaDeMapas(r['facturas']).map(FacturaCobro.fromJson).toList();
+      remanente = RemanenteCobro.fromJson(r['remanente']);
       tasaHabitual = aTexto(r['tasa_habitual']).isEmpty ? null : aTexto(r['tasa_habitual']);
       if (r['tasas'] != null) tasas = _leerTasas(r['tasas']);
       if (tasaTipo == null || !conservar) {
@@ -598,7 +721,16 @@ class CobroEstado extends ChangeNotifier {
     }
   }
 
-  // ── Paso 3: las facturas que paga ──
+  /// Vuelve a pedir los datos del cliente (sus facturas y su remanente) sin cambiar nada de lo elegido: tras un error
+  /// del remanente, para que «Cómo pagó» y el reparto enseñen lo que hay de verdad. Sin red se queda con lo que tenía.
+  Future<void> refrescarCliente() async {
+    final c = cliente;
+    if (c == null) return;
+    await _cargarCliente(c, conservar: true);
+    _avisar();
+  }
+
+  // ── Paso 2: las facturas que paga ──
 
   /// Marca o desmarca una factura. Se eligen sin monto (27 oct 2026): el pago se reparte después (paso 6) en el orden
   /// en que se tocaron. Una que no se puede (repetida, ya cubierta o de la otra negociación) no se marca.
@@ -620,15 +752,30 @@ class CobroEstado extends ChangeNotifier {
 
   bool get puedeSeguirDeFacturas => elegidas.isNotEmpty;
 
-  // ── Paso 4: método, monto, tasa y fecha ──
+  // ── Paso 3: método, monto, tasa y fecha ──
 
-  void elegirMetodo(String m, String? d) {
+  /// Elige cómo pagó. Con [metodoRemanente] (el remanente del cliente) no hay dinero nuevo: ni IVA, ni sobrante, ni
+  /// «pagó con descuento», ni otra fecha que hoy; y no se recuerda como «el último método», como la web. Termina cuando
+  /// la fecha de hoy ya trajo sus tasas y las facturas (si hizo falta cambiarla); la pantalla no lo espera.
+  Future<void> elegirMetodo(String m, String? d) async {
     metodo = m;
     divisa = d;
+    if (m == metodoRemanente) {
+      divisa = null;
+      conIva = false;
+      iva = '';
+      sobrante = null;
+      pagoConDescuento = false;
+      otraFecha = false;
+      cambio();
+      if (fecha != hoy) await ponerFecha(hoy);
+      return;
+    }
+    _ultimoMetodo = (metodo: m, divisa: d);
     local.guardar(_claveMetodo, '$m|${d ?? ''}');
     _tasaDeLaNegociacion();
     if (esEfectivo && !esCobranza && fecha != hoy) {
-      ponerFecha(hoy);
+      await ponerFecha(hoy);
       return;
     }
     cambio();
@@ -681,8 +828,10 @@ class CobroEstado extends ChangeNotifier {
   }
 
   /// Con un método que la negociación deja y, en divisa pagado en bolívares, la USDT o más: si no, el servidor lo
-  /// rechaza igual (`errores.monto` / `errores.tasa`).
-  bool get puedeSeguirDelMonto => metodoPermitido && montoNumero > 0 && (!esBs || tasa > 0) && !tasaBajoUsdt;
+  /// rechaza igual (`errores.monto` / `errores.tasa`). Con remanente, que cubra algo de las facturas elegidas.
+  bool get puedeSeguirDelMonto => esRemanente
+      ? remanenteDisponible != null && totalRemanente > 0.004
+      : metodoPermitido && montoNumero > 0 && (!esBs || tasa > 0) && !tasaBajoUsdt;
 
   // ── Paso 5: la cuenta y la referencia, o los billetes ──
 
@@ -731,14 +880,17 @@ class CobroEstado extends ChangeNotifier {
   // ── Paso 7: revisar y enviar ──
 
   /// Los campos del cobro, como `campos()` de la web: números con punto, el reparto en JSON con números (así no pasan
-  /// por la expresión del servidor, que salta en silencio un monto mal escrito).
+  /// por la expresión del servidor, que salta en silencio un monto mal escrito). Con remanente el monto es lo que va a
+  /// las facturas, y no hay tasa, cuenta, referencia, IVA, aviso de descuento ni fotos (la fecha la pone el servidor:
+  /// hoy, que es la que lleva).
   Map<String, String> campos() {
     final r = reparto;
+    final rem = esRemanente;
     return {
       'contact_id': '${cliente?.id ?? 0}',
       'metodo': metodo ?? '',
       'tipo_divisa': metodo == 'divisa' ? (divisa ?? '') : '',
-      'monto': numeroParaServidor(montoNumero),
+      'monto': numeroParaServidor(rem ? totalRemanente : montoNumero),
       'tasa': esBs ? numeroParaServidor(tasa, 4) : '',
       'tasa_tipo': esBs ? (tasaTipo ?? '') : '',
       'fecha': fecha,
@@ -746,13 +898,21 @@ class CobroEstado extends ChangeNotifier {
       'ref': metodo == 'transferencia' || esBinance ? ref : '',
       'reparto': jsonEncode([for (final x in r.rep) {'numero': x.numero, 'monto': x.monto}]),
       'iva': numeroParaServidor(ivaUsd),
-      'pago_con_descuento': pagoConDescuento ? '1' : '0',
+      'pago_con_descuento': pagoConDescuento && !rem ? '1' : '0',
       'nota': nota.trim(),
-      'n_fotos': '${fotos.length}',
+      'n_fotos': rem ? '0' : '${fotos.length}',
       if (r.sobra >= 0.005 && sobrante != null) 'anticipo_exceso': sobrante!,
       if (metodo == 'divisa' && divisa == 'dolares')
         for (final b in valoresBilletes) 'billetes_$b': '${billetes[b] ?? 0}',
     };
+  }
+
+  /// Los errores por paso que trae una respuesta del servidor (`errores`), o, sin ellos, el `msg` como general.
+  Map<String, String> _erroresDe(Map<String, dynamic>? r, String porDefecto) {
+    final e = {for (final x in aMapa(r?['errores']).entries) x.key: aTexto(x.value)}..removeWhere((k, v) => v.trim().isEmpty);
+    if (e.isNotEmpty) return e;
+    final msg = aTexto(r?['msg']).isNotEmpty ? aTexto(r?['msg']) : aTexto(r?['error']);
+    return {'general': msg.isEmpty ? porDefecto : msg};
   }
 
   /// `revisar`: el servidor valida todo (salvo los archivos, solo cuántos son) y dice los bloqueos y avisos.
@@ -766,8 +926,7 @@ class CobroEstado extends ChangeNotifier {
       if (aBool(r['ok'])) {
         revision = r;
       } else {
-        errores = {for (final e in aMapa(r['errores']).entries) e.key: aTexto(e.value)};
-        if (errores.isEmpty) errores = {'general': aTexto(r['msg']).isEmpty ? 'No se pudo revisar.' : aTexto(r['msg'])};
+        errores = _erroresDe(r, 'No se pudo revisar.');
       }
     } on ApiError catch (e) {
       errores = {'general': e.sinRed ? 'Sin conexión: no se pudo revisar. Puedes enviarlo igual y el servidor lo revisa.' : e.mensaje};
@@ -777,26 +936,30 @@ class CobroEstado extends ChangeNotifier {
     _avisar();
   }
 
-  /// `guardar`: el cobro con sus fotos. Un reintento con la misma clave no lo duplica. Devuelve el error, o null.
+  /// `guardar`: el cobro con sus fotos (con remanente, sin ninguna, aunque quedara alguna de antes de cambiar de
+  /// método). Un reintento con la misma clave no lo duplica. Devuelve el error, o null. Lo que el servidor rechaza por
+  /// paso (el 422 con `errores`, como la web) queda en [errores], cada uno con su «Corregir».
   Future<String?> enviar() async {
     if (enviando) return null;
     enviando = true;
     _avisar();
+    final conFotos = esRemanente ? const <File>[] : fotos;
     try {
       final r = await api.enviarConFotos(
         '/ajax/cobro',
         campos: {'accion': 'guardar', 'cliente_uuid': uuid, 'conv': '$conv', ...campos()},
-        fotos: fotos,
+        fotos: conFotos,
         // Cada uno con su extensión: un PDF que viaja como «.jpg» se guarda roto en CxC2.
         nombres: [
-          for (var i = 0; i < fotos.length; i++)
-            'comprobante-${i + 1}.${fotos[i].path.toLowerCase().endsWith('.pdf') ? 'pdf' : 'jpg'}',
+          for (var i = 0; i < conFotos.length; i++)
+            'comprobante-${i + 1}.${conFotos[i].path.toLowerCase().endsWith('.pdf') ? 'pdf' : 'jpg'}',
         ],
       );
       if (!aBool(r['ok'])) {
+        errores = _erroresDe(r, 'No se pudo enviar.');
         enviando = false;
         _avisar();
-        return aTexto(r['msg']).isNotEmpty ? aTexto(r['msg']) : aTexto(r['error']);
+        return aTexto(r['msg']).isNotEmpty ? aTexto(r['msg']) : (aTexto(r['error']).isNotEmpty ? aTexto(r['error']) : errores.values.first);
       }
       enviado = r;
       await local.guardar(_claveBorrador, '');
@@ -804,6 +967,7 @@ class CobroEstado extends ChangeNotifier {
       _avisar();
       return null;
     } on ApiError catch (e) {
+      if (e.cuerpo != null && aMapa(e.cuerpo!['errores']).isNotEmpty) errores = _erroresDe(e.cuerpo, e.mensaje);
       enviando = false;
       _avisar();
       if (e.status == 413) return 'Las fotos pesan demasiado: quita alguna.';
@@ -812,7 +976,9 @@ class CobroEstado extends ChangeNotifier {
     }
   }
 
-  /// «Nuevo cobro» u «Otro de este cliente»: todo de cero, con una clave nueva (la vieja daría el cobro anterior).
+  /// «Nuevo cobro» u «Otro de este cliente»: todo de cero, con una clave nueva (la vieja daría el cobro anterior). Con el
+  /// último método usado, como la web (`nuevo()`): el remanente no se arrastra al siguiente. Con el mismo cliente, sus
+  /// facturas y su remanente se vuelven a pedir (`elegirCliente`): lo de antes ya no dice lo que queda.
   void nuevo({bool mismoCliente = false}) {
     final c = mismoCliente ? cliente : null;
     final f = mismoCliente ? facturas : const <FacturaCobro>[];
@@ -820,6 +986,9 @@ class CobroEstado extends ChangeNotifier {
     fotos.clear();
     cliente = c;
     facturas = f;
+    if (!mismoCliente) remanente = null;
+    metodo = _ultimoMetodo?.metodo;
+    divisa = _ultimoMetodo?.divisa;
     monto = '';
     tasaTipo = mismoCliente ? tasaTipo : null;
     banco = null;

@@ -206,6 +206,18 @@ class _FilaMio extends StatelessWidget {
                   Icon(Icons.chevron_right_rounded, size: 18, color: pal.oscuro(cobAzul)),
                 ],
               ),
+              // Pagado con el remanente del cliente (11 nov 2026): con su rótulo, que sin él parecería un cobro sin foto.
+              if (aTexto(x['metodo']) == metodoRemanente)
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Row(
+                    children: [
+                      Icon(Icons.account_balance_wallet_rounded, size: 15, color: pal.oscuro(cobSuave)),
+                      const SizedBox(width: 6),
+                      Text('Saldo a favor del cliente', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: pal.oscuro(cobSuave))),
+                    ],
+                  ),
+                ),
               if (nota.isNotEmpty)
                 Padding(
                   padding: const EdgeInsets.only(top: 6),
@@ -314,10 +326,13 @@ class _DetalleCobroPantallaState extends State<DetalleCobroPantalla> {
     final aprobado = s['aprobado'] is Map ? aMapa(s['aprobado']) : null;
     final reporto = aMapa(s['reporto']);
     final queFalta = aTexto(s['que_falta']);
+    // Con el remanente del cliente (`anticipo_cliente`, «Saldo a favor del cliente»): no lleva comprobante, y se dice.
+    final conRemanente = aTexto(s['metodo']) == metodoRemanente;
     final datos = <(String, String, String?)>[
       ('Cómo pagó', '${aTexto(s['metodo_label'])}${aTexto(s['banco']).isNotEmpty ? ' a ${aTexto(s['banco'])}' : ''}', null),
       if (aTexto(s['ref']).isNotEmpty) ('Referencia', aTexto(s['ref']), null),
       ('Fecha del pago', fechaErp(aTexto(s['fecha_pago'])), null),
+      if (conRemanente && fotos == 0) ('Comprobante', 'No lleva: es saldo a favor', null),
       if (tasa.isNotEmpty) ('Tasa', tasa, null),
       if (aNum(s['iva_usd']) > 0) ('IVA incluido', cobUsd(aNum(s['iva_usd'])), 'no se abona a la factura'),
       if (aTexto(s['vendedor']).isNotEmpty) ('Comisiona', aTexto(s['vendedor']), null),
