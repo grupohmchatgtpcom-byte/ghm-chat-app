@@ -233,8 +233,8 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
       _vistoHasta = _estado.ultimoIdServidor;
     });
     _estado.cargarMenciones();
-    // Las herramientas se traen ya: así el ⊞ abre su menú al instante.
-    if (widget.conversacion.esGrupo || widget.conversacion.esPropia) unawaited(_precargarHerramientas());
+    // Las herramientas se traen ya: así el ⊞ abre su menú al instante (al admin, también en un chat 1 a 1).
+    if (chatConHerramientas(widget.conversacion, admin: app.arranque?.admin ?? false)) unawaited(_precargarHerramientas());
     _estado.addListener(_alCambiarEstado);
     _posiciones.itemPositions.addListener(_alMoverLista);
     _efectos = _estado.efectos.listen((e) => EmojiGrande.repetir(e.mensajeId, e.toques));
@@ -739,31 +739,33 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
     if (error != null) _aviso(error);
   }
 
-  /// El ⊞: las herramientas del grupo (o las de «Tú»), las que el servidor dice (`ajax/integraciones`).
+  /// El ⊞: las herramientas del grupo (o las de «Tú»), las que el servidor dice (`ajax/integraciones`). Al admin le llegan
+  /// todas, también en un chat 1 a 1 (11 nov 2026): las que no están en este chat, con su aviso (`HerramientasDelChat`).
   /// Las herramientas de este chat, traídas al abrirlo: el menú sale al instante y se pone al día por detrás.
-  List<Map<String, dynamic>>? _listaHerramientas;
+  HerramientasDelChat? _herramientasDelChat;
   bool _abriendoHerramientas = false;
 
   /// Si la última vez que se pidieron no había señal: el menú lo dice, porque enseña las guardadas en el teléfono.
   bool _herramientasSinRed = false;
 
   /// Las últimas que dio el servidor, guardadas en el teléfono (30 oct 2026): sin señal el ⊞ no abría, y con él no se
-  /// llegaba a «Tomar asistencia», que sí trabaja sin internet (guarda la marca y la sube sola).
+  /// llegaba a «Tomar asistencia», que sí trabaja sin internet (guarda la marca y la sube sola). Al admin, con
+  /// `admin_todas` y `aviso_fuera`, para que sin señal también salgan la línea y los avisos.
   String get _claveHerramientas => 'u${_estado.miId}_herramientas_${widget.conversacion.id}';
 
-  Future<List<Map<String, dynamic>>> _pedirHerramientas() async {
+  Future<HerramientasDelChat> _pedirHerramientas() async {
     final r = await _estado.api.get('/ajax/integraciones', query: {'conv': '${widget.conversacion.id}'});
-    final lista = aListaDeMapas(r['extensiones']);
+    final h = HerramientasDelChat.fromJson(r);
     _herramientasSinRed = false;
-    unawaited(_estado.local?.guardar(_claveHerramientas, jsonEncode(lista)));
-    return _listaHerramientas = lista;
+    unawaited(_estado.local?.guardar(_claveHerramientas, jsonEncode(h.paraGuardar())));
+    return _herramientasDelChat = h;
   }
 
-  Future<List<Map<String, dynamic>>?> _herramientasGuardadas() async {
+  Future<HerramientasDelChat?> _herramientasGuardadas() async {
     final crudo = await _estado.local?.leer(_claveHerramientas);
     if (crudo == null || crudo.isEmpty) return null;
     try {
-      return aListaDeMapas(jsonDecode(crudo));
+      return HerramientasDelChat.fromJson(jsonDecode(crudo));
     } catch (_) {
       return null;
     }
@@ -771,7 +773,7 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
 
   /// Primero las del teléfono (el menú abre al instante, con o sin señal), y luego las del servidor encima.
   Future<void> _precargarHerramientas() async {
-    _listaHerramientas ??= await _herramientasGuardadas();
+    _herramientasDelChat ??= await _herramientasGuardadas();
     try {
       await _pedirHerramientas();
     } on ApiError catch (e) {
@@ -795,15 +797,15 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
 
   Future<void> _abrirHerramientas() async {
     setState(() => _panelEmojis = false);
-    final guardada = _listaHerramientas ?? await _herramientasGuardadas();
-    final List<Map<String, dynamic>> lista;
+    final guardada = _herramientasDelChat ?? await _herramientasGuardadas();
+    final HerramientasDelChat herramientas;
     if (guardada != null) {
-      lista = _listaHerramientas = guardada;
+      herramientas = _herramientasDelChat = guardada;
       unawaited(_precargarHerramientas());
     } else {
       _aviso('Cargando las herramientas…');
       try {
-        lista = await _pedirHerramientas();
+        herramientas = await _pedirHerramientas();
       } on ApiError catch (e) {
         _aviso(e.sinRed ? '${e.avisoCorto}. Las herramientas de este chat se guardan en el teléfono la primera vez que lo abres con internet.' : e.mensaje);
         return;
@@ -811,7 +813,14 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
       if (mounted) ScaffoldMessenger.of(context).hideCurrentSnackBar();
     }
     if (!mounted) return;
-    final elegida = await elegirHerramienta(context, lista, sinRed: _herramientasSinRed);
+    final lista = herramientas.lista;
+    final elegida = await elegirHerramienta(
+      context,
+      lista,
+      sinRed: _herramientasSinRed,
+      adminTodas: herramientas.adminTodas,
+      avisoFuera: herramientas.avisoFuera,
+    );
     if (elegida == null || !mounted) return;
     if (elegida.startsWith('!')) {
       _aviso('Tu rol no puede usar esta herramienta.');
@@ -1208,7 +1217,8 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
                             miembros: miembros,
                             esGrupo: c.esGrupo,
                             alAviso: _aviso,
-                            alHerramientas: c.esGrupo || c.esPropia ? _herramientas : null,
+                            // Al admin, el ⊞ también en los chats 1 a 1 (11 nov 2026, `HerramientasDelAdmin`).
+                            alHerramientas: chatConHerramientas(c, admin: app.arranque?.admin ?? false) ? _herramientas : null,
                           ),
                       ],
                     ),
