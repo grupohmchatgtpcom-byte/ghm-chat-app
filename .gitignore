@@ -1,4 +1,6 @@
 # Flutter / Dart
+# El CI resuelve los paquetes en cada corrida, sin lock: el que deja `tools/probar.py` en la PC no se sube.
+pubspec.lock
 .dart_tool/
 .flutter-plugins
 .flutter-plugins-dependencies

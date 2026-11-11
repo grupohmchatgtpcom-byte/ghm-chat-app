@@ -1,5 +1,6 @@
-# Compila en la nube: en la PC de trabajo no hay Flutter, Java ni el kit de
-# Android (decisión del 17 oct 2026).
+# Compila en la nube: en la PC de trabajo no hay Java ni el kit de Android
+# (decisión del 17 oct 2026). Desde el 11 nov 2026 sí hay Flutter, con la misma
+# versión que aquí, para el análisis y las pruebas (`tools/probar.py`).
 #
 # - `revisar` corre en CADA push, de cualquier rama: análisis y pruebas.
 # - `apk` solo en main o pedido a mano («Run workflow» en Actions, eligiendo la

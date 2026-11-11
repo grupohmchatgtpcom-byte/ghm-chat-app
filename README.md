@@ -15,7 +15,10 @@ Los iPhone siguen usando el chat web instalado como PWA.
     repositorio del sistema (`.git/info/exclude`) y de `_up.py`.
   - Así un despliegue del sistema nunca sube este código al servidor.
 - **Se compila en la nube** (GitHub Actions, `.github/workflows/apk.yml`). En
-  la PC de trabajo no hay Flutter, Java ni el kit de Android.
+  la PC de trabajo no hay Java ni el kit de Android.
+  - Desde el 11 nov 2026 sí hay Flutter 3.35.7, en `F:\herramientas\flutter`, para
+    no esperar al CI en el análisis y las pruebas: `python tools/probar.py`
+    (ver «Probar en la PC», abajo).
 - **Se reparte el APK desde el sistema**, sin Play Store.
 - El servidor es el mismo: la app habla con `sistema.grupohmvenezuela.com`.
   - La API que le hace falta (vincular el teléfono con un token, sin la
@@ -30,6 +33,19 @@ repositorio. Para repartirlo no hace falta bajarlo: se publica con
 `tools/publicar.py` (abajo) y los teléfonos se actualizan solos.
 
 Antes del APK corren `flutter analyze` y `flutter test`: si fallan, no hay APK.
+
+### Probar en la PC
+
+`python tools/probar.py` hace lo mismo que el trabajo `revisar` del CI: `pub get`,
+`flutter analyze --no-fatal-infos` y `flutter test`.
+
+- **Solo unas pruebas**: `python tools/probar.py test/codigos_barras_test.dart`.
+  Con `--sin-analisis` se salta el análisis, y con `--solo-analisis`, las pruebas.
+- **Dónde vive**: Flutter 3.35.7 en `F:\herramientas\flutter` (en el PATH del
+  usuario) y la caché de paquetes en `F:\herramientas\pub-cache` (`PUB_CACHE`).
+  C: tiene poco espacio.
+- **Si el CI sube de versión** (`flutter-version` en `apk.yml`), aquí se cambia
+  igual.
 
 La carpeta `android/` la genera la primera ejecución con la plantilla de
 Flutter y la deja como artefacto `plataforma-android`, para commitearla. Desde
