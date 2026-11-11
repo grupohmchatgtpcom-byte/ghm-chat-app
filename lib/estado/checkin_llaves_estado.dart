@@ -66,10 +66,11 @@ const estadosDePuerta = [
   (clave: 'malo', texto: 'Malo', puntos: 0),
 ];
 
-/// Las frases de un toque de lo que le pasa a una puerta, según cómo está. Bueno no pide nada.
+/// Las frases de un toque de lo que le pasa a una puerta, según cómo está. Bueno no pide nada. Son las MISMAS de la herramienta
+/// web (`FRASES` de `chat/checkin_llaves`) y de la página del PC (`checkin_llaves/checkin`): si cambian, cambian en las tres.
 const frasesDePuerta = <String, List<String>>{
-  'regular': ['Cuesta abrir', 'La cerradura está dura', 'La llave está gastada', 'Tiene óxido'],
-  'malo': ['No abre', 'La cerradura está dañada', 'La llave está partida', 'Falta la llave'],
+  'regular': ['Cuesta abrir', 'La llave está gastada', 'La cerradura está dura', 'Hay que lubricarla'],
+  'malo': ['No abre', 'La llave no entra', 'La cerradura está dañada', 'Falta la llave', 'La puerta está dañada'],
 };
 
 /// El resultado de un checkin: el de la peor puerta (con alguna mala, malo; si no, con alguna regular, regular).
