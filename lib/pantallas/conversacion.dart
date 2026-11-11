@@ -45,6 +45,7 @@ import 'cambio_negociacion.dart';
 import 'carga_compra.dart';
 import 'checkin_diario.dart';
 import 'checkin_equipos.dart';
+import 'checkin_llaves.dart';
 import 'checkin_vehiculos.dart';
 import 'revision_gratis.dart';
 import 'conteo_herramienta.dart';
@@ -915,6 +916,10 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
         // «Checkin de equipos» (0.9.18): su ficha sale en este chat si tiene la herramienta.
         final auditada = await abrirCheckinEquipos(context, api: _estado.api, conv: widget.conversacion.id);
         if (auditada != null) _alGuardarHerramienta(auditada);
+      case 'checkin_llaves':
+        // «Checkin de llaves» (0.9.35): las fichas del checkin y del juego salen en este chat si tiene la herramienta.
+        final llaves = await abrirCheckinLlaves(context, api: _estado.api, conv: widget.conversacion.id);
+        if (llaves != null) _alGuardarHerramienta(llaves);
       case 'checkin_vehiculos':
         // «Checkin de vehículos» (0.9.18): su ficha sale en este chat si tiene la herramienta.
         final inspeccion = await abrirCheckinVehiculos(context, api: _estado.api, conv: widget.conversacion.id);

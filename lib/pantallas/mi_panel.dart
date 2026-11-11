@@ -21,6 +21,7 @@ import 'metas.dart';
 import 'mi_aviso.dart';
 import 'proceso.dart';
 import 'checkin_equipos_panel.dart';
+import 'checkin_llaves_panel.dart';
 import 'checkin_panel.dart';
 import 'colaboradores.dart' show BotonColaboradoresPanel, ColaboradoresPantalla;
 import 'prospectos.dart';
@@ -373,6 +374,18 @@ class _Botones extends StatelessWidget {
         numero: p.checkinEquiposPorHacer,
         debajo: 'por hacer',
         alTocar: () => abrir(CheckinEquiposPanelPantalla(api: api)),
+      ));
+    }
+    // «Checkin llaves» (app 0.9.35, 11 nov 2026): a quien ve el módulo; el número es lo que le toca confirmar o verificar.
+    // El servidor solo lo enciende para la app que lo abre (`MiPanelAppController::APP_CON_CHECKIN_LLAVES`).
+    if (p.ve('checkin_llaves')) {
+      cuadros.add(_Cuadro(
+        icono: '🔑',
+        fondo: const Color(0xFFFEF3C7),
+        titulo: 'Checkin llaves',
+        numero: p.checkinLlavesPorHacer,
+        debajo: 'por hacer',
+        alTocar: () => abrir(CheckinLlavesPanelPantalla(api: api)),
       ));
     }
     // «Vehículos» (app 0.9.18, 4 nov 2026), como la web: a quien ve el módulo; el número son los trabajos vencidos. El servidor

@@ -5,7 +5,7 @@ import 'apariencia.dart';
 
 /// Las herramientas que la app ya hace por sí misma (fase 6, una por una). Las demás se ofrecen igual y dicen que
 /// por ahora se usan desde el chat web.
-const herramientasNativas = {'revision_gratis', 'mi_aviso', 'cobro', 'descuento', 'solicitud_pago', 'presupuesto', 'egreso', 'ingreso', 'observacion', 'catalogo', 'mi_planificacion', 'panel_equipo', 'cierre_cajas', 'mi_ruta', 'planificar_rutas', 'pedido_pop', 'pedido_comodato', 'pedido', 'cotizacion', 'pos', 'asistencia', 'carga_compra', 'descuentos_dia', 'checkin_diario', 'checkin_equipos', 'checkin_vehiculos', 'cambio_negociacion', 'conteo_inventario', 'codigos_barras'};
+const herramientasNativas = {'revision_gratis', 'mi_aviso', 'cobro', 'descuento', 'solicitud_pago', 'presupuesto', 'egreso', 'ingreso', 'observacion', 'catalogo', 'mi_planificacion', 'panel_equipo', 'cierre_cajas', 'mi_ruta', 'planificar_rutas', 'pedido_pop', 'pedido_comodato', 'pedido', 'cotizacion', 'pos', 'asistencia', 'carga_compra', 'descuentos_dia', 'checkin_diario', 'checkin_equipos', 'checkin_llaves', 'checkin_vehiculos', 'cambio_negociacion', 'conteo_inventario', 'codigos_barras'};
 
 /// El ⊞ del chat (las herramientas del grupo, o las de «Tú»), como el menú de la web (`ajax/integraciones`): cada
 /// una con su icono y su color. Devuelve la clave elegida, o null. [sinRed]: son las guardadas en el teléfono, y lo dice.
