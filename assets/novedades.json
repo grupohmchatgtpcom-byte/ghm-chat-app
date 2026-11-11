@@ -1,5 +1,27 @@
 [
   {
+    "version": "0.9.36",
+    "build": 60,
+    "fecha": "2026-11-11",
+    "novedades": [
+      {
+        "emoji": "💵",
+        "titulo": "El cobro empieza por el cliente",
+        "texto": "Al registrar un cobro, primero eliges al cliente y la factura que paga, después cómo pagó, y solo entonces la foto del comprobante y la referencia. La foto te dice cuál es: la del pago o la de los billetes."
+      },
+      {
+        "emoji": "👛",
+        "titulo": "Pagar con el saldo a favor",
+        "texto": "Si el cliente tiene saldo a favor (lo que le sobró de otro pago, un anticipo o una devolución), sale «Usar remanente»: paga la factura con ese saldo, sin foto ni referencia, y te dice de dónde viene."
+      },
+      {
+        "emoji": "🧰",
+        "titulo": "Todas las herramientas para el admin",
+        "texto": "Los administradores ven y usan todas las herramientas en cualquier chat, también en los de una sola persona. Las que no están en ese chat salen al final, con el aviso «No está en este grupo»."
+      }
+    ]
+  },
+  {
     "version": "0.9.35",
     "build": 59,
     "fecha": "2026-11-11",
