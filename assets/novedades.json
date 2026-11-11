@@ -18,6 +18,11 @@
         "emoji": "🧰",
         "titulo": "Todas las herramientas para el admin",
         "texto": "Los administradores ven y usan todas las herramientas en cualquier chat, también en los de una sola persona. Las que no están en ese chat salen al final, con el aviso «No está en este grupo»."
+      },
+      {
+        "emoji": "💡",
+        "titulo": "Sugerencias de los clientes",
+        "texto": "Lo que un cliente escribe en el buzón de su ficha, en el portal de la tienda, llega al chat como una ficha: quién es, de qué tienda y lo que escribió, con WhatsApp (el saludo ya va escrito) y Llamar para responderle. En «Revisión gratis» de Mi panel, la pestaña «Sugerencias» las junta todas, las nuevas primero, y cada una se marca como leída."
       }
     ]
   },
