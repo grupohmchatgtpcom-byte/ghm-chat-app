@@ -1,5 +1,22 @@
 [
   {
+    "version": "0.9.35",
+    "build": 59,
+    "fecha": "2026-11-11",
+    "novedades": [
+      {
+        "emoji": "🔑",
+        "titulo": "Checkin de llaves",
+        "texto": "Una herramienta nueva para registrar cada juego de llaves (dónde está, cuántas llaves tiene y qué puertas abre, con la foto de cada puerta y de su llave) y revisarlo puerta por puerta: la foto de la puerta con su llave y si está buena, regular o mala."
+      },
+      {
+        "emoji": "🔑",
+        "titulo": "Checkin llaves en Mi panel",
+        "texto": "Las revisiones por paso del proceso y los juegos de llaves con sus puertas. Dirección confirma cada checkin y presidencia lo verifica, desde su detalle."
+      }
+    ]
+  },
+  {
     "version": "0.9.34",
     "build": 58,
     "fecha": "2026-11-10",
