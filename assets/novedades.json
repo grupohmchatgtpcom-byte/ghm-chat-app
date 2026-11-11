@@ -23,6 +23,16 @@
         "emoji": "💡",
         "titulo": "Sugerencias de los clientes",
         "texto": "Lo que un cliente escribe en el buzón de su ficha, en el portal de la tienda, llega al chat como una ficha: quién es, de qué tienda y lo que escribió, con WhatsApp (el saludo ya va escrito) y Llamar para responderle. En «Revisión gratis» de Mi panel, la pestaña «Sugerencias» las junta todas, las nuevas primero, y cada una se marca como leída."
+      },
+      {
+        "emoji": "🛍️",
+        "titulo": "Cobrar con Cashea en «Vender»",
+        "texto": "Cashea sale entre los métodos de pago cuando todos los productos tienen su precio Cashea; si no, te dice cuál lo impide (o que la tienda vende a crédito). Al elegirlo, Cashea financia el 60 % y el otro pago queda con la inicial; arriba ves cuánto financia Cashea y cuánto paga el cliente. No deja pasar del 60 % ni bajar del 10 %, y pide el N.º de orden Cashea."
+      },
+      {
+        "emoji": "🎁",
+        "titulo": "Botón «Promociones» en el POS",
+        "texto": "En el pedido, la cotización y «Vender», el botón ámbar «Promociones» deja en el catálogo solo las promociones: primero las que se pueden vender, luego las que no tienen precio y al final las agotadas, y te dice cuántas hay disponibles. Tócalo otra vez, o su ✕, para ver todo el catálogo."
       }
     ]
   },
