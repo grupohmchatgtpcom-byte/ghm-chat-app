@@ -302,15 +302,26 @@ class _PosSolicitudPantallaState extends State<PosSolicitudPantalla> {
                             _espera = Timer(const Duration(milliseconds: 350), () => _e.buscar(t));
                           },
                         ),
-                        if (_e.filtros.isNotEmpty) ...[
+                        if (_e.filtros.isNotEmpty || _e.ofrecePromociones) ...[
                           const SizedBox(height: 8),
-                          Row(
-                            children: [
-                              _botonFiltro('Categoría', 'Todas las categorías', _e.filtros['categorias'], _e.filtroCategoria, (v) => _e.ponerFiltro(categoria: v)),
-                              const SizedBox(width: 6),
-                              _botonFiltro('Marca', 'Todas las marcas', _e.filtros['marcas'], _e.filtroMarca, (v) => _e.ponerFiltro(marca: v)),
-                              const SizedBox(width: 6),
-                              _botonFiltro('Referencia', 'Todas las referencias', _e.filtros['referencias'], _e.filtroReferencia, (v) => _e.ponerFiltro(referencia: v)),
+                          _FilaDeFiltros(
+                            botones: [
+                              if (_e.filtros.isNotEmpty)
+                                _botonFiltro('Categoría', 'Todas las categorías', _e.filtros['categorias'], _e.filtroCategoria, (v) => _e.ponerFiltro(categoria: v)),
+                              // Entre Categoría y Marcas, como en la web (8019be82).
+                              if (_e.ofrecePromociones)
+                                BotonPromociones(
+                                  key: const ValueKey('pos_boton_promociones'),
+                                  activo: _e.soloPromociones,
+                                  largo: _e.cuentaPromociones.largo,
+                                  corto: _e.cuentaPromociones.corto,
+                                  alTocar: () => _e.cambiarPromociones(!_e.soloPromociones),
+                                  alQuitar: () => _e.cambiarPromociones(false),
+                                ),
+                              if (_e.filtros.isNotEmpty) ...[
+                                _botonFiltro('Marca', 'Todas las marcas', _e.filtros['marcas'], _e.filtroMarca, (v) => _e.ponerFiltro(marca: v)),
+                                _botonFiltro('Referencia', 'Todas las referencias', _e.filtros['referencias'], _e.filtroReferencia, (v) => _e.ponerFiltro(referencia: v)),
+                              ],
                             ],
                           ),
                         ],
@@ -371,16 +382,14 @@ class _PosSolicitudPantallaState extends State<PosSolicitudPantalla> {
   /// Uno de los tres filtros del catálogo, a partes iguales como en el POS web.
   Widget _botonFiltro(String titulo, String todas, dynamic lista, String elegida, ValueChanged<String> poner) {
     final opciones = opcionesDeFiltro(lista);
-    return Expanded(
-      child: BotonDeFiltro(
-        titulo: titulo,
-        valor: nombreDeFiltro(opciones, elegida),
-        alTocar: () async {
-          final r = await elegirDeLista(context, titulo: titulo, todas: todas, opciones: opciones, elegida: elegida);
-          if (r != null && mounted) poner(r);
-        },
-        alQuitar: () => poner(''),
-      ),
+    return BotonDeFiltro(
+      titulo: titulo,
+      valor: nombreDeFiltro(opciones, elegida),
+      alTocar: () async {
+        final r = await elegirDeLista(context, titulo: titulo, todas: todas, opciones: opciones, elegida: elegida);
+        if (r != null && mounted) poner(r);
+      },
+      alQuitar: () => poner(''),
     );
   }
 
@@ -389,6 +398,7 @@ class _PosSolicitudPantallaState extends State<PosSolicitudPantalla> {
       return CargandoFicha(error: _e.errorBusqueda, alReintentar: _e.reintentar);
     }
     if (_e.resultados.isEmpty) {
+      final promos = _e.soloPromociones;
       return _e.buscando
           ? const Center(child: CircularProgressIndicator())
           : Center(
@@ -396,10 +406,12 @@ class _PosSolicitudPantallaState extends State<PosSolicitudPantalla> {
                 padding: const EdgeInsets.all(28),
                 child: Text(
                   _e.termino.trim().isNotEmpty
-                      ? 'Nada con «${_e.termino.trim()}».'
+                      ? (promos ? 'Ninguna promoción con «${_e.termino.trim()}».' : 'Nada con «${_e.termino.trim()}».')
                       : (_e.conFiltros
-                          ? 'Nada con estos filtros en esta tienda.'
-                          : (_e.esMaterial ? 'Esta tienda no tiene productos de esta solicitud.' : 'Busca el producto por su nombre o su código.')),
+                          ? (promos ? 'Ninguna promoción con estos filtros en esta tienda.' : 'Nada con estos filtros en esta tienda.')
+                          : (promos
+                              ? 'Esta tienda no tiene promociones.'
+                              : (_e.esMaterial ? 'Esta tienda no tiene productos de esta solicitud.' : 'Busca el producto por su nombre o su código.'))),
                   textAlign: TextAlign.center,
                   style: TextStyle(fontSize: 14, color: pal.gris),
                 ),
@@ -531,6 +543,39 @@ class _ClienteElegido extends StatelessWidget {
         Text(aTexto(c['text']), maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: pal.tinta)),
         if (aTexto(c['mobile']).isNotEmpty) Text(aTexto(c['mobile']), style: TextStyle(fontSize: 12.5, color: pal.gris)),
       ],
+    );
+  }
+}
+
+/// Los botones de filtro del catálogo a partes iguales, como la fila del POS web: en una sola fila si cada uno tiene sus
+/// ~118 dp; si no, cuatro van de dos en dos (`filtros-pos--dos` de la web), que en un teléfono es lo normal.
+class _FilaDeFiltros extends StatelessWidget {
+  const _FilaDeFiltros({required this.botones});
+
+  final List<Widget> botones;
+
+  static const _separacion = 6.0;
+
+  Widget _fila(List<Widget> de) => Row(
+        children: [
+          for (var i = 0; i < de.length; i++) ...[
+            if (i > 0) const SizedBox(width: _separacion),
+            Expanded(child: de[i]),
+          ],
+        ],
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, c) {
+        final n = botones.length;
+        final dosEnDos = n == 4 && (c.maxWidth - _separacion * 3) / 4 < 118;
+        if (!dosEnDos) return _fila(botones);
+        return Column(
+          children: [_fila(botones.sublist(0, 2)), const SizedBox(height: _separacion), _fila(botones.sublist(2))],
+        );
+      },
     );
   }
 }

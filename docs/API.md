@@ -180,6 +180,27 @@ Una venta no deja ficha en el grupo; devuelve `venta` (`id`, `folio`, `total`,
 `url` de la factura pública). El saldo a favor como método de pago y el Desc. 2
 de pronto pago siguen en la web.
 
+**Cashea en el cobro (0.9.36)**: el método Cashea (`custom_pay_1`) es un candado,
+no un precio (`App\Ventas\VentaCashea`). La app lo trata aparte solo si `cobro`
+trae `cashea` (`metodo`, `disponible`, `motivos[]`, `pct_maximo`, `pct_minimo`,
+`maximo`, `minimo`, `propuesto`, `financia`, `inicial`; los montos en $): sin
+`disponible` no deja elegirlo y enseña los `motivos`; elegido, la fila toma
+`propuesto` (el 60 %) y la inicial «sin tocar» se rehace con el resto; al
+teclear no pasa de `maximo` y al salir del campo no baja de `minimo`; si cambia
+el total, vuelve a `propuesto`; el total enseña `financia` e `inicial`. Lo que
+`store()` rechazaría (sin monto, sin inicial, el tope, la orden) llega en
+`bloqueos`, con cualquier fila Cashea en `pagos[]` aunque su monto sea 0. El
+campo de la orden toma su pista de `metodos[].ayuda` y acepta solo números y
+«/». Sin el bloque, Cashea es un método más, como hasta la 0.9.35. La app no
+manda nada nuevo: `pagos[]` con `metodo`, `monto` y `referencia` (la orden).
+
+**Promociones (0.9.36)**: el botón del catálogo manda `promociones=1` a
+`pos/productos` (`App\Ventas\PromocionesDelPos`, en producción desde el 9 nov
+2026): solo los combos y lo marcado «¿Es promoción?», a la venta → «Sin precio»
+→ agotadas, todas en la página 1 (`hay_mas` false). Sale en el pedido, la
+cotización y la venta, salvo que `pos/inicio` diga `promociones: false` (el
+negocio no tiene ninguna).
+
 **Facturar un pedido** (27 oct 2026, `App\PosApp\FacturarPedido`): es «Vender»
 con el pedido, como el POS web con `?so_id=`. `GET pos/inicio?tipo=venta&pedido=<id>`
 trae `pedido` (`folio`, `bloqueado`, `material`, `cliente`, `condicion`,

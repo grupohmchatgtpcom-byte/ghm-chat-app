@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import '../api/almacen_local.dart';
 import '../api/api.dart';
 import '../api/borradores.dart';
+import '../modelos/fichas.dart' show usd;
 import '../modelos/util.dart';
 
 /// El POS de la app (fase 6, `android_app/docs/PLAN.md`): el servidor calcula y la app solo muestra. El teléfono
@@ -24,6 +25,11 @@ import '../modelos/util.dart';
 ///   elegido se guarda en el teléfono a cada cambio y, al volver a abrir, se ofrece seguir con él. Se guarda lo que
 ///   eligió el vendedor, nunca un precio: al seguir, el carrito se vuelve a pedir al servidor. La venta y facturar un
 ///   pedido no lo llevan (van con la caja y el cobro).
+/// - «Promociones» (0.9.36, el botón del POS web de 8019be82): enciende y apaga; encendido, el catálogo va con
+///   `promociones=1` y el servidor trae solo los combos y lo marcado «¿Es promoción?», las que se pueden vender delante,
+///   luego las de precio en 0 y al final las agotadas, todas en la página 1. El botón cuenta las que se pueden vender.
+/// - Cashea en el cobro (0.9.36, como el POS web): el método es un candado, no un precio. Todo lo nuevo cuelga de
+///   `cobro.cashea` (el contrato de la 0.9.36): si el servidor no lo manda, Cashea es un método más, como hasta la 0.9.35.
 
 /// Una tarjeta del catálogo (`App\PosApp\Catalogo`, la de `product_list.blade.php`).
 class ProductoPos {
@@ -76,6 +82,10 @@ class ProductoPos {
 
   /// POP y comodato: su costo interno (el PD1). Para el cliente vale 0.
   final double? costo;
+
+  /// Se puede vender: ni agotada ni «Sin precio» (la etiqueta roja de la tarjeta). Lo que cuenta el botón
+  /// «Promociones», como `pintar_boton_promociones` de la web.
+  bool get vendible => !agotado && (combo ? (precioCombo ?? 0) > 0 : (precios.isNotEmpty || precioFicha != null));
 
   /// Para el borrador: lo mismo que lee [ProductoPos.desde], para pintar la línea sin volver a buscarla.
   Map<String, dynamic> paraBorrador() => {
@@ -167,12 +177,24 @@ class LineaPos {
 
 /// Un pago de la venta, como lo escribe el cajero: el monto en Bs si el método es en Bs, en $ si no.
 class PagoPos {
-  PagoPos(this.metodo, {this.monto});
+  PagoPos(this.metodo, {this.monto, this.auto = false});
 
   String metodo;
   double? monto;
   String referencia = '';
   int? puntoVentaId;
+
+  /// El monto lo puso la app (lo que faltaba), no el cajero: la fila «sin tocar» del POS web. En una venta Cashea, la
+  /// fila de la inicial que sigue así se rehace sola con lo que no financia Cashea.
+  bool auto;
+
+  /// La fila Cashea: el total con que tomó lo propuesto (el 60 %). Si el total cambia, vuelve a lo propuesto del total
+  /// nuevo (`cashea_recalcular_si_cambio_total` de la web); con el mismo total se respeta lo que tecleó el cajero.
+  double? casheaTotal;
+
+  /// Sube cada vez que el estado cambia el monto por su cuenta (lo propuesto, el tope, el piso, la inicial): la pantalla
+  /// repinta el campo con él.
+  int version = 0;
 
   Map<String, dynamic> paraServidor() => {
         'metodo': metodo,
@@ -235,6 +257,9 @@ class PosEstado extends ChangeNotifier {
   String filtroMarca = '';
   String filtroReferencia = '';
 
+  /// El botón «Promociones» encendido: el catálogo va con `promociones=1` (`App\Ventas\PromocionesDelPos`).
+  bool soloPromociones = false;
+
   final lineas = <LineaPos>[];
   String nota = '';
   bool guardando = false;
@@ -289,6 +314,10 @@ class PosEstado extends ChangeNotifier {
   /// Lo que dijo el servidor de un envío que ya estaba guardado y al que se le cambió algo después (`aviso`): lo cambiado
   /// no entró. Null si no.
   String? avisoEnvio;
+
+  /// Lo que el cobro tiene que decir una vez (Cashea volvió a su tope o subió a su piso): la pantalla lo enseña y lo
+  /// borra.
+  String? avisoCobro;
 
   // ── El borrador (29 oct 2026) ──
 
@@ -366,6 +395,124 @@ class PosEstado extends ChangeNotifier {
     final i = pagos.indexOf(p);
     return aListaDeMapas(cobro['pagos']).where((c) => aInt(c['indice']) == i).firstOrNull;
   }
+
+  // ── Cashea (0.9.36, el cobro del POS web: `pos.js`, «VENTA CASHEA», y `App\Ventas\VentaCashea`) ──
+
+  /// Lo que el servidor dice de Cashea en este cobro (`cobro.cashea`): el método, si se puede elegir y por qué no, lo
+  /// más y lo menos que financia, lo propuesto, lo que financia y la inicial. Null si no lo manda (un servidor de antes,
+  /// o la tienda no cobra con Cashea): entonces Cashea es un método más, como hasta la 0.9.35, y lo que no valga lo dice
+  /// `store()` al finalizar.
+  Map<String, dynamic>? get cashea {
+    final c = cobro['cashea'];
+    return c is Map<String, dynamic> && aTexto(c['metodo']).isNotEmpty ? c : null;
+  }
+
+  /// ¿Es Cashea ese método? Solo lo sabe el servidor: sin `cobro.cashea`, ninguno lo es.
+  bool esCashea(String metodo) => metodo.isNotEmpty && metodo == aTexto(cashea?['metodo']);
+
+  /// Se puede elegir: tienda de contado y todas las líneas a su precio Cashea.
+  bool get casheaDisponible => aBool(cashea?['disponible']);
+
+  /// Por qué no se puede (los textos de la web: «Aceite» no tiene precio Cashea en PD1, la tienda vende a crédito…).
+  List<String> get motivosCashea => [
+        for (final m in (cashea?['motivos'] is List ? cashea!['motivos'] as List : const [])) aTexto(m),
+      ].where((t) => t.trim().isNotEmpty).toList();
+
+  /// La fila Cashea de la venta (una sola: el tope se mide sobre la suma), o null.
+  PagoPos? get pagoCashea => pagos.where((p) => esCashea(p.metodo)).firstOrNull;
+
+  /// Lo más y lo menos que financia Cashea, en $ (60 y 10 % del total, a centavos), y sus porcentajes.
+  double get casheaMaximo => aNum(cashea?['maximo']);
+  double get casheaMinimo => aNum(cashea?['minimo']);
+  int get casheaPctMaximo => cashea?['pct_maximo'] != null ? aInt(cashea!['pct_maximo']) : pctDelTotal(casheaMaximo);
+  int get casheaPctMinimo => cashea?['pct_minimo'] != null ? aInt(cashea!['pct_minimo']) : pctDelTotal(casheaMinimo);
+
+  /// Qué parte del total es `usd`, en un % redondeado (para enseñarlo: la cuenta es del servidor).
+  int pctDelTotal(double usd) {
+    final total = aNum(cobro['total']);
+    return total > 0 ? (usd / total * 100).round() : 0;
+  }
+
+  /// Lo que financia Cashea y la inicial del cliente según el último cálculo, en $.
+  double get casheaFinancia => aNum(cashea?['financia']);
+  double get casheaInicial => aNum(cashea?['inicial']);
+
+  /// Un monto en $ en la moneda de `metodo` (Bs a la tasa de la venta), a centavos.
+  double _enMoneda(String metodo, double usd) {
+    final v = metodoDe(metodo)?['en_bs'] == true ? usd * aNum(cobro['tasa']) : usd;
+    return (v * 100).round() / 100;
+  }
+
+  /// Lo que vale `monto` (en la moneda de `metodo`) en $.
+  double _enDolares(String metodo, double monto) {
+    if (metodoDe(metodo)?['en_bs'] != true) return monto;
+    final tasa = aNum(cobro['tasa']);
+    return tasa > 0 ? monto / tasa : 0;
+  }
+
+  /// Lo que la fila Cashea toma al elegirla: lo propuesto por el servidor (el 60 % del total), en su moneda.
+  double? _propuestaCashea(String metodo) {
+    final c = cashea;
+    if (c == null) return null;
+    final usd = c['propuesto'] != null ? aNum(c['propuesto']) : aNum(c['maximo']);
+    return usd > 0 ? _enMoneda(metodo, usd) : null;
+  }
+
+  /// La inicial «sin tocar» sigue a Cashea: con UNA fila más que puso la app (la que abrió el cobro con lo que faltaba),
+  /// esa fila es el total menos lo que financia Cashea, o el total entero si ya no hay Cashea. Una fila que el cajero
+  /// escribió no se toca.
+  void _seguirInicial() {
+    final otras = pagos.where((p) => !esCashea(p.metodo)).toList();
+    if (otras.length != 1 || !otras.first.auto || cobro.isEmpty) return;
+    final c = pagoCashea;
+    final financia = c == null ? 0.0 : _enDolares(c.metodo, c.monto ?? 0);
+    final resto = ((aNum(cobro['total']) - financia) * 100).round() / 100;
+    final o = otras.first;
+    o.monto = resto > 0 ? _enMoneda(o.metodo, resto) : null;
+    o.version++;
+  }
+
+  /// Al teclear el monto de la fila Cashea: si pasa del tope (con un centavo de tolerancia, `cashea_pasa_del_tope`),
+  /// vuelve al tope y lo dice en ese momento, como `cashea_recortar_al_tope` de la web.
+  void _recortarCashea(PagoPos p) {
+    final tope = casheaMaximo;
+    if (tope <= 0 || p.monto == null) return;
+    if ((_enDolares(p.metodo, p.monto!) * 100).round() <= (tope * 100).round() + 1) return;
+    p.monto = _enMoneda(p.metodo, tope);
+    p.version++;
+    avisoCobro = 'Cashea financia como máximo el $casheaPctMaximo % (${usd(tope)}): el cliente da el resto de inicial.';
+  }
+
+  /// Al salir del campo de la fila Cashea (nunca al teclear: el «5» de «50» quedaría debajo): por debajo del piso, sube
+  /// al piso y lo dice, como `cashea_subir_al_minimo` de la web. Un monto vacío o en 0 lo dice el servidor.
+  void alSalirDelMonto(PagoPos p) {
+    if (!esCashea(p.metodo) || !pagos.contains(p)) return;
+    final piso = casheaMinimo;
+    final m = p.monto;
+    if (piso <= 0 || m == null || m <= 0) return;
+    if ((_enDolares(p.metodo, m) * 100).round() >= (piso * 100).round() - 1) return;
+    p.monto = _enMoneda(p.metodo, piso);
+    p.version++;
+    avisoCobro = 'Cashea financia como mínimo el $casheaPctMinimo % (${usd(piso)}): baja la inicial o cobra sin Cashea.';
+    _seguirInicial();
+    _cambioDelCarrito();
+  }
+
+  /// Si cambió el total, la fila Cashea vuelve a lo propuesto del total nuevo y la inicial «sin tocar» la sigue. Devuelve
+  /// si cambió algo: el cobro hay que volver a pedirlo con ella.
+  bool _casheaAlTotal() {
+    final p = pagoCashea;
+    final antes = p?.casheaTotal;
+    if (p == null || antes == null || cobro.isEmpty) return false;
+    final total = aNum(cobro['total']);
+    if ((total - antes).abs() < 0.005) return false;
+    p.monto = _propuestaCashea(p.metodo);
+    p.casheaTotal = total;
+    p.version++;
+    _seguirInicial();
+    return true;
+  }
+
   bool get negociacionVisible => aBool(aMapa(inicio?['negociacion'])['visible']);
 
   /// Las casillas del contado que manda el servidor (`negociacion.modalidades`); sin ellas (uno de antes), las de la web.
@@ -639,6 +786,36 @@ class PosEstado extends ChangeNotifier {
   Map<String, dynamic> get filtros => aMapa(inicio?['filtros']);
   bool get conFiltros => filtroCategoria.isNotEmpty || filtroMarca.isNotEmpty || filtroReferencia.isNotEmpty;
 
+  /// El botón «Promociones» (9 nov 2026 en la web): en el pedido, la cotización y la venta, no en la solicitud de POP o
+  /// de comodato. El catálogo de producción ya entiende `promociones=1` (8019be82): sale salvo que `pos/inicio` diga
+  /// `promociones: false`, que es como el servidor dice que el negocio no tiene ninguna (`PromocionesDelPos::hayEn`).
+  bool get ofrecePromociones => inicio != null && !esMaterial && !facturando && inicio!['promociones'] != false;
+
+  /// Enciende o apaga «Promociones». Al encenderlo se quitan categoría, marca y referencia, para que traiga todas, como
+  /// la web; después se pueden volver a poner encima. La búsqueda escrita se respeta: está a la vista.
+  void cambiarPromociones(bool encender) {
+    if (encender == soloPromociones) return;
+    soloPromociones = encender;
+    if (encender) {
+      filtroCategoria = '';
+      filtroMarca = '';
+      filtroReferencia = '';
+    }
+    buscar(termino);
+  }
+
+  /// Lo que dice «Promociones» encendido, en largo y en corto (la pantalla enseña el que quepa): cuántas de la lista se
+  /// pueden vender (`pintar_boton_promociones` de la web). Apagado, nada.
+  ({String largo, String corto}) get cuentaPromociones {
+    if (!soloPromociones) return (largo: '', corto: '');
+    if (buscando) return (largo: 'Buscando…', corto: 'Buscando…');
+    if (errorBusqueda != null) return (largo: 'Sin datos', corto: '—');
+    if (resultados.isEmpty) return (largo: 'Ninguna', corto: 'Ninguna');
+    final n = resultados.where((p) => p.vendible).length;
+    if (n == 0) return (largo: 'Ninguna a la venta', corto: 'Ninguna');
+    return (largo: n == 1 ? '1 disponible' : '$n disponibles', corto: 'Hay $n');
+  }
+
   /// Cambia un filtro y vuelve a pedir la lista. Vacío lo quita.
   void ponerFiltro({String? categoria, String? marca, String? referencia}) {
     if (categoria != null) {
@@ -668,6 +845,8 @@ class PosEstado extends ChangeNotifier {
         'term': t.trim(),
         if (filtroReferencia.isNotEmpty) 'category_id': filtroReferencia else if (filtroCategoria.isNotEmpty) 'category_id': filtroCategoria,
         if (filtroMarca.isNotEmpty) 'brand_id': filtroMarca,
+        // «Promociones»: el servidor deja solo las promociones, ordenadas, todas en la página 1 (`hay_mas` = false).
+        if (soloPromociones) 'promociones': '1',
         // Un pedido enseña también lo que no tiene stock; una venta, lo que se puede vender.
         if (!esVenta) 'is_sales_order': '1',
         if (aTexto(inicio?['parametro']).isNotEmpty) aTexto(inicio?['parametro']): '1',
@@ -719,39 +898,83 @@ class PosEstado extends ChangeNotifier {
   }
 
   /// Un pago nuevo con lo que falta, en la moneda del método (el POS lo rellena igual al abrir el cobro).
-  void agregarPago(String metodo) {
-    pagos.add(PagoPos(metodo, monto: _loQueFalta(metodo)));
+  ///
+  /// Cashea no: entra con lo propuesto (el 60 % del total) y la inicial «sin tocar» se rehace con el resto, como el
+  /// mosaico de la web («Cashea nunca convierte la fila sin tocar: siempre añade la suya y la primera queda de inicial»).
+  /// Va una sola fila Cashea, y solo si el servidor la deja elegir. Devuelve si se agregó.
+  bool agregarPago(String metodo) {
+    if (esCashea(metodo)) {
+      if (!casheaDisponible || pagoCashea != null) return false;
+      pagos.add(PagoPos(metodo, monto: _propuestaCashea(metodo))..casheaTotal = aNum(cobro['total']));
+      _seguirInicial();
+      _cambioDelCarrito();
+      return true;
+    }
+    final falta = _loQueFalta(metodo);
+    pagos.add(PagoPos(metodo, monto: falta, auto: falta != null));
     if (metodoDe(metodo)?['pide_punto'] == true && puntos.isNotEmpty) pagos.last.puntoVentaId = aInt(puntos.first['id']);
     _cambioDelCarrito();
+    return true;
   }
 
   double? _loQueFalta(String metodo) {
     final falta = aNum(cobro['faltante']);
     if (carrito == null || falta <= 0) return null;
-    final enBs = metodoDe(metodo)?['en_bs'] == true;
-    final v = enBs ? falta * aNum(cobro['tasa']) : falta;
-    return (v * 100).round() / 100;
+    return _enMoneda(metodo, falta);
   }
 
   /// Cambiar el método vacía el monto, como el POS: la cifra estaba en la otra moneda.
-  void cambiarMetodo(PagoPos p, String metodo) {
-    if (p.metodo == metodo) return;
+  ///
+  /// A Cashea (si el servidor la deja elegir, y si no hay otra fila Cashea): lo propuesto, y la inicial «sin tocar» se
+  /// rehace. En una venta Cashea, la fila que pasa a otro método vuelve con lo que falta de la inicial, ya en la moneda
+  /// del método nuevo (`cashea_fila_inicial` de la web). Devuelve si cambió.
+  bool cambiarMetodo(PagoPos p, String metodo) {
+    if (p.metodo == metodo) return false;
+    final aCashea = esCashea(metodo);
+    if (aCashea && (!casheaDisponible || pagos.any((o) => o != p && esCashea(o.metodo)))) return false;
+    // Lo que faltaría de la inicial sin esta fila: lo que falta ahora más lo que ella cubría.
+    final sinEsta = aNum(cobro['faltante']) + aNum(pagoCalculado(p)?['usd']);
+    final eraCashea = esCashea(p.metodo);
     p.metodo = metodo;
-    p.monto = null;
     p.referencia = '';
     p.puntoVentaId = metodoDe(metodo)?['pide_punto'] == true && puntos.isNotEmpty ? aInt(puntos.first['id']) : null;
+    p.casheaTotal = null;
+    p.auto = false;
+    if (aCashea) {
+      p.monto = _propuestaCashea(metodo);
+      p.casheaTotal = aNum(cobro['total']);
+      _seguirInicial();
+    } else if (!eraCashea && pagoCashea != null && sinEsta > 0.004) {
+      p.monto = _enMoneda(metodo, sinEsta);
+      p.auto = true;
+    } else {
+      p.monto = null;
+    }
+    p.version++;
     _cambioDelCarrito();
+    return true;
   }
 
   void cambiarPago(PagoPos p, {double? monto, bool borrarMonto = false, String? referencia, int? punto}) {
-    if (monto != null || borrarMonto) p.monto = monto;
+    if (monto != null || borrarMonto) {
+      p.monto = monto;
+      // Lo escribió el cajero: ya no es la fila «sin tocar».
+      p.auto = false;
+      if (esCashea(p.metodo)) {
+        _recortarCashea(p);
+        _seguirInicial();
+      }
+    }
     if (referencia != null) p.referencia = referencia;
     if (punto != null) p.puntoVentaId = punto;
     _cambioDelCarrito();
   }
 
   void quitarPago(PagoPos p) {
+    final eraCashea = esCashea(p.metodo);
     pagos.remove(p);
+    // Sin Cashea, la inicial «sin tocar» vuelve a ser el total.
+    if (eraCashea) _seguirInicial();
     _cambioDelCarrito();
   }
 
@@ -945,6 +1168,8 @@ class PosEstado extends ChangeNotifier {
       _aplicar(r, enviadas);
       // El modo que dejó el servidor (y lo que olvidó con él) también va al borrador.
       _guardarBorrador();
+      // Cambió el total con una fila Cashea: volvió a lo propuesto del total nuevo, y el cobro se pide otra vez con ella.
+      if (_casheaAlTotal()) return recalcular();
     } on ApiError catch (e) {
       if (n != _calculo) return;
       errorCarrito = e.sinRed ? 'Sin conexión: no se pudo calcular el pedido.' : e.mensaje;
@@ -1008,7 +1233,10 @@ class PosEstado extends ChangeNotifier {
       return ventaHecha!;
     } on ApiError catch (e) {
       final c = e.cuerpo;
-      if (c != null && c['carrito'] is Map) _aplicar(aMapa(c['carrito']), enviadas);
+      if (c != null && c['carrito'] is Map) {
+        _aplicar(aMapa(c['carrito']), enviadas);
+        if (_casheaAlTotal()) _cambioDelCarrito();
+      }
       if (c != null && c['caja'] is Map) inicio = {...?inicio, 'caja': aMapa(c['caja'])};
       rethrow;
     } finally {

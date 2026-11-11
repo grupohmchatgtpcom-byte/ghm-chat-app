@@ -157,7 +157,7 @@ class BotonDeFiltro extends StatelessWidget {
         child: InkWell(
           onTap: alTocar,
           child: SizedBox(
-            height: 44,
+            height: alturaBotonFiltro,
             child: Row(
               children: [
                 const SizedBox(width: 10),
@@ -179,7 +179,7 @@ class BotonDeFiltro extends StatelessWidget {
                     label: 'Quitar el filtro de ${titulo.toLowerCase()}',
                     child: InkWell(
                       onTap: alQuitar,
-                      child: const SizedBox(width: 34, height: 44, child: Icon(Icons.close_rounded, size: 17, color: Colors.white)),
+                      child: const SizedBox(width: 40, height: alturaBotonFiltro, child: Icon(Icons.close_rounded, size: 18, color: Colors.white)),
                     ),
                   )
                 else
@@ -190,5 +190,98 @@ class BotonDeFiltro extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+/// El alto de los botones de filtro: los 48 dp de un toque cómodo.
+const double alturaBotonFiltro = 48;
+
+/// «Promociones» (el botón del POS web de 8019be82): no abre una lista, enciende y apaga. Va en el ámbar de la etiqueta
+/// PROMOCIÓN de las tarjetas: claro apagado, lleno encendido. Encendido dice cuántas se pueden vender ([largo], o [corto]
+/// si no cabe, como la web) y lleva el ✕ para apagarlo.
+class BotonPromociones extends StatelessWidget {
+  const BotonPromociones({super.key, required this.activo, required this.largo, required this.corto, required this.alTocar, required this.alQuitar});
+
+  final bool activo;
+  final String largo;
+  final String corto;
+  final VoidCallback alTocar;
+  final VoidCallback alQuitar;
+
+  /// El ámbar del botón de la web (#b45309, el mismo del POS de «Vender»): lleno, con la letra blanca a más de 5:1, de día
+  /// y de noche. Apagado, el velo y la letra de la pastilla «Máx. 2 por cliente al mes» de las tarjetas.
+  static const ambar = Color(0xFFB45309);
+  static const _letraClara = Color(0xFF92400E);
+  static const _velo = Color(0xFFFEF3C7);
+  static const _borde = Color(0xFFFCD34D);
+  static const _valor = TextStyle(fontSize: 13, height: 1.2, fontWeight: FontWeight.w700, color: Colors.white);
+
+  @override
+  Widget build(BuildContext context) {
+    final letra = pal.oscuro(_letraClara);
+    final valor = largo.isEmpty ? corto : largo;
+    // De noche el borde no grita más que el de los otros tres: el ámbar, apagado hacia la tarjeta.
+    final borde = activo ? ambar : (pal.nocturno ? Color.lerp(ambar, pal.tarjeta, 0.35)! : _borde);
+    return Semantics(
+      button: true,
+      toggled: activo,
+      label: activo && valor.isNotEmpty ? 'Promociones: $valor' : 'Promociones',
+      child: Material(
+        color: activo ? ambar : pal.claro(_velo),
+        clipBehavior: Clip.antiAlias,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10), side: BorderSide(color: borde)),
+        child: InkWell(
+          onTap: alTocar,
+          child: SizedBox(
+            height: alturaBotonFiltro,
+            child: Row(
+              children: [
+                const SizedBox(width: 10),
+                if (!activo) ...[Icon(Icons.redeem_rounded, size: 18, color: letra), const SizedBox(width: 6)],
+                Expanded(
+                  child: activo
+                      ? LayoutBuilder(
+                          builder: (context, c) => Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text('Promociones', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 10.5, height: 1.2, color: Color(0xE6FFFFFF))),
+                              Text(_cabe(context, largo, c.maxWidth) ? largo : corto, maxLines: 1, overflow: TextOverflow.ellipsis, style: _valor),
+                            ],
+                          ),
+                        )
+                      : Text('Promociones', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: letra)),
+                ),
+                if (activo)
+                  Semantics(
+                    button: true,
+                    label: 'Quitar el filtro de promociones',
+                    child: InkWell(
+                      onTap: alQuitar,
+                      child: const SizedBox(width: 40, height: alturaBotonFiltro, child: Icon(Icons.close_rounded, size: 18, color: Colors.white)),
+                    ),
+                  )
+                else
+                  const SizedBox(width: 8),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// ¿Cabe [texto] en [ancho] con la letra que de verdad pinta el valor (la de la app, con su tamaño en el teléfono)?
+  static bool _cabe(BuildContext context, String texto, double ancho) {
+    if (texto.isEmpty) return false;
+    final tp = TextPainter(
+      text: TextSpan(text: texto, style: DefaultTextStyle.of(context).style.merge(_valor)),
+      maxLines: 1,
+      textDirection: TextDirection.ltr,
+      textScaler: MediaQuery.textScalerOf(context),
+    )..layout();
+    final cabe = tp.width <= ancho;
+    tp.dispose();
+    return cabe;
   }
 }
