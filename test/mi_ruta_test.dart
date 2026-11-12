@@ -220,7 +220,11 @@ void main() {
 
       await tocar(tester, 'll_luego');
 
-      expect(find.text('Ruta nueva'), findsOneWidget, reason: 'queda en su aviso');
+      // Queda en «Tus rutas», en su grupo. Un servidor sin las señas: la tarjeta de la 0.9.36, con de dónde sale.
+      expect(find.text('Tus rutas'), findsOneWidget);
+      expect(find.byKey(const ValueKey('rp_grupo_cerrada')), findsOneWidget);
+      expect(find.byKey(const ValueKey('rp_ruta_55')), findsOneWidget, reason: 'queda en su grupo');
+      expect(find.text('2 entregas · sale de GHM OIL'), findsOneWidget);
       expect(find.byKey(const ValueKey('ll_atender')), findsNothing, reason: 'y no vuelve a sonar sola');
     });
   });

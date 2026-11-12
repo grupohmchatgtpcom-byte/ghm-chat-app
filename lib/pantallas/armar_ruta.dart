@@ -333,43 +333,8 @@ class _ArmarRutaPantallaState extends State<ArmarRutaPantalla> {
     );
   }
 
-  Widget _fila({required Key clave, required bool on, required Map<String, dynamic> c, required VoidCallback alTocar, Widget? debajo}) {
-    final v = aMapa(c['vehiculo']);
-    final vehiculo = [txt(v, 'nombre'), txt(v, 'placa')].where((x) => x.isNotEmpty).join(' · ');
-    final acento = pal.azulPrimario;
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: Material(
-        color: on ? pal.claro(const Color(0xFFEFF6FF)) : pal.tarjeta,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: BorderSide(color: on ? acento : pal.borde, width: 1.5)),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          key: clave,
-          onTap: _ocupado ? null : alTocar,
-          child: Padding(
-            padding: const EdgeInsets.all(10),
-            child: Row(
-              children: [
-                FotoPersona(foto: txt(c, 'foto'), nombre: txt(c, 'nombre')),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(txt(c, 'nombre'), style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: pal.tinta)),
-                      Text(vehiculo.isEmpty ? 'Sin vehículo asignado' : vehiculo, style: TextStyle(fontSize: 12.5, color: pal.gris)),
-                      if (debajo != null) debajo,
-                    ],
-                  ),
-                ),
-                Icon(on ? Icons.radio_button_checked_rounded : Icons.radio_button_unchecked_rounded, color: on ? acento : pal.borde),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
+  Widget _fila({required Key clave, required bool on, required Map<String, dynamic> c, required VoidCallback alTocar, Widget? debajo}) =>
+      FilaDePersona(clave: clave, on: on, persona: c, alTocar: _ocupado ? null : alTocar, debajo: debajo);
 
   Widget _pie() {
     final forma = RoundedRectangleBorder(borderRadius: BorderRadius.circular(12));
@@ -402,6 +367,64 @@ class _ArmarRutaPantallaState extends State<ArmarRutaPantalla> {
                 ),
               ),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Una persona para elegir quién lleva una ruta (armarla, o cambiarle el chofer): su foto, su nombre, su vehículo y lo que
+/// se diga debajo. [on]: la elegida.
+class FilaDePersona extends StatelessWidget {
+  const FilaDePersona({super.key, required this.clave, required this.on, required this.persona, required this.alTocar, this.debajo});
+
+  /// La del toque, para las pruebas.
+  final Key clave;
+  final bool on;
+  final Map<String, dynamic> persona;
+  final VoidCallback? alTocar;
+  final Widget? debajo;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = persona;
+    final v = aMapa(c['vehiculo']);
+    final vehiculo = [txt(v, 'nombre'), txt(v, 'placa')].where((x) => x.isNotEmpty).join(' · ');
+    final acento = pal.azulPrimario;
+    final abajo = debajo;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Semantics(
+        selected: on,
+        inMutuallyExclusiveGroup: true,
+        child: Material(
+          color: on ? pal.claro(const Color(0xFFEFF6FF)) : pal.tarjeta,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: BorderSide(color: on ? acento : pal.borde, width: 1.5)),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            key: clave,
+            onTap: alTocar,
+            child: Padding(
+              padding: const EdgeInsets.all(10),
+              child: Row(
+                children: [
+                  FotoPersona(foto: txt(c, 'foto'), nombre: txt(c, 'nombre')),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(txt(c, 'nombre'), style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: pal.tinta)),
+                        Text(vehiculo.isEmpty ? 'Sin vehículo asignado' : vehiculo, style: TextStyle(fontSize: 12.5, color: pal.gris)),
+                        if (abajo != null) abajo,
+                      ],
+                    ),
+                  ),
+                  Icon(on ? Icons.radio_button_checked_rounded : Icons.radio_button_unchecked_rounded, color: on ? acento : pal.borde),
+                ],
+              ),
+            ),
           ),
         ),
       ),

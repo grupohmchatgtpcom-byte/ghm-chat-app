@@ -4,7 +4,9 @@ import '../api/api.dart';
 import '../modelos/util.dart';
 import '../ui/apariencia.dart';
 import '../ui/ficha_comun.dart';
+import '../ui/rutas_comun.dart';
 import 'armar_ruta.dart';
+import 'cambiar_chofer.dart';
 import 'llamada_ruta.dart';
 import 'mi_ruta.dart';
 
@@ -73,7 +75,8 @@ class _PanelDeRutasState extends State<PanelDeRutas> {
   }
 }
 
-/// Las rutas de un chofer, para quien ve a todos.
+/// Las rutas de un chofer, para quien arma las rutas: el panel solo le enseña los choferes a quien las arma
+/// (`Panel::veATodos`), así que aquí siempre se le puede ofrecer «Cambiar chofer».
 class RutasDeChoferPantalla extends StatefulWidget {
   const RutasDeChoferPantalla({super.key, required this.api, required this.choferId, required this.nombre});
 
@@ -125,6 +128,7 @@ class _RutasDeChoferPantallaState extends State<RutasDeChoferPantalla> {
                     api: widget.api,
                     rutas: rutas,
                     propias: false,
+                    cambiar: true,
                     vacio: const ('Sin rutas', 'No tiene rutas activas ni terminadas en estos días.'),
                     alVolver: _cargar,
                   ),
@@ -135,15 +139,33 @@ class _RutasDeChoferPantallaState extends State<RutasDeChoferPantalla> {
   }
 }
 
-/// Las rutas de alguien: lo activo y lo terminado. [propias]: la que está sin atender abre la llamada.
+/// Las rutas de alguien, agrupadas por lo que les falta (`GruposDeRutas`). [propias]: se le habla a quien las lleva, y la
+/// que está sin atender abre la llamada.
 class ListaDeRutas extends StatelessWidget {
-  const ListaDeRutas({super.key, required this.api, required this.rutas, required this.propias, required this.vacio, required this.alVolver});
+  const ListaDeRutas({
+    super.key,
+    required this.api,
+    required this.rutas,
+    required this.propias,
+    required this.alVolver,
+    this.vacio,
+    this.cambiar = false,
+    this.salida = false,
+  });
 
   final Api api;
   final List<Map<String, dynamic>> rutas;
   final bool propias;
-  final (String, String) vacio;
+
+  /// Lo que se dice sin ninguna. Null: nada.
+  final (String, String)? vacio;
   final VoidCallback alVolver;
+
+  /// Quien mira arma rutas: a la que aún no ha recibido mercancía se le puede cambiar el chofer.
+  final bool cambiar;
+
+  /// Dice de dónde sale cada una (el inicio de quien las lleva).
+  final bool salida;
 
   Future<void> _abrir(BuildContext context, Map<String, dynamic> r) async {
     final id = aInt(r['id']);
@@ -153,76 +175,21 @@ class ListaDeRutas extends StatelessWidget {
     alVolver();
   }
 
-  @override
-  Widget build(BuildContext context) {
-    if (rutas.isEmpty) return _Vacio(titulo: vacio.$1, texto: vacio.$2);
-    final activas = rutas.where((r) => txt(r, 'estado') != 'terminada').toList();
-    final hechas = rutas.where((r) => txt(r, 'estado') == 'terminada').toList();
-    Widget grupo(String titulo) => Padding(
-          padding: const EdgeInsets.fromLTRB(2, 6, 2, 8),
-          child: Text(titulo, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: pal.tinta)),
-        );
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (activas.isNotEmpty) grupo('Activas'),
-        for (final r in activas) _Fila(ruta: r, alTocar: () => _abrir(context, r)),
-        if (hechas.isNotEmpty) grupo('Terminadas'),
-        for (final r in hechas) _Fila(ruta: r, alTocar: () => _abrir(context, r)),
-      ],
-    );
+  /// Hecho el cambio, la lista se pone al día: la ruta ya no es de quien la llevaba.
+  Future<void> _cambiar(BuildContext context, Map<String, dynamic> r) async {
+    if (await abrirCambioDeChofer(context, api, aInt(r['id']))) alVolver();
   }
-}
-
-/// «2 de 5 entregas · 1 sin entregar».
-String cuentaDeRuta(Map<String, dynamic> r) {
-  final paradas = aInt(r['paradas']);
-  final entregas = paradas == 1 ? 'entrega' : 'entregas';
-  final devueltas = aInt(r['devueltas']);
-  return [
-    aInt(r['hechas']) > 0 ? '${aInt(r['entregadas'])} de $paradas $entregas' : '$paradas $entregas',
-    if (aInt(r['no_entregadas']) > 0) '${aInt(r['no_entregadas'])} sin entregar',
-    if (devueltas > 0) '$devueltas ${devueltas == 1 ? 'devuelta' : 'devueltas'}',
-  ].join(' · ');
-}
-
-class _Fila extends StatelessWidget {
-  const _Fila({required this.ruta, required this.alTocar});
-
-  final Map<String, dynamic> ruta;
-  final VoidCallback alTocar;
 
   @override
   Widget build(BuildContext context) {
-    final hecha = txt(ruta, 'estado') == 'terminada';
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: Material(
-        color: pal.tarjeta,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: BorderSide(color: pal.borde)),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          key: ValueKey('rp_ruta_${aInt(ruta['id'])}'),
-          onTap: alTocar,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(txt(ruta, hecha ? 'fecha' : 'nombre'), style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: pal.tinta)),
-                      Text(cuentaDeRuta(ruta), style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: pal.gris)),
-                    ],
-                  ),
-                ),
-                Icon(Icons.chevron_right_rounded, color: pal.gris),
-              ],
-            ),
-          ),
-        ),
-      ),
+    final v = vacio;
+    if (rutas.isEmpty) return v == null ? const SizedBox.shrink() : _Vacio(titulo: v.$1, texto: v.$2);
+    return GruposDeRutas(
+      rutas: rutas,
+      tuyas: propias,
+      salida: salida,
+      alAbrir: (r) => _abrir(context, r),
+      alCambiar: cambiar ? (r) => _cambiar(context, r) : null,
     );
   }
 }
@@ -233,22 +200,10 @@ class _Chofer extends StatelessWidget {
   final Map<String, dynamic> chofer;
   final VoidCallback alTocar;
 
-  Widget _pastilla(Map<String, dynamic> r) {
-    final (fondo, letra) = switch (txt(r, 'estado')) {
-      'cerrada' => (const Color(0xFFFEF3C7), const Color(0xFF92400E)),
-      'aceptada' => (const Color(0xFFDBEAFE), const Color(0xFF1D4ED8)),
-      'en_curso' => (const Color(0xFFDCFCE7), const Color(0xFF166534)),
-      _ => (const Color(0xFFF1F5F9), const Color(0xFF475569)),
-    };
-    final cuanto = txt(r, 'estado') == 'en_curso' ? '${aInt(r['hechas'])}/${aInt(r['paradas'])}' : '${aInt(r['paradas'])}';
-    return Pastilla('${txt(r, 'nombre')} · $cuanto', fondo: pal.claro(fondo), letra: pal.oscuro(letra));
-  }
-
   @override
   Widget build(BuildContext context) {
     final v = aMapa(chofer['vehiculo']);
     final vehiculo = [txt(v, 'nombre'), txt(v, 'placa')].where((x) => x.isNotEmpty).join(' · ');
-    final rutas = aListaDeMapas(chofer['rutas']);
     final hoy = aInt(chofer['hoy']);
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
@@ -271,16 +226,8 @@ class _Chofer extends StatelessWidget {
                     children: [
                       Text(txt(chofer, 'nombre'), style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: pal.tinta)),
                       Text(vehiculo.isEmpty ? 'Sin vehículo asignado' : vehiculo, style: TextStyle(fontSize: 12.5, color: pal.gris)),
-                      Padding(
-                        padding: const EdgeInsets.only(top: 4),
-                        child: Wrap(
-                          spacing: 4,
-                          runSpacing: 4,
-                          children: rutas.isEmpty
-                              ? [Pastilla('Sin ruta activa', fondo: pal.claro(const Color(0xFFF1F5F9)), letra: pal.oscuro(const Color(0xFF475569)))]
-                              : [for (final r in rutas) _pastilla(r)],
-                        ),
-                      ),
+                      // Cuántas tiene de cada cosa, no una ficha por ruta: las señas se ven al abrirlo.
+                      Padding(padding: const EdgeInsets.only(top: 4), child: FichasDeRutas(rutas: aListaDeMapas(chofer['rutas']))),
                     ],
                   ),
                 ),

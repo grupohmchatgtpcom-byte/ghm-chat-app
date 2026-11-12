@@ -15,7 +15,9 @@ import '../ui/apariencia.dart';
 import '../ui/checkin_piezas.dart';
 import '../ui/ficha_comun.dart';
 import '../ui/mapa_ruta.dart';
+import '../ui/rutas_comun.dart';
 import '../ui/zona_fotos.dart';
+import 'cambiar_chofer.dart';
 import 'visor_imagenes.dart';
 
 const _verde = Color(0xFF15803D);
@@ -409,15 +411,38 @@ class _MiRutaPantallaState extends State<MiRutaPantalla> with WidgetsBindingObse
     );
   }
 
+  /// Pasarle la ruta a otro (quien arma rutas). Hecho, esta pantalla sobra: la ruta ya es de otra persona, y la lista de
+  /// debajo se pone al día al volver.
+  Future<void> _cambiarChofer() async {
+    if (await abrirCambioDeChofer(context, widget.api, widget.rutaId) && mounted) Navigator.of(context).maybePop();
+  }
+
+  /// «Asignó Zoar Rollings · 12/11 09:28»: a quien preguntarle. Un servidor de antes del 12 nov 2026 no lo trae.
+  Widget? _asigno({bool centrado = false}) {
+    final t = asignoDeRuta(_r ?? const {});
+    if (t.isEmpty) return null;
+    return Padding(
+      padding: const EdgeInsets.only(top: 4),
+      child: Text(t, key: const ValueKey('mr_asigno'), textAlign: centrado ? TextAlign.center : null, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: pal.gris)),
+    );
+  }
+
   List<Widget> _almacen() {
     final mapa = txt(_salida, 'mapa');
     final cuentan = _lista.where((p) => aBool(p['cargada']) || !paradaConDevolucion(p)).toList();
     final hechos = cuentan.where((p) => aBool(p['cargada'])).length;
+    final asigno = _asigno();
     return [
       Text(_nombreSalida, style: TextStyle(fontSize: 21, fontWeight: FontWeight.w800, height: 1.2, color: pal.tinta)),
       Padding(
         padding: const EdgeInsets.only(top: 4, bottom: 12),
-        child: Text('Recibe cada pedido: cuando termines, te carga la ruta.', style: TextStyle(fontSize: 14.5, color: pal.gris)),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Recibe cada pedido: cuando termines, te carga la ruta.', style: TextStyle(fontSize: 14.5, color: pal.gris)),
+            if (asigno != null) asigno,
+          ],
+        ),
       ),
       if (mapa.isNotEmpty)
         Padding(
@@ -456,10 +481,59 @@ class _MiRutaPantallaState extends State<MiRutaPantalla> with WidgetsBindingObse
     ];
   }
 
+  /// Arriba de una ruta ajena (`llevaHtml` de la web): en qué va y quién la asignó y, a quien arma rutas, «Cambiar chofer»
+  /// o por qué ya no se puede. Un servidor de antes del 12 nov 2026 no trae nada de esto, y la ruta se ve como antes.
+  Widget? _lleva() {
+    final r = _r;
+    if (r == null || _mia) return null;
+    final arma = aBool(r['arma']);
+    final asigno = asignoDeRuta(r);
+    if (!arma && asigno.isEmpty) return null;
+    final noCambia = txt(r, 'no_cambia_por');
+    return Container(
+      key: const ValueKey('mr_lleva'),
+      margin: const EdgeInsets.only(bottom: 14),
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+      decoration: BoxDecoration(color: pal.tarjeta, borderRadius: BorderRadius.circular(14), border: Border.all(color: pal.borde)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              SelloDeRuta(ruta: r),
+              if (asigno.isNotEmpty) Text(asigno, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, height: 1.4, color: pal.gris)),
+            ],
+          ),
+          if (arma && noCambia.isEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 10),
+              child: OutlinedButton.icon(
+                key: const ValueKey('mr_cambiar_chofer'),
+                onPressed: _cambiarChofer,
+                style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(48), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
+                icon: const Icon(Icons.swap_horiz_rounded, size: 20),
+                label: const Text('Cambiar chofer', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800)),
+              ),
+            ),
+          if (arma && noCambia.isNotEmpty && _estado != 'terminada')
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text(noCambia, key: const ValueKey('mr_no_cambia'), style: TextStyle(fontSize: 13, height: 1.4, color: pal.gris)),
+            ),
+        ],
+      ),
+    );
+  }
+
   List<Widget> _recorrido() {
     final hechas = _lista.where((p) => !paradaPendiente(p)).length;
     final total = _lista.length;
+    final lleva = _lleva();
     return [
+      if (lleva != null) lleva,
       _Avance(lista: _lista),
       Padding(
         padding: const EdgeInsets.only(top: 6, bottom: 12),
@@ -497,6 +571,7 @@ class _MiRutaPantallaState extends State<MiRutaPantalla> with WidgetsBindingObse
             Text(_mia ? '¡Terminaste la ruta!' : 'Ruta terminada', style: TextStyle(fontSize: 21, fontWeight: FontWeight.w800, color: pal.tinta)),
             const SizedBox(height: 2),
             Text(partes.join(' · '), textAlign: TextAlign.center, style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600, color: pal.gris)),
+            if (_asigno(centrado: true) case final asigno?) asigno,
           ],
         ),
       ),

@@ -7,6 +7,7 @@ import '../api/avisos_push.dart';
 import '../modelos/util.dart';
 import '../ui/apariencia.dart';
 import '../ui/ficha_comun.dart';
+import '../ui/rutas_comun.dart';
 import 'mi_ruta.dart';
 
 const _verde = Color(0xFF15803D);
@@ -69,9 +70,19 @@ class _LlamadaRutaPantallaState extends State<LlamadaRutaPantalla> with SingleTi
         return;
       }
       setState(() => _r = r);
-    } on ApiError {
+    } on ApiError catch (e) {
       // Sin señal la llamada sigue: el texto se queda en «Ruta nueva» y «Atender» dirá lo que pase.
+      if (mounted && _yaNoEsSuya(e)) _colgar(e);
     }
+  }
+
+  /// Le cambiaron el chofer (12 nov 2026, `App\Entregas\CambioDeChofer`): la ruta es de otro y ya no la ve (un 403), o ya
+  /// no existe (un 404). Atender no serviría de nada.
+  bool _yaNoEsSuya(ApiError e) => !e.sinRed && (e.status == 403 || e.status == 404);
+
+  void _colgar(ApiError e) {
+    avisoCorto(context, e.mensaje, mal: true);
+    Navigator.of(context).maybePop();
   }
 
   void _abrirRuta() {
@@ -86,18 +97,33 @@ class _LlamadaRutaPantallaState extends State<LlamadaRutaPantalla> with SingleTi
       if (mounted) _abrirRuta();
     } on ApiError catch (e) {
       if (!mounted) return;
+      if (_yaNoEsSuya(e)) {
+        _colgar(e);
+        return;
+      }
       setState(() => _ocupado = false);
       avisoCorto(context, e.sinRed ? '${e.avisoCorto}. Inténtalo de nuevo.' : e.mensaje, mal: true);
       if (!e.sinRed) unawaited(_cargar());
     }
   }
 
-  String get _detalle {
+  /// Una línea por dato, como la web: a quién va (lo primero que mira el chofer), con qué factura, cuántas entregas y de
+  /// dónde sale, y quién la asignó. Un servidor de antes del 12 nov 2026 solo trae las entregas y la salida.
+  List<Widget> _detalle() {
     final r = _r;
-    if (r == null) return '';
+    if (r == null) return const [];
     final n = aListaDeMapas(r['lista']).length;
     final salida = txt(aMapa(r['salida']), 'nombre');
-    return '$n ${n == 1 ? 'entrega' : 'entregas'}${salida.isEmpty ? '' : ' · sale de $salida'}';
+    final clientes = textosDe(r['clientes']);
+    const suave = TextStyle(color: Color(0xFFD5E0F5), fontSize: 16.5, height: 1.35);
+    return [
+      for (final c in clientes.take(2))
+        Text(c, textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w700, height: 1.3)),
+      if (clientes.length > 2) Text('y ${pluralDe(clientes.length - 2, 'cliente', 'clientes')} más', textAlign: TextAlign.center, style: suave),
+      if (documentosDeRuta(r).isNotEmpty) Text(documentosDeRuta(r), textAlign: TextAlign.center, style: suave),
+      Text('${pluralDe(n, 'entrega', 'entregas')}${salida.isEmpty ? '' : ' · sale de $salida'}', textAlign: TextAlign.center, style: suave),
+      if (txt(r, 'asigno').isNotEmpty) Text('Asignó ${txt(r, 'asigno')}', textAlign: TextAlign.center, style: suave),
+    ];
   }
 
   Widget _onda(double t) {
@@ -137,14 +163,24 @@ class _LlamadaRutaPantallaState extends State<LlamadaRutaPantalla> with SingleTi
                   ),
                 ),
               ),
-              const Text(
-                'Ruta nueva',
-                textAlign: TextAlign.center,
-                style: TextStyle(color: Colors.white, fontSize: 32, fontWeight: FontWeight.w800, height: 1.1, letterSpacing: -.5),
+              // Lo de en medio se desplaza si no cabe (un teléfono pequeño, la letra grande): los botones no se mueven.
+              Expanded(
+                child: SingleChildScrollView(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const Text(
+                        'Ruta nueva',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: Colors.white, fontSize: 32, fontWeight: FontWeight.w800, height: 1.1, letterSpacing: -.5),
+                      ),
+                      const SizedBox(height: 10),
+                      ..._detalle(),
+                    ],
+                  ),
+                ),
               ),
-              const SizedBox(height: 10),
-              Text(_detalle, textAlign: TextAlign.center, style: const TextStyle(color: Color(0xFFD5E0F5), fontSize: 16.5, height: 1.35)),
-              const Spacer(),
+              const SizedBox(height: 16),
               FilledButton(
                 key: const ValueKey('ll_atender'),
                 onPressed: _ocupado ? null : _atender,

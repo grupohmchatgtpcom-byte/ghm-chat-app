@@ -216,6 +216,27 @@ trae `editable` (solo el Admin, si el pedido está autorizado), `del_pedido` y
 donde la ficha del pedido pasa a Facturado; un POP o un comodato va siempre sin
 cobro, en 0. Contesta además `pedido` (`folio`, `estado`).
 
+**Las rutas de entrega por lo que les falta, y el cambio de chofer** (12 nov
+2026, `App\Entregas\Recorrido::senas` y `CambioDeChofer`): cada estado se llama
+por lo que le falta (`Ruta::NOMBRES`: `cerrada` «Por aceptar», `aceptada` «Por
+cargar», `en_curso` «Por entregar», «Abierta», «Terminada») y la app agrupa por
+`estado`, con sus nombres, colores y ayudas fijos (`lib/ui/rutas_comun.dart`).
+`mis_rutas[]` del inicio del proceso, `GET mi-panel/rutas/mias` y `rutas[]` de
+`GET mi-panel/rutas/panel?chofer=ID` traen las señas: `clientes` (sin repetir, en
+el orden de las paradas), `facturas`, `folios` (se enseñan solo sin facturas),
+`asigno`, `asignada` («dd/mm HH:MM») y `cambia_chofer`; la lista de choferes (el
+panel sin `chofer`) no las trae: ahí cada estado lleva su cuenta. `GET
+mi-panel/rutas/{id}` trae además `chofer_id`, `arma` y `no_cambia_por` (null: se
+puede). Cambiar el chofer es de quien arma rutas (`rutas_panel.todos` o
+`ruta.arma`; a los demás, 403): `GET mi-panel/rutas/{id}/chofer` → `{ruta (el
+resumen con sus señas y chofer), no_cambia_por, gente[{id, nombre, chofer, foto,
+vehiculo, rutas[]}]}`, y `POST mi-panel/rutas/{id}/chofer` con `chofer_id` →
+`{success:1, msg, ruta}` o `{success:0, msg}` (422 sin `chofer_id`). La que ya le
+llegó a alguien vuelve a «Por aceptar» a nombre del nuevo, que recibe el push
+`ruta_nueva`; quien la tenía ya no la ve (403 al abrirla: la llamada se cuelga
+sola). Sin las claves nuevas (un servidor de antes), la tarjeta sale con su nombre
+y su cuenta, como en la 0.9.36, y sin el botón.
+
 **Planificación**: los `usuario_id` son de `sigeh_usuarios` (el `yo.id` del
 inicio o los `miembros[].id` del equipo), nunca de `users`. Editar borra lo que
 no se manda, y nada es idempotente (completar otra vez cobra otra vez el

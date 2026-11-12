@@ -1,6 +1,7 @@
 import 'package:chat_ghm/api/api.dart';
 import 'package:chat_ghm/pantallas/proceso.dart';
 import 'package:chat_ghm/pantallas/rutas_panel.dart';
+import 'package:chat_ghm/ui/rutas_comun.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/testing.dart';
@@ -136,7 +137,8 @@ void main() {
 
     expect(find.text('Luis Gómez'), findsOneWidget);
     expect(find.text('Chevrolet NPR · A12BC3D'), findsOneWidget);
-    expect(find.text('En curso · 3/5'), findsOneWidget);
+    // Una ficha por estado con su cuenta (12 nov 2026), con el nombre de lo que le falta aunque el servidor diga otro.
+    expect(find.text('Por entregar · 1'), findsOneWidget);
     expect(find.text('3'), findsOneWidget);
     expect(find.text('Sin ruta activa'), findsOneWidget);
   });
@@ -146,7 +148,8 @@ void main() {
 
     await tocar(tester, 'rp_chofer_77');
     expect(pedidos.last, contains('chofer=77'));
-    expect(find.text('Activas'), findsOneWidget);
+    // Un servidor sin las señas: los grupos sí, y cada tarjeta como en la 0.9.36.
+    expect(find.text('Por aceptar'), findsOneWidget);
     expect(find.text('Terminadas'), findsOneWidget);
     expect(find.text('4 de 5 entregas · 1 devuelta'), findsOneWidget);
 

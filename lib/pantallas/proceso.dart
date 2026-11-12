@@ -106,6 +106,7 @@ class _ProcesoPantallaState extends State<ProcesoPantalla> {
     final i = _inicio;
     final dev = aMapa(i == null ? null : i['devoluciones']);
     final sinPasos = i == null || aListaDeMapas(i['pasos']).isEmpty;
+    final misRutas = aListaDeMapas(i == null ? null : i['mis_rutas']);
     return Scaffold(
       backgroundColor: pal.pantalla(pal.superficie),
       appBar: AppBar(title: const Text('Proceso de facturación'), backgroundColor: pal.pantalla(pal.superficie)),
@@ -116,7 +117,18 @@ class _ProcesoPantallaState extends State<ProcesoPantalla> {
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(14, 8, 14, 30),
                 children: [
-                  for (final r in aListaDeMapas(i['mis_rutas'])) _AvisoDeRuta(ruta: r, alTocar: () => _abrirRuta(r)),
+                  // Las rutas de quien mira, por lo que les falta: aceptar, cargar o entregar (12 nov 2026). Es lo primero
+                  // que tiene que hacer.
+                  if (misRutas.isNotEmpty) ...[
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(2, 2, 2, 10),
+                      child: Semantics(
+                        header: true,
+                        child: Text('Tus rutas', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, height: 1.25, letterSpacing: -.18, color: pal.tinta)),
+                      ),
+                    ),
+                    ListaDeRutas(api: widget.api, rutas: misRutas, propias: true, salida: true, alVolver: _cargar),
+                  ],
                   Padding(
                     padding: EdgeInsets.only(bottom: 12),
                     child: Text(
@@ -169,66 +181,6 @@ class _ProcesoPantallaState extends State<ProcesoPantalla> {
                 ],
               ),
             ),
-    );
-  }
-}
-
-/// La ruta que espera a quien mira, arriba de los pasos: es lo primero que tiene que hacer.
-class _AvisoDeRuta extends StatelessWidget {
-  const _AvisoDeRuta({required this.ruta, required this.alTocar});
-
-  final Map<String, dynamic> ruta;
-  final VoidCallback alTocar;
-
-  (String, String) get _texto {
-    final n = aInt(ruta['paradas']);
-    final salida = txt(ruta, 'salida');
-    final entregas = '$n ${n == 1 ? 'entrega' : 'entregas'}';
-    return switch (txt(ruta, 'estado')) {
-      'cerrada' => ('Ruta nueva', '$entregas${salida.isEmpty ? '' : ' · sale de $salida'}'),
-      'aceptada' => ('Ve por la mercancía', '${salida.isEmpty ? '' : '$salida · '}$entregas'),
-      _ => ('Ruta en curso', '${aInt(ruta['hechas'])} de $n ${n == 1 ? 'parada' : 'paradas'}'),
-    };
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final (titulo, detalle) = _texto;
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
-      child: Material(
-        color: fondoDeRuta(),
-        borderRadius: BorderRadius.circular(18),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          key: ValueKey('mi-ruta-${aInt(ruta['id'])}'),
-          onTap: alTocar,
-          child: Padding(
-            padding: const EdgeInsets.all(14),
-            child: Row(
-              children: [
-                Container(
-                  width: 44,
-                  height: 44,
-                  decoration: BoxDecoration(color: const Color(0x24FFFFFF), borderRadius: BorderRadius.circular(13)),
-                  child: const Icon(Icons.local_shipping_rounded, color: Colors.white),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(titulo, style: const TextStyle(color: Colors.white, fontSize: 15.5, fontWeight: FontWeight.w800)),
-                      Text(detalle, style: const TextStyle(color: Color(0xFFD5E0F5), fontSize: 13, fontWeight: FontWeight.w600)),
-                    ],
-                  ),
-                ),
-                const Icon(Icons.chevron_right_rounded, color: Colors.white),
-              ],
-            ),
-          ),
-        ),
-      ),
     );
   }
 }
