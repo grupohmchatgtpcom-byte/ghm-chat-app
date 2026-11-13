@@ -594,7 +594,8 @@ class _CasheaPantallaState extends State<CasheaPantalla> with SingleTickerProvid
           ),
         ],
       ),
-      if (porUbicacion.length > 1 || (porUbicacion.length == 1 && e.ubicacion.isEmpty))
+      // Con una sola tienda elegida, la barra sería ella misma; con varias, dice cuánto puso cada una.
+      if (porUbicacion.length > 1 || (porUbicacion.length == 1 && e.elegidas.length != 1))
         _Tarjeta(
           titulo: 'Por tienda',
           sub: 'Lo financiado por Cashea en cada una',
@@ -613,7 +614,7 @@ class _CasheaPantallaState extends State<CasheaPantalla> with SingleTickerProvid
           Expanded(child: _BotonClaro(texto: 'Excel', icono: Icons.table_chart_outlined, bajando: _bajando?.endsWith('.xlsx') ?? false, alTocar: _bajando == null ? _excel : null)),
         ],
       ),
-      const _Nota('El reporte y el Excel salen con el periodo, la tienda y la búsqueda que tengas elegidos.'),
+      const _Nota('El reporte y el Excel salen con el periodo, las tiendas y la búsqueda que tengas elegidos.'),
     ];
   }
 
@@ -739,7 +740,7 @@ class _CasheaPantallaState extends State<CasheaPantalla> with SingleTickerProvid
           ),
         ),
       ],
-      _Nota('${e.estimado ? 'Lo financiado es exacto; pagado y saldo son estimados por lo que la tienda financió cada semana.' : 'Las semanas son del grupo: no cambian con la búsqueda.'}'
+      _Nota('${e.estimado ? 'Lo financiado es exacto; pagado y saldo son estimados por lo que ${e.tiendasDeDatos > 1 ? 'cada tienda' : 'la tienda'} financió cada semana.' : 'Las semanas son del grupo: no cambian con la búsqueda.'}'
           ' Toca una para ver sus facturas, sus pagos y su estado de cuenta.'),
     ];
   }
@@ -1110,7 +1111,7 @@ class _TarjetaDeuda extends StatelessWidget {
             padding: const EdgeInsets.only(top: 10),
             child: Text(
               e.estimado
-                  ? 'Estimado: lo financiado es exacto y lo pagado sale de lo que esta tienda financió cada semana, porque Cashea paga todo junto.'
+                  ? 'Estimado: lo financiado es exacto y lo pagado sale de lo que ${e.tiendasDeDatos > 1 ? 'cada tienda' : 'esta tienda'} financió cada semana, porque Cashea paga todo junto.'
                   : 'Es la deuda de todo el grupo: Cashea paga todo junto, así que no cambia con el periodo.',
               style: const TextStyle(fontSize: 12, color: Color(0xFF8D8C83), height: 1.4),
             ),
@@ -1369,6 +1370,9 @@ class _BotonFecha extends StatelessWidget {
   }
 }
 
+/// Las tiendas de lo que se ve, una o varias (como el Select2 múltiple de la web, 11 nov 2026). Tocarlo abre la hoja
+/// con las casillas; lo marcado se pide al tocar «Ver», no en cada casilla: la hoja tapa la página, y recargar debajo
+/// de ella por cada toque sería pedir para nadie.
 class _SelectorTienda extends StatelessWidget {
   const _SelectorTienda({required this.e});
 
@@ -1376,32 +1380,177 @@ class _SelectorTienda extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final valor = e.ubicaciones.any((u) => '${u.id}' == e.ubicacion) ? e.ubicacion : '';
-    return Container(
-      height: 48,
-      padding: const EdgeInsets.only(left: 12, right: 6),
-      decoration: BoxDecoration(color: czTarjeta, borderRadius: BorderRadius.circular(14), border: Border.all(color: czLinea, width: 1.5)),
-      child: Row(
-        children: [
-          Icon(Icons.storefront_outlined, size: 20, color: czTinta2),
-          const SizedBox(width: 10),
-          Expanded(
-            child: DropdownButtonHideUnderline(
-              child: DropdownButton<String>(
-                value: valor,
-                isExpanded: true,
-                icon: Icon(Icons.expand_more_rounded, color: czTinta2),
-                dropdownColor: czTarjeta,
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: czTinta),
-                items: [
-                  const DropdownMenuItem(value: '', child: Text('Todas las tiendas')),
-                  for (final u in e.ubicaciones) DropdownMenuItem(value: '${u.id}', child: Text(u.nombre, overflow: TextOverflow.ellipsis)),
+    final n = e.elegidas.length;
+    final nombre = e.nombreUbicacion;
+    final texto = n == 0 ? 'Todas las tiendas' : (nombre.isEmpty ? 'Una tienda' : nombre);
+    return Semantics(
+      label: 'Tiendas',
+      child: Material(
+        color: czTarjeta,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: BorderSide(color: czLinea, width: 1.5)),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          key: const ValueKey('cz-tiendas'),
+          onTap: () => _HojaTiendas.abrir(context, e),
+          child: SizedBox(
+            height: 48,
+            child: Padding(
+              padding: const EdgeInsets.only(left: 12, right: 10),
+              child: Row(
+                children: [
+                  Icon(Icons.storefront_outlined, size: 20, color: czTinta2),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(texto,
+                        maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: czTinta)),
+                  ),
+                  // Cuántas van marcadas, cuando son varias: el nombre puede no caber, la cuenta sí.
+                  if (n > 1) ...[
+                    const SizedBox(width: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                      decoration: BoxDecoration(color: czAmarillo, borderRadius: BorderRadius.circular(999)),
+                      child: Text('$n', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: czTintaFija)),
+                    ),
+                  ],
+                  const SizedBox(width: 4),
+                  Icon(Icons.expand_more_rounded, color: czTinta2),
                 ],
-                onChanged: (v) => e.ponerUbicacion(v ?? ''),
               ),
             ),
           ),
-        ],
+        ),
+      ),
+    );
+  }
+}
+
+/// La hoja de las tiendas: «Todas las tiendas» arriba (la deuda del grupo) y una casilla por tienda. Marcar todas no es lo
+/// mismo que «Todas»: con ellas marcadas la deuda es la suma estimada de cada una, como en la web, así que se dejan
+/// distintas. Cerrarla sin «Ver» no cambia nada.
+class _HojaTiendas extends StatefulWidget {
+  const _HojaTiendas({required this.e});
+
+  final CasheaEstado e;
+
+  static Future<void> abrir(BuildContext context, CasheaEstado e) async {
+    final r = await showModalBottomSheet<List<int>>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      backgroundColor: czTarjeta,
+      constraints: const BoxConstraints(maxWidth: 640),
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(26))),
+      builder: (_) => _HojaTiendas(e: e),
+    );
+    if (r != null) e.ponerUbicaciones(r);
+  }
+
+  @override
+  State<_HojaTiendas> createState() => _HojaTiendasEstado();
+}
+
+class _HojaTiendasEstado extends State<_HojaTiendas> {
+  late final Set<int> _marcadas = {...widget.e.elegidas};
+
+  void _alternar(int id) => setState(() => _marcadas.contains(id) ? _marcadas.remove(id) : _marcadas.add(id));
+
+  @override
+  Widget build(BuildContext context) {
+    final e = widget.e;
+    final n = _marcadas.length;
+    final abajo = MediaQuery.paddingOf(context).bottom;
+    return HojaCz(
+      titulo: 'Tiendas',
+      hijos: [
+        Padding(
+          padding: const EdgeInsets.only(bottom: 10),
+          child: Text('Marca una o varias. Con varias, la deuda es la de todas juntas y lo pagado se estima por lo que financió cada una.',
+              style: TextStyle(fontSize: 14, color: czGris, height: 1.4)),
+        ),
+        _FilaTienda(
+          nombre: 'Todas las tiendas',
+          sub: 'La deuda del grupo',
+          marcada: n == 0,
+          redonda: true,
+          alTocar: () => setState(_marcadas.clear),
+        ),
+        Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: Divider(height: 1, color: czLinea)),
+        for (final u in e.ubicaciones) _FilaTienda(nombre: u.nombre, marcada: _marcadas.contains(u.id), alTocar: () => _alternar(u.id)),
+      ],
+      pie: Container(
+        padding: EdgeInsets.fromLTRB(16, 10, 16, 12 + abajo),
+        decoration: BoxDecoration(color: czTarjeta, border: Border(top: BorderSide(color: czLinea))),
+        child: FilledButton(
+          key: const ValueKey('cz-tiendas-ver'),
+          // Solo las que siguen en la lista: una que ya no está no se puede desmarcar, así que no se arrastra.
+          onPressed: () => Navigator.of(context).pop([for (final u in e.ubicaciones) if (_marcadas.contains(u.id)) u.id]),
+          style: FilledButton.styleFrom(
+            backgroundColor: czTinta,
+            foregroundColor: czSobreTinta,
+            minimumSize: const Size.fromHeight(50),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
+            textStyle: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800),
+          ),
+          child: Text(n == 0 ? 'Ver todas las tiendas' : (n == 1 ? 'Ver esta tienda' : 'Ver estas $n tiendas')),
+        ),
+      ),
+    );
+  }
+}
+
+/// Una fila de la hoja de tiendas: la casilla a la izquierda y el nombre. «Todas» lleva un círculo (es una opción, no
+/// una casilla que se suma a las demás).
+class _FilaTienda extends StatelessWidget {
+  const _FilaTienda({required this.nombre, required this.marcada, required this.alTocar, this.sub, this.redonda = false});
+
+  final String nombre;
+  final String? sub;
+  final bool marcada;
+  final bool redonda;
+  final VoidCallback alTocar;
+
+  @override
+  Widget build(BuildContext context) {
+    final forma = redonda ? const CircleBorder() : RoundedRectangleBorder(borderRadius: BorderRadius.circular(7));
+    return Semantics(
+      checked: marcada,
+      inMutuallyExclusiveGroup: redonda,
+      child: InkWell(
+        onTap: alTocar,
+        borderRadius: BorderRadius.circular(14),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 54),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+            child: Row(
+              children: [
+                AnimatedContainer(
+                  duration: const Duration(milliseconds: 140),
+                  curve: Curves.easeOut,
+                  width: 26,
+                  height: 26,
+                  decoration: ShapeDecoration(
+                    color: marcada ? czAmarillo : Colors.transparent,
+                    shape: forma.copyWith(side: BorderSide(color: marcada ? czAmMarca : czGris, width: 2)),
+                  ),
+                  child: marcada ? const Icon(Icons.check_rounded, size: 18, color: czTintaFija) : null,
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(nombre, style: TextStyle(fontSize: 16, fontWeight: marcada ? FontWeight.w700 : FontWeight.w600, color: czTinta)),
+                      if (sub != null) Text(sub!, style: TextStyle(fontSize: 13, color: czGris)),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

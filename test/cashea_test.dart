@@ -83,8 +83,8 @@ Map<String, dynamic> datosJson(Map<String, String> q) => {
         'siguiente': q['periodo'] == 'rango' ? null : '2026-11-01',
         'semana': q['semana'],
       },
-      'solo_grupo': !q.containsKey('ubicacion') && q.containsKey('q'),
-      'estimado': q.containsKey('ubicacion'),
+      'solo_grupo': !conTienda(q) && q.containsKey('q'),
+      'estimado': conTienda(q),
       'deuda': {
         'total': 1530.4,
         'vencido': 420.25,
@@ -292,7 +292,7 @@ http.Response responder(http.Request r, {bool puedePagar = true, Map<String, dyn
   if (ruta.endsWith('/mi-panel/cashea/datos')) return respuestaJson(datosJson(q));
   if (ruta.endsWith('/mi-panel/cashea/facturas')) return respuestaJson(facturasJson(int.tryParse(q['pagina'] ?? '1') ?? 1));
   if (ruta.endsWith('/mi-panel/cashea/pagos') && r.method == 'GET') {
-    return respuestaJson(q.containsKey('ubicacion') ? pagosDeTiendaJson(puedePagar: puedePagar) : pagosJson(puedePagar: puedePagar));
+    return respuestaJson(conTienda(q) ? pagosDeTiendaJson(puedePagar: puedePagar) : pagosJson(puedePagar: puedePagar));
   }
   if (ruta.endsWith('/mi-panel/cashea/tasa')) return respuestaJson({'fecha': q['fecha'], 'tasa': 36.5957});
   return respuestaJson({'success': true, 'msg': 'Pago registrado', 'id': 10});
@@ -348,13 +348,26 @@ Future<void> tocarPestana(WidgetTester t, String nombre) async {
 }
 
 /// Elige [nombre] en el selector de tienda (la página tiene que estar arriba: el selector no sigue a las pestañas).
-Future<void> elegirTienda(WidgetTester t, String nombre) async {
-  await verEnMedio(t, find.byType(DropdownButton<String>));
-  await t.tap(find.byType(DropdownButton<String>));
+/// Lo que el servidor acota a tiendas: una (`ubicacion=4`) o varias (`ubicacion[0]=4&ubicacion[1]=5`).
+bool conTienda(Map<String, String> q) => q.keys.any((k) => k == 'ubicacion' || k.startsWith('ubicacion['));
+
+/// Abre la hoja de las tiendas, deja marcadas solo [nombres] («Todas las tiendas» = ninguna) y toca «Ver».
+Future<void> elegirTiendas(WidgetTester t, List<String> nombres) async {
+  await verEnMedio(t, find.byKey(const ValueKey('cz-tiendas')));
+  await t.tap(find.byKey(const ValueKey('cz-tiendas')));
   await t.pumpAndSettle();
-  await t.tap(find.text(nombre).last);
+  await t.tap(find.text('Todas las tiendas').last);
+  await t.pumpAndSettle();
+  for (final n in nombres) {
+    if (n == 'Todas las tiendas') continue;
+    await t.tap(find.text(n).last);
+    await t.pump();
+  }
+  await t.tap(find.byKey(const ValueKey('cz-tiendas-ver')));
   await t.pumpAndSettle();
 }
+
+Future<void> elegirTienda(WidgetTester t, String nombre) => elegirTiendas(t, [nombre]);
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -505,7 +518,7 @@ void main() {
       expect(e.puedeSiguiente, isFalse, reason: 'noviembre empieza después de hoy');
 
       // La tienda: lo vendido se acota; lo que no se ve, cuando se abra.
-      e.ponerUbicacion('4');
+      e.ponerUbicaciones([4]);
       await soltar();
       expect(de(pedidas, '/mi-panel/cashea/datos').last.url.queryParameters, {'periodo': 'mes', 'ref': hoy, 'ubicacion': '4'});
       expect(de(pedidas, '/mi-panel/cashea/facturas'), isEmpty);
@@ -560,9 +573,26 @@ void main() {
       expect(e.urlReporte('/mi-panel/cashea/semana/2026-10-19/pdf').toString(),
           endsWith('/mi-panel/cashea/semana/2026-10-19/pdf?periodo=rango&ref=$hoy&desde=2026-10-01&hasta=2026-10-15&ubicacion=4'),
           reason: 'el estado de cuenta sale de la tienda elegida, como en la web');
-      e.ponerUbicacion('');
+
+      // Varias: viajan como lista, en el orden de la lista de tiendas y no en el que se marcaron; los reportes, igual.
+      final antesVarias = de(pedidas, '/mi-panel/cashea/datos').length;
+      e.ponerUbicaciones([5, 4, 5]);
       await soltar();
-      expect(e.urlReporte('/mi-panel/cashea/semana/2026-10-19/pdf').queryParameters.containsKey('ubicacion'), isFalse);
+      expect(e.elegidas, [4, 5]);
+      expect(de(pedidas, '/mi-panel/cashea/datos').length, antesVarias + 1);
+      expect(de(pedidas, '/mi-panel/cashea/datos').last.url.queryParameters,
+          {'periodo': 'rango', 'ref': hoy, 'desde': '2026-10-01', 'hasta': '2026-10-15', 'ubicacion[0]': '4', 'ubicacion[1]': '5'});
+      expect(e.nombreUbicacion, 'GHM TIENDA CENTRO y GHM TIENDA ESTE');
+      expect(e.tiendasDeDatos, 2);
+      expect(e.urlReporte('/mi-panel/cashea/excel').toString(), endsWith('&ubicacion%5B0%5D=4&ubicacion%5B1%5D=5'),
+          reason: 'PHP lee «ubicacion%5B0%5D» como la lista ubicacion[0]');
+      e.ponerUbicaciones([4, 5]);
+      expect(de(pedidas, '/mi-panel/cashea/datos').length, antesVarias + 1, reason: 'las mismas: no se vuelve a pedir');
+
+      e.ponerUbicaciones([]);
+      await soltar();
+      expect(e.urlReporte('/mi-panel/cashea/semana/2026-10-19/pdf').queryParameters.keys.where((k) => k.startsWith('ubicacion')), isEmpty);
+      expect(e.tiendasDeDatos, 0);
       expect(avisos, isEmpty);
     });
 
@@ -576,14 +606,14 @@ void main() {
       expect(e.estimado, isFalse);
       expect(e.tiendaDeDatos, '');
 
-      e.ponerUbicacion('4');
+      e.ponerUbicaciones([4]);
       await soltar();
       expect(e.estimado, isTrue);
       expect(e.tiendaDeDatos, 'GHM TIENDA CENTRO');
 
       // De una tienda a otra: hasta que llega lo nuevo, los números son de la primera.
       freno = Completer<void>();
-      e.ponerUbicacion('5');
+      e.ponerUbicaciones([5]);
       await soltar();
       expect(e.nombreUbicacion, 'GHM TIENDA ESTE');
       expect(e.tiendaDeDatos, 'GHM TIENDA CENTRO');
@@ -593,7 +623,7 @@ void main() {
 
       // A «Todas»: con el filtro vacío, el título se quedaría en «Cashea le debe a ».
       freno = Completer<void>();
-      e.ponerUbicacion('');
+      e.ponerUbicaciones([]);
       await soltar();
       expect(e.estimado, isTrue);
       expect(e.tiendaDeDatos, 'GHM TIENDA ESTE');
@@ -1029,10 +1059,52 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     });
 
+    testWidgets('varias tiendas a la vez: la hoja las marca, «Ver» las pide juntas y cerrarla sin «Ver» no cambia nada', (tester) async {
+      telefono(tester);
+      final pedidas = <http.Request>[];
+      await tester.pumpWidget(MaterialApp(home: CasheaPantalla(api: apiCashea(pedidas))));
+      await tester.pumpAndSettle();
+      expect(find.text('Todas las tiendas'), findsOneWidget);
+
+      // Marcar sin «Ver» y cerrar con la ✕: no se pide nada.
+      final antes = de(pedidas, '/mi-panel/cashea/datos').length;
+      await verEnMedio(tester, find.byKey(const ValueKey('cz-tiendas')));
+      await tester.tap(find.byKey(const ValueKey('cz-tiendas')));
+      await tester.pumpAndSettle();
+      expect(find.text('Ver todas las tiendas'), findsOneWidget);
+      await tester.tap(find.text('GHM TIENDA ESTE').last);
+      await tester.pump();
+      expect(find.text('Ver esta tienda'), findsOneWidget);
+      await tester.tap(find.byTooltip('Cerrar'));
+      await tester.pumpAndSettle();
+      expect(de(pedidas, '/mi-panel/cashea/datos').length, antes);
+      expect(find.text('Todas las tiendas'), findsOneWidget);
+
+      // Las dos: viajan como lista y el título las nombra; la cuenta va al lado del nombre.
+      await elegirTiendas(tester, ['GHM TIENDA ESTE', 'GHM TIENDA CENTRO']);
+      final q = de(pedidas, '/mi-panel/cashea/datos').last.url.queryParameters;
+      expect((q['ubicacion[0]'], q['ubicacion[1]'], q.containsKey('ubicacion')), ('4', '5', false));
+      expect(find.text('GHM TIENDA CENTRO y GHM TIENDA ESTE'), findsOneWidget);
+      expect(find.text('2'), findsWidgets);
+      await arriba(tester);
+      expect(find.text('Cashea le debe a GHM TIENDA CENTRO y GHM TIENDA ESTE'), findsOneWidget);
+      expect(find.text('Estimado: lo financiado es exacto y lo pagado sale de lo que cada tienda financió cada semana, porque Cashea paga todo junto.'),
+          findsOneWidget);
+      await tester.scrollUntilVisible(find.text('Por tienda'), 200, scrollable: lista);
+
+      // De vuelta a todas.
+      await arriba(tester);
+      await elegirTiendas(tester, ['Todas las tiendas']);
+      expect(de(pedidas, '/mi-panel/cashea/datos').last.url.queryParameters.keys.where((k) => k.startsWith('ubicacion')), isEmpty);
+      await arriba(tester);
+      expect(find.text('Cashea le debe al grupo'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    });
+
     testWidgets('una tienda que ya no sale en la lista no deja el título a medias', (tester) async {
       telefono(tester);
       final api = apiCashea([]);
-      await tester.pumpWidget(MaterialApp(home: CasheaPantalla(api: api, estado: CasheaEstado(api)..ubicacion = '99')));
+      await tester.pumpWidget(MaterialApp(home: CasheaPantalla(api: api, estado: CasheaEstado(api)..elegidas = const [99])));
       await tester.pumpAndSettle();
       expect(find.text('Cashea le debe a esta tienda'), findsOneWidget);
       await tester.pumpWidget(const SizedBox());

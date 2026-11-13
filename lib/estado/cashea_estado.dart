@@ -234,7 +234,11 @@ class CasheaEstado extends ChangeNotifier {
   String desde = '';
   String hasta = '';
   String semana = '';
-  String ubicacion = '';
+
+  /// Las tiendas elegidas (11 nov 2026, como el selector múltiple de la web): vacía = todas, y entonces la deuda es la
+  /// del grupo. Con una o varias, la deuda es la de ellas juntas, con lo pagado estimado (`Filtros::estimado`). Van en el
+  /// orden de [ubicaciones], no en el que se marcaron: así el nombre que se enseña no cambia según cómo se tocó.
+  List<int> elegidas = const [];
   String q = '';
 
   // ── Lo que pinta: la deuda, el periodo, las semanas, lo vendido y lo pagado ──
@@ -243,6 +247,10 @@ class CasheaEstado extends ChangeNotifier {
   /// La tienda de lo que hay en [datos]; vacía si es del grupo. Se apunta al pedirlo, no se lee del filtro: al cambiar
   /// de tienda, lo de antes sigue pintado hasta que llega lo nuevo, y llevaría el nombre de la otra.
   String tiendaDeDatos = '';
+
+  /// Cuántas tiendas se eligieron para lo que hay en [datos] (0 = el grupo), apuntado igual que [tiendaDeDatos]: con
+  /// varias, las notas dicen «cada tienda» en vez de «esta tienda».
+  int tiendasDeDatos = 0;
   String? errorDatos;
   bool cargandoDatos = false;
   DateTime? ultimaCarga;
@@ -283,14 +291,18 @@ class CasheaEstado extends ChangeNotifier {
     if (!_cerrado) notifyListeners();
   }
 
-  /// Los filtros como los manda la web (`qs()`): el PDF y el Excel salen con los mismos.
+  /// Los filtros como los manda la web (`qs()`): el PDF y el Excel salen con los mismos. Una tienda va como
+  /// `ubicacion=4`, que es lo que entienden todos los servidores; varias, como lista (`ubicacion[0]=4&ubicacion[1]=5`):
+  /// `Filtros::ubicaciones` lee las dos formas.
   Map<String, String> query([Map<String, String> extra = const {}]) => {
         'periodo': periodo,
         'ref': ref.isEmpty ? hoy : ref,
         if (periodo == 'rango' && desde.isNotEmpty) 'desde': desde,
         if (periodo == 'rango' && hasta.isNotEmpty) 'hasta': hasta,
         if (semana.isNotEmpty) 'semana': semana,
-        if (ubicacion.isNotEmpty) 'ubicacion': ubicacion,
+        if (elegidas.length == 1) 'ubicacion': '${elegidas.single}',
+        if (elegidas.length > 1)
+          for (var i = 0; i < elegidas.length; i++) 'ubicacion[$i]': '${elegidas[i]}',
         if (q.isNotEmpty) 'q': q,
         ...extra,
       };
@@ -307,13 +319,22 @@ class CasheaEstado extends ChangeNotifier {
   /// Lo que hay en [datos] es de una tienda: lo financiado es exacto y lo pagado, estimado (`Filtros::estimado`).
   bool get estimado => aBool(datos?['estimado']);
 
-  /// El nombre de la tienda elegida; vacío con «Todas».
+  /// Con más tiendas elegidas, el nombre dice cuántas en vez de nombrarlas (`MAX_NOMBRES` de `cashea.js`).
+  static const maxNombres = 3;
+
+  /// De qué tiendas es lo que se ve: «GHM CENTRO», «GHM CENTRO y GHM ESTE», «A, B y C» o, con más de [maxNombres],
+  /// «4 tiendas». Vacío con «Todas», y también si ninguna de las elegidas está en la lista (la pantalla dice «esta
+  /// tienda»). Una que ya no sale en la lista se cuenta pero no se nombra, como `ubicacionesPropias` en el servidor.
   String get nombreUbicacion {
-    final id = int.tryParse(ubicacion);
-    for (final u in ubicaciones) {
-      if (u.id == id) return u.nombre;
+    final nombres = [
+      for (final u in ubicaciones)
+        if (elegidas.contains(u.id)) u.nombre,
+    ];
+    if (elegidas.length > maxNombres || (elegidas.length > 1 && nombres.length < elegidas.length)) {
+      return czPlural(elegidas.length, 'tienda', 'tiendas');
     }
-    return '';
+    if (nombres.length <= 1) return nombres.isEmpty ? '' : nombres.single;
+    return '${nombres.sublist(0, nombres.length - 1).join(', ')} y ${nombres.last}';
   }
 
   /// La etiqueta de una semana («19 al 25 oct»): la de la respuesta, o armada aquí si no la trae.
@@ -358,7 +379,7 @@ class CasheaEstado extends ChangeNotifier {
       if (czDia(h) != null) hoy = h.substring(0, 10);
       if (ref.isEmpty) ref = hoy;
       // Con una sola tienda (o ninguna) no hay selector: la web la deja en «Todas».
-      if (ubicaciones.length <= 1) ubicacion = '';
+      if (ubicaciones.length <= 1) elegidas = const [];
       iniciado = true;
     } on ApiError catch (e) {
       errorInicio = czError(e);
@@ -373,6 +394,7 @@ class CasheaEstado extends ChangeNotifier {
   Future<void> cargarDatos({bool silencio = false}) async {
     final vez = ++_vezDatos;
     final tienda = nombreUbicacion;
+    final cuantas = elegidas.length;
     cargandoDatos = true;
     _avisar();
     try {
@@ -380,6 +402,7 @@ class CasheaEstado extends ChangeNotifier {
       if (vez != _vezDatos || _cerrado) return;
       datos = d;
       tiendaDeDatos = tienda;
+      tiendasDeDatos = cuantas;
       errorDatos = null;
       ultimaCarga = DateTime.now();
       final p = aMapa(d['periodo']);
@@ -533,9 +556,18 @@ class CasheaEstado extends ChangeNotifier {
     _alCambiarFiltros();
   }
 
-  void ponerUbicacion(String id) {
-    if (id == ubicacion) return;
-    ubicacion = id;
+  /// Las tiendas que se marcaron en la hoja; vacía = todas. Se guardan sin repetir y en el orden de [ubicaciones] (las
+  /// que no están en ella van al final, en el orden en que llegaron). Si es lo mismo que ya había, no se pide nada.
+  void ponerUbicaciones(Iterable<int> ids) {
+    final marcadas = ids.where((id) => id > 0).toSet();
+    final nuevas = [
+      for (final u in ubicaciones)
+        if (marcadas.contains(u.id)) u.id,
+      for (final id in marcadas)
+        if (!ubicaciones.any((u) => u.id == id)) id,
+    ];
+    if (listEquals(nuevas, elegidas)) return;
+    elegidas = List.unmodifiable(nuevas);
     semana = '';
     _alCambiarFiltros();
   }
