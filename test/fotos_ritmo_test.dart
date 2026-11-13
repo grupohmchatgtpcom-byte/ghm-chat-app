@@ -21,6 +21,14 @@ Future<void> esperar([int veces = 30]) async {
   }
 }
 
+/// Espera a que se cumpla [listo], con tope: escribir una foto en el disco va por el reloj de verdad, y con el equipo
+/// ocupado (toda la suite a la vez) tarda más que los 60 ms de [esperar].
+Future<void> hasta(bool Function() listo, {int veces = 400}) async {
+  for (var i = 0; i < veces && !listo(); i++) {
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+  }
+}
+
 /// Las fotos de perfil tardaban minutos en salir (29 oct 2026): el mapa vivía solo en memoria y se pedía tras el primer
 /// sondeo, y las descargas que fallaban salían todas a la vez y se rendían al quinto intento.
 void main() {
@@ -103,14 +111,15 @@ void main() {
     expect(await CacheFotos.archivo('/uploads/media/ya.jpg'), isNotNull, reason: 'la guardada no hace cola');
 
     pendientes[0].complete(jpeg());
-    await esperar();
+    await hasta(() => pendientes.length >= 4);
     expect(pendientes, hasLength(4), reason: 'al llegar una, sale la siguiente');
 
-    for (var i = 0; i < 10 && pendientes.any((c) => !c.isCompleted); i++) {
+    // Hasta que salgan las cinco y todas tengan respuesta: la quinta sale cuando se guarda otra.
+    for (var i = 0; i < 400 && (pendientes.length < 5 || pendientes.any((c) => !c.isCompleted)); i++) {
       for (final c in pendientes.where((c) => !c.isCompleted).toList()) {
         c.complete(jpeg());
       }
-      await esperar();
+      await Future<void>.delayed(const Duration(milliseconds: 5));
     }
     final archivos = await Future.wait(futuros);
     expect(archivos.every((a) => a != null), isTrue);

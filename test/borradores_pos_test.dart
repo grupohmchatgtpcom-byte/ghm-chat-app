@@ -234,6 +234,10 @@ void main() {
     e.cambiarAutomatico(true);
     e.cambiarNota('Entregar el lunes');
     await Future<void>.delayed(const Duration(milliseconds: 800));
+    // Con el equipo ocupado (toda la suite a la vez) el temporizador del guardado puede atrasarse: se espera, con tope.
+    for (var i = 0; i < 100 && _guardado(local, _clavePedido) == null; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+    }
     final g = _guardado(local, _clavePedido);
     expect(g, isNotNull, reason: 'se guardó solo, medio segundo después del último cambio');
     expect(g!.containsKey('carrito'), isFalse, reason: 'lo que calcula el servidor no se guarda');
