@@ -12,6 +12,7 @@ import '../ui/tema.dart';
 import 'asistencias_ranking.dart';
 import 'visor_imagenes.dart';
 import '../ui/apariencia.dart';
+import '../ui/elegir_hora.dart';
 
 // Las hojas de Asistencias (`chat/asistencias.blade.php`, §3.4 y §3.5 del mapa): la de la persona y los pasos que
 // piden algo antes de guardar. Ninguna pregunta «¿seguro?»: las decisiones van de un toque con «Deshacer», y las que
@@ -501,11 +502,7 @@ class _HojaMarcaState extends State<_HojaMarca> {
 
   Future<void> _otraHora() async {
     final p = _hora.split(':');
-    final t = await showTimePicker(
-      context: context,
-      initialTime: TimeOfDay(hour: int.tryParse(p[0]) ?? 7, minute: int.tryParse(p.length > 1 ? p[1] : '0') ?? 0),
-      builder: (c, child) => MediaQuery(data: MediaQuery.of(c).copyWith(alwaysUse24HourFormat: false), child: child!),
-    );
+    final t = await elegirHora(context, inicial: TimeOfDay(hour: int.tryParse(p[0]) ?? 7, minute: int.tryParse(p.length > 1 ? p[1] : '0') ?? 0));
     if (t == null) return;
     setState(() => _hora = '${'${t.hour}'.padLeft(2, '0')}:${'${t.minute}'.padLeft(2, '0')}');
   }
@@ -934,7 +931,7 @@ class _HojaCompletarJornadaState extends State<_HojaCompletarJornada> {
   }
 
   Future<void> _otraHora() async {
-    final t = await showTimePicker(context: context, initialTime: const TimeOfDay(hour: 7, minute: 0));
+    final t = await elegirHora(context, inicial: const TimeOfDay(hour: 7, minute: 0));
     if (t != null) setState(() => _hora = '${'${t.hour}'.padLeft(2, '0')}:${'${t.minute}'.padLeft(2, '0')}');
   }
 
@@ -1293,7 +1290,7 @@ class _HojaRegistrarAvisoState extends State<_HojaRegistrarAviso> {
                     label: Text(_llega != null && !_mediasHoras.contains(_llega) ? 'Otra: ${horaTxt(_llega!)}' : 'Otra hora…'),
                     selected: _llega != null && !_mediasHoras.contains(_llega),
                     onSelected: (_) async {
-                      final t = await showTimePicker(context: context, initialTime: const TimeOfDay(hour: 8, minute: 0));
+                      final t = await elegirHora(context, inicial: const TimeOfDay(hour: 8, minute: 0), titulo: 'Hora de llegada');
                       if (t != null) setState(() => _llega = '${'${t.hour}'.padLeft(2, '0')}:${'${t.minute}'.padLeft(2, '0')}');
                     },
                   ),

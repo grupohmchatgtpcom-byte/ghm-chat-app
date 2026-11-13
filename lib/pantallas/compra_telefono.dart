@@ -16,6 +16,7 @@ import '../ui/apariencia.dart';
 import '../ui/camara.dart';
 import '../ui/ficha_comun.dart';
 import 'visor_imagenes.dart';
+import '../ui/elegir_hora.dart';
 
 // «Verificar y cargar como compra» NATIVO (app 0.9.7, 28 oct 2026): los cuatro pasos del flujo para el teléfono de la web
 // (`chat/partials/inventario_compra.blade.php`), con sus textos —factura, productos, gastos y revisar— y lo que se le
@@ -667,7 +668,7 @@ class _CompraTelefonoPantallaState extends State<CompraTelefonoPantalla> {
       helpText: 'Fecha de la compra',
     );
     if (dia == null || !mounted) return;
-    final hora = await showTimePicker(context: context, initialTime: TimeOfDay.fromDateTime(actual), helpText: 'Hora de la compra');
+    final hora = await elegirHora(context, inicial: TimeOfDay.fromDateTime(actual), titulo: 'Hora de la compra');
     if (!mounted) return;
     final h = hora ?? TimeOfDay.fromDateTime(actual);
     String dos(int n) => n.toString().padLeft(2, '0');

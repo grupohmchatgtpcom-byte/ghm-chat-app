@@ -11,6 +11,7 @@ import '../ui/camara.dart';
 import '../ui/ficha_comun.dart' show FotoDeRed, avisoCorto;
 import '../ui/tareas_comun.dart';
 import 'visor_imagenes.dart';
+import '../ui/elegir_hora.dart';
 
 // Las hojas de «Tareas asignadas» (app 0.9.38): todo lo que se hace con una tarea pasa abajo, como en la web. Una hoja es
 // UNA tarea y cambia de contenido (verla, marcarla hecha, pedir más tiempo, no dar el tiempo, cambiarla, cancelarla): el
@@ -851,11 +852,10 @@ class CampoHora extends StatelessWidget {
     if (inicial.isAfter(ultimo)) inicial = ultimo;
     final dia = await showDatePicker(context: context, initialDate: inicial, firstDate: primero, lastDate: ultimo, helpText: 'Fecha límite');
     if (dia == null || !context.mounted) return;
-    final hora = await showTimePicker(
-      context: context,
-      initialTime: actual == null ? const TimeOfDay(hour: 17, minute: 0) : TimeOfDay(hour: actual.hour, minute: actual.minute),
-      helpText: 'Hora límite',
-      builder: (c, hijo) => MediaQuery(data: MediaQuery.of(c).copyWith(alwaysUse24HourFormat: false), child: hijo!),
+    final hora = await elegirHora(
+      context,
+      inicial: actual == null ? const TimeOfDay(hour: 17, minute: 0) : TimeOfDay(hour: actual.hour, minute: actual.minute),
+      titulo: 'Hora límite',
     );
     if (hora == null) return;
     alCambiar(DateTime.utc(dia.year, dia.month, dia.day, hora.hour, hora.minute), null);
