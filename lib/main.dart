@@ -14,6 +14,7 @@ import 'estado/app_estado.dart';
 import 'estado/chats_estado.dart';
 import 'pantallas/inicio.dart';
 import 'pantallas/vincular.dart';
+import 'reconocer/motor_huellas.dart';
 import 'ui/apariencia.dart';
 import 'ui/banda_de_cuenta.dart';
 import 'ui/cambio_de_tema.dart';
@@ -92,7 +93,8 @@ class _ChatGhmAppState extends State<ChatGhmApp> {
         ],
         // El cambio de modo con el círculo que crece (ui/cambio_de_tema.dart): por encima de todo lo navegable.
         // Y, dentro de la cuenta de otro, la banda ámbar «Estás en la cuenta de…» por encima de todas las pantallas.
-        builder: (context, hijo) => CapaCambioDeTema(child: BandaDeCuenta(child: hijo ?? const SizedBox.shrink())),
+        // Y debajo de todas las pantallas, el WebView del motor de «📷 Reconocer» mientras existe (reconocer/motor_huellas.dart).
+        builder: (context, hijo) => CapaCambioDeTema(child: BandaDeCuenta(child: ConMotorDeHuellas(child: hijo ?? const SizedBox.shrink()))),
         home: const Raiz(),
       ),
       ),

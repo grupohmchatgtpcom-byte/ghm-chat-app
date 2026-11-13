@@ -786,6 +786,104 @@ class _Motivo extends StatelessWidget {
   }
 }
 
+/// Un aviso de la anulación (`avisoAnulacion` y `avisoSolicitud` de la web), con la forma del de una devolución: el título,
+/// quién y cuándo, el motivo y, debajo, lo que se reversó o lo que falta.
+class _AvisoDeAnulacion extends StatelessWidget {
+  const _AvisoDeAnulacion({super.key, required this.titulo, required this.tono, required this.quien, required this.motivo, this.pie = ''});
+
+  final String titulo;
+  final Tono tono;
+  final String quien;
+  final String motivo;
+  final String pie;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(top: 8),
+      padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+      decoration: BoxDecoration(color: tono.fondo, borderRadius: BorderRadius.circular(10), border: Border.all(color: tono.borde)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(titulo, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: tono.letra)),
+          if (quien.isNotEmpty) Text(quien, style: TextStyle(fontSize: 11.5, color: tono.letra)),
+          if (motivo.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: Text(motivo, style: TextStyle(fontSize: 12.5, color: pal.tinta2, height: 1.35)),
+            ),
+          if (pie.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(pie, style: TextStyle(fontSize: 12, color: pal.gris, height: 1.35)),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+String _quienYCuando(Map<String, dynamic> m) => [txt(m, 'quien'), txt(m, 'cuando')].where((s) => s.isNotEmpty).join(' · ');
+
+/// Anulado por Dirección (`anulacion`): quién, cuándo y el motivo; en la hoja, también lo que se reversó ([conDetalle]).
+class _AvisoAnulacion extends StatelessWidget {
+  const _AvisoAnulacion({required this.a, this.conDetalle = false});
+
+  final Map<String, dynamic> a;
+  final bool conDetalle;
+
+  @override
+  Widget build(BuildContext context) => _AvisoDeAnulacion(
+        key: const ValueKey('cn_anulado'),
+        titulo: 'Anulado por Dirección',
+        tono: tonoRojo,
+        quien: _quienYCuando(a),
+        motivo: txt(a, 'motivo'),
+        pie: conDetalle ? txt(a, 'detalle') : '',
+      );
+}
+
+/// La solicitud de anulación pendiente (`solicitud_anulacion`): quién la pidió, cuándo y por qué, y lo que falta ([pie]).
+class _AvisoSolicitud extends StatelessWidget {
+  const _AvisoSolicitud({required this.s, this.pie = ''});
+
+  final Map<String, dynamic> s;
+  final String pie;
+
+  @override
+  Widget build(BuildContext context) => _AvisoDeAnulacion(
+        key: const ValueKey('cn_solicitud'),
+        titulo: 'Anulación pedida a Dirección',
+        tono: tonoNaranja,
+        quien: _quienYCuando(s),
+        motivo: txt(s, 'motivo'),
+        pie: pie,
+      );
+}
+
+/// La última solicitud rechazada (`rechazo_anulacion`, la forma de `Anulacion::rechazo`): quién la pidió y quién la
+/// rechazó, cuándo y por qué. El conteo siguió su paso.
+class _AvisoRechazoAnulacion extends StatelessWidget {
+  const _AvisoRechazoAnulacion({required this.r});
+
+  final Map<String, dynamic> r;
+
+  @override
+  Widget build(BuildContext context) {
+    final pidio = [txt(r, 'pidio'), txt(r, 'pedida')].where((s) => s.isNotEmpty).join(' · ');
+    return _AvisoDeAnulacion(
+      key: const ValueKey('cn_rechazo_anulacion'),
+      titulo: 'Solicitud de anulación rechazada',
+      tono: tonoGris,
+      quien: ['Lo rechazó ${_quienYCuando(r)}', if (pidio.isNotEmpty) 'la pidió $pidio'].join(' · '),
+      motivo: txt(r, 'motivo'),
+      pie: txt(r, 'motivo_pedida').isEmpty ? '' : 'Se pidió por: ${txt(r, 'motivo_pedida')}',
+    );
+  }
+}
+
 /// Productos, Faltan (con su dinero), Sobran (con el suyo), la Neta y lo que quedó por contar (`cifras` de la web).
 class _Cifras extends StatelessWidget {
   const _Cifras({required this.x});
@@ -906,11 +1004,14 @@ class _TarjetaConteo extends StatelessWidget {
                     children: [
                       _ChipEstado(x: it),
                       if (aBool(it['por_hacer'])) Pastilla('Te toca', fondo: const Color(0xFFFEF3C7), letra: const Color(0xFFB45309), grande: true),
+                      if (it['solicitud_anulacion'] is Map) Pastilla('Anulación pedida', fondo: const Color(0xFFFEE2E2), letra: _rojo, grande: true),
                       if (lider.isEmpty && clave == 'aprobado') Pastilla('Sin líder de tienda', fondo: const Color(0xFFFEE2E2), letra: _rojo, grande: true),
                     ],
                   ),
                 ),
                 if (txt(estado, 'detalle').isNotEmpty) _Motivo(clave: clave, detalle: txt(estado, 'detalle')),
+                if (it['anulacion'] is Map) _AvisoAnulacion(a: aMapa(it['anulacion'])),
+                if (it['solicitud_anulacion'] is Map) _AvisoSolicitud(s: aMapa(it['solicitud_anulacion'])),
                 Padding(padding: const EdgeInsets.only(top: 10), child: _Cifras(x: it)),
                 Padding(
                   padding: const EdgeInsets.only(top: 10),
@@ -937,6 +1038,10 @@ class _TarjetaConteo extends StatelessWidget {
 }
 
 // ── El detalle ───────────────────────────────────────────────────────
+
+/// Lo que no va en el pie de la hoja (`FUERA_DEL_PIE` de la web): «Devolver un paso» va con «Lo que ha pasado», y anular
+/// o pedir la anulación, en su bloque al final.
+const _fueraDelPie = {'devolver', 'anular', 'solicitar_anulacion'};
 
 /// La hoja de un conteo (`pintarHoja` de la web): la barra de fases y el estado, las cifras y sus datos, «Lo que ha
 /// pasado», las cajas de faltantes y sobrantes (que Operaciones corrige), la diferencia neta y la deuda, el reporte, lo
@@ -1076,7 +1181,7 @@ class _ConteoDetallePantallaState extends State<ConteoDetallePantalla> {
       avisoCorto(context, 'No se puede aplicar: la tienda no tiene líder de tienda asignado. Asígnalo en Configuración → Ubicaciones y vuelve a abrir el conteo.', mal: true);
       return;
     }
-    if (clave == 'finalizar' && (_ceros.isNotEmpty || _sinFoto.isNotEmpty)) {
+    if (clave == 'finalizar' && (_ceros.isNotEmpty || _sinFoto.isNotEmpty || porContarDeConteo(d) > 0)) {
       await _noSePuedeTerminar();
       return;
     }
@@ -1090,6 +1195,7 @@ class _ConteoDetallePantallaState extends State<ConteoDetallePantalla> {
   Future<void> _noSePuedeTerminar() async {
     final ceros = _ceros;
     final sinFoto = _sinFoto;
+    final tienda = porContarDeConteo(_d ?? const {});
     final seguir = _accion('continuar');
     List<Widget> lista(List<Map<String, dynamic>> l) => [
           for (final x in l.take(8)) Text('• ${txt(x, 'producto')}', style: TextStyle(fontSize: 13, color: pal.tinta2)),
@@ -1120,7 +1226,15 @@ class _ConteoDetallePantallaState extends State<ConteoDetallePantalla> {
                         : '${sinFoto.length} productos no tienen foto. Tómale una a cada uno en la pantalla de contar.',
                     style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: pal.oscuro(_rojo))),
                 ...lista(sinFoto),
+                const SizedBox(height: 8),
               ],
+              if (tienda > 0)
+                Text(
+                    tienda == 1
+                        ? 'Falta 1 producto de la tienda por contar. Agrégalo y cuéntalo en la pantalla de contar, con 0 si no hay ninguno.'
+                        : 'Faltan ${cantConteo(tienda)} productos de la tienda por contar. Agrégalos y cuéntalos en la pantalla de contar, con 0 si no hay ninguno.',
+                    key: const ValueKey('cn_falta_tienda'),
+                    style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: pal.oscuro(_rojo))),
             ],
           ),
         ),
@@ -1311,6 +1425,7 @@ class _ConteoDetallePantallaState extends State<ConteoDetallePantalla> {
         ..._bloqueCajas(d),
         if (_bloqueReporte(d) case final rep?) rep,
         _bloqueContados(d),
+        if (_bloqueAnulacion(d) case final anul?) anul,
         if (aBool(d['puede_eliminar']))
           _Bloque(
             titulo: 'Eliminar el conteo',
@@ -1324,6 +1439,27 @@ class _ConteoDetallePantallaState extends State<ConteoDetallePantalla> {
             ),
           ),
       ],
+    );
+  }
+
+  /// «Anular por Dirección» (Dirección) o «Solicitar anulación» (quien participa en el conteo), 12 nov 2026: al final de la
+  /// hoja, como «Eliminar», con lo que hace cada uno (`bloqueAnulacion` de la web). No son un paso del flujo: el pie es para
+  /// decidir. Aprobar y rechazar una solicitud pendiente sí van en el pie.
+  Widget? _bloqueAnulacion(Map<String, dynamic> d) {
+    final a = _accion('anular') ?? _accion('solicitar_anulacion');
+    if (a == null) return null;
+    final anular = txt(a, 'clave') == 'anular';
+    return _Bloque(
+      key: const ValueKey('cn_anulacion'),
+      titulo: anular ? 'Anular por Dirección' : '¿Este conteo está mal?',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (txt(a, 'ayuda').isNotEmpty) Text(txt(a, 'ayuda'), style: TextStyle(fontSize: 13, color: pal.gris, height: 1.35)),
+          const SizedBox(height: 8),
+          BotonDelPaso(texto: txt(a, 'etiqueta'), estilo: txt(a, 'estilo'), alTocar: _ocupado ? null : () => _tocar(a)),
+        ],
+      ),
     );
   }
 
@@ -1363,6 +1499,17 @@ class _ConteoDetallePantallaState extends State<ConteoDetallePantalla> {
                     child: Text(txt(estado, 'detalle'), style: TextStyle(fontSize: 13, color: pal.tinta2, height: 1.35)),
                   )
                 : _Motivo(clave: clave, detalle: txt(estado, 'detalle'), de: clave == 'rechazado' ? de : null),
+          if (d['anulacion'] is Map) _AvisoAnulacion(a: aMapa(d['anulacion']), conDetalle: true),
+          if (d['solicitud_anulacion'] is Map)
+            _AvisoSolicitud(
+              s: aMapa(d['solicitud_anulacion']),
+              pie: _accion('aprobar_anulacion') != null
+                  ? 'Apruébala o recházala con los botones de abajo.'
+                  : 'Falta que Dirección la responda. Mientras tanto, el conteo sigue en su paso.',
+            ),
+          // La última solicitud rechazada (`Anulacion::rechazo`), si el servidor la manda; sin ella, «Lo que ha pasado» la cuenta.
+          if (d['rechazo_anulacion'] is Map && d['solicitud_anulacion'] is! Map && d['anulacion'] is! Map)
+            _AvisoRechazoAnulacion(r: aMapa(d['rechazo_anulacion'])),
           if (txt(d, 'aviso_lider').isNotEmpty)
             Container(
               margin: const EdgeInsets.only(top: 8),
@@ -1414,7 +1561,7 @@ class _ConteoDetallePantallaState extends State<ConteoDetallePantalla> {
     final historial = aListaDeMapas(d['historial']);
     final estado = aMapa(d['estado']);
     final clave = txt(estado, 'clave');
-    final cerrado = clave == 'aplicado' || clave == 'descartado';
+    final cerrado = conteoCerrado(clave);
     // La última devolución, ya superada: quien decide tiene que saber que ya lo devolvieron y por qué. La devolución a
     // Operaciones y el rechazo de administración ya van en la línea de tiempo con su hora: esas no se repiten.
     final antes = txt(flujo, 'devolucion');
@@ -1427,11 +1574,12 @@ class _ConteoDetallePantallaState extends State<ConteoDetallePantalla> {
     final filas = <Widget>[];
     for (final e in historial) {
       final que = txt(e, 'que');
-      final color = que.startsWith('Rechazado')
+      // La anulación en rojo, pedirla en naranja y la solicitud rechazada en gris (12 nov 2026, como la web).
+      final color = que.startsWith('Rechazado') || que.startsWith('Anulado')
           ? _rojo
-          : que.startsWith('Devuelto')
+          : que.startsWith('Devuelto') || que.startsWith('Anulación pedida')
               ? const Color(0xFFC2410C)
-              : que.startsWith('Descartado')
+              : que.startsWith('Descartado') || que.startsWith('Solicitud de anulación')
                   ? pal.gris
                   : pal.tinta2;
       final quien = [txt(e, 'quien'), txt(e, 'cuando')].where((s) => s.isNotEmpty).join(' · ');
@@ -1466,7 +1614,10 @@ class _ConteoDetallePantallaState extends State<ConteoDetallePantalla> {
         child: Text.rich(
           TextSpan(children: [
             TextSpan(text: 'Ahora · ', style: TextStyle(fontWeight: FontWeight.w800, color: tono.letra)),
-            TextSpan(text: quienSigueConteo(d), style: TextStyle(color: pal.tinta2)),
+            TextSpan(
+              text: '${quienSigueConteo(d)}${d['solicitud_anulacion'] is Map ? ' Y Dirección tiene que responder la solicitud de anulación.' : ''}',
+              style: TextStyle(color: pal.tinta2),
+            ),
           ]),
           style: const TextStyle(fontSize: 12.5, height: 1.35),
         ),
@@ -1517,7 +1668,7 @@ class _ConteoDetallePantallaState extends State<ConteoDetallePantalla> {
     final sinPrecio = _lineas.any((l) => aNum(l['diferencia']) != 0 && !(aNum(l['precio']) > 0));
     final corregidas = _lineas.any((l) => aBool(l['corregida']));
     final estado = txt(aMapa(d['estado']), 'clave');
-    final cerrado = estado == 'aplicado' || estado == 'descartado';
+    final cerrado = conteoCerrado(estado);
     final deuda = aNum(t['deuda']);
     final String textoDeuda;
     if (cerrado) {
@@ -1722,7 +1873,7 @@ class _ConteoDetallePantallaState extends State<ConteoDetallePantalla> {
   /// Los pasos de quien mira, con los botones de la ficha del chat: si son impares, el primero a lo ancho y los demás de
   /// dos en dos, como en la web. «Devolver un paso» va con «Lo que ha pasado». Sin ninguno, quién lo tiene y «Cerrar».
   Widget _pie(Map<String, dynamic> d) {
-    final acciones = [for (final a in aListaDeMapas(d['acciones'])) if (txt(a, 'clave') != 'devolver') a];
+    final acciones = [for (final a in aListaDeMapas(d['acciones'])) if (!_fueraDelPie.contains(txt(a, 'clave'))) a];
     final filas = <Widget>[];
     if (acciones.isEmpty) {
       final quien = quienSigueConteo(d);
@@ -1779,7 +1930,8 @@ class _ConteoDetallePantallaState extends State<ConteoDetallePantalla> {
 
 /// La barra de las fases (`pasosHtml` de la web): ✓ en lo hecho, el número en el resto y la actual con el color del
 /// estado. Descartado, el ajuste de stock no se hizo; sin quien acepte en la tienda (`flujo.sin_revision`), la revisión
-/// de la tienda tampoco: van con «–».
+/// de la tienda tampoco: van con «–». Anulado por Dirección (12 nov 2026), ninguna queda hecha ni actual: todas apagadas,
+/// con su número, y el estado en rojo debajo; lo que pasó lo cuenta «Lo que ha pasado».
 class _BarraFases extends StatelessWidget {
   const _BarraFases({required this.d, required this.fases});
 
@@ -1803,6 +1955,7 @@ class _BarraFases extends StatelessWidget {
               var tipo = k < n ? 'hecho' : (k == n ? 'actual' : 'falta');
               if (k == ultima && clave == 'descartado') tipo = 'saltado';
               if (k == 2 && n > 2 && sinRevision) tipo = 'saltado';
+              if (clave == 'anulado') tipo = 'anulado';
               final nombre = txt(f, 'nombre');
               final Color fondo;
               final Color letra;
@@ -1821,9 +1974,12 @@ class _BarraFases extends StatelessWidget {
                 'hecho' => 'hecho',
                 'saltado' => 'no se hizo',
                 'actual' => 'aquí va',
+                'anulado' => 'anulado',
                 _ => 'falta',
               };
+              // Cada fase, su propio nodo: «Conteo: hecho», «Ajuste de stock: anulado»…
               return Semantics(
+                container: true,
                 label: '$nombre: $dicho',
                 child: ExcludeSemantics(
                   child: Column(
@@ -1841,7 +1997,10 @@ class _BarraFases extends StatelessWidget {
                         fit: BoxFit.scaleDown,
                         child: Text(cortoDeFase[nombre] ?? nombre,
                             maxLines: 1,
-                            style: TextStyle(fontSize: 10, fontWeight: tipo == 'actual' ? FontWeight.w800 : FontWeight.w600, color: tipo == 'falta' ? pal.gris2 : pal.tinta2)),
+                            style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: tipo == 'actual' ? FontWeight.w800 : FontWeight.w600,
+                                color: tipo == 'falta' || tipo == 'anulado' ? pal.gris2 : pal.tinta2)),
                       ),
                     ],
                   ),
@@ -2396,7 +2555,7 @@ class _Total extends StatelessWidget {
 }
 
 class _Bloque extends StatelessWidget {
-  const _Bloque({required this.child, this.titulo, this.derecha});
+  const _Bloque({super.key, required this.child, this.titulo, this.derecha});
 
   final Widget child;
   final String? titulo;

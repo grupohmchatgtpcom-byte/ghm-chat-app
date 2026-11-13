@@ -119,6 +119,9 @@ class _ConteoInventarioPantallaState extends State<ConteoInventarioPantalla> {
     final enviados = aListaDeMapas(d['enviados']);
     final grupos = [if (d['grupos'] is List) for (final g in d['grupos'] as List) if (aTexto(g).trim().isNotEmpty) aTexto(g).trim()];
     final bloqueo = aTexto(d['bloqueo']).trim();
+    // Con dos en «Contando» no se empieza otro (12 nov 2026, `App\Conteos\TopeContando`): el porqué, en vez de dejar
+    // empezar y que el servidor lo rechace. Un servidor de antes no lo manda.
+    final tope = aTexto(d['tope']).trim();
     return [
       if (bloqueo.isNotEmpty)
         _Nota(
@@ -139,14 +142,14 @@ class _ConteoInventarioPantallaState extends State<ConteoInventarioPantalla> {
           ]),
         ],
       ] else
-        _Empezar(grande: true, alTocar: () => _contar()),
+        _Empezar(grande: true, tope: tope, alTocar: () => _contar()),
       if (rechazados.isNotEmpty) ...[
         const _Titulo('Rechazados'),
         for (final c in rechazados) _FilaRechazado(c: c, reabriendo: _reabriendo == aInt(c['id']), alReabrir: () => _reabrir(c)),
       ],
       if (abiertos.isNotEmpty) ...[
         const SizedBox(height: 14),
-        _Empezar(grande: false, alTocar: () => _contar()),
+        _Empezar(grande: false, tope: tope, alTocar: () => _contar()),
       ],
       if (grupos.isNotEmpty)
         Padding(
@@ -245,7 +248,8 @@ class _Principal extends StatelessWidget {
   Widget build(BuildContext context) {
     final lineas = aInt(c['lineas']);
     final listos = aInt(c['listos']);
-    final completo = lineas > 0 && listos >= lineas;
+    // Listo para terminar: todo con cantidad y foto, y nada de la tienda sin agregar (12 nov 2026: sin eso no se termina).
+    final completo = lineas > 0 && listos >= lineas && aInt(c['de_la_tienda']) == 0;
     final pildoras = _pildorasDe(c);
     final cuando = txt(c, 'guardado_hace');
     return Container(
@@ -393,20 +397,30 @@ class _FilaRechazado extends StatelessWidget {
 }
 
 class _Empezar extends StatelessWidget {
-  const _Empezar({required this.grande, required this.alTocar});
+  const _Empezar({required this.grande, required this.alTocar, this.tope = ''});
 
   final bool grande;
   final VoidCallback alTocar;
 
+  /// Por qué no se puede empezar otro (`tope`): el botón se apaga y se dice.
+  final String tope;
+
   @override
   Widget build(BuildContext context) {
+    final aviso = tope.isEmpty ? null : _Nota(key: const ValueKey('ci_tope'), titulo: 'No puedes empezar otro conteo', texto: tope, color: _ambar);
     if (!grande) {
-      return OutlinedButton.icon(
-        key: const ValueKey('ci_empezar'),
-        onPressed: alTocar,
-        style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(50)),
-        icon: const Icon(Icons.add_rounded),
-        label: const Text('Empezar un conteo'),
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (aviso != null) aviso,
+          OutlinedButton.icon(
+            key: const ValueKey('ci_empezar'),
+            onPressed: tope.isEmpty ? alTocar : null,
+            style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(50)),
+            icon: const Icon(Icons.add_rounded),
+            label: const Text('Empezar un conteo'),
+          ),
+        ],
       );
     }
     return Container(
@@ -425,9 +439,10 @@ class _Empezar extends StatelessWidget {
             style: TextStyle(fontSize: 13.5, color: pal.gris, height: 1.4),
           ),
           const SizedBox(height: 16),
+          if (aviso != null) aviso,
           FilledButton.icon(
             key: const ValueKey('ci_empezar'),
-            onPressed: alTocar,
+            onPressed: tope.isEmpty ? alTocar : null,
             style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(54), textStyle: const TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800)),
             icon: const Icon(Icons.add_rounded),
             label: const Text('Empezar un conteo'),
