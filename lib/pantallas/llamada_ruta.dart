@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../api/api.dart';
 import '../api/avisos_push.dart';
+import '../api/bandeja_avisos.dart';
 import '../modelos/util.dart';
 import '../ui/apariencia.dart';
 import '../ui/ficha_comun.dart';
@@ -31,17 +32,32 @@ class LlamadaRutaPantalla extends StatefulWidget {
   State<LlamadaRutaPantalla> createState() => _LlamadaRutaPantallaState();
 }
 
-class _LlamadaRutaPantallaState extends State<LlamadaRutaPantalla> with SingleTickerProviderStateMixin {
+class _LlamadaRutaPantallaState extends State<LlamadaRutaPantalla> with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   late final AnimationController _ondas = AnimationController(vsync: this, duration: const Duration(milliseconds: 1800));
   Map<String, dynamic>? _r;
   bool _ocupado = false;
   bool _ondasListas = false;
 
+  /// Ya se está cerrando: un segundo motivo no la cierra dos veces.
+  bool _colgada = false;
+  StreamSubscription<RutaRetirada>? _retiradas;
+
   @override
   void initState() {
     super.initState();
     LlamadaRutaPantalla.abierta = true;
+    WidgetsBinding.instance.addObserver(this);
+    // Le cambiaron el chofer a esta ruta con la app delante (`ruta_retirada`): la llamada sobra.
+    _retiradas = AvisosPush.instancia.rutasRetiradas.listen((r) {
+      if (r.ruta == widget.rutaId && mounted) _colgar(r.texto, mal: false);
+    });
     _cargar();
+  }
+
+  /// Con la app en el fondo el aviso de que se la pasaron a otro no llega a la pantalla: al volver se vuelve a leer.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState estado) {
+    if (estado == AppLifecycleState.resumed && !_ocupado && !_colgada) _cargar();
   }
 
   @override
@@ -55,6 +71,8 @@ class _LlamadaRutaPantallaState extends State<LlamadaRutaPantalla> with SingleTi
   @override
   void dispose() {
     LlamadaRutaPantalla.abierta = false;
+    WidgetsBinding.instance.removeObserver(this);
+    _retiradas?.cancel();
     _ondas.dispose();
     unawaited(AvisosPush.instancia.colgarRuta(widget.rutaId));
     super.dispose();
@@ -72,7 +90,7 @@ class _LlamadaRutaPantallaState extends State<LlamadaRutaPantalla> with SingleTi
       setState(() => _r = r);
     } on ApiError catch (e) {
       // Sin señal la llamada sigue: el texto se queda en «Ruta nueva» y «Atender» dirá lo que pase.
-      if (mounted && _yaNoEsSuya(e)) _colgar(e);
+      if (mounted && _yaNoEsSuya(e)) _colgar(e.mensaje);
     }
   }
 
@@ -80,9 +98,19 @@ class _LlamadaRutaPantallaState extends State<LlamadaRutaPantalla> with SingleTi
   /// no existe (un 404). Atender no serviría de nada.
   bool _yaNoEsSuya(ApiError e) => !e.sinRed && (e.status == 403 || e.status == 404);
 
-  void _colgar(ApiError e) {
-    avisoCorto(context, e.mensaje, mal: true);
-    Navigator.of(context).maybePop();
+  /// Se cierra diciendo por qué. Al cerrarse calla el timbre (`dispose`).
+  void _colgar(String texto, {bool mal = true}) {
+    if (_colgada) return;
+    _colgada = true;
+    final esta = ModalRoute.of(context);
+    // Si ya se está yendo, no hay nada que cerrar.
+    if (esta == null || !esta.isActive) return;
+    avisoCorto(context, texto, mal: mal);
+    if (esta.isCurrent) {
+      Navigator.of(context).maybePop();
+    } else {
+      Navigator.of(context).removeRoute(esta);
+    }
   }
 
   void _abrirRuta() {
@@ -98,7 +126,7 @@ class _LlamadaRutaPantallaState extends State<LlamadaRutaPantalla> with SingleTi
     } on ApiError catch (e) {
       if (!mounted) return;
       if (_yaNoEsSuya(e)) {
-        _colgar(e);
+        _colgar(e.mensaje);
         return;
       }
       setState(() => _ocupado = false);

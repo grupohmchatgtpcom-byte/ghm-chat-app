@@ -1,6 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../api/api.dart';
+import '../api/avisos_push.dart';
+import '../api/bandeja_avisos.dart';
 import '../modelos/util.dart';
 import '../ui/apariencia.dart';
 import '../ui/ficha_comun.dart';
@@ -26,11 +30,22 @@ class PanelDeRutas extends StatefulWidget {
 class _PanelDeRutasState extends State<PanelDeRutas> {
   Map<String, dynamic>? _d;
   String? _error;
+  StreamSubscription<RutaRetirada>? _retiradas;
 
   @override
   void initState() {
     super.initState();
+    // A quien la llevaba le pasaron una ruta a otro chofer (`ruta_retirada`): sus rutas se ponen al día.
+    _retiradas = AvisosPush.instancia.rutasRetiradas.listen((_) {
+      if (mounted) _cargar();
+    });
     _cargar();
+  }
+
+  @override
+  void dispose() {
+    _retiradas?.cancel();
+    super.dispose();
   }
 
   Future<void> _cargar() async {

@@ -49,6 +49,12 @@ class AvisosPush {
   /// La ruta cuya llamada hay que enseñar (lo escucha la pantalla de inicio).
   final ValueNotifier<int?> rutaPedida = ValueNotifier<int?>(null);
 
+  /// Las rutas que se le pasaron a otro chofer (`ruta_retirada`, 12 nov 2026), con la app delante: la llamada y la ruta
+  /// se cierran si son de esa, y las listas de rutas se ponen al día. Con la app en el fondo solo hay [BandejaAvisos],
+  /// que calla la llamada y avisa; al volver, la llamada, la ruta y el proceso se vuelven a leer.
+  Stream<RutaRetirada> get rutasRetiradas => _retiradas.stream;
+  final _retiradas = StreamController<RutaRetirada>.broadcast();
+
   /// El chat que se está mirando (lo pone `ChatsEstado`): con la app abierta, de ese no se avisa.
   int convAbierta = 0;
 
@@ -78,8 +84,10 @@ class AvisosPush {
         // Con la app delante el servidor casi nunca avisa (el sondeo la marca vista), pero si llega uno, de otro chat.
         _enPrimerPlano = FirebaseMessaging.onMessage.listen((m) {
           unawaited(BandejaAvisos.recibir(m.data, convAbierta: convAbierta));
+          final tipo = aTexto(m.data['tipo']);
           // Con la app delante Android no abre nada solo: la llamada la enseña la app.
-          if (aTexto(m.data['tipo']) == 'ruta_nueva') rutaPedida.value = aInt(m.data['ruta']);
+          if (tipo == 'ruta_nueva') rutaPedida.value = aInt(m.data['ruta']);
+          if (tipo == 'ruta_retirada') avisarRutaRetirada(m.data);
         });
         await BandejaAvisos.preparar(alTocar: (conv) => conversacionPedida.value = conv, alRuta: (ruta) => rutaPedida.value = ruta);
         final lanzada = await BandejaAvisos.lanzadaPor();
@@ -107,6 +115,12 @@ class AvisosPush {
     } on ApiError catch (e) {
       debugPrint('Avisos: el servidor no guardó el token: ${e.mensaje}');
     }
+  }
+
+  /// Un `ruta_retirada` con la app delante: lo oyen las pantallas de rutas ([rutasRetiradas]).
+  void avisarRutaRetirada(Map<String, dynamic> datos) {
+    final r = RutaRetirada.desde(datos);
+    if (r.ruta > 0) _retiradas.add(r);
   }
 
   void _alTocar(RemoteMessage m) {

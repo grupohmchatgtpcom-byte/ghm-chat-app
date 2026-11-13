@@ -72,6 +72,32 @@ class AvisoDeMensaje {
   String get linea => grupo && quien.isNotEmpty ? '$quien: $que' : que;
 }
 
+/// Una ruta que se le pasó a otro chofer (`ruta_retirada`, `App\Entregas\CambioDeChofer`, 12 nov 2026): le llega a quien
+/// la llevaba, con la app abierta o cerrada. Las 0.9.36 y anteriores no hacen nada con él: no trae chat (`conv` 0).
+@immutable
+class RutaRetirada {
+  const RutaRetirada({required this.ruta, required this.titulo, required this.texto});
+
+  factory RutaRetirada.desde(Map<String, dynamic> d) {
+    final titulo = aTexto(d['titulo']).trim();
+    final cuerpo = aTexto(d['cuerpo']).trim();
+    final texto = aTexto(d['texto']).trim();
+    return RutaRetirada(
+      ruta: aInt(d['ruta']),
+      titulo: titulo.isEmpty ? 'Ruta reasignada' : titulo,
+      texto: cuerpo.isNotEmpty ? cuerpo : (texto.isNotEmpty ? texto : 'Esa ruta ahora la lleva otra persona.'),
+    );
+  }
+
+  final int ruta;
+
+  /// «Ruta reasignada».
+  final String titulo;
+
+  /// «Ya no llevas el pedido 2026/0499: ahora va con Lucas Hernández.»
+  final String texto;
+}
+
 /// Los mensajes del aviso de un chat con el nuevo al final: como mucho [maximo] (los más viejos se caen, como en
 /// WhatsApp; el número del paquete los sigue contando).
 List<LineaDeAviso> conElNuevo(List<LineaDeAviso> antes, LineaDeAviso nuevo, {int maximo = 7}) {
@@ -136,6 +162,9 @@ class BandejaAvisos {
 
   /// Su canal, aparte: el sonido de un canal no se puede cambiar una vez creado, y este suena como una llamada.
   static const _canalRuta = 'rutas_llamada';
+
+  /// El aviso de una ruta que se le pasó a otro chofer: este id más el de la ruta, aparte del de su llamada.
+  static const idRutaRetirada = 1 << 28;
   static const _azul = Color(0xFF00286A);
 
   /// El dueño del teléfono, en el estilo «mensajes» de Android.
@@ -240,11 +269,45 @@ class BandejaAvisos {
     }
   }
 
+  /// Le cambiaron el chofer a una ruta que ya le había llegado: su llamada se calla y se avisa como un aviso normal, no
+  /// como llamada. Tocarlo abre la app sin abrir ninguna llamada (su carga no lleva `ruta`).
+  static Future<void> _retirarRuta(Map<String, dynamic> datos) async {
+    final r = RutaRetirada.desde(datos);
+    if (r.ruta <= 0) return;
+    await quitarRuta(r.ruta);
+    try {
+      await preparar();
+      await _plugin.show(
+        id: idRutaRetirada + r.ruta,
+        title: r.titulo,
+        body: r.texto,
+        payload: jsonEncode({'retirada': r.ruta}),
+        notificationDetails: NotificationDetails(
+          android: AndroidNotificationDetails(
+            _canal,
+            _nombreCanal,
+            importance: Importance.high,
+            priority: Priority.high,
+            icon: 'ic_notificacion',
+            color: _azul,
+            styleInformation: BigTextStyleInformation(r.texto),
+          ),
+        ),
+      );
+    } catch (e) {
+      debugPrint('Avisos: no se pudo avisar de la ruta reasignada: $e');
+    }
+  }
+
   /// Un aviso del servidor. [convAbierta]: el chat que se está mirando, que no se avisa.
   static Future<void> recibir(Map<String, dynamic> datos, {int convAbierta = 0}) async {
-    if (aTexto(datos['tipo']) == 'ruta_nueva') {
-      await _llamarRuta(datos);
-      return;
+    switch (aTexto(datos['tipo'])) {
+      case 'ruta_nueva':
+        await _llamarRuta(datos);
+        return;
+      case 'ruta_retirada':
+        await _retirarRuta(datos);
+        return;
     }
     final a = AvisoDeMensaje.desde(datos);
     if (a.conv <= 0) return;

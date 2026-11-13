@@ -6,6 +6,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../api/api.dart';
+import '../api/avisos_push.dart';
+import '../api/bandeja_avisos.dart';
 import '../api/rastreo_ruta.dart';
 import '../api/voz.dart';
 import '../modelos/fichas.dart';
@@ -202,6 +204,10 @@ class _MiRutaPantallaState extends State<MiRutaPantalla> with WidgetsBindingObse
   final _hoja = DraggableScrollableController();
   Map<String, dynamic>? _carroAjeno;
   bool _gpsPreguntado = false;
+  StreamSubscription<RutaRetirada>? _retiradas;
+
+  /// Ya se está cerrando porque la ruta pasó a otro: un segundo aviso no la cierra dos veces.
+  bool _cerrando = false;
 
   String get _estado => txt(_r ?? const {}, 'estado');
   List<Map<String, dynamic>> get _lista => aListaDeMapas(_r?['lista']);
@@ -216,6 +222,10 @@ class _MiRutaPantallaState extends State<MiRutaPantalla> with WidgetsBindingObse
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     RastreoDeRuta.instancia.posicion.addListener(_alMoverseElCarro);
+    // Le cambiaron el chofer a esta ruta con la app delante (`ruta_retirada`): a quien la llevaba ya no le sirve.
+    _retiradas = AvisosPush.instancia.rutasRetiradas.listen((r) {
+      if (r.ruta == widget.rutaId && _mia) _yaNoEsMia(r.texto, mal: false);
+    });
     _cargar();
     // Una devolución puede llegar en plena ruta: la lista se pone al día sola.
     _reloj = Timer.periodic(const Duration(minutes: 1), (_) => _alDia());
@@ -223,6 +233,7 @@ class _MiRutaPantallaState extends State<MiRutaPantalla> with WidgetsBindingObse
 
   @override
   void dispose() {
+    _retiradas?.cancel();
     _reloj?.cancel();
     _vigia?.cancel();
     RastreoDeRuta.instancia.posicion.removeListener(_alMoverseElCarro);
@@ -294,11 +305,28 @@ class _MiRutaPantallaState extends State<MiRutaPantalla> with WidgetsBindingObse
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState estado) {
-    if (estado == AppLifecycleState.resumed) _alDia();
+    if (estado != AppLifecycleState.resumed) return;
+    _alDia();
+    // Con la app en el fondo, el aviso de que la pasaron a otro chofer no llega aquí: la que aún no sale se vuelve a leer.
+    if (mounted && _mia && !_cerrando && const ['cerrada', 'aceptada'].contains(_estado)) _cargar(quieto: true);
   }
 
   void _alDia() {
     if (mounted && _estado == 'en_curso' && (ModalRoute.of(context)?.isCurrent ?? false)) _cargar(quieto: true);
+  }
+
+  /// La ruta pasó a otro chofer (12 nov 2026, `App\Entregas\CambioDeChofer`): esta pantalla y lo que tenga encima (recibir
+  /// un pedido, una parada) sobran, porque el servidor ya no le deja hacer nada en ella.
+  void _yaNoEsMia(String texto, {bool mal = true}) {
+    if (!mounted || _cerrando) return;
+    _cerrando = true;
+    final esta = ModalRoute.of(context);
+    // Si ya se está yendo, no hay nada que cerrar: buscarla en la pila la vaciaría entera.
+    if (esta == null || !esta.isActive) return;
+    final nav = Navigator.of(context);
+    avisoCorto(context, texto, mal: mal);
+    nav.popUntil((r) => r == esta);
+    nav.maybePop();
   }
 
   Future<void> _cargar({bool quieto = false}) async {
@@ -311,6 +339,11 @@ class _MiRutaPantallaState extends State<MiRutaPantalla> with WidgetsBindingObse
       });
       _seguirCarro();
     } on ApiError catch (e) {
+      // La llevaba quien mira y ya no la ve: se la pasaron a otro (un 403), o ya no existe (un 404).
+      if (mounted && _mia && !e.sinRed && (e.status == 403 || e.status == 404)) {
+        _yaNoEsMia(e.mensaje);
+        return;
+      }
       if (!mounted || quieto) return;
       if (_r == null) {
         setState(() => _error = e.sinRed ? '${e.avisoCorto}. Inténtalo de nuevo.' : e.mensaje);

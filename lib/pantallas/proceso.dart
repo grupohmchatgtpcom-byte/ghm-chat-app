@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../api/api.dart';
+import '../api/avisos_push.dart';
+import '../api/bandeja_avisos.dart';
 import '../modelos/fichas.dart';
 import '../modelos/util.dart';
 import '../ui/abrir_archivo.dart';
@@ -64,17 +66,36 @@ class ProcesoPantalla extends StatefulWidget {
   State<ProcesoPantalla> createState() => _ProcesoPantallaState();
 }
 
-class _ProcesoPantallaState extends State<ProcesoPantalla> {
+class _ProcesoPantallaState extends State<ProcesoPantalla> with WidgetsBindingObserver {
   Map<String, dynamic>? _inicio;
   String? _error;
 
   /// La ruta sin atender suena una vez al entrar; después queda en su aviso.
   bool _yaLlamo = false;
+  StreamSubscription<RutaRetirada>? _retiradas;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    // A quien la llevaba le pasaron una ruta a otro chofer (`ruta_retirada`): sus rutas se ponen al día.
+    _retiradas = AvisosPush.instancia.rutasRetiradas.listen((_) {
+      if (mounted) _cargar();
+    });
     _cargar();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _retiradas?.cancel();
+    super.dispose();
+  }
+
+  /// Con la app en el fondo ese aviso no llega a la pantalla: al volver a ella, sus rutas se vuelven a leer.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState estado) {
+    if (estado == AppLifecycleState.resumed && mounted && (ModalRoute.of(context)?.isCurrent ?? false)) _cargar();
   }
 
   Future<void> _cargar() async {

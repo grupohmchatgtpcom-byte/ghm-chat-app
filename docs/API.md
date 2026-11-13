@@ -233,9 +233,17 @@ resumen con sus señas y chofer), no_cambia_por, gente[{id, nombre, chofer, foto
 vehiculo, rutas[]}]}`, y `POST mi-panel/rutas/{id}/chofer` con `chofer_id` →
 `{success:1, msg, ruta}` o `{success:0, msg}` (422 sin `chofer_id`). La que ya le
 llegó a alguien vuelve a «Por aceptar» a nombre del nuevo, que recibe el push
-`ruta_nueva`; quien la tenía ya no la ve (403 al abrirla: la llamada se cuelga
-sola). Sin las claves nuevas (un servidor de antes), la tarjeta sale con su nombre
-y su cuenta, como en la 0.9.36, y sin el botón.
+`ruta_nueva`; quien la tenía ya no la ve (403 al abrirla: la llamada y la ruta se
+cierran solas). A quien la tenía le llega además `ruta_retirada` (servidor
+8b03f8a0; solo datos: `ruta`, `titulo` «Ruta reasignada», `cuerpo` y `texto`,
+`conv` 0): la app calla la llamada de esa ruta (`idRuta + ruta`) y avisa como un
+aviso normal (canal `mensajes`, `idRutaRetirada + ruta`; tocarlo no abre ninguna
+llamada). Con la app delante, la llamada y la ruta de esa ruta se cierran con el
+aviso y el inicio y el panel se ponen al día (`AvisosPush.rutasRetiradas`); con la
+app en el fondo, al volver, la llamada, la ruta por aceptar o por cargar y el
+inicio se vuelven a leer. Las 0.9.36 y anteriores lo ignoran (sin `conv`). Sin las
+claves nuevas (un servidor de antes), la tarjeta sale con su nombre y su cuenta,
+como en la 0.9.36, y sin el botón.
 
 **Planificación**: los `usuario_id` son de `sigeh_usuarios` (el `yo.id` del
 inicio o los `miembros[].id` del equipo), nunca de `users`. Editar borra lo que
