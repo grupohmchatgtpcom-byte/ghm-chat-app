@@ -264,3 +264,50 @@ suplantada_por, desde}`.
   tocar uno la app vuelve primero a su cuenta.
 - Un 401 que llega con un token que ya no es el de la sesión (se cambió de
   cuenta mientras iba la petición) no saca de nada (`Api._leer`).
+
+## Conteo de inventario y «📷 Reconocer» (0.9.37, 12 nov 2026)
+
+**Anular por Dirección** (`App\Conteos\Anulacion`). La tarjeta y la hoja de
+`mi-panel/conteos` traen `anulacion` (`quien`, `cuando`, `motivo`, `detalle`:
+lo que se reversó) y `solicitud_anulacion` (`quien`, `cuando`, `motivo`), null
+si no hay; si algún día llega `rechazo_anulacion` (la forma de
+`Anulacion::rechazo`), la hoja lo enseña. Un anulado viene con `estado.detalle`
+vacío y `totales.deuda` en 0: la barra de fases no marca nada hecho, «Lo que ha
+pasado» no lleva «Ahora» y no se habla de deuda. Los cuatro botones (`anular`,
+`aprobar_anulacion`, `rechazar_anulacion`, `solicitar_anulacion`) llegan solo
+en la hoja y van por `accion` + `nota`; anular y pedirla, en su bloque al final
+(como la web), no en el pie.
+
+**Terminar con todo lo de la tienda contado**: cada `POST inventory-counts`
+(`store()`) contesta `por_contar` (`{mas, menos}`), y la pantalla de contar pone
+al día lo de la tienda sin agregar; la hoja de Mi panel no deja terminar con
+`por_contar` > 0. **«💾 Guardar borrador»**: guarda lo pendiente como siempre y
+después manda lo que hay con `soporte: 1`; la respuesta trae `soporte`
+(`enviado`, `reciente`, `sin_grupo`, `cerrado` o `error`). El autoguardado nunca
+lo manda.
+
+**Como mucho dos «Contando»**: `GET mi-panel/conteos/contar` (sin número)
+contesta 403 con el porqué en `msg`; la portada de la herramienta
+(`mi-panel/conteo-inventario`) lo trae en `tope` y apaga «Empezar».
+
+**Reconocer el producto** (`App\Productos\HuellasDeFotos`):
+
+- `GET mi-panel/conteos/reconocer?conteo=<id>` (o `?ubicacion=<id>` para uno
+  nuevo) `[&desde=<hasta anterior>]` → `{success, modelo, version, dim,
+  ubicacion_id, hasta, completo, ids[], productos[{id, variaciones[], nombre,
+  sku, marca, foto, huellas[]}]}`, cada huella en base64 de 1.024 bytes int8. La
+  app las guarda por tienda (`HuellasDeTienda`, en `AlmacenLocal`) y la vez
+  siguiente pide solo lo cambiado; `ids` va entero. Otro `modelo` o `version`:
+  «actualiza la app».
+- La huella de una foto la calcula el MISMO `huella_producto.js` de la web, con
+  TensorFlow.js 4.22.0 y MobileNet V3 Small, en un WebView sin pantalla
+  (`lib/reconocer/motor_huellas.dart`). Se bajan una vez (unos 4 MB) de
+  `/js/huella_producto.js` y `/assets/reconocer/…`; los dos `.wasm` van en
+  `assets/wasm`. Sin WebGL y con lienzos de procesador: coseno ≥ 0,998 contra
+  las huellas de producción con la misma foto (283 fotos).
+- `POST codigos-barras/huellas` con `{huellas:[{producto, orden, archivo,
+  modelo, version, vector}]}` (hasta 30): tras guardar fotos en «Códigos de
+  barras», sin estorbar (lo que falle, lo prepara el Admin).
+- El modo «Código de barras» usa la búsqueda del conteo
+  (`inventory-counts/search-product`); con `opciones`, se elige la
+  presentación (también al escribir el código en «Buscar»).
