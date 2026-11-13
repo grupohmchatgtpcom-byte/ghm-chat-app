@@ -5,6 +5,11 @@
     "fecha": "2026-11-13",
     "novedades": [
       {
+        "emoji": "✅",
+        "titulo": "Tareas asignadas",
+        "texto": "En Mi panel, «Tareas» trae lo que te asignaron: arriba la que vence antes, con el tiempo que te queda y su barra, y debajo las vencidas, las por vencer y las que van a tiempo. Márcala hecha con una nota o hasta 3 fotos de cómo quedó, o pide más tiempo diciendo por qué. Si coordinas a alguien, en «Mi equipo» le asignas tareas con su hora límite (a una o a varias personas a la vez), ves cómo va cada uno y le das o no el tiempo que te pide."
+      },
+      {
         "emoji": "🏬",
         "titulo": "Cashea: varias tiendas a la vez",
         "texto": "En Cashea, toca la tienda y marca una o varias; con «Ver» se ve lo de todas juntas: lo que les debe Cashea, lo vendido, las semanas, las facturas y los pagos, con lo pagado estimado por lo que financió cada una. El reporte, el Excel y el estado de cuenta de la semana salen con las mismas. «Todas las tiendas» sigue siendo la deuda del grupo."
