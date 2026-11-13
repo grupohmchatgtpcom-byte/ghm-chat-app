@@ -15,6 +15,11 @@
         "texto": "Las rutas salen en grupos: por aceptar, por cargar y por entregar, cada una con sus clientes, sus facturas y quién te la asignó. La llamada de una ruta nueva también te dice a quién va. Quien arma las rutas puede cambiarle el chofer a una que todavía no ha cargado: al nuevo le llega como una ruta nueva, y a quien la tenía se le calla la llamada y le llega el aviso «Ruta reasignada»."
       },
       {
+        "emoji": "💵",
+        "titulo": "Efectivo recibido y «Ver factura»",
+        "texto": "El cobro en efectivo tiene un paso más: Administración lo marca como recibido desde la ficha del cobro en el chat («Marcar como recibido») y después se verifica y se procesa como siempre. Y «Ver factura» abre la factura tal como se imprime; lo que le ha pasado a la factura está ahora en «Historial de la factura»."
+      },
+      {
         "emoji": "💾",
         "titulo": "Guardar borrador",
         "texto": "Al final de la lista del conteo, «Guardar borrador» guarda lo que llevas y manda al grupo del conteo cómo va."
