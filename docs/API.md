@@ -357,3 +357,44 @@ contesta 403 con el porqué en `msg`; la portada de la herramienta
 - El modo «Código de barras» usa la búsqueda del conteo
   (`inventory-counts/search-product`); con `opciones`, se elige la
   presentación (también al escribir el código en «Buscar»).
+
+## Tareas asignadas (0.9.38, 13 nov 2026)
+
+Mi panel trae `datos.secciones.tareas` (solo a la app desde la 0.9.38,
+`MiPanelAppController::APP_CON_TAREAS`) y, arriba, `tareas_resumen`
+(`{pendientes, vencidas, prorrogas, equipo_vencidas}`, null si no le sale). El
+cuadro va después de Asistencias, como en la web: el número son las mías por
+hacer y la píldora roja la primera que aplique («N vencidas», «N piden tiempo»,
+«N del equipo vencidas»).
+
+Las rutas son las `mi-panel/tareas*` de `routes/chat_app.php`, a los MISMOS
+métodos de `TareasController` (`lib/estado/tareas_estado.dart`):
+
+- `GET mi-panel/tareas` → `{ok, ahora, yo, es_admin, puede_asignar, equipo[],
+  mias[], del_equipo[], prorrogas[], gestiona_equipos, equipos[], todos[],
+  limites}` (`App\Tareas\Vista::paraLaPantalla`). `prorrogas[]` son TAREAS (cada
+  una con su `prorroga` pendiente), no prórrogas sueltas. `equipo[]` puede traer
+  nulos: se saltan. La `foto` de una persona es la ruta del chat
+  (`/uploads/media/…`, la de `Avatar`), no una URL; las `fotos` de lo hecho sí
+  son URL.
+- Escrituras, todas `x-www-form-urlencoded` salvo marcar hecha; las listas van
+  con índice (`para[0]`, `miembros[0]`), como el resto de la app:
+  `POST mi-panel/tareas` (`para[]`, `titulo`, `detalle`, `vence`),
+  `{id}/editar` (`titulo`, `detalle`, `vence`), `{id}/cancelar` (`motivo`),
+  `{id}/hecha` (multipart: `nota` y `fotos[]`, hasta `max_fotos`, achicadas a
+  1600 px y JPEG 82 %), `{id}/prorroga` (`hasta`, `motivo`),
+  `prorrogas/{id}/resolver` (`acepta` 1/0 y `respuesta` al rechazar) y
+  `equipos` (`coordinador`, `miembros[]` o `deshacer: 1`).
+- Las horas que se mandan son `Y-m-d\TH:i` en la hora de Caracas
+  (`Tareas::leerHora`). La app la saca del desfase de `ahora` («-04:00»), no del
+  huso del teléfono.
+- Con ok, la respuesta trae `datos` (lo mismo que el GET) y se repinta sin otra
+  vuelta. Un error de `TareasController` llega como 4xx con `{ok:false, msg}` y
+  se enseña tal cual; un 404 de `findOrFail` llega en inglés (`message`) y la app
+  lo dice en español y pone la lista al día.
+- La urgencia y la cuenta regresiva se calculan en el teléfono cada 30 s con la
+  hora del servidor (`ahora` − reloj del teléfono): `vence_en`,
+  `por_vencer_desde` y `asignada_en`, como `T.urgencia`, `T.dur` y `T.fraccion`
+  de la web.
+- Los avisos llegan como texto al chat «Tú», sin ficha: no hay nada que tocar en
+  el chat.

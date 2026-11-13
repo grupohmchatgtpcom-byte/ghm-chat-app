@@ -1,4 +1,5 @@
 import 'fichas.dart' show pasoPedidoV2;
+import 'tareas.dart' show ResumenTareas, resumenTareasDe;
 import 'util.dart';
 
 /// Un pedido de la lista de Mi panel (`MiDashboard::pedidos`, con su estado de `Etapas::estadoDe`).
@@ -125,6 +126,7 @@ class MiPanel {
     this.vehiculosVencidas = 0,
     this.revisionPorContactar = 0,
     this.codigosBarrasSin = 0,
+    this.tareasResumen,
     required this.porHacerPasos,
     required this.estados,
     required this.periodos,
@@ -165,6 +167,7 @@ class MiPanel {
       vehiculosVencidas: aInt(j['vehiculos_vencidas']),
       revisionPorContactar: aInt(j['revision_por_contactar']),
       codigosBarrasSin: aInt(j['codigos_barras_sin']),
+      tareasResumen: resumenTareasDe(j['tareas_resumen']),
       porHacerPasos: etiquetas(j['por_hacer_pasos']),
       estados: etiquetas(j['estados_pedido']),
       periodos: etiquetas(j['periodos_pedido']),
@@ -227,6 +230,10 @@ class MiPanel {
 
   /// «Códigos de barras» (0.9.32): los productos que faltan por código.
   final int codigosBarrasSin;
+
+  /// «Tareas» (0.9.38): las mías por hacer, mis vencidas, las prórrogas que esperan mi respuesta y las del equipo
+  /// vencidas (`Vista::resumen`); null si no le sale.
+  final ResumenTareas? tareasResumen;
   final Map<String, String> porHacerPasos;
   final Map<String, String> estados;
   final Map<String, String> periodos;

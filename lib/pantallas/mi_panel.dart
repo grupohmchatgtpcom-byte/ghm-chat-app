@@ -8,6 +8,7 @@ import '../estado/comentarios_estado.dart';
 import '../modelos/fichas.dart';
 import '../modelos/mensaje.dart';
 import '../modelos/mi_panel.dart';
+import '../modelos/tareas.dart' show pildoraDeTareas;
 import '../modelos/util.dart';
 import '../ui/abrir_archivo.dart';
 import '../ui/ficha_comun.dart';
@@ -26,6 +27,7 @@ import 'checkin_panel.dart';
 import 'colaboradores.dart' show BotonColaboradoresPanel, ColaboradoresPantalla;
 import 'prospectos.dart';
 import 'revision_panel.dart';
+import 'tareas.dart';
 import 'codigos_barras_panel.dart';
 import 'vehiculos_panel.dart';
 import 'meta_tienda.dart';
@@ -217,6 +219,20 @@ class _Botones extends StatelessWidget {
         pastilla: a == null ? null : txt(a, 'llegadas_txt'),
         debajo: a == null ? 'Abrir para ver el día' : txt(a, 'linea'),
         alTocar: () => abrirAsistencias(context, api),
+      ));
+    }
+    // «Tareas» (app 0.9.38, 13 nov 2026), como la web: después de Asistencias. El número, las mías por hacer; la píldora
+    // roja, lo que urge (mis vencidas, las que piden tiempo, las del equipo vencidas: la primera que aplique). El servidor
+    // solo lo enciende para la app que lo abre (`MiPanelAppController::APP_CON_TAREAS`).
+    if (p.ve('tareas')) {
+      final r = p.tareasResumen;
+      cuadros.add(_Cuadro(
+        icono: '✅',
+        fondo: const Color(0xFFDCFCE7),
+        titulo: 'Tareas',
+        numero: r?.pendientes,
+        urgente: pildoraDeTareas(r),
+        alTocar: () => abrir(TareasPantalla(api: api)),
       ));
     }
     if (p.ve('pedidos')) {
@@ -504,7 +520,7 @@ class _Metas extends StatelessWidget {
 
 /// Un cuadro del inicio: icono con su color, el número a la derecha, el título y la pastilla morada.
 class _Cuadro extends StatelessWidget {
-  const _Cuadro({required this.icono, required this.fondo, required this.titulo, required this.alTocar, this.numero, this.cifra, this.pastilla, this.debajo, this.alerta});
+  const _Cuadro({required this.icono, required this.fondo, required this.titulo, required this.alTocar, this.numero, this.cifra, this.pastilla, this.urgente, this.debajo, this.alerta});
 
   final String icono;
   final Color fondo;
@@ -518,6 +534,9 @@ class _Cuadro extends StatelessWidget {
 
   /// Lo que espera a alguien, en ámbar («2 avisos por aprobar»).
   final String? alerta;
+
+  /// Lo que urge, en la píldora roja en vez de la morada («2 vencidas»).
+  final String? urgente;
   final VoidCallback alTocar;
 
   @override
@@ -559,6 +578,11 @@ class _Cuadro extends StatelessWidget {
                 Padding(
                   padding: const EdgeInsets.only(top: 6),
                   child: Pastilla(pastilla!, fondo: const Color(0xFFEDE9FE), letra: const Color(0xFF6D28D9)),
+                ),
+              if (urgente != null && urgente!.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Pastilla(urgente!, fondo: const Color(0xFFFEE2E2), letra: const Color(0xFFB91C1C)),
                 ),
               if (debajo != null && debajo!.isNotEmpty)
                 Padding(
