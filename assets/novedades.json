@@ -1,5 +1,42 @@
 [
   {
+    "version": "0.9.37",
+    "build": 61,
+    "fecha": "2026-11-13",
+    "novedades": [
+      {
+        "emoji": "📷",
+        "titulo": "Reconocer el producto con la cámara",
+        "texto": "En la pantalla de contar, «Reconocer» abre la cámara: con el producto dentro del cuadro tocas el botón y salen los 3 que más se parecen, con su foto, su nombre y su SKU; eliges el tuyo y se abre para contarlo. Con «Código de barras» lee el código, y si lo tienen varias presentaciones, eliges cuál."
+      },
+      {
+        "emoji": "🚚",
+        "titulo": "Tus rutas, por lo que les falta",
+        "texto": "Las rutas salen en grupos: por aceptar, por cargar y por entregar, cada una con sus clientes, sus facturas y quién te la asignó. La llamada de una ruta nueva también te dice a quién va. Quien arma las rutas puede cambiarle el chofer a una que todavía no ha cargado: al nuevo le llega como una ruta nueva, y a quien la tenía se le calla la llamada y le llega el aviso «Ruta reasignada»."
+      },
+      {
+        "emoji": "💾",
+        "titulo": "Guardar borrador",
+        "texto": "Al final de la lista del conteo, «Guardar borrador» guarda lo que llevas y manda al grupo del conteo cómo va."
+      },
+      {
+        "emoji": "⛔",
+        "titulo": "Conteos anulados por Dirección",
+        "texto": "Un conteo anulado dice quién lo anuló, cuándo, por qué y lo que se deshizo; y si pediste que lo anulen, sale «Anulación pedida» hasta que Dirección responda. Desde la hoja del conteo se pide o se anula."
+      },
+      {
+        "emoji": "🏁",
+        "titulo": "Para terminar, todo lo de la tienda",
+        "texto": "Antes de terminar un conteo te dice cuántos productos de la tienda faltan por agregar (cuéntalos con 0 si no hay), y con dos conteos en «Contando» no se empieza otro."
+      },
+      {
+        "emoji": "🖼️",
+        "titulo": "Las fotos de «Códigos de barras» ya sirven para reconocer",
+        "texto": "Al guardar las fotos de un producto, la app prepara su huella para «Reconocer», sin esperar al administrador."
+      }
+    ]
+  },
+  {
     "version": "0.9.36",
     "build": 60,
     "fecha": "2026-11-11",
