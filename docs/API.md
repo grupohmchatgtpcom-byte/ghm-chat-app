@@ -139,6 +139,23 @@ van por `ajax/*`. Lo que no perdonan está en el código de cada pantalla
 `catalogo_chat.dart`): `payload` con corchetes y nunca como JSON, los montos
 sin separador de miles, `variation_ids` separados por comas.
 
+**El cobro en efectivo y «Ver factura» (0.9.37; servidor del 13 nov 2026,
+`App\Cxc2\RecibidoEfectivo`)**: la ficha del cobro (en el mensaje, en `estado`,
+en `detalle` y en la respuesta de `recibir`) trae `recibido`: null si el cobro no
+lleva ese paso, o `{pendiente, por, fecha, nota, puede}`. `puede` es de quien
+mira: lo ponen `estado` y `detalle`, y en el mensaje viene en false. La tarjeta
+pinta el paso «Recibido» entre Registrado y Verificado (hecho con `fecha`, o si
+ya está verificado o procesado), «Efectivo por recibir en Administración» con
+`pendiente` y, con `puede`, «Marcar como recibido», que pregunta antes y manda
+`POST ajax/cobro` con `accion=recibir` e `id` → `{ok, msg, cobro}` (403, 404 o
+422 con `error`). No pide la herramienta de cobros: lo usa Administración, que
+recibe la ficha por la regla. «Ver factura» (una por factura, hasta tres) pide
+`GET ajax/cobro?accion=factura_impresa&id=&numero=` → `{ok, url}` y abre esa
+factura impresa (`show_invoice`) como las demás páginas del sistema; el
+historial de la factura (`factura_del_cobro`) pasa a llamarse «Historial de la
+factura». Sin la clave `recibido` (un servidor de antes), la ficha queda como en
+la 0.9.36, con «Ver la factura» y sin «Ver factura».
+
 **La visita**: el `checklist_json` tiene la forma de `recoger()` de la web y
 el servidor lo vuelve a mirar (`Visita::faltantes`, `puntuar`,
 `preguntaFacturaVencida`): lo arma `VisitaEstado.recoger()` y lo fija

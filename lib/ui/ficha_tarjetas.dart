@@ -1406,6 +1406,8 @@ class _CobroState extends State<_Cobro> {
   StreamSubscription<void>? _escucha;
   Timer? _cada;
   bool _bajandoPdf = false;
+  bool _recibiendo = false;
+  String? _abriendoFactura;
 
   int get _id {
     final s = widget.ficha.snapshot;
@@ -1477,12 +1479,75 @@ class _CobroState extends State<_Cobro> {
     if (error != null) avisoCorto(context, error, mal: true);
   }
 
+  /// «Marcar como recibido» (13 nov 2026, `App\Cxc2\RecibidoEfectivo`): Administración dice que ya tiene el efectivo, y
+  /// el cobro pasa a verificación. Quién puede lo dice el servidor (`recibido.puede`); aquí se pregunta y se manda.
+  Future<void> _recibir() async {
+    final id = _id;
+    final seguro = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('Marcar como recibido'),
+        content: const Text(textoConfirmarRecibido),
+        actions: [
+          TextButton(key: const ValueKey('cobro_recibir_no'), onPressed: () => Navigator.pop(c, false), child: const Text('Todavía no')),
+          FilledButton(key: const ValueKey('cobro_recibir_si'), onPressed: () => Navigator.pop(c, true), child: const Text('Sí, lo tengo')),
+        ],
+      ),
+    );
+    if (seguro != true || !mounted) return;
+    final mensajero = ScaffoldMessenger.maybeOf(context);
+    setState(() => _recibiendo = true);
+    try {
+      final r = exigirExito(await widget.c.api.post('/ajax/cobro', {'accion': 'recibir', 'id': '$id'}));
+      // La ficha al día que manda el servidor, sin esperar al minuto.
+      if (r['cobro'] is Map<String, dynamic>) _frescos[id] = (cuando: DateTime.now(), snap: r['cobro'] as Map<String, dynamic>);
+      mensajero
+        ?..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text('✅ ${txt(r, 'msg').isEmpty ? 'Efectivo recibido.' : txt(r, 'msg')}')));
+      _avisar.add(null);
+    } on ApiError catch (e) {
+      mensajero
+        ?..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(
+          content: Text('⚠️ ${e.sinRed ? '${e.avisoCorto}. Inténtalo de nuevo.' : e.mensaje}'),
+          backgroundColor: const Color(0xFF991B1B),
+        ));
+    }
+    if (mounted) setState(() => _recibiendo = false);
+  }
+
+  /// «Ver factura» (13 nov 2026): la factura tal como la imprime el POS. El servidor da su enlace (`factura_impresa`, que
+  /// comprueba que quien mira ve la ficha y que el número es del cobro) y se abre dentro de la app, como las demás páginas
+  /// del sistema.
+  Future<void> _verFacturaImpresa(String numero) async {
+    if (_abriendoFactura != null) return;
+    setState(() => _abriendoFactura = numero);
+    try {
+      final r = exigirExito(await widget.c.api.get('/ajax/cobro', query: {'accion': 'factura_impresa', 'id': '$_id', 'numero': numero}));
+      final url = txt(r, 'url');
+      if (!mounted) return;
+      if (url.isEmpty) {
+        avisoCorto(context, 'No se pudo abrir la factura.', mal: true);
+      } else {
+        await abrirEnlace(context, url);
+      }
+    } on ApiError catch (e) {
+      if (mounted) avisoCorto(context, e.sinRed ? '${e.avisoCorto}. Inténtalo de nuevo.' : e.mensaje, mal: true);
+    } finally {
+      if (mounted) setState(() => _abriendoFactura = null);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final id = _id;
     final s = _frescos[id]?.snap ?? widget.ficha.snapshot;
     final estado = txt(s, 'estado').isEmpty ? 'registrado' : txt(s, 'estado');
     final tono = tonoDeCobro(estado);
+    // El efectivo por recibir (13 nov 2026): null si el cobro no lleva ese paso. Un servidor de antes no manda la clave,
+    // y entonces la ficha y sus botones quedan como en la 0.9.36.
+    final recibido = s['recibido'] is Map ? aMapa(s['recibido']) : null;
+    final servidorNuevo = s.containsKey('recibido');
     final clase = claseCxc2(s);
     final cl = _clasesCxc2[clase]!;
     const suave = Color(0xFF556274);
@@ -1523,18 +1588,47 @@ class _CobroState extends State<_Cobro> {
     final nota = txt(procesado, 'nota').isNotEmpty ? txt(procesado, 'nota') : txt(verificado, 'nota');
     final pasos = [
       (t: 'Registrado', hecho: true, quien: txt(reporto, 'nombre'), cuando: txt(s, 'registrado_en')),
+      // «Recibido» por Administración, entre Registrado y Verificado, en el cobro en efectivo (13 nov 2026).
+      if (recibido != null)
+        (
+          t: 'Recibido',
+          hecho: txt(recibido, 'fecha').isNotEmpty || verificado.isNotEmpty || procesado.isNotEmpty,
+          quien: txt(recibido, 'por'),
+          cuando: txt(recibido, 'fecha'),
+        ),
       (t: 'Verificado', hecho: verificado.isNotEmpty, quien: txt(verificado, 'por'), cuando: txt(verificado, 'fecha')),
       (t: 'Procesado', hecho: procesado.isNotEmpty, quien: txt(procesado, 'por'), cuando: txt(procesado, 'fecha')),
     ];
     final soyQuienReporta = aInt(reporto['id']) == widget.c.miId && widget.c.miId > 0;
     final fotos = aInt(s['fotos']);
     final botones = <Widget>[
+      // Lo primero que tiene que hacer Administración con esta ficha, a la vista.
+      if (recibido != null && aBool(recibido['puede']))
+        _BotonCobro(
+          key: const ValueKey('cobro_recibir'),
+          icono: _recibiendo ? Icons.hourglass_top_rounded : Icons.check_rounded,
+          texto: 'Marcar como recibido',
+          fuerte: true,
+          alTocar: _recibiendo ? null : _recibir,
+        ),
       if (fotos > 0 && widget.c.enHilo) _BotonCobro(icono: Icons.attach_file_rounded, texto: 'Comprobante', alTocar: () => _verComprobante(fotos)),
-      // La factura y todo lo que le ha pasado (30 oct 2026): para quien ve la ficha, aunque no tenga CxC2.
+      // La factura impresa, una por factura y hasta tres (13 nov 2026); el servidor de antes no la sabe dar.
+      if (servidorNuevo)
+        for (final n in numerosDeFacturas.take(3))
+          _BotonCobro(
+            key: ValueKey('cobro_factura_impresa_$n'),
+            icono: _abriendoFactura == n ? Icons.hourglass_top_rounded : Icons.receipt_rounded,
+            texto: numerosDeFacturas.length == 1 ? 'Ver factura' : 'Factura $n',
+            alTocar: _abriendoFactura != null ? null : () => _verFacturaImpresa(n),
+          ),
+      // La factura y todo lo que le ha pasado (30 oct 2026): para quien ve la ficha, aunque no tenga CxC2. Desde el
+      // 13 nov 2026, con «Ver factura» al lado, se llama «Historial».
       if (numerosDeFacturas.isNotEmpty)
         _BotonCobro(
-          icono: Icons.receipt_long_rounded,
-          texto: numerosDeFacturas.length == 1 ? 'Ver la factura' : 'Ver las facturas',
+          icono: servidorNuevo ? Icons.history_rounded : Icons.receipt_long_rounded,
+          texto: servidorNuevo
+              ? (numerosDeFacturas.length == 1 ? 'Historial de la factura' : 'Historial de las facturas')
+              : (numerosDeFacturas.length == 1 ? 'Ver la factura' : 'Ver las facturas'),
           alTocar: () => verFacturaDeLaFicha(context, widget.c.api, id, numerosDeFacturas),
         ),
       // El comprobante de ESTE cobro en PDF (7 nov 2026): el monto, cómo pagó, sus facturas con los productos y el soporte.
@@ -1603,6 +1697,7 @@ class _CobroState extends State<_Cobro> {
             if (aNum(s['iva_usd']) > 0) _LineaCobro('Incluye IVA ${usd(s['iva_usd'])} · no va a la factura'),
             if (aBool(s['anticipo_exceso'])) const _LineaCobro('Lo que sobra queda a favor del cliente'),
             if (aBool(s['pago_con_descuento'])) const _LineaCobro('El cliente dice que pagó con descuento', color: Color(0xFF93540A)),
+            if (recibido != null && aBool(recibido['pendiente'])) const _LineaCobro('Efectivo por recibir en Administración', color: Color(0xFF93540A)),
             if (estado != 'anulado')
               Container(
                 margin: const EdgeInsets.only(top: 8, bottom: 2),
@@ -1797,31 +1892,40 @@ class _LineaCobro extends StatelessWidget {
 }
 
 class _BotonCobro extends StatelessWidget {
-  const _BotonCobro({super.key, required this.icono, required this.texto, required this.alTocar});
+  const _BotonCobro({super.key, required this.icono, required this.texto, required this.alTocar, this.fuerte = false});
 
   final IconData icono;
   final String texto;
-  final VoidCallback alTocar;
+
+  /// Null: apagado mientras se manda.
+  final VoidCallback? alTocar;
+
+  /// Lleno, en azul: lo que le toca hacer a quien mira (`cob-btn-fuerte` de la web).
+  final bool fuerte;
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: pal.claro(Color(0xFFF4F6FA)),
-      borderRadius: BorderRadius.circular(999),
-      child: InkWell(
+    final letra = fuerte ? Colors.white : pal.oscuro(azulGhm);
+    return Opacity(
+      opacity: alTocar == null ? 0.6 : 1,
+      child: Material(
+        color: fuerte ? (pal.nocturno ? pal.azulPrimario : azulGhm) : pal.claro(Color(0xFFF4F6FA)),
         borderRadius: BorderRadius.circular(999),
-        onTap: alTocar,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 36),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(icono, size: 15, color: pal.oscuro(azulGhm)),
-                const SizedBox(width: 6),
-                Text(texto, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: pal.oscuro(azulGhm))),
-              ],
+        child: InkWell(
+          borderRadius: BorderRadius.circular(999),
+          onTap: alTocar,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 36),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(icono, size: 15, color: letra),
+                  const SizedBox(width: 6),
+                  Text(texto, style: TextStyle(fontSize: 12.5, fontWeight: fuerte ? FontWeight.w700 : FontWeight.w600, color: letra)),
+                ],
+              ),
             ),
           ),
         ),
@@ -1829,6 +1933,9 @@ class _BotonCobro extends StatelessWidget {
     );
   }
 }
+
+/// La pregunta antes de «Marcar como recibido», la misma de `ChatCobro.recibir` de la web.
+const textoConfirmarRecibido = '¿Ya tienes el efectivo de este cobro en la mano? Se marca como recibido y pasa a verificación.';
 
 // ── Ruta ──
 
