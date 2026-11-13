@@ -1,5 +1,17 @@
 [
   {
+    "version": "0.9.38",
+    "build": 62,
+    "fecha": "2026-11-13",
+    "novedades": [
+      {
+        "emoji": "🏬",
+        "titulo": "Cashea: varias tiendas a la vez",
+        "texto": "En Cashea, toca la tienda y marca una o varias; con «Ver» se ve lo de todas juntas: lo que les debe Cashea, lo vendido, las semanas, las facturas y los pagos, con lo pagado estimado por lo que financió cada una. El reporte, el Excel y el estado de cuenta de la semana salen con las mismas. «Todas las tiendas» sigue siendo la deuda del grupo."
+      }
+    ]
+  },
+  {
     "version": "0.9.37",
     "build": 61,
     "fecha": "2026-11-13",
