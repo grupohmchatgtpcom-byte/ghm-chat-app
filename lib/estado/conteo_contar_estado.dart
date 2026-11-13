@@ -201,6 +201,10 @@ class ConteoContarEstado extends ChangeNotifier {
   String error = '';
   bool errorSinRed = false;
 
+  /// Con dos conteos en «Contando» no se abre uno nuevo (12 nov 2026, `App\Conteos\TopeContando`): el servidor contesta
+  /// 403 con cuáles son (`ConteoEnMiPanel::paraContar`), y la pantalla lo dice así, no como un error.
+  bool errorDeTope = false;
+
   /// Donde se puede empezar uno nuevo: `{id, nombre (con el código), tienda (a secas), cuenta_por_empaque}`.
   List<Map<String, dynamic>> ubicaciones = const [];
 
@@ -233,6 +237,12 @@ class ConteoContarEstado extends ChangeNotifier {
   /// Los grupos donde sale la ficha al terminar (`grupos_ficha`, las Reglas de `conteo.terminado`).
   List<String> gruposFicha = const [];
   bool terminando = false;
+
+  /// «💾 Guardar borrador» en curso (12 nov 2026).
+  bool enviandoBorrador = false;
+
+  /// Lo que dijo el último guardado con `soporte` (`enviado`, `reciente`, `sin_grupo`…), vacío si no lo dijo.
+  String _soporte = '';
 
   // El guardado.
   Timer? _timer;
@@ -272,6 +282,7 @@ class ConteoContarEstado extends ChangeNotifier {
   Future<void> abrir() async {
     etapa = EtapaContar.cargando;
     error = '';
+    errorDeTope = false;
     _avisar();
     final pedido = _idPedido;
     try {
@@ -317,6 +328,7 @@ class ConteoContarEstado extends ChangeNotifier {
       etapa = EtapaContar.error;
       error = e.sinRed ? '${e.avisoCorto}. Inténtalo de nuevo.' : e.mensaje;
       errorSinRed = e.sinRed || e.status >= 500;
+      errorDeTope = pedido == null && e.status == 403 && e.mensaje.contains('«Contando»');
       _avisar();
     }
   }
@@ -590,17 +602,26 @@ class ConteoContarEstado extends ChangeNotifier {
   }
 
   /// Guarda ya la lista entera. Si hay un guardado en curso, se repite al terminar.
-  Future<bool> guardarYa() async {
+  Future<bool> guardarYa() => _guardar();
+
+  /// Con [soporte] (el de «Guardar borrador»), guarda lo que hay aunque no haya nada pendiente y con la marca `soporte`:
+  /// el servidor publica su soporte en el grupo del conteo. Va después del guardado que esté en curso, nunca a la vez:
+  /// `store()` rehace todas las líneas.
+  Future<bool> _guardar({bool soporte = false}) async {
     if (etapa != EtapaContar.contando || borrador != null) return false;
     _timer?.cancel();
     _timer = null;
     final enCurso = _enCurso;
     if (enCurso != null) {
-      _otraVez = true;
-      return enCurso;
+      if (!soporte) {
+        _otraVez = true;
+        return enCurso;
+      }
+      await enCurso;
+      return _guardar(soporte: true);
     }
     if (ubicacion == null || lineas.isEmpty) return true;
-    if (!sucio) {
+    if (!sucio && !soporte) {
       errorGuardar = null;
       _avisar();
       return true;
@@ -619,6 +640,7 @@ class ConteoContarEstado extends ChangeNotifier {
       // Aquí el blanco (null) es «sin contar» y el 0, «no hay ninguno» (29 oct 2026, e33a4435 del servidor): sin esta
       // marca, `store()` lee el 0 como las pantallas de antes y lo guarda en blanco, sin ningún error.
       'cantidad_en_blanco': 1,
+      if (soporte) 'soporte': 1,
     };
     var ok = false;
     try {
@@ -628,6 +650,11 @@ class ConteoContarEstado extends ChangeNotifier {
       final nuevo = aInt(r['inventory_count_id']);
       if (nuevo > 0) id = nuevo;
       _firmaGuardada = f;
+      // Lo de la tienda que falta por contar, con la cuenta del servidor (12 nov 2026: sin eso no se termina). Un servidor
+      // de antes no lo manda: se sigue con la cuenta de aquí.
+      final pc = r['por_contar'];
+      if (pc is Map) deLaTienda = aInt(pc['mas']) + aInt(pc['menos']);
+      if (soporte) _soporte = aTexto(r['soporte']);
       final h = DateTime.now();
       horaGuardado = '${h.hour.toString().padLeft(2, '0')}:${h.minute.toString().padLeft(2, '0')}';
       if (sinNumero && id != null) {
@@ -692,7 +719,49 @@ class ConteoContarEstado extends ChangeNotifier {
   // ── Terminar ────────────────────────────────────────────────────
 
   /// Lo que pide terminar, el texto de la web.
-  static const textoAntesDeTerminar = 'Antes de terminar, que nada quede sin cantidad (0 si no hay ninguno) y que todo tenga su foto.';
+  static const textoAntesDeTerminar =
+      'Antes de terminar, que nada quede sin cantidad (0 si no hay ninguno), que todo tenga su foto y que esté contado todo lo de la tienda.';
+
+  /// Lo que dice el aviso tras «Guardar borrador», por lo que contestó el servidor (`textoDelSoporte` de la web).
+  static String textoDelSoporte(String soporte) => switch (soporte) {
+        'enviado' => 'Borrador guardado y enviado al grupo.',
+        'reciente' => 'Borrador guardado. Su soporte ya salió al grupo hace menos de un minuto.',
+        'sin_grupo' => 'Borrador guardado. Ninguna regla manda este soporte a un grupo del chat.',
+        _ => 'Borrador guardado.',
+      };
+
+  /// «💾 Guardar borrador» (12 nov 2026, como la captura de la web): primero lo pendiente, como siempre ([guardarTodo]), y
+  /// después lo que hay con la marca `soporte`, aunque no quedara nada pendiente. El servidor publica el soporte en el grupo
+  /// del conteo (uno por minuto como mucho) y dice qué pasó; el autoguardado nunca lo manda. Devuelve el aviso (vacío si la
+  /// pantalla cambió de etapa: cerrado o bloqueado) y si salió mal.
+  Future<({String texto, bool mal})> guardarBorrador() async {
+    if (etapa != EtapaContar.contando || lineas.isEmpty || ubicacion == null || enviandoBorrador) return (texto: '', mal: false);
+    if (borrador != null) {
+      return (texto: 'Primero decide qué hacer con los cambios de este teléfono: recupéralos o descártalos.', mal: true);
+    }
+    enviandoBorrador = true;
+    _avisar();
+    try {
+      var ok = await guardarTodo();
+      if (etapa != EtapaContar.contando) return (texto: '', mal: false);
+      if (ok) {
+        _soporte = '';
+        ok = await _guardar(soporte: true);
+        if (etapa != EtapaContar.contando) return (texto: '', mal: false);
+      }
+      if (!ok || id == null) {
+        final e = errorGuardar;
+        return (
+          texto: 'No se pudo guardar el borrador: ${e == null ? 'inténtalo de nuevo.' : (e.sinRed ? 'no hay conexión.' : e.mensaje)} Lo contado sigue en este teléfono.',
+          mal: true,
+        );
+      }
+      return (texto: textoDelSoporte(_soporte), mal: false);
+    } finally {
+      enviandoBorrador = false;
+      _avisar();
+    }
+  }
 
   /// Termina el conteo: primero se guarda TODO y después el paso de Mi panel (`accion` = 'finalizar', que vuelve a mirar
   /// lo que está en blanco y la foto). Devuelve por qué no se pudo, o null (terminado, o la pantalla cambió de etapa).

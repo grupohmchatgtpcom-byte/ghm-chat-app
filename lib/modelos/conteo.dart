@@ -86,8 +86,31 @@ const cortoDeFase = {
   'Ajuste de stock': 'Ajuste',
 };
 
-/// Lo que no es el botón de una tarjeta: devolver, rechazar y descartar se deciden mirando el detalle.
-const noEnTarjeta = {'devolver', 'devolver_operaciones', 'rechazar_tienda', 'rechazar_admin', 'descartar'};
+/// Lo que no es el botón de una tarjeta: devolver, rechazar y descartar se deciden mirando el detalle. Los de la anulación
+/// (12 nov 2026) solo van en la hoja: el servidor no los manda en la tarjeta, y si llegaran, tampoco.
+const noEnTarjeta = {
+  'devolver',
+  'devolver_operaciones',
+  'rechazar_tienda',
+  'rechazar_admin',
+  'descartar',
+  'anular',
+  'aprobar_anulacion',
+  'rechazar_anulacion',
+  'solicitar_anulacion',
+};
+
+/// Los estados que ya no siguen ningún paso (la fase «Cerrado»): aplicado, descartado y, desde el 12 nov 2026, anulado por
+/// Dirección (`cerrado` de la web).
+const estadosCerradosConteo = {'aplicado', 'descartado', 'anulado'};
+
+bool conteoCerrado(String clave) => estadosCerradosConteo.contains(clave);
+
+/// Lo de la tienda con stock que el conteo ni tiene («Por contar», `porContarDe` de la web): con algo así no se termina.
+int porContarDeConteo(Map<String, dynamic> d) {
+  final pc = d['por_contar'];
+  return pc is Map ? aInt(pc['mas']) + aInt(pc['menos']) : 0;
+}
 
 /// Los pasos del analista sobre SU conteo: en el de otro no son el botón de la tarjeta (se cuenta encima de lo suyo).
 const delAnalista = {'continuar', 'finalizar', 'reabrir'};
@@ -114,6 +137,9 @@ Color colorDelPaso(Map<String, dynamic> a) {
     'analizar' || 'aceptar' || 'aprobar' || 'aplicar' || 'finalizar' => verde,
     'devolver' || 'devolver_operaciones' => naranja,
     'rechazar_tienda' || 'rechazar_admin' || 'descartar' => rojo,
+    // La anulación (12 nov 2026): anular y aprobarla cierran el conteo; pedirla y rechazarla, naranja.
+    'anular' || 'aprobar_anulacion' => rojo,
+    'rechazar_anulacion' || 'solicitar_anulacion' => naranja,
     _ => switch (aTexto(a['estilo'])) {
         'peligro' => rojo,
         'principal' => verde,
@@ -153,6 +179,7 @@ String quienSigueConteo(Map<String, dynamic> d) {
     'aprobado' => 'Le toca a Operaciones: aplicar el ajuste de stock o descartarlo.',
     'aplicado' => 'Cerrado: el stock quedó ajustado.',
     'descartado' => 'Cerrado sin tocar el stock.',
+    'anulado' => 'Cerrado: lo anuló Dirección.',
     _ => '',
   };
 }

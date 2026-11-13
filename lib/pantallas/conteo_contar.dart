@@ -15,6 +15,7 @@ import '../ui/camara.dart';
 import '../ui/ficha_comun.dart';
 import '../ui/foto_producto.dart';
 import 'conteo_panel.dart';
+import 'conteo_reconocer.dart';
 import 'visor_imagenes.dart';
 
 // Contar inventario desde el teléfono (app 0.9.8, 29 oct 2026, Marcos: «contar desde el teléfono», de pie en el depósito
@@ -308,6 +309,41 @@ class _ContarConteoPantallaState extends State<ContarConteoPantalla> with Widget
     if (p != null) await _abrirProducto(LineaConteo.deProducto(p, r.porCodigo ? 1 : null), nuevo: true);
   }
 
+  /// «📷 Reconocer» (12 nov 2026, como la web): la cámara con sus dos modos. Lo elegido abre su línea, o «Agregar al
+  /// conteo» si no estaba, en blanco: no suma 1 solo, la cantidad la pone quien cuenta.
+  Future<void> _reconocer() async {
+    if (_e.borrador != null) {
+      avisoCorto(context, 'Primero decide qué hacer con los cambios de este teléfono: recupéralos o descártalos.', mal: true);
+      return;
+    }
+    if (_e.etapa != EtapaContar.contando || _e.ubicacion == null) return;
+    _hojaAbierta = true;
+    final r = await abrirReconocer(context, e: _e, local: widget.local, miId: widget.miId);
+    _hojaAbierta = false;
+    _soltarTodas();
+    if (r == null || !mounted || _e.etapa != EtapaContar.contando) return;
+    if (r.buscar) {
+      await _buscar();
+      return;
+    }
+    final p = r.producto;
+    if (p == null) return;
+    final ya = _e.lineaDe(aInt(p['variation_id']));
+    if (ya != null) {
+      await _abrirProducto(ya);
+      return;
+    }
+    await _abrirProducto(LineaConteo.deProducto(p, null), nuevo: true);
+  }
+
+  /// «💾 Guardar borrador»: lo pendiente y su soporte al grupo del conteo; el aviso dice qué pasó.
+  Future<void> _guardarBorrador() async {
+    HapticFeedback.selectionClick();
+    final r = await _e.guardarBorrador();
+    if (!mounted || r.texto.isEmpty) return;
+    avisoCorto(context, r.texto, mal: r.mal);
+  }
+
   Future<void> _abrirProducto(LineaConteo l, {bool nuevo = false, bool sumado = false}) async {
     _hojaAbierta = true;
     final otro = await showModalBottomSheet<bool>(
@@ -382,8 +418,8 @@ class _ContarConteoPantallaState extends State<ContarConteoPantalla> with Widget
         body: switch (e.etapa) {
           EtapaContar.cargando => const CargandoFicha(),
           EtapaContar.error => _aviso(
-              icono: '⚠️',
-              titulo: 'No se pudo abrir',
+              icono: e.errorDeTope ? '✋' : '⚠️',
+              titulo: e.errorDeTope ? 'No puedes empezar otro conteo' : 'No se pudo abrir',
               texto: e.error,
               botones: [
                 if (e.errorSinRed) FilledButton(onPressed: e.abrir, child: const Text('Reintentar')),
@@ -420,24 +456,32 @@ class _ContarConteoPantallaState extends State<ContarConteoPantalla> with Widget
                 child: SafeArea(
                   top: false,
                   child: Padding(
-                    padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+                    padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+                    // Tres a lo ancho, con el icono sobre el nombre: caben en un teléfono de 360 dp con la letra grande.
                     child: Row(
                       children: [
                         Expanded(
-                          child: OutlinedButton.icon(
-                            onPressed: _buscar,
-                            icon: const Icon(Icons.search_rounded),
-                            label: const Text('Buscar'),
-                            style: OutlinedButton.styleFrom(minimumSize: const Size(0, 48)),
+                          child: _BotonBarra(
+                            key: const ValueKey('cc_reconocer'),
+                            icono: Icons.photo_camera_outlined,
+                            texto: 'Reconocer',
+                            dicho: 'Reconocer el producto con la cámara',
+                            alTocar: _reconocer,
                           ),
                         ),
                         const SizedBox(width: 8),
                         Expanded(
-                          flex: 2,
-                          child: FilledButton(
-                            onPressed: _terminar,
-                            style: FilledButton.styleFrom(backgroundColor: _verde, foregroundColor: Colors.white, minimumSize: const Size(0, 48)),
-                            child: const Text('🏁 Terminar el conteo'),
+                          child: _BotonBarra(key: const ValueKey('cc_buscar'), icono: Icons.search_rounded, texto: 'Buscar', dicho: 'Buscar un producto', alTocar: _buscar),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: _BotonBarra(
+                            key: const ValueKey('cc_terminar'),
+                            icono: Icons.flag_rounded,
+                            texto: 'Terminar',
+                            dicho: 'Terminar el conteo',
+                            principal: true,
+                            alTocar: _terminar,
                           ),
                         ),
                       ],
@@ -605,7 +649,7 @@ class _ContarConteoPantallaState extends State<ContarConteoPantalla> with Widget
         if (e.lineas.isEmpty) ...[
           _nota(
             'Empieza a contar',
-            '1. Toca «Buscar o escribir el código» y busca el producto por su nombre, su SKU o su código de barras (un lector de códigos por Bluetooth también sirve: escribe el código y «Enter»).\n'
+            '1. Toca «Reconocer» y apunta la cámara al producto o a su código de barras, o «Buscar o escribir el código» para buscarlo por su nombre, su SKU o su código (un lector de códigos por Bluetooth también sirve: escribe el código y «Enter»).\n'
                 '2. A cada producto nuevo le pones cuántos hay y le tomas una foto.\n'
                 '3. Si buscas uno que ya está, se abre para corregirlo.',
             _azul,
@@ -615,6 +659,14 @@ class _ContarConteoPantallaState extends State<ContarConteoPantalla> with Widget
             icon: const Icon(Icons.search_rounded),
             label: const Text('Buscar o escribir el código'),
             style: FilledButton.styleFrom(minimumSize: const Size(0, 50)),
+          ),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            key: const ValueKey('cc_reconocer_vacio'),
+            onPressed: b != null && e.id != null ? null : _reconocer,
+            icon: const Icon(Icons.photo_camera_outlined),
+            label: const Text('Reconocer con la cámara'),
+            style: OutlinedButton.styleFrom(minimumSize: const Size(0, 50)),
           ),
         ] else ...[
           _avance(),
@@ -680,9 +732,17 @@ class _ContarConteoPantallaState extends State<ContarConteoPantalla> with Widget
               ),
             ),
           ),
+          const SizedBox(height: 6),
+          OutlinedButton(
+            key: const ValueKey('cc_borrador'),
+            onPressed: e.enviandoBorrador || b != null ? null : _guardarBorrador,
+            style: OutlinedButton.styleFrom(minimumSize: const Size(0, 48)),
+            child: Text(e.enviandoBorrador ? 'Guardando…' : '💾 Guardar borrador'),
+          ),
           Padding(
-            padding: const EdgeInsets.only(top: 6),
-            child: Text(ConteoContarEstado.textoAntesDeTerminar, textAlign: TextAlign.center, style: TextStyle(fontSize: 12.5, color: pal.gris)),
+            padding: const EdgeInsets.only(top: 8),
+            child: Text('${ConteoContarEstado.textoAntesDeTerminar} «Guardar borrador» manda al grupo cómo va.',
+                textAlign: TextAlign.center, style: TextStyle(fontSize: 12.5, color: pal.gris, height: 1.35)),
           ),
         ],
       ],
@@ -1059,6 +1119,50 @@ class _Paso extends StatelessWidget {
   }
 }
 
+/// Un botón de la barra de abajo: el icono sobre su nombre. [principal], lleno de verde (terminar).
+class _BotonBarra extends StatelessWidget {
+  const _BotonBarra({super.key, required this.icono, required this.texto, required this.dicho, required this.alTocar, this.principal = false});
+
+  final IconData icono;
+  final String texto;
+
+  /// Lo que dice el lector de pantalla: el nombre corto no basta («Terminar» ¿qué?).
+  final String dicho;
+  final VoidCallback? alTocar;
+  final bool principal;
+
+  @override
+  Widget build(BuildContext context) {
+    final hijo = Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icono, size: 22),
+        const SizedBox(height: 2),
+        Text(texto, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, height: 1.15)),
+      ],
+    );
+    final forma = RoundedRectangleBorder(borderRadius: BorderRadius.circular(14));
+    const tam = Size(0, 56);
+    const relleno = EdgeInsets.symmetric(horizontal: 4, vertical: 6);
+    return Semantics(
+      button: true,
+      label: dicho,
+      excludeSemantics: true,
+      child: principal
+          ? FilledButton(
+              onPressed: alTocar,
+              style: FilledButton.styleFrom(backgroundColor: _verde, foregroundColor: Colors.white, minimumSize: tam, padding: relleno, shape: forma),
+              child: hijo,
+            )
+          : OutlinedButton(
+              onPressed: alTocar,
+              style: OutlinedButton.styleFrom(foregroundColor: pal.tinta, minimumSize: tam, padding: relleno, shape: forma, side: BorderSide(color: pal.borde)),
+              child: hijo,
+            ),
+    );
+  }
+}
+
 /// Unas filas de datos: la etiqueta, el valor y su color.
 class _Datos extends StatelessWidget {
   const _Datos({required this.filas});
@@ -1117,6 +1221,9 @@ class _HojaBuscarState extends State<_HojaBuscar> {
   String _codigo = '';
   int _vez = 0;
 
+  /// Las presentaciones que comparten el código escrito (`opciones` de `searchProduct`): se elige cuál se cuenta.
+  List<Map<String, dynamic>> _opciones = const [];
+
   @override
   void initState() {
     super.initState();
@@ -1166,6 +1273,15 @@ class _HojaBuscarState extends State<_HojaBuscar> {
         setState(() => _codigo = 'Ningún producto de esta tienda tiene el código «$t».');
         return;
       }
+      // El mismo código en varias presentaciones (el 15W40 de litro y el de tambor): se elige, como en «Reconocer».
+      final opciones = aListaDeMapas(p['opciones']);
+      if (opciones.length > 1) {
+        setState(() {
+          _opciones = opciones;
+          _codigo = 'El código «$t» lo tienen ${opciones.length} presentaciones: ¿cuál estás contando?';
+        });
+        return;
+      }
       Navigator.of(context).pop(_Elegido(variationId: aInt(p['variation_id']), producto: p, porCodigo: true));
     } on ApiError catch (e) {
       if (mounted) setState(() => _codigo = e.sinRed ? '${e.avisoCorto}: no se pudo buscar el código.' : e.mensaje);
@@ -1194,7 +1310,10 @@ class _HojaBuscarState extends State<_HojaBuscar> {
                   autofocus: true,
                   textInputAction: TextInputAction.search,
                   onChanged: (_) {
-                    setState(() => _codigo = '');
+                    setState(() {
+                      _codigo = '';
+                      _opciones = const [];
+                    });
                     _espera?.cancel();
                     _espera = Timer(const Duration(milliseconds: 300), _cargar);
                   },
@@ -1216,6 +1335,15 @@ class _HojaBuscarState extends State<_HojaBuscar> {
                 child: ListView(
                   shrinkWrap: true,
                   children: [
+                    for (final o in _opciones)
+                      ListTile(
+                        key: ValueKey('cc_opcion_${aInt(o['variation_id'])}'),
+                        dense: true,
+                        title: Text(txt(o, 'name')),
+                        subtitle: Text([txt(o, 'sku'), txt(o, 'unit'), txt(o, 'marca'), 'Sistema ${cantConteo(aNum(o['qty_available']))}'].where((s) => s.isNotEmpty).join(' · ')),
+                        trailing: const Icon(Icons.chevron_right_rounded),
+                        onTap: () => Navigator.of(context).pop(_Elegido(variationId: aInt(o['variation_id']), producto: o, porCodigo: true)),
+                      ),
                     if (locales.isNotEmpty) ...[
                       _Rotulo('Ya contados'),
                       for (final l in locales)
@@ -1783,6 +1911,30 @@ class _HojaTerminarState extends State<_HojaTerminar> {
                               ),
                               for (final l in sinFoto) problema(l, 'Tomar foto'),
                             ],
+                          ],
+                        ),
+                      ),
+                    if ((e.deLaTienda ?? 0) > 0)
+                      Container(
+                        key: const ValueKey('cc_falta_tienda'),
+                        margin: const EdgeInsets.only(bottom: 10),
+                        padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+                        decoration: BoxDecoration(
+                          color: pal.claro(const Color(0xFFFEF2F2)),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: pal.claro(const Color(0xFFFECACA))),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Text('Falta lo de la tienda', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: pal.oscuro(_rojo))),
+                            const SizedBox(height: 3),
+                            Text(
+                              e.deLaTienda == 1
+                                  ? 'Queda 1 producto de la tienda sin agregar: agrégalo con «Buscar» y cuéntalo, con 0 si no hay ninguno. Sin eso, el sistema no deja terminar.'
+                                  : 'Quedan ${cantConteo(e.deLaTienda)} productos de la tienda sin agregar: agrégalos con «Buscar» y cuéntalos, con 0 si no hay ninguno. Sin eso, el sistema no deja terminar.',
+                              style: TextStyle(fontSize: 13, color: pal.tinta2, height: 1.35),
+                            ),
                           ],
                         ),
                       ),

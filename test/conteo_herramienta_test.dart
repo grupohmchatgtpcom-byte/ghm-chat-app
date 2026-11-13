@@ -237,7 +237,8 @@ void main() {
       expect(find.text('Todo tiene su cantidad y su foto: ya puedes terminar.'), findsOneWidget);
       expect(find.byKey(const ValueKey('cc_de_la_tienda')), findsNothing, reason: 'no queda nada de la tienda');
 
-      await tester.tap(find.text('🏁 Terminar el conteo'));
+      // La barra de abajo: «Reconocer», «Buscar» y «Terminar» (0.9.37); en la hoja, «🏁 Terminar el conteo».
+      await tester.tap(find.byKey(const ValueKey('cc_terminar')));
       await tester.pumpAndSettle();
       await tester.tap(find.text('🏁 Terminar el conteo').last);
       await tester.pumpAndSettle();

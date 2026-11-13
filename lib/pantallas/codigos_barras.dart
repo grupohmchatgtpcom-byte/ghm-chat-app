@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import '../api/api.dart';
 import '../modelos/fichas.dart';
 import '../modelos/util.dart';
+import '../reconocer/motor_huellas.dart';
 import '../ui/apariencia.dart';
 import '../ui/camara.dart';
 import '../ui/escaner.dart';
@@ -753,6 +754,8 @@ class _FichaCodigoPantallaState extends State<FichaCodigoPantalla> {
       _progreso = 0;
     });
     final nuevo = _nuevo;
+    // Las fotos que se suben, para su huella después de guardar (la ficha las olvida al guardarse).
+    final nuevas = [for (final e in _fotos.entries) (orden: e.key, ruta: e.value.path)];
     try {
       final r = exigirExito(await widget.api.enviarConArchivos(
         '$_base/producto/${widget.id}',
@@ -773,6 +776,9 @@ class _FichaCodigoPantallaState extends State<FichaCodigoPantalla> {
       final grupos = [if (soporte['grupos'] is List) for (final g in soporte['grupos'] as List) if (aTexto(g).trim().isNotEmpty) aTexto(g).trim()];
       _soporte = aBool(soporte['enviado']) && grupos.isNotEmpty ? 'Soporte en «${grupos.join('», «')}»' : '';
       final hecho = aMapa(r['producto']);
+      // La huella de cada foto nueva, para «📷 Reconocer» (12 nov 2026, como `trasGuardarCodigos` de la web): con el motor
+      // del conteo, después y sin estorbar. Si falla, la prepara el Admin.
+      if (nuevas.isNotEmpty && hecho.isNotEmpty) unawaited(mandarHuellasDeFotos(widget.api, widget.id, nuevas, hecho));
       setState(() {
         if (hecho.isNotEmpty) _p = hecho;
         _nuevo = null;
