@@ -1,5 +1,17 @@
 [
   {
+    "version": "0.9.39",
+    "build": 63,
+    "fecha": "2026-11-13",
+    "novedades": [
+      {
+        "emoji": "🕔",
+        "titulo": "Un reloj más fácil",
+        "texto": "Al elegir una hora, en Tareas, Asistencias o la compra, sale un reloj de un toque: marcas a. m. o p. m., la hora del 1 al 12 y los minutos de 5 en 5, y ves arriba en grande la hora que queda."
+      }
+    ]
+  },
+  {
     "version": "0.9.38",
     "build": 62,
     "fecha": "2026-11-13",
