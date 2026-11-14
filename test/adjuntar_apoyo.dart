@@ -151,13 +151,12 @@ class SelectoresFalsos extends SelectoresDelSistema {
   }
 }
 
-/// Un GPS de mentira: el permiso que se diga, sus posiciones y el chorro de [gps].
+/// Un GPS de mentira: el permiso que se diga y sus posiciones. (La ubicación en tiempo real no lo usa: la manda el servicio
+/// de Android, y en las pruebas, `MotorFalso`.)
 class UbicadorFalso implements Ubicador {
   PermisoUbicacion permisoDevuelto = PermisoUbicacion.concedido;
   Posicion? ultima;
   Posicion? ahora;
-  final gps = StreamController<Posicion>.broadcast();
-  final avisos = <AvisoFijo?>[];
   final pedidos = <String>[];
 
   @override
@@ -171,12 +170,6 @@ class UbicadorFalso implements Ubicador {
 
   @override
   Future<Posicion?> actual() async => ahora;
-
-  @override
-  Stream<Posicion> seguir({AvisoFijo? aviso}) {
-    avisos.add(aviso);
-    return gps.stream;
-  }
 
   @override
   Future<void> abrirAjustes() async => pedidos.add('ajustes');

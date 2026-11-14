@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../api/api.dart';
+import '../api/hora_servidor.dart';
 import '../api/ubicacion_en_vivo.dart';
 import '../api/ubicador.dart';
 import '../estado/conversacion_estado.dart';
@@ -16,7 +17,8 @@ import '../ui/mapa_ubicacion.dart';
 
 /// Una ubicación mandada, a pantalla completa (14 nov 2026, como Telegram): el mapa que se mueve con su pin, donde estoy
 /// yo (si la app tiene el permiso), y abajo la dirección, a cuánto queda y «Cómo llegar» (la app de mapas del teléfono).
-/// En tiempo real el pin se mueve con cada edición que llega al chat ([estado]).
+/// En tiempo real el pin se mueve con cada movimiento que llega al chat ([estado]); si terminó, el anillo y «actualizada
+/// hace…» se miden con la hora del servidor ([HoraServidor]), como en la burbuja.
 class UbicacionPantalla extends StatefulWidget {
   const UbicacionPantalla({super.key, required this.mensaje, this.estado, this.api});
 
@@ -42,6 +44,7 @@ class _UbicacionPantallaState extends State<UbicacionPantalla> {
     super.initState();
     widget.estado?.addListener(_alCambiar);
     CompartirUbicacion.instancia.addListener(_alCambiar);
+    HoraServidor.cambios.addListener(_alCambiar);
     if (_inicial.vivo) _tic = Timer.periodic(const Duration(seconds: 15), (_) => _alCambiar());
     unawaited(_buscarme());
   }
@@ -50,6 +53,7 @@ class _UbicacionPantallaState extends State<UbicacionPantalla> {
   void dispose() {
     widget.estado?.removeListener(_alCambiar);
     CompartirUbicacion.instancia.removeListener(_alCambiar);
+    HoraServidor.cambios.removeListener(_alCambiar);
     _tic?.cancel();
     super.dispose();
   }
@@ -68,14 +72,18 @@ class _UbicacionPantallaState extends State<UbicacionPantalla> {
     _mapa.ponerYo(p);
   }
 
-  /// La más nueva: la del mensaje en el chat (las ediciones del sondeo) o, si es mía, la que contestó el servidor.
+  /// El mensaje como está ahora en el chat (o el que se abrió, si ya no está).
+  Mensaje get _mensaje => widget.estado?.mensajes.where((x) => x.id == widget.mensaje.id).firstOrNull ?? widget.mensaje;
+
+  /// La más nueva: la del mensaje en el chat (los movimientos del timbre y las ediciones del sondeo) o, si es mía, la que
+  /// contestó el servidor al detenerla (que no cambia `actualizada`), como en la burbuja.
   DatosUbicacion get _datos {
-    final m = widget.estado?.mensajes.where((x) => x.id == widget.mensaje.id).firstOrNull ?? widget.mensaje;
+    final m = _mensaje;
     var d = DatosUbicacion.deMensaje(m) ?? _inicial;
     if (m.esMio && d.vivo) {
       final c = CompartirUbicacion.instancia.contenidoDe(m.id);
       final x = c == null ? null : DatosUbicacion.deJson(c);
-      if (x != null && (x.actualizada ?? DateTime(2000)).isAfter(d.actualizada ?? DateTime(2000))) d = x;
+      if (x != null && ((x.actualizada ?? DateTime(2000)).isAfter(d.actualizada ?? DateTime(2000)) || (x.detenida && !d.detenida))) d = x;
     }
     return d;
   }
@@ -112,15 +120,14 @@ class _UbicacionPantallaState extends State<UbicacionPantalla> {
         _mapa.irA(d.lat, d.lng);
       }
     }
-    final ahora = DateTime.now();
+    final ahora = HoraServidor.ahora();
     final terminada = d.terminadaEn(ahora);
     final distancia = _distancia(d);
     final arriba = MediaQuery.paddingOf(context).top;
     final abajo = MediaQuery.paddingOf(context).bottom;
     final titulo = d.vivo ? 'Ubicación en tiempo real' : (d.direccion.isNotEmpty ? d.direccion : 'Ubicación');
-    final linea = d.vivo
-        ? (terminada ? 'La ubicación en tiempo real terminó' : actualizadaHace(d.actualizada ?? widget.mensaje.fecha, ahora))
-        : d.coordenadas;
+    // Uno que todavía no llegó (o que no salió) se mide con el reloj del teléfono, como en la burbuja ([actualizadaDe]).
+    final linea = d.vivo ? (terminada ? 'La ubicación en tiempo real terminó' : actualizadaDe(_mensaje, d, ahora)) : d.coordenadas;
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: pal.nocturno ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
       child: Scaffold(

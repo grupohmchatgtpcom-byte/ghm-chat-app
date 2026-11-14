@@ -30,9 +30,11 @@ import 'package:provider/provider.dart';
 
 import 'adjuntar_apoyo.dart';
 import 'apoyo.dart';
+import 'ubicacion_vivo_apoyo.dart';
 
 /// La ubicación del chat (14 nov 2026, 📎 → «Ubicación», como Telegram): el mensaje `tipo: ubicacion` y su texto de
-/// respaldo para un servidor de antes, la ubicación en tiempo real y su burbuja.
+/// respaldo para un servidor de antes, la ubicación en tiempo real y su burbuja. Lo del servicio de Android que la mueve,
+/// en `ubicacion_vivo_test.dart`.
 String fechaServidor(DateTime d) =>
     '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')} '
     '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}:${d.second.toString().padLeft(2, '0')}';
@@ -218,166 +220,47 @@ void main() {
       e.dispose();
     });
 
-    test('en tiempo real: con su JSON y sus minutos, y el teléfono empieza a mandar por dónde va', () async {
-      final ubicador = UbicadorFalso();
-      final compartir = CompartirUbicacion(ubicador: ubicador);
+    test('en tiempo real: con su JSON y sus minutos, y se la pasa al servicio de Android (desde Flutter no sale ningún punto)', () async {
+      final motor = MotorFalso();
+      final compartir = CompartirUbicacion(motor: motor);
       final hasta = DateTime.now().add(const Duration(minutes: 15));
       responder = (r) => {
             'ok': true,
-            'mensaje': mensajeJson(id: 61, esMio: true, usuarioId: 3, tipo: 'ubicacion', contenido: jsonEncode(enVivoJson(hasta: hasta, actualizada: DateTime.now()))),
+            'mensaje': mensajeJson(id: 61, esMio: true, usuarioId: 3, tipo: 'ubicacion', contenido: jsonEncode(enVivoJson(hasta: hasta, actualizada: hasta.subtract(const Duration(minutes: 15))))),
           };
-      final local = AlmacenEnMemoria();
-      final e = ConversacionEstado(api, conv, miId: 3, miNombre: 'Yo', local: local)..compartir = compartir;
+      api.token = 'ghmc_yo';
+      final e = ConversacionEstado(api, conv, miId: 3, miNombre: 'Yo', local: AlmacenEnMemoria())..compartir = compartir;
       expect(await e.enviarUbicacion(lat: 9.7461, lng: -63.1835, precision: 8, minutos: 15, nativa: true), isNull);
       final r = pedidas.single;
       expect(r.bodyFields['tipo'], 'ubicacion');
       expect(jsonDecode(r.bodyFields['contenido']!), {'lat': 9.7461, 'lng': -63.1835, 'precision': 8.0, 'direccion': '', 'vivo': true, 'minutos': 15});
+      final i = motor.iniciados.single;
+      expect(i.mensajes.single, (mensaje: 61, conv: 5, titulo: 'Ana Pérez', restante: const Duration(minutes: 15)));
+      expect((i.usuario, i.token), (3, 'ghmc_yo'), reason: 'con la cuenta y el token de la sesión');
+      expect(i.url, endsWith('/api/chat/v1/ajax/ubicacion'));
       expect(compartir.compartiendo(61), isTrue);
-      expect(compartir.activas.single.hasta, DateTime.parse(fechaServidor(hasta).replaceFirst(' ', 'T')), reason: 'el `hasta` del servidor');
-      expect(ubicador.avisos.single!.texto, startsWith('Compartiendo tu ubicación en Ana Pérez, hasta '));
-      expect(local.datos['u3_ubicacion_en_vivo'], contains('"mensaje":61'), reason: 'se guarda para retomarla');
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(pedidas, hasLength(1), reason: 'los puntos los manda el servicio, no Flutter');
       compartir.dispose();
       e.dispose();
     });
 
-    test('en tiempo real sin la capacidad o sin red: no se manda, y dice por qué', () async {
+    test('en tiempo real sin la capacidad no se manda; sin red, nunca a la cola', () async {
+      final antes = ConversacionEstado.esperasEnVivo;
+      ConversacionEstado.esperasEnVivo = const [];
+      addTearDown(() => ConversacionEstado.esperasEnVivo = antes);
       final e = ConversacionEstado(api, conv, miId: 3, miNombre: 'Yo');
       expect(await e.enviarUbicacion(lat: 1, lng: 2, minutos: 15, nativa: false), contains('próxima actualización'));
       expect(pedidas, isEmpty);
-      final sinRed = Api(cliente: MockClient((_) async => throw const SocketException('sin red')));
-      final e2 = ConversacionEstado(sinRed, conv, miId: 3, miNombre: 'Yo', cola: ColaEnvio(sinRed, AlmacenEnMemoria(), 3));
-      expect(await e2.enviarUbicacion(lat: 1, lng: 2, minutos: 60, nativa: true), contains('necesita internet'));
-      expect(e2.mensajes, isEmpty, reason: 'ni queda en la cola: sin red no hay qué ir moviendo');
+      final sinRed = Api(cliente: MockClient((_) async => throw const SocketException('sin red')))..token = 'ghmc_yo';
+      final cola = ColaEnvio(sinRed, AlmacenEnMemoria(), 3);
+      final e2 = ConversacionEstado(sinRed, conv, miId: 3, miNombre: 'Yo', cola: cola)..compartir = CompartirUbicacion(motor: MotorFalso());
+      expect(await e2.enviarUbicacion(lat: 1, lng: 2, minutos: 60, nativa: true), 'Sin conexión: se sigue intentando mandar la ubicación en tiempo real.');
+      await drenar();
+      expect(e2.mensajes.single.estado, EstadoEnvio.fallido, reason: 'queda «toca para reintentar»');
+      expect(cola.pendientes, isEmpty, reason: 'sin red no hay qué ir moviendo: la cola la mandaría sin nadie que la mueva');
       e.dispose();
       e2.dispose();
-    });
-  });
-
-  group('La ubicación en tiempo real', () {
-    late DateTime ahora;
-    late UbicadorFalso ubicador;
-    late List<http.Request> pedidas;
-    late http.Response Function(http.Request) responder;
-    late Api api;
-    late AlmacenEnMemoria local;
-
-    setUp(() {
-      ahora = DateTime(2026, 11, 14, 9, 30);
-      ubicador = UbicadorFalso();
-      pedidas = [];
-      local = AlmacenEnMemoria();
-      responder = (r) => respuestaJson({
-            'ok': true,
-            'mensaje': {'id': int.parse(r.bodyFields['id']!), 'contenido': jsonEncode(enVivoJson(hasta: ahora.add(const Duration(minutes: 15)), actualizada: ahora)), 'editado': false},
-          });
-      api = Api(cliente: MockClient((r) async {
-        pedidas.add(r);
-        return responder(r);
-      }));
-    });
-
-    List<Map<String, String>> movidas() => [for (final r in pedidas) if (r.bodyFields['accion'] == 'mover') r.bodyFields];
-
-    test('como mucho cada 15 s si se movió 25 m o más, y cada 2 min si está quieto', () async {
-      final c = CompartirUbicacion(ubicador: ubicador, reloj: () => ahora);
-      await c.empezar(
-        api: api,
-        local: local,
-        miId: 3,
-        conv: 5,
-        mensajeId: 50,
-        hasta: ahora.add(const Duration(minutes: 15)),
-        chat: 'Ana Pérez',
-        desde: const Posicion(lat: 9.7457, lng: -63.1832),
-      );
-      expect(ubicador.avisos.single!.texto, 'Compartiendo tu ubicación en Ana Pérez, hasta 9:45 a. m.');
-
-      // 5 s después y 100 m más allá: todavía no (el punto del mensaje acaba de salir).
-      ahora = ahora.add(const Duration(seconds: 5));
-      ubicador.gps.add(const Posicion(lat: 9.7466, lng: -63.1832, precision: 6));
-      await drenar();
-      expect(movidas(), isEmpty);
-
-      // A los 20 s, movido: sale.
-      ahora = ahora.add(const Duration(seconds: 15));
-      ubicador.gps.add(const Posicion(lat: 9.7466, lng: -63.1832, precision: 6, rumbo: 90));
-      await drenar();
-      expect(movidas().single, {'accion': 'mover', 'id': '50', 'lat': '9.7466000', 'lng': '-63.1832000', 'precision': '6.0', 'rumbo': '90'});
-      expect(c.contenidoDe(50), isNotNull, reason: 'la burbuja propia se pinta con lo que contestó el servidor');
-
-      // 20 s después, 5 m: quieto, no sale.
-      ahora = ahora.add(const Duration(seconds: 20));
-      ubicador.gps.add(const Posicion(lat: 9.74664, lng: -63.1832, precision: 6));
-      await drenar();
-      expect(movidas().length, 1);
-
-      // Quieto 2 min: sale igual.
-      ahora = ahora.add(const Duration(minutes: 2));
-      ubicador.gps.add(const Posicion(lat: 9.74664, lng: -63.1832, precision: 6));
-      await drenar();
-      expect(movidas().length, 2);
-      c.dispose();
-    });
-
-    test('cuando el servidor dice que terminó (409), deja de mandar y lo olvida', () async {
-      final c = CompartirUbicacion(ubicador: ubicador, reloj: () => ahora);
-      await c.empezar(api: api, local: local, miId: 3, conv: 5, mensajeId: 50, hasta: ahora.add(const Duration(hours: 1)), chat: 'Ana Pérez');
-      responder = (_) => respuestaJson({'ok': false, 'terminada': true, 'error': 'La ubicación en tiempo real ya terminó.'}, 409);
-      ubicador.gps.add(const Posicion(lat: 9.7, lng: -63.1));
-      await drenar();
-      expect(c.compartiendo(50), isFalse);
-      expect(ubicador.gps.hasListener, isFalse, reason: 'el GPS (y su aviso fijo) se apagan');
-      expect(local.datos['u3_ubicacion_en_vivo'], '[]');
-      c.dispose();
-    });
-
-    test('«Detener» avisa al servidor y devuelve el contenido ya detenido', () async {
-      final c = CompartirUbicacion(ubicador: ubicador, reloj: () => ahora);
-      await c.empezar(api: api, local: local, miId: 3, conv: 5, mensajeId: 50, hasta: ahora.add(const Duration(hours: 1)), chat: 'Ana Pérez');
-      responder = (r) => respuestaJson({
-            'ok': true,
-            'mensaje': {'id': 50, 'contenido': jsonEncode(enVivoJson(hasta: ahora.add(const Duration(hours: 1)), actualizada: ahora, detenida: true))},
-          });
-      final r = await c.detener(50);
-      expect(r.error, isNull);
-      expect(DatosUbicacion.deJson(r.contenido!)!.detenida, isTrue);
-      expect(pedidas.last.bodyFields, {'accion': 'detener', 'id': '50'});
-      expect(c.compartiendo(50), isFalse);
-      c.dispose();
-    });
-
-    test('al volver a abrir la app sigue lo que no venció (y lo vencido se olvida)', () async {
-      await local.guardar('u3_ubicacion_en_vivo', jsonEncode([
-        Compartida(conv: 5, mensajeId: 50, hasta: ahora.add(const Duration(minutes: 40)), chat: 'Ana Pérez').toJson(),
-        Compartida(conv: 6, mensajeId: 51, hasta: ahora.subtract(const Duration(minutes: 1)), chat: 'Ventas').toJson(),
-      ]));
-      final c = CompartirUbicacion(ubicador: ubicador, reloj: () => ahora);
-      await c.retomar(api, local: local, miId: 3);
-      expect(c.compartiendo(50), isTrue);
-      expect(c.compartiendo(51), isFalse);
-      expect(ubicador.avisos.single!.texto, 'Compartiendo tu ubicación en Ana Pérez, hasta 10:10 a. m.');
-      expect(jsonDecode(local.datos['u3_ubicacion_en_vivo']!), hasLength(1));
-      c.dispose();
-    });
-
-    test('al entrar en otra cuenta se para (sin borrar lo guardado) y sigue al volver a la propia', () async {
-      final c = CompartirUbicacion(ubicador: ubicador, reloj: () => ahora);
-      await c.empezar(api: api, local: local, miId: 3, conv: 5, mensajeId: 50, hasta: ahora.add(const Duration(hours: 1)), chat: 'Ana Pérez');
-      await c.retomar(api, local: local, miId: 4);
-      expect(c.compartiendo(50), isFalse);
-      expect(ubicador.gps.hasListener, isFalse);
-      expect(local.datos['u3_ubicacion_en_vivo'], contains('"mensaje":50'));
-      await c.retomar(api, local: local, miId: 3);
-      expect(c.compartiendo(50), isTrue);
-      c.dispose();
-    });
-
-    test('sin permiso de ubicación no enciende el GPS', () async {
-      ubicador.permisoDevuelto = PermisoUbicacion.denegado;
-      final c = CompartirUbicacion(ubicador: ubicador, reloj: () => ahora);
-      await c.empezar(api: api, local: local, miId: 3, conv: 5, mensajeId: 50, hasta: ahora.add(const Duration(hours: 1)), chat: 'Ana Pérez');
-      expect(ubicador.avisos, isEmpty);
-      c.dispose();
     });
   });
 

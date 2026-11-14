@@ -8,7 +8,9 @@ import '../api/api.dart';
 import '../api/archivos.dart';
 import '../api/avisos_push.dart';
 import '../api/fotos.dart';
+import '../api/hora_servidor.dart';
 import '../api/sesion.dart';
+import '../api/ubicacion_en_vivo.dart';
 import '../config.dart';
 import '../modelos/arranque.dart';
 import '../modelos/cuentas.dart';
@@ -42,6 +44,7 @@ class AppEstado extends ChangeNotifier {
         _almacen = almacen ?? AlmacenSeguro(),
         _archivos = archivos {
     this.api.alPerderSesion = _alPerderSesion;
+    this.api.alResponder = _alResponder;
     // Las fotos de perfil y de grupo se bajan con la misma sesión.
     CacheFotos.api = this.api;
   }
@@ -132,6 +135,7 @@ class AppEstado extends ChangeNotifier {
     final Map<String, dynamic> j;
     try {
       j = await api.getCon(token, '/arranque');
+      HoraServidor.anclar(aTexto(aMapa(j['servidor'])['ahora']));
     } on ApiError catch (e) {
       try {
         await api.post('/cuentas/salir', {'dispositivo_id': '${cuenta.dispositivoId}'});
@@ -159,6 +163,10 @@ class AppEstado extends ChangeNotifier {
     _volviendo = true;
     try {
       if (avisarServidor) {
+        // Lo que compartía en tiempo real COMO esa persona se detiene antes de cerrar su sesión: después su token ya no vale,
+        // y el servicio, que mueve cada una con el token con que se mandó, no podría ni detenerla. Lo del Admin sigue: es SU
+        // ubicación, con SU token, aunque entre y salga de otras cuentas.
+        await CompartirUbicacion.instancia.detenerDe(api, usuarioId: suplantada!.usuario.id);
         try {
           await api.post('/cuentas/salir');
         } catch (_) {
@@ -259,9 +267,45 @@ class AppEstado extends ChangeNotifier {
     await _cargarArranque();
   }
 
+  /// Los arranques que se están pidiendo: mientras tanto no se pide otro solo porque llegó una respuesta.
+  int _cargandoArranque = 0;
+
+  /// El último arranque por detrás no llegó (se entró sin red, con el guardado): se vuelve a pedir en cuanto el servidor
+  /// conteste algo ([_alResponder]).
+  bool _faltaArranque = false;
+  DateTime? _arranquePedidoEn;
+
+  /// Respondió algo del servidor: hay red. Si se entró sin ella, el arranque guardado es viejo y la hora del servidor no se
+  /// conoce (`HoraServidor`): con eso una ubicación en tiempo real se medía con el reloj del teléfono toda la sesión (revisión
+  /// del 14 nov 2026). Se pide otra vez por detrás, como mucho una vez por minuto.
+  void _alResponder() {
+    if (!_faltaArranque || fase != Fase.lista || _cargandoArranque > 0) return;
+    final ahora = DateTime.now();
+    final antes = _arranquePedidoEn;
+    if (antes != null && ahora.difference(antes).abs() < const Duration(minutes: 1)) return;
+    _arranquePedidoEn = ahora;
+    unawaited(_cargarArranque(enSegundoPlano: true));
+  }
+
   Future<void> _cargarArranque({bool enSegundoPlano = false}) async {
+    _cargandoArranque++;
+    try {
+      await _pedirArranque(enSegundoPlano: enSegundoPlano);
+    } finally {
+      _cargandoArranque--;
+    }
+  }
+
+  Future<void> _pedirArranque({required bool enSegundoPlano}) async {
+    final conToken = api.token;
     try {
       final j = await api.get('/arranque');
+      // La hora del servidor, apuntada al llegar (la del arranque guardado ya es vieja): con ella se mide lo que le queda a una
+      // ubicación en tiempo real aunque el reloj del teléfono vaya adelantado o atrasado (14 nov 2026).
+      HoraServidor.anclar(aTexto(aMapa(j['servidor'])['ahora']));
+      _faltaArranque = false;
+      // Mientras iba se cambió de cuenta, o se salió (uno pedido por detrás, [_alResponder]): ya no es el de esta sesión.
+      if (api.token != conToken) return;
       arranque = Arranque.fromJson(j);
       if (fase != Fase.lista) AvisosPush.instancia.iniciar(api);
       fase = Fase.lista;
@@ -271,7 +315,9 @@ class AppEstado extends ChangeNotifier {
         return; // Ya lo atendió `alPerderSesion`.
       }
       if (enSegundoPlano) {
-        return; // Se sigue con lo guardado; el sondeo dirá cuándo vuelve la red.
+        // Se sigue con lo guardado; en cuanto el servidor conteste algo, se vuelve a pedir.
+        if (e.sinRed || e.status >= 500) _faltaArranque = true;
+        return;
       }
       // Sin red (o el servidor caído): el token se queda; se reintenta.
       fase = e.sinRed || e.status >= 500 ? Fase.sinRed : Fase.sinSesion;
@@ -306,8 +352,14 @@ class AppEstado extends ChangeNotifier {
   }
 
   /// Cerrar sesión en este teléfono: el servidor revoca el token (y, con él, las cuentas en que entró el Admin).
+  ///
+  /// Antes, con el token todavía bueno, se detiene en el servidor cada ubicación en tiempo real que comparte este teléfono, y
+  /// luego se apaga el servicio (14 nov 2026): si no, seguía mandando con un token ya revocado, el mensaje se quedaba «en
+  /// vivo» y quieto hasta su hora, y la pantalla de vincular decía «Falta el token del teléfono.». Las de la cuenta de otro
+  /// (el Admin dentro de ella) se detienen al salir de esa cuenta (`_volver`), con el token de esa cuenta.
   Future<void> cerrarSesion() async {
     if (suplantada != null) await _volver(avisarServidor: true, recargar: false);
+    await CompartirUbicacion.instancia.detenerDe(api, usuarioId: arranque?.usuarioId ?? 0);
     try {
       await api.post('/desvincular');
     } catch (_) {
@@ -317,6 +369,9 @@ class AppEstado extends ChangeNotifier {
   }
 
   Future<void> _salir(String? aviso) async {
+    // Lo que quedara compartiéndose en tiempo real se apaga sin avisar (ya se detuvo, o el token ya no vale): un teléfono que
+    // cambia de manos no sigue enseñando por dónde va el anterior.
+    await CompartirUbicacion.instancia.parar();
     await AvisosPush.instancia.salir();
     await _almacen.borrar();
     await _almacen.guardarCuenta(null);
@@ -328,6 +383,7 @@ class AppEstado extends ChangeNotifier {
     await archivos.borrarTodo();
     api.token = null;
     arranque = null;
+    _faltaArranque = false;
     avisoSalida = aviso;
     fase = Fase.sinSesion;
     notifyListeners();

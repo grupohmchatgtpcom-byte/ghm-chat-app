@@ -6,6 +6,8 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../api/api.dart';
+import '../api/hora_servidor.dart';
+import '../api/rastreo_ruta.dart';
 import '../api/ubicacion_en_vivo.dart';
 import '../estado/conversacion_estado.dart';
 import '../modelos/mensaje.dart';
@@ -19,6 +21,9 @@ import 'mapa_ubicacion.dart';
 /// si es mía y sigue, «Detener»; terminada, «La ubicación en tiempo real terminó», en gris. Tocar el mapa abre la
 /// pantalla del mapa con «Cómo llegar». La vista previa es una foto real del mapa ([FotosDeMapa]); mientras tanto, sin
 /// red o en las pruebas, el mapa dibujado.
+///
+/// Todo lo que va con la hora (si terminó, el anillo, «actualizada hace…» y si sale «Detener») se mide con la del servidor
+/// ([HoraServidor]): el `hasta` y el `actualizada` son suyos, y el reloj del teléfono puede ir unos minutos corrido.
 class BurbujaUbicacion extends StatefulWidget {
   const BurbujaUbicacion({super.key, required this.mensaje, required this.datos, this.api});
 
@@ -43,6 +48,7 @@ class _BurbujaUbicacionState extends State<BurbujaUbicacion> {
   void initState() {
     super.initState();
     CompartirUbicacion.instancia.addListener(_alCambiar);
+    HoraServidor.cambios.addListener(_alCambiarLaHora);
     _programar();
   }
 
@@ -55,6 +61,7 @@ class _BurbujaUbicacionState extends State<BurbujaUbicacion> {
   @override
   void dispose() {
     CompartirUbicacion.instancia.removeListener(_alCambiar);
+    HoraServidor.cambios.removeListener(_alCambiarLaHora);
     _tic?.cancel();
     super.dispose();
   }
@@ -63,14 +70,20 @@ class _BurbujaUbicacionState extends State<BurbujaUbicacion> {
     if (mounted && widget.mensaje.esMio && widget.datos.vivo) setState(() {});
   }
 
+  /// La hora del servidor se puso al día (al volver a la app, si se movió el reloj del teléfono): si terminó, el anillo y
+  /// «Detener» se miden otra vez.
+  void _alCambiarLaHora() {
+    if (mounted && widget.datos.vivo) setState(_programar);
+  }
+
   /// En tiempo real, «actualizada hace…» y el anillo se ponen al día cada 15 s mientras siga.
   void _programar() {
-    final vivo = _datos.vivo && !_datos.terminadaEn(DateTime.now());
+    final vivo = _datos.vivo && !_datos.terminadaEn(HoraServidor.ahora());
     if (vivo && _tic == null) {
       _tic = Timer.periodic(const Duration(seconds: 15), (_) {
         if (!mounted) return;
         setState(() {});
-        if (_datos.terminadaEn(DateTime.now())) {
+        if (_datos.terminadaEn(HoraServidor.ahora())) {
           _tic?.cancel();
           _tic = null;
         }
@@ -165,7 +178,7 @@ class _BurbujaUbicacionState extends State<BurbujaUbicacion> {
     final m = widget.mensaje;
     final d = _datos;
     final noche = pal.nocturno;
-    final ahora = DateTime.now();
+    final ahora = HoraServidor.ahora();
     final terminada = d.terminadaEn(ahora);
     _pedirFoto(d, noche, enCurso: d.vivo && !terminada);
     final foto = _foto;
@@ -249,7 +262,7 @@ class _BurbujaUbicacionState extends State<BurbujaUbicacion> {
                 children: [
                   Text('Ubicación en tiempo real', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600, color: terminada ? pal.gris : pal.texto)),
                   const SizedBox(height: 1),
-                  Text(terminada ? 'La ubicación en tiempo real terminó' : actualizadaHace(d.actualizada ?? m.fecha, ahora),
+                  Text(terminada ? 'La ubicación en tiempo real terminó' : actualizadaDe(m, d, ahora),
                       style: TextStyle(fontSize: 12.5, color: pal.gris)),
                 ],
               ),
@@ -277,6 +290,16 @@ class _BurbujaUbicacionState extends State<BurbujaUbicacion> {
   }
 }
 
+/// «actualizada hace…» de una ubicación en tiempo real: su `actualizada` (del servidor) contra la hora del servidor
+/// ([ahoraServidor]). Uno que todavía no llegó, o que no salió, no tiene la del servidor: su `fecha` es la del teléfono y se mide
+/// con el reloj del teléfono (revisión del 14 nov 2026: antes decía «ahora mismo» para siempre, también ya fallido, y el mapa lo
+/// medía con el reloj del teléfono contra la hora del servidor).
+String actualizadaDe(Mensaje m, DatosUbicacion d, DateTime ahoraServidor) {
+  final a = d.actualizada;
+  if (a != null) return actualizadaHace(a, ahoraServidor);
+  return m.esProvisional ? actualizadaHace(m.fecha, DateTime.now()) : actualizadaHace(m.fecha, ahoraServidor);
+}
+
 /// «actualizada ahora mismo», «actualizada hace 2 min», «actualizada hace 1 h».
 String actualizadaHace(DateTime f, DateTime ahora) {
   final s = ahora.difference(f).inSeconds;
@@ -290,6 +313,41 @@ String actualizadaHace(DateTime f, DateTime ahora) {
 String textoRestante(Duration queda) {
   final m = math.max(1, (queda.inSeconds / 60).ceil());
   return m < 60 ? '$m' : '${(m / 60).ceil()} h';
+}
+
+bool _yaSePidio = false;
+
+/// Al compartir la primera ubicación en tiempo real de la sesión (14 nov 2026): lo que le falte a Android para que siga
+/// aunque se cierre la app, como en «Mi ruta» y con los mismos permisos (`RastreoDeRuta`). Sin «Permitir todo el tiempo», si
+/// Android cierra la app o se reinicia el teléfono, el servicio no vuelve solo hasta abrirla; sin la batería, hay teléfonos
+/// que lo cortan. Una vez por sesión, y solo si falta algo.
+Future<void> pedirQueSigaConLaAppCerrada(BuildContext context) async {
+  if (_yaSePidio) return;
+  _yaSePidio = true;
+  final p = await RastreoDeRuta.instancia.permisos();
+  if (!context.mounted || (p.siempre && p.bateria)) return;
+  final configurar = await showDialog<bool>(
+    context: context,
+    builder: (c) => AlertDialog(
+      title: const Text('Que siga aunque cierres la app'),
+      content: Text([
+        'Para que sigan viendo por dónde vas aunque cierres la app:',
+        if (!p.siempre) '• En Ubicación, elige «Permitir todo el tiempo».',
+        if (!p.bateria) '• Si te pregunta por la batería, acepta.',
+      ].join('\n\n')),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Ahora no')),
+        FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Configurar')),
+      ],
+    ),
+  );
+  if (configurar != true) return;
+  try {
+    if (!p.siempre) await RastreoDeRuta.instancia.pedirSiempre();
+    if (!p.bateria) await RastreoDeRuta.instancia.pedirBateria();
+  } catch (_) {
+    // Hay teléfonos sin esas pantallas: se comparte igual, con la app abierta o en el fondo.
+  }
 }
 
 /// El anillo de lo que le queda a una ubicación en tiempo real, con el número dentro, como Telegram.
