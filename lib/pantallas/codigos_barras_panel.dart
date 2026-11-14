@@ -265,7 +265,12 @@ class _Cifras extends StatelessWidget {
           Row(children: [
             cifra(formatoEntero(aInt(r['de_fabrica'])), 'de fábrica', pal.tinta),
             cifra(formatoEntero(aInt(r['generados'])), 'generados aquí', pal.tinta),
-            const Expanded(child: SizedBox()),
+            // De los sin código, los que hay en alguna tienda (14 nov 2026, el «de ellos N con existencia» de la web): son
+            // el número del botón de Mi panel. Un servidor de antes no lo manda.
+            if (r['sin_con_existencia'] != null)
+              cifra(formatoEntero(aInt(r['sin_con_existencia'])), 'sin código con existencia', const Color(0xFFDC2626))
+            else
+              const Expanded(child: SizedBox()),
           ]),
         ],
       ),

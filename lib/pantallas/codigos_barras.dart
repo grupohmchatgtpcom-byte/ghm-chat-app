@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:camera/camera.dart' show XFile;
 import 'package:flutter/material.dart';
@@ -22,6 +23,12 @@ import 'visor_imagenes.dart';
 // productos en rojo (sin código), ámbar (con código y sin sus 3 fotos) y verde (listo); y, por producto, su código
 // (escanearlo, generar uno o escribirlo) y sus 3 fotos. Lo guarda `CodigosBarrasController::guardar`, el mismo de la web, con
 // las rutas del token (`routes/chat_app.php`). El código generado lo da el servidor en `generado`: aquí no se calcula.
+//
+// La existencia (app 0.9.39, 14 nov 2026, pedido del usuario: «están buscando escanear productos que no tienen existencia»):
+// el segmento bajo el buscador (Con existencia | Sin existencia | Todos, `existencia=con|sin|todas`) arranca SIEMPRE en «Con
+// existencia», y la cabecera dice cuántos de ellos siguen sin código. Cada fila dice dónde hay (la tienda que más tiene y
+// cuántas más; dos desde 600 dp) y la ficha, todas, en «Dónde hay». El segmento no es un filtro: «Quitar» no lo toca y no
+// cuenta en el número de «Filtros». Un servidor de antes no lo entiende: la lista llega sin `existencia` y no se dice nada.
 
 const _base = '/codigos-barras';
 
@@ -30,6 +37,26 @@ const _clavesFiltro = ['marca', 'categoria', 'referencia', 'tienda'];
 const _filtroTitulo = {'marca': 'Marca', 'categoria': 'Categoría', 'referencia': 'Referencia', 'tienda': 'Tienda'};
 const _filtroTodas = {'marca': 'Todas las marcas', 'categoria': 'Todas las categorías', 'referencia': 'Todas las referencias', 'tienda': 'Todas las tiendas'};
 const _filtroLista = {'marca': 'marcas', 'categoria': 'categorias', 'referencia': 'referencias', 'tienda': 'tiendas'};
+
+/// El segmento de la existencia, en su orden: lo que se manda (`existencia`) y lo que dice.
+const _existencias = [('con', 'Con existencia'), ('sin', 'Sin existencia'), ('todas', 'Todos')];
+
+/// De qué son las cifras de la cabecera y del vacío, según la existencia de la lista (`DE_EXIST` de la web).
+const _deExistencia = {'con': 'con existencia', 'sin': 'sin existencia', 'todas': 'productos'};
+
+/// La existencia que usó el servidor (`filtros.existencia`): con, sin o todas. Vacía si no la dice (uno de antes del 14 nov).
+String _existenciaUsada(Map<String, dynamic> respuesta) {
+  final e = txt(aMapa(respuesta['filtros']), 'existencia');
+  return _deExistencia.containsKey(e) ? e : '';
+}
+
+/// Lo que hay en una tienda (`existencia` de la fila o de la ficha): «50», «2,5», o «105 cajas» y «1 caja» donde la tienda
+/// cuenta por empaque y el producto tiene caja (`cajas`).
+String cantidadEnTienda(Map<String, dynamic> x) {
+  final n = cantidad(x['cantidad']);
+  if (!aBool(x['cajas'])) return n;
+  return '$n ${aNum(x['cantidad']) == 1 ? 'caja' : 'cajas'}';
+}
 
 /// Para buscar sin acentos («categoria» encuentra «Categoría»).
 String _sinAcentos(String t) {
@@ -132,6 +159,16 @@ class _CodigosBarrasPantallaState extends State<CodigosBarrasPantalla> {
   /// El servidor entiende los filtros: su lista trae `filtros`. Uno de antes no: el chip no sale.
   bool _hayFiltros = false;
 
+  /// El segmento (14 nov 2026): `con`, `sin` o `todas`. Arranca SIEMPRE en «Con existencia» y no se guarda. No es un
+  /// filtro: «Quitar» no lo toca ni cuenta en el número de «Filtros».
+  String _existencia = 'con';
+
+  /// La existencia y la búsqueda de la lista que se VE (las de su respuesta): de ellas hablan la cabecera, las filas y el
+  /// vacío, aunque el segmento ya haya cambiado y la lista nueva no haya llegado. La existencia queda vacía con un
+  /// servidor que no la entiende (no manda `filtros.existencia`): entonces nada dice «con existencia».
+  String _existenciaVista = '';
+  String _qVista = '';
+
   int get _filtrosPuestos => _filtros.values.where((v) => v.isNotEmpty).length;
 
   @override
@@ -147,24 +184,32 @@ class _CodigosBarrasPantallaState extends State<CodigosBarrasPantalla> {
     super.dispose();
   }
 
+  /// Lo que se le pide a `productos`: la lista y «Siguiente sin código», que sigue la lista (su segmento, su búsqueda y sus
+  /// filtros). La existencia va siempre, como en la web.
+  Map<String, String> _consulta({required String estado, required int pagina, required String q}) => {
+        'estado': estado,
+        'pagina': '$pagina',
+        'existencia': _existencia,
+        if (q.isNotEmpty) 'q': q,
+        for (final e in _filtros.entries)
+          if (e.value.isNotEmpty) e.key: e.value,
+      };
+
   Future<void> _cargar({bool mas = false}) async {
     if (mas && _cargando) return;
     final vez = mas ? _vez : ++_vez;
+    final q = _buscar.text.trim();
     setState(() {
       _cargando = true;
       if (!mas) _error = null;
     });
     try {
-      final r = exigirExito(await widget.api.get('$_base/productos', query: {
-        'estado': _estado,
-        'pagina': '${mas ? _pagina + 1 : 1}',
-        if (_buscar.text.trim().isNotEmpty) 'q': _buscar.text.trim(),
-        for (final e in _filtros.entries)
-          if (e.value.isNotEmpty) e.key: e.value,
-      }));
+      final r = exigirExito(await widget.api.get('$_base/productos', query: _consulta(estado: _estado, pagina: mas ? _pagina + 1 : 1, q: q)));
       if (!mounted || vez != _vez) return;
       setState(() {
         _hayFiltros = r['filtros'] is Map;
+        _existenciaVista = _existenciaUsada(r);
+        _qVista = q;
         final nuevas = aListaDeMapas(r['filas']);
         _filas = mas ? [..._filas, ...nuevas] : nuevas;
         _pagina = aInt(r['pagina']);
@@ -226,6 +271,7 @@ class _CodigosBarrasPantallaState extends State<CodigosBarrasPantalla> {
         filtros: Map.of(_filtros),
         nombres: Map.of(_nombresFiltro),
         estado: _estado,
+        existencia: _existencia,
         conteos: _conteos,
         q: _buscar.text.trim(),
         aplicar: _aplicarFiltros,
@@ -240,22 +286,32 @@ class _CodigosBarrasPantallaState extends State<CodigosBarrasPantalla> {
     _cargar();
   }
 
-  /// Abre la ficha; al volver con «Siguiente sin código», la del primero que sigue sin código.
+  /// Otro segmento: recarga la lista (y las opciones de «Filtros», que se piden con él al abrir la hoja). La búsqueda y los
+  /// filtros se quedan. También lo usa «Buscar en todos» del vacío.
+  void _elegirExistencia(String existencia) {
+    if (existencia == _existencia) return;
+    HapticFeedback.selectionClick();
+    setState(() => _existencia = existencia);
+    _cargar();
+  }
+
+  /// Abre la ficha; al volver con «Siguiente sin código», la del primero que sigue sin código EN ESTA LISTA: con su segmento,
+  /// su búsqueda y sus filtros (14 nov 2026, como la web).
   Future<void> _abrir(int id, String nombre) async {
     var actual = (id: id, nombre: nombre);
     while (mounted) {
       final r = await Navigator.of(context).push<String>(
-        MaterialPageRoute(builder: (_) => FichaCodigoPantalla(api: widget.api, id: actual.id, nombre: actual.nombre)),
+        MaterialPageRoute(builder: (_) => FichaCodigoPantalla(api: widget.api, id: actual.id, nombre: actual.nombre, segmento: _existenciaVista)),
       );
       if (!mounted) return;
       unawaited(_cargar());
       if (r != 'siguiente') return;
       try {
-        final l = exigirExito(await widget.api.get('$_base/productos', query: {'estado': 'sin', 'pagina': '1'}));
+        final l = exigirExito(await widget.api.get('$_base/productos', query: _consulta(estado: 'sin', pagina: 1, q: _buscar.text.trim())));
         final f = aListaDeMapas(l['filas']).where((x) => aInt(x['id']) != actual.id).firstOrNull;
         if (!mounted) return;
         if (f == null) {
-          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('¡Ya no queda ningún producto sin código!')));
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('No queda ninguno sin código en esta lista.')));
           return;
         }
         actual = (id: aInt(f['id']), nombre: txt(f, 'nombre'));
@@ -269,8 +325,20 @@ class _CodigosBarrasPantallaState extends State<CodigosBarrasPantalla> {
   @override
   Widget build(BuildContext context) {
     final hijos = <Widget>[
-      _Avance(conteos: _conteos, de: [for (final k in _clavesFiltro) if (_filtros[k]!.isNotEmpty) _nombresFiltro[k]!].join(' · ')),
+      _Avance(
+        conteos: _conteos,
+        existencia: _existenciaVista,
+        de: [
+          if (_qVista.isNotEmpty) 'en lo buscado',
+          for (final k in _clavesFiltro)
+            if (_filtros[k]!.isNotEmpty) _nombresFiltro[k]!,
+        ].join(' · '),
+      ),
       _buscador(),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(12, 6, 12, 0),
+        child: _SegmentoExistencia(actual: _existencia, alElegir: _elegirExistencia),
+      ),
       _chips(),
       const SizedBox(height: 6),
     ];
@@ -279,26 +347,7 @@ class _CodigosBarrasPantallaState extends State<CodigosBarrasPantalla> {
     } else if (!_cargado) {
       hijos.add(const CargandoFicha());
     } else if (_filas.isEmpty) {
-      hijos.add(Padding(
-        padding: const EdgeInsets.fromLTRB(24, 36, 24, 36),
-        child: Text(
-          _buscar.text.trim().isNotEmpty
-              ? 'Ningún producto con «${_buscar.text.trim()}».'
-              : (_estado == 'sin' ? '¡Todos los productos tienen su código!' : 'No hay productos aquí.'),
-          key: const ValueKey('cb_vacio'),
-          textAlign: TextAlign.center,
-          style: TextStyle(fontSize: 15, color: pal.gris, height: 1.4),
-        ),
-      ));
-      if (_filtrosPuestos > 0) {
-        hijos.add(Center(
-          child: TextButton(
-            key: const ValueKey('cb_quitar_filtros'),
-            onPressed: () => _aplicarFiltros({for (final k in _clavesFiltro) k: ''}, {for (final k in _clavesFiltro) k: ''}),
-            child: const Text('Quitar los filtros'),
-          ),
-        ));
-      }
+      hijos.addAll(_vacio());
     } else {
       hijos.add(Container(
         margin: const EdgeInsets.fromLTRB(12, 0, 12, 0),
@@ -308,7 +357,7 @@ class _CodigosBarrasPantallaState extends State<CodigosBarrasPantalla> {
           children: [
             for (var i = 0; i < _filas.length; i++) ...[
               if (i > 0) Divider(height: 1, indent: 82, color: pal.rayaSuave),
-              _FilaCodigo(f: _filas[i], alTocar: () => _abrir(aInt(_filas[i]['id']), txt(_filas[i], 'nombre'))),
+              _FilaCodigo(f: _filas[i], existencia: _existenciaVista, alTocar: () => _abrir(aInt(_filas[i]['id']), txt(_filas[i], 'nombre'))),
             ],
           ],
         ),
@@ -341,6 +390,58 @@ class _CodigosBarrasPantallaState extends State<CodigosBarrasPantalla> {
         ),
       ),
     );
+  }
+
+  /// La lista vacía, como la web: qué no hay y qué hacer. Buscar no cambia el segmento, así que lo buscado puede estar del
+  /// otro lado: con «Con existencia» o «Sin existencia», «Buscar en todos» pasa el segmento a «Todos».
+  List<Widget> _vacio() {
+    final q = _qVista;
+    final conFiltros = _filtrosPuestos > 0;
+    final todos = aInt(_conteos['todos']);
+    final parte = _existenciaVista == 'con' || _existenciaVista == 'sin' ? ' ${_deExistencia[_existenciaVista]}' : '';
+    final (titulo, debajo) = conFiltros && q.isEmpty && todos == 0
+        ? ('Ningún producto$parte con estos filtros', 'Cambia alguno o quítalos.')
+        : q.isNotEmpty
+            ? ('Nada con «$q»$parte${conFiltros ? ' en estos filtros' : ''}', 'Prueba con otra palabra o con el SKU.')
+            : todos == 0
+                ? ('No hay productos$parte', '')
+                : switch (_estado) {
+                    'sin' => ('Todos tienen su código', 'No queda ninguno$parte sin código${conFiltros ? ' con estos filtros' : ''}.'),
+                    'fotos' => ('No falta ninguna foto', 'Los que tienen código tienen sus 3 fotos.'),
+                    _ => ('No hay productos aquí', ''),
+                  };
+    return [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(24, 32, 24, 10),
+        child: Column(
+          children: [
+            Text(titulo, key: const ValueKey('cb_vacio'), textAlign: TextAlign.center, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: pal.tinta, height: 1.35)),
+            if (debajo.isNotEmpty) ...[
+              const SizedBox(height: 4),
+              Text(debajo, textAlign: TextAlign.center, style: TextStyle(fontSize: 14, color: pal.gris, height: 1.4)),
+            ],
+          ],
+        ),
+      ),
+      if (q.isNotEmpty && parte.isNotEmpty)
+        Center(
+          child: TextButton.icon(
+            key: const ValueKey('cb_buscar_en_todos'),
+            onPressed: () => _elegirExistencia('todas'),
+            icon: const Icon(Icons.search_rounded, size: 20),
+            label: const Text('Buscar en todos'),
+          ),
+        ),
+      if (conFiltros)
+        Center(
+          child: TextButton(
+            key: const ValueKey('cb_quitar_filtros'),
+            onPressed: () => _aplicarFiltros({for (final k in _clavesFiltro) k: ''}, {for (final k in _clavesFiltro) k: ''}),
+            child: const Text('Quitar los filtros'),
+          ),
+        ),
+      const SizedBox(height: 24),
+    ];
   }
 
   Widget _buscador() {
@@ -409,7 +510,8 @@ class _CodigosBarrasPantallaState extends State<CodigosBarrasPantalla> {
               onSelected: (_) => _elegir(o.$1),
               showCheckmark: false,
               avatar: o.$1 == 'todos' ? null : CircleAvatar(radius: 5, backgroundColor: o.$4),
-              label: Text('${o.$2} · ${o.$3}'),
+              // Con sus miles, como la cabecera: con la existencia ya son «1.891».
+              label: Text('${o.$2} · ${formatoEntero(o.$3)}'),
             ),
         ],
       ),
@@ -417,11 +519,16 @@ class _CodigosBarrasPantallaState extends State<CodigosBarrasPantalla> {
   }
 }
 
-/// «N de M con código» y su barra; con filtros, de qué es («3 de 153 con código · LUBRIPLUS»).
+/// La cabecera (14 nov 2026, como la web): «**1.891** sin código de 2.611 con existencia» —«de M productos» con «Todos» y
+/// «de M sin existencia» con «Sin existencia»—, o «M con existencia, todos con código» si no falta ninguno. La barra y su %
+/// son lo que ya tiene código. Con búsqueda o filtros, dice además de qué («· en lo buscado · LUBRIPLUS»).
 class _Avance extends StatelessWidget {
-  const _Avance({required this.conteos, this.de = ''});
+  const _Avance({required this.conteos, required this.existencia, this.de = ''});
 
   final Map<String, dynamic> conteos;
+
+  /// La existencia de la lista que se ve: con, sin, todas, o vacía (un servidor que no la entiende: «productos»).
+  final String existencia;
   final String de;
 
   @override
@@ -431,6 +538,17 @@ class _Avance extends StatelessWidget {
     final fotos = aInt(conteos['fotos']);
     final sin = aInt(conteos['sin']);
     final parte = todos > 0 ? (con / todos).clamp(0.0, 1.0) : 0.0;
+    // El % con un decimal, como la web («27,6 %», «100 %»).
+    final milesimas = todos > 0 ? (con * 1000 / todos).round() : 0;
+    final pct = '${milesimas ~/ 10}${milesimas % 10 == 0 ? '' : ',${milesimas % 10}'} %';
+    final cuales = _deExistencia[existencia] ?? 'productos';
+    final grande = TextStyle(fontSize: 26, fontWeight: FontWeight.w800, color: pal.tinta, fontFeatures: const [FontFeature.tabularFigures()]);
+    final normal = TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: pal.gris);
+    final (numero, resto) = todos == 0
+        ? ('0', existencia == 'con' || existencia == 'sin' ? ' productos $cuales' : ' productos')
+        : sin > 0
+            ? (formatoEntero(sin), ' sin código de ${formatoEntero(todos)} $cuales')
+            : (formatoEntero(todos), ' $cuales, todos con código');
     return Container(
       margin: const EdgeInsets.fromLTRB(12, 10, 12, 0),
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
@@ -438,34 +556,258 @@ class _Avance extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text.rich(
-            TextSpan(children: [
-              TextSpan(text: formatoEntero(con), style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800, color: pal.tinta)),
-              TextSpan(text: ' de ${formatoEntero(todos)} con código', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: pal.gris)),
-              if (de.isNotEmpty) TextSpan(text: ' · $de', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: pal.tinta2)),
-            ]),
-            key: const ValueKey('cb_avance'),
-          ),
+          if (conteos.isEmpty)
+            // Aún no llega la primera lista: el hueco de la cifra, no un «0» que no es.
+            Container(
+              key: const ValueKey('cb_avance_cargando'),
+              width: 190,
+              height: 26,
+              decoration: BoxDecoration(color: pal.claro(const Color(0xFFF1F5F9)), borderRadius: BorderRadius.circular(8)),
+            )
+          else
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.baseline,
+              textBaseline: TextBaseline.alphabetic,
+              children: [
+                Expanded(
+                  child: Text.rich(
+                    TextSpan(children: [
+                      TextSpan(text: numero, style: grande),
+                      TextSpan(text: resto, style: normal),
+                      if (de.isNotEmpty) TextSpan(text: ' · $de', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: pal.tinta2)),
+                    ]),
+                    key: const ValueKey('cb_avance'),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Text(pct,
+                    key: const ValueKey('cb_avance_pct'),
+                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: pal.tinta2, fontFeatures: const [FontFeature.tabularFigures()])),
+              ],
+            ),
           const SizedBox(height: 10),
           ClipRRect(
             borderRadius: BorderRadius.circular(99),
             child: LinearProgressIndicator(value: parte, minHeight: 10, backgroundColor: pal.claro(const Color(0xFFFEE2E2)), color: const Color(0xFF16A34A)),
           ),
-          const SizedBox(height: 8),
-          Text(
-            '${formatoEntero(con - fotos)} listos · ${formatoEntero(fotos)} sin sus fotos · ${formatoEntero(sin)} sin código',
-            style: TextStyle(fontSize: 12.5, color: pal.gris),
-          ),
+          // Los que tienen código, por partes; los que no, ya los dice la cifra grande.
+          if (con > 0) ...[
+            const SizedBox(height: 8),
+            Text(
+              '${formatoEntero(con - fotos)} listos · ${formatoEntero(fotos)} sin sus fotos',
+              style: TextStyle(fontSize: 12.5, color: pal.gris),
+            ),
+          ],
         ],
       ),
     );
   }
 }
 
+/// La línea «dónde hay» de una fila o de la ficha, o null si no va: el servidor no manda `existencia` (uno de antes del
+/// 14 nov) o no hay y la lista es la de «Sin existencia» (ahí todas dirían lo mismo).
+Widget? _lineaDonde(Map<String, dynamic> p, String existencia, {Key? key, double letra = 12.5}) {
+  if (p['existencia'] is! List) return null;
+  final lista = aListaDeMapas(p['existencia']);
+  if (lista.isEmpty && existencia == 'sin') return null;
+  return _LineaExistencia(key: key, lista: lista, letra: letra);
+}
+
+/// Dónde hay (14 nov 2026, `lineaDonde` de la web): el lugar y «GHMOIL 50 · y 4 más», de la tienda que más tiene (o la
+/// elegida en «Tienda»). En el teléfono, una tienda; desde 600 dp, dos. Si no cabe, se encoge solo el nombre de la tienda: lo
+/// que hay y «y N más» se ven siempre. Sin existencia, «Sin existencia» en gris.
+class _LineaExistencia extends StatelessWidget {
+  const _LineaExistencia({super.key, required this.lista, this.letra = 12.5});
+
+  final List<Map<String, dynamic>> lista;
+  final double letra;
+
+  @override
+  Widget build(BuildContext context) {
+    if (lista.isEmpty) {
+      return Text('Sin existencia', maxLines: 1, style: TextStyle(fontSize: letra, fontWeight: FontWeight.w500, color: pal.gris, height: 1.3));
+    }
+    final cuantas = math.min(lista.length, MediaQuery.sizeOf(context).width >= 600 ? 2 : 1);
+    final resto = lista.length - cuantas;
+    final estilo = TextStyle(fontSize: letra, fontWeight: FontWeight.w600, color: pal.tinta2, height: 1.3);
+    final cifras = estilo.copyWith(fontFeatures: const [FontFeature.tabularFigures()]);
+    final gris = estilo.copyWith(fontWeight: FontWeight.w500, color: pal.gris);
+    final tiendas = [for (final x in lista.take(cuantas)) (nombre: txt(x, 'tienda'), cuanto: ' ${cantidadEnTienda(x)}')];
+    final mas = resto > 0 ? ' · y $resto más' : '';
+    final base = DefaultTextStyle.of(context).style;
+    final escala = MediaQuery.textScalerOf(context);
+    double medir(String texto, TextStyle s) {
+      final p = TextPainter(text: TextSpan(text: texto, style: base.merge(s)), textDirection: TextDirection.ltr, textScaler: escala, maxLines: 1)..layout();
+      final ancho = p.width;
+      p.dispose();
+      return ancho;
+    }
+
+    // El lugar crece con la letra del sistema, como el texto que acompaña.
+    final icono = escala.scale(letra + 1.5);
+    // Lo que no se encoge: el lugar, lo que hay, los « · » y «y N más». Y lo menos que se deja a cada nombre (dos letras).
+    final fijo = icono + 3 + tiendas.fold<double>(0, (s, t) => s + medir(t.cuanto, cifras)) + (cuantas - 1) * medir(' · ', estilo) + (mas.isEmpty ? 0 : medir(mas, gris));
+    final nombreMinimo = escala.scale(letra) * 2.5;
+    // `longestLine`: cortado, mide lo que se ve («DEPÓSI…»), sin dejar hueco antes de lo que hay.
+    Text nombre(int i) => Text(tiendas[i].nombre, maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis, textWidthBasis: TextWidthBasis.longestLine, style: estilo);
+    List<Widget> piezas(Widget Function(int i) conNombre) => [
+          Icon(Icons.place_outlined, size: icono, color: pal.gris),
+          const SizedBox(width: 3),
+          for (var i = 0; i < tiendas.length; i++) ...[
+            if (i > 0) Text(' · ', style: estilo),
+            conNombre(i),
+            Text(tiendas[i].cuanto, maxLines: 1, softWrap: false, style: cifras),
+          ],
+          if (mas.isNotEmpty) Text(mas, maxLines: 1, softWrap: false, style: gris),
+        ];
+
+    return Semantics(
+      label: 'Hay en ${[for (final x in lista) '${txt(x, 'tienda')} ${cantidadEnTienda(x)}'].join(', ')}',
+      excludeSemantics: true,
+      child: LayoutBuilder(
+        builder: (context, caja) {
+          if (fijo + nombreMinimo * tiendas.length <= caja.maxWidth) {
+            // Lo normal: el nombre que cabe entero va a su medida y se corta primero el más largo (con dos que no caben, los
+            // dos a la misma medida). El más largo va siempre en un `Flexible`: si la medida se pasa por un pelo, se corta
+            // en vez de desbordarse.
+            final anchos = [for (final t in tiendas) medir(t.nombre, estilo)];
+            final nivel = _nivelDeCorte(anchos, caja.maxWidth - fijo);
+            final masLargo = anchos.indexOf(anchos.reduce(math.max));
+            return Row(children: piezas((i) => anchos[i] > nivel || i == masLargo ? Flexible(child: nombre(i)) : nombre(i)));
+          }
+          // La letra del sistema muy grande en un teléfono angosto: ni lo que hay cabe. Toda la línea un poco más chica, con
+          // el nombre en sus dos letras, antes que cortar lo que hay o «y N más».
+          return FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: piezas((i) => ConstrainedBox(constraints: BoxConstraints(maxWidth: nombreMinimo), child: nombre(i))),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// Hasta dónde llega cada nombre de tienda si no caben todos en [disponible]: los cortos van enteros y los largos se cortan
+/// a la misma medida (el nivel). Infinito si caben todos.
+double _nivelDeCorte(List<double> anchos, double disponible) {
+  if (anchos.fold<double>(0, (s, w) => s + w) <= disponible) return double.infinity;
+  final orden = [...anchos]..sort();
+  var resto = disponible;
+  for (var k = 0; k < orden.length; k++) {
+    final parte = resto / (orden.length - k);
+    if (orden[k] > parte) return parte;
+    resto -= orden[k];
+  }
+  return resto;
+}
+
+/// «Con existencia | Sin existencia | Todos» (14 nov 2026): el segmento de Mi panel, un carril en línea con la elegida en
+/// papel (y su sombra, de día). Cada opción toma los 48 dp del carril para el dedo. En el teléfono «Todos» va a su medida y
+/// las otras dos se reparten lo demás (`1fr 1fr auto` de la web); desde 480 dp, las tres iguales. Las tres llevan la MISMA
+/// letra, la del sistema: si no caben (la letra muy grande en un teléfono angosto), primero se estrecha el relleno, como la
+/// web bajo 360 px, y después se achican las tres por igual, antes que cortarse o que una se vea más grande que otra.
+class _SegmentoExistencia extends StatelessWidget {
+  const _SegmentoExistencia({required this.actual, required this.alElegir});
+
+  final String actual;
+  final ValueChanged<String> alElegir;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(builder: _carril);
+
+  Widget _carril(BuildContext context, BoxConstraints caja) {
+    final iguales = MediaQuery.sizeOf(context).width >= 480;
+    final letraSistema = MediaQuery.textScalerOf(context).scale(14);
+    final base = DefaultTextStyle.of(context).style.merge(TextStyle(fontSize: letraSistema, fontWeight: FontWeight.w700));
+    double medir(String t) {
+      final p = TextPainter(text: TextSpan(text: t, style: base), textDirection: TextDirection.ltr, maxLines: 1)..layout();
+      final ancho = p.width;
+      p.dispose();
+      return ancho;
+    }
+
+    final textos = {for (final o in _existencias) o.$1: medir(o.$2)};
+    final largo = math.max(textos['con']!, textos['sin']!);
+    // Lo que pide el carril con un relleno dado (el del papel, a cada lado, y los 3 dp del carril).
+    double pide(double relleno) => iguales
+        ? 3 * (textos.values.reduce(math.max) + 2 * (relleno + 3))
+        : textos['todas']! + 2 * (relleno + 3) + 2 * (largo + 2 * (relleno + 3));
+    final relleno = pide(10) <= caja.maxWidth ? 10.0 : 6.0;
+    final bordes = 6 * (relleno + 3);
+    final factor = pide(relleno) <= caja.maxWidth ? 1.0 : ((caja.maxWidth - bordes) / (pide(relleno) - bordes)).clamp(0.5, 1.0);
+    final letra = letraSistema * factor;
+
+    Widget opcion((String, String) o) {
+      final si = o.$1 == actual;
+      final boton = MergeSemantics(
+        child: Semantics(
+          button: true,
+          selected: si,
+          inMutuallyExclusiveGroup: true,
+          child: InkWell(
+            key: ValueKey('cb_existencia_${o.$1}'),
+            onTap: () => alElegir(o.$1),
+            borderRadius: BorderRadius.circular(14),
+            child: Padding(
+              padding: const EdgeInsets.all(3),
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 160),
+                curve: Curves.easeOut,
+                height: 42,
+                padding: EdgeInsets.symmetric(horizontal: relleno),
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  // Del mismo papel transparente, no de negro: al cambiar no pasa por gris.
+                  color: si ? pal.tarjeta : pal.tarjeta.withValues(alpha: 0),
+                  borderRadius: BorderRadius.circular(11),
+                  boxShadow: si && !pal.nocturno
+                      ? const [BoxShadow(color: Color(0x1F0F172A), blurRadius: 3, offset: Offset(0, 1)), BoxShadow(color: Color(0x0F0F172A), blurRadius: 1, offset: Offset(0, 1))]
+                      : null,
+                ),
+                // La letra ya va medida (la del sistema, o la que cabe): el `FittedBox` solo cuida un redondeo.
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    o.$2,
+                    maxLines: 1,
+                    softWrap: false,
+                    textScaler: TextScaler.noScaling,
+                    style: TextStyle(fontSize: letra, fontWeight: FontWeight.w700, color: si ? pal.tinta : pal.oscuro(const Color(0xFF475569))),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      return iguales || o.$1 != 'todas' ? Expanded(child: boton) : boton;
+    }
+
+    return Semantics(
+      container: true,
+      label: 'Existencia',
+      child: Material(
+        key: const ValueKey('cb_existencia'),
+        color: pal.claro(const Color(0xFFE2E8F0)),
+        borderRadius: BorderRadius.circular(14),
+        clipBehavior: Clip.antiAlias,
+        child: Row(children: [for (final o in _existencias) opcion(o)]),
+      ),
+    );
+  }
+}
+
 class _FilaCodigo extends StatelessWidget {
-  const _FilaCodigo({required this.f, required this.alTocar});
+  const _FilaCodigo({required this.f, required this.existencia, required this.alTocar});
 
   final Map<String, dynamic> f;
+
+  /// La existencia de la lista: con «Sin existencia», la fila no dice que no hay.
+  final String existencia;
   final VoidCallback alTocar;
 
   @override
@@ -473,6 +815,7 @@ class _FilaCodigo extends StatelessWidget {
     final s = semaforoCodigo(txt(f, 'estado'));
     final codigo = txt(f, 'codigo');
     final abajo = [txt(f, 'sku'), txt(f, 'marca')].where((x) => x.isNotEmpty).join(' · ');
+    final donde = _lineaDonde(f, existencia, key: ValueKey('cb_donde_${aInt(f['id'])}'));
     return InkWell(
       key: ValueKey('cb_fila_${aInt(f['id'])}'),
       onTap: alTocar,
@@ -506,6 +849,7 @@ class _FilaCodigo extends StatelessWidget {
                     const SizedBox(height: 2),
                     Text(abajo, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: pal.gris)),
                   ],
+                  if (donde != null) ...[const SizedBox(height: 3), donde],
                   const SizedBox(height: 5),
                   Row(
                     children: [
@@ -535,11 +879,15 @@ class _FilaCodigo extends StatelessWidget {
 // ── La ficha de un producto ──
 
 class FichaCodigoPantalla extends StatefulWidget {
-  const FichaCodigoPantalla({super.key, required this.api, required this.id, this.nombre = ''});
+  const FichaCodigoPantalla({super.key, required this.api, required this.id, this.nombre = '', this.segmento = ''});
 
   final Api api;
   final int id;
   final String nombre;
+
+  /// El segmento de la lista desde donde se abrió (con, sin o todas), para que su línea de dónde hay sea la de la fila;
+  /// vacío si se abrió desde otro lado (la ficha del chat).
+  final String segmento;
 
   @override
   State<FichaCodigoPantalla> createState() => _FichaCodigoPantallaState();
@@ -904,6 +1252,8 @@ class _FichaCodigoPantallaState extends State<FichaCodigoPantalla> {
                   _pasoCodigo(p),
                   const SizedBox(height: 12),
                   _pasoFotos(),
+                  // Con un servidor de antes no llega `existencia`: no se dice nada (no es lo mismo que no tener).
+                  if (p['existencia'] is List) ...[const SizedBox(height: 12), _dondeHay(aListaDeMapas(p['existencia']))],
                   if (aListaDeMapas(p['precios']).isNotEmpty) ...[const SizedBox(height: 12), _precios(p)],
                   if (aListaDeMapas(p['cargas']).isNotEmpty) ...[const SizedBox(height: 12), _cargas(p)],
                 ],
@@ -943,6 +1293,7 @@ class _FichaCodigoPantallaState extends State<FichaCodigoPantalla> {
       txt(p, 'marca'),
       txt(p, 'categoria'),
     ].where((x) => x.isNotEmpty).join(' · ');
+    final donde = _lineaDonde(p, widget.segmento, key: const ValueKey('cb_donde_ficha'), letra: 13.5);
     return _caja(hijos: [
       Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -958,6 +1309,7 @@ class _FichaCodigoPantallaState extends State<FichaCodigoPantalla> {
                   const SizedBox(height: 3),
                   Text(datos, style: TextStyle(fontSize: 12.5, color: pal.gris, height: 1.3)),
                 ],
+                if (donde != null) ...[const SizedBox(height: 4), donde],
                 const SizedBox(height: 7),
                 Pastilla(s.texto, fondo: s.fondo, letra: s.letra, grande: true),
               ],
@@ -1050,9 +1402,10 @@ class _FichaCodigoPantallaState extends State<FichaCodigoPantalla> {
         FilledButton.icon(
           key: const ValueKey('cb_escanear'),
           onPressed: _escanear,
-          style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52), textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+          // El estilo en el texto: un `textStyle` en `styleFrom` pierde la Inter del tema.
+          style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
           icon: const Icon(Icons.qr_code_scanner_rounded),
-          label: const Text('Escanear su código'),
+          label: const Text('Escanear su código', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
         ),
         const SizedBox(height: 8),
         Row(
@@ -1114,6 +1467,45 @@ class _FichaCodigoPantallaState extends State<FichaCodigoPantalla> {
     ]);
   }
 
+  /// «Dónde hay» (14 nov 2026, como la web): todas sus tiendas, de la que más tiene a la que menos (la elegida en «Tienda»,
+  /// delante), cada una a la izquierda y lo que hay a la derecha.
+  Widget _dondeHay(List<Map<String, dynamic>> lista) {
+    const cifras = [FontFeature.tabularFigures()];
+    return _caja(key: const ValueKey('cb_donde_hay'), hijos: [
+      Row(
+        crossAxisAlignment: CrossAxisAlignment.baseline,
+        textBaseline: TextBaseline.alphabetic,
+        children: [
+          Expanded(child: Text('Dónde hay', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: pal.tinta))),
+          if (lista.length > 1) Text('en ${lista.length} tiendas', style: TextStyle(fontSize: 12.5, color: pal.gris, fontFeatures: cifras)),
+        ],
+      ),
+      if (lista.isEmpty)
+        Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Text('No tiene existencia en ninguna tienda.', style: TextStyle(fontSize: 13.5, color: pal.gris, height: 1.35)),
+        )
+      else ...[
+        const SizedBox(height: 2),
+        for (var i = 0; i < lista.length; i++) ...[
+          if (i > 0) Divider(height: 1, color: pal.rayaSuave),
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 9),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.baseline,
+              textBaseline: TextBaseline.alphabetic,
+              children: [
+                Expanded(child: Text(txt(lista[i], 'tienda'), style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600, color: pal.tinta2, height: 1.3))),
+                const SizedBox(width: 12),
+                Text(cantidadEnTienda(lista[i]), style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: pal.tinta, fontFeatures: cifras)),
+              ],
+            ),
+          ),
+        ],
+      ],
+    ]);
+  }
+
   Widget _precios(Map<String, dynamic> p) {
     final precios = aListaDeMapas(p['precios']);
     return _caja(hijos: [
@@ -1169,15 +1561,11 @@ class _FichaCodigoPantallaState extends State<FichaCodigoPantalla> {
             FilledButton.icon(
               key: const ValueKey('cb_guardar'),
               onPressed: !_pendiente || _guardando ? null : _guardar,
-              style: FilledButton.styleFrom(
-                minimumSize: const Size.fromHeight(52),
-                backgroundColor: listo ? const Color(0xFF16A34A) : null,
-                textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
-              ),
+              style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52), backgroundColor: listo ? const Color(0xFF16A34A) : null),
               icon: _guardando
                   ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
                   : const Icon(Icons.check_rounded),
-              label: Text(_guardando ? 'Guardando…' : (_pendiente ? 'Guardar' : 'Nada por guardar')),
+              label: Text(_guardando ? 'Guardando…' : (_pendiente ? 'Guardar' : 'Nada por guardar'), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
             ),
           ],
         ),
@@ -1301,7 +1689,8 @@ class _HuecoFoto extends StatelessWidget {
 /// La hoja «Filtros» (10 nov 2026, como la web): cuatro filas (Marca, Categoría, Referencia, Tienda) que dicen «Todas» o lo
 /// elegido; tocar una abre su lista en la misma hoja, con «‹» para volver. Elegir aplica ya (recarga la lista detrás) y
 /// vuelve al resumen; el «atrás» del teléfono también vuelve al resumen antes de cerrar. Las opciones
-/// (`codigos-barras/filtros`) cuentan con la búsqueda y con los OTROS filtros puestos.
+/// (`codigos-barras/filtros`) cuentan con la búsqueda, con los OTROS filtros puestos y con la existencia del segmento (cada
+/// tienda, con la suya). «Quitar» no toca el segmento: no es un filtro.
 class HojaFiltrosCodigos extends StatefulWidget {
   const HojaFiltrosCodigos({
     super.key,
@@ -1309,6 +1698,7 @@ class HojaFiltrosCodigos extends StatefulWidget {
     required this.filtros,
     required this.nombres,
     required this.estado,
+    required this.existencia,
     required this.conteos,
     required this.q,
     required this.aplicar,
@@ -1318,6 +1708,9 @@ class HojaFiltrosCodigos extends StatefulWidget {
   final Map<String, String> filtros;
   final Map<String, String> nombres;
   final String estado;
+
+  /// El segmento de la lista (con, sin o todas).
+  final String existencia;
   final Map<String, dynamic> conteos;
   final String q;
   final Future<Map<String, dynamic>> Function(Map<String, String> filtros, Map<String, String> nombres) aplicar;
@@ -1354,6 +1747,7 @@ class _HojaFiltrosCodigosState extends State<HojaFiltrosCodigos> {
     setState(() => _error = null);
     try {
       final r = exigirExito(await widget.api.get('$_base/filtros', query: {
+        'existencia': widget.existencia,
         if (widget.q.isNotEmpty) 'q': widget.q,
         for (final e in _f.entries)
           if (e.value.isNotEmpty) e.key: e.value,

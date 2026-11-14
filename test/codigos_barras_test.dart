@@ -6,11 +6,13 @@ import 'package:chat_ghm/api/api.dart';
 import 'package:chat_ghm/modelos/mi_panel.dart';
 import 'package:chat_ghm/pantallas/codigos_barras.dart';
 import 'package:chat_ghm/pantallas/codigos_barras_panel.dart';
+import 'package:chat_ghm/ui/apariencia.dart';
 import 'package:chat_ghm/ui/camara.dart';
 import 'package:chat_ghm/ui/codigo_barras_dibujo.dart';
 import 'package:chat_ghm/ui/escaner.dart';
 import 'package:chat_ghm/ui/etiqueta_codigo.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -42,10 +44,11 @@ Future<void> esperarDisco(WidgetTester tester, bool Function() listo) async {
 
 final _png = base64Decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC');
 
-Map<String, dynamic> fila(int id, String estado, {String? codigo, int fotos = 0, bool interno = false}) => {
+/// Una fila de `productos`. Sin [existencia], como la de un servidor de antes del 14 nov (no trae la clave).
+Map<String, dynamic> fila(int id, String estado, {String? codigo, int fotos = 0, bool interno = false, String? nombre, List<Map<String, dynamic>>? existencia}) => {
       'id': id,
       'sku': 'SKU$id',
-      'nombre': 'PRODUCTO $id',
+      'nombre': nombre ?? 'PRODUCTO $id',
       'marca': 'VOLTEX',
       'categoria': 'ACEITES',
       'imagen': null,
@@ -54,10 +57,69 @@ Map<String, dynamic> fila(int id, String estado, {String? codigo, int fotos = 0,
       'interno': interno,
       'fotos': fotos,
       'estado': estado,
+      if (existencia != null) 'existencia': existencia,
     };
 
-Map<String, dynamic> detalle(int id, {String? codigo, int fotos = 0, bool interno = false}) => {
-      ...fila(id, codigo == null ? 'sin' : (fotos < 3 ? 'fotos' : 'listo'), codigo: codigo, fotos: fotos, interno: interno),
+/// Lo que hay en una tienda, como lo manda `CodigosDeBarras::existenciaDe`.
+Map<String, dynamic> tienda(int id, String nombre, num cantidad, {bool cajas = false}) => {'id': id, 'tienda': nombre, 'cantidad': cantidad, 'cajas': cajas};
+
+/// Las cinco tiendas de un producto que hay en todas partes, de la que más tiene a la que menos.
+final cincoTiendas = [
+  tienda(4, 'GHMOIL', 50),
+  tienda(7, 'KIN-KIN', 20),
+  tienda(9, 'GALPÓN', 12),
+  tienda(11, 'EL MAYOR', 6),
+  tienda(15, 'FACT TECNO', 2.5),
+];
+
+/// Los conteos de producción del 14 nov 2026 por existencia: 3.316 productos, 2.611 con existencia y 1.891 de ellos sin código.
+const conteosProduccion = {
+  'con': {'todos': 2611, 'sin': 1891, 'con': 720, 'fotos': 120},
+  'sin': {'todos': 705, 'sin': 649, 'con': 56, 'fotos': 10},
+  'todas': {'todos': 3316, 'sin': 2540, 'con': 776, 'fotos': 130},
+};
+
+/// Un servidor del 14 nov: `productos` y `filtros` según `existencia` (lo que no entiende es `con`), y lo que usó en
+/// `filtros.existencia`. Las filas las da [filas] para esa existencia y esa petición.
+MockClient servidorConExistencia(
+  List<Uri> pedidas,
+  List<Map<String, dynamic>> Function(String existencia, Map<String, String> q) filas, {
+  Map<String, Map<String, int>> conteos = conteosProduccion,
+}) =>
+    MockClient((r) async {
+      pedidas.add(r.url);
+      final q = r.url.queryParameters;
+      final e = conteos.containsKey(q['existencia']) ? q['existencia']! : 'con';
+      final usados = {'marca': q['marca'] ?? '', 'categoria': '', 'referencia': '', 'tienda': '', 'existencia': e};
+      if (r.url.path.endsWith('/codigos-barras/filtros')) {
+        return respuestaJson({
+          'ok': true,
+          'marcas': [
+            {'id': '4', 'nombre': 'VOLTEX', 'n': 153, 'sin': 150},
+          ],
+          'categorias': const [],
+          'referencias': const [],
+          'tiendas': const [],
+          'filtros': usados,
+        });
+      }
+      final l = filas(e, q);
+      return respuestaJson({'ok': true, 'filas': l, 'total': l.length, 'pagina': 1, 'hay_mas': false, 'conteos': conteos[e], 'filtros': usados});
+    });
+
+/// Lo que dice una línea hecha de varios `Text`, todo junto: «GHMOIL 50 · y 4 más».
+String textoDe(WidgetTester tester, Finder f) => tester.widgetList<Text>(find.descendant(of: f, matching: find.byType(Text))).map((t) => t.data ?? '').join();
+
+/// La opción del segmento, por su semántica: botón, y elegida o no.
+void segmentoEn(WidgetTester tester, String existencia) {
+  for (final e in ['con', 'sin', 'todas']) {
+    expect(tester.getSemantics(find.byKey(ValueKey('cb_existencia_$e'))), containsSemantics(isButton: true, isSelected: e == existencia),
+        reason: e == existencia ? '«$e» es la elegida' : '«$e» no es la elegida');
+  }
+}
+
+Map<String, dynamic> detalle(int id, {String? codigo, int fotos = 0, bool interno = false, List<Map<String, dynamic>>? existencia}) => {
+      ...fila(id, codigo == null ? 'sin' : (fotos < 3 ? 'fotos' : 'listo'), codigo: codigo, fotos: fotos, interno: interno, existencia: existencia),
       'descripcion': 'Aceite de motor 20W50.',
       'precios': [
         {'codigo': 'PD1', 'valor': 12.5, 'clase': 'detal'},
@@ -143,6 +205,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(pedidas.single.path, endsWith('/codigos-barras/productos'));
       expect(pedidas.single.queryParameters['estado'], 'sin');
+      expect(pedidas.single.queryParameters['existencia'], 'con', reason: 'la existencia va siempre, y arranca en «con»');
       expect(find.byKey(const ValueKey('cb_filtros')), findsNothing, reason: 'un servidor sin filtros: el chip no sale');
       expect(find.text('Sin código · 180'), findsOneWidget);
       expect(find.text('Faltan fotos · 20'), findsOneWidget);
@@ -188,7 +251,7 @@ void main() {
             'tiendas': [
               {'id': '3', 'nombre': 'KIN-KIN', 'n': 80, 'sin': 70},
             ],
-            'filtros': {'marca': q['marca'] ?? '', 'categoria': '', 'referencia': '', 'tienda': ''},
+            'filtros': {'marca': q['marca'] ?? '', 'categoria': '', 'referencia': '', 'tienda': '', 'existencia': q['existencia'] ?? 'con'},
           });
         }
         final conMarca = q['marca'] == '4';
@@ -199,7 +262,7 @@ void main() {
           'pagina': 1,
           'hay_mas': false,
           'conteos': conMarca ? {'todos': 153, 'sin': 150, 'con': 3, 'fotos': 1} : {'todos': 300, 'sin': 180, 'con': 120, 'fotos': 20},
-          'filtros': {'marca': q['marca'] ?? '', 'categoria': '', 'referencia': '', 'tienda': ''},
+          'filtros': {'marca': q['marca'] ?? '', 'categoria': '', 'referencia': '', 'tienda': '', 'existencia': q['existencia'] ?? 'con'},
         });
       }));
       await tester.pumpWidget(MaterialApp(home: CodigosBarrasPantalla(api: api)));
@@ -209,6 +272,7 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('cb_filtros')));
       await tester.pumpAndSettle();
       expect(pedidas.last.path, endsWith('/codigos-barras/filtros'));
+      expect(pedidas.last.queryParameters['existencia'], 'con', reason: 'las opciones cuentan con la existencia del segmento');
       expect(find.text('Ver 180 sin código'), findsOneWidget);
       expect(find.byKey(const ValueKey('cbf_quitar')), findsNothing, reason: 'sin filtros puestos no hay qué quitar');
 
@@ -227,27 +291,343 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('cbf_ver')));
       await tester.pumpAndSettle();
       final avance = tester.widget<Text>(find.byKey(const ValueKey('cb_avance'))).textSpan!.toPlainText();
-      expect(avance, endsWith('con código · VOLTEX'), reason: 'el avance dice de qué es');
+      expect(avance, '150 sin código de 153 con existencia · VOLTEX', reason: 'el avance dice de qué es');
       expect(find.text('Sin código · 150'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('el buscador lee un código con la cámara', (tester) async {
+    testWidgets('el buscador lee un código con la cámara; si no está con existencia, «Buscar en todos» lo busca en todos', (tester) async {
       telefono(tester);
       final pedidas = <Uri>[];
       escanerDePrueba = () async => (codigo: '7591234567890', formato: 'EAN_13');
       addTearDown(() => escanerDePrueba = null);
-      final api = Api(cliente: MockClient((r) async {
-        pedidas.add(r.url);
-        return respuestaJson({'ok': true, 'filas': [], 'total': 0, 'pagina': 1, 'hay_mas': false, 'conteos': {'todos': 0, 'sin': 0, 'con': 0, 'fotos': 0}});
-      }));
+      final api = Api(
+        cliente: servidorConExistencia(
+          pedidas,
+          (e, q) => e == 'todas' ? [fila(8, 'listo', codigo: '7591234567890', fotos: 3, existencia: const [])] : [],
+          conteos: {
+            'con': {'todos': 0, 'sin': 0, 'con': 0, 'fotos': 0},
+            'sin': {'todos': 1, 'sin': 0, 'con': 1, 'fotos': 0},
+            'todas': {'todos': 1, 'sin': 0, 'con': 1, 'fotos': 0},
+          },
+        ),
+      );
       await tester.pumpWidget(MaterialApp(home: CodigosBarrasPantalla(api: api)));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('cb_buscar_camara')));
       await tester.pumpAndSettle();
       expect(pedidas.last.queryParameters['q'], '7591234567890');
       expect(pedidas.last.queryParameters['estado'], 'todos');
-      expect(find.text('Ningún producto con «7591234567890».'), findsOneWidget);
+      expect(pedidas.last.queryParameters['existencia'], 'con', reason: 'buscar no cambia el segmento');
+      expect(find.text('Nada con «7591234567890» con existencia'), findsOneWidget);
+      expect(find.text('Prueba con otra palabra o con el SKU.'), findsOneWidget);
+      segmentoEn(tester, 'con');
+
+      await tester.tap(find.byKey(const ValueKey('cb_buscar_en_todos')));
+      await tester.pumpAndSettle();
+      expect(pedidas.last.queryParameters['existencia'], 'todas');
+      expect(pedidas.last.queryParameters['q'], '7591234567890', reason: 'con la misma búsqueda');
+      segmentoEn(tester, 'todas');
+      expect(find.byKey(const ValueKey('cb_fila_8')), findsOneWidget);
+      expect(textoDe(tester, find.byKey(const ValueKey('cb_donde_8'))), 'Sin existencia', reason: 'en «Todos», el que no tiene lo dice');
+      expect(find.byKey(const ValueKey('cb_buscar_en_todos')), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  // La existencia (0.9.39, 14 nov 2026), contra `test_la_lista_va_por_omision_con_los_que_tienen_existencia` del servidor.
+  group('la existencia', () {
+    setUp(() => Apariencia.instancia.reiniciar());
+    tearDown(() => Apariencia.instancia.reiniciar());
+
+    test('lo que hay en una tienda: el número a secas, o en cajas donde se cuenta por empaque', () {
+      expect(cantidadEnTienda(tienda(4, 'GHMOIL', 50)), '50');
+      expect(cantidadEnTienda(tienda(4, 'GHMOIL', 2.5)), '2,5');
+      expect(cantidadEnTienda(tienda(4, 'GHMOIL', 1234)), '1.234');
+      expect(cantidadEnTienda(tienda(4, 'GHMOIL', 105, cajas: true)), '105 cajas');
+      expect(cantidadEnTienda(tienda(4, 'GHMOIL', 1, cajas: true)), '1 caja');
+      expect(cantidadEnTienda(const {'cantidad': '11.0', 'cajas': 1}), '11 cajas', reason: 'el PHP a veces lo manda como texto o 0/1');
+    });
+
+    testWidgets('el segmento arranca en «Con existencia», la cabecera dice cuántos le faltan y cambiarlo recarga la lista y las opciones',
+        (tester) async {
+      telefono(tester);
+      final pedidas = <Uri>[];
+      final api = Api(cliente: servidorConExistencia(pedidas, (e, q) => [fila(1, 'sin', existencia: e == 'sin' ? const [] : cincoTiendas)]));
+      await tester.pumpWidget(MaterialApp(home: CodigosBarrasPantalla(api: api)));
+      await tester.pumpAndSettle();
+      expect(pedidas.single.queryParameters['existencia'], 'con');
+      segmentoEn(tester, 'con');
+      String cabecera() => tester.widget<Text>(find.byKey(const ValueKey('cb_avance'))).textSpan!.toPlainText();
+      String pct() => tester.widget<Text>(find.byKey(const ValueKey('cb_avance_pct'))).data!;
+      expect(cabecera(), '1.891 sin código de 2.611 con existencia');
+      expect(pct(), '27,6 %', reason: 'lo que ya tiene código: 720 de 2.611');
+      expect(tester.widget<LinearProgressIndicator>(find.byType(LinearProgressIndicator)).value, closeTo(720 / 2611, 1e-9));
+      expect(find.text('600 listos · 120 sin sus fotos'), findsOneWidget, reason: 'los sin código ya los dice la cifra grande');
+      expect(find.text('Sin código · 1.891'), findsOneWidget, reason: 'el semáforo cuenta con la existencia, con sus miles');
+
+      await tester.tap(find.byKey(const ValueKey('cb_existencia_todas')));
+      await tester.pumpAndSettle();
+      expect(pedidas.last.path, endsWith('/codigos-barras/productos'));
+      expect(pedidas.last.queryParameters['existencia'], 'todas');
+      expect(pedidas.last.queryParameters['estado'], 'sin', reason: 'el semáforo se queda');
+      segmentoEn(tester, 'todas');
+      expect(cabecera(), '2.540 sin código de 3.316 productos');
+      expect(pct(), '23,4 %');
+
+      await tester.tap(find.byKey(const ValueKey('cb_existencia_sin')));
+      await tester.pumpAndSettle();
+      expect(pedidas.last.queryParameters['existencia'], 'sin');
+      expect(cabecera(), '649 sin código de 705 sin existencia');
+      expect(pct(), '7,9 %');
+
+      final antes = pedidas.length;
+      await tester.tap(find.byKey(const ValueKey('cb_existencia_sin')));
+      await tester.pumpAndSettle();
+      expect(pedidas.length, antes, reason: 'tocar la que ya está no pide nada');
+
+      await tester.tap(find.byKey(const ValueKey('cb_filtros')));
+      await tester.pumpAndSettle();
+      expect(pedidas.last.path, endsWith('/codigos-barras/filtros'));
+      expect(pedidas.last.queryParameters['existencia'], 'sin', reason: 'las opciones, con el segmento de ahora');
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('la cabecera: si no falta ninguno lo dice, y con una búsqueda sin nada, «0 productos con existencia · en lo buscado»',
+        (tester) async {
+      telefono(tester);
+      final pedidas = <Uri>[];
+      final api = Api(
+        cliente: MockClient((r) async {
+          pedidas.add(r.url);
+          final buscado = (r.url.queryParameters['q'] ?? '').isNotEmpty;
+          return respuestaJson({
+            'ok': true,
+            'filas': buscado ? const [] : [fila(1, 'listo', codigo: '7591234567890', fotos: 3, existencia: [tienda(4, 'GHMOIL', 3)])],
+            'total': buscado ? 0 : 1,
+            'pagina': 1,
+            'hay_mas': false,
+            'conteos': buscado ? {'todos': 0, 'sin': 0, 'con': 0, 'fotos': 0} : {'todos': 12, 'sin': 0, 'con': 12, 'fotos': 0},
+            'filtros': {'marca': '', 'categoria': '', 'referencia': '', 'tienda': '', 'existencia': 'con'},
+          });
+        }),
+      );
+      await tester.pumpWidget(MaterialApp(home: CodigosBarrasPantalla(api: api)));
+      await tester.pumpAndSettle();
+      String cabecera() => tester.widget<Text>(find.byKey(const ValueKey('cb_avance'))).textSpan!.toPlainText();
+      expect(cabecera(), '12 con existencia, todos con código');
+      expect(find.text('100 %'), findsOneWidget);
+
+      await tester.enterText(find.byKey(const ValueKey('cb_buscar')), 'zzz');
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pumpAndSettle();
+      expect(cabecera(), '0 productos con existencia · en lo buscado');
+      expect(find.text('0 %'), findsOneWidget);
+      expect(find.text('Nada con «zzz» con existencia'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('cada fila dice dónde hay: una tienda en el teléfono, en cajas donde se cuenta por empaque, y «y N más»', (tester) async {
+      telefono(tester);
+      final pedidas = <Uri>[];
+      final api = Api(
+        cliente: servidorConExistencia(
+          pedidas,
+          (e, q) => [
+            if (e != 'sin') ...[
+              fila(1, 'sin', existencia: cincoTiendas),
+              fila(2, 'sin', nombre: '0W16 SINTETICO VOLTEX 946ML', existencia: [tienda(4, 'GHMOIL', 11, cajas: true)]),
+              fila(3, 'sin', existencia: [tienda(9, 'GALPÓN', 1, cajas: true), tienda(4, 'GHMOIL', 1)]),
+              fila(4, 'listo', codigo: '7591234567890', fotos: 3, existencia: [tienda(15, 'FACT TECNO', 1234)]),
+            ],
+            if (e != 'con') fila(5, 'sin', existencia: const []),
+          ],
+        ),
+      );
+      await tester.pumpWidget(MaterialApp(home: CodigosBarrasPantalla(api: api)));
+      await tester.pumpAndSettle();
+      String linea(int id) => textoDe(tester, find.byKey(ValueKey('cb_donde_$id')));
+      expect(linea(1), 'GHMOIL 50 · y 4 más', reason: 'la que más tiene y cuántas más');
+      expect(linea(2), 'GHMOIL 11 cajas', reason: 'la tienda cuenta por empaque y el producto tiene caja');
+      expect(linea(3), 'GALPÓN 1 caja · y 1 más');
+      expect(linea(4), 'FACT TECNO 1.234');
+      expect(find.descendant(of: find.byKey(const ValueKey('cb_donde_1')), matching: find.byIcon(Icons.place_outlined)), findsOneWidget);
+      expect(tester.getSemantics(find.byKey(const ValueKey('cb_donde_1'))).label, contains('Hay en GHMOIL 50, KIN-KIN 20, GALPÓN 12, EL MAYOR 6, FACT TECNO 2,5'),
+          reason: 'quien no ve la pantalla oye todas, dentro de su fila');
+      // La línea va bajo la del SKU.
+      expect(tester.getTopLeft(find.byKey(const ValueKey('cb_donde_1'))).dy, greaterThan(tester.getTopLeft(find.text('SKU1 · VOLTEX')).dy));
+
+      await tester.tap(find.byKey(const ValueKey('cb_existencia_todas')));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(find.byKey(const ValueKey('cb_fila_5')), 200, scrollable: find.byType(Scrollable).first);
+      expect(linea(5), 'Sin existencia', reason: 'en «Todos», el que no tiene lo dice');
+      final gris = tester.widget<Text>(find.descendant(of: find.byKey(const ValueKey('cb_donde_5')), matching: find.text('Sin existencia')));
+      expect(gris.style!.color, pal.gris);
+      expect(find.descendant(of: find.byKey(const ValueKey('cb_donde_5')), matching: find.byIcon(Icons.place_outlined)), findsNothing);
+
+      await tester.tap(find.byKey(const ValueKey('cb_existencia_sin')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('cb_fila_5')), findsOneWidget);
+      expect(find.byKey(const ValueKey('cb_donde_5')), findsNothing, reason: 'en «Sin existencia» todas dirían lo mismo');
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('desde 600 dp, cada fila dice dos tiendas', (tester) async {
+      tester.view.physicalSize = const Size(1800, 2400);
+      tester.view.devicePixelRatio = 3;
+      addTearDown(tester.view.reset);
+      const larga = 'LA TIENDA MÁS GRANDE DEL ORIENTE';
+      final api = Api(
+        cliente: servidorConExistencia(<Uri>[], (e, q) => [
+              fila(1, 'sin', existencia: cincoTiendas),
+              fila(2, 'sin', existencia: [tienda(4, 'GHMOIL', 11, cajas: true)]),
+              fila(3, 'sin', existencia: [tienda(21, larga, 9), tienda(7, 'KIN', 3)]),
+            ]),
+      );
+      await tester.pumpWidget(MaterialApp(home: CodigosBarrasPantalla(api: api)));
+      await tester.pumpAndSettle();
+      expect(textoDe(tester, find.byKey(const ValueKey('cb_donde_1'))), 'GHMOIL 50 · KIN-KIN 20 · y 3 más');
+      expect(textoDe(tester, find.byKey(const ValueKey('cb_donde_2'))), 'GHMOIL 11 cajas', reason: 'con una sola, una');
+      bool cortado(int fila, String t) =>
+          tester.renderObject<RenderParagraph>(find.descendant(of: find.byKey(ValueKey('cb_donde_$fila')), matching: find.text(t))).didExceedMaxLines;
+      expect(cortado(1, 'GHMOIL'), isFalse, reason: 'si caben, van enteras');
+      expect(cortado(1, 'KIN-KIN'), isFalse);
+      expect(cortado(3, larga), isTrue, reason: 'si no caben, se corta la larga');
+      expect(cortado(3, 'KIN'), isFalse, reason: 'y la corta va entera');
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a 360 dp con la letra al 130 %, de día y de noche: el segmento cabe con sus 48 dp y se lee, y se encoge solo el nombre de la tienda',
+        (tester) async {
+      telefono(tester);
+      tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      const larga = 'DEPÓSITO CENTRAL DE VALENCIA NORTE';
+      final muchas = [tienda(21, larga, 1234, cajas: true), for (var i = 0; i < 11; i++) tienda(30 + i, 'TIENDA $i', 3)];
+      for (final noche in [false, true]) {
+        Apariencia.instancia.ponerModo(noche ? 'nocturno' : 'diurno');
+        final api = Api(cliente: servidorConExistencia(<Uri>[], (e, q) => [fila(1, 'sin', nombre: 'ACEITE 20W50 MINERAL VOLTEX DE CUATRO LITROS', existencia: muchas)]));
+        await tester.pumpWidget(MaterialApp(home: CodigosBarrasPantalla(key: ValueKey(noche), api: api)));
+        await tester.pumpAndSettle();
+        final de = noche ? 'de noche' : 'de día';
+        expect(tester.takeException(), isNull, reason: '$de nada se desborda');
+
+        for (final e in ['con', 'sin', 'todas']) {
+          final t = tester.getSize(find.byKey(ValueKey('cb_existencia_$e')));
+          expect(t.height, greaterThanOrEqualTo(48), reason: '$de, «$e» tiene sus 48 dp de alto');
+          expect(t.width, greaterThanOrEqualTo(48), reason: '$de, «$e» tiene sus 48 dp de ancho');
+        }
+        final carril = tester.widget<Material>(find.byKey(const ValueKey('cb_existencia'))).color!;
+        for (final (e, texto) in [('con', 'Con existencia'), ('sin', 'Sin existencia'), ('todas', 'Todos')]) {
+          final p = tester.renderObject<RenderParagraph>(find.descendant(of: find.byKey(ValueKey('cb_existencia_$e')), matching: find.text(texto)));
+          expect(p.didExceedMaxLines, isFalse, reason: '$de, «$texto» va entera');
+          final color = tester.widget<Text>(find.descendant(of: find.byKey(ValueKey('cb_existencia_$e')), matching: find.text(texto))).style!.color!;
+          final fondo = e == 'con' ? pal.tarjeta : carril;
+          expect(Paleta.contraste(color, fondo), greaterThanOrEqualTo(4.5), reason: '$de, «$texto» se lee sobre su fondo');
+        }
+
+        final donde = find.byKey(const ValueKey('cb_donde_1'));
+        expect(textoDe(tester, donde), '$larga 1.234 cajas · y 11 más');
+        final nombre = tester.renderObject<RenderParagraph>(find.descendant(of: donde, matching: find.text(larga)));
+        expect(nombre.didExceedMaxLines, isTrue, reason: '$de, el nombre de la tienda se encoge');
+        for (final fijo in [' 1.234 cajas', ' · y 11 más']) {
+          final p = tester.renderObject<RenderParagraph>(find.descendant(of: donde, matching: find.text(fijo)));
+          expect(p.didExceedMaxLines, isFalse, reason: '$de, «$fijo» se ve entero');
+        }
+        final mas = tester.widget<Text>(find.descendant(of: donde, matching: find.text(' · y 11 más'))).style!.color!;
+        expect(Paleta.contraste(mas, pal.tarjeta), greaterThanOrEqualTo(4.5), reason: '$de, «y N más» se lee');
+      }
+    });
+
+    testWidgets('buscar no cambia el segmento, y la búsqueda no cuenta como filtro', (tester) async {
+      telefono(tester);
+      final pedidas = <Uri>[];
+      final api = Api(cliente: servidorConExistencia(pedidas, (e, q) => [fila(1, 'sin', existencia: cincoTiendas)]));
+      await tester.pumpWidget(MaterialApp(home: CodigosBarrasPantalla(api: api)));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('cb_existencia_sin')));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const ValueKey('cb_buscar')), 'voltex');
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pumpAndSettle();
+      expect(pedidas.last.queryParameters['q'], 'voltex');
+      expect(pedidas.last.queryParameters['existencia'], 'sin', reason: 'buscar no cambia el segmento');
+      segmentoEn(tester, 'sin');
+      expect(tester.widget<Text>(find.byKey(const ValueKey('cb_avance'))).textSpan!.toPlainText(), '649 sin código de 705 sin existencia · en lo buscado');
+      expect(tester.widget<Badge>(find.ancestor(of: find.byKey(const ValueKey('cb_filtros')), matching: find.byType(Badge))).isLabelVisible, isFalse);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('el segmento no es un filtro: no suma en «Filtros» y «Quitar» no lo toca', (tester) async {
+      telefono(tester);
+      final pedidas = <Uri>[];
+      final api = Api(cliente: servidorConExistencia(pedidas, (e, q) => [fila(1, 'sin', existencia: cincoTiendas)]));
+      await tester.pumpWidget(MaterialApp(home: CodigosBarrasPantalla(api: api)));
+      await tester.pumpAndSettle();
+      Badge insignia() => tester.widget<Badge>(find.ancestor(of: find.byKey(const ValueKey('cb_filtros')), matching: find.byType(Badge)));
+      Uri ultimaLista() => pedidas.lastWhere((u) => u.path.endsWith('/codigos-barras/productos'));
+
+      await tester.tap(find.byKey(const ValueKey('cb_existencia_todas')));
+      await tester.pumpAndSettle();
+      expect(insignia().isLabelVisible, isFalse, reason: 'el segmento no cuenta como filtro');
+
+      await tester.tap(find.byKey(const ValueKey('cb_filtros')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('cbf_quitar')), findsNothing, reason: 'con solo el segmento no hay qué quitar');
+      await tester.tap(find.byKey(const ValueKey('cbf_fila_marca')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('cbf_op_marca_4')));
+      await tester.pumpAndSettle();
+      expect(ultimaLista().queryParameters['marca'], '4');
+      expect(ultimaLista().queryParameters['existencia'], 'todas');
+
+      await tester.tap(find.byKey(const ValueKey('cbf_quitar')));
+      await tester.pumpAndSettle();
+      expect(ultimaLista().queryParameters.containsKey('marca'), isFalse, reason: '«Quitar» quita la marca');
+      expect(ultimaLista().queryParameters['existencia'], 'todas', reason: 'y deja el segmento');
+      expect(pedidas.last.path, endsWith('/codigos-barras/filtros'));
+      expect(pedidas.last.queryParameters['existencia'], 'todas');
+      await tester.tap(find.byKey(const ValueKey('cbf_ver')));
+      await tester.pumpAndSettle();
+      segmentoEn(tester, 'todas');
+      expect(insignia().isLabelVisible, isFalse);
+      expect(tester.widget<Text>(find.byKey(const ValueKey('cb_avance'))).textSpan!.toPlainText(), '2.540 sin código de 3.316 productos');
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('un servidor de antes (sin `existencia`) no la rompe: el segmento queda en «Con existencia» y nada dice que no hay',
+        (tester) async {
+      telefono(tester);
+      final pedidas = <Uri>[];
+      final api = Api(
+        cliente: MockClient((r) async {
+          pedidas.add(r.url);
+          return respuestaJson({
+            'ok': true,
+            'filas': [fila(1, 'sin'), fila(2, 'listo', codigo: '7591234567890', fotos: 3)],
+            'total': 2,
+            'pagina': 1,
+            'hay_mas': false,
+            'conteos': {'todos': 300, 'sin': 180, 'con': 120, 'fotos': 20},
+            'filtros': {'marca': '', 'categoria': '', 'referencia': '', 'tienda': ''},
+          });
+        }),
+      );
+      await tester.pumpWidget(MaterialApp(home: CodigosBarrasPantalla(api: api)));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(pedidas.single.queryParameters['existencia'], 'con');
+      segmentoEn(tester, 'con');
+      expect(find.byKey(const ValueKey('cb_fila_1')), findsOneWidget);
+      expect(find.byKey(const ValueKey('cb_donde_1')), findsNothing, reason: 'sin `existencia`, la fila no dice nada');
+      expect(find.text('Sin existencia'), findsOneWidget, reason: 'solo la del segmento: ninguna fila dice que no hay');
+      expect(tester.widget<Text>(find.byKey(const ValueKey('cb_avance'))).textSpan!.toPlainText(), '180 sin código de 300 productos',
+          reason: 'no filtró por existencia: no dice «con existencia»');
+
+      await tester.tap(find.byKey(const ValueKey('cb_existencia_todas')));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text('Sin existencia'), findsOneWidget);
     });
   });
 
@@ -433,6 +813,108 @@ void main() {
       expect(find.text('Faltan fotos: de frente, por detrás, la etiqueta de cerca.'), findsOneWidget);
       expect(envios, 0);
     });
+
+    testWidgets('dice dónde hay: la línea bajo el SKU y «Dónde hay» con todas sus tiendas; sin existencia, que no tiene', (tester) async {
+      telefono(tester);
+      final api = Api(cliente: MockClient((r) async {
+        final id = int.parse(r.url.pathSegments.last);
+        return respuestaJson({
+          'ok': true,
+          'producto': switch (id) {
+            1 => detalle(1, existencia: [tienda(4, 'GHMOIL', 11, cajas: true), tienda(7, 'KIN-KIN', 7)]),
+            2 => detalle(2, existencia: const []),
+            _ => detalle(id),
+          },
+        });
+      }));
+      Future<void> ficha(int id) async {
+        await tester.pumpWidget(MaterialApp(home: FichaCodigoPantalla(key: ValueKey(id), api: api, id: id, nombre: 'PRODUCTO $id')));
+        await tester.pumpAndSettle();
+      }
+
+      await ficha(1);
+      expect(textoDe(tester, find.byKey(const ValueKey('cb_donde_ficha'))), 'GHMOIL 11 cajas · y 1 más');
+      expect(tester.getTopLeft(find.byKey(const ValueKey('cb_donde_ficha'))).dy, greaterThan(tester.getTopLeft(find.text('SKU SKU1 · VOLTEX · ACEITES')).dy),
+          reason: 'bajo el SKU');
+      final panel = find.byKey(const ValueKey('cb_donde_hay'));
+      await tester.scrollUntilVisible(panel, 300, scrollable: find.byType(Scrollable).first);
+      await tester.pumpAndSettle();
+      for (final t in ['Dónde hay', 'en 2 tiendas', 'GHMOIL', '11 cajas', 'KIN-KIN', '7']) {
+        expect(find.descendant(of: panel, matching: find.text(t)), findsOneWidget, reason: t);
+      }
+      // Cada tienda a la izquierda y lo que hay a la derecha, en 800 y con cifras tabulares.
+      final cifra = find.descendant(of: panel, matching: find.text('11 cajas'));
+      expect(tester.widget<Text>(cifra).style!.fontWeight, FontWeight.w800);
+      expect(tester.widget<Text>(cifra).style!.fontFeatures, contains(const FontFeature.tabularFigures()));
+      expect(tester.getTopRight(cifra).dx, closeTo(tester.getTopRight(panel).dx - 16, 0.5), reason: 'pegada a la derecha');
+      expect(tester.getTopLeft(find.descendant(of: panel, matching: find.text('GHMOIL'))).dx, closeTo(tester.getTopLeft(panel).dx + 16, 0.5));
+      expect(tester.getTopLeft(find.descendant(of: panel, matching: find.text('KIN-KIN'))).dy,
+          greaterThan(tester.getTopLeft(find.descendant(of: panel, matching: find.text('GHMOIL'))).dy),
+          reason: 'de la que más tiene a la que menos, como llegan');
+
+      await ficha(2);
+      expect(textoDe(tester, find.byKey(const ValueKey('cb_donde_ficha'))), 'Sin existencia');
+      await tester.scrollUntilVisible(panel, 300, scrollable: find.byType(Scrollable).first);
+      await tester.pumpAndSettle();
+      expect(find.descendant(of: panel, matching: find.text('No tiene existencia en ninguna tienda.')), findsOneWidget);
+      expect(find.textContaining('tiendas'), findsNothing, reason: '«en N tiendas» solo con más de una');
+
+      await ficha(3);
+      expect(find.byKey(const ValueKey('cb_donde_ficha')), findsNothing, reason: 'un servidor de antes no la manda: no se dice nada');
+      expect(find.byKey(const ValueKey('cb_donde_hay')), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('«Siguiente sin código» sigue la lista: el siguiente se pide con su segmento y su búsqueda', (tester) async {
+      telefono(tester);
+      escanerDePrueba = () async => (codigo: '7591234567890', formato: 'EAN_13');
+      final pedidas = <Uri>[];
+      http.Request? envio;
+      final api = Api(cliente: MockClient((r) async {
+        pedidas.add(r.url);
+        if (r.method == 'POST') {
+          envio = r;
+          return respuestaJson({'ok': true, 'msg': 'Código guardado.', 'producto': detalle(1, codigo: '7591234567890', fotos: 3, existencia: const [])});
+        }
+        if (r.url.path.contains('/codigos-barras/producto/')) {
+          return respuestaJson({'ok': true, 'producto': detalle(int.parse(r.url.pathSegments.last), existencia: const [])});
+        }
+        final e = r.url.queryParameters['existencia'] ?? 'con';
+        return respuestaJson({
+          'ok': true,
+          'filas': [fila(1, 'sin', existencia: const []), fila(2, 'sin', existencia: const [])],
+          'total': 2,
+          'pagina': 1,
+          'hay_mas': false,
+          'conteos': conteosProduccion[e],
+          'filtros': {'marca': '', 'categoria': '', 'referencia': '', 'tienda': '', 'existencia': e},
+        });
+      }));
+      await tester.pumpWidget(MaterialApp(home: CodigosBarrasPantalla(api: api)));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('cb_existencia_todas')));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const ValueKey('cb_buscar')), 'voltex');
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('cb_fila_1')));
+      await tester.pumpAndSettle();
+      expect(textoDe(tester, find.byKey(const ValueKey('cb_donde_ficha'))), 'Sin existencia', reason: 'abierta desde «Todos», como su fila');
+
+      await tester.tap(find.byKey(const ValueKey('cb_escanear')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('cb_guardar')));
+      await esperarDisco(tester, () => envio != null);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('cb_siguiente')));
+      await tester.pumpAndSettle();
+      final siguiente = pedidas.lastWhere((u) => u.path.endsWith('/codigos-barras/productos') && u.queryParameters['estado'] == 'sin');
+      expect(siguiente.queryParameters['existencia'], 'todas', reason: 'con el segmento de la lista');
+      expect(siguiente.queryParameters['q'], 'voltex', reason: 'y con su búsqueda');
+      expect(siguiente.queryParameters['pagina'], '1');
+      expect(pedidas.last.path, endsWith('/codigos-barras/producto/2'), reason: 'abre el siguiente sin código');
+      expect(tester.takeException(), isNull);
+    });
   });
 
   testWidgets('el panel: cuánto va, la semana, por marca (filtra) y los que tienen código con sus precios', (tester) async {
@@ -451,6 +933,8 @@ void main() {
             'listos': 100,
             'generados': 30,
             'de_fabrica': 90,
+            'con_existencia': 250,
+            'sin_con_existencia': 150,
             'hoy': 4,
             'semana': [
               for (var d = 4; d <= 10; d++) {'fecha': '2026-11-${d.toString().padLeft(2, '0')}', 'n': d == 10 ? 4 : d},
@@ -487,6 +971,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(pedidas.single.path, endsWith('/mi-panel/codigos-barras/datos'));
     expect(find.text('40 %'), findsOneWidget);
+    expect(find.text('180'), findsOneWidget, reason: 'el resumen sigue con todo el catálogo');
+    expect(find.text('150'), findsOneWidget, reason: 'y dice cuántos de ellos tienen existencia: el número del botón de Mi panel');
+    expect(find.text('sin código con existencia'), findsOneWidget);
     expect(find.text('Hoy 4 · 7 días 43'), findsOneWidget, reason: '4+5+6+7+8+9 y los 4 de hoy');
     final lista = find.byType(Scrollable).first;
     await tester.scrollUntilVisible(find.byKey(const ValueKey('cbp_marca_VOLTEX')), 200, scrollable: lista);
