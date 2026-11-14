@@ -340,7 +340,14 @@ class _CodigosBarrasPantallaState extends State<CodigosBarrasPantalla> {
     while (mounted) {
       final r = await Navigator.of(context).push<String>(
         MaterialPageRoute(
-          builder: (_) => FichaCodigoPantalla(api: widget.api, id: actual.id, nombre: actual.nombre, segmento: _existenciaVista, conSiguiente: true),
+          builder: (_) => FichaCodigoPantalla(
+            api: widget.api,
+            id: actual.id,
+            nombre: actual.nombre,
+            segmento: _existenciaVista,
+            tienda: _consultaVista['tienda'] ?? '',
+            conSiguiente: true,
+          ),
         ),
       );
       if (!mounted) return;
@@ -691,11 +698,21 @@ class _Avance extends StatelessWidget {
   }
 }
 
-/// La línea «dónde hay» de una fila o de la ficha, o null si no va: el servidor no manda `existencia` (uno de antes del
-/// 14 nov) o no hay y la lista es la de «Sin existencia» (ahí todas dirían lo mismo).
-Widget? _lineaDonde(Map<String, dynamic> p, String existencia, {Key? key, double letra = 12.5}) {
-  if (p['existencia'] is! List) return null;
-  final lista = aListaDeMapas(p['existencia']);
+/// Dónde hay de una fila o de la ficha (`existencia`), o null si el servidor no lo manda (uno de antes del 14 nov): no es
+/// lo mismo que no tener.
+List<Map<String, dynamic>>? _dondeHayDe(Map<String, dynamic> p) => p['existencia'] is List ? aListaDeMapas(p['existencia']) : null;
+
+/// [lista] con la [tienda] elegida en «Filtros» delante, como la trae la fila: `producto/{id}` no la conoce y la manda de
+/// la que más tiene a la que menos (`CodigosDeBarras::detalle`).
+List<Map<String, dynamic>> _conLaTiendaDelante(List<Map<String, dynamic>> lista, String tienda) {
+  final i = tienda.isEmpty ? -1 : lista.indexWhere((x) => aInt(x['id']) == aInt(tienda));
+  return i <= 0 ? lista : [lista[i], ...lista.take(i), ...lista.skip(i + 1)];
+}
+
+/// La línea «dónde hay» de una fila o de la ficha, o null si no va: el servidor no manda `existencia` ([lista] null) o no
+/// hay y la lista es la de «Sin existencia» (ahí todas dirían lo mismo).
+Widget? _lineaDonde(List<Map<String, dynamic>>? lista, String existencia, {Key? key, double letra = 12.5}) {
+  if (lista == null) return null;
   if (lista.isEmpty && existencia == 'sin') return null;
   return _LineaExistencia(key: key, lista: lista, letra: letra);
 }
@@ -902,7 +919,7 @@ class _FilaCodigo extends StatelessWidget {
     final s = semaforoCodigo(txt(f, 'estado'));
     final codigo = txt(f, 'codigo');
     final abajo = [txt(f, 'sku'), txt(f, 'marca')].where((x) => x.isNotEmpty).join(' · ');
-    final donde = _lineaDonde(f, existencia, key: ValueKey('cb_donde_${aInt(f['id'])}'));
+    final donde = _lineaDonde(_dondeHayDe(f), existencia, key: ValueKey('cb_donde_${aInt(f['id'])}'));
     return InkWell(
       key: ValueKey('cb_fila_${aInt(f['id'])}'),
       onTap: alTocar,
@@ -966,7 +983,15 @@ class _FilaCodigo extends StatelessWidget {
 // ── La ficha de un producto ──
 
 class FichaCodigoPantalla extends StatefulWidget {
-  const FichaCodigoPantalla({super.key, required this.api, required this.id, this.nombre = '', this.segmento = '', this.conSiguiente = false});
+  const FichaCodigoPantalla({
+    super.key,
+    required this.api,
+    required this.id,
+    this.nombre = '',
+    this.segmento = '',
+    this.tienda = '',
+    this.conSiguiente = false,
+  });
 
   final Api api;
   final int id;
@@ -975,6 +1000,9 @@ class FichaCodigoPantalla extends StatefulWidget {
   /// El segmento de la lista desde donde se abrió (con, sin o todas), para que su línea de dónde hay siga la regla de la
   /// fila (con «Sin existencia» no dice que no hay); vacío si se abrió desde otro lado (la ficha del chat).
   final String segmento;
+
+  /// La tienda elegida en «Filtros» de esa lista (su id; vacío, ninguna): va delante en dónde hay, como en la fila.
+  final String tienda;
 
   /// Hay una lista detrás que sabe abrir el siguiente (la de la herramienta): «¡Listo!» ofrece «Siguiente sin código».
   /// Desde la ficha del chat no hay a dónde ir: solo «Volver».
@@ -1023,6 +1051,12 @@ class _FichaCodigoPantallaState extends State<FichaCodigoPantalla> {
   bool get _pendiente => _nuevo != null || _fotos.isNotEmpty;
 
   bool get _tieneCodigo => txt(_p ?? const {}, 'codigo').isNotEmpty;
+
+  /// Dónde hay, con la tienda elegida en la lista delante (como en su fila); null si el servidor no lo manda.
+  List<Map<String, dynamic>>? get _donde {
+    final lista = _dondeHayDe(_p ?? const {});
+    return lista == null ? null : _conLaTiendaDelante(lista, widget.tienda);
+  }
 
   /// Las fotos que ya tiene en el servidor, por su orden.
   Map<int, String> get _enServidor => {
@@ -1352,7 +1386,7 @@ class _FichaCodigoPantallaState extends State<FichaCodigoPantalla> {
                   const SizedBox(height: 12),
                   _pasoFotos(),
                   // Con un servidor de antes no llega `existencia`: no se dice nada (no es lo mismo que no tener).
-                  if (p['existencia'] is List) ...[const SizedBox(height: 12), _dondeHay(aListaDeMapas(p['existencia']))],
+                  if (_donde case final donde?) ...[const SizedBox(height: 12), _dondeHay(donde)],
                   if (aListaDeMapas(p['precios']).isNotEmpty) ...[const SizedBox(height: 12), _precios(p)],
                   if (aListaDeMapas(p['cargas']).isNotEmpty) ...[const SizedBox(height: 12), _cargas(p)],
                 ],
@@ -1392,7 +1426,7 @@ class _FichaCodigoPantallaState extends State<FichaCodigoPantalla> {
       txt(p, 'marca'),
       txt(p, 'categoria'),
     ].where((x) => x.isNotEmpty).join(' · ');
-    final donde = _lineaDonde(p, widget.segmento, key: const ValueKey('cb_donde_ficha'), letra: 13.5);
+    final donde = _lineaDonde(_donde, widget.segmento, key: const ValueKey('cb_donde_ficha'), letra: 13.5);
     return _caja(hijos: [
       Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1566,8 +1600,9 @@ class _FichaCodigoPantallaState extends State<FichaCodigoPantalla> {
     ]);
   }
 
-  /// «Dónde hay» (14 nov 2026, como la web): todas sus tiendas, de la que más tiene a la que menos (la elegida en «Tienda»,
-  /// delante), cada una a la izquierda y lo que hay a la derecha.
+  /// «Dónde hay» (14 nov 2026, como la web): todas sus tiendas, de la que más tiene a la que menos, con la elegida en
+  /// «Tienda» delante (la pone la app: el servidor no la sabe en `producto/{id}`), cada una a la izquierda y lo que hay a
+  /// la derecha.
   Widget _dondeHay(List<Map<String, dynamic>> lista) {
     const cifras = [FontFeature.tabularFigures()];
     return _caja(key: const ValueKey('cb_donde_hay'), hijos: [

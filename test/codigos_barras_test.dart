@@ -1102,6 +1102,64 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('con una tienda elegida en «Filtros», la ficha la pone delante, como su fila', (tester) async {
+      telefono(tester);
+      final pedidas = <Uri>[];
+      final kinKin = tienda(7, 'KIN-KIN', 20);
+      final ghmoil = tienda(4, 'GHMOIL', 50);
+      final api = Api(cliente: MockClient((r) async {
+        pedidas.add(r.url);
+        final q = r.url.queryParameters;
+        final usados = {'marca': '', 'categoria': '', 'referencia': '', 'tienda': q['tienda'] ?? '', 'existencia': q['existencia'] ?? 'con'};
+        if (r.url.path.endsWith('/codigos-barras/filtros')) {
+          return respuestaJson({
+            'ok': true,
+            'marcas': const [],
+            'categorias': const [],
+            'referencias': const [],
+            'tiendas': [
+              {'id': '7', 'nombre': 'KIN-KIN', 'n': 80, 'sin': 70},
+            ],
+            'filtros': usados,
+          });
+        }
+        // `producto/{id}` no sabe la tienda elegida: de la que más tiene a la que menos.
+        if (r.url.path.endsWith('/codigos-barras/producto/1')) return respuestaJson({'ok': true, 'producto': detalle(1, existencia: [ghmoil, kinKin])});
+        return respuestaJson({
+          'ok': true,
+          'filas': [fila(1, 'sin', existencia: q['tienda'] == '7' ? [kinKin, ghmoil] : [ghmoil, kinKin])],
+          'total': 1,
+          'pagina': 1,
+          'hay_mas': false,
+          'conteos': conteosProduccion['con'],
+          'filtros': usados,
+        });
+      }));
+      await tester.pumpWidget(MaterialApp(home: CodigosBarrasPantalla(api: api)));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('cb_filtros')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('cbf_fila_tienda')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('cbf_op_tienda_7')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('cbf_ver')));
+      await tester.pumpAndSettle();
+      expect(textoDe(tester, find.byKey(const ValueKey('cb_donde_1'))), 'KIN-KIN 20 · y 1 más', reason: 'la fila, con la elegida delante');
+
+      await tester.tap(find.byKey(const ValueKey('cb_fila_1')));
+      await tester.pumpAndSettle();
+      expect(pedidas.last.path, endsWith('/codigos-barras/producto/1'));
+      expect(textoDe(tester, find.byKey(const ValueKey('cb_donde_ficha'))), 'KIN-KIN 20 · y 1 más', reason: 'la ficha dice lo mismo que su fila');
+      final panel = find.byKey(const ValueKey('cb_donde_hay'));
+      await tester.scrollUntilVisible(panel, 300, scrollable: find.byType(Scrollable).last);
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(find.descendant(of: panel, matching: find.text('KIN-KIN'))).dy,
+          lessThan(tester.getTopLeft(find.descendant(of: panel, matching: find.text('GHMOIL'))).dy),
+          reason: '«Dónde hay» empieza por la elegida, y siguen las demás');
+      expect(tester.takeException(), isNull);
+    });
+
     /// Un servidor para «Siguiente sin código»: la lista son [filas] (la de antes de guardar, tal cual, como si la recarga no
     /// hubiera llegado), `estado=sin` fuera de lo cargado da [masAlla], la ficha de cada uno sin código y guardar la deja
     /// lista. Cuenta lo que se guardó.
