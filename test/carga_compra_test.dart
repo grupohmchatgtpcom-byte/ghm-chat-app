@@ -24,13 +24,14 @@ void telefono(WidgetTester tester) {
   addTearDown(tester.view.reset);
 }
 
-Map<String, dynamic> inicioJson({List<Map<String, dynamic>>? ubicaciones}) => {
+Map<String, dynamic> inicioJson({List<Map<String, dynamic>>? ubicaciones, Map<String, String>? empaques}) => {
       'ok': true,
       'ubicaciones': ubicaciones ?? [
         {'id': 4, 'nombre': 'GALPÓN RAÚL LEONI'},
       ],
       'numero': 'SC-0042',
-      'empaques': {'caja': 'Caja', 'bulto': 'Bulto', 'unidad': 'Unidad'},
+      // Un servidor de antes del 14 nov 2026; desde «todo es bulto», `{'caja': 'Bulto', 'unidad': 'Unidad'}`.
+      'empaques': empaques ?? {'caja': 'Caja', 'bulto': 'Bulto', 'unidad': 'Unidad'},
       'limites': {
         'docs': 4,
         'fotos': 10,
@@ -64,10 +65,10 @@ Map<String, dynamic> datosDe(http.Request envio) {
 }
 
 /// El servidor de la herramienta: el inicio, los buscadores, la línea propuesta y guardar (con [alGuardar]).
-MockClient servidor(List<http.Request> pedidas, {http.Response Function(http.Request r)? alGuardar}) => MockClient((r) async {
+MockClient servidor(List<http.Request> pedidas, {http.Response Function(http.Request r)? alGuardar, Map<String, String>? empaques}) => MockClient((r) async {
       pedidas.add(r);
       final p = r.url.path;
-      if (p.endsWith('/carga-compra/inicio')) return respuestaJson(inicioJson());
+      if (p.endsWith('/carga-compra/inicio')) return respuestaJson(inicioJson(empaques: empaques));
       if (p.endsWith('/carga-compra/proveedores')) {
         return respuestaJson({
           'ok': true,
@@ -124,7 +125,7 @@ void main() {
       expect(e.siguiente(), 'Agrega al menos un producto.');
       await e.agregar(501);
       e.lineas[0]['uds'] = 0;
-      expect(e.erroresDe(2), {'linea_0': '¿Cuántas unidades trae cada caja?'});
+      expect(e.erroresDe(2), {'linea_0': '¿Cuántas unidades trae cada bulto?'});
       e.lineas[0]['uds'] = 12;
       expect(e.siguiente(), isNull);
       expect(e.erroresDe(3), {
@@ -212,7 +213,8 @@ void main() {
   testWidgets('los pasos: falta el proveedor, elegirlo, agregar un producto y su total a la vista', (tester) async {
     telefono(tester);
     final pedidas = <http.Request>[];
-    final e = CargaCompraEstado(Api(cliente: servidor(pedidas)));
+    // El servidor de hoy: todo es bulto (14 nov 2026).
+    final e = CargaCompraEstado(Api(cliente: servidor(pedidas, empaques: const {'caja': 'Bulto', 'unidad': 'Unidad'})));
     await tester.pumpWidget(MaterialApp(home: CargaCompraPantalla(estado: e)));
     await tester.pumpAndSettle();
 
@@ -247,7 +249,10 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('resultado_0')));
     await tester.pumpAndSettle();
     expect(pedidas.last.url.path, endsWith('/carga-compra/linea'));
-    expect(find.text('Unidades por caja'), findsOneWidget, reason: 'la ficha dice cuánto trae la caja');
+    expect(find.text('Unidades por bulto'), findsOneWidget, reason: 'la ficha dice cuánto trae el bulto');
+    final empaque = tester.widget<SegmentedButton<String>>(find.byKey(const ValueKey('empaque')));
+    expect(empaque.segments.map((x) => x.value).toList(), ['caja', 'unidad'], reason: 'Bulto o unidad, como la web: ni «Caja» ni el bulto viejo');
+    expect(find.descendant(of: find.byKey(const ValueKey('empaque')), matching: find.text('Bulto')), findsOneWidget);
     expect(find.text('12 unidades'), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('mas')));
@@ -255,7 +260,7 @@ void main() {
     expect(find.text('24 unidades'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('linea_lista')));
     await tester.pumpAndSettle();
-    expect(find.text('2 cajas × 12 = 24 unidades'), findsOneWidget);
+    expect(find.text('2 bultos × 12 = 24 unidades'), findsOneWidget);
     expect(find.text('1 producto · 24 unidades'), findsOneWidget);
   });
 }

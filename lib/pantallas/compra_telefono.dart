@@ -1532,7 +1532,7 @@ class _Resumen extends StatelessWidget {
                   for (final (et, v) in [
                     ('Productos', t['productos']),
                     ('Unidades', t['unidades']),
-                    ('Cajas o bultos', t['empaques']),
+                    ('Bultos', t['empaques']),
                     ('Litros', t['litros']),
                     ('Peso', t['peso']),
                   ])
@@ -1832,9 +1832,7 @@ class _EditorLineaState extends State<_EditorLinea> {
   }
 
   Widget _cabeza(Map<String, dynamic> l) {
-    final stock = l['stock'];
-    final unidad = aTexto(l['unidad']);
-    final sub = [aTexto(l['sku']), if (stock != null) 'Stock en la tienda: ${cantCompra(aNum(stock))}${unidad.isEmpty ? '' : ' $unidad'}'].where((x) => x.isNotEmpty).join(' · ');
+    final sub = [aTexto(l['sku']), stockEnTienda(l)].where((x) => x.isNotEmpty).join(' · ');
     return Container(
       padding: const EdgeInsets.fromLTRB(14, 0, 6, 10),
       decoration: BoxDecoration(border: Border(bottom: BorderSide(color: pal.borde))),
@@ -1892,7 +1890,8 @@ class _EditorLineaState extends State<_EditorLinea> {
       _Campo(
         etiqueta: '¿Cómo llegó?',
         child: _Segmentado(
-          opciones: e.empaques,
+          // Bulto o unidad (los del servidor); el bulto viejo solo si la línea ya lo trae.
+          opciones: empaquesAOfrecer(e.empaques, empaque),
           valor: empaque,
           alElegir: (v) {
             if (v == empaque) return;
@@ -1907,7 +1906,7 @@ class _EditorLineaState extends State<_EditorLinea> {
         children: [
           Expanded(
             child: _Campo(
-              etiqueta: empaque == 'caja' ? 'Cuántas cajas' : (empaque == 'bulto' ? 'Cuántos bultos' : 'Cuántas unidades'),
+              etiqueta: empaque == 'unidad' ? 'Cuántas unidades' : 'Cuántos bultos',
               child: Container(
                 decoration: BoxDecoration(border: Border.all(color: pal.borde), borderRadius: BorderRadius.circular(12), color: pal.tarjeta),
                 child: Row(

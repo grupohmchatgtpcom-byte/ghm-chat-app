@@ -54,14 +54,44 @@ String usdCompra(num n) => '\$${formatoMonto(n)}';
 /// «3», «2,5» o «1.000»: una cantidad sin ceros de más (`cant` de la web).
 String cantCompra(num n) => formatoMonto((n * 10000).round() / 10000).replaceFirst(RegExp(r',?0+$'), '');
 
-/// Cómo se nombra cada empaque: uno, varios y «la caja» (`EMP` de la web).
+/// Cómo se nombra cada empaque: uno, varios y «el bulto» (`EMP` de la web). 14 nov 2026, todo es bulto: la clave `caja` (el
+/// bulto de la ficha) se escribe «bulto»; el bulto viejo (`bulto`) ya no se ofrece, pero una línea guardada así se sigue
+/// leyendo.
 const empaquesTexto = {
-  'caja': ('caja', 'cajas', 'la caja'),
+  'caja': ('bulto', 'bultos', 'el bulto'),
   'bulto': ('bulto', 'bultos', 'el bulto'),
   'unidad': ('unidad', 'unidades', 'la unidad'),
 };
 
-/// Lo que dice la tarjeta de un producto: cuántos llegaron, el precio y el descuento («3 cajas × 6 u · $60,00 la caja ·
+/// Los empaques que se ofrecen al elegir cómo llegó: los que manda el servidor (`empaques` de `LineaCompra::EMPAQUES`, desde
+/// el 14 nov 2026 «Bulto» y «Unidad»), y el bulto viejo solo si la línea ya lo trae. Un servidor de antes no los manda: los
+/// tres de siempre.
+Map<String, String> empaquesAOfrecer(Map<String, dynamic>? delServidor, String deLaLinea) {
+  final ofrecidos = <String, String>{
+    for (final e in (delServidor ?? const {}).entries)
+      if (aTexto(e.value).trim().isNotEmpty) e.key: aTexto(e.value).trim(),
+  };
+  if (ofrecidos.isEmpty) return const {'caja': 'Caja', 'bulto': 'Bulto', 'unidad': 'Unidad'};
+  if (deLaLinea == 'bulto' && !ofrecidos.containsKey('bulto')) {
+    // Antes de la unidad, como la web.
+    final sinUnidad = Map.of(ofrecidos)..remove('unidad');
+    return {...sinUnidad, 'bulto': 'Bulto', if (ofrecidos.containsKey('unidad')) 'unidad': ofrecidos['unidad']!};
+  }
+  return ofrecidos;
+}
+
+/// «Stock en la tienda: …» de la hoja de un producto, como la web: como se maneja la tienda (`stock_texto`, 14 nov 2026:
+/// «266 bultos 1x6 y 4 sueltas» donde cuenta por bulto, «5 Pc(s)» en una tienda), o el número y su unidad de un servidor de
+/// antes. Vacío si no se sabe.
+String stockEnTienda(Map<String, dynamic> l) {
+  final texto = aTexto(l['stock_texto']).trim();
+  if (texto.isNotEmpty) return 'Stock en la tienda: $texto';
+  if (l['stock'] == null) return '';
+  final unidad = aTexto(l['unidad']);
+  return 'Stock en la tienda: ${cantCompra(aNum(l['stock']))}${unidad.isEmpty ? '' : ' $unidad'}';
+}
+
+/// Lo que dice la tarjeta de un producto: cuántos llegaron, el precio y el descuento («3 bultos × 6 u · $60,00 el bulto ·
 /// −10 %»), como `detalleLinea` de la web.
 String detalleLinea(Map<String, dynamic> l) {
   final empaque = aTexto(l['empaque']);

@@ -1,5 +1,17 @@
 [
   {
+    "version": "0.9.40",
+    "build": 64,
+    "fecha": "2026-11-14",
+    "novedades": [
+      {
+        "emoji": "📦",
+        "titulo": "Todo es bulto en la carga y la compra",
+        "texto": "En «Solicitud de carga» y en «Agregar compra» de Mi panel ya no hay «caja»: lo que llegó va por bulto o por unidad. Y el stock de la tienda se lee como allí se maneja, por ejemplo «266 bultos 1x6 y 4 sueltas»."
+      }
+    ]
+  },
+  {
     "version": "0.9.39",
     "build": 63,
     "fecha": "2026-11-14",

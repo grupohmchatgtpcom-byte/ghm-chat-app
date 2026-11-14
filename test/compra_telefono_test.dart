@@ -239,9 +239,23 @@ void main() {
       expect(cantCompra(1000), '1.000');
       expect(cantCompra(2.5), '2,5');
       expect(usdCompra(1234.5), '\$1.234,50');
-      expect(detalleLinea(lineaJson()), '3 cajas × 6 u · \$60,00 la caja');
+      expect(detalleLinea(lineaJson()), '3 bultos × 6 u · \$60,00 el bulto');
       expect(detalleLinea({...lineaJson(), 'empaque': 'unidad', 'cajas': 18, 'precio': 10, 'desc_valor': 10}), '18 u · \$10,00 c/u · −10 %');
-      expect(detalleLinea({...lineaJson(), 'cajas': 1, 'precio': 0, 'desc_tipo': 'monto', 'desc_valor': 0}), '1 caja × 6 u · sin precio');
+      expect(detalleLinea({...lineaJson(), 'cajas': 1, 'precio': 0, 'desc_tipo': 'monto', 'desc_valor': 0}), '1 bulto × 6 u · sin precio');
+    });
+
+    // 14 nov 2026, todo es bulto: la caja se llama bulto, solo se ofrecen Bulto y Unidad, y el stock va como lo maneja la tienda.
+    test('los empaques que se ofrecen: los del servidor (Bulto y Unidad), y el bulto viejo solo en la línea que lo trae', () {
+      expect(empaquesAOfrecer({'caja': 'Bulto', 'unidad': 'Unidad'}, 'caja'), {'caja': 'Bulto', 'unidad': 'Unidad'});
+      expect(empaquesAOfrecer({'caja': 'Bulto', 'unidad': 'Unidad'}, 'bulto').keys.toList(), ['caja', 'bulto', 'unidad']);
+      expect(empaquesAOfrecer(null, 'caja').keys.toList(), ['caja', 'bulto', 'unidad'], reason: 'un servidor de antes no los manda');
+      expect(empaquesTexto['caja']!.$2, 'bultos');
+    });
+
+    test('el stock de la tienda como se maneja (`stock_texto`), o el número y su unidad de un servidor de antes', () {
+      expect(stockEnTienda({...lineaJson(), 'stock_texto': '266 bultos 1x6 y 4 sueltas'}), 'Stock en la tienda: 266 bultos 1x6 y 4 sueltas');
+      expect(stockEnTienda(lineaJson()), 'Stock en la tienda: 12 Und');
+      expect(stockEnTienda({...lineaJson(), 'stock': null}), '');
     });
 
     test('cambiar de empaque conserva el precio por unidad, como «Agregar compra»', () {
@@ -358,7 +372,7 @@ void main() {
 
       e.irA(2);
       e.lineas[0]['uds'] = 0;
-      expect(e.validarPaso(), '¿Cuántas unidades trae la caja?');
+      expect(e.validarPaso(), '¿Cuántas unidades trae el bulto?');
       e.lineas[0]['uds'] = 6;
       e.lineas[0]['cajas'] = 0;
       expect(e.validarPaso(), 'Falta cuántos llegaron.');
@@ -489,13 +503,13 @@ void main() {
 
       // Productos: la tarjeta, y su hoja.
       expect(find.text('Aceite 20W50 galón'), findsOneWidget);
-      expect(find.text('3 cajas × 6 u · \$60,00 la caja'), findsOneWidget);
+      expect(find.text('3 bultos × 6 u · \$60,00 el bulto'), findsOneWidget);
       expect(find.text('AC-20 · Declaró 3 cajas × 6 = 18 u'), findsOneWidget);
       await tester.tap(find.text('Aceite 20W50 galón'));
       await tester.pumpAndSettle();
       expect(find.text('¿Cómo llegó?'), findsOneWidget);
       expect(find.text('AC-20 · Stock en la tienda: 12 Und'), findsOneWidget);
-      expect(find.text('Precio por caja'), findsOneWidget);
+      expect(find.text('Precio por bulto'), findsOneWidget);
       expect(find.text('Última compra a este proveedor: \$10,00 la unidad'), findsOneWidget);
       expect(find.text('= 18 unidades'), findsOneWidget);
       await tester.enterText(find.widgetWithText(TextField, '60'), '70');
@@ -507,7 +521,7 @@ void main() {
       expect(find.text('\$210,00'), findsWidgets, reason: 'la hoja y lo de abajo, con la cuenta del servidor');
       await tester.tap(find.text('Listo'));
       await tester.pumpAndSettle();
-      expect(find.text('3 cajas × 6 u · \$70,00 la caja'), findsOneWidget);
+      expect(find.text('3 bultos × 6 u · \$70,00 el bulto'), findsOneWidget);
 
       // Gastos, con el resumen en los tres bloques.
       await tester.tap(find.text('Siguiente'));

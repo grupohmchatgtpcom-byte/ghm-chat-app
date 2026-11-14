@@ -11,7 +11,7 @@ import '../api/api.dart';
 import '../api/borradores.dart';
 import '../estado/app_estado.dart';
 import '../estado/carga_compra_estado.dart';
-import '../estado/compra_telefono_estado.dart' show cantCompra, enCaja, numCompra;
+import '../estado/compra_telefono_estado.dart' show cantCompra, empaquesAOfrecer, enCaja, numCompra;
 import '../modelos/util.dart';
 import '../ui/apariencia.dart';
 import '../ui/camara.dart';
@@ -432,7 +432,7 @@ class _CargaCompraPantallaState extends State<CargaCompraPantalla> {
               const SizedBox(height: 10),
               Text('Agrega lo que llegó', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: _tinta)),
               const SizedBox(height: 4),
-              Text('Por caja, bulto o unidad: la cuenta de unidades la ves en cada uno.', textAlign: TextAlign.center, style: TextStyle(fontSize: 14, color: _gris)),
+              Text('Por bulto o unidad: la cuenta de unidades la ves en cada uno.', textAlign: TextAlign.center, style: TextStyle(fontSize: 14, color: _gris)),
               const SizedBox(height: 14),
               SizedBox(
                 width: double.infinity,
@@ -539,7 +539,7 @@ class _CargaCompraPantallaState extends State<CargaCompraPantalla> {
       const SizedBox(height: 12),
       _Archivos(
         titulo: 'Fotos de la mercancía',
-        ayuda: 'Las cajas, la tarima o lo que llegó. De ${_e.minFotos} a ${_e.maxFotos}.',
+        ayuda: 'Los bultos, la tarima o lo que llegó. De ${_e.minFotos} a ${_e.maxFotos}.',
         archivos: _e.fotos,
         maximo: _e.maxFotos,
         error: _e.errores['fotos'],
@@ -669,7 +669,7 @@ class _CargaCompraPantallaState extends State<CargaCompraPantalla> {
   }
 }
 
-/// «3 cajas × 12 = 36 unidades», «5 unidades».
+/// «3 bultos × 12 = 36 unidades», «5 unidades».
 String _cuanto(Map<String, dynamic> l) {
   final emp = aTexto(l['empaque']);
   final e = empaquesCarga[emp] ?? empaquesCarga['unidad']!;
@@ -922,7 +922,8 @@ class _EditorLineaState extends State<_EditorLinea> {
               key: const ValueKey('empaque'),
               showSelectedIcon: false,
               segments: [
-                for (final k in const ['caja', 'bulto', 'unidad'])
+                // Bulto o unidad (los del servidor, `LineaCompra::EMPAQUES`); el bulto viejo solo si la línea ya lo trae.
+                for (final k in empaquesAOfrecer(aMapa(widget.e.inicio?['empaques']), emp).keys)
                   ButtonSegment(
                     value: k,
                     label: Column(

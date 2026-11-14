@@ -21,9 +21,11 @@ import '../modelos/util.dart';
 // Lo que se manda es el `S.d` de la web (las mismas claves y las líneas tal como las propuso el servidor, más lo
 // editado), con los números como NÚMEROS: el servidor los escribe con el separador de la moneda para `store()`.
 
-/// Cómo se nombra cada empaque: uno, varios y «cada caja» (`EMP` de la web).
+/// Cómo se nombra cada empaque: uno, varios y «cada bulto» (`EMP` de la web). 14 nov 2026, todo es bulto: la clave `caja`
+/// (el bulto de la ficha) se escribe «bulto»; el bulto viejo (`bulto`) ya no se ofrece, pero una línea guardada así se
+/// sigue leyendo.
 const empaquesCarga = {
-  'caja': ('caja', 'cajas', 'cada caja'),
+  'caja': ('bulto', 'bultos', 'cada bulto'),
   'bulto': ('bulto', 'bultos', 'cada bulto'),
   'unidad': ('unidad', 'unidades', 'unidad'),
 };
