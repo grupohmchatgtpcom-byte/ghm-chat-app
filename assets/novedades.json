@@ -2,8 +2,38 @@
   {
     "version": "0.9.39",
     "build": 63,
-    "fecha": "2026-11-13",
+    "fecha": "2026-11-14",
     "novedades": [
+      {
+        "emoji": "📎",
+        "titulo": "Adjuntar, como en Telegram",
+        "texto": "El 📎 abre una hoja con pestañas. En Galería están tus fotos y videos: marca hasta 10 y salen en el orden en que las marcaste, y la primera casilla es la cámara. En Archivo mandas documentos; en Contacto, un contacto del teléfono, y en Música, una canción o un audio."
+      },
+      {
+        "emoji": "📍",
+        "titulo": "Comparte tu ubicación",
+        "texto": "En la pestaña Ubicación mandas dónde estás, con su dirección, o mueves el mapa para mandar otro punto. Con «Ubicación en tiempo real» los del chat ven cómo te mueves durante 15 minutos, 1 hora u 8 horas, aunque cierres la app, hasta que se acaba o la detienes (también desde su aviso). Toca una ubicación para verla en el mapa y para «Cómo llegar»."
+      },
+      {
+        "emoji": "🏷️",
+        "titulo": "Códigos de barras: primero lo que hay",
+        "texto": "«Códigos de barras» arranca en «Con existencia» y arriba dice cuántos de esos faltan por código. Cada producto dice en qué tienda hay y cuánto (en cajas donde se cuenta por caja), y su ficha trae «Dónde hay» con todas; con «Sin existencia» o «Todos» ves los demás."
+      },
+      {
+        "emoji": "🔍",
+        "titulo": "Buscar en todo el chat",
+        "texto": "La lupa del chat busca en todos sus mensajes, no solo en los de la pantalla. Con ▲ y ▼ vas de uno a otro (el 1 es el más reciente); con «Mostrar como lista» los ves todos, con quién lo escribió y cuándo, y con el calendario vas a un día."
+      },
+      {
+        "emoji": "🧾",
+        "titulo": "El cierre del flujo de caja",
+        "texto": "El cierre del día llega al chat como su ficha: los ingresos y egresos en Bs y en $, cada canal, los movimientos, la observación, el soporte en PDF y «Ver en Flujo de Caja»."
+      },
+      {
+        "emoji": "🔗",
+        "titulo": "La factura en los avisos de pedidos",
+        "texto": "En avisos como «autorizó el pedido 2026/0271 (factura 127089)», el número de la factura también abre la ficha del pedido."
+      },
       {
         "emoji": "🕔",
         "titulo": "Un reloj más fácil",
