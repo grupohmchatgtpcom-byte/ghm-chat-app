@@ -22,6 +22,7 @@ import '../estado/reproductor.dart';
 import '../modelos/conversacion.dart';
 import '../modelos/fichas.dart';
 import '../modelos/mensaje.dart';
+import '../modelos/ubicacion.dart';
 import '../modelos/util.dart';
 import '../ui/abrir_archivo.dart';
 import '../ui/adjuntar.dart';
@@ -138,6 +139,13 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
   bool _verLista = false;
   int? _resaltado;
   Timer? _apagarResaltado;
+
+  /// Sube con cada ida a un mensaje (y al buscar otra cosa o cerrar el buscador): la que siga esperando sus tandas o su
+  /// salto ya no mueve nada. Manda la última.
+  int _nav = 0;
+
+  /// El último mensaje al que se llegó: al volver de la lista, solo se mueve el chat si el contador dice otro.
+  int? _mostrado;
 
   // «Ir al final»: se ve al subir, con lo nuevo que llegó debajo desde entonces.
   bool _lejosDelFinal = false;
@@ -522,17 +530,22 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
   /// lejos, o después de un trozo del historial, salta a su alrededor sin cargar todo lo de en medio (13 nov 2026, la web:
   /// `saltarAMensajeLejano`). Antes eran hasta 30 tandas: un mensaje de hace meses no llegaba.
   Future<bool> _irAMensaje(int id) async {
+    // Manda la última: una ida de antes que siga en sus tandas o en su salto ya no mueve nada, y su salto tampoco
+    // reemplaza la lista (`cancelarSalto`).
+    final nav = ++_nav;
+    _estado.cancelarSalto();
+    bool vigente() => mounted && nav == _nav;
     final primero = _estado.mensajes.where((m) => m.id > 0).fold<int>(0, (a, m) => a == 0 || m.id < a ? m.id : a);
     if (primero > 0 && id < primero) {
       for (var i = 0; i < 2 && !_estado.mensajes.any((m) => m.id == id) && _estado.hayMas; i++) {
         await _estado.cargarAnteriores();
-        if (!mounted) return false;
+        if (!vigente()) return false;
       }
     }
     var salto = false;
     if (!_estado.mensajes.any((m) => m.id == id)) {
       final error = await _estado.saltarA(id);
-      if (!mounted) return false;
+      if (!vigente()) return false;
       if (error != null) {
         if (error.isNotEmpty) _aviso(error);
         return false;
@@ -541,7 +554,7 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
     }
     setState(() {});
     await WidgetsBinding.instance.endOfFrame;
-    if (!mounted || !_items.isAttached) return false;
+    if (!vigente() || !_items.isAttached) return false;
     final i = _filas.indexWhere((f) => f is Mensaje && f.id == id);
     if (i < 0) return false;
     if (salto) {
@@ -549,7 +562,9 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
       _items.jumpTo(index: i, alignment: 0.4);
     } else {
       await _items.scrollTo(index: i, alignment: 0.4, duration: const Duration(milliseconds: 320), curve: Curves.easeInOut);
+      if (!vigente()) return false;
     }
+    _mostrado = id;
     _apagarResaltado?.cancel();
     setState(() => _resaltado = id);
     _apagarResaltado = Timer(const Duration(milliseconds: 2500), () {
@@ -627,6 +642,9 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
   void _cerrarBuscador() {
     _esperaServidor?.cancel();
     _enElServidor.limpiar();
+    // Un salto a un resultado que siga en camino ya no mueve el chat.
+    _nav++;
+    _estado.cancelarSalto();
     setState(() {
       _buscando = false;
       _verLista = false;
@@ -641,6 +659,9 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
     final texto = v.trim();
     _esperaServidor?.cancel();
     _enElServidor.limpiar();
+    // Lo que se buscaba antes ya no manda: su salto, si sigue en camino, no mueve el chat.
+    _nav++;
+    _estado.cancelarSalto();
     final q = normalNombre(texto);
     if (q.isEmpty) {
       setState(() {
@@ -654,7 +675,7 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
       for (final m in _estado.mensajes)
         if (!m.esEliminado &&
             !m.esProvisional &&
-            (normalNombre(sinFormato(m.contenido)).contains(q) ||
+            (normalNombre(_textoBuscable(m)).contains(q) ||
                 normalNombre(m.adjunto?.nombre ?? '').contains(q) ||
                 normalNombre(m.autorNombre).contains(q)))
           m.id,
@@ -665,26 +686,59 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
       _indice = ids.isEmpty ? -1 : ids.length - 1;
     });
     if (ids.isNotEmpty && !_verLista) _irAMensaje(ids.last);
-    if (texto.length >= 2) _esperaServidor = Timer(const Duration(milliseconds: 350), () => _buscarEnTodoElChat(texto));
+    // El servidor pide 2 letras como mínimo contándolas como PHP (`mb_strlen`): un emoji es una sola, aunque en Dart mida 2.
+    if (texto.runes.length >= 2) _esperaServidor = Timer(const Duration(milliseconds: 350), () => _buscarEnTodoElChat(texto));
   }
 
-  /// La respuesta del servidor reemplaza a lo de lo cargado. Lo que se estaba mirando sigue elegido si también salió.
+  /// Lo que se busca en un mensaje cargado: lo que se ve. Sin las marcas de formato y, de una ubicación, su nombre y su
+  /// dirección (no su JSON), como el servidor (`UbicacionChat::resumen`).
+  String _textoBuscable(Mensaje m) {
+    if (m.tipo == 'ubicacion') {
+      final u = DatosUbicacion.deJson(m.contenido);
+      final dir = u == null || u.vivo ? '' : u.direccion.trim();
+      return dir.isEmpty ? m.resumen : '${m.resumen} · $dir';
+    }
+    return sinFormato(m.contenido);
+  }
+
+  /// La respuesta del servidor más lo de lo cargado que no trajo (un aviso con negritas o `código`, o un servidor de
+  /// antes): las flechas no pierden lo que ya se encontró. Lo que se mira en ESE momento (pudo moverse con ▲▼ mientras el
+  /// servidor buscaba) sigue elegido.
   Future<void> _buscarEnTodoElChat(String texto) async {
-    final mirando = _indice >= 0 && _indice < _coincidencias.length ? _coincidencias[_indice] : null;
     if (!await _enElServidor.buscar(texto) || !mounted || !_buscando) return;
+    final mirando = _indice >= 0 && _indice < _coincidencias.length ? _coincidencias[_indice] : null;
     final error = _enElServidor.error;
     if (error != null) {
-      // Queda lo encontrado en lo cargado; si no había nada, se dice por qué.
+      // Queda lo encontrado en lo cargado (también en la lista); si no había nada, se dice por qué.
       if (_coincidencias.isEmpty) _aviso(error);
       return;
     }
-    final ids = _enElServidor.ids;
+    final ids = {..._enElServidor.ids, ..._coincidencias}.toList()..sort();
     final donde = mirando == null ? -1 : ids.indexOf(mirando);
     setState(() {
       _coincidencias = ids;
       _indice = ids.isEmpty ? -1 : (donde >= 0 ? donde : ids.length - 1);
     });
     if (ids.isNotEmpty && donde < 0 && !_verLista) _irAMensaje(ids.last);
+  }
+
+  /// Lo encontrado en lo cargado como filas de la lista, del más nuevo al más viejo: lo que enseña la lista sin el servidor.
+  List<ResultadoBusqueda> _resultadosLocales() {
+    final porId = {for (final m in _estado.mensajes) m.id: m};
+    return [
+      for (final id in _coincidencias.reversed)
+        if (porId[id] case final m?)
+          ResultadoBusqueda(
+            id: m.id,
+            autor: m.autorNombre,
+            fecha: m.fecha,
+            texto: _textoBuscable(m).trim().isEmpty
+                ? (m.adjunto?.nombre ?? '').isEmpty ? '' : '📎 ${m.adjunto!.nombre}'
+                : trozoAlrededor(_textoBuscable(m), _busqueda.text),
+            usuarioId: m.usuarioId,
+            esMio: m.esMio,
+          ),
+    ];
   }
 
   /// ▲ (más viejo) y ▼ (más nuevo), sin dar la vuelta, como Telegram.
@@ -698,41 +752,59 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
     _irAMensaje(_coincidencias[i]);
   }
 
-  /// Un resultado de la lista: vuelve al chat, en ese mensaje. Uno más viejo que los 500 de las flechas se suma a ellas.
+  /// Un resultado de la lista: vuelve al chat, en ese mensaje. Uno más viejo que los 500 de las flechas se suma a ellas,
+  /// en su orden (las flechas siguen yendo del más viejo al más nuevo).
   void _irAResultado(ResultadoBusqueda r) {
     final lista = List<int>.of(_coincidencias);
-    var i = lista.indexOf(r.id);
-    if (i < 0) {
-      lista.insert(0, r.id);
-      i = 0;
+    if (!lista.contains(r.id)) {
+      lista
+        ..add(r.id)
+        ..sort();
     }
     setState(() {
       _coincidencias = lista;
-      _indice = i;
+      _indice = lista.indexOf(r.id);
       _verLista = false;
     });
     _irAMensaje(r.id);
   }
 
   void _cambiarVista() {
+    if (_verLista) {
+      _salirDeLaLista();
+      return;
+    }
     // En lista, el teclado tapaba la mitad de los resultados.
-    if (!_verLista) FocusScope.of(context).unfocus();
-    setState(() => _verLista = !_verLista);
+    FocusScope.of(context).unfocus();
+    setState(() => _verLista = true);
   }
 
-  /// «2 de 15» en el chat, «15 resultados» en la lista; «Buscando…» mientras el servidor no contesta.
+  /// De la lista al chat (con su botón o con atrás): al resultado que dice el contador, que pudo cambiar si se buscó otra
+  /// cosa con la lista abierta.
+  void _salirDeLaLista() {
+    setState(() => _verLista = false);
+    final id = _indice >= 0 && _indice < _coincidencias.length ? _coincidencias[_indice] : null;
+    if (id != null && id != _mostrado) _irAMensaje(id);
+  }
+
+  /// La lista tiene algo que enseñar: lo del servidor o, si no contestó, lo encontrado en lo cargado.
+  bool get _hayLista => _enElServidor.items.isNotEmpty || (_enElServidor.error != null && _coincidencias.isNotEmpty);
+
+  /// «1 de 15» en el chat (el más reciente es el 1, como Telegram: ▲ sube a «2 de 15»), «15 resultados» en la lista;
+  /// «Buscando…» mientras el servidor no contesta.
   String get _contadorBusqueda {
     if (_busqueda.text.trim().isEmpty) return '';
     final esperando = _enElServidor.buscando || (_esperaServidor?.isActive ?? false);
     final mas = _enElServidor.tope ? '+' : '';
+    final n = _coincidencias.length;
     if (_verLista) {
-      final n = _enElServidor.ids.length;
-      if (n == 0) return esperando ? 'Buscando…' : 'Sin resultados';
+      // La lista espera al servidor (sus filas grises): todavía no hay cuántos.
+      if (esperando) return 'Buscando…';
+      if (n == 0) return 'Sin resultados';
       return n == 1 ? '1 resultado' : '$n$mas resultados';
     }
-    final n = _coincidencias.length;
     if (n == 0) return esperando ? 'Buscando…' : 'Sin resultados';
-    return '${_indice + 1} de $n$mas';
+    return '${n - _indice} de $n$mas';
   }
 
   /// El calendario de la barra (como Telegram): al primer mensaje de ese día, o al último de antes si ese día no hubo.
@@ -1197,8 +1269,8 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
           if (_panelEmojis) {
             setState(() => _panelEmojis = false);
           } else if (_buscando && _verLista) {
-            // De la lista, atrás vuelve al chat con la búsqueda; otra vez atrás la cierra.
-            setState(() => _verLista = false);
+            // De la lista, atrás vuelve al chat con la búsqueda (en el resultado del contador); otra vez atrás la cierra.
+            _salirDeLaLista();
           } else if (_buscando) {
             _cerrarBuscador();
           }
@@ -1340,6 +1412,8 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
                                             actual: _indice >= 0 && _indice < _coincidencias.length ? _coincidencias[_indice] : null,
                                             arriba: altoArriba,
                                             esperando: _esperaServidor?.isActive ?? false,
+                                            // Sin el servidor (sin red, un servidor de antes), lo encontrado en lo cargado.
+                                            respaldo: _enElServidor.error != null ? _resultadosLocales() : const [],
                                           )
                                         : const SizedBox.shrink(),
                                   ),
@@ -1373,7 +1447,7 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
                           BarraBuscador(
                             contador: _contadorBusqueda,
                             enLista: _verLista,
-                            hayLista: _enElServidor.items.isNotEmpty,
+                            hayLista: _hayLista,
                             alCambiarVista: _cambiarVista,
                             // Solo con un servidor que ya atiende `ajax/ir_a_fecha` (`servidor.capacidades`, 14 nov 2026).
                             alIrAFecha: (app.arranque?.puede('ir_a_fecha') ?? false) ? _irAFecha : null,

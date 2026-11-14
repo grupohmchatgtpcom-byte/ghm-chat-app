@@ -310,6 +310,10 @@ class ConversacionEstado extends ChangeNotifier {
   /// Sube con cada salto: si se salta otra vez antes de que llegue el primero, el primero ya no vale.
   int _saltos = 0;
 
+  /// El salto que esté en camino ya no vale: la pantalla fue a otra parte (otra búsqueda, otro resultado, cerrar el
+  /// buscador). Si llega, no reemplaza la lista.
+  void cancelarSalto() => _saltos++;
+
   /// Lleva la lista al mensaje [msgId] con su alrededor: los 40 de antes y los 40 de después, en dos peticiones a la vez
   /// (`cursor` y `despues` de `ajax/mensajes`), como `saltarAMensajeLejano` de la web. Si lo de después ya llega hasta lo
   /// último, no es un trozo: es el chat de siempre, desde más atrás. Lo que se está mandando sigue al final. Null si quedó

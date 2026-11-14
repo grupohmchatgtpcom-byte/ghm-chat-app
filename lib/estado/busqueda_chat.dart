@@ -51,6 +51,10 @@ class BusquedaChat extends ChangeNotifier {
   bool buscando = false;
   bool cargandoMas = false;
 
+  /// La última página de la lista no llegó: no se vuelve a pedir sola (la lista dice «Reintentar»), o sin red se pedía en
+  /// bucle cada vez que se pintaba el final.
+  bool errorMas = false;
+
   /// La búsqueda en el servidor no salió (sin red, un servidor viejo): queda lo encontrado en lo cargado.
   String? error;
 
@@ -63,6 +67,7 @@ class BusquedaChat extends ChangeNotifier {
     q = texto;
     buscando = true;
     error = null;
+    errorMas = false;
     _avisar();
     try {
       final r = await api.get('/ajax/buscar_mensajes', query: {'conv': '$conv', 'q': texto});
@@ -85,20 +90,23 @@ class BusquedaChat extends ChangeNotifier {
     return true;
   }
 
-  /// Los siguientes 40 de la lista, más viejos que el último que hay (`antes`).
-  Future<void> masResultados() async {
-    if (!hayMasItems || cargandoMas || items.isEmpty || buscando) return;
+  /// Los siguientes 40 de la lista, más viejos que el último que hay (`antes`). Si la última no llegó ([errorMas]), solo
+  /// con [reintentar] (el botón de la lista).
+  Future<void> masResultados({bool reintentar = false}) async {
+    if (!hayMasItems || cargandoMas || items.isEmpty || buscando || (errorMas && !reintentar)) return;
     final gen = _gen;
     cargandoMas = true;
+    errorMas = false;
     _avisar();
     try {
       final r = await api.get('/ajax/buscar_mensajes', query: {'conv': '$conv', 'q': q, 'antes': '${items.last.id}'});
       if (gen != _gen || _cerrada) return;
+      if (r['ok'] == false) throw ApiError(200, aTexto(r['error']).isEmpty ? 'No se pudieron traer más resultados.' : aTexto(r['error']));
       final ya = items.map((x) => x.id).toSet();
       items = [...items, ...aListaDeMapas(r['items']).map(ResultadoBusqueda.fromJson).where((x) => x.id > 0 && !ya.contains(x.id))];
       hayMasItems = aBool(r['hay_mas_items']);
     } on ApiError {
-      // Se vuelve a pedir al tocar otra vez.
+      if (gen == _gen) errorMas = true;
     } finally {
       if (gen == _gen) cargandoMas = false;
     }
@@ -115,6 +123,7 @@ class BusquedaChat extends ChangeNotifier {
     hayMasItems = false;
     buscando = false;
     cargandoMas = false;
+    errorMas = false;
     error = null;
     _avisar();
   }
