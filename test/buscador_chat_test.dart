@@ -15,6 +15,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:provider/provider.dart';
+import 'package:scrollable_positioned_list/scrollable_positioned_list.dart';
 
 import 'apoyo.dart';
 
@@ -267,6 +268,25 @@ void main() {
     await tester.pumpAndSettle();
     expect(_contador(tester), '1 de 1');
     expect(find.textContaining('La factura de marzo').hitTestable(), findsOneWidget, reason: 'el chat fue al de «marzo»');
+    await _cerrarChat(tester, c.chats);
+  });
+
+  testWidgets('bajar al fondo de un trozo del historial trae lo que sigue sin mover lo que se estaba viendo', (tester) async {
+    final c = await _abrirChat(tester, textos: const {20: 'Hablamos del contrato 20'});
+    await _escribir(tester, 'contrato');
+    expect(find.textContaining('Hablamos del contrato 20'), findsOneWidget, reason: 'saltó a su trozo: 1..60');
+    await tester.tap(find.byIcon(Icons.arrow_back_rounded));
+    await tester.pumpAndSettle();
+    final sesenta = find.textContaining('Mensaje número 60').hitTestable();
+    for (var i = 0; i < 30 && sesenta.evaluate().isEmpty; i++) {
+      await tester.drag(find.byType(ScrollablePositionedList), const Offset(0, -150));
+      await tester.pump();
+    }
+    expect(sesenta, findsOneWidget, reason: 'llegó al fondo del trozo');
+    await tester.pumpAndSettle();
+    expect(c.pedidas.where((p) => p['ruta'] == 'mensajes' && p['despues'] == '60'), isNotEmpty, reason: 'pidió lo que sigue');
+    expect(find.textContaining('Mensaje número 60').hitTestable(), findsOneWidget, reason: 'la tanda entró debajo y la vista no se movió');
+    expect(find.textContaining('Mensaje número 105'), findsNothing);
     await _cerrarChat(tester, c.chats);
   });
 

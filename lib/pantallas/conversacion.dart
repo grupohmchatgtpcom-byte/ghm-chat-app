@@ -147,6 +147,9 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
   /// El último mensaje al que se llegó: al volver de la lista, solo se mueve el chat si el contador dice otro.
   int? _mostrado;
 
+  /// La ida ([_nav]) que está saltando a un trozo del historial, hasta su `jumpTo` (0: ninguna).
+  int _saltandoEn = 0;
+
   // «Ir al final»: se ve al subir, con lo nuevo que llegó debajo desde entonces.
   bool _lejosDelFinal = false;
   int _vistoHasta = 0;
@@ -355,9 +358,12 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
       if (p.index < minimo) minimo = p.index;
       if (p.index > maximo) maximo = p.index;
     }
-    if (maximo >= _filas.length - 4) _estado.cargarAnteriores();
-    // En un trozo del historial (se saltó a un mensaje viejo), llegar abajo trae lo que sigue.
-    if (_estado.historial && minimo <= 1) _estado.cargarPosteriores();
+    // Saltando a un trozo, la lista ya es la nueva pero la vista sigue en su sitio de antes: no son sus bordes.
+    if (_saltandoEn == 0) {
+      if (maximo >= _filas.length - 4) _estado.cargarAnteriores();
+      // En un trozo del historial (se saltó a un mensaje viejo), llegar abajo trae lo que sigue.
+      if (_estado.historial && minimo <= 1) unawaited(_cargarPosteriores());
+    }
     final lejos = minimo > 2;
     if (lejos != _lejosDelFinal) {
       // Bajó él mismo hasta el final: lo nuevo ya se vio.
@@ -401,6 +407,27 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
         _esperaMencionesVistas = Timer(const Duration(milliseconds: 400), () => _estado.marcarMencionesVistas(ids));
       }
     }
+  }
+
+  /// Lo que sigue a un trozo del historial, al llegar a su fondo. La tanda entra en los índices de abajo (la lista va al
+  /// revés) y la lista se ancla por índice: sin volver a anclarla, la vista saltaba unos 50 mensajes. Se guarda qué mensaje
+  /// se veía abajo y a qué altura, y en el mismo cuadro en que entra la tanda se vuelve a poner ahí (el `jumpTo` corre antes
+  /// de que se pinte: la tanda solo marcó la lista para repintar).
+  Future<void> _cargarPosteriores() async {
+    if (_estado.cargandoPosteriores) return;
+    ItemPosition? abajo;
+    for (final p in _posiciones.itemPositions.value) {
+      if (p.itemTrailingEdge <= 0 || p.itemLeadingEdge >= 1 || p.index >= _filas.length || _filas[p.index] is! Mensaje) continue;
+      if (abajo == null || p.index < abajo.index) abajo = p;
+    }
+    final ancla = abajo == null ? null : (_filas[abajo.index] as Mensaje).id;
+    final nav = _nav;
+    await _estado.cargarPosteriores();
+    if (!mounted || abajo == null || ancla == null || nav != _nav || _saltandoEn != 0 || !_items.isAttached) return;
+    final app = context.read<AppEstado>();
+    final filas = _filasDe(_estado.mensajes, miId: app.arranque?.usuarioId ?? 0, miNombre: app.arranque?.nombre ?? '');
+    final i = filas.indexWhere((f) => f is Mensaje && f.id == ancla);
+    if (i >= 0 && i != abajo.index) _items.jumpTo(index: i, alignment: abajo.itemLeadingEdge);
   }
 
   void _aviso(String texto) {
@@ -542,27 +569,33 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
         if (!vigente()) return false;
       }
     }
-    var salto = false;
-    if (!_estado.mensajes.any((m) => m.id == id)) {
-      final error = await _estado.saltarA(id);
-      if (!vigente()) return false;
-      if (error != null) {
-        if (error.isNotEmpty) _aviso(error);
-        return false;
+    final salto = !_estado.mensajes.any((m) => m.id == id);
+    // Mientras salta, la lista ya trae el trozo pero sigue en su sitio de antes hasta el `jumpTo`: en ese cuadro, la vista
+    // de abajo no es «llegó al fondo del trozo» y no se piden tandas ([_alMoverLista]).
+    if (salto) _saltandoEn = nav;
+    try {
+      if (salto) {
+        final error = await _estado.saltarA(id);
+        if (!vigente()) return false;
+        if (error != null) {
+          if (error.isNotEmpty) _aviso(error);
+          return false;
+        }
       }
-      salto = true;
-    }
-    setState(() {});
-    await WidgetsBinding.instance.endOfFrame;
-    if (!vigente() || !_items.isAttached) return false;
-    final i = _filas.indexWhere((f) => f is Mensaje && f.id == id);
-    if (i < 0) return false;
-    if (salto) {
-      // La lista cambió entera: se pone ahí, sin deslizar por mensajes que ya no están.
-      _items.jumpTo(index: i, alignment: 0.4);
-    } else {
-      await _items.scrollTo(index: i, alignment: 0.4, duration: const Duration(milliseconds: 320), curve: Curves.easeInOut);
-      if (!vigente()) return false;
+      setState(() {});
+      await WidgetsBinding.instance.endOfFrame;
+      if (!vigente() || !_items.isAttached) return false;
+      final i = _filas.indexWhere((f) => f is Mensaje && f.id == id);
+      if (i < 0) return false;
+      if (salto) {
+        // La lista cambió entera: se pone ahí, sin deslizar por mensajes que ya no están.
+        _items.jumpTo(index: i, alignment: 0.4);
+      } else {
+        await _items.scrollTo(index: i, alignment: 0.4, duration: const Duration(milliseconds: 320), curve: Curves.easeInOut);
+        if (!vigente()) return false;
+      }
+    } finally {
+      if (_saltandoEn == nav) _saltandoEn = 0;
     }
     _mostrado = id;
     _apagarResaltado?.cancel();

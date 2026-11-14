@@ -139,14 +139,18 @@ class ConversacionEstado extends ChangeNotifier {
     // donde toca y se abre ahí.
     final pedir = conversacion.noLeidos + 10;
     final limite = pedir < 50 ? 50 : (pedir > 100 ? 100 : pedir);
+    final version = _version;
     try {
       final r = await api.get('/ajax/mensajes', query: {'conv': '$id', 'limite': '$limite'});
-      final provisionales = mensajes.where((m) => m.esProvisional).toList();
-      mensajes
-        ..clear()
-        ..addAll(aListaDeMapas(r['mensajes']).map(Mensaje.fromJson))
-        ..addAll(provisionales);
-      hayMas = aBool(r['hay_mas']);
+      // Si mientras tanto se saltó a un mensaje (una «@», una cita), la lista es la del salto: no se pisa.
+      if (version == _version) {
+        final provisionales = mensajes.where((m) => m.esProvisional).toList();
+        mensajes
+          ..clear()
+          ..addAll(aListaDeMapas(r['mensajes']).map(Mensaje.fromJson))
+          ..addAll(provisionales);
+        hayMas = aBool(r['hay_mas']);
+      }
       fijados = aListaDeMapas(r['mensajes_fijados']).map(MensajeFijado.fromJson).toList();
       if (r.containsKey('ediciones')) ediciones = aInt(r['ediciones']);
       _ponerLeidos(aInt(r['max_leido_id']));
@@ -229,10 +233,11 @@ class ConversacionEstado extends ChangeNotifier {
     }
   }
 
-  /// Los últimos 50 confirmados, para abrir al instante la próxima vez. Un trozo del historial no: no es lo último.
+  /// Los últimos 50 confirmados, para abrir al instante la próxima vez. Un trozo del historial no: no es lo último (ni
+  /// mientras se vuelve de él: la lista sigue siendo el trozo hasta que llega lo último).
   void _guardar() {
     final l = local;
-    if (l == null || historial) return;
+    if (l == null || historial || volviendo) return;
     final confirmados = mensajes.where((m) => !m.esProvisional).toList();
     final ultimos = confirmados.length > 50 ? confirmados.sublist(confirmados.length - 50) : confirmados;
     l.guardar('u${miId}_conv_$id', jsonEncode(ultimos.map((m) => m.toJson()).toList()));
@@ -246,11 +251,14 @@ class ConversacionEstado extends ChangeNotifier {
     if (_refrescando || cargando || volviendo) return;
     _refrescando = true;
     final version = _version;
+    // Hasta dónde llegaba la lista al pedir: lo que llegó después (una tanda del trozo, el sondeo) no venía en la respuesta
+    // y no por eso está borrado.
+    final tope = _ultimoEnLista;
     try {
       final r = await api.get('/ajax/mensajes', query: {
         'conv': '$id',
         'limite': '50',
-        if (historial && _ultimoEnLista > 0) 'cursor': '${_ultimoEnLista + 1}',
+        if (historial && tope > 0) 'cursor': '${tope + 1}',
       });
       final recientes = aListaDeMapas(r['mensajes']).map(Mensaje.fromJson).toList();
       // Mientras tanto se saltó a otro sitio o se volvió a lo último: esto era de la lista de antes.
@@ -261,7 +269,7 @@ class ConversacionEstado extends ChangeNotifier {
         // Lo que ya no viene en ese tramo fue borrado.
         for (var i = 0; i < mensajes.length; i++) {
           final m = mensajes[i];
-          if (!m.esProvisional && m.id >= desde && !ids.contains(m.id) && !m.esEliminado) {
+          if (!m.esProvisional && m.id >= desde && m.id <= tope && !ids.contains(m.id) && !m.esEliminado) {
             mensajes[i] = m.comoEliminado();
           }
         }
@@ -280,9 +288,18 @@ class ConversacionEstado extends ChangeNotifier {
     _avisar();
   }
 
-  /// Al llegar arriba: 50 más viejos que el primero que hay.
+  /// Después de una tanda que no llegó (sin red, el servidor caído), la siguiente espera: sin esto se pedía otra en cada
+  /// repintado, decenas por segundo, mientras el borde siguiera a la vista.
+  static const _esperaTrasFallo = Duration(seconds: 3);
+  DateTime? _anterioresNoAntesDe;
+  DateTime? _posterioresNoAntesDe;
+
+  static bool _esperando(DateTime? hasta) => hasta != null && DateTime.now().isBefore(hasta);
+
+  /// Al llegar arriba: 50 más viejos que el primero que hay. No mientras se vuelve a lo último: la lista de ahora es el
+  /// trozo, y lo que trajera iría encima de lo último.
   Future<void> cargarAnteriores() async {
-    if (!hayMas || cargandoAnteriores || mensajes.isEmpty) return;
+    if (!hayMas || cargandoAnteriores || mensajes.isEmpty || volviendo || _esperando(_anterioresNoAntesDe)) return;
     final primero = mensajes.where((m) => m.id > 0).fold<int>(0, (a, m) => a == 0 || m.id < a ? m.id : a);
     if (primero == 0) return;
     cargandoAnteriores = true;
@@ -294,8 +311,10 @@ class ConversacionEstado extends ChangeNotifier {
       final viejos = aListaDeMapas(r['mensajes']).map(Mensaje.fromJson).where((m) => !mensajes.any((x) => x.id == m.id)).toList();
       mensajes.insertAll(0, viejos);
       hayMas = aBool(r['hay_mas']);
+      _anterioresNoAntesDe = null;
     } on ApiError {
-      // Se reintenta al volver a llegar arriba.
+      // Se reintenta al volver a llegar arriba, pasada la espera.
+      _anterioresNoAntesDe = DateTime.now().add(_esperaTrasFallo);
     } on _OtraLista {
       // La lista cambió entera (un salto, la vuelta a lo último): se pide otra vez desde la nueva.
     }
@@ -360,7 +379,7 @@ class ConversacionEstado extends ChangeNotifier {
 
   /// En el trozo, al llegar abajo: lo que sigue, de 50 en 50, hasta empalmar con lo último (y entonces deja de ser trozo).
   Future<void> cargarPosteriores() async {
-    if (!historial || !_hayPosteriores || cargandoPosteriores || volviendo) return;
+    if (!historial || !_hayPosteriores || cargandoPosteriores || volviendo || _esperando(_posterioresNoAntesDe)) return;
     final ultimo = _ultimoEnLista;
     if (ultimo <= 0) return;
     cargandoPosteriores = true;
@@ -368,14 +387,17 @@ class ConversacionEstado extends ChangeNotifier {
     final version = _version;
     try {
       final r = await api.get('/ajax/mensajes', query: {'conv': '$id', 'limite': '50', 'despues': '$ultimo'});
+      _posterioresNoAntesDe = null;
       if (version == _version && historial && !_cerrada) {
         final traidos = aListaDeMapas(r['mensajes']).map(Mensaje.fromJson).where((m) => m.id > ultimo).toList();
         _fusionar(traidos, aunEnElTrozo: true);
-        _hayPosteriores = aBool(r['hay_mas']) && traidos.isNotEmpty;
+        // Sigue siendo trozo si el servidor dice que hay más, o si el sondeo ya contó algo más nuevo mientras iba.
+        _hayPosteriores = traidos.isNotEmpty && (aBool(r['hay_mas']) || _ultimoReal > _ultimoEnLista);
         if (!_hayPosteriores) _terminarTrozo();
       }
     } on ApiError {
-      // Sin red: al volver a bajar se intenta otra vez.
+      // Sin red: al volver a bajar se intenta otra vez, pasada la espera.
+      _posterioresNoAntesDe = DateTime.now().add(_esperaTrasFallo);
     }
     cargandoPosteriores = false;
     _avisar();
@@ -653,6 +675,8 @@ class ConversacionEstado extends ChangeNotifier {
 
   Future<void> reintentar(Mensaje m) async {
     if (m.estado != EstadoEnvio.fallido && m.estado != EstadoEnvio.enCola) return;
+    // Como al mandar: desde un trozo del historial se vuelve a lo último, o el confirmado no tendría dónde pegarse.
+    _antesDeMandar();
     if (m.envio != null) {
       await _subir(m);
       return;

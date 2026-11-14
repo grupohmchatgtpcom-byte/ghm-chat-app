@@ -1,10 +1,12 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:chat_ghm/api/almacen_local.dart';
 import 'package:chat_ghm/api/api.dart';
 import 'package:chat_ghm/estado/conversacion_estado.dart';
 import 'package:chat_ghm/modelos/conversacion.dart';
+import 'package:chat_ghm/modelos/mensaje.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -23,17 +25,30 @@ class ServidorDeMensajes {
   Completer<void>? frenoAnteriores;
   int? cursorFrenado;
 
+  /// Si devuelve un futuro, esa petición de `ajax/mensajes` espera a que se complete (para cruzar dos peticiones).
+  Future<void>? Function(Map<String, String> q)? frenar;
+
+  /// `ajax/mensajes` falla como sin red (la petición queda contada en [pedidas]).
+  bool sinRed = false;
+
+  /// `ajax/enviar` contesta un error del servidor: el mensaje queda en rojo.
+  bool fallarEnvio = false;
+
   Map<String, dynamic> m(int i, {bool mio = false}) =>
       mensajeJson(id: i, contenido: 'Mensaje número $i', esMio: mio, usuarioId: mio ? 3 : 7, fecha: '2026-11-0${1 + i % 9} 08:00:00');
 
   Future<http.Response> responder(http.Request r) async {
     if (r.url.path.endsWith('/ajax/enviar')) {
+      if (fallarEnvio) return respuestaJson({'error': 'Error al guardar el mensaje'}, 500);
       total++;
       return respuestaJson({'ok': true, 'mensaje': m(total, mio: true)});
     }
     if (!r.url.path.endsWith('/ajax/mensajes')) return respuestaJson({'ok': true});
     final q = r.url.queryParameters;
     pedidas.add(q);
+    if (sinRed) throw const SocketException('sin red');
+    final freno = frenar?.call(q);
+    if (freno != null) await freno;
     final limite = int.parse(q['limite'] ?? '40');
     final cursor = int.tryParse(q['cursor'] ?? '') ?? 0;
     final despues = int.tryParse(q['despues'] ?? '') ?? 0;
@@ -186,5 +201,96 @@ void main() {
     expect(ids(e).first, 61, reason: 'los 201..250 eran de la lista de antes');
     expect(ids(e).last, 140);
     expect(jsonEncode(ids(e)), jsonEncode([for (var i = 61; i <= 140; i++) i]));
+  });
+
+  // Lo que encontró la revisión del 14 nov 2026.
+
+  bool esLaDeLoUltimo(Map<String, String> q) => !q.containsKey('cursor') && !q.containsKey('despues');
+
+  test('sin red en los bordes del trozo, la siguiente tanda espera: no se pide en cada repintado', () async {
+    await e.saltarA(100);
+    s.pedidas.clear();
+    s.sinRed = true;
+    await e.cargarPosteriores();
+    await e.cargarPosteriores();
+    await e.cargarPosteriores();
+    expect(s.pedidas.where((q) => q.containsKey('despues')).length, 1, reason: 'abajo');
+    await e.cargarAnteriores();
+    await e.cargarAnteriores();
+    expect(s.pedidas.where((q) => q.containsKey('cursor')).length, 1, reason: 'arriba');
+  });
+
+  test('refrescar el trozo no da por borrado lo que bajó una tanda mientras iba', () async {
+    await e.saltarA(100);
+    final freno = Completer<void>();
+    s.frenar = (q) => q['cursor'] == '141' ? freno.future : null;
+    final refresco = e.refrescarRecientes();
+    await pumpEventQueue();
+    await e.cargarPosteriores();
+    expect(ids(e).last, 190, reason: 'la tanda 141..190');
+    freno.complete();
+    await refresco;
+    expect(e.mensajes.where((m) => m.id > 140 && m.esEliminado), isEmpty);
+  });
+
+  test('mientras se vuelve a lo último no se piden tandas de arriba: irían encima de lo último', () async {
+    await e.saltarA(100);
+    final freno = Completer<void>();
+    s.frenar = (q) => esLaDeLoUltimo(q) ? freno.future : null;
+    final vuelta = e.volverALoReciente();
+    await pumpEventQueue();
+    expect(e.volviendo, isTrue);
+    s.pedidas.clear();
+    await e.cargarAnteriores();
+    expect(s.pedidas, isEmpty);
+    freno.complete();
+    await vuelta;
+    expect(jsonEncode(ids(e)), jsonEncode([for (var i = 251; i <= 300; i++) i]));
+  });
+
+  test('lo que se manda mientras se vuelve no guarda el trozo como si fuera lo último', () async {
+    await e.saltarA(100);
+    final antes = await local.leer('u3_conv_5');
+    final freno = Completer<void>();
+    s.frenar = (q) => esLaDeLoUltimo(q) ? freno.future : null;
+    final envio = e.enviar('ok');
+    await pumpEventQueue();
+    expect(await local.leer('u3_conv_5'), antes, reason: 'mientras se vuelve, lo guardado sigue siendo lo último de antes');
+    freno.complete();
+    await envio;
+    await pumpEventQueue();
+    final guardado = [for (final x in jsonDecode((await local.leer('u3_conv_5'))!) as List) (x as Map)['id']];
+    expect(guardado.first, 252);
+    expect(guardado.last, 301);
+  });
+
+  test('un salto hecho mientras termina de cargar la apertura no lo pisa la carga', () async {
+    final s2 = ServidorDeMensajes(300);
+    final freno = Completer<void>();
+    s2.frenar = (q) => esLaDeLoUltimo(q) ? freno.future : null;
+    final e2 = ConversacionEstado(Api(cliente: MockClient(s2.responder)), conv(), miId: 3, miNombre: 'Yo', local: AlmacenEnMemoria());
+    final carga = e2.cargar();
+    await pumpEventQueue();
+    expect(await e2.saltarA(100), isNull);
+    freno.complete();
+    await carga;
+    expect(e2.historial, isTrue);
+    expect(ids(e2).first, 61);
+    expect(ids(e2).last, 140);
+    e2.dispose();
+  });
+
+  test('«Reintentar» desde el trozo vuelve a lo último: lo confirmado queda abajo de todo', () async {
+    s.fallarEnvio = true;
+    await e.enviar('hola');
+    final rojo = e.mensajes.last;
+    expect(rojo.estado, EstadoEnvio.fallido);
+    await e.saltarA(100);
+    s.fallarEnvio = false;
+    await e.reintentar(rojo);
+    await pumpEventQueue();
+    expect(e.historial, isFalse);
+    expect(ids(e).last, 301);
+    expect(e.mensajes.where((m) => m.esProvisional), isEmpty);
   });
 }
