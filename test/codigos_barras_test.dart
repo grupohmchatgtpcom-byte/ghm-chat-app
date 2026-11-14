@@ -558,6 +558,111 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('al buscar pasa a «Todos» desde cualquier color del semáforo, como la web', (tester) async {
+      telefono(tester);
+      final pedidas = <Uri>[];
+      final api = Api(cliente: servidorConExistencia(pedidas, (e, q) => [fila(1, 'sin', existencia: cincoTiendas)]));
+      await tester.pumpWidget(MaterialApp(home: CodigosBarrasPantalla(api: api)));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('cb_chip_fotos')));
+      await tester.pumpAndSettle();
+      expect(pedidas.last.queryParameters['estado'], 'fotos');
+      await tester.enterText(find.byKey(const ValueKey('cb_buscar')), '20W50');
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pumpAndSettle();
+      expect(pedidas.last.queryParameters['q'], '20W50');
+      expect(pedidas.last.queryParameters['estado'], 'todos', reason: 'desde «Faltan fotos» también: lo buscado puede no tener código');
+      expect(pedidas.last.queryParameters['existencia'], 'con', reason: 'el segmento no cambia');
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('si lo buscado está en otro color del semáforo, el vacío lo dice y «Ver en Todos» lo enseña', (tester) async {
+      telefono(tester);
+      final pedidas = <Uri>[];
+      final api = Api(
+        cliente: servidorConExistencia(
+          pedidas,
+          (e, q) => q['estado'] == 'con' ? [] : [fila(1, 'sin', existencia: cincoTiendas)],
+          conteos: {
+            'con': {'todos': 1, 'sin': 1, 'con': 0, 'fotos': 0},
+            'sin': {'todos': 0, 'sin': 0, 'con': 0, 'fotos': 0},
+            'todas': {'todos': 1, 'sin': 1, 'con': 0, 'fotos': 0},
+          },
+        ),
+      );
+      await tester.pumpWidget(MaterialApp(home: CodigosBarrasPantalla(api: api)));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const ValueKey('cb_buscar')), '20W50');
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pumpAndSettle();
+      // Después de buscar, se toca «Con código»: lo buscado no tiene código.
+      await tester.tap(find.byKey(const ValueKey('cb_chip_con')));
+      await tester.pumpAndSettle();
+      expect(find.text('Nada con «20W50» en «Con código»'), findsOneWidget, reason: 'no es la existencia: es el color');
+      expect(find.text('Está en otro color del semáforo.'), findsOneWidget);
+      expect(find.byKey(const ValueKey('cb_buscar_en_todos')), findsNothing);
+
+      await tester.tap(find.byKey(const ValueKey('cb_ver_en_todos')));
+      await tester.pumpAndSettle();
+      expect(pedidas.last.queryParameters['estado'], 'todos');
+      expect(pedidas.last.queryParameters['existencia'], 'con', reason: 'el segmento se queda');
+      expect(find.byKey(const ValueKey('cb_fila_1')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('«Buscar en todos» busca en todos los productos y en todos los colores', (tester) async {
+      telefono(tester);
+      final pedidas = <Uri>[];
+      final api = Api(
+        cliente: servidorConExistencia(
+          pedidas,
+          (e, q) => e == 'todas' && q['estado'] == 'todos' ? [fila(1, 'sin', existencia: const [])] : [],
+          conteos: {
+            'con': {'todos': 0, 'sin': 0, 'con': 0, 'fotos': 0},
+            'sin': {'todos': 1, 'sin': 1, 'con': 0, 'fotos': 0},
+            'todas': {'todos': 1, 'sin': 1, 'con': 0, 'fotos': 0},
+          },
+        ),
+      );
+      await tester.pumpWidget(MaterialApp(home: CodigosBarrasPantalla(api: api)));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const ValueKey('cb_buscar')), '20W50');
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('cb_chip_con')));
+      await tester.pumpAndSettle();
+      expect(find.text('Nada con «20W50» con existencia'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('cb_buscar_en_todos')));
+      await tester.pumpAndSettle();
+      expect(pedidas.last.queryParameters['existencia'], 'todas');
+      expect(pedidas.last.queryParameters['estado'], 'todos', reason: 'también en todos los colores: «Con código» lo escondía');
+      segmentoEn(tester, 'todas');
+      expect(find.byKey(const ValueKey('cb_fila_1')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('los enlaces del vacío se leen a 4,5:1 con todos los temas, de día y de noche', (tester) async {
+      telefono(tester);
+      const ceros = {'todos': 0, 'sin': 0, 'con': 0, 'fotos': 0};
+      for (final noche in [false, true]) {
+        for (var i = 0; i < temasChat.length; i++) {
+          Apariencia.instancia.reiniciar();
+          Apariencia.instancia.ponerModo(noche ? 'nocturno' : 'diurno');
+          Apariencia.instancia.ponerTema(i);
+          final api = Api(cliente: servidorConExistencia(<Uri>[], (e, q) => const [], conteos: {'con': ceros, 'sin': ceros, 'todas': ceros}));
+          await tester.pumpWidget(MaterialApp(theme: Apariencia.instancia.temaMaterial, home: CodigosBarrasPantalla(key: UniqueKey(), api: api)));
+          await tester.pumpAndSettle();
+          await tester.enterText(find.byKey(const ValueKey('cb_buscar')), '20W50');
+          await tester.pump(const Duration(milliseconds: 400));
+          await tester.pumpAndSettle();
+          final letra = tester.renderObject<RenderParagraph>(find.text('Buscar en todos')).text.style!.color!;
+          expect(Paleta.contraste(letra, pal.pantalla(pal.superficie)), greaterThanOrEqualTo(4.5),
+              reason: '«Buscar en todos» con ${temasChat[i].nombre} ${noche ? 'de noche' : 'de día'}');
+        }
+      }
+    });
+
     testWidgets('el segmento no es un filtro: no suma en «Filtros» y «Quitar» no lo toca', (tester) async {
       telefono(tester);
       final pedidas = <Uri>[];

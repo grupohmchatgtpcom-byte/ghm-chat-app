@@ -44,6 +44,9 @@ const _existencias = [('con', 'Con existencia'), ('sin', 'Sin existencia'), ('to
 /// De qué son las cifras de la cabecera y del vacío, según la existencia de la lista (`DE_EXIST` de la web).
 const _deExistencia = {'con': 'con existencia', 'sin': 'sin existencia', 'todas': 'productos'};
 
+/// Cómo se llama cada color del semáforo (sus chips).
+const _nombreDelEstado = {'sin': 'Sin código', 'fotos': 'Faltan fotos', 'con': 'Con código', 'todos': 'Todos'};
+
 /// La existencia que usó el servidor (`filtros.existencia`): con, sin o todas. Vacía si no la dice (uno de antes del 14 nov).
 String _existenciaUsada(Map<String, dynamic> respuesta) {
   final e = txt(aMapa(respuesta['filtros']), 'existencia');
@@ -266,7 +269,8 @@ class _CodigosBarrasPantallaState extends State<CodigosBarrasPantalla> {
     _espera?.cancel();
     _espera = Timer(const Duration(milliseconds: 380), () {
       if (!mounted) return;
-      if (_buscar.text.trim().isNotEmpty && _estado == 'sin') _estado = 'todos';
+      // Al buscar, en todos los colores, desde cualquiera (como la web): lo que se busca puede tener ya su código, o no.
+      if (_buscar.text.trim().isNotEmpty && _estado != 'todos') _estado = 'todos';
       _cargar();
     });
   }
@@ -445,24 +449,33 @@ class _CodigosBarrasPantallaState extends State<CodigosBarrasPantalla> {
     );
   }
 
-  /// La lista vacía, como la web: qué no hay y qué hacer. Buscar no cambia el segmento, así que lo buscado puede estar del
-  /// otro lado: con «Con existencia» o «Sin existencia», «Buscar en todos» pasa el segmento a «Todos».
+  /// La lista vacía, como la web: qué no hay y qué hacer, de la lista que se ve. Con una búsqueda:
+  /// - si lo buscado está en otro color del semáforo (los `conteos` cuentan con la búsqueda y no con el color), lo dice y
+  ///   ofrece «Ver en Todos»;
+  /// - si no, con «Con existencia» o «Sin existencia» puede estar del otro lado: «Buscar en todos» busca en todos los
+  ///   productos y en todos los colores.
+  /// Los enlaces van en el azul de la web, que se lee con cualquier tema (de día, el acento de algunos no llega a 4,5:1).
   List<Widget> _vacio() {
     final q = _qVista;
-    final conFiltros = _filtrosPuestos > 0;
+    final estado = _consultaVista['estado'] ?? _estado;
+    final conFiltros = _clavesFiltro.any((k) => (_consultaVista[k] ?? '').isNotEmpty);
     final todos = aInt(_conteos['todos']);
     final parte = _existenciaVista == 'con' || _existenciaVista == 'sin' ? ' ${_deExistencia[_existenciaVista]}' : '';
-    final (titulo, debajo) = conFiltros && q.isEmpty && todos == 0
-        ? ('Ningún producto$parte con estos filtros', 'Cambia alguno o quítalos.')
-        : q.isNotEmpty
-            ? ('Nada con «$q»$parte${conFiltros ? ' en estos filtros' : ''}', 'Prueba con otra palabra o con el SKU.')
-            : todos == 0
-                ? ('No hay productos$parte', '')
-                : switch (_estado) {
-                    'sin' => ('Todos tienen su código', 'No queda ninguno$parte sin código${conFiltros ? ' con estos filtros' : ''}.'),
-                    'fotos' => ('No falta ninguna foto', 'Los que tienen código tienen sus 3 fotos.'),
-                    _ => ('No hay productos aquí', ''),
-                  };
+    final enOtroColor = q.isNotEmpty && estado != 'todos' && todos > 0;
+    final (titulo, debajo) = enOtroColor
+        ? ('Nada con «$q» en «${_nombreDelEstado[estado] ?? estado}»', 'Está en otro color del semáforo.')
+        : conFiltros && q.isEmpty && todos == 0
+            ? ('Ningún producto$parte con estos filtros', 'Cambia alguno o quítalos.')
+            : q.isNotEmpty
+                ? ('Nada con «$q»$parte${conFiltros ? ' en estos filtros' : ''}', 'Prueba con otra palabra o con el SKU.')
+                : todos == 0
+                    ? ('No hay productos$parte', '')
+                    : switch (estado) {
+                        'sin' => ('Todos tienen su código', 'No queda ninguno$parte sin código${conFiltros ? ' con estos filtros' : ''}.'),
+                        'fotos' => ('No falta ninguna foto', 'Los que tienen código tienen sus 3 fotos.'),
+                        _ => ('No hay productos aquí', ''),
+                      };
+    final enlace = TextButton.styleFrom(foregroundColor: pal.oscuro(const Color(0xFF1D4ED8)));
     return [
       Padding(
         padding: const EdgeInsets.fromLTRB(24, 32, 24, 10),
@@ -476,11 +489,21 @@ class _CodigosBarrasPantallaState extends State<CodigosBarrasPantalla> {
           ],
         ),
       ),
-      if (q.isNotEmpty && parte.isNotEmpty)
+      if (enOtroColor)
+        Center(
+          child: TextButton(
+            key: const ValueKey('cb_ver_en_todos'),
+            style: enlace,
+            onPressed: () => _elegir('todos'),
+            child: const Text('Ver en Todos'),
+          ),
+        )
+      else if (q.isNotEmpty && parte.isNotEmpty)
         Center(
           child: TextButton.icon(
             key: const ValueKey('cb_buscar_en_todos'),
-            onPressed: () => _elegirExistencia('todas'),
+            style: enlace,
+            onPressed: _buscarEnTodos,
             icon: const Icon(Icons.search_rounded, size: 20),
             label: const Text('Buscar en todos'),
           ),
@@ -489,12 +512,23 @@ class _CodigosBarrasPantallaState extends State<CodigosBarrasPantalla> {
         Center(
           child: TextButton(
             key: const ValueKey('cb_quitar_filtros'),
+            style: enlace,
             onPressed: () => _aplicarFiltros({for (final k in _clavesFiltro) k: ''}, {for (final k in _clavesFiltro) k: ''}),
             child: const Text('Quitar los filtros'),
           ),
         ),
       const SizedBox(height: 24),
     ];
+  }
+
+  /// «Buscar en todos» del vacío: en todos los productos (el segmento a «Todos») y en todos los colores del semáforo.
+  void _buscarEnTodos() {
+    HapticFeedback.selectionClick();
+    setState(() {
+      _existencia = 'todas';
+      _estado = 'todos';
+    });
+    _cargar();
   }
 
   Widget _buscador() {
@@ -527,10 +561,10 @@ class _CodigosBarrasPantallaState extends State<CodigosBarrasPantalla> {
 
   Widget _chips() {
     final opciones = [
-      ('sin', 'Sin código', aInt(_conteos['sin']), const Color(0xFFDC2626)),
-      ('fotos', 'Faltan fotos', aInt(_conteos['fotos']), const Color(0xFFF59E0B)),
-      ('con', 'Con código', aInt(_conteos['con']), const Color(0xFF16A34A)),
-      ('todos', 'Todos', aInt(_conteos['todos']), pal.gris),
+      ('sin', _nombreDelEstado['sin']!, aInt(_conteos['sin']), const Color(0xFFDC2626)),
+      ('fotos', _nombreDelEstado['fotos']!, aInt(_conteos['fotos']), const Color(0xFFF59E0B)),
+      ('con', _nombreDelEstado['con']!, aInt(_conteos['con']), const Color(0xFF16A34A)),
+      ('todos', _nombreDelEstado['todos']!, aInt(_conteos['todos']), pal.gris),
     ];
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 6, 12, 0),
