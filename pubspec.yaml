@@ -78,6 +78,16 @@ dependencies:
   # Lo de Android del WebView: que el video de la cámara arranque sin tocarlo (0.7.6).
   webview_flutter_android: ^4.10.0
 
+  # 📎 como Telegram (14 nov 2026, `lib/ui/adjuntar.dart`): las fotos, los videos y la música del teléfono DENTRO de la
+  # hoja, con sus miniaturas, y lo reciente de «Archivo». Versión fija: su pubspec acepta cualquier Flutter desde el 2.2,
+  # así que no dice si una versión nueva pide uno más nuevo que el 3.35 de la CI. La 3.12.0 compila con él: Kotlin, Glide
+  # 4.16 y compileSdk 36, como los demás plugins de aquí. El proveedor de miniaturas es Dart puro, de los mismos autores.
+  photo_manager: 3.12.0
+  photo_manager_image_provider: 2.2.0
+  # La dirección del punto que se manda (el geocodificador de Android, sin clave ni servidor nuestro). La 5.0.1 trae
+  # geocoding_android 5.0.2 (Kotlin 2.1, AGP 8.9.1 y compileSdk 36, lo mismo que la app); la 5.1 pide Flutter 3.44.
+  geocoding: 5.0.1
+
 dev_dependencies:
   flutter_test:
     sdk: flutter
@@ -102,6 +112,9 @@ flutter:
     # teléfonos sin buena tarjeta gráfica (26 oct 2026). Iguales a los de npm `@tensorflow/tfjs-backend-wasm@4.22.0`.
     - assets/wasm/tfjs-backend-wasm.wasm
     - assets/wasm/tfjs-backend-wasm-simd.wasm
+    # El mapa de «Ubicación» de 📎 y de la burbuja (14 nov 2026): MapLibre con los mosaicos de OpenFreeMap. Se carga con
+    # la dirección del servidor de base, de donde salen `vendor/maplibre/…` (los mismos del mapa de las rutas).
+    - assets/mapa_ubicacion.html
 
   # La letra de la web: Inter (licencia OFL en assets/fuentes/LICENSE-Inter.txt).
   fonts:

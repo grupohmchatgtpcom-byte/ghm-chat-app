@@ -24,6 +24,7 @@ class Arranque {
     required this.zona,
     this.puedeCambiarCuenta = false,
     this.suplantadaPor,
+    this.capacidades = const [],
   });
 
   factory Arranque.fromJson(Map<String, dynamic> j) {
@@ -54,6 +55,9 @@ class Arranque {
       zona: aTexto(servidor['zona']),
       puedeCambiarCuenta: aBool(cuenta['puede_cambiar']),
       suplantadaPor: aInt(por['id']) > 0 ? UsuarioDeCuenta.fromJson(por) : null,
+      capacidades: servidor['capacidades'] is List
+          ? (servidor['capacidades'] as List).map(aTexto).where((s) => s.isNotEmpty).toList()
+          : const <String>[],
     );
   }
 
@@ -91,6 +95,12 @@ class Arranque {
 
   /// Con la sesión dentro de otra cuenta: el Admin que entró. Null en la cuenta propia.
   final UsuarioDeCuenta? suplantadaPor;
+
+  /// Lo que el servidor ya sabe atender y la app no puede adivinar (`servidor.capacidades`, 14 nov 2026), p. ej.
+  /// `ubicacion`: los mensajes `tipo: ubicacion` y la ubicación en tiempo real. Un servidor de antes no la manda: vacía.
+  final List<String> capacidades;
+
+  bool puede(String capacidad) => capacidades.contains(capacidad);
 
   String get iniciales {
     final i = aTexto(perfil['iniciales']);

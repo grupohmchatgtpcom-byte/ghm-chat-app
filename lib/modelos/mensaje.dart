@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'ubicacion.dart';
 import 'util.dart';
 
 /// Cómo va un mensaje mío que todavía no confirma el servidor.
@@ -369,7 +370,7 @@ class Mensaje {
   bool fijado;
   final bool reenviado;
 
-  /// texto, imagen, video, documento, contacto, sistema o accion (ficha).
+  /// texto, imagen, video, documento, contacto, ubicacion, sistema o accion (ficha).
   final String tipo;
   final String contenido;
   final int? respondeA;
@@ -481,6 +482,9 @@ class Mensaje {
         'documento' => '📄 ${adjunto?.nombre ?? 'Documento'}',
         'contacto' => '👤 $nombreContacto',
         'accion' => '📋 ${accion?.titulo ?? 'Ficha'}',
+        // La ubicación (14 nov 2026), también la que llegó como texto de respaldo a un servidor de antes.
+        'ubicacion' => resumenDeUbicacion(vivo: esUbicacionEnVivo(contenido)),
+        'texto' when DatosUbicacion.deTexto(contenido) != null => resumenDeUbicacion(vivo: false),
         _ => contenido,
       };
 
@@ -559,6 +563,7 @@ class EnvioArchivo {
     this.onda,
     this.ancho,
     this.alto,
+    this.comoDocumento = false,
   });
 
   final String ruta;
@@ -567,6 +572,11 @@ class EnvioArchivo {
 
   /// El comentario que va con la foto o el video (el `contenido` del mensaje).
   final String pie;
+
+  /// El archivo TAL CUAL, como documento, aunque sea una foto o un video (14 nov 2026, 📎 → «Archivo»: «Envía imágenes
+  /// sin compresión» y «Archivos recientes», como Telegram). Va a `ajax/upload` como `como_documento=1`; un servidor que
+  /// no lo conoce lo guarda como siempre (la foto, achicada).
+  final bool comoDocumento;
 
   /// Grabada con el micrófono del chat: el servidor la toma como audio aunque `finfo` diga video (`nota_voz=1`).
   final bool notaDeVoz;
@@ -579,7 +589,9 @@ class EnvioArchivo {
 
   /// El tipo de mensaje que va a ser, el mismo que decide `ajax_upload.php`.
   String get tipo {
-    if (notaDeVoz || mime.startsWith('audio/')) return 'audio';
+    if (notaDeVoz) return 'audio';
+    if (comoDocumento) return 'documento';
+    if (mime.startsWith('audio/')) return 'audio';
     if (mime.startsWith('image/')) return 'imagen';
     if (mime.startsWith('video/')) return 'video';
     return 'documento';
@@ -601,6 +613,7 @@ class EnvioArchivo {
         onda: onda,
         ancho: ancho,
         alto: alto,
+        comoDocumento: comoDocumento,
       );
 
   /// Para guardarlo en la cola del teléfono, con lo escrito sin red.
@@ -614,6 +627,7 @@ class EnvioArchivo {
         'onda': onda,
         'ancho': ancho,
         'alto': alto,
+        if (comoDocumento) 'como_documento': true,
       };
 
   factory EnvioArchivo.fromJson(Map<String, dynamic> j) => EnvioArchivo(
@@ -626,6 +640,7 @@ class EnvioArchivo {
         onda: j['onda'] == null ? null : aTexto(j['onda']),
         ancho: j['ancho'] == null ? null : aInt(j['ancho']),
         alto: j['alto'] == null ? null : aInt(j['alto']),
+        comoDocumento: aBool(j['como_documento']),
       );
 }
 
@@ -691,7 +706,11 @@ class MensajeFijado {
     final adjunto = aTexto(j['adjunto_nombre']);
     return MensajeFijado(
       id: aInt(j['id']),
-      texto: tipo == 'imagen' ? '📷 Foto' : (adjunto.isNotEmpty && contenido.trim().isEmpty ? '📄 $adjunto' : contenido),
+      texto: tipo == 'imagen'
+          ? '📷 Foto'
+          : tipo == 'ubicacion'
+              ? resumenDeUbicacion(vivo: esUbicacionEnVivo(contenido))
+              : (adjunto.isNotEmpty && contenido.trim().isEmpty ? '📄 $adjunto' : (vistaDeUbicacionEnTexto(contenido) ?? contenido)),
       autor: aTexto(j['autor_nombre']).trim(),
     );
   }

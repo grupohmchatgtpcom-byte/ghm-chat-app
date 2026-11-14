@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import '../estado/conversacion_estado.dart';
 import '../modelos/conversacion.dart';
 import '../modelos/mensaje.dart';
+import '../modelos/ubicacion.dart';
 import '../pantallas/info_mensaje.dart';
 import '../pantallas/reenviar.dart';
 import 'panel_emojis.dart';
@@ -80,7 +81,8 @@ Future<void> mostrarMenuMensaje(
         if (m.tipo != 'accion')
           _Opcion('📋', 'Copiar', () async {
             cerrar();
-            await Clipboard.setData(ClipboardData(text: sinFormato(m.resumen)));
+            // Una ubicación deja su dirección y el enlace del mapa (14 nov 2026), lo que sirve pegado en cualquier lado.
+            await Clipboard.setData(ClipboardData(text: DatosUbicacion.deMensaje(m)?.textoParaCopiar ?? sinFormato(m.resumen)));
             avisar(null, 'Copiado');
           }),
         if (puedeBorrar)

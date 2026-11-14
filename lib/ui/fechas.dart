@@ -60,3 +60,9 @@ String separadorDeDia(DateTime f, {DateTime? ahora}) {
 }
 
 bool mismoDia(DateTime a, DateTime b) => a.year == b.year && a.month == b.month && a.day == b.day;
+
+/// «Noviembre 2026»: la pastilla del mes que flota al deslizar la galería de 📎 (14 nov 2026).
+String mesYAnio(DateTime f) {
+  final m = _meses[f.month - 1];
+  return '${m[0].toUpperCase()}${m.substring(1)} ${f.year}';
+}

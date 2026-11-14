@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:flutter/services.dart';
@@ -56,7 +55,6 @@ import 'cobro.dart';
 import 'descuentos_dia.dart';
 import 'comentarios.dart';
 import 'descuento.dart';
-import 'elegir_contacto.dart';
 import 'enviar_media.dart';
 import 'ficha_pedido.dart';
 import 'info_chat.dart';
@@ -625,42 +623,60 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
     _irAMensaje(_coincidencias[_indice]);
   }
 
-  // ── Fotos, videos, documentos, contactos y notas de voz ─────────────────
+  // ── Fotos, videos, documentos, contactos, ubicación y notas de voz ──────
 
+  /// 📎 como Telegram (14 nov 2026, `lib/ui/adjuntar.dart`): la hoja elige y aquí se manda por el camino de siempre. Sin
+  /// `chat.send_media`, la hoja trae solo Ubicación y Contacto.
   Future<void> _adjuntar() async {
     setState(() => _panelEmojis = false);
-    final que = await elegirQueAdjuntar(context);
-    if (!mounted || que == null) return;
-    switch (que) {
-      case QueAdjuntar.galeria:
-        await _galeria();
-      case QueAdjuntar.camara:
+    final app = context.read<AppEstado>();
+    final r = await mostrarHojaAdjuntar(
+      context,
+      puedeArchivos: app.arranque?.enviarArchivos ?? true,
+      ubicacionEnVivo: app.arranque?.puede('ubicacion') ?? false,
+      buscarContactos: widget.chats.contactos,
+      destino: widget.conversacion.titulo,
+      archivos: app.archivos,
+    );
+    if (!mounted || r == null) return;
+    switch (r) {
+      case AdjuntarMedios(:final elegidos):
+        await _previsualizar(elegidos);
+      case AdjuntarFoto():
         await _camara();
-      case QueAdjuntar.video:
+      case AdjuntarVideo():
         await _grabarVideo();
-      case QueAdjuntar.documento:
-        await _documentos(FileType.any);
-      case QueAdjuntar.audio:
-        await _documentos(FileType.audio);
-      case QueAdjuntar.contacto:
-        await _contacto();
+      case AdjuntarArchivos(:final lista):
+        _alFinal();
+        final errores = await _estado.enviarArchivos(lista);
+        if (errores.isNotEmpty) _aviso(errores.join('\n'));
+      case AdjuntarContacto(:final persona):
+        _alFinal();
+        await _estado.enviarContacto(
+          id: aInt(persona['id']),
+          nombre: aTexto(persona['nombre_display']),
+          cargo: aTexto(persona['cargo']).isNotEmpty ? aTexto(persona['cargo']) : aTexto(persona['rol']),
+          correo: aTexto(persona['correo']),
+          telefono: aTexto(persona['telefono']),
+        );
+      case final AdjuntarUbicacion u:
+        _alFinal();
+        final error = await _estado.enviarUbicacion(
+          lat: u.lat,
+          lng: u.lng,
+          precision: u.precision,
+          direccion: u.direccion,
+          minutos: u.minutos,
+          // Un servidor sin `ubicacion` en sus capacidades recibe el texto de respaldo.
+          nativa: app.arranque?.puede('ubicacion') ?? false,
+        );
+        if (error != null) _aviso(error);
     }
   }
 
   Elegido _elegidoDe(XFile x) {
     final mime = (x.mimeType ?? '').isNotEmpty ? x.mimeType! : mimeDeNombre(x.name);
     return Elegido(ruta: x.path, nombre: x.name, mime: mime);
-  }
-
-  /// Achicadas por Android a 1600 px, como hace la web antes de subir (`comprimirImagenEnCliente`).
-  Future<void> _galeria() async {
-    try {
-      final xs = await _picker.pickMultipleMedia(maxWidth: 1600, maxHeight: 1600, imageQuality: 80, limit: 10);
-      if (xs.isEmpty) return;
-      await _previsualizar(xs.map(_elegidoDe).toList());
-    } on PlatformException {
-      _aviso('No se pudo abrir la galería.');
-    }
   }
 
   Future<void> _camara() async {
@@ -692,38 +708,6 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
     _alFinal();
     final errores = await _estado.enviarArchivos(lista);
     if (errores.isNotEmpty) _aviso(errores.join('\n'));
-  }
-
-  Future<void> _documentos(FileType tipo) async {
-    try {
-      final r = await FilePicker.pickFiles(type: tipo, allowMultiple: tipo != FileType.audio);
-      if (r == null) return;
-      final lista = [
-        for (final f in r.files)
-          if (f.path != null) EnvioArchivo(ruta: f.path!, nombre: f.name, mime: mimeDeNombre(f.name)),
-      ];
-      if (lista.isEmpty) return;
-      _alFinal();
-      final errores = await _estado.enviarArchivos(lista);
-      if (errores.isNotEmpty) _aviso(errores.join('\n'));
-    } on PlatformException {
-      _aviso('No se pudo abrir el selector de archivos.');
-    }
-  }
-
-  Future<void> _contacto() async {
-    final p = await Navigator.of(context).push<Map<String, dynamic>>(MaterialPageRoute(
-      builder: (_) => ElegirContactoPantalla(chats: widget.chats, destino: widget.conversacion.titulo),
-    ));
-    if (p == null) return;
-    _alFinal();
-    await _estado.enviarContacto(
-      id: aInt(p['id']),
-      nombre: aTexto(p['nombre_display']),
-      cargo: aTexto(p['cargo']).isNotEmpty ? aTexto(p['cargo']) : aTexto(p['rol']),
-      correo: aTexto(p['correo']),
-      telefono: aTexto(p['telefono']),
-    );
   }
 
   Future<void> _alNotaDeVoz(NotaGrabada n) async {

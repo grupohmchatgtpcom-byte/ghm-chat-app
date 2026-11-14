@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Ubicación</title>
+<!-- La app la carga con la dirección del servidor de base (`lib/ui/mapa_ubicacion.dart`): de allí salen los vendor. -->
+<link rel="stylesheet" href="vendor/maplibre/maplibre-gl.css">
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; }
+  #mapa { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+  .yo { width: 18px; height: 18px; box-sizing: border-box; border-radius: 50%; background: #2f8cf4; border: 3px solid #fff;
+        box-shadow: 0 1px 5px rgba(0, 0, 0, .35); }
+  .pin svg { display: block; filter: drop-shadow(0 2px 3px rgba(0, 0, 0, .35)); }
+  .maplibregl-ctrl-attrib { font: 10px/1.35 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  /* De noche el crédito va oscuro, como el del mapa de las rutas. */
+  .noche .maplibregl-ctrl-attrib { background: rgba(30, 42, 60, .82) !important; color: #a7b3c6; }
+  .noche .maplibregl-ctrl-attrib a { color: #c7d0de !important; }
+  .noche .maplibregl-ctrl-attrib-button { filter: invert(1); }
+</style>
+</head>
+<body>
+<div id="mapa"></div>
+<script src="vendor/maplibre/maplibre-gl.js"></script>
+<script>
+// El mapa de la ubicación del chat (14 nov 2026, 📎 → «Ubicación», como Telegram). Lo usan tres cosas de la app:
+//  - elegir: el mapa de la pestaña, que se mueve bajo el pin fijo (el pin lo pinta la app); dice dónde quedó el centro.
+//  - ver: la pantalla de una ubicación mandada, con su pin (y el de quien comparte en tiempo real, que se mueve).
+//  - foto: la vista previa de la burbuja, una foto del mapa (`toDataURL`) que la app guarda.
+// El dibujo es el de las rutas (`public/js/mapa_ruta.js`, OpenFreeMap: gratis, sin clave ni límite): su azul de noche, y
+// de día uno claro con el mismo dibujo, que el de las rutas no tiene.
+(function () {
+  var PALETAS = {
+    noche: {
+      fondo: '#1e2a3c', barrio: '#1e303c', verde: '#1d3a3c', agua: '#15233a', calle: '#465470', avenida: '#5b6a86',
+      autopista: '#73809c', lugar: '#c8925e', nombreCalle: '#8a97ad', edificio: '#2a3750', halo: '#1e2a3c', borde: null
+    },
+    dia: {
+      fondo: '#f3f0ea', barrio: '#ece8e0', verde: '#d5e9c7', agua: '#a9d2e8', calle: '#ffffff', avenida: '#ffffff',
+      autopista: '#fcd58b', lugar: '#5d544b', nombreCalle: '#77716b', edificio: '#e4dfd7', halo: '#ffffff', borde: '#dcd6ca'
+    }
+  };
+  var NOMBRE = ['coalesce', ['get', 'name:es'], ['get', 'name']];
+  var LETRA = ['Noto Sans Regular'];
+  var LETRA_FUERTE = ['Noto Sans Bold'];
+  var PIN = '<svg width="34" height="46" viewBox="0 0 34 46"><path d="M17 45C17 45 3 28.6 3 17a14 14 0 0 1 28 0c0 11.6-14 28-14 28z"'
+    + ' fill="#e53935" stroke="#b71c1c" stroke-width="1"/><circle cx="17" cy="17" r="5.5" fill="#fff"/></svg>';
+
+  function ancho(a, b) { return { 'line-color': a, 'line-width': b }; }
+  function capa(id, tipo, origen, resto) { return Object.assign({ id: id, type: tipo, source: 'mapa', 'source-layer': origen }, resto); }
+  function clases(lista) { return ['in', ['get', 'class'], ['literal', lista]]; }
+  function grosor(a, b) { return ['interpolate', ['exponential', 1.5], ['zoom'], 11, a, 18, b]; }
+
+  function estilo(noche) {
+    var C = noche ? PALETAS.noche : PALETAS.dia;
+    var halo = { 'text-halo-color': C.halo, 'text-halo-width': 1.3 };
+    var redondo = { 'line-cap': 'round', 'line-join': 'round' };
+    var capas = [
+      { id: 'fondo', type: 'background', paint: { 'background-color': C.fondo } },
+      capa('barrio', 'fill', 'landuse', { filter: clases(['residential', 'suburb', 'neighbourhood']), paint: { 'fill-color': C.barrio } }),
+      capa('verde', 'fill', 'landcover', { filter: clases(['grass', 'wood']), paint: { 'fill-color': C.verde } }),
+      capa('parque', 'fill', 'park', { paint: { 'fill-color': C.verde } }),
+      capa('agua', 'fill', 'water', { paint: { 'fill-color': C.agua } }),
+      capa('rio', 'line', 'waterway', { paint: ancho(C.agua, 1.4) }),
+      capa('edificios', 'fill', 'building', { minzoom: 15, paint: { 'fill-color': C.edificio } })
+    ];
+    if (C.borde) {
+      // De día las calles son blancas: un borde para que se lean sobre el fondo claro.
+      capas.push(capa('calles-borde', 'line', 'transportation', { minzoom: 12, filter: clases(['minor', 'service', 'track']), layout: redondo, paint: ancho(C.borde, grosor(1.6, 11)) }));
+      capas.push(capa('avenidas-borde', 'line', 'transportation', { filter: clases(['primary', 'secondary', 'tertiary']), layout: redondo, paint: ancho(C.borde, grosor(2.4, 17)) }));
+    }
+    capas.push(
+      capa('calles', 'line', 'transportation', { minzoom: 12, filter: clases(['minor', 'service', 'track']), layout: redondo, paint: ancho(C.calle, grosor(.6, 9)) }),
+      capa('avenidas', 'line', 'transportation', { filter: clases(['primary', 'secondary', 'tertiary']), layout: redondo, paint: ancho(C.avenida, grosor(1.2, 14)) }),
+      capa('autopistas', 'line', 'transportation', { filter: clases(['motorway', 'trunk']), layout: redondo, paint: ancho(C.autopista, grosor(1.6, 18)) }),
+      capa('nombres-calles', 'symbol', 'transportation_name', { minzoom: 14, layout: { 'symbol-placement': 'line', 'text-field': NOMBRE, 'text-font': LETRA, 'text-size': 11 }, paint: Object.assign({ 'text-color': C.nombreCalle }, halo) }),
+      // Los negocios desde el 16: en la vista previa de la burbuja (zoom 15) se amontonaban encima del pin.
+      capa('sitios', 'symbol', 'poi', { minzoom: 16, layout: { 'text-field': NOMBRE, 'text-font': LETRA, 'text-size': 11.5, 'text-max-width': 8 }, paint: Object.assign({ 'text-color': C.lugar }, halo) }),
+      capa('barrios', 'symbol', 'place', { minzoom: 11, filter: clases(['suburb', 'neighbourhood', 'quarter', 'hamlet']), layout: { 'text-field': NOMBRE, 'text-font': LETRA, 'text-size': 11, 'text-transform': 'uppercase', 'text-letter-spacing': .08, 'text-max-width': 8 }, paint: Object.assign({ 'text-color': C.nombreCalle }, halo) }),
+      capa('ciudades', 'symbol', 'place', { filter: clases(['city', 'town', 'village']), layout: { 'text-field': NOMBRE, 'text-font': LETRA_FUERTE, 'text-size': 14 }, paint: Object.assign({ 'text-color': C.lugar }, halo) })
+    );
+    return {
+      version: 8,
+      glyphs: 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',
+      sources: { mapa: { type: 'vector', url: 'https://tiles.openfreemap.org/planet' } },
+      layers: capas
+    };
+  }
+
+  function avisar(d) {
+    if (window.Mapa) { window.Mapa.postMessage(JSON.stringify(d)); }
+  }
+
+  var mapa = null, noche = false, quieto = false, yo = null, marcaYo = null, marcaPunto = null;
+  var VACIO = { type: 'FeatureCollection', features: [] };
+
+  // El círculo de la precisión del GPS, en metros.
+  function circulo(lat, lng, metros) {
+    var pts = [], n = 48, coslat = Math.cos(lat * Math.PI / 180) || 1;
+    for (var i = 0; i <= n; i++) {
+      var a = i / n * 2 * Math.PI;
+      pts.push([lng + metros * Math.cos(a) / (111320 * coslat), lat + metros * Math.sin(a) / 110540]);
+    }
+    return { type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [pts] } };
+  }
+  function ponerPrecision() {
+    if (!mapa || !mapa.getSource('precision')) { return; }
+    mapa.getSource('precision').setData(yo && yo.precision > 0 ? circulo(yo.lat, yo.lng, yo.precision) : VACIO);
+  }
+  function capasPropias() {
+    if (!mapa.getSource('precision')) {
+      mapa.addSource('precision', { type: 'geojson', data: VACIO });
+      mapa.addLayer({ id: 'precision', type: 'fill', source: 'precision', paint: { 'fill-color': '#2f8cf4', 'fill-opacity': .14 } });
+      mapa.addLayer({ id: 'precision-borde', type: 'line', source: 'precision', paint: { 'line-color': '#2f8cf4', 'line-opacity': .4, 'line-width': 1 } });
+    }
+    ponerPrecision();
+  }
+
+  // { lat, lng, zoom, noche, quieto, modo: 'elegir' | 'ver', punto: {lat, lng} }
+  window.iniciar = function (o) {
+    if (mapa) { return; }
+    noche = !!o.noche;
+    quieto = !!o.quieto;
+    document.body.classList.toggle('noche', noche);
+    mapa = new maplibregl.Map({
+      container: 'mapa', style: estilo(noche), center: [o.lng, o.lat], zoom: o.zoom || 16,
+      attributionControl: false, dragRotate: false, pitchWithRotate: false, touchPitch: false, fadeDuration: quieto ? 0 : 150
+    });
+    mapa.touchZoomRotate.disableRotation();
+    // El crédito de OpenStreetMap es obligatorio: abajo a la izquierda, plegado (el botón de «mi ubicación» va a la derecha).
+    mapa.addControl(new maplibregl.AttributionControl({ compact: true }), 'bottom-left');
+    mapa.on('style.load', capasPropias);
+    var delUsuario = false;
+    mapa.on('movestart', function (e) {
+      delUsuario = !!e.originalEvent;
+      if (delUsuario) { avisar({ tipo: 'moviendo' }); }
+    });
+    mapa.on('moveend', function (e) {
+      var c = mapa.getCenter();
+      avisar({ tipo: 'centro', lat: c.lat, lng: c.lng, zoom: mapa.getZoom(), usuario: delUsuario || !!e.originalEvent });
+      delUsuario = false;
+    });
+    mapa.once('idle', function () { avisar({ tipo: 'cargado' }); });
+    if (o.punto) { window.ponerPunto(o.punto.lat, o.punto.lng); }
+  };
+
+  window.irA = function (lat, lng, zoom, animar) {
+    if (!mapa) { return; }
+    var o = { center: [lng, lat] };
+    if (zoom) { o.zoom = zoom; }
+    if (animar && !quieto) { mapa.easeTo(Object.assign(o, { duration: 250 })); } else { mapa.jumpTo(o); }
+  };
+
+  window.ponerYo = function (lat, lng, precision) {
+    if (!mapa) { return; }
+    yo = { lat: lat, lng: lng, precision: precision || 0 };
+    if (!marcaYo) {
+      var el = document.createElement('div');
+      el.className = 'yo';
+      marcaYo = new maplibregl.Marker({ element: el }).setLngLat([lng, lat]).addTo(mapa);
+    } else {
+      marcaYo.setLngLat([lng, lat]);
+    }
+    ponerPrecision();
+  };
+
+  window.ponerPunto = function (lat, lng) {
+    if (!mapa) { return; }
+    if (!marcaPunto) {
+      var el = document.createElement('div');
+      el.className = 'pin';
+      el.innerHTML = PIN;
+      marcaPunto = new maplibregl.Marker({ element: el, anchor: 'bottom' }).setLngLat([lng, lat]).addTo(mapa);
+    } else {
+      marcaPunto.setLngLat([lng, lat]);
+    }
+  };
+
+  window.ponerNoche = function (n) {
+    if (!mapa || !!n === noche) { return; }
+    noche = !!n;
+    document.body.classList.toggle('noche', noche);
+    // Sin comparar: así vuelve a pasar por `style.load` y se ponen otra vez las capas propias.
+    mapa.setStyle(estilo(noche), { diff: false });
+  };
+
+  // Una foto del mapa para la burbuja: { id, lat, lng, zoom, noche, ancho, alto } → { tipo: 'foto', id, datos | error }.
+  window.foto = function (o) {
+    var caja = document.getElementById('mapa');
+    caja.style.width = o.ancho + 'px';
+    caja.style.height = o.alto + 'px';
+    var m = null, hecho = false, error = null;
+    var reloj = setTimeout(function () { terminar('tardó demasiado'); }, 20000);
+    function terminar(err) {
+      if (hecho) { return; }
+      hecho = true;
+      clearTimeout(reloj);
+      var datos = null;
+      if (!err) {
+        try { datos = m.getCanvas().toDataURL('image/png'); } catch (e) { err = String(e); }
+      }
+      avisar({ tipo: 'foto', id: o.id, datos: datos, error: err });
+      try { m.remove(); } catch (e) { /* ya no estaba */ }
+    }
+    try {
+      m = new maplibregl.Map({
+        container: caja, style: estilo(!!o.noche), center: [o.lng, o.lat], zoom: o.zoom, interactive: false,
+        attributionControl: false, fadeDuration: 0, pixelRatio: Math.min(window.devicePixelRatio || 2, 3),
+        canvasContextAttributes: { preserveDrawingBuffer: true, antialias: true }
+      });
+      // Sin red los mosaicos fallan: esa foto no se guarda (sería un fondo vacío).
+      m.on('error', function (e) { error = (e && e.error && e.error.message) || 'no cargó el mapa'; });
+      m.on('idle', function () { if (m.loaded()) { terminar(error); } });
+    } catch (e) {
+      terminar(String(e));
+    }
+  };
+
+  avisar({ tipo: typeof maplibregl === 'undefined' ? 'sinmapa' : 'lista' });
+})();
+</script>
+</body>
+</html>

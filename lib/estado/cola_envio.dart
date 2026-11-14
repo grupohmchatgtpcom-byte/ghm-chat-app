@@ -32,7 +32,8 @@ class Pendiente {
       clienteUuid: aTexto(j['cliente_uuid']),
       respondeA: j['responde_a'] == null ? null : aInt(j['responde_a']),
       fecha: aFecha(j['fecha']) ?? DateTime.now(),
-      tipo: archivo != null ? archivo.tipo : (aTexto(j['tipo']) == 'contacto' ? 'contacto' : 'texto'),
+      // La ubicación (14 nov 2026) solo se pone en la cola con un servidor que ya la conoce.
+      tipo: archivo != null ? archivo.tipo : (const ['contacto', 'ubicacion'].contains(aTexto(j['tipo'])) ? aTexto(j['tipo']) : 'texto'),
       archivo: archivo,
     );
   }
@@ -45,7 +46,7 @@ class Pendiente {
   final int? respondeA;
   final DateTime fecha;
 
-  /// `texto` o `contacto` (los que acepta `ajax/enviar`) o, en un archivo, el que será (`imagen`, `audio`…).
+  /// `texto`, `contacto` o `ubicacion` (los que acepta `ajax/enviar`) o, en un archivo, el que será (`imagen`, `audio`…).
   final String tipo;
 
   /// El archivo y lo que lleva su subida (29 oct 2026), con la ruta de SU COPIA en la carpeta de la cola. Null en un
@@ -212,6 +213,7 @@ class ColaEnvio {
 
 /// Los campos de `ajax/upload`, los del `FormData` de la web (`conversacion_id`, `contenido` —el pie—, `responde_a` y,
 /// en una nota de voz, `nota_voz=1`, `duracion_ms` y `onda`), más la clave del teléfono para no duplicar al reintentar.
+/// Y `como_documento=1` (14 nov 2026): el archivo tal cual, como documento, aunque sea una foto (sin achicarla).
 Map<String, String> camposDeSubida({required int conv, required EnvioArchivo envio, required String clienteUuid, int? respondeA}) => {
       'conversacion_id': '$conv',
       'contenido': envio.pie.trim(),
@@ -220,4 +222,5 @@ Map<String, String> camposDeSubida({required int conv, required EnvioArchivo env
       if (envio.notaDeVoz) 'nota_voz': '1',
       if (envio.notaDeVoz && envio.duracionMs != null) 'duracion_ms': '${envio.duracionMs}',
       if (envio.notaDeVoz && (envio.onda ?? '').isNotEmpty) 'onda': envio.onda!,
+      if (envio.comoDocumento && !envio.notaDeVoz) 'como_documento': '1',
     };

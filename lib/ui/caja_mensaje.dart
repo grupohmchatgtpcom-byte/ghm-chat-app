@@ -47,7 +47,8 @@ class CajaMensaje extends StatefulWidget {
   final bool panelEmojis;
   final ValueChanged<bool> alCambiarPanel;
 
-  /// `chat.send_media` del rol: sin él no salen 📎, 📷 ni el micrófono.
+  /// `chat.send_media` del rol: sin él no salen 📷 ni el micrófono. El 📎 sí (14 nov 2026): su hoja trae entonces solo
+  /// Ubicación y Contacto.
   final bool puedeAdjuntar;
   final VoidCallback? alAdjuntar;
   final VoidCallback? alCamara;
@@ -380,7 +381,7 @@ class _CajaMensajeState extends State<CajaMensaje> with SingleTickerProviderStat
                                         ),
                                       ),
                                     ),
-                                    if (ed == null && widget.puedeAdjuntar && widget.alAdjuntar != null)
+                                    if (ed == null && widget.alAdjuntar != null)
                                       _BotonHerramienta(icono: Icons.attach_file_rounded, etiqueta: 'Adjuntar', alTocar: widget.alAdjuntar!, girado: true),
                                     if (ed == null && widget.puedeAdjuntar && widget.alCamara != null && !_hayTexto)
                                       _BotonHerramienta(icono: Icons.photo_camera_outlined, etiqueta: 'Cámara', alTocar: widget.alCamara!),

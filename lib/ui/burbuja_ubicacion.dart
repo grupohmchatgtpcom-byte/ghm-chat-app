@@ -1,0 +1,317 @@
+import 'dart:async';
+import 'dart:io';
+import 'dart:math' as math;
+
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import '../api/api.dart';
+import '../api/ubicacion_en_vivo.dart';
+import '../estado/conversacion_estado.dart';
+import '../modelos/mensaje.dart';
+import '../modelos/ubicacion.dart';
+import '../pantallas/ubicacion.dart';
+import 'apariencia.dart';
+import 'mapa_ubicacion.dart';
+
+/// La burbuja de una ubicación (14 nov 2026, como Telegram): la vista previa del mapa con el pin, y debajo la dirección y
+/// las coordenadas. En tiempo real: «Ubicación en tiempo real», «actualizada hace 2 min» y un anillo con lo que le queda;
+/// si es mía y sigue, «Detener»; terminada, «La ubicación en tiempo real terminó», en gris. Tocar el mapa abre la
+/// pantalla del mapa con «Cómo llegar». La vista previa es una foto real del mapa ([FotosDeMapa]); mientras tanto, sin
+/// red o en las pruebas, el mapa dibujado.
+class BurbujaUbicacion extends StatefulWidget {
+  const BurbujaUbicacion({super.key, required this.mensaje, required this.datos, this.api});
+
+  final Mensaje mensaje;
+  final DatosUbicacion datos;
+  final Api? api;
+
+  static const ancho = 240;
+  static const alto = 140;
+
+  @override
+  State<BurbujaUbicacion> createState() => _BurbujaUbicacionState();
+}
+
+class _BurbujaUbicacionState extends State<BurbujaUbicacion> {
+  File? _foto;
+  String _pedida = '';
+  Timer? _tic;
+  bool _deteniendo = false;
+
+  @override
+  void initState() {
+    super.initState();
+    CompartirUbicacion.instancia.addListener(_alCambiar);
+    _programar();
+  }
+
+  @override
+  void didUpdateWidget(BurbujaUbicacion antes) {
+    super.didUpdateWidget(antes);
+    _programar();
+  }
+
+  @override
+  void dispose() {
+    CompartirUbicacion.instancia.removeListener(_alCambiar);
+    _tic?.cancel();
+    super.dispose();
+  }
+
+  void _alCambiar() {
+    if (mounted && widget.mensaje.esMio && widget.datos.vivo) setState(() {});
+  }
+
+  /// En tiempo real, «actualizada hace…» y el anillo se ponen al día cada 15 s mientras siga.
+  void _programar() {
+    final vivo = _datos.vivo && !_datos.terminadaEn(DateTime.now());
+    if (vivo && _tic == null) {
+      _tic = Timer.periodic(const Duration(seconds: 15), (_) {
+        if (!mounted) return;
+        setState(() {});
+        if (_datos.terminadaEn(DateTime.now())) {
+          _tic?.cancel();
+          _tic = null;
+        }
+      });
+    } else if (!vivo) {
+      _tic?.cancel();
+      _tic = null;
+    }
+  }
+
+  /// La de este mensaje; si es mía en tiempo real, la última que contestó el servidor a este teléfono (antes que el
+  /// sondeo).
+  DatosUbicacion get _datos {
+    final d = widget.datos;
+    if (!widget.mensaje.esMio || !d.vivo) return d;
+    final c = CompartirUbicacion.instancia.contenidoDe(widget.mensaje.id);
+    final x = c == null ? null : DatosUbicacion.deJson(c);
+    if (x == null) return d;
+    final nueva = (x.actualizada ?? DateTime(2000)).isAfter(d.actualizada ?? DateTime(2000)) || (x.detenida && !d.detenida);
+    return nueva ? x : d;
+  }
+
+  void _pedirFoto(DatosUbicacion d, bool noche) {
+    final k = '${d.lat.toStringAsFixed(5)},${d.lng.toStringAsFixed(5)},$noche';
+    if (k == _pedida) return;
+    _pedida = k;
+    final fotos = FotosDeMapa.instancia;
+    _foto = fotos.yaHecha(lat: d.lat, lng: d.lng, noche: noche, ancho: BurbujaUbicacion.ancho, alto: BurbujaUbicacion.alto);
+    if (_foto != null) return;
+    fotos.foto(lat: d.lat, lng: d.lng, noche: noche, ancho: BurbujaUbicacion.ancho, alto: BurbujaUbicacion.alto).then((f) {
+      if (f != null && mounted && _pedida == k) setState(() => _foto = f);
+    });
+  }
+
+  void _abrir() {
+    final estado = context.read<ConversacionEstado?>();
+    Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => UbicacionPantalla(mensaje: widget.mensaje, estado: estado, api: widget.api),
+    ));
+  }
+
+  Future<void> _detener() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (d) => AlertDialog(
+        title: const Text('¿Dejar de compartir tu ubicación?'),
+        content: const Text('Los del chat dejarán de ver por dónde vas.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Seguir compartiendo')),
+          FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('Detener')),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    setState(() => _deteniendo = true);
+    final estado = context.read<ConversacionEstado?>();
+    final error = estado != null
+        ? await estado.detenerUbicacion(widget.mensaje)
+        : (await CompartirUbicacion.instancia.detener(widget.mensaje.id, api: widget.api)).error;
+    if (!mounted) return;
+    setState(() => _deteniendo = false);
+    if (error != null) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error)));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final m = widget.mensaje;
+    final d = _datos;
+    final noche = pal.nocturno;
+    _pedirFoto(d, noche);
+    final ahora = DateTime.now();
+    final terminada = d.terminadaEn(ahora);
+    final foto = _foto;
+    final quieto = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    Widget mapa = Stack(
+      fit: StackFit.expand,
+      children: [
+        FondoDeMapa(noche: noche, semilla: semillaDe(d.lat, d.lng)),
+        if (foto != null)
+          Image.file(
+            foto,
+            fit: BoxFit.cover,
+            gaplessPlayback: true,
+            errorBuilder: (context, e, s) => const SizedBox.shrink(),
+            frameBuilder: (context, hijo, cuadro, sincrono) => sincrono || quieto
+                ? hijo
+                : AnimatedOpacity(opacity: cuadro == null ? 0 : 1, duration: const Duration(milliseconds: 200), child: hijo),
+          ),
+        const PinDeMapa(),
+        // El crédito de los mapas (OpenStreetMap), chiquito.
+        Positioned(
+          left: 5,
+          bottom: 3,
+          child: Text('© OpenStreetMap', style: TextStyle(fontFamily: 'Inter', fontSize: 8.5, color: noche ? const Color(0xB3FFFFFF) : const Color(0x99000000))),
+        ),
+      ],
+    );
+    // Terminada, el mapa en gris, como Telegram.
+    if (terminada) mapa = ColorFiltered(colorFilter: const ColorFilter.mode(Color(0xFF808080), BlendMode.saturation), child: mapa);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Semantics(
+          button: true,
+          label: d.vivo ? 'Ver la ubicación en tiempo real en el mapa' : 'Ver la ubicación en el mapa',
+          child: GestureDetector(
+            onTap: _abrir,
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(9),
+              child: SizedBox(width: BurbujaUbicacion.ancho.toDouble(), height: BurbujaUbicacion.alto.toDouble(), child: mapa),
+            ),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(7, 6, 7, 0),
+          child: SizedBox(width: BurbujaUbicacion.ancho - 14, child: d.vivo ? _enVivo(m, d, ahora, terminada) : _fijo(d)),
+        ),
+      ],
+    );
+  }
+
+  Widget _fijo(DatosUbicacion d) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(d.direccion.isNotEmpty ? d.direccion : 'Ubicación',
+            maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600, color: pal.texto, height: 1.25)),
+        const SizedBox(height: 1),
+        Text(d.coordenadas, style: TextStyle(fontSize: 12.5, color: pal.gris)),
+      ],
+    );
+  }
+
+  Widget _enVivo(Mensaje m, DatosUbicacion d, DateTime ahora, bool terminada) {
+    final hasta = d.hasta;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text('Ubicación en tiempo real', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600, color: terminada ? pal.gris : pal.texto)),
+                  const SizedBox(height: 1),
+                  Text(terminada ? 'La ubicación en tiempo real terminó' : actualizadaHace(d.actualizada ?? m.fecha, ahora),
+                      style: TextStyle(fontSize: 12.5, color: pal.gris)),
+                ],
+              ),
+            ),
+            if (!terminada && hasta != null) ...[
+              const SizedBox(width: 8),
+              AnilloRestante(fraccion: d.restanteEn(ahora), texto: textoRestante(hasta.difference(ahora)), color: pal.tgAzul),
+            ],
+          ],
+        ),
+        if (m.esMio && !terminada && !m.esProvisional)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              onPressed: _deteniendo ? null : _detener,
+              style: TextButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 6), foregroundColor: pal.oscuro(const Color(0xFFD32F2F))),
+              icon: _deteniendo
+                  ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Icon(Icons.stop_circle_outlined, size: 20),
+              label: const Text('Detener'),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+/// «actualizada ahora mismo», «actualizada hace 2 min», «actualizada hace 1 h».
+String actualizadaHace(DateTime f, DateTime ahora) {
+  final s = ahora.difference(f).inSeconds;
+  if (s < 60) return 'actualizada ahora mismo';
+  final m = s ~/ 60;
+  if (m < 60) return 'actualizada hace $m min';
+  return 'actualizada hace ${m ~/ 60} h';
+}
+
+/// Lo que le queda, dentro del anillo: «14» (minutos) o «7 h».
+String textoRestante(Duration queda) {
+  final m = math.max(1, (queda.inSeconds / 60).ceil());
+  return m < 60 ? '$m' : '${(m / 60).ceil()} h';
+}
+
+/// El anillo de lo que le queda a una ubicación en tiempo real, con el número dentro, como Telegram.
+class AnilloRestante extends StatelessWidget {
+  const AnilloRestante({super.key, required this.fraccion, required this.texto, required this.color});
+
+  final double fraccion;
+  final String texto;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      label: 'Le quedan $texto${texto.endsWith('h') ? '' : ' minutos'}',
+      excludeSemantics: true,
+      child: SizedBox(
+        width: 34,
+        height: 34,
+        child: CustomPaint(
+          painter: _PintorAnillo(fraccion: fraccion, color: color, fondo: color.withValues(alpha: 0.18)),
+          child: Center(
+            child: Text(texto, style: TextStyle(fontFamily: 'Inter', fontSize: texto.length > 3 ? 9.5 : 11, fontWeight: FontWeight.w700, color: pal.oscuro(color))),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _PintorAnillo extends CustomPainter {
+  _PintorAnillo({required this.fraccion, required this.color, required this.fondo});
+
+  final double fraccion;
+  final Color color;
+  final Color fondo;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final r = Rect.fromLTWH(2, 2, size.width - 4, size.height - 4);
+    canvas.drawArc(r, 0, math.pi * 2, false, Paint()
+      ..color = fondo
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.6);
+    canvas.drawArc(r, -math.pi / 2, math.pi * 2 * fraccion.clamp(0.0, 1.0), false, Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.6
+      ..strokeCap = StrokeCap.round);
+  }
+
+  @override
+  bool shouldRepaint(_PintorAnillo viejo) => viejo.fraccion != fraccion || viejo.color != color;
+}
