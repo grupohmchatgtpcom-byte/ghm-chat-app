@@ -228,7 +228,8 @@ class MiPanel {
   /// Los clientes de «Revisión gratis» a los que ya les toca.
   final int revisionPorContactar;
 
-  /// «Códigos de barras» (0.9.32): los productos que faltan por código.
+  /// «Códigos de barras» (0.9.32): los productos que faltan por código. Desde el 14 nov 2026 el servidor cuenta solo los que
+  /// tienen existencia en alguna tienda (`CodigosDeBarras::conteos`), lo mismo que la cabecera de la herramienta.
   final int codigosBarrasSin;
 
   /// «Tareas» (0.9.38): las mías por hacer, mis vencidas, las prórrogas que esperan mi respuesta y las del equipo

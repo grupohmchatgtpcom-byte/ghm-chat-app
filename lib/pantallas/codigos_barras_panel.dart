@@ -179,7 +179,7 @@ class _CodigosBarrasPanelPantallaState extends State<CodigosBarrasPanelPantalla>
       }
       hijos.add(Padding(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-        child: Text('Van ${_filas.length} de $_total', textAlign: TextAlign.center, style: TextStyle(fontSize: 12.5, color: pal.gris)),
+        child: Text('Van ${formatoEntero(_filas.length)} de ${formatoEntero(_total)}', textAlign: TextAlign.center, style: TextStyle(fontSize: 12.5, color: pal.gris)),
       ));
       if (_hayMas) {
         hijos.add(Padding(
@@ -256,16 +256,22 @@ class _Cifras extends StatelessWidget {
             child: LinearProgressIndicator(value: parte, minHeight: 10, backgroundColor: pal.claro(const Color(0xFFFEE2E2)), color: const Color(0xFF16A34A)),
           ),
           const SizedBox(height: 14),
-          Row(children: [
+          // Las cifras arriba: si un rótulo se parte en dos líneas, los números de su fila no bajan.
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
             cifra(formatoEntero(aInt(r['listos'])), 'listos', const Color(0xFF16A34A)),
             cifra(formatoEntero(aInt(r['faltan_fotos'])), 'sin sus fotos', const Color(0xFFD97706)),
             cifra(formatoEntero(aInt(r['sin'])), 'sin código', const Color(0xFFDC2626)),
           ]),
           const SizedBox(height: 10),
-          Row(children: [
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
             cifra(formatoEntero(aInt(r['de_fabrica'])), 'de fábrica', pal.tinta),
             cifra(formatoEntero(aInt(r['generados'])), 'generados aquí', pal.tinta),
-            const Expanded(child: SizedBox()),
+            // De los sin código, los que hay en alguna tienda (14 nov 2026, el «de ellos N con existencia» de la web): son
+            // el número del botón de Mi panel. Un servidor de antes no lo manda.
+            if (r['sin_con_existencia'] != null)
+              cifra(formatoEntero(aInt(r['sin_con_existencia'])), 'sin código con existencia', const Color(0xFFDC2626))
+            else
+              const Expanded(child: SizedBox()),
           ]),
         ],
       ),
@@ -735,10 +741,10 @@ class _HojaCodigoState extends State<_HojaCodigo> {
                                 side: const BorderSide(color: Color(0xFFE2E8F0)),
                                 minimumSize: const Size(0, 46),
                                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                                textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
                               ),
                               icon: const Icon(Icons.file_download_outlined, size: 20),
-                              label: const Text('Etiqueta'),
+                              // El estilo en el texto: un `textStyle` en `styleFrom` pierde la Inter del tema.
+                              label: const Text('Etiqueta', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
                             ),
                           ],
                         ),
