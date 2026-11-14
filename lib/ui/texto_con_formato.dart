@@ -38,6 +38,8 @@ TextSpan textoConFormato(
   final partes = <InlineSpan>[];
   final patron = RegExp(r'\*\*(.+?)\*\*|`([^`]+)`', dotAll: true);
   final buscador = menciones.isEmpty ? null : _BuscadorDeMenciones.de(menciones, yo);
+  // El pedido que nombra el aviso: su factura («con la factura `X`», «(factura `X`)», desde el 13 nov 2026) lleva a SU ficha.
+  final folioDelAviso = alTocarPedido == null ? null : _pedidoDelAviso.firstMatch(texto)?.group(1);
   var desde = 0;
   void sinEnlaces(String t) {
     if (buscador == null || !t.contains('@')) {
@@ -74,16 +76,23 @@ TextSpan textoConFormato(
     if (m.start > desde) {
       suelto(texto.substring(desde, m.start));
     }
+    final antes = m.group(1) == null ? texto.substring(m.start < 12 ? 0 : m.start - 12, m.start) : '';
+    // «… el pedido `2026/0271` de …»: el número lleva a la ficha del pedido (la web, `data-ir-pedido-folio`). Y la factura
+    // del mismo aviso («con la factura `127089`»), a la ficha de ESE pedido (la web, `chat-ref-factura`, 13 nov 2026).
+    final folio = m.group(1) != null || alTocarPedido == null
+        ? null
+        : _antesDeUnFolio.hasMatch(antes)
+            ? m.group(2)
+            : (folioDelAviso != null && _antesDeUnaFactura.hasMatch(antes) ? folioDelAviso : null);
     if (m.group(1) != null) {
       partes.add(TextSpan(text: m.group(1), style: const TextStyle(fontWeight: FontWeight.w700)));
-    } else if (alTocarPedido != null && _antesDeUnFolio.hasMatch(texto.substring(m.start < 12 ? 0 : m.start - 12, m.start))) {
-      // «… el pedido `2026/0271` de …»: el número lleva a la ficha del pedido (la web, `data-ir-pedido-folio`).
-      final folio = m.group(2)!;
-      final r = TapGestureRecognizer()..onTap = () => alTocarPedido(folio);
+    } else if (folio != null) {
+      final r = TapGestureRecognizer()..onTap = () => alTocarPedido!(folio);
       reconocedores?.add(r);
       partes.add(TextSpan(
-        text: folio,
+        text: m.group(2),
         recognizer: r,
+        semanticsLabel: folio == m.group(2) ? null : 'factura ${m.group(2)}, ir a la ficha del pedido $folio',
         style: TextStyle(
           fontFamily: 'monospace',
           fontWeight: FontWeight.w700,
@@ -109,6 +118,12 @@ TextSpan textoConFormato(
 
 /// Lo que va justo antes del número de un pedido en los avisos del pedido («autorizó el pedido `X`»).
 final _antesDeUnFolio = RegExp(r'\bpedido $', caseSensitive: false);
+
+/// Lo que va justo antes del número de la factura en esos avisos («con la factura `X`», «(factura `X`)»).
+final _antesDeUnaFactura = RegExp(r'\bfactura $', caseSensitive: false);
+
+/// El primer pedido que nombra un aviso: el de su factura.
+final _pedidoDelAviso = RegExp(r'\bpedido `([^`]+)`', caseSensitive: false);
 
 /// El texto sin las marcas, para una línea de vista previa.
 String sinFormato(String texto) => texto.replaceAll('**', '').replaceAll('`', '').replaceAll(RegExp(r'^\s*>\s?', multiLine: true), '');

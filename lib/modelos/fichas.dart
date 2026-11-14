@@ -45,6 +45,7 @@ enum TipoFicha {
   avisoAsistencia,
   asistencia,
   cierreCaja,
+  cierreFlujo,
   solicitudCarga,
   descarga,
   conteo,
@@ -74,6 +75,8 @@ TipoFicha tipoDeFicha(FichaAccion f) {
   if (t == 'asistencia_aviso') return TipoFicha.avisoAsistencia;
   if (t == 'asistencia' || t == 'asistencia_autorizacion') return TipoFicha.asistencia;
   if (t == 'cierre_caja') return TipoFicha.cierreCaja;
+  // El cierre del día del Flujo de Caja (2 nov 2026; obligatorio desde el 13 nov, `AvisoCierreFlujo`).
+  if (t == 'cierre_flujo' || c == 'cierre_flujo') return TipoFicha.cierreFlujo;
   // Una solicitud de carga de compra o de descarga de inventario (27 oct 2026, Reglas de notificación), con sus
   // botones (`renderizarTarjetaInventario`): antes que el cobro y el movimiento, como en la web.
   if (t == 'solicitud_carga') return TipoFicha.solicitudCarga;
@@ -140,6 +143,8 @@ TipoFicha tipoDeFicha(FichaAccion f) {
       ),
     TipoFicha.avisoAsistencia => (tipo: 'asistencia_aviso', id: id, titulo: '${t('colaborador').isEmpty ? 'Aviso' : t('colaborador')} · ${t('fecha')}'),
     TipoFicha.cierreCaja => (tipo: 'cierre_caja', id: id, titulo: 'Cierre #$id${t('tiendas').isEmpty ? '' : ' · ${t('tiendas')}'}'),
+    // «Cierre del flujo de caja 13/11/2026», el `data-coment-titulo` de la web.
+    TipoFicha.cierreFlujo => (tipo: 'cierre_flujo', id: id, titulo: 'Cierre del flujo de caja${t('fecha').isEmpty ? '' : ' ${t('fecha')}'}'),
     // Un descuento o una nota de CxC2 llega como «cobro» con su `clase_label` (26 oct 2026).
     TipoFicha.cobro => (tipo: 'cobro', id: id, titulo: '${t('clase_label').isEmpty ? 'Cobro' : t('clase_label')} #$id${cliente.isEmpty ? '' : ' · $cliente'}'),
     TipoFicha.movimiento => (

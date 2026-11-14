@@ -34,6 +34,7 @@ import 'ficha_checkin_diario.dart';
 import 'ficha_checkin_equipo.dart';
 import 'ficha_checkin_llaves.dart';
 import 'ficha_checkin_vehiculo.dart';
+import 'ficha_cierre_flujo.dart';
 import 'ficha_codigo_barras.dart';
 import 'ficha_comun.dart';
 import 'ficha_inventario.dart';
@@ -105,6 +106,7 @@ class TarjetaFicha extends StatelessWidget {
       TipoFicha.avisoAsistencia => _AvisoAsistencia(ficha: ficha, c: contexto),
       TipoFicha.asistencia => _Asistencia(ficha: ficha, c: contexto),
       TipoFicha.cierreCaja => _CierreCaja(ficha: ficha, c: contexto),
+      TipoFicha.cierreFlujo => TarjetaCierreFlujo(ficha: ficha, c: contexto, comentar: _Comentar(ficha: ficha, c: contexto)),
       TipoFicha.solicitudCarga || TipoFicha.descarga || TipoFicha.conteo => TarjetaInventario(ficha: ficha, c: contexto, comentar: _Comentar(ficha: ficha, c: contexto)),
       TipoFicha.cambioNegociacion => TarjetaCambioNegociacion(ficha: ficha, c: contexto),
       TipoFicha.cobro => _Cobro(ficha: ficha, c: contexto),

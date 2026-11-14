@@ -93,8 +93,31 @@ class ConversacionEstado extends ChangeNotifier {
   bool _cerrada = false;
   bool _refrescando = false;
 
-  /// El último mensaje que confirmó el servidor: el `desde` del sondeo.
-  int get ultimoIdServidor => mensajes.fold(0, (a, m) => m.id > a ? m.id : a);
+  // ── El trozo del historial (13 nov 2026, la web: `CHAT_STATE.historial` y `saltarAMensajeLejano`) ──
+
+  /// La lista enseña un TROZO del historial, alrededor de un mensaje viejo al que se saltó (el buscador, una mención), y
+  /// no lo último: así se llega a un mensaje de hace meses sin cargar todo lo de en medio. Mientras tanto lo que llega no se
+  /// pega debajo (dejaría un hueco): suma en [nuevosFuera]. Bajar hasta el fondo ([cargarPosteriores]) trae lo que sigue
+  /// hasta empalmar con lo último; «ir al final» y mandar algo ([volverALoReciente]) vuelven a lo último.
+  bool historial = false;
+
+  /// Trayendo lo que sigue al trozo, o volviendo a lo último: el botón «ir al final» enseña que está en ello.
+  bool cargandoPosteriores = false;
+  bool volviendo = false;
+  bool _hayPosteriores = false;
+
+  /// Lo de los demás que llegó mientras se ve el trozo: el número del botón «ir al final».
+  int nuevosFuera = 0;
+
+  /// El último mensaje del servidor mientras se ve el trozo (o mientras se vuelve a lo último): el `desde` del sondeo.
+  int _ultimoReal = 0;
+
+  /// El último confirmado que hay en la lista.
+  int get _ultimoEnLista => mensajes.fold(0, (a, m) => m.id > a ? m.id : a);
+
+  /// El último mensaje que confirmó el servidor: el `desde` del sondeo. Con un trozo del historial en pantalla, el último
+  /// de verdad, no el del trozo: si no, el sondeo traería otra vez todo lo de después.
+  int get ultimoIdServidor => _ultimoReal > _ultimoEnLista ? _ultimoReal : _ultimoEnLista;
 
   Future<void> cargar() async {
     cargando = true;
@@ -203,10 +226,10 @@ class ConversacionEstado extends ChangeNotifier {
     }
   }
 
-  /// Los últimos 50 confirmados, para abrir al instante la próxima vez.
+  /// Los últimos 50 confirmados, para abrir al instante la próxima vez. Un trozo del historial no: no es lo último.
   void _guardar() {
     final l = local;
-    if (l == null) return;
+    if (l == null || historial) return;
     final confirmados = mensajes.where((m) => !m.esProvisional).toList();
     final ultimos = confirmados.length > 50 ? confirmados.sublist(confirmados.length - 50) : confirmados;
     l.guardar('u${miId}_conv_$id', jsonEncode(ultimos.map((m) => m.toJson()).toList()));
@@ -214,13 +237,21 @@ class ConversacionEstado extends ChangeNotifier {
 
   /// Vuelve a pedir los últimos 50 y los pone al día: reacciones, fijados y
   /// borrados de los demás, que el sondeo no trae (solo trae los nuevos). Lo
-  /// llama el timbre del chat abierto.
+  /// llama el timbre del chat abierto. Con un trozo del historial en pantalla, los últimos 50 DEL TROZO: es lo que se ve
+  /// (y lo que cambia al tocar una de sus fichas).
   Future<void> refrescarRecientes() async {
-    if (_refrescando || cargando) return;
+    if (_refrescando || cargando || volviendo) return;
     _refrescando = true;
+    final version = _version;
     try {
-      final r = await api.get('/ajax/mensajes', query: {'conv': '$id', 'limite': '50'});
+      final r = await api.get('/ajax/mensajes', query: {
+        'conv': '$id',
+        'limite': '50',
+        if (historial && _ultimoEnLista > 0) 'cursor': '${_ultimoEnLista + 1}',
+      });
       final recientes = aListaDeMapas(r['mensajes']).map(Mensaje.fromJson).toList();
+      // Mientras tanto se saltó a otro sitio o se volvió a lo último: esto era de la lista de antes.
+      if (version != _version) throw const _OtraLista();
       if (recientes.isNotEmpty) {
         final desde = recientes.first.id;
         final ids = recientes.map((m) => m.id).toSet();
@@ -239,6 +270,8 @@ class ConversacionEstado extends ChangeNotifier {
       _guardar();
     } on ApiError {
       // El siguiente toque lo vuelve a intentar.
+    } on _OtraLista {
+      // El siguiente toque lo vuelve a intentar, ya sobre la lista nueva.
     }
     _refrescando = false;
     _avisar();
@@ -251,16 +284,150 @@ class ConversacionEstado extends ChangeNotifier {
     if (primero == 0) return;
     cargandoAnteriores = true;
     _avisar();
+    final version = _version;
     try {
       final r = await api.get('/ajax/mensajes', query: {'conv': '$id', 'cursor': '$primero', 'limite': '50'});
+      if (version != _version) throw const _OtraLista();
       final viejos = aListaDeMapas(r['mensajes']).map(Mensaje.fromJson).where((m) => !mensajes.any((x) => x.id == m.id)).toList();
       mensajes.insertAll(0, viejos);
       hayMas = aBool(r['hay_mas']);
     } on ApiError {
       // Se reintenta al volver a llegar arriba.
+    } on _OtraLista {
+      // La lista cambió entera (un salto, la vuelta a lo último): se pide otra vez desde la nueva.
     }
     cargandoAnteriores = false;
     _avisar();
+  }
+
+  /// Sube cada vez que la lista se reemplaza entera (un salto, la vuelta a lo último): lo que llegue de una petición hecha
+  /// sobre la lista de antes ya no se pega.
+  int _version = 0;
+
+  /// Lleva la lista al mensaje [msgId] con su alrededor: los 40 de antes y los 40 de después, en dos peticiones a la vez
+  /// (`cursor` y `despues` de `ajax/mensajes`), como `saltarAMensajeLejano` de la web. Si lo de después ya llega hasta lo
+  /// último, no es un trozo: es el chat de siempre, desde más atrás. Lo que se está mandando sigue al final. Null si quedó
+  /// en la lista; si no, por qué.
+  Future<String?> saltarA(int msgId) async {
+    if (mensajes.any((m) => m.id == msgId)) return null;
+    final version = ++_version;
+    final List<Map<String, dynamic>> rs;
+    try {
+      rs = await Future.wait([
+        api.get('/ajax/mensajes', query: {'conv': '$id', 'limite': '40', 'cursor': '${msgId + 1}'}),
+        api.get('/ajax/mensajes', query: {'conv': '$id', 'limite': '40', 'despues': '$msgId'}),
+      ]);
+    } on ApiError catch (e) {
+      return e.sinRed ? '${e.avisoCorto}: no se pudo llegar a ese mensaje.' : 'No se pudo llegar a ese mensaje.';
+    }
+    if (_cerrada || version != _version) return 'Se buscó otra cosa mientras tanto.';
+    volviendo = false;
+    final antes = aListaDeMapas(rs[0]['mensajes']).map(Mensaje.fromJson);
+    final despues = aListaDeMapas(rs[1]['mensajes']).map(Mensaje.fromJson).where((m) => m.id > msgId);
+    final lista = [...antes, ...despues]..sort((a, b) => a.id.compareTo(b.id));
+    if (!lista.any((m) => m.id == msgId)) return 'Ese mensaje ya no está en el chat.';
+    final real = ultimoIdServidor;
+    final provisionales = mensajes.where((m) => m.esProvisional).toList();
+    mensajes
+      ..clear()
+      ..addAll(lista)
+      ..addAll(provisionales);
+    hayMas = aBool(rs[0]['hay_mas']);
+    if (aBool(rs[1]['hay_mas'])) {
+      if (!historial) nuevosFuera = 0;
+      historial = true;
+      _hayPosteriores = true;
+      _ultimoReal = real;
+    } else {
+      _terminarTrozo();
+    }
+    _avisar();
+    return null;
+  }
+
+  /// En el trozo, al llegar abajo: lo que sigue, de 50 en 50, hasta empalmar con lo último (y entonces deja de ser trozo).
+  Future<void> cargarPosteriores() async {
+    if (!historial || !_hayPosteriores || cargandoPosteriores || volviendo) return;
+    final ultimo = _ultimoEnLista;
+    if (ultimo <= 0) return;
+    cargandoPosteriores = true;
+    _avisar();
+    final version = _version;
+    try {
+      final r = await api.get('/ajax/mensajes', query: {'conv': '$id', 'limite': '50', 'despues': '$ultimo'});
+      if (version == _version && historial && !_cerrada) {
+        final traidos = aListaDeMapas(r['mensajes']).map(Mensaje.fromJson).where((m) => m.id > ultimo).toList();
+        _fusionar(traidos, aunEnElTrozo: true);
+        _hayPosteriores = aBool(r['hay_mas']) && traidos.isNotEmpty;
+        if (!_hayPosteriores) _terminarTrozo();
+      }
+    } on ApiError {
+      // Sin red: al volver a bajar se intenta otra vez.
+    }
+    cargandoPosteriores = false;
+    _avisar();
+  }
+
+  /// El trozo llegó hasta lo último: vuelve a ser el chat de siempre, con lo que llegó mientras tanto ya en la lista.
+  void _terminarTrozo() {
+    historial = false;
+    _hayPosteriores = false;
+    nuevosFuera = 0;
+    _ultimoReal = 0;
+    _guardar();
+    unawaited(marcarLeido());
+  }
+
+  /// Sale del trozo y vuelve a lo último, lo de siempre al abrir el chat: «ir al final», o mandar algo. Sin red, lo
+  /// guardado en el teléfono (lo último que se vio), y el sondeo trae lo demás.
+  Future<void> volverALoReciente() async {
+    if (!historial) return;
+    final version = ++_version;
+    historial = false;
+    _hayPosteriores = false;
+    nuevosFuera = 0;
+    volviendo = true;
+    _avisar();
+    try {
+      final r = await api.get('/ajax/mensajes', query: {'conv': '$id', 'limite': '50'});
+      if (_cerrada || version != _version) return;
+      final traidos = aListaDeMapas(r['mensajes']).map(Mensaje.fromJson).toList();
+      final tope = traidos.fold(0, (a, m) => m.id > a ? m.id : a);
+      // Lo que se está mandando, y lo que el sondeo trajo mientras tanto (más nuevo que lo que vino aquí).
+      final quedan = mensajes.where((m) => m.esProvisional || m.id > tope).toList();
+      mensajes
+        ..clear()
+        ..addAll(traidos);
+      _fusionar(quedan);
+      hayMas = aBool(r['hay_mas']);
+      fijados = aListaDeMapas(r['mensajes_fijados']).map(MensajeFijado.fromJson).toList();
+      if (r.containsKey('ediciones')) ediciones = aInt(r['ediciones']);
+      _ponerLeidos(aInt(r['max_leido_id']));
+    } on ApiError {
+      final guardados = await _leerGuardados();
+      if (_cerrada || version != _version) return;
+      if (guardados.isNotEmpty) {
+        final quedan = mensajes.where((m) => m.esProvisional).toList();
+        mensajes
+          ..clear()
+          ..addAll(guardados);
+        _fusionar(quedan);
+        hayMas = true;
+      }
+    } finally {
+      if (version == _version) {
+        volviendo = false;
+        _ultimoReal = 0;
+      }
+    }
+    _guardar();
+    unawaited(marcarLeido());
+    _avisar();
+  }
+
+  /// Mandar algo desde un trozo del historial lleva antes a lo último: lo mandado se ve donde va, abajo de todo.
+  void _antesDeMandar() {
+    if (historial) unawaited(volverALoReciente());
   }
 
   /// Lo que trajo el sondeo para esta conversación.
@@ -361,6 +528,7 @@ class ConversacionEstado extends ChangeNotifier {
   Future<void> enviar(String texto) async {
     final contenido = texto.trim();
     if (contenido.isEmpty) return;
+    _antesDeMandar();
     _ultimoEnvio = DateTime.now();
     final cita = respondiendo;
     respondiendo = null;
@@ -381,6 +549,7 @@ class ConversacionEstado extends ChangeNotifier {
   /// Comparte la ficha de un compañero (`tipo: contacto`, su JSON en `contenido`), como «Adjuntar → Contacto» de la
   /// web. Sale por la misma puerta que un texto: con su `cliente_uuid`, y a la cola si no hay red.
   Future<void> enviarContacto({required int id, required String nombre, String cargo = '', String correo = '', String telefono = ''}) async {
+    _antesDeMandar();
     final contenido = jsonEncode({
       'contacto_id': id,
       'nombre': nombre.trim().isEmpty ? 'Colaborador' : nombre.trim(),
@@ -416,6 +585,7 @@ class ConversacionEstado extends ChangeNotifier {
   /// guardado. Solo el primero lleva la respuesta. Devuelve por qué no se pudo ni empezar alguno (pesa de más, ya no
   /// está en el teléfono).
   Future<List<String>> enviarArchivos(List<EnvioArchivo> lista) async {
+    _antesDeMandar();
     final errores = <String>[];
     final aSubir = <Mensaje>[];
     for (final a in lista) {
@@ -816,6 +986,8 @@ class ConversacionEstado extends ChangeNotifier {
 
   /// Le dice al servidor hasta dónde leí (apaga los no leídos de la lista).
   Future<void> marcarLeido() async {
+    // En un trozo del historial lo nuevo no se está viendo: queda sin leer hasta volver a lo último.
+    if (historial || volviendo) return;
     final ultimo = ultimoIdServidor;
     if (ultimo <= _leidoAvisado) return;
     _leidoAvisado = ultimo;
@@ -826,7 +998,20 @@ class ConversacionEstado extends ChangeNotifier {
     }
   }
 
-  void _fusionar(List<Mensaje> nuevos) {
+  /// Mete [nuevos] en la lista, en su sitio. En un trozo del historial, lo que va después del trozo no se pega (dejaría un
+  /// hueco en medio): solo cuenta para «ir al final», salvo lo que trae [cargarPosteriores] ([aunEnElTrozo]).
+  void _fusionar(List<Mensaje> nuevos, {bool aunEnElTrozo = false}) {
+    if (historial && !aunEnElTrozo) {
+      final tope = _ultimoEnLista;
+      final fuera = nuevos.where((m) => !m.esProvisional && m.id > tope).toList()..sort((a, b) => a.id.compareTo(b.id));
+      for (final m in fuera) {
+        if (m.id <= _ultimoReal) continue;
+        _ultimoReal = m.id;
+        if (!m.esMio) nuevosFuera++;
+      }
+      if (fuera.isNotEmpty) _hayPosteriores = true;
+      nuevos = nuevos.where((m) => m.esProvisional || m.id <= tope).toList();
+    }
     for (final m in nuevos) {
       final i = mensajes.indexWhere((x) => x.id == m.id);
       if (i >= 0) {
@@ -871,4 +1056,9 @@ class ConversacionEstado extends ChangeNotifier {
     _efectos.close();
     super.dispose();
   }
+}
+
+/// Lo que trajo una petición hecha sobre una lista que ya se reemplazó (un salto, la vuelta a lo último): no se pega.
+class _OtraLista implements Exception {
+  const _OtraLista();
 }
