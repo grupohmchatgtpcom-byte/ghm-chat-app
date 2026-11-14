@@ -18,8 +18,9 @@
          pide al empezar la primera visita. -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
-    <!-- La ruta en curso sigue enseñando por dónde va el chofer aunque cierre la app (`RutaGpsService`). Android lo permite
-         con un aviso fijo a la vista; para seguir tras reiniciar el teléfono hace falta «Permitir todo el tiempo». -->
+    <!-- La ruta en curso sigue enseñando por dónde va el chofer aunque cierre la app (`RutaGpsService`), y la ubicación en
+         tiempo real del chat también (`UbicacionVivoService`, 14 nov 2026). Android lo permite con un aviso fijo a la vista;
+         para seguir tras reiniciar el teléfono hace falta «Permitir todo el tiempo». -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION"/>
     <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION"/>
@@ -71,6 +72,21 @@
             android:stopWithTask="false" />
         <receiver
             android:name=".RutaGpsArranque"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED"/>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
+            </intent-filter>
+        </receiver>
+        <!-- La ubicación en tiempo real del chat (14 nov 2026): aparte del GPS de la ruta, con su aviso fijo y su «Detener». Como
+             él, no muere con la app (`stopWithTask`) y sigue tras reiniciar el teléfono o actualizarse la app. -->
+        <service
+            android:name=".UbicacionVivoService"
+            android:exported="false"
+            android:foregroundServiceType="location"
+            android:stopWithTask="false" />
+        <receiver
+            android:name=".UbicacionVivoArranque"
             android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED"/>

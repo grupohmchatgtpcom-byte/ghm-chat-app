@@ -8,7 +8,9 @@ import '../api/api.dart';
 import '../api/archivos.dart';
 import '../api/avisos_push.dart';
 import '../api/fotos.dart';
+import '../api/hora_servidor.dart';
 import '../api/sesion.dart';
+import '../api/ubicacion_en_vivo.dart';
 import '../config.dart';
 import '../modelos/arranque.dart';
 import '../modelos/cuentas.dart';
@@ -132,6 +134,7 @@ class AppEstado extends ChangeNotifier {
     final Map<String, dynamic> j;
     try {
       j = await api.getCon(token, '/arranque');
+      HoraServidor.anclar(aTexto(aMapa(j['servidor'])['ahora']));
     } on ApiError catch (e) {
       try {
         await api.post('/cuentas/salir', {'dispositivo_id': '${cuenta.dispositivoId}'});
@@ -159,6 +162,10 @@ class AppEstado extends ChangeNotifier {
     _volviendo = true;
     try {
       if (avisarServidor) {
+        // Lo que compartía en tiempo real COMO esa persona se detiene antes de cerrar su sesión: después su token ya no vale,
+        // y el servicio, que mueve cada una con el token con que se mandó, no podría ni detenerla. Lo del Admin sigue: es SU
+        // ubicación, con SU token, aunque entre y salga de otras cuentas.
+        await CompartirUbicacion.instancia.detenerDe(api, usuarioId: suplantada!.usuario.id);
         try {
           await api.post('/cuentas/salir');
         } catch (_) {
@@ -262,6 +269,9 @@ class AppEstado extends ChangeNotifier {
   Future<void> _cargarArranque({bool enSegundoPlano = false}) async {
     try {
       final j = await api.get('/arranque');
+      // La hora del servidor, apuntada al llegar (la del arranque guardado ya es vieja): con ella se mide lo que le queda a una
+      // ubicación en tiempo real aunque el reloj del teléfono vaya adelantado o atrasado (14 nov 2026).
+      HoraServidor.anclar(aTexto(aMapa(j['servidor'])['ahora']));
       arranque = Arranque.fromJson(j);
       if (fase != Fase.lista) AvisosPush.instancia.iniciar(api);
       fase = Fase.lista;
@@ -306,8 +316,14 @@ class AppEstado extends ChangeNotifier {
   }
 
   /// Cerrar sesión en este teléfono: el servidor revoca el token (y, con él, las cuentas en que entró el Admin).
+  ///
+  /// Antes, con el token todavía bueno, se detiene en el servidor cada ubicación en tiempo real que comparte este teléfono, y
+  /// luego se apaga el servicio (14 nov 2026): si no, seguía mandando con un token ya revocado, el mensaje se quedaba «en
+  /// vivo» y quieto hasta su hora, y la pantalla de vincular decía «Falta el token del teléfono.». Las de la cuenta de otro
+  /// (el Admin dentro de ella) se detienen al salir de esa cuenta (`_volver`), con el token de esa cuenta.
   Future<void> cerrarSesion() async {
     if (suplantada != null) await _volver(avisarServidor: true, recargar: false);
+    await CompartirUbicacion.instancia.detenerDe(api, usuarioId: arranque?.usuarioId ?? 0);
     try {
       await api.post('/desvincular');
     } catch (_) {
@@ -317,6 +333,9 @@ class AppEstado extends ChangeNotifier {
   }
 
   Future<void> _salir(String? aviso) async {
+    // Lo que quedara compartiéndose en tiempo real se apaga sin avisar (ya se detuvo, o el token ya no vale): un teléfono que
+    // cambia de manos no sigue enseñando por dónde va el anterior.
+    await CompartirUbicacion.instancia.parar();
     await AvisosPush.instancia.salir();
     await _almacen.borrar();
     await _almacen.guardarCuenta(null);

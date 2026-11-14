@@ -134,8 +134,9 @@ class Raiz extends StatelessWidget {
               miId: estado.arranque?.usuarioId ?? 0,
               propia: estado.arranque?.foto ?? '',
             ));
-            // La ubicación en tiempo real que se estaba compartiendo cuando se cerró la app sigue, si no venció (14 nov 2026).
-            unawaited(CompartirUbicacion.instancia.retomar(estado.api, local: estado.local, miId: estado.arranque?.usuarioId ?? 0));
+            // La ubicación en tiempo real la mueve el servicio de Android, que sigue solo con la app cerrada (14 nov 2026): aquí se
+            // lee qué está moviendo y, si Android no lo dejó encender tras reiniciar el teléfono, se enciende con la app a la vista.
+            unawaited(CompartirUbicacion.instancia.retomar());
             return ChatsEstado(
               estado.api,
               tiempoReal: estado.arranque?.tiempoReal,

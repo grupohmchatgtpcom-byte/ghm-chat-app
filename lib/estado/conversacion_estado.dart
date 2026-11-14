@@ -7,7 +7,6 @@ import 'package:flutter/foundation.dart';
 import '../api/almacen_local.dart';
 import '../api/api.dart';
 import '../api/ubicacion_en_vivo.dart';
-import '../api/ubicador.dart';
 import '../modelos/conversacion.dart';
 import '../modelos/mensaje.dart';
 import '../modelos/ubicacion.dart';
@@ -684,6 +683,18 @@ class ConversacionEstado extends ChangeNotifier {
     m.estado = EstadoEnvio.enviando;
     m.error = null;
     _avisar();
+    // Una ubicación en tiempo real nunca va a la cola: el mismo envío (la misma clave) y, al llegar, empieza a moverse.
+    final minutos = _minutosEnVivo(m);
+    if (minutos != null) {
+      final r = await _enviarEnVivo(m, minutos);
+      if (!r.llego) {
+        m
+          ..estado = EstadoEnvio.fallido
+          ..error = r.error;
+        _avisar();
+      }
+      return;
+    }
     await _mandar(m);
   }
 
@@ -1107,17 +1118,22 @@ class ConversacionEstado extends ChangeNotifier {
 
   // ── La ubicación (14 nov 2026, 📎 → «Ubicación», como Telegram) ─────
 
-  /// Quien manda por dónde va la ubicación en tiempo real desde este teléfono (las pruebas ponen el suyo).
+  /// Quien le dice al servicio de Android qué ubicación en tiempo real mover (las pruebas ponen el suyo).
   CompartirUbicacion compartir = CompartirUbicacion.instancia;
+
+  /// Cuánto se espera antes de cada reintento de una ubicación en tiempo real que no llegó ([_mandarEnVivo]). Las pruebas
+  /// ponen ceros.
+  @visibleForTesting
+  static List<Duration> esperasEnVivo = const [Duration(seconds: 5), Duration(seconds: 15), Duration(seconds: 30), Duration(minutes: 1)];
 
   /// Manda una ubicación. Con un servidor que la conoce ([nativa]: `servidor.capacidades` trae `ubicacion`), un mensaje
   /// `tipo: ubicacion` con su JSON; si no, el texto de respaldo (`📍 dirección` y el enlace de Google Maps), que se ve bien
   /// en la web y en las apps de hoy: a un servidor de antes nunca se le manda `tipo: ubicacion`, que guardaría como texto
   /// y se vería el JSON. Sale como un texto: provisional «🕒» con su `cliente_uuid`, y a la cola sin red.
   ///
-  /// En tiempo real ([minutos]: 15, 60 o 480), solo con [nativa] y con red (sin red no habría qué ir moviendo): al llegar
-  /// el mensaje del servidor, el teléfono empieza a mandar por dónde va ([CompartirUbicacion]). Null si salió (o quedó en
-  /// la cola); si no, por qué.
+  /// En tiempo real ([minutos]: 15, 60 o 480), solo con [nativa], y nunca a la cola (sin red no habría qué ir moviendo): al
+  /// llegar el mensaje del servidor, el servicio de Android empieza a mandar por dónde va ([CompartirUbicacion]). Sin red, se
+  /// reintenta por detrás ([_mandarEnVivo]). Null si salió (o quedó en la cola); si no, por qué.
   Future<String?> enviarUbicacion({
     required double lat,
     required double lng,
@@ -1148,36 +1164,92 @@ class ConversacionEstado extends ChangeNotifier {
       await _mandar(provisional);
       return null;
     }
+    return _mandarEnVivo(provisional, minutos);
+  }
+
+  /// Una ubicación en tiempo real: si llega, empieza a moverse; si el servidor la rechaza, se quita y se dice por qué.
+  ///
+  /// Sin red, o si se agotó la espera, el servidor pudo guardarla igual: quedaba en el chat «en vivo» y quieta, sin nadie que
+  /// la moviera, y mandarla otra vez dejaba dos (14 nov 2026). Por eso se reintenta por detrás el MISMO envío, con la MISMA
+  /// clave (`cliente_uuid`), unas veces ([esperasEnVivo]): si ya estaba, el servidor devuelve ese mismo mensaje (`repetido`)
+  /// y se empieza a compartir ese. Mientras tanto la burbuja sigue con su 🕒; si no llega, queda «toca para reintentar»
+  /// ([reintentar], otra vez con la misma clave).
+  Future<String?> _mandarEnVivo(Mensaje provisional, int minutos) async {
+    final r = await _enviarEnVivo(provisional, minutos);
+    if (r.llego) return r.error;
+    if (!r.sinRed) {
+      mensajes.remove(provisional);
+      _avisar();
+      return r.error;
+    }
+    unawaited(_reintentarEnVivo(provisional, minutos));
+    return '${r.error}: se sigue intentando mandar la ubicación en tiempo real.';
+  }
+
+  Future<void> _reintentarEnVivo(Mensaje provisional, int minutos) async {
+    var aviso = 'Sin conexión';
+    for (final espera in esperasEnVivo) {
+      await Future<void>.delayed(espera);
+      final r = await _enviarEnVivo(provisional, minutos);
+      if (r.llego) return;
+      if (!r.sinRed) {
+        provisional
+          ..estado = EstadoEnvio.fallido
+          ..error = r.error;
+        _avisar();
+        return;
+      }
+      aviso = r.error ?? aviso;
+    }
+    provisional
+      ..estado = EstadoEnvio.fallido
+      ..error = aviso;
+    _avisar();
+  }
+
+  /// Un intento de mandar una ubicación en tiempo real, con su `cliente_uuid` de siempre. Si llega ([llego]), el provisional
+  /// se cambia por el mensaje del servidor y se le pasa al servicio ([CompartirUbicacion.empezar]); [sinRed] dice si vale la
+  /// pena reintentar.
+  Future<({bool llego, bool sinRed, String? error})> _enviarEnVivo(Mensaje provisional, int minutos) async {
+    final Map<String, dynamic> r;
     try {
-      final r = await api.post('/ajax/enviar', {
+      r = await api.post('/ajax/enviar', {
         'conversacion_id': '$id',
         'tipo': provisional.tipo,
         'contenido': provisional.contenido,
         'cliente_uuid': provisional.clienteUuid!,
         if (provisional.respondeA != null) 'responde_a': '${provisional.respondeA}',
       });
-      final real = Mensaje.fromJson(aMapa(r['mensaje']));
-      mensajes.remove(provisional);
-      if (real.id > 0 && !mensajes.any((x) => x.id == real.id)) _fusionar([real]);
-      _guardar();
-      _avisar();
-      if (real.id <= 0) return 'No se pudo empezar a compartir la ubicación.';
-      await compartir.empezar(
-        api: api,
-        local: local,
-        miId: miId,
-        conv: id,
-        mensajeId: real.id,
-        hasta: DatosUbicacion.deJson(real.contenido)?.hasta ?? DateTime.now().add(Duration(minutes: minutos)),
-        chat: conversacion.titulo,
-        desde: Posicion(lat: lat, lng: lng, precision: precision ?? 0),
-      );
-      return null;
     } on ApiError catch (e) {
-      mensajes.remove(provisional);
-      _avisar();
-      return e.sinRed ? '${e.avisoCorto}: la ubicación en tiempo real necesita internet.' : e.mensaje;
+      return (llego: false, sinRed: e.sinRed, error: e.sinRed ? e.avisoCorto : e.mensaje);
     }
+    final real = Mensaje.fromJson(aMapa(r['mensaje']));
+    mensajes.remove(provisional);
+    if (real.id > 0 && !mensajes.any((x) => x.id == real.id)) _fusionar([real]);
+    _guardar();
+    _avisar();
+    if (real.id <= 0) return (llego: true, sinRed: false, error: 'No se pudo empezar a compartir la ubicación.');
+    final error = await compartir.empezar(
+      api: api,
+      miId: miId,
+      conv: id,
+      mensajeId: real.id,
+      chat: conversacion.titulo,
+      datos: DatosUbicacion.deJson(real.contenido) ?? DatosUbicacion(lat: 0, lng: 0, vivo: true, minutos: minutos),
+      minutos: minutos,
+      repetido: aBool(r['repetido']),
+    );
+    if (error == null) return (llego: true, sinRed: false, error: null);
+    // El servicio no arrancó: nadie la movería. Se detiene en el servidor, para que no se quede «en vivo» y quieta.
+    await detenerUbicacion(real);
+    return (llego: true, sinRed: false, error: error);
+  }
+
+  /// Los minutos de una ubicación en tiempo real que todavía no llegó al servidor (los lleva su JSON); null si no lo es.
+  static int? _minutosEnVivo(Mensaje m) {
+    if (!m.esProvisional || m.tipo != 'ubicacion') return null;
+    final d = DatosUbicacion.deJson(m.contenido);
+    return d != null && d.vivo ? (d.minutos ?? 60) : null;
   }
 
   /// «Detener» de la burbuja: deja de compartir en tiempo real (`ajax/ubicacion` → `detener`) y la burbuja queda

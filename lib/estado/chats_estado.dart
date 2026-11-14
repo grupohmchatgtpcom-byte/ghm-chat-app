@@ -8,6 +8,7 @@ import '../api/api.dart';
 import '../api/avisos_push.dart';
 import '../api/fotos.dart';
 import '../api/tiempo_real.dart';
+import '../api/ubicacion_en_vivo.dart';
 import '../modelos/carpeta.dart';
 import '../modelos/conversacion.dart';
 import '../modelos/detalle_chat.dart';
@@ -561,6 +562,8 @@ class ChatsEstado extends ChangeNotifier with WidgetsBindingObserver {
         _tr?.arrancar();
         sondear();
         vaciarCola();
+        // La ubicación en tiempo real que Android no dejó encender de fondo (14 nov 2026) se enciende ahora, a la vista.
+        unawaited(CompartirUbicacion.instancia.retomar());
       case AppLifecycleState.inactive:
         // Un momento tapada (la cortina de avisos, un diálogo del sistema): sigue escuchando. Antes se cortaba el
         // tiempo real y, al volver, el primer mensaje esperaba al siguiente sondeo.

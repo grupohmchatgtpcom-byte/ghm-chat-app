@@ -29,6 +29,7 @@ import '../ui/adjuntar.dart';
 import '../ui/apariencia.dart';
 import '../ui/avatar.dart';
 import '../ui/burbuja.dart';
+import '../ui/burbuja_ubicacion.dart';
 import '../ui/buscador_chat.dart';
 import '../ui/caja_mensaje.dart';
 import '../ui/camara.dart';
@@ -916,7 +917,13 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
           // Un servidor sin `ubicacion` en sus capacidades recibe el texto de respaldo.
           nativa: app.arranque?.puede('ubicacion') ?? false,
         );
-        if (error != null) _aviso(error);
+        if (error != null) {
+          _aviso(error);
+        } else if (u.minutos != null) {
+          // La primera en tiempo real de la sesión: lo que le falte a Android para que siga con la app cerrada.
+          if (!mounted) return;
+          await pedirQueSigaConLaAppCerrada(context);
+        }
     }
   }
 

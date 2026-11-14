@@ -86,6 +86,40 @@ class MainActivity : FlutterActivity() {
             }
     }
 
+    /**
+     * La ubicación en tiempo real del chat (`UbicacionVivoService`, 14 nov 2026): `CompartirUbicacion` le dice qué mover y sigue
+     * sola con la app cerrada. «Permitir todo el tiempo» y la batería se piden por el canal de la ruta (`ghm.chat/gps`): son los
+     * mismos permisos de Android.
+     */
+    private fun ubicacionEnVivo(flutterEngine: FlutterEngine) {
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "ghm.chat/ubicacion_vivo")
+            .setMethodCallHandler { llamada, resultado ->
+                when (llamada.method) {
+                    "iniciar" -> resultado.success(
+                        UbicacionVivoService.iniciar(
+                            this,
+                            llamada.argument<String>("url") ?: "",
+                            llamada.argument<String>("token") ?: "",
+                            llamada.argument<String>("version") ?: "",
+                            llamada.argument<String>("agente") ?: "",
+                            llamada.argument<Number>("usuario")?.toInt() ?: 0,
+                            llamada.argument<List<*>>("mensajes") ?: emptyList<Any>(),
+                        ),
+                    )
+                    "quitar" -> {
+                        UbicacionVivoService.quitar(this, llamada.argument<Number>("mensaje")?.toInt() ?: 0)
+                        resultado.success(null)
+                    }
+                    "parar" -> {
+                        UbicacionVivoService.parar(this)
+                        resultado.success(null)
+                    }
+                    "activas" -> resultado.success(UbicacionVivoService.activas(this, llamada.argument<Boolean>("arrancar") == true))
+                    else -> resultado.notImplemented()
+                }
+            }
+    }
+
     private fun vozDeNavegacion(flutterEngine: FlutterEngine) {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "ghm.chat/voz")
             .setMethodCallHandler { llamada, resultado ->
@@ -140,6 +174,7 @@ class MainActivity : FlutterActivity() {
         accesosDirectos(flutterEngine)
         vozDeNavegacion(flutterEngine)
         gpsDeRuta(flutterEngine)
+        ubicacionEnVivo(flutterEngine)
         tonos(flutterEngine)
         // Quitar de la bandeja el aviso de un chat al abrirlo (el servidor lo pone con la etiqueta «conv-N», y FCM
         // lo muestra con el id 0), y todos al cerrar sesión.

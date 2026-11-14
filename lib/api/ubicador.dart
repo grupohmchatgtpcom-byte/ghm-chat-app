@@ -1,5 +1,4 @@
-import 'dart:async';
-import 'dart:ui' show Color, Locale;
+import 'dart:ui' show Locale;
 
 import 'package:flutter/foundation.dart';
 import 'package:geocoding/geocoding.dart' as geo;
@@ -26,17 +25,10 @@ class Posicion {
 /// Lo que Android dejó hacer con la ubicación.
 enum PermisoUbicacion { concedido, denegado, denegadoSiempre, gpsApagado }
 
-/// El aviso fijo de Android mientras la app sigue la posición con la pantalla apagada (un servicio en primer plano).
-class AvisoFijo {
-  const AvisoFijo({required this.titulo, required this.texto});
-
-  final String titulo;
-  final String texto;
-}
-
 /// El GPS del teléfono (14 nov 2026, 📎 → «Ubicación»), detrás de una interfaz: las pruebas ponen uno falso. Pide los
-/// permisos como `RastreoDeRuta` (solo «mientras se usa la app»: el aviso fijo basta para seguir con la pantalla
-/// apagada).
+/// permisos como `RastreoDeRuta` (solo «mientras se usa la app»). Es para «mi ubicación» de la pestaña y del mapa: la
+/// ubicación en tiempo real la manda el servicio de Android (`UbicacionVivoService`), no Flutter, y por eso aquí ya no hay
+/// un chorro de posiciones con aviso fijo (moría con la app).
 abstract class Ubicador {
   static Ubicador instancia = UbicadorDelTelefono();
 
@@ -48,9 +40,6 @@ abstract class Ubicador {
 
   /// La de ahora, con el GPS (tarda unos segundos). Null si no se pudo.
   Future<Posicion?> actual();
-
-  /// Cada cambio de posición. Con [aviso], como servicio en primer plano: sigue con la app en el fondo.
-  Stream<Posicion> seguir({AvisoFijo? aviso});
 
   /// Los ajustes de la app (el permiso negado para siempre) y los del GPS (apagado).
   Future<void> abrirAjustes();
@@ -99,33 +88,6 @@ class UbicadorDelTelefono implements Ubicador {
       ));
     } catch (_) {
       return null;
-    }
-  }
-
-  @override
-  Stream<Posicion> seguir({AvisoFijo? aviso}) {
-    try {
-      return Geolocator.getPositionStream(
-        locationSettings: AndroidSettings(
-          accuracy: LocationAccuracy.high,
-          distanceFilter: 0,
-          intervalDuration: const Duration(seconds: 5),
-          foregroundNotificationConfig: aviso == null
-              ? null
-              : ForegroundNotificationConfig(
-                  notificationTitle: aviso.titulo,
-                  notificationText: aviso.texto,
-                  notificationChannelName: 'Ubicación en tiempo real',
-                  // El icono de los avisos del chat (`res/drawable/ic_notificacion`).
-                  notificationIcon: const AndroidResource(name: 'ic_notificacion'),
-                  enableWakeLock: true,
-                  setOngoing: true,
-                  color: const Color(0xFF00286A),
-                ),
-        ),
-      ).map(_de);
-    } catch (e) {
-      return Stream.error(e);
     }
   }
 
