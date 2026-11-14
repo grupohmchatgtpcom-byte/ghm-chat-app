@@ -5,19 +5,27 @@ import '../modelos/util.dart';
 
 /// Un resultado de la lista del buscador: quién lo escribió, cuándo y el trozo del texto donde está lo buscado.
 class ResultadoBusqueda {
-  const ResultadoBusqueda({required this.id, required this.autor, required this.fecha, required this.texto});
+  const ResultadoBusqueda({required this.id, required this.autor, required this.fecha, required this.texto, this.usuarioId = 0, this.esMio});
 
   factory ResultadoBusqueda.fromJson(Map<String, dynamic> j) => ResultadoBusqueda(
         id: aInt(j['id']),
         autor: aTexto(j['autor']).trim(),
         fecha: DateTime.tryParse(aTexto(j['fecha']).trim().replaceFirst(' ', 'T')),
         texto: aTexto(j['texto']).trim(),
+        usuarioId: aInt(j['usuario_id']),
+        esMio: j.containsKey('es_mio') ? aBool(j['es_mio']) : null,
       );
 
   final int id;
   final String autor;
   final DateTime? fecha;
   final String texto;
+
+  /// Quién lo escribió (0 = el sistema). Un servidor de antes del 14 nov 2026 no lo manda.
+  final int usuarioId;
+
+  /// Si es mío («Tú» en la lista, como Telegram). Null si el servidor no lo dice: entonces se compara el nombre.
+  final bool? esMio;
 }
 
 /// El buscador de un chat en el servidor (13 nov 2026, la web: `ajax_buscar_mensajes`): busca en TODA la conversación,

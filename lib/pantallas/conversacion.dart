@@ -14,6 +14,7 @@ import '../api/almacen_local.dart';
 import '../api/api.dart';
 import '../config.dart';
 import '../estado/app_estado.dart';
+import '../estado/busqueda_chat.dart';
 import '../estado/chats_estado.dart';
 import '../estado/comentarios_estado.dart';
 import '../estado/conversacion_estado.dart';
@@ -28,6 +29,7 @@ import '../ui/adjuntar.dart';
 import '../ui/apariencia.dart';
 import '../ui/avatar.dart';
 import '../ui/burbuja.dart';
+import '../ui/buscador_chat.dart';
 import '../ui/caja_mensaje.dart';
 import '../ui/camara.dart';
 import '../ui/emoji_grande.dart';
@@ -127,11 +129,15 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
 
   bool _panelEmojis = false;
 
-  // El buscador del chat (como el de la web: sobre lo cargado, por texto, archivo o autor).
+  // El buscador del chat, como Telegram (14 nov 2026): lo cargado responde al instante y el servidor busca en TODO el chat
+  // a los 350 ms ([BusquedaChat]); abajo, «2 de 15» y «Mostrar como lista». [_coincidencias] van del más viejo al más nuevo.
   bool _buscando = false;
   final _busqueda = TextEditingController();
+  late final BusquedaChat _enElServidor;
+  Timer? _esperaServidor;
   List<int> _coincidencias = const [];
   int _indice = -1;
+  bool _verLista = false;
   int? _resaltado;
   Timer? _apagarResaltado;
 
@@ -212,6 +218,7 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
       ..siguienteSinEscuchar = _siguienteNotaSinEscuchar;
     if (app.arranque?.enviarArchivos ?? true) _grabadora = Grabadora();
     _comentarios = ComentariosEstado(app.api);
+    _enElServidor = BusquedaChat(app.api, widget.conversacion.id)..addListener(_alCambiarBusqueda);
     _fichas = ContextoFicha(
       api: app.api,
       conv: widget.conversacion.id,
@@ -257,6 +264,10 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
       t.t.cancel();
     }
     _apagarResaltado?.cancel();
+    _esperaServidor?.cancel();
+    _enElServidor
+      ..removeListener(_alCambiarBusqueda)
+      ..dispose();
     _esperaMencionesVistas?.cancel();
     _quitarBanda?.cancel();
     _ocultarFecha?.cancel();
@@ -339,6 +350,8 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
       if (p.index > maximo) maximo = p.index;
     }
     if (maximo >= _filas.length - 4) _estado.cargarAnteriores();
+    // En un trozo del historial (se saltó a un mensaje viejo), llegar abajo trae lo que sigue.
+    if (_estado.historial && minimo <= 1) _estado.cargarPosteriores();
     final lejos = minimo > 2;
     if (lejos != _lejosDelFinal) {
       // Bajó él mismo hasta el final: lo nuevo ya se vio.
@@ -392,6 +405,13 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
   }
 
   void _alFinal() {
+    // Viendo un trozo viejo del historial, «ir al final» vuelve antes a lo último (la lista se reemplaza entera).
+    if (_estado.historial) {
+      unawaited(_estado.volverALoReciente().then((_) {
+        if (mounted && _items.isAttached) _items.jumpTo(index: 0);
+      }));
+      return;
+    }
     if (_items.isAttached) {
       _items.scrollTo(index: 0, duration: const Duration(milliseconds: 260), curve: Curves.easeOut);
     }
@@ -500,23 +520,38 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
 
   // ── Ir a un mensaje (buscador, menciones, fijados) ─────────────────────
 
-  /// Lleva al mensaje [id] y lo ilumina; si está más arriba de lo cargado, trae los anteriores (como
-  /// `mencIrALaSiguiente` de la web, hasta 30 tandas).
+  /// Lleva al mensaje [id] y lo ilumina. Si está poco más arriba de lo cargado (2 tandas), trae lo de en medio; si está más
+  /// lejos, o después de un trozo del historial, salta a su alrededor sin cargar todo lo de en medio (13 nov 2026, la web:
+  /// `saltarAMensajeLejano`). Antes eran hasta 30 tandas: un mensaje de hace meses no llegaba.
   Future<bool> _irAMensaje(int id) async {
-    for (var i = 0; i < 30 && !_estado.mensajes.any((m) => m.id == id) && _estado.hayMas; i++) {
-      await _estado.cargarAnteriores();
-      if (!mounted) return false;
+    final primero = _estado.mensajes.where((m) => m.id > 0).fold<int>(0, (a, m) => a == 0 || m.id < a ? m.id : a);
+    if (primero > 0 && id < primero) {
+      for (var i = 0; i < 2 && !_estado.mensajes.any((m) => m.id == id) && _estado.hayMas; i++) {
+        await _estado.cargarAnteriores();
+        if (!mounted) return false;
+      }
     }
+    var salto = false;
     if (!_estado.mensajes.any((m) => m.id == id)) {
-      _aviso('Ese mensaje ya no está en el chat.');
-      return false;
+      final error = await _estado.saltarA(id);
+      if (!mounted) return false;
+      if (error != null) {
+        if (error.isNotEmpty) _aviso(error);
+        return false;
+      }
+      salto = true;
     }
     setState(() {});
     await WidgetsBinding.instance.endOfFrame;
     if (!mounted || !_items.isAttached) return false;
     final i = _filas.indexWhere((f) => f is Mensaje && f.id == id);
     if (i < 0) return false;
-    await _items.scrollTo(index: i, alignment: 0.4, duration: const Duration(milliseconds: 320), curve: Curves.easeInOut);
+    if (salto) {
+      // La lista cambió entera: se pone ahí, sin deslizar por mensajes que ya no están.
+      _items.jumpTo(index: i, alignment: 0.4);
+    } else {
+      await _items.scrollTo(index: i, alignment: 0.4, duration: const Duration(milliseconds: 320), curve: Curves.easeInOut);
+    }
     _apagarResaltado?.cancel();
     setState(() => _resaltado = id);
     _apagarResaltado = Timer(const Duration(milliseconds: 2500), () {
@@ -573,31 +608,47 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
 
   // ── El buscador ────────────────────────────────────────────────────────
 
+  void _alCambiarBusqueda() {
+    if (mounted) setState(() {});
+  }
+
   void _abrirBuscador() {
+    _esperaServidor?.cancel();
+    _enElServidor.limpiar();
     setState(() {
       _buscando = true;
       _panelEmojis = false;
+      _verLista = false;
       _busqueda.clear();
       _coincidencias = const [];
       _indice = -1;
     });
   }
 
+  /// Cerrarlo deja el chat donde quedó: si se saltó a un mensaje viejo, «ir al final» vuelve a lo último.
   void _cerrarBuscador() {
+    _esperaServidor?.cancel();
+    _enElServidor.limpiar();
     setState(() {
       _buscando = false;
+      _verLista = false;
       _coincidencias = const [];
       _indice = -1;
       _resaltado = null;
     });
   }
 
+  /// Lo que se escribió: primero en lo cargado (responde al instante) y, a los 350 ms, en todo el chat.
   void _buscar(String v) {
-    final q = normalNombre(v);
+    final texto = v.trim();
+    _esperaServidor?.cancel();
+    _enElServidor.limpiar();
+    final q = normalNombre(texto);
     if (q.isEmpty) {
       setState(() {
         _coincidencias = const [];
         _indice = -1;
+        _verLista = false;
       });
       return;
     }
@@ -612,17 +663,107 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
     ];
     setState(() {
       _coincidencias = ids;
-      // La más reciente primero, como la web.
+      // La más reciente primero, como Telegram.
       _indice = ids.isEmpty ? -1 : ids.length - 1;
     });
-    if (ids.isNotEmpty) _irAMensaje(ids.last);
+    if (ids.isNotEmpty && !_verLista) _irAMensaje(ids.last);
+    if (texto.length >= 2) _esperaServidor = Timer(const Duration(milliseconds: 350), () => _buscarEnTodoElChat(texto));
   }
 
+  /// La respuesta del servidor reemplaza a lo de lo cargado. Lo que se estaba mirando sigue elegido si también salió.
+  Future<void> _buscarEnTodoElChat(String texto) async {
+    final mirando = _indice >= 0 && _indice < _coincidencias.length ? _coincidencias[_indice] : null;
+    if (!await _enElServidor.buscar(texto) || !mounted || !_buscando) return;
+    final error = _enElServidor.error;
+    if (error != null) {
+      // Queda lo encontrado en lo cargado; si no había nada, se dice por qué.
+      if (_coincidencias.isEmpty) _aviso(error);
+      return;
+    }
+    final ids = _enElServidor.ids;
+    final donde = mirando == null ? -1 : ids.indexOf(mirando);
+    setState(() {
+      _coincidencias = ids;
+      _indice = ids.isEmpty ? -1 : (donde >= 0 ? donde : ids.length - 1);
+    });
+    if (ids.isNotEmpty && donde < 0 && !_verLista) _irAMensaje(ids.last);
+  }
+
+  /// ▲ (más viejo) y ▼ (más nuevo), sin dar la vuelta, como Telegram.
   void _navegar(int delta) {
+    final i = _indice + delta;
+    if (i < 0 || i >= _coincidencias.length) return;
+    setState(() {
+      _indice = i;
+      _verLista = false;
+    });
+    _irAMensaje(_coincidencias[i]);
+  }
+
+  /// Un resultado de la lista: vuelve al chat, en ese mensaje. Uno más viejo que los 500 de las flechas se suma a ellas.
+  void _irAResultado(ResultadoBusqueda r) {
+    final lista = List<int>.of(_coincidencias);
+    var i = lista.indexOf(r.id);
+    if (i < 0) {
+      lista.insert(0, r.id);
+      i = 0;
+    }
+    setState(() {
+      _coincidencias = lista;
+      _indice = i;
+      _verLista = false;
+    });
+    _irAMensaje(r.id);
+  }
+
+  void _cambiarVista() {
+    // En lista, el teclado tapaba la mitad de los resultados.
+    if (!_verLista) FocusScope.of(context).unfocus();
+    setState(() => _verLista = !_verLista);
+  }
+
+  /// «2 de 15» en el chat, «15 resultados» en la lista; «Buscando…» mientras el servidor no contesta.
+  String get _contadorBusqueda {
+    if (_busqueda.text.trim().isEmpty) return '';
+    final esperando = _enElServidor.buscando || (_esperaServidor?.isActive ?? false);
+    final mas = _enElServidor.tope ? '+' : '';
+    if (_verLista) {
+      final n = _enElServidor.ids.length;
+      if (n == 0) return esperando ? 'Buscando…' : 'Sin resultados';
+      return n == 1 ? '1 resultado' : '$n$mas resultados';
+    }
     final n = _coincidencias.length;
-    if (n == 0) return;
-    setState(() => _indice = (_indice + delta + n) % n);
-    _irAMensaje(_coincidencias[_indice]);
+    if (n == 0) return esperando ? 'Buscando…' : 'Sin resultados';
+    return '${_indice + 1} de $n$mas';
+  }
+
+  /// El calendario de la barra (como Telegram): al primer mensaje de ese día, o al último de antes si ese día no hubo.
+  Future<void> _irAFecha() async {
+    final hoy = DateTime.now();
+    final f = await showDatePicker(
+      context: context,
+      initialDate: hoy,
+      firstDate: DateTime(2020),
+      lastDate: hoy,
+      helpText: 'Ir a la fecha',
+      cancelText: 'Cancelar',
+      confirmText: 'Ir',
+    );
+    if (f == null || !mounted) return;
+    String dos(int n) => n.toString().padLeft(2, '0');
+    try {
+      final r = await _estado.api.get('/ajax/ir_a_fecha', query: {'conv': '${widget.conversacion.id}', 'fecha': '${f.year}-${dos(f.month)}-${dos(f.day)}'});
+      final id = aInt(r['id']);
+      if (!mounted) return;
+      if (id <= 0) {
+        _aviso('No hay mensajes de esa fecha.');
+        return;
+      }
+      setState(() => _verLista = false);
+      await _irAMensaje(id);
+    } on ApiError catch (e) {
+      _aviso(e.sinRed ? '${e.avisoCorto}.' : e.mensaje);
+    }
   }
 
   // ── Fotos, videos, documentos, contactos y notas de voz ─────────────────
@@ -1071,6 +1212,9 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
           if (hecho) return;
           if (_panelEmojis) {
             setState(() => _panelEmojis = false);
+          } else if (_buscando && _verLista) {
+            // De la lista, atrás vuelve al chat con la búsqueda; otra vez atrás la cierra.
+            setState(() => _verLista = false);
           } else if (_buscando) {
             _cerrarBuscador();
           }
@@ -1129,72 +1273,93 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
                               Positioned(
                                 right: 12,
                                 bottom: 10,
-                                child: Column(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    // Los comentarios nuevos de las fichas de este chat: el 💬 naranja (10 nov 2026).
-                                    AnimatedScale(
-                                      scale: e.totalComentariosNuevos > 0 ? 1 : 0.6,
-                                      duration: const Duration(milliseconds: 200),
-                                      curve: tgSalida,
-                                      child: AnimatedOpacity(
-                                        opacity: e.totalComentariosNuevos > 0 ? 1 : 0,
-                                        duration: const Duration(milliseconds: 160),
-                                        child: IgnorePointer(
-                                          ignoring: e.totalComentariosNuevos == 0,
-                                          child: _BotonFlotante(
-                                            key: const ValueKey('chat_boton_coment'),
-                                            etiqueta: 'Ir a la ficha que comentaron',
-                                            numero: e.totalComentariosNuevos,
-                                            alTocar: _irAlComentarioNuevo,
-                                            fondo: const Color(0xFFF97316),
-                                            fondoNumero: const Color(0xFFC2410C),
-                                            child: const Icon(Icons.mode_comment_rounded, size: 22, color: Colors.white),
+                                child: _buscando
+                                    // Buscando, solo ▲ y ▼ (como Telegram); en la lista, nada.
+                                    ? (_verLista
+                                        ? const SizedBox.shrink()
+                                        : Column(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              _flechaDeBusqueda(
+                                                clave: 'buscador_anterior',
+                                                etiqueta: 'Resultado anterior, más viejo',
+                                                icono: Icons.keyboard_arrow_up_rounded,
+                                                activa: _indice > 0,
+                                                alTocar: () => _navegar(-1),
+                                              ),
+                                              const SizedBox(height: 10),
+                                              _flechaDeBusqueda(
+                                                clave: 'buscador_siguiente',
+                                                etiqueta: 'Resultado siguiente, más nuevo',
+                                                icono: Icons.keyboard_arrow_down_rounded,
+                                                activa: _indice >= 0 && _indice < _coincidencias.length - 1,
+                                                alTocar: () => _navegar(1),
+                                              ),
+                                            ],
+                                          ))
+                                    : Column(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          // Los comentarios nuevos de las fichas de este chat: el 💬 naranja (10 nov 2026).
+                                          _apareciendo(
+                                            e.totalComentariosNuevos > 0,
+                                            _BotonFlotante(
+                                              key: const ValueKey('chat_boton_coment'),
+                                              etiqueta: 'Ir a la ficha que comentaron',
+                                              numero: e.totalComentariosNuevos,
+                                              alTocar: _irAlComentarioNuevo,
+                                              fondo: const Color(0xFFF97316),
+                                              fondoNumero: const Color(0xFFC2410C),
+                                              child: const Icon(Icons.mode_comment_rounded, size: 22, color: Colors.white),
+                                            ),
                                           ),
-                                        ),
-                                      ),
-                                    ),
-                                    const SizedBox(height: 10),
-                                    AnimatedScale(
-                                      scale: e.totalMenciones > 0 ? 1 : 0.6,
-                                      duration: const Duration(milliseconds: 200),
-                                      curve: tgSalida,
-                                      child: AnimatedOpacity(
-                                        opacity: e.totalMenciones > 0 ? 1 : 0,
-                                        duration: const Duration(milliseconds: 160),
-                                        child: IgnorePointer(
-                                          ignoring: e.totalMenciones == 0,
-                                          child: _BotonFlotante(
-                                            etiqueta: 'Ir a donde te mencionaron',
-                                            numero: e.totalMenciones,
-                                            alTocar: _irALaMencion,
-                                            child: Text('@', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w600, color: pal.tgIconoGris, height: 1)),
+                                          const SizedBox(height: 10),
+                                          _apareciendo(
+                                            e.totalMenciones > 0,
+                                            _BotonFlotante(
+                                              etiqueta: 'Ir a donde te mencionaron',
+                                              numero: e.totalMenciones,
+                                              alTocar: _irALaMencion,
+                                              child: Text('@', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w600, color: pal.tgIconoGris, height: 1)),
+                                            ),
                                           ),
-                                        ),
-                                      ),
-                                    ),
-                                    const SizedBox(height: 10),
-                                    AnimatedScale(
-                                      scale: _lejosDelFinal ? 1 : 0.6,
-                                      duration: const Duration(milliseconds: 200),
-                                      curve: tgSalida,
-                                      child: AnimatedOpacity(
-                                        opacity: _lejosDelFinal ? 1 : 0,
-                                        duration: const Duration(milliseconds: 160),
-                                        child: IgnorePointer(
-                                          ignoring: !_lejosDelFinal,
-                                          child: _BotonFlotante(
-                                            etiqueta: 'Ir al final',
-                                            numero: e.mensajes.where((m) => m.id > _vistoHasta && !m.esMio && !m.esProvisional).length,
-                                            alTocar: _alFinal,
-                                            child: Icon(Icons.keyboard_arrow_down_rounded, color: pal.tgIconoGris, size: 32),
+                                          const SizedBox(height: 10),
+                                          // En un trozo viejo del historial sale siempre: es el camino de vuelta a lo último, con
+                                          // lo que llegó mientras tanto.
+                                          _apareciendo(
+                                            _lejosDelFinal || e.historial || e.volviendo,
+                                            _BotonFlotante(
+                                              key: const ValueKey('chat_ir_al_final'),
+                                              etiqueta: 'Ir al final',
+                                              numero: e.historial ? e.nuevosFuera : e.mensajes.where((m) => m.id > _vistoHasta && !m.esMio && !m.esProvisional).length,
+                                              alTocar: _alFinal,
+                                              child: e.volviendo
+                                                  ? SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.4, color: pal.tgIconoGris))
+                                                  : Icon(Icons.keyboard_arrow_down_rounded, color: pal.tgIconoGris, size: 32),
+                                            ),
                                           ),
-                                        ),
+                                        ],
                                       ),
-                                    ),
-                                  ],
-                                ),
                               ),
+                              // La lista de resultados tapa el chat entero (la cabecera de cristal flota encima).
+                              if (_buscando)
+                                Positioned.fill(
+                                  child: AnimatedSwitcher(
+                                    duration: Duration(milliseconds: MediaQuery.disableAnimationsOf(context) ? 0 : 180),
+                                    child: _verLista
+                                        ? ListaResultados(
+                                            key: const ValueKey('buscador_lista'),
+                                            busqueda: _enElServidor,
+                                            alElegir: _irAResultado,
+                                            idDeAutor: _idDeAutor,
+                                            miNombre: app.arranque?.nombre ?? '',
+                                            actual: _indice >= 0 && _indice < _coincidencias.length ? _coincidencias[_indice] : null,
+                                            arriba: altoArriba,
+                                            esperando: _esperaServidor?.isActive ?? false,
+                                          )
+                                        : const SizedBox.shrink(),
+                                  ),
+                                ),
                             ],
                           ),
                         ),
@@ -1219,6 +1384,14 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
                             alAviso: _aviso,
                             // Al admin, el ⊞ también en los chats 1 a 1 (11 nov 2026, `HerramientasDelAdmin`).
                             alHerramientas: chatConHerramientas(c, admin: app.arranque?.admin ?? false) ? _herramientas : null,
+                          ),
+                        if (_buscando)
+                          BarraBuscador(
+                            contador: _contadorBusqueda,
+                            enLista: _verLista,
+                            hayLista: _enElServidor.items.isNotEmpty,
+                            alCambiarVista: _cambiarVista,
+                            alIrAFecha: _irAFecha,
                           ),
                       ],
                     ),
@@ -1361,9 +1534,40 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
     );
   }
 
+  /// Un botón flotante que aparece y se va como los de Telegram: crece desde 0,6 y se funde.
+  Widget _apareciendo(bool ver, Widget child) => AnimatedScale(
+        scale: ver ? 1 : 0.6,
+        duration: const Duration(milliseconds: 200),
+        curve: tgSalida,
+        child: AnimatedOpacity(
+          opacity: ver ? 1 : 0,
+          duration: const Duration(milliseconds: 160),
+          child: IgnorePointer(ignoring: !ver, child: child),
+        ),
+      );
+
+  /// ▲ o ▼ del buscador: apagada (y sin tocarse) en el primer o el último resultado.
+  Widget _flechaDeBusqueda({required String clave, required String etiqueta, required IconData icono, required bool activa, required VoidCallback alTocar}) {
+    return AnimatedOpacity(
+      opacity: activa ? 1 : 0.45,
+      duration: const Duration(milliseconds: 150),
+      child: IgnorePointer(
+        ignoring: !activa,
+        child: _BotonFlotante(
+          key: ValueKey(clave),
+          etiqueta: etiqueta,
+          numero: 0,
+          alTocar: alTocar,
+          child: Icon(icono, color: pal.tgIconoGris, size: 32),
+        ),
+      ),
+    );
+  }
+
+  /// La cabecera mientras se busca, como Telegram: ← y la caja «Buscar», con ✕ para borrar o la ruedita mientras el
+  /// servidor busca. El contador y las flechas van abajo ([BarraBuscador]) y a la derecha.
   Widget _cabeceraBuscador() {
-    final n = _coincidencias.length;
-    final hay = _busqueda.text.trim().isNotEmpty;
+    final hay = _busqueda.text.isNotEmpty;
     return Padding(
       padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
       child: ConstrainedBox(
@@ -1385,7 +1589,7 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
                         cursorColor: pal.tgAzul,
                         style: TextStyle(fontSize: 16, color: pal.tgNombre),
                         decoration: InputDecoration(
-                          hintText: 'Buscar en este chat',
+                          hintText: 'Buscar',
                           hintStyle: TextStyle(color: pal.tgHora),
                           border: InputBorder.none,
                           isDense: true,
@@ -1394,19 +1598,25 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
                         onSubmitted: (_) => _navegar(-1),
                       ),
                     ),
-                    if (hay) Text(n == 0 ? 'Sin resultados' : '${_indice + 1} de $n', style: TextStyle(fontSize: 13, color: pal.tgHora)),
-                    IconButton(
-                      tooltip: 'Anterior',
-                      visualDensity: VisualDensity.compact,
-                      onPressed: n > 1 ? () => _navegar(-1) : null,
-                      icon: Icon(Icons.keyboard_arrow_up_rounded, color: pal.tgIconoGris),
-                    ),
-                    IconButton(
-                      tooltip: 'Siguiente',
-                      visualDensity: VisualDensity.compact,
-                      onPressed: n > 1 ? () => _navegar(1) : null,
-                      icon: Icon(Icons.keyboard_arrow_down_rounded, color: pal.tgIconoGris),
-                    ),
+                    if (_enElServidor.buscando)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 14),
+                        child: SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(key: const ValueKey('buscador_buscando'), strokeWidth: 2.2, color: pal.tgIconoGris),
+                        ),
+                      )
+                    else if (hay)
+                      IconButton(
+                        key: const ValueKey('buscador_borrar'),
+                        tooltip: 'Borrar',
+                        onPressed: () {
+                          _busqueda.clear();
+                          _buscar('');
+                        },
+                        icon: Icon(Icons.close_rounded, color: pal.tgIconoGris),
+                      ),
                   ],
                 ),
               ),

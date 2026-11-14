@@ -304,13 +304,17 @@ class ConversacionEstado extends ChangeNotifier {
   /// sobre la lista de antes ya no se pega.
   int _version = 0;
 
+  /// Sube con cada salto: si se salta otra vez antes de que llegue el primero, el primero ya no vale.
+  int _saltos = 0;
+
   /// Lleva la lista al mensaje [msgId] con su alrededor: los 40 de antes y los 40 de después, en dos peticiones a la vez
   /// (`cursor` y `despues` de `ajax/mensajes`), como `saltarAMensajeLejano` de la web. Si lo de después ya llega hasta lo
   /// último, no es un trozo: es el chat de siempre, desde más atrás. Lo que se está mandando sigue al final. Null si quedó
-  /// en la lista; si no, por qué.
+  /// en la lista; si no, por qué (vacío: lo dejó atrás otro salto o «ir al final», y no hay nada que avisar).
   Future<String?> saltarA(int msgId) async {
     if (mensajes.any((m) => m.id == msgId)) return null;
-    final version = ++_version;
+    final salto = ++_saltos;
+    final version = _version;
     final List<Map<String, dynamic>> rs;
     try {
       rs = await Future.wait([
@@ -318,14 +322,16 @@ class ConversacionEstado extends ChangeNotifier {
         api.get('/ajax/mensajes', query: {'conv': '$id', 'limite': '40', 'despues': '$msgId'}),
       ]);
     } on ApiError catch (e) {
+      if (salto != _saltos) return '';
       return e.sinRed ? '${e.avisoCorto}: no se pudo llegar a ese mensaje.' : 'No se pudo llegar a ese mensaje.';
     }
-    if (_cerrada || version != _version) return 'Se buscó otra cosa mientras tanto.';
-    volviendo = false;
+    if (_cerrada || salto != _saltos || version != _version) return '';
     final antes = aListaDeMapas(rs[0]['mensajes']).map(Mensaje.fromJson);
     final despues = aListaDeMapas(rs[1]['mensajes']).map(Mensaje.fromJson).where((m) => m.id > msgId);
     final lista = [...antes, ...despues]..sort((a, b) => a.id.compareTo(b.id));
     if (!lista.any((m) => m.id == msgId)) return 'Ese mensaje ya no está en el chat.';
+    _version++;
+    volviendo = false;
     final real = ultimoIdServidor;
     final provisionales = mensajes.where((m) => m.esProvisional).toList();
     mensajes
