@@ -216,6 +216,7 @@ class MapaUbicacion extends StatefulWidget {
     this.control,
     this.alMoverCentro,
     this.alEmpezarAMover,
+    this.margenArriba = 0,
   });
 
   final double lat;
@@ -223,6 +224,10 @@ class MapaUbicacion extends StatefulWidget {
   final double zoom;
   final ModoMapa modo;
   final ControlMapaUbicacion? control;
+
+  /// En «ver» el crédito de OpenStreetMap va arriba a la derecha (abajo lo tapa la tarjeta de la dirección): esto es lo
+  /// que lo baja para que no quede debajo de la barra del teléfono.
+  final double margenArriba;
 
   /// Dónde quedó el centro al soltar el mapa; [porUsuario]: lo movió la persona (no la app).
   final void Function(double lat, double lng, bool porUsuario)? alMoverCentro;
@@ -233,6 +238,19 @@ class MapaUbicacion extends StatefulWidget {
   @override
   State<MapaUbicacion> createState() => _MapaUbicacionState();
 }
+
+/// Lo que se le da a `iniciar` de la página: dónde, cómo y, en «ver», su punto y el margen de arriba del crédito.
+@visibleForTesting
+Map<String, Object?> opcionesDelMapa(MapaUbicacion w, {required bool noche, required bool quieto}) => {
+      'lat': w.lat,
+      'lng': w.lng,
+      'zoom': w.zoom,
+      'noche': noche,
+      'quieto': quieto,
+      'modo': w.modo.name,
+      if (w.modo == ModoMapa.ver) 'punto': {'lat': w.lat, 'lng': w.lng},
+      if (w.margenArriba > 0) 'margenArriba': w.margenArriba.round(),
+    };
 
 class _MapaUbicacionState extends State<MapaUbicacion> {
   WebViewController? _web;
@@ -289,16 +307,9 @@ class _MapaUbicacionState extends State<MapaUbicacion> {
     }
     switch (m['tipo']) {
       case 'lista':
-        _noche = pal.nocturno;
-        _web?.runJavaScript('iniciar(${jsonEncode({
-          'lat': widget.lat,
-          'lng': widget.lng,
-          'zoom': widget.zoom,
-          'noche': _noche,
-          'quieto': mounted && (MediaQuery.maybeDisableAnimationsOf(context) ?? false),
-          'modo': widget.modo.name,
-          if (widget.modo == ModoMapa.ver) 'punto': {'lat': widget.lat, 'lng': widget.lng},
-        })})');
+        final noche = _noche = pal.nocturno;
+        final quieto = mounted && (MediaQuery.maybeDisableAnimationsOf(context) ?? false);
+        _web?.runJavaScript('iniciar(${jsonEncode(opcionesDelMapa(widget, noche: noche, quieto: quieto))})');
         _listo = true;
         for (final c in _pendiente) {
           _web?.runJavaScript(c);
@@ -360,15 +371,66 @@ class _MapaUbicacionState extends State<MapaUbicacion> {
   }
 }
 
+/// Lo que [FotosDeMapa] usa del WebView que dibuja las fotos: así las pruebas le ponen una página de mentira.
+abstract class PaginaDeFotos {
+  /// El WebView, para ponerlo debajo de la app ([ConFotosDeMapa]); null en una de mentira.
+  WebViewController? get web;
+
+  /// JavaScript, el fondo y el canal `Mapa`.
+  Future<void> preparar();
+
+  /// La página del mapa. Lo que mande por su canal (`lista`, `sinmapa`, `foto`) llega a quien la creó.
+  Future<void> cargar();
+
+  Future<void> correr(String js);
+}
+
+/// La de verdad: `assets/mapa_ubicacion.html` en un WebView, con la dirección del servidor de base.
+class PaginaWebView implements PaginaDeFotos {
+  /// Lanza si el teléfono no tiene WebView (o en las pruebas).
+  PaginaWebView(this._alMensaje) : web = WebViewController();
+
+  final void Function(String mensaje) _alMensaje;
+
+  @override
+  final WebViewController web;
+
+  @override
+  Future<void> preparar() async {
+    await web.setJavaScriptMode(JavaScriptMode.unrestricted);
+    await web.setBackgroundColor(const Color(0x00000000));
+    await web.addJavaScriptChannel('Mapa', onMessageReceived: (m) => _alMensaje(m.message));
+  }
+
+  @override
+  Future<void> cargar() async => web.loadHtmlString(await paginaDelMapa(), baseUrl: '$servidor/');
+
+  @override
+  Future<void> correr(String js) => web.runJavaScript(js);
+}
+
 /// Las fotos del mapa de las burbujas de ubicación (14 nov 2026): un único WebView, debajo de toda la app
 /// ([ConFotosDeMapa], tapado por las pantallas), dibuja el punto con MapLibre (`preserveDrawingBuffer`) y devuelve un PNG
 /// (`toDataURL`) que se guarda en la caché por lugar, zoom, tamaño y día o noche: cada mapa se dibuja una vez. Se hacen de
 /// una en una y, sin pedir nada en un rato, el WebView se suelta. Sin WebView o sin red, null: la burbuja se queda con su
 /// mapa dibujado.
 class FotosDeMapa {
-  FotosDeMapa._();
+  FotosDeMapa._()
+      : _crearPagina = PaginaWebView.new,
+        _reloj = DateTime.now;
 
-  static final instancia = FotosDeMapa._();
+  /// Una aparte para las pruebas: con su página de mentira, su carpeta y su reloj.
+  @visibleForTesting
+  FotosDeMapa.deMentira({required PaginaDeFotos Function(void Function(String mensaje) alMensaje) crearPagina, required Directory carpeta, DateTime Function()? reloj})
+      : _crearPagina = crearPagina,
+        _dir = carpeta,
+        _reloj = reloj ?? DateTime.now;
+
+  /// La de la app (las pruebas de la burbuja ponen la suya).
+  static FotosDeMapa instancia = FotosDeMapa._();
+
+  final PaginaDeFotos Function(void Function(String mensaje) alMensaje) _crearPagina;
+  final DateTime Function() _reloj;
 
   /// El WebView mientras existe y el tamaño de la foto que dibuja: los pone en pantalla [ConFotosDeMapa].
   final vista = ValueNotifier<WebViewController?>(null);
@@ -376,10 +438,12 @@ class FotosDeMapa {
 
   Directory? _dir;
   bool _sinDisco = false;
-  WebViewController? _web;
+  PaginaDeFotos? _pagina;
   bool _lista = false;
   bool _sinWebView = false;
-  Completer<void>? _cargando;
+
+  /// True si cargó MapLibre («lista»); false si no («sinmapa»).
+  Completer<bool>? _cargando;
   final _esperando = <int, Completer<String?>>{};
   int _n = 0;
   Future<void> _fila = Future.value();
@@ -387,6 +451,9 @@ class FotosDeMapa {
   Timer? _soltarLuego;
   int _fallas = 0;
   DateTime? _pausaHasta;
+  int _vuelta = 0;
+
+  bool get _enPausa => _pausaHasta?.isAfter(_reloj()) ?? false;
 
   static String clave(double lat, double lng, double zoom, bool noche, int ancho, int alto) =>
       'mapa_${lat.toStringAsFixed(5)}_${lng.toStringAsFixed(5)}_${zoom.toStringAsFixed(1)}_${noche ? 'n' : 'd'}_${ancho}x$alto'
@@ -447,10 +514,11 @@ class FotosDeMapa {
     if (dir == null) return null;
     final f = File('${dir.path}/$k.png');
     if (await f.exists() && await f.length() > 0) return f;
-    if (_sinWebView || (_pausaHasta?.isAfter(DateTime.now()) ?? false)) return null;
+    if (_sinWebView || _enPausa) return null;
     final listo = Completer<File?>();
     _fila = _fila.then((_) async {
-      listo.complete(await _dibujar(f, lat, lng, zoom, noche, ancho, alto));
+      // Las que esperaban en la fila cuando empezó la pausa tampoco lo intentan.
+      listo.complete(_sinWebView || _enPausa ? null : await _dibujar(f, lat, lng, zoom, noche, ancho, alto));
     }).catchError((Object _) {
       if (!listo.isCompleted) listo.complete(null);
     });
@@ -460,14 +528,15 @@ class FotosDeMapa {
   Future<File?> _dibujar(File f, double lat, double lng, double zoom, bool noche, int ancho, int alto) async {
     _soltarLuego?.cancel();
     try {
-      final web = await _preparar();
-      if (web == null) return null;
+      final pagina = await _preparar();
+      if (pagina == null) return null;
       tamano.value = Size(ancho.toDouble(), alto.toDouble());
-      await WidgetsBinding.instance.endOfFrame;
+      // El WebView de verdad tiene que quedar de ese tamaño en la pantalla antes de dibujar.
+      if (pagina.web != null) await WidgetsBinding.instance.endOfFrame;
       final id = ++_n;
       final espera = Completer<String?>();
       _esperando[id] = espera;
-      await web.runJavaScript('foto(${jsonEncode({'id': id, 'lat': lat, 'lng': lng, 'zoom': zoom, 'noche': noche, 'ancho': ancho, 'alto': alto})})');
+      await pagina.correr('foto(${jsonEncode({'id': id, 'lat': lat, 'lng': lng, 'zoom': zoom, 'noche': noche, 'ancho': ancho, 'alto': alto})})');
       final datos = await espera.future.timeout(const Duration(seconds: 25), onTimeout: () => null);
       _esperando.remove(id);
       const cabeza = 'data:image/png;base64,';
@@ -491,35 +560,45 @@ class FotosDeMapa {
   void _fallo() {
     if (++_fallas >= 2) {
       _fallas = 0;
-      _pausaHasta = DateTime.now().add(const Duration(minutes: 2));
+      _pausaHasta = _reloj().add(const Duration(minutes: 2));
     }
   }
 
-  Future<WebViewController?> _preparar() async {
-    final ya = _web;
+  Future<PaginaDeFotos?> _preparar() async {
+    final ya = _pagina;
     if (ya != null && _lista) return ya;
+    final PaginaDeFotos pagina;
+    // Lo que diga una página ya soltada (la que no cargó a tiempo) no cuenta para la nueva.
+    final vuelta = ++_vuelta;
     try {
-      final carga = _cargando = Completer<void>();
-      final web = WebViewController();
-      await web.setJavaScriptMode(JavaScriptMode.unrestricted);
-      await web.setBackgroundColor(const Color(0x00000000));
-      await web.addJavaScriptChannel('Mapa', onMessageReceived: (m) => _alMensaje(m.message));
-      _web = web;
-      vista.value = web;
-      await web.loadHtmlString(await paginaDelMapa(), baseUrl: '$servidor/');
-      await carga.future.timeout(const Duration(seconds: 20));
-      _lista = true;
-      return web;
-    } on TimeoutException {
-      _soltar();
-      _fallo();
-      return null;
+      pagina = _crearPagina((m) {
+        if (vuelta == _vuelta) _alMensaje(m);
+      });
     } catch (_) {
-      // Sin WebView (las pruebas): ya no se intenta en esta sesión.
+      // Sin WebView (un teléfono sin él, o las pruebas): ya no se intenta en esta sesión.
       _sinWebView = true;
       _soltar();
       return null;
     }
+    try {
+      final carga = _cargando = Completer<bool>();
+      await pagina.preparar();
+      _pagina = pagina;
+      vista.value = pagina.web;
+      await pagina.cargar();
+      if (await carga.future.timeout(const Duration(seconds: 20), onTimeout: () => false)) {
+        _lista = true;
+        return pagina;
+      }
+    } catch (_) {
+      // Abajo, como un «sinmapa».
+    }
+    // No cargó `maplibre-gl.js` («sinmapa»: sin red, la página del anti-bots, el servidor caído un momento), o tardó
+    // demasiado: es pasajero (14 nov 2026; antes apagaba las fotos hasta que Android cerrara la app). Se suelta y, tras
+    // dos seguidas, se descansa dos minutos.
+    _soltar();
+    _fallo();
+    return null;
   }
 
   void _alMensaje(String texto) {
@@ -528,9 +607,9 @@ class FotosDeMapa {
       if (m is! Map) return;
       switch (m['tipo']) {
         case 'lista':
-          if (!(_cargando?.isCompleted ?? true)) _cargando!.complete();
+          if (!(_cargando?.isCompleted ?? true)) _cargando!.complete(true);
         case 'sinmapa':
-          if (!(_cargando?.isCompleted ?? true)) _cargando!.completeError('sin maplibre');
+          if (!(_cargando?.isCompleted ?? true)) _cargando!.complete(false);
         case 'foto':
           final id = m['id'] is int ? m['id'] as int : -1;
           final c = _esperando.remove(id);
@@ -541,7 +620,8 @@ class FotosDeMapa {
 
   void _soltar() {
     _soltarLuego?.cancel();
-    _web = null;
+    _vuelta++;
+    _pagina = null;
     _lista = false;
     vista.value = null;
     for (final c in _esperando.values) {

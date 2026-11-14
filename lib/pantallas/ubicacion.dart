@@ -127,7 +127,8 @@ class _UbicacionPantallaState extends State<UbicacionPantalla> {
         backgroundColor: ColoresDeMapa.de(pal.nocturno).fondo,
         body: Stack(
           children: [
-            Positioned.fill(child: MapaUbicacion(lat: _inicial.lat, lng: _inicial.lng, zoom: 16, modo: ModoMapa.ver, control: _mapa)),
+            // El crédito de OpenStreetMap, arriba a la derecha a la altura de «Volver»: abajo lo taparía la tarjeta.
+            Positioned.fill(child: MapaUbicacion(lat: _inicial.lat, lng: _inicial.lng, zoom: 16, modo: ModoMapa.ver, control: _mapa, margenArriba: arriba + 8)),
             Positioned(
               top: arriba + 8,
               left: 8,

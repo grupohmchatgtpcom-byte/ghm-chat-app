@@ -147,8 +147,10 @@ String textoDeRespaldo(double lat, double lng, String direccion) =>
 /// Lo que dicen la cita, el fijado y las vistas previas de una ubicación.
 String resumenDeUbicacion({required bool vivo}) => vivo ? '📍 Ubicación en tiempo real' : '📍 Ubicación';
 
-/// En tiempo real, por el texto (una cita del servidor puede traer el JSON cortado).
-bool esUbicacionEnVivo(String contenido) => RegExp(r'"vivo"\s*:\s*(true|1)').hasMatch(contenido);
+/// En tiempo real, por el texto (una cita del servidor puede traer el JSON cortado). También el ya resumido: la cita
+/// de lo que se acaba de mandar guarda el resumen («📍 Ubicación en tiempo real»), no el JSON (14 nov 2026).
+bool esUbicacionEnVivo(String contenido) =>
+    contenido.trim() == resumenDeUbicacion(vivo: true) || RegExp(r'"vivo"\s*:\s*(true|1)').hasMatch(contenido);
 
 /// La vista previa de la lista de chats o de una cita, si el texto es una ubicación: el texto de respaldo pasa a
 /// «📍 Av. Bolívar, Maturín» (su dirección, sin el enlace largo) y un JSON de ubicación, a «📍 Ubicación». Null si no

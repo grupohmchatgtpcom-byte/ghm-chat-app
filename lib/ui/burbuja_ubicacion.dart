@@ -119,7 +119,14 @@ class _BurbujaUbicacionState extends State<BurbujaUbicacion> {
       return;
     }
     fotos.foto(lat: d.lat, lng: d.lng, noche: noche, ancho: BurbujaUbicacion.ancho, alto: BurbujaUbicacion.alto).then((f) {
-      if (f != null && mounted && _pedida == k) setState(() => _foto = f);
+      if (!mounted || _pedida != k) return;
+      // Sin foto (sin red, el anti-bots, el servidor caído): se vuelve a pedir en el próximo dibujo, como los avatares, que
+      // no se rinden (14 nov 2026). [FotosDeMapa] descansa dos minutos tras dos fallos, así que no se insiste en cada cuadro.
+      if (f == null) {
+        _pedida = '';
+      } else {
+        setState(() => _foto = f);
+      }
     });
   }
 
@@ -188,15 +195,18 @@ class _BurbujaUbicacionState extends State<BurbujaUbicacion> {
     );
     // Terminada, el mapa en gris, como Telegram.
     if (terminada) mapa = ColorFiltered(colorFilter: const ColorFilter.mode(Color(0xFF808080), BlendMode.saturation), child: mapa);
+    // Fallida o en la cola, tocar el mapa es «toca para reintentar», el toque de la burbuja entera (14 nov 2026: abría el
+    // mapa del provisional).
+    final abre = m.estado != EstadoEnvio.fallido && m.estado != EstadoEnvio.enCola;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
         Semantics(
-          button: true,
-          label: d.vivo ? 'Ver la ubicación en tiempo real en el mapa' : 'Ver la ubicación en el mapa',
+          button: abre,
+          label: !abre ? null : (d.vivo ? 'Ver la ubicación en tiempo real en el mapa' : 'Ver la ubicación en el mapa'),
           child: GestureDetector(
-            onTap: _abrir,
+            onTap: abre ? _abrir : null,
             child: ClipRRect(
               borderRadius: BorderRadius.circular(9),
               child: SizedBox(width: BurbujaUbicacion.ancho.toDouble(), height: BurbujaUbicacion.alto.toDouble(), child: mapa),

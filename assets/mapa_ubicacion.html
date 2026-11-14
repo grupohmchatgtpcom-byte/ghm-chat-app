@@ -116,7 +116,7 @@
     ponerPrecision();
   }
 
-  // { lat, lng, zoom, noche, quieto, modo: 'elegir' | 'ver', punto: {lat, lng} }
+  // { lat, lng, zoom, noche, quieto, modo: 'elegir' | 'ver', punto: {lat, lng}, margenArriba }
   window.iniciar = function (o) {
     if (mapa) { return; }
     noche = !!o.noche;
@@ -127,8 +127,17 @@
       attributionControl: false, dragRotate: false, pitchWithRotate: false, touchPitch: false, fadeDuration: quieto ? 0 : 150
     });
     mapa.touchZoomRotate.disableRotation();
-    // El crédito de OpenStreetMap es obligatorio: abajo a la izquierda, plegado (el botón de «mi ubicación» va a la derecha).
-    mapa.addControl(new maplibregl.AttributionControl({ compact: true }), 'bottom-left');
+    // El crédito de OpenStreetMap es obligatorio por su licencia: se ve siempre, desplegado (14 nov 2026). En «elegir», abajo
+    // a la izquierda (el botón de «mi ubicación» va a la derecha); en «ver», arriba a la derecha y por debajo de la barra
+    // del teléfono (`margenArriba`), porque abajo lo tapa la tarjeta de la dirección, como en `public/js/mapa_ruta.js`.
+    var arriba = o.modo === 'ver';
+    mapa.addControl(new maplibregl.AttributionControl({ compact: false }), arriba ? 'top-right' : 'bottom-left');
+    var esquina = arriba && document.querySelector('.maplibregl-ctrl-top-right');
+    if (esquina) {
+      esquina.style.top = (o.margenArriba || 0) + 'px';
+      // Sin pasar por debajo de «Volver» (arriba a la izquierda, 56 px): si no cabe en una línea, en dos.
+      esquina.style.maxWidth = 'calc(100% - 64px)';
+    }
     mapa.on('style.load', capasPropias);
     var delUsuario = false;
     mapa.on('movestart', function (e) {
