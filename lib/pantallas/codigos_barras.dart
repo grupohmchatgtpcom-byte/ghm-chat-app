@@ -428,7 +428,9 @@ class _CodigosBarrasPantallaState extends State<CodigosBarrasPantalla> {
       ));
       hijos.add(Padding(
         padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
-        child: Text('Van ${_filas.length} de $_total', textAlign: TextAlign.center, style: TextStyle(fontSize: 12.5, color: pal.gris)),
+        // Con sus miles, como la cabecera y el semáforo («Van 60 de 1.891»).
+        child: Text('Van ${formatoEntero(_filas.length)} de ${formatoEntero(_total)}',
+            key: const ValueKey('cb_van'), textAlign: TextAlign.center, style: TextStyle(fontSize: 12.5, color: pal.gris)),
       ));
       if (_hayMas) {
         hijos.add(Padding(

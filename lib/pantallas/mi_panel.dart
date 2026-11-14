@@ -429,14 +429,16 @@ class _Botones extends StatelessWidget {
       ));
     }
     // «Códigos de barras» (app 0.9.32, 10 nov 2026), como la web: a quien ve su panel (`codigos_barras.ver`); el número son
-    // los que faltan por código. El servidor solo lo enciende para la app que lo abre (`MiPanelAppController::APP_CON_CODIGOS_BARRAS`).
+    // los que faltan por código entre los que tienen existencia (desde el 14 nov: el panel que abre llama «sin código» a
+    // los de todo el catálogo). El servidor solo lo enciende para la app que lo abre
+    // (`MiPanelAppController::APP_CON_CODIGOS_BARRAS`).
     if (p.ve('codigos_barras')) {
       cuadros.add(_Cuadro(
         icono: '🔖',
         fondo: const Color(0xFFE2E8F0),
         titulo: 'Códigos de barras',
         numero: p.codigosBarrasSin,
-        debajo: 'sin código',
+        debajo: 'sin código con existencia',
         alTocar: () => abrir(CodigosBarrasPanelPantalla(api: api)),
       ));
     }

@@ -2,10 +2,14 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:camera/camera.dart' show XFile;
+import 'package:chat_ghm/api/almacen_local.dart' show AlmacenEnMemoria;
 import 'package:chat_ghm/api/api.dart';
+import 'package:chat_ghm/estado/app_estado.dart' show AppEstado;
+import 'package:chat_ghm/modelos/arranque.dart' show Arranque;
 import 'package:chat_ghm/modelos/mi_panel.dart';
 import 'package:chat_ghm/pantallas/codigos_barras.dart';
 import 'package:chat_ghm/pantallas/codigos_barras_panel.dart';
+import 'package:chat_ghm/pantallas/mi_panel.dart' show MiPanelPantalla;
 import 'package:chat_ghm/ui/apariencia.dart';
 import 'package:chat_ghm/ui/camara.dart';
 import 'package:chat_ghm/ui/codigo_barras_dibujo.dart';
@@ -16,6 +20,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:provider/provider.dart';
 
 import 'apoyo.dart';
 
@@ -170,6 +175,43 @@ void main() {
     expect(p.ve('codigos_barras'), isTrue);
     expect(p.codigosBarrasSin, 2412);
     expect(MiPanel.fromJson({'datos': {'secciones': {}}}).ve('codigos_barras'), isFalse);
+  });
+
+  testWidgets('el cuadro de Mi panel dice «sin código con existencia»', (tester) async {
+    telefono(tester);
+    final api = Api(cliente: MockClient((r) async {
+      if (r.url.path.endsWith('/mi-panel/datos')) {
+        return respuestaJson({
+          'ok': true,
+          'datos': {
+            'secciones': {'metas': false, 'pedidos': false, 'codigos_barras': true},
+            'pedidos': [],
+            'filtros': {},
+            'solicitudes': [],
+            'presupuestos': [],
+            'descuentos': [],
+            'asistencias': null,
+            'mi_aviso': null,
+          },
+          'conv_propia': 40,
+          'pasos': {},
+          'codigos_barras_sin': 1891,
+        });
+      }
+      return respuestaJson({'ok': true});
+    }));
+    final app = AppEstado(api: api, almacen: AlmacenFalso(), local: AlmacenEnMemoria())
+      ..arranque = Arranque.fromJson({
+        'usuario': {'id': 3, 'nombre': 'Ana Pérez'},
+        'permisos': {},
+        'herramientas_propias': [],
+      });
+    await tester.pumpWidget(ChangeNotifierProvider.value(value: app, child: const MaterialApp(home: MiPanelPantalla())));
+    await tester.pumpAndSettle();
+    expect(find.text('Códigos de barras'), findsOneWidget);
+    expect(find.text('1891'), findsOneWidget, reason: 'como los demás cuadros de Mi panel');
+    expect(find.text('sin código con existencia'), findsOneWidget,
+        reason: 'el número son los que tienen existencia: el panel que abre llama «sin código» a los de todo el catálogo');
   });
 
   testWidgets('la cámara en serie toma una por título y se queda con las que haya', (tester) async {
@@ -556,6 +598,24 @@ void main() {
       expect(tester.widget<Text>(find.byKey(const ValueKey('cb_avance'))).textSpan!.toPlainText(), '649 sin código de 705 sin existencia · en lo buscado');
       expect(tester.widget<Badge>(find.ancestor(of: find.byKey(const ValueKey('cb_filtros')), matching: find.byType(Badge))).isLabelVisible, isFalse);
       expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('el pie de la lista lleva sus miles, como la cabecera y el semáforo', (tester) async {
+      telefono(tester);
+      final api = Api(cliente: MockClient((r) async => respuestaJson({
+            'ok': true,
+            'filas': [fila(1, 'sin', existencia: cincoTiendas), fila(2, 'sin', existencia: cincoTiendas)],
+            'total': 1891,
+            'pagina': 1,
+            'hay_mas': true,
+            'conteos': conteosProduccion['con'],
+            'filtros': {'marca': '', 'categoria': '', 'referencia': '', 'tienda': '', 'existencia': 'con'},
+          })));
+      await tester.pumpWidget(MaterialApp(home: CodigosBarrasPantalla(api: api)));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(find.byKey(const ValueKey('cb_van')), 200, scrollable: find.byType(Scrollable).first);
+      expect(tester.widget<Text>(find.byKey(const ValueKey('cb_van'))).data, 'Van 2 de 1.891');
+      expect(find.text('Sin código · 1.891'), findsOneWidget);
     });
 
     testWidgets('al buscar pasa a «Todos» desde cualquier color del semáforo, como la web', (tester) async {
@@ -1102,6 +1162,16 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('«Escanear su código» y «Guardar» van en la Inter del tema', (tester) async {
+      telefono(tester);
+      final api = Api(cliente: MockClient((r) async => respuestaJson({'ok': true, 'producto': detalle(1)})));
+      await tester.pumpWidget(MaterialApp(theme: Apariencia.instancia.temaMaterial, home: FichaCodigoPantalla(api: api, id: 1, nombre: 'PRODUCTO 1')));
+      await tester.pumpAndSettle();
+      for (final t in ['Escanear su código', 'Nada por guardar']) {
+        expect(tester.renderObject<RenderParagraph>(find.text(t)).text.style?.fontFamily, 'Inter', reason: t);
+      }
+    });
+
     testWidgets('con una tienda elegida en «Filtros», la ficha la pone delante, como su fila', (tester) async {
       telefono(tester);
       final pedidas = <Uri>[];
@@ -1310,7 +1380,7 @@ void main() {
             'origen': 'escaneado',
           },
         ],
-        'total': 1,
+        'total': 1200,
         'pagina': 1,
         'hay_mas': false,
       });
@@ -1322,6 +1392,9 @@ void main() {
     expect(find.text('180'), findsOneWidget, reason: 'el resumen sigue con todo el catálogo');
     expect(find.text('150'), findsOneWidget, reason: 'y dice cuántos de ellos tienen existencia: el número del botón de Mi panel');
     expect(find.text('sin código con existencia'), findsOneWidget);
+    // «sin código con existencia» se parte en varias líneas: los números de su fila siguen a la misma altura.
+    expect(tester.getTopLeft(find.text('90')).dy, tester.getTopLeft(find.text('150')).dy, reason: '«de fábrica» no baja');
+    expect(tester.getTopLeft(find.text('30')).dy, tester.getTopLeft(find.text('150')).dy, reason: '«generados aquí» tampoco');
     expect(find.text('Hoy 4 · 7 días 43'), findsOneWidget, reason: '4+5+6+7+8+9 y los 4 de hoy');
     final lista = find.byType(Scrollable).first;
     await tester.scrollUntilVisible(find.byKey(const ValueKey('cbp_marca_VOLTEX')), 200, scrollable: lista);
@@ -1340,6 +1413,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('PD1 \$12,50'), findsOneWidget);
     expect(find.text('María Figueroa · 2026-11-10 09:12 · escaneado'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Van 1 de 1.200'), 200, scrollable: find.byType(Scrollable).first);
+    expect(find.text('Van 1 de 1.200'), findsOneWidget, reason: 'el pie, con sus miles');
     expect(tester.takeException(), isNull);
   });
 
@@ -1443,7 +1518,8 @@ void main() {
         'hay_mas': false,
       });
     }));
-    await tester.pumpWidget(MaterialApp(home: CodigosBarrasPanelPantalla(api: api)));
+    // Con el tema de la app, que pone la Inter.
+    await tester.pumpWidget(MaterialApp(theme: Apariencia.instancia.temaMaterial, home: CodigosBarrasPanelPantalla(api: api)));
     await tester.pumpAndSettle();
     final lista = find.byType(Scrollable).first;
     await tester.scrollUntilVisible(find.byKey(const ValueKey('cbp_codigo_7')), 300, scrollable: lista);
@@ -1459,6 +1535,8 @@ void main() {
     expect(find.descendant(of: find.byKey(const ValueKey('cb_hoja_codigo')), matching: find.byType(CodigoBarras)), findsOneWidget);
     expect(find.text('EAN-13 · de fábrica'), findsOneWidget);
     expect(find.byKey(const ValueKey('cb_hoja_etiqueta')), findsOneWidget);
+    final etiqueta = tester.renderObject<RenderParagraph>(find.descendant(of: find.byKey(const ValueKey('cb_hoja_etiqueta')), matching: find.text('Etiqueta')));
+    expect(etiqueta.text.style?.fontFamily, 'Inter', reason: 'un `textStyle` en `styleFrom` la perdía');
     for (final t in ['Sus fotos', 'Frente', 'Detrás', 'Etiqueta', 'Sus precios', 'PD1 \$11,77', 'PM5 \$7.018,00', 'Quién le puso el código']) {
       expect(find.text(t), findsWidgets, reason: t);
     }
