@@ -11,6 +11,8 @@ import 'package:chat_ghm/modelos/conversacion.dart';
 import 'package:chat_ghm/pantallas/conversacion.dart';
 import 'package:chat_ghm/ui/buscador_chat.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -122,13 +124,13 @@ void main() {
     expect(find.textContaining('Mensaje número 300'), findsNothing);
 
     // La lista, como Telegram: «Tú» en el mío, el trozo y la fecha.
-    await tester.tap(find.text('Mostrar como lista'));
+    await tester.tap(find.byKey(const ValueKey('buscador_vista')));
     await tester.pumpAndSettle();
     expect(contador(), '3 resultados');
     expect(find.byKey(const ValueKey('resultado_290')), findsOneWidget);
     expect(find.text('Tú'), findsOneWidget);
     expect(find.text('04.03.25'), findsOneWidget);
-    expect(find.text('Mostrar como chat'), findsOneWidget);
+    expect(_vista(tester), 'Mostrar como chat');
     await tester.tap(find.byKey(const ValueKey('resultado_20')));
     await tester.pumpAndSettle();
     expect(contador(), '3 de 3', reason: 'el más viejo');
@@ -199,7 +201,7 @@ void main() {
     });
     int paginas() => c.pedidas.where((p) => p['ruta'] == 'buscar_mensajes' && p.containsKey('antes')).length;
     await _escribir(tester, 'mensaje');
-    await tester.tap(find.text('Mostrar como lista'));
+    await tester.tap(find.byKey(const ValueKey('buscador_vista')));
     await tester.pumpAndSettle();
     // Hasta el final, sin estirar la lista (el estirado de Android, en las pruebas, se queja del cambio de alto).
     final lista = tester.state<ScrollableState>(find.descendant(of: find.byKey(const ValueKey('resultados_lista')), matching: find.byType(Scrollable)));
@@ -260,11 +262,11 @@ void main() {
   testWidgets('volver de la lista lleva al resultado del contador, también si en la lista se buscó otra cosa', (tester) async {
     final c = await _abrirChat(tester, textos: const {255: 'La factura de marzo', 299: 'Hablamos del cierre'});
     await _escribir(tester, 'cierre');
-    await tester.tap(find.text('Mostrar como lista'));
+    await tester.tap(find.byKey(const ValueKey('buscador_vista')));
     await tester.pumpAndSettle();
     await _escribir(tester, 'marzo');
     expect(_contador(tester), '1 resultado');
-    await tester.tap(find.text('Mostrar como chat'));
+    await tester.tap(find.byKey(const ValueKey('buscador_vista')));
     await tester.pumpAndSettle();
     expect(_contador(tester), '1 de 1');
     expect(find.textContaining('La factura de marzo').hitTestable(), findsOneWidget, reason: 'el chat fue al de «marzo»');
@@ -290,6 +292,74 @@ void main() {
     await _cerrarChat(tester, c.chats);
   });
 
+  testWidgets('con la letra grande (y la Inter de verdad), el contador cabe entero y el botón pasa a «Lista»', (tester) async {
+    // La letra de las pruebas mide 1 em por letra, el doble que la Inter: para medir, la de verdad.
+    final inter = FontLoader('Inter')
+      ..addFont(rootBundle.load('assets/fuentes/Inter-Regular.ttf'))
+      ..addFont(rootBundle.load('assets/fuentes/Inter-SemiBold.ttf'));
+    await inter.load();
+    tester.view.physicalSize = const Size(1080, 2340);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    Future<void> barra(String contador, double escala) async {
+      tester.platformDispatcher.textScaleFactorTestValue = escala;
+      await tester.pumpWidget(MaterialApp(
+        theme: ThemeData(fontFamily: 'Inter'),
+        home: Scaffold(
+          body: Align(
+            alignment: Alignment.bottomCenter,
+            child: BarraBuscador(contador: contador, enLista: false, hayLista: true, alCambiarVista: () {}, alIrAFecha: () {}),
+          ),
+        ),
+      ));
+    }
+
+    await barra('12 de 150', 1);
+    expect(_vista(tester), 'Mostrar como lista');
+    expect(find.text('Mostrar como lista'), findsOneWidget, reason: 'con la letra normal, entero');
+    for (final c in ['12 de 150', '123 de 500+', 'Sin resultados', 'Buscando…', '45 resultados']) {
+      await barra(c, 1.3);
+      expect(tester.renderObject<RenderParagraph>(find.byKey(const ValueKey('buscador_contador'))).didExceedMaxLines, isFalse, reason: c);
+      expect(tester.takeException(), isNull);
+    }
+    expect(find.text('Lista'), findsOneWidget);
+    expect(_vista(tester), 'Mostrar como lista', reason: 'el lector de pantalla sigue diciendo el nombre entero');
+  });
+
+  testWidgets('mientras el servidor busca, la ✕ sigue ahí y borra', (tester) async {
+    final freno = Completer<void>();
+    final c = await _abrirChat(tester, antesDe: (r) async {
+      if (r.url.path.endsWith('/ajax/buscar_mensajes')) await freno.future;
+      return null;
+    });
+    await tester.enterText(find.byType(TextField), 'mensaje');
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.byKey(const ValueKey('buscador_buscando')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('buscador_borrar')));
+    await tester.pump();
+    expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, isEmpty);
+    freno.complete();
+    await tester.pumpAndSettle();
+    await _cerrarChat(tester, c.chats);
+  });
+
+  testWidgets('las flechas apagadas se anuncian desactivadas, y la lupa del teclado no se salta el más reciente', (tester) async {
+    final semantica = tester.ensureSemantics();
+    final c = await _abrirChat(tester, textos: const {280: 'Hablamos del cierre 280', 290: 'Hablamos del cierre 290'});
+    await _escribir(tester, 'cierre');
+    expect(_contador(tester), '1 de 2');
+    expect(tester.getSemantics(find.byKey(const ValueKey('buscador_siguiente'))), containsSemantics(isButton: true, isEnabled: false),
+        reason: 'ya está en el más reciente');
+    expect(tester.getSemantics(find.byKey(const ValueKey('buscador_anterior'))), containsSemantics(isButton: true, isEnabled: true));
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pumpAndSettle();
+    expect(_contador(tester), '1 de 2', reason: 'la lupa solo esconde el teclado');
+    semantica.dispose();
+    await _cerrarChat(tester, c.chats);
+  });
+
   testWidgets('en la lista, sin red, enseña lo encontrado en lo cargado', (tester) async {
     var sinRed = false;
     final c = await _abrirChat(tester, textos: const {260: 'La cuenta de marzo', 290: 'Hablamos del cierre'}, antesDe: (r) async {
@@ -297,7 +367,7 @@ void main() {
       return null;
     });
     await _escribir(tester, 'cierre');
-    await tester.tap(find.text('Mostrar como lista'));
+    await tester.tap(find.byKey(const ValueKey('buscador_vista')));
     await tester.pumpAndSettle();
     sinRed = true;
     await _escribir(tester, 'marzo');
@@ -397,6 +467,10 @@ Future<void> _cerrarChat(WidgetTester tester, ChatsEstado chats) async {
 }
 
 String _contador(WidgetTester t) => t.widget<Text>(find.byKey(const ValueKey('buscador_contador'))).data!;
+
+/// Lo que dice el botón de abajo («Mostrar como lista» o «Mostrar como chat»), aunque se lea «Lista» por falta de sitio.
+String? _vista(WidgetTester t) =>
+    t.widget<Text>(find.descendant(of: find.byKey(const ValueKey('buscador_vista')), matching: find.byType(Text))).semanticsLabel;
 
 /// Escribe en la caja del buscador y deja que conteste el servidor (los 350 ms y su respuesta).
 Future<void> _escribir(WidgetTester t, String q) async {

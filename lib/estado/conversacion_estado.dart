@@ -990,6 +990,17 @@ class ConversacionEstado extends ChangeNotifier {
     if (!_efectos.isClosed && mensajeId > 0) _efectos.add((mensajeId: mensajeId, toques: toques.clamp(1, 3)));
   }
 
+  /// Se movió una ubicación en tiempo real de este chat (el timbre `ubicacion`, 14 nov 2026): llega su contenido nuevo y
+  /// se pinta sin sondear. Antes cada punto sumaba una edición y todos los conectados del grupo recargaban la lista. No se
+  /// guarda en el teléfono en cada punto: al abrir, el servidor ya la trae al día.
+  void alMoverseUbicacion(int mensajeId, String contenido) {
+    if (mensajeId <= 0 || contenido.isEmpty) return;
+    final i = mensajes.indexWhere((m) => m.id == mensajeId && m.tipo == 'ubicacion');
+    if (i < 0 || mensajes[i].contenido == contenido) return;
+    mensajes[i] = mensajes[i].conEdicion({'contenido': contenido, 'editado': false});
+    _avisar();
+  }
+
   /// Tocaron un emoji grande en un chat privado: el otro ve el mismo efecto a la vez, si tiene el chat abierto (el
   /// servidor solo suena el timbre). Devuelve si lo está viendo y su nombre, para el aviso «Si Fulano tuviera el chat
   /// abierto…»; null en un grupo, en «Tú» o sin red.

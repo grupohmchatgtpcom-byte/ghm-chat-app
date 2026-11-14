@@ -106,10 +106,22 @@ class BarraBuscador extends StatelessWidget {
             borderRadius: BorderRadius.circular(26),
             boxShadow: const [BoxShadow(color: Color(0x1F000000), blurRadius: 10, offset: Offset(0, 2))],
           ),
-          // El botón de la derecha se queda con lo que necesita, hasta un 62 % del ancho; con la letra del teléfono muy grande,
-          // su nombre se achica antes que desbordarse. El contador se queda con el resto.
-          child: LayoutBuilder(
-            builder: (context, caja) => Row(
+          // El contador manda («12 de 150» entero): el botón de la derecha se queda con lo que sobra. Si ahí no cabe
+          // «Mostrar como lista» (la letra del teléfono muy grande), dice «Lista»; y si ni así, se achica.
+          child: LayoutBuilder(builder: (context, caja) {
+            final base = DefaultTextStyle.of(context).style;
+            final escala = MediaQuery.textScalerOf(context);
+            double ancho(String t, TextStyle s) =>
+                (TextPainter(text: TextSpan(text: t, style: base.merge(s)), textDirection: TextDirection.ltr, textScaler: escala, maxLines: 1)
+                      ..layout())
+                    .width;
+            const estiloContador = TextStyle(fontSize: 15.5, fontWeight: FontWeight.w600, fontFeatures: [FontFeature.tabularFigures()]);
+            const estiloBoton = TextStyle(fontSize: 15, fontWeight: FontWeight.w600);
+            final largo = enLista ? 'Mostrar como chat' : 'Mostrar como lista';
+            final corto = enLista ? 'Chat' : 'Lista';
+            final queda = caja.maxWidth - (alIrAFecha != null ? 48 : 18) - ancho(contador, estiloContador) - 8;
+            final etiqueta = ancho(largo, estiloBoton) + 28 <= queda ? largo : corto;
+            return Row(
               children: [
                 if (alIrAFecha != null)
                   IconButton(
@@ -128,12 +140,12 @@ class BarraBuscador extends StatelessWidget {
                       key: const ValueKey('buscador_contador'),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w600, color: pal.tinta, fontFeatures: const [FontFeature.tabularFigures()]),
+                      style: estiloContador.copyWith(color: pal.tinta),
                     ),
                   ),
                 ),
                 ConstrainedBox(
-                  constraints: BoxConstraints(maxWidth: caja.maxWidth * 0.62),
+                  constraints: BoxConstraints(maxWidth: queda < 48 ? 48 : queda),
                   child: TextButton(
                     key: const ValueKey('buscador_vista'),
                     onPressed: hayLista || enLista ? alCambiarVista : null,
@@ -145,14 +157,13 @@ class BarraBuscador extends StatelessWidget {
                     ),
                     child: FittedBox(
                       fit: BoxFit.scaleDown,
-                      child: Text(enLista ? 'Mostrar como chat' : 'Mostrar como lista',
-                          maxLines: 1, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+                      child: Text(etiqueta, semanticsLabel: largo, maxLines: 1, style: estiloBoton),
                     ),
                   ),
                 ),
               ],
-            ),
-          ),
+            );
+          }),
         ),
       ),
     );
@@ -327,11 +338,12 @@ class _FilaResultado extends StatelessWidget {
                         ],
                       ),
                       const SizedBox(height: 3),
+                      // Como la lista de Telegram: el trozo en el gris de las vistas previas y lo buscado en azul.
                       Text.rich(
-                        trozoResaltado(texto, q, const TextStyle(fontWeight: FontWeight.w800)),
+                        trozoResaltado(texto, q, TextStyle(fontWeight: FontWeight.w700, color: pal.tgAzulTexto)),
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
-                        style: TextStyle(fontSize: 14.5, height: 1.3, color: pal.tgAzulTexto),
+                        style: TextStyle(fontSize: 14.5, height: 1.3, color: pal.tgMensaje),
                       ),
                     ],
                   ),

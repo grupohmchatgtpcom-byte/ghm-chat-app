@@ -7,6 +7,7 @@ import 'package:chat_ghm/ui/ficha_tarjetas.dart';
 import 'package:chat_ghm/ui/texto_con_formato.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 // 14 nov 2026: la ficha «Cierre del flujo de caja» (`AvisoCierreFlujo`; la primera salió ese día) y la factura en los avisos
@@ -119,6 +120,23 @@ void main() {
     expect(find.textContaining('Faltó un depósito del BDV'), findsOneWidget);
     expect(find.text('MOVIMIENTOS POSTERIORES AL CIERRE (1)'), findsOneWidget);
     expect(find.byKey(const ValueKey('cierre_flujo_ver_mas')), findsNothing, reason: 'con 2 movimientos no hay nada que desplegar');
+  });
+
+  testWidgets('con un movimiento de más dice «Ver 1 más», y la hora no se parte con la letra grande', (t) async {
+    t.platformDispatcher.textScaleFactorTestValue = 1.3;
+    addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
+    await pintar(t, cierre(movimientos: 6));
+    expect(t.takeException(), isNull);
+    expect(find.text('Ver 1 más'), findsOneWidget);
+    final hora = t.renderObject<RenderParagraph>(find.text('16:11'));
+    expect(hora.size.height, lessThan(11.5 * 1.3 * 1.6), reason: 'en una línea: a 42 fijos salía «16:1» y debajo «1»');
+  });
+
+  test('la cita de una ficha dice su título, no su JSON', () {
+    expect(citaDeFicha('{"formato":"cierre_flujo","id":1}'), '📋 Cierre del flujo de caja');
+    expect(citaDeFicha('{"titulo":"Pedido 2026/0271","formato":"pedido"}'), '📋 Pedido 2026/0271');
+    expect(citaDeFicha('{"formato":"cierre_flujo","id":1'), '📋 Ficha', reason: 'un JSON cortado');
+    expect(FichaAccion.fromJson({'clave': 'cierre_flujo', 'entidad_tipo': 'cierre_flujo', 'entidad_id': 1, 'snapshot': {}}).titulo, 'Cierre del flujo de caja');
   });
 
   testWidgets('cabe en una burbuja estrecha de noche y con la letra grande', (t) async {

@@ -1149,6 +1149,8 @@ class _Cita extends StatelessWidget {
       'audio' => '🎤 Nota de voz',
       'contacto' => '👤 Contacto',
       'ubicacion' => resumenDeUbicacion(vivo: esUbicacionEnVivo(info.contenido)),
+      // Una ficha: su título, no su JSON.
+      'accion' => citaDeFicha(info.contenido),
       // El texto de respaldo de una ubicación (o su JSON, de un servidor que la cita así), como una ubicación.
       _ => vistaDeUbicacionEnTexto(info.contenido) != null ? resumenDeUbicacion(vivo: esUbicacionEnVivo(info.contenido)) : sinFormato(info.contenido),
     };

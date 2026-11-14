@@ -36,6 +36,7 @@ class ChatsEstado extends ChangeNotifier with WidgetsBindingObserver {
     // Los nombres de los timbres nuevos (9 nov 2026) los dice el arranque.
     if (aTexto(tiempoReal?['leido']).isNotEmpty) _evLeido = aTexto(tiempoReal?['leido']);
     if (aTexto(tiempoReal?['coment']).isNotEmpty) _evComent = aTexto(tiempoReal?['coment']);
+    if (aTexto(tiempoReal?['ubicacion']).isNotEmpty) _evUbicacion = aTexto(tiempoReal?['ubicacion']);
     if (canal.isNotEmpty) {
       _tr = TiempoReal(api, canal: canal)
         ..alCambiarEstado = () {
@@ -106,6 +107,9 @@ class ChatsEstado extends ChangeNotifier with WidgetsBindingObserver {
   /// ficha). Sus nombres vienen en `arranque.tiempo_real`.
   String _evLeido = 'leido';
   String _evComent = 'coment';
+
+  /// `ubicacion` {conv, m, contenido} (14 nov 2026): se movió una ubicación en tiempo real, con su contenido nuevo.
+  String _evUbicacion = 'ubicacion';
 
   /// Los timbres seguidos se juntan en un solo sondeo.
   Timer? _junta;
@@ -500,6 +504,11 @@ class ChatsEstado extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   void _alToque(Toque t) {
+    if (t.evento == _evUbicacion) {
+      // Una ubicación en tiempo real se movió: el chat abierto la pone al día con lo que trae el timbre, sin sondear.
+      if (abierta != null && abierta!.id == t.conv) abierta!.alMoverseUbicacion(aInt(t.datos['m']), aTexto(t.datos['contenido']));
+      return;
+    }
     if (t.evento == _evLeido) {
       // Leyeron mensajes míos: los vistos azules, solo del chat abierto y a la vista.
       if (_enPrimerPlano && abierta != null && abierta!.id == t.conv) _sondearPronto();

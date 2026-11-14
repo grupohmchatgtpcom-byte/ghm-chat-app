@@ -142,7 +142,7 @@ class _TarjetaCierreFlujoState extends State<TarjetaCierreFlujo> {
                       ),
                       // La letra en el texto: un `textStyle` del botón reemplaza entero el del tema y se pierde la Inter.
                       child: Text(
-                        _todos ? 'Ver menos' : 'Ver los $restantes restantes',
+                        _todos ? 'Ver menos' : (restantes == 1 ? 'Ver 1 más' : 'Ver los $restantes restantes'),
                         style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800),
                       ),
                     ),
@@ -374,9 +374,14 @@ class _FilaMovimiento extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          // Crece con la letra del teléfono: a 42 fijos, al 130 % «16:20» se partía en «16:2» y «0».
           SizedBox(
-            width: 42,
-            child: Text(txt(x, 'hora').isEmpty ? '—' : txt(x, 'hora'), style: TextStyle(fontSize: 11.5, color: pal.oscuro(_gris), fontFeatures: _cifras)),
+            width: MediaQuery.textScalerOf(context).scale(42),
+            child: Text(
+              txt(x, 'hora').isEmpty ? '—' : txt(x, 'hora'),
+              softWrap: false,
+              style: TextStyle(fontSize: 11.5, color: pal.oscuro(_gris), fontFeatures: _cifras),
+            ),
           ),
           Expanded(
             child: Column(

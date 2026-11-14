@@ -1650,6 +1650,7 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
           etiqueta: etiqueta,
           numero: 0,
           alTocar: alTocar,
+          activo: activa,
           child: Icon(icono, color: pal.tgIconoGris, size: 32),
         ),
       ),
@@ -1687,19 +1688,13 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
                           isDense: true,
                         ),
                         onChanged: _buscar,
-                        onSubmitted: (_) => _navegar(-1),
+                        // La lupa del teclado solo lo esconde (como Telegram): ya se está en el más reciente, y pasar al
+                        // anterior dejaba leer el penúltimo como si fuera el último.
+                        onSubmitted: (_) {},
                       ),
                     ),
-                    if (_enElServidor.buscando)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 14),
-                        child: SizedBox(
-                          width: 20,
-                          height: 20,
-                          child: CircularProgressIndicator(key: const ValueKey('buscador_buscando'), strokeWidth: 2.2, color: pal.tgIconoGris),
-                        ),
-                      )
-                    else if (hay)
+                    // La ✕ se puede tocar siempre, también mientras el servidor busca: entonces la rodea la ruedita.
+                    if (hay)
                       IconButton(
                         key: const ValueKey('buscador_borrar'),
                         tooltip: 'Borrar',
@@ -1707,7 +1702,19 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
                           _busqueda.clear();
                           _buscar('');
                         },
-                        icon: Icon(Icons.close_rounded, color: pal.tgIconoGris),
+                        icon: _enElServidor.buscando
+                            ? SizedBox(
+                                width: 26,
+                                height: 26,
+                                child: Stack(
+                                  alignment: Alignment.center,
+                                  children: [
+                                    CircularProgressIndicator(key: const ValueKey('buscador_buscando'), strokeWidth: 2, color: pal.tgIconoGris),
+                                    Icon(Icons.close_rounded, size: 16, color: pal.tgIconoGris),
+                                  ],
+                                ),
+                              )
+                            : Icon(Icons.close_rounded, color: pal.tgIconoGris),
                       ),
                   ],
                 ),
@@ -1997,7 +2004,16 @@ class _EntradaState extends State<_Entrada> with SingleTickerProviderStateMixin 
 
 /// Los botones redondos sobre la lista, a la derecha: «@» e «ir al final», blancos con su contador azul (Telegram).
 class _BotonFlotante extends StatelessWidget {
-  const _BotonFlotante({super.key, required this.etiqueta, required this.numero, required this.alTocar, required this.child, this.fondo, this.fondoNumero});
+  const _BotonFlotante({
+    super.key,
+    required this.etiqueta,
+    required this.numero,
+    required this.alTocar,
+    required this.child,
+    this.fondo,
+    this.fondoNumero,
+    this.activo = true,
+  });
 
   final String etiqueta;
   final int numero;
@@ -2008,10 +2024,14 @@ class _BotonFlotante extends StatelessWidget {
   final Color? fondo;
   final Color? fondoNumero;
 
+  /// Apagado (▲ en el más viejo, ▼ en el más nuevo): el lector de pantalla lo dice desactivado.
+  final bool activo;
+
   @override
   Widget build(BuildContext context) {
     return Semantics(
       button: true,
+      enabled: activo,
       label: etiqueta,
       child: Stack(
         clipBehavior: Clip.none,

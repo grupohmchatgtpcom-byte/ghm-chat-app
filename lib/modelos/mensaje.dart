@@ -8,6 +8,22 @@ import 'util.dart';
 /// señal (`ColaEnvio`).
 enum EstadoEnvio { enviado, enviando, fallido, enCola }
 
+/// Lo que dice la cita de una ficha (la respuesta a un pedido, un cobro, un cierre…). Su `contenido` es el JSON de la
+/// ficha y no se enseña tal cual (14 nov 2026: salía `{"formato":"cierre_flujo",…`): su título o, si no lo trae, el nombre
+/// de su tipo.
+String citaDeFicha(String contenido) {
+  try {
+    final j = jsonDecode(contenido);
+    if (j is Map) {
+      final titulo = aTexto(j['titulo']).trim();
+      return '📋 ${titulo.isNotEmpty ? titulo : FichaAccion.tituloDe(aTexto(j['formato'] ?? j['tipo']))}';
+    }
+  } catch (_) {
+    // Un JSON cortado (una cita vieja del servidor): solo «Ficha».
+  }
+  return '📋 Ficha';
+}
+
 /// El archivo de un mensaje de imagen, video o documento.
 class Adjunto {
   Adjunto({
@@ -169,9 +185,11 @@ class FichaAccion {
 
   /// El nombre del tipo de ficha, para la cabecera de la tarjeta. Un registro de CxC2 dice el suyo —cobro, descuento o
   /// nota— en `clase_label` (26 oct 2026).
-  String get titulo => entidadTipo == 'cobro' && aTexto(snapshot['clase_label']).isNotEmpty
-      ? aTexto(snapshot['clase_label'])
-      : const {
+  String get titulo => entidadTipo == 'cobro' && aTexto(snapshot['clase_label']).isNotEmpty ? aTexto(snapshot['clase_label']) : tituloDe(entidadTipo);
+
+  /// El nombre de un tipo de ficha («Pedido», «Cierre del flujo de caja»…); «Ficha» si no se conoce.
+  static String tituloDe(String entidadTipo) =>
+      const {
         'pedido': 'Pedido',
         'solicitud_pago': 'Solicitud de pago',
         'presupuesto': 'Presupuesto',
@@ -183,6 +201,7 @@ class FichaAccion {
         'asistencia_foto': 'Asistencia',
         'asistencia_aviso': 'Aviso de asistencia',
         'cierre_caja': 'Cierre de caja',
+        'cierre_flujo': 'Cierre del flujo de caja',
         'visita': 'Visita',
         'ruta': 'Ruta',
         'catalogo': 'Catálogo',
