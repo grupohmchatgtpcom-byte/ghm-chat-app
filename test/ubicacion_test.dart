@@ -252,7 +252,7 @@ void main() {
       final e = ConversacionEstado(api, conv, miId: 3, miNombre: 'Yo');
       expect(await e.enviarUbicacion(lat: 1, lng: 2, minutos: 15, nativa: false), contains('próxima actualización'));
       expect(pedidas, isEmpty);
-      final sinRed = Api(cliente: MockClient((_) async => throw const SocketException('sin red')));
+      final sinRed = Api(cliente: MockClient((_) async => throw const SocketException('sin red')))..token = 'ghmc_yo';
       final cola = ColaEnvio(sinRed, AlmacenEnMemoria(), 3);
       final e2 = ConversacionEstado(sinRed, conv, miId: 3, miNombre: 'Yo', cola: cola)..compartir = CompartirUbicacion(motor: MotorFalso());
       expect(await e2.enviarUbicacion(lat: 1, lng: 2, minutos: 60, nativa: true), 'Sin conexión: se sigue intentando mandar la ubicación en tiempo real.');

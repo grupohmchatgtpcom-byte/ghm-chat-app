@@ -59,11 +59,25 @@ class Api {
   final http.Client _cliente;
 
   /// El token del teléfono (`ghmc_…`). Null hasta vincular.
-  String? token;
+  String? get token => _token;
+  set token(String? t) {
+    if (t == null && _token != null) salidas++;
+    _token = t;
+  }
+
+  String? _token;
+
+  /// Las veces que se salió de la sesión en este teléfono (el token pasó a null). Lo que empezó antes, como los reintentos de una
+  /// ubicación en tiempo real (14 nov 2026), sabe así que ya no es de esta sesión, aunque luego haya entrado otra persona.
+  int salidas = 0;
 
   /// Se llama cuando el servidor dice que el token ya no vale (lo
   /// desvincularon, caducó…). Lo engancha `AppEstado` para volver a vincular.
   void Function(ApiError error)? alPerderSesion;
+
+  /// Se llama con cada respuesta buena del servidor: hay red. `AppEstado` lo usa para volver a pedir el arranque que no llegó al
+  /// entrar sin red (con él, la hora del servidor: `HoraServidor`, 14 nov 2026).
+  void Function()? alResponder;
 
   /// `X-Requested-With`, como el `fetch` de la web: los pasos del pedido (`SalesOrderController`) no entran sin ella, y
   /// ningún otro endpoint del chat la mira. `X-App-Version` (desde la 0.8.2): el servidor solo le da a la app lo que
@@ -95,6 +109,13 @@ class Api {
   /// POST de formulario (`application/x-www-form-urlencoded`), como la web.
   Future<Map<String, dynamic>> post(String ruta, [Map<String, String>? campos]) {
     return _pedir(() => _cliente.post(_uri(ruta), headers: cabeceras, body: campos ?? const <String, String>{}));
+  }
+
+  /// Un POST con el token con que empezó algo, aunque la sesión ya sea otra (14 nov 2026: los reintentos de una ubicación en
+  /// tiempo real salen con el token con que se mandó la primera vez, no con el de la cuenta en que se esté). Como [getCon], su
+  /// 401 solo saca si ese token sigue siendo el de la sesión.
+  Future<Map<String, dynamic>> postCon(String otroToken, String ruta, [Map<String, String>? campos]) {
+    return _pedir(() => _cliente.post(_uri(ruta), headers: _cabecerasCon(otroToken), body: campos ?? const <String, String>{}), usado: otroToken);
   }
 
   /// POST con el cuerpo en JSON, como el `fetch` de Asistencias: listas y mapas viajan tal cual (`fechas`,
@@ -388,6 +409,7 @@ class Api {
       // Una página de error del servidor (HTML): se queda sin cuerpo.
     }
     if (r.statusCode >= 200 && r.statusCode < 300 && cuerpo != null) {
+      alResponder?.call();
       return cuerpo;
     }
     // `error` en el chat, `msg` en los controladores del sistema (pedidos, comentarios), `mensaje` en Asistencias y

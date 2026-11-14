@@ -44,6 +44,7 @@ class _UbicacionPantallaState extends State<UbicacionPantalla> {
     super.initState();
     widget.estado?.addListener(_alCambiar);
     CompartirUbicacion.instancia.addListener(_alCambiar);
+    HoraServidor.cambios.addListener(_alCambiar);
     if (_inicial.vivo) _tic = Timer.periodic(const Duration(seconds: 15), (_) => _alCambiar());
     unawaited(_buscarme());
   }
@@ -52,6 +53,7 @@ class _UbicacionPantallaState extends State<UbicacionPantalla> {
   void dispose() {
     widget.estado?.removeListener(_alCambiar);
     CompartirUbicacion.instancia.removeListener(_alCambiar);
+    HoraServidor.cambios.removeListener(_alCambiar);
     _tic?.cancel();
     super.dispose();
   }
@@ -70,10 +72,13 @@ class _UbicacionPantallaState extends State<UbicacionPantalla> {
     _mapa.ponerYo(p);
   }
 
+  /// El mensaje como está ahora en el chat (o el que se abrió, si ya no está).
+  Mensaje get _mensaje => widget.estado?.mensajes.where((x) => x.id == widget.mensaje.id).firstOrNull ?? widget.mensaje;
+
   /// La más nueva: la del mensaje en el chat (los movimientos del timbre y las ediciones del sondeo) o, si es mía, la que
   /// contestó el servidor al detenerla (que no cambia `actualizada`), como en la burbuja.
   DatosUbicacion get _datos {
-    final m = widget.estado?.mensajes.where((x) => x.id == widget.mensaje.id).firstOrNull ?? widget.mensaje;
+    final m = _mensaje;
     var d = DatosUbicacion.deMensaje(m) ?? _inicial;
     if (m.esMio && d.vivo) {
       final c = CompartirUbicacion.instancia.contenidoDe(m.id);
@@ -121,9 +126,8 @@ class _UbicacionPantallaState extends State<UbicacionPantalla> {
     final arriba = MediaQuery.paddingOf(context).top;
     final abajo = MediaQuery.paddingOf(context).bottom;
     final titulo = d.vivo ? 'Ubicación en tiempo real' : (d.direccion.isNotEmpty ? d.direccion : 'Ubicación');
-    final linea = d.vivo
-        ? (terminada ? 'La ubicación en tiempo real terminó' : actualizadaHace(d.actualizada ?? widget.mensaje.fecha, ahora))
-        : d.coordenadas;
+    // Uno que todavía no llegó (o que no salió) se mide con el reloj del teléfono, como en la burbuja ([actualizadaDe]).
+    final linea = d.vivo ? (terminada ? 'La ubicación en tiempo real terminó' : actualizadaDe(_mensaje, d, ahora)) : d.coordenadas;
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: pal.nocturno ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
       child: Scaffold(

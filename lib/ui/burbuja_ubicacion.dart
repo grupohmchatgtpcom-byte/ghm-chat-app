@@ -48,6 +48,7 @@ class _BurbujaUbicacionState extends State<BurbujaUbicacion> {
   void initState() {
     super.initState();
     CompartirUbicacion.instancia.addListener(_alCambiar);
+    HoraServidor.cambios.addListener(_alCambiarLaHora);
     _programar();
   }
 
@@ -60,12 +61,19 @@ class _BurbujaUbicacionState extends State<BurbujaUbicacion> {
   @override
   void dispose() {
     CompartirUbicacion.instancia.removeListener(_alCambiar);
+    HoraServidor.cambios.removeListener(_alCambiarLaHora);
     _tic?.cancel();
     super.dispose();
   }
 
   void _alCambiar() {
     if (mounted && widget.mensaje.esMio && widget.datos.vivo) setState(() {});
+  }
+
+  /// La hora del servidor se puso al día (al volver a la app, si se movió el reloj del teléfono): si terminó, el anillo y
+  /// «Detener» se miden otra vez.
+  void _alCambiarLaHora() {
+    if (mounted && widget.datos.vivo) setState(_programar);
   }
 
   /// En tiempo real, «actualizada hace…» y el anillo se ponen al día cada 15 s mientras siga.
@@ -231,8 +239,6 @@ class _BurbujaUbicacionState extends State<BurbujaUbicacion> {
 
   Widget _enVivo(Mensaje m, DatosUbicacion d, DateTime ahora, bool terminada) {
     final hasta = d.hasta;
-    // La `fecha` de uno que todavía no llegó es la del teléfono, no la del servidor: para él, «ahora mismo».
-    final actualizada = d.actualizada ?? (m.esProvisional ? ahora : m.fecha);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
@@ -246,7 +252,7 @@ class _BurbujaUbicacionState extends State<BurbujaUbicacion> {
                 children: [
                   Text('Ubicación en tiempo real', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600, color: terminada ? pal.gris : pal.texto)),
                   const SizedBox(height: 1),
-                  Text(terminada ? 'La ubicación en tiempo real terminó' : actualizadaHace(actualizada, ahora),
+                  Text(terminada ? 'La ubicación en tiempo real terminó' : actualizadaDe(m, d, ahora),
                       style: TextStyle(fontSize: 12.5, color: pal.gris)),
                 ],
               ),
@@ -272,6 +278,16 @@ class _BurbujaUbicacionState extends State<BurbujaUbicacion> {
       ],
     );
   }
+}
+
+/// «actualizada hace…» de una ubicación en tiempo real: su `actualizada` (del servidor) contra la hora del servidor
+/// ([ahoraServidor]). Uno que todavía no llegó, o que no salió, no tiene la del servidor: su `fecha` es la del teléfono y se mide
+/// con el reloj del teléfono (revisión del 14 nov 2026: antes decía «ahora mismo» para siempre, también ya fallido, y el mapa lo
+/// medía con el reloj del teléfono contra la hora del servidor).
+String actualizadaDe(Mensaje m, DatosUbicacion d, DateTime ahoraServidor) {
+  final a = d.actualizada;
+  if (a != null) return actualizadaHace(a, ahoraServidor);
+  return m.esProvisional ? actualizadaHace(m.fecha, DateTime.now()) : actualizadaHace(m.fecha, ahoraServidor);
 }
 
 /// «actualizada ahora mismo», «actualizada hace 2 min», «actualizada hace 1 h».

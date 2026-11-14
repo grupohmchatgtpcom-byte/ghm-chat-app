@@ -44,6 +44,7 @@ class AppEstado extends ChangeNotifier {
         _almacen = almacen ?? AlmacenSeguro(),
         _archivos = archivos {
     this.api.alPerderSesion = _alPerderSesion;
+    this.api.alResponder = _alResponder;
     // Las fotos de perfil y de grupo se bajan con la misma sesión.
     CacheFotos.api = this.api;
   }
@@ -266,12 +267,45 @@ class AppEstado extends ChangeNotifier {
     await _cargarArranque();
   }
 
+  /// Los arranques que se están pidiendo: mientras tanto no se pide otro solo porque llegó una respuesta.
+  int _cargandoArranque = 0;
+
+  /// El último arranque por detrás no llegó (se entró sin red, con el guardado): se vuelve a pedir en cuanto el servidor
+  /// conteste algo ([_alResponder]).
+  bool _faltaArranque = false;
+  DateTime? _arranquePedidoEn;
+
+  /// Respondió algo del servidor: hay red. Si se entró sin ella, el arranque guardado es viejo y la hora del servidor no se
+  /// conoce (`HoraServidor`): con eso una ubicación en tiempo real se medía con el reloj del teléfono toda la sesión (revisión
+  /// del 14 nov 2026). Se pide otra vez por detrás, como mucho una vez por minuto.
+  void _alResponder() {
+    if (!_faltaArranque || fase != Fase.lista || _cargandoArranque > 0) return;
+    final ahora = DateTime.now();
+    final antes = _arranquePedidoEn;
+    if (antes != null && ahora.difference(antes).abs() < const Duration(minutes: 1)) return;
+    _arranquePedidoEn = ahora;
+    unawaited(_cargarArranque(enSegundoPlano: true));
+  }
+
   Future<void> _cargarArranque({bool enSegundoPlano = false}) async {
+    _cargandoArranque++;
+    try {
+      await _pedirArranque(enSegundoPlano: enSegundoPlano);
+    } finally {
+      _cargandoArranque--;
+    }
+  }
+
+  Future<void> _pedirArranque({required bool enSegundoPlano}) async {
+    final conToken = api.token;
     try {
       final j = await api.get('/arranque');
       // La hora del servidor, apuntada al llegar (la del arranque guardado ya es vieja): con ella se mide lo que le queda a una
       // ubicación en tiempo real aunque el reloj del teléfono vaya adelantado o atrasado (14 nov 2026).
       HoraServidor.anclar(aTexto(aMapa(j['servidor'])['ahora']));
+      _faltaArranque = false;
+      // Mientras iba se cambió de cuenta, o se salió (uno pedido por detrás, [_alResponder]): ya no es el de esta sesión.
+      if (api.token != conToken) return;
       arranque = Arranque.fromJson(j);
       if (fase != Fase.lista) AvisosPush.instancia.iniciar(api);
       fase = Fase.lista;
@@ -281,7 +315,9 @@ class AppEstado extends ChangeNotifier {
         return; // Ya lo atendió `alPerderSesion`.
       }
       if (enSegundoPlano) {
-        return; // Se sigue con lo guardado; el sondeo dirá cuándo vuelve la red.
+        // Se sigue con lo guardado; en cuanto el servidor conteste algo, se vuelve a pedir.
+        if (e.sinRed || e.status >= 500) _faltaArranque = true;
+        return;
       }
       // Sin red (o el servidor caído): el token se queda; se reintenta.
       fase = e.sinRed || e.status >= 500 ? Fase.sinRed : Fase.sinSesion;
@@ -347,6 +383,7 @@ class AppEstado extends ChangeNotifier {
     await archivos.borrarTodo();
     api.token = null;
     arranque = null;
+    _faltaArranque = false;
     avisoSalida = aviso;
     fase = Fase.sinSesion;
     notifyListeners();

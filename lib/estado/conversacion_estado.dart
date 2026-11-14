@@ -683,10 +683,15 @@ class ConversacionEstado extends ChangeNotifier {
     m.estado = EstadoEnvio.enviando;
     m.error = null;
     _avisar();
-    // Una ubicación en tiempo real nunca va a la cola: el mismo envío (la misma clave) y, al llegar, empieza a moverse.
+    // Una ubicación en tiempo real nunca va a la cola: el mismo envío (la misma clave) y, al llegar, empieza a moverse. El
+    // servicio se enciende ya, con la app a la vista ([_mandarEnVivo]).
     final minutos = _minutosEnVivo(m);
     if (minutos != null) {
-      final r = await _enviarEnVivo(m, minutos);
+      final token = api.token;
+      final clave = m.clienteUuid;
+      final r = token == null || clave == null
+          ? (llego: false, sinRed: false, error: 'No se pudo compartir la ubicación en tiempo real: vuelve a abrir el chat.')
+          : await _intentarEnVivo(m, minutos, token, clave, api.salidas);
       if (!r.llego) {
         m
           ..estado = EstadoEnvio.fallido
@@ -1174,46 +1179,79 @@ class ConversacionEstado extends ChangeNotifier {
   /// clave (`cliente_uuid`), unas veces ([esperasEnVivo]): si ya estaba, el servidor devuelve ese mismo mensaje (`repetido`)
   /// y se empieza a compartir ese. Mientras tanto la burbuja sigue con su 🕒; si no llega, queda «toca para reintentar»
   /// ([reintentar], otra vez con la misma clave).
+  ///
+  /// Tras la revisión del 14 nov 2026: el servicio de Android se enciende YA, con la app a la vista
+  /// ([CompartirUbicacion.esperar]): si un reintento llega con la app atrás, Android no dejaría encenderlo de fondo, y la
+  /// ubicación quedaba «en vivo» y quieta hasta volver a la app. Y todos los intentos salen con el token de la sesión que la
+  /// mandó: si mientras tanto se cerró la sesión (aunque luego haya entrado otra persona: `Api.salidas`), no se reintenta; si
+  /// se cambió de cuenta, sigue siendo de quien la mandó.
   Future<String?> _mandarEnVivo(Mensaje provisional, int minutos) async {
-    final r = await _enviarEnVivo(provisional, minutos);
+    final token = api.token;
+    final salidas = api.salidas;
+    final clave = provisional.clienteUuid!;
+    if (token == null || token.isEmpty) {
+      mensajes.remove(provisional);
+      _avisar();
+      return 'No se pudo compartir la ubicación en tiempo real: vuelve a abrir el chat.';
+    }
+    await compartir.esperar(clave, conv: id, chat: conversacion.titulo);
+    final r = await _enviarEnVivo(provisional, minutos, token, salidas);
+    if (r.llego || !r.sinRed) await compartir.soltarEspera(clave);
     if (r.llego) return r.error;
     if (!r.sinRed) {
       mensajes.remove(provisional);
       _avisar();
       return r.error;
     }
-    unawaited(_reintentarEnVivo(provisional, minutos));
+    unawaited(_reintentarEnVivo(provisional, minutos, token, clave, salidas));
     return '${r.error}: se sigue intentando mandar la ubicación en tiempo real.';
   }
 
-  Future<void> _reintentarEnVivo(Mensaje provisional, int minutos) async {
+  Future<void> _reintentarEnVivo(Mensaje provisional, int minutos, String token, String clave, int salidas) async {
     var aviso = 'Sin conexión';
-    for (final espera in esperasEnVivo) {
-      await Future<void>.delayed(espera);
-      final r = await _enviarEnVivo(provisional, minutos);
-      if (r.llego) return;
-      if (!r.sinRed) {
-        provisional
-          ..estado = EstadoEnvio.fallido
-          ..error = r.error;
-        _avisar();
-        return;
+    try {
+      for (final espera in esperasEnVivo) {
+        await Future<void>.delayed(espera);
+        // Se cerró la sesión mientras tanto: ya no se reintenta (nadie la movería, y su token ya no vale).
+        if (_salioDeLaSesion(salidas)) break;
+        final r = await _enviarEnVivo(provisional, minutos, token, salidas);
+        if (r.llego) return;
+        if (!r.sinRed) {
+          provisional
+            ..estado = EstadoEnvio.fallido
+            ..error = r.error;
+          _avisar();
+          return;
+        }
+        aviso = r.error ?? aviso;
       }
-      aviso = r.error ?? aviso;
+      provisional
+        ..estado = EstadoEnvio.fallido
+        ..error = aviso;
+      _avisar();
+    } finally {
+      await compartir.soltarEspera(clave);
     }
-    provisional
-      ..estado = EstadoEnvio.fallido
-      ..error = aviso;
-    _avisar();
   }
 
-  /// Un intento de mandar una ubicación en tiempo real, con su `cliente_uuid` de siempre. Si llega ([llego]), el provisional
-  /// se cambia por el mensaje del servidor y se le pasa al servicio ([CompartirUbicacion.empezar]); [sinRed] dice si vale la
-  /// pena reintentar.
-  Future<({bool llego, bool sinRed, String? error})> _enviarEnVivo(Mensaje provisional, int minutos) async {
+  /// «Reintentar» a mano: el servicio encendido ya, con la app a la vista, y el mismo envío con la misma clave.
+  Future<({bool llego, bool sinRed, String? error})> _intentarEnVivo(Mensaje m, int minutos, String token, String clave, int salidas) async {
+    await compartir.esperar(clave, conv: id, chat: conversacion.titulo);
+    try {
+      return await _enviarEnVivo(m, minutos, token, salidas);
+    } finally {
+      await compartir.soltarEspera(clave);
+    }
+  }
+
+  /// Un intento de mandar una ubicación en tiempo real, con su `cliente_uuid` de siempre y el [token] de la sesión con que salió
+  /// la primera vez (`postCon`: su 401 no saca de la sesión de ahora si ya es otra). Si llega ([llego]), el provisional se
+  /// cambia por el mensaje del servidor y se le pasa al servicio ([CompartirUbicacion.empezar]); [sinRed] dice si vale la pena
+  /// reintentar.
+  Future<({bool llego, bool sinRed, String? error})> _enviarEnVivo(Mensaje provisional, int minutos, String token, int salidas) async {
     final Map<String, dynamic> r;
     try {
-      r = await api.post('/ajax/enviar', {
+      r = await api.postCon(token, '/ajax/enviar', {
         'conversacion_id': '$id',
         'tipo': provisional.tipo,
         'contenido': provisional.contenido,
@@ -1224,13 +1262,19 @@ class ConversacionEstado extends ChangeNotifier {
       return (llego: false, sinRed: e.sinRed, error: e.sinRed ? e.avisoCorto : e.mensaje);
     }
     final real = Mensaje.fromJson(aMapa(r['mensaje']));
+    if (_salioDeLaSesion(salidas)) {
+      // Se cerró la sesión mientras iba: nadie la movería, y lo de esa cuenta ya no se guarda en el teléfono. Se detiene con el
+      // token con que salió, por si todavía vale.
+      if (real.id > 0) await compartir.detener(real.id, api: api, token: token);
+      return (llego: true, sinRed: false, error: null);
+    }
     mensajes.remove(provisional);
     if (real.id > 0 && !mensajes.any((x) => x.id == real.id)) _fusionar([real]);
     _guardar();
     _avisar();
     if (real.id <= 0) return (llego: true, sinRed: false, error: 'No se pudo empezar a compartir la ubicación.');
     final error = await compartir.empezar(
-      api: api,
+      token: token,
       miId: miId,
       conv: id,
       mensajeId: real.id,
@@ -1238,12 +1282,18 @@ class ConversacionEstado extends ChangeNotifier {
       datos: DatosUbicacion.deJson(real.contenido) ?? DatosUbicacion(lat: 0, lng: 0, vivo: true, minutos: minutos),
       minutos: minutos,
       repetido: aBool(r['repetido']),
+      clave: provisional.clienteUuid ?? '',
     );
     if (error == null) return (llego: true, sinRed: false, error: null);
-    // El servicio no arrancó: nadie la movería. Se detiene en el servidor, para que no se quede «en vivo» y quieta.
-    await detenerUbicacion(real);
+    // El servicio no la tomó (Android no lo dejó, o «Detener» del aviso la anuló mientras iba): nadie la movería. Se detiene en
+    // el servidor, con el mismo token, para que no se quede «en vivo» y quieta.
+    await detenerUbicacion(real, token: token);
     return (llego: true, sinRed: false, error: error);
   }
+
+  /// ¿Se cerró la sesión desde que salió el primer intento ([salidas], las de `Api` entonces)? Aunque luego haya entrado otra
+  /// persona: su token ya no es el de quien la mandó, y lo de esa cuenta no se vuelve a guardar en el teléfono.
+  bool _salioDeLaSesion(int salidas) => api.token == null || api.salidas != salidas;
 
   /// Los minutos de una ubicación en tiempo real que todavía no llegó al servidor (los lleva su JSON); null si no lo es.
   static int? _minutosEnVivo(Mensaje m) {
@@ -1253,9 +1303,9 @@ class ConversacionEstado extends ChangeNotifier {
   }
 
   /// «Detener» de la burbuja: deja de compartir en tiempo real (`ajax/ubicacion` → `detener`) y la burbuja queda
-  /// terminada en el acto. Null si salió; si no, por qué.
-  Future<String?> detenerUbicacion(Mensaje m) async {
-    final r = await compartir.detener(m.id, api: api);
+  /// terminada en el acto. Con [token], con ese (el de la sesión con que se mandó). Null si salió; si no, por qué.
+  Future<String?> detenerUbicacion(Mensaje m, {String? token}) async {
+    final r = await compartir.detener(m.id, api: api, token: token);
     final contenido = r.contenido;
     if (contenido != null) {
       aplicarEdiciones([

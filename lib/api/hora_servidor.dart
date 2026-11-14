@@ -1,4 +1,13 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+
+import '../modelos/util.dart';
+
+/// El reloj del arranque del teléfono (`elapsedRealtime`, por el canal `ghm.chat/reloj`, el mismo de `RelojServidor`): lo que
+/// cuenta desde que se encendió, aunque duerma, y que nadie mueve a mano; y cuántas veces se ha encendido.
+typedef RelojDelArranqueDelTelefono = Future<({int transcurrido, int arranques})> Function();
 
 /// La hora del servidor en el teléfono (14 nov 2026). Las horas del chat (la `fecha` de un mensaje, y el `hasta` y el
 /// `actualizada` de una ubicación en tiempo real) son las del reloj de pared del servidor, sin huso, y `aFecha` las lee como
@@ -8,10 +17,16 @@ import 'package:flutter/foundation.dart';
 /// Cada arranque que llega del servidor trae su hora (`servidor.ahora`): de ahí sale el desfase, como en Tareas
 /// (`TareasEstado.desfase`). [ahora] es un `DateTime` local cuyos campos son los del reloj del servidor, lo mismo que da
 /// `aFecha`: se comparan sin más. La del arranque GUARDADO no sirve (es la de cuando se guardó): se ancla solo al llegar uno.
+///
+/// El desfase se mide contra el reloj de pared del teléfono, que se puede mover con la app abierta: por eso cada ancla apunta
+/// también el reloj del arranque, que nadie mueve, y al volver a la app ([rehacer]) la hora del servidor se saca de él y el
+/// desfase se pone al día (revisión del 14 nov 2026: antes, adelantar el reloj 15 min daba por terminada una ubicación a la que
+/// le quedaban 10). Si se entró sin red, `AppEstado` vuelve a pedir el arranque en cuanto el servidor contesta algo.
 class HoraServidor {
   HoraServidor._();
 
-  /// La hora del servidor menos la del teléfono, medida al llegar el último arranque. Cero hasta entonces.
+  /// La hora del servidor menos la del teléfono, medida al llegar el último arranque (y rehecha al volver a la app). Cero hasta
+  /// entonces.
   static Duration desfase = Duration.zero;
 
   /// ¿Llegó ya algún arranque con la hora del servidor?
@@ -19,6 +34,18 @@ class HoraServidor {
 
   /// El reloj del teléfono (las pruebas ponen el suyo).
   static DateTime Function() reloj = DateTime.now;
+
+  /// El reloj del arranque (las pruebas ponen el suyo).
+  static RelojDelArranqueDelTelefono arranque = _delTelefono;
+
+  /// Sube cada vez que el desfase cambia: la burbuja y la pantalla del mapa se repintan con la hora buena.
+  static final cambios = ValueNotifier<int>(0);
+
+  /// La hora del servidor en la última ancla, con lo que marcaba el reloj del arranque en ese momento.
+  static ({DateTime servidor, int transcurrido, int arranques})? _ancla;
+
+  /// Sube con cada ancla: lo que llegue tarde de una anterior no pisa a la nueva.
+  static int _anclas = 0;
 
   /// La hora del servidor, ahora mismo.
   static DateTime ahora() => reloj().add(desfase);
@@ -28,8 +55,50 @@ class HoraServidor {
   static void anclar(String iso) {
     final pared = paredDe(iso);
     if (pared == null) return;
-    desfase = pared.difference(reloj());
+    _poner(pared.difference(reloj()));
     conocida = true;
+    final n = ++_anclas;
+    _ancla = null;
+    unawaited(_apuntarArranque(n));
+  }
+
+  /// Al volver a la app: la hora del servidor otra vez, con lo que contó el reloj del arranque desde la última ancla, y el
+  /// desfase al día con el reloj de pared de ahora. Corrige lo que se movió el reloj del teléfono mientras tanto (a mano en
+  /// Ajustes, o la red). Sin ancla, o sin el reloj del arranque (fuera de Android), queda como estaba.
+  static Future<void> rehacer() async {
+    final ancla = _ancla;
+    if (ancla == null) return;
+    final n = _anclas;
+    try {
+      final a = await arranque();
+      // Se reinició el teléfono (el reloj del arranque volvió a empezar), o mientras tanto llegó otra ancla.
+      if (n != _anclas || a.arranques != ancla.arranques || a.transcurrido < ancla.transcurrido) return;
+      final servidor = ancla.servidor.add(Duration(milliseconds: a.transcurrido - ancla.transcurrido));
+      _poner(servidor.difference(reloj()));
+    } catch (_) {
+      // Sin el reloj del arranque: se queda con el desfase de antes.
+    }
+  }
+
+  static Future<void> _apuntarArranque(int n) async {
+    try {
+      final a = await arranque();
+      if (n != _anclas) return;
+      _ancla = (servidor: ahora(), transcurrido: a.transcurrido, arranques: a.arranques);
+    } catch (_) {
+      // Fuera de Android (o en las pruebas): sin el reloj del arranque, [rehacer] no hace nada.
+    }
+  }
+
+  static void _poner(Duration d) {
+    final antes = desfase;
+    desfase = d;
+    if ((d - antes).abs() >= const Duration(seconds: 1)) cambios.value++;
+  }
+
+  static Future<({int transcurrido, int arranques})> _delTelefono() async {
+    final r = await const MethodChannel('ghm.chat/reloj').invokeMapMethod<String, dynamic>('arranque');
+    return (transcurrido: aInt(r?['transcurrido']), arranques: aInt(r?['arranques']));
   }
 
   /// Los campos de pared de una hora ISO, sin su huso: como `aFecha` lee las del chat. Null si no es una hora.
@@ -43,5 +112,8 @@ class HoraServidor {
     desfase = Duration.zero;
     conocida = false;
     reloj = DateTime.now;
+    arranque = _delTelefono;
+    _ancla = null;
+    _anclas++;
   }
 }
