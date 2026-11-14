@@ -147,6 +147,36 @@ void main() {
       expect(resultado, isNull);
     });
 
+    testWidgets('arrastrada por el asa hasta cerrarse, no se lleva la pantalla de debajo (el chat)', (t) async {
+      t.view.physicalSize = const Size(1080, 2340);
+      t.view.devicePixelRatio = 3;
+      addTearDown(t.view.reset);
+      final navegador = GlobalKey<NavigatorState>();
+      await t.pumpWidget(MaterialApp(navigatorKey: navegador, home: const Scaffold(body: Text('lista de chats'))));
+      navegador.currentState!.push(MaterialPageRoute<void>(
+        builder: (context) => Scaffold(
+          body: Column(
+            children: [
+              const Text('pantalla del chat'),
+              TextButton(
+                onPressed: () => mostrarHojaAdjuntar(context, puedeArchivos: false, ubicacionEnVivo: false, buscarContactos: (_) async => [], destino: 'Ana'),
+                child: const Text('📎'),
+              ),
+            ],
+          ),
+        ),
+      ));
+      await t.pumpAndSettle();
+      await t.tap(find.text('📎'));
+      await t.pumpAndSettle();
+      expect(find.byKey(const ValueKey('pestana_ubicacion')), findsOneWidget);
+      // El asa está arriba de la hoja (a media altura: 780 × 0,4 = 312).
+      await t.dragFrom(const Offset(180, 318), const Offset(0, 600));
+      await t.pumpAndSettle();
+      expect(find.byKey(const ValueKey('pestana_ubicacion')), findsNothing, reason: 'la hoja se cerró');
+      expect(find.text('pantalla del chat'), findsOneWidget, reason: 'un segundo «pop» se llevaba el chat');
+    });
+
     testWidgets('arrastrada hasta arriba lleva la cabecera con ← y el título', (t) async {
       medios.fotos = [for (var i = 0; i < 30; i++) foto('f$i')];
       await abrir(t);

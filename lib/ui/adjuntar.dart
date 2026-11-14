@@ -195,7 +195,13 @@ class _HojaAdjuntarState extends State<HojaAdjuntar> {
   /// Una búsqueda (contactos, música) sube la hoja entera, como Telegram: con el teclado no quedaría sitio.
   void _expandir() => _irA(1);
 
-  void _terminar(Adjuntado r) => Navigator.of(context).pop(r);
+  /// Solo mientras la hoja es lo de arriba: si ya se está cerrando (la cerró la propia hoja al llegar al mínimo, o se tocó
+  /// fuera mientras se preparaban las fotos), otro `pop` se llevaría la pantalla del chat.
+  bool get _arribaDelTodo => mounted && (ModalRoute.of(context)?.isCurrent ?? false);
+
+  void _terminar(Adjuntado r) {
+    if (_arribaDelTodo) Navigator.of(context).pop(r);
+  }
 
   void _elegirPestana(PestanaAdjuntar p) {
     if (p == _pestana) return;
@@ -213,7 +219,9 @@ class _HojaAdjuntarState extends State<HojaAdjuntar> {
 
   /// Cerrar del todo (tocar fuera, arrastrarla abajo): también desde dentro de «GHM Chat», donde «atrás» solo vuelve a
   /// «Archivo».
-  void _cerrar() => Navigator.of(context).pop();
+  void _cerrar() {
+    if (_arribaDelTodo) Navigator.of(context).pop();
+  }
 
   void _alSoltar(DragEndDetails d) {
     if (!_hoja.isAttached) return;
