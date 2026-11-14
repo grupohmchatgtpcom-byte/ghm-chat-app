@@ -676,15 +676,24 @@ class _Avance extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 10),
-                Text(pct,
-                    key: const ValueKey('cb_avance_pct'),
-                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: pal.tinta2, fontFeatures: const [FontFeature.tabularFigures()])),
+                // TalkBack oye «27,6 % con código»: justo después de «sin código de…», un % a secas se entendía como lo que
+                // falta.
+                Semantics(
+                  label: '$pct con código',
+                  excludeSemantics: true,
+                  child: Text(pct,
+                      key: const ValueKey('cb_avance_pct'),
+                      style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: pal.tinta2, fontFeatures: const [FontFeature.tabularFigures()])),
+                ),
               ],
             ),
           const SizedBox(height: 10),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(99),
-            child: LinearProgressIndicator(value: parte, minHeight: 10, backgroundColor: pal.claro(const Color(0xFFFEE2E2)), color: const Color(0xFF16A34A)),
+          // La barra no habla: Flutter le pone su % redondeado («28%») y TalkBack oía dos distintos.
+          ExcludeSemantics(
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(99),
+              child: LinearProgressIndicator(value: parte, minHeight: 10, backgroundColor: pal.claro(const Color(0xFFFEE2E2)), color: const Color(0xFF16A34A)),
+            ),
           ),
           // Los que tienen código, por partes; los que no, ya los dice la cifra grande.
           if (con > 0) ...[
@@ -844,7 +853,9 @@ class _SegmentoExistencia extends StatelessWidget {
         : textos['todas']! + 2 * (relleno + 3) + 2 * (largo + 2 * (relleno + 3));
     final relleno = pide(10) <= caja.maxWidth ? 10.0 : 6.0;
     final bordes = 6 * (relleno + 3);
-    final factor = pide(relleno) <= caja.maxWidth ? 1.0 : ((caja.maxWidth - bordes) / (pide(relleno) - bordes)).clamp(0.5, 1.0);
+    // El factor justo para que quepan las tres. El tope de abajo no se toca en un teléfono de verdad (la Inter a 200 % en
+    // 320 dp da 0,5): con uno más alto, «Todos» (a su medida) quedaba más grande que las otras dos.
+    final factor = pide(relleno) <= caja.maxWidth ? 1.0 : ((caja.maxWidth - bordes) / (pide(relleno) - bordes)).clamp(0.2, 1.0);
     final letra = letraSistema * factor;
 
     Widget opcion((String, String) o) {

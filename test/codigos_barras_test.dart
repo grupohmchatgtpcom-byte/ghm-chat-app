@@ -498,6 +498,12 @@ void main() {
           reason: 'quien no ve la pantalla oye todas, dentro de su fila');
       // La línea va bajo la del SKU.
       expect(tester.getTopLeft(find.byKey(const ValueKey('cb_donde_1'))).dy, greaterThan(tester.getTopLeft(find.text('SKU1 · VOLTEX')).dy));
+      // Cabe: solo el nombre se encoge (la línea no se achica), y lo que hay y «y 4 más» quedan dentro de la línea.
+      final uno = find.byKey(const ValueKey('cb_donde_1'));
+      expect(find.descendant(of: uno, matching: find.byType(FittedBox)), findsNothing);
+      for (final fijo in [' 50', ' · y 4 más']) {
+        expect(tester.getRect(find.descendant(of: uno, matching: find.text(fijo))).right, lessThanOrEqualTo(tester.getRect(uno).right + 0.01), reason: fijo);
+      }
 
       await tester.tap(find.byKey(const ValueKey('cb_existencia_todas')));
       await tester.pumpAndSettle();
@@ -519,11 +525,13 @@ void main() {
       tester.view.devicePixelRatio = 3;
       addTearDown(tester.view.reset);
       const larga = 'LA TIENDA MÁS GRANDE DEL ORIENTE';
+      const otraLarga = 'EL DEPÓSITO MÁS LEJANO DEL OCCIDENTE';
       final api = Api(
         cliente: servidorConExistencia(<Uri>[], (e, q) => [
               fila(1, 'sin', existencia: cincoTiendas),
               fila(2, 'sin', existencia: [tienda(4, 'GHMOIL', 11, cajas: true)]),
               fila(3, 'sin', existencia: [tienda(21, larga, 9), tienda(7, 'KIN', 3)]),
+              fila(4, 'sin', existencia: [tienda(21, larga, 9), tienda(22, otraLarga, 3)]),
             ]),
       );
       await tester.pumpWidget(MaterialApp(home: CodigosBarrasPantalla(api: api)));
@@ -536,10 +544,17 @@ void main() {
       expect(cortado(1, 'KIN-KIN'), isFalse);
       expect(cortado(3, larga), isTrue, reason: 'si no caben, se corta la larga');
       expect(cortado(3, 'KIN'), isFalse, reason: 'y la corta va entera');
-      expect(tester.takeException(), isNull);
+      await tester.scrollUntilVisible(find.byKey(const ValueKey('cb_donde_4')), 200, scrollable: find.byType(Scrollable).first);
+      expect(cortado(4, larga), isTrue, reason: 'con dos largas, se cortan las dos');
+      expect(cortado(4, otraLarga), isTrue);
+      final dos = [larga, otraLarga].map((t) => tester.getSize(find.descendant(of: find.byKey(const ValueKey('cb_donde_4')), matching: find.text(t))).width);
+      expect(dos.first, closeTo(dos.last, 1), reason: 'a la misma medida');
+      expect(tester.takeException(), isNull, reason: 'y nada se desborda');
     });
 
-    testWidgets('a 360 dp con la letra al 130 %, de día y de noche: el segmento cabe con sus 48 dp y se lee, y se encoge solo el nombre de la tienda',
+    // La letra de las pruebas mide 1 em por letra, mucho más ancha que la Inter: aquí ni a 130 % caben las tres opciones con
+    // la letra del sistema, así que se ven el relleno estrecho y el factor. En un teléfono de verdad pasa con más letra.
+    testWidgets('a 360 dp con la letra al 130 %, de día y de noche: el segmento cabe con sus 48 dp, las tres con la misma letra, y en la fila se corta solo el nombre',
         (tester) async {
       telefono(tester);
       tester.platformDispatcher.textScaleFactorTestValue = 1.3;
@@ -548,37 +563,84 @@ void main() {
       final muchas = [tienda(21, larga, 1234, cajas: true), for (var i = 0; i < 11; i++) tienda(30 + i, 'TIENDA $i', 3)];
       for (final noche in [false, true]) {
         Apariencia.instancia.ponerModo(noche ? 'nocturno' : 'diurno');
-        final api = Api(cliente: servidorConExistencia(<Uri>[], (e, q) => [fila(1, 'sin', nombre: 'ACEITE 20W50 MINERAL VOLTEX DE CUATRO LITROS', existencia: muchas)]));
+        final api = Api(
+          cliente: servidorConExistencia(<Uri>[], (e, q) => [
+                fila(1, 'sin', nombre: 'ACEITE 20W50 MINERAL VOLTEX', existencia: [tienda(21, larga, 5)]),
+                fila(2, 'sin', nombre: 'REFRIGERANTE VERDE', existencia: muchas),
+              ]),
+        );
         await tester.pumpWidget(MaterialApp(home: CodigosBarrasPantalla(key: ValueKey(noche), api: api)));
         await tester.pumpAndSettle();
         final de = noche ? 'de noche' : 'de día';
         expect(tester.takeException(), isNull, reason: '$de nada se desborda');
 
-        for (final e in ['con', 'sin', 'todas']) {
+        Finder opcion(String e, String texto) => find.descendant(of: find.byKey(ValueKey('cb_existencia_$e')), matching: find.text(texto));
+        final carril = tester.widget<Material>(find.byKey(const ValueKey('cb_existencia'))).color!;
+        final altos = <double>[];
+        for (final (e, texto) in [('con', 'Con existencia'), ('sin', 'Sin existencia'), ('todas', 'Todos')]) {
           final t = tester.getSize(find.byKey(ValueKey('cb_existencia_$e')));
           expect(t.height, greaterThanOrEqualTo(48), reason: '$de, «$e» tiene sus 48 dp de alto');
           expect(t.width, greaterThanOrEqualTo(48), reason: '$de, «$e» tiene sus 48 dp de ancho');
+          // Lo que se ve, con lo que la achique su `FittedBox`.
+          final r = tester.getRect(opcion(e, texto));
+          altos.add(r.height);
+          expect(r.left, greaterThanOrEqualTo(tester.getRect(find.byKey(ValueKey('cb_existencia_$e'))).left), reason: '$de, «$texto» cabe en su hueco');
+          expect(r.right, lessThanOrEqualTo(tester.getRect(find.byKey(ValueKey('cb_existencia_$e'))).right), reason: '$de, «$texto» cabe en su hueco');
+          final color = tester.widget<Text>(opcion(e, texto)).style!.color!;
+          expect(Paleta.contraste(color, e == 'con' ? pal.tarjeta : carril), greaterThanOrEqualTo(4.5), reason: '$de, «$texto» se lee sobre su fondo');
         }
-        final carril = tester.widget<Material>(find.byKey(const ValueKey('cb_existencia'))).color!;
-        for (final (e, texto) in [('con', 'Con existencia'), ('sin', 'Sin existencia'), ('todas', 'Todos')]) {
-          final p = tester.renderObject<RenderParagraph>(find.descendant(of: find.byKey(ValueKey('cb_existencia_$e')), matching: find.text(texto)));
-          expect(p.didExceedMaxLines, isFalse, reason: '$de, «$texto» va entera');
-          final color = tester.widget<Text>(find.descendant(of: find.byKey(ValueKey('cb_existencia_$e')), matching: find.text(texto))).style!.color!;
-          final fondo = e == 'con' ? pal.tarjeta : carril;
-          expect(Paleta.contraste(color, fondo), greaterThanOrEqualTo(4.5), reason: '$de, «$texto» se lee sobre su fondo');
-        }
+        expect(altos[1], closeTo(altos[0], 0.5), reason: '$de, «Sin existencia» con la misma letra que «Con existencia»');
+        expect(altos[2], closeTo(altos[0], 0.5), reason: '$de, «Todos» con la misma letra que las otras dos');
+        // Sin espacio, primero se estrecha el relleno del papel (6 a cada lado, en vez de 10).
+        final papel = tester.getRect(find.descendant(of: find.byKey(const ValueKey('cb_existencia_con')), matching: find.byType(AnimatedContainer)));
+        expect(papel.width - tester.getRect(opcion('con', 'Con existencia')).width, closeTo(12, 1), reason: '$de, el relleno estrecho');
 
+        // La fila 1 cabe con el nombre cortado: va por la rama que corta solo el nombre, no la que achica la línea.
         final donde = find.byKey(const ValueKey('cb_donde_1'));
-        expect(textoDe(tester, donde), '$larga 1.234 cajas · y 11 más');
-        final nombre = tester.renderObject<RenderParagraph>(find.descendant(of: donde, matching: find.text(larga)));
-        expect(nombre.didExceedMaxLines, isTrue, reason: '$de, el nombre de la tienda se encoge');
-        for (final fijo in [' 1.234 cajas', ' · y 11 más']) {
-          final p = tester.renderObject<RenderParagraph>(find.descendant(of: donde, matching: find.text(fijo)));
-          expect(p.didExceedMaxLines, isFalse, reason: '$de, «$fijo» se ve entero');
-        }
-        final mas = tester.widget<Text>(find.descendant(of: donde, matching: find.text(' · y 11 más'))).style!.color!;
+        expect(textoDe(tester, donde), '$larga 5');
+        expect(find.descendant(of: donde, matching: find.byType(FittedBox)), findsNothing, reason: '$de, la línea va a su tamaño');
+        expect(tester.renderObject<RenderParagraph>(find.descendant(of: donde, matching: find.text(larga))).didExceedMaxLines, isTrue,
+            reason: '$de, el nombre de la tienda se corta');
+        expect(tester.getRect(find.descendant(of: donde, matching: find.text(' 5'))).right, lessThanOrEqualTo(tester.getRect(donde).right + 0.01),
+            reason: '$de, lo que hay se ve entero, dentro de la línea');
+        final mas = tester.widget<Text>(find.descendant(of: find.byKey(const ValueKey('cb_donde_2')), matching: find.text(' · y 11 más'))).style!.color!;
         expect(Paleta.contraste(mas, pal.tarjeta), greaterThanOrEqualTo(4.5), reason: '$de, «y N más» se lee');
       }
+    });
+
+    testWidgets('con la letra al 200 %, la línea entera se achica antes que cortar lo que hay o «y N más»', (tester) async {
+      telefono(tester);
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      final muchas = [tienda(4, 'GHMOIL', 1234, cajas: true), for (var i = 0; i < 11; i++) tienda(30 + i, 'TIENDA $i', 3)];
+      final api = Api(cliente: servidorConExistencia(<Uri>[], (e, q) => [fila(1, 'sin', existencia: muchas)]));
+      await tester.pumpWidget(MaterialApp(home: CodigosBarrasPantalla(api: api)));
+      await tester.pumpAndSettle();
+      final donde = find.byKey(const ValueKey('cb_donde_1'));
+      // Con tanta letra, la fila queda más abajo de lo que se ve.
+      await tester.scrollUntilVisible(donde, 200, scrollable: find.byType(Scrollable).first);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull, reason: 'nada se desborda');
+      expect(textoDe(tester, donde), 'GHMOIL 1.234 cajas · y 11 más');
+      expect(find.descendant(of: donde, matching: find.byType(FittedBox)), findsOneWidget, reason: 'ni lo que hay cabe a su tamaño: la línea se achica');
+      for (final fijo in [' 1.234 cajas', ' · y 11 más']) {
+        final f = find.descendant(of: donde, matching: find.text(fijo));
+        expect(tester.getRect(f).right, lessThanOrEqualTo(tester.getRect(donde).right + 0.01), reason: '«$fijo» se ve entero, dentro de la línea');
+        expect(tester.getRect(f).height, lessThan(tester.getSize(f).height), reason: '«$fijo», más chico que la letra del sistema');
+      }
+      expect(tester.renderObject<RenderParagraph>(find.descendant(of: donde, matching: find.text('GHMOIL'))).didExceedMaxLines, isTrue,
+          reason: 'el nombre, en sus dos letras');
+    });
+
+    testWidgets('TalkBack oye un solo % en la cabecera, y que es lo que ya tiene código', (tester) async {
+      telefono(tester);
+      final api = Api(cliente: servidorConExistencia(<Uri>[], (e, q) => [fila(1, 'sin', existencia: cincoTiendas)]));
+      await tester.pumpWidget(MaterialApp(home: CodigosBarrasPantalla(api: api)));
+      await tester.pumpAndSettle();
+      final nodo = tester.getSemantics(find.byKey(const ValueKey('cb_avance')));
+      expect(nodo.label, contains('1.891 sin código de 2.611 con existencia'));
+      expect(nodo.label, contains('27,6 % con código'), reason: 'el % dice de qué es');
+      expect(nodo.value, isEmpty, reason: 'la barra no dice su «28%»');
     });
 
     testWidgets('buscar no cambia el segmento, y la búsqueda no cuenta como filtro', (tester) async {
