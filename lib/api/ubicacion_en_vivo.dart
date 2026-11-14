@@ -227,7 +227,12 @@ class CompartirUbicacion extends ChangeNotifier {
     return _activas.length != antes;
   }
 
-  Future<void> _encender({bool reiniciar = false}) async {
+  /// De una en una: dos que terminan a la vez (dos chats con su 409) no deben dejar dos escuchas del GPS, una huérfana.
+  Future<void> _filaGps = Future.value();
+
+  Future<void> _encender({bool reiniciar = false}) => _filaGps = _filaGps.then((_) => _encenderYa(reiniciar: reiniciar)).catchError((Object _) {});
+
+  Future<void> _encenderYa({required bool reiniciar}) async {
     if (_limpiarVencidas()) await _guardar();
     if (_activas.isEmpty || _cerrado) {
       await _apagar();
@@ -236,7 +241,13 @@ class CompartirUbicacion extends ChangeNotifier {
     if (_gps != null && !reiniciar) return;
     await _gps?.cancel();
     _gps = null;
-    if (await ubicador.permiso(pedir: false) != PermisoUbicacion.concedido) {
+    final permiso = await ubicador.permiso(pedir: false);
+    // Mientras se preguntaba pudo terminar todo (o cerrarse).
+    if (_activas.isEmpty || _cerrado) {
+      await _apagar();
+      return;
+    }
+    if (permiso != PermisoUbicacion.concedido) {
       // Sin permiso o con el GPS apagado no hay qué mandar: el servidor la da por vencida en su `hasta`.
       _revision ??= Timer.periodic(const Duration(seconds: 30), (_) => _repasar());
       return;

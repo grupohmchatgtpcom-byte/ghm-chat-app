@@ -310,6 +310,14 @@ void main() {
       await t.tap(find.byTooltip('Volver'));
       await t.pumpAndSettle();
       expect(find.text('Almacenamiento interno'), findsOneWidget);
+
+      // Desde dentro, tocar fuera cierra la hoja entera (el «atrás» de Android solo vuelve a Archivo).
+      await t.tap(find.text('GHM Chat'));
+      await t.pumpAndSettle();
+      await t.tapAt(const Offset(180, 60));
+      await t.pumpAndSettle();
+      expect(cerrada, isTrue);
+      expect(resultado, isNull);
     });
 
     testWidgets('sin permiso de fotos, lo reciente lo dice y ofrece permitir', (t) async {

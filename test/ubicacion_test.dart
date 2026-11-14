@@ -110,9 +110,13 @@ void main() {
 
     test('en tiempo real: terminada al pasar `hasta` o al detenerse, y lo que le queda', () {
       final ahora = DateTime(2026, 11, 14, 10);
-      final d = DatosUbicacion.deJson(jsonEncode(enVivoJson(hasta: ahora.add(const Duration(minutes: 5)), actualizada: ahora.subtract(const Duration(minutes: 10)))))!;
+      // Mandada hace 10 min por 15; se movió hace un momento (`actualizada` no cuenta para el anillo).
+      final d = DatosUbicacion.deJson(jsonEncode(enVivoJson(hasta: ahora.add(const Duration(minutes: 5)), actualizada: ahora.subtract(const Duration(seconds: 30)))))!;
       expect(d.terminadaEn(ahora), isFalse);
-      expect(d.restanteEn(ahora), closeTo(5 / 15, 0.01), reason: 'de los 15 minutos le quedan 5');
+      expect(d.restanteEn(ahora, ahora.subtract(const Duration(minutes: 10))), closeTo(5 / 15, 0.01), reason: 'de los 15 minutos le quedan 5');
+      // Una de 1 hora a la que le quedan 10 minutos: el anillo casi vacío (con `actualizada` diría 10 de 15).
+      final hora = DatosUbicacion.deJson(jsonEncode(enVivoJson(hasta: ahora.add(const Duration(minutes: 10)), actualizada: ahora)))!;
+      expect(hora.restanteEn(ahora, ahora.subtract(const Duration(minutes: 50))), closeTo(10 / 60, 0.01));
       expect(d.terminadaEn(ahora.add(const Duration(minutes: 5))), isTrue);
       final detenida = DatosUbicacion.deJson(jsonEncode(enVivoJson(hasta: ahora.add(const Duration(hours: 1)), actualizada: ahora, detenida: true)))!;
       expect(detenida.terminadaEn(ahora), isTrue);

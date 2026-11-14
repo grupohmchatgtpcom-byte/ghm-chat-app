@@ -116,22 +116,22 @@ class DatosUbicacion {
   /// En tiempo real y ya no se mueve: se acabó el tiempo o se detuvo.
   bool terminadaEn(DateTime ahora) => vivo && (detenida || (hasta != null && !ahora.isBefore(hasta!)));
 
-  /// Lo que le queda de 0 a 1 (el anillo de la burbuja). Sin [hasta], entera.
-  double restanteEn(DateTime ahora) {
+  /// Lo que le queda de 0 a 1 (el anillo de la burbuja), desde [inicio] (cuando se mandó el mensaje). Sin [hasta],
+  /// entera.
+  double restanteEn(DateTime ahora, DateTime inicio) {
     final h = hasta;
     if (!vivo || h == null) return 1;
     if (terminadaEn(ahora)) return 0;
-    final total = (minutos ?? _minutosDe(h)) * 60;
+    final total = (minutos ?? _minutosDe(h, inicio)) * 60;
     final queda = h.difference(ahora).inSeconds;
     return total <= 0 ? 1 : (queda / total).clamp(0.0, 1.0);
   }
 
-  /// Sin `minutos` (los guarda el servidor como `hasta`), el más corto de los tres que la contiene.
-  int _minutosDe(DateTime h) {
-    final desde = actualizada;
-    if (desde == null) return 60;
-    final m = h.difference(desde).inMinutes;
-    return m <= 15 ? 15 : (m <= 60 ? 60 : 480);
+  /// Sin `minutos` (el servidor guarda `hasta`): de los tres (15 min, 1 h, 8 h), el más cercano a lo que hay entre que se
+  /// mandó y `hasta`. No con `actualizada`, que cambia con cada paso.
+  static int _minutosDe(DateTime h, DateTime inicio) {
+    final m = h.difference(inicio).inSeconds / 60;
+    return const [15, 60, 480].reduce((a, b) => (m - a).abs() <= (m - b).abs() ? a : b);
   }
 }
 

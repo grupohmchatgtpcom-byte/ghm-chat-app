@@ -398,11 +398,28 @@ class FotosDeMapa {
     try {
       final d = _dir ??= Directory('${(await getTemporaryDirectory()).path}/mapas');
       if (!await d.exists()) await d.create(recursive: true);
+      if (!_limpiada) {
+        _limpiada = true;
+        unawaited(_limpiar(d));
+      }
       return d;
     } catch (_) {
       _sinDisco = true;
       return null;
     }
+  }
+
+  bool _limpiada = false;
+
+  /// Una vez por sesión, las fotos de más de un mes (las de una ubicación en tiempo real son muchas y no se vuelven a
+  /// ver). Android también vacía la caché cuando le falta espacio.
+  static Future<void> _limpiar(Directory d) async {
+    try {
+      final antes = DateTime.now().subtract(const Duration(days: 30));
+      await for (final f in d.list()) {
+        if (f is File && (await f.lastModified()).isBefore(antes)) await f.delete();
+      }
+    } catch (_) {}
   }
 
   /// La foto si ya está hecha, sin esperar (la burbuja la pinta desde el primer cuadro).

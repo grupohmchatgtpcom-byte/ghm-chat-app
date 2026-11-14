@@ -93,13 +93,31 @@ class _BurbujaUbicacionState extends State<BurbujaUbicacion> {
     return nueva ? x : d;
   }
 
-  void _pedirFoto(DatosUbicacion d, bool noche) {
+  /// De qué mensaje es la foto que se enseña, y cuándo se pidió la última.
+  int _fotoDe = 0;
+  DateTime? _pedidaEn;
+
+  void _pedirFoto(DatosUbicacion d, bool noche, {required bool enCurso}) {
     final k = '${d.lat.toStringAsFixed(5)},${d.lng.toStringAsFixed(5)},$noche';
     if (k == _pedida) return;
+    if (_fotoDe != widget.mensaje.id) {
+      // Otra burbuja en este sitio de la lista: su foto no vale.
+      _fotoDe = widget.mensaje.id;
+      _foto = null;
+      _pedidaEn = null;
+    }
+    // En tiempo real el punto cambia a cada paso: una foto nueva como mucho cada minuto, y mientras tanto la de antes
+    // (sin volver al mapa dibujado en cada paso).
+    final antes = _pedidaEn;
+    if (enCurso && _foto != null && antes != null && DateTime.now().difference(antes) < const Duration(minutes: 1)) return;
     _pedida = k;
+    _pedidaEn = DateTime.now();
     final fotos = FotosDeMapa.instancia;
-    _foto = fotos.yaHecha(lat: d.lat, lng: d.lng, noche: noche, ancho: BurbujaUbicacion.ancho, alto: BurbujaUbicacion.alto);
-    if (_foto != null) return;
+    final ya = fotos.yaHecha(lat: d.lat, lng: d.lng, noche: noche, ancho: BurbujaUbicacion.ancho, alto: BurbujaUbicacion.alto);
+    if (ya != null) {
+      _foto = ya;
+      return;
+    }
     fotos.foto(lat: d.lat, lng: d.lng, noche: noche, ancho: BurbujaUbicacion.ancho, alto: BurbujaUbicacion.alto).then((f) {
       if (f != null && mounted && _pedida == k) setState(() => _foto = f);
     });
@@ -140,9 +158,9 @@ class _BurbujaUbicacionState extends State<BurbujaUbicacion> {
     final m = widget.mensaje;
     final d = _datos;
     final noche = pal.nocturno;
-    _pedirFoto(d, noche);
     final ahora = DateTime.now();
     final terminada = d.terminadaEn(ahora);
+    _pedirFoto(d, noche, enCurso: d.vivo && !terminada);
     final foto = _foto;
     final quieto = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
     Widget mapa = Stack(
@@ -228,7 +246,7 @@ class _BurbujaUbicacionState extends State<BurbujaUbicacion> {
             ),
             if (!terminada && hasta != null) ...[
               const SizedBox(width: 8),
-              AnilloRestante(fraccion: d.restanteEn(ahora), texto: textoRestante(hasta.difference(ahora)), color: pal.tgAzul),
+              AnilloRestante(fraccion: d.restanteEn(ahora, m.fecha), texto: textoRestante(hasta.difference(ahora)), color: pal.tgAzul),
             ],
           ],
         ),

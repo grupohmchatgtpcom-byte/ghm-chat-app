@@ -186,7 +186,11 @@ class _UbicacionPantallaState extends State<UbicacionPantalla> {
                               ),
                             ),
                             if (d.vivo && !terminada && d.hasta != null)
-                              AnilloRestante(fraccion: d.restanteEn(ahora), texto: textoRestante(d.hasta!.difference(ahora)), color: pal.tgAzul),
+                              AnilloRestante(
+                                fraccion: d.restanteEn(ahora, widget.mensaje.fecha),
+                                texto: textoRestante(d.hasta!.difference(ahora)),
+                                color: pal.tgAzul,
+                              ),
                           ],
                         ),
                         const SizedBox(height: 14),

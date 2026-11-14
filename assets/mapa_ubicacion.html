@@ -140,7 +140,21 @@
       avisar({ tipo: 'centro', lat: c.lat, lng: c.lng, zoom: mapa.getZoom(), usuario: delUsuario || !!e.originalEvent });
       delUsuario = false;
     });
-    mapa.once('idle', function () { avisar({ tipo: 'cargado' }); });
+    // «cargado» cuando de verdad llegó algún mosaico: sin red, la app sigue con su mapa dibujado (mejor que un fondo
+    // vacío) y aquí se reintenta unas veces, por si vuelve la señal.
+    var llegoAlgo = false, avisado = false, intentos = 0;
+    // Solo los mosaicos del mapa: el círculo de la precisión (GeoJSON) también «carga mosaicos», y sin red no es un mapa.
+    mapa.on('sourcedata', function (e) { if (e.sourceId === 'mapa' && e.tile) { llegoAlgo = true; } });
+    mapa.on('idle', function () {
+      if (avisado) { return; }
+      if (llegoAlgo) {
+        avisado = true;
+        avisar({ tipo: 'cargado' });
+      } else if (intentos < 5) {
+        intentos++;
+        setTimeout(function () { if (!avisado) { mapa.setStyle(estilo(noche), { diff: false }); } }, 6000);
+      }
+    });
     if (o.punto) { window.ponerPunto(o.punto.lat, o.punto.lng); }
   };
 

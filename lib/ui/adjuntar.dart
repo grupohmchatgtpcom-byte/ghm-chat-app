@@ -211,12 +211,16 @@ class _HojaAdjuntarState extends State<HojaAdjuntar> {
     _hoja.jumpTo((_hoja.size - (d.primaryDelta ?? 0) / alto).clamp(_minimo, 1.0));
   }
 
+  /// Cerrar del todo (tocar fuera, arrastrarla abajo): también desde dentro de «GHM Chat», donde «atrás» solo vuelve a
+  /// «Archivo».
+  void _cerrar() => Navigator.of(context).pop();
+
   void _alSoltar(DragEndDetails d) {
     if (!_hoja.isAttached) return;
     final v = d.primaryVelocity ?? 0;
     final t = _hoja.size;
-    if (v > 900 && t < _media + 0.05 || t <= _minimo + 0.04) {
-      Navigator.of(context).maybePop();
+    if ((v > 900 && t < _media + 0.05) || t <= _minimo + 0.04) {
+      _cerrar();
     } else if (v < -600 || t > (_media + 1) / 2) {
       _irA(1);
     } else {
@@ -239,7 +243,7 @@ class _HojaAdjuntarState extends State<HojaAdjuntar> {
               child: Semantics(
                 button: true,
                 label: 'Cerrar',
-                child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: () => Navigator.of(context).maybePop()),
+                child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: _cerrar),
               ),
             ),
             DraggableScrollableSheet(
@@ -263,7 +267,13 @@ class _HojaAdjuntarState extends State<HojaAdjuntar> {
                       behavior: HitTestBehavior.opaque,
                       onVerticalDragUpdate: _alArrastrar,
                       onVerticalDragEnd: _alSoltar,
-                      child: _arriba ? _cabecera() : const _Asa(),
+                      // Arriba del todo el asa pasa a ser la cabecera: crece con su transición, sin saltar.
+                      child: AnimatedSize(
+                        duration: _duracion(200),
+                        curve: tgSalida,
+                        alignment: Alignment.topCenter,
+                        child: _arriba ? _cabecera() : const _Asa(),
+                      ),
                     ),
                     Expanded(
                       child: Padding(
