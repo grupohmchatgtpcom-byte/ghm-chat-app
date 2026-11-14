@@ -26,12 +26,17 @@
     <uses-permission android:name="android.permission.WAKE_LOCK"/>
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"/>
-    <!-- `open_filex` los trae para abrir archivos de la memoria compartida; la app solo abre los suyos (los bajados
-         del chat, en su caché, por su FileProvider), así que no hace falta pedirle a nadie ver sus fotos. -->
-    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" tools:node="remove"/>
-    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" tools:node="remove"/>
-    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" tools:node="remove"/>
-    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" tools:node="remove"/>
+    <!-- 📎 como Telegram (14 nov 2026): la hoja de adjuntar enseña dentro las fotos, los videos y la música del
+         teléfono (photo_manager), y lo reciente en «Archivo». Hasta la 0.9.39 se quitaban (`tools:node="remove"`): la
+         app solo abría lo suyo y elegía con el selector del sistema, que no pide nada. Se piden al abrir cada pestaña;
+         sin ellos la pestaña lo dice y ofrece ese selector. Android 14 deja dar acceso solo a algunas fotos
+         (READ_MEDIA_VISUAL_USER_SELECTED), y hasta Android 12 todo era READ_EXTERNAL_STORAGE. Nunca «todos los
+         archivos»: los documentos ajenos se eligen con el selector. -->
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES"/>
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO"/>
+    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO"/>
+    <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED"/>
     <application
         android:label="GHM Chat"
         android:name="${applicationName}"

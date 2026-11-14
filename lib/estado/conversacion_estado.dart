@@ -6,8 +6,11 @@ import 'package:flutter/foundation.dart';
 
 import '../api/almacen_local.dart';
 import '../api/api.dart';
+import '../api/ubicacion_en_vivo.dart';
+import '../api/ubicador.dart';
 import '../modelos/conversacion.dart';
 import '../modelos/mensaje.dart';
+import '../modelos/ubicacion.dart';
 import '../modelos/util.dart';
 import 'cola_envio.dart';
 
@@ -1061,6 +1064,96 @@ class ConversacionEstado extends ChangeNotifier {
     _esperaMenciones?.cancel();
     _efectos.close();
     super.dispose();
+  }
+
+  // ── La ubicación (14 nov 2026, 📎 → «Ubicación», como Telegram) ─────
+
+  /// Quien manda por dónde va la ubicación en tiempo real desde este teléfono (las pruebas ponen el suyo).
+  CompartirUbicacion compartir = CompartirUbicacion.instancia;
+
+  /// Manda una ubicación. Con un servidor que la conoce ([nativa]: `servidor.capacidades` trae `ubicacion`), un mensaje
+  /// `tipo: ubicacion` con su JSON; si no, el texto de respaldo (`📍 dirección` y el enlace de Google Maps), que se ve bien
+  /// en la web y en las apps de hoy: a un servidor de antes nunca se le manda `tipo: ubicacion`, que guardaría como texto
+  /// y se vería el JSON. Sale como un texto: provisional «🕒» con su `cliente_uuid`, y a la cola sin red.
+  ///
+  /// En tiempo real ([minutos]: 15, 60 o 480), solo con [nativa] y con red (sin red no habría qué ir moviendo): al llegar
+  /// el mensaje del servidor, el teléfono empieza a mandar por dónde va ([CompartirUbicacion]). Null si salió (o quedó en
+  /// la cola); si no, por qué.
+  Future<String?> enviarUbicacion({
+    required double lat,
+    required double lng,
+    double? precision,
+    String direccion = '',
+    int? minutos,
+    required bool nativa,
+  }) async {
+    if (minutos != null && !nativa) return 'La ubicación en tiempo real llega con la próxima actualización del sistema.';
+    _antesDeMandar();
+    _ultimoEnvio = DateTime.now();
+    final cita = respondiendo;
+    respondiendo = null;
+    final datos = DatosUbicacion(lat: lat, lng: lng, precision: precision, direccion: direccion.trim(), vivo: minutos != null, minutos: minutos);
+    final provisional = Mensaje.provisional(
+      idLocal: --_idLocal,
+      usuarioId: miId,
+      autorNombre: miNombre,
+      contenido: nativa ? datos.aJson() : textoDeRespaldo(lat, lng, direccion),
+      clienteUuid: nuevoUuid(),
+      tipo: nativa ? 'ubicacion' : 'texto',
+      respondeA: cita?.id,
+      respondeInfo: cita == null ? null : RespuestaInfo(id: cita.id, autor: cita.autorNombre, tipo: cita.tipo, contenido: cita.resumen),
+    );
+    mensajes.add(provisional);
+    _avisar();
+    if (minutos == null) {
+      await _mandar(provisional);
+      return null;
+    }
+    try {
+      final r = await api.post('/ajax/enviar', {
+        'conversacion_id': '$id',
+        'tipo': provisional.tipo,
+        'contenido': provisional.contenido,
+        'cliente_uuid': provisional.clienteUuid!,
+        if (provisional.respondeA != null) 'responde_a': '${provisional.respondeA}',
+      });
+      final real = Mensaje.fromJson(aMapa(r['mensaje']));
+      mensajes.remove(provisional);
+      if (real.id > 0 && !mensajes.any((x) => x.id == real.id)) _fusionar([real]);
+      _guardar();
+      _avisar();
+      if (real.id <= 0) return 'No se pudo empezar a compartir la ubicación.';
+      await compartir.empezar(
+        api: api,
+        local: local,
+        miId: miId,
+        conv: id,
+        mensajeId: real.id,
+        hasta: DatosUbicacion.deJson(real.contenido)?.hasta ?? DateTime.now().add(Duration(minutes: minutos)),
+        chat: conversacion.titulo,
+        desde: Posicion(lat: lat, lng: lng, precision: precision ?? 0),
+      );
+      return null;
+    } on ApiError catch (e) {
+      mensajes.remove(provisional);
+      _avisar();
+      return e.sinRed ? '${e.avisoCorto}: la ubicación en tiempo real necesita internet.' : e.mensaje;
+    }
+  }
+
+  /// «Detener» de la burbuja: deja de compartir en tiempo real (`ajax/ubicacion` → `detener`) y la burbuja queda
+  /// terminada en el acto. Null si salió; si no, por qué.
+  Future<String?> detenerUbicacion(Mensaje m) async {
+    final r = await compartir.detener(m.id, api: api);
+    final contenido = r.contenido;
+    if (contenido != null) {
+      aplicarEdiciones([
+        {'id': m.id, 'contenido': contenido, 'editado': false},
+      ]);
+      _guardar();
+      _avisar();
+    }
+    return r.error;
   }
 }
 

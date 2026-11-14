@@ -10,6 +10,7 @@ import 'api/almacen_local.dart';
 import 'api/almacenamiento.dart';
 import 'api/avisos_push.dart';
 import 'api/fotos.dart';
+import 'api/ubicacion_en_vivo.dart';
 import 'estado/app_estado.dart';
 import 'estado/chats_estado.dart';
 import 'pantallas/inicio.dart';
@@ -18,6 +19,7 @@ import 'reconocer/motor_huellas.dart';
 import 'ui/apariencia.dart';
 import 'ui/banda_de_cuenta.dart';
 import 'ui/cambio_de_tema.dart';
+import 'ui/mapa_ubicacion.dart';
 import 'ui/tema.dart';
 
 void main() {
@@ -93,8 +95,11 @@ class _ChatGhmAppState extends State<ChatGhmApp> {
         ],
         // El cambio de modo con el círculo que crece (ui/cambio_de_tema.dart): por encima de todo lo navegable.
         // Y, dentro de la cuenta de otro, la banda ámbar «Estás en la cuenta de…» por encima de todas las pantallas.
-        // Y debajo de todas las pantallas, el WebView del motor de «📷 Reconocer» mientras existe (reconocer/motor_huellas.dart).
-        builder: (context, hijo) => CapaCambioDeTema(child: BandaDeCuenta(child: ConMotorDeHuellas(child: hijo ?? const SizedBox.shrink()))),
+        // Y debajo de todas las pantallas, el WebView del motor de «📷 Reconocer» mientras existe (reconocer/motor_huellas.dart),
+        // y el que hace las fotos del mapa de las burbujas de ubicación (ui/mapa_ubicacion.dart, 14 nov 2026).
+        builder: (context, hijo) => CapaCambioDeTema(
+          child: BandaDeCuenta(child: ConMotorDeHuellas(child: ConFotosDeMapa(child: hijo ?? const SizedBox.shrink()))),
+        ),
         home: const Raiz(),
       ),
       ),
@@ -129,6 +134,8 @@ class Raiz extends StatelessWidget {
               miId: estado.arranque?.usuarioId ?? 0,
               propia: estado.arranque?.foto ?? '',
             ));
+            // La ubicación en tiempo real que se estaba compartiendo cuando se cerró la app sigue, si no venció (14 nov 2026).
+            unawaited(CompartirUbicacion.instancia.retomar(estado.api, local: estado.local, miId: estado.arranque?.usuarioId ?? 0));
             return ChatsEstado(
               estado.api,
               tiempoReal: estado.arranque?.tiempoReal,

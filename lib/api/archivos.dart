@@ -1,10 +1,22 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:path_provider/path_provider.dart';
 
 import '../modelos/mensaje.dart';
 import 'api.dart';
+
+/// Un archivo que la app bajó del chat (14 nov 2026): lo que enseña 📎 → «Archivo» → «GHM Chat» y, entre lo reciente.
+class ArchivoBajado {
+  const ArchivoBajado({required this.ruta, required this.nombre, required this.mime, required this.tamanio, required this.fecha});
+
+  final String ruta;
+  final String nombre;
+  final String mime;
+  final int tamanio;
+  final DateTime fecha;
+}
 
 /// Los adjuntos del chat en el teléfono (fase 3, 22 oct 2026). Cada uno se baja UNA vez con el token y se guarda en
 /// la caché de la app: la foto que ya se vio, la nota de voz que ya sonó y el PDF que ya se abrió no gastan datos otra
@@ -119,7 +131,73 @@ class Archivos {
     final d = await _carpetaDelChat();
     final f = File(_ruta(d, a));
     if (await f.exists() && await f.length() > 0) return f;
-    return api.descargar(api.urlArchivo(a.id), f, alProgreso: alProgreso, tamanio: a.tamanio);
+    final bajado = await api.descargar(api.urlArchivo(a.id), f, alProgreso: alProgreso, tamanio: a.tamanio);
+    await _anotar(d, a);
+    return bajado;
+  }
+
+  // ── Lo que bajaste del chat (14 nov 2026, 📎 → «Archivo» → «GHM Chat») ──
+  // En la carpeta cada archivo se llama por su id (`123.pdf`): el nombre de verdad va en un índice al lado, que se
+  // escribe al bajarlo. Lo bajado antes de esto sale como «Archivo 123.pdf».
+
+  static const _indice = 'indice.json';
+
+  Future<Map<String, dynamic>> _leerIndice(Directory d) async {
+    try {
+      final f = File('${d.path}/$_indice');
+      if (!await f.exists()) return {};
+      final j = jsonDecode(await f.readAsString());
+      return j is Map<String, dynamic> ? j : {};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  /// Se bajan hasta [simultaneas] a la vez: las anotaciones van en fila, para que una no pise a otra.
+  Future<void> _filaIndice = Future.value();
+
+  Future<void> _anotar(Directory d, Adjunto a) => _filaIndice = _filaIndice.then((_) async {
+        try {
+          final indice = await _leerIndice(d);
+          indice['${a.id}'] = {'nombre': a.nombre, 'mime': a.mime};
+          await File('${d.path}/$_indice').writeAsString(jsonEncode(indice), flush: true);
+        } catch (_) {
+          // Sin el nombre, sale con el id: el archivo sigue sirviendo.
+        }
+      });
+
+  /// Lo que la app bajó del chat (documentos, fotos abiertas en grande, audios), lo más nuevo primero. Las miniaturas de
+  /// las burbujas no: son copias chicas, no archivos que alguien haya abierto.
+  Future<List<ArchivoBajado>> bajados() async {
+    try {
+      final d = await _carpetaDelChat();
+      final indice = await _leerIndice(d);
+      final lista = <ArchivoBajado>[];
+      await for (final e in d.list()) {
+        if (e is! File) continue;
+        final base = e.uri.pathSegments.last;
+        if (base == _indice || base.endsWith('_mini.jpg') || base.endsWith('.tmp') || base.endsWith('.parcial')) continue;
+        final punto = base.indexOf('.');
+        final id = punto > 0 ? base.substring(0, punto) : base;
+        final ext = punto > 0 ? base.substring(punto + 1) : '';
+        final dato = indice[id] is Map ? indice[id] as Map : const {};
+        final nombre = '${dato['nombre'] ?? ''}'.trim();
+        final mime = '${dato['mime'] ?? ''}'.trim();
+        final st = await e.stat();
+        if (st.size <= 0) continue;
+        lista.add(ArchivoBajado(
+          ruta: e.path,
+          nombre: nombre.isNotEmpty ? nombre : 'Archivo $base',
+          mime: mime.isNotEmpty ? mime : mimeDeNombre('x.$ext'),
+          tamanio: st.size,
+          fecha: st.modified,
+        ));
+      }
+      lista.sort((a, b) => b.fecha.compareTo(a.fecha));
+      return lista;
+    } catch (_) {
+      return const [];
+    }
   }
 
   /// Al cerrar sesión: un teléfono que cambia de manos no enseña las fotos del anterior.

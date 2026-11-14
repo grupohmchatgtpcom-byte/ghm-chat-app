@@ -8,9 +8,10 @@ import '../modelos/util.dart';
 import '../ui/avatar.dart';
 import '../ui/apariencia.dart';
 
-/// «Adjuntar → Contacto», como el modal de compartir de la web: las personas del chat (sin uno mismo), buscando por
-/// nombre. Tocar una pregunta y la devuelve (`id`, `nombre_display`, `cargo`, `correo`, `telefono`). También sirve
-/// para «Agregar miembro» de un grupo ([titulo], [pregunta], [boton], y [quitar] los que ya están).
+/// Elegir a una persona, como el modal de compartir de la web: las personas del chat (sin uno mismo), buscando por
+/// nombre. Tocar una pregunta y la devuelve (`id`, `nombre_display`, `cargo`, `correo`, `telefono`). Sirve para «Agregar
+/// miembro» de un grupo ([titulo], [pregunta], [boton], y [quitar] los que ya están). Compartir un contacto en el chat
+/// es, desde el 14 nov 2026, la pestaña Contacto de la hoja de 📎 (`ui/adjuntar_contacto.dart`).
 class ElegirContactoPantalla extends StatefulWidget {
   const ElegirContactoPantalla({
     super.key,

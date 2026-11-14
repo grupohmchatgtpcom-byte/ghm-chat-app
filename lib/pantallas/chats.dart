@@ -10,6 +10,7 @@ import '../estado/celebraciones_estado.dart';
 import '../estado/chats_estado.dart';
 import '../modelos/carpeta.dart';
 import '../modelos/conversacion.dart';
+import '../modelos/ubicacion.dart';
 import '../ui/apariencia.dart';
 import '../ui/avatar.dart';
 import '../ui/cambio_de_tema.dart';
@@ -1198,17 +1199,19 @@ class _Fila extends StatelessWidget {
 /// «Tú: hola» (`chat_helpers.php`); se parte por el primer «: », que un nombre no lleva.
 ({String? autor, String texto, bool mio}) vistaPrevia(Conversacion c) {
   final t = c.ultimoMensajeTexto;
+  // Una ubicación mandada como texto de respaldo (14 nov 2026) dice «📍 su dirección», sin el enlace largo.
+  String limpio(String s) => vistaDeUbicacionEnTexto(s) ?? sinFormato(s);
   if (t.isEmpty) return (autor: null, texto: c.subtitulo, mio: false);
   if (t.startsWith('⚙️')) return (autor: null, texto: sinFormato(t.replaceFirst('⚙️', '').trim()), mio: false);
-  if (t.startsWith('Tú: ')) return (autor: 'Tú', texto: sinFormato(t.substring(4)), mio: true);
+  if (t.startsWith('Tú: ')) return (autor: 'Tú', texto: limpio(t.substring(4)), mio: true);
   final i = t.indexOf(': ');
   if (i >= 0 && i <= 60 && !t.substring(0, i).contains('\n')) {
     final autor = t.substring(0, i).trim();
-    final resto = sinFormato(t.substring(i + 2));
+    final resto = limpio(t.substring(i + 2));
     // En un privado no hace falta decir quién: es la persona del chat.
     return (autor: c.esGrupo && autor.isNotEmpty ? autor : null, texto: resto, mio: false);
   }
-  return (autor: null, texto: sinFormato(t), mio: false);
+  return (autor: null, texto: limpio(t), mio: false);
 }
 
 class _FilaChat extends StatelessWidget {

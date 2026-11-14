@@ -8,12 +8,14 @@ import '../api/api.dart';
 import '../api/archivos.dart';
 import '../estado/reproductor.dart';
 import '../modelos/mensaje.dart';
+import '../modelos/ubicacion.dart';
 import '../modelos/util.dart';
 import '../pantallas/video.dart';
 import '../pantallas/visor_foto.dart';
 import 'apariencia.dart';
 import 'avatar.dart';
 import 'abrir_archivo.dart';
+import 'burbuja_ubicacion.dart';
 import 'emoji_grande.dart';
 import 'emojis.dart';
 import 'ficha_tarjetas.dart';
@@ -168,8 +170,11 @@ class Burbuja extends StatelessWidget {
       );
     } else {
       final esFoto = m.tipo == 'imagen' && m.adjunto != null && !m.esEliminado;
+      // La ubicación (14 nov 2026), también el texto de respaldo: su mapa va con el marco fino de una foto.
+      final esMapa = !m.esEliminado && DatosUbicacion.deMensaje(m) != null;
+      final conMarco = esFoto || esMapa;
       final esTexto = m.esEliminado ||
-          (!m.esAudio && !(_tiposConArchivo.contains(m.tipo) && m.adjunto != null) && m.tipo != 'contacto' && m.tipo != 'accion');
+          (!m.esAudio && !(_tiposConArchivo.contains(m.tipo) && m.adjunto != null) && m.tipo != 'contacto' && m.tipo != 'accion' && !esMapa);
       final conReacciones = m.reacciones.isNotEmpty;
       final anchoPie = _Pie.ancho(context, m);
       // La hora va encima de la foto (en una pastilla) si no tiene pie de foto; en un texto, al final de su última
@@ -204,7 +209,7 @@ class Burbuja extends StatelessWidget {
           children: [
             if (nombre.isNotEmpty)
               Padding(
-                padding: EdgeInsets.fromLTRB(esFoto ? 7 : 0, esFoto ? 3 : 0, esFoto ? 7 : 0, 2),
+                padding: EdgeInsets.fromLTRB(conMarco ? 7 : 0, conMarco ? 3 : 0, conMarco ? 7 : 0, 2),
                 child: Text(nombre,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
@@ -212,16 +217,16 @@ class Burbuja extends StatelessWidget {
               ),
             if (m.reenviado)
               Padding(
-                padding: EdgeInsets.fromLTRB(esFoto ? 7 : 0, esFoto ? 3 : 0, 0, 3),
+                padding: EdgeInsets.fromLTRB(conMarco ? 7 : 0, conMarco ? 3 : 0, 0, 3),
                 child: Text('Reenviado',
                     style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500, color: m.esMio ? pal.tgCitaMia : pal.tgReenviado)),
               ),
             if (m.respondeInfo != null)
-              Padding(padding: EdgeInsets.all(esFoto ? 4 : 0), child: _Cita(info: m.respondeInfo!, mia: m.esMio, idDeAutor: idDeAutor, alTocar: alTocarCita)),
+              Padding(padding: EdgeInsets.all(conMarco ? 4 : 0), child: _Cita(info: m.respondeInfo!, mia: m.esMio, idDeAutor: idDeAutor, alTocar: alTocarCita)),
             contenido,
             if (conReacciones)
               Padding(
-                padding: EdgeInsets.fromLTRB(esFoto ? 5 : 0, 6, anchoPie + 10, esFoto ? 4 : 1),
+                padding: EdgeInsets.fromLTRB(conMarco ? 5 : 0, 6, anchoPie + 10, conMarco ? 4 : 1),
                 child: _Reacciones(
                   reacciones: m.reacciones,
                   mia: m.esMio,
@@ -236,7 +241,7 @@ class Burbuja extends StatelessWidget {
       );
       burbuja = Container(
         constraints: BoxConstraints(maxWidth: maximo),
-        padding: esFoto ? const EdgeInsets.all(3) : const EdgeInsets.fromLTRB(10, 6, 10, 6),
+        padding: conMarco ? const EdgeInsets.all(3) : const EdgeInsets.fromLTRB(10, 6, 10, 6),
         decoration: ShapeDecoration(
           color: m.esMio ? pal.tgBurbujaMia : pal.tgBurbujaOtro,
           shape: FormaBurbuja(mia: m.esMio, cola: ultimo, juntoArriba: !primero, juntoAbajo: !ultimo, esquinas: Apariencia.instancia.esquinas),
@@ -246,8 +251,8 @@ class Burbuja extends StatelessWidget {
           children: [
             columna,
             Positioned(
-              right: horaSobreFoto ? 7 : (esFoto ? 6 : 0),
-              bottom: horaSobreFoto ? 7 : (esFoto ? 3 : 0),
+              right: horaSobreFoto ? 7 : (conMarco ? 6 : 0),
+              bottom: horaSobreFoto ? 7 : (conMarco ? 3 : 0),
               child: horaSobreFoto
                   ? Container(
                       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2.5),
@@ -510,6 +515,9 @@ class _Contenido extends StatelessWidget {
     if (m.esAudio && adj != null) {
       return _NotaDeVoz(mensaje: m, reproductor: reproductor, pie: m.contenido);
     }
+    // La ubicación (14 nov 2026): `tipo: ubicacion` o el texto de respaldo de un servidor de antes.
+    final ubicacion = DatosUbicacion.deMensaje(m);
+    if (ubicacion != null) return BurbujaUbicacion(mensaje: m, datos: ubicacion, api: api);
     switch (m.tipo) {
       case 'imagen':
         if (adj == null) break;
@@ -1140,7 +1148,9 @@ class _Cita extends StatelessWidget {
       'documento' => '📄 Documento',
       'audio' => '🎤 Nota de voz',
       'contacto' => '👤 Contacto',
-      _ => sinFormato(info.contenido),
+      'ubicacion' => resumenDeUbicacion(vivo: esUbicacionEnVivo(info.contenido)),
+      // El texto de respaldo de una ubicación (o su JSON, de un servidor que la cita así), como una ubicación.
+      _ => vistaDeUbicacionEnTexto(info.contenido) != null ? resumenDeUbicacion(vivo: esUbicacionEnVivo(info.contenido)) : sinFormato(info.contenido),
     };
     // Como Telegram: en lo mío, verde; en lo ajeno, del color de quien escribió lo citado.
     final color = mia ? pal.tgCitaMia : colorDeNombre(idDeAutor?.call(info.autor) ?? 0, info.autor);
