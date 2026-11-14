@@ -163,11 +163,17 @@ class _CodigosBarrasPantallaState extends State<CodigosBarrasPantalla> {
   /// filtro: «Quitar» no lo toca ni cuenta en el número de «Filtros».
   String _existencia = 'con';
 
-  /// La existencia y la búsqueda de la lista que se VE (las de su respuesta): de ellas hablan la cabecera, las filas y el
-  /// vacío, aunque el segmento ya haya cambiado y la lista nueva no haya llegado. La existencia queda vacía con un
-  /// servidor que no la entiende (no manda `filtros.existencia`): entonces nada dice «con existencia».
+  /// La existencia que usó el servidor en la lista que se VE (`filtros.existencia`): de ella hablan la cabecera, las filas y
+  /// el vacío, aunque el segmento ya haya cambiado y la lista nueva no haya llegado. Vacía con un servidor que no la
+  /// entiende: entonces nada dice «con existencia».
   String _existenciaVista = '';
-  String _qVista = '';
+
+  /// La consulta de la lista que se VE (sin la página) y los nombres de sus filtros. «Ver más», «Siguiente sin código», la
+  /// cabecera y el vacío siguen ESTA lista y no los controles, que pueden haber cambiado sin que llegara la nueva (un fallo
+  /// de red: el segmento marcaba una lista y se veía otra). Vacía hasta que llega la primera.
+  Map<String, String> _consultaVista = const {};
+  Map<String, String> _nombresVista = const {};
+  String get _qVista => _consultaVista['q'] ?? '';
 
   int get _filtrosPuestos => _filtros.values.where((v) => v.isNotEmpty).length;
 
@@ -184,32 +190,34 @@ class _CodigosBarrasPantallaState extends State<CodigosBarrasPantalla> {
     super.dispose();
   }
 
-  /// Lo que se le pide a `productos`: la lista y «Siguiente sin código», que sigue la lista (su segmento, su búsqueda y sus
-  /// filtros). La existencia va siempre, como en la web.
-  Map<String, String> _consulta({required String estado, required int pagina, required String q}) => {
-        'estado': estado,
-        'pagina': '$pagina',
+  /// Lo que piden los controles (el semáforo, el segmento, el buscador y los filtros), sin la página. La existencia va
+  /// siempre, como en la web.
+  Map<String, String> _consultaDeLosControles() => {
+        'estado': _estado,
         'existencia': _existencia,
-        if (q.isNotEmpty) 'q': q,
+        if (_buscar.text.trim().isNotEmpty) 'q': _buscar.text.trim(),
         for (final e in _filtros.entries)
           if (e.value.isNotEmpty) e.key: e.value,
       };
 
   Future<void> _cargar({bool mas = false}) async {
     if (mas && _cargando) return;
+    // «Ver más» trae la página siguiente de la lista que se ve; lo demás, lo que piden los controles.
+    final consulta = mas ? _consultaVista : _consultaDeLosControles();
+    final nombres = mas ? _nombresVista : Map.of(_nombresFiltro);
     final vez = mas ? _vez : ++_vez;
-    final q = _buscar.text.trim();
     setState(() {
       _cargando = true;
       if (!mas) _error = null;
     });
     try {
-      final r = exigirExito(await widget.api.get('$_base/productos', query: _consulta(estado: _estado, pagina: mas ? _pagina + 1 : 1, q: q)));
+      final r = exigirExito(await widget.api.get('$_base/productos', query: {...consulta, 'pagina': '${mas ? _pagina + 1 : 1}'}));
       if (!mounted || vez != _vez) return;
       setState(() {
         _hayFiltros = r['filtros'] is Map;
         _existenciaVista = _existenciaUsada(r);
-        _qVista = q;
+        _consultaVista = consulta;
+        _nombresVista = nombres;
         final nuevas = aListaDeMapas(r['filas']);
         _filas = mas ? [..._filas, ...nuevas] : nuevas;
         _pagina = aInt(r['pagina']);
@@ -221,15 +229,37 @@ class _CodigosBarrasPantallaState extends State<CodigosBarrasPantalla> {
       });
     } on ApiError catch (e) {
       if (!mounted || vez != _vez) return;
+      // Con una lista a la vista, se queda, con SU segmento y SU semáforo (no los que no llegaron), y se avisa con
+      // «Reintentar», como la web. Sin lista, el error ocupa su lugar con su propio «Reintentar».
+      final conLista = !mas && _filas.isNotEmpty;
       setState(() {
         _cargando = false;
-        if (mas) {
-          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(_textoDe(e))));
-        } else {
+        if (conLista) {
+          _existencia = _consultaVista['existencia'] ?? _existencia;
+          _estado = _consultaVista['estado'] ?? _estado;
+        } else if (!mas) {
           _error = _textoDe(e);
         }
       });
+      if (mas || conLista) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(SnackBar(
+            content: Text(_textoDe(e)),
+            action: SnackBarAction(label: 'Reintentar', onPressed: () => mas ? _cargar(mas: true) : _reintentar(consulta)),
+          ));
+      }
     }
+  }
+
+  /// «Reintentar» lo que no llegó: el segmento y el semáforo que se pidieron, con la búsqueda y los filtros de ahora.
+  void _reintentar(Map<String, String> consulta) {
+    if (!mounted) return;
+    setState(() {
+      _existencia = consulta['existencia'] ?? _existencia;
+      _estado = consulta['estado'] ?? _estado;
+    });
+    _cargar();
   }
 
   void _alEscribir(String _) {
@@ -295,31 +325,53 @@ class _CodigosBarrasPantallaState extends State<CodigosBarrasPantalla> {
     _cargar();
   }
 
-  /// Abre la ficha; al volver con «Siguiente sin código», la del primero que sigue sin código EN ESTA LISTA: con su segmento,
-  /// su búsqueda y sus filtros (14 nov 2026, como la web).
+  /// Abre la ficha; al volver con «Siguiente sin código», la del SIGUIENTE sin código de la lista que se ve, como
+  /// `siguiente()` de la web: el que va después del que se guardó y, al acabarse, los de antes. Así uno que se saltó (no
+  /// está en esta tienda) no vuelve cada vez. Si en lo cargado no queda ninguno, el primero sin código de esa misma lista
+  /// (su segmento, su búsqueda y sus filtros) que no se ha cargado.
   Future<void> _abrir(int id, String nombre) async {
     var actual = (id: id, nombre: nombre);
+    // Los que se guardaron desde aquí: la lista de antes de recargar todavía los tiene «sin código».
+    final guardados = <int>{};
     while (mounted) {
       final r = await Navigator.of(context).push<String>(
-        MaterialPageRoute(builder: (_) => FichaCodigoPantalla(api: widget.api, id: actual.id, nombre: actual.nombre, segmento: _existenciaVista)),
+        MaterialPageRoute(
+          builder: (_) => FichaCodigoPantalla(api: widget.api, id: actual.id, nombre: actual.nombre, segmento: _existenciaVista, conSiguiente: true),
+        ),
       );
       if (!mounted) return;
+      // De ESTA lista sale el siguiente (la recarga de abajo la cambia, y el que se guardó ya no estaría para ubicarse).
+      final vista = List.of(_filas);
+      final consulta = _consultaVista;
       unawaited(_cargar());
       if (r != 'siguiente') return;
-      try {
-        final l = exigirExito(await widget.api.get('$_base/productos', query: _consulta(estado: 'sin', pagina: 1, q: _buscar.text.trim())));
-        final f = aListaDeMapas(l['filas']).where((x) => aInt(x['id']) != actual.id).firstOrNull;
-        if (!mounted) return;
-        if (f == null) {
-          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('No queda ninguno sin código en esta lista.')));
+      guardados.add(actual.id);
+      var sig = _siguienteEn(vista, actual.id, guardados);
+      if (sig == null) {
+        try {
+          final l = exigirExito(await widget.api.get('$_base/productos', query: {...consulta, 'estado': 'sin', 'pagina': '1'}));
+          sig = aListaDeMapas(l['filas']).where((x) => !guardados.contains(aInt(x['id']))).firstOrNull;
+        } on ApiError catch (e) {
+          if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(_textoDe(e))));
           return;
         }
-        actual = (id: aInt(f['id']), nombre: txt(f, 'nombre'));
-      } on ApiError catch (e) {
-        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(_textoDe(e))));
+      }
+      if (!mounted) return;
+      if (sig == null) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('No queda ninguno sin código en esta lista.')));
         return;
       }
+      actual = (id: aInt(sig['id']), nombre: txt(sig, 'nombre'));
     }
+  }
+
+  /// El primero sin código después de [id] en [filas] y, si no hay, de los de antes (`siguiente()` de la web). Sin los
+  /// [guardados]. Null si no queda ninguno.
+  static Map<String, dynamic>? _siguienteEn(List<Map<String, dynamic>> filas, int id, Set<int> guardados) {
+    final i = filas.indexWhere((f) => aInt(f['id']) == id);
+    return [...filas.skip(i + 1), ...filas.take(math.max(0, i))]
+        .where((f) => txt(f, 'estado') == 'sin' && aInt(f['id']) != id && !guardados.contains(aInt(f['id'])))
+        .firstOrNull;
   }
 
   @override
@@ -328,10 +380,11 @@ class _CodigosBarrasPantallaState extends State<CodigosBarrasPantalla> {
       _Avance(
         conteos: _conteos,
         existencia: _existenciaVista,
+        // De qué es lo que se ve: su búsqueda y sus filtros, los de la lista que llegó.
         de: [
           if (_qVista.isNotEmpty) 'en lo buscado',
           for (final k in _clavesFiltro)
-            if (_filtros[k]!.isNotEmpty) _nombresFiltro[k]!,
+            if ((_consultaVista[k] ?? '').isNotEmpty && (_nombresVista[k] ?? '').isNotEmpty) _nombresVista[k]!,
         ].join(' · '),
       ),
       _buscador(),
@@ -879,15 +932,19 @@ class _FilaCodigo extends StatelessWidget {
 // ── La ficha de un producto ──
 
 class FichaCodigoPantalla extends StatefulWidget {
-  const FichaCodigoPantalla({super.key, required this.api, required this.id, this.nombre = '', this.segmento = ''});
+  const FichaCodigoPantalla({super.key, required this.api, required this.id, this.nombre = '', this.segmento = '', this.conSiguiente = false});
 
   final Api api;
   final int id;
   final String nombre;
 
-  /// El segmento de la lista desde donde se abrió (con, sin o todas), para que su línea de dónde hay sea la de la fila;
-  /// vacío si se abrió desde otro lado (la ficha del chat).
+  /// El segmento de la lista desde donde se abrió (con, sin o todas), para que su línea de dónde hay siga la regla de la
+  /// fila (con «Sin existencia» no dice que no hay); vacío si se abrió desde otro lado (la ficha del chat).
   final String segmento;
+
+  /// Hay una lista detrás que sabe abrir el siguiente (la de la herramienta): «¡Listo!» ofrece «Siguiente sin código».
+  /// Desde la ficha del chat no hay a dónde ir: solo «Volver».
+  final bool conSiguiente;
 
   @override
   State<FichaCodigoPantalla> createState() => _FichaCodigoPantallaState();
@@ -1191,15 +1248,23 @@ class _FichaCodigoPantallaState extends State<FichaCodigoPantalla> {
                   child: Text(_soporte, key: const ValueKey('cb_soporte'), textAlign: TextAlign.center, style: TextStyle(fontSize: 13, color: pal.gris)),
                 ),
               const SizedBox(height: 16),
-              FilledButton.icon(
-                key: const ValueKey('cb_siguiente'),
-                onPressed: () => Navigator.of(h).pop('siguiente'),
-                style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50)),
-                icon: const Icon(Icons.skip_next_rounded),
-                label: const Text('Siguiente sin código'),
-              ),
-              const SizedBox(height: 8),
-              TextButton(onPressed: () => Navigator.of(h).pop('lista'), child: const Text('Volver a la lista')),
+              if (widget.conSiguiente) ...[
+                FilledButton.icon(
+                  key: const ValueKey('cb_siguiente'),
+                  onPressed: () => Navigator.of(h).pop('siguiente'),
+                  style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50)),
+                  icon: const Icon(Icons.skip_next_rounded),
+                  label: const Text('Siguiente sin código'),
+                ),
+                const SizedBox(height: 8),
+                TextButton(onPressed: () => Navigator.of(h).pop('lista'), child: const Text('Volver a la lista')),
+              ] else
+                FilledButton(
+                  key: const ValueKey('cb_volver'),
+                  onPressed: () => Navigator.of(h).pop('lista'),
+                  style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50)),
+                  child: const Text('Volver'),
+                ),
             ],
           ),
         ),

@@ -595,6 +595,125 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('si no llega el otro segmento: la lista se queda con el suyo, avisa con «Reintentar» y «Ver más» sigue esa lista',
+        (tester) async {
+      telefono(tester);
+      final pedidas = <Uri>[];
+      var sinRed = true;
+      final api = Api(cliente: MockClient((r) async {
+        pedidas.add(r.url);
+        final q = r.url.queryParameters;
+        final e = q['existencia'] ?? 'con';
+        if (e == 'sin' && sinRed) throw const SocketException('sin red');
+        final pagina = int.parse(q['pagina'] ?? '1');
+        return respuestaJson({
+          'ok': true,
+          'filas': [fila(pagina * 10 + (e == 'sin' ? 5 : 1), 'sin', existencia: e == 'sin' ? const [] : cincoTiendas)],
+          'total': conteosProduccion[e]!['sin'],
+          'pagina': pagina,
+          'hay_mas': true,
+          'conteos': conteosProduccion[e],
+          'filtros': {'marca': '', 'categoria': '', 'referencia': '', 'tienda': '', 'existencia': e},
+        });
+      }));
+      await tester.pumpWidget(MaterialApp(home: CodigosBarrasPantalla(api: api)));
+      await tester.pumpAndSettle();
+      String cabecera() => tester.widget<Text>(find.byKey(const ValueKey('cb_avance'))).textSpan!.toPlainText();
+
+      await tester.tap(find.byKey(const ValueKey('cb_existencia_sin')));
+      await tester.pumpAndSettle();
+      expect(pedidas.last.queryParameters['existencia'], 'sin');
+      expect(find.text('Sin conexión. Inténtalo de nuevo.'), findsOneWidget, reason: 'con la lista a la vista, se avisa');
+      expect(find.widgetWithText(SnackBarAction, 'Reintentar'), findsOneWidget);
+      segmentoEn(tester, 'con');
+      expect(cabecera(), '1.891 sin código de 2.611 con existencia', reason: 'la lista que se ve sigue siendo la de «Con existencia»');
+      expect(find.byKey(const ValueKey('cb_fila_11')), findsOneWidget);
+
+      // El aviso tapa el final de la lista: se quita para tocar «Ver más».
+      ScaffoldMessenger.of(tester.element(find.byType(CodigosBarrasPantalla))).hideCurrentSnackBar();
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(find.byKey(const ValueKey('cb_mas')), 200, scrollable: find.byType(Scrollable).first);
+      await tester.tap(find.byKey(const ValueKey('cb_mas')));
+      await tester.pumpAndSettle();
+      expect(pedidas.last.queryParameters['existencia'], 'con', reason: '«Ver más» trae la página 2 de la lista que se ve');
+      expect(pedidas.last.queryParameters['estado'], 'sin');
+      expect(pedidas.last.queryParameters['pagina'], '2');
+      expect(find.byKey(const ValueKey('cb_fila_21')), findsOneWidget);
+      expect(cabecera(), '1.891 sin código de 2.611 con existencia');
+
+      // Otra vez sin red, y esta vez «Reintentar» con la red de vuelta.
+      await tester.drag(find.byType(Scrollable).first, const Offset(0, 600));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('cb_existencia_sin')));
+      await tester.pumpAndSettle();
+      segmentoEn(tester, 'con');
+      sinRed = false;
+      await tester.tap(find.widgetWithText(SnackBarAction, 'Reintentar'));
+      await tester.pumpAndSettle();
+      expect(pedidas.last.queryParameters['existencia'], 'sin', reason: '«Reintentar» vuelve a pedir el segmento que no llegó');
+      expect(pedidas.last.queryParameters['pagina'], '1');
+      segmentoEn(tester, 'sin');
+      expect(cabecera(), '649 sin código de 705 sin existencia');
+      expect(find.byKey(const ValueKey('cb_fila_15')), findsOneWidget);
+      expect(find.byKey(const ValueKey('cb_fila_11')), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('si no llegan los filtros, la cabecera y «Ver más» siguen la lista que se ve, no los filtros puestos', (tester) async {
+      telefono(tester);
+      final pedidas = <Uri>[];
+      final api = Api(cliente: MockClient((r) async {
+        pedidas.add(r.url);
+        final q = r.url.queryParameters;
+        if (r.url.path.endsWith('/codigos-barras/filtros')) {
+          return respuestaJson({
+            'ok': true,
+            'marcas': [
+              {'id': '4', 'nombre': 'VOLTEX', 'n': 153, 'sin': 150},
+            ],
+            'categorias': const [],
+            'referencias': const [],
+            'tiendas': const [],
+            'filtros': {'marca': q['marca'] ?? '', 'categoria': '', 'referencia': '', 'tienda': '', 'existencia': 'con'},
+          });
+        }
+        if (q['marca'] != null) throw const SocketException('sin red');
+        final pagina = int.parse(q['pagina'] ?? '1');
+        return respuestaJson({
+          'ok': true,
+          'filas': [fila(pagina * 10 + 1, 'sin', existencia: cincoTiendas)],
+          'total': 1891,
+          'pagina': pagina,
+          'hay_mas': true,
+          'conteos': conteosProduccion['con'],
+          'filtros': {'marca': '', 'categoria': '', 'referencia': '', 'tienda': '', 'existencia': 'con'},
+        });
+      }));
+      await tester.pumpWidget(MaterialApp(home: CodigosBarrasPantalla(api: api)));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('cb_filtros')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('cbf_fila_marca')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('cbf_op_marca_4')));
+      await tester.pumpAndSettle();
+      expect(pedidas.lastWhere((u) => u.path.endsWith('/productos')).queryParameters['marca'], '4', reason: 'la marca se pidió y no llegó');
+      await tester.tap(find.byKey(const ValueKey('cbf_ver')));
+      await tester.pumpAndSettle();
+      ScaffoldMessenger.of(tester.element(find.byType(CodigosBarrasPantalla))).hideCurrentSnackBar();
+      await tester.pumpAndSettle();
+      expect(tester.widget<Text>(find.byKey(const ValueKey('cb_avance'))).textSpan!.toPlainText(), '1.891 sin código de 2.611 con existencia',
+          reason: 'no dice «· VOLTEX»: lo que se ve no es de esa marca');
+
+      await tester.scrollUntilVisible(find.byKey(const ValueKey('cb_mas')), 200, scrollable: find.byType(Scrollable).first);
+      await tester.tap(find.byKey(const ValueKey('cb_mas')));
+      await tester.pumpAndSettle();
+      expect(pedidas.last.queryParameters['pagina'], '2');
+      expect(pedidas.last.queryParameters.containsKey('marca'), isFalse, reason: 'la página 2 de la lista que se ve, sin la marca que no llegó');
+      expect(find.byKey(const ValueKey('cb_fila_21')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('un servidor de antes (sin `existencia`) no la rompe: el segmento queda en «Con existencia» y nada dice que no hay',
         (tester) async {
       telefono(tester);
@@ -654,15 +773,17 @@ void main() {
       }
     });
 
-    /// Abre la ficha desde un botón, para ver con qué vuelve.
-    Future<List<String?>> abrir(WidgetTester tester, Api api, int id) async {
+    /// Abre la ficha desde un botón, para ver con qué vuelve. Por omisión, como la abre la lista (con «Siguiente»).
+    Future<List<String?>> abrir(WidgetTester tester, Api api, int id, {bool conSiguiente = true}) async {
       final vueltas = <String?>[];
       await tester.pumpWidget(MaterialApp(
         home: Builder(
           builder: (c) => Scaffold(
             body: Center(
               child: TextButton(
-                onPressed: () async => vueltas.add(await Navigator.of(c).push<String>(MaterialPageRoute(builder: (_) => FichaCodigoPantalla(api: api, id: id, nombre: 'PRODUCTO $id')))),
+                onPressed: () async => vueltas.add(await Navigator.of(c).push<String>(
+                  MaterialPageRoute(builder: (_) => FichaCodigoPantalla(api: api, id: id, nombre: 'PRODUCTO $id', conSiguiente: conSiguiente)),
+                )),
                 child: const Text('abrir'),
               ),
             ),
@@ -672,6 +793,17 @@ void main() {
       await tester.tap(find.text('abrir'));
       await tester.pumpAndSettle();
       return vueltas;
+    }
+
+    /// Escanea, toma las 3 fotos y guarda la ficha que está abierta; espera el «¡Listo!».
+    Future<void> guardarListo(WidgetTester tester, bool Function() mandado) async {
+      escanerDePrueba = () async => (codigo: '7591234567890', formato: 'EAN_13');
+      await tester.tap(find.byKey(const ValueKey('cb_escanear')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('cb_guardar')));
+      await esperarDisco(tester, mandado);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('cb_listo')), findsOneWidget);
     }
 
     testWidgets('sin código: escanear abre las 3 fotos seguidas y «Guardar» manda todo junto', (tester) async {
@@ -865,31 +997,74 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('«Siguiente sin código» sigue la lista: el siguiente se pide con su segmento y su búsqueda', (tester) async {
-      telefono(tester);
-      escanerDePrueba = () async => (codigo: '7591234567890', formato: 'EAN_13');
-      final pedidas = <Uri>[];
-      http.Request? envio;
-      final api = Api(cliente: MockClient((r) async {
-        pedidas.add(r.url);
-        if (r.method == 'POST') {
-          envio = r;
-          return respuestaJson({'ok': true, 'msg': 'Código guardado.', 'producto': detalle(1, codigo: '7591234567890', fotos: 3, existencia: const [])});
-        }
-        if (r.url.path.contains('/codigos-barras/producto/')) {
-          return respuestaJson({'ok': true, 'producto': detalle(int.parse(r.url.pathSegments.last), existencia: const [])});
-        }
-        final e = r.url.queryParameters['existencia'] ?? 'con';
-        return respuestaJson({
-          'ok': true,
-          'filas': [fila(1, 'sin', existencia: const []), fila(2, 'sin', existencia: const [])],
-          'total': 2,
-          'pagina': 1,
-          'hay_mas': false,
-          'conteos': conteosProduccion[e],
-          'filtros': {'marca': '', 'categoria': '', 'referencia': '', 'tienda': '', 'existencia': e},
+    /// Un servidor para «Siguiente sin código»: la lista son [filas] (la de antes de guardar, tal cual, como si la recarga no
+    /// hubiera llegado), `estado=sin` fuera de lo cargado da [masAlla], la ficha de cada uno sin código y guardar la deja
+    /// lista. Cuenta lo que se guardó.
+    MockClient servidorDeSiguiente(List<Uri> pedidas, List<int> guardados, List<Map<String, dynamic>> filas, {List<Map<String, dynamic>> masAlla = const []}) =>
+        MockClient((r) async {
+          pedidas.add(r.url);
+          final id = int.tryParse(r.url.pathSegments.last) ?? 0;
+          if (r.method == 'POST') {
+            guardados.add(id);
+            return respuestaJson({'ok': true, 'msg': 'Código guardado.', 'producto': detalle(id, codigo: '7591234567890', fotos: 3, existencia: const [])});
+          }
+          if (r.url.path.contains('/codigos-barras/producto/')) return respuestaJson({'ok': true, 'producto': detalle(id, existencia: const [])});
+          final q = r.url.queryParameters;
+          final e = q['existencia'] ?? 'con';
+          // «Siguiente» pide lo que no está cargado: la lista con `estado=sin` y la búsqueda de la que se ve.
+          final mas = q['estado'] == 'sin' && (q['q'] ?? '').isNotEmpty;
+          return respuestaJson({
+            'ok': true,
+            'filas': mas ? [...filas.where((f) => f['estado'] == 'sin'), ...masAlla] : filas,
+            'total': filas.length,
+            'pagina': 1,
+            'hay_mas': false,
+            'conteos': conteosProduccion[e],
+            'filtros': {'marca': '', 'categoria': '', 'referencia': '', 'tienda': '', 'existencia': e},
+          });
         });
-      }));
+
+    testWidgets('«Siguiente sin código» va al que sigue en la lista, como la web, y al acabarse vuelve a los de antes', (tester) async {
+      telefono(tester);
+      final pedidas = <Uri>[];
+      final guardados = <int>[];
+      // A no está en esta tienda: se lo salta y abre B.
+      final api = Api(cliente: servidorDeSiguiente(pedidas, guardados, [fila(1, 'sin', nombre: 'A'), fila(2, 'sin', nombre: 'B'), fila(3, 'sin', nombre: 'C')]));
+      await tester.pumpWidget(MaterialApp(home: CodigosBarrasPantalla(api: api)));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('cb_fila_2')));
+      await tester.pumpAndSettle();
+
+      await guardarListo(tester, () => guardados.length == 1);
+      await tester.tap(find.byKey(const ValueKey('cb_siguiente')));
+      await tester.pumpAndSettle();
+      expect(pedidas.last.path, endsWith('/codigos-barras/producto/3'), reason: 'el que sigue a B, no el primero de la lista');
+
+      await guardarListo(tester, () => guardados.length == 2);
+      await tester.tap(find.byKey(const ValueKey('cb_siguiente')));
+      await tester.pumpAndSettle();
+      expect(pedidas.last.path, endsWith('/codigos-barras/producto/1'), reason: 'después de C se acaba la lista: vuelve a los de antes');
+
+      // La lista de antes de recargar aún dice «sin código» de B y C: ya se guardaron, no se vuelven a abrir.
+      final antes = pedidas.length;
+      await guardarListo(tester, () => guardados.length == 3);
+      await tester.tap(find.byKey(const ValueKey('cb_siguiente')));
+      await tester.pumpAndSettle();
+      expect(pedidas.skip(antes).where((u) => u.path.contains('/codigos-barras/producto/') && !u.path.endsWith('/producto/1')), isEmpty,
+          reason: 'no abre otra ficha');
+      expect(find.text('No queda ninguno sin código en esta lista.'), findsOneWidget);
+      expect(find.byType(FichaCodigoPantalla), findsNothing, reason: 'vuelve a la lista');
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('«Siguiente sin código» sin ninguno más en lo cargado: el primero de la misma lista que no se ha cargado', (tester) async {
+      telefono(tester);
+      final pedidas = <Uri>[];
+      final guardados = <int>[];
+      final api = Api(
+        cliente: servidorDeSiguiente(pedidas, guardados, [fila(1, 'sin'), fila(2, 'listo', codigo: '7591234567890', fotos: 3)],
+            masAlla: [fila(9, 'sin', nombre: 'MÁS ALLÁ')]),
+      );
       await tester.pumpWidget(MaterialApp(home: CodigosBarrasPantalla(api: api)));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('cb_existencia_todas')));
@@ -901,19 +1076,29 @@ void main() {
       await tester.pumpAndSettle();
       expect(textoDe(tester, find.byKey(const ValueKey('cb_donde_ficha'))), 'Sin existencia', reason: 'abierta desde «Todos», como su fila');
 
-      await tester.tap(find.byKey(const ValueKey('cb_escanear')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('cb_guardar')));
-      await esperarDisco(tester, () => envio != null);
-      await tester.pumpAndSettle();
+      await guardarListo(tester, () => guardados.length == 1);
       await tester.tap(find.byKey(const ValueKey('cb_siguiente')));
       await tester.pumpAndSettle();
       final siguiente = pedidas.lastWhere((u) => u.path.endsWith('/codigos-barras/productos') && u.queryParameters['estado'] == 'sin');
       expect(siguiente.queryParameters['existencia'], 'todas', reason: 'con el segmento de la lista');
       expect(siguiente.queryParameters['q'], 'voltex', reason: 'y con su búsqueda');
       expect(siguiente.queryParameters['pagina'], '1');
-      expect(pedidas.last.path, endsWith('/codigos-barras/producto/2'), reason: 'abre el siguiente sin código');
+      expect(pedidas.last.path, endsWith('/codigos-barras/producto/9'), reason: 'ni el que se acaba de guardar (aún «sin código» ahí) ni uno con código');
       expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('abierta desde la ficha del chat (sin lista detrás), «¡Listo!» no ofrece «Siguiente»: solo «Volver»', (tester) async {
+      telefono(tester);
+      final pedidas = <Uri>[];
+      final guardados = <int>[];
+      final vueltas = await abrir(tester, Api(cliente: servidorDeSiguiente(pedidas, guardados, const [])), 4, conSiguiente: false);
+      await guardarListo(tester, () => guardados.length == 1);
+      expect(find.byKey(const ValueKey('cb_siguiente')), findsNothing);
+      expect(find.text('Volver a la lista'), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('cb_volver')));
+      await tester.pumpAndSettle();
+      expect(vueltas, ['guardado'], reason: 'vuelve a donde estaba');
+      expect(find.byType(FichaCodigoPantalla), findsNothing);
     });
   });
 
