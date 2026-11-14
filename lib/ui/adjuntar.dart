@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -24,9 +26,13 @@ sealed class Adjuntado {
 
 /// Fotos y videos de la galería: van a la vista previa (pie y editor), como antes.
 class AdjuntarMedios extends Adjuntado {
-  const AdjuntarMedios(this.elegidos);
+  const AdjuntarMedios(this.elegidos, {this.ilegibles = 0});
 
   final List<Elegido> elegidos;
+
+  /// Las marcadas que ya no se pudieron leer del teléfono (se borraron después de cargar la lista): las dice el chat,
+  /// porque la hoja se cierra y se llevaría su aviso (14 nov 2026).
+  final int ilegibles;
 }
 
 /// La celda de la cámara: la foto con la cámara de la app.
@@ -39,11 +45,21 @@ class AdjuntarVideo extends Adjuntado {
   const AdjuntarVideo();
 }
 
-/// Archivos y audios, que salen directo (un documento original lleva `comoDocumento`).
+/// Archivos y audios, que salen directo (un documento original lleva `comoDocumento`; uno de «Música», `comoAudio`).
 class AdjuntarArchivos extends Adjuntado {
-  const AdjuntarArchivos(this.lista);
+  const AdjuntarArchivos(this.lista, {this.ilegibles = 0});
 
   final List<EnvioArchivo> lista;
+
+  /// Los marcados que ya no se pudieron leer del teléfono: los dice el chat (como en [AdjuntarMedios]).
+  final int ilegibles;
+}
+
+/// «Uno no se pudo leer del teléfono.» (o «Una», de las fotos), o null si se leyeron todos.
+String? avisoDeIlegibles(int cuantos, {bool fotos = false}) {
+  if (cuantos <= 0) return null;
+  if (cuantos == 1) return '${fotos ? 'Una' : 'Uno'} no se pudo leer del teléfono.';
+  return '$cuantos no se pudieron leer del teléfono.';
 }
 
 /// La ficha de un compañero (lo que devuelve `ajax/buscar_contactos`).
@@ -140,7 +156,7 @@ class HojaAdjuntar extends StatefulWidget {
   State<HojaAdjuntar> createState() => _HojaAdjuntarState();
 }
 
-class _HojaAdjuntarState extends State<HojaAdjuntar> {
+class _HojaAdjuntarState extends State<HojaAdjuntar> with WidgetsBindingObserver {
   /// A media altura (la de Telegram) y, más abajo de [_minimo], se cierra.
   static const _media = alturaMediaDeLaHoja;
   static const _minimo = 0.3;
@@ -161,10 +177,21 @@ class _HojaAdjuntarState extends State<HojaAdjuntar> {
   void initState() {
     super.initState();
     _hoja.addListener(_alMoverHoja);
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState estado) {
+    if (estado != AppLifecycleState.resumed) return;
+    // De vuelta de los ajustes del teléfono («Abrir ajustes»): si ya dieron el permiso, la pestaña carga sola.
+    unawaited(_galeria.alVolver());
+    unawaited(_archivo.alVolver());
+    unawaited(_musica.alVolver());
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _hoja.removeListener(_alMoverHoja);
     _hoja.dispose();
     _galeria.dispose();
@@ -601,6 +628,28 @@ class TarjetaAdjuntar extends StatelessWidget {
   }
 }
 
+/// Una fila de una tarjeta larga que se arma a medida que se ve (Contacto, Música, «GHM Chat»: 14 nov 2026, antes iban
+/// todas de una vez en una sola [TarjetaAdjuntar]). Lleva el fondo de la tarjeta por fila, con las esquinas redondas
+/// arriba en la primera y abajo en la última, y se ve igual que una tarjeta entera.
+class CeldaDeTarjeta extends StatelessWidget {
+  const CeldaDeTarjeta({super.key, required this.primera, required this.ultima, required this.child});
+
+  final bool primera;
+  final bool ultima;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    const r = Radius.circular(16);
+    return Material(
+      color: pal.tarjeta,
+      borderRadius: BorderRadius.vertical(top: primera ? r : Radius.zero, bottom: ultima ? r : Radius.zero),
+      clipBehavior: primera || ultima ? Clip.antiAlias : Clip.none,
+      child: child,
+    );
+  }
+}
+
 /// Una fila con su icono redondo de color, su título y su línea de abajo, como las de Telegram.
 class FilaAdjuntar extends StatelessWidget {
   const FilaAdjuntar({
@@ -741,16 +790,32 @@ class FilaEsqueleto extends StatelessWidget {
   }
 }
 
-/// El buscador redondo de arriba de Contacto y Música.
-class BuscadorAdjuntar extends StatelessWidget {
-  const BuscadorAdjuntar({super.key, required this.pista, required this.alCambiar, this.alTocar});
+/// El buscador redondo de arriba de Contacto y Música. Nace con [inicial] escrito: al volver a Música enseña lo que la
+/// lista sigue filtrando (14 nov 2026; antes nacía vacío con la lista filtrada).
+class BuscadorAdjuntar extends StatefulWidget {
+  const BuscadorAdjuntar({super.key, required this.pista, required this.alCambiar, this.alTocar, this.inicial = ''});
 
   final String pista;
   final ValueChanged<String> alCambiar;
   final VoidCallback? alTocar;
+  final String inicial;
+
+  @override
+  State<BuscadorAdjuntar> createState() => _BuscadorAdjuntarState();
+}
+
+class _BuscadorAdjuntarState extends State<BuscadorAdjuntar> {
+  late final _texto = TextEditingController(text: widget.inicial);
+
+  @override
+  void dispose() {
+    _texto.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
+    final pista = widget.pista;
     return Container(
       height: 46,
       margin: const EdgeInsets.fromLTRB(8, 4, 8, 4),
@@ -762,8 +827,9 @@ class BuscadorAdjuntar extends StatelessWidget {
           const SizedBox(width: 10),
           Expanded(
             child: TextField(
-              onChanged: alCambiar,
-              onTap: alTocar,
+              controller: _texto,
+              onChanged: widget.alCambiar,
+              onTap: widget.alTocar,
               textInputAction: TextInputAction.search,
               cursorColor: pal.tgAzul,
               style: TextStyle(fontSize: 16, color: pal.tinta),

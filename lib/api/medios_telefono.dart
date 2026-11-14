@@ -18,11 +18,20 @@ enum PermisoMedios {
 
   /// Android 14: solo las fotos que la persona eligió («Permitir acceso limitado»).
   parcial,
+
+  /// Android preguntó y le dijeron que no (o todavía no se le preguntó): se puede volver a pedir.
   denegado,
+
+  /// Android ya no pregunta (se negó dos veces, o «No volver a preguntar»): solo se da en sus ajustes.
+  denegadoSiempre,
 
   /// No se pudo preguntar (un teléfono sin el servicio, o las pruebas).
   sinServicio,
 }
+
+/// Android no enseña su diálogo cuando el permiso ya se negó para siempre: contesta «no» al instante. Una negativa en
+/// menos de esto es que no preguntó (photo_manager no lo distingue).
+const umbralSinDialogo = Duration(milliseconds: 300);
 
 enum TipoMedio { imagen, video, audio, otro }
 
@@ -118,8 +127,8 @@ abstract class FuenteDeMedios {
   /// El archivo tal cual (null si ya no está).
   Future<ArchivoListo?> original(MedioTelefono m);
 
-  /// Para la vista previa de enviar: una foto achicada a 1600 px por su lado mayor en JPEG (lo que hacía el selector del
-  /// sistema, `imageQuality: 80`); un GIF o un video, tal cual.
+  /// Para la vista previa de enviar: una foto achicada a 1600 px por su lado mayor en JPEG 80 (lo que hacía el selector
+  /// del sistema, `imageQuality: 80`), o en PNG si puede traer transparencia (PNG, WebP); un GIF o un video, tal cual.
   Future<ArchivoListo?> paraEnviar(MedioTelefono m);
 
   /// Lo que pesa, en bytes (0 si no se sabe).
@@ -135,10 +144,12 @@ class MediosDelTelefono implements FuenteDeMedios {
   static PermissionRequestOption _opcion(RequestType t) =>
       PermissionRequestOption(androidPermission: AndroidPermission(type: t, mediaLocation: false));
 
-  static PermisoMedios _de(PermissionState s) => switch (s) {
+  /// Lo que contestó Android. Al pedirlo ([pidio]), un «no» en menos de [umbralSinDialogo] es que ni preguntó: ya solo se
+  /// da en sus ajustes. Sin pedirlo no se sabe: «denegado».
+  static PermisoMedios clasificar(PermissionState s, {required bool pidio, Duration tardo = Duration.zero}) => switch (s) {
         PermissionState.authorized => PermisoMedios.todo,
         PermissionState.limited => PermisoMedios.parcial,
-        _ => PermisoMedios.denegado,
+        _ => pidio && tardo < umbralSinDialogo ? PermisoMedios.denegadoSiempre : PermisoMedios.denegado,
       };
 
   /// Lo más nuevo primero.
@@ -148,7 +159,10 @@ class MediosDelTelefono implements FuenteDeMedios {
   Future<PermisoMedios> permiso({required bool audio, bool pedir = true}) async {
     final o = _opcion(audio ? RequestType.audio : RequestType.common);
     try {
-      return _de(pedir ? await PhotoManager.requestPermissionExtend(requestOption: o) : await PhotoManager.getPermissionState(requestOption: o));
+      if (!pedir) return clasificar(await PhotoManager.getPermissionState(requestOption: o), pidio: false);
+      final reloj = Stopwatch()..start();
+      final s = await PhotoManager.requestPermissionExtend(requestOption: o);
+      return clasificar(s, pidio: true, tardo: reloj.elapsed);
     } on MissingPluginException {
       return PermisoMedios.sinServicio;
     } catch (_) {
@@ -261,8 +275,13 @@ class MediosDelTelefono implements FuenteDeMedios {
   Future<ArchivoListo?> paraEnviar(MedioTelefono m) async {
     final e = m.dato;
     if (e is! AssetEntity) return null;
-    final gif = m.mime == 'image/gif' || m.nombre.toLowerCase().endsWith('.gif');
+    final minuscula = m.nombre.toLowerCase();
+    final gif = m.mime == 'image/gif' || minuscula.endsWith('.gif');
     if (m.tipo != TipoMedio.imagen || gif) return original(m);
+    // Un PNG o un WebP puede traer transparencia, y el JPEG no tiene canal alfa: lo transparente saldría negro. Esos van
+    // en PNG, como hacía el selector de antes (`saveAsPNG = bitmap.hasAlpha()`); los de la cámara (JPEG, HEIC), en JPEG 80.
+    final conAlfa = m.mime == 'image/png' || m.mime == 'image/webp' || minuscula.endsWith('.png') || minuscula.endsWith('.webp');
+    final ext = conAlfa ? 'png' : 'jpg';
     try {
       // Con su proporción: Glide la achica a lo que pida el lado mayor (1600) sin pasarse.
       final w = m.ancho > 0 ? m.ancho : 1600;
@@ -270,15 +289,18 @@ class MediosDelTelefono implements FuenteDeMedios {
       final escala = math.min(1.0, 1600 / math.max(w, h));
       final bytes = await e.thumbnailDataWithSize(
         ThumbnailSize(math.max(1, (w * escala).round()), math.max(1, (h * escala).round())),
+        format: conAlfa ? ThumbnailFormat.png : ThumbnailFormat.jpeg,
         quality: 80,
       );
       if (bytes == null || bytes.isEmpty) return original(m);
       final dir = Directory('${(await getTemporaryDirectory()).path}/adjuntar');
       if (!await dir.exists()) await dir.create(recursive: true);
       final base = m.titulo.isNotEmpty ? m.titulo : 'foto_${m.id}';
-      final destino = File('${dir.path}/${base.replaceAll(RegExp(r'[^\w.-]'), '_')}_1600.jpg');
+      // Por el id del medio, que es único: dos fotos con el mismo nombre (de dos carpetas) no se pisan aquí. El nombre que
+      // se ve es el de siempre.
+      final destino = File('${dir.path}/${m.id.replaceAll(RegExp(r'[^\w-]'), '_')}_1600.$ext');
       await destino.writeAsBytes(bytes, flush: true);
-      return (ruta: destino.path, nombre: '$base.jpg', mime: 'image/jpeg');
+      return (ruta: destino.path, nombre: '$base.$ext', mime: conAlfa ? 'image/png' : 'image/jpeg');
     } catch (_) {
       return original(m);
     }

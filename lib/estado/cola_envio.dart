@@ -213,7 +213,8 @@ class ColaEnvio {
 
 /// Los campos de `ajax/upload`, los del `FormData` de la web (`conversacion_id`, `contenido` —el pie—, `responde_a` y,
 /// en una nota de voz, `nota_voz=1`, `duracion_ms` y `onda`), más la clave del teléfono para no duplicar al reintentar.
-/// Y `como_documento=1` (14 nov 2026): el archivo tal cual, como documento, aunque sea una foto (sin achicarla).
+/// Y `como_documento=1` (14 nov 2026): el archivo tal cual, como documento, aunque sea una foto (sin achicarla). Y
+/// `como_audio=1` (14 nov 2026, 📎 → «Música»): audio aunque `finfo` diga `video/mp4`, y también FLAC, AMR y 3GP.
 Map<String, String> camposDeSubida({required int conv, required EnvioArchivo envio, required String clienteUuid, int? respondeA}) => {
       'conversacion_id': '$conv',
       'contenido': envio.pie.trim(),
@@ -223,4 +224,5 @@ Map<String, String> camposDeSubida({required int conv, required EnvioArchivo env
       if (envio.notaDeVoz && envio.duracionMs != null) 'duracion_ms': '${envio.duracionMs}',
       if (envio.notaDeVoz && (envio.onda ?? '').isNotEmpty) 'onda': envio.onda!,
       if (envio.comoDocumento && !envio.notaDeVoz) 'como_documento': '1',
+      if (envio.comoAudio && !envio.notaDeVoz && !envio.comoDocumento) 'como_audio': '1',
     };

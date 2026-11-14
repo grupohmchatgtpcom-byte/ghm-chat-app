@@ -38,6 +38,9 @@ class GaleriaControl extends ChangeNotifier {
   /// Armando los archivos para la vista previa (la foto achicada).
   bool preparando = false;
 
+  /// Se fue a los ajustes del teléfono a dar el permiso: al volver, se mira si lo dio.
+  bool _enAjustes = false;
+
   bool get puedeVer => permiso == PermisoMedios.todo || permiso == PermisoMedios.parcial;
 
   void _avisar() {
@@ -57,7 +60,27 @@ class GaleriaControl extends ChangeNotifier {
     if (puedeVer) await _cargarAlbumes();
   }
 
+  /// «Dar permiso»: Android vuelve a preguntar. Si ya no pregunta, el aviso pasa a «Abrir ajustes» (14 nov 2026: antes
+  /// saltaba a los ajustes también cuando la persona acababa de tocar «No permitir»).
   Future<void> pedirOtraVez() => _preguntar(pedir: true);
+
+  /// «Abrir ajustes», cuando Android ya no pregunta.
+  Future<void> abrirAjustes() async {
+    _enAjustes = true;
+    await fuente.abrirAjustes();
+  }
+
+  /// La app vuelve a verse: si se fue a los ajustes y allí dio el permiso, a cargar. Si no, sigue el aviso que había
+  /// (sin pedirlo, Android no dice si todavía pregunta).
+  Future<void> alVolver() async {
+    if (!_enAjustes || _cerrado) return;
+    _enAjustes = false;
+    final p = await fuente.permiso(audio: false, pedir: false);
+    if (_cerrado || (p != PermisoMedios.todo && p != PermisoMedios.parcial)) return;
+    permiso = p;
+    _avisar();
+    await _cargarAlbumes();
+  }
 
   Future<void> _cargarAlbumes() async {
     albumes = await fuente.albumes();
@@ -115,6 +138,35 @@ class GaleriaControl extends ChangeNotifier {
     }
     _avisar();
     return true;
+  }
+
+  /// Arma lo marcado para la vista previa (la foto achicada) y se lo da a [terminar], aunque entretanto se haya cambiado
+  /// de pestaña (14 nov 2026: eso dejaba el botón girando para siempre y no mandaba nada). Las que no se pudieron leer
+  /// van en [AdjuntarMedios.ilegibles]. Devuelve el aviso si no salió ninguna.
+  Future<String?> enviar(void Function(Adjuntado) terminar) async {
+    if (preparando || elegidos.isEmpty) return null;
+    preparando = true;
+    _avisar();
+    final listos = <Elegido>[];
+    var fallaron = 0;
+    try {
+      for (final m in List.of(elegidos)) {
+        final a = await fuente.paraEnviar(m);
+        if (a == null) {
+          fallaron++;
+        } else {
+          listos.add(Elegido(ruta: a.ruta, nombre: a.nombre, mime: a.mime));
+        }
+      }
+    } finally {
+      preparando = false;
+      _avisar();
+    }
+    // Con la hoja cerrada (se tocó fuera mientras se preparaban) ya no se manda nada.
+    if (_cerrado) return null;
+    if (listos.isEmpty) return 'No se pudieron leer del teléfono. Prueba con «Abrir la galería».';
+    terminar(AdjuntarMedios(listos, ilegibles: fallaron));
+    return null;
   }
 
   @override
@@ -246,26 +298,8 @@ class _PestanaGaleriaState extends State<PestanaGaleria> {
   }
 
   Future<void> _enviar() async {
-    if (c.preparando || c.elegidos.isEmpty) return;
-    setState(() => c.preparando = true);
-    final listos = <Elegido>[];
-    var fallaron = 0;
-    for (final m in List.of(c.elegidos)) {
-      final a = await c.fuente.paraEnviar(m);
-      if (a == null) {
-        fallaron++;
-      } else {
-        listos.add(Elegido(ruta: a.ruta, nombre: a.nombre, mime: a.mime));
-      }
-    }
-    if (!mounted) return;
-    setState(() => c.preparando = false);
-    if (listos.isEmpty) {
-      avisoAdjuntar(context, 'No se pudieron leer del teléfono. Prueba con «Abrir la galería».');
-      return;
-    }
-    if (fallaron > 0) avisoAdjuntar(context, fallaron == 1 ? 'Una no se pudo leer del teléfono.' : '$fallaron no se pudieron leer del teléfono.');
-    widget.terminar(AdjuntarMedios(listos));
+    final error = await c.enviar(widget.terminar);
+    if (error != null && mounted) avisoAdjuntar(context, error);
   }
 
   /// La galería del sistema (lo de antes de la hoja): sirve sin permiso y con acceso parcial.
@@ -296,17 +330,14 @@ class _PestanaGaleriaState extends State<PestanaGaleria> {
           icono: Icons.no_photography_outlined,
           titulo: 'La app no puede ver tus fotos',
           texto: 'Dale permiso a GHM Chat para ver aquí tus fotos y videos, o elígelos con la galería del teléfono.',
-          acciones: [
-            FilledButton(
-              onPressed: () async {
-                await c.pedirOtraVez();
-                // Si Android ya no pregunta (lo negaron para siempre), a sus ajustes.
-                if (c.permiso == PermisoMedios.denegado) await c.fuente.abrirAjustes();
-              },
-              child: const Text('Dar permiso'),
-            ),
-            abrir,
-          ],
+          acciones: [FilledButton(onPressed: c.pedirOtraVez, child: const Text('Dar permiso')), abrir],
+        );
+      case PermisoMedios.denegadoSiempre:
+        return AvisoAdjuntar(
+          icono: Icons.no_photography_outlined,
+          titulo: 'La app no puede ver tus fotos',
+          texto: 'Android ya no lo pregunta: dale el permiso de fotos y videos a GHM Chat en los ajustes del teléfono, o elígelos con la galería del teléfono.',
+          acciones: [FilledButton(onPressed: c.abrirAjustes, child: const Text('Abrir ajustes')), abrir],
         );
       case PermisoMedios.sinServicio:
         return AvisoAdjuntar(

@@ -886,16 +886,22 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
     );
     if (!mounted || r == null) return;
     switch (r) {
-      case AdjuntarMedios(:final elegidos):
+      case AdjuntarMedios(:final elegidos, :final ilegibles):
+        // Lo que no se pudo leer del teléfono lo dice el chat: la hoja ya se cerró y se habría llevado el aviso.
+        final aviso = avisoDeIlegibles(ilegibles, fotos: true);
+        if (aviso != null) _aviso(aviso);
         await _previsualizar(elegidos);
       case AdjuntarFoto():
         await _camara();
       case AdjuntarVideo():
         await _grabarVideo();
-      case AdjuntarArchivos(:final lista):
+      case AdjuntarArchivos(:final lista, :final ilegibles):
         _alFinal();
+        // Lo que no se pudo leer, enseguida: lo demás se sabe al terminar de subir, y eso puede tardar.
+        final aviso = avisoDeIlegibles(ilegibles);
+        if (aviso != null) _aviso(aviso);
         final errores = await _estado.enviarArchivos(lista);
-        if (errores.isNotEmpty) _aviso(errores.join('\n'));
+        if (errores.isNotEmpty) _aviso([if (aviso != null) aviso, ...errores].join('\n'));
       case AdjuntarContacto(:final persona):
         _alFinal();
         await _estado.enviarContacto(

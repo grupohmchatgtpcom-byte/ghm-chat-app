@@ -91,9 +91,11 @@ class _PestanaContactoState extends State<PestanaContacto> {
 
   @override
   Widget build(BuildContext context) {
-    final filas = <Widget>[
-      if (_cargando && _gente.isEmpty) ...[for (var i = 0; i < 6; i++) const FilaEsqueleto()],
-      if (_error != null && _gente.isEmpty)
+    final gente = _gente;
+    // Sin nadie que enseñar: las filas grises, el error o «Nadie con ese nombre», en su tarjeta.
+    final sinGente = <Widget>[
+      if (_cargando) ...[for (var i = 0; i < 6; i++) const FilaEsqueleto()],
+      if (!_cargando && _error != null)
         Padding(
           padding: const EdgeInsets.all(16),
           child: Column(
@@ -103,25 +105,43 @@ class _PestanaContactoState extends State<PestanaContacto> {
             ],
           ),
         ),
-      if (!_cargando && _error == null && _gente.isEmpty)
+      if (!_cargando && _error == null)
         Padding(padding: const EdgeInsets.all(18), child: Text('Nadie con ese nombre.', textAlign: TextAlign.center, style: TextStyle(color: pal.gris))),
-      for (final p in _gente) _FilaContacto(persona: p, alTocar: () => _elegir(p)),
     ];
-    return ListView(
+    return CustomScrollView(
       controller: widget.scroll,
-      padding: const EdgeInsets.only(bottom: 12),
-      children: [
-        BuscadorAdjuntar(
-          pista: 'Buscar contactos',
-          alTocar: widget.expandir,
-          alCambiar: (v) {
-            _q = v;
-            _espera?.cancel();
-            _espera = Timer(const Duration(milliseconds: 350), _cargar);
-          },
+      slivers: [
+        SliverToBoxAdapter(
+          child: BuscadorAdjuntar(
+            pista: 'Buscar contactos',
+            alTocar: widget.expandir,
+            alCambiar: (v) {
+              _q = v;
+              _espera?.cancel();
+              _espera = Timer(const Duration(milliseconds: 350), _cargar);
+            },
+          ),
         ),
-        if (_cargando && _gente.isNotEmpty) LinearProgressIndicator(minHeight: 2, color: pal.tgAzul, backgroundColor: Colors.transparent),
-        TarjetaAdjuntar(margen: const EdgeInsets.fromLTRB(8, 6, 8, 0), children: filas),
+        if (_cargando && gente.isNotEmpty)
+          SliverToBoxAdapter(child: LinearProgressIndicator(minHeight: 2, color: pal.tgAzul, backgroundColor: Colors.transparent)),
+        if (gente.isEmpty)
+          SliverToBoxAdapter(child: TarjetaAdjuntar(margen: const EdgeInsets.fromLTRB(8, 6, 8, 0), children: sinGente))
+        else
+          // Sin texto, el servidor manda hasta 500: una fila por persona, armada (y con su foto) solo cuando se ve, como la
+          // lista de antes (`ElegirContactoPantalla`).
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(8, 6, 8, 0),
+            sliver: SliverList.builder(
+              itemCount: gente.length,
+              itemBuilder: (context, i) => CeldaDeTarjeta(
+                key: ValueKey('contacto_${gente[i]['id']}'),
+                primera: i == 0,
+                ultima: i == gente.length - 1,
+                child: _FilaContacto(persona: gente[i], alTocar: () => _elegir(gente[i])),
+              ),
+            ),
+          ),
+        const SliverToBoxAdapter(child: SizedBox(height: 12)),
       ],
     );
   }

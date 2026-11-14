@@ -65,6 +65,10 @@ class ArchivoControl extends ChangeNotifier {
   final List<ElementoDeArchivo> elegidos = [];
   bool preparando = false;
 
+  /// «Permitir» y Android ni preguntó (el permiso de fotos se negó para siempre): la línea pasa a «Abrir ajustes».
+  bool sinPreguntar = false;
+  bool _enAjustes = false;
+
   void _avisar() {
     if (!_cerrado) notifyListeners();
   }
@@ -89,9 +93,24 @@ class ArchivoControl extends ChangeNotifier {
     _avisar();
   }
 
-  /// Pide el permiso de fotos y videos (lo reciente del teléfono) y vuelve a leer.
+  /// Pide el permiso de fotos y videos (lo reciente del teléfono) y vuelve a leer. Si Android ya no pregunta, lo dice la
+  /// línea (14 nov 2026: antes el botón no hacía nada).
   Future<void> pedirPermiso() async {
-    await fuente.permiso(audio: false);
+    final p = await fuente.permiso(audio: false);
+    sinPreguntar = p == PermisoMedios.denegadoSiempre;
+    await recargar();
+  }
+
+  /// «Abrir ajustes», cuando Android ya no pregunta.
+  Future<void> abrirAjustes() async {
+    _enAjustes = true;
+    await fuente.abrirAjustes();
+  }
+
+  /// De vuelta de los ajustes: se vuelve a leer, por si allí dio el permiso.
+  Future<void> alVolver() async {
+    if (!_enAjustes || _cerrado) return;
+    _enAjustes = false;
     await recargar();
   }
 
@@ -110,6 +129,40 @@ class ArchivoControl extends ChangeNotifier {
   void verBajados(bool si) {
     viendoBajados = si;
     _avisar();
+  }
+
+  /// Junta lo marcado, el original tal cual y como documento, y se lo da a [terminar] aunque entretanto se haya cambiado
+  /// de pestaña (14 nov 2026). Los que ya no se pudieron leer van en [AdjuntarArchivos.ilegibles]. Devuelve el aviso si
+  /// no salió ninguno.
+  Future<String?> enviar(void Function(Adjuntado) terminar) async {
+    if (preparando || elegidos.isEmpty) return null;
+    preparando = true;
+    _avisar();
+    final lista = <EnvioArchivo>[];
+    var fallaron = 0;
+    try {
+      for (final e in List.of(elegidos)) {
+        final b = e.bajado;
+        final m = e.medio;
+        if (b != null) {
+          lista.add(EnvioArchivo(ruta: b.ruta, nombre: b.nombre, mime: b.mime, comoDocumento: true));
+        } else if (m != null) {
+          final a = await fuente.original(m);
+          if (a == null) {
+            fallaron++;
+          } else {
+            lista.add(EnvioArchivo(ruta: a.ruta, nombre: a.nombre, mime: a.mime, comoDocumento: true));
+          }
+        }
+      }
+    } finally {
+      preparando = false;
+      _avisar();
+    }
+    if (_cerrado) return null;
+    if (lista.isEmpty) return 'No se pudieron leer del teléfono.';
+    terminar(AdjuntarArchivos(lista, ilegibles: fallaron));
+    return null;
   }
 
   @override
@@ -155,32 +208,8 @@ class _PestanaArchivoState extends State<PestanaArchivo> {
   }
 
   Future<void> _enviar() async {
-    if (c.preparando || c.elegidos.isEmpty) return;
-    setState(() => c.preparando = true);
-    final lista = <EnvioArchivo>[];
-    var fallaron = 0;
-    for (final e in List.of(c.elegidos)) {
-      final b = e.bajado;
-      final m = e.medio;
-      if (b != null) {
-        lista.add(EnvioArchivo(ruta: b.ruta, nombre: b.nombre, mime: b.mime, comoDocumento: true));
-      } else if (m != null) {
-        final a = await c.fuente.original(m);
-        if (a == null) {
-          fallaron++;
-        } else {
-          lista.add(EnvioArchivo(ruta: a.ruta, nombre: a.nombre, mime: a.mime, comoDocumento: true));
-        }
-      }
-    }
-    if (!mounted) return;
-    setState(() => c.preparando = false);
-    if (lista.isEmpty) {
-      avisoAdjuntar(context, 'No se pudieron leer del teléfono.');
-      return;
-    }
-    if (fallaron > 0) avisoAdjuntar(context, fallaron == 1 ? 'Uno no se pudo leer del teléfono.' : '$fallaron no se pudieron leer del teléfono.');
-    widget.terminar(AdjuntarArchivos(lista));
+    final error = await c.enviar(widget.terminar);
+    if (error != null && mounted) avisoAdjuntar(context, error);
   }
 
   @override
@@ -252,8 +281,17 @@ class _PestanaArchivoState extends State<PestanaArchivo> {
                 padding: const EdgeInsets.fromLTRB(16, 0, 8, 6),
                 child: Row(
                   children: [
-                    Expanded(child: Text('Para ver lo reciente del teléfono, dale permiso a tus fotos y videos.', style: TextStyle(fontSize: 13, color: pal.gris))),
-                    TextButton(onPressed: c.pedirPermiso, child: const Text('Permitir')),
+                    Expanded(
+                      child: Text(
+                        c.sinPreguntar
+                            ? 'Android ya no lo pregunta: para ver lo reciente del teléfono, da el permiso de fotos y videos en sus ajustes.'
+                            : 'Para ver lo reciente del teléfono, dale permiso a tus fotos y videos.',
+                        style: TextStyle(fontSize: 13, color: pal.gris),
+                      ),
+                    ),
+                    c.sinPreguntar
+                        ? TextButton(onPressed: c.abrirAjustes, child: const Text('Abrir ajustes'))
+                        : TextButton(onPressed: c.pedirPermiso, child: const Text('Permitir')),
                   ],
                 ),
               ),
@@ -264,35 +302,53 @@ class _PestanaArchivoState extends State<PestanaArchivo> {
   }
 
   Widget _bajados() {
-    return ListView(
+    final bajados = c.bajados;
+    return CustomScrollView(
       key: const ValueKey('archivo_bajados'),
       controller: widget.scroll,
-      padding: const EdgeInsets.only(bottom: 84),
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(4, 0, 8, 0),
-          child: Row(
-            children: [
-              IconButton(tooltip: 'Volver', onPressed: () => c.verBajados(false), icon: Icon(Icons.arrow_back_rounded, color: pal.tinta)),
-              Expanded(child: Text('Lo que bajaste del chat', style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w600, color: pal.tinta))),
-            ],
+      slivers: [
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(4, 0, 8, 0),
+            child: Row(
+              children: [
+                IconButton(tooltip: 'Volver', onPressed: () => c.verBajados(false), icon: Icon(Icons.arrow_back_rounded, color: pal.tinta)),
+                Expanded(child: Text('Lo que bajaste del chat', style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w600, color: pal.tinta))),
+              ],
+            ),
           ),
         ),
-        TarjetaAdjuntar(
-          margen: const EdgeInsets.fromLTRB(8, 0, 8, 0),
-          children: [
-            if (c.cargando && c.bajados.isEmpty) ...[for (var i = 0; i < 3; i++) const FilaEsqueleto()],
-            for (final e in c.bajados) _FilaArchivo(elemento: e, control: c),
-            if (!c.cargando && c.bajados.isEmpty)
-              Padding(
-                padding: const EdgeInsets.all(16),
-                child: Text(
-                  'Todavía no has bajado nada. Lo que abras en una conversación (documentos, fotos en grande, audios) queda aquí.',
-                  style: TextStyle(fontSize: 13.5, color: pal.gris, height: 1.35),
-                ),
+        if (bajados.isEmpty)
+          SliverToBoxAdapter(
+            child: TarjetaAdjuntar(
+              margen: const EdgeInsets.fromLTRB(8, 0, 8, 0),
+              children: [
+                if (c.cargando) ...[for (var i = 0; i < 3; i++) const FilaEsqueleto()],
+                if (!c.cargando)
+                  Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Text(
+                      'Todavía no has bajado nada. Lo que abras en una conversación (documentos, fotos en grande, audios) queda aquí.',
+                      style: TextStyle(fontSize: 13.5, color: pal.gris, height: 1.35),
+                    ),
+                  ),
+              ],
+            ),
+          )
+        else
+          // Lo bajado no tiene tope: una fila por archivo, armada (y con su miniatura) solo cuando se ve.
+          SliverPadding(
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            sliver: SliverList.builder(
+              itemCount: bajados.length,
+              itemBuilder: (context, i) => CeldaDeTarjeta(
+                primera: i == 0,
+                ultima: i == bajados.length - 1,
+                child: _FilaArchivo(key: ValueKey(bajados[i].clave), elemento: bajados[i], control: c),
               ),
-          ],
-        ),
+            ),
+          ),
+        const SliverToBoxAdapter(child: SizedBox(height: 84)),
       ],
     );
   }
@@ -300,7 +356,7 @@ class _PestanaArchivoState extends State<PestanaArchivo> {
 
 /// Una fila de archivo: la miniatura (o el cuadrito de su tipo), el nombre y lo que pesa. Tocarla la marca.
 class _FilaArchivo extends StatefulWidget {
-  const _FilaArchivo({required this.elemento, required this.control});
+  const _FilaArchivo({super.key, required this.elemento, required this.control});
 
   final ElementoDeArchivo elemento;
   final ArchivoControl control;

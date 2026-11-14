@@ -3,6 +3,40 @@ import 'dart:async';
 import 'package:chat_ghm/api/medios_telefono.dart';
 import 'package:chat_ghm/api/ubicador.dart';
 import 'package:flutter/painting.dart';
+import 'package:just_audio/just_audio.dart';
+
+/// Un reproductor de mentira: dice qué se le pidió (que nada suene con la hoja cerrada o en otra pestaña).
+class ReproductorFalso implements AudioPlayer {
+  final pedidos = <String>[];
+  final _estado = StreamController<PlayerState>.broadcast();
+
+  @override
+  Stream<PlayerState> get playerStateStream => _estado.stream;
+
+  @override
+  Future<void> stop() async => pedidos.add('stop');
+
+  @override
+  Future<Duration?> setFilePath(String filePath, {Duration? initialPosition, bool preload = true, dynamic tag}) async {
+    pedidos.add('setFilePath $filePath');
+    return null;
+  }
+
+  @override
+  Future<void> play() async => pedidos.add('play');
+
+  @override
+  Future<void> pause() async => pedidos.add('pause');
+
+  @override
+  Future<void> dispose() async {
+    pedidos.add('dispose');
+    await _estado.close();
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
 
 /// La galería y la música de un teléfono de mentira (14 nov 2026, 📎 como Telegram).
 class MediosFalsos implements FuenteDeMedios {
@@ -16,9 +50,27 @@ class MediosFalsos implements FuenteDeMedios {
   Completer<List<MedioTelefono>>? esperaMusica;
   final pedidos = <String>[];
 
+  /// Lo que tarda en prepararse o en leerse un archivo (Glide achicando, Android 10 copiando): mientras no se complete,
+  /// `paraEnviar` y `original` esperan.
+  Completer<void>? esperaArchivos;
+
+  /// Los que ya no se pueden leer del teléfono (se borraron después de cargar la lista).
+  final ilegibles = <String>{};
+
+  /// Lo que contesta Android la próxima vez que se pide el permiso (si no, el de siempre).
+  PermisoMedios? respuestaAlPedir;
+
   @override
   Future<PermisoMedios> permiso({required bool audio, bool pedir = true}) async {
     pedidos.add('permiso ${audio ? 'audio' : 'fotos'}${pedir ? '' : ' sin pedir'}');
+    final r = pedir ? respuestaAlPedir : null;
+    if (r != null) {
+      if (audio) {
+        permisoMusica = r;
+      } else {
+        permisoFotos = r;
+      }
+    }
     return audio ? permisoMusica : permisoFotos;
   }
 
@@ -42,11 +94,18 @@ class MediosFalsos implements FuenteDeMedios {
   ImageProvider? miniatura(MedioTelefono m, {int lado = 240}) => null;
 
   @override
-  Future<ArchivoListo?> original(MedioTelefono m) async => (ruta: '/telefono/${m.nombre}', nombre: m.nombre, mime: m.mime);
+  Future<ArchivoListo?> original(MedioTelefono m) async {
+    pedidos.add('original ${m.id}');
+    await esperaArchivos?.future;
+    if (ilegibles.contains(m.id)) return null;
+    return (ruta: '/telefono/${m.nombre}', nombre: m.nombre, mime: m.mime);
+  }
 
   @override
   Future<ArchivoListo?> paraEnviar(MedioTelefono m) async {
     pedidos.add('paraEnviar ${m.id}');
+    await esperaArchivos?.future;
+    if (ilegibles.contains(m.id)) return null;
     return m.esVideo
         ? (ruta: '/telefono/${m.nombre}', nombre: m.nombre, mime: m.mime)
         : (ruta: '/cache/${m.titulo}_1600.jpg', nombre: '${m.titulo}.jpg', mime: 'image/jpeg');

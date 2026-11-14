@@ -583,6 +583,7 @@ class EnvioArchivo {
     this.ancho,
     this.alto,
     this.comoDocumento = false,
+    this.comoAudio = false,
   });
 
   final String ruta;
@@ -597,6 +598,11 @@ class EnvioArchivo {
   /// no lo conoce lo guarda como siempre (la foto, achicada).
   final bool comoDocumento;
 
+  /// Elegido en 📎 → «Música» (14 nov 2026): va como `como_audio=1` para que el servidor lo guarde como audio aunque
+  /// `finfo` diga `video/mp4` (los .m4a que graban las apps de Android y los que bajan de YouTube) y acepte FLAC, AMR y
+  /// 3GP de audio. Sin él, esos .m4a llegaban como una burbuja de video negra.
+  final bool comoAudio;
+
   /// Grabada con el micrófono del chat: el servidor la toma como audio aunque `finfo` diga video (`nota_voz=1`).
   final bool notaDeVoz;
   final int? duracionMs;
@@ -610,6 +616,7 @@ class EnvioArchivo {
   String get tipo {
     if (notaDeVoz) return 'audio';
     if (comoDocumento) return 'documento';
+    if (comoAudio) return 'audio';
     if (mime.startsWith('audio/')) return 'audio';
     if (mime.startsWith('image/')) return 'imagen';
     if (mime.startsWith('video/')) return 'video';
@@ -633,6 +640,7 @@ class EnvioArchivo {
         ancho: ancho,
         alto: alto,
         comoDocumento: comoDocumento,
+        comoAudio: comoAudio,
       );
 
   /// Para guardarlo en la cola del teléfono, con lo escrito sin red.
@@ -647,6 +655,7 @@ class EnvioArchivo {
         'ancho': ancho,
         'alto': alto,
         if (comoDocumento) 'como_documento': true,
+        if (comoAudio) 'como_audio': true,
       };
 
   factory EnvioArchivo.fromJson(Map<String, dynamic> j) => EnvioArchivo(
@@ -660,6 +669,7 @@ class EnvioArchivo {
         ancho: j['ancho'] == null ? null : aInt(j['ancho']),
         alto: j['alto'] == null ? null : aInt(j['alto']),
         comoDocumento: aBool(j['como_documento']),
+        comoAudio: aBool(j['como_audio']),
       );
 }
 
@@ -675,6 +685,7 @@ String mimeDeNombre(String nombre) {
         'webp': 'image/webp',
         'gif': 'image/gif',
         'heic': 'image/heic',
+        'heif': 'image/heif',
         'mp4': 'video/mp4',
         'mov': 'video/quicktime',
         'webm': 'video/webm',
@@ -686,6 +697,8 @@ String mimeDeNombre(String nombre) {
         'ogg': 'audio/ogg',
         'opus': 'audio/opus',
         'wav': 'audio/wav',
+        'flac': 'audio/flac',
+        'amr': 'audio/amr',
         'pdf': 'application/pdf',
         'doc': 'application/msword',
         'docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',

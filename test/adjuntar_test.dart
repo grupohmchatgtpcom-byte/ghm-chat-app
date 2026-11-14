@@ -103,10 +103,9 @@ void main() {
       // La cámara va primero.
       expect(find.byKey(const ValueKey('galeria_foto')), findsOneWidget);
       expect(find.byKey(const ValueKey('medio_a')), findsOneWidget);
-      // A media altura: el chat se ve detrás.
-      final hoja = t.getRect(find.byType(DraggableScrollableSheet));
-      expect(t.getTopLeft(find.byKey(const ValueKey('pestana_galeria'))).dy, greaterThan(780 * 0.4));
-      expect(hoja.height, closeTo(780, 1));
+      // A media altura (el 60 % de Telegram): el chat se ve detrás. Se mide lo de arriba de la hoja (la cámara, debajo del
+      // asa): la barra de pestañas va siempre al pie y la caja de la hoja mide la pantalla entera a cualquier altura.
+      expect(t.getTopLeft(find.byKey(const ValueKey('galeria_foto'))).dy, closeTo(780 * 0.4 + altoAsa, 2));
 
       await pestana(t, 'archivo');
       expect(find.text('Almacenamiento interno'), findsOneWidget);
@@ -184,7 +183,9 @@ void main() {
       await t.drag(find.byKey(const ValueKey('medio_f3')), const Offset(0, -700));
       await t.pumpAndSettle();
       expect(find.byTooltip('Cerrar'), findsOneWidget);
-      expect(find.text('Galería'), findsWidgets);
+      // El título de la cabecera (la pestaña «Galería» de abajo está siempre).
+      expect(find.descendant(of: find.byType(TituloDeGaleria), matching: find.text('Galería')), findsOneWidget);
+      expect(t.getTopLeft(find.byType(TituloDeGaleria)).dy, lessThan(80), reason: 'arriba del todo');
       await t.tap(find.byTooltip('Cerrar'));
       await t.pumpAndSettle();
       expect(cerrada, isTrue);
@@ -256,12 +257,12 @@ void main() {
       expect((resultado as AdjuntarMedios).elegidos.single.ruta, '/cache/scaled_1.jpg');
     });
 
-    testWidgets('«Dar permiso» otra vez y, si Android ya no pregunta, sus ajustes', (t) async {
+    testWidgets('«Dar permiso» lo pide otra vez, sin saltar a los ajustes (eso es «Abrir ajustes», si Android ya no pregunta)', (t) async {
       medios.permisoFotos = PermisoMedios.denegado;
       await abrir(t);
       await t.tap(find.text('Dar permiso'));
       await t.pumpAndSettle();
-      expect(medios.pedidos, ['permiso fotos', 'permiso fotos', 'ajustes']);
+      expect(medios.pedidos, ['permiso fotos', 'permiso fotos']);
     });
 
     testWidgets('con acceso parcial (Android 14) lo dice y deja elegir más', (t) async {
@@ -508,6 +509,7 @@ void main() {
       await t.pumpAndSettle();
       final a = (resultado as AdjuntarArchivos).lista.single;
       expect((a.ruta, a.mime, a.comoDocumento, a.tipo), ('/telefono/Blow Me Away.mp3', 'audio/mpeg', false, 'audio'));
+      expect(a.comoAudio, isTrue, reason: 'como_audio=1: el servidor lo guarda como audio aunque finfo diga video/mp4');
     });
 
     testWidgets('buscar filtra por título sin acentos; sin permiso ofrece elegir un audio', (t) async {
@@ -527,7 +529,8 @@ void main() {
       await t.tap(find.text('Elegir un audio'));
       await t.pumpAndSettle();
       expect(selectores.pedidos, ['audios']);
-      expect((resultado as AdjuntarArchivos).lista.single.nombre, 'voz.m4a');
+      final a = (resultado as AdjuntarArchivos).lista.single;
+      expect((a.nombre, a.comoAudio, a.tipo), ('voz.m4a', true, 'audio'));
     });
   });
 
