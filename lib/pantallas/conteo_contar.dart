@@ -44,9 +44,10 @@ Future<bool> abrirContarConteo(
   bool abrirElDetalle = true,
   List<Map<String, dynamic>>? fases,
   bool desdeHerramienta = false,
+  bool ayudar = false,
 }) async {
   final ver = await Navigator.of(context).push<int>(MaterialPageRoute<int>(
-    builder: (_) => ContarConteoPantalla(api: api, id: id, local: local, miId: miId, desdeHerramienta: desdeHerramienta),
+    builder: (_) => ContarConteoPantalla(api: api, id: id, local: local, miId: miId, desdeHerramienta: desdeHerramienta, ayudar: ayudar),
   ));
   if (ver == _alChat) return true;
   if (ver == null || !abrirElDetalle || !context.mounted) return false;
@@ -60,7 +61,10 @@ Future<bool> abrirContarConteo(
 enum _Vista { falta, hecho, todo }
 
 class ContarConteoPantalla extends StatefulWidget {
-  const ContarConteoPantalla({super.key, required this.api, this.id, this.local, this.miId = 0, this.desdeHerramienta = false});
+  const ContarConteoPantalla({super.key, required this.api, this.id, this.local, this.miId = 0, this.desdeHerramienta = false, this.ayudar = false});
+
+  /// Desde «Ayudar» (el conteo abierto de otro, 16 nov 2026): se abre con `ayudar=1` y el primer guardado anota a quien ayuda.
+  final bool ayudar;
 
   final Api api;
 
@@ -79,7 +83,7 @@ class ContarConteoPantalla extends StatefulWidget {
 }
 
 class _ContarConteoPantallaState extends State<ContarConteoPantalla> with WidgetsBindingObserver {
-  late final ConteoContarEstado _e = ConteoContarEstado(api: widget.api, local: widget.local, miId: widget.miId, id: widget.id);
+  late final ConteoContarEstado _e = ConteoContarEstado(api: widget.api, local: widget.local, miId: widget.miId, id: widget.id, ayudar: widget.ayudar);
   final _filtro = TextEditingController();
   final _filtroTiendas = TextEditingController();
   bool _saliendo = false;
@@ -497,17 +501,20 @@ class _ContarConteoPantallaState extends State<ContarConteoPantalla> with Widget
                         Expanded(
                           child: _BotonBarra(key: const ValueKey('cc_buscar'), icono: Icons.search_rounded, texto: 'Buscar', dicho: 'Buscar un producto', alTocar: _buscar),
                         ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: _BotonBarra(
-                            key: const ValueKey('cc_terminar'),
-                            icono: Icons.flag_rounded,
-                            texto: 'Terminar',
-                            dicho: 'Terminar el conteo',
-                            principal: true,
-                            alTocar: _terminar,
+                        // Quien ayuda no termina el conteo de otro: le toca a su dueño (lo dice la nota de arriba).
+                        if (!e.soloAyuda) ...[
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: _BotonBarra(
+                              key: const ValueKey('cc_terminar'),
+                              icono: Icons.flag_rounded,
+                              texto: 'Terminar',
+                              dicho: 'Terminar el conteo',
+                              principal: true,
+                              alTocar: _terminar,
+                            ),
                           ),
-                        ),
+                        ],
                       ],
                     ),
                   ),
@@ -543,6 +550,19 @@ class _ContarConteoPantallaState extends State<ContarConteoPantalla> with Widget
         const SizedBox(height: 16),
         for (final b in botones) Padding(padding: const EdgeInsets.only(top: 8), child: b),
       ],
+    );
+  }
+
+  /// Quiénes lo cuentan, cuando son más de uno, con lo que lleva cada quien (la web, 16 nov 2026).
+  Widget _notaQuienesCuentan() {
+    final q = _e.contando;
+    return _nota(
+      'Lo cuentan ${q.length} personas',
+      [
+        for (final p in q)
+          '${txt(p, 'nombre')}${aBool(p['dueno']) ? ' (su conteo)' : ''}: ${aInt(p['productos'])} ${aInt(p['productos']) == 1 ? 'producto' : 'productos'}',
+      ].join(' · '),
+      _azul,
     );
   }
 
@@ -666,13 +686,17 @@ class _ContarConteoPantallaState extends State<ContarConteoPantalla> with Widget
     return ListView(
       padding: const EdgeInsets.fromLTRB(14, 10, 14, 30),
       children: [
-        if (!e.esMio)
+        if (e.soloAyuda)
+          _nota('Estás ayudando a ${e.aQuienSeAyuda} a contar',
+              'Lo que cuentes se suma a su conteo, sin borrar lo suyo. Terminarlo le toca a ${e.aQuienSeAyuda}.', _azul)
+        else if (!e.esMio)
           _nota(
               'Este conteo es de ${e.supervisor.isEmpty ? 'otro analista' : e.supervisor}',
               e.entreVarios
                   ? 'Lo que cambies aquí se suma a lo que tenga guardado: avísale antes de tocarlo.'
                   : 'Lo que cambies aquí reemplaza lo que tenga guardado: avísale antes de tocarlo, y que no lo cuente a la vez desde otro equipo.',
               _ambar),
+        if (e.contando.length > 1) _notaQuienesCuentan(),
         if (e.choques.isNotEmpty) _notaChoques(),
         if (b != null && e.id != null)
           _nota(

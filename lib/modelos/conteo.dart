@@ -149,6 +149,33 @@ Color colorDelPaso(Map<String, dynamic> a) {
   };
 }
 
+/// Ayudar a contar el conteo abierto de otro (16 nov 2026, `App\Conteos\Ayuda` del servidor). La tarjeta lleva
+/// `ayudo` (quien mira ya ayuda) y `puede_ayudar` (puede empezar): su botón es «Seguir ayudando» o «Ayudar a contar» en vez
+/// del paso, que en el conteo de otro no es suyo. Null si no se ayuda en éste.
+({bool sigo})? ayudaDeLaTarjeta(Map<String, dynamic> it) {
+  if (aTexto(aMapa(it['estado'])['clave']) != 'abierto') return null;
+  if (aBool(it['ayudo'])) return (sigo: true);
+  if (aBool(it['puede_ayudar'])) return (sigo: false);
+  return null;
+}
+
+/// Quiénes cuentan un conteo (`contando`: `[{id, nombre, productos, dueno}]`).
+List<Map<String, dynamic>> quienesCuentan(Map<String, dynamic> d) => aListaDeMapas(d['contando']);
+
+/// «Contó Zoar Rollings», o «Cuentan Zoar Rollings, Pedro Pérez» si alguien ayuda (`quienCuenta` de la web).
+String quienCuentaConteo(Map<String, dynamic> it) {
+  final q = quienesCuentan(it);
+  if (q.length < 2) return 'Contó ${aTexto(it['supervisor']).isEmpty ? '—' : aTexto(it['supervisor'])}';
+  return 'Cuentan ${q.map((p) => aTexto(p['nombre'])).join(', ')}';
+}
+
+/// «Zoar Rollings (40), Pedro Pérez (3)»: quién contó y cuántos productos cada uno, cuando son más de uno; vacío si no.
+String loContaronConteo(Map<String, dynamic> d) {
+  final q = quienesCuentan(d);
+  if (q.length < 2) return '';
+  return q.map((p) => '${aTexto(p['nombre'])} (${aInt(p['productos'])})').join(', ');
+}
+
 /// El número del conteo que abre «Continuar» (`/chat/mi-panel/conteos/contar/N`), o 0.
 int conteoDelEnlace(String enlace) => aInt(RegExp(r'/contar/(\d+)').firstMatch(enlace)?.group(1));
 

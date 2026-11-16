@@ -96,6 +96,9 @@ class _ConteoPantallaState extends State<ConteoPantalla> {
   /// Cuántos esperan un paso de quien mira en cada pestaña, con los filtros (`por_hacer` de `ConteoEnMiPanel::lista`).
   Map<String, dynamic> _porHacer = const {};
   List<Map<String, dynamic>> _items = const [];
+
+  /// Los conteos abiertos de OTROS que quien mira puede ayudar a contar (`de_otros`, solo en «Contando», 16 nov 2026).
+  List<Map<String, dynamic>> _deOtros = const [];
   List<Map<String, dynamic>> _ubicaciones = const [];
   bool _mas = false;
   bool _puedeCrear = false;
@@ -176,6 +179,7 @@ class _ConteoPantallaState extends State<ConteoPantalla> {
         if (txt(r, 'vista').isNotEmpty) _vista = txt(r, 'vista');
         _conteos = aMapa(r['conteos']);
         _items = aListaDeMapas(r['items']);
+        _deOtros = aListaDeMapas(r['de_otros']);
         // Un servidor de antes no lo manda: al menos la pestaña que se mira, por sus tarjetas.
         _porHacer = r['por_hacer'] is Map ? aMapa(r['por_hacer']) : {_vista: _items.where((it) => aBool(it['por_hacer'])).length};
         _mas = aBool(r['mas']);
@@ -192,6 +196,7 @@ class _ConteoPantallaState extends State<ConteoPantalla> {
     setState(() {
       _vista = clave;
       _items = const [];
+      _deOtros = const [];
       _mas = false;
     });
     _cargar();
@@ -214,10 +219,14 @@ class _ConteoPantallaState extends State<ConteoPantalla> {
   }
 
   /// Contar en el teléfono: uno nuevo, o seguir uno abierto. Al volver, la lista se pone al día.
-  Future<void> _contar({int? id}) async {
-    await abrirContarConteo(context, widget.api, id: id, local: widget.local, miId: widget.miId, fases: _fases);
+  Future<void> _contar({int? id, bool ayudar = false}) async {
+    await abrirContarConteo(context, widget.api, id: id, local: widget.local, miId: widget.miId, fases: _fases, ayudar: ayudar);
     if (mounted) _cargar();
   }
+
+  /// «Ayudar a contar» abre la pantalla de contar con `ayudar=1` (su primer guardado anota a quien ayuda); «Seguir
+  /// ayudando», sin él.
+  void _ayudar(int id, {required bool sigo}) => _contar(id: id, ayudar: !sigo);
 
   void _tocarPaso(Map<String, dynamic> it, Map<String, dynamic> a) {
     final enlace = txt(a, 'enlace');
@@ -384,17 +393,14 @@ class _ConteoPantallaState extends State<ConteoPantalla> {
                   const SizedBox(height: 12),
                   if (_error != null && _items.isEmpty)
                     CargandoFicha(error: _error, alReintentar: _cargar)
-                  else if (_items.isEmpty && _cargando)
+                  else if (_items.isEmpty && _deOtros.isEmpty && _cargando)
                     const CargandoFicha()
+                  else if (_vista == 'contando')
+                    ..._contandoConDeOtros()
                   else if (_items.isEmpty)
                     _vacioDeLaVista()
                   else ...[
-                    for (final it in _items)
-                      _TarjetaConteo(
-                        it: it,
-                        alAbrir: () => _abrir(it),
-                        alPaso: (a) => _tocarPaso(it, a),
-                      ),
+                    for (final it in _items) _tarjeta(it),
                     if (_mas)
                       Padding(
                         padding: const EdgeInsets.only(top: 4),
@@ -406,6 +412,57 @@ class _ConteoPantallaState extends State<ConteoPantalla> {
               ),
             ),
     );
+  }
+
+  Widget _tarjeta(Map<String, dynamic> it) => _TarjetaConteo(
+        it: it,
+        alAbrir: () => _abrir(it),
+        alPaso: (a) => _tocarPaso(it, a),
+        alAyudar: (sigo) => _ayudar(aInt(it['id']), sigo: sigo),
+      );
+
+  /// «Contando» (16 nov 2026, como la web): los propios primero y, aparte, «De otros»: los de otras personas que ya salen en
+  /// la lista (por el rol, o porque ya ayuda) y los que el servidor ofrece para ayudar (`de_otros`), sin repetir. Con
+  /// búsqueda o filtros, lo ofrecido no se filtra: no se enseña.
+  List<Widget> _contandoConDeOtros() {
+    final mios = _items.where((it) => it['es_mio'] != false).toList();
+    final ajenos = _items.where((it) => it['es_mio'] == false).toList();
+    final enLista = {for (final it in _items) aInt(it['id'])};
+    final ofrecidos = _buscar.text.trim().isEmpty && !_hayFiltros
+        ? _deOtros.where((c) => !enLista.contains(aInt(c['id']))).toList()
+        : const <Map<String, dynamic>>[];
+    final nOtros = ajenos.length + ofrecidos.length;
+    return [
+      if (mios.isEmpty) _vacioDeLaVista() else ...mios.map(_tarjeta),
+      if (nOtros > 0) ...[
+        Padding(
+          key: const ValueKey('cn_de_otros'),
+          padding: const EdgeInsets.fromLTRB(2, 14, 2, 2),
+          child: Semantics(
+            header: true,
+            child: Text.rich(TextSpan(children: [
+              TextSpan(text: 'De otros', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: pal.tinta)),
+              TextSpan(text: '  $nOtros', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: pal.gris)),
+            ])),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(2, 0, 2, 10),
+          child: Text(
+            'Conteos que otras personas tienen abiertos. Con «Ayudar» cuentas con ellas: lo tuyo se suma a su conteo y nadie pisa lo del otro. Terminarlo le toca a quien lo empezó.',
+            style: TextStyle(fontSize: 12.5, height: 1.4, color: pal.gris),
+          ),
+        ),
+        ...ajenos.map(_tarjeta),
+        for (final c in ofrecidos) TarjetaDeOtroConteo(c: c, alAyudar: (sigo) => _ayudar(aInt(c['id']), sigo: sigo)),
+      ],
+      if (_mas)
+        Padding(
+          padding: const EdgeInsets.only(top: 4),
+          child: Text('Se ven los 40 más recientes. Busca o filtra para encontrar otro.',
+              textAlign: TextAlign.center, style: TextStyle(fontSize: 12.5, color: pal.gris)),
+        ),
+    ];
   }
 
   /// Las fases, todas a la vista y de tres en tres (30 oct 2026): en la tira que se deslizaba había que ir de lado a lado,
@@ -953,20 +1010,24 @@ class _Cifras extends StatelessWidget {
 /// Un conteo en la lista (`tarjeta` de la web): el número, la tienda, quién lo contó y su líder, el estado con su fase,
 /// «Te toca», el motivo, las cifras y el botón del paso que le toca a quien mira; si no le toca nada, «Ver detalle».
 class _TarjetaConteo extends StatelessWidget {
-  const _TarjetaConteo({required this.it, required this.alAbrir, required this.alPaso});
+  const _TarjetaConteo({required this.it, required this.alAbrir, required this.alPaso, required this.alAyudar});
 
   final Map<String, dynamic> it;
   final VoidCallback alAbrir;
   final ValueChanged<Map<String, dynamic>> alPaso;
 
+  /// «Ayudar a contar» (false) o «Seguir ayudando» (true), en el conteo abierto de otro.
+  final ValueChanged<bool> alAyudar;
+
   @override
   Widget build(BuildContext context) {
-    final principal = pasoDeLaTarjeta(it);
+    final ayuda = ayudaDeLaTarjeta(it);
+    final principal = ayuda != null ? null : pasoDeLaTarjeta(it);
     final estado = aMapa(it['estado']);
     final clave = txt(estado, 'clave');
     final lider = txt(it, 'lider');
     final sub = [
-      'Contó ${txt(it, 'supervisor').isEmpty ? '—' : txt(it, 'supervisor')}',
+      quienCuentaConteo(it),
       lider.isNotEmpty ? 'Líder: $lider' : 'Sin líder de tienda',
       txt(it, 'fecha'),
     ].where((s) => s.isNotEmpty).join(' · ');
@@ -1015,7 +1076,9 @@ class _TarjetaConteo extends StatelessWidget {
                 Padding(padding: const EdgeInsets.only(top: 10), child: _Cifras(x: it)),
                 Padding(
                   padding: const EdgeInsets.only(top: 10),
-                  child: principal != null
+                  child: ayuda != null
+                      ? BotonAyudarConteo(sigo: ayuda.sigo, alTocar: () => alAyudar(ayuda.sigo))
+                      : principal != null
                       ? FilledButton(
                           onPressed: () => alPaso(principal),
                           style: FilledButton.styleFrom(
@@ -1031,6 +1094,106 @@ class _TarjetaConteo extends StatelessWidget {
               ],
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// «Ayudar a contar» (con contorno: todavía no ayuda) o «Seguir ayudando» (lleno), a lo ancho.
+class BotonAyudarConteo extends StatelessWidget {
+  const BotonAyudarConteo({super.key, required this.sigo, required this.alTocar, this.ancho = true});
+
+  final bool sigo;
+  final VoidCallback alTocar;
+  final bool ancho;
+
+  @override
+  Widget build(BuildContext context) {
+    final forma = RoundedRectangleBorder(borderRadius: BorderRadius.circular(10));
+    final tam = Size(ancho ? double.infinity : 0, 44);
+    const azul = Color(0xFF1D4ED8);
+    return sigo
+        ? FilledButton.icon(
+            key: const ValueKey('cn_seguir_ayudando'),
+            onPressed: alTocar,
+            icon: const Icon(Icons.groups_rounded, size: 20),
+            label: const Text('Seguir ayudando'),
+            style: FilledButton.styleFrom(backgroundColor: azul, foregroundColor: Colors.white, minimumSize: tam, shape: forma),
+          )
+        : OutlinedButton.icon(
+            key: const ValueKey('cn_ayudar'),
+            onPressed: alTocar,
+            icon: const Icon(Icons.volunteer_activism_outlined, size: 20),
+            label: const Text('Ayudar a contar'),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: pal.oscuro(azul),
+              side: BorderSide(color: pal.oscuro(azul), width: 1.5),
+              minimumSize: tam,
+              shape: forma,
+            ),
+          );
+  }
+}
+
+/// Un conteo abierto de otro que no está en la lista de quien mira (`de_otros`, `tarjetaDeOtro` de la web): lo justo para
+/// decidir si ayuda.
+class TarjetaDeOtroConteo extends StatelessWidget {
+  const TarjetaDeOtroConteo({super.key, required this.c, required this.alAyudar});
+
+  final Map<String, dynamic> c;
+  final ValueChanged<bool> alAyudar;
+
+  @override
+  Widget build(BuildContext context) {
+    final lineas = aInt(c['lineas']);
+    final listos = aInt(c['listos']);
+    final sub = [
+      'De ${txt(c, 'dueno').isEmpty ? 'otro analista' : txt(c, 'dueno')}',
+      '$listos de $lineas ${lineas == 1 ? 'listo' : 'listos'}',
+      if (txt(c, 'guardado_hace').isNotEmpty) 'guardado ${txt(c, 'guardado_hace')}',
+    ].join(' · ');
+    final mas = [
+      for (final n in (c['tambien_ayudan'] is List ? c['tambien_ayudan'] as List : const [])) aTexto(n),
+    ].where((n) => n.isNotEmpty).toList();
+    final sigo = aBool(c['ayudo']);
+    return Padding(
+      key: ValueKey('cn_otro_${aInt(c['id'])}'),
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+        decoration: BoxDecoration(
+          color: pal.tarjeta,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: pal.claro(const Color(0xFFE7E9EC))),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(txt(c, 'numero'), style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: pal.tinta)),
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: Text(txt(c, 'tienda').isEmpty ? 'Sin tienda' : txt(c, 'tienda'),
+                  maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: pal.tinta2)),
+            ),
+            Text(sub, style: TextStyle(fontSize: 12, color: pal.gris)),
+            if (mas.isNotEmpty) Text('También ${mas.length == 1 ? 'ayuda' : 'ayudan'} ${mas.join(', ')}', style: TextStyle(fontSize: 12, color: pal.gris)),
+            if (lineas > 0)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(3),
+                  child: LinearProgressIndicator(
+                    value: listos / lineas,
+                    minHeight: 5,
+                    backgroundColor: pal.claro(const Color(0xFFE2E8F0)),
+                    color: const Color(0xFF15803D),
+                    semanticsLabel: '$listos de $lineas listos',
+                  ),
+                ),
+              ),
+            Padding(padding: const EdgeInsets.only(top: 10), child: BotonAyudarConteo(sigo: sigo, alTocar: () => alAyudar(sigo))),
+          ],
         ),
       ),
     );
@@ -1543,6 +1706,8 @@ class _ConteoDetallePantallaState extends State<ConteoDetallePantalla> {
           const SizedBox(height: 8),
           _Dato(etiqueta: 'Tienda', valor: txt(d, 'tienda')),
           _Dato(etiqueta: 'Analista', valor: txt(d, 'supervisor')),
+          // Quien ayudó a contarlo (16 nov 2026), con los productos que contó cada uno.
+          if (loContaronConteo(d).isNotEmpty) _Dato(etiqueta: 'Lo contaron', valor: loContaronConteo(d)),
           _Dato(etiqueta: 'Líder de tienda', valor: txt(d, 'lider').isEmpty ? 'Sin asignar' : txt(d, 'lider')),
           if (txt(flujo, 'responsable').isNotEmpty) _Dato(etiqueta: 'Lo acepta', valor: txt(flujo, 'responsable')),
           if (txt(d, 'fecha').isNotEmpty) _Dato(etiqueta: 'Abierto', valor: txt(d, 'fecha')),

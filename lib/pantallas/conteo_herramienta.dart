@@ -7,6 +7,7 @@ import '../modelos/util.dart';
 import '../ui/apariencia.dart';
 import '../ui/ficha_comun.dart';
 import 'conteo_contar.dart';
+import 'conteo_panel.dart' show TarjetaDeOtroConteo;
 
 // «Conteo de inventario», la herramienta del ⊞ del chat (app 0.9.32, 10 nov 2026), como `chat/conteo_inventario.blade.php`:
 // arriba el conteo abierto más reciente («Sigue donde quedaste»), y debajo los otros abiertos, los rechazados para
@@ -67,9 +68,9 @@ class _ConteoInventarioPantallaState extends State<ConteoInventarioPantalla> {
   }
 
   /// Contar (seguir uno o empezar otro). Terminado con «Volver al chat», se cierra la herramienta; si no, se vuelve aquí.
-  Future<void> _contar({int? id}) async {
+  Future<void> _contar({int? id, bool ayudar = false}) async {
     HapticFeedback.selectionClick();
-    final alChat = await abrirContarConteo(context, widget.api, id: id, local: widget.local, miId: widget.miId, desdeHerramienta: true);
+    final alChat = await abrirContarConteo(context, widget.api, id: id, local: widget.local, miId: widget.miId, desdeHerramienta: true, ayudar: ayudar);
     if (!mounted) return;
     if (alChat) {
       Navigator.of(context).pop();
@@ -117,6 +118,7 @@ class _ConteoInventarioPantallaState extends State<ConteoInventarioPantalla> {
     final abiertos = aListaDeMapas(d['abiertos']);
     final rechazados = aListaDeMapas(d['rechazados']);
     final enviados = aListaDeMapas(d['enviados']);
+    final deOtros = aListaDeMapas(d['de_otros']);
     final grupos = [if (d['grupos'] is List) for (final g in d['grupos'] as List) if (aTexto(g).trim().isNotEmpty) aTexto(g).trim()];
     final bloqueo = aTexto(d['bloqueo']).trim();
     // Con dos en «Contando» no se empieza otro (12 nov 2026, `App\Conteos\TopeContando`): el porqué, en vez de dejar
@@ -161,6 +163,29 @@ class _ConteoInventarioPantallaState extends State<ConteoInventarioPantalla> {
             style: TextStyle(fontSize: 12.5, color: pal.gris, height: 1.35),
           ),
         ),
+      // De otros (16 nov 2026, `App\Conteos\Ayuda`): los conteos abiertos de otras personas, bien aparte de los propios. Lo
+      // que se cuente ahí se suma a su conteo, y terminarlo le sigue tocando a su dueño.
+      if (deOtros.isNotEmpty) ...[
+        Padding(
+          key: const ValueKey('ci_de_otros'),
+          padding: const EdgeInsets.fromLTRB(4, 18, 4, 4),
+          child: Semantics(
+            header: true,
+            child: Text.rich(TextSpan(children: [
+              TextSpan(text: 'De otros', style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800, color: pal.tinta)),
+              TextSpan(text: '  ${deOtros.length}', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: pal.gris)),
+            ])),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(4, 0, 4, 10),
+          child: Text(
+            'Conteos que otras personas tienen abiertos. Con «Ayudar» cuentas con ellas: lo tuyo se suma a su conteo y nadie pisa lo del otro. Terminarlo le toca a quien lo empezó.',
+            style: TextStyle(fontSize: 13, color: pal.gris, height: 1.35),
+          ),
+        ),
+        for (final c in deOtros) TarjetaDeOtroConteo(c: c, alAyudar: (sigo) => _contar(id: aInt(c['id']), ayudar: !sigo)),
+      ],
       if (enviados.isNotEmpty) ...[
         const _Titulo('Lo que enviaste'),
         _Caja(children: [

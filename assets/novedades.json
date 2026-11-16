@@ -10,6 +10,11 @@
         "texto": "El mismo conteo ya se puede contar desde varios teléfonos o desde la web al mismo tiempo: lo que cuenta cada uno se suma y nadie borra lo del otro. Lo que agregan los demás aparece solo en tu lista, y antes de terminar se revisa si llegó algo nuevo. Si dos cuentan el mismo producto sin verse, queda lo primero y un aviso te dice cuánto puso cada uno, para que decidas si hay que sumar."
       },
       {
+        "emoji": "🤝",
+        "titulo": "Ayuda a contar el conteo de otro",
+        "texto": "En «Contando» y en la herramienta «Conteo de inventario», tus conteos van primero y debajo, en «De otros», los que otras personas tienen abiertos. Con «Ayudar a contar» cuentas en el suyo: lo tuyo se suma y terminarlo le sigue tocando a quien lo empezó. La pantalla dice a quién ayudas y cuánto lleva cada uno, y la hoja del conteo, quiénes lo contaron."
+      },
+      {
         "emoji": "📦",
         "titulo": "Todo es bulto en la carga y la compra",
         "texto": "En «Solicitud de carga» y en «Agregar compra» de Mi panel ya no hay «caja»: lo que llegó va por bulto o por unidad. Y el stock de la tienda se lee como allí se maneja, por ejemplo «266 bultos 1x6 y 4 sueltas»."

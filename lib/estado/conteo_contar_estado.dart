@@ -210,9 +210,10 @@ class ResumenConteo {
 }
 
 class ConteoContarEstado extends ChangeNotifier {
-  ConteoContarEstado({required this.api, AlmacenLocal? local, this.miId = 0, int? id})
+  ConteoContarEstado({required this.api, AlmacenLocal? local, this.miId = 0, int? id, bool ayudar = false})
       : local = local ?? AlmacenEnMemoria(),
-        _idPedido = id;
+        _idPedido = id,
+        _ayudar = ayudar;
 
   final Api api;
   final AlmacenLocal local;
@@ -222,6 +223,17 @@ class ConteoContarEstado extends ChangeNotifier {
 
   /// El conteo que se pidió seguir (null: uno nuevo).
   int? _idPedido;
+
+  /// Se abrió desde «Ayudar» (el conteo abierto de otro, 16 nov 2026, `App\Conteos\Ayuda`): se pide con `ayudar=1`, que
+  /// deja abrirlo a quien todavía no ayuda. Abrir no anota nada: lo anota el primer guardado.
+  final bool _ayudar;
+
+  /// Quien abre solo AYUDA a contar (`conteo.solo_ayuda`): lo que cuenta se suma, pero el conteo es de su dueño. Cada
+  /// guardado lleva `ayudar`, no se termina desde aquí y la nota no es suya.
+  bool soloAyuda = false;
+
+  /// Quiénes lo cuentan: `[{id, nombre, productos, dueno}]`. Llega al abrir, con cada guardado fundido y al ponerse al día.
+  List<Map<String, dynamic>> contando = const [];
 
   EtapaContar etapa = EtapaContar.cargando;
   String error = '';
@@ -304,6 +316,9 @@ class ConteoContarEstado extends ChangeNotifier {
   bool get entreVarios => _rev != null;
 
   bool get guardando => _enCurso != null;
+
+  /// El dueño del conteo que se ayuda a contar, para decirlo.
+  String get aQuienSeAyuda => supervisor.isEmpty ? 'quien lo empezó' : supervisor;
   int get ubicacionId => aInt(ubicacion?['id']);
   bool get porEmpaque => aBool(ubicacion?['cuenta_por_empaque']);
   String get nombreTienda => aTexto(ubicacion?['tienda']).isNotEmpty ? aTexto(ubicacion?['tienda']) : aTexto(ubicacion?['nombre']);
@@ -333,7 +348,8 @@ class ConteoContarEstado extends ChangeNotifier {
     _avisar();
     final pedido = _idPedido;
     try {
-      final r = exigirExito(await api.get(pedido == null ? '/mi-panel/conteos/contar' : '/mi-panel/conteos/contar/$pedido'));
+      final r = exigirExito(await api.get(pedido == null ? '/mi-panel/conteos/contar' : '/mi-panel/conteos/contar/$pedido',
+          query: pedido != null && _ayudar ? const {'ayudar': '1'} : null));
       ubicaciones = aListaDeMapas(r['ubicaciones']);
       gruposFicha = [
         if (r['grupos_ficha'] is List)
@@ -356,6 +372,8 @@ class ConteoContarEstado extends ChangeNotifier {
         deLaTienda = null;
         _rev = null;
         _base = {};
+        soloAyuda = false;
+        contando = const [];
       }
       choques = [];
       if (bloqueo.isNotEmpty) {
@@ -401,6 +419,8 @@ class ConteoContarEstado extends ChangeNotifier {
     // Un servidor de antes no la manda: se guarda como siempre, sin revisión.
     _rev = c['revision'] is num ? (c['revision'] as num).toInt() : null;
     _base = id == null ? {} : _mapaDe(lineas);
+    soloAyuda = aBool(c['solo_ayuda']);
+    contando = aListaDeMapas(c['contando']);
   }
 
   /// Los conteos abiertos de quien mira, para avisar antes de empezar otro en la misma tienda. Sin la lista se empieza igual.
@@ -434,6 +454,8 @@ class ConteoContarEstado extends ChangeNotifier {
     _rev = null;
     _base = {};
     choques = [];
+    soloAyuda = false;
+    contando = const [];
     etapa = EtapaContar.contando;
     _avisar();
   }
@@ -753,6 +775,7 @@ class ConteoContarEstado extends ChangeNotifier {
       if (r['revision'] is num) _rev = (r['revision'] as num).toInt();
       final pc = r['por_contar'];
       if (pc is Map) deLaTienda = aInt(pc['mas']) + aInt(pc['menos']);
+      if (r['contando'] is List) contando = aListaDeMapas(r['contando']);
       if (alDia) _firmaGuardada = _firma();
       _avisar();
       return _adopciones != antes;
@@ -830,6 +853,8 @@ class ConteoContarEstado extends ChangeNotifier {
       if (soporte) 'soporte': 1,
       // La revisión que se vio (nunca en un conteo nuevo, ni con un servidor que no la conoce: reemplaza, como siempre).
       if (!sinNumero && rev != null) 'revision': rev,
+      // Quien ayuda en el conteo de otro: su primer guardado lo anota, y sin la marca el servidor no lo deja guardar.
+      if (soloAyuda) 'ayudar': 1,
       'tocadas': cambios.tocadas,
       'nuevas': cambios.nuevas,
       'quitadas': cambios.quitadas,
@@ -850,6 +875,7 @@ class ConteoContarEstado extends ChangeNotifier {
         _base = enviadas;
       }
       if (r['revision'] is num) _rev = (r['revision'] as num).toInt();
+      if (r['contando'] is List) contando = aListaDeMapas(r['contando']);
       _firmaGuardada = alDia ? _firma() : f;
       final ch = [for (final c in aListaDeMapas(r['choques'])) ChoqueConteo.deServidor(c)];
       if (ch.isNotEmpty) choques = [...choques, ...ch];
@@ -973,6 +999,8 @@ class ConteoContarEstado extends ChangeNotifier {
   /// lo que está en blanco y la foto). Devuelve por qué no se pudo, o null (terminado, o la pantalla cambió de etapa).
   Future<String?> terminar() async {
     if (terminando || etapa != EtapaContar.contando) return null;
+    // El conteo de otro lo termina su dueño (el servidor lo rechaza igual).
+    if (soloAyuda) return 'Terminar este conteo le toca a $aQuienSeAyuda.';
     if (sinContar.isNotEmpty || sinFoto.isNotEmpty) return textoAntesDeTerminar;
     terminando = true;
     _avisar();
