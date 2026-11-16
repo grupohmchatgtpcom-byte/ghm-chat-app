@@ -21,6 +21,11 @@ import '../modelos/util.dart';
 //   depósito), el reintento sigue el conteo que ya nació en vez de crear otro.
 // - Lo que no llegó al sistema queda en el teléfono (`AlmacenLocal`, por usuario y conteo) y se ofrece recuperarlo al
 //   volver. Mientras no se decide, no se cuenta: lo pisaría.
+// - El mismo conteo se cuenta en varias pantallas a la vez (0.9.40, 16 nov 2026, `App\Conteos\GuardadoDeLineas` del
+//   servidor): cada guardado dice qué `revision` vio y qué tocó, quitó y agregó desde entonces. Si otra pantalla guardó en
+//   medio, el servidor SUMA lo de aquí y devuelve la lista al día (`fusionado`), que se adopta ANTES de tomar la revisión
+//   nueva: sin adoptarla, el siguiente guardado borraría lo de la otra. Un servidor de antes no manda `revision` y se
+//   guarda como siempre (reemplaza).
 
 /// Una foto de una línea: su ruta (la que guarda `store()`) y cuándo se tomó, como la estampa el servidor.
 class FotoConteo {
@@ -114,7 +119,10 @@ class LineaConteo {
 
   final int productId;
   final int variationId;
-  final double sistema;
+
+  /// No es `final`: al ponerse al día con lo de otra pantalla se le ponen los valores del sistema a la MISMA línea (una
+  /// hoja abierta la tiene en la mano).
+  double sistema;
   double? contado;
   String observacion;
 
@@ -163,6 +171,24 @@ class LineaConteo {
         'precio': precio,
         'imagen': imagen,
       };
+}
+
+/// Un producto que esta pantalla agregó y otra ya había contado (`choques` del guardado): quedó [alla]; [aqui] es lo que
+/// se había puesto aquí, null si todavía no tenía cantidad.
+class ChoqueConteo {
+  const ChoqueConteo({required this.variationId, required this.nombre, required this.aqui, required this.alla});
+
+  factory ChoqueConteo.deServidor(Map<String, dynamic> c) => ChoqueConteo(
+        variationId: aInt(c['variation_id']),
+        nombre: aTexto(c['nombre']).isEmpty ? 'Producto' : aTexto(c['nombre']),
+        aqui: aNumONulo(c['aqui']) == null ? null : r4(aNumONulo(c['aqui'])!),
+        alla: r4(aNum(c['alla'])),
+      );
+
+  final int variationId;
+  final String nombre;
+  final double? aqui;
+  final double alla;
 }
 
 /// En qué está la pantalla.
@@ -256,6 +282,27 @@ class ConteoContarEstado extends ChangeNotifier {
   int _fallos = 0;
   bool _cerrado = false;
 
+  // Contar entre varias pantallas (16 nov 2026).
+  /// La revisión del conteo que esta pantalla ya adoptó; null con un servidor de antes (no la manda) o un conteo nuevo.
+  int? _rev;
+
+  /// Lo último que se sabe que tiene el sistema, línea por línea ([_firmaLinea]): contra esto salen `tocadas`, `nuevas`
+  /// y `quitadas`.
+  Map<int, String> _base = {};
+
+  /// Las veces que llegó algo de otra pantalla y cambió lo que se ve (para «Terminar»: si cambia, se pide revisar).
+  int _adopciones = 0;
+  bool _sincronizando = false;
+
+  /// Productos que se agregaron aquí y otra pantalla ya había contado (quedó lo de allá). Se enseñan hasta «Entendido».
+  List<ChoqueConteo> choques = [];
+
+  /// El aviso corto de lo que llegó de otra pantalla («De otra pantalla: +2 productos.»): la pantalla lo toma una vez.
+  String _avisoDeOtra = '';
+
+  /// El servidor sabe fundir lo de varias pantallas: contar a la vez desde otro equipo ya no borra nada.
+  bool get entreVarios => _rev != null;
+
   bool get guardando => _enCurso != null;
   int get ubicacionId => aInt(ubicacion?['id']);
   bool get porEmpaque => aBool(ubicacion?['cuenta_por_empaque']);
@@ -307,7 +354,10 @@ class ConteoContarEstado extends ChangeNotifier {
         supervisor = '';
         _firmaGuardada = '';
         deLaTienda = null;
+        _rev = null;
+        _base = {};
       }
+      choques = [];
       if (bloqueo.isNotEmpty) {
         msgBloqueo = bloqueo;
         etapa = EtapaContar.bloqueado;
@@ -348,6 +398,9 @@ class ConteoContarEstado extends ChangeNotifier {
     supervisor = aTexto(c['supervisor']);
     _firmaGuardada = _firma();
     deLaTienda = c['de_la_tienda'] == null ? null : aInt(c['de_la_tienda']);
+    // Un servidor de antes no la manda: se guarda como siempre, sin revisión.
+    _rev = c['revision'] is num ? (c['revision'] as num).toInt() : null;
+    _base = id == null ? {} : _mapaDe(lineas);
   }
 
   /// Los conteos abiertos de quien mira, para avisar antes de empezar otro en la misma tienda. Sin la lista se empieza igual.
@@ -378,6 +431,9 @@ class ConteoContarEstado extends ChangeNotifier {
     _firmaGuardada = '';
     errorGuardar = null;
     deLaTienda = null;
+    _rev = null;
+    _base = {};
+    choques = [];
     etapa = EtapaContar.contando;
     _avisar();
   }
@@ -580,6 +636,133 @@ class ConteoContarEstado extends ChangeNotifier {
   static String _firmaDe(int ubicacionId, String notas, List<LineaConteo> lineas) =>
       jsonEncode([ubicacionId, notas.trim(), [for (final l in lineas) l.paraGuardar()]]);
 
+  // ── Entre varias pantallas ──────────────────────────────────────
+
+  /// Lo que cuenta como «tocar» una línea (`firmaLinea` de la web): la cantidad, la observación y las fotos, en cualquier
+  /// orden. El stock del sistema no: lo pone el servidor.
+  static String _firmaLinea(LineaConteo l) =>
+      jsonEncode([l.contado == null ? null : r4(l.contado!), l.observacion.trim(), ([for (final f in l.fotos) f.path]..sort()).join(',')]);
+
+  static Map<int, String> _mapaDe(List<LineaConteo> ls) => {for (final l in ls) l.variationId: _firmaLinea(l)};
+
+  /// Lo que difiere de [base]: `tocadas` (cambiadas o agregadas), `nuevas` (de ésas, las que el sistema no tenía) y
+  /// `quitadas` (estaban y ya no).
+  static ({List<int> tocadas, List<int> nuevas, List<int> quitadas}) _cambiosContra(Map<int, String> base, Map<int, String> ahora) {
+    final tocadas = <int>[], nuevas = <int>[], quitadas = <int>[];
+    ahora.forEach((v, f) {
+      if (base[v] != f) {
+        tocadas.add(v);
+        if (!base.containsKey(v)) nuevas.add(v);
+      }
+    });
+    for (final v in base.keys) {
+      if (!ahora.containsKey(v)) quitadas.add(v);
+    }
+    return (tocadas: tocadas, nuevas: nuevas, quitadas: quitadas);
+  }
+
+  /// La lista al día del sistema (la de un guardado fundido o la de [sincronizar]). [enviadas] es lo que el sistema ya
+  /// sabía de esta pantalla (lo último mandado, o la base si no se mandó nada): lo que aquí difiere de eso está por
+  /// guardar y se respeta; lo demás queda como lo tiene el sistema. Las líneas que ya están NO se cambian por otras (una
+  /// hoja abierta las tiene en la mano): se les ponen los valores. True = no queda nada por guardar.
+  bool _adoptar(List<Map<String, dynamic>> delSistema, Map<int, String> enviadas) {
+    final ahora = _mapaDe(lineas);
+    final base = <int, String>{};
+    final vistas = <int>{};
+    final nuevas = <LineaConteo>[];
+    var cambio = false;
+    for (final c in delSistema) {
+      final n = LineaConteo.deServidor(c);
+      final v = n.variationId;
+      if (v <= 0) continue;
+      vistas.add(v);
+      base[v] = _firmaLinea(n);
+      final mia = lineaDe(v);
+      if (mia == null) {
+        // Se mandó y ya no está: se quitó mientras viajaba el guardado. Sigue quitada (irá en `quitadas`).
+        if (!enviadas.containsKey(v)) nuevas.add(n);
+        continue;
+      }
+      if (ahora[v] != enviadas[v] || ahora[v] == base[v]) continue;
+      mia
+        ..contado = n.contado
+        ..observacion = n.observacion
+        ..sistema = n.sistema;
+      mia.fotos
+        ..clear()
+        ..addAll(n.fotos);
+      cambio = true;
+    }
+    final antes = lineas.length;
+    // Agregada o tocada aquí mientras viajaba el guardado: se queda y sale en el siguiente. Lo demás que el sistema ya
+    // no tiene, se quitó en otra pantalla.
+    lineas.removeWhere((l) {
+      final v = l.variationId;
+      return !vistas.contains(v) && enviadas.containsKey(v) && ahora[v] == enviadas[v];
+    });
+    final fuera = antes - lineas.length;
+    lineas.addAll(nuevas);
+    _base = base;
+    if (nuevas.isNotEmpty || fuera > 0 || cambio) _adopciones++;
+    final faltan = [for (final l in nuevas) if (l.imagen.isEmpty) l.variationId];
+    if (faltan.isNotEmpty) unawaited(traerImagenes(faltan));
+    final partes = [
+      if (nuevas.isNotEmpty) '+${nuevas.length} ${nuevas.length == 1 ? 'producto' : 'productos'}',
+      if (fuera > 0) fuera == 1 ? 'se quitó 1' : 'se quitaron $fuera',
+      if (nuevas.isEmpty && fuera == 0 && cambio) 'cambió lo contado',
+    ];
+    if (partes.isNotEmpty) _avisoDeOtra = 'De otra pantalla: ${partes.join(', ')}.';
+    final dif = _cambiosContra(_base, _mapaDe(lineas));
+    return dif.tocadas.isEmpty && dif.quitadas.isEmpty;
+  }
+
+  /// El aviso de lo que llegó de otra pantalla, una sola vez (vacío si no llegó nada).
+  String tomarAvisoDeOtra() {
+    final a = _avisoDeOtra;
+    _avisoDeOtra = '';
+    return a;
+  }
+
+  /// «Entendido» de los choques.
+  void olvidarChoques() {
+    if (choques.isEmpty) return;
+    choques = [];
+    _avisar();
+  }
+
+  /// Ponerse al día sin guardar (`GET inventory-counts/{id}/al-dia`): lo que otra pantalla del mismo conteo guardó desde la
+  /// revisión que se vio. La pantalla lo pide cada 20 s a la vista y sin nada por guardar, y [terminar] antes de terminar.
+  /// True si cambió lo que se ve. Sin red, o con un servidor que no lo conoce, no pasa nada: el siguiente guardado se funde
+  /// igual.
+  Future<bool> sincronizar() async {
+    final numero = id;
+    final rev = _rev;
+    if (numero == null || rev == null || etapa != EtapaContar.contando || borrador != null || _enCurso != null || _sincronizando) return false;
+    _sincronizando = true;
+    try {
+      final r = exigirExito(await api.get('/inventory-counts/$numero/al-dia', query: {'revision': '$rev'}));
+      // Un guardado que salió o volvió mientras tanto ya trajo lo suyo: esta respuesta es vieja.
+      if (_enCurso != null || _rev != rev || id != numero || etapa != EtapaContar.contando) return false;
+      if (r['abierto'] == false) {
+        _cerrar('El conteo #$numero ya no está abierto: se terminó o cambió de paso en otro sitio.');
+        return false;
+      }
+      if (r['lineas'] is! List) return false;
+      final antes = _adopciones;
+      final alDia = _adoptar(aListaDeMapas(r['lineas']), _base);
+      if (r['revision'] is num) _rev = (r['revision'] as num).toInt();
+      final pc = r['por_contar'];
+      if (pc is Map) deLaTienda = aInt(pc['mas']) + aInt(pc['menos']);
+      if (alDia) _firmaGuardada = _firma();
+      _avisar();
+      return _adopciones != antes;
+    } on ApiError {
+      return false;
+    } finally {
+      _sincronizando = false;
+    }
+  }
+
   String _firma() => _firmaDe(ubicacionId, notas, lineas);
 
   bool get difiere => lineas.isNotEmpty && _firma() != _firmaGuardada;
@@ -631,6 +814,10 @@ class ConteoContarEstado extends ChangeNotifier {
     _avisar();
     final f = _firma();
     final sinNumero = id == null;
+    // Qué cambió aquí desde lo último que se sabe del sistema: es lo que entra si otra pantalla guardó en medio.
+    final enviadas = _mapaDe(lineas);
+    final cambios = _cambiosContra(_base, enviadas);
+    final rev = _rev;
     final datos = <String, dynamic>{
       'inventory_count_id': id,
       'location_id': ubicacionId,
@@ -641,6 +828,11 @@ class ConteoContarEstado extends ChangeNotifier {
       // marca, `store()` lee el 0 como las pantallas de antes y lo guarda en blanco, sin ningún error.
       'cantidad_en_blanco': 1,
       if (soporte) 'soporte': 1,
+      // La revisión que se vio (nunca en un conteo nuevo, ni con un servidor que no la conoce: reemplaza, como siempre).
+      if (!sinNumero && rev != null) 'revision': rev,
+      'tocadas': cambios.tocadas,
+      'nuevas': cambios.nuevas,
+      'quitadas': cambios.quitadas,
     };
     var ok = false;
     try {
@@ -649,7 +841,18 @@ class ConteoContarEstado extends ChangeNotifier {
       _fallos = 0;
       final nuevo = aInt(r['inventory_count_id']);
       if (nuevo > 0) id = nuevo;
-      _firmaGuardada = f;
+      // Otra pantalla había guardado en medio: lo de aquí se sumó y hay que adoptar la lista al día ANTES de tomar la
+      // revisión nueva. Si algo se tocó mientras viajaba el guardado, sigue pendiente y sale en el siguiente.
+      var alDia = false;
+      if (r['fusionado'] == true && r['lineas'] is List) {
+        alDia = _adoptar(aListaDeMapas(r['lineas']), enviadas);
+      } else {
+        _base = enviadas;
+      }
+      if (r['revision'] is num) _rev = (r['revision'] as num).toInt();
+      _firmaGuardada = alDia ? _firma() : f;
+      final ch = [for (final c in aListaDeMapas(r['choques'])) ChoqueConteo.deServidor(c)];
+      if (ch.isNotEmpty) choques = [...choques, ...ch];
       // Lo de la tienda que falta por contar, con la cuenta del servidor (12 nov 2026: sin eso no se termina). Un servidor
       // de antes no lo manda: se sigue con la cuenta de aquí.
       final pc = r['por_contar'];
@@ -722,6 +925,9 @@ class ConteoContarEstado extends ChangeNotifier {
   static const textoAntesDeTerminar =
       'Antes de terminar, que nada quede sin cantidad (0 si no hay ninguno), que todo tenga su foto y que esté contado todo lo de la tienda.';
 
+  /// Lo que dice «Terminar» cuando, al ponerse al día, llegó lo contado en otra pantalla (el texto de la web).
+  static const textoLlegoDeOtra = 'Llegó lo contado en otra pantalla. Revísalo y vuelve a terminar.';
+
   /// Lo que dice el aviso tras «Guardar borrador», por lo que contestó el servidor (`textoDelSoporte` de la web).
   static String textoDelSoporte(String soporte) => switch (soporte) {
         'enviado' => 'Borrador guardado y enviado al grupo.',
@@ -770,11 +976,20 @@ class ConteoContarEstado extends ChangeNotifier {
     if (sinContar.isNotEmpty || sinFoto.isNotEmpty) return textoAntesDeTerminar;
     terminando = true;
     _avisar();
-    final ok = await guardarTodo();
+    // Primero ponerse al día (16 nov 2026): si otra pantalla contó algo que aquí no se había visto, se enseña y se pide
+    // revisar. Terminar sin verlo cerraría el conteo con productos que esta persona no ha mirado.
+    final adopcionesAntes = _adopciones;
+    await sincronizar();
+    final ok = etapa == EtapaContar.contando && _adopciones == adopcionesAntes ? await guardarTodo() : false;
     if (etapa != EtapaContar.contando) {
       terminando = false;
       _avisar();
       return null;
+    }
+    if (_adopciones != adopcionesAntes) {
+      terminando = false;
+      _avisar();
+      return textoLlegoDeOtra;
     }
     final numero = id;
     if (!ok || numero == null) {
@@ -878,7 +1093,8 @@ class ConteoContarEstado extends ChangeNotifier {
     await local.guardar(_clave(numero), '');
   }
 
-  /// Recupera lo del teléfono: reemplaza lo que tenga el sistema (se guarda enseguida).
+  /// Recupera lo del teléfono (se guarda enseguida). No quita nada (16 nov 2026, como la web): lo que el sistema tiene y el
+  /// borrador no (contado después, o desde otra pantalla) se queda, y lo del borrador entra encima.
   void recuperarBorrador() {
     final g = borrador;
     if (g == null) return;
@@ -888,7 +1104,9 @@ class ConteoContarEstado extends ChangeNotifier {
       marca = aTexto(g['marca']).isNotEmpty ? aTexto(g['marca']) : _nuevaMarca();
     }
     notas = aTexto(g['notas']);
-    lineas = _lineasDe(g);
+    final delBorrador = _lineasDe(g);
+    final enBorrador = {for (final l in delBorrador) l.variationId};
+    lineas = [...lineas.where((l) => !enBorrador.contains(l.variationId)), ...delBorrador];
     etapa = EtapaContar.contando;
     _programar(200);
   }

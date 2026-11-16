@@ -2,8 +2,13 @@
   {
     "version": "0.9.40",
     "build": 64,
-    "fecha": "2026-11-14",
+    "fecha": "2026-11-16",
     "novedades": [
+      {
+        "emoji": "👥",
+        "titulo": "Un conteo entre varios, a la vez",
+        "texto": "El mismo conteo ya se puede contar desde varios teléfonos o desde la web al mismo tiempo: lo que cuenta cada uno se suma y nadie borra lo del otro. Lo que agregan los demás aparece solo en tu lista, y antes de terminar se revisa si llegó algo nuevo. Si dos cuentan el mismo producto sin verse, queda lo primero y un aviso te dice cuánto puso cada uno, para que decidas si hay que sumar."
+      },
       {
         "emoji": "📦",
         "titulo": "Todo es bulto en la carga y la compra",

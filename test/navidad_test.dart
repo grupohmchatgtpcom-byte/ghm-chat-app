@@ -96,8 +96,16 @@ void main() {
     expect(a.temasVisibles(DateTime(2026, 11, 4)), contains(indiceTemaNavidad));
     a.revisarNavidad(DateTime(2026, 11, 4));
     expect(a.navidad, isTrue, reason: 'mientras dure la vista previa no se quita');
-    a.alternarPruebaNavidad();
+    // Con la fecha de antes de la temporada: con la de hoy (desde el 15 nov) queda la Navidad de verdad.
+    a.alternarPruebaNavidad(DateTime(2026, 11, 4));
     expect(a.tema, 5);
+  });
+
+  test('apagar la vista previa en temporada deja la Navidad de verdad', () {
+    a.ponerTema(5);
+    a.alternarPruebaNavidad();
+    a.alternarPruebaNavidad(DateTime(2026, 11, 20));
+    expect(a.navidad, isTrue);
   });
 
   test('no sale en las novedades: es una sorpresa', () {

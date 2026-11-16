@@ -101,17 +101,29 @@ class _ContarConteoPantallaState extends State<ContarConteoPantalla> with Widget
   int? _escribiendo;
   bool _hojaAbierta = false;
 
+  /// Cada 20 s, con la pantalla a la vista y nada por guardar, se pone al día con lo que guardaron otras pantallas del
+  /// mismo conteo (16 nov 2026).
+  Timer? _alDia;
+  bool _aLaVista = true;
+
   @override
   void initState() {
     super.initState();
     _e.addListener(_alCambiar);
     WidgetsBinding.instance.addObserver(this);
     _e.abrir();
+    _alDia = Timer.periodic(const Duration(seconds: 20), (_) => _ponerseAlDia());
+  }
+
+  void _ponerseAlDia() {
+    if (!mounted || !_aLaVista || _hojaAbierta || _e.sucio || ModalRoute.of(context)?.isCurrent == false) return;
+    unawaited(_e.sincronizar());
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _alDia?.cancel();
     _e.removeListener(_alCambiar);
     _e.dispose();
     _filtro.dispose();
@@ -124,8 +136,17 @@ class _ContarConteoPantallaState extends State<ContarConteoPantalla> with Widget
 
   void _alCambiar() {
     _revisarListas();
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    setState(() {});
+    // Lo que llegó de otra pantalla: un aviso corto, que no tapa nada (pasa cada pocos segundos contando entre varios).
+    final deOtra = _e.tomarAvisoDeOtra();
+    if (deOtra.isNotEmpty) avisoCorto(context, deOtra);
+    final n = _e.choques.length;
+    if (n > _choquesVistos) HapticFeedback.heavyImpact();
+    _choquesVistos = n;
   }
+
+  int _choquesVistos = 0;
 
   // ── Lo que se completa en «Falta» ───────────────────────────────
 
@@ -195,6 +216,9 @@ class _ContarConteoPantallaState extends State<ContarConteoPantalla> with Widget
   @override
   void didChangeAppLifecycleState(AppLifecycleState estado) {
     if ((estado == AppLifecycleState.paused || estado == AppLifecycleState.resumed) && _e.sucio) _e.guardarYa();
+    _aLaVista = estado == AppLifecycleState.resumed;
+    // Al volver, lo que otras pantallas guardaron mientras tanto.
+    if (estado == AppLifecycleState.resumed) _ponerseAlDia();
   }
 
   /// Salir: primero se guarda. Si no se pudo, lo contado queda en el teléfono y se pregunta.
@@ -522,6 +546,27 @@ class _ContarConteoPantallaState extends State<ContarConteoPantalla> with Widget
     );
   }
 
+  /// Productos que se agregaron aquí y otra pantalla ya había contado: quedó lo de allá. No se va sola: la persona decide
+  /// si es el mismo lote o hay que sumar.
+  Widget _notaChoques() {
+    final ch = _e.choques;
+    final texto = [
+      for (final c in ch)
+        '«${c.nombre}»: allá lo contaron con ${cantConteo(c.alla)}'
+            '${c.aqui == null ? '.' : ' y aquí pusiste ${cantConteo(c.aqui)}. Quedó en ${cantConteo(c.alla)}.'}',
+      'Si es el mismo lote, déjalo así; si lo tuyo es otro, súmalo a mano.',
+    ].join('\n');
+    return Semantics(
+      liveRegion: true,
+      child: _nota(
+        ch.length == 1 ? 'Un producto ya estaba contado en otra pantalla' : '${ch.length} productos ya estaban contados en otra pantalla',
+        texto,
+        _ambar,
+        botones: [OutlinedButton(key: const ValueKey('cc_choques_ok'), onPressed: _e.olvidarChoques, child: const Text('Entendido'))],
+      ),
+    );
+  }
+
   Widget _nota(String titulo, String texto, Color color, {List<Widget> botones = const []}) {
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
@@ -622,12 +667,17 @@ class _ContarConteoPantallaState extends State<ContarConteoPantalla> with Widget
       padding: const EdgeInsets.fromLTRB(14, 10, 14, 30),
       children: [
         if (!e.esMio)
-          _nota('Este conteo es de ${e.supervisor.isEmpty ? 'otro analista' : e.supervisor}',
-              'Lo que cambies aquí reemplaza lo que tenga guardado: avísale antes de tocarlo, y que no lo cuente a la vez desde otro equipo.', _ambar),
+          _nota(
+              'Este conteo es de ${e.supervisor.isEmpty ? 'otro analista' : e.supervisor}',
+              e.entreVarios
+                  ? 'Lo que cambies aquí se suma a lo que tenga guardado: avísale antes de tocarlo.'
+                  : 'Lo que cambies aquí reemplaza lo que tenga guardado: avísale antes de tocarlo, y que no lo cuente a la vez desde otro equipo.',
+              _ambar),
+        if (e.choques.isNotEmpty) _notaChoques(),
         if (b != null && e.id != null)
           _nota(
             'Hay cambios hechos en este teléfono que no llegaron al sistema',
-            '${_textoBorrador(b)}. Si los recuperas, reemplazan lo que tiene el sistema. Decide antes de seguir contando.',
+            '${_textoBorrador(b)}. Si los recuperas, entran sobre lo que tiene el sistema; lo que el sistema tenga de más se queda. Decide antes de seguir contando.',
             _azul,
             botones: [
               FilledButton(onPressed: e.recuperarBorrador, child: const Text('Recuperarlos')),

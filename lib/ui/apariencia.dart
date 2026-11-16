@@ -183,14 +183,15 @@ class Apariencia extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   /// Para ver el tema antes de tiempo: mantener pulsado «Clásico» en los temas. Lo elegido así no dura: al volver a
-  /// abrir la app, el chat vuelve al de siempre.
-  void alternarPruebaNavidad() {
+  /// abrir la app, el chat vuelve al de siempre. Apagada en temporada, queda la Navidad de verdad ([ahora]: la fecha, para
+  /// las pruebas).
+  void alternarPruebaNavidad([DateTime? ahora]) {
     _navidadPrueba = !_navidadPrueba;
     notifyListeners();
     if (_navidadPrueba) {
       ponerTema(indiceTemaNavidad);
     } else {
-      revisarNavidad();
+      revisarNavidad(ahora);
     }
   }
 
