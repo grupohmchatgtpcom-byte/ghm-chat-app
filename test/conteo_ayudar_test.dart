@@ -209,6 +209,61 @@ void main() {
   });
 
   group('las pantallas', () {
+  testWidgets('la hoja: «Lo contaron» con cada uno, y la línea en blanco dice «Sin contar», no «contó 0 · Exacto»', (tester) async {
+    telefono(tester);
+    Map<String, dynamic> lineaDelDetalle(int id, String producto, {num? contado, bool sinContar = false}) => {
+          'id': id,
+          'producto': producto,
+          'imagen': null,
+          'sku': 'SKU-$id',
+          'unidad': 'Und',
+          'sistema': 5,
+          'contado_supervisor': contado ?? 0,
+          'diferencia_supervisor': contado == null ? 0 : contado - 5,
+          'sin_contar': sinContar,
+          'contado': contado,
+          'diferencia': contado == null ? 0 : contado - 5,
+          'corregida': false,
+          'precio': 10,
+          'monto': 0,
+          'caja': contado == null || contado == 5 ? 'exacto' : 'faltante',
+          'puede_quitar': false,
+          'observacion': '',
+          'obs_operaciones': '',
+          'editado_por': null,
+          'editado_at': null,
+          'fotos': [],
+        };
+    final detalle = {
+      'success': true,
+      ...tarjeta(71, esMio: false, ayudo: true, contando: const [zoar, pedro]),
+      'notas': '',
+      'lineas': [lineaDelDetalle(900, 'Aceite 20W50', contado: 3), lineaDelDetalle(901, 'Grasa de litio', sinContar: true)],
+      'totales': {'productos': 2, 'faltante_u': 2, 'sobrante_u': 0, 'monto_faltante': 20, 'monto_sobrante': 0, 'neta': -20, 'faltantes': 1, 'sobrantes': 0, 'exactos': 0, 'deuda': 20},
+      'flujo': {'creado': '16/11/2026 9:00 am', 'supervisor': 'Zoar Rollings', 'responsable': 'Luis Gómez'},
+      'historial': [],
+      'puede_editar_cantidad': false,
+      'exactos_libres': [],
+      'puede_eliminar': false,
+      'sin_lider': false,
+      'aviso_lider': null,
+    };
+    final api = Api(cliente: MockClient((r) async => respuestaJson(detalle)));
+    await tester.pumpWidget(MaterialApp(home: ConteoDetallePantalla(api: api, id: 71)));
+    await tester.pumpAndSettle();
+    final hoja = find.byType(Scrollable).first;
+    await tester.scrollUntilVisible(find.text('Lo contaron'), 250, scrollable: hoja);
+    expect(find.text('Zoar Rollings (40), Pedro Pérez (3)'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Grasa de litio'), 250, scrollable: hoja);
+    await tester.pumpAndSettle();
+    expect(find.text('Sistema 5 · sin contar'), findsOneWidget);
+    expect(find.text('Sin contar'), findsOneWidget);
+    expect(find.text('Sistema 5 · contó 3'), findsOneWidget);
+    expect(find.text('Falta 2'), findsWidgets);
+    expect(find.text('Sistema 5 · contó 0'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+
     testWidgets('«Contando»: los míos primero, «De otros» aparte y sin repetir, y «Ayudar a contar» abre con ayudar=1', (tester) async {
       telefono(tester);
       final pedidas = <http.Request>[];

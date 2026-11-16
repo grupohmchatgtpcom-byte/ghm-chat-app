@@ -2280,6 +2280,9 @@ class _LineaContada extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final dif = aNum(l['diferencia_supervisor']);
+    // En blanco = sin contar (16 nov 2026, `sin_contar` del servidor): ni «contó 0» ni «Exacto», como la web. Un servidor
+    // de antes no lo manda: se mira `contado`, que en blanco viene null.
+    final sinContar = l.containsKey('sin_contar') ? aBool(l['sin_contar']) : aNumONulo(l['contado']) == null;
     final fotos = aListaDeMapas(l['fotos']);
     return Container(
       padding: const EdgeInsets.symmetric(vertical: 8),
@@ -2299,14 +2302,22 @@ class _LineaContada extends StatelessWidget {
                     Text(txt(l, 'producto'), style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: pal.tinta)),
                     if (txt(l, 'sku').isNotEmpty || txt(l, 'unidad').isNotEmpty)
                       Text([txt(l, 'sku'), txt(l, 'unidad')].where((s) => s.isNotEmpty).join(' · '), style: TextStyle(fontSize: 11.5, color: pal.gris)),
-                    Text('Sistema ${cantConteo(aNum(l['sistema']))} · contó ${cantConteo(aNum(l['contado_supervisor']))}',
+                    Text('Sistema ${cantConteo(aNum(l['sistema']))} · ${sinContar ? 'sin contar' : 'contó ${cantConteo(aNum(l['contado_supervisor']))}'}',
                         style: TextStyle(fontSize: 12, color: pal.gris)),
                   ],
                 ),
               ),
               const SizedBox(width: 8),
-              Text(dif == 0 ? 'Exacto' : '${dif < 0 ? 'Falta' : 'Sobra'} ${cantConteo(dif.abs())}',
-                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: pal.oscuro(dif < 0 ? _rojo : (dif > 0 ? _verde : pal.gris)))),
+              Text(
+                  sinContar
+                      ? 'Sin contar'
+                      : dif == 0
+                          ? 'Exacto'
+                          : '${dif < 0 ? 'Falta' : 'Sobra'} ${cantConteo(dif.abs())}',
+                  style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w800,
+                      color: sinContar ? pal.tinta2 : pal.oscuro(dif < 0 ? _rojo : (dif > 0 ? _verde : pal.gris)))),
             ],
           ),
           if (fotos.isNotEmpty)
@@ -2509,7 +2520,7 @@ class _EditorLineaState extends State<_EditorLinea> {
               const SizedBox(height: 4),
               Text(txt(l, 'producto'), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: pal.tinta2)),
               Text(
-                'Sistema ${cantConteo(_sistema)} · contó el analista ${cantConteo(aNum(l['contado_supervisor']))}'
+                'Sistema ${cantConteo(_sistema)} · ${aBool(l['sin_contar']) ? 'el analista no lo contó' : 'contó el analista ${cantConteo(aNum(l['contado_supervisor']))}'}'
                 '${aBool(l['corregida']) ? ' · ahora ${cantConteo(aNumONulo(l['contado']))}' : ''}',
                 style: TextStyle(fontSize: 12.5, color: pal.gris),
               ),
