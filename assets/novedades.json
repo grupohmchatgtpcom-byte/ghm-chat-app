@@ -1,5 +1,17 @@
 [
   {
+    "version": "0.9.41",
+    "build": 65,
+    "fecha": "2026-11-17",
+    "novedades": [
+      {
+        "emoji": "🟡",
+        "titulo": "Cobro por Cashea en una sola pantalla",
+        "texto": "Después de enseñarle el QR al cliente, «Salió en Cashea» pide en una sola pantalla el número de orden de Cashea y cómo pagó la inicial, con su comprobante. El cobro queda registrado en CxC2 y cobranza lo verifica y lo procesa; si la inicial fue en efectivo, Administración lo recibe primero."
+      }
+    ]
+  },
+  {
     "version": "0.9.40",
     "build": 64,
     "fecha": "2026-11-17",

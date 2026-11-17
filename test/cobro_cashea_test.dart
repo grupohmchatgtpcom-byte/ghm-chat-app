@@ -130,6 +130,9 @@ class _Servidor {
   Map<String, dynamic> cobro = _cobro();
   http.Response Function(http.Request r)? alIniciar;
 
+  /// Lo que contesta `/autorizar` en lugar del camino feliz (un fallo después de guardar la orden, por ejemplo).
+  http.Response Function(http.Request r)? alAutorizar;
+
   /// Las respuestas de `inicio` (para un servidor de antes: un 404).
   http.Response Function()? inicioComo;
 
@@ -218,12 +221,16 @@ class _Servidor {
         };
         return respuestaJson({'ok': true, 'cobro': cobro});
       }
-      if (ruta.endsWith('/registrar')) {
+      if (ruta.endsWith('/autorizar') && alAutorizar != null) return alAutorizar!(r);
+      if (ruta.endsWith('/registrar') || ruta.endsWith('/autorizar')) {
+        final efectivo = campos['metodo'] == 'efectivo_bs';
         cobro = {
           ...cobro,
+          if (ruta.endsWith('/autorizar')) 'orden': campos['orden'],
           'estado': 'registrado',
           'estado_nombre': 'Cobro registrado',
           'registro': 14801,
+          'registro_estado': 'registrado',
           'puede_anular': false,
           'pago': {
             'metodo': campos['metodo'],
@@ -235,7 +242,14 @@ class _Servidor {
             'fecha': '2026-11-17',
           },
         };
-        return respuestaJson({'ok': true, 'registro': 14801, 'cobro': cobro});
+        return respuestaJson({
+          'ok': true,
+          'registro': 14801,
+          // El proceso normal: queda «Registrado» y cobranza lo verifica y lo procesa (el usuario, 17 nov 2026).
+          'procesado': false,
+          'aviso': efectivo ? 'Falta que Administración reciba el efectivo.' : '',
+          'cobro': cobro,
+        });
       }
     }
     return respuestaJson({'ok': false, 'msg': 'Ruta desconocida'}, 404);
@@ -271,6 +285,26 @@ Future<CobroCasheaEstado> _abrir(WidgetTester tester, _Servidor s, {int conv = 0
   addTearDown(e.dispose);
   await tester.pumpWidget(MaterialApp(home: CobroCasheaPantalla(api: e.api, conv: conv, estado: e, alVerCobro: (_) {})));
   await tester.pumpAndSettle();
+  return e;
+}
+
+/// Espera a que salga [ruta] (el comprobante se lee del disco: eso pasa en tiempo real, no en el de la prueba).
+Future<void> _esperarEnvio(WidgetTester tester, _Servidor s, CobroCasheaEstado e, String ruta) async {
+  for (var i = 0; i < 40 && (s.postsA(ruta).isEmpty || e.enviando); i++) {
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 25)));
+    await tester.pump();
+  }
+  await tester.pumpAndSettle();
+}
+
+/// Hasta el formulario de la orden y la inicial de un cobro recién iniciado por $100 (la ZZB-0101 completa).
+Future<CobroCasheaEstado> _hastaAutorizar(WidgetTester tester, _Servidor s) async {
+  final e = await _abrir(tester, s);
+  await _tocar(tester, find.byKey(const ValueKey('cz_cliente_9')));
+  await _tocar(tester, find.byKey(const ValueKey('cz_elegir_ZZB-0101')));
+  await _tocar(tester, find.byKey(const ValueKey('cz_iniciar')));
+  await _tocar(tester, find.byKey(const ValueKey('cz_si_iniciar')));
+  await _tocar(tester, find.byKey(const ValueKey('cz_salio')));
   return e;
 }
 
@@ -545,19 +579,17 @@ void main() {
       await _tocar(tester, find.byKey(const ValueKey('cz_atras')));
       expect(find.text('El cliente compra en Cashea por'), findsOneWidget);
 
-      // Salió en Cashea: la orden.
+      // «Salió en Cashea»: la orden y la inicial en un solo formulario (17 nov 2026).
       await _tocar(tester, find.byKey(const ValueKey('cz_salio')));
-      expect(_activo(tester, 'cz_confirmar_orden'), isFalse);
+      expect(find.text('Registrar el cobro'), findsWidgets);
+      expect(find.text('Compra en Cashea'), findsOneWidget);
+      expect(find.text('Escribe el número de orden de Cashea: solo números, 9 o más.'), findsOneWidget);
+      expect(_activo(tester, 'cz_registrar'), isFalse);
       await _teclear(tester, find.byKey(const ValueKey('cz_orden')), '12345678');
-      expect(_activo(tester, 'cz_confirmar_orden'), isFalse, reason: 'son 9 dígitos o más');
+      expect(find.text('Escribe el número de orden de Cashea: solo números, 9 o más.'), findsOneWidget, reason: 'son 9 dígitos o más');
       await _teclear(tester, find.byKey(const ValueKey('cz_orden')), '123 456 789');
-      expect(_activo(tester, 'cz_confirmar_orden'), isTrue);
-      await _tocar(tester, find.byKey(const ValueKey('cz_confirmar_orden')));
-      expect(Uri.splitQueryString(s.postsA('/41/exitoso').single.body)['orden'], '123456789', reason: 'sin espacios');
-
-      // Registrar la inicial.
-      expect(find.text('Salió en Cashea · orden 123456789'), findsOneWidget);
       expect(find.text('Elige cómo pagó la inicial.'), findsOneWidget);
+      expect(s.postsA('/41/exitoso'), isEmpty, reason: 'el paso suelto de la orden ya no se usa');
       await _tocar(tester, find.byKey(const ValueKey('cz_metodo_transferencia')));
       expect(e.banco, 'Mercantil 0105', reason: 'la última cuenta, ya elegida');
       await _teclear(tester, find.byKey(const ValueKey('cz_ref')), '12345');
@@ -572,14 +604,12 @@ void main() {
       // El comprobante se lee del disco: eso pasa en tiempo real, no en el de la prueba.
       await tester.ensureVisible(find.byKey(const ValueKey('cz_registrar')));
       await tester.pumpAndSettle();
+      expect(find.descendant(of: find.byKey(const ValueKey('cz_registrar')), matching: find.text('Registrar el cobro')), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('cz_registrar')));
-      for (var i = 0; i < 40 && (s.postsA('/41/registrar').isEmpty || e.enviando); i++) {
-        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 25)));
-        await tester.pump();
-      }
-      await tester.pumpAndSettle();
-      final reg = s.postsA('/41/registrar').single;
+      await _esperarEnvio(tester, s, e, '/41/autorizar');
+      final reg = s.postsA('/41/autorizar').single;
       final campos = camposDelCuerpo(reg);
+      expect(campos['orden'], '123456789', reason: 'sin espacios');
       expect(campos['metodo'], 'transferencia');
       expect(campos['banco'], 'Mercantil 0105');
       expect(campos['ref'], '123456');
@@ -587,8 +617,9 @@ void main() {
       expect(campos['nota'], 'Pagó la esposa');
       expect(archivosDelCuerpo(reg), 1);
 
-      // El resumen.
+      // El resumen: queda registrado, y cobranza lo verifica y lo procesa.
       expect(find.text('Cobro #14801 registrado'), findsOneWidget);
+      expect(find.text('Cobranza lo verifica y lo procesa.'), findsOneWidget);
       expect(find.text('Resumen del cobro'), findsOneWidget);
       expect(find.text('Cobro por Cashea #41 · orden 123456789'), findsOneWidget);
       expect(find.text('Abono'), findsOneWidget);
@@ -600,6 +631,60 @@ void main() {
       // El «atrás» del final vuelve a los clientes, no a los pasos ya cerrados.
       await _tocar(tester, find.byKey(const ValueKey('cz_atras')));
       expect(find.byKey(const ValueKey('cz_buscar')), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('con efectivo: queda registrado, Administración lo recibe y cobranza lo procesa', (tester) async {
+      final s = _Servidor();
+      final e = await _hastaAutorizar(tester, s);
+      await _teclear(tester, find.byKey(const ValueKey('cz_orden')), '987654321');
+      await _tocar(tester, find.byKey(const ValueKey('cz_metodo_efectivo')));
+      expect(find.text('Falta la foto de los billetes o del recibo.'), findsOneWidget);
+      e.agregarFotos([_pdf()]);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byKey(const ValueKey('cz_registrar')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('cz_registrar')));
+      await _esperarEnvio(tester, s, e, '/41/autorizar');
+      final campos = camposDelCuerpo(s.postsA('/41/autorizar').single);
+      expect((campos['orden'], campos['metodo'], campos['banco'], campos['ref']), ('987654321', 'efectivo_bs', '', ''));
+      expect(find.text('Cobro #14801 registrado'), findsOneWidget);
+      expect(find.text('Administración recibe el efectivo; después cobranza lo verifica y lo procesa.'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('si el registro falla con la orden ya guardada, el formulario pasa a solo la inicial y no pierde lo llenado', (tester) async {
+      final s = _Servidor();
+      s.alAutorizar = (r) {
+        // El servidor guardó la orden, pero el cobro de CxC2 no salió.
+        s.cobro = {...s.cobro, 'estado': 'exitoso', 'estado_nombre': 'Exitoso en Cashea', 'orden': '123456789'};
+        return respuestaJson({'ok': false, 'msg': 'CxC2 no aceptó el cobro.'}, 422);
+      };
+      final e = await _hastaAutorizar(tester, s);
+      await _teclear(tester, find.byKey(const ValueKey('cz_orden')), '123456789');
+      await _tocar(tester, find.byKey(const ValueKey('cz_metodo_transferencia')));
+      await _teclear(tester, find.byKey(const ValueKey('cz_ref')), '123456');
+      e.agregarFotos([_pdf()]);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byKey(const ValueKey('cz_registrar')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('cz_registrar')));
+      await _esperarEnvio(tester, s, e, '/41/autorizar');
+      expect(find.text('CxC2 no aceptó el cobro.'), findsOneWidget);
+      expect(s.pedidos.where((r) => r.url.queryParameters['accion'] == 'ver').length, greaterThanOrEqualTo(2), reason: 'pide `ver` después del fallo');
+      // Ya salió en Cashea: solo la inicial, con lo que se había llenado.
+      expect(find.byKey(const ValueKey('cz_orden')), findsNothing);
+      expect(find.text('Registrar el cobro'), findsWidgets);
+      expect(find.text('Salió en Cashea · orden 123456789'), findsOneWidget);
+      expect((e.metodo, e.banco, e.ref, e.fotos.length), ('transferencia', 'Mercantil 0105', '123456', 1));
+      expect(_activo(tester, 'cz_registrar'), isTrue);
+      // El aviso del error tapa el pie mientras se ve; en el teléfono se va solo.
+      ScaffoldMessenger.of(tester.element(find.byType(CobroCasheaPantalla))).removeCurrentSnackBar();
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('cz_registrar')));
+      await _esperarEnvio(tester, s, e, '/41/registrar');
+      expect(camposDelCuerpo(s.postsA('/41/registrar').single).containsKey('orden'), isFalse);
+      expect(find.text('Cobro #14801 registrado'), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
     });
 

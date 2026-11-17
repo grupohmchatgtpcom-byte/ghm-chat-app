@@ -86,7 +86,7 @@ Future<void> abrirCobroCashea(BuildContext context, {required Api api, int conv 
   ));
 }
 
-enum PasoCz { inicio, cliente, curso, qr, orden, no, anular, registrar, listo, fin }
+enum PasoCz { inicio, cliente, curso, qr, no, anular, registrar, listo, fin }
 
 class CobroCasheaPantalla extends StatefulWidget {
   const CobroCasheaPantalla({super.key, required this.api, this.conv = 0, this.inicio, this.alVerCobro, this.estado});
@@ -311,17 +311,6 @@ class _CobroCasheaPantallaState extends State<CobroCasheaPantalla> {
     if (r.abrioOtro) _irAlCobro();
   }
 
-  Future<void> _confirmarOrden() async {
-    final error = await _e.exitoso(_orden.text);
-    if (!mounted) return;
-    if (error != null) {
-      _aviso(error);
-      return;
-    }
-    _limpiarPago();
-    _rama(PasoCz.registrar);
-  }
-
   Future<void> _cerrar(bool anular) async {
     final error = await _e.cerrar(anular: anular, motivo: _motivo.text);
     if (!mounted) return;
@@ -334,6 +323,7 @@ class _CobroCasheaPantallaState extends State<CobroCasheaPantalla> {
 
   void _limpiarPago() {
     _e.reiniciarPago();
+    _orden.clear();
     _ref.clear();
     _nota.clear();
   }
@@ -463,7 +453,6 @@ class _CobroCasheaPantallaState extends State<CobroCasheaPantalla> {
       PasoCz.inicio => ('Cobro por Cashea', 'Facturas vencidas · el cliente paga el ${_e.paga} %'),
       PasoCz.cliente => ('Cobro por Cashea', _e.cliente?.nombre ?? ''),
       PasoCz.qr => ('Escanea y paga', k == null ? '' : 'Compra por ${czUsd(k.monto)}'),
-      PasoCz.orden => ('Salió en Cashea', cliente),
       PasoCz.no => ('No se pudo en Cashea', cliente),
       PasoCz.anular => ('Anular el cobro', cliente),
       PasoCz.registrar => ('Registrar el cobro', cliente),
@@ -490,7 +479,6 @@ class _CobroCasheaPantallaState extends State<CobroCasheaPantalla> {
       PasoCz.cliente => _pasoCliente(),
       PasoCz.curso => _pasoCurso(),
       PasoCz.qr => _pasoQr(),
-      PasoCz.orden => _pasoOrden(),
       PasoCz.no => _pasoMotivo(anular: false),
       PasoCz.anular => _pasoMotivo(anular: true),
       PasoCz.registrar => _pasoRegistrar(),
@@ -515,25 +503,18 @@ class _CobroCasheaPantallaState extends State<CobroCasheaPantalla> {
                 }),
             const SizedBox(width: 10),
             Expanded(
+              // 17 nov 2026: «Salió en Cashea» abre un solo formulario, la orden y la inicial; el cobro sigue el proceso normal.
               child: _BotonCz(
                 key: const ValueKey('cz_salio'),
                 texto: 'Salió en Cashea',
                 icono: Icons.check_rounded,
                 alTocar: () {
-                  _orden.clear();
-                  _ir(PasoCz.orden);
+                  _limpiarPago();
+                  _ir(PasoCz.registrar);
                 },
               ),
             ),
           ],
-        ),
-      PasoCz.orden => _BotonCz(
-          key: const ValueKey('cz_confirmar_orden'),
-          texto: _e.enviando ? 'Guardando…' : 'Confirmar: salió en Cashea',
-          icono: Icons.check_rounded,
-          ancho: true,
-          cargando: _e.enviando,
-          alTocar: ordenCasheaValida.hasMatch(_orden.text.replaceAll(RegExp(r'\s+'), '')) ? _confirmarOrden : null,
         ),
       PasoCz.no || PasoCz.anular => _BotonCz(
           key: const ValueKey('cz_guardar_motivo'),
@@ -1014,7 +995,7 @@ class _CobroCasheaPantallaState extends State<CobroCasheaPantalla> {
         const SizedBox(height: 18),
         _PasoNumerado(1, [_negritaN('Escanea el código'), const TextSpan(text: ' con la app de Cashea.')]),
         _PasoNumerado(2, [_negritaN('Compra por ${czUsd(k.monto)}'), TextSpan(text: ' y paga la inicial de ${czUsd(k.inicial)}.')]),
-        _PasoNumerado(3, [_negritaN('Cuando Cashea la apruebe'), const TextSpan(text: ', toca «Salió en Cashea» y anota el número de orden.')]),
+        _PasoNumerado(3, [_negritaN('Cuando Cashea la apruebe'), const TextSpan(text: ', toca «Salió en Cashea»: el número de orden y cómo pagó la inicial.')]),
         _Nota('Cobro por Cashea #${k.id} · iniciado el ${fechaCz(k.creado)}${hora.isEmpty ? '' : ' a las $hora'} · cobranza ya está avisada.'),
         if (k.puedeAnular)
           Align(
@@ -1068,41 +1049,6 @@ class _CobroCasheaPantallaState extends State<CobroCasheaPantalla> {
     );
   }
 
-  // ── 4. Salió en Cashea: el N.º de orden ──
-
-  Widget _pasoOrden() {
-    final k = _e.cobro!;
-    final limpia = _orden.text.replaceAll(RegExp(r'\s+'), '');
-    final mal = limpia.isNotEmpty && !ordenCasheaValida.hasMatch(limpia);
-    return _Lienzo(
-      children: [
-        _TarjetaBlanca(
-          children: [
-            _H2('¿Cuál es el número de orden?'),
-            _Parrafo('Sale en la app de Cashea del cliente cuando aprueban la compra de ${czUsd(k.monto)}.'),
-            const SizedBox(height: 16),
-            _Rotulo('N.º de orden de Cashea'),
-            _CampoCz(
-              key: const ValueKey('cz_orden'),
-              controlador: _orden,
-              pista: 'Ej. 123456789',
-              grande: true,
-              autofoco: true,
-              teclado: TextInputType.datetime,
-              formatos: [FilteringTextInputFormatter.allow(RegExp(r'[0-9/ ]')), LengthLimitingTextInputFormatter(200)],
-              alCambiar: (_) => setState(() {}),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(2, 8, 2, 0),
-              child: Text('Solo números, 9 o más. Si son varias órdenes, sepáralas con «/».',
-                  style: TextStyle(fontSize: 12.5, fontWeight: mal ? FontWeight.w700 : FontWeight.w400, color: mal ? czRojo : czGris)),
-            ),
-          ],
-        ),
-      ],
-    );
-  }
-
   // ── No se pudo / Anular: con el motivo ──
 
   Widget _pasoMotivo({required bool anular}) {
@@ -1146,7 +1092,10 @@ class _CobroCasheaPantallaState extends State<CobroCasheaPantalla> {
     );
   }
 
-  // ── 5. Registrar el cobro: la inicial del cliente ──
+  // ── 4. Registrar el cobro: la orden de Cashea y la inicial del cliente, en un paso ──
+  // 17 nov 2026: la orden y la inicial van juntas (`/autorizar`), y el cobro sigue el proceso normal: queda «Registrado» en
+  // CxC2, cobranza (Lismaury) lo verifica y lo procesa, y en efectivo Administración lo recibe primero (el usuario: «Lismaury
+  // debe verificar y autorizar el cobro igual»). Un proceso que ya salió en Cashea solo pide la inicial (`/registrar`).
 
   Widget _pasoRegistrar() {
     final k = _e.cobro!;
@@ -1156,11 +1105,43 @@ class _CobroCasheaPantallaState extends State<CobroCasheaPantalla> {
     final bancos = i?.bancos ?? const <String>[];
     if (_e.banco != null && !bancos.contains(_e.banco)) _e.banco = null;
     final efectivo = _e.metodo == 'efectivo_bs';
+    final conOrden = _e.conOrden;
+    final limpia = _e.orden.replaceAll(RegExp(r'\s+'), '');
+    final ordenMal = limpia.isNotEmpty && !ordenCasheaValida.hasMatch(limpia);
     return _Lienzo(
       children: [
+        if (conOrden) ...[
+          _TarjetaBlanca(
+            children: [
+              _Rotulo('N.º de orden de Cashea'),
+              _CampoCz(
+                key: const ValueKey('cz_orden'),
+                controlador: _orden,
+                pista: 'Ej. 123456789',
+                grande: true,
+                autofoco: true,
+                teclado: TextInputType.datetime,
+                formatos: [FilteringTextInputFormatter.allow(RegExp(r'[0-9/ ]')), LengthLimitingTextInputFormatter(200)],
+                alCambiar: (t) {
+                  _e.orden = t;
+                  _e.cambio();
+                },
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(2, 8, 2, 0),
+                child: Text(
+                  'Sale en la app de Cashea del cliente al aprobar la compra de ${czUsd(k.monto)}. Solo números, 9 o más; si son varias, sepáralas con «/».',
+                  style: TextStyle(fontSize: 12.5, height: 1.4, fontWeight: ordenMal ? FontWeight.w700 : FontWeight.w400, color: ordenMal ? czRojo : czGris),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+        ],
         _TarjetaNegra(
           children: [
-            Text('Salió en Cashea · orden ${k.orden}', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: _sobreNegroSuave)),
+            Text(conOrden ? 'Compra en Cashea' : 'Salió en Cashea · orden ${k.orden}',
+                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: _sobreNegroSuave)),
             const SizedBox(height: 2),
             MontoCz(k.monto, tamano: 36, color: Colors.white),
             const SizedBox(height: 12),
@@ -1252,8 +1233,8 @@ class _CobroCasheaPantallaState extends State<CobroCasheaPantalla> {
           formatos: [LengthLimitingTextInputFormatter(300)],
           alCambiar: (t) => _e.nota = t,
         ),
-        const _Nota(
-            'Se registra en CxC2 como cualquier cobro: cobranza lo verifica y lo procesa. A cada factura le llegan dos pagos, la inicial y la parte de Cashea.'),
+        const _Nota('Se registra en CxC2 como cualquier cobro: cobranza lo verifica y lo procesa (en efectivo, Administración lo recibe '
+            'primero). A cada factura le llegan dos pagos, la inicial y la parte de Cashea.'),
       ],
     );
   }
@@ -1290,13 +1271,20 @@ class _CobroCasheaPantallaState extends State<CobroCasheaPantalla> {
     final metodoNombre = pg?.metodoNombre.isNotEmpty == true ? pg!.metodoNombre : (efectivo ? 'Efectivo en bolívares' : 'Transferencia o pago móvil');
     final banco = pg?.banco ?? '';
     final ref = pg?.ref ?? '';
+    // El cobro sigue el proceso normal: cobranza lo verifica y lo procesa. Si el servidor dijera que ya se procesó, se dice.
+    final procesado = _e.procesado || k.registroEstado == 'procesado';
     return _Lienzo(
       children: [
         const SizedBox(height: 10),
         const Center(child: _ListoOk()),
         const SizedBox(height: 14),
-        _H2('Cobro #${_e.registro} registrado', centro: true),
-        _Parrafo('Cobranza lo verifica y lo procesa${efectivo ? '. Como fue en efectivo, Administración lo recibe primero' : ''}.', centro: true),
+        _H2('Cobro #${_e.registro} ${procesado ? 'procesado' : 'registrado'}', centro: true),
+        _Parrafo(
+          procesado
+              ? 'Las facturas ya quedaron pagadas.'
+              : (efectivo ? 'Administración recibe el efectivo; después cobranza lo verifica y lo procesa.' : 'Cobranza lo verifica y lo procesa.'),
+          centro: true,
+        ),
         const SizedBox(height: 18),
         Container(
           key: const ValueKey('cz_resumen'),

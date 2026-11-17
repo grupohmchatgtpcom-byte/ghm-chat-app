@@ -270,6 +270,7 @@ class CobroCashea {
     this.motivo = '',
     this.creado = '',
     this.registro,
+    this.registroEstado = '',
     this.pago,
     this.tasaBcv,
     this.inicialBs,
@@ -298,6 +299,7 @@ class CobroCashea {
       motivo: aTexto(m['motivo']),
       creado: aTexto(m['creado']),
       registro: aInt(m['registro']) > 0 ? aInt(m['registro']) : null,
+      registroEstado: aTexto(m['registro_estado']),
       pago: m['pago'] is Map ? PagoCobroCashea.deServidor(aMapa(m['pago'])) : null,
       tasaBcv: m['tasa_bcv'] == null ? null : aNum(m['tasa_bcv']).toDouble(),
       inicialBs: m['inicial_bs'] == null ? null : aNum(m['inicial_bs']).toDouble(),
@@ -328,6 +330,9 @@ class CobroCashea {
 
   /// El id del cobro en CxC2, ya registrado.
   final int? registro;
+
+  /// En qué va ese cobro en CxC2 (`registrado`, `verificado`, `procesado`…).
+  final String registroEstado;
   final PagoCobroCashea? pago;
   final double? tasaBcv;
   final double? inicialBs;
@@ -491,12 +496,13 @@ class CobroCasheaEstado extends ChangeNotifier {
     }
   }
 
-  /// Un proceso, como está ahora en el servidor.
-  Future<String?> verCobro(int id) async {
+  /// Un proceso, como está ahora en el servidor. Con [reiniciar] en false no se borra lo que ya se llenó de la inicial
+  /// (al fallar el registro con la orden ya guardada, el formulario sigue con lo suyo).
+  Future<String?> verCobro(int id, {bool reiniciar = true}) async {
     try {
       final r = await _datos('ver', {'id': '$id'});
       cobro = CobroCashea.deServidor(aMapa(r['cobro']));
-      if (cobro!.estado == 'exitoso' && cobro!.registro == null) reiniciarPago();
+      if (reiniciar && cobro!.estado == 'exitoso' && cobro!.registro == null) reiniciarPago();
       notifyListeners();
       return null;
     } on ApiError catch (e) {
@@ -663,17 +669,6 @@ class CobroCasheaEstado extends ChangeNotifier {
     return (error: error, abrioOtro: false);
   }
 
-  /// «Salió en Cashea», con el N.º de orden (sin espacios).
-  Future<String?> exitoso(String orden) async {
-    final k = cobro;
-    if (k == null) return null;
-    final limpia = orden.replaceAll(RegExp(r'\s+'), '');
-    if (!ordenCasheaValida.hasMatch(limpia)) return 'Solo números, 9 o más. Si son varias órdenes, sepáralas con «/».';
-    final error = await _cambiar('$_raiz/${k.id}/exitoso', {'orden': limpia}, 'No se pudo guardar.');
-    if (error == null) reiniciarPago();
-    return error;
-  }
-
   /// «No se pudo» ([anular] false) o «Anular el cobro», con el motivo.
   Future<String?> cerrar({required bool anular, required String motivo}) async {
     final k = cobro;
@@ -683,9 +678,27 @@ class CobroCasheaEstado extends ChangeNotifier {
     return _cambiar('$_raiz/${k.id}/${anular ? 'anular' : 'no-exitoso'}', {'motivo': m}, 'No se pudo guardar.');
   }
 
-  // ── La inicial ──
+  // ── La orden y la inicial ──
+  // 17 nov 2026 (contrato 5033f305): tras el QR, «Salió en Cashea» lleva el N.º de orden y la inicial juntos (`/autorizar` =
+  // exitoso + registrar; el servidor revisa el pago ANTES de guardar la orden). El cobro sigue el proceso normal: queda
+  // «Registrado» en CxC2 y cobranza (Lismaury) lo verifica y lo procesa; en efectivo, Administración lo recibe primero (el
+  // usuario lo corrigió ese mismo día: no se procesa solo). Un proceso que ya salió en Cashea (de antes, o porque falló
+  // después de guardar la orden) solo pide la inicial (`/registrar`).
+
+  /// El N.º de orden de Cashea, como se teclea (solo mientras el proceso está «iniciado»).
+  String orden = '';
+
+  /// Lo que dijo el servidor al registrar: si el cobro quedó procesado y, si no, por qué (el efectivo por recibir).
+  bool procesado = false;
+  String aviso = '';
+
+  /// ¿La orden y la inicial (`/autorizar`) o solo la inicial (`/registrar`)?
+  bool get conOrden => cobro?.estado == 'iniciado';
 
   void reiniciarPago() {
+    orden = '';
+    procesado = false;
+    aviso = '';
     metodo = null;
     final ultimo = _inicio?.ultimoBanco ?? '';
     banco = ultimo.isNotEmpty && (_inicio?.bancos.contains(ultimo) ?? false) ? ultimo : null;
@@ -699,6 +712,9 @@ class CobroCasheaEstado extends ChangeNotifier {
 
   /// Por qué todavía no se puede registrar, o ''.
   String get errorPago {
+    if (conOrden && !ordenCasheaValida.hasMatch(orden.replaceAll(RegExp(r'\s+'), ''))) {
+      return 'Escribe el número de orden de Cashea: solo números, 9 o más.';
+    }
     if (!tasaOk) return _inicio?.sinTasa ?? 'No hay tasa BCV de hoy.';
     if (metodo == null) return 'Elige cómo pagó la inicial.';
     if (metodo == 'transferencia') {
@@ -738,19 +754,22 @@ class CobroCasheaEstado extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// «Registrar el cobro»: la inicial con su comprobante. La tasa va tal cual llegó: si cambió, el servidor lo dice y se
-  /// vuelve a pedir el inicio.
+  /// «Registrar el cobro»: la orden y la inicial (o solo la inicial), con su comprobante. La tasa va tal cual llegó:
+  /// si cambió, el servidor lo dice y se vuelve a pedir el inicio. Si falla, se pide `ver`: la orden pudo quedar guardada
+  /// aunque el cobro no, y entonces el proceso ya es «Exitoso» y el formulario pasa a solo la inicial.
   Future<String?> registrar() async {
     final k = cobro;
     if (k == null || enviando) return null;
     final falta = errorPago;
     if (falta.isNotEmpty) return falta;
+    final autorizar = conOrden;
     enviando = true;
     notifyListeners();
     try {
       final r = exigirExito(await api.enviarConFotos(
-        '$_raiz/${k.id}/registrar',
+        '$_raiz/${k.id}/${autorizar ? 'autorizar' : 'registrar'}',
         campos: {
+          if (autorizar) 'orden': orden.replaceAll(RegExp(r'\s+'), ''),
           'metodo': metodo!,
           'banco': metodo == 'transferencia' ? banco ?? '' : '',
           'ref': metodo == 'transferencia' ? ref : '',
@@ -761,11 +780,14 @@ class CobroCasheaEstado extends ChangeNotifier {
         nombres: [for (final f in fotos) f.uri.pathSegments.isEmpty ? 'comprobante.jpg' : f.uri.pathSegments.last],
       ));
       registro = aInt(r['registro']) > 0 ? aInt(r['registro']) : null;
+      procesado = aBool(r['procesado']);
+      aviso = aTexto(r['aviso']);
       if (r['cobro'] is Map) cobro = CobroCashea.deServidor(aMapa(r['cobro']));
       olvidarListas();
       return null;
     } on ApiError catch (e) {
       if (RegExp('tasa', caseSensitive: false).hasMatch(e.mensaje)) await preparar(forzar: true);
+      if (autorizar && !e.sinRed) await verCobro(k.id, reiniciar: false);
       return _mensaje(e, 'No se pudo registrar.');
     } finally {
       enviando = false;
