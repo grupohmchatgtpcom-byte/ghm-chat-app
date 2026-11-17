@@ -9,12 +9,14 @@ import 'package:image_picker/image_picker.dart';
 import '../api/almacen_local.dart';
 import '../api/api.dart';
 import '../estado/chats_estado.dart';
+import '../estado/cobro_cashea_estado.dart';
 import '../estado/cobro_estado.dart';
 import '../modelos/fichas.dart';
 import '../modelos/mensaje.dart';
 import '../modelos/util.dart';
 import '../ui/camara.dart';
 import '../ui/ficha_comun.dart';
+import 'cobro_cashea.dart';
 import 'cobro_mis.dart';
 import 'visor_imagenes.dart';
 import '../ui/apariencia.dart';
@@ -99,11 +101,33 @@ class _CobroPantallaState extends State<CobroPantalla> {
   /// Mientras sale «Tienes un cobro a medias», detrás no gira nada.
   bool _preguntando = false;
 
+  /// Lo que respondió `cobro-cashea/datos?accion=inicio` (17 nov 2026): con él sale el botón amarillo «Cobro por
+  /// Cashea». Un servidor de antes da 404 y quien no puede cobrar en CxC2, 403: en los dos se queda en null y no sale.
+  InicioCashea? _cashea;
+
   @override
   void initState() {
     super.initState();
     _e.addListener(_alCambiar);
     _abrir();
+    _consultarCashea();
+  }
+
+  Future<void> _consultarCashea() async {
+    final i = await CobroCasheaEstado.consultar(widget.api);
+    if (mounted && i != null) setState(() => _cashea = i);
+  }
+
+  Future<void> _abrirCashea() async {
+    await abrirCobroCashea(
+      context,
+      api: widget.api,
+      conv: widget.conv,
+      inicio: _cashea,
+      alVerCobro: (id) => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => DetalleCobroPantalla(estado: _e, id: id, chats: widget.chats))),
+    );
+    // Lo de arriba (sus procesos abiertos, la tasa) pudo cambiar: la próxima vez se pide otra vez.
+    if (mounted) _consultarCashea();
   }
 
   @override
@@ -641,8 +665,15 @@ class _CobroPantallaState extends State<CobroPantalla> {
     final conDeuda = lista.where((c) => c.deuda > 0.01).toList();
     final alDia = lista.where((c) => c.deuda <= 0.01).toList();
     final c = _e.cliente;
+    final cashea = _cashea;
     return Column(
       children: [
+        // «Cobro por Cashea» (17 nov 2026): arriba de todo, como la web. Solo si el servidor lo ofrece.
+        if (cashea != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 0),
+            child: BotonCobroCashea(dias: cashea.dias, alTocar: _abrirCashea),
+          ),
         Padding(
           padding: const EdgeInsets.fromLTRB(14, 12, 14, 6),
           child: TextField(

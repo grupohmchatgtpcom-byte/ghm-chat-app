@@ -26,6 +26,7 @@ import '../pantallas/mis_clientes.dart';
 import '../pantallas/visor_imagenes.dart';
 import '../pantallas/abrir_chat.dart';
 import '../pantallas/asistencias.dart';
+import '../pantallas/cashea.dart' show PastillaCashea, SelloCobroCashea;
 import '../pantallas/cobro_mis.dart';
 import 'abrir_archivo.dart';
 import 'eliminacion_cobro.dart';
@@ -1552,6 +1553,9 @@ class _CobroState extends State<_Cobro> {
     final servidorNuevo = s.containsKey('recibido');
     final clase = claseCxc2(s);
     final cl = _clasesCxc2[clase]!;
+    // Un «Cobro por Cashea» de facturas vencidas (17 nov 2026, `App\Cxc2\CobroCashea`): la C amarilla en la cabecera y su
+    // sello con lo que financia Cashea, como la web (`esCashea` de chat-cobro.js).
+    final esCashea = clase == 'cobro' && aNum(s['cashea_usd']) > 0.005;
     const suave = Color(0xFF556274);
     const texto = Color(0xFF334155);
     const verde = Color(0xFF13753C);
@@ -1650,7 +1654,7 @@ class _CobroState extends State<_Cobro> {
       decoration: BoxDecoration(
         color: pal.tarjeta,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: pal.claro(Color(0xFFE2E7EF))),
+        border: Border.all(color: esCashea ? const Color(0xFFF0D400) : pal.claro(Color(0xFFE2E7EF))),
         boxShadow: const [BoxShadow(color: Color(0x0F0F172A), blurRadius: 8, offset: Offset(0, 2))],
       ),
       child: Opacity(
@@ -1658,9 +1662,14 @@ class _CobroState extends State<_Cobro> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _CabeceraCobro(id: id, etiqueta: txt(s, 'estado_label').isEmpty ? estado : txt(s, 'estado_label'), tono: tono, clase: clase),
+            _CabeceraCobro(id: id, etiqueta: txt(s, 'estado_label').isEmpty ? estado : txt(s, 'estado_label'), tono: tono, clase: clase, cashea: esCashea),
             // Un descuento o una nota de CxC2 llega por aquí también (las Reglas de «Cobro»): su sello dice qué es.
             if (clase != 'cobro') Padding(padding: const EdgeInsets.only(bottom: 6), child: Sello(cl.sello, tonoAmbar)),
+            if (esCashea)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: SelloCobroCashea(financia: aNum(s['cashea_usd']).toDouble(), orden: txt(s, 'cashea_orden')),
+              ),
             // Los comprobantes en grande (24 oct 2026, como la web); en el hilo de comentarios, solo el botón.
             if (fotos > 0 && !widget.c.enHilo)
               GaleriaComprobantesCobro(api: widget.c.api, id: id, fotos: fotos, alVerTodos: () => _verComprobante(fotos)),
@@ -1790,12 +1799,15 @@ const _clasesCxc2 = <String, ({String nombre, String sello, IconData icono})>{
 String claseCxc2(Map<String, dynamic> s) => _clasesCxc2.containsKey(txt(s, 'clase')) ? txt(s, 'clase') : 'cobro';
 
 class _CabeceraCobro extends StatelessWidget {
-  const _CabeceraCobro({required this.id, required this.etiqueta, required this.tono, this.clase = 'cobro'});
+  const _CabeceraCobro({required this.id, required this.etiqueta, required this.tono, this.clase = 'cobro', this.cashea = false});
 
   final int id;
   final String etiqueta;
   final Tono tono;
   final String clase;
+
+  /// Vino de un «Cobro por Cashea»: la pastilla amarilla con la C, antes del estado.
+  final bool cashea;
 
   @override
   Widget build(BuildContext context) {
@@ -1812,6 +1824,7 @@ class _CabeceraCobro extends StatelessWidget {
           ),
           const SizedBox(width: 8),
           Expanded(child: Text('${cl.nombre} #$id', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: pal.oscuro(Color(0xFF334155))))),
+          if (cashea) ...[const PastillaCashea(), const SizedBox(width: 6)],
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
             decoration: BoxDecoration(color: tono.fondo, borderRadius: BorderRadius.circular(999)),

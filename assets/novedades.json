@@ -1,5 +1,17 @@
 [
   {
+    "version": "0.9.41",
+    "build": 65,
+    "fecha": "2026-11-17",
+    "novedades": [
+      {
+        "emoji": "🟡",
+        "titulo": "Cobro por Cashea",
+        "texto": "En «Registrar un cobro», el botón amarillo «Cobro por Cashea» es para los clientes con facturas en bolívares vencidas hace más de 60 días: el cliente paga hoy el 40 % y Cashea financia el resto. Eliges las facturas (toca una, o mantenla presionada para elegir varias), pago completo o abono, y le enseñas al cliente el QR de Cashea. Los cobros por Cashea llevan la C amarilla en su ficha del chat y en el historial de la factura."
+      }
+    ]
+  },
+  {
     "version": "0.9.40",
     "build": 64,
     "fecha": "2026-11-16",

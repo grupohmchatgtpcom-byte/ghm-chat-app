@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../api/api.dart';
 import '../estado/chats_estado.dart';
+import '../estado/cobro_cashea_estado.dart';
 import '../estado/cobro_estado.dart';
 import '../modelos/fichas.dart';
 import '../modelos/mensaje.dart';
@@ -10,6 +11,7 @@ import '../ui/eliminacion_cobro.dart';
 import '../ui/ficha_comun.dart';
 import '../ui/ficha_tarjetas.dart';
 import '../ui/foto_producto.dart';
+import 'cashea.dart' show PastillaCashea, SelloCobroCashea;
 import 'cobro.dart';
 import 'comentarios.dart';
 import '../ui/apariencia.dart';
@@ -351,6 +353,11 @@ class _DetalleCobroPantallaState extends State<DetalleCobroPantalla> {
               if (montoBs != null && montoBs > 0) Text('${bolivares(montoBs)} · $tasa', style: TextStyle(fontSize: 13, color: pal.oscuro(cobSuave))),
               const SizedBox(height: 4),
               Text(aTexto(cliente['nombre']), textAlign: TextAlign.center, style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600, color: pal.oscuro(cobTexto))),
+              // Un «Cobro por Cashea» (17 nov 2026): lo que financia Cashea y su orden, con la C.
+              if (aNum(s['cashea_usd']) > 0.005) ...[
+                const SizedBox(height: 10),
+                SelloCobroCashea(financia: aNum(s['cashea_usd']).toDouble(), orden: aTexto(s['cashea_orden'])),
+              ],
             ],
           ),
         ),
@@ -753,6 +760,18 @@ Future<void> verFacturaCobro(BuildContext context, CobroEstado e, String numero,
   );
 }
 
+/// «Ver qué compró» de una factura del «Cobro por Cashea» (17 nov 2026): la misma hoja, con lo que da
+/// `cobro-cashea/datos?accion=factura` (`CobroFormulario::contenidoDeFactura`, como el cobro del chat).
+Future<void> verFacturaCashea(BuildContext context, CobroCasheaEstado e, int cliente, String numero) {
+  return showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    showDragHandle: true,
+    backgroundColor: pal.tarjeta,
+    builder: (hoja) => _HojaFactura(numeros: [numero], cargar: (n) => e.factura(cliente, n), clave: (n) => 'cz$cliente:$n'),
+  );
+}
+
 /// «Ver la factura» de la ficha de un cobro o un descuento (30 oct 2026, «un botón extra para abrir la factura y ver
 /// todos sus procesos de pago o cobro»): la misma hoja, pero abierta en los movimientos —los pagos, los cobros y
 /// descuentos de CxC2 con su estado, las devoluciones—. La da `factura_del_cobro` a quien ve la ficha, y solo de las
@@ -1088,8 +1107,15 @@ class _Movimiento extends StatelessWidget {
     final signo = aInt(m['signo']);
     final color = signo < 0 ? cobVerde : (signo > 0 ? cobRojo : cobSuave);
     final monto = aNum(m['monto']).abs();
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 7),
+    // Un movimiento de un «Cobro por Cashea» (17 nov 2026: su registro en CxC2, la inicial y lo que financia Cashea)
+    // lleva la pastilla con la C y un fondo amarillo muy claro (`.cob-mov.es-cashea`).
+    final cashea = m['cashea'] == true;
+    final titulo = Text(aTexto(m['titulo']), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: pal.oscuro(cobTinta)));
+    return Container(
+      key: cashea ? const ValueKey('mov_cashea') : null,
+      margin: cashea ? const EdgeInsets.symmetric(vertical: 2) : EdgeInsets.zero,
+      padding: cashea ? const EdgeInsets.symmetric(vertical: 7, horizontal: 8) : const EdgeInsets.symmetric(vertical: 7),
+      decoration: cashea ? BoxDecoration(color: pal.nocturno ? const Color(0x14FFE600) : const Color(0xFFFFFDF0), borderRadius: BorderRadius.circular(10)) : null,
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -1097,7 +1123,14 @@ class _Movimiento extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(aTexto(m['titulo']), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: pal.oscuro(cobTinta))),
+                if (cashea)
+                  Wrap(
+                    spacing: 6,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [const PastillaCashea(), titulo],
+                  )
+                else
+                  titulo,
                 Text(
                   [fechaErp(aTexto(m['fecha'])), aTexto(m['detalle'])].where((x) => x.isNotEmpty).join(' · '),
                   style: TextStyle(fontSize: 12.5, color: pal.oscuro(cobSuave)),

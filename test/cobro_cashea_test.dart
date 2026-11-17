@@ -1,0 +1,731 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:chat_ghm/api/almacen_local.dart';
+import 'package:chat_ghm/api/api.dart';
+import 'package:chat_ghm/estado/cobro_cashea_estado.dart';
+import 'package:chat_ghm/modelos/mensaje.dart';
+import 'package:chat_ghm/pantallas/cashea.dart';
+import 'package:chat_ghm/pantallas/cobro.dart';
+import 'package:chat_ghm/pantallas/cobro_cashea.dart';
+import 'package:chat_ghm/ui/ficha_tarjetas.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+
+import 'apoyo.dart';
+import 'cobro_remanente_test.dart' show archivosDelCuerpo, camposDelCuerpo;
+import 'fase6_cobro_test.dart' show servidorCobro;
+
+// «Cobro por Cashea» de facturas vencidas (app 0.9.41, servidor 42eb9c67 + 66fb605d + d2294595 de `desarrollo-jesus`, sin
+// subir a producción el 17 nov 2026): el cliente paga el 40 % y Cashea financia el 60 %. Las rutas son las de
+// `api/chat/v1/cobro-cashea/…` (`CobroCasheaController`, con el token). Lo fija también `ChatAppCobroCasheaTest` del
+// servidor.
+
+const _tasa = 245.6789;
+
+Map<String, dynamic> _inicio({List<Map<String, dynamic>> abiertos = const [], bool tasaOk = true}) => {
+      'ok': true,
+      'dias': 60,
+      'financia': 60,
+      // Sin QR en las pruebas: la imagen no se baja (sale su hueco con el aviso).
+      'qr': '',
+      'tasa': tasaOk ? {'ok': true, 'valor': _tasa} : {'ok': false, 'valor': null, 'motivo': 'Falta la tasa BCV de hoy: avísale a cobranza.'},
+      'bancos': ['Banesco 0134', 'Mercantil 0105'],
+      'ultimo_banco': 'Mercantil 0105',
+      'es_cobranza': false,
+      'max_fotos': 5,
+      'v': '1',
+      'abiertos': abiertos,
+    };
+
+const _clientes = [
+  {
+    'id': 9,
+    'nombre': 'Taller El Tornillo',
+    'empresa': '',
+    'rif': 'J-40123456-7',
+    'telefono': '0414-5550000',
+    'vendedor': 'Ana Pérez',
+    'deuda': 250,
+    'facturas': 3,
+    'dias': 120,
+    'abierto': null
+  },
+  {
+    'id': 12,
+    'nombre': 'Repuestos Ñandú',
+    'empresa': '',
+    'rif': '',
+    'telefono': '',
+    'vendedor': 'Ana Pérez',
+    'deuda': 80,
+    'facturas': 1,
+    'dias': 70,
+    'abierto': {'id': 77, 'estado': 'iniciado'}
+  },
+];
+
+/// Las facturas del cliente 9, de la más vieja a la más nueva.
+List<Map<String, dynamic>> _facturas() => [
+      {'numero': 'ZZB-0101', 'fecha': '2026-06-10', 'vence': '2026-07-20', 'dias': 120, 'saldo': 100, 'disponible': 100, 'reportado': 0},
+      {'numero': 'ZZB-0102', 'fecha': '2026-07-05', 'vence': '2026-08-14', 'dias': 95, 'saldo': 95, 'disponible': 90, 'reportado': 5},
+      {'numero': 'ZZB-0103', 'fecha': '2026-08-01', 'vence': '2026-09-08', 'dias': 70, 'saldo': 60, 'disponible': 60, 'reportado': 0},
+    ];
+
+Map<String, dynamic> _cobro({
+  int id = 41,
+  String estado = 'iniciado',
+  String modalidad = 'completo',
+  double monto = 100,
+  List<Map<String, dynamic>> facturas = const [
+    {'numero': 'ZZB-0101', 'monto': 100},
+  ],
+  String? orden,
+  String? motivo,
+  int? registro,
+  Map<String, dynamic>? pago,
+  bool puedeAnular = true,
+}) {
+  final p = partesCashea(monto, 60);
+  return {
+    'id': id,
+    'estado': estado,
+    'estado_nombre': const {
+      'iniciado': 'Iniciado',
+      'exitoso': 'Exitoso en Cashea',
+      'no_exitoso': 'No se pudo',
+      'registrado': 'Cobro registrado',
+      'anulado': 'Anulado'
+    }[estado],
+    'cliente': {'id': 9, 'nombre': 'Taller El Tornillo', 'empresa': '', 'rif': 'J-40123456-7', 'telefono': '0414-5550000'},
+    'vendedor': 'Ana Pérez',
+    'es_mio': true,
+    'modalidad': modalidad,
+    'deuda': 250,
+    'monto': p.monto,
+    'inicial': p.inicial,
+    'financiado': p.financiado,
+    'facturas': facturas,
+    'orden': orden,
+    'motivo': motivo,
+    'creado': '2026-11-17 15:05:12',
+    'exitoso_at': orden == null ? null : '2026-11-17 15:20:00',
+    'registro': registro,
+    'registro_estado': registro == null ? null : 'registrado',
+    'pago': pago,
+    'tasa_bcv': _tasa,
+    'inicial_bs': (p.inicial * _tasa * 100).round() / 100,
+    'puede_anular': puedeAnular && (estado == 'iniciado' || estado == 'exitoso'),
+  };
+}
+
+/// El servidor del cobro por Cashea: cada paso cambia [cobro], y [pedidos] guarda lo que llegó.
+class _Servidor {
+  _Servidor({this.inicio});
+
+  final pedidos = <http.Request>[];
+  Map<String, dynamic>? inicio;
+  Map<String, dynamic> cobro = _cobro();
+  http.Response Function(http.Request r)? alIniciar;
+
+  /// Las respuestas de `inicio` (para un servidor de antes: un 404).
+  http.Response Function()? inicioComo;
+
+  List<http.Request> postsA(String fin) => [
+        for (final r in pedidos)
+          if (r.method == 'POST' && r.url.path.endsWith(fin)) r
+      ];
+
+  Future<http.Response> responder(http.Request r) async {
+    pedidos.add(r);
+    final ruta = r.url.path;
+    if (r.method == 'GET' && ruta.endsWith('/cobro-cashea/datos')) {
+      final q = r.url.queryParameters;
+      switch (q['accion']) {
+        case 'inicio':
+          return inicioComo != null ? inicioComo!() : respuestaJson(inicio ?? _inicio());
+        case 'clientes':
+          return respuestaJson({'ok': true, 'clientes': _clientes});
+        case 'cliente':
+          if (q['id'] == '12') {
+            return respuestaJson({
+              'ok': true,
+              'cliente': {'id': 12, 'nombre': 'Repuestos Ñandú', 'deuda': 80, 'abierto': 77, 'financia': 60, 'facturas': []},
+            });
+          }
+          return respuestaJson({
+            'ok': true,
+            'cliente': {
+              'id': 9,
+              'nombre': 'Taller El Tornillo',
+              'empresa': '',
+              'rif': 'J-40123456-7',
+              'telefono': '',
+              'deuda': 250,
+              'abierto': null,
+              'financia': 60,
+              'facturas': _facturas()
+            },
+          });
+        case 'ver':
+          return respuestaJson({'ok': true, 'cobro': q['id'] == '77' ? _cobro(id: 77) : cobro});
+        case 'factura':
+          return respuestaJson({
+            'ok': true,
+            'factura': {'numero': q['numero'], 'fecha': '2026-06-10', 'total': 100, 'pagado': 40, 'saldo': 60},
+            'lineas': [
+              {'producto': 'Aceite 20W50 1 L', 'cantidad': 10, 'precio': 10, 'subtotal': 100},
+            ],
+            'movimientos': [
+              {'titulo': 'Factura', 'fecha': '2026-06-10', 'monto': 100, 'signo': 1, 'cashea': false},
+              {'titulo': 'CxC2: Cobro por Cashea', 'fecha': '2026-11-17', 'detalle': 'Registrado', 'monto': 40, 'signo': -1, 'cashea': true},
+            ],
+          });
+      }
+    }
+    if (r.method == 'POST') {
+      final campos = r.headers['content-type']?.startsWith('multipart') == true ? camposDelCuerpo(r) : Uri.splitQueryString(r.body);
+      if (ruta.endsWith('/cobro-cashea/iniciar')) {
+        if (alIniciar != null) return alIniciar!(r);
+        final facturas = [
+          for (final e in campos.entries)
+            if (e.key.startsWith('facturas[')) e.value
+        ];
+        final abono = campos['modalidad'] == 'abono';
+        final todas = {for (final f in _facturas()) f['numero']: (f['disponible'] as num).toDouble()};
+        final monto = abono ? double.parse(campos['monto']!) : facturas.fold<double>(0, (a, n) => a + todas[n]!);
+        cobro = _cobro(modalidad: abono ? 'abono' : 'completo', monto: monto, facturas: [
+          for (final n in facturas) {'numero': n, 'monto': todas[n]}
+        ]);
+        return respuestaJson({'ok': true, 'cobro': cobro});
+      }
+      if (ruta.endsWith('/exitoso') && !ruta.endsWith('no-exitoso')) {
+        cobro = {...cobro, 'estado': 'exitoso', 'estado_nombre': 'Exitoso en Cashea', 'orden': campos['orden']};
+        return respuestaJson({'ok': true, 'cobro': cobro});
+      }
+      if (ruta.endsWith('/no-exitoso') || ruta.endsWith('/anular')) {
+        final anular = ruta.endsWith('/anular');
+        cobro = {
+          ...cobro,
+          'estado': anular ? 'anulado' : 'no_exitoso',
+          'estado_nombre': anular ? 'Anulado' : 'No se pudo',
+          'motivo': campos['motivo'],
+          'puede_anular': false
+        };
+        return respuestaJson({'ok': true, 'cobro': cobro});
+      }
+      if (ruta.endsWith('/registrar')) {
+        cobro = {
+          ...cobro,
+          'estado': 'registrado',
+          'estado_nombre': 'Cobro registrado',
+          'registro': 14801,
+          'puede_anular': false,
+          'pago': {
+            'metodo': campos['metodo'],
+            'metodo_nombre': campos['metodo'] == 'efectivo_bs' ? 'Efectivo en bolívares' : 'Transferencia o pago móvil',
+            'banco': campos['banco'],
+            'ref': campos['ref'],
+            'bs': cobro['inicial_bs'],
+            'tasa': _tasa,
+            'fecha': '2026-11-17',
+          },
+        };
+        return respuestaJson({'ok': true, 'registro': 14801, 'cobro': cobro});
+      }
+    }
+    return respuestaJson({'ok': false, 'msg': 'Ruta desconocida'}, 404);
+  }
+
+  Api api() => Api(cliente: MockClient(responder));
+}
+
+Future<void> _tocar(WidgetTester tester, Finder f) async {
+  await tester.ensureVisible(f);
+  await tester.pumpAndSettle();
+  await tester.tap(f);
+  await tester.pumpAndSettle();
+}
+
+Future<void> _teclear(WidgetTester tester, Finder f, String t) async {
+  await tester.ensureVisible(f);
+  await tester.pumpAndSettle();
+  await tester.enterText(f, t);
+  await tester.pumpAndSettle();
+}
+
+/// Si el botón con esa clave se puede tocar.
+bool _activo(WidgetTester tester, String clave) =>
+    tester.widget<InkWell>(find.descendant(of: find.byKey(ValueKey(clave)), matching: find.byType(InkWell)).first).onTap != null;
+
+/// La pantalla, en un teléfono alto.
+Future<CobroCasheaEstado> _abrir(WidgetTester tester, _Servidor s, {int conv = 0}) async {
+  tester.view.physicalSize = const Size(1170, 2532);
+  tester.view.devicePixelRatio = 3;
+  addTearDown(tester.view.reset);
+  final e = CobroCasheaEstado(api: s.api(), conv: conv);
+  addTearDown(e.dispose);
+  await tester.pumpWidget(MaterialApp(home: CobroCasheaPantalla(api: e.api, conv: conv, estado: e, alVerCobro: (_) {})));
+  await tester.pumpAndSettle();
+  return e;
+}
+
+/// Un PDF de mentira (una imagen de mentira no se decodifica en la prueba).
+File _pdf() {
+  final carpeta = Directory.systemTemp.createTempSync('cashea');
+  addTearDown(() => carpeta.deleteSync(recursive: true));
+  return File('${carpeta.path}/comprobante.pdf')..writeAsBytesSync([37, 80, 68, 70]);
+}
+
+void main() {
+  group('Las cuentas (las mismas del servidor)', () {
+    test('el 40/60: Cashea el 60 % a céntimos y el cliente el resto', () {
+      final a = partesCashea(110, 60);
+      expect((a.monto, a.inicial, a.financiado), (110.0, 44.0, 66.0));
+      final b = partesCashea(100.01, 60);
+      expect(b.financiado, 60.01, reason: '60,006 se redondea a 60,01');
+      expect(b.inicial, 40.0, reason: 'la inicial es lo que queda: 100,01 − 60,01');
+      expect(partesCashea(-5, 60).monto, 0);
+    });
+
+    test('el abono llena las facturas de la más vieja a la más nueva', () {
+      final f = [for (final x in _facturas()) FacturaCashea.deServidor(x)];
+      expect(repartirCashea(f, 150), {'ZZB-0101': 100.0, 'ZZB-0102': 50.0});
+      expect(repartirCashea(f, 300), {'ZZB-0101': 100.0, 'ZZB-0102': 90.0, 'ZZB-0103': 60.0}, reason: 'nunca más de lo disponible de cada una');
+    });
+
+    test('el N.º de orden: 9 dígitos o más; varias, con «/»', () {
+      expect(ordenCasheaValida.hasMatch('123456789'), isTrue);
+      expect(ordenCasheaValida.hasMatch('123456789/987654321'), isTrue);
+      expect(ordenCasheaValida.hasMatch('12345678'), isFalse);
+      expect(ordenCasheaValida.hasMatch('123456789/'), isFalse);
+      expect(ordenCasheaValida.hasMatch('12345678a9'), isFalse);
+    });
+
+    test('`inicio`: un 200 sin `financia` no es del cobro por Cashea', () {
+      expect(InicioCashea.deServidor({'ok': true, 'recientes': []}), isNull, reason: 'el `inicio` del cobro de siempre');
+      expect(InicioCashea.deServidor({'ok': false, 'financia': 60}), isNull);
+      final i = InicioCashea.deServidor(_inicio())!;
+      expect((i.dias, i.financia, i.paga, i.tasaOk, i.tasa, i.maxFotos), (60, 60, 40, true, _tasa, 5));
+      expect(i.bancos, ['Banesco 0134', 'Mercantil 0105']);
+      expect(InicioCashea.deServidor(_inicio(tasaOk: false))!.sinTasa, 'Falta la tasa BCV de hoy: avísale a cobranza.');
+    });
+  });
+
+  group('Elegir las facturas', () {
+    Future<CobroCasheaEstado> conCliente() async {
+      final e = CobroCasheaEstado(api: _Servidor().api());
+      await e.preparar();
+      expect((await e.abrirCliente(9)).error, isNull);
+      return e;
+    }
+
+    test('ninguna viene marcada; un toque elige SOLO esa, y otro toque a la misma la quita', () async {
+      final e = await conCliente();
+      expect(e.elegidas, isEmpty);
+      expect(e.errorMonto, 'Elige al menos una factura.');
+      e.tocarFactura('ZZB-0101');
+      expect(e.elegidas, ['ZZB-0101']);
+      e.tocarFactura('ZZB-0102');
+      expect(e.elegidas, ['ZZB-0102'], reason: 'sin «varias», tocar otra cambia a esa sola');
+      e.tocarFactura('ZZB-0102');
+      expect(e.elegidas, isEmpty);
+    });
+
+    test('mantener presionada entra en «varias», y ahí cada toque suma o quita', () async {
+      final e = await conCliente();
+      e.tocarFactura('ZZB-0101');
+      e.presionarFactura('ZZB-0103');
+      expect(e.varias, isTrue);
+      expect(e.elegidas, ['ZZB-0101', 'ZZB-0103']);
+      e.tocarFactura('ZZB-0102');
+      expect(e.elegidas, ['ZZB-0101', 'ZZB-0103', 'ZZB-0102']);
+      expect(e.sumaMarcadas, 250);
+      e.tocarFactura('ZZB-0101');
+      expect(e.elegidas, ['ZZB-0103', 'ZZB-0102']);
+      expect([for (final f in e.marcadas) f.numero], ['ZZB-0102', 'ZZB-0103'], reason: 'marcadas va de la más vieja a la más nueva');
+    });
+
+    test('el abono: no pasa de lo elegido y se reparte de la más vieja a la más nueva', () async {
+      final e = await conCliente();
+      e.tocarFactura('ZZB-0101');
+      e.presionarFactura('ZZB-0102');
+      e.ponerModo('abono');
+      expect(e.errorMonto, 'Escribe cuánto va a abonar.');
+      e.ponerMonto('500');
+      expect(e.errorMonto, r'No puede pasar de lo que suman las facturas elegidas: $190,00.');
+      expect(e.partes.monto, 0, reason: 'con error, el 40/60 queda en cero');
+      e.ponerMonto('1.100,00');
+      expect(e.errorMonto, isNotEmpty, reason: '«1.100,00» son mil cien: pasa de 190');
+      e.ponerMonto('110');
+      expect(e.errorMonto, '');
+      expect((e.partes.inicial, e.partes.financiado), (44.0, 66.0));
+      expect(e.repartoAbono, {'ZZB-0101': 100.0, 'ZZB-0102': 10.0});
+      e.ponerModo('completo');
+      expect(e.montoElegido, 190);
+      expect(e.repartoAbono, isNull);
+    });
+  });
+
+  group('El botón de «Registrar un cobro»', () {
+    /// El cobro de siempre ([servidorCobro]) más [cashea] para lo de `cobro-cashea`.
+    Api combinada(Future<http.Response> Function(http.Request r) cashea) {
+      final base = servidorCobro();
+      return Api(
+        cliente: MockClient((r) async {
+          if (r.url.path.contains('/cobro-cashea/')) return cashea(r);
+          final copia = http.Request(r.method, r.url)
+            ..headers.addAll(r.headers)
+            ..bodyBytes = r.bodyBytes;
+          return http.Response.fromStream(await base.send(copia));
+        }),
+      );
+    }
+
+    Future<void> abrirCobroCon(WidgetTester tester, Api api) async {
+      tester.view.physicalSize = const Size(1170, 2532);
+      tester.view.devicePixelRatio = 3;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(MaterialApp(home: CobroPantalla(api: api, local: AlmacenEnMemoria(), miId: 3)));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('sale arriba, amarillo, si el servidor sabe del cobro por Cashea; y abre sus pasos', (tester) async {
+      final s = _Servidor();
+      await abrirCobroCon(tester, combinada(s.responder));
+      expect(find.byKey(const ValueKey('cobro_cashea')), findsOneWidget);
+      expect(find.text('Cobro por Cashea'), findsOneWidget);
+      expect(find.text('Facturas en Bs vencidas hace más de 60 días'), findsOneWidget);
+      expect(tester.getTopLeft(find.byKey(const ValueKey('cobro_cashea'))).dy, lessThan(tester.getTopLeft(find.byType(TextField).first).dy),
+          reason: 'arriba del buscador, como la web');
+
+      await _tocar(tester, find.byKey(const ValueKey('cobro_cashea')));
+      expect(find.byType(CobroCasheaPantalla), findsOneWidget);
+      expect(find.text('Taller El Tornillo'), findsOneWidget);
+      expect(s.pedidos.where((r) => r.url.queryParameters['accion'] == 'inicio').length, 1, reason: 'el `inicio` del botón no se pide otra vez');
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('un servidor de antes (404) o quien no cobra en CxC2 (403): no sale', (tester) async {
+      for (final status in [404, 403]) {
+        await abrirCobroCon(tester, combinada((r) async => respuestaJson({'ok': false, 'msg': 'No tienes permiso para registrar cobros en CxC2.'}, status)));
+        expect(find.byKey(const ValueKey('cobro_cashea')), findsNothing, reason: 'con $status');
+        expect(find.text('Con deuda: 1'), findsOneWidget, reason: 'el cobro de siempre sigue igual');
+        await tester.pumpWidget(const SizedBox());
+      }
+    });
+
+    testWidgets('el cobro de siempre (su `inicio` no trae `financia`) no lo enseña', (tester) async {
+      await abrirCobroCon(tester, Api(cliente: servidorCobro()));
+      expect(find.byKey(const ValueKey('cobro_cashea')), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+    });
+  });
+
+  group('Los pasos', () {
+    testWidgets('los clientes: «En curso», la búsqueda sin acentos y el que ya tiene un proceso abierto', (tester) async {
+      final s = _Servidor(
+          inicio: _inicio(abiertos: [
+        {'id': 77, 'estado': 'iniciado', 'cliente': 'Repuestos Ñandú', 'vendedor': 'Ana Pérez', 'monto': 80, 'inicial': 32, 'financiado': 48, 'registro': null},
+      ]));
+      await _abrir(tester, s);
+      expect(find.text('En curso'), findsOneWidget);
+      expect(find.text('Esperando la compra en Cashea'), findsOneWidget);
+      expect(find.text('2 clientes'), findsOneWidget);
+      expect(find.text(r'$330,00 vencido'), findsOneWidget);
+      expect(find.text('3 facturas · vencida hace 120 días'), findsOneWidget);
+      expect(find.text('Cobro por Cashea en curso'), findsOneWidget, reason: 'Ñandú ya tiene el #77');
+
+      await _teclear(tester, find.byKey(const ValueKey('cz_buscar')), 'nandu');
+      expect(find.text('1 cliente'), findsOneWidget);
+      expect(find.byKey(const ValueKey('cz_cliente_9')), findsNothing);
+      await _teclear(tester, find.byKey(const ValueKey('cz_buscar')), 'zzz');
+      expect(find.text('Nadie coincide con «zzz»'), findsOneWidget);
+      await _teclear(tester, find.byKey(const ValueKey('cz_buscar')), '');
+
+      // Abrir a quien ya tiene un proceso lleva a ese proceso, en el paso donde va.
+      await _tocar(tester, find.byKey(const ValueKey('cz_cliente_12')));
+      expect(find.text('El cliente compra en Cashea por'), findsOneWidget);
+      expect(find.text(r'Cobro por Cashea #77 · iniciado el 17 nov 2026 a las 3:05 p. m. · cobranza ya está avisada.'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('de principio a fin: elegir, abonar, iniciar, el QR, la orden, la inicial y el resumen', (tester) async {
+      final s = _Servidor();
+      final e = await _abrir(tester, s, conv: 55);
+      await _tocar(tester, find.byKey(const ValueKey('cz_cliente_9')));
+
+      // Ninguna viene marcada: no se puede iniciar.
+      expect(find.text('Elige las facturas que paga'), findsOneWidget);
+      expect(find.text('Elige al menos una factura.'), findsOneWidget);
+      expect(_activo(tester, 'cz_iniciar'), isFalse);
+      expect(find.text('Venció el 20 jul 2026 · hace 120 días'), findsOneWidget);
+      expect(find.text(r'$5,00 en revisión'), findsOneWidget);
+
+      // Un toque: solo esa.
+      await _tocar(tester, find.byKey(const ValueKey('cz_elegir_ZZB-0101')));
+      expect(find.text('Las facturas elegidas suman'), findsOneWidget);
+      expect(tester.widget<Text>(find.byKey(const ValueKey('cz_inicial'))).data, r'$40,00');
+      expect(tester.widget<Text>(find.byKey(const ValueKey('cz_financiado'))).data, r'$60,00');
+      expect(find.text('Bs 9.827,16 a tasa BCV 245,6789'), findsOneWidget, reason: 'la inicial también en Bs, a la BCV de hoy');
+      await _tocar(tester, find.byKey(const ValueKey('cz_elegir_ZZB-0102')));
+      expect(e.elegidas, ['ZZB-0102']);
+
+      // Mantener presionada: varias.
+      await tester.ensureVisible(find.byKey(const ValueKey('cz_elegir_ZZB-0101')));
+      await tester.longPress(find.byKey(const ValueKey('cz_elegir_ZZB-0101')));
+      await tester.pumpAndSettle();
+      expect(e.elegidas, ['ZZB-0102', 'ZZB-0101']);
+      expect(find.text('Eligiendo varias: toca para sumar o quitar. Una factura en divisa no entra: se cobra aparte.'), findsOneWidget);
+      expect(find.text('Listo'), findsOneWidget);
+      expect(tester.widget<Text>(find.byKey(const ValueKey('cz_inicial'))).data, r'$76,00');
+
+      // El abono, con el 40/60 en vivo.
+      await _tocar(tester, find.byKey(const ValueKey('cz_modo_abono')));
+      await _teclear(tester, find.byKey(const ValueKey('cz_abono')), '500');
+      expect(find.text(r'No puede pasar de lo que suman las facturas elegidas: $190,00.'), findsOneWidget);
+      expect(_activo(tester, 'cz_iniciar'), isFalse);
+      await _teclear(tester, find.byKey(const ValueKey('cz_abono')), '110');
+      expect(tester.widget<Text>(find.byKey(const ValueKey('cz_inicial'))).data, r'$44,00');
+      expect(tester.widget<Text>(find.byKey(const ValueKey('cz_financiado'))).data, r'$66,00');
+      expect(find.text('abona todo'), findsOneWidget);
+      expect(find.text(r'abona $10,00'), findsOneWidget);
+
+      // Iniciar pregunta antes.
+      await _tocar(tester, find.byKey(const ValueKey('cz_iniciar')));
+      expect(find.text('¿Desea iniciar el proceso de cobro de Cashea?'), findsOneWidget);
+      expect(s.postsA('/iniciar'), isEmpty);
+      await _tocar(tester, find.byKey(const ValueKey('cz_todavia_no')));
+      expect(find.text('¿Desea iniciar el proceso de cobro de Cashea?'), findsNothing);
+      await _tocar(tester, find.byKey(const ValueKey('cz_iniciar')));
+      await _tocar(tester, find.byKey(const ValueKey('cz_si_iniciar')));
+      final ini = Uri.splitQueryString(s.postsA('/iniciar').single.body);
+      expect(ini['contact_id'], '9');
+      expect(ini['modalidad'], 'abono');
+      expect(ini['monto'], '110.00');
+      expect([ini['facturas[0]'], ini['facturas[1]']], ['ZZB-0101', 'ZZB-0102'], reason: 'los números elegidos, de la más vieja a la más nueva');
+      expect(ini['origen'], 'chat');
+      expect(ini['conv'], '55');
+
+      // En curso: el QR (sin imagen en la prueba: su hueco) y lo que hay que hacer.
+      expect(find.text('No se pudo cargar el QR. Revisa la señal.'), findsOneWidget);
+      expect(find.text('El cliente compra en Cashea por'), findsOneWidget);
+      expect(find.text('Anular este cobro'), findsOneWidget);
+      await _tocar(tester, find.byKey(const ValueKey('cz_qr')));
+      expect(find.text('Escanea y paga'), findsOneWidget);
+      await _tocar(tester, find.byKey(const ValueKey('cz_atras')));
+      expect(find.text('El cliente compra en Cashea por'), findsOneWidget);
+
+      // Salió en Cashea: la orden.
+      await _tocar(tester, find.byKey(const ValueKey('cz_salio')));
+      expect(_activo(tester, 'cz_confirmar_orden'), isFalse);
+      await _teclear(tester, find.byKey(const ValueKey('cz_orden')), '12345678');
+      expect(_activo(tester, 'cz_confirmar_orden'), isFalse, reason: 'son 9 dígitos o más');
+      await _teclear(tester, find.byKey(const ValueKey('cz_orden')), '123 456 789');
+      expect(_activo(tester, 'cz_confirmar_orden'), isTrue);
+      await _tocar(tester, find.byKey(const ValueKey('cz_confirmar_orden')));
+      expect(Uri.splitQueryString(s.postsA('/41/exitoso').single.body)['orden'], '123456789', reason: 'sin espacios');
+
+      // Registrar la inicial.
+      expect(find.text('Salió en Cashea · orden 123456789'), findsOneWidget);
+      expect(find.text('Elige cómo pagó la inicial.'), findsOneWidget);
+      await _tocar(tester, find.byKey(const ValueKey('cz_metodo_transferencia')));
+      expect(e.banco, 'Mercantil 0105', reason: 'la última cuenta, ya elegida');
+      await _teclear(tester, find.byKey(const ValueKey('cz_ref')), '12345');
+      expect(find.text('La referencia son de 6 a 12 dígitos.'), findsOneWidget);
+      await _teclear(tester, find.byKey(const ValueKey('cz_ref')), '123456');
+      expect(find.text('Falta la foto del comprobante.'), findsOneWidget);
+      expect(_activo(tester, 'cz_registrar'), isFalse);
+      e.agregarFotos([_pdf()]);
+      await tester.pumpAndSettle();
+      await _teclear(tester, find.byKey(const ValueKey('cz_nota')), 'Pagó la esposa');
+      expect(_activo(tester, 'cz_registrar'), isTrue);
+      // El comprobante se lee del disco: eso pasa en tiempo real, no en el de la prueba.
+      await tester.ensureVisible(find.byKey(const ValueKey('cz_registrar')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('cz_registrar')));
+      for (var i = 0; i < 40 && (s.postsA('/41/registrar').isEmpty || e.enviando); i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 25)));
+        await tester.pump();
+      }
+      await tester.pumpAndSettle();
+      final reg = s.postsA('/41/registrar').single;
+      final campos = camposDelCuerpo(reg);
+      expect(campos['metodo'], 'transferencia');
+      expect(campos['banco'], 'Mercantil 0105');
+      expect(campos['ref'], '123456');
+      expect(campos['tasa'], '245.6789', reason: 'la tasa de `inicio`, tal cual');
+      expect(campos['nota'], 'Pagó la esposa');
+      expect(archivosDelCuerpo(reg), 1);
+
+      // El resumen.
+      expect(find.text('Cobro #14801 registrado'), findsOneWidget);
+      expect(find.text('Resumen del cobro'), findsOneWidget);
+      expect(find.text('Cobro por Cashea #41 · orden 123456789'), findsOneWidget);
+      expect(find.text('Abono'), findsOneWidget);
+      expect(find.text('Transferencia o pago móvil'), findsOneWidget);
+      expect(find.text('Mercantil 0105 · ref. 123456'), findsOneWidget);
+      expect(find.text('Orden 123456789'), findsOneWidget);
+      expect(find.text('Ver el cobro'), findsOneWidget);
+
+      // El «atrás» del final vuelve a los clientes, no a los pasos ya cerrados.
+      await _tocar(tester, find.byKey(const ValueKey('cz_atras')));
+      expect(find.byKey(const ValueKey('cz_buscar')), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('«No se pudo»: un motivo frecuente llena el campo, y cierra el proceso', (tester) async {
+      final s = _Servidor();
+      await _abrir(tester, s);
+      await _tocar(tester, find.byKey(const ValueKey('cz_cliente_9')));
+      await _tocar(tester, find.byKey(const ValueKey('cz_elegir_ZZB-0103')));
+      await _tocar(tester, find.byKey(const ValueKey('cz_iniciar')));
+      await _tocar(tester, find.byKey(const ValueKey('cz_si_iniciar')));
+      expect(Uri.splitQueryString(s.postsA('/iniciar').single.body)['monto'], '', reason: 'en pago completo no va monto');
+
+      await _tocar(tester, find.byKey(const ValueKey('cz_no_se_pudo')));
+      expect(find.text('¿Qué pasó?'), findsOneWidget);
+      expect(_activo(tester, 'cz_guardar_motivo'), isFalse);
+      await _tocar(tester, find.text('No le alcanzó el cupo'));
+      expect(_activo(tester, 'cz_guardar_motivo'), isTrue);
+      await _tocar(tester, find.byKey(const ValueKey('cz_guardar_motivo')));
+      expect(Uri.splitQueryString(s.postsA('/41/no-exitoso').single.body)['motivo'], 'No le alcanzó el cupo');
+      expect(find.text('No se pudo en Cashea'), findsWidgets);
+      expect(find.textContaining('Las facturas siguen debiendo'), findsOneWidget);
+      await _tocar(tester, find.byKey(const ValueKey('cz_volver')));
+      expect(find.byKey(const ValueKey('cz_buscar')), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('«Anular»: con su motivo escrito', (tester) async {
+      final s = _Servidor();
+      await _abrir(tester, s);
+      await _tocar(tester, find.byKey(const ValueKey('cz_cliente_9')));
+      await _tocar(tester, find.byKey(const ValueKey('cz_elegir_ZZB-0101')));
+      await _tocar(tester, find.byKey(const ValueKey('cz_iniciar')));
+      await _tocar(tester, find.byKey(const ValueKey('cz_si_iniciar')));
+      await _tocar(tester, find.byKey(const ValueKey('cz_anular')));
+      expect(find.text('¿Por qué se anula?'), findsOneWidget);
+      await _teclear(tester, find.byKey(const ValueKey('cz_motivo')), 'Se inició con el monto equivocado');
+      await _tocar(tester, find.byKey(const ValueKey('cz_guardar_motivo')));
+      expect(Uri.splitQueryString(s.postsA('/41/anular').single.body)['motivo'], 'Se inició con el monto equivocado');
+      expect(find.text('Cobro anulado'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('al iniciar, si el cliente ya tenía un proceso abierto, se avisa y se abre ese', (tester) async {
+      final s = _Servidor()
+        ..alIniciar = (r) =>
+            respuestaJson({'ok': false, 'msg': 'Este cliente ya tiene un cobro por Cashea abierto (#77): termínalo o anúlalo antes.', 'abierto': 77}, 422);
+      await _abrir(tester, s);
+      await _tocar(tester, find.byKey(const ValueKey('cz_cliente_9')));
+      await _tocar(tester, find.byKey(const ValueKey('cz_elegir_ZZB-0101')));
+      await _tocar(tester, find.byKey(const ValueKey('cz_iniciar')));
+      await _tocar(tester, find.byKey(const ValueKey('cz_si_iniciar')));
+      expect(find.text('Este cliente ya tiene un cobro por Cashea abierto (#77): termínalo o anúlalo antes.'), findsOneWidget);
+      expect(find.textContaining('Cobro por Cashea #77'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('sin tasa BCV de hoy no se inicia, y dice por qué', (tester) async {
+      await _abrir(tester, _Servidor(inicio: _inicio(tasaOk: false)));
+      await _tocar(tester, find.byKey(const ValueKey('cz_cliente_9')));
+      await _tocar(tester, find.byKey(const ValueKey('cz_elegir_ZZB-0101')));
+      expect(_activo(tester, 'cz_iniciar'), isFalse);
+      expect(find.text('Falta la tasa BCV de hoy: avísale a cobranza.'), findsWidgets);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('«Ver qué compró»: la hoja de la factura, y sus movimientos de Cashea con la C', (tester) async {
+      final s = _Servidor();
+      await _abrir(tester, s);
+      await _tocar(tester, find.byKey(const ValueKey('cz_cliente_9')));
+      await _tocar(tester, find.byKey(const ValueKey('cz_ver_ZZB-0101')));
+      final pedido = s.pedidos.lastWhere((r) => r.url.queryParameters['accion'] == 'factura');
+      expect(pedido.url.queryParameters['cliente'], '9');
+      expect(pedido.url.queryParameters['numero'], 'ZZB-0101');
+      expect(find.text('Factura ZZB-0101'), findsOneWidget);
+      expect(find.text('Aceite 20W50 1 L'), findsOneWidget);
+      await _tocar(tester, find.text('Movimientos'));
+      expect(find.byKey(const ValueKey('mov_cashea')), findsOneWidget, reason: 'solo el de Cashea lleva el fondo y la pastilla');
+      expect(find.descendant(of: find.byKey(const ValueKey('mov_cashea')), matching: find.byType(PastillaCashea)), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    });
+  });
+
+  group('La C de Cashea en la ficha del cobro', () {
+    Map<String, dynamic> cobroChat(int id, {double cashea = 0, String? orden}) => {
+          'id': id,
+          'existe': true,
+          'clase': 'cobro',
+          'estado': 'registrado',
+          'estado_label': 'Registrado',
+          'cliente': {'id': 9, 'nombre': 'Taller El Tornillo'},
+          'metodo': 'transferencia',
+          'metodo_label': cashea > 0 ? 'Transferencia o pago móvil (inicial) + Cashea' : 'Transferencia o pago móvil',
+          'banco': 'Mercantil 0105',
+          'monto_bs': 10808.87,
+          'tasa': _tasa,
+          'tasa_tipo': 'bcv',
+          'total_usd': 110,
+          'ref': '123456',
+          'fecha_pago': '2026-11-17',
+          'facturas': [
+            {'numero': 'ZZB-0101', 'monto': 100},
+            {'numero': 'ZZB-0102', 'monto': 10},
+          ],
+          'reporto': {'id': 3, 'nombre': 'Ana Pérez'},
+          'registrado_en': '2026-11-17 15:30:00',
+          'verificado': null,
+          'procesado': null,
+          'fotos': 0,
+          'eliminacion': null,
+          'cashea_usd': cashea,
+          'cashea_cobro_id': cashea > 0 ? 41 : null,
+          'cashea_orden': orden,
+        };
+
+    Future<void> pintar(WidgetTester tester, Map<String, dynamic> s) async {
+      final api = Api(
+          cliente: MockClient((r) async => respuestaJson({
+                'ok': true,
+                'cobros': {'${s['id']}': s},
+                'puede_cxc2': false
+              })));
+      final ficha = FichaAccion.fromJson({'clave': 'cobro', 'entidad_tipo': 'cobro', 'entidad_id': s['id'], 'snapshot': s});
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(body: SingleChildScrollView(child: TarjetaFicha(ficha: ficha, contexto: ContextoFicha(api: api, mensajeId: 5, miId: 9)))),
+      ));
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump();
+    }
+
+    testWidgets('con `cashea_usd`: la pastilla en la cabecera y el sello con lo que financia y la orden', (tester) async {
+      await pintar(tester, cobroChat(14801, cashea: 66, orden: '123456789'));
+      expect(find.byType(PastillaCashea), findsOneWidget);
+      expect(find.byType(SelloCobroCashea), findsOneWidget);
+      expect(find.text(r'Cobro por Cashea · Cashea financia $66,00 · orden 123456789', findRichText: true), findsOneWidget);
+      expect(find.text('Transferencia o pago móvil (inicial) + Cashea a Mercantil 0105 · BCV 245,68'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('un cobro de siempre (o de un servidor de antes, sin la clave) no la lleva', (tester) async {
+      await pintar(tester, cobroChat(14802));
+      expect(find.byType(PastillaCashea), findsNothing);
+      expect(find.byType(SelloCobroCashea), findsNothing);
+      final sinClave = cobroChat(14803)..remove('cashea_usd');
+      await pintar(tester, sinClave);
+      expect(find.byType(PastillaCashea), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+    });
+  });
+
+  test('el snapshot de la ficha se lee entero (por si cambia la forma)', () {
+    expect(jsonEncode(CobroCashea.deServidor(_cobro(estado: 'registrado', registro: 14801, orden: '123456789')).facturas.map((f) => f.numero).toList()),
+        '["ZZB-0101"]');
+    final k = CobroCashea.deServidor(_cobro(estado: 'exitoso', orden: '123456789'));
+    expect((k.estado, k.orden, k.registro, k.puedeAnular, k.clienteRif), ('exitoso', '123456789', null, true, 'J-40123456-7'));
+  });
+}

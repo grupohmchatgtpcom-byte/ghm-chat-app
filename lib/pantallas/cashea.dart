@@ -89,6 +89,79 @@ class _PintorC extends CustomPainter {
   bool shouldRepaint(_PintorC old) => old.color != color;
 }
 
+/// La C de Cashea en pequeño: amarilla sobre un círculo negro (`.cob-cashea-c-mini` de la web), igual de día y de noche.
+class CMiniCashea extends StatelessWidget {
+  const CMiniCashea({super.key, this.tamano = 16});
+
+  final double tamano;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        width: tamano,
+        height: tamano,
+        alignment: Alignment.center,
+        decoration: const BoxDecoration(color: czTintaFija, shape: BoxShape.circle),
+        child: LogoCashea(tamano: tamano * 0.72, color: czAmarillo),
+      );
+}
+
+/// «Cashea» con su C, en amarillo (`.cob-cashea-pill`, 17 nov 2026): un cobro, o un movimiento de una factura, que vino
+/// de un «Cobro por Cashea». El amarillo es la marca: no cambia de noche.
+class PastillaCashea extends StatelessWidget {
+  const PastillaCashea({super.key});
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+        label: 'Cobro por Cashea',
+        excludeSemantics: true,
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(3, 2, 9, 2),
+          decoration: BoxDecoration(color: czAmarillo, borderRadius: BorderRadius.circular(999)),
+          child: const Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              CMiniCashea(),
+              SizedBox(width: 4),
+              Text('Cashea', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, height: 1.4, color: czTintaFija)),
+            ],
+          ),
+        ),
+      );
+}
+
+/// El sello de un cobro que vino de un «Cobro por Cashea» (`.cob-sello-cashea`): «Cobro por Cashea · Cashea financia
+/// $X · orden Y», en el amarillo velado. Lo lleva la ficha del cobro en el chat y su detalle en «Mis cobros».
+class SelloCobroCashea extends StatelessWidget {
+  const SelloCobroCashea({super.key, required this.financia, this.orden = ''});
+
+  final double financia;
+  final String orden;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        key: const ValueKey('sello_cashea'),
+        padding: const EdgeInsets.fromLTRB(6, 5, 10, 5),
+        decoration: BoxDecoration(color: pal.claro(const Color(0xFFFFF8C4)), borderRadius: BorderRadius.circular(10)),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const CMiniCashea(),
+            const SizedBox(width: 6),
+            Flexible(
+              child: Text.rich(
+                TextSpan(children: [
+                  const TextSpan(text: 'Cobro por Cashea · Cashea financia '),
+                  TextSpan(text: czUsd(financia), style: const TextStyle(fontWeight: FontWeight.w800)),
+                  if (orden.isNotEmpty) TextSpan(text: ' · orden $orden'),
+                ]),
+                style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, height: 1.35, color: pal.oscuro(const Color(0xFF4A3D00)), fontFeatures: _tabular),
+              ),
+            ),
+          ],
+        ),
+      );
+}
+
 /// Un monto como lo enseña Cashea: el entero grande y el «$» y los céntimos arriba, pequeños. Si no cabe, se achica.
 class MontoCz extends StatelessWidget {
   const MontoCz(this.valor, {super.key, required this.tamano, required this.color, this.tachado = false});
@@ -417,7 +490,7 @@ class _CasheaPantallaState extends State<CasheaPantalla> with SingleTickerProvid
             animation: _scroll,
             builder: (context, _) {
               final y = _scroll.hasClients ? math.min(420.0, math.max(0.0, _scroll.offset)) : 0.0;
-              return Positioned(top: -y, left: 0, right: 0, height: 380 + arriba, child: const _Cielo());
+              return Positioned(top: -y, left: 0, right: 0, height: 380 + arriba, child: const CieloCz());
             },
           ),
           RefreshIndicator(
@@ -950,9 +1023,9 @@ class _CasheaPantallaState extends State<CasheaPantalla> with SingleTickerProvid
 }
 
 /// El cielo de arriba: de día el amarillo de Cashea que se va a blanco; de noche, un resplandor amarillo apagado que se
-/// funde con el fondo.
-class _Cielo extends StatelessWidget {
-  const _Cielo();
+/// funde con el fondo. También lo usa el «Cobro por Cashea» (`cobro_cashea.dart`).
+class CieloCz extends StatelessWidget {
+  const CieloCz({super.key});
 
   @override
   Widget build(BuildContext context) {
