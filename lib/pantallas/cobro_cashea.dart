@@ -36,7 +36,7 @@ import 'cashea.dart'
 import 'cobro_mis.dart' show verFacturaCashea;
 import 'visor_imagenes.dart';
 
-// «Cobro por Cashea» de facturas vencidas (app 0.9.41, 17 nov 2026): los pasos de la web (`public/chat-cobro-cashea.js`,
+// «Cobro por Cashea» de facturas vencidas (app 0.9.40, 17 nov 2026): los pasos de la web (`public/chat-cobro-cashea.js`,
 // `cz:inicio` … `cz:fin`) en nativo, con la estética del módulo Cashea de la app (`cashea.dart`): la barra amarilla con
 // la C, el cielo amarillo que se va a blanco, la tarjeta negra con la barra del 40/60 y los montos con los céntimos
 // arriba. El «atrás» del teléfono recorre los pasos, como la pila de la web.

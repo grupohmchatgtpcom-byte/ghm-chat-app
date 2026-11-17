@@ -18,7 +18,7 @@ import 'apoyo.dart';
 import 'cobro_remanente_test.dart' show archivosDelCuerpo, camposDelCuerpo;
 import 'fase6_cobro_test.dart' show servidorCobro;
 
-// «Cobro por Cashea» de facturas vencidas (app 0.9.41, servidor 42eb9c67 + 66fb605d + d2294595 de `desarrollo-jesus`, sin
+// «Cobro por Cashea» de facturas vencidas (app 0.9.40, servidor 42eb9c67 + 66fb605d + d2294595 de `desarrollo-jesus`, sin
 // subir a producción el 17 nov 2026): el cliente paga el 40 % y Cashea financia el 60 %. Las rutas son las de
 // `api/chat/v1/cobro-cashea/…` (`CobroCasheaController`, con el token). Lo fija también `ChatAppCobroCasheaTest` del
 // servidor.

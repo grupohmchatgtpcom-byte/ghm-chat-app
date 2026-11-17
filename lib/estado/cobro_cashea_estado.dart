@@ -8,7 +8,7 @@ import '../modelos/montos.dart';
 import '../modelos/tareas.dart' show sinAcentos;
 import '../modelos/util.dart';
 
-// «Cobro por Cashea» de facturas vencidas (app 0.9.41, 17 nov 2026), dentro de «Registrar un cobro». Pedido de Jesús: el
+// «Cobro por Cashea» de facturas vencidas (app 0.9.40, 17 nov 2026), dentro de «Registrar un cobro». Pedido de Jesús: el
 // cliente con facturas en bolívares vencidas hace más de 60 días paga el 40 % (la inicial) y Cashea financia el 60 %.
 // El vendedor elige el cliente y las facturas, pago completo o abono, lo inicia (cobranza se entera por las Reglas), le
 // enseña el QR de Cashea, marca si salió (con el N.º de orden) o no, y registra la inicial con su comprobante; el
