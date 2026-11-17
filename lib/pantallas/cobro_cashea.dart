@@ -32,8 +32,7 @@ import 'cashea.dart'
         czTarjeta,
         czTinta,
         czTinta2,
-        czTintaFija,
-        czVerde;
+        czTintaFija;
 import 'cobro_mis.dart' show verFacturaCashea;
 import 'visor_imagenes.dart';
 
@@ -110,6 +109,7 @@ class _CobroCasheaPantallaState extends State<CobroCasheaPantalla> {
   final _pila = <PasoCz>[];
   final _buscar = TextEditingController();
   final _abono = TextEditingController();
+  final _montosCtl = <String, TextEditingController>{};
   final _orden = TextEditingController();
   final _motivo = TextEditingController();
   final _ref = TextEditingController();
@@ -132,14 +132,33 @@ class _CobroCasheaPantallaState extends State<CobroCasheaPantalla> {
   void dispose() {
     _e.removeListener(_alCambiar);
     if (widget.estado == null) _e.dispose();
-    for (final c in [_buscar, _abono, _orden, _motivo, _ref, _nota]) {
+    for (final c in [_buscar, _abono, _orden, _motivo, _ref, _nota, ..._montosCtl.values]) {
       c.dispose();
     }
     super.dispose();
   }
 
   void _alCambiar() {
+    // Los campos del abono reflejan lo guardado por factura: el grande, el de la única elegida; los de cada factura, el
+    // suyo. Lo que se teclea ya es igual (no se toca, y el cursor queda donde está); lo que cambió por otro lado (otra
+    // factura elegida, «Todo», el formato al salir) se pone.
+    final u = _e.unica?.numero;
+    final grande = u == null ? '' : (_e.montos[u] ?? '');
+    if (_abono.text != grande) _abono.text = grande;
+    for (final x in _montosCtl.entries) {
+      final t = _e.montos[x.key] ?? '';
+      if (x.value.text != t) x.value.text = t;
+    }
     if (mounted) setState(() {});
+  }
+
+  /// El campo de lo que abona a una factura (abono con varias elegidas).
+  TextEditingController _ctlDe(FacturaCashea f) => _montosCtl.putIfAbsent(f.numero, () => TextEditingController(text: _e.montos[f.numero] ?? ''));
+
+  /// Al salir de un campo de monto, lo escrito queda con su formato («110» → «110,00»).
+  void _formatear(String numero, String texto) {
+    final m = leerMonto(texto);
+    if (m > 0 && czNumero(m) != texto) _e.ponerMontoDe(numero, czNumero(m));
   }
 
   void _aviso(String t, {bool mal = true}) => avisoCorto(context, t, mal: mal);
@@ -246,6 +265,10 @@ class _CobroCasheaPantallaState extends State<CobroCasheaPantalla> {
       return;
     }
     _abono.clear();
+    for (final c in _montosCtl.values) {
+      c.dispose();
+    }
+    _montosCtl.clear();
     _todas = false;
     _ir(PasoCz.cliente);
   }
@@ -673,7 +696,6 @@ class _CobroCasheaPantallaState extends State<CobroCasheaPantalla> {
     final suma = _e.sumaMarcadas;
     final p = _e.partes;
     final vieja = marcadas.fold<int>(0, (a, f) => math.max(a, f.dias));
-    final reparto = _e.repartoAbono;
     final ultimaMarcada = c.facturas.lastIndexWhere((f) => _e.elegidas.contains(f.numero)) + 1;
     final tope = _todas ? n : math.min(n, math.max(8, ultimaMarcada));
     final error = _e.errorMonto;
@@ -704,27 +726,54 @@ class _CobroCasheaPantallaState extends State<CobroCasheaPantalla> {
                 _e.ponerModo(m);
               },
             ),
+            // El abono (17 nov 2026, Jesús): con UNA factura elegida, el campo grande es lo de esa; con varias, cada una lleva
+            // su campo en la lista y aquí va el total.
             if (_e.modo == 'abono') ...[
               const SizedBox(height: 14),
-              const Padding(
-                padding: EdgeInsets.fromLTRB(2, 0, 2, 6),
-                child: Text('¿Cuánto abona?', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: _sobreNegroSuave)),
-              ),
-              _CampoAbono(
-                controlador: _abono,
-                alCambiar: _e.ponerMonto,
-                alSalir: () {
-                  final m = leerMonto(_abono.text);
-                  if (m > 0) {
-                    _abono.text = czNumero(m);
-                    _e.ponerMonto(_abono.text);
-                  }
-                },
-              ),
-              if (_abono.text.trim().isNotEmpty && k > 0 && error.isNotEmpty)
+              if (_e.unica != null) ...[
+                const Padding(
+                  padding: EdgeInsets.fromLTRB(2, 0, 2, 6),
+                  child: Text('¿Cuánto abona?', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: _sobreNegroSuave)),
+                ),
+                _CampoAbono(
+                  controlador: _abono,
+                  alCambiar: (t) => _e.ponerMontoDe(_e.unica!.numero, t),
+                  alSalir: () {
+                    final u = _e.unica;
+                    if (u != null) _formatear(u.numero, _abono.text);
+                  },
+                ),
+                if (_e.algoEscrito && error.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(2, 6, 2, 0),
+                    child: Text(error, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: Color(0xFFFFB4A4))),
+                  ),
+              ] else
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(2, 6, 2, 0),
-                  child: Text(error, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: Color(0xFFFFB4A4))),
+                  key: const ValueKey('cz_abono_por_factura'),
+                  padding: const EdgeInsets.symmetric(horizontal: 2),
+                  child: k == 0
+                      ? const Text('Elige primero las facturas que abona.',
+                          style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, height: 1.45, color: _sobreNegroSuave))
+                      : Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text('Escribe en cada factura cuánto abona.',
+                                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, height: 1.45, color: _sobreNegroSuave)),
+                            const SizedBox(height: 4),
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.baseline,
+                              textBaseline: TextBaseline.alphabetic,
+                              children: [
+                                const Text('En total ', style: TextStyle(fontSize: 13, color: _sobreNegroGris)),
+                                Text(czUsd(_e.montoElegido),
+                                    key: const ValueKey('cz_abono_total'),
+                                    style: const TextStyle(
+                                        fontSize: 22, fontWeight: FontWeight.w800, letterSpacing: -0.4, color: Colors.white, fontFeatures: _tabular)),
+                              ],
+                            ),
+                          ],
+                        ),
                 ),
             ],
             const SizedBox(height: 16),
@@ -781,7 +830,17 @@ class _CobroCasheaPantallaState extends State<CobroCasheaPantalla> {
                 _FilaFactura(
                   f: c.facturas[i],
                   marcada: _e.elegidas.contains(c.facturas[i].numero),
-                  abona: reparto == null ? null : (reparto[c.facturas[i].numero] ?? 0),
+                  campo: _e.porFactura && _e.elegidas.contains(c.facturas[i].numero)
+                      ? _CampoFactura(
+                          key: ValueKey('cz_campo_${c.facturas[i].numero}'),
+                          f: c.facturas[i],
+                          controlador: _ctlDe(c.facturas[i]),
+                          mal: _e.pasaDe(c.facturas[i]),
+                          alCambiar: (t) => _e.ponerMontoDe(c.facturas[i].numero, t),
+                          alSalir: () => _formatear(c.facturas[i].numero, _ctlDe(c.facturas[i]).text),
+                          alTodo: () => _e.abonarTodo(c.facturas[i]),
+                        )
+                      : null,
                   alTocar: () => _e.tocarFactura(c.facturas[i].numero),
                   alPresionar: () {
                     HapticFeedback.selectionClick();
@@ -808,7 +867,7 @@ class _CobroCasheaPantallaState extends State<CobroCasheaPantalla> {
         ),
         _Nota(
           '${_e.varias ? 'Eligiendo varias: toca para sumar o quitar.' : 'Toca una para elegirla. Mantenla presionada para elegir varias.'}'
-          '${_e.modo == 'abono' ? ' El abono se reparte entre las elegidas, de la más vieja a la más nueva.' : ''}'
+          '${_e.porFactura ? ' En un abono, cada factura elegida lleva su monto.' : ''}'
           ' Una factura en divisa no entra: se cobra aparte.',
         ),
       ],
@@ -820,7 +879,10 @@ class _CobroCasheaPantallaState extends State<CobroCasheaPantalla> {
     final error = _e.errorMonto;
     final m = error.isEmpty ? _e.montoElegido : 0.0;
     if (!_e.confirmar) {
-      final falta = _e.marcadas.isEmpty ? 'Elige al menos una factura.' : (!_e.tasaOk ? (_e.inicio?.sinTasa ?? 'No hay tasa BCV de hoy.') : '');
+      // Con varias facturas, el error del abono va aquí, junto al botón: los campos están más arriba, en la lista.
+      final falta = _e.marcadas.isEmpty
+          ? 'Elige al menos una factura.'
+          : (!_e.tasaOk ? (_e.inicio?.sinTasa ?? 'No hay tasa BCV de hoy.') : (_e.porFactura && _e.algoEscrito ? error : ''));
       return Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -2097,15 +2159,13 @@ class _FilaEsqueleto extends StatelessWidget {
 }
 
 /// Una factura para elegir: un toque la elige SOLA (o, en «varias», la suma o la quita); mantenerla presionada entra a
-/// «varias». Debajo, «Ver qué compró».
+/// «varias». Debajo, «Ver qué compró» y, en un abono con varias elegidas, [campo]: cuánto abona a esta.
 class _FilaFactura extends StatelessWidget {
-  const _FilaFactura({required this.f, required this.marcada, required this.abona, required this.alTocar, required this.alPresionar, required this.alVer});
+  const _FilaFactura({required this.f, required this.marcada, required this.alTocar, required this.alPresionar, required this.alVer, this.campo});
 
   final FacturaCashea f;
   final bool marcada;
-
-  /// Con abono: lo que le llega a esta factura (null en pago completo).
-  final double? abona;
+  final Widget? campo;
   final VoidCallback alTocar;
   final VoidCallback alPresionar;
   final VoidCallback alVer;
@@ -2115,10 +2175,6 @@ class _FilaFactura extends StatelessWidget {
     final quieto = MediaQuery.disableAnimationsOf(context);
     final dur = quieto ? Duration.zero : const Duration(milliseconds: 150);
     final noche = pal.nocturno;
-    String? abonaTxt;
-    if (marcada && abona != null) {
-      abonaTxt = abona! >= f.disponible - 0.005 ? 'abona todo' : (abona! > 0 ? 'abona ${czUsd(abona)}' : 'no le llega');
-    }
     return AnimatedContainer(
       key: ValueKey('cz_factura_${f.numero}'),
       duration: dur,
@@ -2178,10 +2234,6 @@ class _FilaFactura extends StatelessWidget {
                           crossAxisAlignment: CrossAxisAlignment.end,
                           children: [
                             Text(czUsd(f.disponible), style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: czTinta, fontFeatures: _tabular)),
-                            if (abonaTxt != null)
-                              Text(abonaTxt,
-                                  style: TextStyle(
-                                      fontSize: 11.5, fontWeight: abona! > 0 ? FontWeight.w700 : FontWeight.w400, color: abona! > 0 ? czVerde : czGris)),
                             if (f.reportado > 0.005) Text('${czUsd(f.reportado)} en revisión', style: TextStyle(fontSize: 11.5, color: czGris)),
                           ],
                         ),
@@ -2214,6 +2266,104 @@ class _FilaFactura extends StatelessWidget {
                 ),
               ),
             ),
+          ),
+          if (campo != null) campo!,
+        ],
+      ),
+    );
+  }
+}
+
+/// Cuánto abona a una factura, en un abono con varias elegidas: «Abona a esta», el campo con «$» y «Todo», que lo llena
+/// con lo que le queda. Pasarse pone el borde rojo; el mensaje va en el pie, junto a «Iniciar».
+class _CampoFactura extends StatelessWidget {
+  const _CampoFactura({
+    super.key,
+    required this.f,
+    required this.controlador,
+    required this.mal,
+    required this.alCambiar,
+    required this.alSalir,
+    required this.alTodo,
+  });
+
+  final FacturaCashea f;
+  final TextEditingController controlador;
+  final bool mal;
+  final ValueChanged<String> alCambiar;
+  final VoidCallback alSalir;
+  final VoidCallback alTodo;
+
+  @override
+  Widget build(BuildContext context) {
+    OutlineInputBorder borde(Color c) => OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: c, width: 1.5));
+    const rojo = Color(0xFFD64528);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(50, 0, 14, 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Abona a esta', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: czTinta2)),
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              Expanded(
+                child: Focus(
+                  onFocusChange: (dentro) {
+                    if (!dentro) alSalir();
+                  },
+                  child: TextField(
+                    key: ValueKey('cz_monto_${f.numero}'),
+                    controller: controlador,
+                    onChanged: alCambiar,
+                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]')), LengthLimitingTextInputFormatter(16)],
+                    cursorColor: czTinta,
+                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: czTinta, fontFeatures: _tabular),
+                    decoration: InputDecoration(
+                      hintText: '0,00',
+                      hintStyle: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: Color(0xFF8A897F)),
+                      prefixIcon: Padding(
+                        padding: const EdgeInsets.only(left: 12, right: 4),
+                        child: Text('\$', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: czGris)),
+                      ),
+                      prefixIconConstraints: const BoxConstraints(minWidth: 0, minHeight: 0),
+                      filled: true,
+                      fillColor: czTarjeta,
+                      isDense: true,
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
+                      enabledBorder: borde(mal ? rojo : czLinea),
+                      focusedBorder: borde(mal ? rojo : czTinta),
+                      border: borde(czLinea),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Semantics(
+                button: true,
+                label: 'Abonar todo lo que queda de la factura ${f.numero}: ${czUsd(f.disponible)}',
+                excludeSemantics: true,
+                child: _Presionable(
+                  child: Material(
+                    key: ValueKey('cz_todo_${f.numero}'),
+                    color: czAmarillo,
+                    borderRadius: BorderRadius.circular(12),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(12),
+                      onTap: alTodo,
+                      child: const SizedBox(
+                        height: 44,
+                        child: Padding(
+                          padding: EdgeInsets.symmetric(horizontal: 14),
+                          child: Center(widthFactor: 1, child: Text('Todo', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: czTintaFija))),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
           ),
         ],
       ),

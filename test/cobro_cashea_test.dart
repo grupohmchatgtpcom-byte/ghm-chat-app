@@ -195,9 +195,11 @@ class _Servidor {
         ];
         final abono = campos['modalidad'] == 'abono';
         final todas = {for (final f in _facturas()) f['numero']: (f['disponible'] as num).toDouble()};
-        final monto = abono ? double.parse(campos['monto']!) : facturas.fold<double>(0, (a, n) => a + todas[n]!);
+        // Lo de cada factura: `montos[<factura>]` en un abono, todo lo que le queda en un pago completo.
+        final cada = {for (final n in facturas) n: abono ? double.parse(campos['montos[$n]']!) : todas[n]!};
+        final monto = cada.values.fold<double>(0, (a, x) => a + x);
         cobro = _cobro(modalidad: abono ? 'abono' : 'completo', monto: monto, facturas: [
-          for (final n in facturas) {'numero': n, 'monto': todas[n]}
+          for (final n in facturas) {'numero': n, 'monto': cada[n]}
         ]);
         return respuestaJson({'ok': true, 'cobro': cobro});
       }
@@ -290,12 +292,6 @@ void main() {
       expect(partesCashea(-5, 60).monto, 0);
     });
 
-    test('el abono llena las facturas de la más vieja a la más nueva', () {
-      final f = [for (final x in _facturas()) FacturaCashea.deServidor(x)];
-      expect(repartirCashea(f, 150), {'ZZB-0101': 100.0, 'ZZB-0102': 50.0});
-      expect(repartirCashea(f, 300), {'ZZB-0101': 100.0, 'ZZB-0102': 90.0, 'ZZB-0103': 60.0}, reason: 'nunca más de lo disponible de cada una');
-    });
-
     test('el N.º de orden: 9 dígitos o más; varias, con «/»', () {
       expect(ordenCasheaValida.hasMatch('123456789'), isTrue);
       expect(ordenCasheaValida.hasMatch('123456789/987654321'), isTrue);
@@ -348,24 +344,46 @@ void main() {
       expect([for (final f in e.marcadas) f.numero], ['ZZB-0102', 'ZZB-0103'], reason: 'marcadas va de la más vieja a la más nueva');
     });
 
-    test('el abono: no pasa de lo elegido y se reparte de la más vieja a la más nueva', () async {
+    test('el abono de UNA factura: el campo grande, sin pasar de lo que le queda', () async {
+      final e = await conCliente();
+      e.tocarFactura('ZZB-0101');
+      e.ponerModo('abono');
+      expect((e.unica?.numero, e.porFactura), ('ZZB-0101', false));
+      expect(e.errorMonto, 'Escribe cuánto va a abonar.');
+      expect(e.algoEscrito, isFalse);
+      e.ponerMontoDe('ZZB-0101', '1.100,00');
+      expect(e.errorMonto, r'No puede pasar de lo que queda de la factura: $100,00.', reason: '«1.100,00» son mil cien');
+      expect(e.partes.monto, 0, reason: 'con error, el 40/60 queda en cero');
+      e.ponerMontoDe('ZZB-0101', '40');
+      expect(e.errorMonto, '');
+      expect((e.partes.inicial, e.partes.financiado), (16.0, 24.0));
+      e.ponerModo('completo');
+      expect(e.montoElegido, 100);
+    });
+
+    test('el abono de VARIAS: lo de cada una, el total es la suma, y no se pierde al quitar y poner', () async {
       final e = await conCliente();
       e.tocarFactura('ZZB-0101');
       e.presionarFactura('ZZB-0102');
       e.ponerModo('abono');
-      expect(e.errorMonto, 'Escribe cuánto va a abonar.');
-      e.ponerMonto('500');
-      expect(e.errorMonto, r'No puede pasar de lo que suman las facturas elegidas: $190,00.');
-      expect(e.partes.monto, 0, reason: 'con error, el 40/60 queda en cero');
-      e.ponerMonto('1.100,00');
-      expect(e.errorMonto, isNotEmpty, reason: '«1.100,00» son mil cien: pasa de 190');
-      e.ponerMonto('110');
+      expect((e.unica, e.porFactura), (null, true));
+      expect(e.errorMonto, 'Escribe cuánto abona a la factura ZZB-0101.');
+      e.ponerMontoDe('ZZB-0101', '150');
+      expect(e.pasaDe(e.marcadas.first), isTrue);
+      expect(e.errorMonto, r'A la factura ZZB-0101 no se le puede abonar más de $100,00.');
+      e.abonarTodo(e.marcadas.first);
+      expect(e.montos['ZZB-0101'], '100,00', reason: '«Todo» la llena con lo que le queda');
+      expect(e.errorMonto, 'Escribe cuánto abona a la factura ZZB-0102.');
+      e.ponerMontoDe('ZZB-0102', '10');
       expect(e.errorMonto, '');
-      expect((e.partes.inicial, e.partes.financiado), (44.0, 66.0));
-      expect(e.repartoAbono, {'ZZB-0101': 100.0, 'ZZB-0102': 10.0});
-      e.ponerModo('completo');
-      expect(e.montoElegido, 190);
-      expect(e.repartoAbono, isNull);
+      expect(e.montoElegido, 110);
+      expect((e.partes.inicial, e.partes.financiado), (44.0, 66.0), reason: 'el 40/60 sobre la suma');
+      // Quitar la 0102 y volverla a poner: lo tecleado sigue ahí.
+      e.tocarFactura('ZZB-0102');
+      expect(e.unica?.numero, 'ZZB-0101');
+      e.tocarFactura('ZZB-0102');
+      expect(e.montos['ZZB-0102'], '10');
+      expect(e.montoElegido, 110);
     });
   });
 
@@ -482,16 +500,23 @@ void main() {
       expect(find.text('Listo'), findsOneWidget);
       expect(tester.widget<Text>(find.byKey(const ValueKey('cz_inicial'))).data, r'$76,00');
 
-      // El abono, con el 40/60 en vivo.
+      // El abono con varias: un campo en cada factura elegida, y el 40/60 sobre la suma.
       await _tocar(tester, find.byKey(const ValueKey('cz_modo_abono')));
-      await _teclear(tester, find.byKey(const ValueKey('cz_abono')), '500');
-      expect(find.text(r'No puede pasar de lo que suman las facturas elegidas: $190,00.'), findsOneWidget);
+      expect(find.byKey(const ValueKey('cz_abono')), findsNothing, reason: 'con varias, el campo grande desaparece');
+      expect(find.text('Escribe en cada factura cuánto abona.'), findsOneWidget);
+      expect(tester.widget<Text>(find.byKey(const ValueKey('cz_abono_total'))).data, r'$0,00');
+      expect(find.text('Abona a esta'), findsNWidgets(2));
+      expect(find.byKey(const ValueKey('cz_monto_ZZB-0103')), findsNothing, reason: 'solo las elegidas llevan campo');
+      await _teclear(tester, find.byKey(const ValueKey('cz_monto_ZZB-0101')), '150');
+      expect(find.text(r'A la factura ZZB-0101 no se le puede abonar más de $100,00.'), findsOneWidget, reason: 'el error, en el pie');
       expect(_activo(tester, 'cz_iniciar'), isFalse);
-      await _teclear(tester, find.byKey(const ValueKey('cz_abono')), '110');
+      await _tocar(tester, find.byKey(const ValueKey('cz_todo_ZZB-0101')));
+      expect(tester.widget<TextField>(find.byKey(const ValueKey('cz_monto_ZZB-0101'))).controller!.text, '100,00');
+      await _teclear(tester, find.byKey(const ValueKey('cz_monto_ZZB-0102')), '10');
+      expect(tester.widget<Text>(find.byKey(const ValueKey('cz_abono_total'))).data, r'$110,00');
       expect(tester.widget<Text>(find.byKey(const ValueKey('cz_inicial'))).data, r'$44,00');
       expect(tester.widget<Text>(find.byKey(const ValueKey('cz_financiado'))).data, r'$66,00');
-      expect(find.text('abona todo'), findsOneWidget);
-      expect(find.text(r'abona $10,00'), findsOneWidget);
+      expect(_activo(tester, 'cz_iniciar'), isTrue);
 
       // Iniciar pregunta antes.
       await _tocar(tester, find.byKey(const ValueKey('cz_iniciar')));
@@ -504,7 +529,9 @@ void main() {
       final ini = Uri.splitQueryString(s.postsA('/iniciar').single.body);
       expect(ini['contact_id'], '9');
       expect(ini['modalidad'], 'abono');
-      expect(ini['monto'], '110.00');
+      expect(ini['montos[ZZB-0101]'], '100.00');
+      expect(ini['montos[ZZB-0102]'], '10.00');
+      expect(ini.containsKey('monto'), isFalse, reason: 'con `montos`, el servidor no reparte');
       expect([ini['facturas[0]'], ini['facturas[1]']], ['ZZB-0101', 'ZZB-0102'], reason: 'los números elegidos, de la más vieja a la más nueva');
       expect(ini['origen'], 'chat');
       expect(ini['conv'], '55');
@@ -583,7 +610,9 @@ void main() {
       await _tocar(tester, find.byKey(const ValueKey('cz_elegir_ZZB-0103')));
       await _tocar(tester, find.byKey(const ValueKey('cz_iniciar')));
       await _tocar(tester, find.byKey(const ValueKey('cz_si_iniciar')));
-      expect(Uri.splitQueryString(s.postsA('/iniciar').single.body)['monto'], '', reason: 'en pago completo no va monto');
+      final completo = Uri.splitQueryString(s.postsA('/iniciar').single.body);
+      expect(completo['modalidad'], 'completo');
+      expect(completo.keys.where((x) => x.startsWith('monto')), isEmpty, reason: 'en pago completo no van montos');
 
       await _tocar(tester, find.byKey(const ValueKey('cz_no_se_pudo')));
       expect(find.text('¿Qué pasó?'), findsOneWidget);

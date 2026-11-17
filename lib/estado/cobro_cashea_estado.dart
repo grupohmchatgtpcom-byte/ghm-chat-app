@@ -31,20 +31,6 @@ const motivosCashea = ['Cashea no aprobó la compra', 'No le alcanzó el cupo', 
   return (monto: m, inicial: r2(m - financiado), financiado: financiado);
 }
 
-/// Lo mismo que `CobroCashea::repartir()`: el abono llena las facturas de la más vieja a la más nueva.
-Map<String, double> repartirCashea(List<FacturaCashea> facturas, double monto) {
-  var resta = r2(monto);
-  final out = <String, double>{};
-  for (final f in facturas) {
-    if (resta <= 0.005) break;
-    final va = f.disponible < resta ? r2(f.disponible) : resta;
-    if (va <= 0.005) continue;
-    out[f.numero] = r2(va);
-    resta = r2(resta - va);
-  }
-  return out;
-}
-
 /// `datos?accion=inicio`: las reglas, la tasa BCV de hoy, las cuentas y los procesos abiertos de quien mira.
 class InicioCashea {
   InicioCashea({
@@ -389,8 +375,9 @@ class CobroCasheaEstado extends ChangeNotifier {
   /// `completo` o `abono`.
   String modo = 'completo';
 
-  /// Lo que se teclea del abono.
-  String monto = '';
+  /// Lo que se teclea del abono en CADA factura (17 nov 2026, Jesús: «si selecciono varias facturas pero quiero abonar
+  /// una cantidad específica en cada una»). Se guarda por factura: quitarla y volverla a poner no lo pierde.
+  final montos = <String, String>{};
 
   /// ¿Ya se pidió «¿Desea iniciar el proceso…?»?
   bool confirmar = false;
@@ -495,7 +482,7 @@ class CobroCasheaEstado extends ChangeNotifier {
       elegidas.clear();
       varias = false;
       modo = 'completo';
-      monto = '';
+      montos.clear();
       confirmar = false;
       notifyListeners();
       return (error: null, abrioCobro: false);
@@ -529,26 +516,48 @@ class CobroCasheaEstado extends ChangeNotifier {
 
   double get sumaMarcadas => r2(marcadas.fold<double>(0, (a, f) => a + f.disponible));
 
-  double get montoElegido => modo == 'completo' ? sumaMarcadas : leerMonto(monto);
+  /// Lo que abona a esa factura, como se tecleó.
+  double montoDe(String numero) => leerMonto(montos[numero]);
 
-  /// Por qué todavía no se puede iniciar, o ''.
+  /// La única factura elegida (su abono va en el campo grande de la tarjeta), o null.
+  FacturaCashea? get unica {
+    final m = marcadas;
+    return m.length == 1 ? m.first : null;
+  }
+
+  /// Abono con varias facturas: un campo en cada una.
+  bool get porFactura => modo == 'abono' && marcadas.length > 1;
+
+  /// ¿Ya se escribió algo en alguna de las elegidas? Antes, no se enseña ningún error.
+  bool get algoEscrito => marcadas.any((f) => (montos[f.numero] ?? '').trim().isNotEmpty);
+
+  /// ¿Lo de esa factura pasa de lo que le queda?
+  bool pasaDe(FacturaCashea f) => montoDe(f.numero) > f.disponible + 0.005;
+
+  double get montoElegido => modo == 'completo' ? sumaMarcadas : r2(marcadas.fold<double>(0, (a, f) => a + montoDe(f.numero)));
+
+  /// Por qué todavía no se puede iniciar, o '' (los textos de la web y de `CobroCashea::iniciar`).
   String get errorMonto {
-    if (marcadas.isEmpty) return 'Elige al menos una factura.';
+    final m = marcadas;
+    if (m.isEmpty) return 'Elige al menos una factura.';
     if (modo == 'completo') return '';
-    final m = leerMonto(monto);
-    if (m <= 0) return 'Escribe cuánto va a abonar.';
-    final tope = sumaMarcadas;
-    if (m > tope + 0.005) return 'No puede pasar de lo que suman las facturas elegidas: ${_usd(tope)}.';
-    final p = partesCashea(m, financia);
+    final varias = m.length > 1;
+    for (final f in m) {
+      final x = montoDe(f.numero);
+      if (x <= 0) return varias ? 'Escribe cuánto abona a la factura ${f.numero}.' : 'Escribe cuánto va a abonar.';
+      if (pasaDe(f)) {
+        return varias
+            ? 'A la factura ${f.numero} no se le puede abonar más de ${_usd(f.disponible)}.'
+            : 'No puede pasar de lo que queda de la factura: ${_usd(f.disponible)}.';
+      }
+    }
+    final p = partesCashea(montoElegido, financia);
     if (p.inicial <= 0 || p.financiado <= 0) return 'El monto es muy pequeño para Cashea.';
     return '';
   }
 
-  /// El 40/60 de lo que se va a cobrar ahora (0 si todavía no vale).
+  /// El 40/60 de lo que se va a cobrar ahora, sobre la suma (0 si todavía no vale).
   ({double monto, double inicial, double financiado}) get partes => partesCashea(errorMonto.isEmpty ? montoElegido : 0, financia);
-
-  /// Cuánto le toca a cada factura elegida del abono (null en pago completo).
-  Map<String, double>? get repartoAbono => modo == 'abono' && errorMonto.isEmpty ? repartirCashea(marcadas, montoElegido) : null;
 
   /// Un toque: SOLO esa factura (o ninguna, si ya era la única); en modo «varias», la suma o la quita.
   void tocarFactura(String numero) {
@@ -588,11 +597,15 @@ class CobroCasheaEstado extends ChangeNotifier {
     notifyListeners();
   }
 
-  void ponerMonto(String t) {
-    monto = t;
+  /// Lo que abona a [numero].
+  void ponerMontoDe(String numero, String t) {
+    montos[numero] = t;
     confirmar = false;
     notifyListeners();
   }
+
+  /// «Todo»: lo que le queda a esa factura.
+  void abonarTodo(FacturaCashea f) => ponerMontoDe(f.numero, formatoMonto(r2(f.disponible)));
 
   void pedirConfirmacion(bool si) {
     confirmar = si;
@@ -631,7 +644,10 @@ class CobroCasheaEstado extends ChangeNotifier {
       {
         'contact_id': '${c.id}',
         'modalidad': modo,
-        'monto': modo == 'abono' ? leerMonto(monto).toStringAsFixed(2) : '',
+        // El abono dice cuánto va a cada factura (`montos[<factura>]`, servidor 8759fbb4); el servidor suma y, si todas van
+        // completas, lo guarda como pago completo.
+        if (modo == 'abono')
+          for (final f in marcadas) 'montos[${f.numero}]': montoDe(f.numero).toStringAsFixed(2),
         for (var i = 0; i < marcadas.length; i++) 'facturas[$i]': marcadas[i].numero,
         'origen': 'chat',
         'conv': conv > 0 ? '$conv' : '',
