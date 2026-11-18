@@ -629,7 +629,8 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
 
   /// Primero las menciones de los mensajes y después las de los comentarios de las fichas: lleva a la ficha y se queda
   /// ahí, SIN abrir sus comentarios (10 nov 2026, el usuario: «solo te tiene que mostrar la ficha donde está el
-  /// comentario, no lo debe abrir»; la web, `mencIrAFichaComentada`). La ficha queda vista en el botón y pasa a la siguiente.
+  /// comentario, no lo debe abrir»; la web, `mencIrAFichaComentada`). La ficha queda vista en la «@», que pasa a la
+  /// siguiente; en el 💬 sigue hasta abrir sus comentarios (18 nov 2026).
   Future<void> _irALaMencion() async {
     final pend = _estado.mencionesPendientes;
     if (pend.isNotEmpty) {
@@ -644,13 +645,19 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
     await _estado.fichaVista(f.tipo, f.entidad);
   }
 
-  /// A la ficha comentada más vieja sin ver (el botón 💬, 10 nov 2026; la web, `comentIrAlSiguiente`), sin abrir sus
-  /// comentarios: los abre quien quiera desde la ficha, que sigue diciendo «N nuevos».
+  /// A la siguiente ficha comentada sin revisar (el botón 💬; la web, `comentIrAlSiguiente`), sin abrir sus comentarios
+  /// y SIN darla por vista (18 nov 2026, el usuario: «la notificación de los comentarios que se vea hasta que se revisen
+  /// todos los comentarios»). El 💬 sigue con su número hasta que se abran los comentarios de cada ficha; cada toque pasa
+  /// a la siguiente y, tras la última, vuelve a la primera.
   Future<void> _irAlComentarioNuevo() async {
-    final f = _estado.comentariosNuevos.firstOrNull;
+    final f = _estado.siguienteComentarioNuevo();
     if (f == null) return;
-    if (f.mensajeId > 0) await _irAMensaje(f.mensajeId);
-    await _estado.fichaVista(f.tipo, f.entidad);
+    if (f.mensajeId > 0) {
+      // Si su mensaje ya no está, lo dice `_irAMensaje` («Ese mensaje ya no está en el chat»).
+      await _irAMensaje(f.mensajeId);
+    } else {
+      _aviso('Esa ficha ya no está en el chat.');
+    }
   }
 
   // ── El buscador ────────────────────────────────────────────────────────
@@ -1407,7 +1414,7 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
                                             e.totalComentariosNuevos > 0,
                                             _BotonFlotante(
                                               key: const ValueKey('chat_boton_coment'),
-                                              etiqueta: 'Ir a la ficha que comentaron',
+                                              etiqueta: 'Ir a la siguiente ficha con comentarios sin revisar',
                                               numero: e.totalComentariosNuevos,
                                               alTocar: _irAlComentarioNuevo,
                                               fondo: const Color(0xFFF97316),

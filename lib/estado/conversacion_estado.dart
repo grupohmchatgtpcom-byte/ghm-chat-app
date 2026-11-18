@@ -84,6 +84,9 @@ class ConversacionEstado extends ChangeNotifier {
   /// Lo que dice el botón 💬.
   int get totalComentariosNuevos => comentariosNuevos.fold(0, (a, x) => a + x.n);
 
+  /// La última ficha a la que llevó el 💬 (`tipo:entidad`), para que el toque siguiente pase a la otra (la web, `comentUlt`).
+  String _comentUlt = '';
+
   /// Para que la lista de chats baje su 💬 en el acto (`ChatsEstado.ponerComentarios`).
   void Function(int quedan)? alCambiarComentarios;
 
@@ -952,14 +955,30 @@ class ConversacionEstado extends ChangeNotifier {
     if (mencionesComentarios.length + comentariosNuevos.length != antes) _avisarMenciones();
   }
 
-  /// Los botones «@» y 💬 llevaron a esa ficha (10 nov 2026): queda vista en ellos aquí y, en el servidor
-  /// (`ajax/menciones` → `ficha_vista`), en todos sus chats, SIN abrir sus comentarios.
+  /// La siguiente ficha con comentarios sin revisar a la que lleva el 💬; tras la última, vuelve a la primera (la web,
+  /// `comentIrAlSiguiente`). NO la quita del botón (18 nov 2026, el usuario: «la notificación de los comentarios que se vea
+  /// hasta que se revisen todos los comentarios»): eso pasa al abrir sus comentarios ([comentariosVistos]).
+  ({int mensajeId, String tipo, int entidad, int n})? siguienteComentarioNuevo() {
+    final lista = comentariosNuevos;
+    if (lista.isEmpty) return null;
+    final i = lista.indexWhere((x) => '${x.tipo}:${x.entidad}' == _comentUlt);
+    final x = lista[(i + 1) % lista.length];
+    _comentUlt = '${x.tipo}:${x.entidad}';
+    return x;
+  }
+
+  /// La «@» llevó a esa ficha (10 nov 2026): sus menciones quedan vistas aquí y, en el servidor (`ajax/menciones` →
+  /// `ficha_vista`), en todos sus chats, SIN abrir sus comentarios. Sus comentarios nuevos (el 💬) NO: siguen hasta abrir
+  /// sus comentarios (18 nov 2026; el servidor tampoco los marca).
   Future<void> fichaVista(String tipo, int entidad) async {
-    comentariosVistos(tipo, entidad);
+    final antes = mencionesComentarios.length;
+    mencionesComentarios = mencionesComentarios.where((x) => !(x.tipo == tipo && x.entidad == entidad)).toList();
+    if (mencionesComentarios.length != antes) _avisarMenciones();
     try {
       await api.post('/ajax/menciones', {'accion': 'ficha_vista', 'conv': '$id', 'tipo': tipo, 'entidad': '$entidad'});
     } on ApiError {
-      // Un servidor de antes no la conoce: vuelve a salir la próxima vez que se pidan, hasta abrir sus comentarios.
+      // Un servidor de antes no la conoce: la mención vuelve a salir la próxima vez que se pidan, hasta abrir sus
+      // comentarios.
     }
   }
 
