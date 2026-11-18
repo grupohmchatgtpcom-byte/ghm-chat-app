@@ -130,7 +130,8 @@ class _BitacoraVehiculosPantallaState extends State<BitacoraVehiculosPantalla> {
     if (mounted) await _e.cargar();
   }
 
-  Future<void> _verChequeo(BuildContext ctx, int id) => abrirDetalleCheckin(ctx, _e.panel, id);
+  /// El chequeo donde se reportó una avería: dice si allí se cambió algo (otra avería, o la misma).
+  Future<bool> _verChequeo(BuildContext ctx, int id) => abrirDetalleCheckin(ctx, _e.panel, id);
 
   Widget _lavados() => LavadosPanelPantalla(api: widget.api, hoy: _e.hoy, cada: _e.lavadoCada, vehiculos: _e.panel.vehiculos);
 
@@ -204,7 +205,9 @@ class _BitacoraVehiculosPantallaState extends State<BitacoraVehiculosPantalla> {
 
   List<Widget> _cuerpo() {
     final out = <Widget>[];
-    if (_e.error != null) out.add(Padding(padding: const EdgeInsets.only(top: 14), child: ErrorTocable(_e.error!, alTocar: _e.cargar)));
+    if (_e.error != null && !_e.cargando) {
+      out.add(Padding(padding: const EdgeInsets.only(top: 14), child: ErrorTocable(_e.error!, alTocar: _e.cargar, conDatos: _e.datos != null)));
+    }
     if (_e.datos == null) {
       if (_e.error == null) out.add(const _HuesosDeBitacora());
       return out;
@@ -342,12 +345,16 @@ class _BitacoraVehiculosPantallaState extends State<BitacoraVehiculosPantalla> {
         if (aTexto(e['foto']).isNotEmpty) fotos = [Miniatura(aTexto(e['foto']), ancho: 52, alto: 52)];
         // Una misma avería sale una vez por cada paso del día: su clave es la del paso.
         clave = 'bt_ev_averia_${aInt(e['paso_id'])}';
-      default:
+      case 'aviso':
         final estado = aTexto(e['estado']);
         tono = estado == 'aprobado' ? TonoControl.azul : (estado == 'rechazado' ? TonoControl.rojo : TonoControl.ambar);
         icono = estado == 'aprobado' ? 'escudo' : 'alerta';
         que = estado == 'pendiente' ? 'Aviso por aprobar' : (estado == 'aprobado' ? 'Aviso aprobado' : 'Aviso rechazado');
         linea = conPor(TextSpan(text: '«${aTexto(e['motivo'])}»'));
+      default:
+        // Un tipo que esta app no conoce (lo que el servidor sume después) no se pinta: antes salía como «Aviso rechazado».
+        // `BitacoraEstado.eventos` ya los deja fuera; esto es por si acaso.
+        return const SizedBox.shrink();
     }
     return FilaDeLinea(
       hora: aTexto(e['hora']),
@@ -359,12 +366,13 @@ class _BitacoraVehiculosPantallaState extends State<BitacoraVehiculosPantalla> {
   }
 
   /// Lo que abre cada entrada, como la web: el chequeo, la salida, el lavado y la avería, su hoja; el lavado empezado, la
-  /// pantalla de lavado; el aviso, su hoja con «Aprobar / Rechazar».
+  /// pantalla de lavado; el aviso, su hoja con «Aprobar / Rechazar». Si en la hoja se cambió algo (el paso de una
+  /// avería, también desde el chequeo), la bitácora se pone al día.
   Future<void> _abrirEvento(Map<String, dynamic> e) async {
     final id = aInt(e['id']);
     switch (aTexto(e['tipo'])) {
       case 'chequeo':
-        await abrirDetalleCheckin(context, _e.panel, id);
+        if (await abrirDetalleCheckin(context, _e.panel, id) && mounted) await _e.cargar();
       case 'salida':
         await abrirDetalleSalida(context, widget.api, id, hoy: _e.hoy);
       case 'lavado':
@@ -374,7 +382,7 @@ class _BitacoraVehiculosPantallaState extends State<BitacoraVehiculosPantalla> {
       case 'averia':
         final cambio = await abrirAveria(context, api: widget.api, id: id, hoy: _e.hoy, alVerChequeo: _verChequeo);
         if (cambio && mounted) await _e.cargar();
-      default:
+      case 'aviso':
         await _verAviso(e);
     }
   }
@@ -390,7 +398,12 @@ class _BitacoraVehiculosPantallaState extends State<BitacoraVehiculosPantalla> {
         sub: '${nombreYPlaca(aMapa(a['vehiculo']))} · ${diaRelativo(aTexto(a['fecha']), _e.hoy)}',
         hijos: [CajaDeAviso(a)],
         pie: pendiente
-            ? BotonesDeAviso(prefijo: 'bt_aviso', alRechazar: () => Navigator.of(ctx).pop('rechazar'), alAprobar: () => Navigator.of(ctx).pop('aprobar'))
+            ? BotonesDeAviso.del(
+                _e.control,
+                prefijo: 'bt_aviso',
+                alRechazar: () => Navigator.of(ctx).pop('rechazar'),
+                alAprobar: () => Navigator.of(ctx).pop('aprobar'),
+              )
             : null,
       ),
     );
@@ -584,13 +597,22 @@ class CajaDeAviso extends StatelessWidget {
   }
 }
 
-/// «Rechazar» y «✓ Aprobar» de un aviso, abajo de su hoja.
+/// «Rechazar» y «✓ Aprobar» de un aviso, abajo de su hoja. Apagados mientras se guarda otro aviso ([activos]), como los
+/// de la pestaña «Avisos»: con la red lenta, aprobar otro enseguida decía «aprobado» sin haberse mandado.
 class BotonesDeAviso extends StatelessWidget {
-  const BotonesDeAviso({super.key, required this.alRechazar, required this.alAprobar, this.prefijo = 'aviso'});
+  const BotonesDeAviso({super.key, required this.alRechazar, required this.alAprobar, this.prefijo = 'aviso', this.activos = true});
 
   final VoidCallback alRechazar;
   final VoidCallback alAprobar;
   final String prefijo;
+  final bool activos;
+
+  /// Los de un aviso de [control]: se apagan solos mientras `resolviendo` y vuelven al terminar.
+  static Widget del(ControlDiarioEstado control, {required VoidCallback alRechazar, required VoidCallback alAprobar, String prefijo = 'aviso'}) =>
+      ListenableBuilder(
+        listenable: control,
+        builder: (_, __) => BotonesDeAviso(prefijo: prefijo, activos: !control.resolviendo, alRechazar: alRechazar, alAprobar: alAprobar),
+      );
 
   @override
   Widget build(BuildContext context) => Row(
@@ -598,7 +620,7 @@ class BotonesDeAviso extends StatelessWidget {
           Expanded(
             child: OutlinedButton(
               key: ValueKey('${prefijo}_rechazar'),
-              onPressed: alRechazar,
+              onPressed: activos ? alRechazar : null,
               style: OutlinedButton.styleFrom(
                 foregroundColor: cv.rojo,
                 side: BorderSide(color: tonoDe(TonoControl.rojo).velo, width: 1.5),
@@ -612,7 +634,7 @@ class BotonesDeAviso extends StatelessWidget {
           Expanded(
             child: FilledButton(
               key: ValueKey('${prefijo}_aprobar'),
-              onPressed: alAprobar,
+              onPressed: activos ? alAprobar : null,
               style: FilledButton.styleFrom(
                 backgroundColor: const Color(0xFF15803D),
                 minimumSize: const Size.fromHeight(48),
@@ -626,8 +648,13 @@ class BotonesDeAviso extends StatelessWidget {
 }
 
 /// Aprueba o rechaza un aviso con el control del día (`ControlDiarioEstado.resolver`, el de la pestaña «Avisos»):
-/// rechazarlo pide antes la nota. Dice cómo quedó abajo; devuelve si se resolvió.
+/// rechazarlo pide antes la nota. Dice cómo quedó abajo; devuelve si se resolvió. Con otro aviso guardándose no hace nada
+/// (ni pide la nota, que se perdería): lo dice, y `resolver` tampoco lo toma por hecho.
 Future<bool> resolverAvisoDesde(BuildContext context, ControlDiarioEstado c, Map<String, dynamic> a, {required bool aprobar}) async {
+  if (c.resolviendo) {
+    avisoCorto(context, avisoOcupado, mal: true);
+    return false;
+  }
   var nota = '';
   if (!aprobar) {
     final n = await pedirNotaDeRechazo(context);
@@ -721,9 +748,12 @@ class _ChequeoDelDiaPantallaState extends State<ChequeoDelDiaPantalla> {
   Widget build(BuildContext context) {
     final d = _dia;
     final hijos = <Widget>[];
+    final error = _c.errorDia != null && !_c.cargandoDia ? _c.errorDia : null;
     if (d == null) {
-      hijos.add(_c.errorDia != null && !_c.cargandoDia ? ErrorTocable(_c.errorDia!, alTocar: _recargar) : const HuesosDeLista(alto: 64));
+      hijos.add(error != null ? ErrorTocable(error, alTocar: _recargar) : const HuesosDeLista(alto: 64));
     } else {
+      // Si la recarga falla, se dice: lo de abajo es de la vez anterior.
+      if (error != null) hijos.add(Padding(padding: const EdgeInsets.only(bottom: 12), child: ErrorTocable(error, alTocar: _recargar, conDatos: true)));
       hijos.add(_resumen(d));
       final lista = aListaDeMapas(d['vehiculos']).toList()
         ..sort((a, b) {
@@ -914,7 +944,7 @@ class _ChequeoDelDiaPantallaState extends State<ChequeoDelDiaPantalla> {
                 child: const Text('⚠ Poner aviso de que no se pudo', style: TextStyle(fontWeight: FontWeight.w800)),
               )
             : (aprobar
-                ? BotonesDeAviso(prefijo: 'cdd', alRechazar: () => Navigator.of(ctx).pop('rechazar'), alAprobar: () => Navigator.of(ctx).pop('aprobar'))
+                ? BotonesDeAviso.del(_c, prefijo: 'cdd', alRechazar: () => Navigator.of(ctx).pop('rechazar'), alAprobar: () => Navigator.of(ctx).pop('aprobar'))
                 : null),
       ),
     );

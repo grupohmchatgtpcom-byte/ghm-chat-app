@@ -265,10 +265,19 @@ class BitacoraEstado extends ChangeNotifier {
 
   // ── Lo que pasó ────────────────────────────────────────────
 
-  /// Los eventos del día, ya en orden (lo último primero): así los manda el servidor.
-  List<Map<String, dynamic>> get eventos => aListaDeMapas(datos?['eventos']);
+  /// Los tipos de evento que esta app sabe pintar y abrir.
+  static const tiposConocidos = {'chequeo', 'salida', 'lavado', 'lavando', 'averia', 'aviso'};
 
-  int cuentaDe(String tipo) => aInt(aMapa(datos?['cuenta'])[tipo]);
+  /// Los eventos del día, ya en orden (lo último primero): así los manda el servidor. Uno de un tipo que esta app no conoce
+  /// (lo que el servidor sume después) se queda fuera: no se pinta, no se cuenta y no tiene chip.
+  List<Map<String, dynamic>> get eventos => [
+        for (final e in aListaDeMapas(datos?['eventos']))
+          if (tiposConocidos.contains(aTexto(e['tipo']))) e,
+      ];
+
+  /// Cuántos hay de un tipo («Lavados» cuenta los empezados), contados de [eventos] y no de la `cuenta` del servidor, que
+  /// contaría también los que aquí no se enseñan.
+  int cuentaDe(String tipo) => eventos.where((e) => tipoDe(e) == tipo).length;
 
   /// Los chips del filtro: «Todo» y cada tipo que tiene algo ese día. Con un solo tipo no hacen falta (`cv_filtro` oculto).
   List<({String clave, String nombre, int n})> get chips {

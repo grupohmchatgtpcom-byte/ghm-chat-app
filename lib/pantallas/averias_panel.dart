@@ -8,7 +8,7 @@ import '../modelos/fichas.dart' show urlDelSitio;
 import '../modelos/util.dart';
 import '../ui/apariencia.dart';
 import '../ui/control_vehiculo_comun.dart';
-import '../ui/ficha_comun.dart' show CargandoFicha, FotoDeRed;
+import '../ui/ficha_comun.dart' show CargandoFicha, FotoDeRed, avisoCorto;
 import 'control_diario.dart' show fechaCorta;
 import 'visor_imagenes.dart';
 
@@ -18,8 +18,9 @@ import 'visor_imagenes.dart';
 // el historial (quién y cuándo) y los botones del paso siguiente, que salen de su `sigue`: reparada y descartada son el
 // final. Descartarla pide el motivo; la nota sola, su texto. El paso se cambia SOLO por `averias/{id}/seguir`.
 
-/// Abre el chequeo donde se reportó una avería (`abrirDetalleCheckin` de `checkin_panel.dart`, con el estado del panel).
-typedef VerChequeo = Future<void> Function(BuildContext context, int diarioId);
+/// Abre el chequeo donde se reportó una avería (`abrirDetalleCheckin` de `checkin_panel.dart`, con el estado del panel) y
+/// dice si allí se cambió algo: desde ese chequeo se puede abrir la misma avería y cambiarle el paso.
+typedef VerChequeo = Future<bool> Function(BuildContext context, int diarioId);
 
 /// El color del estado de una avería y el de su urgencia (`AV_CHIP` y `AV_URG` de la web).
 TonoControl tonoDeEstadoDeAveria(String estado) => switch (estado) {
@@ -95,8 +96,11 @@ class _AveriasPanelPantallaState extends State<AveriasPanelPantalla> {
       SelectorDeCarro(key: const ValueKey('av_vehiculo'), vehiculos: widget.vehiculos, valor: _e.vehiculo, alElegir: _e.elegirVehiculo),
       const SizedBox(height: 14),
     ];
+    // Un fallo de carga se ve siempre: también sobre una lista vacía o la de la vez anterior.
+    final error = _e.error != null && !_e.cargando ? _e.error : null;
+    if (error != null) hijos.add(Padding(padding: const EdgeInsets.only(bottom: 12), child: ErrorTocable(error, alTocar: _e.cargar, conDatos: lista != null)));
     if (lista == null) {
-      hijos.add(_e.error != null && !_e.cargando ? ErrorTocable(_e.error!, alTocar: _e.cargar) : const HuesosDeLista(alto: 86));
+      if (error == null) hijos.add(const HuesosDeLista(alto: 86));
     } else if (lista.isEmpty) {
       hijos.add(CajaVacia(
         titulo: switch (_e.ver) {
@@ -108,7 +112,6 @@ class _AveriasPanelPantallaState extends State<AveriasPanelPantalla> {
         texto: 'Las averías se reportan al final del chequeo diario, con su foto y qué tan urgente es.',
       ));
     } else {
-      if (_e.error != null) hijos.add(Padding(padding: const EdgeInsets.only(bottom: 12), child: ErrorTocable(_e.error!, alTocar: _e.cargar)));
       for (final a in lista) {
         hijos.add(TarjetaDeAveria(averia: a, alTocar: () => _abrir(a)));
       }
@@ -223,30 +226,80 @@ class TarjetaDeAveria extends StatelessWidget {
 }
 
 /// La hoja de una avería: sus fotos, qué tiene, su estado y su urgencia, el historial y los botones del paso siguiente.
-/// Devuelve si se cambió algo, para poner al día lo que hay debajo (la lista, la bitácora).
+/// Devuelve si se cambió algo, para poner al día lo que hay debajo (la lista, la bitácora). Si la cierran mientras guarda un
+/// paso, espera ese envío: lo cuenta si se guardó, y dice en la pantalla que la abrió cómo quedó.
 Future<bool> abrirAveria(BuildContext context, {required Api api, required int id, String hoy = '', VerChequeo? alVerChequeo}) async {
-  var cambio = false;
-  await abrirHojaControl<void>(context, builder: (_) => _HojaAveria(api: api, id: id, hoy: hoy, alVerChequeo: alVerChequeo, alCambiar: () => cambio = true));
-  return cambio;
+  final s = _Seguimiento(api, id);
+  await abrirHojaControl<void>(context, builder: (_) => _HojaAveria(seguimiento: s, hoy: hoy, alVerChequeo: alVerChequeo));
+  s.cerrada = true;
+  final enCurso = s.enCurso;
+  if (enCurso != null) {
+    final r = await enCurso;
+    if (context.mounted) avisoCorto(context, r.error ?? r.msg, mal: r.error != null);
+  }
+  return s.cambio;
 }
 
-class _HojaAveria extends StatefulWidget {
-  const _HojaAveria({required this.api, required this.id, required this.hoy, required this.alVerChequeo, required this.alCambiar});
+/// Lo que dijo el servidor de un paso: su mensaje o el error, y la avería ya al día si se pudo volver a leer.
+typedef _Resultado = ({String msg, String? error, Map<String, dynamic>? averia});
+
+/// Lo de la hoja de una avería que no se puede perder al cerrarla: si se le cambió algo y el paso que se está guardando.
+/// Vive fuera de la hoja (18 nov 2026): cerrada mientras decía «Guardando…», un fallo se callaba y un paso guardado no
+/// ponía al día la lista de debajo.
+class _Seguimiento {
+  _Seguimiento(this.api, this.id);
 
   final Api api;
   final int id;
+  bool cambio = false;
+
+  /// La hoja ya se cerró: el resultado de lo que quedaba guardándose lo dice quien la abrió.
+  bool cerrada = false;
+
+  /// El paso que se está guardando y que la hoja todavía no enseñó.
+  Future<_Resultado>? enCurso;
+
+  Future<_Resultado> seguir(String estado, String nota) => enCurso = _seguir(estado, nota);
+
+  Future<_Resultado> _seguir(String estado, String nota) async {
+    final String msg;
+    try {
+      msg = await seguirAveria(api, id, estado: estado, nota: nota);
+    } on ApiError catch (e) {
+      return (msg: '', error: e.sinRed ? '${e.avisoCorto}: no se guardó. Inténtalo de nuevo.' : e.mensaje, averia: null);
+    }
+    cambio = true;
+    Map<String, dynamic>? nueva;
+    try {
+      nueva = await detalleDeAveria(api, id);
+    } on ApiError {
+      nueva = null;
+    }
+    return (msg: msg, error: null, averia: nueva);
+  }
+}
+
+class _HojaAveria extends StatefulWidget {
+  const _HojaAveria({required this.seguimiento, required this.hoy, required this.alVerChequeo});
+
+  final _Seguimiento seguimiento;
   final String hoy;
   final VerChequeo? alVerChequeo;
-  final VoidCallback alCambiar;
 
   @override
   State<_HojaAveria> createState() => _HojaAveriaState();
 }
 
 class _HojaAveriaState extends State<_HojaAveria> {
+  _Seguimiento get _s => widget.seguimiento;
   Map<String, dynamic>? _a;
   String? _error;
   bool _enviando = false;
+  bool _releyendo = false;
+
+  /// Se le cambió el paso pero no se pudo volver a leer: lo de arriba es de antes, y sus botones también. No se ofrecen
+  /// (se daría otra vez el mismo paso) hasta que se lea de nuevo.
+  bool _vieja = false;
 
   /// Lo que dijo el servidor del último paso: hecho (en verde) o no (en rojo). Se queda hasta el siguiente.
   String? _hecho;
@@ -261,48 +314,69 @@ class _HojaAveriaState extends State<_HojaAveria> {
   Future<void> _cargar() async {
     if (_error != null) setState(() => _error = null);
     try {
-      final a = await detalleDeAveria(widget.api, widget.id);
+      final a = await detalleDeAveria(_s.api, _s.id);
       if (mounted) setState(() => _a = a);
     } on ApiError catch (e) {
       if (mounted) setState(() => _error = e.sinRed ? '${e.avisoCorto}. Toca para reintentar.' : e.mensaje);
     }
   }
 
+  /// La vuelve a leer. Si no se puede y se le cambió algo ([cambio]), lo de arriba ya no vale: se dice y se ofrece leer.
+  Future<void> _releer({bool cambio = true}) async {
+    setState(() => _releyendo = true);
+    Map<String, dynamic>? a;
+    try {
+      a = await detalleDeAveria(_s.api, _s.id);
+    } on ApiError {
+      a = null;
+    }
+    if (!mounted) return;
+    setState(() {
+      _releyendo = false;
+      if (a != null) {
+        _a = a;
+        _vieja = false;
+      } else if (cambio) {
+        _vieja = true;
+      }
+    });
+  }
+
   /// Un paso (o la nota sola, con [estado] vacío): primero su nota, luego el servidor, y la hoja se pone al día ahí mismo
   /// con el paso nuevo al final del historial, como `verAveria(id)` tras guardar en la web.
   Future<void> _paso(String estado) async {
     final nota = await pedirNotaDeAveria(context, estado);
-    if (nota == null || !mounted) return;
+    if (nota == null || !mounted || _s.cerrada) return;
     setState(() {
       _enviando = true;
       _hecho = null;
       _fallo = null;
     });
-    final String msg;
-    try {
-      msg = await seguirAveria(widget.api, widget.id, estado: estado, nota: nota);
-    } on ApiError catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _enviando = false;
-        _fallo = e.sinRed ? '${e.avisoCorto}: no se guardó. Inténtalo de nuevo.' : e.mensaje;
-      });
-      return;
-    }
-    widget.alCambiar();
-    HapticFeedback.lightImpact();
-    Map<String, dynamic>? nueva;
-    try {
-      nueva = await detalleDeAveria(widget.api, widget.id);
-    } on ApiError {
-      nueva = null;
-    }
-    if (!mounted) return;
+    final r = await _s.seguir(estado, nota);
+    // Cerrada mientras guardaba: lo dice quien la abrió (`abrirAveria`).
+    if (!mounted || _s.cerrada) return;
+    _s.enCurso = null;
+    if (r.error == null) HapticFeedback.lightImpact();
+    final nueva = r.averia;
     setState(() {
-      if (nueva != null) _a = nueva;
       _enviando = false;
-      _hecho = msg;
+      if (r.error != null) {
+        _fallo = r.error;
+      } else {
+        _hecho = r.msg;
+        if (nueva != null) _a = nueva;
+        _vieja = nueva == null;
+      }
     });
+  }
+
+  /// «Ver el chequeo donde se reportó»: desde ahí se puede abrir esta misma avería y darle un paso. Al volver se lee otra
+  /// vez, y lo que se cambió allá cuenta como cambiado aquí: si no, esta hoja seguía ofreciendo un paso ya dado.
+  Future<void> _verChequeo(VerChequeo ver, int diario) async {
+    final cambio = await ver(context, diario);
+    if (cambio) _s.cambio = true;
+    if (!mounted || _s.cerrada) return;
+    await _releer(cambio: cambio);
   }
 
   @override
@@ -337,7 +411,7 @@ class _HojaAveriaState extends State<_HojaAveria> {
         if (diario > 0 && verChequeo != null)
           OutlinedButton.icon(
             key: const ValueKey('av_ver_chequeo'),
-            onPressed: () => verChequeo(context, diario),
+            onPressed: () => _verChequeo(verChequeo, diario),
             icon: const Icon(Icons.fact_check_outlined, size: 20),
             label: const Text('Ver el chequeo donde se reportó'),
             style: OutlinedButton.styleFrom(
@@ -353,14 +427,15 @@ class _HojaAveriaState extends State<_HojaAveria> {
   }
 
   /// Los botones del paso siguiente (`sigue`), como los de la web: en revisión y reparada arriba, la nota y descartar
-  /// abajo. Sin paso siguiente (reparada o descartada), solo la nota.
+  /// abajo. Sin paso siguiente (reparada o descartada), solo la nota. Con la hoja vieja ([_vieja]), solo «Volver a leer».
   Widget _pie(List<String> sigue) {
     // El fondo de un botón lleno va con su color tal cual, también de noche: aclarado, el texto blanco no se leía.
     const azul = Color(0xFF1D4ED8), verde = Color(0xFF15803D);
     final rojo = pal.oscuro(const Color(0xFFB91C1C));
+    final ocupada = _enviando || _releyendo;
     Widget lleno(String clave, String texto, Color color) => FilledButton(
           key: ValueKey('av_paso_$clave'),
-          onPressed: _enviando ? null : () => _paso(clave == 'nota' ? '' : clave),
+          onPressed: ocupada ? null : () => _paso(clave == 'nota' ? '' : clave),
           style: FilledButton.styleFrom(
             backgroundColor: color,
             foregroundColor: Colors.white,
@@ -371,7 +446,7 @@ class _HojaAveriaState extends State<_HojaAveria> {
         );
     Widget borde(String clave, String texto, Color color, {bool peligro = false}) => OutlinedButton(
           key: ValueKey('av_paso_$clave'),
-          onPressed: _enviando ? null : () => _paso(clave == 'nota' ? '' : clave),
+          onPressed: ocupada ? null : () => _paso(clave == 'nota' ? '' : clave),
           style: OutlinedButton.styleFrom(
             foregroundColor: color,
             minimumSize: const Size.fromHeight(48),
@@ -381,7 +456,20 @@ class _HojaAveriaState extends State<_HojaAveria> {
           child: Text(texto, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w800)),
         );
     final filas = <Widget>[];
-    if (sigue.isNotEmpty) {
+    if (_vieja) {
+      filas.add(OutlinedButton.icon(
+        key: const ValueKey('av_releer'),
+        onPressed: ocupada ? null : _releer,
+        icon: const Icon(Icons.refresh_rounded, size: 20),
+        label: const Text('Volver a leer la avería', style: TextStyle(fontWeight: FontWeight.w800)),
+        style: OutlinedButton.styleFrom(
+          foregroundColor: cv.tinta,
+          minimumSize: const Size.fromHeight(48),
+          side: BorderSide(color: cv.linea, width: 1.5),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        ),
+      ));
+    } else if (sigue.isNotEmpty) {
       final revision = sigue.contains('en_revision'), reparada = sigue.contains('reparada');
       if (revision && reparada) {
         filas.add(Row(children: [
@@ -401,15 +489,25 @@ class _HojaAveriaState extends State<_HojaAveria> {
     } else {
       filas.add(borde('nota', 'Agregar nota', cv.tinta));
     }
-    final aviso = _enviando ? ('Guardando…', cv.gris) : (_hecho != null ? ('✓ $_hecho', cv.verde) : (_fallo != null ? (_fallo!, rojo) : null));
+    final avisos = <(String, Color)>[
+      if (_enviando)
+        ('Guardando…', cv.gris)
+      else if (_releyendo)
+        ('Poniéndola al día…', cv.gris)
+      else if (_hecho != null)
+        ('✓ $_hecho', cv.verde)
+      else if (_fallo != null)
+        (_fallo!, rojo),
+      if (_vieja && !_releyendo) ('No se pudo leer cómo quedó: lo de arriba es de antes.', rojo),
+    ];
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (aviso != null)
+        for (final (i, (texto, color)) in avisos.indexed)
           Padding(
             padding: const EdgeInsets.only(bottom: 8),
-            child: Text(aviso.$1, key: const ValueKey('av_resultado'), style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: aviso.$2)),
+            child: Text(texto, key: i == 0 ? const ValueKey('av_resultado') : null, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: color)),
           ),
         for (final (i, f) in filas.indexed) Padding(padding: EdgeInsets.only(top: i == 0 ? 0 : 8), child: f),
       ],

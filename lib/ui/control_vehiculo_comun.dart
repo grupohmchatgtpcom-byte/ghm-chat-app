@@ -492,26 +492,41 @@ class CajaVacia extends StatelessWidget {
       );
 }
 
-/// El error de una carga; tocarlo reintenta.
+/// El error de una carga; tocarlo reintenta, y lo dice. Con [conDatos], lo de debajo es de la vez anterior: también lo
+/// dice, para que nadie tome por de ahora una lista que no se pudo poner al día.
 class ErrorTocable extends StatelessWidget {
-  const ErrorTocable(this.texto, {super.key, required this.alTocar});
+  const ErrorTocable(this.texto, {super.key, required this.alTocar, this.conDatos = false});
 
   final String texto;
   final VoidCallback alTocar;
+  final bool conDatos;
 
   @override
-  Widget build(BuildContext context) => Semantics(
-        button: true,
-        child: GestureDetector(
-          onTap: alTocar,
-          child: Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(color: tonoDe(TonoControl.rojo).velo, borderRadius: BorderRadius.circular(14)),
-            child: Text(texto, style: TextStyle(color: cv.rojo, fontWeight: FontWeight.w700, height: 1.35)),
+  Widget build(BuildContext context) {
+    final reintentar = texto.toLowerCase().contains('reintentar') ? '' : ' Toca para reintentar.';
+    return Semantics(
+      button: true,
+      child: GestureDetector(
+        onTap: alTocar,
+        child: Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(color: tonoDe(TonoControl.rojo).velo, borderRadius: BorderRadius.circular(14)),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('$texto$reintentar', style: TextStyle(color: cv.rojo, fontWeight: FontWeight.w700, height: 1.35)),
+              if (conDatos)
+                Padding(
+                  padding: const EdgeInsets.only(top: 3),
+                  child: Text('Lo de abajo es de la última vez que se cargó.', style: TextStyle(fontSize: 12.5, color: cv.rojo, fontWeight: FontWeight.w600, height: 1.35)),
+                ),
+            ],
           ),
         ),
-      );
+      ),
+    );
+  }
 }
 
 /// El hueco de algo que está por llegar (`pf-hueso`): la forma de lo que viene, sin girar nada.

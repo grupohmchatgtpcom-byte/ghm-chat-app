@@ -100,16 +100,19 @@ class _SalidasPanelPantallaState extends State<SalidasPanelPantalla> {
   }
 
   List<Widget> _cuerpo() {
+    // Un fallo de carga se ve siempre: también sobre un día vacío o el de la vez anterior.
+    final error = _e.error != null && !_e.cargando ? _e.error : null;
+    final aviso = [
+      if (error != null) Padding(padding: const EdgeInsets.only(top: 14), child: ErrorTocable(error, alTocar: _e.cargar, conDatos: _e.datos != null)),
+    ];
     if (_e.datos == null) {
-      return [
-        const SizedBox(height: 14),
-        _e.error != null && !_e.cargando ? ErrorTocable(_e.error!, alTocar: _e.cargar) : const HuesosDeLista(alto: 84),
-      ];
+      return [...aviso, if (error == null) ...[const SizedBox(height: 14), const HuesosDeLista(alto: 84)]];
     }
     final lista = _e.salidas;
     if (lista.isEmpty) {
       final uno = _e.vehiculo > 0;
       return [
+        ...aviso,
         const SizedBox(height: 14),
         CajaVacia(
           titulo: _e.esHoy ? (uno ? 'Este carro no ha salido hoy' : 'Ningún carro ha salido hoy') : (uno ? 'Ese día no salió este carro' : 'Ese día no salió ningún carro'),
@@ -120,8 +123,8 @@ class _SalidasPanelPantallaState extends State<SalidasPanelPantalla> {
     final r = _e.resumen;
     final salidas = aInt(r['salidas']) > 0 ? aInt(r['salidas']) : lista.length;
     return [
+      ...aviso,
       TituloControl(plural(salidas, 'salida', 'salidas'), cuenta: aInt(r['carros']) > 0 ? plural(aInt(r['carros']), 'carro', 'carros') : '', arriba: 18),
-      if (_e.error != null) Padding(padding: const EdgeInsets.only(bottom: 12), child: ErrorTocable(_e.error!, alTocar: _e.cargar)),
       for (final (i, s) in lista.indexed)
         FilaDeLinea(
           hora: aTexto(s['hora']),

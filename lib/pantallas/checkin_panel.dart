@@ -81,13 +81,14 @@ class _CheckinPanelPantallaState extends State<CheckinPanelPantalla> {
     _e.addListener(_alCambiar);
     _e.control.addListener(_alCambiar);
     if (widget.estado == null) _e.abrir(inicio: widget.inicio);
-    // Una vista sola carga lo suyo la primera vez, como al cambiar de pestaña (`_irA`).
+    // Una vista sola carga lo suyo cada vez que se abre, como la web. «Avisos» abre siempre en los que esperan: el botón de
+    // la bitácora dice «N avisos por aprobar», y «Resueltos» de la visita anterior se quedaba puesto.
     final c = _e.control;
     switch (widget.sola) {
       case 'avisos':
-        if (!c.cargandoAvisos) c.cargarAvisos();
+        c.cargarAvisos(resueltos: false);
       case 'ranking':
-        if (c.ranking == null && !c.cargandoRanking) c.cargarRanking();
+        c.cargarRanking();
       case 'checkins':
         if (widget.estado != null && _e.desde.isEmpty && !_e.cargandoLista) _e.cargar();
     }
@@ -725,10 +726,13 @@ class _CheckinPanelPantallaState extends State<CheckinPanelPantalla> {
 
 /// El detalle de un check-in: cada respuesta (lo que es un problema, en rojo) con su foto, y la observación.
 class _Detalle extends StatefulWidget {
-  const _Detalle({required this.estado, required this.id});
+  const _Detalle({required this.estado, required this.id, this.alCambiar});
 
   final CheckinPanelEstado estado;
   final int id;
+
+  /// Se le cambió el paso a una de sus averías: lo de debajo (la bitácora, la hoja de esa avería) se tiene que poner al día.
+  final VoidCallback? alCambiar;
 
   @override
   State<_Detalle> createState() => _DetalleState();
@@ -887,9 +891,13 @@ class _DetalleState extends State<_Detalle> {
                   key: ValueKey('cp_averia_$k'),
                   onTap: aInt(a['id']) > 0
                       ? () async {
+                          final alCambiar = widget.alCambiar;
                           final cambio = await abrirAveria(context, api: widget.estado.api, id: aInt(a['id']), hoy: widget.estado.hoy);
-                          // Si se le cambió el paso, el detalle vuelve a leerla para que diga cómo va.
-                          if (cambio && mounted) _cargar();
+                          // Si se le cambió el paso, el detalle vuelve a leerla para que diga cómo va, y quien lo abrió lo sabe
+                          // aunque el detalle ya se haya cerrado.
+                          if (!cambio) return;
+                          alCambiar?.call();
+                          if (mounted) _cargar();
                         }
                       : (desde[k] >= 0 ? () => verImagenes(context, imagenes, inicial: desde[k], titulo: 'Avería', titulos: titulos) : null),
                   child: Padding(
@@ -1272,14 +1280,19 @@ class _NotaRechazoState extends State<_NotaRechazo> {
 }
 
 /// El detalle de un chequeo en su hoja, lo mismo que `_verDetalle`, para quien lo abre desde fuera de esta pantalla: la
-/// bitácora del día, «Chequeo del día» y la hoja de una avería (app 0.9.43, 18 nov 2026).
-Future<void> abrirDetalleCheckin(BuildContext context, CheckinPanelEstado estado, int id) => showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      backgroundColor: _papel,
-      builder: (_) => FractionallySizedBox(heightFactor: 0.9, child: _Detalle(estado: estado, id: id)),
-    );
+/// bitácora del día, «Chequeo del día» y la hoja de una avería (app 0.9.43, 18 nov 2026). Devuelve si se le cambió el paso
+/// a una de sus averías, para que lo de debajo se ponga al día.
+Future<bool> abrirDetalleCheckin(BuildContext context, CheckinPanelEstado estado, int id) async {
+  var cambio = false;
+  await showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    showDragHandle: true,
+    backgroundColor: _papel,
+    builder: (_) => FractionallySizedBox(heightFactor: 0.9, child: _Detalle(estado: estado, id: id, alCambiar: () => cambio = true)),
+  );
+  return cambio;
+}
 
 /// El motivo de rechazar un aviso (`_NotaRechazo`), para los avisos que se resuelven desde la bitácora del día y desde
 /// «Chequeo del día». Null si se canceló.

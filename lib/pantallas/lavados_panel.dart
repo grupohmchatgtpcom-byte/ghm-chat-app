@@ -60,6 +60,9 @@ class _LavadosPanelPantallaState extends State<LavadosPanelPantalla> {
 
   @override
   Widget build(BuildContext context) {
+    // Un fallo de carga se ve siempre, en las dos vistas: también sobre una lista vacía o la de la vez anterior.
+    final error = _e.error != null && !_e.cargando ? _e.error : null;
+    final datos = _e.enHistorial ? _e.historial : _e.carros;
     final hijos = <Widget>[
       ChipsDeControl(
         prefijo: 'lv_ver',
@@ -72,6 +75,7 @@ class _LavadosPanelPantallaState extends State<LavadosPanelPantalla> {
         SelectorDeCarro(key: const ValueKey('lv_vehiculo'), vehiculos: widget.vehiculos, valor: _e.vehiculo, alElegir: _e.elegirVehiculo),
         const SizedBox(height: 14),
       ],
+      if (error != null) Padding(padding: const EdgeInsets.only(bottom: 12), child: ErrorTocable(error, alTocar: _e.cargar, conDatos: datos != null)),
       ...(_e.enHistorial ? _historial() : _carros()),
     ];
     return Scaffold(
@@ -95,13 +99,11 @@ class _LavadosPanelPantallaState extends State<LavadosPanelPantalla> {
   // ── Cada carro ─────────────────────────────────────────────
 
   List<Widget> _carros() {
-    if (_e.carros == null) {
-      return [_e.error != null && !_e.cargando ? ErrorTocable(_e.error!, alTocar: _e.cargar) : const HuesosDeLista(alto: 92)];
-    }
+    // Sin datos: los huecos mientras llegan; si no llegaron, el error de arriba basta.
+    if (_e.carros == null) return [if (_e.cargando || _e.error == null) const HuesosDeLista(alto: 92)];
     final lista = _e.carrosOrdenados;
     if (lista.isEmpty) return const [CajaVacia(titulo: 'No hay vehículos activos', texto: 'Se agregan en Control de vehículos.')];
     return [
-      if (_e.error != null) Padding(padding: const EdgeInsets.only(bottom: 12), child: ErrorTocable(_e.error!, alTocar: _e.cargar)),
       _resumen(),
       Padding(
         padding: const EdgeInsets.fromLTRB(2, 0, 2, 14),
@@ -251,9 +253,7 @@ class _LavadosPanelPantallaState extends State<LavadosPanelPantalla> {
 
   List<Widget> _historial() {
     final h = _e.historial;
-    if (h == null) {
-      return [_e.error != null && !_e.cargando ? ErrorTocable(_e.error!, alTocar: _e.cargar) : const HuesosDeLista(alto: 132)];
-    }
+    if (h == null) return [if (_e.cargando || _e.error == null) const HuesosDeLista(alto: 132)];
     final lista = _e.lavados;
     if (lista.isEmpty) {
       return [const CajaVacia(titulo: 'Sin lavados en estos días', texto: 'Se hacen desde el chat, con la herramienta «Lavado de carro».')];

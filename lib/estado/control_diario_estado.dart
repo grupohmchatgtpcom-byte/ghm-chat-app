@@ -11,6 +11,9 @@ import '../modelos/util.dart';
 /// El orden de la lista del día, como la web: primero lo no hecho. Dentro de cada estado, por nombre.
 const ordenDeEstados = ['falta', 'pendiente', 'aviso_pendiente', 'justificado', 'hecho', 'libre', 'sin_control'];
 
+/// Lo que se dice al querer resolver un aviso mientras otro se está guardando.
+const avisoOcupado = 'Espera: todavía se está guardando el aviso anterior.';
+
 /// Los motivos de un toque si el servidor no los manda (`ControlDiario::MOTIVOS`).
 const motivosDeAviso = ['En el taller', 'Sin chofer hoy', 'Fuera de la ciudad', 'Accidentado', 'No salió hoy'];
 
@@ -148,8 +151,10 @@ class ControlDiarioEstado extends ChangeNotifier {
   int get porAprobar => dia != null ? aInt(dia!['avisos_pendientes']) : (verResueltos ? 0 : avisos.length);
 
   /// Aprobar o rechazar (con [nota], obligatoria al rechazar). Devuelve el error, o null; si se hizo, pone al día la lista y el día.
+  /// Con otro aviso guardándose devuelve [avisoOcupado], nunca null: la bitácora lo tomaba por un éxito y decía «Aviso
+  /// aprobado» de uno que ni se había mandado (18 nov 2026).
   Future<String?> resolver(int id, {required bool aprobar, String nota = ''}) async {
-    if (resolviendo) return null;
+    if (resolviendo) return avisoOcupado;
     if (!aprobar && nota.trim().isEmpty) return 'Escribe por qué se rechaza.';
     resolviendo = true;
     _avisar();

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:chat_ghm/api/api.dart';
 import 'package:chat_ghm/estado/averias_panel_estado.dart';
 import 'package:chat_ghm/pantallas/averias_panel.dart';
@@ -179,7 +181,10 @@ void main() {
     testWidgets('una cerrada solo admite la nota, y desde la hoja se ve el chequeo donde se reportó', (tester) async {
       pantallaAlta(tester);
       final vistos = <int>[];
-      await _abrir(tester, _pantalla(apiDelPanel([]), alVerChequeo: (context, id) async => vistos.add(id)));
+      await _abrir(tester, _pantalla(apiDelPanel([]), alVerChequeo: (context, id) async {
+        vistos.add(id);
+        return false;
+      }));
       await tester.tap(find.byKey(const ValueKey('av_ver_reparada')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('av_averia_43')));
@@ -190,6 +195,108 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('av_ver_chequeo')));
       await tester.pumpAndSettle();
       expect(vistos, [77]);
+    });
+  });
+
+  group('arreglos de la revisión', () {
+    /// Abre la avería 41 y da «En revisión»; el envío se queda esperando a [espera].
+    Future<List<http.Request>> enRevisionQueEspera(WidgetTester tester, Completer<http.Response> espera) async {
+      pantallaAlta(tester);
+      final pedidas = <http.Request>[];
+      final api = Api(cliente: MockClient((r) async {
+        pedidas.add(r);
+        if (r.url.path.endsWith('/seguir')) return espera.future;
+        return respuestaDelPanel(r);
+      }));
+      await _abrir(tester, _pantalla(api));
+      await tester.tap(find.byKey(const ValueKey('av_averia_41')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('av_paso_en_revision')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('av_ok')));
+      await tester.pumpAndSettle();
+      expect(find.text('Guardando…'), findsOneWidget);
+      return pedidas;
+    }
+
+    testWidgets('cerrar la hoja mientras guarda no pierde el paso: la lista se pone al día y abajo se dice', (tester) async {
+      final espera = Completer<http.Response>();
+      final pedidas = await enRevisionQueEspera(tester, espera);
+      final listas = pedidasA(pedidas, 'averias').length;
+      await cerrarArriba(tester);
+      espera.complete(respuestaJson({'ok': true, 'msg': 'Avería en revisión.', 'estado': 'en_revision'}));
+      await tester.pumpAndSettle();
+      expect(find.text('Avería en revisión.'), findsOneWidget, reason: 'lo dice la pantalla de abajo');
+      expect(pedidasA(pedidas, 'averias'), hasLength(listas + 1), reason: 'y la lista se pone al día');
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('cerrar la hoja mientras guarda: si falla, se dice abajo y la lista no cambia', (tester) async {
+      final espera = Completer<http.Response>();
+      final pedidas = await enRevisionQueEspera(tester, espera);
+      final listas = pedidasA(pedidas, 'averias').length;
+      await cerrarArriba(tester);
+      espera.complete(respuestaJson({'ok': false, 'msg': 'Esa avería ya está reparada: no puede pasar a en revisión.'}, 422));
+      await tester.pumpAndSettle();
+      expect(find.text('Esa avería ya está reparada: no puede pasar a en revisión.'), findsOneWidget);
+      expect(pedidasA(pedidas, 'averias'), hasLength(listas));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('si se guarda el paso pero no se puede volver a leer, no lo ofrece otra vez', (tester) async {
+      pantallaAlta(tester);
+      var guardado = false, fallar = true;
+      final api = apiDelPanel([], propia: (r) {
+        final p = r.url.path;
+        if (p.endsWith('/averias/41/seguir')) {
+          guardado = true;
+          return respuestaJson({'ok': true, 'msg': 'Avería en revisión.', 'estado': 'en_revision'});
+        }
+        if (p.endsWith('/averias/41') && guardado) {
+          return fallar
+              ? respuestaJson({'ok': false, 'msg': 'Se cayó la lectura.'}, 500)
+              : respuestaJson({'ok': true, 'averia': averiaDetalleJson(41, estado: 'en_revision', pasos: [pasoJson('reportada'), pasoJson('en_revision')])});
+        }
+        return null;
+      });
+      await _abrir(tester, _pantalla(api));
+      await tester.tap(find.byKey(const ValueKey('av_averia_41')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('av_paso_en_revision')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('av_ok')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('✓ Avería en revisión.'), findsOneWidget);
+      expect(find.text('No se pudo leer cómo quedó: lo de arriba es de antes.'), findsOneWidget);
+      expect(find.byKey(const ValueKey('av_paso_en_revision')), findsNothing, reason: 'ese paso ya se dio');
+      expect(find.byKey(const ValueKey('av_paso_reparada')), findsNothing, reason: 'los botones son los de antes: no se ofrecen');
+      fallar = false;
+      await tester.tap(find.byKey(const ValueKey('av_releer')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('av_releer')), findsNothing);
+      expect(find.byKey(const ValueKey('av_paso_reparada')), findsOneWidget, reason: 'ya leída, los del paso siguiente');
+      expect(find.byKey(const ValueKey('av_paso_en_revision')), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('un fallo al recargar se ve aunque la lista esté vacía', (tester) async {
+      pantallaAlta(tester);
+      var falla = false;
+      final e = AveriasPanelEstado(apiDelPanel([], propia: (r) {
+        if (!falla || !r.url.path.endsWith('/mi-panel/checkin-diario/averias')) return null;
+        return respuestaJson({'ok': false, 'msg': 'El servidor está ocupado.'}, 503);
+      }));
+      await _abrir(tester, AveriasPanelPantalla(api: e.api, estado: e, hoy: hoyDePrueba));
+      await tester.tap(find.byKey(const ValueKey('av_ver_descartada')));
+      await tester.pumpAndSettle();
+      expect(find.text('Ninguna descartada'), findsOneWidget);
+      falla = true;
+      await e.cargar();
+      await tester.pumpAndSettle();
+      expect(find.textContaining('El servidor está ocupado.'), findsOneWidget);
+      expect(find.text('Lo de abajo es de la última vez que se cargó.'), findsOneWidget);
+      expect(find.text('Ninguna descartada'), findsOneWidget);
     });
   });
 }
