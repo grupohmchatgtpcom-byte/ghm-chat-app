@@ -5,6 +5,7 @@ import '../modelos/mensaje.dart';
 import '../modelos/util.dart';
 import '../pantallas/visor_imagenes.dart';
 import 'apariencia.dart';
+import 'averias_del_chequeo.dart' show ChipUrgencia;
 import 'ficha_comun.dart';
 
 /// El check-in diario de un vehículo (31 oct 2026), como lo pinta la web (`renderizarTarjetaCheckinDiario` de
@@ -19,6 +20,9 @@ import 'ficha_comun.dart';
 ///
 /// Tocar una foto abre el visor con todas, cada una con su «Pregunta: respuesta». No tiene «Ver ficha completa»:
 /// `ajax/ficha_info` solo sirve trámites. Las fotos son rutas relativas al sitio, como las de la visita.
+///
+/// Desde el 18 nov 2026 lleva también las averías que el mecánico reportó (`averias` del snapshot: `d`, `u`, `ul`, `foto`
+/// y `fotos`), en su caja debajo de las respuestas, como la web; sus fotos van en el mismo visor, después de las otras.
 class TarjetaCheckinDiario extends StatelessWidget {
   const TarjetaCheckinDiario({super.key, required this.ficha});
 
@@ -29,6 +33,14 @@ class TarjetaCheckinDiario extends StatelessWidget {
   /// La respuesta como se lee: la escrita, o «Foto» si solo trae la foto.
   static String textoDe(Map<String, dynamic> r) => txt(r, 'r').isNotEmpty ? txt(r, 'r') : (txt(r, 'foto').isNotEmpty ? 'Foto' : '—');
 
+  /// Las fotos de una avería: todas (`fotos`, hasta 4) o, en una ficha que solo trae la primera, esa (`fotosDe` de la web).
+  static List<String> fotosDeAveria(Map<String, dynamic> a) {
+    final todas = [
+      for (final f in (a['fotos'] is List ? a['fotos'] as List : const [])) if (aTexto(f).trim().isNotEmpty) aTexto(f).trim(),
+    ];
+    return todas.isNotEmpty ? todas : [if (txt(a, 'foto').isNotEmpty) txt(a, 'foto')];
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = ficha.snapshot;
@@ -38,13 +50,20 @@ class TarjetaCheckinDiario extends StatelessWidget {
     final sinFoto = resp.where((r) => txt(r, 'foto').isEmpty).toList();
     final vehiculo = txt(s, 'vehiculo');
     final placa = txt(s, 'placa');
-    void ver(int i) => verImagenes(
-          context,
-          [for (final r in conFoto) NetworkImage(urlDelSitio(txt(r, 'foto')))],
-          inicial: i,
-          titulo: 'Check-in diario',
-          titulos: [for (final r in conFoto) '${txt(r, 'p')}: ${textoDe(r)}'],
-        );
+    // El visor lleva las fotos de las respuestas y después las de las averías; [desde] dice dónde empieza cada avería.
+    final averias = [for (final a in aListaDeMapas(s['averias'])) if (txt(a, 'd').isNotEmpty) a];
+    final imagenes = <ImageProvider>[for (final r in conFoto) NetworkImage(urlDelSitio(txt(r, 'foto')))];
+    final titulos = <String>[for (final r in conFoto) '${txt(r, 'p')}: ${textoDe(r)}'];
+    final desde = <int>[];
+    for (final a in averias) {
+      final fs = fotosDeAveria(a);
+      desde.add(fs.isEmpty ? -1 : imagenes.length);
+      for (var j = 0; j < fs.length; j++) {
+        imagenes.add(NetworkImage(urlDelSitio(fs[j])));
+        titulos.add('Avería: ${txt(a, 'd')}${fs.length > 1 ? ' (${j + 1} de ${fs.length})' : ''}');
+      }
+    }
+    void ver(int i) => verImagenes(context, imagenes, inicial: i, titulo: 'Check-in diario', titulos: titulos);
     return CajaFicha(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -124,8 +143,115 @@ class TarjetaCheckinDiario extends StatelessWidget {
                 ],
               ),
             ),
+          if (averias.isNotEmpty) _Averias(averias: averias, desde: desde, alVer: ver),
           _Descripcion(s: s, respuestas: resp, fotos: conFoto.length),
         ],
+      ),
+    );
+  }
+}
+
+/// Las averías reportadas con el chequeo (18 nov 2026, `.dvc-averias` de la web): cada una con su primera foto («+N» si
+/// lleva más), qué tiene y su urgencia, del color de lo que dice. Tocar una abre el visor en sus fotos.
+class _Averias extends StatelessWidget {
+  const _Averias({required this.averias, required this.desde, required this.alVer});
+
+  final List<Map<String, dynamic>> averias;
+  final List<int> desde;
+  final void Function(int i) alVer;
+
+  @override
+  Widget build(BuildContext context) {
+    final n = averias.length;
+    return Container(
+      key: const ValueKey('checkin_averias'),
+      margin: const EdgeInsets.only(top: 10),
+      padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
+      decoration: BoxDecoration(
+        color: pal.claro(const Color(0xFFFFF7F7)),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: pal.claro(const Color(0xFFFECACA))),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(n == 1 ? '🔧 Avería reportada' : '🔧 $n averías reportadas',
+              style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: pal.oscuro(const Color(0xFF991B1B)))),
+          for (var k = 0; k < n; k++) _fila(k),
+        ],
+      ),
+    );
+  }
+
+  Widget _fila(int k) {
+    final a = averias[k];
+    final fs = TarjetaCheckinDiario.fotosDeAveria(a);
+    final urgencia = txt(a, 'ul').isNotEmpty ? txt(a, 'ul') : txt(a, 'u');
+    final i = k < desde.length ? desde[k] : -1;
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: Semantics(
+        button: i >= 0,
+        label: '${txt(a, 'd')}. $urgencia${fs.isEmpty ? '' : '. Ver ${fs.length == 1 ? 'la foto' : 'las ${fs.length} fotos'}'}',
+        excludeSemantics: true,
+        child: Material(
+          color: pal.tarjeta,
+          clipBehavior: Clip.antiAlias,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9), side: BorderSide(color: pal.claro(const Color(0xFFFDE2E2)))),
+          child: InkWell(
+            key: ValueKey('checkin_averia_$k'),
+            onTap: i >= 0 ? () => alVer(i) : null,
+            child: Padding(
+              padding: const EdgeInsets.all(6),
+              child: Row(
+                children: [
+                  if (fs.isNotEmpty) ...[
+                    SizedBox(
+                      width: 44,
+                      height: 44,
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          ClipRRect(borderRadius: BorderRadius.circular(8), child: FotoDeRed(urlDelSitio(fs.first))),
+                          if (fs.length > 1)
+                            Positioned(
+                              right: 2,
+                              bottom: 2,
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 4),
+                                decoration: BoxDecoration(color: const Color(0xBF0F172A), borderRadius: BorderRadius.circular(5)),
+                                child: Text('+${fs.length - 1}', style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: Colors.white)),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                  ],
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(txt(a, 'd'), style: TextStyle(fontSize: 13, height: 1.3, fontWeight: FontWeight.w700, color: pal.tinta)),
+                        const SizedBox(height: 4),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            if (urgencia.isNotEmpty) ChipUrgencia(clave: txt(a, 'u'), nombre: urgencia, chica: true),
+                            if (fs.length > 1)
+                              Text('${fs.length} fotos', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: pal.oscuro(const Color(0xFF64748B)))),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }

@@ -789,8 +789,136 @@ class _DetalleState extends State<_Detalle> {
             child: Text(aTexto(c['observacion']), style: TextStyle(fontSize: 14, color: _tinta, height: 1.4)),
           ),
         ],
+        ..._averias(c),
       ],
     );
+  }
+
+  /// Las averías que se reportaron con este chequeo (0.9.43, 18 nov 2026: `averias` de `CheckinDiario::detalle`, como la
+  /// hoja de la web): qué tiene, cómo va —reportada, en revisión, reparada o descartada— y, mientras sigue abierta, qué tan
+  /// urgente es; la que ya se cerró se apaga un poco. Tocar una abre sus fotos. Un servidor de antes no las trae: nada.
+  List<Widget> _averias(Map<String, dynamic> c) {
+    final averias = [for (final a in aListaDeMapas(c['averias'])) if (aTexto(a['descripcion']).trim().isNotEmpty) a];
+    if (averias.isEmpty) return const [];
+    List<String> fotosDe(Map<String, dynamic> a) {
+      final todas = [for (final f in (a['fotos'] is List ? a['fotos'] as List : const [])) if (aTexto(f).trim().isNotEmpty) aTexto(f).trim()];
+      return todas.isNotEmpty ? todas : [if (aTexto(a['foto']).trim().isNotEmpty) aTexto(a['foto']).trim()];
+    }
+
+    // Un solo visor con las fotos de todas; [desde] dice dónde empieza cada una.
+    final imagenes = <ImageProvider>[];
+    final titulos = <String>[];
+    final desde = <int>[];
+    for (final a in averias) {
+      final fs = fotosDe(a);
+      desde.add(fs.isEmpty ? -1 : imagenes.length);
+      for (var j = 0; j < fs.length; j++) {
+        imagenes.add(NetworkImage(urlDelSitio(fs[j])));
+        titulos.add('Avería: ${aTexto(a['descripcion'])}${fs.length > 1 ? ' (${j + 1} de ${fs.length})' : ''}');
+      }
+    }
+    Widget pastilla(String t, Color fondo, Color letra) => Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+          decoration: BoxDecoration(color: fondo, borderRadius: BorderRadius.circular(999)),
+          child: Text(t, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: letra)),
+        );
+    return [
+      const SizedBox(height: 16),
+      Text(averias.length == 1 ? 'Avería reportada' : '${averias.length} averías reportadas', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: _tinta)),
+      const SizedBox(height: 8),
+      for (var k = 0; k < averias.length; k++)
+        Builder(builder: (context) {
+          final a = averias[k];
+          final fs = fotosDe(a);
+          final estado = aTexto(a['estado']);
+          final abierta = estado.isEmpty || estado == 'reportada' || estado == 'en_revision';
+          final u = aTexto(a['urgencia']);
+          final nombreU = aTexto(a['urgencia_label']).isNotEmpty ? aTexto(a['urgencia_label']) : u;
+          final nombreE = aTexto(a['estado_label']).isNotEmpty ? aTexto(a['estado_label']) : estado;
+          // El borde, del color fuerte de su urgencia y transparente: un tinte claro de noche se oscurece.
+          final tenido = !abierta
+              ? null
+              : (u == 'parado' ? const Color(0xFFDC2626).withValues(alpha: 0.55) : (u == 'urgente' ? const Color(0xFFF59E0B).withValues(alpha: 0.6) : null));
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: Opacity(
+              opacity: abierta ? 1 : 0.8,
+              child: Material(
+                color: _papel,
+                clipBehavior: Clip.antiAlias,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: BorderSide(color: tenido ?? _linea, width: tenido != null ? 1.5 : 1)),
+                child: InkWell(
+                  key: ValueKey('cp_averia_$k'),
+                  onTap: desde[k] >= 0 ? () => verImagenes(context, imagenes, inicial: desde[k], titulo: 'Avería', titulos: titulos) : null,
+                  child: Padding(
+                    padding: const EdgeInsets.all(10),
+                    child: Row(
+                      children: [
+                        if (fs.isNotEmpty) ...[
+                          SizedBox(
+                            width: 64,
+                            height: 64,
+                            child: Stack(
+                              fit: StackFit.expand,
+                              children: [
+                                ClipRRect(borderRadius: BorderRadius.circular(12), child: FotoDeRed(urlDelSitio(fs.first))),
+                                if (fs.length > 1)
+                                  Positioned(
+                                    right: 4,
+                                    bottom: 4,
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                                      decoration: BoxDecoration(color: const Color(0xBF0F172A), borderRadius: BorderRadius.circular(6)),
+                                      child: Text('+${fs.length - 1}', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: Colors.white)),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                        ],
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(aTexto(a['descripcion']), style: TextStyle(fontSize: 15, height: 1.3, fontWeight: FontWeight.w800, color: _tinta)),
+                              if (aTexto(a['reportada_por']).isNotEmpty)
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 2),
+                                  child: Text('Reportada por ${aTexto(a['reportada_por'])}', style: TextStyle(fontSize: 12.5, color: _gris)),
+                                ),
+                              const SizedBox(height: 6),
+                              Wrap(
+                                spacing: 6,
+                                runSpacing: 4,
+                                children: [
+                                  if (nombreE.isNotEmpty)
+                                    switch (estado) {
+                                      'reportada' => pastilla(nombreE, _rojoVelo, _rojo),
+                                      'en_revision' => pastilla(nombreE, _acentoVelo, _acento),
+                                      'reparada' => pastilla(nombreE, _verdeVelo, _verde),
+                                      _ => pastilla(nombreE, _suelo, _gris),
+                                    },
+                                  if (abierta && nombreU.isNotEmpty)
+                                    switch (u) {
+                                      'parado' => pastilla(nombreU, _rojoVelo, _rojo),
+                                      'urgente' => pastilla(nombreU, _ambarVelo, _ambar),
+                                      _ => pastilla(nombreU, _suelo, _gris),
+                                    },
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+        }),
+    ];
   }
 }
 
