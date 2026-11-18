@@ -97,7 +97,8 @@ void main() {
 
   /// La subida lee el archivo del disco: eso necesita tiempo de verdad, no el del reloj de la prueba.
   Future<void> esperarSubidas(WidgetTester t, int n) async {
-    for (var i = 0; i < 40 && subidas.length < n; i++) {
+    // Hasta 5 s de verdad (la máquina de la CI es más lenta que el PC).
+    for (var i = 0; i < 200 && subidas.length < n; i++) {
       await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 25)));
       await t.pump();
     }

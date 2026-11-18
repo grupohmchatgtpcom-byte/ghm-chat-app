@@ -205,8 +205,9 @@ void main() {
     final envio = e.enviarArchivos([
       for (var i = 0; i < 3; i++) EnvioArchivo(ruta: archivo('f$i.jpg').path, nombre: 'f$i.jpg', mime: 'image/jpeg', pie: i == 2 ? 'La última' : ''),
     ]);
-    for (var i = 0; i < 50 && subidas == 0; i++) {
-      await Future<void>.delayed(Duration.zero);
+    // Hasta 5 s de verdad: leer el archivo y armar la subida tarda más en una máquina lenta (la de la CI).
+    for (var i = 0; i < 500 && subidas == 0; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 10));
     }
     expect(subidas, 1, reason: 'la primera está subiendo');
 
