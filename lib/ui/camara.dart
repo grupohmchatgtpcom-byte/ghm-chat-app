@@ -333,6 +333,8 @@ class _CamaraPantallaState extends State<CamaraPantalla> with WidgetsBindingObse
   }
 
   Future<void> _repetir() async {
+    // Mientras se prepara (se achica) la usada, no: borraría el archivo que `_usar` está leyendo y que añade igual.
+    if (_preparando) return;
     final x = _tomada;
     setState(() => _tomada = null);
     if (x != null) unawaited(File(x.path).delete().then((_) {}, onError: (_) {}));
@@ -396,9 +398,10 @@ class _CamaraPantallaState extends State<CamaraPantalla> with WidgetsBindingObse
       value: SystemUiOverlayStyle.light,
       child: PopScope(
         // Con una foto en revisión, «atrás» vuelve a la cámara en vez de cerrar. En una serie, cerrar devuelve las ya usadas.
+        // Mientras se prepara la usada (un momento), «atrás» espera: ni la repite ni cierra a medias.
         canPop: _tomada == null && widget.serie == null,
         onPopInvokedWithResult: (hecho, _) {
-          if (hecho) return;
+          if (hecho || _preparando) return;
           if (_tomada != null) {
             _repetir();
           } else {

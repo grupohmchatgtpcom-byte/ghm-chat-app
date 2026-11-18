@@ -63,7 +63,9 @@ class LavadoVehiculoPantalla extends StatefulWidget {
 }
 
 class _LavadoVehiculoPantallaState extends State<LavadoVehiculoPantalla> {
-  LavadoVehiculoEstado get _e => widget.estado;
+  // El estado se guarda UNA vez: el `builder` de la ruta vuelve a correr cuando se reconstruye el Navigator (al cambiar la
+  // apariencia, p. ej. el modo noche automático) y trae un estado nuevo, sin abrir: la lista vacía y lo tomado perdido.
+  late final LavadoVehiculoEstado _e = widget.estado;
   final _buscar = TextEditingController();
 
   /// Hacia dónde entra el paso que se pinta (como la web: atrás, desde la izquierda).
@@ -104,7 +106,20 @@ class _LavadoVehiculoPantallaState extends State<LavadoVehiculoPantalla> {
       ));
   }
 
-  void _salir() => Navigator.of(context).pop(_e.avisoParaElChat);
+  /// Cierra la herramienta, con el aviso para el chat. Lo tomado sin enviar vive solo en memoria: antes de perderlo, pregunta.
+  Future<void> _salir() async {
+    if (_e.haySinEnviar) {
+      final salir = await _confirmar(
+        titulo: '¿Salir sin enviar?',
+        texto: 'Lo que tomaste o escribiste todavía no se ha enviado. Si sales, se pierde.',
+        si: 'Salir',
+        no: 'Seguir aquí',
+        peligro: true,
+      );
+      if (salir != true || !mounted) return;
+    }
+    Navigator.of(context).pop(_e.avisoParaElChat);
+  }
 
   void _atras() {
     if (_e.enviando || _e.cancelando) return;
@@ -112,13 +127,13 @@ class _LavadoVehiculoPantallaState extends State<LavadoVehiculoPantalla> {
     if (!_e.atras()) _salir();
   }
 
-  Future<bool?> _confirmar({required String titulo, required String texto, required String si, bool peligro = false}) => showDialog<bool>(
+  Future<bool?> _confirmar({required String titulo, required String texto, required String si, String no = 'No', bool peligro = false}) => showDialog<bool>(
         context: context,
         builder: (d) => AlertDialog(
           title: Text(titulo),
           content: Text(texto),
           actions: [
-            TextButton(onPressed: () => Navigator.of(d).pop(false), child: const Text('No')),
+            TextButton(onPressed: () => Navigator.of(d).pop(false), child: Text(no)),
             FilledButton(
               key: const ValueKey('lv_confirmar'),
               onPressed: () => Navigator.of(d).pop(true),
@@ -134,8 +149,9 @@ class _LavadoVehiculoPantallaState extends State<LavadoVehiculoPantalla> {
     final raiz = _e.fase == FaseLavado.carros || _e.fase == FaseLavado.listo;
     final ocupado = _e.enviando || _e.cancelando;
     return PopScope(
-      // En los carros o en el «Listo», «atrás» sale; con un lavado terminado, sale llevando el aviso al chat.
-      canPop: !ocupado && raiz && _e.avisoParaElChat == null,
+      // En los carros o en el «Listo», «atrás» sale; con un lavado terminado, sale llevando el aviso al chat, y con fotos sin
+      // enviar, pregunta antes (`_salir`).
+      canPop: !ocupado && raiz && _e.avisoParaElChat == null && !_e.haySinEnviar,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) _atras();
       },

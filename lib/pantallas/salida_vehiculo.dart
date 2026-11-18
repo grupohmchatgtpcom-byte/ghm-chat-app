@@ -46,7 +46,9 @@ class SalidaVehiculoPantalla extends StatefulWidget {
 }
 
 class _SalidaVehiculoPantallaState extends State<SalidaVehiculoPantalla> {
-  SalidaVehiculoEstado get _e => widget.estado;
+  // El estado se guarda UNA vez: el `builder` de la ruta vuelve a correr cuando se reconstruye el Navigator (al cambiar la
+  // apariencia, p. ej. el modo noche automático) y trae un estado nuevo, sin abrir: la lista vacía y lo escrito perdido.
+  late final SalidaVehiculoEstado _e = widget.estado;
   final _buscar = TextEditingController();
   final _destino = TextEditingController();
   final _focoDestino = FocusNode();
@@ -95,7 +97,29 @@ class _SalidaVehiculoPantallaState extends State<SalidaVehiculoPantalla> {
       ));
   }
 
-  void _salir() => Navigator.of(context).pop(_e.avisoParaElChat);
+  /// Cierra la herramienta, con el aviso para el chat. Una salida a medias vive solo en memoria: antes de perderla, pregunta.
+  Future<void> _salir() async {
+    if (_e.haySinEnviar) {
+      final salir = await showDialog<bool>(
+        context: context,
+        builder: (d) => AlertDialog(
+          title: const Text('¿Salir sin marcar?'),
+          content: const Text('Hay una salida a medias, con fotos o con a dónde va. Si sales, se pierde.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.of(d).pop(false), child: const Text('Seguir aquí')),
+            FilledButton(
+              key: const ValueKey('sv_confirmar'),
+              onPressed: () => Navigator.of(d).pop(true),
+              style: FilledButton.styleFrom(backgroundColor: const Color(0xFFB91C1C), foregroundColor: Colors.white),
+              child: const Text('Salir'),
+            ),
+          ],
+        ),
+      );
+      if (salir != true || !mounted) return;
+    }
+    Navigator.of(context).pop(_e.avisoParaElChat);
+  }
 
   void _atras() {
     if (_e.enviando) return;
@@ -108,7 +132,8 @@ class _SalidaVehiculoPantallaState extends State<SalidaVehiculoPantalla> {
   Widget build(BuildContext context) {
     final raiz = _e.fase != FaseSalida.salida;
     return PopScope(
-      canPop: !_e.enviando && raiz && _e.avisoParaElChat == null,
+      // En los carros o en el «Listo», «atrás» sale; con algo que avisar al chat o una salida a medias, por `_salir`.
+      canPop: !_e.enviando && raiz && _e.avisoParaElChat == null && !_e.haySinEnviar,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) _atras();
       },

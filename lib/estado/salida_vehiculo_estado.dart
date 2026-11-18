@@ -91,6 +91,14 @@ class SalidaVehiculoEstado extends ChangeNotifier {
   /// teléfono, `sv-<usuario>-<carro>`).
   final _borradores = <int, _Borrador>{};
 
+  /// Hay una salida a medias (fotos o algo escrito) sin marcar: vive solo en memoria y salir se la lleva.
+  bool get haySinEnviar => _borradores.values.any((b) => !b.vacio);
+
+  /// La clave del envío (`cliente_uuid`, `App\Vehiculos\Diario\ClaveDeEnvio`), como la web: la MISMA en los reintentos,
+  /// para que si el servidor guardó y la respuesta no llegó, el reintento reciba lo mismo (`repetido`) y no marque otra
+  /// salida; se olvida al marcarla bien y al elegir un carro.
+  String? _claveEnvio;
+
   bool _cerrado = false;
 
   void _avisar() {
@@ -139,6 +147,7 @@ class SalidaVehiculoEstado extends ChangeNotifier {
   bool elegir(CarroSalida v) {
     carro = v;
     falta = '';
+    _claveEnvio = null;
     fase = FaseSalida.salida;
     _avisar();
     return !_b.vacio;
@@ -209,11 +218,28 @@ class SalidaVehiculoEstado extends ChangeNotifier {
   /// El destino como lo guarda el servidor: sin espacios de más (`Salida::limpiarDestino`).
   static String limpiarDestino(String d) => d.trim().replaceAll(RegExp(r'\s+'), ' ');
 
+  /// Una foto que ya no está en el teléfono (Android vacía la caché donde la deja la cámara) sale de las tomadas y su vista
+  /// queda en rojo, como si el servidor la hubiera rechazado: así se sabe cuál repetir. Se mira antes de enviar.
+  String? _fotoPerdida() {
+    for (final a in angulos) {
+      final f = _b.fotos[a.clave];
+      if (f != null && !f.existsSync()) {
+        _b.fotos.remove(a.clave);
+        falta = a.clave;
+        _avisar();
+        return 'La foto de «${a.nombre}» ya no está en el teléfono: tómala otra vez.';
+      }
+    }
+    return null;
+  }
+
   /// Marca la salida. Null si quedó (y pasa al «Listo»); si no, el mensaje, con lo que falta en rojo. Primero las fotos y
   /// luego el destino, como la web.
   Future<String?> marcar() async {
     final c = carro;
     if (c == null || enviando || fase != FaseSalida.salida) return null;
+    final perdida = _fotoPerdida();
+    if (perdida != null) return perdida;
     final k = siguienteVista;
     if (k.isNotEmpty) {
       falta = k;
@@ -238,7 +264,7 @@ class SalidaVehiculoEstado extends ChangeNotifier {
     try {
       final r = await api.enviarConArchivos(
         '/salida-vehiculo',
-        campos: {'vehiculo_id': '${c.id}', 'destino': d, 'observacion': observacion.trim(), 'conv': '$conv'},
+        campos: {'vehiculo_id': '${c.id}', 'destino': d, 'observacion': observacion.trim(), 'conv': '$conv', 'cliente_uuid': _claveEnvio ??= nuevoUuid()},
         archivos: [for (final a in angulos) fotoDeVista('fotos', a.clave, fotos[a.clave]!)],
         alProgreso: _alProgreso,
       );
@@ -251,6 +277,7 @@ class SalidaVehiculoEstado extends ChangeNotifier {
       c.ultima = (hora: hora, destino: d, por: '');
       if (!destinos.contains(d)) destinos = [d, ...destinos].take(8).toList();
       _borradores.remove(c.id);
+      _claveEnvio = null;
       marcadas++;
       final msg = aTexto(r['msg']).trim();
       _ultimoMensaje = msg.isEmpty ? 'Salida de ${c.nombre} marcada.' : msg;
