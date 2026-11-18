@@ -62,20 +62,23 @@ class LavadosPanelEstado extends ChangeNotifier {
     return (moverIso(h, 1 - (int.tryParse(ver) ?? 30)), h);
   }
 
-  Future<void> cargar() async {
+  /// Pide la vista que se mira. «Cada carro» trae el hoy del servidor, y el historial cuenta sus días desde ahí: con
+  /// [conHoy] (pasada la medianoche) se piden los dos, para que el historial cuente desde el día nuevo.
+  Future<void> cargar({bool conHoy = false}) async {
     final mia = ++_vez;
     final vista = ver;
     cargando = true;
     error = null;
     _avisar();
     try {
-      if (vista == 'carros') {
+      if (vista == 'carros' || conHoy) {
         final r = exigirExito(await api.get('/mi-panel/checkin-diario/lavados'));
         if (mia != _vez) return;
         carros = r;
         if (aTexto(r['hoy']).isNotEmpty) hoy = aTexto(r['hoy']);
         if (aInt(r['cada']) > 0) cada = aInt(r['cada']);
-      } else {
+      }
+      if (vista != 'carros') {
         final (desde, hasta) = rango();
         final r = exigirExito(await api.get('/mi-panel/checkin-diario/lavados/historial', query: {'desde': desde, 'hasta': hasta, 'vehiculo': '$vehiculo'}));
         if (mia != _vez) return;
@@ -87,6 +90,19 @@ class LavadosPanelEstado extends ChangeNotifier {
     }
     cargando = false;
     _avisar();
+  }
+
+  String _diaPedido = '';
+
+  /// Cada minuto con la pantalla a la vista (como la bitácora): si el reloj del teléfono ya pasó de día, se vuelve a pedir
+  /// con el hoy del servidor, una vez por cada día del teléfono: el estado de cada carro cambia con el día («le toca hoy»
+  /// pasa a vencido) y el historial cuenta desde hoy. Devuelve si pidió.
+  bool revisarDia(DateTime ahora) {
+    final local = isoDe(ahora);
+    if (local.compareTo(hoy) <= 0 || local == _diaPedido) return false;
+    _diaPedido = local;
+    cargar(conHoy: true);
+    return true;
   }
 
   void elegirVer(String v) {
@@ -168,8 +184,17 @@ class SalidasPanelEstado extends ChangeNotifier {
     error = null;
     _avisar();
     try {
-      final r = exigirExito(await api.get('/mi-panel/checkin-diario/salidas', query: {if (fecha.isNotEmpty) 'fecha': fecha, 'vehiculo': '$vehiculo'}));
+      var r = await _pedir(fecha);
       if (mia != _vez) return;
+      if (hoy.isNotEmpty && aTexto(r['fecha']) == hoy && r.containsKey('hoy') && !aBool(r['hoy'])) {
+        // Pasada la medianoche (como la bitácora con `hoy_es`): el «hoy» de la pantalla ya no lo es. Las salidas sin fecha
+        // son las del día nuevo: quien volvía a mirar el hoy de antes pasa a él; quien fue a ese día con ‹ › o el
+        // calendario lo sigue viendo, ya como «Ayer».
+        final nuevo = await _pedir('');
+        if (mia != _vez) return;
+        if (aBool(nuevo['hoy']) && aTexto(nuevo['fecha']).compareTo(hoy) > 0) hoy = aTexto(nuevo['fecha']);
+        if (f == null) r = nuevo;
+      }
       datos = r;
       if (aTexto(r['fecha']).isNotEmpty) fecha = aTexto(r['fecha']);
       if (aBool(r['hoy'])) hoy = fecha;
@@ -179,6 +204,21 @@ class SalidasPanelEstado extends ChangeNotifier {
     }
     cargando = false;
     _avisar();
+  }
+
+  Future<Map<String, dynamic>> _pedir(String f) async =>
+      exigirExito(await api.get('/mi-panel/checkin-diario/salidas', query: {if (f.isNotEmpty) 'fecha': f, 'vehiculo': '$vehiculo'}));
+
+  String _diaPedido = '';
+
+  /// Cada minuto con la pantalla a la vista: si se mira hoy y el reloj del teléfono ya pasó de día, se vuelve a pedir, una
+  /// vez por cada día del teléfono (como la bitácora). Un día pasado no cambia a medianoche. Devuelve si pidió.
+  bool revisarDia(DateTime ahora) {
+    final local = isoDe(ahora);
+    if (!esHoy || local.compareTo(hoy) <= 0 || local == _diaPedido) return false;
+    _diaPedido = local;
+    cargar();
+    return true;
   }
 
   bool get esHoy => fecha.isEmpty || fecha == hoy;

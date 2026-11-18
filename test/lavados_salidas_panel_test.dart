@@ -1,5 +1,7 @@
 import 'package:chat_ghm/api/api.dart';
+import 'package:chat_ghm/api/ritmo.dart' show Ritmo;
 import 'package:chat_ghm/estado/lavados_salidas_estado.dart';
+import 'package:chat_ghm/pantallas/control_diario.dart' show fechaLarga;
 import 'package:chat_ghm/pantallas/lavados_panel.dart';
 import 'package:chat_ghm/pantallas/salidas_panel.dart';
 import 'package:flutter/material.dart';
@@ -154,6 +156,61 @@ void main() {
       });
       await _abrir(tester, SalidasPanelPantalla(api: api, hoy: hoyDePrueba));
       expect(find.text('Ningún carro ha salido hoy'), findsOneWidget);
+    });
+  });
+
+  group('pasada la medianoche', () {
+    testWidgets('Salidas mirando hoy pasa sola al día nuevo, cada minuto; el de antes queda como «Ayer»', (tester) async {
+      Ritmo.instancia.reiniciar();
+      final pedidas = <http.Request>[];
+      var hoy = hoyDePrueba;
+      var reloj = DateTime(2026, 11, 18, 23, 59);
+      await _abrir(tester, SalidasPanelPantalla(api: apiConDia(pedidas, () => hoy), hoy: hoyDePrueba, vehiculos: [hilux(), ranger(), npr()], ahora: () => reloj));
+      Finder enElDia(String texto) => find.descendant(of: find.byKey(const ValueKey('sv_dia_fecha')), matching: find.text(texto));
+
+      hoy = '2026-11-19';
+      reloj = DateTime(2026, 11, 19, 0, 1);
+      await tester.pump(const Duration(minutes: 1));
+      await tester.pumpAndSettle();
+      expect([for (final r in pedidasA(pedidas, 'salidas')) r.url.queryParameters['fecha']], [hoyDePrueba, hoyDePrueba, null],
+          reason: 'el 18 ya no es hoy: se piden las de hoy, sin fecha');
+      expect(enElDia('Hoy'), findsOneWidget);
+      expect(enElDia(fechaLarga('2026-11-19')), findsOneWidget);
+      expect(tester.widget<IconButton>(find.byKey(const ValueKey('sv_dia_despues'))).onPressed, isNull);
+      await tester.tap(find.byKey(const ValueKey('sv_dia_antes')));
+      await tester.pumpAndSettle();
+      expect(enElDia('Ayer'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    test('Salidas: ir con «›» al hoy de antes lo enseña, ya como «Ayer», y «›» llega al día nuevo', () async {
+      final pedidas = <http.Request>[];
+      var hoy = hoyDePrueba;
+      final e = SalidasPanelEstado(apiConDia(pedidas, () => hoy), hoy: hoyDePrueba);
+      await e.cargar();
+      await e.moverDia(-1);
+      expect(e.revisarDia(DateTime(2026, 11, 19, 0, 1)), isFalse, reason: 'un día pasado no cambia a medianoche');
+      hoy = '2026-11-19';
+      await e.moverDia(1);
+      expect((e.fecha, e.hoy, e.esHoy, e.puedeAvanzar), (hoyDePrueba, '2026-11-19', false, true));
+      await e.moverDia(1);
+      expect((e.fecha, e.esHoy, e.puedeAvanzar), ('2026-11-19', true, false));
+    });
+
+    test('Lavado: pasada la medianoche, el historial cuenta desde el día nuevo; una vez por día del teléfono', () async {
+      final pedidas = <http.Request>[];
+      var hoy = hoyDePrueba;
+      final e = LavadosPanelEstado(apiConDia(pedidas, () => hoy), hoy: hoyDePrueba)..ver = '7';
+      await e.cargar();
+      expect(pedidas.last.url.queryParameters, {'desde': '2026-11-12', 'hasta': hoyDePrueba, 'vehiculo': '0'});
+      hoy = '2026-11-19';
+      expect(e.revisarDia(DateTime(2026, 11, 18, 23, 59)), isFalse);
+      expect(e.revisarDia(DateTime(2026, 11, 19, 0, 1)), isTrue);
+      await hastaQueTermine(() => e.cargando);
+      expect(pedidasA(pedidas, 'lavados'), hasLength(1), reason: '«Cada carro» trae el hoy del servidor');
+      expect(pedidas.last.url.queryParameters, {'desde': '2026-11-13', 'hasta': '2026-11-19', 'vehiculo': '0'});
+      expect(e.hoy, '2026-11-19');
+      expect(e.revisarDia(DateTime(2026, 11, 19, 8)), isFalse);
     });
   });
 }
