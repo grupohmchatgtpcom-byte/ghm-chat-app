@@ -121,6 +121,9 @@ class MiPanel {
     this.checkinHoy = 0,
     this.checkinVehiculos = 0,
     this.controlDiario,
+    this.lavadoHoy,
+    this.averiasAbiertas,
+    this.salidasHoy,
     this.checkinEquiposPorHacer = 0,
     this.checkinLlavesPorHacer = 0,
     this.vehiculosVencidas = 0,
@@ -162,6 +165,9 @@ class MiPanel {
       checkinHoy: aInt(j['checkin_diario_hoy']),
       checkinVehiculos: aInt(j['checkin_diario_vehiculos']),
       controlDiario: j['control_diario'] is Map<String, dynamic> ? j['control_diario'] as Map<String, dynamic> : null,
+      lavadoHoy: j['lavado_hoy'] is Map<String, dynamic> ? j['lavado_hoy'] as Map<String, dynamic> : null,
+      averiasAbiertas: j.containsKey('averias_abiertas') ? aInt(j['averias_abiertas']) : null,
+      salidasHoy: j.containsKey('salidas_hoy') ? aInt(j['salidas_hoy']) : null,
       checkinEquiposPorHacer: aInt(j['checkin_equipos_por_hacer']),
       checkinLlavesPorHacer: aInt(j['checkin_llaves_por_hacer']),
       vehiculosVencidas: aInt(j['vehiculos_vencidas']),
@@ -215,6 +221,12 @@ class MiPanel {
 
   /// «Control diario de vehículo» (0.9.31): {hechos, total, avisos} de hoy, o null con un servidor que no lo tiene.
   final Map<String, dynamic>? controlDiario;
+
+  /// Y en el mismo botón, desde el 18 nov 2026 (0.9.43), como `ChatController::dashboard`: el lavado de hoy ({por_lavar,
+  /// vencidos, en_curso, total}), las averías abiertas y las salidas marcadas hoy. Null con un servidor que no los manda.
+  final Map<String, dynamic>? lavadoHoy;
+  final int? averiasAbiertas;
+  final int? salidasHoy;
 
   /// «Checkin equipos» (0.9.18): lo que le toca a quien mira, por confirmar o por verificar.
   final int checkinEquiposPorHacer;

@@ -86,12 +86,14 @@ class CheckinPanelEstado extends ChangeNotifier {
     if (!_cerrado) notifyListeners();
   }
 
-  Future<void> abrir() async {
+  /// Con [inicio] ya leído no lo vuelve a pedir: la entrada del panel (`ControlDiarioEntrada`, 18 nov 2026) lo lee para
+  /// elegir entre la bitácora del día y estas pestañas, y con un servidor de antes se lo pasa tal cual.
+  Future<void> abrir({Map<String, dynamic>? inicio}) async {
     cargando = true;
     error = null;
     _avisar();
     try {
-      leerInicio(await api.get('/mi-panel/checkin-diario/inicio'));
+      leerInicio(inicio ?? await api.get('/mi-panel/checkin-diario/inicio'));
       cargando = false;
       _avisar();
       // Con el control diario se abre en «El día»; los check-ins se cargan igual, para su pestaña.
@@ -116,6 +118,15 @@ class CheckinPanelEstado extends ChangeNotifier {
     plantilla = [for (final p in guardada) p.copia()];
     sucia = false;
     control.leerInicio(r);
+  }
+
+  /// La bitácora del día (app 0.9.43, 18 nov 2026) ya leyó el inicio y no quiere ninguna lista todavía: el historial, los
+  /// avisos y el ranking los pide cada pantalla de «Más» cuando se abre.
+  void usarInicio(Map<String, dynamic> r) {
+    leerInicio(r);
+    cargando = false;
+    error = null;
+    _avisar();
   }
 
   String nombreTipo(String clave) => tipos.firstWhere((t) => t.clave == clave, orElse: () => (clave: clave, nombre: clave)).nombre;
