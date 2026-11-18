@@ -191,10 +191,10 @@ Map<String, dynamic> bitacoraJson({
           'foto': '$_sitio/checkin_diario/2026/11/c77.jpg',
         },
       ];
-  final cuenta = {'chequeo': 0, 'salida': 0, 'lavado': 0, 'aviso': 0, 'averia': 0};
+  final cuenta = <String, int>{'chequeo': 0, 'salida': 0, 'lavado': 0, 'aviso': 0, 'averia': 0};
   for (final e in ev) {
     final t = e['tipo'] == 'lavando' ? 'lavado' : e['tipo'] as String;
-    cuenta[t] = cuenta[t]! + 1;
+    cuenta[t] = (cuenta[t] ?? 0) + 1;
   }
   return <String, dynamic>{
     'ok': true,
@@ -228,7 +228,8 @@ Map<String, dynamic> diaJson({String fecha = hoyDePrueba}) => {
       'avisos_pendientes': 1,
     };
 
-Map<String, dynamic> chequeoJson(int id) => {
+/// El detalle de un chequeo (`CheckinDiario::detalle`); desde el 18 nov 2026 trae sus [averias].
+Map<String, dynamic> chequeoJson(int id, {List<Map<String, dynamic>> averias = const []}) => {
       'id': id,
       'fecha': hoyDePrueba,
       'hora': '8:10 am',
@@ -239,6 +240,7 @@ Map<String, dynamic> chequeoJson(int id) => {
       'respuestas': [
         {'pregunta': 'Nivel de aceite', 'tipo': 'opciones', 'respuesta': 'Bajo', 'mal': true, 'foto': null},
       ],
+      if (averias.isNotEmpty) 'averias': averias,
     };
 
 Map<String, dynamic> lavadosJson() => {

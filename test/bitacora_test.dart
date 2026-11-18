@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:chat_ghm/api/almacen_local.dart' show AlmacenEnMemoria;
 import 'package:chat_ghm/api/api.dart';
 import 'package:chat_ghm/estado/app_estado.dart' show AppEstado;
 import 'package:chat_ghm/estado/bitacora_estado.dart';
+import 'package:chat_ghm/estado/control_diario_estado.dart' show ControlDiarioEstado, avisoOcupado;
 import 'package:chat_ghm/modelos/arranque.dart' show Arranque;
 import 'package:chat_ghm/modelos/mi_panel.dart';
 import 'package:chat_ghm/pantallas/bitacora_vehiculos.dart';
@@ -377,6 +380,167 @@ void main() {
     });
   });
 
+
+  group('arreglos de la revisión', () {
+    test('mientras se guarda un aviso, resolver otro no se toma por hecho', () async {
+      final espera = Completer<http.Response>();
+      final e = ControlDiarioEstado(Api(cliente: MockClient((r) async => r.method == 'POST' ? espera.future : respuestaJson({'ok': true, 'avisos': []}))));
+      final primero = e.resolver(9, aprobar: true);
+      expect(e.resolviendo, isTrue);
+      expect(await e.resolver(10, aprobar: true), avisoOcupado, reason: 'ocupado no es «aprobado»');
+      expect(await e.resolver(10, aprobar: false, nota: 'No era'), avisoOcupado);
+      espera.complete(respuestaJson({'ok': true}));
+      expect(await primero, isNull);
+      expect(e.resolviendo, isFalse);
+    });
+
+    testWidgets('con un aviso guardándose, los botones de otro se apagan y nada dice «aprobado» de más', (tester) async {
+      pantallaAlta(tester);
+      final pedidas = <http.Request>[];
+      final espera = Completer<http.Response>();
+      Map<String, dynamic> dosAvisos(String f) => bitacoraJson(fecha: f, eventos: [
+            {...avisoJson(9, fecha: f), 'tipo': 'aviso', 'momento': '$f 08:15:00', 'hora': '8:15 am'},
+            {...avisoJson(10, fecha: f), 'tipo': 'aviso', 'momento': '$f 08:05:00', 'hora': '8:05 am', 'vehiculo': ranger()},
+          ]);
+      final api = Api(cliente: MockClient((r) async {
+        pedidas.add(r);
+        if (r.url.path.endsWith('/avisos/9/resolver')) return espera.future;
+        return respuestaDelPanel(r, bitacora: dosAvisos);
+      }));
+      await _abrir(tester, BitacoraVehiculosPantalla(api: api, inicio: inicioDelPanel()));
+      await tester.tap(find.byKey(const ValueKey('bt_ev_aviso_9')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('bt_aviso_aprobar')));
+      await tester.pumpAndSettle();
+
+      // El 9 sigue guardándose con la red lenta: la hoja del 10 abre con sus botones apagados.
+      await tester.tap(find.byKey(const ValueKey('bt_ev_aviso_10')));
+      await tester.pumpAndSettle();
+      expect(tester.widget<FilledButton>(find.byKey(const ValueKey('bt_aviso_aprobar'))).onPressed, isNull);
+      expect(tester.widget<OutlinedButton>(find.byKey(const ValueKey('bt_aviso_rechazar'))).onPressed, isNull);
+
+      espera.complete(respuestaJson({'ok': true, 'msg': 'Aviso aprobado.'}));
+      await tester.pumpAndSettle();
+      expect(tester.widget<FilledButton>(find.byKey(const ValueKey('bt_aviso_aprobar'))).onPressed, isNotNull, reason: 'al terminar, vuelven');
+      expect(pedidas.where((r) => r.url.path.endsWith('/avisos/10/resolver')), isEmpty, reason: 'el 10 no se mandó');
+      expect(tester.takeException(), isNull);
+    });
+
+    /// El servidor con la avería 41 en el chequeo 77: «reparada» después de seguirla.
+    Api conAveriaEnElChequeo(List<http.Request> pedidas) {
+      var reparada = false;
+      return apiDelPanel(pedidas, propia: (r) {
+        final p = r.url.path;
+        final estado = reparada ? 'reparada' : 'reportada';
+        if (p.endsWith('/averias/41/seguir')) {
+          reparada = r.bodyFields['estado'] == 'reparada';
+          return respuestaJson({'ok': true, 'msg': 'Avería reparada.', 'estado': 'reparada'});
+        }
+        if (p.endsWith('/averias/41')) return respuestaJson({'ok': true, 'averia': averiaDetalleJson(41, estado: estado)});
+        if (p.endsWith('/mi-panel/checkin-diario/77')) {
+          return respuestaJson({'ok': true, 'checkin': chequeoJson(77, averias: [averiaJson(41, estado: estado)])});
+        }
+        return null;
+      });
+    }
+
+    Future<void> repararLaDeArriba(WidgetTester tester) async {
+      await tester.tap(find.byKey(const ValueKey('av_paso_reparada')).last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('av_ok')));
+      await tester.pumpAndSettle();
+      expect(find.text('✓ Avería reparada.'), findsOneWidget);
+    }
+
+    testWidgets('reparar una avería desde el chequeo de la bitácora pone la bitácora al día', (tester) async {
+      pantallaAlta(tester);
+      final pedidas = <http.Request>[];
+      await _abrir(tester, BitacoraVehiculosPantalla(api: conAveriaEnElChequeo(pedidas), inicio: inicioDelPanel()));
+      final antes = pedidasA(pedidas, 'bitacora').length;
+
+      await tester.tap(find.byKey(const ValueKey('bt_ev_chequeo_77')));
+      await tester.pumpAndSettle();
+      await tocarAbajo(tester, find.byKey(const ValueKey('cp_averia_0')));
+      await repararLaDeArriba(tester);
+      await cerrarArriba(tester);
+      expect(pedidas.where((r) => r.url.path.endsWith('/mi-panel/checkin-diario/77')), hasLength(2), reason: 'el detalle la vuelve a leer');
+      expect(pedidasA(pedidas, 'bitacora'), hasLength(antes), reason: 'todavía no: el detalle sigue abierto');
+      await cerrarArriba(tester);
+      expect(pedidasA(pedidas, 'bitacora'), hasLength(antes + 1), reason: 'al cerrar el detalle, la bitácora se pone al día');
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('avería → su chequeo → la misma, reparada → al volver, la primera hoja ya no ofrece el paso', (tester) async {
+      pantallaAlta(tester);
+      final pedidas = <http.Request>[];
+      await _abrir(tester, BitacoraVehiculosPantalla(api: conAveriaEnElChequeo(pedidas), inicio: inicioDelPanel()));
+      final antes = pedidasA(pedidas, 'bitacora').length;
+
+      await tester.tap(find.byKey(const ValueKey('bt_ev_averia_501')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('av_paso_reparada')), findsOneWidget);
+      await tocarAbajo(tester, find.byKey(const ValueKey('av_ver_chequeo')));
+      await tocarAbajo(tester, find.byKey(const ValueKey('cp_averia_0')));
+      await repararLaDeArriba(tester);
+      await cerrarArriba(tester); // la segunda hoja de la avería
+      await cerrarArriba(tester); // el chequeo
+      expect(find.byKey(const ValueKey('av_paso_reparada')), findsNothing, reason: 'la primera hoja la volvió a leer: ya está reparada');
+      expect(find.byKey(const ValueKey('av_paso_nota')), findsOneWidget);
+      expect(find.text('Reparada'), findsWidgets);
+      await cerrarArriba(tester); // la primera hoja
+      expect(pedidasA(pedidas, 'bitacora'), hasLength(antes + 1), reason: 'lo que se cambió allá cuenta aquí');
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('«N avisos por aprobar» abre siempre los que esperan, y el ranking se vuelve a pedir', (tester) async {
+      pantallaAlta(tester);
+      final pedidas = <http.Request>[];
+      await _abrir(tester, BitacoraVehiculosPantalla(api: apiDelPanel(pedidas), inicio: inicioDelPanel()));
+      await tester.tap(find.byKey(const ValueKey('bt_falta_avisos')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('cd_av_resueltos')));
+      await tester.pumpAndSettle();
+      expect(pedidasA(pedidas, 'avisos').last.url.queryParameters['ver'], 'resueltos');
+      await tester.tap(find.byTooltip('Volver'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('bt_falta_avisos')));
+      await tester.pumpAndSettle();
+      expect(pedidasA(pedidas, 'avisos').last.url.queryParameters.containsKey('ver'), isFalse, reason: 'los que esperan, no «Resueltos» de la vez anterior');
+      await tester.tap(find.byTooltip('Volver'));
+      await tester.pumpAndSettle();
+
+      for (var vez = 1; vez <= 2; vez++) {
+        await tocarAbajo(tester, find.byKey(const ValueKey('bt_mas_ranking')));
+        expect(pedidasA(pedidas, 'ranking'), hasLength(vez), reason: 'cada vez que se abre, como la web');
+        await tester.tap(find.byTooltip('Volver'));
+        await tester.pumpAndSettle();
+      }
+    });
+
+    Map<String, dynamic> conTipoNuevo(String f) => bitacoraJson(fecha: f, eventos: [
+          {'tipo': 'recarga', 'id': 5, 'momento': '$f 11:00:00', 'hora': '11:00 am', 'vehiculo': hilux(), 'estado': 'rechazado', 'motivo': 'x'},
+          {...salidaJson(21, fecha: f), 'tipo': 'salida'},
+          {...avisoJson(9, fecha: f), 'tipo': 'aviso', 'momento': '$f 08:15:00', 'hora': '8:15 am'},
+        ]);
+
+    test('un tipo de evento que la app no conoce no se cuenta ni tiene chip', () {
+      final e = _estadoCon(conTipoNuevo(hoyDePrueba));
+      expect(e.eventos.map((x) => x['tipo']), ['salida', 'aviso']);
+      expect(e.chips.map((c) => c.clave), ['todo', 'salida', 'aviso']);
+      expect(e.cuentaDe('aviso'), 1);
+    });
+
+    testWidgets('un tipo de evento que la app no conoce no se pinta (antes salía como «Aviso rechazado»)', (tester) async {
+      pantallaAlta(tester);
+      await _abrir(tester, BitacoraVehiculosPantalla(api: apiDelPanel([], bitacora: conTipoNuevo), inicio: inicioDelPanel()));
+      expect(find.byKey(const ValueKey('bt_ev_recarga_5')), findsNothing);
+      expect(find.text('Aviso rechazado'), findsNothing);
+      expect(find.byKey(const ValueKey('bt_ev_salida_21')), findsOneWidget);
+      expect(find.byKey(const ValueKey('bt_ev_aviso_9')), findsOneWidget);
+      expect(find.byKey(const ValueKey('bt_filtro_recarga')), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+  });
   group('Mi panel', () {
     Map<String, dynamic> panel([Map<String, dynamic> extra = const {}]) => {
           'ok': true,
