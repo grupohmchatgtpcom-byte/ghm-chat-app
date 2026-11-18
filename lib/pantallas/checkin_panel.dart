@@ -17,6 +17,10 @@ import 'visor_imagenes.dart';
 //
 // Desde la 0.9.31 (9 nov 2026) es el «Control diario de vehículo», como Asistencias: con un servidor que lo tiene, abre en
 // «El día» y suma «Avisos» y «Ranking» (`control_diario.dart`) a las dos de antes.
+//
+// Desde la 0.9.43 (18 nov 2026) Mi panel abre la bitácora del día (`bitacora_vehiculos.dart`) con un servidor que la
+// tiene; estas pestañas siguen tal cual con el de antes. La bitácora abre aquí, cada una SOLA y sin la barra de pestañas
+// ([CheckinPanelPantalla.sola]), sus pantallas de «Más» y la de los avisos.
 
 Color get _suelo => pal.pantalla(pal.superficie);
 Color get _papel => pal.tarjeta;
@@ -34,12 +38,20 @@ Color get _ambar => pal.oscuro(const Color(0xFFB45309));
 Color get _ambarVelo => pal.claro(const Color(0xFFFEF3C7));
 
 class CheckinPanelPantalla extends StatefulWidget {
-  const CheckinPanelPantalla({super.key, required this.api, this.estado});
+  const CheckinPanelPantalla({super.key, required this.api, this.estado, this.inicio, this.sola});
 
   final Api api;
 
-  /// Para las pruebas.
+  /// Para las pruebas, y desde la 0.9.43 el de la bitácora del día, que abre aquí sus pantallas con su mismo estado.
   final CheckinPanelEstado? estado;
+
+  /// El inicio ya leído (`mi-panel/checkin-diario/inicio`): la entrada del panel (`ControlDiarioEntrada`, 18 nov 2026) lo
+  /// lee para elegir entre la bitácora y estas pestañas, y así no se pide dos veces.
+  final Map<String, dynamic>? inicio;
+
+  /// Una sola vista, sin la barra de pestañas y con su propio título: `checkins` (el historial), `plantilla`, `ranking` o
+  /// `avisos`. Así las abre la bitácora del día (18 nov 2026).
+  final String? sola;
 
   @override
   State<CheckinPanelPantalla> createState() => _CheckinPanelPantallaState();
@@ -50,23 +62,42 @@ class _CheckinPanelPantallaState extends State<CheckinPanelPantalla> {
 
   /// La pestaña: `dia`, `avisos`, `ranking`, `checkins` o `plantilla`. Sin elegir, «El día» si el servidor tiene el
   /// control diario, y si no, «Check-ins».
-  String? _tab;
+  late String? _tab = widget.sola;
   String get _vista => _tab ?? (_e.control.hay ? 'dia' : 'checkins');
   bool get _plantilla => _vista == 'plantilla';
+
+  /// El título y lo de debajo de cada vista sola, los de la web (`VISTAS` de `checkin_diario_panel.blade.php`).
+  static const _solas = {
+    'checkins': ('Historial de chequeos', 'Cualquier día, con sus fotos'),
+    'plantilla': ('Plantilla del chequeo', 'Las preguntas de cada chequeo'),
+    'ranking': ('Ranking', 'Por carro y por quien hace el chequeo'),
+    'avisos': ('Avisos', 'De que no se pudo hacer el chequeo'),
+  };
 
   @override
   void initState() {
     super.initState();
     _e.addListener(_alCambiar);
     _e.control.addListener(_alCambiar);
-    if (widget.estado == null) _e.abrir();
+    if (widget.estado == null) _e.abrir(inicio: widget.inicio);
+    // Una vista sola carga lo suyo la primera vez, como al cambiar de pestaña (`_irA`).
+    final c = _e.control;
+    switch (widget.sola) {
+      case 'avisos':
+        if (!c.cargandoAvisos) c.cargarAvisos();
+      case 'ranking':
+        if (c.ranking == null && !c.cargandoRanking) c.cargarRanking();
+      case 'checkins':
+        if (widget.estado != null && _e.desde.isEmpty && !_e.cargandoLista) _e.cargar();
+    }
   }
 
   @override
   void dispose() {
     _e.control.removeListener(_alCambiar);
     _e.removeListener(_alCambiar);
-    _e.cerrar();
+    // El estado de la bitácora sigue vivo al volver de una vista sola: lo cierra la bitácora.
+    if (widget.sola == null || widget.estado == null) _e.cerrar();
     super.dispose();
   }
 
@@ -95,6 +126,8 @@ class _CheckinPanelPantallaState extends State<CheckinPanelPantalla> {
 
   Future<void> _salir() async {
     if (_e.sucia && !await _confirmar('La plantilla tiene cambios sin guardar. ¿Salir sin guardarlos?', si: 'Salir')) return;
+    // En una vista sola el estado es el de la bitácora, que sigue vivo: lo no guardado se descarta, como en la web.
+    if (widget.sola != null && _e.sucia) _e.descartar();
     if (mounted) Navigator.of(context).pop();
   }
 
@@ -111,7 +144,7 @@ class _CheckinPanelPantallaState extends State<CheckinPanelPantalla> {
           child: Column(
             children: [
               _cabecera(),
-              if (!_e.cargando && _e.error == null) _pestanas(),
+              if (!_e.cargando && _e.error == null && widget.sola == null) _pestanas(),
               Expanded(
                 child: _e.cargando
                     ? const CargandoFicha()
@@ -143,8 +176,8 @@ class _CheckinPanelPantallaState extends State<CheckinPanelPantalla> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(_e.control.hay ? 'Control diario de vehículo' : 'Check-in de vehículos', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: _tinta)),
-                  Text(_e.control.hay ? 'Cada carro, de lunes a sábado' : 'El de todos los días, carro por carro', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: _gris)),
+                  Text(_solas[widget.sola]?.$1 ?? (_e.control.hay ? 'Control diario de vehículo' : 'Check-in de vehículos'), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: _tinta)),
+                  Text(_solas[widget.sola]?.$2 ?? (_e.control.hay ? 'Cada carro, de lunes a sábado' : 'El de todos los días, carro por carro'), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: _gris)),
                 ],
               ),
             ),
@@ -1100,3 +1133,17 @@ class _NotaRechazoState extends State<_NotaRechazo> {
     );
   }
 }
+
+/// El detalle de un chequeo en su hoja, lo mismo que `_verDetalle`, para quien lo abre desde fuera de esta pantalla: la
+/// bitácora del día, «Chequeo del día» y la hoja de una avería (app 0.9.43, 18 nov 2026).
+Future<void> abrirDetalleCheckin(BuildContext context, CheckinPanelEstado estado, int id) => showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      backgroundColor: _papel,
+      builder: (_) => FractionallySizedBox(heightFactor: 0.9, child: _Detalle(estado: estado, id: id)),
+    );
+
+/// El motivo de rechazar un aviso (`_NotaRechazo`), para los avisos que se resuelven desde la bitácora del día y desde
+/// «Chequeo del día». Null si se canceló.
+Future<String?> pedirNotaDeRechazo(BuildContext context) => showDialog<String>(context: context, builder: (_) => const _NotaRechazo());

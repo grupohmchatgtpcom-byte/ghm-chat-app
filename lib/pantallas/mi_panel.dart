@@ -23,7 +23,7 @@ import 'mi_aviso.dart';
 import 'proceso.dart';
 import 'checkin_equipos_panel.dart';
 import 'checkin_llaves_panel.dart';
-import 'checkin_panel.dart';
+import 'bitacora_vehiculos.dart' show ControlDiarioEntrada;
 import 'colaboradores.dart' show BotonColaboradoresPanel, ColaboradoresPantalla;
 import 'prospectos.dart';
 import 'revision_panel.dart';
@@ -358,9 +358,20 @@ class _Botones extends StatelessWidget {
     // enciende para la app que lo abre (`MiPanelAppController::APP_CON_CHECKIN_PANEL`).
     // Desde la 0.9.31 (9 nov 2026) es el «Control diario de vehículo», como la web: «hechos/total» de hoy y, en ámbar, los
     // avisos por aprobar (`control_diario`). Con un servidor anterior, lo de antes.
+    // Desde la 0.9.43 (18 nov 2026), como el botón de la web (`chat/dashboard.blade.php`): debajo, «🧽 N por lavar»,
+    // «🔧 N averías abiertas» y «🚗 N salidas hoy», cada línea solo si llega su clave y tiene algo que decir (N > 0). Y abre
+    // la entrada del panel, que elige entre la bitácora del día y las pestañas de antes según el servidor.
     if (p.ve('checkin_diario')) {
       final c = p.controlDiario;
       final avisos = aInt(c?['avisos']);
+      final porLavar = aInt(p.lavadoHoy?['por_lavar']);
+      final averias = p.averiasAbiertas ?? 0;
+      final salidas = p.salidasHoy ?? 0;
+      final lineas = <({String texto, Color color, bool fuerte})>[
+        if (porLavar > 0) (texto: '🧽 $porLavar por lavar', color: const Color(0xFF0369A1), fuerte: true),
+        if (averias > 0) (texto: '🔧 $averias ${averias == 1 ? 'avería abierta' : 'averías abiertas'}', color: const Color(0xFFB91C1C), fuerte: true),
+        if (salidas > 0) (texto: '🚗 $salidas ${salidas == 1 ? 'salida' : 'salidas'} hoy', color: const Color(0xFF64748B), fuerte: false),
+      ];
       cuadros.add(c == null
           ? _Cuadro(
               icono: '🚐',
@@ -368,7 +379,8 @@ class _Botones extends StatelessWidget {
               titulo: 'Check-in de vehículos',
               numero: p.checkinHoy,
               debajo: p.checkinVehiculos > 0 ? 'de ${p.checkinVehiculos} revisados hoy' : 'revisados hoy',
-              alTocar: () => abrir(CheckinPanelPantalla(api: api)),
+              lineas: lineas,
+              alTocar: () => abrir(ControlDiarioEntrada(api: api, titulo: 'Check-in de vehículos')),
             )
           : _Cuadro(
               icono: '🚐',
@@ -377,7 +389,8 @@ class _Botones extends StatelessWidget {
               cifra: '${aInt(c['hechos'])}/${aInt(c['total'])}',
               debajo: 'hechos hoy',
               alerta: avisos <= 0 ? null : (avisos == 1 ? '1 aviso por aprobar' : '$avisos avisos por aprobar'),
-              alTocar: () => abrir(CheckinPanelPantalla(api: api)),
+              lineas: lineas,
+              alTocar: () => abrir(ControlDiarioEntrada(api: api)),
             ));
     }
     // «Checkin equipos» (app 0.9.18, 4 nov 2026), como la web: a quien ve el módulo; el número es lo que le toca confirmar o
@@ -522,7 +535,19 @@ class _Metas extends StatelessWidget {
 
 /// Un cuadro del inicio: icono con su color, el número a la derecha, el título y la pastilla morada.
 class _Cuadro extends StatelessWidget {
-  const _Cuadro({required this.icono, required this.fondo, required this.titulo, required this.alTocar, this.numero, this.cifra, this.pastilla, this.urgente, this.debajo, this.alerta});
+  const _Cuadro({
+    required this.icono,
+    required this.fondo,
+    required this.titulo,
+    required this.alTocar,
+    this.numero,
+    this.cifra,
+    this.pastilla,
+    this.urgente,
+    this.debajo,
+    this.alerta,
+    this.lineas = const [],
+  });
 
   final String icono;
   final Color fondo;
@@ -539,6 +564,10 @@ class _Cuadro extends StatelessWidget {
 
   /// Lo que urge, en la píldora roja en vez de la morada («2 vencidas»).
   final String? urgente;
+
+  /// Más líneas debajo, cada una con su color («🧽 2 por lavar» en azul, «🔧 1 avería abierta» en rojo…); [fuerte], en
+  /// negrita, como las de color del botón de la web.
+  final List<({String texto, Color color, bool fuerte})> lineas;
   final VoidCallback alTocar;
 
   @override
@@ -595,6 +624,14 @@ class _Cuadro extends StatelessWidget {
                 Padding(
                   padding: const EdgeInsets.only(top: 4),
                   child: Text(alerta!, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: pal.oscuro(const Color(0xFFB45309)))),
+                ),
+              for (final l in lineas)
+                Padding(
+                  padding: const EdgeInsets.only(top: 3),
+                  child: Text(l.texto,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 11.5, fontWeight: l.fuerte ? FontWeight.w800 : FontWeight.w600, color: pal.oscuro(l.color))),
                 ),
             ],
           ),
