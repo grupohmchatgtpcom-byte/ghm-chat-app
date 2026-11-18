@@ -243,8 +243,23 @@ class ConteoContarEstado extends ChangeNotifier {
   /// 403 con cuáles son (`ConteoEnMiPanel::paraContar`), y la pantalla lo dice así, no como un error.
   bool errorDeTope = false;
 
-  /// Donde se puede empezar uno nuevo: `{id, nombre (con el código), tienda (a secas), cuenta_por_empaque}`.
+  /// Donde se puede empezar uno nuevo: `{id, nombre (con el código), tienda (a secas), cuenta_por_empaque}` y, desde el
+  /// 18 nov 2026, `falta_checkin` (el porqué, o null) y `checkin_url` (o null) — un servidor de antes no las manda.
   List<Map<String, dynamic>> ubicaciones = const [];
+
+  /// Sin el checkin de tienda de HOY no se empieza a contar ahí (18 nov 2026, `App\Conteos\CheckinAntes`; vale el de
+  /// cualquiera en esa tienda). El primer guardado de un conteo nuevo lo dijo (`falta_checkin: true`): el porqué, o ''.
+  /// Mientras tanto no se guarda solo (lo contado sigue en el teléfono); [reintentar] lo vuelve a intentar.
+  String faltaCheckin = '';
+
+  /// Dónde se hace el checkin de esa tienda, o '' si quien mira no puede hacer checkins (o el servidor no lo sabe).
+  String get urlCheckin => aTexto(ubicacion?['checkin_url']).trim();
+
+  /// Lo que dice la lista de una tienda sin el checkin de hoy, o ''.
+  static String faltaCheckinEn(Map<String, dynamic> u) => aTexto(u['falta_checkin']).trim();
+
+  /// A dónde se hace el checkin de esa tienda, o ''.
+  static String urlCheckinDe(Map<String, dynamic> u) => aTexto(u['checkin_url']).trim();
 
   /// Los conteos abiertos de quien mira (para no empezar otro en la misma tienda): `{id, numero, ubicacion_id, productos, hace}`.
   List<Map<String, dynamic>> abiertos = const [];
@@ -345,6 +360,7 @@ class ConteoContarEstado extends ChangeNotifier {
     etapa = EtapaContar.cargando;
     error = '';
     errorDeTope = false;
+    faltaCheckin = '';
     _avisar();
     final pedido = _idPedido;
     try {
@@ -456,8 +472,31 @@ class ConteoContarEstado extends ChangeNotifier {
     choques = [];
     soloAyuda = false;
     contando = const [];
+    faltaCheckin = '';
     etapa = EtapaContar.contando;
     _avisar();
+  }
+
+  /// «Ya se hizo» el checkin: la tienda deja de decir que le falta, aquí. Si de verdad falta, lo dice el primer guardado.
+  Map<String, dynamic> sinMarcaDeCheckin(Map<String, dynamic> u) {
+    final limpia = {...u, 'falta_checkin': null};
+    ubicaciones = [for (final x in ubicaciones) aInt(x['id']) == aInt(u['id']) ? limpia : x];
+    _avisar();
+    return limpia;
+  }
+
+  /// Las tiendas otra vez, sin tocar lo demás (al volver de hacer el checkin): la que ya lo tiene deja de decir que le
+  /// falta. Sin red, o con dos conteos en «Contando», se quedan como estaban.
+  Future<void> refrescarTiendas() async {
+    if (etapa != EtapaContar.tienda) return;
+    try {
+      final r = exigirExito(await api.get('/mi-panel/conteos/contar'));
+      if (etapa != EtapaContar.tienda || r['ubicaciones'] is! List) return;
+      ubicaciones = aListaDeMapas(r['ubicaciones']);
+      _avisar();
+    } on ApiError {
+      // Se quedan las de antes.
+    }
   }
 
   /// Sigue otro conteo (el abierto que ya tenía en esa tienda).
@@ -817,6 +856,11 @@ class ConteoContarEstado extends ChangeNotifier {
     if (etapa != EtapaContar.contando || borrador != null) return false;
     _timer?.cancel();
     _timer = null;
+    // Sin el checkin de hoy no se insiste: espera a «Ya se hizo» ([reintentar]).
+    if (faltaCheckin.isNotEmpty) {
+      _avisar();
+      return false;
+    }
     final enCurso = _enCurso;
     if (enCurso != null) {
       if (!soporte) {
@@ -861,7 +905,22 @@ class ConteoContarEstado extends ChangeNotifier {
     };
     var ok = false;
     try {
-      final r = exigirExito(await api.postJson('/inventory-counts', datos));
+      final crudo = await api.postJson('/inventory-counts', datos);
+      // Esa tienda no tiene su checkin de hoy: el conteo no nació (18 nov 2026). Se dice, lo contado queda en el
+      // teléfono y no se vuelve a mandar a ciegas.
+      if (crudo['falta_checkin'] == true) {
+        final m = aTexto(crudo['msg']).trim();
+        faltaCheckin = m.isEmpty ? 'Para contar aquí primero hay que hacer hoy su checkin de tienda (Checkins → Checkin de tiendas).' : m;
+        errorGuardar = null;
+        ubicaciones = [for (final x in ubicaciones) aInt(x['id']) == ubicacionId ? {...x, 'falta_checkin': faltaCheckin} : x];
+        await _escribirBorrador();
+        _enCurso = null;
+        _otraVez = false;
+        completo.complete(false);
+        _avisar();
+        return false;
+      }
+      final r = exigirExito(crudo);
       errorGuardar = null;
       _fallos = 0;
       final nuevo = aInt(r['inventory_count_id']);
@@ -923,8 +982,9 @@ class ConteoContarEstado extends ChangeNotifier {
     if (RegExp(r'no se encontr[oó] el conteo', caseSensitive: false).hasMatch(e.mensaje)) _cerrar(e.mensaje);
   }
 
-  /// Reintentar ya (el botón de la banda).
+  /// Reintentar ya (el botón de la banda, y «Ya se hizo» del checkin).
   Future<bool> reintentar() {
+    faltaCheckin = '';
     _fallos = 0;
     _reintento?.cancel();
     return guardarYa();

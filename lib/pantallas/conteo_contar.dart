@@ -9,7 +9,9 @@ import '../api/almacen_local.dart';
 import '../api/api.dart';
 import '../estado/conteo_contar_estado.dart';
 import '../modelos/conteo.dart';
+import '../modelos/fichas.dart' show urlDelSitio;
 import '../modelos/util.dart';
+import '../ui/abrir_archivo.dart' show abrirEnlace;
 import '../ui/apariencia.dart';
 import '../ui/camara.dart';
 import '../ui/ficha_comun.dart';
@@ -223,6 +225,8 @@ class _ContarConteoPantallaState extends State<ContarConteoPantalla> with Widget
     _aLaVista = estado == AppLifecycleState.resumed;
     // Al volver, lo que otras pantallas guardaron mientras tanto.
     if (estado == AppLifecycleState.resumed) _ponerseAlDia();
+    // Al volver de hacer el checkin de una tienda, la lista deja de decir que le falta.
+    if (estado == AppLifecycleState.resumed && _e.etapa == EtapaContar.tienda) _e.refrescarTiendas();
   }
 
   /// Salir: primero se guarda. Si no se pudo, lo contado queda en el teléfono y se pregunta.
@@ -279,7 +283,6 @@ class _ContarConteoPantallaState extends State<ContarConteoPantalla> with Widget
         _e.recuperarBorrador();
         return;
       }
-      _e.descartarBorrador();
     }
     final ab = _e.abiertoEn(aInt(u['id']));
     if (ab != null) {
@@ -292,11 +295,27 @@ class _ContarConteoPantallaState extends State<ContarConteoPantalla> with Widget
       );
       if (r == null || !mounted) return;
       if (r) {
+        if (b != null && _e.id == null) _e.descartarBorrador();
         await _e.seguir(aInt(ab['id']));
         return;
       }
     }
-    _e.empezarEn(u);
+    // Sin el checkin de hoy de esa tienda no se empieza (18 nov 2026; la web, `chat/conteo_contar`). «Ya se hizo» deja
+    // empezar: si de verdad falta, lo dice el primer guardado. Seguir uno abierto no lo pide.
+    var elegida = u;
+    final falta = ConteoContarEstado.faltaCheckinEn(u);
+    if (falta.isNotEmpty) {
+      final url = ConteoContarEstado.urlCheckinDe(u);
+      final r = await _preguntar(titulo: 'Falta el checkin de hoy', texto: falta, si: url.isEmpty ? 'Entendido' : 'Hacer el checkin', no: 'Ya se hizo');
+      if (r == null || !mounted) return;
+      if (r) {
+        if (url.isNotEmpty) await abrirEnlace(context, urlDelSitio(url));
+        return;
+      }
+      elegida = _e.sinMarcaDeCheckin(u);
+    }
+    if (b != null && _e.id == null) _e.descartarBorrador();
+    _e.empezarEn(elegida);
   }
 
   String _textoBorrador(Map<String, dynamic> b) {
@@ -529,6 +548,7 @@ class _ContarConteoPantallaState extends State<ContarConteoPantalla> with Widget
     final e = _e;
     if (e.etapa != EtapaContar.contando || (e.lineas.isEmpty && e.id == null)) return null;
     if (e.borrador != null) return ('Por decidir', _ambar);
+    if (e.faltaCheckin.isNotEmpty) return ('Sin guardar', _rojo);
     if (e.guardando) return ('Guardando…', _ambar);
     if (e.errorGuardar != null && e.sucio) return ('Sin guardar', _rojo);
     if (e.sucio) return ('Por guardar…', _ambar);
@@ -657,6 +677,20 @@ class _ContarConteoPantallaState extends State<ContarConteoPantalla> with Widget
                             if (e.abiertoEn(aInt(u['id'])) case final ab?)
                               Text('Tienes abierto el ${txt(ab, 'numero')}', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: pal.oscuro(_ambar))),
                             if (aBool(u['cuenta_por_empaque'])) Text('Se cuenta por caja', style: TextStyle(fontSize: 12, color: pal.gris)),
+                            if (ConteoContarEstado.faltaCheckinEn(u).isNotEmpty)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 4),
+                                child: Container(
+                                  key: ValueKey('cc_falta_checkin_${aInt(u['id'])}'),
+                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                  decoration: BoxDecoration(
+                                    color: pal.claro(_rojo.withValues(alpha: 0.10)),
+                                    borderRadius: BorderRadius.circular(999),
+                                    border: Border.all(color: pal.claro(_rojo.withValues(alpha: 0.30))),
+                                  ),
+                                  child: Text('Falta el checkin de hoy', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: pal.oscuro(_rojo))),
+                                ),
+                              ),
                           ],
                         ),
                       ),
@@ -707,6 +741,24 @@ class _ContarConteoPantallaState extends State<ContarConteoPantalla> with Widget
               FilledButton(onPressed: e.recuperarBorrador, child: const Text('Recuperarlos')),
               OutlinedButton(onPressed: e.descartarBorrador, child: const Text('Descartarlos')),
             ],
+          ),
+        if (e.faltaCheckin.isNotEmpty)
+          Semantics(
+            liveRegion: true,
+            child: _nota(
+              'Falta el checkin de hoy',
+              '${e.faltaCheckin}\nLo contado está guardado en este teléfono.',
+              _rojo,
+              botones: [
+                if (e.urlCheckin.isNotEmpty)
+                  FilledButton(
+                    key: const ValueKey('cc_hacer_checkin'),
+                    onPressed: () => abrirEnlace(context, urlDelSitio(e.urlCheckin)),
+                    child: const Text('Hacer el checkin'),
+                  ),
+                OutlinedButton(key: const ValueKey('cc_ya_checkin'), onPressed: e.reintentar, child: const Text('Ya se hizo: guardar')),
+              ],
+            ),
           ),
         if (err != null && e.sucio)
           _nota(
