@@ -129,6 +129,17 @@ class ColaEnvio {
     await _guardar();
   }
 
+  /// Varios de una vez, guardando la cola una sola vez (200 fotos que se quedaron por subir al cerrar el chat).
+  Future<void> agregarVarios(List<Pendiente> lista) async {
+    var alguno = false;
+    for (final p in lista) {
+      if (contiene(p.clienteUuid)) continue;
+      pendientes.add(p);
+      alguno = true;
+    }
+    if (alguno) await _guardar();
+  }
+
   Future<void> quitar(String clienteUuid) async {
     pendientes.removeWhere((p) => p.clienteUuid == clienteUuid);
     await _guardar();

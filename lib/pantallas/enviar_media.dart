@@ -47,12 +47,16 @@ class _EnviarMediaPantallaState extends State<EnviarMediaPantalla> {
   @override
   void initState() {
     super.initState();
+    // El pie que ya trae la primera (el texto que vino con lo compartido desde otra app, 18 nov 2026).
+    if (_items.isNotEmpty) _pie.text = _items.first.pie;
     _medir();
   }
 
-  /// Las medidas de cada foto, para que su burbuja reserve el hueco justo mientras sube.
+  /// Las medidas de cada foto, para que su burbuja reserve el hueco justo mientras sube. Las de la galería ya las traen
+  /// (18 nov 2026: con 200 fotos, abrir cada archivo otra vez tardaba).
   Future<void> _medir() async {
-    for (final e in _items.where((x) => !x.esVideo)) {
+    for (final e in List.of(_items).where((x) => !x.esVideo && (x.ancho == null || x.alto == null))) {
+      if (!mounted) return;
       await _medirUna(e);
     }
   }

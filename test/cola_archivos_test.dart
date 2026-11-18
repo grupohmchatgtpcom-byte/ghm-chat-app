@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -174,6 +175,55 @@ void main() {
     expect(motivo, 'No tienes permiso para enviar archivos o multimedia en el Chat');
     expect(cola.pendientes, isEmpty);
     e.dispose();
+  });
+
+  test('al salir del chat a medio subir (200 fotos), las que no empezaron pasan a la cola y salen solas (18 nov 2026)', () async {
+    final primera = Completer<void>();
+    var subidas = 0;
+    final api = Api(cliente: MockClient((r) async {
+      if (r.url.path.endsWith('/ajax/upload')) {
+        subidas++;
+        final n = subidas;
+        if (n == 1) await primera.future;
+        return respuestaJson({
+          'ok': true,
+          'mensaje': mensajeJson(id: 90 + n, tipo: 'imagen', contenido: '', esMio: true, usuarioId: 3, adjunto: {
+            'id': 400 + n,
+            'nombre': 'f.jpg',
+            'mime': 'image/jpeg',
+            'tamanio': 8,
+            'ext': 'jpg',
+            'url': '/chat/archivo/${400 + n}',
+          }),
+        });
+      }
+      return respuestaJson({'ok': true, 'mensajes': [], 'max_leido_id': 0, 'hay_mas': false, 'conversaciones': []});
+    }));
+    final local = AlmacenEnMemoria();
+    final cola = ColaEnvio(api, local, 3);
+    final e = chat(api, local, cola);
+    final envio = e.enviarArchivos([
+      for (var i = 0; i < 3; i++) EnvioArchivo(ruta: archivo('f$i.jpg').path, nombre: 'f$i.jpg', mime: 'image/jpeg', pie: i == 2 ? 'La última' : ''),
+    ]);
+    for (var i = 0; i < 50 && subidas == 0; i++) {
+      await Future<void>.delayed(Duration.zero);
+    }
+    expect(subidas, 1, reason: 'la primera está subiendo');
+
+    // Se cierra el chat (ChatsEstado.cerrar las pasa a la cola antes de que el chat se deshaga).
+    expect(await e.pasarALaCola(), 2, reason: 'la que sube sigue sola; las otras dos, a la cola');
+    e.dispose();
+    primera.complete();
+    await envio;
+    expect(subidas, 1, reason: 'el chat cerrado ya no las sube: lo hace la cola');
+    expect(cola.pendientes.map((p) => p.archivo!.nombre), ['f1.jpg', 'f2.jpg']);
+    expect(cola.pendientes.last.contenido, 'La última', reason: 'con su pie');
+    expect(cola.pendientes.every((p) => p.archivo!.ruta.startsWith(carpetaCola.path)), isTrue, reason: 'su copia, fuera de la caché');
+    expect(await e.pasarALaCola(), 0, reason: 'una sola vez');
+
+    await cola.vaciar();
+    expect(subidas, 3);
+    expect(cola.pendientes, isEmpty);
   });
 
   test('la lista dice si no llega al servidor: la cabecera del chat enseña «Esperando red…»', () async {

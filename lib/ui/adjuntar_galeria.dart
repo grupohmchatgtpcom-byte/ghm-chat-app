@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -8,6 +9,7 @@ import '../pantallas/enviar_media.dart';
 import 'adjuntar.dart';
 import 'apariencia.dart';
 import 'fechas.dart';
+import 'tema.dart';
 
 /// Lo de la galería mientras la hoja está abierta (si se cambia de pestaña y se vuelve, sigue lo elegido).
 class GaleriaControl extends ChangeNotifier {
@@ -18,8 +20,11 @@ class GaleriaControl extends ChangeNotifier {
   /// Las que se cargan de una vez al bajar.
   static const porPagina = 60;
 
-  /// Como el selector de antes: hasta 10 de una vez.
-  static const maximo = 10;
+  /// Hasta [maximoDeUnaVez] de una vez (18 nov 2026; hasta entonces 10, como el selector de antes).
+  static const maximo = maximoDeUnaVez;
+
+  /// Cuántas fotos se achican a la vez al preparar el envío: con 200, una tras otra tardaba casi un minuto.
+  static const paralelas = 4;
 
   /// Null mientras se pregunta.
   PermisoMedios? permiso;
@@ -32,11 +37,19 @@ class GaleriaControl extends ChangeNotifier {
   bool _empezado = false;
   bool _cerrado = false;
 
+  /// La lista de álbumes en lugar de las fotos (tocar «Galería ▾» arriba), con su portada (18 nov 2026: antes un menú
+  /// que no se veía que bajaba, y parecía que faltaban carpetas).
+  bool verAlbumes = false;
+
   /// En el orden en que se tocaron: es el número de su círculo y el orden en que salen.
   final List<MedioTelefono> elegidos = [];
 
   /// Armando los archivos para la vista previa (la foto achicada).
   bool preparando = false;
+
+  /// Cuántas van preparadas de [aPreparar] («Preparando 37 de 200»): aparte, para no repintar la cuadrícula con cada una.
+  final preparadas = ValueNotifier<int>(0);
+  int aPreparar = 0;
 
   /// Se fue a los ajustes del teléfono a dar el permiso: al volver, se mira si lo dio.
   bool _enAjustes = false;
@@ -71,9 +84,14 @@ class GaleriaControl extends ChangeNotifier {
   }
 
   /// La app vuelve a verse: si se fue a los ajustes y allí dio el permiso, a cargar. Si no, sigue el aviso que había
-  /// (sin pedirlo, Android no dice si todavía pregunta).
+  /// (sin pedirlo, Android no dice si todavía pregunta). Y si ya se veía la galería, se mira si hay algo nuevo (18 nov
+  /// 2026: una foto tomada con la cámara del teléfono mientras la hoja seguía abierta no salía).
   Future<void> alVolver() async {
-    if (!_enAjustes || _cerrado) return;
+    if (_cerrado) return;
+    if (!_enAjustes) {
+      if (puedeVer && _empezado) await _ponerAlDia();
+      return;
+    }
     _enAjustes = false;
     final p = await fuente.permiso(audio: false, pedir: false);
     if (_cerrado || (p != PermisoMedios.todo && p != PermisoMedios.parcial)) return;
@@ -84,9 +102,46 @@ class GaleriaControl extends ChangeNotifier {
 
   Future<void> _cargarAlbumes() async {
     albumes = await fuente.albumes();
+    if (_cerrado) return;
     final antes = album;
     album = albumes.where((a) => a.id == antes?.id).firstOrNull ?? albumes.firstOrNull;
     await _desdeCero();
+    await _portadas();
+  }
+
+  /// Las portadas y el orden por lo más reciente, después de pintar las fotos: tarda más que la lista sola.
+  Future<void> _portadas() async {
+    if (_cerrado || albumes.isEmpty) return;
+    final con = await fuente.conPortadas(albumes);
+    if (_cerrado || con.isEmpty) return;
+    albumes = con;
+    final actual = album;
+    if (actual != null) album = con.where((a) => a.id == actual.id).firstOrNull ?? actual;
+    _avisar();
+  }
+
+  /// De vuelta a la app con la hoja abierta: si el álbum que se ve cambió (más o menos fotos, otra la más nueva), se
+  /// vuelve a leer desde arriba; lo marcado sigue marcado. Si no cambió nada, no se mueve.
+  Future<void> _ponerAlDia() async {
+    final nuevos = await fuente.albumes();
+    if (_cerrado || nuevos.isEmpty) return;
+    final actual = album;
+    final mismo = nuevos.where((a) => a.id == actual?.id).firstOrNull;
+    final primeroAntes = medios.firstOrNull?.id;
+    var cambio = true;
+    if (mismo != null && mismo.cuantos == actual?.cuantos) {
+      final primera = await fuente.pagina(mismo, 0, 1);
+      if (_cerrado) return;
+      cambio = primera.firstOrNull?.id != primeroAntes;
+    }
+    albumes = nuevos;
+    album = mismo ?? nuevos.first;
+    if (cambio) {
+      await _desdeCero();
+    } else {
+      _avisar();
+    }
+    await _portadas();
   }
 
   Future<void> _desdeCero() async {
@@ -113,8 +168,18 @@ class GaleriaControl extends ChangeNotifier {
     _avisar();
   }
 
+  /// Abre o cierra la lista de álbumes.
+  void alternarAlbumes() {
+    verAlbumes = !verAlbumes && albumes.length > 1;
+    _avisar();
+  }
+
   Future<void> elegirAlbum(AlbumTelefono a) async {
-    if (a.id == album?.id) return;
+    verAlbumes = false;
+    if (a.id == album?.id) {
+      _avisar();
+      return;
+    }
     album = a;
     await _desdeCero();
   }
@@ -143,40 +208,71 @@ class GaleriaControl extends ChangeNotifier {
   /// Arma lo marcado para la vista previa (la foto achicada) y se lo da a [terminar], aunque entretanto se haya cambiado
   /// de pestaña (14 nov 2026: eso dejaba el botón girando para siempre y no mandaba nada). Las que no se pudieron leer
   /// van en [AdjuntarMedios.ilegibles]. Devuelve el aviso si no salió ninguna.
+  ///
+  /// Se preparan [paralelas] a la vez y salen en el orden en que se marcaron; [preparadas] dice cuántas van. Cada una
+  /// lleva ya sus medidas (las de la foto achicada): la vista previa no tiene que volver a abrir 200 archivos.
   Future<String?> enviar(void Function(Adjuntado) terminar) async {
     if (preparando || elegidos.isEmpty) return null;
+    final lista = List.of(elegidos);
     preparando = true;
+    aPreparar = lista.length;
+    preparadas.value = 0;
     _avisar();
-    final listos = <Elegido>[];
+    final listos = List<Elegido?>.filled(lista.length, null);
     var fallaron = 0;
-    try {
-      for (final m in List.of(elegidos)) {
+    var siguiente = 0;
+    Future<void> trabajar() async {
+      // Con la hoja cerrada (se tocó fuera mientras se preparaban) no se sigue preparando.
+      while (!_cerrado && siguiente < lista.length) {
+        final i = siguiente++;
+        final m = lista[i];
         final a = await fuente.paraEnviar(m);
         if (a == null) {
           fallaron++;
         } else {
-          listos.add(Elegido(ruta: a.ruta, nombre: a.nombre, mime: a.mime));
+          listos[i] = elegidoDe(m, a);
         }
+        if (!_cerrado) preparadas.value++;
       }
+    }
+
+    try {
+      await Future.wait([for (var k = 0; k < math.min(paralelas, lista.length); k++) trabajar()]);
     } finally {
       preparando = false;
       _avisar();
     }
-    // Con la hoja cerrada (se tocó fuera mientras se preparaban) ya no se manda nada.
+    // Con la hoja cerrada ya no se manda nada.
     if (_cerrado) return null;
-    if (listos.isEmpty) return 'No se pudieron leer del teléfono. Prueba con «Abrir la galería».';
-    terminar(AdjuntarMedios(listos, ilegibles: fallaron));
+    final buenos = listos.whereType<Elegido>().toList();
+    if (buenos.isEmpty) return 'No se pudieron leer del teléfono. Prueba con «Abrir la galería».';
+    terminar(AdjuntarMedios(buenos, ilegibles: fallaron));
     return null;
+  }
+
+  /// Lo que va a la vista previa, con las medidas de la foto ya achicada a 1600 px por su lado mayor (un GIF y un video
+  /// van tal cual).
+  static Elegido elegidoDe(MedioTelefono m, ArchivoListo a) {
+    final e = Elegido(ruta: a.ruta, nombre: a.nombre, mime: a.mime);
+    if (!m.esVideo && a.mime.startsWith('image/') && m.ancho > 0 && m.alto > 0) {
+      final escala = a.mime == 'image/gif' ? 1.0 : math.min(1.0, 1600 / math.max(m.ancho, m.alto));
+      e
+        ..ancho = math.max(1, (m.ancho * escala).round())
+        ..alto = math.max(1, (m.alto * escala).round());
+    }
+    return e;
   }
 
   @override
   void dispose() {
     _cerrado = true;
+    preparadas.dispose();
     super.dispose();
   }
 }
 
-/// «Galería ▾» de la cabecera con la hoja arriba: elige el álbum.
+/// «Galería ▾» de la cabecera con la hoja arriba: abre (y cierra) la lista de álbumes en lugar de las fotos. Hasta el
+/// 18 nov 2026 era un menú que bajaba hasta el borde sin decir que seguía, y parecía que faltaban carpetas.
 class TituloDeGaleria extends StatelessWidget {
   const TituloDeGaleria({super.key, required this.control});
 
@@ -190,31 +286,36 @@ class TituloDeGaleria extends StatelessWidget {
         final titulo = Text(control.album?.nombre ?? 'Galería',
             maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 19, fontWeight: FontWeight.w600, color: pal.tinta));
         if (control.albumes.length < 2) return Align(alignment: Alignment.centerLeft, child: titulo);
+        final abierta = control.verAlbumes;
         return Align(
           alignment: Alignment.centerLeft,
-          child: PopupMenuButton<AlbumTelefono>(
-            tooltip: 'Elegir el álbum',
-            position: PopupMenuPosition.under,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-            onSelected: control.elegirAlbum,
-            itemBuilder: (_) => [
-              for (final a in control.albumes)
-                PopupMenuItem(
-                  value: a,
-                  child: Row(
-                    children: [
-                      Expanded(child: Text(a.nombre, maxLines: 1, overflow: TextOverflow.ellipsis)),
-                      const SizedBox(width: 12),
-                      Text('${a.cuantos}', style: TextStyle(color: pal.gris, fontSize: 13)),
-                    ],
-                  ),
+          child: Semantics(
+            button: true,
+            expanded: abierta,
+            label: abierta ? 'Cerrar la lista de álbumes' : 'Elegir el álbum',
+            excludeSemantics: true,
+            child: InkWell(
+              key: const ValueKey('galeria_albumes'),
+              borderRadius: BorderRadius.circular(12),
+              onTap: () {
+                HapticFeedback.selectionClick();
+                control.alternarAlbumes();
+              },
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(4, 10, 2, 10),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Flexible(child: titulo),
+                    // Abierta, la flecha mira arriba: tocar otra vez vuelve a las fotos.
+                    AnimatedRotation(
+                      turns: abierta ? 0.5 : 0,
+                      duration: duracionAdjuntar(context, 200),
+                      curve: tgSalida,
+                      child: Icon(Icons.arrow_drop_down_rounded, color: pal.tinta),
+                    ),
+                  ],
                 ),
-            ],
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 10),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [Flexible(child: titulo), Icon(Icons.arrow_drop_down_rounded, color: pal.tinta)],
               ),
             ),
           ),
@@ -223,6 +324,141 @@ class TituloDeGaleria extends StatelessWidget {
     );
   }
 }
+
+/// La lista de álbumes (18 nov 2026), como la galería del teléfono: la portada de cada uno (lo más nuevo), su nombre en
+/// español y cuántos tiene; el que se ve, con su palomita. Lleva barra de desplazamiento: con muchos álbumes se nota
+/// que sigue.
+class ListaDeAlbumes extends StatelessWidget {
+  const ListaDeAlbumes({super.key, required this.control, required this.scroll});
+
+  final GaleriaControl control;
+  final ScrollController scroll;
+
+  @override
+  Widget build(BuildContext context) {
+    final albumes = control.albumes;
+    final actual = control.album?.id;
+    final lado = (52 * MediaQuery.devicePixelRatioOf(context)).clamp(120, 200).round();
+    return TweenAnimationBuilder<double>(
+      // Entra con un fundido corto: es la misma hoja, otra vista.
+      tween: Tween(begin: 0, end: 1),
+      duration: duracionAdjuntar(context, 160),
+      curve: tgSalida,
+      builder: (context, t, hijo) => Opacity(opacity: t, child: hijo),
+      child: Scrollbar(
+        controller: scroll,
+        thumbVisibility: true,
+        child: ListView.builder(
+          key: const ValueKey('lista_albumes'),
+          controller: scroll,
+          padding: const EdgeInsets.fromLTRB(8, 6, 8, 84),
+          itemCount: albumes.length,
+          itemBuilder: (context, i) {
+            final a = albumes[i];
+            final portada = a.portada;
+            return CeldaDeTarjeta(
+              primera: i == 0,
+              ultima: i == albumes.length - 1,
+              child: _FilaAlbum(
+                key: ValueKey('album_${a.id}'),
+                album: a,
+                imagen: portada == null ? null : control.fuente.miniatura(portada, lado: lado),
+                elegido: a.id == actual,
+                conRaya: i < albumes.length - 1,
+                alTocar: () {
+                  HapticFeedback.selectionClick();
+                  control.elegirAlbum(a);
+                },
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
+class _FilaAlbum extends StatelessWidget {
+  const _FilaAlbum({super.key, required this.album, required this.imagen, required this.elegido, required this.conRaya, required this.alTocar});
+
+  final AlbumTelefono album;
+  final ImageProvider? imagen;
+  final bool elegido;
+  final bool conRaya;
+  final VoidCallback alTocar;
+
+  @override
+  Widget build(BuildContext context) {
+    final img = imagen;
+    final icono = album.esVideos
+        ? Icons.videocam_outlined
+        : album.esTodo
+            ? Icons.photo_library_outlined
+            : Icons.folder_outlined;
+    final cuantos = cantidadLegible(album.cuantos);
+    return Semantics(
+      button: true,
+      selected: elegido,
+      label: '${album.nombre}, $cuantos',
+      excludeSemantics: true,
+      child: InkWell(
+        onTap: alTocar,
+        child: Padding(
+          padding: const EdgeInsets.only(left: 12),
+          child: Row(
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(10),
+                child: SizedBox(
+                  width: 52,
+                  height: 52,
+                  child: ColoredBox(
+                    color: pal.superficie,
+                    child: img == null
+                        ? Icon(icono, color: pal.gris2, size: 24)
+                        : Image(
+                            image: img,
+                            fit: BoxFit.cover,
+                            gaplessPlayback: true,
+                            errorBuilder: (context, e, s) => Icon(icono, color: pal.gris2, size: 24),
+                          ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Container(
+                  constraints: const BoxConstraints(minHeight: 68),
+                  padding: const EdgeInsets.only(right: 14),
+                  decoration: BoxDecoration(border: conRaya ? Border(bottom: BorderSide(color: pal.rayaSuave, width: 0.6)) : null),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Text(album.nombre,
+                                maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w600, color: pal.tinta)),
+                            const SizedBox(height: 2),
+                            Text(cuantos,
+                                style: TextStyle(fontSize: 13.5, color: pal.gris, fontFeatures: const [FontFeature.tabularFigures()])),
+                          ],
+                        ),
+                      ),
+                      if (elegido) Icon(Icons.check_rounded, color: legibleSobre(pal.tgAzulTexto, pal.tarjeta), size: 22),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 
 /// La pestaña Galería, como la de Telegram: la cámara primero y las fotos y videos del teléfono en tres columnas, lo más
 /// nuevo arriba; cada una con su círculo para marcarla (con el número de orden), los videos con su duración, y al
@@ -294,7 +530,7 @@ class _PestanaGaleriaState extends State<PestanaGaleria> {
 
   void _tocar(MedioTelefono m) {
     HapticFeedback.selectionClick();
-    if (!c.alternar(m)) avisoAdjuntar(context, 'Puedes mandar hasta ${GaleriaControl.maximo} a la vez.');
+    if (!c.alternar(m)) avisoAdjuntar(context, 'Puedes mandar hasta ${cantidadLegible(GaleriaControl.maximo)} a la vez.');
   }
 
   Future<void> _enviar() async {
@@ -359,80 +595,110 @@ class _PestanaGaleriaState extends State<PestanaGaleria> {
     }
   }
 
+  /// Desde cuántas fotos se dice «Preparando N de M» junto al botón: con pocas tarda un momento y basta su rueda.
+  static const _conAviso = 10;
+
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
       listenable: c,
-      builder: (context, _) {
-        final ancho = MediaQuery.sizeOf(context).width;
-        final celda = (ancho - 4) / 3;
-        final aviso = _aviso();
-        final medios = c.puedeVer ? c.medios : const <MedioTelefono>[];
-        return Stack(
+      builder: (context, _) => PopScope(
+        // Con la lista de álbumes abierta, «atrás» (el del teléfono o la ← de arriba) vuelve a las fotos.
+        canPop: !c.verAlbumes,
+        onPopInvokedWithResult: (hecho, _) {
+          if (!hecho && c.verAlbumes) c.alternarAlbumes();
+        },
+        child: Stack(
           children: [
-            NotificationListener<ScrollNotification>(
-              onNotification: (n) => _alDeslizar(n, celda, aviso == null ? 0 : 150),
-              child: CustomScrollView(
-                controller: widget.scroll,
-                slivers: [
-                  if (aviso != null) SliverToBoxAdapter(child: aviso),
-                  SliverGrid(
-                    gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 3, mainAxisSpacing: 2, crossAxisSpacing: 2),
-                    delegate: SliverChildBuilderDelegate(
-                      (context, i) {
-                        if (i == 0) {
-                          return _CeldaCamara(
-                            alFoto: () => widget.terminar(const AdjuntarFoto()),
-                            alVideo: () => widget.terminar(const AdjuntarVideo()),
-                          );
-                        }
-                        final m = medios[i - 1];
-                        _quizaMas(i - 1);
-                        return _CeldaMedio(
-                          key: ValueKey('medio_${m.id}'),
-                          medio: m,
-                          imagen: c.fuente.miniatura(m, lado: (celda * MediaQuery.devicePixelRatioOf(context)).clamp(120, 360).round()),
-                          numero: c.numeroDe(m),
-                          alTocar: () => _tocar(m),
-                        );
-                      },
-                      childCount: 1 + medios.length,
-                    ),
-                  ),
-                  if (c.cargando && c.puedeVer)
-                    const SliverToBoxAdapter(
-                      child: Padding(padding: EdgeInsets.all(16), child: Center(child: SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.4)))),
-                    ),
-                  if (c.permiso == null)
-                    const SliverToBoxAdapter(child: Padding(padding: EdgeInsets.all(24), child: Center(child: CircularProgressIndicator()))),
-                  // Que lo último no quede debajo del botón de enviar.
-                  const SliverToBoxAdapter(child: SizedBox(height: 84)),
-                ],
+            // Sin cruzar las dos listas: las dos usarían el mismo desplazamiento de la hoja a la vez.
+            if (c.verAlbumes) ListaDeAlbumes(control: c, scroll: widget.scroll) else _fotos(context),
+            if (c.preparando && c.aPreparar >= _conAviso)
+              Positioned(
+                right: 16 + 56 + 10,
+                bottom: 22,
+                child: ValueListenableBuilder<int>(
+                  valueListenable: c.preparadas,
+                  builder: (context, n, _) => AvisoPreparando(hechas: n, total: c.aPreparar),
+                ),
               ),
-            ),
-            // El mes de lo que se ve, mientras se desliza.
             Positioned(
-              top: 10,
-              left: 0,
-              right: 0,
-              child: IgnorePointer(
-                child: Center(
-                  child: AnimatedOpacity(
-                    opacity: _verMes && _mes.isNotEmpty ? 1 : 0,
-                    duration: duracionAdjuntar(context, 180),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-                      decoration: BoxDecoration(color: const Color(0x99000000), borderRadius: BorderRadius.circular(14)),
-                      child: Text(_mes, style: const TextStyle(fontFamily: 'Inter', fontSize: 13.5, fontWeight: FontWeight.w600, color: Colors.white)),
-                    ),
-                  ),
+              right: 16,
+              bottom: 14,
+              child: BotonEnviarAdjuntos(cuantos: c.elegidos.length, ocupado: c.preparando, alTocar: _enviar),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _fotos(BuildContext context) {
+    final ancho = MediaQuery.sizeOf(context).width;
+    final celda = (ancho - 4) / 3;
+    final aviso = _aviso();
+    final medios = c.puedeVer ? c.medios : const <MedioTelefono>[];
+    return Stack(
+      children: [
+        NotificationListener<ScrollNotification>(
+          onNotification: (n) => _alDeslizar(n, celda, aviso == null ? 0 : 150),
+          child: CustomScrollView(
+            controller: widget.scroll,
+            slivers: [
+              if (aviso != null) SliverToBoxAdapter(child: aviso),
+              SliverGrid(
+                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 3, mainAxisSpacing: 2, crossAxisSpacing: 2),
+                delegate: SliverChildBuilderDelegate(
+                  (context, i) {
+                    if (i == 0) {
+                      return _CeldaCamara(
+                        alFoto: () => widget.terminar(const AdjuntarFoto()),
+                        alVideo: () => widget.terminar(const AdjuntarVideo()),
+                      );
+                    }
+                    final m = medios[i - 1];
+                    _quizaMas(i - 1);
+                    return _CeldaMedio(
+                      key: ValueKey('medio_${m.id}'),
+                      medio: m,
+                      imagen: c.fuente.miniatura(m, lado: (celda * MediaQuery.devicePixelRatioOf(context)).clamp(120, 360).round()),
+                      numero: c.numeroDe(m),
+                      alTocar: () => _tocar(m),
+                    );
+                  },
+                  childCount: 1 + medios.length,
+                ),
+              ),
+              if (c.cargando && c.puedeVer)
+                const SliverToBoxAdapter(
+                  child: Padding(padding: EdgeInsets.all(16), child: Center(child: SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.4)))),
+                ),
+              if (c.permiso == null)
+                const SliverToBoxAdapter(child: Padding(padding: EdgeInsets.all(24), child: Center(child: CircularProgressIndicator()))),
+              // Que lo último no quede debajo del botón de enviar.
+              const SliverToBoxAdapter(child: SizedBox(height: 84)),
+            ],
+          ),
+        ),
+        // El mes de lo que se ve, mientras se desliza.
+        Positioned(
+          top: 10,
+          left: 0,
+          right: 0,
+          child: IgnorePointer(
+            child: Center(
+              child: AnimatedOpacity(
+                opacity: _verMes && _mes.isNotEmpty ? 1 : 0,
+                duration: duracionAdjuntar(context, 180),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+                  decoration: BoxDecoration(color: const Color(0x99000000), borderRadius: BorderRadius.circular(14)),
+                  child: Text(_mes, style: const TextStyle(fontFamily: 'Inter', fontSize: 13.5, fontWeight: FontWeight.w600, color: Colors.white)),
                 ),
               ),
             ),
-            Positioned(right: 16, bottom: 14, child: BotonEnviarAdjuntos(cuantos: c.elegidos.length, ocupado: c.preparando, alTocar: _enviar)),
-          ],
-        );
-      },
+          ),
+        ),
+      ],
     );
   }
 }

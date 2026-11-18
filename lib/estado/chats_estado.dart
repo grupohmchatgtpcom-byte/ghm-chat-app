@@ -497,6 +497,13 @@ class ChatsEstado extends ChangeNotifier with WidgetsBindingObserver {
     }
     // Lo leído en el chat se ve ya en la lista.
     sondear();
+    unawaited(_seguirDeFondo(c));
+  }
+
+  /// Lo que el chat dejó por subir pasa a la cola y sale de fondo (18 nov 2026, [ConversacionEstado.pasarALaCola]).
+  Future<void> _seguirDeFondo(ConversacionEstado c) async {
+    final n = await c.pasarALaCola();
+    if (n > 0 && !_cerrado) await vaciarCola();
   }
 
   /// Un sondeo enseguida, juntando los timbres que lleguen seguidos.

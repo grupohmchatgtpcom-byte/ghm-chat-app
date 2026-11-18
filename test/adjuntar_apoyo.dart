@@ -74,15 +74,29 @@ class MediosFalsos implements FuenteDeMedios {
     return audio ? permisoMusica : permisoFotos;
   }
 
+  /// Los álbumes que dice el teléfono (si no, la Galería con [fotos] y una Cámara vacía).
+  List<AlbumTelefono>? listaDeAlbumes;
+
+  /// Lo de cada álbum por su id (el de todo lleva [fotos]).
+  final porAlbum = <String, List<MedioTelefono>>{};
+
+  List<MedioTelefono> _de(AlbumTelefono a) => a.esTodo ? fotos : (porAlbum[a.id] ?? const <MedioTelefono>[]);
+
   @override
-  Future<List<AlbumTelefono>> albumes() async => [
+  Future<List<AlbumTelefono>> albumes() async =>
+      listaDeAlbumes ??
+      [
         AlbumTelefono(id: 'todo', nombre: 'Galería', cuantos: fotos.length, esTodo: true),
         const AlbumTelefono(id: 'cam', nombre: 'Cámara', cuantos: 0),
       ];
 
   @override
+  Future<List<AlbumTelefono>> conPortadas(List<AlbumTelefono> albumes) async =>
+      ordenarAlbumes([for (final a in albumes) a.conPortada(_de(a).firstOrNull)]);
+
+  @override
   Future<List<MedioTelefono>> pagina(AlbumTelefono album, int pagina, int tamanio) async =>
-      album.esTodo ? fotos.skip(pagina * tamanio).take(tamanio).toList() : const [];
+      _de(album).skip(pagina * tamanio).take(tamanio).toList();
 
   @override
   Future<List<MedioTelefono>> musica() => esperaMusica?.future ?? Future.value(canciones);

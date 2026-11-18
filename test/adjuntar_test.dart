@@ -282,15 +282,157 @@ void main() {
       expect(find.text('Abrir la galería'), findsOneWidget);
     });
 
-    test('hasta 10 de una vez, como el selector de antes', () async {
+    test('hasta 500 de una vez (18 nov 2026: «mínimo 200»; antes 10, como el selector de antes)', () async {
       final c = GaleriaControl(medios);
-      for (var i = 0; i < 10; i++) {
+      expect(GaleriaControl.maximo, greaterThanOrEqualTo(200));
+      for (var i = 0; i < GaleriaControl.maximo; i++) {
         expect(c.alternar(foto('$i')), isTrue);
       }
-      expect(c.alternar(foto('10')), isFalse);
-      expect(c.elegidos.length, 10);
+      expect(c.alternar(foto('otra')), isFalse);
+      expect(c.elegidos.length, GaleriaControl.maximo);
       expect(c.numeroDe(foto('3')), 4);
       c.dispose();
+    });
+
+    test('se preparan varias a la vez, cuenta cuántas van y salen en el orden en que se marcaron', () async {
+      medios.esperaArchivos = Completer<void>();
+      final c = GaleriaControl(medios);
+      final orden = [for (final i in [7, 2, 9, 0, 4, 1, 3, 5, 6, 8, 11, 10]) foto('f$i')];
+      orden.forEach(c.alternar);
+      AdjuntarMedios? salio;
+      final envio = c.enviar((r) => salio = r as AdjuntarMedios);
+      await Future<void>.delayed(Duration.zero);
+      expect(c.preparando, isTrue);
+      expect(c.aPreparar, 12);
+      expect(c.preparadas.value, 0);
+      expect(medios.pedidos.where((p) => p.startsWith('paraEnviar')).length, GaleriaControl.paralelas, reason: 'cuatro a la vez, no una tras otra');
+      medios.esperaArchivos!.complete();
+      expect(await envio, isNull);
+      expect(c.preparadas.value, 12);
+      expect(salio!.elegidos.map((e) => e.nombre), [for (final m in orden) '${m.titulo}.jpg'], reason: 'en el orden en que se marcaron');
+      expect((salio!.elegidos.first.ancho, salio!.elegidos.first.alto), (1600, 1200), reason: 'con las medidas de la foto ya achicada');
+      c.dispose();
+    });
+
+    testWidgets('con muchas, «Preparando N de M» junto al botón mientras se achican', (t) async {
+      medios.fotos = [for (var i = 0; i < 14; i++) foto('f$i')];
+      await abrir(t);
+      await t.drag(find.byKey(const ValueKey('medio_f3')), const Offset(0, -700));
+      await t.pumpAndSettle();
+      for (var i = 0; i < 10; i++) {
+        await t.tap(find.byKey(ValueKey('medio_f$i')));
+        await t.pump();
+      }
+      medios.esperaArchivos = Completer<void>();
+      await t.tap(find.byKey(const ValueKey('adjuntar_enviar')));
+      await t.pump();
+      expect(find.text('Preparando 0 de 10'), findsOneWidget);
+      medios.esperaArchivos!.complete();
+      await t.pumpAndSettle();
+      expect(find.byKey(const ValueKey('adjuntar_preparando')), findsNothing);
+      expect((resultado as AdjuntarMedios).elegidos.length, 10);
+    });
+
+    test('al volver a la app con la hoja abierta, lo nuevo sale arriba y lo marcado sigue (18 nov 2026)', () async {
+      medios.fotos = [foto('a'), foto('b')];
+      final c = GaleriaControl(medios);
+      await c.empezar();
+      expect(c.medios.map((m) => m.id), ['a', 'b']);
+      c.alternar(c.medios.last);
+      // Una foto tomada con la cámara del teléfono mientras tanto.
+      medios.fotos = [foto('nueva'), foto('a'), foto('b')];
+      await c.alVolver();
+      expect(c.medios.map((m) => m.id), ['nueva', 'a', 'b']);
+      expect(c.numeroDe(foto('b')), 1, reason: 'lo marcado sigue marcado');
+      expect(c.albumes.first.cuantos, 3);
+      c.dispose();
+    });
+
+    testWidgets('«Galería ▾» abre la lista de álbumes con su portada y cuántos; atrás vuelve a las fotos y elegir uno enseña lo suyo', (t) async {
+      medios.fotos = [for (var i = 0; i < 30; i++) foto('f$i')];
+      medios.listaDeAlbumes = const [
+        AlbumTelefono(id: 'todo', nombre: 'Galería', cuantos: 30, esTodo: true),
+        AlbumTelefono(id: 'wa', nombre: 'WhatsApp Images', cuantos: 3511),
+        AlbumTelefono(id: 'cam', nombre: 'Cámara', cuantos: 2),
+      ];
+      medios.porAlbum['cam'] = [foto('c1'), foto('c2')];
+      medios.porAlbum['wa'] = [foto('w1', fecha: DateTime(2026, 11, 18))];
+      await abrir(t);
+      await t.drag(find.byKey(const ValueKey('medio_f3')), const Offset(0, -700));
+      await t.pumpAndSettle();
+
+      await t.tap(find.byKey(const ValueKey('galeria_albumes')));
+      await t.pumpAndSettle();
+      expect(find.byKey(const ValueKey('lista_albumes')), findsOneWidget);
+      expect(find.text('3.511'), findsOneWidget, reason: 'con el punto de los miles');
+      expect(find.byType(Scrollbar), findsOneWidget, reason: 'con muchos álbumes se nota que sigue');
+      final y = [for (final id in ['todo', 'cam', 'wa']) t.getTopLeft(find.byKey(ValueKey('album_$id'))).dy];
+      expect(y, orderedEquals([...y]..sort()), reason: 'lo de todo, la cámara y lo demás por lo más reciente');
+
+      // «Atrás» con la lista abierta vuelve a las fotos, sin cerrar la hoja.
+      await t.binding.handlePopRoute();
+      await t.pumpAndSettle();
+      expect(find.byKey(const ValueKey('lista_albumes')), findsNothing);
+      expect(find.byKey(const ValueKey('medio_f0')), findsOneWidget);
+      expect(cerrada, isFalse);
+
+      await t.tap(find.byKey(const ValueKey('galeria_albumes')));
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const ValueKey('album_cam')));
+      await t.pumpAndSettle();
+      expect(find.byKey(const ValueKey('lista_albumes')), findsNothing);
+      expect(find.byKey(const ValueKey('medio_c1')), findsOneWidget);
+      expect(find.byKey(const ValueKey('medio_f0')), findsNothing);
+      expect(find.descendant(of: find.byType(TituloDeGaleria), matching: find.text('Cámara')), findsOneWidget);
+    });
+  });
+
+  group('Álbumes', () {
+    test('las carpetas de Android con su nombre en español; las de las apps, tal cual', () {
+      expect(nombreDeAlbum('Camera'), 'Cámara');
+      expect(nombreDeAlbum('Screenshots'), 'Capturas de pantalla');
+      expect(nombreDeAlbum('Screen recordings'), 'Grabaciones de pantalla');
+      expect(nombreDeAlbum('ScreenRecorder'), 'Grabaciones de pantalla');
+      expect(nombreDeAlbum('Download'), 'Descargas');
+      expect(nombreDeAlbum('WhatsApp Images'), 'WhatsApp Images');
+      expect(nombreDeAlbum('Instagram'), 'Instagram');
+      expect(nombreDeAlbum('  '), 'Sin nombre');
+    });
+
+    test('el orden: lo de todo, los videos, la cámara, las capturas y lo demás de lo más reciente a lo más viejo', () {
+      AlbumTelefono a(String id, String nombre, {DateTime? fecha, int cuantos = 1, bool todo = false, bool videos = false}) => AlbumTelefono(
+          id: id, nombre: nombre, cuantos: cuantos, esTodo: todo, esVideos: videos, portada: fecha == null ? null : foto(id, fecha: fecha));
+      final l = ordenarAlbumes([
+        a('ig', 'Instagram', fecha: DateTime(2026, 1, 3)),
+        a('vid', 'Videos', videos: true, fecha: DateTime(2026, 11, 1)),
+        a('wa', 'WhatsApp Images', fecha: DateTime(2026, 11, 18)),
+        a('cap', 'Capturas de pantalla', fecha: DateTime(2026, 5, 2)),
+        a('todo', 'Galería', todo: true, fecha: DateTime(2026, 11, 18)),
+        a('cam', 'Cámara', fecha: DateTime(2026, 2, 2)),
+        a('tg', 'Telegram', fecha: DateTime(2026, 9, 9)),
+      ]);
+      expect(l.map((x) => x.id), ['todo', 'vid', 'cam', 'cap', 'wa', 'tg', 'ig']);
+      // Sin las portadas todavía: de más a menos.
+      final sin = ordenarAlbumes([a('p', 'Pins', cuantos: 42), a('wa', 'WhatsApp Images', cuantos: 3511), a('todo', 'Galería', todo: true)]);
+      expect(sin.map((x) => x.id), ['todo', 'wa', 'p']);
+    });
+
+    test('las cantidades con el punto de los miles', () {
+      expect(cantidadLegible(0), '0');
+      expect(cantidadLegible(500), '500');
+      expect(cantidadLegible(6085), '6.085');
+      expect(cantidadLegible(1234567), '1.234.567');
+    });
+
+    test('lo que va a la vista previa lleva las medidas ya achicadas; un GIF las suyas y un video ninguna', () {
+      final f = GaleriaControl.elegidoDe(foto('a'), (ruta: '/c/a.jpg', nombre: 'a.jpg', mime: 'image/jpeg'));
+      expect((f.ancho, f.alto), (1600, 1200));
+      final gif = GaleriaControl.elegidoDe(
+          MedioTelefono(id: 'g', tipo: TipoMedio.imagen, nombre: 'g.gif', fecha: DateTime(2026, 11, 14), ancho: 400, alto: 300, mime: 'image/gif'),
+          (ruta: '/c/g.gif', nombre: 'g.gif', mime: 'image/gif'));
+      expect((gif.ancho, gif.alto), (400, 300));
+      final v = GaleriaControl.elegidoDe(video('v'), (ruta: '/c/v.mp4', nombre: 'v.mp4', mime: 'video/mp4'));
+      expect((v.ancho, v.alto), (null, null));
     });
   });
 

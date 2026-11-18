@@ -884,6 +884,71 @@ class IconoDeArchivo extends StatelessWidget {
   }
 }
 
+/// «Preparando 37 de 200» (18 nov 2026): junto al botón de enviar mientras se achican muchas fotos de la galería (con
+/// 200, el botón girando un minuto sin decir nada parecía colgado), y en el chat mientras se copia lo que otra app
+/// compartió, con su ✕ ([alCancelar]).
+class AvisoPreparando extends StatelessWidget {
+  const AvisoPreparando({super.key, required this.hechas, required this.total, this.alCancelar});
+
+  final int hechas;
+  final int total;
+  final VoidCallback? alCancelar;
+
+  @override
+  Widget build(BuildContext context) {
+    final texto = 'Preparando ${cantidadLegible(hechas)} de ${cantidadLegible(total)}';
+    final cancelar = alCancelar;
+    return Container(
+      key: const ValueKey('adjuntar_preparando'),
+      height: 40,
+      padding: EdgeInsets.only(left: 14, right: cancelar == null ? 14 : 2),
+      decoration: BoxDecoration(
+        color: pal.tarjeta,
+        borderRadius: BorderRadius.circular(20),
+        boxShadow: const [
+          BoxShadow(color: Color(0x1A000000), blurRadius: 14, offset: Offset(0, 4)),
+          BoxShadow(color: Color(0x0F000000), blurRadius: 2, offset: Offset(0, 1)),
+        ],
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          SizedBox(
+            width: 16,
+            height: 16,
+            child: CircularProgressIndicator(
+              value: total <= 0 ? null : (hechas / total).clamp(0.0, 1.0),
+              strokeWidth: 2.2,
+              color: pal.tgAzul,
+              backgroundColor: pal.borde,
+            ),
+          ),
+          const SizedBox(width: 9),
+          Semantics(
+            liveRegion: true,
+            child: Text(texto,
+                style: TextStyle(
+                  fontFamily: 'Inter',
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w600,
+                  color: pal.tinta,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                )),
+          ),
+          if (cancelar != null)
+            IconButton(
+              key: const ValueKey('preparando_cancelar'),
+              tooltip: 'Cancelar',
+              onPressed: cancelar,
+              visualDensity: VisualDensity.compact,
+              icon: Icon(Icons.close_rounded, size: 20, color: pal.gris),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
 /// Un aviso corto dentro de la hoja (sale por encima de ella, en su `ScaffoldMessenger`).
 void avisoAdjuntar(BuildContext context, String texto) {
   ScaffoldMessenger.maybeOf(context)

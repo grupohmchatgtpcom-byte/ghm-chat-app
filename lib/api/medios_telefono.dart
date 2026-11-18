@@ -35,17 +35,91 @@ const umbralSinDialogo = Duration(milliseconds: 300);
 
 enum TipoMedio { imagen, video, audio, otro }
 
-/// Un álbum de la galería («Cámara», «WhatsApp Images»…); [esTodo] es el de todo, el primero.
+/// Cuántas fotos y videos se mandan de una vez (18 nov 2026: «que me deje enviar las que quiera, mínimo 200»; hasta
+/// entonces, 10, como el selector del sistema). Cada uno sube por su lado (`ajax/upload`), así que el servidor no pone
+/// tope: lo pone el teléfono, que los prepara antes de la vista previa.
+const maximoDeUnaVez = 500;
+
+/// Un álbum de la galería («Cámara», «WhatsApp Images»…); [esTodo] es el de todo, el primero, y [esVideos] el de todos los
+/// videos (18 nov 2026), como en la galería del teléfono.
 class AlbumTelefono {
-  const AlbumTelefono({required this.id, required this.nombre, required this.cuantos, this.esTodo = false, this.dato});
+  const AlbumTelefono({
+    required this.id,
+    required this.nombre,
+    required this.cuantos,
+    this.esTodo = false,
+    this.esVideos = false,
+    this.portada,
+    this.dato,
+  });
 
   final String id;
   final String nombre;
   final int cuantos;
   final bool esTodo;
+  final bool esVideos;
+
+  /// Lo más nuevo del álbum: su portada en la lista de álbumes (null mientras no se ha leído).
+  final MedioTelefono? portada;
 
   /// El del plugin (`AssetPathEntity`).
   final Object? dato;
+
+  /// La fecha de lo más nuevo: la lista de álbumes va de lo más reciente a lo más viejo.
+  DateTime? get ultima => portada?.fecha;
+
+  AlbumTelefono conPortada(MedioTelefono? p) =>
+      AlbumTelefono(id: id, nombre: nombre, cuantos: cuantos, esTodo: esTodo, esVideos: esVideos, portada: p, dato: dato);
+}
+
+/// El nombre de un álbum como lo dice la galería del teléfono en español (18 nov 2026): las carpetas de siempre de Android
+/// llegan con su nombre en inglés («Camera», «Screenshots»); las de las apps («WhatsApp Images», «Instagram»), tal cual.
+String nombreDeAlbum(String carpeta) {
+  final c = carpeta.trim();
+  return switch (c.toLowerCase().replaceAll(RegExp(r'[\s_-]+'), '')) {
+    'camera' => 'Cámara',
+    'screenshots' || 'screenshot' => 'Capturas de pantalla',
+    'screenrecordings' || 'screenrecording' || 'screenrecorder' || 'screenrecords' || 'screenrecord' => 'Grabaciones de pantalla',
+    'download' || 'downloads' => 'Descargas',
+    '' => 'Sin nombre',
+    _ => c,
+  };
+}
+
+/// La lista de álbumes en el orden de la galería del teléfono (18 nov 2026): lo de todo, los videos, la cámara y las
+/// capturas, y lo demás de lo más reciente a lo más viejo. Mientras no se sabe la fecha de cada uno, de más a menos.
+List<AlbumTelefono> ordenarAlbumes(List<AlbumTelefono> albumes) {
+  int fijo(AlbumTelefono a) => a.esTodo
+      ? 0
+      : a.esVideos
+          ? 1
+          : a.nombre == 'Cámara'
+              ? 2
+              : a.nombre == 'Capturas de pantalla'
+                  ? 3
+                  : 4;
+  return List.of(albumes)
+    ..sort((a, b) {
+      final f = fijo(a).compareTo(fijo(b));
+      if (f != 0) return f;
+      final fa = a.ultima;
+      final fb = b.ultima;
+      if (fa != null && fb != null && fa != fb) return fb.compareTo(fa);
+      if ((fa == null) != (fb == null)) return fa == null ? 1 : -1;
+      final n = b.cuantos.compareTo(a.cuantos);
+      return n != 0 ? n : a.nombre.toLowerCase().compareTo(b.nombre.toLowerCase());
+    });
+}
+
+/// «6.085», con el punto de los miles.
+String cantidadLegible(int n) {
+  final s = n.abs().toString();
+  final b = StringBuffer(n < 0 ? '-' : '');
+  for (var i = 0; i < s.length; i++) {
+    if (i > 0 && (s.length - i) % 3 == 0) b.write('.');
+    b.write(s[i]);
+  }
+  return b.toString();
 }
 
 /// Una foto, un video o un audio del teléfono.
@@ -109,8 +183,12 @@ abstract class FuenteDeMedios {
   /// Fotos y videos, o la música ([audio]). Con [pedir], Android pregunta si todavía no se le dijo.
   Future<PermisoMedios> permiso({required bool audio, bool pedir = true});
 
-  /// Los álbumes de fotos y videos; el primero, el de todo.
+  /// Los álbumes de fotos y videos, rápido (sin portadas); el primero, el de todo.
   Future<List<AlbumTelefono>> albumes();
+
+  /// Los mismos álbumes con su portada (lo más nuevo de cada uno) y ordenados de lo más reciente a lo más viejo
+  /// ([ordenarAlbumes]). Tarda más: se pide después de pintar la primera página.
+  Future<List<AlbumTelefono>> conPortadas(List<AlbumTelefono> albumes);
 
   /// Una página de un álbum, lo más nuevo primero.
   Future<List<MedioTelefono>> pagina(AlbumTelefono album, int pagina, int tamanio);
@@ -152,8 +230,15 @@ class MediosDelTelefono implements FuenteDeMedios {
         _ => pidio && tardo < umbralSinDialogo ? PermisoMedios.denegadoSiempre : PermisoMedios.denegado,
       };
 
-  /// Lo más nuevo primero.
-  static final _orden = FilterOptionGroup(orders: [const OrderOption(type: OrderOptionType.createDate, asc: false)]);
+  /// Lo más nuevo primero, y SIN filtro de fecha (18 nov 2026). `FilterOptionGroup` trae de fábrica «creado hasta
+  /// `DateTime.now()`», y ese «ahora» es el del momento en que se arma: guardado en un `static final`, la galería se
+  /// quedaba en la primera vez que se abrió y lo que se tomaba después no salía (ni sus álbumes) hasta cerrar la app.
+  /// Por eso se arma en cada consulta, y sin la fecha: una foto con la fecha del teléfono adelantada también sale.
+  static FilterOptionGroup get _orden => FilterOptionGroup(
+        orders: [const OrderOption(type: OrderOptionType.createDate, asc: false)],
+        createTimeCond: DateTimeCond.def().copyWith(ignore: true),
+        updateTimeCond: DateTimeCond.def().copyWith(ignore: true),
+      );
 
   @override
   Future<PermisoMedios> permiso({required bool audio, bool pedir = true}) async {
@@ -194,18 +279,43 @@ class MediosDelTelefono implements FuenteDeMedios {
   @override
   Future<List<AlbumTelefono>> albumes() async {
     try {
-      final rutas = await PhotoManager.getAssetPathList(type: RequestType.common, filterOption: _orden);
+      final filtro = _orden;
+      final rutas = await PhotoManager.getAssetPathList(type: RequestType.common, filterOption: filtro);
       final out = <AlbumTelefono>[];
       for (final r in rutas) {
         final n = await r.assetCountAsync;
         if (n == 0 && !r.isAll) continue;
-        out.add(AlbumTelefono(id: r.id, nombre: r.isAll ? 'Galería' : r.name, cuantos: n, esTodo: r.isAll, dato: r));
+        out.add(AlbumTelefono(id: r.id, nombre: r.isAll ? 'Galería' : nombreDeAlbum(r.name), cuantos: n, esTodo: r.isAll, dato: r));
       }
-      out.sort((a, b) => a.esTodo ? -1 : (b.esTodo ? 1 : b.cuantos.compareTo(a.cuantos)));
-      return out;
+      // Todos los videos juntos, como en la galería del teléfono (si hay alguno).
+      final videos = await PhotoManager.getAssetPathList(type: RequestType.video, onlyAll: true, filterOption: filtro);
+      if (videos.isNotEmpty) {
+        final n = await videos.first.assetCountAsync;
+        if (n > 0) out.add(AlbumTelefono(id: '__videos', nombre: 'Videos', cuantos: n, esVideos: true, dato: videos.first));
+      }
+      return ordenarAlbumes(out);
     } catch (_) {
       return const [];
     }
+  }
+
+  @override
+  Future<List<AlbumTelefono>> conPortadas(List<AlbumTelefono> albumes) async {
+    final out = <AlbumTelefono>[];
+    for (final a in albumes) {
+      final r = a.dato;
+      MedioTelefono? portada;
+      if (r is AssetPathEntity && a.cuantos > 0) {
+        try {
+          final primero = await r.getAssetListRange(start: 0, end: 1);
+          if (primero.isNotEmpty) portada = _medio(primero.first);
+        } catch (_) {
+          // Sin portada: el álbum sale igual, con su icono.
+        }
+      }
+      out.add(a.conPortada(portada));
+    }
+    return ordenarAlbumes(out);
   }
 
   @override
@@ -339,7 +449,8 @@ class SelectoresDelSistema {
 
   /// Fotos y videos con el de Android, achicados por él a 1600 px (como hacía el 📎 de antes).
   Future<List<ArchivoListo>> fotosYVideos() async {
-    final xs = await ImagePicker().pickMultipleMedia(maxWidth: 1600, maxHeight: 1600, imageQuality: 80, limit: 10);
+    // El selector de Android tiene su propio tope (100 en el de fotos de Android 13+): `image_picker` se queda con el menor.
+    final xs = await ImagePicker().pickMultipleMedia(maxWidth: 1600, maxHeight: 1600, imageQuality: 80, limit: maximoDeUnaVez);
     return [for (final x in xs) (ruta: x.path, nombre: x.name, mime: (x.mimeType ?? '').isNotEmpty ? x.mimeType! : mimeDeNombre(x.name))];
   }
 

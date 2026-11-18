@@ -715,12 +715,60 @@ class ConversacionEstado extends ChangeNotifier {
     _avisar();
   }
 
+  /// El archivo que está subiendo ahora ([_subir]): al cerrar el chat sigue solo y no pasa a la cola ([pasarALaCola]).
+  Mensaje? _subiendo;
+
+  /// Al cerrar el chat con archivos todavía por subir (18 nov 2026: con 200 fotos de una vez, salir del chat dejaba las
+  /// que faltaban sin mandar y sin ningún aviso), las que no empezaron pasan a la cola del teléfono, que las sube sola
+  /// con el chat cerrado ([ChatsEstado.vaciarCola]) y, al volver al chat, las enseña con su 🕒. La que está subiendo
+  /// sigue sola. Devuelve cuántas pasaron.
+  Future<int> pasarALaCola() async {
+    final c = cola;
+    if (c == null) return 0;
+    final quedan = [
+      for (final m in mensajes)
+        if (m.esProvisional &&
+            m.envio != null &&
+            m.clienteUuid != null &&
+            m.estado == EstadoEnvio.enviando &&
+            !identical(m, _subiendo) &&
+            !c.contiene(m.clienteUuid!))
+          m,
+    ];
+    if (quedan.isEmpty) return 0;
+    final nuevos = <Pendiente>[];
+    for (final m in quedan) {
+      final a = m.envio!;
+      final uuid = m.clienteUuid!;
+      try {
+        final enCola = a.enRuta(await ColaEnvio.copiarArchivo(a.ruta, uuid, a.extension));
+        m
+          ..envio = enCola
+          ..estado = EstadoEnvio.enCola;
+        nuevos.add(Pendiente(conv: id, contenido: a.pie.trim(), clienteUuid: uuid, respondeA: m.respondeA, fecha: m.fecha, tipo: a.tipo, archivo: enCola));
+      } catch (_) {
+        // Ya no está en el teléfono: no hay nada que subir.
+      }
+    }
+    await c.agregarVarios(nuevos);
+    return nuevos.length;
+  }
+
   /// Sube por `ajax/upload` con los mismos campos del `FormData` de la web (`camposDeSubida`) y su `cliente_uuid`.
   /// Sin señal (29 oct 2026), el archivo va a la cola del teléfono —su copia, en la carpeta de la cola— y sale solo al
   /// volver, como un texto; con la clave, el servidor no lo duplica si el primer intento sí llegó.
   Future<void> _subir(Mensaje m) async {
     final a = m.envio;
     if (a == null) return;
+    _subiendo = m;
+    try {
+      await _subirYa(m, a);
+    } finally {
+      if (identical(_subiendo, m)) _subiendo = null;
+    }
+  }
+
+  Future<void> _subirYa(Mensaje m, EnvioArchivo a) async {
     final uuid = m.clienteUuid ?? nuevoUuid();
     m
       ..estado = EstadoEnvio.enviando
