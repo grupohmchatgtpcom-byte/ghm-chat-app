@@ -72,7 +72,12 @@ class TarjetaCheckinDiario extends StatelessWidget {
             icono: '🚐',
             titulo: 'Check-in diario',
             color: _azul,
-            sello: alertas > 0 ? Sello('⚠️ $alertas por revisar', tonoRojo) : Sello('✅ Todo bien', tonoVerde),
+            sello: alertas > 0
+                ? Sello('⚠️ $alertas por revisar', tonoRojo)
+                : (averias.isNotEmpty
+                    ? Sello('🔧 ${averias.length} ${averias.length == 1 ? 'avería' : 'averías'}',
+                        averias.any((a) => txt(a, 'u') == 'parado') ? tonoRojo : _tonoFalta)
+                    : Sello('✅ Todo bien', tonoVerde)),
           ),
           Padding(
             padding: const EdgeInsets.only(top: 2, bottom: 4),
@@ -144,7 +149,7 @@ class TarjetaCheckinDiario extends StatelessWidget {
               ),
             ),
           if (averias.isNotEmpty) _Averias(averias: averias, desde: desde, alVer: ver),
-          _Descripcion(s: s, respuestas: resp, fotos: conFoto.length),
+          _Descripcion(s: s, respuestas: resp, fotos: conFoto.length, averias: averias.length),
         ],
       ),
     );
@@ -257,15 +262,21 @@ class _Averias extends StatelessWidget {
   }
 }
 
+/// El ámbar de las averías sin respuestas malas, el de la web (`ped-badge` y `dvc-estado falta`): ni «Todo bien» ni rojo.
+const _tonoFalta = Tono(Color(0xFFFFFBEB), Color(0xFF92400E), Color(0xFFFDE68A));
+
 /// La descripción de abajo (`checkinDiarioDescripcion` de la web, 31 oct 2026, Marcos: «haz una mejor descripción
 /// abajo»): qué hay que revisar —o que todo salió bien—, la observación con su título, y quién lo revisó, cuándo, cuántas
 /// respuestas y cuántas fotos.
 class _Descripcion extends StatelessWidget {
-  const _Descripcion({required this.s, required this.respuestas, required this.fotos});
+  const _Descripcion({required this.s, required this.respuestas, required this.fotos, this.averias = 0});
 
   final Map<String, dynamic> s;
   final List<Map<String, dynamic>> respuestas;
   final int fotos;
+
+  /// Las averías reportadas (18 nov 2026): con alguna y sin respuestas malas, el estado ya no es «Todo en orden».
+  final int averias;
 
   static const _dias = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
   static const _meses = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
@@ -310,16 +321,33 @@ class _Descripcion extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // El estado: lo que hay que revisar, en rojo, o «Todo en orden», en verde.
+        // El estado: lo que hay que revisar, en rojo; las averías reportadas, en ámbar (`dvc-estado falta` de la web, 18 nov
+        // 2026: con alguna ya no es «todo bien»); o «Todo en orden», en verde.
         Container(
+          key: const ValueKey('checkin_estado'),
           margin: const EdgeInsets.only(top: 10),
           padding: const EdgeInsets.fromLTRB(11, 9, 11, 9),
           decoration: BoxDecoration(
-            color: pal.claro(malas.isEmpty ? const Color(0xFFF0FDF4) : const Color(0xFFFEF2F2)),
+            color: pal.claro(malas.isNotEmpty ? const Color(0xFFFEF2F2) : (averias > 0 ? const Color(0xFFFFFBEB) : const Color(0xFFF0FDF4))),
             borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: pal.claro(malas.isEmpty ? const Color(0xFFBBF7D0) : const Color(0xFFFECACA))),
+            border: Border.all(color: pal.claro(malas.isNotEmpty ? const Color(0xFFFECACA) : (averias > 0 ? const Color(0xFFFDE68A) : const Color(0xFFBBF7D0)))),
           ),
-          child: malas.isEmpty
+          child: malas.isEmpty && averias > 0
+              ? Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(averias == 1 ? '🔧 Se reportó 1 avería' : '🔧 Se reportaron $averias averías',
+                        style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: pal.oscuro(const Color(0xFF92400E)))),
+                    Padding(
+                      padding: const EdgeInsets.only(top: 2),
+                      child: Text(
+                        'Las $n revisiones salieron bien; ${averias == 1 ? 'la avería se sigue' : 'las averías se siguen'} en Control de vehículos.',
+                        style: TextStyle(fontSize: 12, color: pal.oscuro(const Color(0xFF92400E))),
+                      ),
+                    ),
+                  ],
+                )
+              : malas.isEmpty
               ? Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
