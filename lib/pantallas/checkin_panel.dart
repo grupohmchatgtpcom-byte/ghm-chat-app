@@ -7,6 +7,7 @@ import '../modelos/fichas.dart' show urlDelSitio;
 import '../modelos/util.dart';
 import '../ui/apariencia.dart';
 import '../ui/ficha_comun.dart';
+import 'averias_panel.dart' show abrirAveria;
 import 'control_diario.dart';
 import 'visor_imagenes.dart';
 
@@ -829,7 +830,9 @@ class _DetalleState extends State<_Detalle> {
 
   /// Las averías que se reportaron con este chequeo (0.9.43, 18 nov 2026: `averias` de `CheckinDiario::detalle`, como la
   /// hoja de la web): qué tiene, cómo va —reportada, en revisión, reparada o descartada— y, mientras sigue abierta, qué tan
-  /// urgente es; la que ya se cerró se apaga un poco. Tocar una abre sus fotos. Un servidor de antes no las trae: nada.
+  /// urgente es; la que ya se cerró se apaga un poco. Tocar una abre su hoja (`averias_panel.dart`: sus fotos, su
+  /// historial y el paso siguiente), como la `tarjetaAveria` de la web; sin su número, solo sus fotos. Un servidor de
+  /// antes no las trae: nada.
   List<Widget> _averias(Map<String, dynamic> c) {
     final averias = [for (final a in aListaDeMapas(c['averias'])) if (aTexto(a['descripcion']).trim().isNotEmpty) a];
     if (averias.isEmpty) return const [];
@@ -882,7 +885,13 @@ class _DetalleState extends State<_Detalle> {
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: BorderSide(color: tenido ?? _linea, width: tenido != null ? 1.5 : 1)),
                 child: InkWell(
                   key: ValueKey('cp_averia_$k'),
-                  onTap: desde[k] >= 0 ? () => verImagenes(context, imagenes, inicial: desde[k], titulo: 'Avería', titulos: titulos) : null,
+                  onTap: aInt(a['id']) > 0
+                      ? () async {
+                          final cambio = await abrirAveria(context, api: widget.estado.api, id: aInt(a['id']), hoy: widget.estado.hoy);
+                          // Si se le cambió el paso, el detalle vuelve a leerla para que diga cómo va.
+                          if (cambio && mounted) _cargar();
+                        }
+                      : (desde[k] >= 0 ? () => verImagenes(context, imagenes, inicial: desde[k], titulo: 'Avería', titulos: titulos) : null),
                   child: Padding(
                     padding: const EdgeInsets.all(10),
                     child: Row(

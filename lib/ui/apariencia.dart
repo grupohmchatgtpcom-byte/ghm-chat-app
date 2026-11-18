@@ -708,7 +708,7 @@ ThemeData _temaMaterial(Paleta p, bool noche) {
       labelStyle: TextStyle(color: p.gris),
       fillColor: p.superficie,
     ),
-    chipTheme: ChipThemeData(backgroundColor: p.superficie, selectedColor: p.seleccion, labelStyle: TextStyle(color: p.tinta), side: BorderSide(color: p.rayaSuave)),
+    chipTheme: ChipThemeData(backgroundColor: p.superficie, selectedColor: p.seleccion, labelStyle: TextStyle(fontFamily: 'Inter', color: p.tinta), side: BorderSide(color: p.rayaSuave)),
     switchTheme: SwitchThemeData(
       thumbColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? Colors.white : p.gris),
       trackColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? acento : p.superficie),

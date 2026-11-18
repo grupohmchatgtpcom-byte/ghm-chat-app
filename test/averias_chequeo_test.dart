@@ -659,6 +659,7 @@ void main() {
       ],
       'fotos': 0,
     };
+    final pedidas = <String>[];
     final api = Api(cliente: MockClient((r) async {
       if (r.url.path.endsWith('/inicio')) {
         return respuestaJson({
@@ -675,6 +676,34 @@ void main() {
       }
       if (r.url.path.endsWith('/datos')) {
         return respuestaJson({'ok': true, 'desde': '2026-11-18', 'hasta': '2026-11-18', 'filas': [fila], 'faltan_hoy': []});
+      }
+      if (r.url.path.endsWith('/averias/5')) {
+        pedidas.add(r.url.path);
+        return respuestaJson({
+          'ok': true,
+          'averia': {
+            'id': 5,
+            'vehiculo': {'id': 3, 'nombre': 'Toyota Hilux', 'placa': 'AB123CD'},
+            'descripcion': 'Fuga de aceite debajo del motor',
+            'urgencia': 'urgente',
+            'urgencia_label': 'Urgente',
+            'estado': 'en_revision',
+            'estado_label': 'En revisión',
+            'foto': 'https://sistema.grupohmvenezuela.com/uploads/averias/2026/11/a.jpg',
+            'fotos': ['https://sistema.grupohmvenezuela.com/uploads/averias/2026/11/a.jpg', 'https://sistema.grupohmvenezuela.com/uploads/averias/2026/11/b.jpg'],
+            'fecha': '2026-11-18',
+            'hora': '8:10 am',
+            'dias': 0,
+            'reportada_por': 'Juan Pérez',
+            'diario_id': 77,
+            'cerrada_en': null,
+            'pasos': [
+              {'estado': 'reportada', 'estado_label': 'Reportada', 'nota': '', 'por': 'Juan Pérez', 'fecha': '2026-11-18', 'hora': '8:10 am'},
+              {'estado': 'en_revision', 'estado_label': 'En revisión', 'nota': 'La ve el mecánico', 'por': 'Ana Gil', 'fecha': '2026-11-18', 'hora': '9:00 am'},
+            ],
+            'sigue': ['reparada', 'descartada'],
+          },
+        });
       }
       if (r.url.path.endsWith('/77')) {
         return respuestaJson({
@@ -743,11 +772,15 @@ void main() {
     expect(find.text('Reparada'), findsOneWidget);
     expect(find.text('Puede esperar'), findsNothing, reason: 'cerrada, la urgencia ya no se enseña');
 
+    // Tocarla abre su hoja, como la web (`tarjetaAveria` → `verAveria`): sus fotos, su historial y el paso siguiente.
     await tester.tap(find.byKey(const ValueKey('cp_averia_0')));
     await tester.pumpAndSettle();
+    expect(pedidas, contains(endsWith('/mi-panel/checkin-diario/averias/5')));
+    expect(find.text('La ve el mecánico'), findsOneWidget);
+    expect(find.byKey(const ValueKey('av_paso_reparada')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('av_foto_0')));
+    await tester.pumpAndSettle();
     expect(find.byType(VisorImagenes), findsOneWidget);
-    expect(find.text('Avería: Fuga de aceite debajo del motor (1 de 2)'), findsOneWidget);
-    expect(find.text('1 de 3'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }
