@@ -54,6 +54,8 @@ enum TipoFicha {
   ruta,
   movimiento,
   checkinDiario,
+  lavadoVehiculo,
+  salidaVehiculo,
   checkinEquipo,
   equipoCheckin,
   checkinVehiculo,
@@ -94,6 +96,10 @@ TipoFicha tipoDeFicha(FichaAccion f) {
   // El check-in diario de un vehículo (31 oct 2026, `renderizarTarjetaCheckinDiario`): sin esto caía en trámite, y su
   // «Ver ficha completa» da 404 (`ajax/ficha_info` solo sirve trámites).
   if (t == 'checkin_diario' || c == 'checkin_diario') return TipoFicha.checkinDiario;
+  // El lavado y la salida de un carro (18 nov 2026, `renderizarTarjetaLavado` y `renderizarTarjetaSalida`), igual: se pintan
+  // del snapshot y sin «Ver ficha completa». Su clave y su tipo son el nombre de la herramienta.
+  if (t == 'lavado_vehiculo' || c == 'lavado_vehiculo') return TipoFicha.lavadoVehiculo;
+  if (t == 'salida_vehiculo' || c == 'salida_vehiculo') return TipoFicha.salidaVehiculo;
   // Un equipo del inventario y la auditoría de un equipo (4 nov 2026, `renderizarTarjetaEquipoCheckin` y
   // `renderizarTarjetaCheckinEquipo`), igual: se pintan del snapshot. Primero el equipo: las dos salen de la misma herramienta.
   if (t == 'equipo_checkin') return TipoFicha.equipoCheckin;

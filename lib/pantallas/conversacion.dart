@@ -51,6 +51,8 @@ import 'checkin_diario.dart';
 import 'checkin_equipos.dart';
 import 'checkin_llaves.dart';
 import 'checkin_vehiculos.dart';
+import 'lavado_vehiculo.dart';
+import 'salida_vehiculo.dart';
 import 'revision_gratis.dart';
 import 'conteo_herramienta.dart';
 import 'codigos_barras.dart';
@@ -1255,6 +1257,15 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
         // «Check-in diario» del vehículo (0.9.14): su ficha sale en este chat si tiene la herramienta.
         final checkinHecho = await abrirCheckinDiario(context, api: _estado.api, conv: widget.conversacion.id);
         if (checkinHecho != null) _alGuardarHerramienta(checkinHecho);
+      case 'lavado_vehiculo':
+        // «Lavado de carro» (0.9.43): la ficha sale al TERMINAR un lavado, en este chat si tiene la herramienta. Empezarlo no
+        // deja nada en el chat: el lavado en curso vive en el servidor.
+        final lavado = await abrirLavadoVehiculo(context, api: _estado.api, conv: widget.conversacion.id);
+        if (lavado != null) _alGuardarHerramienta(lavado);
+      case 'salida_vehiculo':
+        // «Marcar salida» (0.9.43): su ficha sale en este chat si tiene la herramienta.
+        final salida = await abrirSalidaVehiculo(context, api: _estado.api, conv: widget.conversacion.id);
+        if (salida != null) _alGuardarHerramienta(salida);
       case 'checkin_equipos':
         // «Checkin de equipos» (0.9.18): su ficha sale en este chat si tiene la herramienta.
         final auditada = await abrirCheckinEquipos(context, api: _estado.api, conv: widget.conversacion.id);
