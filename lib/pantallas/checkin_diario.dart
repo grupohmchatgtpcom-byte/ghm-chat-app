@@ -58,7 +58,10 @@ class CheckinDiarioPantalla extends StatefulWidget {
 }
 
 class _CheckinDiarioPantallaState extends State<CheckinDiarioPantalla> {
-  CheckinDiarioEstado get _e => widget.estado;
+  // UNA vez (18 nov 2026, como las demás herramientas en 9acdb56): el builder de la ruta vuelve a correr cuando se
+  // reconstruye el Navigator (Apariencia rehace el MaterialApp, p. ej. con el modo noche automático) y trae un estado
+  // nuevo, sin abrir. Leído de `widget` en cada build, la pantalla pasaba a ese y se perdía lo respondido.
+  late final CheckinDiarioEstado _e = widget.estado;
   final _buscar = TextEditingController();
   final _respuesta = TextEditingController();
   final _observacion = TextEditingController();
@@ -74,6 +77,7 @@ class _CheckinDiarioPantallaState extends State<CheckinDiarioPantalla> {
   @override
   void dispose() {
     _avanza?.cancel();
+    _pieCalmo?.cancel();
     _e.removeListener(_alCambiar);
     _e.cerrar();
     _buscar.dispose();
@@ -123,9 +127,9 @@ class _CheckinDiarioPantallaState extends State<CheckinDiarioPantalla> {
     if (error != null) {
       HapticFeedback.mediumImpact();
       // Una avería mal (un 422 con `averia`): se reabre esa, con lo que dijo el servidor arriba.
-      final k = _e.tomarAveriaPorReabrir();
-      if (k != null) {
-        await _abrirAveria(k, error: error);
+      final a = _e.tomarAveriaPorReabrir();
+      if (a != null) {
+        await _abrirAveria(a, error: error);
         return;
       }
       _aviso(error, mal: true);
@@ -144,33 +148,54 @@ class _CheckinDiarioPantallaState extends State<CheckinDiarioPantalla> {
     if (_e.enviando) return;
     final antes = _e.averias.length;
     final guardada = await abrirEditorAveria(context, estado: _e, de: de);
+    _calmarPie();
     if (!mounted || !guardada) return;
     setState(() => _recien = _e.averias.length > antes ? _e.averias.last : null);
     _aviso('Avería agregada: se reporta al enviar el check-in.');
   }
 
-  Future<void> _abrirAveria(int i, {String? error}) async {
+  /// Abrir una de la lista para cambiarla: el editor la guarda por identidad, no por el lugar que tenía.
+  Future<void> _abrirAveria(AveriaChequeo a, {String? error}) async {
     _recien = null;
-    await abrirEditorAveria(context, estado: _e, editando: i, error: error);
+    await abrirEditorAveria(context, estado: _e, editando: a, error: error);
+    _calmarPie();
   }
 
-  /// Quitarla no pregunta: el aviso de abajo trae «Deshacer».
-  void _quitarAveria(int i) {
-    final a = _e.quitarAveria(i);
-    if (a == null) return;
-    HapticFeedback.lightImpact();
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(
-        content: const Text('Avería quitada.'),
-        behavior: SnackBarBehavior.floating,
-        action: SnackBarAction(
-          label: 'Deshacer',
-          onPressed: () {
-            if (!_e.devolverAveria(i, a) && mounted) _aviso('Ya no cabe: quita otra para devolverla.', mal: true);
-          },
-        ),
-      ));
+  /// La pregunta de antes de quitar una avería está abierta: un doble toque en la ✕ no abre otra ni quita dos.
+  bool _preguntando = false;
+
+  /// Quitarla pregunta antes, como la web (`confirm` de `quitarAveria`): se pierden lo escrito y sus fotos, y no hay
+  /// «Deshacer» (devolverla a su lugar de antes podía dejar al editor guardando encima de otra).
+  Future<void> _quitarAveria(AveriaChequeo a) async {
+    if (_preguntando || _e.enviando) return;
+    _preguntando = true;
+    final si = await showDialog<bool>(
+          context: context,
+          builder: (d) => AlertDialog(
+            content: const Text('¿Quitar esta avería? Se pierden lo escrito y sus fotos.'),
+            actions: [
+              TextButton(onPressed: () => Navigator.of(d).pop(false), child: const Text('Cancelar')),
+              FilledButton(
+                key: const ValueKey('cd_averia_quitar_si'),
+                onPressed: () => Navigator.of(d).pop(true),
+                style: FilledButton.styleFrom(backgroundColor: const Color(0xFFB91C1C)),
+                child: const Text('Quitar'),
+              ),
+            ],
+          ),
+        ) ??
+        false;
+    _preguntando = false;
+    if (!si || !mounted) return;
+    if (_e.quitarAveria(a)) HapticFeedback.lightImpact();
+  }
+
+  /// Al volver del editor, el botón de abajo no escucha un momento: el segundo toque de un doble toque en «Guardar»
+  /// caería, durante la transición de cierre, en «Enviar el check-in», que ocupa la misma caja.
+  Timer? _pieCalmo;
+  void _calmarPie() {
+    _pieCalmo?.cancel();
+    _pieCalmo = Timer(const Duration(milliseconds: 450), () => _pieCalmo = null);
   }
 
   Future<void> _foto(PreguntaCheckin p) async {
@@ -200,12 +225,15 @@ class _CheckinDiarioPantallaState extends State<CheckinDiarioPantalla> {
   Widget build(BuildContext context) {
     final cargado = !_e.cargando && _e.error == null && (_e.vehiculos.isNotEmpty || _e.preguntas.isNotEmpty);
     return PopScope(
-      canPop: _e.paso <= 0 || _e.enviado != null,
+      canPop: !_e.enviando && (_e.paso <= 0 || _e.enviado != null),
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop && !_e.enviando) _e.atras();
       },
       child: Scaffold(
         backgroundColor: _suelo,
+        // El pie va abajo del Scaffold y no dentro del cuerpo: así los avisos flotantes salen POR ENCIMA de él (dentro del
+        // cuerpo tapaban «Enviar el check-in»). Sube con el teclado, como antes.
+        bottomNavigationBar: cargado && _e.enviado == null && _e.paso > 0 ? _pie() : null,
         body: SafeArea(
           child: _e.cargando || (!cargado && _e.error == null)
               ? (_e.cargando ? const CargandoFicha() : _vacio())
@@ -220,7 +248,6 @@ class _CheckinDiarioPantallaState extends State<CheckinDiarioPantalla> {
                           children: [
                             _cabecera(),
                             Expanded(child: _cuerpo()),
-                            if (_e.paso > 0) _pie(),
                           ],
                         ),
         ),
@@ -247,9 +274,12 @@ class _CheckinDiarioPantallaState extends State<CheckinDiarioPantalla> {
             children: [
               IconButton(
                 tooltip: _e.paso == 0 ? 'Cerrar' : 'Atrás',
-                onPressed: () {
-                  if (!_e.atras()) Navigator.of(context).maybePop();
-                },
+                // Apagada mientras sale el envío: con varios toques se llegaba al carro y se cerraba con el envío en vuelo.
+                onPressed: _e.enviando
+                    ? null
+                    : () {
+                        if (!_e.atras()) Navigator.of(context).maybePop();
+                      },
                 icon: Icon(_e.paso == 0 ? Icons.close_rounded : Icons.arrow_back_rounded, color: _tinta),
               ),
               Expanded(
@@ -284,45 +314,56 @@ class _CheckinDiarioPantallaState extends State<CheckinDiarioPantalla> {
     return _revisar();
   }
 
+  /// El pie: en `bottomNavigationBar`, con el margen de abajo del teléfono y, con el teclado abierto, encima de él.
   Widget _pie() {
     final revisar = _e.paso == _e.pasoRevisar;
-    return Material(
-      color: _papel,
-      elevation: 8,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
-        child: SizedBox(
-          height: 52,
-          width: double.infinity,
-          child: FilledButton(
-            key: const ValueKey('cd_seguir'),
-            onPressed: _e.enviando ? null : _siguiente,
-            // Mientras sale, el botón conserva su color: el blanco del círculo y de cuánto va se leen sobre él.
-            style: FilledButton.styleFrom(
-              backgroundColor: revisar ? _botonVerde : _botonAzul,
-              disabledBackgroundColor: (revisar ? _botonVerde : _botonAzul).withValues(alpha: 0.8),
-              disabledForegroundColor: Colors.white,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+      child: Material(
+        color: _papel,
+        elevation: 8,
+        child: SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
+            child: SizedBox(
+              height: 52,
+              width: double.infinity,
+              child: FilledButton(
+                key: const ValueKey('cd_seguir'),
+                onPressed: _e.enviando
+                    ? null
+                    : () {
+                        if (_pieCalmo == null) _siguiente();
+                      },
+                // Mientras sale, el botón conserva su color: el blanco del círculo y de cuánto va se leen sobre él.
+                style: FilledButton.styleFrom(
+                  backgroundColor: revisar ? _botonVerde : _botonAzul,
+                  disabledBackgroundColor: (revisar ? _botonVerde : _botonAzul).withValues(alpha: 0.8),
+                  disabledForegroundColor: Colors.white,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                ),
+                child: _e.enviando
+                    ? Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.4, color: Colors.white)),
+                          // Con las fotos de las averías el envío puede tardar: cuánto va, como «Subiendo las fotos…» de la web.
+                          if (_e.progreso > 0 && _e.progreso < 1)
+                            Flexible(
+                              child: Padding(
+                                padding: const EdgeInsets.only(left: 12),
+                                child: Text('Subiendo las fotos… ${(_e.progreso * 100).floor()} %',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, fontFeatures: [FontFeature.tabularFigures()])),
+                              ),
+                            ),
+                        ],
+                      )
+                    : Text(revisar ? 'Enviar el check-in' : 'Seguir', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+              ),
             ),
-            child: _e.enviando
-                ? Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.4, color: Colors.white)),
-                      // Con las fotos de las averías el envío puede tardar: cuánto va, como «Subiendo las fotos…» de la web.
-                      if (_e.progreso > 0 && _e.progreso < 1)
-                        Flexible(
-                          child: Padding(
-                            padding: const EdgeInsets.only(left: 12),
-                            child: Text('Subiendo las fotos… ${(_e.progreso * 100).floor()} %',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, fontFeatures: [FontFeature.tabularFigures()])),
-                          ),
-                        ),
-                    ],
-                  )
-                : Text(revisar ? 'Enviar el check-in' : 'Seguir', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
           ),
         ),
       ),
@@ -364,6 +405,8 @@ class _CheckinDiarioPantallaState extends State<CheckinDiarioPantalla> {
               final aviso = _e.avisoVivo(v);
               final hoy = v['hoy'] is Map ? aMapa(v['hoy']) : null;
               final alertas = aInt(hoy?['alertas']);
+              // Las averías de ese chequeo (`hoy.averias`, 18 nov 2026, como la web): con alguna, «Hecho hoy» no es «todo bien».
+              final averiasHoy = aInt(hoy?['averias']);
               return Padding(
                 padding: const EdgeInsets.only(bottom: 8),
                 child: Material(
@@ -409,8 +452,8 @@ class _CheckinDiarioPantallaState extends State<CheckinDiarioPantalla> {
                                   Padding(
                                     padding: const EdgeInsets.only(top: 4),
                                     child: Text(
-                                      '${alertas > 0 ? '⚠️ $alertas por revisar' : '✅ Hecho hoy'} · ${aTexto(hoy['hora'])}${aTexto(hoy['por']).isEmpty ? '' : ' · ${aTexto(hoy['por'])}'}',
-                                      style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: alertas > 0 ? _rojo : _verde),
+                                      '${alertas > 0 ? '⚠️ $alertas por revisar' : (averiasHoy > 0 ? '🔧 Hecho hoy' : '✅ Hecho hoy')} · ${aTexto(hoy['hora'])}${aTexto(hoy['por']).isEmpty ? '' : ' · ${aTexto(hoy['por'])}'}',
+                                      style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: alertas > 0 ? _rojo : (averiasHoy > 0 ? _ambar : _verde)),
                                     ),
                                   )
                                 else if (_e.conControl)
@@ -561,14 +604,23 @@ class _CheckinDiarioPantallaState extends State<CheckinDiarioPantalla> {
 
   Widget _revisar() {
     final alertas = _e.alertas;
+    // Sin respuestas malas pero con averías, tampoco es «Todo en orden» (18 nov 2026, como la web): en ámbar, o en rojo si
+    // alguna no deja salir el carro.
+    final nAv = _e.conAverias ? _e.averias.length : 0;
+    final grave = _e.urgenciaMasGrave == 'parado';
+    final (fondo, letra, franja) = alertas > 0
+        ? (_rojoVelo, _rojo, '⚠️ ${alertas == 1 ? 'Hay 1 cosa por revisar' : 'Hay $alertas cosas por revisar'}')
+        : nAv > 0
+            ? (grave ? _rojoVelo : _ambarVelo, grave ? _rojo : _ambar, '🔧 $nAv ${nAv == 1 ? 'avería por reportar' : 'averías por reportar'}')
+            : (_verdeVelo, _verde, '✅ Todo en orden');
     return ListView(
       padding: const EdgeInsets.fromLTRB(14, 14, 14, 24),
       children: [
         Container(
+          key: const ValueKey('cd_franja'),
           padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
-          decoration: BoxDecoration(color: alertas > 0 ? _rojoVelo : _verdeVelo, borderRadius: BorderRadius.circular(14)),
-          child: Text(alertas > 0 ? '⚠️ ${alertas == 1 ? 'Hay 1 cosa por revisar' : 'Hay $alertas cosas por revisar'}' : '✅ Todo en orden',
-              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: alertas > 0 ? _rojo : _verde)),
+          decoration: BoxDecoration(color: fondo, borderRadius: BorderRadius.circular(14)),
+          child: Text(franja, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: letra)),
         ),
         const SizedBox(height: 10),
         Container(
@@ -647,6 +699,13 @@ class _CheckinDiarioPantallaState extends State<CheckinDiarioPantalla> {
 
   Widget _listo() {
     final alertas = aInt(_e.enviado?['alertas']);
+    // Con averías reportadas tampoco es «Todo en orden» (como la web): el icono de alerta, en ámbar, o en rojo si alguna no
+    // deja salir el carro (o si hay respuestas malas, como siempre).
+    final averias = _e.averiasReportadas;
+    final conAlgo = alertas > 0 || averias > 0;
+    final rojo = alertas > 0 || (averias > 0 && _e.urgenciaMasGrave == 'parado');
+    final fondoIcono = !conAlgo ? _verdeVelo : (rojo ? _rojoVelo : _ambarVelo);
+    final colorIcono = !conAlgo ? _verde : (rojo ? _rojo : _ambar);
     // Centrado; pero con las averías y la letra grande del teléfono puede no caber, y entonces se desliza.
     return LayoutBuilder(
       builder: (context, caja) => SingleChildScrollView(
@@ -661,16 +720,18 @@ class _CheckinDiarioPantallaState extends State<CheckinDiarioPantalla> {
                 child: Container(
                   width: 88,
                   height: 88,
-                  decoration: BoxDecoration(color: alertas > 0 ? _rojoVelo : _verdeVelo, shape: BoxShape.circle),
-                  child: Icon(alertas > 0 ? Icons.report_gmailerrorred_rounded : Icons.check_rounded, size: 50, color: alertas > 0 ? _rojo : _verde),
+                  key: const ValueKey('cd_listo_icono'),
+                  decoration: BoxDecoration(color: fondoIcono, shape: BoxShape.circle),
+                  child: Icon(conAlgo ? Icons.report_gmailerrorred_rounded : Icons.check_rounded, size: 50, color: colorIcono),
                 ),
               ),
               const SizedBox(height: 18),
               Text(_e.mensaje, textAlign: TextAlign.center, style: TextStyle(fontSize: 21, fontWeight: FontWeight.w800, color: _tinta)),
               const SizedBox(height: 8),
-              Text(alertas > 0 ? (alertas == 1 ? 'Quedó 1 cosa por revisar.' : 'Quedaron $alertas cosas por revisar.') : 'Todo en orden.',
-                  textAlign: TextAlign.center, style: TextStyle(fontSize: 15, color: alertas > 0 ? _rojo : _gris)),
-              if (_e.averiasReportadas > 0) _averiasListas(_e.averiasReportadas),
+              if (alertas > 0 || averias == 0)
+                Text(alertas > 0 ? (alertas == 1 ? 'Quedó 1 cosa por revisar.' : 'Quedaron $alertas cosas por revisar.') : 'Todo en orden.',
+                    textAlign: TextAlign.center, style: TextStyle(fontSize: 15, color: alertas > 0 ? _rojo : _gris)),
+              if (averias > 0) _averiasListas(averias),
               const SizedBox(height: 26),
               SizedBox(
                 height: 52,
@@ -691,8 +752,7 @@ class _CheckinDiarioPantallaState extends State<CheckinDiarioPantalla> {
   /// Cuántas averías quedaron reportadas (la cifra es la del servidor) y dónde las siguen, con el tono de la más grave de
   /// las que se mandaron: rojo si alguna no deja salir el carro, ámbar si hay una urgente.
   Widget _averiasListas(int n) {
-    final claves = [for (final a in _e.averias) a.urgencia];
-    final t = tonoDeUrgencia(claves.contains('parado') ? 'parado' : (claves.contains('urgente') ? 'urgente' : 'leve'));
+    final t = tonoDeUrgencia(_e.urgenciaMasGrave);
     return Container(
       key: const ValueKey('cd_listo_averias'),
       margin: const EdgeInsets.only(top: 18),

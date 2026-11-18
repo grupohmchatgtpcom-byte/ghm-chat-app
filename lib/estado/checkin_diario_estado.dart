@@ -102,9 +102,18 @@ class CheckinDiarioEstado extends ChangeNotifier {
   final fotos = <int, File>{};
   String observacion = '';
 
-  /// Las averías que se reportan con este chequeo, en el orden en que se mandan (el `averia` de un 422 es su lugar aquí).
+  /// Las averías que se reportan con este chequeo, en el orden en que se mandan. Se cambian y se quitan por IDENTIDAD,
+  /// nunca por su lugar: un lugar visto antes puede ser ya el de otra.
   final averias = <AveriaChequeo>[];
-  int? _reabrir;
+
+  /// La que el servidor rechazó (un 422 con `averia`), para reabrirla.
+  AveriaChequeo? _reabrir;
+
+  /// La clave de ESTE envío (`cliente_uuid`, `App\Vehiculos\Diario\ClaveDeEnvio`, 18 nov 2026): la misma en sus reintentos,
+  /// y una nueva al guardar bien o al elegir carro, como la web. Si el servidor guardó y la respuesta no llegó, el
+  /// reintento recibe ese mismo chequeo (`repetido: true`, que es un éxito como cualquier otro) y no se duplican el
+  /// chequeo ni sus averías. 36 letras de [0-9a-f-]: el servidor pide de 8 a 64 de [A-Za-z0-9_-].
+  String clienteUuid = nuevoUuid();
 
   bool enviando = false;
 
@@ -175,6 +184,8 @@ class CheckinDiarioEstado extends ChangeNotifier {
   bool get ofreceAviso => conControl && !esDomingo && sinHacerHoy.isNotEmpty;
 
   void elegirVehiculo(Map<String, dynamic> v) {
+    // Otro carro, otro envío: la clave se olvida, como la web (`elegirCarro`). La de antes sería de otro chequeo.
+    clienteUuid = nuevoUuid();
     vehiculo = v;
     paso = preguntas.isEmpty ? pasoRevisar : 1;
     _avisar();
@@ -224,8 +235,11 @@ class CheckinDiarioEstado extends ChangeNotifier {
     return null;
   }
 
-  /// Atrás: a la pregunta anterior, o al carro. False si ya está en el carro (se sale).
+  /// Atrás: a la pregunta anterior, o al carro. False si ya está en el carro (se sale). Mientras sale el envío no hace
+  /// nada (y dice true, para que nadie cierre la pantalla): con varios toques se llegaba al carro y se salía con el envío
+  /// en vuelo.
   bool atras() {
+    if (enviando) return true;
     if (paso <= 0 || enviado != null) return false;
     paso--;
     _avisar();
@@ -245,26 +259,26 @@ class CheckinDiarioEstado extends ChangeNotifier {
   /// Las fotos de la plantilla que van en el envío (las de las preguntas que siguen en ella, como en [enviar]).
   int get fotosDeLaPlantilla => fotos.keys.where((id) => preguntas.any((p) => p.id == id)).length;
 
-  /// Todas las fotos del envío: las de la plantilla y las de las averías, menos las de la que se está cambiando ([sin]).
-  /// La foto de una respuesta que también es la de una avería cuenta dos veces: viaja dos veces.
-  int fotosEnElEnvio({int? sin}) {
+  /// Todas las fotos del envío: las de la plantilla y las de las averías, menos las de la que se está cambiando ([sin], la
+  /// de la lista). La foto de una respuesta que también es la de una avería cuenta dos veces: viaja dos veces.
+  int fotosEnElEnvio({AveriaChequeo? sin}) {
     var n = fotosDeLaPlantilla;
-    for (var i = 0; i < averias.length; i++) {
-      if (i != sin) n += averias[i].fotos.length;
+    for (final a in averias) {
+      if (!identical(a, sin)) n += a.fotos.length;
     }
     return n;
   }
 
-  /// Cuántas fotos más le caben a [a]: hasta [maxFotosAveria], y sin que el envío pase de [maxArchivos]. [editando] es
-  /// su lugar en la lista si ya estaba (sus fotos de antes no cuentan dos veces).
-  int fotosLibres(AveriaChequeo a, {int? editando}) {
+  /// Cuántas fotos más le caben a [a]: hasta [maxFotosAveria], y sin que el envío pase de [maxArchivos]. [editando] es la
+  /// de la lista que se está cambiando (sus fotos de antes no cuentan dos veces).
+  int fotosLibres(AveriaChequeo a, {AveriaChequeo? editando}) {
     final porAveria = maxFotosAveria - a.fotos.length;
     final porEnvio = maxArchivos - fotosEnElEnvio(sin: editando) - a.fotos.length;
     return math.max(0, math.min(porAveria, porEnvio));
   }
 
   /// Por qué a [a] no le cabe otra foto, dicho con palabras; null si le cabe.
-  String? topeDeFotos(AveriaChequeo a, {int? editando}) {
+  String? topeDeFotos(AveriaChequeo a, {AveriaChequeo? editando}) {
     if (a.fotos.length >= maxFotosAveria) return 'Ya tiene ${a.fotos.length} fotos: es lo más que lleva una avería.';
     if (fotosEnElEnvio(sin: editando) + a.fotos.length >= maxArchivos) return 'Ya van $maxArchivos fotos: es lo que cabe en un envío.';
     return null;
@@ -312,16 +326,20 @@ class CheckinDiarioEstado extends ChangeNotifier {
     return null;
   }
 
-  /// Agrega [a] a la lista, o cambia la de [en]. Devuelve lo que falta, o null si quedó.
-  String? guardarAveria(AveriaChequeo a, {int? en}) {
+  /// Agrega [a] a la lista, o reemplaza a [en], la que se abrió en el editor: por IDENTIDAD, no por el lugar que tenía al
+  /// abrirse (si mientras tanto cambió la lista, ese lugar sería el de otra y se escribiría encima). Si [en] ya no está,
+  /// [a] entra como nueva; si [a] ya está (guardada dos veces), se queda donde está. Devuelve lo que falta, o null.
+  String? guardarAveria(AveriaChequeo a, {AveriaChequeo? en}) {
     final f = faltaEnAveria(a);
     if (f != null) return f;
-    final cambia = en != null && en >= 0 && en < averias.length;
+    var k = en == null ? -1 : averias.indexWhere((x) => identical(x, en));
+    if (k < 0) k = averias.indexWhere((x) => identical(x, a));
+    final cambia = k >= 0;
     if (!cambia && averias.length >= maxAverias) return 'Son hasta $maxAverias averías por chequeo.';
-    if (fotosEnElEnvio(sin: cambia ? en : null) + a.fotos.length > maxArchivos) return 'Ya van $maxArchivos fotos: es lo que cabe en un envío.';
+    if (fotosEnElEnvio(sin: cambia ? averias[k] : null) + a.fotos.length > maxArchivos) return 'Ya van $maxArchivos fotos: es lo que cabe en un envío.';
     a.descripcion = AveriaChequeo.limpiar(a.descripcion);
     if (cambia) {
-      averias[en] = a;
+      averias[k] = a;
     } else {
       averias.add(a);
     }
@@ -329,19 +347,11 @@ class CheckinDiarioEstado extends ChangeNotifier {
     return null;
   }
 
-  /// Quita la avería [i] y la devuelve, para «Deshacer».
-  AveriaChequeo? quitarAveria(int i) {
-    if (i < 0 || i >= averias.length) return null;
-    final a = averias.removeAt(i);
-    _avisar();
-    return a;
-  }
-
-  /// «Deshacer»: la quitada vuelve a su lugar. False si ya no cabe (mientras tanto se agregó otra).
-  bool devolverAveria(int i, AveriaChequeo a) {
-    if (averias.contains(a)) return true;
-    if (averias.length >= maxAverias || fotosEnElEnvio() + a.fotos.length > maxArchivos) return false;
-    averias.insert(i.clamp(0, averias.length), a);
+  /// Quita [a] (por identidad). La pantalla pregunta antes, como la web: no hay «Deshacer». False si ya no estaba.
+  bool quitarAveria(AveriaChequeo a) {
+    final k = averias.indexWhere((x) => identical(x, a));
+    if (k < 0) return false;
+    averias.removeAt(k);
     _avisar();
     return true;
   }
@@ -349,14 +359,21 @@ class CheckinDiarioEstado extends ChangeNotifier {
   /// Cuántas quedaron reportadas, según la respuesta del envío.
   int get averiasReportadas => aInt(enviado?['averias']);
 
-  /// La avería que el servidor rechazó (su lugar en la lista), una sola vez: la pantalla la reabre.
-  int? tomarAveriaPorReabrir() {
-    final k = _reabrir;
-    _reabrir = null;
-    return k != null && k >= 0 && k < averias.length ? k : null;
+  /// La más grave de las averías: `parado` si alguna no deja salir el carro, si no `urgente`, si no `leve`; '' sin ninguna.
+  String get urgenciaMasGrave {
+    final u = [for (final a in averias) a.urgencia];
+    if (u.isEmpty) return '';
+    return u.contains('parado') ? 'parado' : (u.contains('urgente') ? 'urgente' : 'leve');
   }
 
-  /// Enviar. Null si quedó; si no, el mensaje (y vuelve a la pregunta que lo pide).
+  /// La avería que el servidor rechazó, una sola vez: la pantalla la reabre. Null si ya no está en la lista.
+  AveriaChequeo? tomarAveriaPorReabrir() {
+    final a = _reabrir;
+    _reabrir = null;
+    return a != null && averias.any((x) => identical(x, a)) ? a : null;
+  }
+
+  /// Enviar. Null si quedó; si no, el mensaje (y vuelve a la pregunta que lo pide, o deja para reabrir la avería).
   Future<String?> enviar() async {
     final v = vehiculo;
     if (v == null || enviando) return null;
@@ -368,15 +385,17 @@ class CheckinDiarioEstado extends ChangeNotifier {
         return '«${preguntas[i].texto}»: $f';
       }
     }
-    // Las averías (0.9.43) solo viajan si el servidor las tiene; sin ninguna, el envío es el de siempre.
-    final conAv = conAverias && averias.isNotEmpty;
+    // Las averías (0.9.43) solo viajan si el servidor las tiene; sin ninguna, el envío es el de siempre. Van las de ESTE
+    // momento ([enviadas]): el `averia` de un 422 es su lugar en esa lista, aunque la de la pantalla cambie mientras tanto.
+    final enviadas = conAverias ? List<AveriaChequeo>.of(averias) : const <AveriaChequeo>[];
+    final conAv = enviadas.isNotEmpty;
     if (conAv) {
-      for (var i = 0; i < averias.length; i++) {
-        final f = faltaEnAveria(averias[i]);
+      for (var i = 0; i < enviadas.length; i++) {
+        final f = faltaEnAveria(enviadas[i]);
         if (f != null) {
-          _reabrir = i;
+          _reabrir = enviadas[i];
           _avisar();
-          return averias.length > 1 ? 'Avería ${i + 1}: $f' : f;
+          return enviadas.length > 1 ? 'Avería ${i + 1}: $f' : f;
         }
       }
       // PHP tira SIN AVISAR lo que pase de `max_file_uploads`: antes que perder fotos, no se manda.
@@ -394,22 +413,24 @@ class CheckinDiarioEstado extends ChangeNotifier {
           'conv': '$conv',
           'respuestas': jsonEncode({for (final p in preguntas) if (!p.soloFoto && (respuestas[p.id] ?? '').trim().isNotEmpty) '${p.id}': respuestas[p.id]!.trim()}),
           'observacion': observacion.trim(),
+          'cliente_uuid': clienteUuid,
           // Lo escrito de cada avería, en el orden de sus fotos (`averia_fotos[i][]`).
-          if (conAv) 'averias': jsonEncode([for (final a in averias) {'descripcion': AveriaChequeo.limpiar(a.descripcion), 'urgencia': a.urgencia}]),
+          if (conAv) 'averias': jsonEncode([for (final a in enviadas) {'descripcion': AveriaChequeo.limpiar(a.descripcion), 'urgencia': a.urgencia}]),
         },
         archivos: [
           for (final e in fotos.entries)
             if (preguntas.any((p) => p.id == e.key)) (campo: 'fotos[${e.key}]', archivo: e.value, nombre: 'p${e.key}.jpg', tipo: 'image/jpeg'),
-          if (conAv)
-            for (var i = 0; i < averias.length; i++)
-              for (var j = 0; j < averias[i].fotos.length; j++)
-                (campo: 'averia_fotos[$i][]', archivo: averias[i].fotos[j], nombre: 'averia${i}_$j.jpg', tipo: 'image/jpeg'),
+          for (var i = 0; i < enviadas.length; i++)
+            for (var j = 0; j < enviadas[i].fotos.length; j++)
+              (campo: 'averia_fotos[$i][]', archivo: enviadas[i].fotos[j], nombre: 'averia${i}_$j.jpg', tipo: 'image/jpeg'),
         ],
         alProgreso: _alSubir,
       );
       enviando = false;
-      if (r['ok'] == false) return _fallo(r);
+      if (r['ok'] == false) return _fallo(r, enviadas);
       enviado = r;
+      // Salió bien: el próximo envío, si lo hubiera, es otro chequeo y lleva su propia clave.
+      clienteUuid = nuevoUuid();
       mensaje = aTexto(r['msg']).isEmpty ? 'Check-in guardado.' : aTexto(r['msg']);
       _avisar();
       return null;
@@ -419,7 +440,17 @@ class CheckinDiarioEstado extends ChangeNotifier {
         _avisar();
         return 'Sin conexión: no se envió. Lo respondido sigue aquí; vuelve a intentarlo.';
       }
-      return _fallo({'msg': e.mensaje, ...?e.cuerpo});
+      return _fallo({'msg': e.mensaje, ...?e.cuerpo}, enviadas);
+    } on FileSystemException {
+      // Una foto que ya no estaba al leerla para subirla: lo demás sigue aquí y se puede volver a intentar.
+      enviando = false;
+      _avisar();
+      return 'Una de las fotos ya no está en el teléfono: vuelve a tomarla y envía otra vez. Lo demás sigue aquí.';
+    } catch (_) {
+      // Cualquier otra cosa (la conexión segura que no se pudo armar, por ejemplo) no puede dejar el envío colgado.
+      enviando = false;
+      _avisar();
+      return 'No se pudo enviar el check-in. Lo respondido sigue aquí; vuelve a intentarlo.';
     }
   }
 
@@ -431,15 +462,15 @@ class CheckinDiarioEstado extends ChangeNotifier {
   }
 
   /// El error del servidor: si dice qué pregunta (`pregunta`), se reabre esa; si dice qué avería (`averia`, su lugar en
-  /// la lista, 0.9.43), la pantalla la reabre desde «Revisa y envía».
-  String _fallo(Map<String, dynamic> r) {
+  /// la lista que se mandó, [enviadas]), la pantalla la reabre desde «Revisa y envía».
+  String _fallo(Map<String, dynamic> r, List<AveriaChequeo> enviadas) {
     final id = aInt(r['pregunta']);
     final i = preguntas.indexWhere((p) => p.id == id);
     if (i >= 0) paso = i + 1;
     final k = r['averia'];
-    if (i < 0 && k != null && aTexto(k).trim().isNotEmpty && aInt(k) >= 0 && aInt(k) < averias.length) {
+    if (i < 0 && k != null && aTexto(k).trim().isNotEmpty && aInt(k) >= 0 && aInt(k) < enviadas.length) {
       paso = pasoRevisar;
-      _reabrir = aInt(k);
+      _reabrir = enviadas[aInt(k)];
     }
     _avisar();
     final m = aTexto(r['msg']);

@@ -1,14 +1,17 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:chat_ghm/api/api.dart';
 import 'package:chat_ghm/estado/checkin_diario_estado.dart';
+import 'package:chat_ghm/modelos/fichas.dart' show tonoRojo;
 import 'package:chat_ghm/modelos/mensaje.dart';
 import 'package:chat_ghm/pantallas/checkin_diario.dart';
 import 'package:chat_ghm/pantallas/checkin_panel.dart';
 import 'package:chat_ghm/pantallas/visor_imagenes.dart';
 import 'package:chat_ghm/ui/averias_del_chequeo.dart';
 import 'package:chat_ghm/ui/camara.dart';
+import 'package:chat_ghm/ui/ficha_comun.dart' show Sello;
 import 'package:chat_ghm/ui/ficha_tarjetas.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -201,13 +204,35 @@ void main() {
       // Cambiarla: sobre una copia, que reemplaza a la de la lista al guardarla.
       final c = e.averias[0].copia()..urgencia = 'parado';
       expect(e.averias[0].urgencia, 'urgente', reason: 'la copia no toca la de la lista');
-      expect(e.guardarAveria(c, en: 0), isNull);
+      expect(e.guardarAveria(c, en: e.averias[0]), isNull);
       expect(e.averias.single.urgencia, 'parado');
+      expect(e.guardarAveria(c), isNull, reason: 'guardada dos veces');
+      expect(e.averias, [same(c)], reason: 'un segundo «Guardar» no la duplica');
 
-      final quitada = e.quitarAveria(0)!;
+      expect(e.quitarAveria(AveriaChequeo(descripcion: 'Otra', urgencia: 'leve', fotos: [foto()])), isFalse, reason: 'esa no estaba');
+      expect(e.quitarAveria(c), isTrue);
       expect(e.averias, isEmpty);
-      expect(e.devolverAveria(0, quitada), isTrue);
-      expect(e.averias.single, same(quitada));
+    });
+
+    test('el editor guarda por identidad: si la lista cambió, escribe en SU avería y no en el lugar que tenía', () {
+      final e = enRevisar(Api());
+      final a = AveriaChequeo(descripcion: 'Avería A', urgencia: 'leve', fotos: [foto()]);
+      final b = AveriaChequeo(descripcion: 'Avería B', urgencia: 'leve', fotos: [foto()]);
+      final c = AveriaChequeo(descripcion: 'Avería C', urgencia: 'leve', fotos: [foto()]);
+      for (final x in [a, b, c]) {
+        expect(e.guardarAveria(x), isNull);
+      }
+      // Se abre C (en el lugar 2) y, mientras tanto, se quita A: C pasa al lugar 1.
+      final cambiada = c.copia()..descripcion = 'Avería C cambiada';
+      expect(e.quitarAveria(a), isTrue);
+      expect(e.guardarAveria(cambiada, en: c), isNull);
+      expect(e.averias.map((x) => x.descripcion), ['Avería B', 'Avería C cambiada'], reason: 'B queda intacta');
+
+      // Si la que se abrió ya no está, lo escrito entra como nueva: no se pierde.
+      final suelta = b.copia()..descripcion = 'Avería B cambiada';
+      expect(e.quitarAveria(b), isTrue);
+      expect(e.guardarAveria(suelta, en: b), isNull);
+      expect(e.averias.map((x) => x.descripcion), ['Avería C cambiada', 'Avería B cambiada']);
     });
 
     test('hasta 3 por chequeo; la cuarta ni se ofrece', () {
@@ -217,10 +242,10 @@ void main() {
       }
       expect(e.topeDeAverias, 'Son hasta 3 averías por chequeo.');
       expect(e.guardarAveria(AveriaChequeo(descripcion: 'La cuarta', urgencia: 'leve', fotos: [foto()])), 'Son hasta 3 averías por chequeo.');
-      final quitada = e.quitarAveria(1)!;
+      expect(e.quitarAveria(e.averias[1]), isTrue);
       expect(e.topeDeAverias, isNull);
       expect(e.guardarAveria(AveriaChequeo(descripcion: 'Otra', urgencia: 'leve', fotos: [foto()])), isNull);
-      expect(e.devolverAveria(1, quitada), isFalse, reason: 'mientras tanto se agregó otra: ya no cabe');
+      expect(e.topeDeAverias, 'Son hasta 3 averías por chequeo.');
     });
 
     test('de 1 a 4 fotos cada una', () {
@@ -271,9 +296,9 @@ void main() {
 
       // Al cambiarla, sus fotos de antes no cuentan dos veces.
       final c = e.averias[0].copia();
-      expect(e.fotosLibres(c, editando: 0), 0);
+      expect(e.fotosLibres(c, editando: e.averias[0]), 0);
       c.fotos.removeLast();
-      expect(e.fotosLibres(c, editando: 0), 1);
+      expect(e.fotosLibres(c, editando: e.averias[0]), 1);
       expect(e.guardarAveria(AveriaChequeo(descripcion: 'Sobra', urgencia: 'leve', fotos: [foto()])), 'Ya van 4 fotos: es lo que cabe en un envío.');
     });
 
@@ -312,7 +337,7 @@ void main() {
       expect(e.guardarAveria(AveriaChequeo(descripcion: 'Golpe atrás', urgencia: 'leve', fotos: [foto()])), isNull);
       expect(await e.enviar(), 'Una foto de la avería 2 no se pudo leer: tómala otra vez.');
       expect(e.paso, e.pasoRevisar);
-      expect(e.tomarAveriaPorReabrir(), 1);
+      expect(e.tomarAveriaPorReabrir(), same(e.averias[1]));
       expect(e.tomarAveriaPorReabrir(), isNull, reason: 'una sola vez');
 
       final p = enRevisar(Api(cliente: MockClient((r) async => respuestaJson({'ok': false, 'msg': 'Falta la foto de «Nivel de aceite».', 'pregunta': 11}, 422))));
@@ -320,6 +345,66 @@ void main() {
       await p.enviar();
       expect(p.paso, 1);
       expect(p.tomarAveriaPorReabrir(), isNull);
+    });
+
+    test('el `averia` de un 422 es su lugar en la lista que se MANDÓ, aunque la de la pantalla cambie mientras tanto', () async {
+      late final CheckinDiarioEstado e;
+      e = enRevisar(Api(cliente: MockClient((r) async {
+        e.averias.removeAt(0);
+        return respuestaJson({'ok': false, 'msg': 'Una foto de la avería 2 no se pudo leer: tómala otra vez.', 'averia': 1}, 422);
+      })));
+      expect(e.guardarAveria(AveriaChequeo(descripcion: 'Fuga de aceite', urgencia: 'urgente', fotos: [foto()])), isNull);
+      final segunda = AveriaChequeo(descripcion: 'Golpe atrás', urgencia: 'leve', fotos: [foto()]);
+      expect(e.guardarAveria(segunda), isNull);
+      await e.enviar();
+      expect(e.tomarAveriaPorReabrir(), same(segunda), reason: 'la que iba segunda, que ahora es la primera');
+    });
+
+    test('`cliente_uuid`: una clave por envío, la misma en sus reintentos y una nueva cuando salió bien', () async {
+      final pedidas = <http.Request>[];
+      final respuestas = <http.Response Function()>[
+        () => throw http.ClientException('sin red'),
+        () => respuestaJson({'ok': false, 'msg': 'Falta la foto de «Nivel de aceite».', 'pregunta': 11}, 422),
+        () => respuestaJson({'ok': true, 'msg': 'Check-in guardado.', 'id': 31, 'alertas': 0}),
+      ];
+      final e = enRevisar(Api(cliente: MockClient((r) async {
+        pedidas.add(r);
+        return respuestas.removeAt(0)();
+      })));
+      final clave = e.clienteUuid;
+      expect(await e.enviar(), 'Sin conexión: no se envió. Lo respondido sigue aquí; vuelve a intentarlo.');
+      expect(await e.enviar(), 'Falta la foto de «Nivel de aceite».');
+      expect(await e.enviar(), isNull);
+      expect([for (final r in pedidas) campoTexto(r, 'cliente_uuid')], [clave, clave, clave]);
+      expect(clave, isNotEmpty);
+      expect(e.clienteUuid, isNot(clave), reason: 'salió bien: el próximo envío es otro');
+    });
+
+    test('cualquier otro fallo del envío no lo deja colgado: dice qué pasó y se puede volver a intentar', () async {
+      var veces = 0;
+      final e = enRevisar(Api(cliente: MockClient((r) async {
+        veces++;
+        if (veces == 1) throw const HandshakeException('certificado');
+        if (veces == 2) throw const FileSystemException('no está', '/fotos/p11.jpg');
+        return respuestaJson({'ok': true, 'msg': 'Check-in guardado.', 'id': 31, 'alertas': 0});
+      })));
+      expect(await e.enviar(), 'No se pudo enviar el check-in. Lo respondido sigue aquí; vuelve a intentarlo.');
+      expect(e.enviando, isFalse);
+      expect(await e.enviar(), 'Una de las fotos ya no está en el teléfono: vuelve a tomarla y envía otra vez. Lo demás sigue aquí.');
+      expect(e.enviando, isFalse);
+      expect(await e.enviar(), isNull);
+      expect(e.enviado?['id'], 31);
+    });
+
+    test('mientras sale el envío, «atrás» no hace nada', () async {
+      final respuesta = Completer<http.Response>();
+      final e = enRevisar(Api(cliente: MockClient((r) => respuesta.future)));
+      final envio = e.enviar();
+      expect(e.enviando, isTrue);
+      expect(e.atras(), isTrue, reason: 'nadie cierra la pantalla');
+      expect(e.paso, e.pasoRevisar, reason: 'ni retrocede');
+      respuesta.complete(respuestaJson({'ok': true, 'msg': 'Check-in guardado.', 'id': 31, 'alertas': 0}));
+      expect(await envio, isNull);
     });
 
     test('nunca manda más fotos de las que caben: antes que perderlas, no sale', () async {
@@ -404,7 +489,7 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('una en blanco: lo que falta, varias de la galería hasta las 4, cambiarla y quitarla con «Deshacer»', (tester) async {
+    testWidgets('una en blanco: lo que falta, varias de la galería hasta las 4, cambiarla y quitarla preguntando', (tester) async {
       final e = await abrir(tester);
       await tocar(tester, 'cd_averia_nueva');
       expect(find.text('Reportar avería'), findsOneWidget);
@@ -467,14 +552,27 @@ void main() {
       expect(find.text('Revisa y envía'), findsOneWidget);
       expect(e.averias.single.descripcion, 'Golpe en la puerta trasera', reason: 'salir sin guardar no la toca');
 
-      // Quitarla no pregunta: «Deshacer» la devuelve.
+      // Quitarla pregunta antes, como la web, y «Cancelar» no la toca.
       await tocar(tester, 'cd_averia_quitar_0');
-      expect(e.averias, isEmpty);
-      expect(find.text('Golpe en la puerta trasera'), findsNothing);
-      expect(find.text('Avería quitada.'), findsOneWidget);
-      await tester.tap(find.text('Deshacer'));
+      expect(find.text('¿Quitar esta avería? Se pierden lo escrito y sus fotos.'), findsOneWidget);
+      await tester.tap(find.text('Cancelar'));
       await tester.pumpAndSettle();
-      expect(find.text('Golpe en la puerta trasera'), findsOneWidget);
+      expect(e.averias, hasLength(1));
+
+      // Un doble toque en la ✕ abre UNA pregunta y quita UNA avería.
+      final otra = AveriaChequeo(descripcion: 'Retrovisor flojo', urgencia: 'leve', fotos: [foto()]);
+      expect(e.guardarAveria(otra), isNull);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('cd_averia_quitar_0')));
+      await tester.tap(find.byKey(const ValueKey('cd_averia_quitar_0')), warnIfMissed: false);
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('cd_averia_quitar_si')));
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(e.averias, [same(otra)], reason: 'se fue la primera; la otra sigue');
+      expect(find.text('Golpe en la puerta trasera'), findsNothing);
+      expect(find.text('Retrovisor flojo'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
@@ -522,6 +620,14 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('2 de 4'), findsOneWidget);
       expect(find.text('Una pasa de 1 MB y no entró.'), findsOneWidget);
+      await sinAviso(tester);
+
+      // Una que pesa de más Y otras que ya no caben: el aviso dice las dos cosas.
+      galeriaDePrueba = (libres) async => [XFile(pesada().path), XFile(foto().path), XFile(foto().path), XFile(foto().path)];
+      await tocar(tester, 'cd_av_galeria');
+      await darVueltas(tester, () => find.text('4 de 4').evaluate().isNotEmpty);
+      await tester.pumpAndSettle();
+      expect(find.text('Una pasa de 1 MB y no entró. Entraron 2 de 3. Ya tiene 4 fotos: es lo más que lleva una avería.'), findsOneWidget);
     });
 
     testWidgets('enviar: un 422 con `averia` reabre esa con lo que dijo el servidor; luego «Listo» con la cifra', (tester) async {
@@ -545,6 +651,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Revisa y envía'), findsOneWidget, reason: 'sin cambios, sale sin preguntar');
 
+      await tester.pump(const Duration(milliseconds: 500));
       await tester.tap(find.byKey(const ValueKey('cd_seguir')));
       await darVueltas(tester, () => find.byKey(const ValueKey('cd_listo')).evaluate().isNotEmpty);
       await tester.pumpAndSettle();
@@ -559,12 +666,235 @@ void main() {
         {'descripcion': 'Retrovisor flojo', 'urgencia': 'leve'},
       ]);
       expect(archivosDe(envios.last).where((a) => a.$1.startsWith('averia_fotos')).map((a) => a.$1), ['averia_fotos[0][]', 'averia_fotos[0][]', 'averia_fotos[1][]']);
+      expect(campoTexto(envios.last, 'cliente_uuid'), campoTexto(envios.first, 'cliente_uuid'), reason: 'el reintento, con la misma clave');
       expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('los avisos flotan POR ENCIMA del botón de abajo, en la herramienta y en el editor', (tester) async {
+      await abrir(tester);
+      await tocar(tester, 'cd_averia_nueva');
+      await tocar(tester, 'cd_av_guardar');
+      expect(find.text('Escribe qué tiene.'), findsOneWidget);
+      expect(tester.getRect(find.byType(SnackBar)).bottom, lessThanOrEqualTo(tester.getRect(find.byKey(const ValueKey('cd_av_guardar'))).top));
+
+      // Con el aviso a la vista, «Guardar» sigue recibiendo el toque.
+      await tester.enterText(find.byKey(const ValueKey('cd_av_texto')), 'Golpe en la puerta trasera');
+      await tester.tap(find.byKey(const ValueKey('cd_av_guardar')));
+      await tester.pumpAndSettle();
+      expect(find.text('Di qué tan urgente es.'), findsOneWidget);
+
+      await tocar(tester, 'cd_av_urgencia_leve');
+      galeriaDePrueba = (libres) async => [XFile(foto().path)];
+      await tocar(tester, 'cd_av_galeria');
+      await darVueltas(tester, () => find.text('1 de 4').evaluate().isNotEmpty);
+      await tester.pumpAndSettle();
+      await tocar(tester, 'cd_av_guardar');
+      expect(find.text('Avería agregada: se reporta al enviar el check-in.'), findsOneWidget);
+      expect(tester.getRect(find.byType(SnackBar)).bottom, lessThanOrEqualTo(tester.getRect(find.byKey(const ValueKey('cd_seguir'))).top));
+    });
+
+    testWidgets('un doble toque en «Guardar los cambios» no envía el check-in', (tester) async {
+      final pedidas = <http.Request>[];
+      final e = await abrir(tester, pedidas: pedidas);
+      expect(e.guardarAveria(AveriaChequeo(descripcion: 'Retrovisor flojo', urgencia: 'leve', fotos: [foto()])), isNull);
+      await tester.pumpAndSettle();
+      await tocar(tester, 'cd_averia_0');
+      await tocar(tester, 'cd_av_urgencia_urgente');
+      final caja = tester.getCenter(find.byKey(const ValueKey('cd_av_guardar')));
+
+      // El segundo toque cae, mientras el editor se cierra, donde está «Enviar el check-in».
+      await tester.tap(find.byKey(const ValueKey('cd_av_guardar')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 60));
+      await tester.tapAt(caja);
+      await tester.pump();
+      expect(e.enviando, isFalse, reason: 'el toque de más no empezó el envío');
+      await tester.pumpAndSettle();
+      expect(find.text('Revisa y envía'), findsOneWidget);
+      expect(e.averias.single.urgencia, 'urgente');
+      expect(pedidas.where((r) => r.method == 'POST'), isEmpty, reason: 'el toque de más no envió nada');
+
+      // Pasado el momento, el botón responde.
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.tap(find.byKey(const ValueKey('cd_seguir')));
+      await darVueltas(tester, () => find.byKey(const ValueKey('cd_listo')).evaluate().isNotEmpty);
+      expect(pedidas.where((r) => r.method == 'POST'), hasLength(1));
+    });
+
+    testWidgets('mientras se envía, la flecha y el «atrás» del teléfono no hacen nada', (tester) async {
+      final respuesta = Completer<http.Response>();
+      telefono(tester, alto: 4200);
+      final api = Api(cliente: MockClient((r) async => r.method == 'GET' ? respuestaJson(inicio()) : respuesta.future));
+      final e = enRevisar(api);
+      await tester.pumpWidget(MaterialApp(home: CheckinDiarioPantalla(estado: e)));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('cd_seguir')));
+      await tester.pump();
+      expect(e.enviando, isTrue);
+      expect(tester.widget<IconButton>(find.widgetWithIcon(IconButton, Icons.arrow_back_rounded)).onPressed, isNull, reason: 'la flecha, apagada');
+      for (var i = 0; i < 4; i++) {
+        await tester.binding.handlePopRoute();
+        await tester.pump();
+      }
+      expect(e.paso, e.pasoRevisar, reason: 'el «atrás» del teléfono tampoco retrocede');
+      expect(find.text('Revisa y envía'), findsOneWidget);
+
+      respuesta.complete(respuestaJson({'ok': true, 'msg': 'Check-in guardado.', 'id': 31, 'alertas': 0}));
+      await darVueltas(tester, () => find.byKey(const ValueKey('cd_listo')).evaluate().isNotEmpty);
+      expect(find.byKey(const ValueKey('cd_listo')), findsOneWidget);
+    });
+
+    testWidgets('si se reconstruye el Navigator (otro tema, el modo noche automático), la herramienta sigue donde iba', (tester) async {
+      telefono(tester);
+      final tema = ValueNotifier<ThemeData>(ThemeData.light());
+      addTearDown(tema.dispose);
+      final api = Api(cliente: MockClient((r) async => respuestaJson(inicio())));
+      await tester.pumpWidget(ValueListenableBuilder<ThemeData>(
+        valueListenable: tema,
+        builder: (_, t, __) => MaterialApp(
+          theme: t,
+          home: Builder(
+            builder: (context) => Scaffold(body: Center(child: TextButton(onPressed: () => abrirCheckinDiario(context, api: api, conv: 80), child: const Text('abrir')))),
+          ),
+        ),
+      ));
+      await tester.tap(find.text('abrir'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('cd_vehiculo_3')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('cd_opcion_Bajo')));
+      await tester.pumpAndSettle();
+      expect(find.text('Pregunta 1 de 2'), findsOneWidget);
+
+      tema.value = ThemeData.dark();
+      await tester.pumpAndSettle();
+      expect(find.text('Pregunta 1 de 2'), findsOneWidget, reason: 'la misma pregunta, no la lista vacía de un estado nuevo');
+      expect(find.text('Toyota Hilux · AB123CD'), findsOneWidget);
+      expect(find.byIcon(Icons.warning_amber_rounded), findsOneWidget, reason: 'con «Bajo» elegido');
+      expect(find.text('No hay vehículos activos o la plantilla no tiene preguntas.'), findsNothing);
+    });
+  });
+
+  group('con averías no es «Todo bien», y la clave del envío', () {
+    /// En «Revisa y envía» sin respuestas malas: el aceite y el freno salieron bien.
+    CheckinDiarioEstado todoBien(Api api, {Map<String, dynamic>? json}) {
+      final e = CheckinDiarioEstado(api, conv: 80)..leer(json ?? inicio());
+      e.elegirVehiculo(e.vehiculos.first);
+      e.responder(e.preguntas[0], 'Bien');
+      e.ponerFoto(e.preguntas[0], foto('aceite'));
+      e.responder(e.preguntas[1], 'Bien');
+      e.irA(e.pasoRevisar);
+      return e;
+    }
+
+    Future<CheckinDiarioEstado> pintarHerramienta(WidgetTester tester, CheckinDiarioEstado Function(Api) hacer, {List<http.Response>? respuestas, Map<String, dynamic>? json}) async {
+      telefono(tester, alto: 4200);
+      final cola = [...?respuestas];
+      final api = Api(cliente: MockClient((r) async {
+        if (r.method == 'GET') return respuestaJson(json ?? inicio());
+        return cola.removeAt(0);
+      }));
+      final e = hacer(api);
+      await tester.pumpWidget(MaterialApp(home: CheckinDiarioPantalla(estado: e)));
+      await tester.pumpAndSettle();
+      return e;
+    }
+
+    String franja(WidgetTester tester) => tester.widget<Text>(find.descendant(of: find.byKey(const ValueKey('cd_franja')), matching: find.byType(Text))).data!;
+
+    testWidgets('«Revisa y envía»: «🔧 N avería(s) por reportar» en vez de «✅ Todo en orden», en ámbar o en rojo', (tester) async {
+      final e = await pintarHerramienta(tester, todoBien);
+      expect(franja(tester), '✅ Todo en orden');
+      expect(e.guardarAveria(AveriaChequeo(descripcion: 'Fuga de aceite', urgencia: 'urgente', fotos: [foto()])), isNull);
+      await tester.pumpAndSettle();
+      expect(franja(tester), '🔧 1 avería por reportar');
+      expect(tester.widget<Text>(find.descendant(of: find.byKey(const ValueKey('cd_franja')), matching: find.byType(Text))).style!.color, const Color(0xFFB45309));
+      expect(e.guardarAveria(AveriaChequeo(descripcion: 'Pastillas gastadas', urgencia: 'parado', fotos: [foto()])), isNull);
+      await tester.pumpAndSettle();
+      expect(franja(tester), '🔧 2 averías por reportar');
+      expect(tester.widget<Text>(find.descendant(of: find.byKey(const ValueKey('cd_franja')), matching: find.byType(Text))).style!.color, const Color(0xFFB91C1C),
+          reason: 'una no deja salir el carro');
+      e.responder(e.preguntas[1], 'Baja');
+      await tester.pumpAndSettle();
+      expect(franja(tester), '⚠️ Hay 1 cosa por revisar', reason: 'con respuestas malas, lo de siempre');
+    });
+
+    testWidgets('«Listo» con averías: el icono de alerta y sin «Todo en orden»', (tester) async {
+      final e = await pintarHerramienta(tester, todoBien, respuestas: [
+        respuestaJson({'ok': true, 'msg': 'Check-in de Toyota Hilux guardado. La avería quedó reportada.', 'id': 31, 'alertas': 0, 'averias': 1}),
+      ]);
+      expect(e.guardarAveria(AveriaChequeo(descripcion: 'Fuga de aceite', urgencia: 'urgente', fotos: [foto()])), isNull);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('cd_seguir')));
+      await darVueltas(tester, () => find.byKey(const ValueKey('cd_listo')).evaluate().isNotEmpty);
+      await tester.pumpAndSettle();
+      expect(find.text('Todo en orden.'), findsNothing);
+      expect(find.text('1 avería reportada'), findsOneWidget);
+      expect(find.descendant(of: find.byKey(const ValueKey('cd_listo_icono')), matching: find.byIcon(Icons.report_gmailerrorred_rounded)), findsOneWidget);
+      expect(find.byIcon(Icons.check_rounded), findsNothing);
+    });
+
+    testWidgets('sin averías, «Listo» dice «Todo en orden» como antes', (tester) async {
+      await pintarHerramienta(tester, todoBien, respuestas: [
+        respuestaJson({'ok': true, 'msg': 'Check-in de Toyota Hilux guardado.', 'id': 31, 'alertas': 0, 'averias': 0}),
+      ]);
+      await tester.tap(find.byKey(const ValueKey('cd_seguir')));
+      await darVueltas(tester, () => find.byKey(const ValueKey('cd_listo')).evaluate().isNotEmpty);
+      await tester.pumpAndSettle();
+      expect(find.text('Todo en orden.'), findsOneWidget);
+      expect(find.descendant(of: find.byKey(const ValueKey('cd_listo_icono')), matching: find.byIcon(Icons.check_rounded)), findsOneWidget);
+    });
+
+    testWidgets('el carro con chequeo hoy y averías: «🔧 Hecho hoy» en ámbar; sin la clave, como antes', (tester) async {
+      telefono(tester);
+      final json = inicio();
+      json['vehiculos'] = [
+        {'id': 3, 'nombre': 'Toyota Hilux', 'placa': 'AB123CD', 'detalle': '', 'hoy': {'hora': '8:10 am', 'por': 'Juan Pérez', 'alertas': 0, 'averias': 1}},
+        {'id': 4, 'nombre': 'Ford Ranger', 'placa': 'XY999', 'detalle': '', 'hoy': {'hora': '9:00 am', 'por': 'Ana Gil', 'alertas': 0}},
+        {'id': 5, 'nombre': 'Chevrolet NPR', 'placa': 'NPR01', 'detalle': '', 'hoy': {'hora': '9:30 am', 'por': 'Luis Mata', 'alertas': 2, 'averias': 1}},
+      ];
+      final api = Api(cliente: MockClient((r) async => respuestaJson(json)));
+      await tester.pumpWidget(MaterialApp(home: CheckinDiarioPantalla(estado: CheckinDiarioEstado(api, conv: 80))));
+      await tester.pumpAndSettle();
+      expect(find.text('🔧 Hecho hoy · 8:10 am · Juan Pérez'), findsOneWidget);
+      expect(tester.widget<Text>(find.text('🔧 Hecho hoy · 8:10 am · Juan Pérez')).style!.color, const Color(0xFFB45309));
+      expect(find.text('✅ Hecho hoy · 9:00 am · Ana Gil'), findsOneWidget, reason: 'sin `averias` en `hoy`, como antes');
+      expect(find.text('⚠️ 2 por revisar · 9:30 am · Luis Mata'), findsOneWidget, reason: 'con respuestas malas, lo de siempre');
+    });
+
+    test('la clave: válida para el servidor, la misma en los reintentos, nueva al elegir carro y al guardar bien; `repetido` es un éxito', () async {
+      final pedidas = <http.Request>[];
+      final respuestas = <http.Response Function()>[
+        () => throw http.ClientException('se cortó la respuesta'),
+        () => respuestaJson({'ok': true, 'msg': 'Check-in de Toyota Hilux guardado.', 'id': 31, 'alertas': 0, 'averias': 1, 'repetido': true}),
+      ];
+      final e = todoBien(Api(cliente: MockClient((r) async {
+        pedidas.add(r);
+        return respuestas.removeAt(0)();
+      })));
+      expect(RegExp(r'^[A-Za-z0-9_-]{8,64}$').hasMatch(e.clienteUuid), isTrue, reason: 'lo que acepta `ClaveDeEnvio::limpia`');
+
+      // Elegir carro (aunque sea el mismo) empieza otro envío, como la web.
+      final antes = e.clienteUuid;
+      e.elegirVehiculo(e.vehiculos.first);
+      expect(e.clienteUuid, isNot(antes));
+      e.irA(e.pasoRevisar);
+      expect(e.guardarAveria(AveriaChequeo(descripcion: 'Fuga de aceite', urgencia: 'urgente', fotos: [foto()])), isNull);
+
+      final clave = e.clienteUuid;
+      expect(await e.enviar(), 'Sin conexión: no se envió. Lo respondido sigue aquí; vuelve a intentarlo.');
+      expect(await e.enviar(), isNull, reason: 'el servidor ya lo tenía: `repetido` es un éxito como cualquier otro');
+      expect([for (final r in pedidas) campoTexto(r, 'cliente_uuid')], [clave, clave]);
+      expect(e.enviado?['id'], 31);
+      expect(e.averiasReportadas, 1);
+      expect(e.mensaje, 'Check-in de Toyota Hilux guardado.');
+      expect(e.clienteUuid, isNot(clave));
     });
   });
 
   group('la ficha del chat', () {
-    FichaAccion ficha({List<Map<String, dynamic>>? averias}) => FichaAccion.fromJson({
+    FichaAccion ficha({List<Map<String, dynamic>>? averias, bool conMala = true}) => FichaAccion.fromJson({
           'clave': 'checkin_diario',
           'entidad_tipo': 'checkin_diario',
           'entidad_id': 32,
@@ -577,10 +907,10 @@ void main() {
             'fecha': '2026-11-18',
             'hora': '8:05 am',
             'por': 'JESUS RUIZ',
-            'alertas': 1,
+            'alertas': conMala ? 1 : 0,
             'observacion': '',
             'respuestas': [
-              {'p': 'Liga de freno', 'r': 'Baja', 'mal': true, 'foto': 'uploads/checkin_diario/2026/11/freno.jpg'},
+              {'p': 'Liga de freno', 'r': conMala ? 'Baja' : 'Bien', 'mal': conMala, 'foto': 'uploads/checkin_diario/2026/11/freno.jpg'},
               {'p': 'Luces', 'r': 'Bien', 'mal': false, 'foto': null},
             ],
             if (averias != null) 'averias': averias,
@@ -641,6 +971,40 @@ void main() {
       await pintar(tester, ficha());
       expect(find.byKey(const ValueKey('checkin_averias')), findsNothing);
       expect(find.textContaining('Avería'), findsNothing);
+    });
+
+    testWidgets('sin respuestas malas pero con averías ya no es «Todo bien»: sello y estado en ámbar, o rojo si alguna para el carro', (tester) async {
+      await pintar(tester, ficha(conMala: false, averias: [
+        {'d': 'Fuga de aceite', 'u': 'urgente', 'ul': 'Urgente', 'foto': 'uploads/averias/2026/11/a.jpg'},
+      ]));
+      expect(find.text('🔧 1 avería'), findsOneWidget);
+      expect(tester.widget<Sello>(find.byType(Sello)).tono.letra, const Color(0xFF92400E), reason: 'ámbar, como la web');
+      expect(find.text('🔧 Se reportó 1 avería'), findsOneWidget);
+      expect(find.text('Las 2 revisiones salieron bien; la avería se sigue en Control de vehículos.'), findsOneWidget);
+      expect(find.text('✅ Todo bien'), findsNothing);
+      expect(find.text('✅ Todo en orden'), findsNothing);
+
+      await pintar(tester, ficha(conMala: false, averias: [
+        {'d': 'Fuga de aceite', 'u': 'urgente', 'ul': 'Urgente', 'foto': 'uploads/averias/2026/11/a.jpg'},
+        {'d': 'Pastillas gastadas', 'u': 'parado', 'ul': 'El carro no debe salir', 'foto': 'uploads/averias/2026/11/b.jpg'},
+      ]));
+      expect(find.text('🔧 2 averías'), findsOneWidget);
+      expect(tester.widget<Sello>(find.byType(Sello)).tono, same(tonoRojo), reason: 'una no deja salir el carro');
+      expect(find.text('🔧 Se reportaron 2 averías'), findsOneWidget);
+      expect(find.text('Las 2 revisiones salieron bien; las averías se siguen en Control de vehículos.'), findsOneWidget);
+
+      // Con respuestas malas, lo de siempre.
+      await pintar(tester, ficha(averias: [
+        {'d': 'Fuga de aceite', 'u': 'urgente', 'ul': 'Urgente', 'foto': 'uploads/averias/2026/11/a.jpg'},
+      ]));
+      expect(find.text('⚠️ 1 por revisar'), findsOneWidget);
+      expect(find.text('⚠️ Hay 1 cosa por revisar'), findsOneWidget);
+      expect(find.text('🔧 Se reportó 1 avería'), findsNothing);
+
+      // Sin averías ni nada malo, «Todo bien», como antes.
+      await pintar(tester, ficha(conMala: false));
+      expect(find.text('✅ Todo bien'), findsOneWidget);
+      expect(find.text('✅ Todo en orden'), findsOneWidget);
     });
   });
 

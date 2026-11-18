@@ -167,8 +167,10 @@ class SeccionAverias extends StatelessWidget {
 
   /// Una nueva: en blanco (null) o de esa respuesta mala.
   final void Function(PreguntaCheckin? de) alReportar;
-  final void Function(int i) alAbrir;
-  final void Function(int i) alQuitar;
+
+  /// Abrir o quitar ESA avería: se pasa la avería, no su lugar, que puede ser ya el de otra cuando se usa.
+  final void Function(AveriaChequeo a) alAbrir;
+  final void Function(AveriaChequeo a) alQuitar;
 
   /// La que se acaba de agregar: es la única que entra con movimiento.
   final AveriaChequeo? recien;
@@ -216,8 +218,8 @@ class SeccionAverias extends StatelessWidget {
                     indice: i,
                     averia: e.averias[i],
                     urgencia: e.nombreDeUrgencia(e.averias[i].urgencia),
-                    alAbrir: quieto ? null : () => alAbrir(i),
-                    alQuitar: quieto ? null : () => alQuitar(i),
+                    alAbrir: quieto ? null : () => alAbrir(e.averias[i]),
+                    alQuitar: quieto ? null : () => alQuitar(e.averias[i]),
                   ),
                 ),
               for (final p in sugerencias)
@@ -354,14 +356,14 @@ class _TarjetaAveria extends StatelessWidget {
 @visibleForTesting
 Future<List<XFile>> Function(int libres)? galeriaDePrueba;
 
-/// Abre el editor: una avería nueva (en blanco, o de la respuesta [de] con su texto y su foto) o la de la lista en
-/// [editando], sobre una copia que solo vuelve a la lista al guardarla. [error] es lo que el servidor dijo de ella (un 422
-/// con `averia`). True si quedó guardada.
-Future<bool> abrirEditorAveria(BuildContext context, {required CheckinDiarioEstado estado, int? editando, PreguntaCheckin? de, String? error}) async {
-  final cambia = editando != null && editando >= 0 && editando < estado.averias.length;
-  final borrador = cambia ? estado.averias[editando].copia() : estado.nuevaAveria(de);
+/// Abre el editor: una avería nueva (en blanco, o de la respuesta [de] con su texto y su foto) o [editando], una de la
+/// lista, sobre una copia que solo vuelve a la lista al guardarla, en el lugar de ESA (por identidad). [error] es lo que
+/// el servidor dijo de ella (un 422 con `averia`). True si quedó guardada.
+Future<bool> abrirEditorAveria(BuildContext context, {required CheckinDiarioEstado estado, AveriaChequeo? editando, PreguntaCheckin? de, String? error}) async {
+  final original = editando != null && estado.averias.any((x) => identical(x, editando)) ? editando : null;
+  final borrador = original?.copia() ?? estado.nuevaAveria(de);
   final r = await Navigator.of(context).push<bool>(MaterialPageRoute<bool>(
-    builder: (_) => EditorAveriaPantalla(estado: estado, averia: borrador, editando: cambia ? editando : null, error: error),
+    builder: (_) => EditorAveriaPantalla(estado: estado, averia: borrador, original: original, error: error),
   ));
   return r ?? false;
 }
@@ -369,11 +371,15 @@ Future<bool> abrirEditorAveria(BuildContext context, {required CheckinDiarioEsta
 /// «Reportar avería» (`averiaHtml` de la web): qué tiene, qué tan urgente es y sus fotos, con «Agregar la avería» abajo.
 /// Las fotos con la cámara DE LA APP (la del teléfono puede cerrarla) o varias de la galería, hasta las que caben.
 class EditorAveriaPantalla extends StatefulWidget {
-  const EditorAveriaPantalla({super.key, required this.estado, required this.averia, this.editando, this.error});
+  const EditorAveriaPantalla({super.key, required this.estado, required this.averia, this.original, this.error});
 
   final CheckinDiarioEstado estado;
+
+  /// La que se escribe aquí: una copia de [original], o una nueva.
   final AveriaChequeo averia;
-  final int? editando;
+
+  /// La de la lista que se está cambiando (null si es nueva): al guardar, [averia] va en SU lugar.
+  final AveriaChequeo? original;
   final String? error;
 
   @override
@@ -381,8 +387,11 @@ class EditorAveriaPantalla extends StatefulWidget {
 }
 
 class _EditorAveriaPantallaState extends State<EditorAveriaPantalla> {
-  CheckinDiarioEstado get _e => widget.estado;
-  AveriaChequeo get _a => widget.averia;
+  // UNA vez, como la pantalla de la herramienta: si el Navigator se reconstruye (Apariencia rehace el MaterialApp), el
+  // builder de la ruta vuelve a correr y lo de `widget` podría ser otro.
+  late final CheckinDiarioEstado _e = widget.estado;
+  late final AveriaChequeo _a = widget.averia;
+  late final AveriaChequeo? _original = widget.original;
   late final _texto = TextEditingController(text: _a.descripcion);
   late String? _error = widget.error;
 
@@ -395,7 +404,10 @@ class _EditorAveriaPantallaState extends State<EditorAveriaPantalla> {
   /// Las fotos que entraron aquí: solo esas entran con movimiento.
   final _nuevas = <File>{};
 
-  bool get _nueva => widget.editando == null;
+  bool get _nueva => _original == null;
+
+  /// Ya se guardó: un segundo toque en «Guardar» (antes de que el editor se cierre) no hace nada.
+  bool _guardada = false;
 
   @override
   void dispose() {
@@ -417,7 +429,7 @@ class _EditorAveriaPantallaState extends State<EditorAveriaPantalla> {
 
   Future<void> _camara() async {
     if (_tomando) return;
-    final tope = _e.topeDeFotos(_a, editando: widget.editando);
+    final tope = _e.topeDeFotos(_a, editando: _original);
     if (tope != null) {
       _aviso(tope, mal: true);
       return;
@@ -438,9 +450,9 @@ class _EditorAveriaPantallaState extends State<EditorAveriaPantalla> {
   /// marcar más y el resto se perdería).
   Future<void> _galeria() async {
     if (_tomando) return;
-    final libres = _e.fotosLibres(_a, editando: widget.editando);
+    final libres = _e.fotosLibres(_a, editando: _original);
     if (libres <= 0) {
-      _aviso(_e.topeDeFotos(_a, editando: widget.editando) ?? 'Ya no caben más fotos.', mal: true);
+      _aviso(_e.topeDeFotos(_a, editando: _original) ?? 'Ya no caben más fotos.', mal: true);
       return;
     }
     FocusScope.of(context).unfocus();
@@ -481,7 +493,7 @@ class _EditorAveriaPantallaState extends State<EditorAveriaPantalla> {
       buenas.add(f);
     }
     if (!mounted) return;
-    final entran = buenas.take(_e.fotosLibres(_a, editando: widget.editando)).toList();
+    final entran = buenas.take(_e.fotosLibres(_a, editando: _original)).toList();
     if (entran.isNotEmpty) {
       HapticFeedback.selectionClick();
       _cambiar(() {
@@ -489,18 +501,17 @@ class _EditorAveriaPantallaState extends State<EditorAveriaPantalla> {
         _nuevas.addAll(entran);
       });
     }
+    // Lo que quedó fuera, todo: las que pesaban de más y las que ya no cabían (antes callaba las segundas si había de las
+    // primeras).
     final mb = (_e.bytes / 1000000).round();
-    if (pesadas > 0) {
-      _aviso(
+    final partes = <String>[
+      if (pesadas > 0)
         nuevas.length == 1
             ? 'La foto pasa de $mb MB: tómala otra vez.'
             : (pesadas == 1 ? 'Una pasa de $mb MB y no entró.' : '$pesadas pasan de $mb MB y no entraron.'),
-        mal: true,
-      );
-    } else if (entran.length < buenas.length) {
-      final porque = _e.topeDeFotos(_a, editando: widget.editando) ?? '';
-      _aviso('Entraron ${entran.length} de ${buenas.length}. $porque'.trim(), mal: true);
-    }
+      if (entran.length < buenas.length) 'Entraron ${entran.length} de ${buenas.length}. ${_e.topeDeFotos(_a, editando: _original) ?? ''}'.trim(),
+    ];
+    if (partes.isNotEmpty) _aviso(partes.join(' '), mal: true);
   }
 
   void _quitarFoto(int j) {
@@ -511,12 +522,14 @@ class _EditorAveriaPantallaState extends State<EditorAveriaPantalla> {
   void _guardar() {
     FocusScope.of(context).unfocus();
     _a.descripcion = _texto.text;
-    final falta = _e.guardarAveria(_a, en: widget.editando);
+    if (_guardada) return;
+    final falta = _e.guardarAveria(_a, en: _original);
     if (falta != null) {
       HapticFeedback.mediumImpact();
       _aviso(falta, mal: true);
       return;
     }
+    _guardada = true;
     HapticFeedback.lightImpact();
     Navigator.of(context).pop(true);
   }
@@ -547,6 +560,9 @@ class _EditorAveriaPantallaState extends State<EditorAveriaPantalla> {
       },
       child: Scaffold(
         backgroundColor: _suelo,
+        // El pie, abajo del Scaffold y no dentro del cuerpo: los avisos flotantes salen POR ENCIMA de «Guardar» (dentro del
+        // cuerpo lo tapaban). Sube con el teclado, como antes.
+        bottomNavigationBar: _pie(),
         body: SafeArea(
           child: Column(
             children: [
@@ -645,29 +661,6 @@ class _EditorAveriaPantallaState extends State<EditorAveriaPantalla> {
                   ],
                 ),
               ),
-              Material(
-                color: _papel,
-                elevation: 8,
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
-                  child: SizedBox(
-                    height: 52,
-                    width: double.infinity,
-                    child: FilledButton.icon(
-                      key: const ValueKey('cd_av_guardar'),
-                      onPressed: _guardar,
-                      icon: const Icon(Icons.check_rounded),
-                      label: Text(_nueva ? 'Agregar la avería' : 'Guardar los cambios', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
-                      // El azul fijo de la herramienta, también de noche: el `_acento`, aclarado para leerse como texto, deja
-                      // el blanco del botón sin contraste.
-                      style: FilledButton.styleFrom(
-                        backgroundColor: const Color(0xFF1D4ED8),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
             ],
           ),
         ),
@@ -675,13 +668,44 @@ class _EditorAveriaPantallaState extends State<EditorAveriaPantalla> {
     );
   }
 
+  /// «Agregar la avería» o «Guardar los cambios»: con el margen de abajo del teléfono y, con el teclado abierto, encima de él.
+  Widget _pie() => Padding(
+        padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+        child: Material(
+          color: _papel,
+          elevation: 8,
+          child: SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
+              child: SizedBox(
+                height: 52,
+                width: double.infinity,
+                child: FilledButton.icon(
+                  key: const ValueKey('cd_av_guardar'),
+                  onPressed: _guardar,
+                  icon: const Icon(Icons.check_rounded),
+                  label: Text(_nueva ? 'Agregar la avería' : 'Guardar los cambios', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                  // El azul fijo de la herramienta, también de noche: el `_acento`, aclarado para leerse como texto, deja el
+                  // blanco del botón sin contraste.
+                  style: FilledButton.styleFrom(
+                    backgroundColor: const Color(0xFF1D4ED8),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
   /// La cuadrícula de 2 de las fotos (cada una con su ✕) y el cuadro para la siguiente; sin fotos, el cuadro a lo ancho.
   /// Cuando ya no cabe otra, en vez del cuadro, por qué.
   Widget _fotos() {
     final fotos = _a.fotos;
     final n = fotos.length;
-    final tope = _e.topeDeFotos(_a, editando: widget.editando);
-    final libres = _e.fotosLibres(_a, editando: widget.editando);
+    final tope = _e.topeDeFotos(_a, editando: _original);
+    final libres = _e.fotosLibres(_a, editando: _original);
     final deLaPregunta = _e.fotoDeLaPregunta(_a);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
