@@ -121,7 +121,8 @@ class BitacoraEstado extends ChangeNotifier {
     if (!_cerrado) notifyListeners();
   }
 
-  /// Pide la bitácora de [f] (o la del día que se mira). Otro día no se enseña debajo de la fecha nueva: se vacía.
+  /// Pide la bitácora de [f] (o vuelve a pedir la del día que se mira). Otro día no se enseña debajo de la fecha nueva: se
+  /// vacía.
   Future<void> cargar([String? f]) async {
     if (f != null && f != fecha) {
       fecha = f;
@@ -134,6 +135,10 @@ class BitacoraEstado extends ChangeNotifier {
     try {
       final r = exigirExito(await api.get('/mi-panel/checkin-diario/bitacora', query: {if (fecha.isNotEmpty) 'fecha': fecha}));
       if (mia != _vez) return;
+      if (_cambioDeDia(aTexto(r['hoy_es']), volviendo: f == null) && !_cerrado) {
+        // Se volvía a mirar el hoy de antes y ya no es hoy: lo que llegó es de ese día. Se pasa al nuevo.
+        return cargar(hoy);
+      }
       datos = r;
       if (aTexto(r['fecha']).isNotEmpty) fecha = aTexto(r['fecha']);
       if (aBool(r['hoy'])) hoy = fecha;
@@ -144,6 +149,33 @@ class BitacoraEstado extends ChangeNotifier {
     }
     cargando = false;
     _avisar();
+  }
+
+  /// Pasada la medianoche con el panel abierto, «hoy» cambia: el servidor lo dice en `hoy_es` (18 nov 2026, como la web;
+  /// uno de antes no lo trae, y todo sigue como estaba). El hoy nuevo vale para todo el panel —el ranking y el historial
+  /// cuentan sus días desde ahí—. Devuelve si hay que pasar al día nuevo: al VOLVER a pedir el hoy de antes (al recargar,
+  /// al volver a la pantalla, cada minuto). Quien fue a ese día con ‹ › o el calendario lo ve, ya como «Ayer».
+  bool _cambioDeDia(String hoyEs, {required bool volviendo}) {
+    if (hoyEs.isEmpty || hoyEs.compareTo(hoy) <= 0) return false;
+    final era = hoy;
+    hoy = hoyEs;
+    panel.hoy = hoyEs;
+    control.hoy = hoyEs;
+    return volviendo && era.isNotEmpty && fecha == era;
+  }
+
+  /// El día del teléfono con el que ya se preguntó si cambió el día (`S.diaPedido` de la web).
+  String _diaPedido = '';
+
+  /// Una vez por minuto, con la portada a la vista (el `setInterval` de la web): si el reloj del teléfono ya pasó de día
+  /// —va más allá del «hoy» del servidor—, se vuelve a pedir la bitácora, una sola vez por cada día del teléfono. Qué día
+  /// es lo dice el servidor (`hoy_es`): un teléfono adelantado no cambia nada. Devuelve si la pidió.
+  bool revisarDia(DateTime ahora) {
+    final local = isoDe(ahora);
+    if (local.compareTo(hoy) <= 0 || local == _diaPedido) return false;
+    _diaPedido = local;
+    cargar();
+    return true;
   }
 
   bool get esHoy => fecha.isEmpty || fecha == hoy;
@@ -191,15 +223,35 @@ class BitacoraEstado extends ChangeNotifier {
           detalle: 'Empezó el ${_diaCorto(control.desde)}',
           tono: TonoControl.gris,
           etiqueta: 'Chequeo: ese día no había control'));
-    } else if (sin == 0) {
+    } else if (sin == 0 && conAviso > 0) {
+      // Sin chequeo pendiente, pero con avisos de «no se le pudo hacer» por aprobar: todavía no está al día.
       out.add(Pendiente(
           clave: 'chequeo',
-          icono: 'check',
-          numero: '',
-          titulo: 'Todos con chequeo',
-          detalle: '$hechos de $total${justificados > 0 ? ' · ${plural(justificados, 'justificado', 'justificados')}' : ''}',
-          tono: TonoControl.verde,
-          etiqueta: 'Chequeo: todos los carros lo tienen'));
+          icono: 'alerta',
+          numero: '$conAviso',
+          titulo: conAviso == 1 ? 'carro con aviso' : 'carros con aviso',
+          detalle: '$hechos de $total hechos · ${conAviso == 1 ? 'falta aprobarlo' : 'falta aprobarlos'}',
+          tono: TonoControl.ambar,
+          etiqueta: 'Chequeo: ${plural(conAviso, 'carro con aviso', 'carros con aviso')} por aprobar'));
+    } else if (sin == 0) {
+      // «Todos con chequeo» solo si de verdad lo tienen todos: con justificados, el día está al día pero no todos lo hicieron.
+      out.add(justificados > 0
+          ? Pendiente(
+              clave: 'chequeo',
+              icono: 'check',
+              numero: '',
+              titulo: 'Chequeo al día',
+              detalle: '$hechos hechos · ${plural(justificados, 'justificado', 'justificados')}',
+              tono: TonoControl.verde,
+              etiqueta: 'Chequeo: nada pendiente')
+          : Pendiente(
+              clave: 'chequeo',
+              icono: 'check',
+              numero: '',
+              titulo: 'Todos con chequeo',
+              detalle: '$hechos de $total',
+              tono: TonoControl.verde,
+              etiqueta: 'Chequeo: todos los carros lo tienen'));
     } else {
       out.add(Pendiente(
           clave: 'chequeo',

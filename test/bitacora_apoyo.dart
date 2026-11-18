@@ -1,5 +1,6 @@
 import 'package:chat_ghm/api/api.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show StringCodec;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -160,17 +161,24 @@ Map<String, dynamic> averiaDetalleJson(int id, {String estado = 'reportada', Lis
     };
 
 /// Una bitácora de un día con una entrada de cada tipo, ya en orden (lo último primero), como `Bitacora::del`.
+/// [avisosDelDia] y [justificados] son los carros de ESE día con su aviso por aprobar o aprobado (`falta.chequeo`);
+/// [avisos], los avisos por aprobar de todos los días. [hoyServidor] es el hoy del servidor, que manda en `hoy_es` desde
+/// el 18 nov 2026 (785d5412); sin [conHoyEs], el servidor de antes.
 Map<String, dynamic> bitacoraJson({
   String fecha = hoyDePrueba,
   bool habil = true,
   int sin = 2,
   int hechos = 1,
   int total = 3,
+  int avisosDelDia = 0,
+  int justificados = 0,
   Map<String, dynamic>? lavado,
   Map<String, dynamic>? averias,
   int avisos = 1,
   List<Map<String, dynamic>>? eventos,
   bool conLavado = true,
+  String hoyServidor = hoyDePrueba,
+  bool conHoyEs = true,
 }) {
   final ev = eventos ??
       [
@@ -199,10 +207,18 @@ Map<String, dynamic> bitacoraJson({
   return <String, dynamic>{
     'ok': true,
     'fecha': fecha,
-    'hoy': fecha == hoyDePrueba,
+    'hoy': fecha == hoyServidor,
+    if (conHoyEs) 'hoy_es': hoyServidor,
     'habil': habil,
     'falta': <String, dynamic>{
-      'chequeo': {'sin': sin, 'faltas': fecha == hoyDePrueba ? 0 : sin, 'hechos': hechos, 'total': total, 'avisos': 0, 'justificados': 0},
+      'chequeo': {
+        'sin': sin,
+        'faltas': fecha == hoyServidor ? 0 : sin,
+        'hechos': hechos,
+        'total': total,
+        'avisos': avisosDelDia,
+        'justificados': justificados,
+      },
       // Sin la tabla del lavado, `Bitacora::del` lo manda en null.
       'lavado': conLavado ? (lavado ?? {'total': 3, 'vencidos': 1, 'toca': 1, 'en_curso': 1, 'pronto': 0, 'al_dia': 0, 'por_lavar': 2}) : null,
       'avisos': avisos,
@@ -351,6 +367,37 @@ Api apiDelPanel(List<http.Request> pedidas, {Map<String, dynamic>? inicio, Map<S
       pedidas.add(r);
       return propia?.call(r) ?? respuestaDelPanel(r, inicio: inicio, bitacora: bitacora);
     }));
+
+/// Un servidor cuyo «hoy» ([hoy]) cambia a mitad de la prueba: la medianoche con el panel abierto. La bitácora lo manda
+/// en `hoy_es` (sin [conHoyEs], el servidor de antes); el día del control y las salidas dicen si su fecha es hoy, y el
+/// lavado manda su hoy. Una fecha que no ha llegado se queda en hoy, como el `min($fecha, $hoy)` del servidor.
+Api apiConDia(List<http.Request> pedidas, String Function() hoy, {bool conHoyEs = true}) => apiDelPanel(pedidas, propia: (r) {
+      final q = r.url.queryParameters;
+      final h = hoy();
+      final pedida = q['fecha'] ?? '';
+      final f = pedida.isEmpty || pedida.compareTo(h) > 0 ? h : pedida;
+      bool es(String ruta) => r.url.path.endsWith('/mi-panel/checkin-diario/$ruta');
+      if (es('bitacora')) return respuestaJson(bitacoraJson(fecha: f, hoyServidor: h, conHoyEs: conHoyEs));
+      if (es('dia')) return respuestaJson({...diaJson(fecha: f), 'hoy': f == h});
+      if (es('salidas')) return respuestaJson({...salidasJson({...q, 'fecha': f}), 'hoy': f == h});
+      if (es('lavados')) return respuestaJson({...lavadosJson(), 'hoy': h});
+      return null;
+    });
+
+/// Espera a que un estado termine de pedir lo suyo (fuera de una prueba de pantallas, donde no hay `pumpAndSettle`).
+Future<void> hastaQueTermine(bool Function() cargando) async {
+  for (var i = 0; i < 500 && cargando(); i++) {
+    await Future<void>.delayed(Duration.zero);
+  }
+}
+
+/// La app se va a segundo plano y vuelve al frente (apagar y encender la pantalla), por el canal del motor.
+Future<void> alFondoYDeVuelta(WidgetTester tester) async {
+  for (final e in [AppLifecycleState.paused, AppLifecycleState.resumed]) {
+    await tester.binding.defaultBinaryMessenger.handlePlatformMessage('flutter/lifecycle', const StringCodec().encodeMessage(e.toString()), (_) {});
+  }
+  await tester.pumpAndSettle();
+}
 
 /// Las peticiones a una ruta del panel (`bitacora`, `averias`…), en orden.
 List<http.Request> pedidasA(List<http.Request> pedidas, String ruta) => [for (final r in pedidas) if (r.url.path.endsWith('/mi-panel/checkin-diario/$ruta')) r];

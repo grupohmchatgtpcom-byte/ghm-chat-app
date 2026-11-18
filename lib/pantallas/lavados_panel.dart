@@ -17,7 +17,7 @@ import 'control_diario.dart' show fechaCorta;
 // carro lo decide `Lavado::estado()` en el servidor: aquí solo se pinta.
 
 class LavadosPanelPantalla extends StatefulWidget {
-  const LavadosPanelPantalla({super.key, required this.api, this.hoy = '', this.cada = 10, this.vehiculos = const [], this.estado});
+  const LavadosPanelPantalla({super.key, required this.api, this.hoy = '', this.cada = 10, this.vehiculos = const [], this.estado, this.ahora});
 
   final Api api;
   final String hoy;
@@ -31,26 +31,41 @@ class LavadosPanelPantalla extends StatefulWidget {
   /// Para las pruebas.
   final LavadosPanelEstado? estado;
 
+  /// El reloj del teléfono (para las pruebas; si no, `DateTime.now`).
+  final DateTime Function()? ahora;
+
   @override
   State<LavadosPanelPantalla> createState() => _LavadosPanelPantallaState();
 }
 
 class _LavadosPanelPantallaState extends State<LavadosPanelPantalla> {
   late final LavadosPanelEstado _e = widget.estado ?? LavadosPanelEstado(widget.api, hoy: widget.hoy, cada: widget.cada);
+  late final VigiaDelDia _vigia;
 
   @override
   void initState() {
     super.initState();
     _e.addListener(_alCambiar);
     _e.cargar();
+    // Abierta pasada la medianoche, cada carro pasa solo al día nuevo («le toca hoy» a vencido), como la bitácora.
+    _vigia = VigiaDelDia(
+      aLaVista: () => mounted && (ModalRoute.of(context)?.isCurrent ?? true),
+      alVolver: () {
+        if (!_e.revisarDia(_ahora())) _e.cargar();
+      },
+      cadaMinuto: () => _e.revisarDia(_ahora()),
+    );
   }
 
   @override
   void dispose() {
+    _vigia.cerrar();
     _e.removeListener(_alCambiar);
     _e.cerrar();
     super.dispose();
   }
+
+  DateTime _ahora() => (widget.ahora ?? DateTime.now)();
 
   void _alCambiar() {
     if (mounted) setState(() {});

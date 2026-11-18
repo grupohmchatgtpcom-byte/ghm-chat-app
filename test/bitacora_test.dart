@@ -2,12 +2,14 @@ import 'dart:async';
 
 import 'package:chat_ghm/api/almacen_local.dart' show AlmacenEnMemoria;
 import 'package:chat_ghm/api/api.dart';
+import 'package:chat_ghm/api/ritmo.dart' show Ritmo;
 import 'package:chat_ghm/estado/app_estado.dart' show AppEstado;
 import 'package:chat_ghm/estado/bitacora_estado.dart';
 import 'package:chat_ghm/estado/control_diario_estado.dart' show ControlDiarioEstado, avisoOcupado;
 import 'package:chat_ghm/modelos/arranque.dart' show Arranque;
 import 'package:chat_ghm/modelos/mi_panel.dart';
 import 'package:chat_ghm/pantallas/bitacora_vehiculos.dart';
+import 'package:chat_ghm/pantallas/control_diario.dart' show fechaLarga;
 import 'package:chat_ghm/pantallas/mi_panel.dart' show MiPanelPantalla;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -619,6 +621,201 @@ void main() {
       await pintarPanel(tester, panel(), []);
       expect(find.text('1/3'), findsOneWidget);
       expect(find.textContaining('🧽'), findsNothing);
+    });
+  });
+
+  group('el botón del chequeo', () {
+    test('sin ninguno por hacer pero con avisos por aprobar, en ámbar; con justificados, «Chequeo al día»', () {
+      Pendiente chequeo(Map<String, dynamic> b) => _estadoCon(b).pendientes.first;
+
+      final unAviso = chequeo(bitacoraJson(sin: 0, hechos: 4, total: 5, avisosDelDia: 1));
+      expect((unAviso.icono, unAviso.numero, unAviso.titulo, unAviso.detalle, unAviso.tono),
+          ('alerta', '1', 'carro con aviso', '4 de 5 hechos · falta aprobarlo', TonoControl.ambar));
+      final dos = chequeo(bitacoraJson(sin: 0, hechos: 3, total: 5, avisosDelDia: 2));
+      expect((dos.numero, dos.titulo, dos.detalle), ('2', 'carros con aviso', '3 de 5 hechos · falta aprobarlos'));
+      expect(chequeo(bitacoraJson(fecha: '2026-11-17', sin: 0, hechos: 4, total: 5, avisosDelDia: 1)).tono, TonoControl.ambar,
+          reason: 'también un día pasado: el aviso sigue por aprobar');
+
+      final alDia = chequeo(bitacoraJson(sin: 0, hechos: 4, total: 6, justificados: 2));
+      expect((alDia.icono, alDia.numero, alDia.titulo, alDia.detalle, alDia.tono),
+          ('check', '', 'Chequeo al día', '4 hechos · 2 justificados', TonoControl.verde));
+      expect(chequeo(bitacoraJson(sin: 0, hechos: 4, total: 5, justificados: 1)).detalle, '4 hechos · 1 justificado');
+
+      final todos = chequeo(bitacoraJson(sin: 0, hechos: 3, total: 3));
+      expect((todos.titulo, todos.detalle), ('Todos con chequeo', '3 de 3'), reason: 'solo sin avisos ni justificados');
+
+      final falta = chequeo(bitacoraJson(sin: 1, hechos: 1, total: 3, avisosDelDia: 1));
+      expect((falta.titulo, falta.detalle), ('carro sin chequeo', '1 de 3 hechos · 1 con aviso'), reason: 'con alguno por hacer, manda el que falta');
+    });
+
+    testWidgets('la portada lo enseña así, y «Chequeo del día» con justificados dice «Nada pendiente»', (tester) async {
+      pantallaAlta(tester);
+      final api = apiDelPanel(
+        [],
+        bitacora: (f) => bitacoraJson(fecha: f, sin: 0, hechos: 4, total: 5, avisosDelDia: 1),
+        propia: (r) => r.url.path.endsWith('/mi-panel/checkin-diario/dia')
+            ? respuestaJson({
+                ...diaJson(),
+                'resumen': {'total': 3, 'hechos': 2, 'pendientes': 0, 'faltas': 0, 'avisos': 0, 'justificados': 1},
+              })
+            : null,
+      );
+      await _abrir(tester, BitacoraVehiculosPantalla(api: api, inicio: inicioDelPanel()));
+      expect(find.text('carro con aviso'), findsOneWidget);
+      expect(find.text('4 de 5 hechos · falta aprobarlo'), findsOneWidget);
+      expect(find.text('Todos con chequeo'), findsNothing);
+
+      await tester.tap(find.byKey(const ValueKey('bt_falta_chequeo')));
+      await tester.pumpAndSettle();
+      expect(find.text('1 justificado'), findsOneWidget);
+      expect(find.text('Nada pendiente'), findsOneWidget);
+      expect(find.text('Todos con su chequeo'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('pasada la medianoche', () {
+    List<String?> fechasPedidas(List<http.Request> pedidas) => [for (final r in pedidasA(pedidas, 'bitacora')) r.url.queryParameters['fecha']];
+    Finder enElDia(String texto) => find.descendant(of: find.byKey(const ValueKey('bt_dia_fecha')), matching: find.text(texto));
+
+    test('quien volvía a mirar hoy pasa al día nuevo, y el hoy nuevo vale para todo el panel', () async {
+      final pedidas = <http.Request>[];
+      var hoy = hoyDePrueba;
+      final e = BitacoraEstado(apiConDia(pedidas, () => hoy), inicioDelPanel());
+      await e.cargar();
+      hoy = '2026-11-19';
+      await e.cargar();
+      expect(fechasPedidas(pedidas), [hoyDePrueba, hoyDePrueba, '2026-11-19'], reason: 'lo que llegó del 18 no se enseña: se pide el 19');
+      expect((e.hoy, e.fecha, e.esHoy, e.diaDeHoy, e.puedeAvanzar), ('2026-11-19', '2026-11-19', true, true, false));
+      expect((e.panel.hoy, e.control.hoy), ('2026-11-19', '2026-11-19'), reason: 'el ranking y el historial cuentan desde el día nuevo');
+    });
+
+    test('quien miraba otro día se queda en él, y «›» llega hasta el día nuevo', () async {
+      final pedidas = <http.Request>[];
+      var hoy = hoyDePrueba;
+      final e = BitacoraEstado(apiConDia(pedidas, () => hoy), inicioDelPanel());
+      await e.cargar();
+      await e.moverDia(-1);
+      hoy = '2026-11-19';
+      await e.cargar();
+      expect((e.fecha, e.hoy, e.puedeAvanzar), ('2026-11-17', '2026-11-19', true));
+      await e.moverDia(1);
+      await e.moverDia(1);
+      expect(fechasPedidas(pedidas), [hoyDePrueba, '2026-11-17', '2026-11-17', hoyDePrueba, '2026-11-19']);
+      expect((e.fecha, e.esHoy, e.puedeAvanzar), ('2026-11-19', true, false));
+    });
+
+    test('ir con «›» al hoy de antes lo enseña, ya como «Ayer»: no salta al día nuevo', () async {
+      final pedidas = <http.Request>[];
+      var hoy = hoyDePrueba;
+      final e = BitacoraEstado(apiConDia(pedidas, () => hoy), inicioDelPanel());
+      await e.cargar();
+      await e.moverDia(-1);
+      hoy = '2026-11-19';
+      await e.moverDia(1);
+      expect(fechasPedidas(pedidas), [hoyDePrueba, '2026-11-17', hoyDePrueba]);
+      expect((e.fecha, e.hoy, e.esHoy, e.diaDeHoy, e.puedeAvanzar), (hoyDePrueba, '2026-11-19', false, false, true));
+    });
+
+    test('sin `hoy_es` (el servidor de antes) todo sigue como estaba', () async {
+      final pedidas = <http.Request>[];
+      var hoy = hoyDePrueba;
+      final e = BitacoraEstado(apiConDia(pedidas, () => hoy, conHoyEs: false), inicioDelPanel());
+      await e.cargar();
+      hoy = '2026-11-19';
+      await e.cargar();
+      expect(fechasPedidas(pedidas), [hoyDePrueba, hoyDePrueba]);
+      expect((e.hoy, e.fecha, e.panel.hoy, e.control.hoy), (hoyDePrueba, hoyDePrueba, hoyDePrueba, hoyDePrueba));
+    });
+
+    test('cada minuto pregunta solo si el reloj del teléfono ya pasó del hoy del servidor, y una vez por día del teléfono', () async {
+      final pedidas = <http.Request>[];
+      var hoy = hoyDePrueba;
+      final e = BitacoraEstado(apiConDia(pedidas, () => hoy), inicioDelPanel());
+      await e.cargar();
+      expect(e.revisarDia(DateTime(2026, 11, 18, 23, 59)), isFalse);
+      // Un teléfono adelantado: el servidor sigue en el 18 y nada cambia; ese día del teléfono no se vuelve a preguntar.
+      expect(e.revisarDia(DateTime(2026, 11, 19, 0, 1)), isTrue);
+      await hastaQueTermine(() => e.cargando);
+      expect((e.fecha, e.hoy), (hoyDePrueba, hoyDePrueba));
+      expect(e.revisarDia(DateTime(2026, 11, 19, 0, 2)), isFalse);
+      hoy = '2026-11-19';
+      expect(e.revisarDia(DateTime(2026, 11, 20, 0, 1)), isTrue);
+      await hastaQueTermine(() => e.cargando);
+      expect((e.fecha, e.hoy), ('2026-11-19', '2026-11-19'));
+      expect(fechasPedidas(pedidas), [hoyDePrueba, hoyDePrueba, hoyDePrueba, '2026-11-19']);
+    });
+
+    testWidgets('al volver la app al frente, la portada pasa sola al día nuevo (aunque el reloj del teléfono no)', (tester) async {
+      pantallaAlta(tester);
+      final pedidas = <http.Request>[];
+      var hoy = hoyDePrueba;
+      await _abrir(tester, BitacoraVehiculosPantalla(api: apiConDia(pedidas, () => hoy), inicio: inicioDelPanel(), ahora: () => DateTime(2026, 11, 18, 23, 50)));
+      expect(enElDia('Hoy'), findsOneWidget);
+      expect(enElDia(fechaLarga(hoyDePrueba)), findsOneWidget);
+
+      hoy = '2026-11-19';
+      await alFondoYDeVuelta(tester);
+      expect(fechasPedidas(pedidas), [hoyDePrueba, hoyDePrueba, '2026-11-19']);
+      expect(enElDia('Hoy'), findsOneWidget);
+      expect(enElDia(fechaLarga('2026-11-19')), findsOneWidget);
+      expect(find.text('Falta hoy'), findsOneWidget);
+      expect(tester.widget<IconButton>(find.byKey(const ValueKey('bt_dia_despues'))).onPressed, isNull);
+      await tester.tap(find.byKey(const ValueKey('bt_dia_antes')));
+      await tester.pumpAndSettle();
+      expect(enElDia('Ayer'), findsOneWidget, reason: 'el 18 ya es «Ayer»');
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('con la portada a la vista, cada minuto si el reloj del teléfono ya pasó de día; con una hoja encima, no', (tester) async {
+      Ritmo.instancia.reiniciar();
+      pantallaAlta(tester);
+      final pedidas = <http.Request>[];
+      var hoy = hoyDePrueba;
+      var reloj = DateTime(2026, 11, 18, 23, 59);
+      await _abrir(tester, BitacoraVehiculosPantalla(api: apiConDia(pedidas, () => hoy), inicio: inicioDelPanel(), ahora: () => reloj));
+      await tester.pump(const Duration(minutes: 1));
+      await tester.pumpAndSettle();
+      expect(fechasPedidas(pedidas), [hoyDePrueba], reason: 'el teléfono todavía está en el 18');
+
+      reloj = DateTime(2026, 11, 19, 0, 1);
+      hoy = '2026-11-19';
+      await tester.tap(find.byKey(const ValueKey('bt_ev_aviso_9')));
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(minutes: 1));
+      await tester.pumpAndSettle();
+      expect(fechasPedidas(pedidas), [hoyDePrueba], reason: 'con la hoja del aviso encima, la portada no está a la vista');
+      await cerrarArriba(tester);
+
+      await tester.pump(const Duration(minutes: 1));
+      await tester.pumpAndSettle();
+      expect(fechasPedidas(pedidas), [hoyDePrueba, hoyDePrueba, '2026-11-19']);
+      expect(enElDia(fechaLarga('2026-11-19')), findsOneWidget);
+      await tester.pump(const Duration(minutes: 1));
+      await tester.pumpAndSettle();
+      expect(pedidasA(pedidas, 'bitacora'), hasLength(3), reason: 'una sola vez por día del teléfono');
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('«Chequeo del día» del hoy de antes, al recargarlo, deja de decir «Hoy» y «por hacer»', (tester) async {
+      pantallaAlta(tester);
+      final pedidas = <http.Request>[];
+      var hoy = hoyDePrueba;
+      await _abrir(tester, BitacoraVehiculosPantalla(api: apiConDia(pedidas, () => hoy), inicio: inicioDelPanel()));
+      await tester.tap(find.byKey(const ValueKey('bt_falta_chequeo')));
+      await tester.pumpAndSettle();
+      expect(find.text('Hoy, ${fechaLarga(hoyDePrueba)}'), findsOneWidget);
+      expect(find.text('1 por hacer'), findsOneWidget);
+
+      hoy = '2026-11-19';
+      // Lo que hace bajar la lista: la rueda corre con los cuadros que se pintan, así que no se espera aquí.
+      unawaited(tester.state<RefreshIndicatorState>(find.byType(RefreshIndicator)).show());
+      await tester.pumpAndSettle();
+      expect(pedidasA(pedidas, 'dia').last.url.queryParameters['fecha'], hoyDePrueba, reason: 'sigue en el día que se abrió');
+      expect(find.text(fechaLarga(hoyDePrueba)), findsOneWidget);
+      expect(find.text('1 no se hizo'), findsOneWidget);
+      expect(find.text('1 por hacer'), findsNothing);
+      expect(tester.takeException(), isNull);
     });
   });
 }

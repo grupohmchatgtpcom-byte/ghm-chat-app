@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
+import '../api/ritmo.dart' show Ritmo;
 import '../estado/bitacora_estado.dart' show TonoControl;
 import '../modelos/fichas.dart' show urlDelSitio;
 import '../modelos/util.dart';
@@ -371,6 +374,39 @@ class NavegadorDeDias extends StatelessWidget {
           _flecha(Icons.chevron_right_rounded, 'Día siguiente', alDespues, '${prefijo}_despues'),
         ],
       );
+}
+
+/// Lo que vigila el cambio de día en una pantalla del panel que mira «hoy» (18 nov 2026, como la web): al volver la app
+/// al frente después de haber estado oculta (el `visibilitychange` de la web; bajar la cortina de avisos no cuenta) llama a
+/// [alVolver], y una vez por minuto a [cadaMinuto], que mira si el reloj del teléfono ya pasó de día. Las dos, solo con la
+/// pantalla a la vista —sin otra pantalla ni una hoja encima, [aLaVista]— y la app al frente (`Ritmo`). Se crea en
+/// `initState` y se cierra en `dispose` ([cerrar]).
+class VigiaDelDia with WidgetsBindingObserver {
+  VigiaDelDia({required this.aLaVista, required this.alVolver, required this.cadaMinuto}) {
+    WidgetsBinding.instance.addObserver(this);
+    _minuto = Timer.periodic(const Duration(minutes: 1), (_) {
+      if (Ritmo.instancia.puedePedir && aLaVista()) cadaMinuto();
+    });
+  }
+
+  final bool Function() aLaVista;
+  final VoidCallback alVolver;
+  final VoidCallback cadaMinuto;
+  late final Timer _minuto;
+  bool _oculta = false;
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.hidden || state == AppLifecycleState.paused) _oculta = true;
+    if (state != AppLifecycleState.resumed || !_oculta) return;
+    _oculta = false;
+    if (aLaVista()) alVolver();
+  }
+
+  void cerrar() {
+    _minuto.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+  }
 }
 
 /// Los chips de un filtro con la cuenta de cada uno, de varias líneas si no caben, como los períodos del panel: en una

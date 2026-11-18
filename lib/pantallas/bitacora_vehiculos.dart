@@ -91,12 +91,15 @@ class _ControlDiarioEntradaState extends State<ControlDiarioEntrada> {
 
 /// La portada del panel: lo que falta y lo que pasó un día (`App\Vehiculos\Diario\Bitacora::del`).
 class BitacoraVehiculosPantalla extends StatefulWidget {
-  const BitacoraVehiculosPantalla({super.key, required this.api, required this.inicio});
+  const BitacoraVehiculosPantalla({super.key, required this.api, required this.inicio, this.ahora});
 
   final Api api;
 
   /// El inicio del panel, ya leído por la entrada.
   final Map<String, dynamic> inicio;
+
+  /// El reloj del teléfono (para las pruebas; si no, `DateTime.now`).
+  final DateTime Function()? ahora;
 
   @override
   State<BitacoraVehiculosPantalla> createState() => _BitacoraVehiculosPantallaState();
@@ -104,19 +107,32 @@ class BitacoraVehiculosPantalla extends StatefulWidget {
 
 class _BitacoraVehiculosPantallaState extends State<BitacoraVehiculosPantalla> {
   late final BitacoraEstado _e = BitacoraEstado(widget.api, widget.inicio);
+  late final VigiaDelDia _vigia;
 
   @override
   void initState() {
     super.initState();
     _e.addListener(_alCambiar);
     _e.cargar();
+    // Pasada la medianoche con la portada abierta, el día nuevo llega solo (como la web).
+    _vigia = VigiaDelDia(aLaVista: _aLaVista, alVolver: _alVolver, cadaMinuto: () => _e.revisarDia(_ahora()));
   }
 
   @override
   void dispose() {
+    _vigia.cerrar();
     _e.removeListener(_alCambiar);
     _e.cerrar();
     super.dispose();
+  }
+
+  DateTime _ahora() => (widget.ahora ?? DateTime.now)();
+
+  bool _aLaVista() => mounted && (ModalRoute.of(context)?.isCurrent ?? true);
+
+  /// Al volver a la app con la portada a la vista se pone al día; si el reloj ya pasó de día, preguntando por el nuevo.
+  void _alVolver() {
+    if (!_e.revisarDia(_ahora())) _e.cargar();
   }
 
   void _alCambiar() {
@@ -740,7 +756,11 @@ class _ChequeoDelDiaPantallaState extends State<ChequeoDelDiaPantalla> {
     return widget.fecha.isEmpty || aTexto(d['fecha']) == widget.fecha ? d : null;
   }
 
-  bool get _esHoy => aBool(_dia?['hoy']) || (widget.fecha.isNotEmpty && widget.fecha == widget.hoy);
+  /// Con el día ya leído lo dice el servidor: pasada la medianoche, el hoy con que se abrió ya no lo es.
+  bool get _esHoy {
+    final d = _dia;
+    return d != null ? aBool(d['hoy']) : widget.fecha.isNotEmpty && widget.fecha == widget.hoy;
+  }
 
   Future<void> _recargar() => _c.cargarDia(widget.fecha);
 
@@ -842,7 +862,8 @@ class _ChequeoDelDiaPantallaState extends State<ChequeoDelDiaPantalla> {
               if (sin > 0) PastillaControl(_esHoy ? '$sin por hacer' : (sin == 1 ? '1 no se hizo' : '$sin no se hicieron'), _esHoy ? TonoControl.gris : TonoControl.rojo),
               if (avisos > 0) PastillaControl(plural(avisos, 'aviso por aprobar', 'avisos por aprobar'), TonoControl.ambar),
               if (justificados > 0) PastillaControl(plural(justificados, 'justificado', 'justificados'), TonoControl.azul),
-              if (sin == 0 && avisos == 0) const PastillaControl('Todos con su chequeo', TonoControl.verde),
+              // Con justificados no todos lo tienen: «Nada pendiente» (como la web).
+              if (sin == 0 && avisos == 0) PastillaControl(justificados > 0 ? 'Nada pendiente' : 'Todos con su chequeo', TonoControl.verde),
             ],
           ),
         ],
