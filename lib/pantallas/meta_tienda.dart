@@ -39,6 +39,16 @@ Color get _mRojo => pal.oscuro(const Color(0xFFB91C1C));
 Color get _mRojoVelo => pal.claro(const Color(0xFFFEE2E2));
 Color get _mAzul => pal.oscuro(const Color(0xFF1D4ED8));
 Color get _mAmbarVelo => pal.claro(const Color(0xFFFEF3C7));
+Color get _mAzulVelo => pal.claro(const Color(0xFFDBEAFE));
+// El ranking (18 nov 2026): la fila de la tienda propia, la copa del botón y las medallas de los tres primeros.
+Color get _mTuyaFondo => pal.claro(const Color(0xFFEFF6FF));
+Color get _mTuyaBorde => pal.claro(const Color(0xFFBFDBFE));
+Color get _mCopa => pal.oscuro(const Color(0xFFB45309));
+List<(Color, Color)> get _mMedallas => [
+      (pal.claro(const Color(0xFFFDE68A)), pal.oscuro(const Color(0xFF78350F))),
+      (pal.claro(const Color(0xFFE2E8F0)), pal.oscuro(const Color(0xFF334155))),
+      (pal.claro(const Color(0xFFFED7AA)), pal.oscuro(const Color(0xFF7C2D12))),
+    ];
 
 const _tabular = [FontFeature.tabularFigures()];
 
@@ -84,6 +94,32 @@ String metaDiaInicial(List<Map<String, dynamic>> tira, String pedido) {
   final conVentas = pasados.where((x) => aInt(x['facturas']) > 0).toList();
   if (conVentas.isNotEmpty) return txt(conVentas.last, 'dia');
   return pasados.isEmpty ? '' : txt(pasados.last, 'dia');
+}
+
+/// El ranking de las tiendas del mes (18 nov 2026, `ranking` de `mi-panel/meta-tienda/datos`): todas las que tienen meta,
+/// cada una contra la suya, 1, 2, 3… y solo con su % (nunca los $ de las otras). Como el botón de la web, sale con dos o
+/// más tiendas y un mes que ya empezó; si no (o un servidor de antes, que no lo manda), null.
+Map<String, dynamic>? metaRanking(Map<String, dynamic>? d) {
+  if (d == null || d['ranking'] is! Map) return null;
+  final rk = aMapa(d['ranking']);
+  if (txt(rk, 'estado') == 'futuro' || aListaDeMapas(rk['filas']).length < 2) return null;
+  return rk;
+}
+
+/// Lo que dice el ranking arriba de las tiendas: contra qué va cada una y qué es la raya.
+String metaRankingIntro(Map<String, dynamic> d, Map<String, dynamic> rk) {
+  final mes = txt(d, 'nombre_mes').isNotEmpty ? txt(d, 'nombre_mes') : metaNombreMes(txt(d, 'mes')).replaceFirst(RegExp(r' \d+$'), '');
+  final esperado = txt(rk, 'estado') == 'en_curso' ? aNumONulo(rk['esperado']) : null;
+  return 'Cada tienda contra su propia meta de $mes.'
+      '${esperado != null ? ' La raya de cada barra es lo que toca a hoy: el ${metaPct(esperado)} % del mes.' : (txt(rk, 'estado') == 'cerrado' ? ' Así cerró el mes.' : '')}';
+}
+
+/// Debajo de la barra: se celebra a quien llegó y, en curso, en cuánto cierra al ritmo que va. A las demás no se les
+/// repite que no llegaron (su % ya lo dice). '' si no va nada.
+String metaRankingSub(Map<String, dynamic> f, String estado) {
+  if (aBool(f['llego'])) return 'Llegó a su meta';
+  final ritmo = aNumONulo(f['ritmo_pct']);
+  return estado == 'en_curso' && ritmo != null && ritmo >= 1 ? 'Al ritmo que va, cierra en ${metaPct(ritmo)} %' : '';
 }
 
 // ── El botón de Mi panel ──
@@ -590,6 +626,23 @@ class _MetaTiendaPantallaState extends State<MetaTiendaPantalla> {
     _cargar();
   }
 
+  /// «Ranking de tiendas» en la hoja de abajo, como la de elegir tienda.
+  Future<void> _verRanking(Map<String, dynamic> d, Map<String, dynamic> rk) {
+    return showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: _mPapel,
+      showDragHandle: true,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
+      builder: (c) => SafeArea(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: MediaQuery.of(c).size.height * 0.85),
+          child: _HojaRanking(intro: metaRankingIntro(d, rk), rk: rk),
+        ),
+      ),
+    );
+  }
+
   /// Cuánto agranda la letra el teléfono (1 a 2): las alturas fijas de la barra del mes y de la tira crecen con ella.
   double _escalaLetra(BuildContext context) => MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 2.0).toDouble();
 
@@ -598,6 +651,7 @@ class _MetaTiendaPantallaState extends State<MetaTiendaPantalla> {
     final d = _d;
     final t = aMapa(d?['tablero']);
     final hay = d != null && d['tablero'] != null;
+    final rk = metaRanking(d);
     final altoMes = math.max(44.0, 31 * _escalaLetra(context) + 10);
     return Scaffold(
       backgroundColor: _mSuelo,
@@ -612,6 +666,12 @@ class _MetaTiendaPantallaState extends State<MetaTiendaPantalla> {
               key: const ValueKey('mt_este_mes'),
               onPressed: () => _irAMes(_mesHoy),
               child: Text('Este mes', style: TextStyle(fontWeight: FontWeight.w800, color: _mAzul)),
+            ),
+          // A la derecha y siempre en su sitio (aparezca o no «Este mes»). En un teléfono angosto, solo la copa, como la web.
+          if (d != null && rk != null)
+            Padding(
+              padding: const EdgeInsets.only(left: 4, right: 10),
+              child: _BotonRanking(soloCopa: MediaQuery.sizeOf(context).width <= 400, alTocar: () => _verRanking(d, rk)),
             ),
         ],
         bottom: PreferredSize(
@@ -1467,6 +1527,252 @@ class _OpcionTienda extends StatelessWidget {
               SizedBox(width: 22, child: elegida ? Icon(Icons.check_rounded, color: _mAzul, size: 22) : null),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// El botón «Ranking» de la cabecera (18 nov 2026): la copa y la palabra en una pastilla clara, o solo la copa.
+class _BotonRanking extends StatelessWidget {
+  const _BotonRanking({required this.soloCopa, required this.alTocar});
+
+  final bool soloCopa;
+  final VoidCallback alTocar;
+
+  @override
+  Widget build(BuildContext context) {
+    final forma = BorderRadius.circular(999);
+    return Tooltip(
+      message: 'Ranking de tiendas',
+      excludeFromSemantics: true,
+      child: Semantics(
+        button: true,
+        label: 'Ranking de tiendas',
+        excludeSemantics: true,
+        child: Material(
+          color: _mPapel,
+          borderRadius: forma,
+          elevation: 0,
+          child: InkWell(
+            key: const ValueKey('mt_ranking'),
+            borderRadius: forma,
+            onTap: alTocar,
+            child: Container(
+              height: 40,
+              width: soloCopa ? 40 : null,
+              padding: soloCopa ? null : const EdgeInsets.fromLTRB(11, 0, 14, 0),
+              decoration: BoxDecoration(
+                borderRadius: forma,
+                border: Border.all(color: pal.nocturno ? _mLinea : const Color(0x0F0F172A)),
+                boxShadow: const [BoxShadow(color: Color(0x0F0F172A), blurRadius: 3, offset: Offset(0, 1))],
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(Icons.emoji_events_outlined, size: 20, color: _mCopa),
+                  if (!soloCopa) ...[
+                    const SizedBox(width: 6),
+                    Text('Ranking', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: _mTinta)),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// La hoja del ranking: el título, lo que significa la raya y las tiendas, 1, 2, 3… Si la tienda propia queda abajo, la
+/// hoja baja hasta ella al abrirse.
+class _HojaRanking extends StatefulWidget {
+  const _HojaRanking({required this.intro, required this.rk});
+
+  final String intro;
+  final Map<String, dynamic> rk;
+
+  @override
+  State<_HojaRanking> createState() => _HojaRankingState();
+}
+
+class _HojaRankingState extends State<_HojaRanking> {
+  final _lista = ScrollController();
+  final _tuya = GlobalKey();
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final c = _tuya.currentContext;
+      if (!mounted || c == null || !_lista.hasClients) return;
+      final antes = _lista.offset;
+      Scrollable.ensureVisible(c, alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd);
+      // Un poco de aire debajo, como la web, solo si de verdad bajó.
+      if (_lista.offset > antes) _lista.jumpTo(math.min(_lista.offset + 16, _lista.position.maxScrollExtent));
+    });
+  }
+
+  @override
+  void dispose() {
+    _lista.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final rk = widget.rk;
+    final estado = txt(rk, 'estado');
+    final esperado = estado == 'en_curso' ? aNumONulo(rk['esperado']) : null;
+    final filas = aListaDeMapas(rk['filas']);
+    final iTuya = filas.indexWhere((f) => aBool(f['tuya']));
+    // El título se queda arriba (como la cabecera de la hoja de la web); lo demás se desliza. Son pocas tiendas: todas
+    // construidas, para poder bajar hasta la propia.
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+          child: Semantics(header: true, child: Text('Ranking de tiendas', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: _mTinta))),
+        ),
+        Flexible(
+          child: SingleChildScrollView(
+            controller: _lista,
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 18),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(8, 0, 8, 12),
+                  child: Text(widget.intro, key: const ValueKey('mt_rk_intro'), style: TextStyle(fontSize: 13.5, color: _mGris, height: 1.45, fontFeatures: _tabular)),
+                ),
+                for (var i = 0; i < filas.length; i++)
+                  Padding(
+                    key: i == iTuya ? _tuya : null,
+                    padding: const EdgeInsets.only(bottom: 2),
+                    child: _FilaRanking(f: filas[i], estado: estado, esperado: esperado),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Una tienda del ranking: su puesto (oro, plata y bronce los tres primeros), su nombre, «Tu tienda» si es de quien
+/// mira, su % de la meta y la barra con la raya de lo que toca a hoy. En verde si llegó.
+class _FilaRanking extends StatelessWidget {
+  const _FilaRanking({required this.f, required this.estado, required this.esperado});
+
+  final Map<String, dynamic> f;
+  final String estado;
+  final double? esperado;
+
+  @override
+  Widget build(BuildContext context) {
+    final puesto = aInt(f['posicion']);
+    final pct = math.max(0.0, aNumONulo(f['pct']) ?? 0).toDouble();
+    final llego = aBool(f['llego']);
+    final tuya = aBool(f['tuya']);
+    final sub = metaRankingSub(f, estado);
+    final medalla = puesto >= 1 && puesto <= 3 ? _mMedallas[puesto - 1] : null;
+    final quieto = MediaQuery.of(context).disableAnimations;
+    final e = esperado;
+    return Semantics(
+      label: 'Puesto $puesto: ${txt(f, 'nombre')}${tuya ? ', tu tienda' : ''}, ${metaPct(pct)} por ciento de su meta${sub.isEmpty ? '' : '. $sub'}',
+      excludeSemantics: true,
+      child: Container(
+        key: ValueKey('mt_rk_${aInt(f['id'])}'),
+        padding: const EdgeInsets.fromLTRB(10, 11, 10, 11),
+        decoration: BoxDecoration(
+          color: tuya ? _mTuyaFondo : null,
+          borderRadius: BorderRadius.circular(16),
+          border: tuya ? Border.all(color: _mTuyaBorde) : null,
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(
+              width: 30,
+              height: 30,
+              alignment: Alignment.center,
+              decoration: medalla == null ? null : BoxDecoration(color: medalla.$1, shape: BoxShape.circle),
+              child: Text('$puesto', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: medalla?.$2 ?? _mRaya, fontFeatures: _tabular)),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.only(top: 3),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        Expanded(child: Text(txt(f, 'nombre'), style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: _mTinta, height: 1.25))),
+                        if (tuya) ...[
+                          const SizedBox(width: 8),
+                          Container(
+                            key: const ValueKey('mt_rk_tuya'),
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 1),
+                            decoration: BoxDecoration(color: _mAzulVelo, borderRadius: BorderRadius.circular(999)),
+                            child: Text('Tu tienda', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: _mAzul)),
+                          ),
+                        ],
+                        const SizedBox(width: 8),
+                        Text.rich(
+                          TextSpan(children: [
+                            TextSpan(text: metaPct(pct), style: const TextStyle(fontSize: 17, letterSpacing: -0.2)),
+                            const TextSpan(text: '%', style: TextStyle(fontSize: 12)),
+                          ]),
+                          style: TextStyle(fontWeight: FontWeight.w800, color: llego ? _mVerde : _mTinta, fontFeatures: _tabular),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  SizedBox(
+                    height: 8,
+                    child: LayoutBuilder(
+                      builder: (_, caja) => Stack(
+                        clipBehavior: Clip.none,
+                        children: [
+                          Positioned.fill(child: DecoratedBox(decoration: BoxDecoration(color: _mLinea, borderRadius: BorderRadius.circular(4)))),
+                          TweenAnimationBuilder<double>(
+                            tween: Tween<double>(begin: quieto ? pct : 0, end: pct),
+                            duration: quieto ? Duration.zero : const Duration(milliseconds: 600),
+                            curve: Curves.easeOutCubic,
+                            builder: (_, v, __) => Container(
+                              width: caja.maxWidth * math.min(100, v) / 100,
+                              decoration: BoxDecoration(color: llego ? _mVerdeVivo : _mTinta, borderRadius: BorderRadius.circular(4)),
+                            ),
+                          ),
+                          if (e != null)
+                            Positioned(
+                              left: caja.maxWidth * math.min(100, math.max(0, e)) / 100 - 1,
+                              top: -3,
+                              bottom: -3,
+                              child: Container(width: 2, decoration: BoxDecoration(color: _mRaya, borderRadius: BorderRadius.circular(1))),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  if (sub.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: Text(sub,
+                          style: TextStyle(fontSize: 12.5, height: 1.35, color: llego ? _mVerde : _mGris, fontWeight: llego ? FontWeight.w700 : FontWeight.w400, fontFeatures: _tabular)),
+                    ),
+                ],
+              ),
+            ),
+          ],
         ),
       ),
     );

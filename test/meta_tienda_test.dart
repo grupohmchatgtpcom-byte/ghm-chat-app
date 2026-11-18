@@ -30,7 +30,26 @@ List<Map<String, dynamic>> tiraJson({int hoy = 20}) => [
         },
     ];
 
-Map<String, dynamic> datosJson({bool conMeta = true, bool lograda = false, int tiendas = 2}) => {
+/// El ranking de las tiendas del mes (18 nov 2026), como `MetaTienda::ranking`: ocho tiendas y la propia en el 7.º puesto.
+Map<String, dynamic> rankingJson({String estado = 'en_curso', int filas = 8, int tuyaEn = 7}) => {
+      'estado': estado,
+      'esperado': estado == 'en_curso' ? 66 : null,
+      'filas': [
+        for (var i = 1; i <= filas; i++)
+          {
+            'posicion': i,
+            'id': 100 + i,
+            'nombre': i == tuyaEn ? 'KIN-KIN MOTORS C.A.' : 'TIENDA $i',
+            'pct': i == 1 ? 104.2 : 90.0 - i * 9.3,
+            'llego': i == 1,
+            'ritmo_pct': i == 1 ? 156.3 : (i == 8 ? 0.4 : 96.1 - i),
+            'tuya': i == tuyaEn,
+          },
+      ],
+    };
+
+Map<String, dynamic> datosJson({bool conMeta = true, bool lograda = false, int tiendas = 2, Map<String, dynamic>? ranking}) => {
+      'ranking': ranking,
       'mes': '2026-09',
       'titulo': 'septiembre 2026',
       'nombre_mes': 'septiembre',
@@ -96,7 +115,8 @@ Map<String, dynamic> facturasJson(String dia) => {
       ],
     };
 
-Api apiDeMeta(List<Uri> pedidas, {bool conMeta = true, bool lograda = false, bool fallaOtraTienda = false}) => Api(cliente: MockClient((r) async {
+Api apiDeMeta(List<Uri> pedidas, {bool conMeta = true, bool lograda = false, bool fallaOtraTienda = false, Map<String, dynamic>? ranking}) =>
+    Api(cliente: MockClient((r) async {
       pedidas.add(r.url);
       final p = r.url.path;
       if (fallaOtraTienda && p.endsWith('/mi-panel/meta-tienda/datos') && r.url.queryParameters['ubicacion'] == '4') {
@@ -105,7 +125,7 @@ Api apiDeMeta(List<Uri> pedidas, {bool conMeta = true, bool lograda = false, boo
       if (p.endsWith('/mi-panel/meta-tienda/inicio')) {
         return respuestaJson({'ok': true, 'hoy': '2026-09-20', 'mes': '2026-09', 'facturas': true, 'parcial': false, 'gestionar': false});
       }
-      if (p.endsWith('/mi-panel/meta-tienda/datos')) return respuestaJson(datosJson(conMeta: conMeta, lograda: lograda));
+      if (p.endsWith('/mi-panel/meta-tienda/datos')) return respuestaJson(datosJson(conMeta: conMeta, lograda: lograda, ranking: ranking));
       if (p.endsWith('/mi-panel/meta-tienda/resumen')) {
         return respuestaJson({'tiendas': 1, 'nombre': 'KIN-KIN', 'meta': 20000, 'neto': 14984.4, 'pct': 74.9, 'falta': 5015.6, 'lograron': 0, 'quedan': 11, 'dias_mes': 30, 'hoy': 20});
       }
@@ -295,6 +315,68 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Lo que más se vendió'), findsOneWidget);
     expect(find.text('Te recomendamos vender'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  test('el ranking sale con dos o más tiendas y un mes que ya empezó; lo que dice arriba y debajo de cada barra', () {
+    expect(metaRanking(datosJson()), isNull, reason: 'un servidor de antes no lo manda');
+    expect(metaRanking(datosJson(ranking: rankingJson(filas: 1))), isNull, reason: 'con una sola tienda no hay ranking');
+    expect(metaRanking(datosJson(ranking: rankingJson(estado: 'futuro'))), isNull, reason: 'un mes que no empieza');
+    expect(metaRanking(datosJson(ranking: rankingJson(filas: 2))), isNotNull);
+
+    final d = datosJson();
+    expect(metaRankingIntro(d, rankingJson()), 'Cada tienda contra su propia meta de septiembre. La raya de cada barra es lo que toca a hoy: el 66 % del mes.');
+    expect(metaRankingIntro(d, rankingJson(estado: 'cerrado')), 'Cada tienda contra su propia meta de septiembre. Así cerró el mes.');
+
+    expect(metaRankingSub({'llego': true, 'ritmo_pct': 150}, 'en_curso'), 'Llegó a su meta');
+    expect(metaRankingSub({'llego': false, 'ritmo_pct': 96.1}, 'en_curso'), 'Al ritmo que va, cierra en 96 %');
+    expect(metaRankingSub({'llego': false, 'ritmo_pct': 0.4}, 'en_curso'), '', reason: 'menos de 1 % no dice nada');
+    expect(metaRankingSub({'llego': false, 'ritmo_pct': null}, 'en_curso'), '');
+    expect(metaRankingSub({'llego': false, 'ritmo_pct': 96.1}, 'cerrado'), '', reason: 'cerrado, a quien no llegó no se le pone nada');
+  });
+
+  testWidgets('el ranking: la copa en la cabecera y la hoja con las tiendas, la propia marcada y a la vista', (tester) async {
+    telefono(tester); // 360 de ancho: solo la copa
+    await tester.pumpWidget(MaterialApp(home: MetaTiendaPantalla(api: apiDeMeta([], ranking: rankingJson(filas: 14, tuyaEn: 12)))));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('mt_ranking')), findsOneWidget);
+    expect(find.text('Ranking'), findsNothing, reason: 'en un teléfono angosto, solo la copa');
+
+    await tester.tap(find.byKey(const ValueKey('mt_ranking')));
+    await tester.pumpAndSettle();
+    expect(find.text('Ranking de tiendas'), findsOneWidget);
+    expect(find.textContaining('Cada tienda contra su propia meta de septiembre.'), findsOneWidget);
+    expect(find.text('Llegó a su meta'), findsOneWidget);
+    expect(find.text('Al ritmo que va, cierra en 94 %'), findsOneWidget, reason: 'la del 2.º puesto');
+    expect(find.text('Tu tienda'), findsOneWidget);
+    expect(find.descendant(of: find.byType(BottomSheet), matching: find.textContaining('\$')), findsNothing, reason: 'solo %, nunca los dólares de las otras tiendas');
+
+    // La propia (12.º de 14, que no cabe) queda a la vista al abrir.
+    final alto = tester.view.physicalSize.height / tester.view.devicePixelRatio;
+    final tuya = tester.getRect(find.byKey(const ValueKey('mt_rk_112')));
+    expect(tuya.bottom, lessThanOrEqualTo(alto));
+    expect(tuya.top, greaterThan(tester.getRect(find.text('Ranking de tiendas')).bottom), reason: 'el título se queda arriba y la propia, debajo');
+    expect(find.text('Ranking de tiendas').hitTestable(), findsOneWidget, reason: 'el título no se va al bajar');
+    expect(find.byKey(const ValueKey('mt_rk_101')).hitTestable(), findsNothing, reason: 'la primera quedó arriba, fuera de la vista');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('en un teléfono ancho el botón dice «Ranking», y sin otras tiendas con meta no sale', (tester) async {
+    tester.view.physicalSize = const Size(1290, 2796);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(MaterialApp(home: MetaTiendaPantalla(api: apiDeMeta([], ranking: rankingJson(estado: 'cerrado')))));
+    await tester.pumpAndSettle();
+    expect(find.text('Ranking'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('mt_ranking')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Así cerró el mes.'), findsOneWidget);
+    expect(find.descendant(of: find.byType(BottomSheet), matching: find.textContaining('Al ritmo que va')), findsNothing, reason: 'cerrado, no hay ritmo');
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpWidget(MaterialApp(home: MetaTiendaPantalla(api: apiDeMeta([], ranking: rankingJson(filas: 1)))));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('mt_ranking')), findsNothing, reason: 'hoy en producción: una sola tienda con meta');
     expect(tester.takeException(), isNull);
   });
 
