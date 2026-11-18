@@ -38,6 +38,12 @@ Color get _verdeVelo => pal.claro(const Color(0xFFDCFCE7));
 Color get _ambar => pal.oscuro(const Color(0xFFB45309));
 Color get _ambarVelo => pal.claro(const Color(0xFFFEF3C7));
 
+// El FONDO de los botones llenos, con su letra blanca: fijo, de día y de noche. `pal.oscuro` aclara el color para que
+// se lea como LETRA sobre lo oscuro, y como fondo dejaba el blanco de «Seguir», «Enviar el check-in» y «Listo» casi
+// sin contraste de noche (lo vio la revisión de las averías, 18 nov 2026).
+const _botonAzul = Color(0xFF1D4ED8);
+const _botonVerde = Color(0xFF15803D);
+
 /// Abre la herramienta. Devuelve el aviso para el chat, o null si se cerró sin enviar.
 Future<String?> abrirCheckinDiario(BuildContext context, {required Api api, int conv = 0}) =>
     Navigator.of(context).push<String>(MaterialPageRoute<String>(builder: (_) => CheckinDiarioPantalla(estado: CheckinDiarioEstado(api, conv: conv))));
@@ -293,8 +299,8 @@ class _CheckinDiarioPantallaState extends State<CheckinDiarioPantalla> {
             onPressed: _e.enviando ? null : _siguiente,
             // Mientras sale, el botón conserva su color: el blanco del círculo y de cuánto va se leen sobre él.
             style: FilledButton.styleFrom(
-              backgroundColor: revisar ? _verde : _acento,
-              disabledBackgroundColor: (revisar ? _verde : _acento).withValues(alpha: 0.8),
+              backgroundColor: revisar ? _botonVerde : _botonAzul,
+              disabledBackgroundColor: (revisar ? _botonVerde : _botonAzul).withValues(alpha: 0.8),
               disabledForegroundColor: Colors.white,
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
             ),
@@ -671,7 +677,7 @@ class _CheckinDiarioPantallaState extends State<CheckinDiarioPantalla> {
                 child: FilledButton(
                   key: const ValueKey('cd_listo'),
                   onPressed: () => Navigator.of(context).pop(_e.mensaje),
-                  style: FilledButton.styleFrom(backgroundColor: _verde, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16))),
+                  style: FilledButton.styleFrom(backgroundColor: _botonVerde, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16))),
                   child: const Text('Listo', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
                 ),
               ),
