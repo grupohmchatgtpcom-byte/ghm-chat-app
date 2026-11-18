@@ -9,7 +9,8 @@ import 'package:http/testing.dart';
 import 'apoyo.dart';
 
 // «Horas extras» en el ranking de asistencia (27 oct 2026), como `chat/asistencias_ranking.blade.php`: solo quien las
-// hizo (desde un cuarto de hora), de más a menos y con empates en el mismo puesto.
+// hizo (desde un cuarto de hora), de más a menos y 1, 2, 3… sin empates (18 nov 2026): con las mismas horas, el mejor
+// puesto de asistencia primero.
 
 Map<String, dynamic> fila(int id, String nombre, double extras, {int pct = 80, int posicion = 1}) => {
       'colaborador_id': id,
@@ -51,13 +52,23 @@ Map<String, dynamic> rankingJson() => {
     };
 
 void main() {
-  test('las filas con horas extras: desde un cuarto de hora, de más a menos y con el mismo puesto si empatan', () {
+  test('las filas con horas extras: desde un cuarto de hora, de más a menos y 1, 2, 3 aunque empaten', () {
     final f = filasDeExtras(rankingJson()['filas'] as List<Map<String, dynamic>>);
     expect(f.map((x) => x['nombre']), ['Ana Pérez', 'Pedro Díaz', 'Luis Gómez'], reason: 'Lionel no llega al cuarto de hora');
-    expect(f.map((x) => x['puesto_extras']), [1, 1, 3]);
+    expect(f.map((x) => x['puesto_extras']), [1, 2, 3]);
     expect(horasExtra(13), '13 h');
     expect(horasExtra(81.44), '81,4 h');
     expect(horasExtra(0.25), '0,3 h');
+  });
+
+  test('con las mismas horas desempata el puesto de asistencia, no el nombre', () {
+    final f = filasDeExtras([
+      fila(1, 'Ana Pérez', 3, posicion: 5),
+      fila(2, 'Zoe Ruiz', 3, posicion: 2),
+      fila(3, 'Beto Gil', 4, posicion: 9),
+    ]);
+    expect(f.map((x) => x['nombre']), ['Beto Gil', 'Zoe Ruiz', 'Ana Pérez']);
+    expect(f.map((x) => x['puesto_extras']), [1, 2, 3]);
   });
 
   testWidgets('«Horas extras»: el total, quién las hizo y de más a menos; lo elegido se recuerda en el teléfono', (tester) async {

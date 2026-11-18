@@ -36,8 +36,9 @@ const extrasMinimas = 0.25;
 /// «81,4 h»: con un decimal como mucho y sin ceros de más.
 String horasExtra(double n) => '${formatoMonto((n * 10).round() / 10).replaceFirst(RegExp(r',?0+$'), '')} h';
 
-/// Las filas con horas extra, de más a menos (con las mismas, por nombre) y su puesto en `puesto_extras`: con las
-/// mismas horas, el mismo puesto («1, 1, 3»), como `htmlFilaExtras` de la web. El puesto se da antes de buscar.
+/// Las filas con horas extra, de más a menos, y su puesto en `puesto_extras`: 1, 2, 3… sin empates (18 nov 2026). Con
+/// las mismas horas va primero el mejor puesto de asistencia (`posicion`), como el chat, el PC y el PDF
+/// (`ReporteRanking::armar`). El puesto se da antes de buscar.
 List<Map<String, dynamic>> filasDeExtras(List<Map<String, dynamic>> filas) {
   final con = [
     for (final f in filas)
@@ -45,17 +46,10 @@ List<Map<String, dynamic>> filasDeExtras(List<Map<String, dynamic>> filas) {
   ];
   con.sort((a, b) {
     final c = aNum(b['extras']).compareTo(aNum(a['extras']));
-    return c != 0 ? c : aTexto(a['nombre']).toLowerCase().compareTo(aTexto(b['nombre']).toLowerCase());
+    return c != 0 ? c : aInt(a['posicion']).compareTo(aInt(b['posicion']));
   });
-  double? anterior;
-  var puesto = 0;
   for (var i = 0; i < con.length; i++) {
-    final e = aNum(con[i]['extras']);
-    if (e != anterior) {
-      puesto = i + 1;
-      anterior = e;
-    }
-    con[i]['puesto_extras'] = puesto;
+    con[i]['puesto_extras'] = i + 1;
   }
   return con;
 }
@@ -408,7 +402,8 @@ class _RankingPantallaState extends State<RankingPantalla> {
                           'después, 1; la salida después de las 5:30 pm suma 3, de 5:00 a 5:30 suma 2 y antes de las 5:00, 1 (si salió y volvió, '
                           'cuenta la salida final). Una falta injustificada cuenta 0 de 6, y un día sin salida, solo la entrada. No cuentan domingos, '
                           'feriados ni lo justificado; hoy, mientras no sale, vale solo la entrada. 80 % o más es Excelente, 55 % o más Regular, y '
-                          'menos, Deficiente.',
+                          'menos, Deficiente. Cada puesto es de una sola persona: con el mismo porcentaje va primero quien trabajó más días, '
+                          'y luego quien faltó menos, llegó tarde menos veces, entró más temprano en promedio e hizo más horas extras.',
                           style: TextStyle(fontSize: 12, color: pal.gris, height: 1.45),
                         ),
                       ],
