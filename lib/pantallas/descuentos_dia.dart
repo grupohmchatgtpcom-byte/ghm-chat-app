@@ -61,7 +61,9 @@ class DescuentosDiaPantalla extends StatefulWidget {
 }
 
 class _DescuentosDiaPantallaState extends State<DescuentosDiaPantalla> {
-  DescuentosDiaEstado get _e => widget.estado;
+  // El estado se guarda UNA vez: el `builder` de la ruta vuelve a correr cuando se reconstruye el Navigator (al
+  // cambiar la apariencia, p. ej. el modo noche automático) y trae un estado nuevo, sin abrir (18 nov 2026).
+  late final DescuentosDiaEstado _e = widget.estado;
   final _controles = <String, TextEditingController>{};
   final _obs = <_TarjetaObs>[];
   var _idObs = 0;

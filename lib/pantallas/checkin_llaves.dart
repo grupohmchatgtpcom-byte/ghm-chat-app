@@ -63,7 +63,9 @@ class CheckinLlavesHerramienta extends StatefulWidget {
 }
 
 class _CheckinLlavesHerramientaState extends State<CheckinLlavesHerramienta> {
-  CheckinLlavesEstado get _e => widget.estado;
+  // El estado se guarda UNA vez: el `builder` de la ruta vuelve a correr cuando se reconstruye el Navigator (al
+  // cambiar la apariencia, p. ej. el modo noche automático) y trae un estado nuevo, sin abrir (18 nov 2026).
+  late final CheckinLlavesEstado _e = widget.estado;
   final _buscar = TextEditingController();
   Timer? _avanza;
 

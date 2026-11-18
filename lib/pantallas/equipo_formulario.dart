@@ -50,7 +50,9 @@ class EquipoFormularioPantalla extends StatefulWidget {
 }
 
 class _EquipoFormularioPantallaState extends State<EquipoFormularioPantalla> {
-  EquipoFormularioEstado get _e => widget.estado;
+  // El estado se guarda UNA vez: el `builder` de la ruta vuelve a correr cuando se reconstruye el Navigator (al
+  // cambiar la apariencia, p. ej. el modo noche automático) y trae un estado nuevo, sin abrir (18 nov 2026).
+  late final EquipoFormularioEstado _e = widget.estado;
   final _nuevaApp = TextEditingController();
 
   /// Cambia al empezar de cero: los campos vuelven a leer lo del servidor.

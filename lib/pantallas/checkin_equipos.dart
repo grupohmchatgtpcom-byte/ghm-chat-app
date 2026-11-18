@@ -62,7 +62,9 @@ class CheckinEquiposPantalla extends StatefulWidget {
 }
 
 class _CheckinEquiposPantallaState extends State<CheckinEquiposPantalla> {
-  CheckinEquiposEstado get _e => widget.estado;
+  // El estado se guarda UNA vez: el `builder` de la ruta vuelve a correr cuando se reconstruye el Navigator (al
+  // cambiar la apariencia, p. ej. el modo noche automático) y trae un estado nuevo, sin abrir (18 nov 2026).
+  late final CheckinEquiposEstado _e = widget.estado;
   final _buscar = TextEditingController();
   final _nueva = TextEditingController();
   Timer? _avanza;

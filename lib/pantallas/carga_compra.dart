@@ -58,7 +58,9 @@ class CargaCompraPantalla extends StatefulWidget {
 }
 
 class _CargaCompraPantallaState extends State<CargaCompraPantalla> {
-  CargaCompraEstado get _e => widget.estado;
+  // El estado se guarda UNA vez: el `builder` de la ruta vuelve a correr cuando se reconstruye el Navigator (al
+  // cambiar la apariencia, p. ej. el modo noche automático) y trae un estado nuevo, sin abrir (18 nov 2026).
+  late final CargaCompraEstado _e = widget.estado;
   final _correlativo = TextEditingController();
   final _notas = TextEditingController();
   final _scroll = ScrollController();
