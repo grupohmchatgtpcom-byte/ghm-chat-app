@@ -1,5 +1,52 @@
 [
   {
+    "version": "0.9.42",
+    "build": 66,
+    "fecha": "2026-11-18",
+    "novedades": [
+      {
+        "emoji": "📤",
+        "titulo": "Comparte con GHM Chat desde cualquier app",
+        "texto": "En la galería, en tus archivos o en la música, toca «Compartir» y elige GHM Chat; luego, el chat. Las fotos y los videos pasan por la vista previa para ponerles comentario, los documentos te piden confirmar antes de salir y un enlace queda escrito para que lo mandes tú."
+      },
+      {
+        "emoji": "⚡",
+        "titulo": "Envío rápido",
+        "texto": "Tus 10 chats y grupos más recientes salen arriba al compartir, en «Compartir con…» y también en el «Compartir» del teléfono: tocas uno y va directo a ese chat."
+      },
+      {
+        "emoji": "🖼️",
+        "titulo": "Hasta 500 fotos de una vez",
+        "texto": "En 📎 → Galería ya puedes marcar hasta 500 fotos y videos para mandarlos juntos (antes eran 10). Mientras se preparan, junto al botón de enviar te dice cuántas van; y si sales del chat antes de que terminen de subir, las que faltan siguen subiendo solas."
+      },
+      {
+        "emoji": "📁",
+        "titulo": "Tu galería al día, con todos sus álbumes",
+        "texto": "Las fotos que tomas con la app abierta ya salen en la galería del chat. Toca «Galería ▾» arriba para ver todos tus álbumes con su portada y cuántas fotos tiene cada uno, con sus nombres en español (Cámara, Capturas de pantalla…) y uno con todos los videos."
+      },
+      {
+        "emoji": "💬",
+        "titulo": "Los comentarios nuevos te esperan",
+        "texto": "El 💬 naranja de un chat te lleva a cada ficha con comentarios sin revisar y ya no se apaga solo: se queda hasta que abres sus comentarios."
+      },
+      {
+        "emoji": "🏪",
+        "titulo": "El checkin de la tienda antes de contar",
+        "texto": "Para empezar un conteo en una tienda hace falta su checkin de hoy. La lista dice «Falta el checkin de hoy» y, al tocar la tienda, te lleva a hacerlo o, si ya se hizo, te deja empezar."
+      },
+      {
+        "emoji": "⏱️",
+        "titulo": "Horas extras sin empates",
+        "texto": "En el ranking de asistencia, «Horas extras» va 1, 2, 3… sin empates: con las mismas horas va primero quien tiene mejor puesto en asistencia."
+      },
+      {
+        "emoji": "🏆",
+        "titulo": "Ranking de tiendas",
+        "texto": "En «Meta de la tienda», la copa de arriba abre el ranking: cada tienda contra su propia meta, en porcentaje, con la tuya marcada y la raya de lo que toca a hoy."
+      }
+    ]
+  },
+  {
     "version": "0.9.41",
     "build": 65,
     "fecha": "2026-11-17",
