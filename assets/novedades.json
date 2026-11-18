@@ -1,5 +1,32 @@
 [
   {
+    "version": "0.9.43",
+    "build": 67,
+    "fecha": "2026-11-18",
+    "novedades": [
+      {
+        "emoji": "🧽",
+        "titulo": "Lavado de carro",
+        "texto": "Herramienta nueva de Control de vehículo: cada carro se lava cada 10 días. Lo empiezas con las 4 fotos de antes (frente, lado del chofer, atrás y lado del copiloto) y lo terminas con las 4 de después; la de antes se ve en la esquina de la cámara para encuadrar igual. Al terminar, la ficha queda en el chat con el antes y el después lado a lado."
+      },
+      {
+        "emoji": "🚗",
+        "titulo": "Marcar salida",
+        "texto": "Cada vez que un carro sale, marcas a dónde va (los destinos de siempre salen a un toque) y le tomas sus 4 fotos. La ficha queda en el chat."
+      },
+      {
+        "emoji": "🔧",
+        "titulo": "Averías en el chequeo diario",
+        "texto": "Al final del chequeo puedes reportar hasta 3 averías: qué tiene, qué tan urgente es y de 1 a 4 fotos. Lo que salió mal en el chequeo se ofrece como avería a un toque, con su foto ya puesta."
+      },
+      {
+        "emoji": "📋",
+        "titulo": "El control del vehículo, como una bitácora",
+        "texto": "En Mi panel, el Control diario de vehículo dice arriba lo que falta (chequeos, carros por lavar, averías abiertas y avisos por aprobar) y debajo todo lo que pasó en el día, en orden de hora. Desde ahí se sigue cada avería: en revisión, reparada o descartada."
+      }
+    ]
+  },
+  {
     "version": "0.9.42",
     "build": 66,
     "fecha": "2026-11-18",
