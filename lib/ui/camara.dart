@@ -53,7 +53,17 @@ Future<XFile?> tomarFotoEnLaApp(BuildContext context, {int lado = 1600, int cali
 /// Varias fotos seguidas SIN SALIR de la cámara (10 nov 2026, «Códigos de barras»: de frente, por detrás y la etiqueta):
 /// arriba dice cuál toca ([titulos]) y, al usar una, pasa a la siguiente. Devuelve las tomadas en orden, también si se
 /// cierra a medias (las que haya); null si no se tomó ninguna.
-Future<List<XFile>?> tomarFotosEnSerie(BuildContext context, List<String> titulos, {int lado = 1600, int calidad = 85}) async {
+///
+/// [guias] (18 nov 2026, las de después de «Lavado de carro»): la foto con que comparar cada una, pequeña en la esquina y
+/// con [textoGuia] debajo, para encuadrarla igual que la de antes (como la web). Una null, o sin [guias], va sin guía.
+Future<List<XFile>?> tomarFotosEnSerie(
+  BuildContext context,
+  List<String> titulos, {
+  int lado = 1600,
+  int calidad = 85,
+  List<ImageProvider?>? guias,
+  String textoGuia = '',
+}) async {
   if (titulos.isEmpty) return null;
   final prueba = camaraDePrueba;
   if (prueba != null) {
@@ -67,7 +77,7 @@ Future<List<XFile>?> tomarFotosEnSerie(BuildContext context, List<String> titulo
   }
   final r = await Navigator.of(context).push<Object>(MaterialPageRoute(
     fullscreenDialog: true,
-    builder: (_) => CamaraPantalla(lado: lado, calidad: calidad, serie: titulos),
+    builder: (_) => CamaraPantalla(lado: lado, calidad: calidad, serie: titulos, guias: guias, textoGuia: textoGuia),
   ));
   if (r is List<XFile>) return r.isEmpty ? null : r;
   if (r != _conLaDelTelefono) return null;
@@ -101,7 +111,7 @@ Future<String> _achicar((String, int, int) p) async {
 }
 
 class CamaraPantalla extends StatefulWidget {
-  const CamaraPantalla({super.key, this.lado = 1600, this.calidad = 72, this.frontal = false, this.serie});
+  const CamaraPantalla({super.key, this.lado = 1600, this.calidad = 72, this.frontal = false, this.serie, this.guias, this.textoGuia = ''});
 
   final int lado;
   final int calidad;
@@ -109,6 +119,13 @@ class CamaraPantalla extends StatefulWidget {
 
   /// Con [serie], toma una foto por título sin cerrarse ([tomarFotosEnSerie]) y devuelve la lista.
   final List<String>? serie;
+
+  /// La foto con que comparar la que toca (una por paso de la [serie]; sin serie, la primera), en la esquina de arriba.
+  /// Sin ella, la cámara es la de siempre.
+  final List<ImageProvider?>? guias;
+
+  /// Lo que dice debajo de la guía («Así estaba antes»).
+  final String textoGuia;
 
   @override
   State<CamaraPantalla> createState() => _CamaraPantallaState();
@@ -139,6 +156,14 @@ class _CamaraPantallaState extends State<CamaraPantalla> with WidgetsBindingObse
 
   /// Lo que devuelve al cerrarse: en una serie, las usadas; si no, nada.
   Object? get _alCerrar => widget.serie == null ? null : List<XFile>.of(_hechas);
+
+  /// La guía de la foto que toca ahora, si la lleva.
+  ImageProvider? get _guia {
+    final g = widget.guias;
+    if (g == null) return null;
+    final i = widget.serie == null ? 0 : _hechas.length;
+    return i < g.length ? g[i] : null;
+  }
 
   /// Dónde se tocó para enfocar (se borra solo).
   Offset? _enfoque;
@@ -386,7 +411,7 @@ class _CamaraPantallaState extends State<CamaraPantalla> with WidgetsBindingObse
             child: Column(
               children: [
                 _arriba(),
-                Expanded(child: _centro()),
+                Expanded(child: _conGuia(_centro())),
                 _abajo(),
               ],
             ),
@@ -432,6 +457,20 @@ class _CamaraPantallaState extends State<CamaraPantalla> with WidgetsBindingObse
           const SizedBox(width: 4),
         ],
       ),
+    );
+  }
+
+  /// La guía encima de lo de en medio, en la esquina de arriba (también al revisar la tomada, para compararlas). Sin guía,
+  /// lo de en medio tal cual.
+  Widget _conGuia(Widget centro) {
+    final g = _guia;
+    if (g == null || _error != null) return centro;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        centro,
+        Positioned(top: 12, right: 12, child: IgnorePointer(child: _GuiaDeCamara(imagen: g, texto: widget.textoGuia))),
+      ],
     );
   }
 
@@ -629,6 +668,49 @@ class _CamaraPantallaState extends State<CamaraPantalla> with WidgetsBindingObse
                 : null,
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// La guía en la esquina (`lv-cam-guia` de la web): la foto con que comparar, con su borde blanco y el texto debajo. Un
+/// tercio del ancho, sin pasar de 160: se ve sin tapar lo que se está encuadrando.
+class _GuiaDeCamara extends StatelessWidget {
+  const _GuiaDeCamara({required this.imagen, required this.texto});
+
+  final ImageProvider imagen;
+  final String texto;
+
+  @override
+  Widget build(BuildContext context) {
+    final ancho = math.min(160.0, MediaQuery.sizeOf(context).width * 0.3);
+    return Container(
+      key: const ValueKey('camara_guia'),
+      width: ancho,
+      height: ancho * 3 / 4,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: Colors.white, width: 2),
+        boxShadow: const [BoxShadow(color: Color(0x80000000), blurRadius: 14, offset: Offset(0, 4))],
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(8),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            Image(image: imagen, fit: BoxFit.cover, gaplessPlayback: true, errorBuilder: (context, error, pila) => const ColoredBox(color: Color(0xFF334155))),
+            if (texto.isNotEmpty)
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                child: ColoredBox(
+                  color: const Color(0x99000000),
+                  child: Text(texto, textAlign: TextAlign.center, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 11, height: 1.6, fontWeight: FontWeight.w800)),
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }

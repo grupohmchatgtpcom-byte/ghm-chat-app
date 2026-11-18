@@ -27,6 +27,8 @@ const herramientasDeGrupo = <(String clave, String icono, String nombre)>[
   ('cierre_cajas', '🧾', 'Cierre de cajas'),
   ('carga_compra', '📦', 'Solicitud de carga de compra'),
   ('checkin_diario', '🚐', 'Check-in diario del vehículo'),
+  ('lavado_vehiculo', '🧽', 'Lavado de carro'),
+  ('salida_vehiculo', '🚗', 'Marcar salida'),
   ('checkin_equipos', '💻', 'Checkin de equipos'),
   ('checkin_vehiculos', '🚚', 'Checkin de vehículos'),
   ('descuentos_dia', '🏷️', 'Descuentos del día'),
