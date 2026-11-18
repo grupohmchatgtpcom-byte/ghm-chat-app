@@ -33,6 +33,8 @@ class MainActivity : FlutterActivity() {
     override fun onDestroy() {
         voz?.shutdown()
         voz = null
+        // Lo compartido sigue copiándose; lo leerá la próxima (`estado`), no este motor que se va.
+        if (Compartidos.alCambiar === avisoCompartido) Compartidos.alCambiar = null
         super.onDestroy()
     }
 
@@ -180,6 +182,101 @@ class MainActivity : FlutterActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         sobreElBloqueo(intent)
         super.onCreate(savedInstanceState)
+        // Rehecha por Android (savedInstanceState), lo compartido ya se recibió la primera vez.
+        if (savedInstanceState == null) recibirCompartido(intent)
+    }
+
+    /** Lo que otra app compartió con GHM Chat (18 nov 2026, [CompartirActivity]): a copiarlo, y Dart elige el chat. */
+    private fun recibirCompartido(pedido: Intent?) {
+        if (pedido == null || pedido.action != Compartidos.ACCION) return
+        Compartidos.recibir(this, pedido)
+        // Que no se vuelva a recibir si alguien vuelve a leer el intent de la actividad.
+        pedido.action = Intent.ACTION_MAIN
+    }
+
+    /** Quien le avisa a Dart de lo compartido (ver [Compartidos.alCambiar]). */
+    private var avisoCompartido: ((Map<String, Any?>) -> Unit)? = null
+
+    /**
+     * El canal de lo compartido (18 nov 2026): `estado` (lo último que llegó y cuánto va copiado), `olvidar` y `cancelar`;
+     * `recientes` publica los chats recientes como atajos de compartir y `quitarRecientes` los quita (al cerrar sesión).
+     */
+    private fun compartir(flutterEngine: FlutterEngine) {
+        val canal = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "ghm.chat/compartir")
+        canal.setMethodCallHandler { llamada, resultado ->
+            when (llamada.method) {
+                "estado" -> resultado.success(Compartidos.estado())
+                "olvidar" -> {
+                    Compartidos.olvidar(llamada.argument<Number>("lote")?.toInt() ?: 0)
+                    resultado.success(null)
+                }
+                "cancelar" -> {
+                    Compartidos.cancelar(llamada.argument<Number>("lote")?.toInt() ?: 0)
+                    resultado.success(null)
+                }
+                "recientes" -> resultado.success(publicarRecientes(llamada))
+                "quitarRecientes" -> {
+                    quitarRecientes()
+                    resultado.success(null)
+                }
+                else -> resultado.notImplemented()
+            }
+        }
+        val aviso: (Map<String, Any?>) -> Unit = { e -> canal.invokeMethod("cambio", e) }
+        avisoCompartido = aviso
+        Compartidos.alCambiar = aviso
+    }
+
+    /**
+     * Los chats recientes como atajos de compartir (18 nov 2026): el «Compartir» de Android los enseña arriba, con su foto,
+     * y tocar uno manda directo a ese chat (llega a [CompartirActivity] con `conv_N`). Son los atajos de un chat de siempre
+     * (`conv_N`, como el acceso directo fijado, que así se pone al día con ellos), y el teléfono también los enseña al
+     * mantener pulsado el icono de la app: tocarlo abre ese chat. Devuelve si Android los tomó.
+     */
+    private fun publicarRecientes(llamada: MethodCall): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
+        val gestor = getSystemService(ShortcutManager::class.java) ?: return false
+        val chats = llamada.argument<List<Map<String, Any?>>>("chats") ?: return false
+        return try {
+            val tope = minOf(chats.size, 10, gestor.maxShortcutCountPerActivity)
+            val atajos = ArrayList<ShortcutInfo>()
+            for (i in 0 until tope) {
+                val c = chats[i]
+                val conv = (c["conv"] as? Number)?.toInt() ?: continue
+                if (conv <= 0) continue
+                val titulo = ((c["titulo"] as? String) ?: "").ifBlank { "Chat" }
+                val abrir = Intent(this, MainActivity::class.java).apply {
+                    action = Intent.ACTION_VIEW
+                    putExtra(EXTRA_CONV, conv)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                }
+                val datos = ShortcutInfo.Builder(this, "conv_$conv")
+                    .setShortLabel(titulo.take(24))
+                    .setLongLabel(titulo.take(60))
+                    .setIntent(abrir)
+                    .setRank(i)
+                    .setCategories(setOf(Compartidos.CATEGORIA))
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) datos.setLongLived(true)
+                val png = c["icono"] as? ByteArray
+                if (png != null) {
+                    val bitmap = BitmapFactory.decodeByteArray(png, 0, png.size)
+                    if (bitmap != null) datos.setIcon(Icon.createWithAdaptiveBitmap(bitmap))
+                }
+                atajos.add(datos.build())
+            }
+            gestor.setDynamicShortcuts(atajos)
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    private fun quitarRecientes() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N_MR1) return
+        try {
+            getSystemService(ShortcutManager::class.java)?.removeAllDynamicShortcuts()
+        } catch (e: Exception) {
+            // Sin atajos que quitar.
+        }
     }
 
     /**
@@ -199,6 +296,7 @@ class MainActivity : FlutterActivity() {
         relojDelArranque(flutterEngine)
         permisoDeCamara(flutterEngine)
         accesosDirectos(flutterEngine)
+        compartir(flutterEngine)
         vozDeNavegacion(flutterEngine)
         gpsDeRuta(flutterEngine)
         ubicacionEnVivo(flutterEngine)
@@ -404,6 +502,7 @@ class MainActivity : FlutterActivity() {
         super.onNewIntent(intent)
         sobreElBloqueo(intent)
         setIntent(intent)
+        recibirCompartido(intent)
         val conv = convDe(intent)
         if (conv > 0) {
             intent.removeExtra(EXTRA_CONV)

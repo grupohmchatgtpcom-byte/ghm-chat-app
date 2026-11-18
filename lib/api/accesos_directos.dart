@@ -52,13 +52,31 @@ class AccesosDirectos {
   /// Pide a Android fijar el acceso del chat. Devuelve lo que hay que decirle a la persona.
   static Future<String> crear(Conversacion c) async {
     try {
-      final ruta = c.foto.isNotEmpty ? c.foto : (c.esGrupo ? null : FotosDeGente.instancia.de(c.otroUsuarioId));
-      final foto = ruta == null || ruta.isEmpty || c.esPropia ? null : await CacheFotos.archivo(ruta);
-      final icono = await iconoDe(id: c.esGrupo || c.otroUsuarioId == 0 ? c.id : c.otroUsuarioId, titulo: c.titulo, foto: foto);
+      final icono = await iconoDeConversacion(c);
       return mensajeDe(await _canal.invokeMethod<String>('crear', {'conv': c.id, 'titulo': c.titulo, 'icono': icono}));
     } catch (_) {
       return mensajeDe(null);
     }
+  }
+
+  /// El icono de un chat (su foto, o sus iniciales sobre su color; «Mis notas», con su marcador): el del acceso fijado y
+  /// el de los chats recientes del «Compartir» de Android (18 nov 2026), que son el mismo atajo.
+  static Future<Uint8List> iconoDeConversacion(Conversacion c) async {
+    final ruta = c.foto.isNotEmpty ? c.foto : (c.esGrupo ? null : FotosDeGente.instancia.de(c.otroUsuarioId));
+    File? foto;
+    if (ruta != null && ruta.isNotEmpty && !c.esPropia) {
+      try {
+        foto = await CacheFotos.archivo(ruta);
+      } catch (_) {
+        // Sin la foto (sin señal): las iniciales.
+      }
+    }
+    return iconoDe(
+      id: c.esGrupo || c.otroUsuarioId == 0 ? c.id : c.otroUsuarioId,
+      titulo: c.titulo,
+      foto: foto,
+      simbolo: c.esPropia ? Icons.bookmark_rounded : null,
+    );
   }
 
   /// Lo que contesta `MainActivity`, dicho para la persona.
@@ -68,8 +86,9 @@ class AccesosDirectos {
         _ => 'Tu teléfono no deja crear accesos directos desde las apps.',
       };
 
-  /// El icono del acceso, en PNG: la foto del chat o sus iniciales sobre su color, como el avatar de la lista.
-  static Future<Uint8List> iconoDe({required int id, required String titulo, File? foto}) async {
+  /// El icono del acceso, en PNG: la foto del chat o sus iniciales sobre su color, como el avatar de la lista ([simbolo]
+  /// en lugar de las iniciales: el marcador de «Mis notas»).
+  static Future<Uint8List> iconoDe({required int id, required String titulo, File? foto, IconData? simbolo}) async {
     final grabadora = ui.PictureRecorder();
     final lienzo = Canvas(grabadora);
     const l = lado * 1.0;
@@ -94,11 +113,17 @@ class AccesosDirectos {
       final destino = Rect.fromCenter(center: caja.center, width: l * (_visible + 0.04), height: l * (_visible + 0.04));
       lienzo.drawImageRect(imagen, Rect.fromLTWH((w - s) / 2, (h - s) / 2, s, s), destino, Paint()..filterQuality = FilterQuality.high);
     } else {
+      final s = simbolo;
       final texto = TextPainter(
-        text: TextSpan(
-          text: inicialesDe(titulo),
-          style: TextStyle(color: Colors.white, fontSize: l * _visible * 0.39, fontWeight: FontWeight.w600, height: 1),
-        ),
+        text: s != null
+            ? TextSpan(
+                text: String.fromCharCode(s.codePoint),
+                style: TextStyle(color: Colors.white, fontSize: l * _visible * 0.5, fontFamily: s.fontFamily, package: s.fontPackage, height: 1),
+              )
+            : TextSpan(
+                text: inicialesDe(titulo),
+                style: TextStyle(color: Colors.white, fontSize: l * _visible * 0.39, fontWeight: FontWeight.w600, height: 1),
+              ),
         textDirection: TextDirection.ltr,
       )..layout();
       texto.paint(lienzo, Offset((l - texto.width) / 2, (l - texto.height) / 2));

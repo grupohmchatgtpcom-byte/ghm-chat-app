@@ -7,6 +7,7 @@ import '../api/almacen_local.dart';
 import '../api/api.dart';
 import '../api/archivos.dart';
 import '../api/avisos_push.dart';
+import '../api/compartir_entrante.dart';
 import '../api/fotos.dart';
 import '../api/hora_servidor.dart';
 import '../api/sesion.dart';
@@ -373,6 +374,8 @@ class AppEstado extends ChangeNotifier {
     // cambia de manos no sigue enseñando por dónde va el anterior.
     await CompartirUbicacion.instancia.parar();
     await AvisosPush.instancia.salir();
+    // Ni los chats del anterior en el «Compartir» de Android (18 nov 2026).
+    await CompartirEntrante.instancia.quitarRecientes();
     await _almacen.borrar();
     await _almacen.guardarCuenta(null);
     _ponerCuenta(null);

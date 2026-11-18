@@ -11,6 +11,7 @@ import 'package:scrollable_positioned_list/scrollable_positioned_list.dart';
 import '../api/accesos_directos.dart';
 import '../api/almacen_local.dart';
 import '../api/api.dart';
+import '../api/compartir_entrante.dart';
 import '../config.dart';
 import '../estado/app_estado.dart';
 import '../estado/busqueda_chat.dart';
@@ -58,6 +59,7 @@ import 'cierre_cajas.dart';
 import 'cobro.dart';
 import 'descuentos_dia.dart';
 import 'comentarios.dart';
+import 'compartir_con.dart';
 import 'descuento.dart';
 import 'enviar_media.dart';
 import 'ficha_pedido.dart';
@@ -83,12 +85,16 @@ import 'visor_foto.dart';
 /// Fase 3: fotos, videos, documentos, contactos y notas de voz; el panel de emojis; las menciones; el buscador del
 /// chat; y los botones flotantes de la web, «ir al final» (con lo nuevo que hay debajo) y «@» (a donde me mencionaron).
 class ConversacionPantalla extends StatefulWidget {
-  const ConversacionPantalla({super.key, required this.conversacion, required this.chats});
+  const ConversacionPantalla({super.key, required this.conversacion, required this.chats, this.compartido});
 
   final Conversacion conversacion;
 
   /// El sondeo de la lista también trae los mensajes de este chat.
   final ChatsEstado chats;
+
+  /// Lo que otra app compartió con GHM Chat para este chat (el lote de [CompartirEntrante], 18 nov 2026): al abrir, en
+  /// cuanto esté preparado, va a la vista previa o a su confirmación ([_ConversacionPantallaState._recibirCompartido]).
+  final int? compartido;
 
   @override
   State<ConversacionPantalla> createState() => _ConversacionPantallaState();
@@ -262,6 +268,8 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
         _sacarBanda();
       }
     });
+    final lote = widget.compartido;
+    if (lote != null) WidgetsBinding.instance.addPostFrameCallback((_) => _recibirCompartido(lote));
   }
 
   @override
@@ -940,6 +948,82 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
     }
   }
 
+  /// Lo compartido desde otra app que se está preparando para este chat (la pastilla «Preparando 37 de 200»).
+  int? _esperandoCompartido;
+
+  /// Lo que otra app compartió con este chat (18 nov 2026), en cuanto esté preparado: las fotos y los videos a la vista
+  /// previa de siempre (con el texto como pie de la primera), los demás archivos a «Enviar a…», y un texto solo a la caja
+  /// de escribir. Nada sale sin un toque más.
+  Future<void> _recibirCompartido(int lote) async {
+    final fuente = CompartirEntrante.instancia;
+    var c = fuente.actual.value;
+    if (!mounted || c == null || c.lote != lote) return;
+    if (!c.listo) {
+      setState(() => _esperandoCompartido = lote);
+      c = await fuente.cuandoEsteListo(lote);
+      if (!mounted) return;
+      setState(() => _esperandoCompartido = null);
+      if (c == null) return;
+    }
+    unawaited(fuente.olvidar(lote));
+    final listo = c;
+    final avisos = <String>[
+      for (final g in listo.grandes) '«${g.nombre}» pesa ${(g.bytes / (1024 * 1024)).toStringAsFixed(1).replaceAll('.', ',')} MB: el máximo es 30 MB.',
+      if (avisoDeIlegibles(listo.fallidos) case final ilegibles?) ilegibles,
+    ];
+    if (avisos.isNotEmpty) _aviso(avisos.join('\n'));
+    final texto = listo.textoCompleto;
+    final medios = listo.fotosYVideos;
+    final otros = listo.otros;
+    if (medios.isNotEmpty) {
+      final elegidos = [
+        for (final a in medios)
+          Elegido(ruta: a.ruta, nombre: a.nombre, mime: a.mime)
+            ..ancho = a.ancho
+            ..alto = a.alto,
+      ];
+      if (texto.isNotEmpty) elegidos.first.pie = texto;
+      await _previsualizar(elegidos);
+    }
+    if (!mounted) return;
+    if (otros.isNotEmpty) {
+      final ok = await confirmarArchivosCompartidos(context, archivos: otros, destino: widget.conversacion.titulo);
+      if (!mounted) return;
+      if (ok) {
+        _alFinal();
+        final errores = await _estado.enviarArchivos([
+          for (final a in otros)
+            EnvioArchivo(
+              ruta: a.ruta,
+              nombre: a.nombre,
+              mime: a.mime,
+              // Una canción va como audio aunque Android diga «video/mp4» (un .m4a); lo demás, como documento.
+              comoAudio: a.mime.startsWith('audio/'),
+              comoDocumento: !a.mime.startsWith('audio/'),
+            ),
+        ]);
+        if (errores.isNotEmpty) _aviso(errores.join('\n'));
+      }
+    }
+    // Un texto sin fotos (un enlace, lo copiado de otra app) va a la caja: se revisa antes de mandarlo.
+    if (medios.isEmpty && texto.isNotEmpty && mounted) _ponerEnLaCaja(texto);
+  }
+
+  void _cancelarCompartido() {
+    final lote = _esperandoCompartido;
+    if (lote == null) return;
+    unawaited(CompartirEntrante.instancia.cancelar(lote));
+    setState(() => _esperandoCompartido = null);
+  }
+
+  /// Escribe [t] en la caja (después de lo que hubiera) y deja el teclado listo.
+  void _ponerEnLaCaja(String t) {
+    final antes = _texto.text.trimRight();
+    final nuevo = antes.isEmpty ? t : '$antes\n$t';
+    _texto.value = TextEditingValue(text: nuevo, selection: TextSelection.collapsed(offset: nuevo.length));
+    _foco.requestFocus();
+  }
+
   Elegido _elegidoDe(XFile x) {
     final mime = (x.mimeType ?? '').isNotEmpty ? x.mimeType! : mimeDeNombre(x.name);
     return Elegido(ruta: x.path, nombre: x.name, mime: mime);
@@ -1450,6 +1534,22 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
                                         ],
                                       ),
                               ),
+                              // Lo que otra app compartió con este chat, mientras se prepara (18 nov 2026).
+                              if (_esperandoCompartido != null)
+                                Positioned(
+                                  left: 0,
+                                  right: 0,
+                                  bottom: 12,
+                                  child: Center(
+                                    child: ValueListenableBuilder<Compartido?>(
+                                      valueListenable: CompartirEntrante.instancia.actual,
+                                      builder: (context, v, _) {
+                                        final listo = v != null && v.lote == _esperandoCompartido ? v : null;
+                                        return AvisoPreparando(hechas: listo?.hechos ?? 0, total: listo?.total ?? 0, alCancelar: _cancelarCompartido);
+                                      },
+                                    ),
+                                  ),
+                                ),
                               // La lista de resultados tapa el chat entero (la cabecera de cristal flota encima).
                               if (_buscando)
                                 Positioned.fill(

@@ -63,6 +63,32 @@
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
+            <!-- Los chats recientes en el «Compartir» de Android (18 nov 2026): `res/xml/shortcuts.xml` dice que los
+                 atajos de esa categoría van a CompartirActivity. Va en la actividad del icono, como pide Android. -->
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
+        </activity>
+        <!-- «Compartir» → GHM Chat (18 nov 2026): fotos, videos, archivos, música o un texto desde cualquier app. No se
+             ve: le pasa lo recibido a MainActivity, en su tarea de siempre, y allí se elige el chat. -->
+        <activity
+            android:name=".CompartirActivity"
+            android:exported="true"
+            android:label="GHM Chat"
+            android:noHistory="true"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:mimeType="*/*"/>
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND_MULTIPLE"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:mimeType="*/*"/>
+            </intent-filter>
         </activity>
         <!-- El GPS de la ruta en curso: no muere con la app (`stopWithTask`) y sigue tras reiniciar el teléfono. -->
         <service

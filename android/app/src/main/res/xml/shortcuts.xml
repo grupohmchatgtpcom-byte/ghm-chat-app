@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Los chats recientes en el «Compartir» de Android (18 nov 2026): MainActivity.publicarRecientes los publica con esta
+     categoría y, al tocar uno, Android abre CompartirActivity con su id (`conv_N`) y lo compartido va directo a ese chat. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <share-target android:targetClass="com.grupohmvenezuela.chat_ghm.CompartirActivity">
+        <data android:mimeType="*/*" />
+        <category android:name="com.grupohmvenezuela.chat_ghm.category.COMPARTIR" />
+    </share-target>
+</shortcuts>

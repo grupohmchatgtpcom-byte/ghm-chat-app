@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 import '../api/accesos_directos.dart';
 import '../api/actualizador.dart';
 import '../api/avisos_push.dart';
+import '../api/compartir_entrante.dart';
 import '../api/novedades.dart';
 import '../asistencia/cola_asistencia.dart';
 import '../config.dart';
@@ -21,6 +22,7 @@ import '../ui/tarjeta_version.dart';
 import '../ui/tema.dart';
 import '../ui/transiciones.dart';
 import 'chats.dart';
+import 'compartir_con.dart';
 import 'conversacion.dart';
 import 'llamada_ruta.dart';
 import 'mi_panel.dart';
@@ -76,6 +78,11 @@ class _InicioPantallaState extends State<InicioPantalla> with WidgetsBindingObse
     });
     // El acceso directo de un chat que abrió la app (y los que se toquen con ella abierta) piden ese chat igual.
     AccesosDirectos.escuchar();
+    // Lo que otra app comparte con GHM Chat (18 nov 2026) y los chats recientes como atajos de compartir de Android.
+    CompartirEntrante.instancia.actual.addListener(_alCompartir);
+    unawaited(CompartirEntrante.instancia.escuchar());
+    WidgetsBinding.instance.addPostFrameCallback((_) => _alCompartir());
+    _chatsDeAtajos = context.read<ChatsEstado>()..addListener(_alCambiarChats);
     WidgetsBinding.instance.addPostFrameCallback((_) => _avisoDeCuenta());
     // Al rato de abrir, como Xuper: lo nuevo si se acaba de actualizar y luego, ¿hay versión nueva? (fase 8).
     Future<void>.delayed(const Duration(seconds: 3), _alAbrir);
@@ -136,8 +143,72 @@ class _InicioPantallaState extends State<InicioPantalla> with WidgetsBindingObse
     WidgetsBinding.instance.removeObserver(this);
     AvisosPush.instancia.conversacionPedida.removeListener(_abrirPedida);
     AvisosPush.instancia.rutaPedida.removeListener(_abrirLlamadaDeRuta);
+    CompartirEntrante.instancia.actual.removeListener(_alCompartir);
+    _chatsDeAtajos?.removeListener(_alCambiarChats);
+    _atajos.cerrar();
     _campana.dispose();
     super.dispose();
+  }
+
+  // ── Compartir desde otra app (18 nov 2026) ──────────────────────────────
+
+  /// Los chats recientes publicados como atajos del «Compartir» de Android, al día con la lista.
+  final _atajos = AtajosDeCompartir();
+  ChatsEstado? _chatsDeAtajos;
+
+  /// El último envío que ya se llevó a su chat: cada archivo copiado vuelve a avisar, y se abre una sola vez.
+  int _loteVisto = 0;
+
+  void _alCambiarChats() {
+    final chats = _chatsDeAtajos;
+    if (!mounted || chats == null) return;
+    // Dentro de la cuenta de otro, no: los atajos son del teléfono, del dueño (como los avisos y los accesos directos).
+    if (context.read<AppEstado>().enOtraCuenta) return;
+    _atajos.alCambiar(chats.conversaciones);
+  }
+
+  /// Se compartió algo con GHM Chat: con el atajo de un chat (los recientes del «Compartir» de Android) va directo a él;
+  /// si no, a «Compartir con…» a elegirlo. Lo que trae se manda desde el chat ([ConversacionPantalla.compartido]).
+  Future<void> _alCompartir() async {
+    final c = CompartirEntrante.instancia.actual.value;
+    if (c == null || c.lote == _loteVisto || !mounted) return;
+    final app = context.read<AppEstado>();
+    if (app.enOtraCuenta) {
+      // Como un aviso: es del teléfono del Admin. Se vuelve a su cuenta y la pantalla nueva lo abre (sigue pendiente).
+      await app.volverAMiCuenta();
+      return;
+    }
+    _loteVisto = c.lote;
+    if (c.listo && c.vacio) {
+      unawaited(CompartirEntrante.instancia.olvidar(c.lote));
+      return;
+    }
+    final chats = context.read<ChatsEstado>();
+    Navigator.of(context).popUntil((r) => r.isFirst);
+    setState(() => _actual = 0);
+    Conversacion? destino;
+    final delAtajo = c.convDelAtajo;
+    if (delAtajo > 0) {
+      destino = chats.conversaciones.where((x) => x.id == delAtajo).firstOrNull;
+      if (destino == null) {
+        await chats.cargar();
+        if (!mounted) return;
+        destino = chats.conversaciones.where((x) => x.id == delAtajo).firstOrNull;
+      }
+    }
+    destino ??= await Navigator.of(context).push<Conversacion>(
+      MaterialPageRoute(builder: (_) => CompartirConPantalla(chats: chats, lote: c.lote)),
+    );
+    if (!mounted) return;
+    if (destino == null) {
+      // «Cancelar» o atrás: no se manda nada y lo que se estuviera copiando se deja.
+      unawaited(CompartirEntrante.instancia.cancelar(c.lote));
+      return;
+    }
+    final conv = destino;
+    unawaited(Navigator.of(context).push(
+      RutaChat<void>(builder: (_) => ConversacionPantalla(conversacion: conv, chats: chats, compartido: c.lote)),
+    ));
   }
 
   /// Se volvió sola a la cuenta propia (la otra se cerró o caducó): se dice por qué.
