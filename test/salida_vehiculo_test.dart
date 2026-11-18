@@ -5,6 +5,7 @@ import 'package:camera/camera.dart' show XFile;
 import 'package:chat_ghm/api/api.dart';
 import 'package:chat_ghm/estado/salida_vehiculo_estado.dart';
 import 'package:chat_ghm/pantallas/salida_vehiculo.dart';
+import 'package:chat_ghm/ui/apariencia.dart';
 import 'package:chat_ghm/ui/camara.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -117,7 +118,7 @@ void main() {
         expect(cuerpo, contains('name="fotos[$k]"; filename="$k.jpg"'));
       }
       final campos = RegExp(r'; name="([^"\[]+)').allMatches(cuerpo).map((m) => m.group(1)).toSet();
-      expect(campos, {'vehiculo_id', 'destino', 'observacion', 'conv', 'fotos'}, reason: 'solo la salida: ni regreso ni kilometraje');
+      expect(campos, {'vehiculo_id', 'destino', 'observacion', 'conv', 'cliente_uuid', 'fotos'}, reason: 'solo la salida: ni regreso ni kilometraje');
 
       expect(e.fase, FaseSalida.listo);
       expect((e.hecho?.nombre, e.hecho?.hora, e.hecho?.destino), ('Ford Ranger', '10:05 am', 'Hospital Central'));
@@ -147,6 +148,64 @@ void main() {
       expect(await e.marcar(), 'El destino es demasiado largo (hasta 200 letras).');
       expect(e.falta, 'destino');
       expect(e.fase, FaseSalida.salida);
+    });
+
+    // La clave del envío, como la web (`ClaveDeEnvio` del servidor): la misma en los reintentos; se olvida al marcar bien y
+    // al elegir un carro.
+    test('marcar manda su cliente_uuid: la misma en el reintento, otra al volver a elegir el carro y otra en la salida siguiente', () async {
+      final enviadas = <http.Request>[];
+      final respuestas = [
+        respuestaJson({'ok': false, 'msg': 'Escribe a dónde va.', 'campo': 'destino'}, 422),
+        respuestaJson({'ok': false, 'msg': 'Escribe a dónde va.', 'campo': 'destino'}, 422),
+        respuestaJson({'ok': true, 'msg': 'Salida de Ford Ranger marcada.', 'id': 501, 'hora': '10:05 am'}),
+        // Un reintento que el servidor reconoce: lo mismo que la primera vez, con `repetido`. Es un envío bueno.
+        respuestaJson({'ok': true, 'msg': 'Salida de Ford Ranger marcada.', 'id': 502, 'hora': '3:40 pm', 'repetido': true}),
+      ];
+      final e = SalidaVehiculoEstado(apiDeSalida(enviadas: enviadas, responder: (r) => respuestas.removeAt(0)))..leer(salidaJson());
+      Future<String?> marcar(String destino) async {
+        for (final a in e.angulos) {
+          e.ponerFoto(a.clave, foto(carpeta, '${destino.length}_${a.clave}'));
+        }
+        e.ponerDestino(destino);
+        return e.marcar();
+      }
+
+      final ranger = e.vehiculos.last;
+      e.elegir(ranger);
+      expect(await marcar('Tienda Centro'), 'Escribe a dónde va.');
+      expect(await e.marcar(), 'Escribe a dónde va.', reason: 'el reintento');
+      e.atras();
+      expect(e.elegir(ranger), isTrue, reason: 'lo escrito sigue, pero es otro envío');
+      expect(await e.marcar(), isNull);
+      e.otra();
+      e.elegir(ranger);
+      expect(await marcar('Galpón de Maturín'), isNull, reason: 'otra salida del mismo carro');
+      expect(e.fase, FaseSalida.listo);
+      final claves = [for (final r in enviadas) campo(utf8.decode(r.bodyBytes, allowMalformed: true), 'cliente_uuid')];
+      expect(claves, hasLength(4));
+      // La del servidor: de 8 a 64 de [A-Za-z0-9_-] (`ClaveDeEnvio::limpia`).
+      for (final c in claves) {
+        expect(c, matches(RegExp(r'^[A-Za-z0-9_-]{8,64}$')));
+      }
+      expect(claves[1], claves[0], reason: 'el reintento del mismo envío: el servidor no duplica la salida');
+      expect(claves[2], isNot(claves[0]), reason: 'elegir el carro otra vez se la olvida, como la web');
+      expect(claves[3], isNot(claves[2]), reason: 'marcó bien: la salida siguiente lleva otra');
+    });
+
+    test('una foto que Android borró antes de marcar: esa vista en rojo para repetirla, y no se manda nada', () async {
+      final enviadas = <http.Request>[];
+      final e = SalidaVehiculoEstado(apiDeSalida(enviadas: enviadas))..leer(salidaJson());
+      e.elegir(e.vehiculos.last);
+      for (final a in e.angulos) {
+        e.ponerFoto(a.clave, foto(carpeta, a.clave));
+      }
+      e.ponerDestino('Tienda Centro');
+      e.fotos['copiloto']!.deleteSync();
+      expect(await e.marcar(), 'La foto de «Lado del copiloto» ya no está en el teléfono: tómala otra vez.');
+      expect(e.falta, 'copiloto');
+      expect(e.fotos.containsKey('copiloto'), isFalse);
+      expect(enviadas, isEmpty);
+      expect(e.haySinEnviar, isTrue, reason: 'lo demás sigue ahí');
     });
 
     test('sin la tabla en el servidor (404) lo dice con su texto', () async {
@@ -284,6 +343,64 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.widget<TextField>(find.byKey(const ValueKey('sv_destino'))).controller!.text, 'Hospital Central');
       expect(find.text('Seguimos donde ibas: lo que habías puesto sigue aquí.'), findsOneWidget);
+    });
+
+    testWidgets('con una salida a medias, salir pregunta antes; «Salir» cierra', (tester) async {
+      final e = SalidaVehiculoEstado(apiDeSalida(enviadas: []));
+      final vueltas = await abrir(tester, e);
+      await tester.tap(find.byKey(const ValueKey('sv_carro_2')));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const ValueKey('sv_destino')), 'Hospital Central');
+      await tester.pump();
+      await tester.tap(find.byTooltip('Atrás'));
+      await tester.pumpAndSettle();
+
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('¿Salir sin marcar?'), findsOneWidget);
+      await tester.tap(find.text('Seguir aquí'));
+      await tester.pumpAndSettle();
+      expect(vueltas, isEmpty);
+
+      await tester.tap(find.byTooltip('Cerrar'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('sv_confirmar')));
+      await tester.pumpAndSettle();
+      expect(vueltas, [null]);
+    });
+
+    // El `builder` de la ruta crea el estado y vuelve a correr cuando Apariencia reconstruye la app (el modo noche
+    // automático al atardecer): la pantalla tiene que seguir con el suyo, no con uno nuevo sin abrir.
+    testWidgets('cambiar la apariencia con la herramienta abierta no la vacía: sigue con su carro y lo escrito', (tester) async {
+      telefono(tester);
+      addTearDown(Apariencia.instancia.reiniciar);
+      var inicios = 0;
+      final api = Api(cliente: MockClient((r) async {
+        if (r.url.path.endsWith('/salida-vehiculo/inicio')) inicios++;
+        return respuestaJson(salidaJson());
+      }));
+      await tester.pumpWidget(MaterialApp(
+        home: Builder(
+          builder: (c) => Scaffold(body: Center(child: TextButton(onPressed: () => abrirSalidaVehiculo(c, api: api, conv: 80), child: const Text('abrir')))),
+        ),
+      ));
+      await tester.tap(find.text('abrir'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('sv_carro_2')));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const ValueKey('sv_destino')), 'Hospital Central');
+      await tester.pump();
+
+      Apariencia.instancia.ponerModo('nocturno');
+      await tester.pumpAndSettle();
+      expect(find.text('¿A dónde va?'), findsOneWidget, reason: 'sigue en la salida');
+      expect(tester.widget<TextField>(find.byKey(const ValueKey('sv_destino'))).controller!.text, 'Hospital Central');
+      expect(inicios, 1, reason: 'no volvió a abrir');
+
+      await tester.tap(find.byTooltip('Atrás'));
+      await tester.pumpAndSettle();
+      expect(find.text('No hay vehículos activos'), findsNothing);
+      expect(find.byKey(const ValueKey('sv_carro_2')), findsOneWidget, reason: 'la lista que ya tenía');
     });
   });
 }

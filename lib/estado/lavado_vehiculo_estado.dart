@@ -94,6 +94,13 @@ class CarroLavado {
 
 enum FaseLavado { carros, antes, lavando, despues, listo }
 
+/// Cuántos carros hay en cada estado (`resumen` de `Lavado::vehiculos`).
+typedef ResumenLavado = ({int total, int vencidos, int toca, int enCurso, int pronto, int alDia});
+
+/// El estado de un carro que NO se está lavando, por los días que le faltan: el de `Lavado::estado` del servidor
+/// (`PRONTO_DIAS` = 2). Solo para el respaldo local cuando la lista al día no llega; la próxima que llegue manda.
+String estadoSegunDias(int dias) => dias < 0 ? 'vencido' : (dias == 0 ? 'toca' : (dias <= 2 ? 'pronto' : 'al_dia'));
+
 /// El texto de un inicio que no llegó: sin red se reintenta; sin permiso (403) o sin la tabla en el servidor (404, «…todavía
 /// no está instalado») no hay nada que reintentar y se dice tal cual. Un 404 sin ese texto es un servidor sin las rutas.
 String errorDeInicio(ApiError e, {required String sinInstalar}) {
@@ -138,7 +145,7 @@ class LavadoVehiculoEstado extends ChangeNotifier {
   bool errorFijo = false;
 
   List<CarroLavado> vehiculos = const [];
-  ({int total, int vencidos, int toca, int enCurso, int pronto, int alDia}) resumen = (total: 0, vencidos: 0, toca: 0, enCurso: 0, pronto: 0, alDia: 0);
+  ResumenLavado resumen = (total: 0, vencidos: 0, toca: 0, enCurso: 0, pronto: 0, alDia: 0);
 
   /// La fecha de hoy del servidor (la de Caracas).
   String hoy = '';
@@ -169,6 +176,16 @@ class LavadoVehiculoEstado extends ChangeNotifier {
   /// Lo tomado sin enviar: por carro las de antes (`v<carro>`), por lavado las de después (`l<lavado>`).
   final _fotos = <String, Map<String, File>>{};
   final _observaciones = <String, String>{};
+
+  /// La clave del envío (`cliente_uuid`, `App\Vehiculos\Diario\ClaveDeEnvio`), como la web: la MISMA en los reintentos,
+  /// para que si el servidor guardó y la respuesta no llegó, el reintento reciba lo mismo (`repetido`) y no guarde otro; se
+  /// olvida al guardar bien y al elegir un carro (o al pasar a otro envío). Una por envío: empezar y terminar llevan la suya.
+  String? _claveEnvio;
+
+  String get _claveDeEnvio => _claveEnvio ??= nuevoUuid();
+
+  /// Hay fotos o una observación sin enviar (viven solo en memoria): salir se las lleva.
+  bool get haySinEnviar => _fotos.values.any((m) => m.isNotEmpty) || _observaciones.values.any((t) => t.trim().isNotEmpty);
 
   bool _cerrado = false;
 
@@ -265,6 +282,7 @@ class LavadoVehiculoEstado extends ChangeNotifier {
   bool elegir(CarroLavado v) {
     carro = v;
     falta = '';
+    _claveEnvio = null;
     fase = v.enCurso != null ? FaseLavado.lavando : FaseLavado.antes;
     _avisar();
     return fase == FaseLavado.antes && fotos.isNotEmpty;
@@ -383,11 +401,47 @@ class LavadoVehiculoEstado extends ChangeNotifier {
 
   // ── Enviar ──
 
+  /// Una foto que ya no está en el teléfono (Android vacía la caché donde la deja la cámara) sale de las tomadas y su vista
+  /// queda en rojo, como si el servidor la hubiera rechazado: así se sabe cuál repetir, y no se ve la miniatura de algo que
+  /// ya no existe. Se mira antes de enviar. Null si están todas.
+  String? _fotoPerdida() {
+    final m = _fotos[_clave];
+    if (m == null) return null;
+    for (final a in angulos) {
+      final f = m[a.clave];
+      if (f != null && !f.existsSync()) {
+        m.remove(a.clave);
+        falta = a.clave;
+        _avisar();
+        return 'La foto de «${a.nombre}» ya no está en el teléfono: tómala otra vez.';
+      }
+    }
+    return null;
+  }
+
+  /// El resumen con un carro de más (o de menos, con [n] = -1) en [estado].
+  static ResumenLavado _sumar(ResumenLavado r, String estado, int n) => (
+        total: r.total,
+        vencidos: r.vencidos + (estado == 'vencido' ? n : 0),
+        toca: r.toca + (estado == 'toca' ? n : 0),
+        enCurso: r.enCurso + (estado == 'en_curso' ? n : 0),
+        pronto: r.pronto + (estado == 'pronto' ? n : 0),
+        alDia: r.alDia + (estado == 'al_dia' ? n : 0),
+      );
+
+  /// Cuando la lista al día no llega después de empezar o cancelar: el carro como lo dejó el servidor, con lo que ya se
+  /// sabe, y el resumen con él. La próxima lista que llegue lo pone en su sitio.
+  void _ponerLocal(CarroLavado c, String estado, LavadoEnCurso? enCurso) {
+    if (c.estado != estado) resumen = _sumar(_sumar(resumen, c.estado, -1), estado, 1);
+    c.estado = estado;
+    c.enCurso = enCurso;
+  }
+
   /// Empieza el lavado con las 4 de antes. Null si quedó (y pasa a «Lavando»); si no, el mensaje.
   Future<String?> empezar() async {
     final c = carro;
     if (c == null || enviando || fase != FaseLavado.antes) return null;
-    final f = _faltaFoto();
+    final f = _fotoPerdida() ?? _faltaFoto();
     if (f != null) return f;
     final clave = _clave;
     final fotos = Map<String, File>.of(this.fotos);
@@ -397,7 +451,7 @@ class LavadoVehiculoEstado extends ChangeNotifier {
     try {
       final r = await api.enviarConArchivos(
         '/lavado-vehiculo/iniciar',
-        campos: {'vehiculo_id': '${c.id}', 'conv': '$conv'},
+        campos: {'vehiculo_id': '${c.id}', 'conv': '$conv', 'cliente_uuid': _claveDeEnvio},
         archivos: [for (final a in angulos) fotoDeVista('antes', a.clave, fotos[a.clave]!)],
         alProgreso: _alProgreso,
       );
@@ -406,10 +460,10 @@ class LavadoVehiculoEstado extends ChangeNotifier {
         return await _fallo(r, lavado: 0);
       }
       _fotos.remove(clave);
+      _claveEnvio = null;
       // La lista al día dice cómo quedó (con sus fotos de antes); si no llega, se pinta con lo que ya se sabe.
       if (!await refrescar()) {
-        c.estado = 'en_curso';
-        c.enCurso = LavadoEnCurso(id: aInt(r['id']), porId: usuario, fecha: hoy, hora: horaComoElServidor(DateTime.now()));
+        _ponerLocal(c, 'en_curso', LavadoEnCurso(id: aInt(r['id']), porId: usuario, fecha: hoy, hora: horaComoElServidor(DateTime.now())));
         carro = c;
       }
       enviando = false;
@@ -432,9 +486,8 @@ class LavadoVehiculoEstado extends ChangeNotifier {
     final c = carro;
     final l = c?.enCurso;
     if (c == null || l == null || enviando || fase != FaseLavado.despues) return null;
-    final f = _faltaFoto();
+    final f = _fotoPerdida() ?? _faltaFoto();
     if (f != null) return f;
-    final clave = _clave;
     final fotos = Map<String, File>.of(this.fotos);
     enviando = true;
     progreso = 0;
@@ -442,25 +495,18 @@ class LavadoVehiculoEstado extends ChangeNotifier {
     try {
       final r = await api.enviarConArchivos(
         '/lavado-vehiculo/${l.id}/terminar',
-        campos: {'observacion': observacion.trim(), 'conv': '$conv'},
+        campos: {'observacion': observacion.trim(), 'conv': '$conv', 'cliente_uuid': _claveDeEnvio},
         archivos: [for (final a in angulos) fotoDeVista('despues', a.clave, fotos[a.clave]!)],
         alProgreso: _alProgreso,
       );
       enviando = false;
       if (r['ok'] == false) return await _fallo(r, lavado: l.id);
-      _fotos.remove(clave);
-      _observaciones.remove(clave);
-      final proximo = aTexto(r['proximo']).trim();
-      hecho = (
+      _quedoLavado(
         id: aInt(r['id']) > 0 ? aInt(r['id']) : l.id,
         nombre: c.nombre,
-        proximo: proximo.isNotEmpty ? proximo : DateTime.now().add(Duration(days: cada)).toIso8601String().substring(0, 10),
+        proximo: aTexto(r['proximo']).trim(),
+        mensaje: aTexto(r['msg']).trim(),
       );
-      terminados++;
-      final msg = aTexto(r['msg']).trim();
-      _ultimoMensaje = msg.isEmpty ? 'Lavado de ${c.nombre} terminado.' : msg;
-      fase = FaseLavado.listo;
-      _avisar();
       unawaited(refrescar());
       return null;
     } on ApiError catch (e) {
@@ -474,11 +520,32 @@ class LavadoVehiculoEstado extends ChangeNotifier {
     }
   }
 
-  /// Lo que el servidor rechazó. Si dice qué vista (`angulo`: no llegó, no se pudo leer o pesa de más), esa se vuelve a
-  /// tomar: sale de las tomadas y queda en rojo, y el botón de abajo abre la cámara en ella. Si no (otro lo empezó, lo
-  /// terminó o lo canceló mientras tanto), la lista como está ahora decide a dónde ir: el carro que ya se está lavando abre
-  /// su lavado, y un lavado que ya no está en curso vuelve a los carros. [lavado]: el que se quería terminar (0 al empezar).
-  Future<String> _fallo(Map<String, dynamic> r, {required int lavado}) async {
+  /// El lavado [id] quedó terminado: suelta lo tomado para él y pasa al «Listo», con el aviso para el chat.
+  void _quedoLavado({required int id, required String nombre, required String proximo, required String mensaje}) {
+    _fotos.remove('l$id');
+    _observaciones.remove('l$id');
+    _claveEnvio = null;
+    hecho = (
+      id: id,
+      nombre: nombre,
+      proximo: proximo.isNotEmpty ? proximo : DateTime.now().add(Duration(days: cada)).toIso8601String().substring(0, 10),
+    );
+    terminados++;
+    _ultimoMensaje = mensaje.isEmpty ? 'Lavado de $nombre terminado.' : mensaje;
+    fase = FaseLavado.listo;
+    _avisar();
+  }
+
+  /// Lo que el servidor rechazó. Null si, mirado de nuevo, resulta que quedó (el último caso); si no, el mensaje.
+  /// - Si dice qué vista (`angulo`: no llegó, no se pudo leer o pesa de más), esa se vuelve a tomar: sale de las tomadas y
+  ///   queda en rojo, y el botón de abajo abre la cámara en ella.
+  /// - Si no (otro lo empezó, lo terminó o lo canceló mientras tanto), la lista como está ahora decide a dónde ir: el carro
+  ///   que ya se está lavando abre su lavado (y las de antes de este teléfono ya no sirven), y un lavado que ya no está en
+  ///   curso vuelve a los carros.
+  /// - La respuesta perdida: el servidor terminó el lavado pero la respuesta no llegó, y el reintento recibe «Ese lavado ya
+  ///   se terminó.». Si ya no está en curso y es el último lavado del carro, quedó: se trata como terminado.
+  /// [lavado]: el que se quería terminar (0 al empezar).
+  Future<String?> _fallo(Map<String, dynamic> r, {required int lavado}) async {
     final m = aTexto(r['msg']).trim();
     final angulo = aTexto(r['angulo']);
     if (angulos.any((a) => a.clave == angulo)) {
@@ -490,10 +557,16 @@ class LavadoVehiculoEstado extends ChangeNotifier {
       if (c == null || !vehiculos.any((v) => v.id == c.id)) {
         fase = FaseLavado.carros;
       } else if (lavado == 0 && ahora > 0) {
+        _fotos.remove('v${c.id}');
+        _claveEnvio = null;
         fase = FaseLavado.lavando;
+      } else if (lavado > 0 && ahora != lavado && c.ultimo?.id == lavado) {
+        _quedoLavado(id: lavado, nombre: c.nombre, proximo: c.vence, mensaje: '');
+        return null;
       } else if (lavado > 0 && ahora != lavado) {
         _fotos.remove('l$lavado');
         _observaciones.remove('l$lavado');
+        _claveEnvio = null;
         fase = ahora > 0 ? FaseLavado.lavando : FaseLavado.carros;
       }
     }
@@ -503,8 +576,9 @@ class LavadoVehiculoEstado extends ChangeNotifier {
 
   /// Cancela el lavado en curso del carro abierto (se borran sus fotos de antes en el servidor).
   Future<({bool ok, String msg})> cancelar() async {
-    final l = carro?.enCurso;
-    if (l == null || enviando || cancelando) return (ok: false, msg: '');
+    final c = carro;
+    final l = c?.enCurso;
+    if (c == null || l == null || enviando || cancelando) return (ok: false, msg: '');
     cancelando = true;
     _avisar();
     var ok = false;
@@ -521,13 +595,15 @@ class LavadoVehiculoEstado extends ChangeNotifier {
       }
       msg = e.mensaje;
     }
-    await refrescar();
+    // Cancelado y sin la lista al día: el carro ya no se está lavando, aunque la lista vieja diga «Lavándose».
+    if (!await refrescar() && ok) _ponerLocal(c, estadoSegunDias(c.dias), null);
     cancelando = false;
     // Cancelado, o ya no estaba en curso («ya se terminó», «ya no existe»): a los carros. Si no lo dejó (no lo empezó él),
     // se queda donde está.
     if (ok || carro?.enCurso?.id != l.id) {
       _fotos.remove('l${l.id}');
       _observaciones.remove('l${l.id}');
+      _claveEnvio = null;
       fase = FaseLavado.carros;
     }
     _avisar();

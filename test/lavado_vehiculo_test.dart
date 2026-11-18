@@ -6,6 +6,7 @@ import 'package:chat_ghm/api/api.dart';
 import 'package:chat_ghm/estado/lavado_vehiculo_estado.dart';
 import 'package:chat_ghm/modelos/detalle_chat.dart';
 import 'package:chat_ghm/pantallas/lavado_vehiculo.dart';
+import 'package:chat_ghm/ui/apariencia.dart';
 import 'package:chat_ghm/ui/camara.dart';
 import 'package:chat_ghm/ui/herramientas_chat.dart';
 import 'package:flutter/material.dart';
@@ -51,13 +52,13 @@ const _antes = [
   'https://sistema.test/uploads/lavado_vehiculo/2031/03/v4_antes_copiloto.jpg',
 ];
 
-Map<String, dynamic> carro(int id, String nombre, String placa, String estado, int dias, {Map<String, dynamic>? ultimo, Map<String, dynamic>? enCurso}) => {
+Map<String, dynamic> carro(int id, String nombre, String placa, String estado, int dias, {Map<String, dynamic>? ultimo, Map<String, dynamic>? enCurso, String vence = '2031-03-10'}) => {
       'id': id,
       'nombre': nombre,
       'placa': placa,
       'detalle': 'Camioneta · Blanca',
       'estado': estado,
-      'vence': '2031-03-10',
+      'vence': vence,
       'dias': dias,
       'lavados': ultimo == null ? 0 : 3,
       'ultimo': ultimo,
@@ -68,7 +69,8 @@ Map<String, dynamic> enCurso({int id = 41, String por = 'Ana Pérez', int porId 
     {'id': id, 'por': por, 'por_id': porId, 'fecha': fecha, 'hora': hora, 'momento': '$fecha 09:10:00', 'antes': _antes};
 
 /// Los carros como los da `Lavado::vehiculos` (y el inicio, con lo de la herramienta). [enCurso3]: el NPR ya se está lavando.
-Map<String, dynamic> lavadoJson({bool cancelaTodo = false, int usuario = 35, Map<String, dynamic>? enCurso3, bool sinEnCurso4 = false}) => {
+/// [sinEnCurso4]: el lavado #41 del Iveco ya no está en curso (lo cancelaron); [terminado4]: quedó terminado, y es su último.
+Map<String, dynamic> lavadoJson({bool cancelaTodo = false, int usuario = 35, Map<String, dynamic>? enCurso3, bool sinEnCurso4 = false, bool terminado4 = false}) => {
       'ok': true,
       'hoy': '2031-03-05',
       'cada': 10,
@@ -77,7 +79,12 @@ Map<String, dynamic> lavadoJson({bool cancelaTodo = false, int usuario = 35, Map
         carro(1, 'Toyota Hilux', 'AB123CD', 'al_dia', 6, ultimo: {'id': 9, 'fecha': '2031-03-01', 'hace': 4, 'por': 'Juan Pérez'}),
         carro(2, 'Ford Ranger', 'XY999', 'vencido', -2, ultimo: {'id': 8, 'fecha': '2031-02-21', 'hace': 12, 'por': 'Ana Pérez'}),
         carro(3, 'Chevrolet NPR', 'NPR01', enCurso3 == null ? 'toca' : 'en_curso', 0, enCurso: enCurso3),
-        sinEnCurso4 ? carro(4, 'Iveco Daily', 'IV777', 'vencido', -1) : carro(4, 'Iveco Daily', 'IV777', 'en_curso', -1, enCurso: enCurso()),
+        if (terminado4)
+          carro(4, 'Iveco Daily', 'IV777', 'al_dia', 10, vence: '2031-03-15', ultimo: {'id': 41, 'fecha': '2031-03-05', 'hace': 0, 'por': 'Jesus Ruiz'})
+        else if (sinEnCurso4)
+          carro(4, 'Iveco Daily', 'IV777', 'vencido', -1)
+        else
+          carro(4, 'Iveco Daily', 'IV777', 'en_curso', -1, enCurso: enCurso()),
         carro(5, 'Nissan Frontier', 'NF555', 'pronto', 2, ultimo: {'id': 7, 'fecha': '2031-03-04', 'hace': 1, 'por': 'Luis Gil'}),
         carro(6, 'Mitsubishi L200', 'ML200', 'vencido', -5),
       ],
@@ -199,6 +206,83 @@ void main() {
       expect(await e.empezar(), 'Chevrolet NPR ya se está lavando: alguien lo empezó hace un momento.');
       expect(e.fase, FaseLavado.lavando);
       expect((e.carro?.enCurso?.id, e.carro?.enCurso?.por), (90, 'Luis Gil'));
+      expect(e.fotos, isEmpty, reason: 'las de antes de este teléfono ya no sirven: no se vuelven a ofrecer');
+      expect(e.haySinEnviar, isFalse);
+    });
+
+    // La clave del envío, como la web (`ClaveDeEnvio` del servidor): la misma en los reintentos; se olvida al guardar bien y
+    // al elegir un carro.
+    test('empezar manda su cliente_uuid: la misma en el reintento, otra al volver a elegir el carro y otra en el envío siguiente', () async {
+      final enviadas = <http.Request>[];
+      final respuestas = [
+        respuestaJson({'ok': false, 'msg': 'La foto de antes (atrás) pasa de 5 MB.', 'angulo': 'atras'}, 422),
+        respuestaJson({'ok': false, 'msg': 'La foto de antes (atrás) pasa de 5 MB.', 'angulo': 'atras'}, 422),
+        respuestaJson({'ok': true, 'msg': 'Lavado de Chevrolet NPR empezado.', 'id': 77}),
+        respuestaJson({'ok': true, 'msg': 'Lavado de Mitsubishi L200 empezado.', 'id': 78}),
+      ];
+      final api = apiDeLavado(enviadas: enviadas, responder: (r) => respuestas.removeAt(0));
+      final e = LavadoVehiculoEstado(api)..leer(lavadoJson());
+      final npr = e.vehiculos.firstWhere((v) => v.id == 3);
+      e.elegir(npr);
+      for (final a in e.angulos) {
+        e.ponerFoto(a.clave, foto(carpeta, a.clave));
+      }
+      expect(await e.empezar(), 'La foto de antes (atrás) pasa de 5 MB.');
+      e.ponerFoto('atras', foto(carpeta, 'atras2'));
+      expect(await e.empezar(), 'La foto de antes (atrás) pasa de 5 MB.', reason: 'el reintento');
+
+      e.atras();
+      expect(e.elegir(npr), isTrue, reason: 'sus fotos siguen, pero es otro envío');
+      e.ponerFoto('atras', foto(carpeta, 'atras3'));
+      expect(await e.empezar(), isNull);
+
+      e.atras();
+      e.elegir(e.vehiculos.firstWhere((v) => v.id == 6));
+      for (final a in e.angulos) {
+        e.ponerFoto(a.clave, foto(carpeta, 'l200_${a.clave}'));
+      }
+      expect(await e.empezar(), isNull);
+      final claves = [for (final r in enviadas) campo(utf8.decode(r.bodyBytes, allowMalformed: true), 'cliente_uuid')];
+      expect(claves, hasLength(4));
+      // La del servidor: de 8 a 64 de [A-Za-z0-9_-] (`ClaveDeEnvio::limpia`).
+      for (final c in claves) {
+        expect(c, matches(RegExp(r'^[A-Za-z0-9_-]{8,64}$')));
+      }
+      expect(claves[1], claves[0], reason: 'el reintento del mismo envío lleva la misma');
+      expect(claves[2], isNot(claves[0]), reason: 'elegir el carro otra vez se la olvida, como la web');
+      expect(claves[3], isNot(claves[2]), reason: 'guardó bien: el envío siguiente lleva otra');
+    });
+
+    test('un reintento que el servidor reconoce (`repetido`) es un envío bueno, como el primero', () async {
+      final enviadas = <http.Request>[];
+      final api = apiDeLavado(
+        enviadas: enviadas,
+        carros: () => lavadoJson(terminado4: true),
+        responder: (r) => respuestaJson({'ok': true, 'msg': 'Lavado de Iveco Daily terminado.', 'id': 41, 'proximo': '2031-03-15', 'repetido': true}),
+      );
+      final e = LavadoVehiculoEstado(api)..leer(lavadoJson());
+      e.elegir(e.vehiculos.firstWhere((v) => v.id == 4));
+      e.irADespues();
+      for (final a in e.angulos) {
+        e.ponerFoto(a.clave, foto(carpeta, 'd_${a.clave}'));
+      }
+      expect(await e.terminar(), isNull);
+      expect((e.fase, e.hecho?.proximo, e.avisoParaElChat), (FaseLavado.listo, '2031-03-15', 'Lavado de Iveco Daily terminado.'));
+    });
+
+    test('una foto que Android borró antes de enviar: esa vista en rojo para repetirla, y no se manda nada', () async {
+      final enviadas = <http.Request>[];
+      final e = LavadoVehiculoEstado(apiDeLavado(enviadas: enviadas))..leer(lavadoJson());
+      e.elegir(e.vehiculos.firstWhere((v) => v.id == 3));
+      for (final a in e.angulos) {
+        e.ponerFoto(a.clave, foto(carpeta, a.clave));
+      }
+      e.fotos['atras']!.deleteSync();
+      expect(await e.empezar(), 'La foto de «Atrás» ya no está en el teléfono: tómala otra vez.');
+      expect(e.falta, 'atras');
+      expect(e.fotos.containsKey('atras'), isFalse, reason: 'sin la miniatura de algo que ya no existe');
+      expect(e.siguienteVista, 'atras');
+      expect(enviadas, isEmpty);
     });
 
     test('sin red no se pierde nada: las fotos siguen ahí', () async {
@@ -260,6 +344,38 @@ void main() {
       expect(await e.terminar(), 'Ese lavado ya lo terminó otra persona.');
       expect(e.fase, FaseLavado.carros);
       expect(e.avisoParaElChat, isNull);
+      expect(e.haySinEnviar, isFalse, reason: 'las de después de un lavado que ya no está, fuera');
+    });
+
+    test('la respuesta perdida al terminar: el reintento ve que quedó y lo trata como terminado, con la misma clave', () async {
+      final enviadas = <http.Request>[];
+      final api = Api(cliente: MockClient((r) async {
+        if (r.method == 'POST') {
+          enviadas.add(r);
+          // El primero lo guardó el servidor, pero la respuesta no llegó; el reintento ya lo encuentra terminado.
+          if (enviadas.length == 1) throw const SocketException('se cortó');
+          return respuestaJson({'ok': false, 'msg': 'Ese lavado ya se terminó.'}, 422);
+        }
+        if (r.url.path.endsWith('/lavado-vehiculo/carros')) return respuestaJson(lavadoJson(terminado4: true));
+        return respuestaJson(lavadoJson());
+      }));
+      final e = LavadoVehiculoEstado(api, conv: 80)..leer(lavadoJson());
+      e.elegir(e.vehiculos.firstWhere((v) => v.id == 4));
+      e.irADespues();
+      for (final a in e.angulos) {
+        e.ponerFoto(a.clave, foto(carpeta, 'd_${a.clave}'));
+      }
+      expect(await e.terminar(), 'Sin conexión: no se guardó. Tus fotos siguen aquí; vuelve a intentarlo.');
+      expect(e.fase, FaseLavado.despues);
+      expect(await e.terminar(), isNull, reason: 'no es un error: el lavado quedó');
+      expect(e.fase, FaseLavado.listo);
+      expect((e.hecho?.id, e.hecho?.nombre, e.hecho?.proximo), (41, 'Iveco Daily', '2031-03-15'));
+      expect(e.avisoParaElChat, 'Lavado de Iveco Daily terminado.', reason: 'el chat recibe su aviso');
+      expect(e.haySinEnviar, isFalse);
+      final claves = [for (final r in enviadas) campo(utf8.decode(r.bodyBytes, allowMalformed: true), 'cliente_uuid')];
+      expect(claves, hasLength(2));
+      expect(claves[0], isNotEmpty);
+      expect(claves[1], claves[0], reason: 'el reintento lleva la clave del mismo envío');
     });
 
     test('cancelar: lo puede quien lo empezó o quien ve el panel; cancelado, a los carros', () async {
@@ -284,6 +400,43 @@ void main() {
       expect(enviadas.single.url.path, endsWith('/api/chat/v1/lavado-vehiculo/41/cancelar'));
       expect(panel.fase, FaseLavado.carros);
       expect(panel.vehiculos.firstWhere((v) => v.id == 4).enCurso, isNull, reason: 'la lista, al día');
+    });
+
+    test('cancelado sin la lista al día, el carro deja de verse «Lavándose»', () async {
+      final api = Api(cliente: MockClient((r) async {
+        if (r.method == 'POST') return respuestaJson({'ok': true, 'msg': 'Lavado cancelado.'});
+        if (r.url.path.endsWith('/lavado-vehiculo/carros')) throw const SocketException('sin red');
+        return respuestaJson(lavadoJson());
+      }));
+      final e = LavadoVehiculoEstado(api)..leer(lavadoJson(cancelaTodo: true));
+      final iveco = e.vehiculos.firstWhere((v) => v.id == 4);
+      e.elegir(iveco);
+      final r = await e.cancelar();
+      expect(r.ok, isTrue);
+      expect(e.fase, FaseLavado.carros);
+      expect(iveco.enCurso, isNull);
+      expect(iveco.estado, 'vencido', reason: 'por sus días (-1), como lo diría el servidor');
+      expect((e.resumen.enCurso, e.resumen.vencidos), (0, 3));
+      expect(e.lista().first.id, isNot(4), reason: 'ya no va de primero como «Lavándose»');
+      expect([estadoSegunDias(-3), estadoSegunDias(0), estadoSegunDias(2), estadoSegunDias(3)], ['vencido', 'toca', 'pronto', 'al_dia']);
+    });
+
+    test('sin la lista al día después de empezar, el carro se ve «Lavándose» igual, y el resumen con él', () async {
+      final api = Api(cliente: MockClient((r) async {
+        if (r.method == 'POST') return respuestaJson({'ok': true, 'msg': 'Lavado de Chevrolet NPR empezado.', 'id': 77});
+        if (r.url.path.endsWith('/lavado-vehiculo/carros')) throw const SocketException('sin red');
+        return respuestaJson(lavadoJson());
+      }));
+      final e = LavadoVehiculoEstado(api)..leer(lavadoJson());
+      final npr = e.vehiculos.firstWhere((v) => v.id == 3);
+      e.elegir(npr);
+      for (final a in e.angulos) {
+        e.ponerFoto(a.clave, foto(carpeta, a.clave));
+      }
+      expect(await e.empezar(), isNull);
+      expect(e.fase, FaseLavado.lavando);
+      expect((npr.estado, npr.enCurso?.id, npr.enCurso?.porId), ('en_curso', 77, 35));
+      expect((e.resumen.enCurso, e.resumen.toca), (2, 0));
     });
 
     test('una foto que pasa del tope del servidor no se acepta', () {
@@ -526,6 +679,79 @@ void main() {
       expect(find.text('El lavado de carros todavía no está instalado.'), findsOneWidget);
       expect(find.text('Reintentar'), findsNothing);
       expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('con fotos sin enviar, salir pregunta antes («Seguir aquí» se queda, «Salir» cierra); sin ellas, no', (tester) async {
+      final e = LavadoVehiculoEstado(apiDeLavado(enviadas: []));
+      final vueltas = await abrir(tester, e, alto: true);
+      await tester.tap(find.byKey(const ValueKey('lv_carro_3')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('lv_frente')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Atrás'));
+      await tester.pumpAndSettle();
+      expect(find.text('¿Qué carro vas a lavar?'), findsOneWidget, reason: 'atrás desde las fotos vuelve a la lista, sin preguntar');
+
+      await tester.tap(find.byTooltip('Cerrar'));
+      await tester.pumpAndSettle();
+      expect(find.text('¿Salir sin enviar?'), findsOneWidget);
+      await tester.tap(find.text('Seguir aquí'));
+      await tester.pumpAndSettle();
+      expect(vueltas, isEmpty, reason: 'sigue abierta');
+      expect(find.text('¿Qué carro vas a lavar?'), findsOneWidget);
+
+      // El «atrás» del teléfono, igual.
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('¿Salir sin enviar?'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('lv_confirmar')));
+      await tester.pumpAndSettle();
+      expect(vueltas, [null]);
+
+      // Sin nada pendiente, cierra al primer toque.
+      final otra = LavadoVehiculoEstado(apiDeLavado(enviadas: []));
+      final vueltasOtra = await abrir(tester, otra, alto: true);
+      await tester.tap(find.byTooltip('Cerrar'));
+      await tester.pumpAndSettle();
+      expect(find.text('¿Salir sin enviar?'), findsNothing);
+      expect(vueltasOtra, [null]);
+    });
+
+    // El `builder` de la ruta crea el estado y vuelve a correr cuando Apariencia reconstruye la app (el modo noche
+    // automático al atardecer): la pantalla tiene que seguir con el suyo, no con uno nuevo sin abrir.
+    testWidgets('cambiar la apariencia con la herramienta abierta no la vacía: sigue con su carro, su foto y su lista', (tester) async {
+      telefono(tester);
+      tester.view.physicalSize = const Size(1080, 5400);
+      addTearDown(Apariencia.instancia.reiniciar);
+      final inicios = <http.Request>[];
+      final api = Api(cliente: MockClient((r) async {
+        if (r.url.path.endsWith('/lavado-vehiculo/inicio')) inicios.add(r);
+        return respuestaJson(lavadoJson());
+      }));
+      await tester.pumpWidget(MaterialApp(
+        home: Builder(
+          builder: (c) => Scaffold(body: Center(child: TextButton(onPressed: () => abrirLavadoVehiculo(c, api: api, conv: 80), child: const Text('abrir')))),
+        ),
+      ));
+      await tester.tap(find.text('abrir'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('lv_carro_3')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('lv_frente')));
+      await tester.pumpAndSettle();
+      expect(find.byIcon(Icons.refresh_rounded), findsNWidgets(4), reason: 'la serie llenó las 4');
+
+      Apariencia.instancia.ponerModo('nocturno');
+      await tester.pumpAndSettle();
+      expect(find.text('Antes de mojarlo: las 4 fotos'), findsOneWidget, reason: 'sigue en el mismo paso');
+      expect(find.byIcon(Icons.refresh_rounded), findsNWidgets(4), reason: 'con lo tomado');
+      expect(find.text('Empezar el lavado'), findsOneWidget);
+      expect(inicios, hasLength(1), reason: 'no volvió a abrir');
+
+      await tester.tap(find.byTooltip('Atrás'));
+      await tester.pumpAndSettle();
+      expect(find.text('No hay vehículos activos'), findsNothing);
+      expect(find.byKey(const ValueKey('lv_carro_3')), findsOneWidget, reason: 'la lista que ya tenía');
     });
   });
 }
