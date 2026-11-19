@@ -23,6 +23,11 @@
         "emoji": "📋",
         "titulo": "El control del vehículo, como una bitácora",
         "texto": "En Mi panel, el Control diario de vehículo dice arriba lo que falta (chequeos, carros por lavar, averías abiertas y avisos por aprobar) y debajo todo lo que pasó en el día, en orden de hora. Desde ahí se sigue cada avería: en revisión, reparada o descartada."
+      },
+      {
+        "emoji": "🧾",
+        "titulo": "La factura, más fácil de leer",
+        "texto": "Al abrir una factura desde un cobro, arriba sale el descuento que tenía: cuánto era, hasta cuándo hay que pagar para conservarlo y, si lo perdió o lo recuperó, su historial paso a paso. Y los movimientos van por día: cada cobro junto con su pago, y lo que quedaba por pagar después de cada uno."
       }
     ]
   },

@@ -11,6 +11,7 @@ import '../ui/eliminacion_cobro.dart';
 import '../ui/ficha_comun.dart';
 import '../ui/ficha_tarjetas.dart';
 import '../ui/foto_producto.dart';
+import '../ui/historia_factura.dart';
 import 'cashea.dart' show PastillaCashea, SelloCobroCashea;
 import 'cobro.dart';
 import 'comentarios.dart';
@@ -850,6 +851,11 @@ class _HojaFacturaState extends State<_HojaFactura> {
     final f = d == null ? const <String, dynamic>{} : aMapa(d['factura']);
     final lineas = d == null ? const <Map<String, dynamic>>[] : aListaDeMapas(d['lineas']);
     final movs = d == null ? const <Map<String, dynamic>>[] : aListaDeMapas(d['movimientos']);
+    // La historia de la factura y su descuento (19 nov 2026, `HistoriaDeFactura` y `DescuentoDeLaFactura` del servidor). Un
+    // servidor de antes no los manda: entonces, los movimientos de siempre.
+    final historia = d != null && d['historia'] is Map && aMapa(d['historia'])['items'] is List ? aListaDeMapas(aMapa(d['historia'])['items']) : null;
+    final descuento = d != null && d['descuento'] is Map ? aMapa(d['descuento']) : null;
+    final nMov = (historia ?? movs).length;
     final sub = [fechaErp(aTexto(f['fecha'])), aTexto(f['ubicacion']), aTexto(f['vendedor'])].where((x) => x.isNotEmpty).join(' · ');
     final pagada = aNum(f['saldo']) <= 0.005;
     return ConstrainedBox(
@@ -916,22 +922,23 @@ class _HojaFacturaState extends State<_HojaFactura> {
                         _Cifra(titulo: pagada ? 'Estado' : 'Debe', valor: pagada ? 'Pagada' : cobUsd(aNum(f['saldo'])), tono: pagada ? cobVerde : cobRojo),
                       ],
                     ),
+                    if (descuento != null) TarjetaDescuentoFactura(key: ValueKey('dto_$_numero'), d: descuento),
                     const SizedBox(height: 12),
                     _Pestanas(
                       actual: _productos ? 'prod' : 'mov',
                       alElegir: (p) => setState(() => _productos = p == 'prod'),
                       opciones: [
                         ('prod', 'Productos', lineas.isEmpty ? '' : '${lineas.length}'),
-                        ('mov', 'Movimientos', movs.isEmpty ? '' : '${movs.length}'),
+                        ('mov', 'Movimientos', nMov == 0 ? '' : '$nMov'),
                       ],
                     ),
                     const SizedBox(height: 10),
-                    ...(_productos ? _panelProductos(f, lineas) : _panelMovimientos(movs)),
+                    ...(_productos ? _panelProductos(f, lineas) : (historia != null ? panelHistoriaFactura(historia) : _panelMovimientos(movs))),
                     if (aTexto(f['notas']).isNotEmpty)
                       Container(
                         margin: const EdgeInsets.only(top: 12),
                         padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(color: cobFondo, borderRadius: BorderRadius.circular(12)),
+                        decoration: BoxDecoration(color: pal.claro(cobFondo), borderRadius: BorderRadius.circular(12)),
                         child: Text(aTexto(f['notas']), style: TextStyle(fontSize: 13, color: pal.oscuro(cobTexto))),
                       ),
                   ],
@@ -991,7 +998,7 @@ class _Cifra extends StatelessWidget {
     return Expanded(
       child: Container(
         padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
-        decoration: BoxDecoration(color: cobFondo, borderRadius: BorderRadius.circular(12)),
+        decoration: BoxDecoration(color: pal.claro(cobFondo), borderRadius: BorderRadius.circular(12)),
         child: Column(
           children: [
             Text(titulo, style: TextStyle(fontSize: 12, color: pal.oscuro(cobSuave))),

@@ -88,4 +88,98 @@ void main() {
     expect(find.text('−\$10,00 · 8,33 %'), findsOneWidget);
     expect(tester.takeException(), isNull, reason: 'nada se desborda a 360');
   });
+
+  testWidgets('19 nov: el descuento que tenía con su historial, y los movimientos como una historia por día', (tester) async {
+    // Alta, para que la lista de la hoja construya hasta el último movimiento.
+    tester.view.physicalSize = const Size(1080, 3600);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+
+    // Lo que arman `DescuentoDeLaFactura` y `HistoriaDeFactura` para una factura que perdió el descuento.
+    final json = facturaJson()
+      ..['descuento'] = {
+        'tenia': 15.78,
+        'pct': 10,
+        'con_descuento': 142,
+        'sin_descuento': 157.78,
+        'estado': 'perdido',
+        'etiqueta': 'Lo perdió',
+        'tono': 'rojo',
+        'resumen': 'No se pagó completa antes de que terminara el miércoles 19 de noviembre. El total pasó de \$142,00 a \$157,78.',
+        'historial': [
+          {'dia': '16 nov', 'hora': '3:20 pm', 'titulo': 'Se facturó con descuento', 'detalle': '\$142,00 en vez de \$157,78.', 'tono': 'verde', 'futuro': false},
+          {'dia': '19 nov', 'hora': '', 'titulo': 'Venció el plazo', 'detalle': 'Había pagado \$124,11 de \$142,00.', 'tono': 'rojo', 'futuro': false},
+          {'dia': '20 nov', 'hora': '2:40 am', 'titulo': 'Perdió el descuento', 'detalle': 'El total pasó de \$142,00 a \$157,78 (+\$15,78).', 'tono': 'rojo', 'futuro': false},
+        ],
+      }
+      ..['historia'] = {
+        'saldo': 33.67,
+        'items': [
+          {'clase': 'factura', 'titulo': 'Se facturó', 'detalle': 'N.º 127957 · con descuento de \$15,78', 'quien': '', 'extra': '', 'estado': '', 'monto': 142,
+            'signo': 0, 'saldo': 142, 'dia': '2026-11-16', 'dia_titulo': 'Domingo 16 de noviembre', 'hora': '3:20 pm', 'cashea': false},
+          {'clase': 'pago', 'titulo': 'Pagó', 'detalle': 'Transferencia · Venezuela · Ref 650340', 'quien': 'Lo reportó ALEXANDER · lo procesó LISMAURY',
+            'extra': 'De un cobro de \$130,00, \$124,11 fueron para esta factura.', 'estado': '', 'monto': 124.11, 'signo': -1, 'saldo': 17.89,
+            'dia': '2026-11-17', 'dia_titulo': 'Lunes 17 de noviembre', 'hora': '', 'cashea': false},
+          {'clase': 'descuento_perdido', 'titulo': 'Perdió el descuento', 'detalle': 'No se pagó completa a tiempo.', 'quien': '', 'extra': '', 'estado': '',
+            'monto': 15.78, 'signo': 1, 'saldo': 33.67, 'dia': '2026-11-20', 'dia_titulo': 'Jueves 20 de noviembre', 'hora': '2:40 am', 'cashea': false},
+          {'clase': 'cobro_pendiente', 'titulo': 'Cobro por procesar', 'detalle': 'Transferencia · Venezuela · Ref 632283', 'quien': 'Lo reportó ALEXANDER',
+            'extra': 'Todavía no baja la deuda: falta que cobranza lo procese.', 'estado': 'Registrado', 'monto': 18.45, 'signo': 0, 'saldo': null,
+            'dia': '2026-11-20', 'dia_titulo': 'Jueves 20 de noviembre', 'hora': '', 'cashea': false},
+        ],
+      };
+    final api = Api(cliente: MockClient((r) async => respuestaJson(json)));
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: Builder(builder: (c) => TextButton(onPressed: () => verFacturaDeLaFicha(c, api, 31, ['127957']), child: const Text('abrir'))),
+      ),
+    ));
+    await tester.tap(find.text('abrir'));
+    await tester.pumpAndSettle();
+
+    // La tarjeta del descuento: lo que tenía, tachado porque lo perdió, su etiqueta y su frase.
+    expect(find.text('Lo perdió'), findsOneWidget);
+    final monto = tester.widget<Text>(find.byKey(const ValueKey('dto_monto')));
+    expect(monto.data, '\$15,78');
+    expect(monto.style?.decoration, TextDecoration.lineThrough);
+    expect(find.text('10 %'), findsOneWidget);
+    expect(find.textContaining('El total pasó de \$142,00 a \$157,78.'), findsOneWidget);
+    // Lo perdió: su historial sale abierto, y se pliega al tocarlo.
+    expect(find.text('Venció el plazo'), findsOneWidget);
+    expect(find.text('20 nov · 2:40 am'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('dto_historial')));
+    await tester.pumpAndSettle();
+    expect(find.text('Venció el plazo'), findsNothing);
+
+    // Los movimientos: por día, cada uno con lo que quedaba, y el cobro sin procesar con su etiqueta.
+    expect(find.text('4'), findsOneWidget, reason: 'cuántos movimientos tiene la historia');
+    expect(find.text('Domingo 16 de noviembre'), findsOneWidget);
+    expect(find.text('Lunes 17 de noviembre'), findsOneWidget);
+    expect(find.text('Queda \$142,00'), findsOneWidget);
+    expect(find.text('−\$124,11'), findsOneWidget);
+    expect(find.text('Queda \$17,89'), findsOneWidget);
+    expect(find.text('De un cobro de \$130,00, \$124,11 fueron para esta factura.'), findsOneWidget);
+    // La lista de la hoja construye lo que se ve: lo de abajo, bajando.
+    final lista = find.descendant(of: find.byType(BottomSheet), matching: find.byType(Scrollable)).first;
+    await tester.scrollUntilVisible(find.text('Registrado'), 200, scrollable: lista);
+    await tester.pumpAndSettle();
+    expect(find.text('Jueves 20 de noviembre'), findsOneWidget, reason: 'los del mismo día van juntos');
+    expect(find.text('+\$15,78'), findsOneWidget, reason: 'perderlo sube lo que debe');
+    expect(find.text('Queda \$33,67'), findsOneWidget);
+    expect(find.text('Registrado'), findsOneWidget);
+    expect(find.text('Factura emitida'), findsNothing, reason: 'con historia, los movimientos de antes no salen');
+    expect(tester.takeException(), isNull, reason: 'nada se desborda a 360');
+  });
+
+  testWidgets('19 nov: un servidor de antes, sin historia ni descuento, sigue con los movimientos de siempre', (tester) async {
+    final api = Api(cliente: MockClient((r) async => respuestaJson(facturaJson())));
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: Builder(builder: (c) => TextButton(onPressed: () => verFacturaDeLaFicha(c, api, 31, ['125830']), child: const Text('abrir'))),
+      ),
+    ));
+    await tester.tap(find.text('abrir'));
+    await tester.pumpAndSettle();
+    expect(find.text('Factura emitida'), findsOneWidget);
+    expect(find.byKey(const ValueKey('dto_tarjeta')), findsNothing);
+  });
 }
