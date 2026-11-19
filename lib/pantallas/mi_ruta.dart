@@ -18,6 +18,7 @@ import '../ui/checkin_piezas.dart';
 import '../ui/ficha_comun.dart';
 import '../ui/mapa_ruta.dart';
 import '../ui/rutas_comun.dart';
+import '../ui/traslado_comun.dart';
 import '../ui/zona_fotos.dart';
 import 'cambiar_chofer.dart';
 import 'visor_imagenes.dart';
@@ -31,6 +32,14 @@ const motivosDeNoEntrega = ['Estaba cerrado', 'No estaba quien recibe', 'Direcci
 
 bool paradaPendiente(Map<String, dynamic> p) => txt(p, 'estado') == 'pendiente';
 bool paradaConDevolucion(Map<String, dynamic> p) => aMapa(p['devolucion']).isNotEmpty;
+
+/// Una transferencia a una tienda, no un pedido de un cliente (19 nov 2026, `Recorrido::detalle`): su cliente es la tienda
+/// destino, su número el del traslado y su factura firmada la firma la tienda. Nunca viene en `tipo` (saldría como POP).
+bool paradaDeTraslado(Map<String, dynamic> p) => aBool(p['traslado']);
+
+/// Lo que dice el número de la parada: «Factura 1234», o «🔁 Transferencia TR-0012».
+String numeroDeParada(Map<String, dynamic> p) =>
+    paradaDeTraslado(p) ? '🔁 Transferencia ${txt(p, 'folio')}' : (txt(p, 'factura').isEmpty ? txt(p, 'folio') : 'Factura ${txt(p, 'factura')}');
 
 /// Primero los clientes, por cercanía. Lo que se devuelve va al almacén, así que después; lo ya hecho, al final.
 List<Map<String, dynamic>> ordenDelHilo(List<Map<String, dynamic>> lista) {
@@ -869,14 +878,17 @@ class _Tarjeta extends StatelessWidget {
                   padding: const EdgeInsets.only(top: 2),
                   child: Text(direccion.isEmpty ? 'Sin dirección' : direccion, style: TextStyle(fontSize: 13.5, color: pal.gris)),
                 ),
-              if (hecha || dev || txt(p, 'tipo').isNotEmpty)
+              if (hecha || dev || paradaDeTraslado(p) || txt(p, 'tipo').isNotEmpty)
                 Padding(
                   padding: const EdgeInsets.only(top: 6),
                   child: hecha
                       ? _SelloDeParada(estado: txt(p, 'estado'), hora: txt(p, 'hecho'))
                       : (dev
                           ? Pastilla('Devolución: regrésalo a $salida', fondo: pal.claro(const Color(0xFFFEE2E2)), letra: pal.oscuro(const Color(0xFF991B1B)))
-                          : Pastilla(txt(p, 'tipo').toUpperCase(), fondo: pal.claro(const Color(0xFFEDE9FE)), letra: pal.oscuro(const Color(0xFF6D28D9)))),
+                          // Una transferencia a una tienda (19 nov 2026), no un pedido de un cliente.
+                          : (paradaDeTraslado(p)
+                              ? const ChipTraslado()
+                              : Pastilla(txt(p, 'tipo').toUpperCase(), fondo: pal.claro(const Color(0xFFEDE9FE)), letra: pal.oscuro(const Color(0xFF6D28D9))))),
                 ),
             ],
           ),
@@ -925,7 +937,7 @@ class _FilaCarga extends StatelessWidget {
     final cargada = aBool(p['cargada']);
     final dev = paradaConDevolucion(p) && !cargada && paradaPendiente(p);
     final lineas = aListaDeMapas(p['lineas']).length;
-    final factura = txt(p, 'factura').isEmpty ? txt(p, 'folio') : 'Factura ${txt(p, 'factura')}';
+    final factura = numeroDeParada(p);
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: Material(
@@ -1188,8 +1200,8 @@ class _ParadaPantallaState extends State<ParadaPantalla> {
     final telefono = txt(p, 'telefono').replaceAll(RegExp(r'[^\d+]'), '');
     final mapa = _dev ? txt(widget.salida, 'mapa') : txt(p, 'mapa');
     final meta = [
-      txt(p, 'factura').isEmpty ? txt(p, 'folio') : 'Factura ${txt(p, 'factura')}',
-      if (txt(p, 'tipo').isNotEmpty) '0 al cliente' else '\$${_dinero(p['total'])}',
+      numeroDeParada(p),
+      if (paradaDeTraslado(p)) 'a la tienda' else if (txt(p, 'tipo').isNotEmpty) '0 al cliente' else '\$${_dinero(p['total'])}',
     ].join(' · ');
     final hijos = <Widget>[
           if (_dev)
@@ -1770,7 +1782,11 @@ class _EntregaParadaPantallaState extends State<EntregaParadaPantalla> {
       return;
     }
     if (_b.firmada.isEmpty) {
-      avisoCorto(context, 'Falta la foto de la factura firmada: es obligatoria.', mal: true);
+      avisoCorto(
+        context,
+        paradaDeTraslado(widget.parada) ? 'Falta la foto de la factura del traslado firmada por la tienda: es obligatoria.' : 'Falta la foto de la factura firmada: es obligatoria.',
+        mal: true,
+      );
       return;
     }
     setState(() => _ocupado = true);
@@ -1813,7 +1829,7 @@ class _EntregaParadaPantallaState extends State<EntregaParadaPantalla> {
             child: ZonaFotos(clave: 'entrega', titulo: 'Fotos de la entrega', lista: _b.fotos, max: widget.maxFotos, ocupado: _ocupado, alCambiar: () => setState(() {})),
           ),
           BloqueCheckin(
-            titulo: 'Factura firmada por el cliente',
+            titulo: paradaDeTraslado(widget.parada) ? 'Factura del traslado firmada por la tienda' : 'Factura firmada por el cliente',
             lado: Text('obligatoria', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: pal.gris)),
             child: ZonaFotos(clave: 'firmada', titulo: 'Factura firmada', lista: _b.firmada, max: 1, ocupado: _ocupado, alCambiar: () => setState(() {})),
           ),

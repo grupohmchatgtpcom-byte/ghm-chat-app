@@ -361,25 +361,25 @@ class _PasoPedidoPantallaState extends State<PasoPedidoPantalla> {
     final carta = aMapa(_d?['carta']);
     final botones = switch (widget.paso) {
       PasoPedido.autorizar => [
-          _Boton(texto: _denegando ? 'Confirmar denegar' : 'Denegar', color: const Color(0xFFDC2626), claro: !_denegando, alTocar: _denegar),
-          _Boton(texto: carta.isEmpty ? '✓ Aprobar pedido' : '✓ Autorizar con carta', color: const Color(0xFF16A34A), alTocar: _aprobar),
+          PasoBoton(texto: _denegando ? 'Confirmar denegar' : 'Denegar', color: const Color(0xFFDC2626), claro: !_denegando, alTocar: _denegar),
+          PasoBoton(texto: carta.isEmpty ? '✓ Aprobar pedido' : '✓ Autorizar con carta', color: const Color(0xFF16A34A), alTocar: _aprobar),
         ],
       PasoPedido.verificarNegociacion => [
-          _Boton(texto: _rechazando ? 'Confirmar rechazo' : 'Rechazar', color: const Color(0xFFDC2626), claro: !_rechazando, alTocar: _rechazarNegociacion),
-          _Boton(texto: '✓ Negociación correcta', color: const Color(0xFF16A34A), alTocar: _aprobarNegociacion),
+          PasoBoton(texto: _rechazando ? 'Confirmar rechazo' : 'Rechazar', color: const Color(0xFFDC2626), claro: !_rechazando, alTocar: _rechazarNegociacion),
+          PasoBoton(texto: '✓ Negociación correcta', color: const Color(0xFF16A34A), alTocar: _aprobarNegociacion),
         ],
       PasoPedido.apartar => [
-          _Boton(texto: 'Guardar avance', color: pal.azulPrimario, claro: true, alTocar: _guardarAvance),
-          _Boton(texto: '✓ Confirmar', color: const Color(0xFF16A34A), alTocar: _confirmarApartado),
+          PasoBoton(texto: 'Guardar avance', color: pal.azulPrimario, claro: true, alTocar: _guardarAvance),
+          PasoBoton(texto: '✓ Confirmar', color: const Color(0xFF16A34A), alTocar: _confirmarApartado),
         ],
       PasoPedido.verificar => [
           // Juntos no caben en un teléfono de 360.
-          _Boton(texto: _oficina ? '↩ Devolver' : '↩ Devolver al almacén', color: const Color(0xFFDC2626), claro: true, alTocar: _devolver),
-          _Boton(texto: _oficina ? '✓ Aprobar y entregar' : '✓ Aprobar salida', color: const Color(0xFF16A34A), alTocar: _aprobarSalida),
+          PasoBoton(texto: _oficina ? '↩ Devolver' : '↩ Devolver al almacén', color: const Color(0xFFDC2626), claro: true, alTocar: _devolver),
+          PasoBoton(texto: _oficina ? '✓ Aprobar y entregar' : '✓ Aprobar salida', color: const Color(0xFF16A34A), alTocar: _aprobarSalida),
         ],
-      PasoPedido.ruta => [_Boton(texto: _esPop ? '🎁 Entregar al vendedor' : '🚚 Poner en ruta', color: const Color(0xFF16A34A), alTocar: _ponerEnRuta)],
+      PasoPedido.ruta => [PasoBoton(texto: _esPop ? '🎁 Entregar al vendedor' : '🚚 Poner en ruta', color: const Color(0xFF16A34A), alTocar: _ponerEnRuta)],
       PasoPedido.entregar => [
-          _Boton(texto: _entregaEnPredespacho ? '🏢 Entregar al cliente' : (_entregaEnOficina ? '🏢 Entregar a cliente por oficina' : '✓ Marcar entregado'), color: const Color(0xFF16A34A), alTocar: _entregado),
+          PasoBoton(texto: _entregaEnPredespacho ? '🏢 Entregar al cliente' : (_entregaEnOficina ? '🏢 Entregar a cliente por oficina' : '✓ Marcar entregado'), color: const Color(0xFF16A34A), alTocar: _entregado),
         ],
     };
     return Material(
@@ -402,7 +402,7 @@ class _PasoPedidoPantallaState extends State<PasoPedidoPantalla> {
                 children: [
                   for (var i = 0; i < botones.length; i++) ...[
                     if (i > 0) const SizedBox(width: 10),
-                    Expanded(child: _ocupado ? _Boton(texto: 'Guardando…', color: pal.gris, alTocar: null) : botones[i]),
+                    Expanded(child: _ocupado ? PasoBoton(texto: 'Guardando…', color: pal.gris, alTocar: null) : botones[i]),
                   ],
                 ],
               ),
@@ -419,7 +419,7 @@ class _PasoPedidoPantallaState extends State<PasoPedidoPantalla> {
     switch (widget.paso) {
       case PasoPedido.autorizar:
         if (_creditoOficina) {
-          hijos.add(_Bloque(
+          hijos.add(PasoBloque(
             child: Text('🏛️ Crédito oficina: lo aprueba Dirección, sin pasar por el gerente ni por la verificación de negociación. Aprobado, va a facturación, y el cliente lo retira en la oficina.',
                 style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: pal.oscuro(const Color(0xFF6D28D9)), height: 1.35)),
           ));
@@ -430,26 +430,26 @@ class _PasoPedidoPantallaState extends State<PasoPedidoPantalla> {
       case PasoPedido.apartar:
         {
         final devuelto = _devuelto(d);
-        if (devuelto != null) hijos.add(_Aviso(titulo: '↩ Lo devolvió logística${txt(devuelto, 'quien').isEmpty ? '' : ' · ${txt(devuelto, 'quien')}'}', texto: txt(devuelto, 'notas')));
+        if (devuelto != null) hijos.add(PasoAviso(titulo: '↩ Lo devolvió logística${txt(devuelto, 'quien').isEmpty ? '' : ' · ${txt(devuelto, 'quien')}'}', texto: txt(devuelto, 'notas')));
         hijos
           ..add(_bloqueLineas(marcar: true))
           ..add(_zonaFotos(clave: 'factura', titulo: '🧾 Foto de la factura', derecha: 'obligatoria · solo una', lista: _factura, max: 1))
           ..add(_zonaFotos(clave: 'productos', titulo: '📷 Fotos de los productos', derecha: 'obligatoria · de 1 a $_maxPredespacho', lista: _fotos, max: _maxPredespacho))
-          ..add(_Bloque(child: _campoNotas('Nota para logística (opcional)', _notas)))
+          ..add(PasoBloque(child: _campoNotas('Nota para logística (opcional)', _notas)))
           ..add(_historial(d));
         }
       case PasoPedido.verificar:
         {
         final fotos = _fotosDe(d, 'apartado');
         final factura = _fotosDe(d, 'factura');
-        if (factura.isNotEmpty) hijos.add(_Bloque(titulo: 'Factura', child: _Miniaturas(urls: factura)));
-        if (fotos.isNotEmpty) hijos.add(_Bloque(titulo: 'Así lo dejó el almacén', child: _Miniaturas(urls: fotos)));
+        if (factura.isNotEmpty) hijos.add(PasoBloque(titulo: 'Factura', child: PasoMiniaturas(urls: factura)));
+        if (fotos.isNotEmpty) hijos.add(PasoBloque(titulo: 'Así lo dejó el almacén', child: PasoMiniaturas(urls: fotos)));
         hijos
           ..add(_bloqueLineas(marcar: true, conNota: true))
-          ..add(_Bloque(child: _campoNotas('Observación (obligatoria para devolver)', _notas)));
+          ..add(PasoBloque(child: _campoNotas('Observación (obligatoria para devolver)', _notas)));
         if (_oficina) {
           hijos
-            ..add(_Bloque(child: Text('🏢 El cliente lo retira en la oficina: al aprobar queda entregado, sin ruta.', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: pal.tinta))))
+            ..add(PasoBloque(child: Text('🏢 El cliente lo retira en la oficina: al aprobar queda entregado, sin ruta.', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: pal.tinta))))
             ..add(_zonaFotos(clave: 'entrega', titulo: '📷 Foto de la entrega', derecha: 'obligatoria · hasta $_maxEntrega', lista: _fotos, max: _maxEntrega));
         }
         hijos.add(_historial(d));
@@ -463,7 +463,7 @@ class _PasoPedidoPantallaState extends State<PasoPedidoPantalla> {
         final entrega = aMapa(d['entrega']);
         // Sin `entrega` (un servidor anterior al 26 oct 2026), la dirección de siempre, en texto.
         final pideMaps = d.containsKey('entrega') && txt(entrega, 'guardada').isEmpty;
-        hijos.add(_Bloque(
+        hijos.add(PasoBloque(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -561,8 +561,8 @@ class _PasoPedidoPantallaState extends State<PasoPedidoPantalla> {
             ],
           ),
         ));
-        if (factura.isNotEmpty) hijos.add(_Bloque(titulo: 'Factura', child: _Miniaturas(urls: factura)));
-        if (fotos.isNotEmpty) hijos.add(_Bloque(titulo: 'Predespacho', child: _Miniaturas(urls: fotos)));
+        if (factura.isNotEmpty) hijos.add(PasoBloque(titulo: 'Factura', child: PasoMiniaturas(urls: factura)));
+        if (fotos.isNotEmpty) hijos.add(PasoBloque(titulo: 'Predespacho', child: PasoMiniaturas(urls: fotos)));
         hijos.add(_historial(d));
         }
       case PasoPedido.entregar:
@@ -571,7 +571,7 @@ class _PasoPedidoPantallaState extends State<PasoPedidoPantalla> {
         final chofer = txt(widget.pedido, 'chofer');
         final enPredespacho = _entregaEnPredespacho;
         hijos
-          ..add(_Bloque(
+          ..add(PasoBloque(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -592,13 +592,13 @@ class _PasoPedidoPantallaState extends State<PasoPedidoPantalla> {
           ..add(_bloqueLineas(marcar: false));
         if (enPredespacho) {
           final factura = _fotosDe(d, 'factura');
-          if (factura.isNotEmpty) hijos.add(_Bloque(titulo: 'Factura', child: _Miniaturas(urls: factura)));
+          if (factura.isNotEmpty) hijos.add(PasoBloque(titulo: 'Factura', child: PasoMiniaturas(urls: factura)));
           hijos.add(_zonaFotos(clave: 'firmada', titulo: '🧾 Foto de la factura firmada por el cliente', derecha: 'obligatoria · solo una', lista: _firmada, max: 1));
         }
         final max = enPredespacho ? _maxEntregaPredespacho : _maxEntrega;
         hijos
           ..add(_zonaFotos(clave: 'entrega', titulo: '📷 Foto de la entrega', derecha: enPredespacho ? 'obligatoria · de 1 a $max' : 'obligatoria · hasta $max', lista: _fotos, max: max))
-          ..add(_Bloque(child: _campoNotas('Nota de la entrega (opcional)', _notas)));
+          ..add(PasoBloque(child: _campoNotas('Nota de la entrega (opcional)', _notas)));
         }
     }
     return ListView(padding: const EdgeInsets.fromLTRB(14, 14, 14, 24), children: hijos);
@@ -635,16 +635,16 @@ class _PasoPedidoPantallaState extends State<PasoPedidoPantalla> {
     final material = materialDePedido(widget.pedido);
     return [
       if (aInt(mora['dias']) > 0)
-        _Aviso(
+        PasoAviso(
           titulo: 'Cliente con deuda vencida',
           texto: '${aInt(mora['dias'])} día(s) de mora en ${aInt(mora['facturas'])} factura(s), saldo ${usd(mora['saldo'])}.'
               '${aBool(mora['requiere']) ? ' Supera los ${aInt(mora['umbral'])} días permitidos: lo autoriza quien tiene la autorización especial, o el gerente firmando la carta de exposición de motivos.' : ''}',
           rojo: aBool(mora['requiere']),
         ),
       _bloqueLineas(marcar: false, conPrecio: true),
-      _Bloque(titulo: 'La cuenta', child: TotalesPedido(r: resumen, lineas: _lineas, material: material)),
+      PasoBloque(titulo: 'La cuenta', child: TotalesPedido(r: resumen, lineas: _lineas, material: material)),
       if (txt(resumen, 'nota').isNotEmpty || txt(resumen, 'nota_interna').isNotEmpty)
-        _Bloque(
+        PasoBloque(
           titulo: 'Observación',
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -659,7 +659,7 @@ class _PasoPedidoPantallaState extends State<PasoPedidoPantalla> {
           ),
         ),
       if (carta.isNotEmpty) _carta(carta),
-      if (_denegando) _Bloque(child: _campoNotas('Motivo para denegar (opcional)', _motivoDenegar, enfocar: true)),
+      if (_denegando) PasoBloque(child: _campoNotas('Motivo para denegar (opcional)', _motivoDenegar, enfocar: true)),
       _historial(d),
     ];
   }
@@ -725,9 +725,9 @@ class _PasoPedidoPantallaState extends State<PasoPedidoPantalla> {
           ],
         ),
       ),
-      if (_rechazando) _Bloque(child: _campoNotas('Motivo del rechazo · el vendedor lo monta de nuevo *', _motivoRechazo, enfocar: true)),
+      if (_rechazando) PasoBloque(child: _campoNotas('Motivo del rechazo · el vendedor lo monta de nuevo *', _motivoRechazo, enfocar: true)),
       _bloqueLineas(marcar: false, conPrecio: true),
-      _Bloque(titulo: 'La cuenta', child: TotalesPedido(r: resumen, lineas: _lineas, material: material)),
+      PasoBloque(titulo: 'La cuenta', child: TotalesPedido(r: resumen, lineas: _lineas, material: material)),
       _historial(d),
     ];
   }
@@ -801,7 +801,7 @@ class _PasoPedidoPantallaState extends State<PasoPedidoPantalla> {
     final total = _lineas.length;
     final hechas = _marcadas;
     final material = materialDePedido(widget.pedido);
-    return _Bloque(
+    return PasoBloque(
       titulo: 'Productos',
       derecha: marcar ? '$hechas de $total' : '$total línea${total == 1 ? '' : 's'}',
       child: Column(
@@ -826,7 +826,7 @@ class _PasoPedidoPantallaState extends State<PasoPedidoPantalla> {
               primera: i == 0,
               material: material,
               conPrecio: conPrecio,
-              izquierda: marcar ? _Marca(on: _marcas[aInt(_lineas[i]['id'])] ?? false, alTocar: () => setState(() => _marcas[aInt(_lineas[i]['id'])] = !(_marcas[aInt(_lineas[i]['id'])] ?? false))) : null,
+              izquierda: marcar ? PasoMarca(on: _marcas[aInt(_lineas[i]['id'])] ?? false, alTocar: () => setState(() => _marcas[aInt(_lineas[i]['id'])] = !(_marcas[aInt(_lineas[i]['id'])] ?? false))) : null,
               debajo: conNota && !(_marcas[aInt(_lineas[i]['id'])] ?? false)
                   ? TextField(
                       controller: _notasLinea[aInt(_lineas[i]['id'])],
@@ -846,7 +846,7 @@ class _PasoPedidoPantallaState extends State<PasoPedidoPantalla> {
   }
 
   Widget _zonaFotos({required String clave, required String titulo, required String derecha, required List<File> lista, required int max}) {
-    return _Bloque(
+    return PasoBloque(
       titulo: titulo,
       derecha: derecha,
       child: ZonaFotos(clave: clave, titulo: titulo, lista: lista, max: max, ocupado: _ocupado, alCambiar: () => setState(() {})),
@@ -868,7 +868,7 @@ class _PasoPedidoPantallaState extends State<PasoPedidoPantalla> {
   Widget _historial(Map<String, dynamic> d) {
     final h = aListaDeMapas(d['historial']).reversed.toList();
     if (h.isEmpty) return const SizedBox.shrink();
-    return _Bloque(
+    return PasoBloque(
       titulo: 'Historial',
       child: Column(
         children: [
@@ -904,8 +904,12 @@ class _PasoPedidoPantallaState extends State<PasoPedidoPantalla> {
   }
 }
 
-class _Bloque extends StatelessWidget {
-  const _Bloque({required this.child, this.titulo, this.derecha});
+// Las piezas de la hoja de un paso. Son públicas desde la 0.9.44 porque la hoja de una transferencia
+// (`proceso_traslado.dart`) es la de un pedido con su boleto, y tiene que verse igual.
+
+/// Un bloque de la hoja: papel con su título y, a la derecha, lo que lleva («2 de 5»).
+class PasoBloque extends StatelessWidget {
+  const PasoBloque({super.key, required this.child, this.titulo, this.derecha});
 
   final Widget child;
   final String? titulo;
@@ -937,8 +941,9 @@ class _Bloque extends StatelessWidget {
   }
 }
 
-class _Aviso extends StatelessWidget {
-  const _Aviso({required this.titulo, required this.texto, this.rojo = false});
+/// Lo que hay que saber antes de actuar: ámbar, o rojo si frena el paso.
+class PasoAviso extends StatelessWidget {
+  const PasoAviso({super.key, required this.titulo, required this.texto, this.rojo = false});
 
   final String titulo;
   final String texto;
@@ -967,8 +972,8 @@ class _Aviso extends StatelessWidget {
 }
 
 /// La marca de una línea: apartado o correcto.
-class _Marca extends StatelessWidget {
-  const _Marca({required this.on, required this.alTocar});
+class PasoMarca extends StatelessWidget {
+  const PasoMarca({super.key, required this.on, required this.alTocar});
 
   final bool on;
   final VoidCallback alTocar;
@@ -997,8 +1002,9 @@ class _Marca extends StatelessWidget {
   }
 }
 
-class _Miniaturas extends StatelessWidget {
-  const _Miniaturas({required this.urls});
+/// Las fotos de un paso anterior, en fila; tocar una la abre en grande.
+class PasoMiniaturas extends StatelessWidget {
+  const PasoMiniaturas({super.key, required this.urls});
 
   final List<String> urls;
 
@@ -1025,8 +1031,9 @@ class _Miniaturas extends StatelessWidget {
   static String u(String s) => urlDelSitio(s);
 }
 
-class _Boton extends StatelessWidget {
-  const _Boton({required this.texto, required this.color, required this.alTocar, this.claro = false});
+/// Un botón del pie de la hoja: lleno, o con borde si es el secundario ([claro]).
+class PasoBoton extends StatelessWidget {
+  const PasoBoton({super.key, required this.texto, required this.color, required this.alTocar, this.claro = false});
 
   final String texto;
   final Color color;

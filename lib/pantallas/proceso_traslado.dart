@@ -1,0 +1,746 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+
+import '../api/api.dart';
+import '../modelos/fichas.dart';
+import '../modelos/util.dart';
+import '../ui/apariencia.dart';
+import '../ui/ficha_comun.dart';
+import '../ui/traslado_comun.dart';
+import '../ui/zona_fotos.dart';
+import 'paso_pedido.dart' show PasoBloque, PasoBoton, PasoMarca, PasoMiniaturas;
+import 'visor_imagenes.dart';
+
+/// Lo que se hace con una transferencia en su hoja (`pintarHojaTraslado` de `chat/proceso.blade.php`). [ver] es la hoja sin
+/// nada que hacer: el boleto, lo que lleva y lo que le ha pasado. En la web eso es «Ver en Transferencias», una pantalla con
+/// sesión que con el token no se abre.
+enum PasoTraslado { ver, autorizar, reenviar, facturar, apartar, verificar, entregar }
+
+/// La hoja de cada acción de la fila (`ACCION` de la web). `armar_ruta` no está: es la hoja de un pedido, que ya sabe de
+/// traslados (`RutasEntregaController::armar`).
+PasoTraslado? pasoDeTraslado(String accion) => switch (accion) {
+      'autorizar_traslado' => PasoTraslado.autorizar,
+      'reenviar_traslado' => PasoTraslado.reenviar,
+      'facturar_traslado' => PasoTraslado.facturar,
+      'apartar_traslado' => PasoTraslado.apartar,
+      'verificar_traslado' => PasoTraslado.verificar,
+      'entregar' => PasoTraslado.entregar,
+      'ver' => PasoTraslado.ver,
+      _ => null,
+    };
+
+const _verde = Color(0xFF16A34A);
+const _rojo = Color(0xFFDC2626);
+
+/// La hoja de un paso de una transferencia: los datos salen de `mi-panel/proceso/{id}` (`EnElProceso::detalle`, que trae el
+/// número de cada línea y lo que quien mira puede hacer) y cada botón va a `mi-panel/proceso/traslado/{id}/{accion}`, la
+/// puerta de la web. La entrega de una que no va en ruta va por la de siempre (`mi-panel/proceso/{id}/entregar`), que con un
+/// traslado llama a `EnRuta::entregar`.
+class TrasladoPasoPantalla extends StatefulWidget {
+  const TrasladoPasoPantalla({
+    super.key,
+    required this.api,
+    required this.paso,
+    required this.id,
+    required this.folio,
+    this.fila = const {},
+    this.maxFotos = 10,
+    this.alAprobarSalida,
+  });
+
+  final Api api;
+  final PasoTraslado paso;
+  final int id;
+  final String folio;
+
+  /// La fila de la lista: el chofer de la entrega.
+  final Map<String, dynamic> fila;
+
+  /// Las fotos de la entrega que caben (`max_fotos` del inicio del Proceso).
+  final int maxFotos;
+
+  /// La salida aprobada (no al devolverla): lo que sigue, armar su ruta. Sin esto, se avisa y se vuelve.
+  final VoidCallback? alAprobarSalida;
+
+  @override
+  State<TrasladoPasoPantalla> createState() => _TrasladoPasoPantallaState();
+}
+
+class _TrasladoPasoPantallaState extends State<TrasladoPasoPantalla> {
+  Map<String, dynamic>? _d;
+  String? _error;
+  bool _ocupado = false;
+  double _progreso = 0;
+
+  /// Lo marcado en cada línea (apartado o correcto) y la nota de lo que no cuadra.
+  final _marcas = <int, bool>{};
+  final _notasLinea = <int, TextEditingController>{};
+  final _notas = TextEditingController();
+  final _motivo = TextEditingController();
+
+  /// Rechazar: el primer toque abre el motivo, que es obligatorio.
+  bool _rechazando = false;
+  final _fotos = <File>[];
+
+  /// La foto de la factura del traslado en el predespacho: una sola y en su propio campo.
+  final _factura = <File>[];
+
+  /// Cuántas fotos de los productos caben en el predespacho (`FotosDelPedido::MAXIMOS`).
+  static const _maxPredespacho = 10;
+
+  @override
+  void initState() {
+    super.initState();
+    _cargar();
+  }
+
+  @override
+  void dispose() {
+    for (final c in _notasLinea.values) {
+      c.dispose();
+    }
+    _notas.dispose();
+    _motivo.dispose();
+    super.dispose();
+  }
+
+  Future<void> _cargar() async {
+    setState(() => _error = null);
+    try {
+      final r = exigirExito(await widget.api.get('/mi-panel/proceso/${widget.id}'));
+      if (!mounted) return;
+      for (final l in aListaDeMapas(r['lineas'])) {
+        final id = aInt(l['id']);
+        _marcas[id] = widget.paso == PasoTraslado.apartar ? aBool(l['apartado']) : aBool(l['ok']);
+        _notasLinea[id] ??= TextEditingController(text: txt(l, 'nota'));
+      }
+      setState(() => _d = r);
+    } on ApiError catch (e) {
+      if (mounted) setState(() => _error = e.sinRed ? '${e.avisoCorto}. Inténtalo de nuevo.' : e.mensaje);
+    }
+  }
+
+  List<Map<String, dynamic>> get _lineas => aListaDeMapas(_d?['lineas']);
+  Map<String, dynamic> get _puede => aMapa(_d?['puede']);
+  String get _origen => txt(aMapa(_d?['origen']), 'nombre');
+  String get _destino => txt(aMapa(_d?['destino']), 'nombre');
+  int get _faltan => aInt(_d?['faltan']);
+  String get _base => '/mi-panel/proceso/traslado/${widget.id}';
+  Color get _fondo => pal.pantalla(pal.superficie);
+
+  /// Lo que se hace de verdad: el paso pedido, si el traslado sigue ahí y quien mira puede. Si otro ya lo movió, la hoja
+  /// solo se ve (como la web, que en ese caso pinta la hoja sin botones).
+  PasoTraslado get _modo {
+    final pu = _puede;
+    return switch (widget.paso) {
+      PasoTraslado.autorizar when aBool(pu['autorizar']) => PasoTraslado.autorizar,
+      PasoTraslado.reenviar when aBool(pu['reenviar']) => PasoTraslado.reenviar,
+      PasoTraslado.facturar when aBool(pu['facturar']) => PasoTraslado.facturar,
+      PasoTraslado.apartar when aBool(pu['apartar']) => PasoTraslado.apartar,
+      PasoTraslado.verificar when aBool(pu['verificar']) => PasoTraslado.verificar,
+      PasoTraslado.entregar => PasoTraslado.entregar,
+      _ => PasoTraslado.ver,
+    };
+  }
+
+  String get _titulo => switch (widget.paso) {
+        PasoTraslado.ver => 'Transferencia',
+        PasoTraslado.autorizar => 'Autorizar',
+        PasoTraslado.reenviar => 'Rechazada',
+        PasoTraslado.facturar => 'Facturar',
+        PasoTraslado.apartar => 'Predespacho',
+        PasoTraslado.verificar => 'Verificación',
+        PasoTraslado.entregar => 'Entrega',
+      };
+
+  /// El paso hecho: el aviso del servidor y de vuelta a la lista, que se pone al día.
+  Future<void> _hacer(Future<Map<String, dynamic>> Function() pedir, {bool cerrar = true, VoidCallback? alLograr}) async {
+    if (_ocupado) return;
+    setState(() {
+      _ocupado = true;
+      _progreso = 0;
+    });
+    try {
+      final r = exigirExito(await pedir());
+      if (!mounted) return;
+      // Quien sigue en otra pantalla (armar la ruta) lo dice ahí, y el aviso le taparía lo que hay que elegir.
+      if (alLograr == null) avisoCorto(context, aTexto(r['msg']).isEmpty ? 'Listo.' : aTexto(r['msg']));
+      alLograr?.call();
+      if (cerrar) {
+        Navigator.of(context).pop(true);
+        return;
+      }
+    } on ApiError catch (e) {
+      if (mounted) avisoCorto(context, e.sinRed ? '${e.avisoCorto}: no se guardó. Inténtalo de nuevo.' : e.mensaje, mal: true);
+    }
+    if (mounted) setState(() => _ocupado = false);
+  }
+
+  /// Lo marcado, como `marcadas` de la web: `{línea: {apartado}}` en el predespacho y `{línea: {ok, nota}}` al verificar.
+  String _lineasJson() {
+    final m = <String, dynamic>{};
+    for (final l in _lineas) {
+      final id = aInt(l['id']);
+      final on = _marcas[id] ?? false;
+      m['$id'] = _modo == PasoTraslado.apartar ? {'apartado': on ? 1 : 0} : {'ok': on ? 1 : 0, 'nota': on ? '' : (_notasLinea[id]?.text.trim() ?? '')};
+    }
+    return jsonEncode(m);
+  }
+
+  int get _marcadas => _lineas.where((l) => _marcas[aInt(l['id'])] ?? false).length;
+
+  // ── Los botones ──
+
+  /// Autorizar ES facturar (`Autorizacion::autorizar`): sale del stock del origen y queda en tránsito.
+  Future<void> _autorizar() => _hacer(() => widget.api.post('$_base/autorizar'));
+
+  /// Rechazar no la borra: vuelve a quien la pidió, con el motivo, para que la corrija.
+  Future<void> _rechazar() async {
+    if (!_rechazando) {
+      setState(() => _rechazando = true);
+      return;
+    }
+    final motivo = _motivo.text.trim();
+    if (motivo.length < 5) {
+      avisoCorto(context, 'Escribe el motivo del rechazo: quien lo pidió lo necesita para corregirlo.', mal: true);
+      return;
+    }
+    await _hacer(() => widget.api.post('$_base/rechazar', {'motivo': motivo}));
+  }
+
+  Future<void> _reenviar() => _hacer(() => widget.api.post('$_base/reenviar'));
+
+  Future<void> _facturar() => _hacer(() => widget.api.post('$_base/facturar'));
+
+  Future<void> _guardarAvance() =>
+      _hacer(() => widget.api.post('$_base/apartar', {'lineas': _lineasJson(), 'notas': _notas.text.trim(), 'confirmar': '0'}), cerrar: false);
+
+  Future<void> _confirmarApartado() async {
+    final faltan = _lineas.length - _marcadas;
+    if (faltan > 0) {
+      avisoCorto(context, 'Faltan $faltan producto(s) por marcar como apartados.', mal: true);
+      return;
+    }
+    if (_factura.isEmpty) {
+      avisoCorto(context, 'Falta la foto de la factura del traslado: es obligatoria.', mal: true);
+      return;
+    }
+    if (_fotos.isEmpty) {
+      avisoCorto(context, 'Falta la foto de los productos: mínimo 1.', mal: true);
+      return;
+    }
+    await _hacer(() => widget.api.enviarConArchivos(
+          '$_base/apartar',
+          campos: {'lineas': _lineasJson(), 'notas': _notas.text.trim(), 'confirmar': '1'},
+          archivos: [
+            (campo: 'foto_factura', archivo: _factura.first, nombre: 'factura.jpg', tipo: null),
+            for (var i = 0; i < _fotos.length; i++) (campo: 'fotos[]', archivo: _fotos[i], nombre: 'foto${i + 1}.jpg', tipo: null),
+          ],
+          alProgreso: (p) => setState(() => _progreso = p),
+        ));
+  }
+
+  Future<void> _aprobarSalida() async {
+    final faltan = _lineas.length - _marcadas;
+    if (faltan > 0) {
+      avisoCorto(context, 'Faltan $faltan producto(s) por marcar como correctos. Si no cuadran, devuélvela al almacén.', mal: true);
+      return;
+    }
+    await _hacer(() => widget.api.post('$_base/verificar', {'lineas': _lineasJson(), 'notas': _notas.text.trim(), 'decision': 'aprobar'}),
+        alLograr: widget.alAprobarSalida);
+  }
+
+  /// Devolverla al almacén NO la mueve de paso en el stock (`Despacho`): vuelve a «Devueltos» del predespacho.
+  Future<void> _devolver() async {
+    if (_notas.text.trim().isEmpty) {
+      avisoCorto(context, 'Escribe la observación para el almacén.', mal: true);
+      return;
+    }
+    await _hacer(() => widget.api.post('$_base/verificar', {'lineas': _lineasJson(), 'notas': _notas.text.trim(), 'decision': 'rechazar'}));
+  }
+
+  /// Una transferencia en camino que no va en una ruta (la sacaron en la web): se entrega aquí con sus fotos, y entra el
+  /// stock al destino.
+  Future<void> _entregar() async {
+    if (_fotos.isEmpty) {
+      avisoCorto(context, 'Falta la foto de la entrega: es obligatoria.', mal: true);
+      return;
+    }
+    await _hacer(() => widget.api.enviarConFotos(
+          '/mi-panel/proceso/${widget.id}/entregar',
+          campos: {'notas': _notas.text.trim()},
+          fotos: _fotos,
+          alProgreso: (p) => setState(() => _progreso = p),
+        ));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: _fondo,
+      appBar: AppBar(title: Text('$_titulo · ${widget.folio}'), backgroundColor: _fondo),
+      body: _d == null ? CargandoFicha(error: _error, alReintentar: _error == null ? null : _cargar) : _cuerpo(),
+      bottomNavigationBar: _d == null ? null : _pie(),
+    );
+  }
+
+  Widget? _pie() {
+    final facturaUrl = txt(_d ?? const {}, 'factura_url');
+    final botones = switch (_modo) {
+      PasoTraslado.autorizar => [
+          PasoBoton(texto: _rechazando ? 'Confirmar rechazo' : 'Rechazar', color: _rojo, claro: !_rechazando, alTocar: _rechazar),
+          // Con lo que no alcanza en el origen no se autoriza (`Autorizacion::faltantes`): se corrige o se rechaza.
+          PasoBoton(texto: '✓ Autorizar y facturar', color: _verde, alTocar: _faltan > 0 ? null : _autorizar),
+        ],
+      PasoTraslado.reenviar => [PasoBoton(texto: 'Enviar otra vez', color: _verde, alTocar: _reenviar)],
+      PasoTraslado.facturar => [PasoBoton(texto: '🧾 Facturar', color: _verde, alTocar: _facturar)],
+      PasoTraslado.apartar => [
+          PasoBoton(texto: 'Guardar avance', color: pal.azulPrimario, claro: true, alTocar: _guardarAvance),
+          PasoBoton(texto: '✓ Confirmar', color: _verde, alTocar: _confirmarApartado),
+        ],
+      PasoTraslado.verificar => [
+          PasoBoton(texto: '↩ Devolver al almacén', color: _rojo, claro: true, alTocar: _devolver),
+          PasoBoton(texto: '✓ Aprobar salida', color: _verde, alTocar: _aprobarSalida),
+        ],
+      PasoTraslado.entregar => [PasoBoton(texto: '✓ Marcar entregado', color: _verde, alTocar: _entregar)],
+      PasoTraslado.ver => [
+          if (facturaUrl.isNotEmpty)
+            PasoBoton(
+              texto: '🧾 Ver factura',
+              color: pal.azulPrimario,
+              claro: true,
+              alTocar: () => abrirFacturaTraslado(context, widget.api, id: widget.id, folio: widget.folio),
+            ),
+        ],
+    };
+    if (botones.isEmpty) return null;
+    return Material(
+      color: pal.tarjeta,
+      elevation: 8,
+      shadowColor: const Color(0x330F172A),
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (_ocupado && _progreso > 0 && _progreso < 1)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: LinearProgressIndicator(value: _progreso, color: pal.azulPrimario, backgroundColor: pal.borde),
+                ),
+              Row(
+                children: [
+                  for (var i = 0; i < botones.length; i++) ...[
+                    if (i > 0) const SizedBox(width: 10),
+                    Expanded(child: _ocupado ? PasoBoton(texto: 'Guardando…', color: pal.gris, alTocar: null) : botones[i]),
+                  ],
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _cuerpo() {
+    final d = _d!;
+    final modo = _modo;
+    final hijos = <Widget>[BoletoTraslado(d: d, fondo: _fondo)];
+    if (widget.paso != PasoTraslado.ver && modo == PasoTraslado.ver) {
+      hijos.add(Recuadro(
+        tono: Recuadro.ambar,
+        titulo: 'Ya cambió de paso',
+        texto: 'Esta transferencia ya no está en «$_titulo», o no te toca a ti: aquí solo se ve. Vuelve y actualiza la lista.',
+      ));
+    }
+    final rechazo = aMapa(d['rechazo']);
+    if (rechazo.isNotEmpty) {
+      hijos.add(Recuadro(
+        tono: Recuadro.rojo,
+        titulo: '✕ Rechazada por ${txt(rechazo, 'quien').isEmpty ? 'Dirección' : txt(rechazo, 'quien')}${txt(rechazo, 'cuando').isEmpty ? '' : ' · ${txt(rechazo, 'cuando')}'}',
+        texto: txt(rechazo, 'motivo'),
+      ));
+    }
+    if (txt(d, 'nota').isNotEmpty) {
+      hijos.add(PasoBloque(titulo: '📝 Nota de la solicitud', child: Text(txt(d, 'nota'), style: TextStyle(fontSize: 13.5, color: pal.tinta2, height: 1.4))));
+    }
+    if (aBool(_puede['autorizar']) && _faltan > 0) {
+      hijos.add(Recuadro(
+        tono: Recuadro.rojo,
+        titulo: 'No alcanza el stock en $_origen',
+        texto: '${_faltan == 1 ? 'Un producto pide' : '$_faltan productos piden'} más de lo que hay. '
+            'Corrígela en Transferencias de stock, en el sistema, o recházala con el motivo.',
+      ));
+    }
+    switch (modo) {
+      case PasoTraslado.apartar:
+        final devuelto = aMapa(d['devuelto']);
+        if (devuelto.isNotEmpty) {
+          hijos.add(Recuadro(
+            tono: Recuadro.ambar,
+            titulo: '↩ Lo devolvió logística${txt(devuelto, 'quien').isEmpty ? '' : ' · ${txt(devuelto, 'quien')}'}',
+            texto: txt(devuelto, 'notas'),
+            pie: txt(devuelto, 'diferencias').isEmpty ? '' : 'No cuadra: ${txt(devuelto, 'diferencias')}',
+          ));
+        }
+        hijos
+          ..add(_bloqueLineas(marcar: true))
+          ..add(_zonaFotos(clave: 'factura', titulo: '🧾 Foto de la factura del traslado', derecha: 'obligatoria · solo una', lista: _factura, max: 1));
+        if (txt(d, 'factura_url').isNotEmpty) {
+          hijos.add(Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Center(
+              child: TextButton.icon(
+                key: const ValueKey('tr_imprimir_factura'),
+                onPressed: () => abrirFacturaTraslado(context, widget.api, id: widget.id, folio: widget.folio),
+                icon: const Icon(Icons.print_outlined, size: 18),
+                label: const Text('Ver la factura para imprimirla'),
+              ),
+            ),
+          ));
+        }
+        hijos
+          ..add(_zonaFotos(clave: 'productos', titulo: '📷 Fotos de los productos', derecha: 'obligatoria · de 1 a $_maxPredespacho', lista: _fotos, max: _maxPredespacho))
+          ..add(PasoBloque(child: _campoNotas('Nota para logística (opcional)', _notas)))
+          ..add(_historial(d));
+      case PasoTraslado.verificar:
+        final factura = _fotosDe(d, 'factura');
+        final apartado = _fotosDe(d, 'apartado');
+        if (factura.isNotEmpty) hijos.add(PasoBloque(titulo: 'Factura del traslado', child: PasoMiniaturas(urls: factura)));
+        if (apartado.isNotEmpty) hijos.add(PasoBloque(titulo: 'Así lo dejó el almacén', child: PasoMiniaturas(urls: apartado)));
+        hijos
+          ..add(_bloqueLineas(marcar: true, conNota: true))
+          ..add(PasoBloque(child: _campoNotas('Observación (obligatoria para devolver)', _notas)))
+          ..add(_historial(d));
+      case PasoTraslado.entregar:
+        final chofer = txt(widget.fila, 'chofer');
+        hijos
+          ..add(PasoBloque(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                MiniEtiqueta('Llega a'),
+                Text(_destino.isEmpty ? '—' : _destino, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: pal.tinta)),
+                if (chofer.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  MiniEtiqueta('Chofer'),
+                  Text(chofer, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: pal.tinta)),
+                ],
+              ],
+            ),
+          ))
+          ..add(_bloqueLineas(marcar: false))
+          ..add(_zonaFotos(clave: 'entrega', titulo: '📷 Fotos de la entrega', derecha: 'obligatoria · de 1 a ${widget.maxFotos}', lista: _fotos, max: widget.maxFotos))
+          ..add(PasoBloque(child: _campoNotas('Nota de la entrega (opcional)', _notas)))
+          ..add(_historial(d));
+      case PasoTraslado.ver || PasoTraslado.autorizar || PasoTraslado.reenviar || PasoTraslado.facturar:
+        hijos.add(_bloqueLineas(marcar: false, conPrecio: true));
+        if (modo == PasoTraslado.autorizar) {
+          // Rechazando, lo que importa es el motivo: la nota de autorizar ya no viene al caso.
+          hijos.add(_rechazando
+              ? PasoBloque(child: _campoNotas('Motivo del rechazo · vuelve a quien la pidió *', _motivo, enfocar: true))
+              : NotaDeTraslado(
+                  titulo: 'Al autorizar se factura sola:',
+                  texto: 'sale del stock de $_origen y queda en tránsito hasta que se entregue en $_destino.',
+                ));
+        } else if (modo == PasoTraslado.reenviar) {
+          hijos.add(const NotaDeTraslado(
+            titulo: 'Para corregirla',
+            texto: 'entra a Transferencias de stock, en el sistema: al guardarla vuelve sola a Dirección. Si ya está bien, envíala otra vez desde aquí.',
+          ));
+        } else if (modo == PasoTraslado.facturar) {
+          hijos.add(NotaDeTraslado(titulo: 'Al facturar', texto: 'sale del stock de $_origen y queda en tránsito.'));
+        }
+        hijos.add(_historial(d));
+    }
+    return ListView(padding: const EdgeInsets.fromLTRB(14, 14, 14, 24), children: hijos);
+  }
+
+  Widget _bloqueLineas({required bool marcar, bool conNota = false, bool conPrecio = false}) {
+    final total = _lineas.length;
+    final hechas = _marcadas;
+    return PasoBloque(
+      titulo: 'Productos',
+      derecha: marcar ? '$hechas de $total' : '$total línea${total == 1 ? '' : 's'}',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (marcar)
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton(
+                onPressed: () => setState(() {
+                  final todo = hechas != total;
+                  for (final l in _lineas) {
+                    _marcas[aInt(l['id'])] = todo;
+                  }
+                }),
+                child: Text(hechas == total ? 'Desmarcar todo' : 'Marcar todo'),
+              ),
+            ),
+          for (var i = 0; i < _lineas.length; i++)
+            LineaDeTraslado(
+              l: _lineas[i],
+              origen: _origen,
+              primera: i == 0,
+              conPrecio: conPrecio,
+              izquierda: marcar
+                  ? PasoMarca(
+                      on: _marcas[aInt(_lineas[i]['id'])] ?? false,
+                      alTocar: () => setState(() => _marcas[aInt(_lineas[i]['id'])] = !(_marcas[aInt(_lineas[i]['id'])] ?? false)),
+                    )
+                  : null,
+              debajo: conNota && !(_marcas[aInt(_lineas[i]['id'])] ?? false)
+                  ? TextField(
+                      controller: _notasLinea[aInt(_lineas[i]['id'])],
+                      decoration: const InputDecoration(hintText: 'Si no cuadra, qué falta o sobra', isDense: true, border: OutlineInputBorder()),
+                    )
+                  : null,
+            ),
+        ],
+      ),
+    );
+  }
+
+  /// Las fotos de una etapa, como las da el detalle (`fotos.apartado`, `fotos.factura`).
+  List<String> _fotosDe(Map<String, dynamic> d, String cual) {
+    final l = aMapa(d['fotos'])[cual];
+    return l is List ? l.map(aTexto).toList() : const [];
+  }
+
+  Widget _zonaFotos({required String clave, required String titulo, required String derecha, required List<File> lista, required int max}) {
+    return PasoBloque(
+      titulo: titulo,
+      derecha: derecha,
+      child: ZonaFotos(clave: clave, titulo: titulo, lista: lista, max: max, ocupado: _ocupado, alCambiar: () => setState(() {})),
+    );
+  }
+
+  Widget _campoNotas(String etiqueta, TextEditingController c, {bool enfocar = false}) {
+    return TextField(
+      controller: c,
+      autofocus: enfocar,
+      minLines: 2,
+      maxLines: 5,
+      maxLength: 500,
+      textCapitalization: TextCapitalization.sentences,
+      decoration: InputDecoration(labelText: etiqueta, border: const OutlineInputBorder(), filled: true, fillColor: pal.tarjeta),
+    );
+  }
+
+  /// Lo que le ha pasado (el registro de actividad de la web), lo último arriba como el historial de un pedido.
+  Widget _historial(Map<String, dynamic> d) {
+    final h = aListaDeMapas(d['historial']).reversed.toList();
+    if (h.isEmpty) return const SizedBox.shrink();
+    return PasoBloque(
+      titulo: 'Historial',
+      child: Column(
+        children: [
+          for (final e in h)
+            Container(
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              decoration: BoxDecoration(border: Border(bottom: BorderSide(color: pal.borde))),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SizedBox(width: 82, child: Text(txt(e, 'cuando'), style: TextStyle(fontSize: 11.5, color: pal.gris2))),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text.rich(TextSpan(
+                          style: TextStyle(fontSize: 12.5, color: pal.tinta2),
+                          children: [
+                            TextSpan(text: txt(e, 'label'), style: const TextStyle(fontWeight: FontWeight.w700)),
+                            if (txt(e, 'quien').isNotEmpty) TextSpan(text: ' · ${txt(e, 'quien')}'),
+                          ],
+                        )),
+                        if (txt(e, 'notas').isNotEmpty) NotaCitada(txt(e, 'notas')),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Un producto de la transferencia (`lineasTrasladoHtml`): lo que sale (en bultos o sueltas, como se pidió) y lo que entra
+/// en el destino en unidades. Con [conPrecio], su P1 y lo que hay en el origen; en rojo si no alcanza. Al marcar
+/// (predespacho, verificación) la cantidad va debajo del nombre y a todo lo ancho: con la marca y una columna a la derecha,
+/// el nombre se quedaba en palabras sueltas en un teléfono de 360.
+class LineaDeTraslado extends StatelessWidget {
+  const LineaDeTraslado({super.key, required this.l, required this.origen, this.primera = false, this.conPrecio = false, this.izquierda, this.debajo});
+
+  final Map<String, dynamic> l;
+  final String origen;
+  final bool primera;
+  final bool conPrecio;
+
+  /// La marca de apartado o de correcto, en los pasos.
+  final Widget? izquierda;
+
+  /// La nota de lo que no cuadra, al verificar.
+  final Widget? debajo;
+
+  @override
+  Widget build(BuildContext context) {
+    final imagen = urlDelSitio(txt(l, 'imagen'));
+    final sub = [if (txt(l, 'sku').isNotEmpty) 'Cód. ${txt(l, 'sku')}', txt(l, 'tipo')].where((x) => x.isNotEmpty).join(' · ');
+    final alcanza = l['alcanza'] == null || aBool(l['alcanza']);
+    final hay = txt(l, 'hay');
+    final entra = txt(l, 'entrada');
+    final marcando = izquierda != null;
+    final alinear = marcando ? TextAlign.left : TextAlign.right;
+    final sale = Text.rich(
+      TextSpan(children: [
+        TextSpan(text: txt(l, 'cantidad'), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: pal.tinta)),
+        TextSpan(text: ' ${txt(l, 'unidad')}', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: pal.gris)),
+      ]),
+      textAlign: alinear,
+      style: const TextStyle(fontFeatures: [FontFeature.tabularFigures()]),
+    );
+    final entran = entra.isEmpty
+        ? null
+        : Text('entran $entra', textAlign: alinear, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: pal.oscuro(cianTraslado)));
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(border: primera ? null : Border(top: BorderSide(color: pal.rayaSuave))),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (izquierda != null) ...[izquierda!, const SizedBox(width: 8)],
+              // Sin foto no va la caja vacía: le quitaba al nombre el ancho que necesita.
+              if (imagen.isNotEmpty) ...[
+                GestureDetector(
+                  onTap: () => verImagenes(context, [NetworkImage(imagen)], titulo: txt(l, 'producto')),
+                  child: Container(
+                    width: 42,
+                    height: 42,
+                    decoration: BoxDecoration(color: pal.superficie, borderRadius: BorderRadius.circular(8), border: Border.all(color: pal.borde)),
+                    clipBehavior: Clip.antiAlias,
+                    child: FotoDeRed(imagen, respaldo: const Center(child: Text('📦', style: TextStyle(fontSize: 18)))),
+                  ),
+                ),
+                const SizedBox(width: 8),
+              ],
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(txt(l, 'producto'), style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: pal.tinta)),
+                    if (sub.isNotEmpty) Text(sub, style: TextStyle(fontSize: 11.5, color: pal.gris)),
+                    if (conPrecio && l['precio'] != null)
+                      Text('${usd(l['precio'])} c/u al P1', style: TextStyle(fontSize: 11.5, color: pal.gris, fontFeatures: const [FontFeature.tabularFigures()])),
+                    if (conPrecio && hay.isNotEmpty)
+                      Text(
+                        alcanza ? 'Hay en $origen: $hay' : '⚠ No alcanza: en $origen hay $hay',
+                        key: ValueKey('tr_hay_${aInt(l['id'])}'),
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: alcanza ? FontWeight.w400 : FontWeight.w700,
+                          color: alcanza ? pal.gris : pal.oscuro(const Color(0xFFB91C1C)),
+                        ),
+                      ),
+                    if (marcando)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 3),
+                        child: Wrap(spacing: 8, runSpacing: 1, crossAxisAlignment: WrapCrossAlignment.center, children: [sale, if (entran != null) entran]),
+                      ),
+                  ],
+                ),
+              ),
+              if (!marcando) ...[
+                const SizedBox(width: 8),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 128),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      sale,
+                      if (entran != null) entran,
+                      if (conPrecio && l['subtotal'] != null)
+                        Text(usd(l['subtotal']), style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: pal.tinta, fontFeatures: const [FontFeature.tabularFigures()])),
+                    ],
+                  ),
+                ),
+              ],
+            ],
+          ),
+          if (debajo != null) Padding(padding: const EdgeInsets.only(top: 6), child: debajo!),
+        ],
+      ),
+    );
+  }
+}
+
+/// Lo que pasa al tocar el botón de la hoja, en el cian de los traslados (`.pf-tr-nota`): «Al autorizar se factura sola…».
+class NotaDeTraslado extends StatelessWidget {
+  const NotaDeTraslado({super.key, required this.titulo, required this.texto});
+
+  final String titulo;
+  final String texto;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+      decoration: BoxDecoration(
+        color: pal.claro(const Color(0xFFECFEFF)),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: pal.claro(const Color(0xFFA5F3FC))),
+      ),
+      child: Text.rich(
+        TextSpan(children: [
+          TextSpan(text: '$titulo ', style: TextStyle(fontWeight: FontWeight.w800, color: pal.oscuro(const Color(0xFF164E63)))),
+          TextSpan(text: texto),
+        ]),
+        style: TextStyle(fontSize: 13.5, height: 1.4, color: pal.oscuro(const Color(0xFF155E75))),
+      ),
+    );
+  }
+}
+
+/// Un recuadro de lo que se torció o hay que saber: rojo (rechazada, no alcanza) o ámbar (devuelta por logística).
+class Recuadro extends StatelessWidget {
+  const Recuadro({super.key, required this.tono, required this.titulo, this.texto = '', this.pie = '', this.margen = const EdgeInsets.only(bottom: 12)});
+
+  static const rojo = (fondo: Color(0xFFFEF2F2), borde: Color(0xFFFECACA), letra: Color(0xFF991B1B));
+  static const ambar = (fondo: Color(0xFFFFFBEB), borde: Color(0xFFFDE68A), letra: Color(0xFF92400E));
+
+  final ({Color fondo, Color borde, Color letra}) tono;
+  final String titulo;
+  final String texto;
+  final String pie;
+  final EdgeInsets margen;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      margin: margen,
+      padding: const EdgeInsets.fromLTRB(12, 9, 12, 9),
+      decoration: BoxDecoration(color: pal.claro(tono.fondo), borderRadius: BorderRadius.circular(10), border: Border.all(color: pal.claro(tono.borde))),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(titulo, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: pal.oscuro(tono.letra))),
+          if (texto.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 2), child: Text(texto, style: TextStyle(fontSize: 13, height: 1.4, color: pal.tinta2))),
+          if (pie.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 2), child: Text(pie, style: TextStyle(fontSize: 11.5, color: pal.gris))),
+        ],
+      ),
+    );
+  }
+}

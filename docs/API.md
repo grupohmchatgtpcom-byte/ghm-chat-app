@@ -398,3 +398,65 @@ métodos de `TareasController` (`lib/estado/tareas_estado.dart`):
   de la web.
 - Los avisos llegan como texto al chat «Tú», sin ficha: no hay nada que tocar en
   el chat.
+
+## Transferencias en el Proceso y su ficha (0.9.44, 19 nov 2026)
+
+Las transferencias de stock salen en el Proceso de facturación junto a los
+pedidos (`App\Traslados\EnElProceso`). El servidor solo las manda desde la
+0.9.44 (`EnElProceso::APP_CON_TRASLADOS`, por la cabecera `X-App-Version`): a
+una app de antes, ni filas, ni la pestaña «Rechazadas», ni el número.
+
+- `GET mi-panel/proceso/inicio` trae `traslados` (bool). Con true, la lista
+  lleva el filtro Todo / Pedidos / Transferencias: `GET mi-panel/proceso/datos`
+  con `clase=todos|pedidos|traslados`, y `conteos_vista` con los números de
+  las pestañas ya filtrados. Lo elegido se recuerda mientras la app está
+  abierta, como el `sessionStorage` de la web.
+- Una fila de traslado tiene las MISMAS claves que la de un pedido, con
+  `clase: 'traslado'`, su bloque `traslado` (`origen`, `destino`, `lineas`,
+  `rechazo`, `ver_url`) y `tipo` en null. **Nunca se mira `tipo`**: la app lo
+  pinta como POP o «0 al cliente». Sus acciones tienen claves propias:
+  `autorizar_traslado`, `reenviar_traslado`, `facturar_traslado`,
+  `apartar_traslado` y `verificar_traslado`. `armar_ruta` y `entregar` son las
+  de un pedido, porque sus puertas ya saben de traslados.
+- `GET mi-panel/proceso/{id}` de un traslado devuelve `EnElProceso::detalle`:
+  `origen` y `destino` como `{id, nombre, como}`, `lineas[]` (con `cantidad` ya
+  escrita, `unidad`, `entrada`, `precio` al P1, `hay`, `alcanza`, `apartado`,
+  `ok`, `nota`), `faltan`, `rechazo`, `devuelto`, `fotos`, `historial` (lo más
+  viejo primero), `puede` (`autorizar`, `rechazar`, `reenviar`, `facturar`,
+  `apartar`, `verificar`) y `factura_url`. Si `puede` ya no deja el paso
+  pedido, la hoja solo se ve (`lib/pantallas/proceso_traslado.dart`).
+- `POST mi-panel/proceso/traslado/{id}/{accion}` contesta `{success, msg}`, con
+  422 si no se pudo:
+  - `autorizar`: lo factura; no se puede si `faltan` > 0.
+  - `rechazar`: con `motivo`; la app pide al menos 5 letras.
+  - `reenviar`, `facturar`.
+  - `apartar`: `lineas` en JSON `{línea: {apartado}}`, `notas` y `confirmar`
+    (0 = avance). Con `confirmar=1`, multipart con `foto_factura` y `fotos[]`
+    (1 a 10).
+  - `verificar`: `lineas` en JSON `{línea: {ok, nota}}`, `notas` y
+    `decision=aprobar|rechazar`. Aprobada, se arma la ruta ahí mismo, como en
+    un pedido.
+- La de un traslado en camino que no va en ruta se entrega por
+  `POST mi-panel/proceso/{id}/entregar` (multipart `fotos[]`), que con un
+  traslado llama a `EnRuta::entregar`.
+- La factura del traslado se baja con el token en
+  `formatos/traslado/{id}/pdf`, la ruta de la app del PDF del conteo (desde el
+  19 nov 2026 también la abre quien ve el traslado en el Proceso). La
+  `factura_url` que traen la fila, el detalle y la ficha es de la web: no se
+  abre con el token. «Ver en Transferencias» y «Corregir en Transferencias»
+  son pantallas web con sesión y no van en la app: «Detalle» abre la hoja sin
+  acciones.
+- **Rutas**: `GET mi-panel/rutas/pedido/{id}` de un traslado trae
+  `entrega.tienda` (el nombre de la tienda destino), y la hoja de armar ruta
+  habla de la tienda. Las paradas de `mi-panel/rutas/{id}` traen
+  `traslado: true`: su número es «🔁 Transferencia …» y la factura firmada la
+  firma la tienda.
+- **La ficha del chat** (`entidad_tipo: 'traslado'`, `AvisoTraslado::ficha`):
+  `TipoFicha.traslado`, pintada del snapshot (`lib/ui/ficha_traslado.dart`).
+  Lleva `origen` y `destino` como texto, la línea de seis `pasos` con su
+  `paso`, `alerta` (borde ámbar), `sigue`, `motivo`, `fotos` (relativas),
+  hasta cuatro `productos` y `mas`, y `total` ya escrito. «Abrir en el
+  Proceso» lee su enlace `proceso`
+  (`/chat/mi-panel/proceso?paso=…&vista=…&clase=traslados&buscar=…`) y abre
+  ese paso con su pestaña, su filtro y su número buscado. Sus comentarios van
+  por `avisos/hilos/traslado/{id}`.

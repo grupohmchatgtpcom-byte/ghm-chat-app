@@ -1,5 +1,32 @@
 [
   {
+    "version": "0.9.44",
+    "build": 68,
+    "fecha": "2026-11-19",
+    "novedades": [
+      {
+        "emoji": "🔁",
+        "titulo": "Las transferencias en el Proceso",
+        "texto": "Las transferencias de stock salen en el Proceso de facturación junto a los pedidos, con su etiqueta 🔁 y de dónde salen y a dónde llegan. Arriba de la lista eliges qué ver: Todo, Pedidos o Transferencias."
+      },
+      {
+        "emoji": "✅",
+        "titulo": "Autorizar es facturar",
+        "texto": "Dirección revisa lo que se pide y lo que hay en la tienda de origen, y la autoriza (ya queda facturada) o la rechaza con el motivo. La rechazada vuelve a quien la pidió, que la envía otra vez. La factura se abre con «🧾 Factura» para imprimirla."
+      },
+      {
+        "emoji": "📦",
+        "titulo": "Predespacho, verificación y ruta, como un pedido",
+        "texto": "El almacén la prepara con la foto de la factura y las de los productos, logística la verifica (o la devuelve con lo que no cuadra) y se arma su ruta. El chofer la entrega en la tienda con sus fotos y la factura firmada, y ahí entra el stock."
+      },
+      {
+        "emoji": "💬",
+        "titulo": "La ficha de la transferencia en el chat",
+        "texto": "Cada paso de una transferencia llega al chat como un boleto: de dónde sale y a dónde llega, en qué paso va, lo que sigue y, si se torció, el motivo. «Abrir en el Proceso» te lleva directo a ella, y tiene sus comentarios."
+      }
+    ]
+  },
+  {
     "version": "0.9.43",
     "build": 67,
     "fecha": "2026-11-18",

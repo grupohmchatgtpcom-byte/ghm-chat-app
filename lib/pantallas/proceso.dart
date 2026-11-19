@@ -9,6 +9,7 @@ import '../modelos/fichas.dart';
 import '../modelos/util.dart';
 import '../ui/abrir_archivo.dart';
 import '../ui/ficha_comun.dart';
+import '../ui/traslado_comun.dart';
 import 'armar_ruta.dart';
 import 'comentarios.dart';
 import 'ficha_pedido.dart';
@@ -17,11 +18,13 @@ import 'mi_ruta.dart';
 import 'paso_pedido.dart';
 import 'pos_solicitud.dart';
 import 'proceso_devoluciones.dart';
+import 'proceso_traslado.dart';
 import 'rutas_panel.dart';
 import 'visor_imagenes.dart';
 import '../ui/apariencia.dart';
 
-/// Lo que hace el botón principal de cada pedido, según su paso (`ACCION` de la web).
+/// Lo que hace el botón principal de cada pedido o transferencia, según su paso (`ACCION` de la web). Las de una
+/// transferencia tienen claves propias (19 nov 2026): las de un pedido irían a `sales-order`, que no la conoce.
 const _textoAccion = {
   'autorizar': 'Revisar y aprobar',
   'autorizar_con_carta': 'Aprobar con carta (mora)',
@@ -33,7 +36,28 @@ const _textoAccion = {
   'armar_ruta': '🚚 Armar ruta',
   'entregar': '📷 Marcar entregado',
   'entregar_oficina': '🏢 Entregar a cliente por oficina',
+  'autorizar_traslado': 'Revisar y autorizar',
+  'reenviar_traslado': 'Ver el rechazo y reenviar',
+  'facturar_traslado': '🧾 Facturar',
+  'apartar_traslado': '📦 Preparar predespacho',
+  'verificar_traslado': '🔍 Verificar',
 };
+
+/// Quién mueve una transferencia en cada estado, para quien solo mira (`QUIEN_TR` de la web).
+const _quienTraslado = {
+  'solicitud': 'Dirección',
+  'aprobacion': 'Operaciones',
+  'facturacion': 'el almacén',
+  'pre_despacho': 'logística',
+  'logistica': 'logística',
+  'ruta': 'el chofer',
+};
+
+/// Todo, solo pedidos o solo transferencias: lo que se eligió se recuerda mientras se navega, como en la web
+/// (`sessionStorage`), y vuelve a «Todo» al abrir la app.
+String _claseElegida = 'todos';
+
+const _clases = [('todos', 'Todo'), ('pedidos', 'Pedidos'), ('traslados', '🔁 Transferencias')];
 
 /// El de Predespacho (7 nov 2026): lo que se retira en oficina se entrega ahí mismo, con la factura firmada.
 const _textoEntregarEnPredespacho = '🏢 Entregar (retira en oficina)';
@@ -360,13 +384,54 @@ class _BotonPaso extends StatelessWidget {
   }
 }
 
-/// Un paso: sus vistas (por hacer, hechos…), la búsqueda, el filtro de fecha y los pedidos de 40 en 40.
+/// Abre el Proceso en un paso, con su pestaña, su filtro y su búsqueda: el «Abrir en el Proceso» de la ficha de una
+/// transferencia en el chat (`/chat/mi-panel/proceso?paso=…&vista=…&clase=traslados&buscar=…`, el mismo enlace que lee la
+/// web al arrancar). Si quien mira no tiene ese paso, el inicio del Proceso.
+Future<void> abrirProcesoEn(BuildContext context, Api api, {required String paso, String vista = '', String clase = '', String buscar = ''}) async {
+  final navegador = Navigator.of(context);
+  final mensajero = ScaffoldMessenger.of(context);
+  try {
+    final inicio = exigirExito(await api.get('/mi-panel/proceso/inicio'));
+    final p = aListaDeMapas(inicio['pasos']).where((x) => txt(x, 'clave') == paso).firstOrNull;
+    await navegador.push(MaterialPageRoute<void>(
+      builder: (_) => p == null
+          ? ProcesoPantalla(api: api)
+          : ProcesoPasoPantalla(api: api, paso: p, inicio: inicio, vistaInicial: vista, claseInicial: clase, buscarInicial: buscar),
+    ));
+  } on ApiError catch (e) {
+    mensajero.showSnackBar(SnackBar(content: Text(e.sinRed ? '${e.avisoCorto}: no se pudo abrir el Proceso.' : e.mensaje)));
+  }
+}
+
+/// Las partes de un enlace del Proceso (`AvisoTraslado::ficha`, `proceso`); null si la dirección es de otra cosa.
+({String paso, String vista, String clase, String buscar})? enlaceDelProceso(String url) {
+  final u = Uri.tryParse(url.trim());
+  if (u == null || !u.path.endsWith('/mi-panel/proceso')) return null;
+  final q = u.queryParameters;
+  return (paso: q['paso'] ?? '', vista: q['vista'] ?? '', clase: q['clase'] ?? '', buscar: q['buscar'] ?? '');
+}
+
+/// Un paso: sus vistas (por hacer, hechos…), la búsqueda, el filtro de fecha y los pedidos de 40 en 40. Con
+/// transferencias (`inicio['traslados']`, 0.9.44), también el filtro Todo / Pedidos / Transferencias.
 class ProcesoPasoPantalla extends StatefulWidget {
-  const ProcesoPasoPantalla({super.key, required this.api, required this.paso, required this.inicio});
+  const ProcesoPasoPantalla({
+    super.key,
+    required this.api,
+    required this.paso,
+    required this.inicio,
+    this.vistaInicial = '',
+    this.claseInicial = '',
+    this.buscarInicial = '',
+  });
 
   final Api api;
   final Map<String, dynamic> paso;
   final Map<String, dynamic> inicio;
+
+  /// La pestaña, el filtro y la búsqueda con que abre (el enlace de una ficha del chat). Vacíos, los de siempre.
+  final String vistaInicial;
+  final String claseInicial;
+  final String buscarInicial;
 
   @override
   State<ProcesoPasoPantalla> createState() => _ProcesoPasoPantallaState();
@@ -379,7 +444,11 @@ class _ProcesoPasoPantallaState extends State<ProcesoPasoPantalla> {
   int _panelRutas = 0;
   String _periodo = 'todo';
   DateTimeRange? _rango;
-  final _buscar = TextEditingController();
+  late final _buscar = TextEditingController(text: widget.buscarInicial.trim());
+
+  /// ¿Quien mira ve transferencias? Entonces la lista las junta con los pedidos y lleva el filtro.
+  bool get _traslados => aBool(widget.inicio['traslados']);
+  late String _clase = _traslados ? (_clases.any((c) => c.$1 == widget.claseInicial) ? widget.claseInicial : _claseElegida) : 'todos';
   Timer? _esperaBuscar;
   final _pedidos = <Map<String, dynamic>>[];
   bool _hayMas = false;
@@ -394,10 +463,12 @@ class _ProcesoPasoPantallaState extends State<ProcesoPasoPantalla> {
   String get _clave => txt(widget.paso, 'clave');
   int get _conv => aInt(widget.inicio['conv_propia']);
 
-  /// Sin nada por revisar, quien verifica entra a lo que le falta por asignar.
+  /// Sin nada por revisar, quien verifica entra a lo que le falta por asignar. La pedida por el enlace de una ficha manda,
+  /// si el paso la tiene.
   String _vistaInicial() {
     final vistas = _vistas;
     if (vistas.isEmpty) return '';
+    if (widget.vistaInicial.isNotEmpty && vistas.any((v) => txt(v, 'clave') == widget.vistaInicial)) return widget.vistaInicial;
     final c = aMapa(aMapa(widget.inicio['conteos'])[_clave]);
     return _clave == 'verificacion' && aInt(c['por_verificar']) == 0 && aInt(c['por_asignar']) > 0 ? 'por_asignar' : txt(vistas.first, 'clave');
   }
@@ -450,6 +521,7 @@ class _ProcesoPasoPantallaState extends State<ProcesoPasoPantalla> {
         'vista': _vista,
         'desde': '${mas ? _pedidos.length : 0}',
         'periodo': _periodo,
+        if (_traslados) 'clase': _clase,
         if (_buscar.text.trim().isNotEmpty) 'buscar': _buscar.text.trim(),
         if (_periodo == 'rango' && _rango != null) ...{'fecha_desde': _iso(_rango!.start), 'fecha_hasta': _iso(_rango!.end)},
       }));
@@ -484,9 +556,10 @@ class _ProcesoPasoPantallaState extends State<ProcesoPasoPantalla> {
   }
 
   Future<void> _accion(String a, Map<String, dynamic> p) async {
+    final esTraslado = txt(p, 'clase') == 'traslado';
     // El POS de venta de la app con el pedido cargado (27 oct 2026), como `abrirPos` de la web: su ficha pasa a
-    // Facturado en el chat propio, que es el `CONV` de la web.
-    if (a == 'facturar') {
+    // Facturado en el chat propio, que es el `CONV` de la web. Un traslado no pasa por el POS: su acción es otra.
+    if (a == 'facturar' && !esTraslado) {
       final msg = await abrirFacturarPedido(context, api: widget.api, pedidoId: aInt(p['id']), conv: _conv);
       if (!mounted) return;
       if (msg != null) avisoCorto(context, msg);
@@ -506,6 +579,10 @@ class _ProcesoPasoPantallaState extends State<ProcesoPasoPantalla> {
       } on ApiError catch (e) {
         if (mounted) avisoCorto(context, e.sinRed ? '${e.avisoCorto}: no se guardó.' : e.mensaje, mal: true);
       }
+      return;
+    }
+    if (esTraslado) {
+      await _accionTraslado(a, p);
       return;
     }
     final paso = switch (a) {
@@ -536,11 +613,84 @@ class _ProcesoPasoPantallaState extends State<ProcesoPasoPantalla> {
     if (aprobada && mounted) await _armarRuta(p, recienVerificado: true);
   }
 
+  /// Lo de una transferencia: su hoja (autorizar, reenviar, facturar, preparar, verificar, entregar o solo verla) y su
+  /// factura. Como un pedido, verificada su salida se arma su ruta ahí mismo.
+  Future<void> _accionTraslado(String a, Map<String, dynamic> p) async {
+    final id = aInt(p['id']);
+    final folio = txt(p, 'folio');
+    if (a == 'factura') {
+      await abrirFacturaTraslado(context, widget.api, id: id, folio: folio);
+      return;
+    }
+    final paso = pasoDeTraslado(a);
+    if (paso == null) return;
+    final conRutas = _vistas.any((v) => txt(v, 'clave') == 'por_asignar');
+    var aprobada = false;
+    final hecho = await Navigator.of(context).push<bool>(MaterialPageRoute(
+      builder: (_) => TrasladoPasoPantalla(
+        api: widget.api,
+        paso: paso,
+        id: id,
+        folio: folio,
+        fila: p,
+        maxFotos: aInt(widget.inicio['max_fotos']) > 0 ? aInt(widget.inicio['max_fotos']) : 10,
+        alAprobarSalida: conRutas ? () => aprobada = true : null,
+      ),
+    ));
+    if (hecho == true) _cargar();
+    if (aprobada && mounted) await _armarRuta(p, recienVerificado: true);
+  }
+
   Future<void> _armarRuta(Map<String, dynamic> p, {bool recienVerificado = false, bool existente = false}) async {
     final hecho = await Navigator.of(context).push<bool>(MaterialPageRoute(
       builder: (_) => ArmarRutaPantalla(api: widget.api, pedidoId: aInt(p['id']), folio: txt(p, 'folio'), recienVerificado: recienVerificado, existente: existente),
     ));
     if (hecho == true) _cargar();
+  }
+
+  /// Lo que dice una lista vacía, con lo que hay en ella: pedidos, transferencias o las dos (`cosa` de la web).
+  String _vacio(Map<String, dynamic> vista) {
+    final cosa = !_traslados || _clase == 'pedidos'
+        ? (ninguno: 'Ningún pedido', hay: 'pedidos', las: 'los')
+        : (_clase == 'traslados' ? (ninguno: 'Ninguna transferencia', hay: 'transferencias', las: 'las') : (ninguno: 'Nada', hay: 'pedidos ni transferencias', las: 'los'));
+    final nombre = txt(vista, 'nombre');
+    if (_buscar.text.trim().isNotEmpty) return '${cosa.ninguno} de «$nombre» con «${_buscar.text.trim()}».';
+    if (_periodo != 'todo') return 'No hay ${cosa.hay} de esa fecha en «$nombre».';
+    if (aBool(vista['hecho'])) return 'Nada todavía. Aquí salen ${cosa.las} de los últimos ${aInt(widget.inicio['dias_hechos'])} días.';
+    return 'Todo al día: no hay ${cosa.hay} esperando en «$nombre».';
+  }
+
+  /// Todo, solo pedidos o solo transferencias (19 nov 2026, el usuario: «pon un filtro para mejorarlo»). La elegida de
+  /// «Transferencias» va en el cian de los traslados, como en la web.
+  Widget _filtroClase() {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Semantics(
+        container: true,
+        label: 'Qué se ve',
+        child: Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          children: [
+            for (final (clave, nombre) in _clases)
+              ChoiceChip(
+                key: ValueKey('proceso_clase_$clave'),
+                label: Text(nombre),
+                selected: _clase == clave,
+                showCheckmark: false,
+                // El cian oscuro con letra blanca se lee igual de día y de noche (5,4 : 1).
+                selectedColor: clave == 'traslados' ? cianTraslado : null,
+                labelStyle: _clase == clave && clave == 'traslados' ? const TextStyle(color: Colors.white, fontWeight: FontWeight.w700) : null,
+                onSelected: (_) {
+                  if (_clase == clave) return;
+                  setState(() => _clase = _claseElegida = clave);
+                  _cargar();
+                },
+              ),
+          ],
+        ),
+      ),
+    );
   }
 
   @override
@@ -593,6 +743,7 @@ class _ProcesoPasoPantallaState extends State<ProcesoPasoPantalla> {
                   ],
                 ),
               ),
+            if (!enRutas && _traslados) _filtroClase(),
             if (!enRutas) TextField(
               controller: _buscar,
               textInputAction: TextInputAction.search,
@@ -601,8 +752,11 @@ class _ProcesoPasoPantallaState extends State<ProcesoPasoPantalla> {
                 _esperaBuscar = Timer(const Duration(milliseconds: 350), _cargar);
               },
               decoration: InputDecoration(
-                // Desde el 9 nov 2026 el servidor busca también por el número de la factura (`ProcesoFacturacion::lista`).
-                hintText: 'Buscar por pedido, factura o cliente',
+                // Desde el 9 nov 2026 el servidor busca también por el número de la factura (`ProcesoFacturacion::lista`), y desde
+                // el 19 nov las transferencias por su número y por sus tiendas (`EnElProceso::lista`).
+                hintText: !_traslados
+                    ? 'Buscar por pedido, factura o cliente'
+                    : (_clase == 'traslados' ? 'Buscar por número o tienda' : 'Pedido, factura, cliente o tienda'),
                 prefixIcon: const Icon(Icons.search_rounded),
                 isDense: true,
                 filled: true,
@@ -640,32 +794,30 @@ class _ProcesoPasoPantallaState extends State<ProcesoPasoPantalla> {
               Padding(
                 padding: const EdgeInsets.all(28),
                 child: Text(
-                  _buscar.text.trim().isNotEmpty
-                      ? 'Ningún pedido de «${txt(vista, 'nombre')}» con «${_buscar.text.trim()}».'
-                      : (_periodo != 'todo'
-                          ? 'No hay pedidos de esa fecha en «${txt(vista, 'nombre')}».'
-                          : (aBool(vista['hecho'])
-                              ? 'Nada todavía. Aquí salen los de los últimos ${aInt(widget.inicio['dias_hechos'])} días.'
-                              : 'Todo al día: no hay pedidos esperando en «${txt(vista, 'nombre')}».')),
+                  _vacio(vista),
+                  key: const ValueKey('proceso_vacio'),
                   textAlign: TextAlign.center,
                   style: TextStyle(color: pal.gris, fontSize: 14),
                 ),
               )
             else ...[
               for (final p in _pedidos)
-                _PedidoDelProceso(
-                  p: p,
-                  enRuta: _clave == 'ruta' || _vista == 'por_asignar',
-                  hayRutasAbiertas: _rutasAbiertas > 0,
-                  alAccion: (a) => _accion(a, p),
-                  alFicha: () async {
-                    await abrirFichaPedido(context, widget.api, pedidoId: aInt(p['id']), conv: _conv);
-                    if (mounted) _cargar();
-                  },
-                  alComentar: () => abrirComentarios(context, widget.api, tipo: 'pedido', id: aInt(p['id']), titulo: 'Pedido ${txt(p, 'folio')}'),
-                ),
+                if (txt(p, 'clase') == 'traslado')
+                  _TrasladoDelProceso(p: p, hayRutasAbiertas: _rutasAbiertas > 0, alAccion: (a) => _accion(a, p))
+                else
+                  _PedidoDelProceso(
+                    p: p,
+                    enRuta: _clave == 'ruta' || _vista == 'por_asignar',
+                    hayRutasAbiertas: _rutasAbiertas > 0,
+                    alAccion: (a) => _accion(a, p),
+                    alFicha: () async {
+                      await abrirFichaPedido(context, widget.api, pedidoId: aInt(p['id']), conv: _conv);
+                      if (mounted) _cargar();
+                    },
+                    alComentar: () => abrirComentarios(context, widget.api, tipo: 'pedido', id: aInt(p['id']), titulo: 'Pedido ${txt(p, 'folio')}'),
+                  ),
               if (_hayMas)
-                OutlinedButton(onPressed: _cargando ? null : () => _cargar(mas: true), child: const Text('Ver más pedidos')),
+                OutlinedButton(onPressed: _cargando ? null : () => _cargar(mas: true), child: Text(_traslados ? 'Ver más' : 'Ver más pedidos')),
             ],
           ],
         ),
@@ -803,6 +955,145 @@ class _PedidoDelProceso extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Una transferencia en la lista (`tarjetaTraslado` de la web, 19 nov 2026): su número con la etiqueta cian, de dónde sale y
+/// a dónde llega, quién la pidió, lo que se torció (rechazada o devuelta), sus fotos y el botón de su paso. «Detalle» abre su
+/// hoja sin nada que hacer (en la web, «Ver en Transferencias», que con el token no se abre). Nunca lleva el `tipo` de un
+/// pedido: saldría como POP o «0 al cliente».
+class _TrasladoDelProceso extends StatelessWidget {
+  const _TrasladoDelProceso({required this.p, required this.hayRutasAbiertas, required this.alAccion});
+
+  final Map<String, dynamic> p;
+  final bool hayRutasAbiertas;
+  final void Function(String accion) alAccion;
+
+  List<String> _fotos(String etapa) {
+    final l = aMapa(p['fotos'])[etapa];
+    return l is List ? l.map(aTexto).toList() : const [];
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = aMapa(p['traslado']);
+    final id = aInt(p['id']);
+    final folio = txt(p, 'folio');
+    final acciones = (p['acciones'] is List ? p['acciones'] as List : const []).map(aTexto).toList();
+    final principal = acciones.firstOrNull;
+    final ruta = p['ruta'] is Map<String, dynamic> ? p['ruta'] as Map<String, dynamic> : null;
+    final rechazo = aMapa(t['rechazo']);
+    final devuelto = aMapa(p['devuelto']);
+    final estado = txt(p, 'estado');
+    final origen = txt(t, 'origen');
+    final destino = txt(t, 'destino');
+    final lineas = aInt(t['lineas']);
+    final sub = [
+      if (txt(p, 'vendedor').isNotEmpty) 'Pidió ${txt(p, 'vendedor')}',
+      txt(p, 'hace'),
+      if (lineas > 0) '$lineas producto${lineas == 1 ? '' : 's'}',
+      txt(p, 'estado_label'),
+    ].where((x) => x.isNotEmpty).join(' · ');
+    final direccion = txt(p, 'direccion');
+    final lugar = direccion.isNotEmpty && const ['logistica', 'ruta'].contains(estado) ? (direccion.startsWith(destino) ? direccion : '$destino · $direccion') : '';
+    final quien = principal == null && rechazo.isEmpty && ruta == null ? _quienTraslado[estado] : null;
+    final chips = <Widget>[
+      if (txt(p, 'chofer').isNotEmpty) Pastilla('👤 ${txt(p, 'chofer')}', fondo: const Color(0xFFF1F5F9), letra: const Color(0xFF475569)),
+      if (ruta != null) Pastilla('🚚 Ruta · ${txt(ruta, 'nombre')}', fondo: const Color(0xFFDBEAFE), letra: const Color(0xFF1D4ED8)),
+    ];
+    final estiloBoton = FilledButton.styleFrom(minimumSize: const Size(0, 40), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)));
+    return Semantics(
+      container: true,
+      label: 'Transferencia $folio de $origen a $destino',
+      child: Container(
+        key: ValueKey('proceso_traslado_$id'),
+        margin: const EdgeInsets.only(bottom: 10),
+        padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+        decoration: BoxDecoration(color: pal.tarjeta, borderRadius: BorderRadius.circular(14), border: Border.all(color: pal.claro(const Color(0xFFE7E9EC)))),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // El número entero, la etiqueta y el valor: el número solo se corta si de verdad no cabe (con un relleno en medio
+            // se repartían el espacio y «TR2026/0044» salía como «TR2026…» en un teléfono de 360).
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Flexible(
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Flexible(child: Text(folio, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: pal.tinta))),
+                      const SizedBox(width: 8),
+                      const ChipTraslado(),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Text(usd(p['total']), style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: pal.tinta, fontFeatures: const [FontFeature.tabularFigures()])),
+              ],
+            ),
+            Padding(padding: const EdgeInsets.only(top: 4), child: RutaDeTraslado(origen: origen, destino: destino)),
+            if (sub.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 2), child: Text(sub, style: TextStyle(fontSize: 12, color: pal.gris))),
+            if (p['entregado'] case final Map<String, dynamic> ent when txt(ent, 'cuando').isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Text('✅ Entregado ${txt(ent, 'cuando')}', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: pal.oscuro(const Color(0xFF15803D)))),
+              ),
+            if (lugar.isNotEmpty) Text('📍 $lugar', style: TextStyle(fontSize: 12, color: pal.gris)),
+            if (chips.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8), child: Wrap(spacing: 6, runSpacing: 6, children: chips)),
+            if (rechazo.isNotEmpty)
+              Recuadro(
+                tono: Recuadro.rojo,
+                margen: const EdgeInsets.only(top: 8),
+                titulo: '✕ Rechazada${txt(rechazo, 'quien').isEmpty ? '' : ' · ${txt(rechazo, 'quien')}'}${txt(rechazo, 'cuando').isEmpty ? '' : ' · ${txt(rechazo, 'cuando')}'}',
+                texto: txt(rechazo, 'motivo'),
+              ),
+            if (devuelto.isNotEmpty)
+              Recuadro(
+                tono: Recuadro.ambar,
+                margen: const EdgeInsets.only(top: 8),
+                titulo: '↩ Devuelto por logística${txt(devuelto, 'quien').isEmpty ? '' : ' · ${txt(devuelto, 'quien')}'}${txt(devuelto, 'cuando').isEmpty ? '' : ' · ${txt(devuelto, 'cuando')}'}',
+                texto: txt(devuelto, 'notas'),
+                pie: txt(devuelto, 'diferencias').isEmpty ? '' : 'No cuadra: ${txt(devuelto, 'diferencias')}',
+              ),
+            _Fotos(urls: _fotos('factura'), etiqueta: 'Factura del traslado'),
+            _Fotos(urls: _fotos('apartado'), etiqueta: 'Predespacho'),
+            _Fotos(urls: _fotos('entregado'), etiqueta: 'Entrega'),
+            if (quien != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Text('Lo hace $quien.', style: TextStyle(fontSize: 12, color: pal.gris, fontStyle: FontStyle.italic)),
+              ),
+            Padding(
+              padding: const EdgeInsets.only(top: 10),
+              child: Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  // La ruta, como la de un pedido: mientras está abierta, quien arma rutas la cierra o le saca la transferencia.
+                  if (ruta != null && aBool(ruta['tocar'])) ...[
+                    FilledButton(key: ValueKey('cerrar-ruta-$id'), onPressed: () => alAccion('cerrar_ruta'), style: estiloBoton, child: const Text('✓ Cerrar y enviar')),
+                    OutlinedButton(key: ValueKey('sacar-ruta-$id'), onPressed: () => alAccion('sacar_ruta'), child: const Text('Sacar de la ruta')),
+                  ],
+                  if (principal != null)
+                    FilledButton(
+                      key: ValueKey('proceso_traslado_accion_$id'),
+                      onPressed: () => alAccion(principal),
+                      style: estiloBoton,
+                      child: Text(principal == 'apartar_traslado' && devuelto.isNotEmpty ? '📦 Volver a preparar' : (_textoAccion[principal] ?? principal)),
+                    ),
+                  if (principal == 'armar_ruta' && hayRutasAbiertas)
+                    OutlinedButton(key: ValueKey('sumar-ruta-$id'), onPressed: () => alAccion('sumar_ruta'), child: const Text('➕ Asignar a ruta existente')),
+                  OutlinedButton(key: ValueKey('proceso_traslado_ver_$id'), onPressed: () => alAccion('ver'), child: const Text('Detalle')),
+                  if (txt(p, 'factura_url').isNotEmpty)
+                    OutlinedButton(key: ValueKey('proceso_traslado_factura_$id'), onPressed: () => alAccion('factura'), child: const Text('🧾 Factura')),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

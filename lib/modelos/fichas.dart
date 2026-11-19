@@ -63,6 +63,7 @@ enum TipoFicha {
   llavesJuego,
   codigoBarras,
   sugerencia,
+  traslado,
   tramite,
 }
 
@@ -115,6 +116,10 @@ TipoFicha tipoDeFicha(FichaAccion f) {
   // Lo que un cliente escribió en el buzón de su ficha, en el portal de «Revisión gratis» (10 nov 2026, `AvisoSugerencia`):
   // sale por las Reglas y su clave es la de la regla, así que solo la dice el tipo. Su número es el de la sugerencia.
   if (t == 'revision_sugerencia') return TipoFicha.sugerencia;
+  // Una transferencia de stock (19 nov 2026, `AvisoTraslado::ficha`, `renderizarTarjetaTraslado`): sale por las Reglas, una
+  // por cada paso, y se pinta del snapshot. Sin esto caía en trámite, y su «Ver Ficha Completa» abriría el egreso de ese
+  // número (`ajax/ficha_info` solo sirve trámites).
+  if (t == 'traslado') return TipoFicha.traslado;
   return TipoFicha.tramite;
 }
 
@@ -174,6 +179,8 @@ TipoFicha tipoDeFicha(FichaAccion f) {
     TipoFicha.codigoBarras => (tipo: 'codigo_barras', id: id, titulo: 'Código de barras${t('producto').isEmpty ? '' : ' · ${t('producto')}'}'),
     // «Sugerencia · María Pérez», el `data-coment-titulo` de la web.
     TipoFicha.sugerencia => (tipo: 'revision_sugerencia', id: id, titulo: t('cliente').isEmpty ? 'Sugerencia de un cliente' : 'Sugerencia · ${t('cliente')}'),
+    // «Transferencia TR-0012 · Galpón → El Mayor», el `data-coment-titulo` de la web.
+    TipoFicha.traslado => (tipo: 'traslado', id: id, titulo: 'Transferencia ${t('folio')} · ${t('origen')} → ${t('destino')}'),
     _ => null,
   };
 }

@@ -41,6 +41,7 @@ import 'ficha_comun.dart';
 import 'ficha_inventario.dart';
 import 'ficha_lavado_salida.dart';
 import 'ficha_sugerencia.dart';
+import 'ficha_traslado.dart';
 import 'galeria_soportes.dart';
 import 'tema.dart';
 import 'apariencia.dart';
@@ -125,6 +126,7 @@ class TarjetaFicha extends StatelessWidget {
       TipoFicha.llavesJuego => TarjetaJuegoLlaves(ficha: ficha, c: contexto, comentar: _Comentar(ficha: ficha, c: contexto)),
       TipoFicha.codigoBarras => TarjetaCodigoBarras(ficha: ficha, c: contexto, comentar: _Comentar(ficha: ficha, c: contexto)),
       TipoFicha.sugerencia => TarjetaSugerencia(ficha: ficha, c: contexto, comentar: _Comentar(ficha: ficha, c: contexto)),
+      TipoFicha.traslado => TarjetaTraslado(ficha: ficha, c: contexto, comentar: _Comentar(ficha: ficha, c: contexto)),
       TipoFicha.tramite => _Tramite(ficha: ficha, c: contexto),
     };
   }

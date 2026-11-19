@@ -57,6 +57,10 @@ class _ArmarRutaPantallaState extends State<ArmarRutaPantalla> {
   String get _guardada => txt(_entrega, 'guardada');
   bool get _pideDonde => _guardada.isEmpty || _cambiarDonde;
 
+  /// Una transferencia (19 nov 2026, `EnRuta::paraPonerEnRuta`): se entrega en su tienda destino, que el servidor nombra en
+  /// `entrega.tienda`. Siempre tiene adónde ir: su punto o, sin él, su dirección escrita (la parada irá sin mapa).
+  bool get _traslado => txt(_entrega, 'tienda').isNotEmpty;
+
   @override
   void initState() {
     super.initState();
@@ -113,7 +117,7 @@ class _ArmarRutaPantallaState extends State<ArmarRutaPantalla> {
   Future<void> _mandar({required bool cerrar}) async {
     final donde = _pideDonde ? _direccion.text.trim() : _guardada;
     if (donde.isEmpty) {
-      avisoCorto(context, 'Falta la ubicación de entrega: pega el enlace de Google Maps de donde recibe el cliente.', mal: true);
+      avisoCorto(context, 'Falta la ubicación de entrega: pega el enlace de Google Maps de donde recibe ${_traslado ? 'la tienda' : 'el cliente'}.', mal: true);
       return;
     }
     final chofer = _chofer;
@@ -152,7 +156,10 @@ class _ArmarRutaPantallaState extends State<ArmarRutaPantalla> {
               children: [
                 if (widget.recienVerificado) _verificado(),
                 _donde(),
-                BloqueCheckin(titulo: _existente ? '¿A qué ruta va?' : (aBool(d['pop']) ? 'Lo lleva quien lo pidió' : '¿Quién lo lleva?'), child: _quien()),
+                BloqueCheckin(
+                  titulo: _existente ? '¿A qué ruta va?' : (aBool(d['pop']) ? 'Lo lleva quien lo pidió' : (_traslado ? '¿Quién la lleva?' : '¿Quién lo lleva?')),
+                  child: _quien(),
+                ),
               ],
             ),
       bottomNavigationBar: d == null ? null : _pie(),
@@ -171,8 +178,8 @@ class _ArmarRutaPantallaState extends State<ArmarRutaPantalla> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('✓ Pedido verificado', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: tinta)),
-                Text('Asígnalo a una ruta. Si no es ahora, queda en «Por asignar».', style: TextStyle(fontSize: 13, color: tinta)),
+                Text(_traslado ? '✓ Transferencia verificada' : '✓ Pedido verificado', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: tinta)),
+                Text('${_traslado ? 'Asígnala' : 'Asígnalo'} a una ruta. Si no es ahora, queda en «Por asignar».', style: TextStyle(fontSize: 13, color: tinta)),
               ],
             ),
           ),
@@ -201,7 +208,13 @@ class _ArmarRutaPantallaState extends State<ArmarRutaPantalla> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(enlace ? 'Ubicación de Google Maps' : _guardada, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: pal.tinta)),
-                  Text('Guardada del cliente', style: TextStyle(fontSize: 12.5, color: pal.gris)),
+                  Text(
+                    // Una tienda sin su punto va con su dirección escrita: la parada no tendrá mapa hasta que se pegue el enlace.
+                    _traslado
+                        ? 'La tienda destino${enlace || RegExp(r'^-?\d').hasMatch(_guardada) ? '' : ' · sin punto en el mapa'}'
+                        : 'Guardada del cliente',
+                    style: TextStyle(fontSize: 12.5, color: pal.gris),
+                  ),
                 ],
               ),
             ),
@@ -240,7 +253,10 @@ class _ArmarRutaPantallaState extends State<ArmarRutaPantalla> {
             ),
           Padding(
             padding: const EdgeInsets.only(top: 6),
-            child: Text('En Google Maps: Compartir → Copiar enlace, y pégalo aquí. Queda guardado en el cliente.', style: TextStyle(fontSize: 12, color: pal.gris)),
+            child: Text(
+              'En Google Maps: Compartir → Copiar enlace, y pégalo aquí. ${_traslado ? 'Si la tienda no tenía su punto, le queda guardado.' : 'Queda guardado en el cliente.'}',
+              style: TextStyle(fontSize: 12, color: pal.gris),
+            ),
           ),
         ],
       ),
