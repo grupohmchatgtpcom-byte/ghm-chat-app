@@ -209,8 +209,10 @@ class _Paso extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('${aTexto(p['dia'])}${hora.isEmpty ? '' : ' · $hora'}',
-                      style: TextStyle(fontSize: 12, color: pal.oscuro(cobSuave), fontFeatures: const [FontFeature.tabularFigures()])),
+                  // Un paso que falta no tiene fecha.
+                  if (aTexto(p['dia']).isNotEmpty)
+                    Text('${aTexto(p['dia'])}${hora.isEmpty ? '' : ' · $hora'}',
+                        style: TextStyle(fontSize: 12, color: pal.oscuro(cobSuave), fontFeatures: const [FontFeature.tabularFigures()])),
                   Text(aTexto(p['titulo']), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, height: 1.35, color: pal.oscuro(cobTinta))),
                   if (detalle.isNotEmpty) Text(detalle, style: TextStyle(fontSize: 13, height: 1.45, color: pal.oscuro(cobTexto))),
                 ],
@@ -266,10 +268,22 @@ List<Widget> panelHistoriaFactura(List<Map<String, dynamic>> items) {
   ];
 }
 
-class _FilaDeHistoria extends StatelessWidget {
+/// Una línea de la historia. Un cobro de CxC2 y la factura de un pedido traen su `proceso` (19 nov 2026, el usuario: «que al
+/// darle a cada cobro me muestre el proceso de cada cobro… igual con la factura, el proceso hasta su entrega y quién aprobó el
+/// pasito»): tocar la línea lo despliega debajo, con los mismos pasos del historial del descuento (`pasoHtml` de la web).
+class _FilaDeHistoria extends StatefulWidget {
   const _FilaDeHistoria({super.key, required this.it});
 
   final Map<String, dynamic> it;
+
+  @override
+  State<_FilaDeHistoria> createState() => _FilaDeHistoriaState();
+}
+
+class _FilaDeHistoriaState extends State<_FilaDeHistoria> {
+  bool _abierto = false;
+
+  Map<String, dynamic> get it => widget.it;
 
   /// El icono y su círculo por clase, como la web (`HIST_ICONO`, `.cob-hist-fila[data-clase]`).
   static (IconData, Color, Color) _icono(String clase) => switch (clase) {
@@ -298,7 +312,11 @@ class _FilaDeHistoria extends StatelessWidget {
     final lineas = [aTexto(it['detalle']), aTexto(it['quien'])].where((x) => x.isNotEmpty);
     final extra = aTexto(it['extra']);
     final estado = aTexto(it['estado']);
-    return Padding(
+    final proceso = aListaDeMapas(it['proceso']);
+    final deQue = clase == 'factura'
+        ? 'del pedido'
+        : (clase == 'descuento_cxc2' || aTexto(it['titulo']).startsWith('Descuento') ? 'del descuento' : 'del cobro');
+    final fila = Padding(
       padding: const EdgeInsets.symmetric(vertical: 12),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -339,6 +357,26 @@ class _FilaDeHistoria extends StatelessWidget {
                     decoration: BoxDecoration(color: pal.claro(cobAmbarT), borderRadius: BorderRadius.circular(999)),
                     child: Text(estado, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, height: 1.5, color: pal.oscuro(cobAmbar))),
                   ),
+                if (proceso.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 5),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        // Flexible: con la letra grande del teléfono, pasa de línea en vez de salirse.
+                        Flexible(
+                          child: Text(_abierto ? 'Ocultar el proceso' : 'Ver el proceso $deQue',
+                              style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: pal.oscuro(cobAzul))),
+                        ),
+                        AnimatedRotation(
+                          turns: _abierto ? 0.25 : 0,
+                          duration: const Duration(milliseconds: 200),
+                          curve: Curves.easeOutCubic,
+                          child: Icon(Icons.chevron_right_rounded, size: 17, color: pal.oscuro(cobAzul)),
+                        ),
+                      ],
+                    ),
+                  ),
               ],
             ),
           ),
@@ -375,6 +413,34 @@ class _FilaDeHistoria extends StatelessWidget {
           ),
         ],
       ),
+    );
+    if (proceso.isEmpty) return fila;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Semantics(
+          button: true,
+          expanded: _abierto,
+          child: InkWell(
+            key: const ValueKey('hist_proceso'),
+            borderRadius: BorderRadius.circular(10),
+            onTap: () => setState(() => _abierto = !_abierto),
+            child: fila,
+          ),
+        ),
+        AnimatedSize(
+          duration: const Duration(milliseconds: 200),
+          curve: Curves.easeOutCubic,
+          alignment: Alignment.topCenter,
+          child: _abierto
+              ? Padding(
+                  // Debajo del texto de la línea, no del icono.
+                  padding: const EdgeInsets.only(left: 44, bottom: 14),
+                  child: Column(children: [for (var i = 0; i < proceso.length; i++) _Paso(p: proceso[i], ultimo: i == proceso.length - 1)]),
+                )
+              : const SizedBox(width: double.infinity),
+        ),
+      ],
     );
   }
 }

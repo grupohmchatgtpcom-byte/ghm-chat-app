@@ -173,6 +173,67 @@ void main() {
     expect(tester.takeException(), isNull, reason: 'nada se desborda a 360');
   });
 
+  testWidgets('19 nov: al tocar un cobro o la factura sale su proceso, con quién dio cada paso y lo que falta', (tester) async {
+    tester.view.physicalSize = const Size(1080, 3600);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+
+    Map<String, dynamic> paso(String titulo, String detalle, {String dia = '', String tono = 'verde', bool futuro = false}) =>
+        {'dia': dia, 'hora': '', 'titulo': titulo, 'detalle': detalle, 'tono': tono, 'futuro': futuro};
+    final json = facturaJson()
+      ..['historia'] = {
+        'saldo': 0,
+        'items': [
+          {'clase': 'factura', 'titulo': 'Se facturó', 'detalle': 'N.º 125830', 'monto': 110, 'signo': 0, 'saldo': 110,
+            'dia': '2026-11-03', 'dia_titulo': 'Martes 3 de noviembre', 'hora': '10:09 am',
+            'proceso': [
+              paso('Pedido solicitado', 'DAVID', dia: '2 nov'),
+              paso('Autorizado', 'HENRY · «Cliente al día»', dia: '2 nov'),
+              paso('Falta entregarlo', 'Ahora está en «En ruta».', tono: 'ambar', futuro: true),
+            ]},
+          {'clase': 'pago', 'titulo': 'Pagó', 'detalle': 'Transferencia · Ref 650340', 'quien': 'Lo reportó DAVID · lo procesó LISMAURY',
+            'monto': 110, 'signo': -1, 'saldo': 0, 'dia': '2026-11-03', 'dia_titulo': 'Martes 3 de noviembre', 'hora': '',
+            'proceso': [
+              paso('Registrado', 'DAVID', dia: '3 nov'),
+              paso('Verificado', 'LISMAURY · «Llegó la transferencia»', dia: '3 nov'),
+              paso('Procesado', 'LISMAURY', dia: '4 nov'),
+            ]},
+        ],
+      };
+    // Otro cobro (32): la hoja guarda lo que ya abrió por cobro y número, y el 31 lo abrió otra prueba sin proceso.
+    final api = Api(cliente: MockClient((r) async => respuestaJson(json)));
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: Builder(builder: (c) => TextButton(onPressed: () => verFacturaDeLaFicha(c, api, 32, ['125830']), child: const Text('abrir'))),
+      ),
+    ));
+    await tester.tap(find.text('abrir'));
+    await tester.pumpAndSettle();
+
+    // Cerrados al abrir la hoja: cada línea dice que tiene su proceso.
+    expect(find.text('Ver el proceso del pedido'), findsOneWidget);
+    expect(find.text('Ver el proceso del cobro'), findsOneWidget);
+    expect(find.text('Verificado'), findsNothing);
+
+    await tester.tap(find.text('Ver el proceso del cobro'));
+    await tester.pumpAndSettle();
+    expect(find.text('Verificado'), findsOneWidget);
+    expect(find.text('LISMAURY · «Llegó la transferencia»'), findsOneWidget, reason: 'quién dio el paso y su nota');
+    expect(find.text('Ocultar el proceso'), findsOneWidget);
+
+    await tester.tap(find.text('Ver el proceso del pedido'));
+    await tester.pumpAndSettle();
+    expect(find.text('HENRY · «Cliente al día»'), findsOneWidget, reason: 'quién aprobó el paso del pedido');
+    expect(find.text('Falta entregarlo'), findsOneWidget);
+    expect(find.text('Ahora está en «En ruta».'), findsOneWidget);
+
+    // Se oculta otra vez al tocarla.
+    await tester.tap(find.text('Ocultar el proceso').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Verificado'), findsNothing);
+    expect(tester.takeException(), isNull, reason: 'nada se desborda a 360');
+  });
+
   testWidgets('19 nov: un servidor de antes, sin historia ni descuento, sigue con los movimientos de siempre', (tester) async {
     final api = Api(cliente: MockClient((r) async => respuestaJson(facturaJson())));
     await tester.pumpWidget(MaterialApp(
