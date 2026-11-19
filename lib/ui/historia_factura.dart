@@ -56,6 +56,10 @@ class _TarjetaDescuentoFacturaState extends State<TarjetaDescuentoFactura> {
     final resumen = aTexto(d['resumen']);
     final pasos = aListaDeMapas(d['historial']);
     final tachado = estado == 'perdido';
+    // El título lo manda el servidor: «Se le perdió el descuento» cuando lo perdió (19 nov 2026, el usuario: «que digan que
+    // se le perdió el descuento»), en rojo. Un servidor de antes no lo manda.
+    final titulo = aTexto(d['titulo']).isEmpty ? 'Descuento' : aTexto(d['titulo']);
+    final enRojo = aTexto(d['tono']) == 'rojo';
     return Container(
       key: const ValueKey('dto_tarjeta'),
       margin: const EdgeInsets.only(top: 12),
@@ -66,9 +70,19 @@ class _TarjetaDescuentoFacturaState extends State<TarjetaDescuentoFactura> {
         children: [
           Row(
             children: [
-              Icon(Icons.sell_outlined, size: 17, color: pal.oscuro(cobSuave)),
+              Icon(Icons.sell_outlined, size: 17, color: pal.oscuro(enRojo ? cobRojo : cobSuave)),
               const SizedBox(width: 7),
-              Expanded(child: Text('Descuento', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: pal.oscuro(cobTexto)))),
+              Expanded(
+                child: Text(
+                  titulo,
+                  key: const ValueKey('dto_titulo'),
+                  style: TextStyle(
+                    fontSize: enRojo ? 15 : 14,
+                    fontWeight: enRojo ? FontWeight.w700 : FontWeight.w600,
+                    color: pal.oscuro(enRojo ? cobRojo : cobTexto),
+                  ),
+                ),
+              ),
               if (etiqueta.isNotEmpty)
                 Container(
                   key: const ValueKey('dto_etiqueta'),

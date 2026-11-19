@@ -103,13 +103,14 @@ void main() {
         'con_descuento': 142,
         'sin_descuento': 157.78,
         'estado': 'perdido',
-        'etiqueta': 'Lo perdió',
+        'titulo': 'Se le perdió el descuento',
+        'etiqueta': '',
         'tono': 'rojo',
         'resumen': 'No se pagó completa antes de que terminara el miércoles 19 de noviembre. El total pasó de \$142,00 a \$157,78.',
         'historial': [
           {'dia': '16 nov', 'hora': '3:20 pm', 'titulo': 'Se facturó con descuento', 'detalle': '\$142,00 en vez de \$157,78.', 'tono': 'verde', 'futuro': false},
           {'dia': '19 nov', 'hora': '', 'titulo': 'Venció el plazo', 'detalle': 'Había pagado \$124,11 de \$142,00.', 'tono': 'rojo', 'futuro': false},
-          {'dia': '20 nov', 'hora': '2:40 am', 'titulo': 'Perdió el descuento', 'detalle': 'El total pasó de \$142,00 a \$157,78 (+\$15,78).', 'tono': 'rojo', 'futuro': false},
+          {'dia': '20 nov', 'hora': '2:40 am', 'titulo': 'Se le perdió el descuento', 'detalle': 'El total pasó de \$142,00 a \$157,78 (+\$15,78).', 'tono': 'rojo', 'futuro': false},
         ],
       }
       ..['historia'] = {
@@ -120,7 +121,7 @@ void main() {
           {'clase': 'pago', 'titulo': 'Pagó', 'detalle': 'Transferencia · Venezuela · Ref 650340', 'quien': 'Lo reportó ALEXANDER · lo procesó LISMAURY',
             'extra': 'De un cobro de \$130,00, \$124,11 fueron para esta factura.', 'estado': '', 'monto': 124.11, 'signo': -1, 'saldo': 17.89,
             'dia': '2026-11-17', 'dia_titulo': 'Lunes 17 de noviembre', 'hora': '', 'cashea': false},
-          {'clase': 'descuento_perdido', 'titulo': 'Perdió el descuento', 'detalle': 'No se pagó completa a tiempo.', 'quien': '', 'extra': '', 'estado': '',
+          {'clase': 'descuento_perdido', 'titulo': 'Se le perdió el descuento', 'detalle': 'No se pagó completa a tiempo.', 'quien': '', 'extra': '', 'estado': '',
             'monto': 15.78, 'signo': 1, 'saldo': 33.67, 'dia': '2026-11-20', 'dia_titulo': 'Jueves 20 de noviembre', 'hora': '2:40 am', 'cashea': false},
           {'clase': 'cobro_pendiente', 'titulo': 'Cobro por procesar', 'detalle': 'Transferencia · Venezuela · Ref 632283', 'quien': 'Lo reportó ALEXANDER',
             'extra': 'Todavía no baja la deuda: falta que cobranza lo procese.', 'estado': 'Registrado', 'monto': 18.45, 'signo': 0, 'saldo': null,
@@ -136,8 +137,10 @@ void main() {
     await tester.tap(find.text('abrir'));
     await tester.pumpAndSettle();
 
-    // La tarjeta del descuento: lo que tenía, tachado porque lo perdió, su etiqueta y su frase.
-    expect(find.text('Lo perdió'), findsOneWidget);
+    // La tarjeta del descuento: lo dice su título (el usuario: «que digan que se le perdió el descuento»), con lo que
+    // tenía tachado y su frase.
+    expect(tester.widget<Text>(find.byKey(const ValueKey('dto_titulo'))).data, 'Se le perdió el descuento');
+    expect(find.byKey(const ValueKey('dto_etiqueta')), findsNothing, reason: 'sin etiqueta: ya lo dice el título');
     final monto = tester.widget<Text>(find.byKey(const ValueKey('dto_monto')));
     expect(monto.data, '\$15,78');
     expect(monto.style?.decoration, TextDecoration.lineThrough);
