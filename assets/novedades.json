@@ -28,6 +28,11 @@
         "emoji": "📝",
         "titulo": "Observaciones en Mi panel",
         "texto": "Un tablero con las observaciones pendientes y resueltas: cuántas hay, de qué prioridad, y un buscador. Quien puede, la marca resuelta con una nota que le llega a quien la escribió, o la reabre. Y desde ahí se escribe una nueva."
+      },
+      {
+        "emoji": "📣",
+        "titulo": "Material de marketing en Mi panel",
+        "texto": "Las publicaciones de marketing para tus tiendas, con lo que toca hoy resaltado: el texto para copiar y cada archivo para descargar o compartir directo desde Google Drive. Se filtran por tipo y por fechas."
       }
     ]
   },

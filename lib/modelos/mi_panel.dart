@@ -132,6 +132,7 @@ class MiPanel {
     this.codigosBarrasSin = 0,
     this.tareasResumen,
     this.observacionesResumen,
+    this.marketingHoy = 0,
     required this.porHacerPasos,
     required this.estados,
     required this.periodos,
@@ -177,6 +178,7 @@ class MiPanel {
       codigosBarrasSin: aInt(j['codigos_barras_sin']),
       tareasResumen: resumenTareasDe(j['tareas_resumen']),
       observacionesResumen: resumenObservacionesDe(j['observaciones_resumen']),
+      marketingHoy: aInt(j['marketing_hoy']),
       porHacerPasos: etiquetas(j['por_hacer_pasos']),
       estados: etiquetas(j['estados_pedido']),
       periodos: etiquetas(j['periodos_pedido']),
@@ -253,6 +255,9 @@ class MiPanel {
 
   /// «Observaciones» (0.9.45): las pendientes que ve y cuántas son de prioridad alta (`Panel::resumen`); null si no le sale.
   final ResumenObservaciones? observacionesResumen;
+
+  /// «Material de marketing» (0.9.45): las publicaciones que tocan hoy (`Material::paraHoy`), el número de su cuadro.
+  final int marketingHoy;
   final Map<String, String> porHacerPasos;
   final Map<String, String> estados;
   final Map<String, String> periodos;

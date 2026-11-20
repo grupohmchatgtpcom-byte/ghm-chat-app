@@ -501,3 +501,21 @@ El tablero de `App\Observaciones\Panel` (la web es `chat/observaciones.blade.php
 - **Comentarios:** solo si `conversacion`, con los avisos de siempre (`observacion`, id).
 - **Nueva:** `ObservacionNuevaPantalla` con `desdeChat: false`, que no manda `desde_chat` ni `conversacion_id`. Así
   solo les llega a los del tipo, como en la web. Se ofrece solo si `observaciones/escribir` trae tipos.
+
+## «Material de marketing» en Mi panel (0.9.45, 20 nov 2026)
+
+Solo ver y descargar: publicar sigue en la web. El servidor lee el módulo de David con `Api\MarketingAppController`
+(74b117c1) y lo enciende desde la 0.9.45 (`MiPanelAppController::APP_CON_MARKETING`), solo si el módulo está arriba.
+
+- **Portada:** `datos.secciones.marketing` y, arriba, `marketing_hoy` (las que tocan publicarse hoy). El cuadro 📣 la
+  enseña con la pastilla «para hoy».
+- **Datos:** `GET mi-panel/marketing`, con `tipo`, `desde`, `hasta` (Y-m-d) y `page` opcionales. Devuelve `tipos`,
+  `pagina`, `hay_mas`, `total`, `hoy` y `publicaciones`, 20 por página y de la más nueva a la más vieja.
+  - Cada publicación lleva `id`, `ubicacion`, `texto`, `fecha_publicar`, `creada_en` y `archivos`.
+  - Cada archivo lleva `id`, `nombre`, `mime`, `tamano`, `tipo`, `descarga` y `miniatura`; las dos últimas son URL de
+    Google Drive.
+  - Sin permiso contesta 403, y 404 si el módulo no está.
+- **Descargar** abre la URL de Drive fuera de la app. **Compartir** la baja con un cliente HTTP aparte, SIN el token del
+  chat (no se le manda a Google), y la pasa a la hoja de compartir con el texto de su publicación. Si Drive contesta su
+  página de confirmar (archivos de más de ~100 MB), pide usar «Descargar».
+- La miniatura se pide directo a Drive con `Image.network`, sin cabeceras.

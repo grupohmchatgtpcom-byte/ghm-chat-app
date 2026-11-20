@@ -19,6 +19,7 @@ import 'asistencias.dart';
 import 'cashea.dart';
 import 'conteo_panel.dart';
 import 'inventario_panel.dart';
+import 'marketing.dart';
 import 'metas.dart';
 import 'mi_aviso.dart';
 import 'observaciones.dart';
@@ -248,6 +249,18 @@ class _Botones extends StatelessWidget {
         numero: r?.pendientes,
         urgente: pildoraDeObservaciones(r),
         alTocar: () => abrir(ObservacionesPantalla(api: api)),
+      ));
+    }
+    // «Material de marketing» (app 0.9.45, 20 nov 2026), como la web: 📣 sobre cian y lo que toca publicar hoy. Solo ver y
+    // descargar; publicar sigue en la web. Lo enciende el servidor (`APP_CON_MARKETING`) si el módulo de David está arriba.
+    if (p.ve('marketing')) {
+      cuadros.add(_Cuadro(
+        icono: '📣',
+        fondo: const Color(0xFFCFFAFE),
+        titulo: 'Material de marketing',
+        numero: p.marketingHoy,
+        pastilla: p.marketingHoy > 0 ? 'para hoy' : null,
+        alTocar: () => abrir(MarketingPantalla(api: api)),
       ));
     }
     if (p.ve('pedidos')) {
