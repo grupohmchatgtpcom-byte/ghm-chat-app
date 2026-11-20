@@ -127,6 +127,19 @@ void main() {
     expect(find.text('4'), findsOneWidget, reason: 'lo que espera sus pasos en el proceso');
   });
 
+  testWidgets('«Observaciones» en el inicio: sus pendientes y, en rojo, las de prioridad alta (0.9.45)', (tester) async {
+    final j = panelJson();
+    final datos = j['datos'] as Map<String, dynamic>;
+    datos['secciones'] = {...(datos['secciones'] as Map<String, dynamic>), 'observaciones': true};
+    j['observaciones_resumen'] = {'pendientes': 12, 'alta': 2};
+    final api = Api(cliente: MockClient((r) async => respuestaJson(j)));
+    await tester.pumpWidget(ChangeNotifierProvider.value(value: appCon(api), child: const MaterialApp(home: MiPanelPantalla())));
+    await tester.pumpAndSettle();
+    expect(find.text('Observaciones'), findsOneWidget);
+    expect(find.text('12'), findsOneWidget);
+    expect(find.text('2 altas'), findsOneWidget);
+  });
+
   testWidgets('los pedidos del equipo: los filtros piden la lista de nuevo conservando lo demás', (tester) async {
     final pedidas = <Uri>[];
     final api = Api(cliente: MockClient((r) async {

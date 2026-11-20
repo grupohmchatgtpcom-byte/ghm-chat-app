@@ -480,3 +480,24 @@ Divisa · 15 días» o «Crédito · Divisa · ⚠ sin días de crédito».
   de arriba hacia abajo: ficha del pedido, paso del Proceso, traslado y
   devolución. Cargas y descargas (`inventario_panel`) siguen con lo último
   arriba.
+
+## «Observaciones» en Mi panel (0.9.45, 20 nov 2026)
+
+El tablero de `App\Observaciones\Panel` (la web es `chat/observaciones.blade.php`). El servidor lo enciende desde la
+0.9.45 (`MiPanelAppController::APP_CON_OBSERVACIONES`).
+
+- **Portada:** `datos.secciones.observaciones` y, arriba, `observaciones_resumen` = `{pendientes, alta}` o null. El
+  cuadro 📝 enseña las pendientes y la píldora roja «N altas».
+- **Datos:** `GET mi-panel/observaciones` devuelve `ahora`, `alcance` (`todas` o `propias`: subtítulo «Las que
+  escribiste»), `puede_resolver`, `yo`, `limites` (`nota_min`, `nota_max`, `max_pendientes`, `max_resueltas`),
+  `totales` (`pendientes`, `alta`, `resueltas`, `resueltas_30`), `personas` por id y `observaciones`.
+  - Cada observación lleva `id`, `tipo_id`, `tipo`, `categoria`, `origen`, `prioridad`, `descripcion`, `autor`,
+    `creada_en`, `fotos` (URL), `comentarios`, `conversacion`, `estado` y `resuelta` (`{en, por, nota}` o null).
+  - Llegan hasta 300 pendientes y las 120 resueltas más recientes. Si `totales` dice más, la pantalla lo avisa.
+- **Resolver:** `POST mi-panel/observaciones/{id}/resolver` con `nota` (de 3 a 500 letras). Deja «✅ Resuelta: nota»
+  en la conversación y le llega al autor.
+- **Reabrir:** `POST mi-panel/observaciones/{id}/reabrir`. Las dos contestan `{ok, msg}`: 403 sin permiso, 422 sin
+  nota, 404 si no la ve y 409 si ya estaba así.
+- **Comentarios:** solo si `conversacion`, con los avisos de siempre (`observacion`, id).
+- **Nueva:** `ObservacionNuevaPantalla` con `desdeChat: false`, que no manda `desde_chat` ni `conversacion_id`. Así
+  solo les llega a los del tipo, como en la web. Se ofrece solo si `observaciones/escribir` trae tipos.

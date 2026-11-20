@@ -1,4 +1,5 @@
 import 'fichas.dart' show pasoPedidoV2;
+import 'observaciones.dart' show ResumenObservaciones, resumenObservacionesDe;
 import 'tareas.dart' show ResumenTareas, resumenTareasDe;
 import 'util.dart';
 
@@ -130,6 +131,7 @@ class MiPanel {
     this.revisionPorContactar = 0,
     this.codigosBarrasSin = 0,
     this.tareasResumen,
+    this.observacionesResumen,
     required this.porHacerPasos,
     required this.estados,
     required this.periodos,
@@ -174,6 +176,7 @@ class MiPanel {
       revisionPorContactar: aInt(j['revision_por_contactar']),
       codigosBarrasSin: aInt(j['codigos_barras_sin']),
       tareasResumen: resumenTareasDe(j['tareas_resumen']),
+      observacionesResumen: resumenObservacionesDe(j['observaciones_resumen']),
       porHacerPasos: etiquetas(j['por_hacer_pasos']),
       estados: etiquetas(j['estados_pedido']),
       periodos: etiquetas(j['periodos_pedido']),
@@ -247,6 +250,9 @@ class MiPanel {
   /// «Tareas» (0.9.38): las mías por hacer, mis vencidas, las prórrogas que esperan mi respuesta y las del equipo
   /// vencidas (`Vista::resumen`); null si no le sale.
   final ResumenTareas? tareasResumen;
+
+  /// «Observaciones» (0.9.45): las pendientes que ve y cuántas son de prioridad alta (`Panel::resumen`); null si no le sale.
+  final ResumenObservaciones? observacionesResumen;
   final Map<String, String> porHacerPasos;
   final Map<String, String> estados;
   final Map<String, String> periodos;

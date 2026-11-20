@@ -31,6 +31,7 @@ Future<String?> abrirObservacionNueva(
   AlmacenLocal? local,
   int? miId,
   TomarFotosObservacion? tomarFotos,
+  bool desdeChat = true,
 }) {
   final app = context.read<AppEstado?>();
   return Navigator.of(context).push<String>(MaterialPageRoute<String>(
@@ -40,6 +41,7 @@ Future<String?> abrirObservacionNueva(
       local: local ?? app?.local,
       miId: miId ?? app?.arranque?.usuarioId ?? 0,
       tomarFotos: tomarFotos,
+      desdeChat: desdeChat,
     ),
   ));
 }
@@ -53,10 +55,14 @@ Future<String?> abrirObservacionNueva(
 /// se envió (sin señal, o Android cerró la app), al volver se ofrece seguir. Guarda también las opciones que dio el
 /// servidor, así se abre sin red.
 class ObservacionNuevaPantalla extends StatefulWidget {
-  const ObservacionNuevaPantalla({super.key, required this.api, required this.conv, this.local, this.miId = 0, this.tomarFotos});
+  const ObservacionNuevaPantalla({super.key, required this.api, required this.conv, this.local, this.miId = 0, this.tomarFotos, this.desdeChat = true});
 
   final Api api;
   final int conv;
+
+  /// Escrita desde la herramienta del chat: su ficha queda en ese chat. Desde «Observaciones» de Mi panel (0.9.45), no:
+  /// solo les llega a los del tipo, como en la web.
+  final bool desdeChat;
 
   /// Dónde va el borrador y de quién es: sin los dos, sin borrador, como antes.
   final AlmacenLocal? local;
@@ -320,8 +326,8 @@ class _ObservacionNuevaPantallaState extends State<ObservacionNuevaPantalla> {
           'prioridad': _prioridad,
           'descripcion': desc,
           // Su ficha queda en este chat (el grupo, si tiene la herramienta; si no, «Tú»).
-          'desde_chat': '1',
-          'conversacion_id': '${widget.conv}',
+          if (widget.desdeChat) 'desde_chat': '1',
+          if (widget.desdeChat) 'conversacion_id': '${widget.conv}',
         },
         fotos: _fotos,
         nombres: [for (var i = 0; i < _fotos.length; i++) 'observacion-${i + 1}.jpg'],

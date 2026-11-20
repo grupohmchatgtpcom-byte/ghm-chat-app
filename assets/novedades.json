@@ -23,6 +23,11 @@
         "emoji": "🔢",
         "titulo": "Los pasos del pedido, numerados",
         "texto": "En la línea de pasos de un pedido cada círculo lleva su número, del 1 al 8, también los que ya se hicieron. Lo hecho lo dice el color, y los nombres van en dos renglones para que se lean separados."
+      },
+      {
+        "emoji": "📝",
+        "titulo": "Observaciones en Mi panel",
+        "texto": "Un tablero con las observaciones pendientes y resueltas: cuántas hay, de qué prioridad, y un buscador. Quien puede, la marca resuelta con una nota que le llega a quien la escribió, o la reabre. Y desde ahí se escribe una nueva."
       }
     ]
   },

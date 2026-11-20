@@ -8,6 +8,7 @@ import '../estado/comentarios_estado.dart';
 import '../modelos/fichas.dart';
 import '../modelos/mensaje.dart';
 import '../modelos/mi_panel.dart';
+import '../modelos/observaciones.dart' show pildoraDeObservaciones;
 import '../modelos/tareas.dart' show pildoraDeTareas;
 import '../modelos/util.dart';
 import '../ui/abrir_archivo.dart';
@@ -20,6 +21,7 @@ import 'conteo_panel.dart';
 import 'inventario_panel.dart';
 import 'metas.dart';
 import 'mi_aviso.dart';
+import 'observaciones.dart';
 import 'proceso.dart';
 import 'checkin_equipos_panel.dart';
 import 'checkin_llaves_panel.dart';
@@ -233,6 +235,19 @@ class _Botones extends StatelessWidget {
         numero: r?.pendientes,
         urgente: pildoraDeTareas(r),
         alTocar: () => abrir(TareasPantalla(api: api)),
+      ));
+    }
+    // «Observaciones» (app 0.9.45, 20 nov 2026), como la web: después de Tareas. El número, las pendientes que ve; la píldora
+    // roja, las de prioridad alta. El servidor solo lo enciende para la app que lo abre (`APP_CON_OBSERVACIONES`).
+    if (p.ve('observaciones')) {
+      final r = p.observacionesResumen;
+      cuadros.add(_Cuadro(
+        icono: '📝',
+        fondo: const Color(0xFFFEF3C7),
+        titulo: 'Observaciones',
+        numero: r?.pendientes,
+        urgente: pildoraDeObservaciones(r),
+        alTocar: () => abrir(ObservacionesPantalla(api: api)),
       ));
     }
     if (p.ve('pedidos')) {
