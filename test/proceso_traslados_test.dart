@@ -424,6 +424,21 @@ void main() {
     expect(find.text('Rechazar'), findsNothing);
   });
 
+  testWidgets('el historial va del primer paso al último, como llega', (tester) async {
+    telefonoAlto(tester);
+    final api = Api(cliente: MockClient((r) async => respuestaJson({
+          ...detalleJson(puede: {}),
+          'historial': [
+            {'label': 'Solicitado', 'quien': 'Ana Pérez', 'cuando': 'Hoy 9:12 am', 'notas': ''},
+            {'label': 'Autorizado y facturado', 'quien': 'Marcos Dirección', 'cuando': 'Hoy 9:40 am', 'notas': ''},
+          ],
+        })));
+    await abrirHoja(tester, api, PasoTraslado.ver);
+    final ultimo = find.text('Autorizado y facturado · Marcos Dirección');
+    await tester.scrollUntilVisible(ultimo, 200, scrollable: find.byType(Scrollable).first);
+    expect(tester.getTopLeft(find.text('Solicitado · Ana Pérez')).dy, lessThan(tester.getTopLeft(ultimo).dy));
+  });
+
   testWidgets('predespacho: marcar, guardar el avance y confirmar exige la factura del traslado', (tester) async {
     telefonoAlto(tester);
     final enviados = <http.Request>[];

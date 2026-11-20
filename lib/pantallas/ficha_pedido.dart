@@ -278,7 +278,8 @@ class _FichaPedidoPantallaState extends State<FichaPedidoPantalla> {
     final acciones = aListaDeMapas(_datos?['acciones']).where((a) => txt(a, 'clave') != 'estatus').toList();
     final puedeVer = _datos?['puede_ver'] != false;
     final lineas = aListaDeMapas(p['lineas']);
-    final historial = aListaDeMapas(p['historial']).reversed.toList();
+    // Del primer paso al último, en el orden en que llega (por id), como la web (20 nov 2026).
+    final historial = aListaDeMapas(p['historial']);
     return ListView(
       padding: const EdgeInsets.fromLTRB(18, 14, 18, 28),
       children: [

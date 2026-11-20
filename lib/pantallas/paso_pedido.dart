@@ -865,8 +865,9 @@ class _PasoPedidoPantallaState extends State<PasoPedidoPantalla> {
     );
   }
 
+  /// Del primer paso al último, en el orden en que llega (por id), como la web (20 nov 2026).
   Widget _historial(Map<String, dynamic> d) {
-    final h = aListaDeMapas(d['historial']).reversed.toList();
+    final h = aListaDeMapas(d['historial']);
     if (h.isEmpty) return const SizedBox.shrink();
     return PasoBloque(
       titulo: 'Historial',

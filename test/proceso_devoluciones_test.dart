@@ -442,6 +442,18 @@ void main() {
       expect(find.text('FOTOS DE LA FACTURA'), findsOneWidget, reason: 'MiniEtiqueta va en mayúsculas');
     });
 
+    testWidgets('«Lo que ha pasado» va del primer paso al último, como llega', (tester) async {
+      telefonoAlto(tester);
+      final api = Api(cliente: MockClient((r) async => respuestaJson(detalleJson(historial: [
+            {'label': 'Solicitada', 'quien': 'Ana Pérez', 'cuando': '27/10 10:48', 'notas': '', 'fotos': []},
+            {'label': 'Aprobada', 'quien': 'Luis Gerente', 'cuando': '27/10 11:05', 'notas': '', 'fotos': []},
+          ]))));
+      await abrirHoja(tester, api, filaJson());
+      final ultimo = find.text('Aprobada · Luis Gerente');
+      await tester.scrollUntilVisible(ultimo, 200, scrollable: find.byType(Scrollable).first);
+      expect(tester.getTopLeft(find.text('Solicitada · Ana Pérez')).dy, lessThan(tester.getTopLeft(ultimo).dy));
+    });
+
     /// La cámara de quien autoriza, abierta desde un botón: lo que devuelve al cerrarse queda en la lista.
     Future<List<QuienAutoriza?>> abrirRostro(WidgetTester tester, Api api) async {
       final vuelta = <QuienAutoriza?>[];

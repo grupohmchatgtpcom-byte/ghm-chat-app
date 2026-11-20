@@ -96,6 +96,19 @@ void main() {
       }
     }
 
+    testWidgets('el historial del paso va del primer paso al último, como llega', (tester) async {
+      await abrir(tester, detalle: {
+        ..._detalle(),
+        'historial': [
+          {'etapa': 'solicitado', 'label': 'Pedido solicitado', 'quien': 'Ana Pérez', 'cuando': '07/11 09:30', 'notas': ''},
+          {'etapa': 'autorizado', 'label': 'Autorizado', 'quien': 'Gerente Monagas', 'cuando': '07/11 10:00', 'notas': ''},
+        ],
+      });
+      final ultimo = find.text('Autorizado · Gerente Monagas');
+      await tester.scrollUntilVisible(ultimo, 200, scrollable: find.byType(Scrollable).first);
+      expect(tester.getTopLeft(find.text('Pedido solicitado · Ana Pérez')).dy, lessThan(tester.getTopLeft(ultimo).dy));
+    });
+
     testWidgets('lo que se verifica va arriba: la negociación, el descuento, el total y la nota', (tester) async {
       await abrir(tester);
       expect(find.text('Verificación de negociación · PED-0077'), findsOneWidget);

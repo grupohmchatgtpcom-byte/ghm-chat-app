@@ -1,5 +1,17 @@
 [
   {
+    "version": "0.9.45",
+    "build": 69,
+    "fecha": "2026-11-20",
+    "novedades": [
+      {
+        "emoji": "🕓",
+        "titulo": "Los historiales, del primer paso al último",
+        "texto": "El historial de un pedido, el de cada paso del Proceso, el de una transferencia y el de una devolución se leen de arriba hacia abajo: arriba lo primero que pasó y abajo lo último."
+      }
+    ]
+  },
+  {
     "version": "0.9.44",
     "build": 68,
     "fecha": "2026-11-19",

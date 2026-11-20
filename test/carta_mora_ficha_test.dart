@@ -45,7 +45,8 @@ void main() {
         })));
     await tester.pumpWidget(MaterialApp(home: FichaPedidoPantalla(api: api, mensajeId: 5)));
     await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(find.text('Autorizado'), 200, scrollable: find.byType(Scrollable).first);
+    // El paso con la carta es el último del historial (del primero al último desde la 0.9.45): se baja hasta su botón.
+    await tester.scrollUntilVisible(find.byKey(const ValueKey('ver_carta_mora')), 200, scrollable: find.byType(Scrollable).first);
     expect(find.byKey(const ValueKey('ver_carta_mora')), findsOneWidget, reason: 'solo el paso que trae la carta');
     expect(find.text('Ver la carta de exposición de motivos'), findsOneWidget);
   });

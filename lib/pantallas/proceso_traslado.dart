@@ -533,9 +533,9 @@ class _TrasladoPasoPantallaState extends State<TrasladoPasoPantalla> {
     );
   }
 
-  /// Lo que le ha pasado (el registro de actividad de la web), lo último arriba como el historial de un pedido.
+  /// Lo que le ha pasado (el registro de actividad de la web), del primer paso al último como el historial de un pedido.
   Widget _historial(Map<String, dynamic> d) {
-    final h = aListaDeMapas(d['historial']).reversed.toList();
+    final h = aListaDeMapas(d['historial']);
     if (h.isEmpty) return const SizedBox.shrink();
     return PasoBloque(
       titulo: 'Historial',

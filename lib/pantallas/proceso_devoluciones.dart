@@ -952,9 +952,9 @@ class _PedirMotivoState extends State<_PedirMotivo> {
   }
 }
 
-/// Lo que ha pasado, lo último arriba: cada paso con quién, cuándo, su nota, quién autorizó en almacén con su foto y las
-/// fotos de la mercancía y de la factura que se pusieron ahí (`historialHtml`). El motivo de la solicitud no se repite:
-/// va arriba, entero.
+/// Lo que ha pasado, del primer paso al último (20 nov 2026): cada paso con quién, cuándo, su nota, quién autorizó
+/// en almacén con su foto y las fotos de la mercancía y de la factura que se pusieron ahí (`historialHtml`). El motivo
+/// de la solicitud no se repite: va arriba, entero.
 class _Historial extends StatelessWidget {
   const _Historial({required this.eventos});
 
@@ -963,7 +963,7 @@ class _Historial extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (eventos.isEmpty) return const SizedBox.shrink();
-    final lista = eventos.reversed.toList();
+    final lista = eventos;
     return _Bloque(
       titulo: 'Lo que ha pasado',
       child: Column(
