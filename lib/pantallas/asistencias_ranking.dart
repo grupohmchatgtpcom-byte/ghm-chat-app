@@ -1,9 +1,12 @@
 import 'dart:io';
+import 'dart:typed_data';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:open_filex/open_filex.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:provider/provider.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../api/almacen_local.dart';
 import '../api/api.dart';
@@ -62,8 +65,166 @@ String urlPdfRanking(String periodo, String fecha, String orden) => Uri.parse('$
 /// El nombre con que lo manda el servidor (`ReporteRanking::nombreArchivo`).
 String archivoPdfRanking(String periodo, String fecha, String orden) => '${orden == 'extras' ? 'Horas-extras' : 'Ranking-asistencia'}-$periodo-$fecha.pdf';
 
-/// Baja un PDF de Asistencias con el token y lo abre con el visor del teléfono: el del día y el del ranking. Los avisos
-/// van a [mensajero], tomado antes de bajar: la pantalla puede cerrarse mientras tanto.
+const _diasPdf = ['lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado', 'domingo'];
+const _mesesPdf = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+
+/// El texto que acompaña al PDF del día al compartirlo, como la web: «Asistencia del viernes 20 de noviembre».
+String textoPdfDelDia(String ymd) {
+  final d = DateTime.tryParse(ymd);
+  if (d == null) return 'Asistencia del día';
+  return 'Asistencia del ${_diasPdf[d.weekday - 1]} ${d.day} de ${_mesesPdf[d.month - 1]}';
+}
+
+/// El del PDF del ranking: «Ranking de asistencia · Octubre 2026», o «Horas extras · …» en esa vista.
+String textoPdfRanking(String orden, String titulo) {
+  final que = orden == 'extras' ? 'Horas extras' : 'Ranking de asistencia';
+  return titulo.trim().isEmpty ? que : '$que · ${titulo.trim()}';
+}
+
+enum _UsoPdf { whatsapp, descargar }
+
+/// Para las pruebas: en vez de la hoja de compartir de Android ([compartirPdfDePrueba]) y del «Guardar como»
+/// ([guardarPdfDePrueba], que devuelve dónde quedó, o null si se canceló).
+@visibleForTesting
+Future<void> Function(File archivo, String texto)? compartirPdfDePrueba;
+@visibleForTesting
+Future<String?> Function(String nombre, Uint8List bytes)? guardarPdfDePrueba;
+
+/// El PDF de Asistencias (el del día y el del ranking) con «Enviar por WhatsApp» o «Descargar», como la web desde el
+/// 20 nov 2026 (a7bc98e5). El PDF se empieza a bajar al abrir la hoja, así que al elegir casi siempre ya está.
+/// «Enviar por WhatsApp» abre la hoja de compartir del teléfono con el archivo y [texto]; Android no deja ir directo a
+/// WhatsApp sin un proveedor de archivos propio, y en esa hoja WhatsApp sale arriba. «Descargar» abre el «Guardar como»
+/// de Android con el nombre del archivo, y avisa con «Abrir».
+Future<void> enviarODescargarPdf(BuildContext context, Api api, {required String url, required String archivo, required String titulo, required String texto}) async {
+  final mensajero = ScaffoldMessenger.of(context);
+  final bajada = _bajarPdf(api, url, archivo);
+  final uso = await showModalBottomSheet<_UsoPdf>(
+    context: context,
+    showDragHandle: true,
+    backgroundColor: pal.tarjeta,
+    builder: (hoja) => _HojaUsoPdf(titulo: titulo, texto: texto, archivo: archivo),
+  );
+  if (uso == null) return;
+  final (f, error) = await bajada;
+  if (f == null) {
+    mensajero.showSnackBar(SnackBar(content: Text(error ?? 'No se pudo bajar el PDF.')));
+    return;
+  }
+  try {
+    if (uso == _UsoPdf.whatsapp) {
+      final prueba = compartirPdfDePrueba;
+      if (prueba != null) {
+        await prueba(f, texto);
+      } else {
+        await SharePlus.instance.share(ShareParams(files: [XFile(f.path, mimeType: 'application/pdf')], text: texto, subject: texto));
+      }
+      return;
+    }
+    final bytes = await f.readAsBytes();
+    final prueba = guardarPdfDePrueba;
+    final donde = prueba != null ? await prueba(archivo, bytes) : await FilePicker.saveFile(fileName: archivo, bytes: bytes);
+    if (donde == null) return; // canceló el «Guardar como»
+    mensajero.showSnackBar(SnackBar(
+      content: Text('Guardado: $archivo'),
+      action: SnackBarAction(label: 'Abrir', onPressed: () => OpenFilex.open(f.path, type: 'application/pdf')),
+    ));
+  } catch (_) {
+    mensajero.showSnackBar(SnackBar(content: Text(uso == _UsoPdf.whatsapp ? 'No se pudo abrir la hoja de compartir.' : 'No se pudo guardar el PDF.')));
+  }
+}
+
+/// Baja el PDF a la carpeta temporal. Nunca lanza: devuelve el archivo, o el motivo si no se pudo (se espera después de
+/// la hoja, y si se cierra sin elegir nadie la espera).
+Future<(File?, String?)> _bajarPdf(Api api, String url, String archivo) async {
+  try {
+    final dir = await getTemporaryDirectory();
+    return (await api.descargar(url, File('${dir.path}/$archivo')), null);
+  } on ApiError catch (e) {
+    return (null, e.sinRed ? '${e.avisoCorto}: el PDF no se pudo bajar.' : e.mensaje);
+  } catch (_) {
+    return (null, 'No se pudo bajar el PDF.');
+  }
+}
+
+class _HojaUsoPdf extends StatelessWidget {
+  const _HojaUsoPdf({required this.titulo, required this.texto, required this.archivo});
+
+  final String titulo;
+  final String texto;
+  final String archivo;
+
+  @override
+  Widget build(BuildContext context) {
+    Widget opcion(_UsoPdf uso, {required Key clave, required Color color, required IconData icono, required String nombre, required String detalle}) => InkWell(
+          key: clave,
+          borderRadius: BorderRadius.circular(12),
+          onTap: () => Navigator.of(context).pop(uso),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+            child: Row(
+              children: [
+                Container(
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+                  child: Icon(icono, color: Colors.white, size: 22),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(nombre, style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700, color: pal.tinta)),
+                      const SizedBox(height: 2),
+                      Text(detalle, style: TextStyle(fontSize: 12.5, color: pal.gris, height: 1.3)),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              child: Text(titulo, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: pal.tinta)),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(8, 2, 8, 10),
+              child: Text(texto, style: TextStyle(fontSize: 13, color: pal.gris)),
+            ),
+            opcion(
+              _UsoPdf.whatsapp,
+              clave: const ValueKey('pdf_whatsapp'),
+              color: const Color(0xFF25D366),
+              icono: Icons.send_rounded,
+              nombre: 'Enviar por WhatsApp',
+              detalle: 'Se abre la hoja de compartir con el PDF: ahí eliges WhatsApp.',
+            ),
+            opcion(
+              _UsoPdf.descargar,
+              clave: const ValueKey('pdf_descargar'),
+              color: const Color(0xFF2563EB),
+              icono: Icons.download_rounded,
+              nombre: 'Descargar',
+              detalle: 'Lo guardas en el teléfono como $archivo.',
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Baja un PDF con el token y lo abre con el visor del teléfono (la carta de exposición de motivos del pedido; antes,
+/// también los de Asistencias). Los avisos van a [mensajero], tomado antes de bajar: la pantalla puede cerrarse mientras
+/// tanto.
 Future<void> abrirPdfDeAsistencias(ScaffoldMessengerState mensajero, Api api, String url, String archivo) async {
   try {
     final dir = await getTemporaryDirectory();
@@ -244,14 +405,21 @@ class _RankingPantallaState extends State<RankingPantalla> {
   }
 
   /// El PDF del ranking que se mira: el período de la respuesta (su comienzo, como lo nombra el servidor) y la vista.
+  /// Se envía por WhatsApp o se descarga (20 nov 2026).
   Future<void> _pdf() async {
     final d = _d;
     if (_bajandoPdf || d == null) return;
-    final mensajero = ScaffoldMessenger.of(context);
     final periodo = aTexto(d['periodo']).isEmpty ? _periodo : aTexto(d['periodo']);
     final fecha = aTexto(d['fecha']);
     setState(() => _bajandoPdf = true);
-    await abrirPdfDeAsistencias(mensajero, widget.e.api, urlPdfRanking(periodo, fecha, _orden), archivoPdfRanking(periodo, fecha, _orden));
+    await enviarODescargarPdf(
+      context,
+      widget.e.api,
+      url: urlPdfRanking(periodo, fecha, _orden),
+      archivo: archivoPdfRanking(periodo, fecha, _orden),
+      titulo: _orden == 'extras' ? 'PDF de las horas extras' : 'PDF del ranking',
+      texto: textoPdfRanking(_orden, aTexto(d['titulo'])),
+    );
     if (mounted) setState(() => _bajandoPdf = false);
   }
 

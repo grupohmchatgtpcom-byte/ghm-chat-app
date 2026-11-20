@@ -628,12 +628,18 @@ class _ElDiaState extends State<_ElDia> with AutomaticKeepAliveClientMixin {
 
   void _irA(String fecha) => widget.e.cargar(fecha: fecha);
 
-  /// Baja el PDF del día que se mira con el token y lo abre con el visor del teléfono, como los del conteo.
+  /// El PDF del día que se mira, con el token: se envía por WhatsApp o se descarga (20 nov 2026, como la web).
   Future<void> _pdf(String fecha) async {
     if (_bajandoPdf || fecha.isEmpty) return;
-    final mensajero = ScaffoldMessenger.of(context);
     setState(() => _bajandoPdf = true);
-    await abrirPdfDeAsistencias(mensajero, widget.e.api, urlPdfAsistencias(fecha), 'Asistencia-$fecha.pdf');
+    await enviarODescargarPdf(
+      context,
+      widget.e.api,
+      url: urlPdfAsistencias(fecha),
+      archivo: 'Asistencia-$fecha.pdf',
+      titulo: 'PDF del día',
+      texto: textoPdfDelDia(fecha),
+    );
     if (mounted) setState(() => _bajandoPdf = false);
   }
 
