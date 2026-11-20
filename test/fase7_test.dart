@@ -2,6 +2,7 @@ import 'package:chat_ghm/api/almacen_local.dart';
 import 'package:chat_ghm/api/api.dart';
 import 'package:chat_ghm/estado/app_estado.dart';
 import 'package:chat_ghm/modelos/arranque.dart';
+import 'package:chat_ghm/modelos/fichas.dart' show pasosPedido;
 import 'package:chat_ghm/modelos/mi_panel.dart';
 import 'package:chat_ghm/pantallas/metas.dart';
 import 'package:chat_ghm/pantallas/mi_panel.dart';
@@ -159,18 +160,41 @@ void main() {
     bool verde(Widget w) => w is Container && w.decoration is BoxDecoration && (w.decoration as BoxDecoration).color == verdePedido;
 
     // Ocho pasos desde el 7 nov 2026 (la verificación de negociación es el tercero).
+    // Cada círculo con su número, también los hechos (20 nov 2026): lo hecho lo dice el color.
     await tester.pumpWidget(const MaterialApp(home: Scaffold(body: LineaDePasos(paso: 8, denegado: false))));
-    expect(find.text('✓'), findsNWidgets(8));
-    expect(find.text('8'), findsNothing);
+    for (var n = 1; n <= 8; n++) {
+      expect(find.text('$n'), findsOneWidget, reason: 'el paso $n, con su número aunque ya esté hecho');
+    }
+    expect(find.text('✓'), findsNothing);
     expect(find.byWidgetPredicate(verde), findsNWidgets(8));
 
     await tester.pumpWidget(const MaterialApp(home: Scaffold(body: LineaDePasos(paso: 7, denegado: false))));
-    expect(find.text('✓'), findsNWidgets(6));
+    expect(find.text('1'), findsOneWidget);
     expect(find.text('7'), findsOneWidget);
+    expect(find.text('✓'), findsNothing);
     expect(find.byWidgetPredicate(verde), findsNothing);
 
     await tester.pumpWidget(const MaterialApp(home: Scaffold(body: LineaDePasos(paso: 8, denegado: true))));
     expect(find.byWidgetPredicate(verde), findsNothing, reason: 'denegado no es finalizado');
+  });
+
+  testWidgets('los nombres de los pasos no se pegan: uno arriba y otro abajo, a 360 dp', (tester) async {
+    // El ancho de la ficha del pedido en un teléfono de 360 dp (18 de margen a cada lado).
+    await tester.pumpWidget(const MaterialApp(
+      home: Scaffold(body: Align(alignment: Alignment.topLeft, child: SizedBox(width: 324, child: LineaDePasos(paso: 8, denegado: false)))),
+    ));
+    expect(tester.takeException(), isNull);
+    final cajas = [for (var n = 1; n <= 8; n++) tester.getRect(find.byKey(ValueKey('paso_nombre_$n')))];
+    for (var i = 0; i < 8; i++) {
+      for (var j = i + 1; j < 8; j++) {
+        expect(cajas[i].overlaps(cajas[j]), isFalse, reason: '«${pasosPedido[i]}» y «${pasosPedido[j]}» se tocan');
+      }
+    }
+    expect(cajas[1].top, greaterThan(cajas[0].bottom - 1), reason: 'los pares van en el segundo renglón');
+    for (var i = 0; i < 8; i++) {
+      final circulo = tester.getCenter(find.text('${i + 1}'));
+      expect((cajas[i].center.dx - circulo.dx).abs(), lessThan(1), reason: 'cada nombre, centrado bajo su círculo');
+    }
   });
 
   testWidgets('el número de comentarios sale en la esquina de la ficha', (tester) async {

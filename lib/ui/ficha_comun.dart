@@ -163,9 +163,11 @@ class MiniEtiqueta extends StatelessWidget {
   }
 }
 
-/// La línea de los pasos del pedido (`pedidoTimelineHtml`; ocho desde el 7 nov 2026): ✓ en lo hecho, el anillo en el
-/// actual y la raya que los une. Denegado: solo el primero, en rojo. [compacta] es la de la burbuja, sin nombres y con
-/// «Paso 4 de 8 · Facturado» debajo. [paso] va en la línea de ocho (`pasoPedidoV2`).
+/// La línea de los pasos del pedido (`pedidoTimelineHtml`; ocho desde el 7 nov 2026): cada círculo con su número, del 1
+/// al 8, también los hechos (20 nov 2026, Jesús); lo hecho lo dice el color, el actual lleva el anillo y la raya los une.
+/// Denegado: solo el primero, en rojo. Los nombres van en dos renglones, uno sí y otro no, para que cada uno tenga el
+/// ancho de dos pasos y no se peguen («SolicitadoAutorizadoNegociación…» a 360 dp). [compacta] es la de la burbuja, sin
+/// nombres y con «Paso 4 de 8 · Facturado» debajo. [paso] va en la línea de ocho (`pasoPedidoV2`).
 class LineaDePasos extends StatelessWidget {
   const LineaDePasos({super.key, required this.paso, required this.denegado, this.compacta = false, this.etiquetas = pasosPedido});
 
@@ -176,7 +178,7 @@ class LineaDePasos extends StatelessWidget {
 
   static const _rojo = Color(0xFFB91C1C);
 
-  /// Finalizado: todos con su ✓ y en verde, como `ped-tl-fin` de la web.
+  /// Finalizado: todos rellenos y en verde, como `ped-tl-fin` de la web.
   bool get _fin => !denegado && paso >= etiquetas.length;
   Color get _tono => _fin ? verdePedido : azulPedido;
 
@@ -188,7 +190,39 @@ class LineaDePasos extends StatelessWidget {
     final d = compacta ? 18.0 : 22.0;
     final pasos = etiquetas.length;
     Color raya(int n) => !denegado && (_hecho(n) || _actual(n)) ? _tono : pal.borde;
-    final fila = Row(
+    // El nombre de un paso: los impares en el primer renglón y los pares en el segundo, centrados bajo su círculo y con el
+    // ancho de dos pasos (menos un respiro), así que dos del mismo renglón nunca se tocan.
+    Widget nombre(int n, double ancho) => SizedBox(
+          height: 32,
+          // Alto suelto: con el de la caja (32 fijos) los dos renglones quedarían centrados en el mismo sitio.
+          child: OverflowBox(
+            minWidth: 0,
+            maxWidth: ancho * 2 - 6,
+            minHeight: 0,
+            maxHeight: 32,
+            alignment: n.isOdd ? Alignment.topCenter : Alignment.bottomCenter,
+            child: Padding(
+              padding: EdgeInsets.only(top: n.isOdd ? 5 : 0),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  etiquetas[n - 1],
+                  key: ValueKey('paso_nombre_$n'),
+                  maxLines: 1,
+                  softWrap: false,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 10,
+                    height: 1.2,
+                    fontWeight: FontWeight.w700,
+                    color: pal.oscuro(_hecho(n) || _actual(n) ? (denegado ? _rojo : _tono) : pal.gris2),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+    Widget linea(double ancho) => Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         for (var n = 1; n <= pasos; n++)
@@ -214,7 +248,7 @@ class LineaDePasos extends StatelessWidget {
                           boxShadow: _actual(n) ? [BoxShadow(color: _tono.withValues(alpha: 0.18), spreadRadius: 4)] : null,
                         ),
                         child: Text(
-                          _hecho(n) ? '✓' : '$n',
+                          '$n',
                           style: TextStyle(
                             fontSize: compacta ? 9 : 10,
                             fontWeight: FontWeight.w800,
@@ -227,27 +261,13 @@ class LineaDePasos extends StatelessWidget {
                     ],
                   ),
                 ),
-                if (!compacta)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 4),
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Text(
-                        etiquetas[n - 1],
-                        maxLines: 1,
-                        style: TextStyle(
-                          fontSize: 9.5,
-                          fontWeight: FontWeight.w700,
-                          color: pal.oscuro(_hecho(n) || _actual(n) ? (denegado ? _rojo : _tono) : pal.gris2),
-                        ),
-                      ),
-                    ),
-                  ),
+                if (!compacta) nombre(n, ancho),
               ],
             ),
           ),
       ],
     );
+    final fila = LayoutBuilder(builder: (context, c) => linea(c.maxWidth / pasos));
     if (!compacta) return fila;
     final actual = denegado ? '⛔ Denegado' : (paso >= 1 && paso <= pasos ? 'Paso $paso de $pasos · ${etiquetas[paso - 1]}' : 'Sin etapa');
     return Column(
