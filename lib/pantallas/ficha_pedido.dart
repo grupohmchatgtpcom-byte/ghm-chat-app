@@ -606,6 +606,20 @@ class TotalesPedido extends StatelessWidget {
             ],
           ),
         );
+    // La negociación es texto, no un monto. Si es larga (desde el 20 nov 2026 trae los días de crédito, «Crédito ·
+    // Divisa · ⚠ sin días de crédito»), la que se parte en dos líneas es ELLA, alineada a la derecha. La etiqueta queda
+    // entera: con [fila] se apretaba en una columna de 3 o 4 líneas.
+    Widget filaTexto(String a, String b) => Padding(
+          padding: const EdgeInsets.fromLTRB(2, 3, 2, 3),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(a, style: TextStyle(fontSize: 13, color: pal.oscuro(const Color(0xFF475569)))),
+              const SizedBox(width: 12),
+              Expanded(child: Text(b, textAlign: TextAlign.end, style: TextStyle(fontSize: 13, color: pal.oscuro(const Color(0xFF475569))))),
+            ],
+          ),
+        );
     final mat = material;
     final negociacion = aMapa(r['negociacion']);
     return Container(
@@ -632,7 +646,7 @@ class TotalesPedido extends StatelessWidget {
             if (aNum(r['envio']) > 0.009) fila('Envío', usd(r['envio'])),
             fila(etiquetaTotal, usd(r['total']), grande: true),
           ],
-          if (txt(negociacion, 'base').isNotEmpty) fila('🤝 Negociación', txt(negociacion, 'base')),
+          if (txt(negociacion, 'base').isNotEmpty) filaTexto('🤝 Negociación', txt(negociacion, 'base')),
         ],
       ),
     );

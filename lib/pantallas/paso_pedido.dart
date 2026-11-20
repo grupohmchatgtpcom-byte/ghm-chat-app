@@ -664,15 +664,17 @@ class _PasoPedidoPantallaState extends State<PasoPedidoPantalla> {
     ];
   }
 
-  /// «Verificación de negociación» (7 nov 2026): lo que se revisa va ARRIBA, en un bloque —la negociación en grande, el
-  /// descuento, el total y la nota—, y el motivo del rechazo justo debajo; los productos con su precio y la cuenta,
-  /// después. Es la hoja de la web (`verificaNegHtml` de `chat/proceso.blade.php`).
+  /// «Verificación de negociación» (7 nov 2026): lo que se revisa va ARRIBA, en un bloque —la negociación en grande, los
+  /// días de crédito (o el aviso de que faltan), el descuento, el total y la nota—, y el motivo del rechazo justo debajo;
+  /// los productos con su precio y la cuenta, después. Es la hoja de la web (`verificaNegHtml` de
+  /// `chat/proceso.blade.php`).
   List<Widget> _verificarNegociacion(Map<String, dynamic> d) {
     final resumen = aMapa(d['resumen']);
     final material = materialDePedido(widget.pedido);
     final tipo = txt(widget.pedido, 'tipo');
     final esMaterial = material != null || tipo.isNotEmpty || resumen['costo_pop'] != null;
-    final neg = txt(aMapa(resumen['negociacion']), 'base');
+    final credito = diasDeCredito(aMapa(resumen['negociacion']));
+    final neg = credito.base;
     const morado = Color(0xFFA21CAF);
     Widget fila(String a, String b, {bool ahorro = false}) => Padding(
           padding: const EdgeInsets.only(top: 6),
@@ -709,6 +711,13 @@ class _PasoPedidoPantallaState extends State<PasoPedidoPantalla> {
             else ...[
               Text(neg.isEmpty ? '⚠ Sin negociación registrada' : neg,
                   style: TextStyle(fontSize: neg.isEmpty ? 16 : 20, fontWeight: FontWeight.w900, color: pal.oscuro(neg.isEmpty ? const Color(0xFFB91C1C) : morado))),
+              if (credito.plazo.isNotEmpty) fila('Días de crédito', credito.plazo),
+              if (credito.faltan)
+                const Padding(
+                  key: ValueKey('verificar_sin_dias'),
+                  padding: EdgeInsets.only(top: 8),
+                  child: PasoAviso(titulo: 'El vendedor no puso los días de crédito', texto: ''),
+                ),
               if (aNum(resumen['descuento']) > 0.009)
                 fila('Descuento del pedido', '${txt(resumen, 'descuento_etiqueta').isEmpty ? '' : '${txt(resumen, 'descuento_etiqueta')} · '}− ${usd(resumen['descuento'])}', ahorro: true),
               fila('Total del pedido', usd(resumen['total'])),
@@ -943,6 +952,21 @@ class PasoBloque extends StatelessWidget {
 }
 
 /// Lo que hay que saber antes de actuar: ámbar, o rojo si frena el paso.
+/// Los días de crédito de la negociación de un pedido, aparte (20 nov 2026, `PedidosChat`). A crédito, el servidor manda
+/// `dias_credito` (null si el vendedor no los puso) y `plazo` («15 días», «1 mes»), y para las apps ya publicadas los
+/// pega también al final de `base` («Crédito · Divisa · 15 días», «Crédito · Divisa · ⚠ sin días de crédito»). La
+/// verificación los enseña en su propia fila, o con el aviso de que faltan, así que aquí salen de `base`. Un servidor
+/// que no manda `dias_credito` deja todo como estaba: ni fila ni aviso.
+({String base, String plazo, bool faltan}) diasDeCredito(Map<String, dynamic> neg) {
+  final base = txt(neg, 'base');
+  if (txt(neg, 'condicion') != 'credito' || !neg.containsKey('dias_credito')) return (base: base, plazo: '', faltan: false);
+  String sin(String sufijo) => base.endsWith(' · $sufijo') ? base.substring(0, base.length - ' · $sufijo'.length) : base;
+  if (neg['dias_credito'] == null) return (base: sin('⚠ sin días de crédito'), plazo: '', faltan: true);
+  final dias = aInt(neg['dias_credito']);
+  final plazo = txt(neg, 'plazo').isNotEmpty ? txt(neg, 'plazo') : '$dias ${dias == 1 ? 'día' : 'días'}';
+  return (base: sin(plazo), plazo: plazo, faltan: false);
+}
+
 class PasoAviso extends StatelessWidget {
   const PasoAviso({super.key, required this.titulo, required this.texto, this.rojo = false});
 

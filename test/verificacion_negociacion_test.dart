@@ -62,6 +62,34 @@ void main() {
     });
   });
 
+  group('Los días de crédito (20 nov 2026)', () {
+    test('a crédito con días: salen del final de `base` y van aparte', () {
+      final r = diasDeCredito({'condicion': 'credito', 'moneda': 'divisa', 'base': 'Crédito · Divisa · 1 mes', 'dias_credito': 30, 'plazo': '1 mes'});
+      expect(r.base, 'Crédito · Divisa');
+      expect(r.plazo, '1 mes');
+      expect(r.faltan, isFalse);
+    });
+
+    test('sin `plazo`, se arma con los días; una `base` sin ellos al final queda igual', () {
+      final r = diasDeCredito({'condicion': 'credito', 'base': 'Crédito · BCV', 'dias_credito': '15', 'plazo': null});
+      expect(r.base, 'Crédito · BCV');
+      expect(r.plazo, '15 días');
+      expect(diasDeCredito({'condicion': 'credito', 'base': 'Crédito · BCV', 'dias_credito': 1}).plazo, '1 día');
+    });
+
+    test('a crédito sin días: faltan, y `base` pierde su «⚠ sin días de crédito»', () {
+      final r = diasDeCredito({'condicion': 'credito', 'base': 'Crédito · Divisa · ⚠ sin días de crédito', 'dias_credito': null, 'plazo': null});
+      expect(r.base, 'Crédito · Divisa');
+      expect(r.plazo, isEmpty);
+      expect(r.faltan, isTrue);
+    });
+
+    test('de contado, o de un servidor que no manda `dias_credito`, queda como estaba', () {
+      expect(diasDeCredito({'condicion': 'contado', 'base': 'Contado · Divisa'}), (base: 'Contado · Divisa', plazo: '', faltan: false));
+      expect(diasDeCredito({'condicion': 'credito', 'base': 'Crédito · BCV'}), (base: 'Crédito · BCV', plazo: '', faltan: false));
+    });
+  });
+
   group('La hoja de la verificación', () {
     late List<http.Request> enviados;
 
@@ -95,6 +123,24 @@ void main() {
         await tester.pump();
       }
     }
+
+    testWidgets('a crédito con sus días: el título sin repetirlos y su fila «Días de crédito»', (tester) async {
+      await abrir(tester,
+          detalle: _detalle(negociacion: {'condicion': 'credito', 'moneda': 'divisa', 'base': 'Crédito · Divisa · 15 días', 'dias_credito': 15, 'plazo': '15 días'}));
+      expect(find.text('Crédito · Divisa'), findsOneWidget, reason: 'el título, sin los días');
+      expect(find.text('Días de crédito'), findsOneWidget);
+      expect(find.text('15 días'), findsOneWidget);
+      expect(find.byKey(const ValueKey('verificar_sin_dias')), findsNothing);
+    });
+
+    testWidgets('a crédito sin días: el aviso en ámbar, y el título sin el «⚠ sin días» de las apps de antes', (tester) async {
+      await abrir(tester,
+          detalle: _detalle(negociacion: {'condicion': 'credito', 'moneda': 'divisa', 'base': 'Crédito · Divisa · ⚠ sin días de crédito', 'dias_credito': null, 'plazo': null}));
+      expect(find.text('Crédito · Divisa'), findsOneWidget);
+      expect(find.byKey(const ValueKey('verificar_sin_dias')), findsOneWidget);
+      expect(find.textContaining('El vendedor no puso los días de crédito'), findsOneWidget);
+      expect(find.text('Días de crédito'), findsNothing);
+    });
 
     testWidgets('el historial del paso va del primer paso al último, como llega', (tester) async {
       await abrir(tester, detalle: {

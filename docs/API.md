@@ -460,3 +460,23 @@ una app de antes, ni filas, ni la pestaña «Rechazadas», ni el número.
   (`/chat/mi-panel/proceso?paso=…&vista=…&clase=traslados&buscar=…`) y abre
   ese paso con su pestaña, su filtro y su número buscado. Sus comentarios van
   por `avisos/hilos/traslado/{id}`.
+
+## Los días de crédito y los historiales en orden (0.9.45, 20 nov 2026)
+
+`negociacion` (`resumen.negociacion` del detalle del Proceso y
+`pedido.negociacion` de la ficha, `App\Chat\PedidosChat`) trae `condicion`
+(`contado` o `credito`), `moneda` y `base`. A crédito trae además
+`dias_credito` (int, o null si el vendedor no los puso) y `plazo` («15 días»,
+«1 mes», o null). Para las apps de antes, `base` los lleva al final: «Crédito ·
+Divisa · 15 días» o «Crédito · Divisa · ⚠ sin días de crédito».
+
+- La Verificación de negociación los enseña aparte (`diasDeCredito` de
+  `lib/pantallas/paso_pedido.dart`): el título sin ese final, y la fila «Días
+  de crédito» o el aviso ámbar «El vendedor no puso los días de crédito». Sin
+  la clave `dias_credito`, todo queda como antes.
+- La cuenta del pedido (`TotalesPedido`) pinta `base` entera. Si es larga, se
+  parte ella y la etiqueta «🤝 Negociación» queda en una línea.
+- Los `historial` llegan del más viejo al más nuevo, por id, y se pintan así,
+  de arriba hacia abajo: ficha del pedido, paso del Proceso, traslado y
+  devolución. Cargas y descargas (`inventario_panel`) siguen con lo último
+  arriba.

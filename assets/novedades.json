@@ -8,6 +8,11 @@
         "emoji": "🕓",
         "titulo": "Los historiales, del primer paso al último",
         "texto": "El historial de un pedido, el de cada paso del Proceso, el de una transferencia y el de una devolución se leen de arriba hacia abajo: arriba lo primero que pasó y abajo lo último."
+      },
+      {
+        "emoji": "📅",
+        "titulo": "Los días de crédito en la verificación",
+        "texto": "Al verificar la negociación de un pedido a crédito se ven los días de crédito que puso el vendedor. Si no los puso, sale un aviso en ámbar."
       }
     ]
   },
