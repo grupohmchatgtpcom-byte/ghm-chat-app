@@ -38,6 +38,7 @@ import 'ficha_checkin_vehiculo.dart';
 import 'ficha_cierre_flujo.dart';
 import 'ficha_codigo_barras.dart';
 import 'ficha_comun.dart';
+import 'ficha_egreso.dart';
 import 'ficha_inventario.dart';
 import 'ficha_lavado_salida.dart';
 import 'ficha_sugerencia.dart';
@@ -2384,6 +2385,10 @@ class _Tramite extends StatelessWidget {
     final esEgreso = txt(s, 'comprobante_egreso').isNotEmpty || (estado == 'APROBADO' && soporte);
     final aprobado = estado == 'APROBADO' || estado == 'EJECUTADO' || esEgreso;
     final observado = estado == 'EN_OBSERVACION' || (nota.isNotEmpty && estado != 'RECHAZADO' && estado != 'APROBADO' && estado != 'EJECUTADO');
+    // La aprobación del egreso (0.9.45): la de la web pide `esEgreso` (su clave, su tipo o el texto) y el egreso que nació
+    // de ella (`gasto_id`) o, en el trámite «egreso», su propio número.
+    final fichaDeEgreso = ficha.clave == 'egreso' || ficha.clave == 'egreso_tarjeta' || ficha.entidadTipo == 'egreso' || contenido.contains('Egreso');
+    final gastoId = aInt(s['gasto_id']) > 0 ? aInt(s['gasto_id']) : (ficha.entidadTipo == 'egreso' ? ficha.entidadId : 0);
     return CajaFicha(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -2394,6 +2399,7 @@ class _Tramite extends StatelessWidget {
               padding: const EdgeInsets.only(bottom: 4),
               child: Text(folio, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w900, color: pal.oscuro(Color(0xFF0284C7)), fontFamily: 'monospace', letterSpacing: 0.5)),
             ),
+          if (fichaDeEgreso && gastoId > 0) FranjaEgreso(api: c.api, gastoId: gastoId, margen: const EdgeInsets.only(bottom: 8)),
           if (estado == 'EN_ESPERA')
             _Banner(
               fondo: const Color(0xFFF0F9FF),
@@ -2556,7 +2562,7 @@ class _Movimiento extends StatelessWidget {
     // `.ccj-fila`: una raya fina arriba, la etiqueta que se estira y el valor en negrita a la derecha.
     Widget fila(String et, Widget valor) => Container(
           padding: const EdgeInsets.symmetric(vertical: 3.5),
-          decoration: const BoxDecoration(border: Border(top: BorderSide(color: _raya))),
+          decoration: BoxDecoration(border: Border(top: BorderSide(color: pal.claro(_raya)))),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -2624,6 +2630,9 @@ class _Movimiento extends StatelessWidget {
                       ),
                     ),
                   ),
+                  // La aprobación de HOY (0.9.45, `chat-egresos.js`): solo de lo que sale de la caja y sigue en el flujo.
+                  if (!eliminado && id > 0 && (txt(s, 'tipo') == 'Egreso' || txt(s, 'tipo') == 'Reembolso'))
+                    FranjaEgreso(api: c.api, gastoId: id),
                   if (eliminado)
                     Container(
                       margin: const EdgeInsets.only(top: 8),

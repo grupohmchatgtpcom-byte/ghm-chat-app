@@ -133,6 +133,7 @@ class MiPanel {
     this.tareasResumen,
     this.observacionesResumen,
     this.marketingHoy = 0,
+    this.egresosPorAprobar = 0,
     required this.porHacerPasos,
     required this.estados,
     required this.periodos,
@@ -179,6 +180,7 @@ class MiPanel {
       tareasResumen: resumenTareasDe(j['tareas_resumen']),
       observacionesResumen: resumenObservacionesDe(j['observaciones_resumen']),
       marketingHoy: aInt(j['marketing_hoy']),
+      egresosPorAprobar: aInt(j['egresos_por_aprobar']),
       porHacerPasos: etiquetas(j['por_hacer_pasos']),
       estados: etiquetas(j['estados_pedido']),
       periodos: etiquetas(j['periodos_pedido']),
@@ -258,6 +260,10 @@ class MiPanel {
 
   /// «Material de marketing» (0.9.45): las publicaciones que tocan hoy (`Material::paraHoy`), el número de su cuadro.
   final int marketingHoy;
+
+  /// «Egresos por aprobar» (0.9.45): los que esperan en el negocio (`AprobacionEgresos::cuantosPorAprobar`), el número de su
+  /// cuadro. Solo le sale a quien los aprueba.
+  final int egresosPorAprobar;
   final Map<String, String> porHacerPasos;
   final Map<String, String> estados;
   final Map<String, String> periodos;

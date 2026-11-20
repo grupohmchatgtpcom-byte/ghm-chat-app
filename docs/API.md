@@ -519,3 +519,33 @@ Solo ver y descargar: publicar sigue en la web. El servidor lee el módulo de Da
   chat (no se le manda a Google), y la pasa a la hoja de compartir con el texto de su publicación. Si Drive contesta su
   página de confirmar (archivos de más de ~100 MB), pide usar «Descargar».
 - La miniatura se pide directo a Drive con `Image.network`, sin cabeceras.
+
+## «Egresos por aprobar» en Mi panel y en las fichas del chat (0.9.45, 20 nov 2026)
+
+Todo egreso registrado a mano (Flujo de caja, el chat y la app) nace «Por aprobar»; lo aprueban o lo rechazan, con motivo,
+María Figueroa, Fabiola Millán y Henry Maurera (`gastos.aprobar_egresos`, mirado con `hasPermissionTo`: el Admin no lo
+tiene por serlo). Las reglas viven en `App\Gastos\AprobacionEgresos` (bae19892); la app solo pinta lo que llega.
+
+- **Portada:** `datos.secciones.egresos` (solo a quien aprueba, desde `MiPanelAppController::APP_CON_EGRESOS = '0.9.45'`)
+  y `egresos_por_aprobar` arriba, el número del cuadro 💸 con la pastilla ámbar «por aprobar».
+- **Lista:** `GET mi-panel/egresos?estado=por_aprobar|rechazado|aprobado` (`desde`, `hasta` y `buscar` opcionales; la app
+  busca en lo que ya llegó, como la web). Devuelve `puede_aprobar`, `cuantos` (`por_aprobar`, `rechazado`,
+  `aprobados_hoy`), `hay_mas`, `tope` y `egresos`. Por aprobar llega de lo más viejo a lo más nuevo; lo decidido, lo último
+  primero. Sin permiso de ver, 403.
+  - Cada egreso: `id`, `tipo` (Egreso o Reembolso), `fecha`, `fecha_iso`, `hora`, `descripcion`, `categoria`, `cuenta`,
+    `forma_pago`, `referencia`, `beneficiario`, `observacion`, `bs`, `usd`, `comision`, `tasa`, `registro`, `es_mio`,
+    `soportes` (relativas; `.pdf` es PDF y lo demás, foto), `aprobacion` (`estado`, `label`, `por`, `cuando`, `nota`,
+    `modulo`, o null), `texto` («Aprobado en Nómina por …») y `puede_decidir`.
+- **Decidir:** `POST egresos/{id}/aprobar` y `POST egresos/{id}/rechazar` con `motivo` (5 a 500 letras; corto, 422).
+  Devuelven `{ok, msg, egreso}` con el estado como quedó. 403 sin permiso, 404 si ya no existe, 409 si ya se decidió (trae
+  `egreso` igual: la app lo guarda para que la ficha deje de ofrecer los botones) y 503 sin la migración.
+  - Aprobar en la hoja pasa al siguiente que se puede decidir (`siguienteEgreso`, el `siguienteDe` de la web); sin otro,
+    la hoja se cierra.
+- **Fichas del chat:** la del movimiento de caja (`gasto` con `formato: movimiento`, tipo Egreso o Reembolso, no
+  eliminada) y la del trámite «egreso» (`snapshot.gasto_id` o su `entidad_id`) llevan `FranjaEgreso`: piden el estado de
+  HOY a `GET egresos/estados?ids=1,2,3` (hasta 60 en una petición para todas las que se ven, `EstadosEgresos`) y pintan
+  «Por aprobar», «Aprobado por …» o «Rechazado por …» con su motivo. Con `puede_decidir`, «Rechazar» (el motivo se escribe
+  ahí mismo) y «✓ Aprobar». Lo que no viene en la respuesta no se puede ver y no se pinta. Lo que se decide en Mi panel o en
+  otra ficha se ve en todas (se guarda en `EstadosEgresos`); lo que decidan otros, cada 2 minutos con la app a la vista.
+- Las fichas que llegan al decidir (`evento` `por_aprobar`, `aprobado` o `rechazado`, con su `emoji` y `color_cab`) son
+  fichas `movimiento` de siempre: la app las pinta sin cambios.

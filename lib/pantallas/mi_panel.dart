@@ -19,6 +19,7 @@ import 'asistencias.dart';
 import 'cashea.dart';
 import 'conteo_panel.dart';
 import 'inventario_panel.dart';
+import 'egresos.dart';
 import 'marketing.dart';
 import 'metas.dart';
 import 'mi_aviso.dart';
@@ -249,6 +250,19 @@ class _Botones extends StatelessWidget {
         numero: r?.pendientes,
         urgente: pildoraDeObservaciones(r),
         alTocar: () => abrir(ObservacionesPantalla(api: api)),
+      ));
+    }
+    // «Egresos por aprobar» (app 0.9.45, 20 nov 2026, `App\Gastos\AprobacionEgresos`), como la web: después de Observaciones,
+    // 💸 sobre naranja, el número de los que esperan y la píldora ámbar. Solo a quien los aprueba (`APP_CON_EGRESOS`).
+    if (p.ve('egresos')) {
+      cuadros.add(_Cuadro(
+        icono: '💸',
+        fondo: const Color(0xFFFFEDD5),
+        titulo: 'Egresos por aprobar',
+        numero: p.egresosPorAprobar,
+        pastilla: p.egresosPorAprobar > 0 ? 'por aprobar' : null,
+        pastillaAmbar: true,
+        alTocar: () => abrir(EgresosPantalla(api: api)),
       ));
     }
     // «Material de marketing» (app 0.9.45, 20 nov 2026), como la web: 📣 sobre cian y lo que toca publicar hoy. Solo ver y
@@ -571,6 +585,7 @@ class _Cuadro extends StatelessWidget {
     this.numero,
     this.cifra,
     this.pastilla,
+    this.pastillaAmbar = false,
     this.urgente,
     this.debajo,
     this.alerta,
@@ -582,6 +597,9 @@ class _Cuadro extends StatelessWidget {
   final String titulo;
   final int? numero;
   final String? pastilla;
+
+  /// La pastilla en ámbar en vez de morada: lo que espera la decisión de quien mira («por aprobar»).
+  final bool pastillaAmbar;
   final String? debajo;
 
   /// En vez de [numero], un texto («3/8»).
@@ -636,7 +654,9 @@ class _Cuadro extends StatelessWidget {
               if (pastilla != null && pastilla!.isNotEmpty)
                 Padding(
                   padding: const EdgeInsets.only(top: 6),
-                  child: Pastilla(pastilla!, fondo: const Color(0xFFEDE9FE), letra: const Color(0xFF6D28D9)),
+                  child: pastillaAmbar
+                      ? Pastilla(pastilla!, fondo: const Color(0xFFFEF3C7), letra: const Color(0xFFB45309))
+                      : Pastilla(pastilla!, fondo: const Color(0xFFEDE9FE), letra: const Color(0xFF6D28D9)),
                 ),
               if (urgente != null && urgente!.isNotEmpty)
                 Padding(

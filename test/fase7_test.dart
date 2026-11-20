@@ -153,6 +153,30 @@ void main() {
     expect(find.text('para hoy'), findsOneWidget);
   });
 
+  testWidgets('«Egresos por aprobar» en el inicio: los que esperan y la píldora ámbar, solo a quien aprueba (0.9.45)', (tester) async {
+    final j = panelJson();
+    final datos = j['datos'] as Map<String, dynamic>;
+    datos['secciones'] = {...(datos['secciones'] as Map<String, dynamic>), 'egresos': true};
+    j['egresos_por_aprobar'] = 6;
+    final api = Api(cliente: MockClient((r) async => respuestaJson(j)));
+    await tester.pumpWidget(ChangeNotifierProvider.value(value: appCon(api), child: const MaterialApp(home: MiPanelPantalla())));
+    await tester.pumpAndSettle();
+    expect(find.text('Egresos por aprobar'), findsOneWidget);
+    expect(find.text('6'), findsOneWidget);
+    final pastilla = tester.widget<Text>(find.text('por aprobar'));
+    expect(pastilla.style?.color, const Color(0xFFB45309), reason: 'en ámbar, como la web: espera la decisión de quien mira');
+    expect(find.text('💸'), findsOneWidget);
+  });
+
+  testWidgets('«Egresos por aprobar» no sale sin su sección (quien no aprueba, o un servidor sin la aprobación)', (tester) async {
+    final j = panelJson();
+    j['egresos_por_aprobar'] = 6;
+    final api = Api(cliente: MockClient((r) async => respuestaJson(j)));
+    await tester.pumpWidget(ChangeNotifierProvider.value(value: appCon(api), child: const MaterialApp(home: MiPanelPantalla())));
+    await tester.pumpAndSettle();
+    expect(find.text('Egresos por aprobar'), findsNothing);
+  });
+
   testWidgets('los pedidos del equipo: los filtros piden la lista de nuevo conservando lo demás', (tester) async {
     final pedidas = <Uri>[];
     final api = Api(cliente: MockClient((r) async {

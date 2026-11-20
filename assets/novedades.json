@@ -33,6 +33,11 @@
         "emoji": "📣",
         "titulo": "Material de marketing en Mi panel",
         "texto": "Las publicaciones de marketing para tus tiendas, con lo que toca hoy resaltado: el texto para copiar y cada archivo para descargar o compartir directo desde Google Drive. Se filtran por tipo y por fechas."
+      },
+      {
+        "emoji": "💸",
+        "titulo": "Egresos por aprobar",
+        "texto": "Quien aprueba los egresos tiene su cuadro en Mi panel: los que esperan, por día, con el monto arriba y el soporte en grande debajo. «Aprobar» pasa solo al siguiente, y «Rechazar» pide el motivo, que le llega a quien lo registró. En el chat, la ficha de cada egreso dice cómo está hoy y trae los mismos dos botones."
       }
     ]
   },
