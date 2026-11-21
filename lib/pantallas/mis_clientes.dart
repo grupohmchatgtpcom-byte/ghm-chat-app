@@ -10,7 +10,8 @@ import '../modelos/mensaje.dart' show formatoMonto;
 import '../modelos/util.dart';
 import '../ui/abrir_archivo.dart';
 import '../ui/ficha_comun.dart';
-import '../ui/ficha_tarjetas.dart' show compartirPdf;
+import '../ui/ficha_tarjetas.dart' show compartirPdf, porcentajeVe;
+import '../ui/historia_factura.dart';
 import '../ui/tema.dart';
 import 'ficha_pedido.dart';
 import 'visita_nueva.dart';
@@ -1424,6 +1425,14 @@ class _FichaClientePantallaState extends State<FichaClientePantalla> {
                         ]),
                         style: TextStyle(fontSize: 12.5, color: pal.gris),
                       ),
+                      if (x['descuento_perdido'] is Map && aTexto(aMapa(x['descuento_perdido'])['titulo']).isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 2),
+                          child: Text(
+                            '⚠️ ${aTexto(aMapa(x['descuento_perdido'])['titulo'])} (${_plata(aMapa(x['descuento_perdido'])['monto'], moneda)})',
+                            style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: pal.oscuro(_rojo)),
+                          ),
+                        ),
                       const SizedBox(height: 3),
                       Text(
                         aNum(x['saldo']) > 0
@@ -1713,6 +1722,9 @@ class _HojaDocumentoState extends State<_HojaDocumento> {
     final lineas = aListaDeMapas(d?['lineas']);
     final pagos = aListaDeMapas(d?['pagos']);
     final pasos = aListaDeMapas(d?['pasos']);
+    final descuento = d?['descuento'] is Map ? aMapa(d?['descuento']) : null;
+    final historiaItems = d?['historia'] is Map ? aListaDeMapas(aMapa(d?['historia'])['items']) : const <Map<String, dynamic>>[];
+    final nota = aTexto(d?['nota']);
     final esPedido = aBool(doc['es_pedido']);
     final moneda = aTexto(d?['moneda']).isEmpty ? '\$' : aTexto(d?['moneda']);
     return ConstrainedBox(
@@ -1754,6 +1766,10 @@ class _HojaDocumentoState extends State<_HojaDocumento> {
                     ),
                 ] else if (aTexto(doc['estado']).isNotEmpty)
                   Padding(padding: const EdgeInsets.only(top: 6), child: Text(aTexto(doc['estado']), style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: pal.tinta2))),
+                if (descuento != null) ...[
+                  const SizedBox(height: 10),
+                  TarjetaDescuentoFactura(key: ValueKey('mc_dto_${widget.transaccion}'), d: descuento),
+                ],
                 const SizedBox(height: 12),
                 Text(esPedido ? 'Lo que se pidió' : 'Lo que se facturó', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: pal.tinta)),
                 for (final l in lineas)
@@ -1768,6 +1784,11 @@ class _HojaDocumentoState extends State<_HojaDocumento> {
                             children: [
                               Text(aTexto(l['producto']), style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: pal.tinta)),
                               Text('${cantidad(l['cantidad'])} ${aTexto(l['unidad'])} × ${_plata(l['precio'], moneda)}', style: TextStyle(fontSize: 12, color: pal.gris)),
+                              if (aNum(l['descuento']) > 0.004)
+                                Text(
+                                  'Descuento −${_plata(l['descuento'], moneda)}${l['descuento_pct'] == null || aNum(l['descuento_pct']) <= 0 ? '' : ' (${porcentajeVe(aNum(l['descuento_pct']))})'}',
+                                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: pal.oscuro(_verde)),
+                                ),
                             ],
                           ),
                         ),
@@ -1779,7 +1800,18 @@ class _HojaDocumentoState extends State<_HojaDocumento> {
                 _FilaTotal('Total', _plata(doc['total'], moneda), fuerte: true),
                 _FilaTotal('Abonado', _plata(doc['abonado'], moneda)),
                 _FilaTotal(aNum(doc['saldo']) > 0.004 ? 'Saldo' : 'Sin saldo', aNum(doc['saldo']) > 0.004 ? _plata(doc['saldo'], moneda) : '✅'),
-                if (pagos.isNotEmpty) ...[
+                if (nota.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  Text('Nota del vendedor', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: pal.tinta)),
+                  const SizedBox(height: 3),
+                  Text(nota, style: TextStyle(fontSize: 13, color: pal.tinta2, height: 1.4)),
+                ],
+                if (historiaItems.isNotEmpty) ...[
+                  const SizedBox(height: 14),
+                  Text('Movimientos e historial', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: pal.tinta)),
+                  const SizedBox(height: 8),
+                  ...panelHistoriaFactura(historiaItems),
+                ] else if (pagos.isNotEmpty) ...[
                   const SizedBox(height: 12),
                   Text('Qué se ha abonado', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: pal.tinta)),
                   for (final p in pagos)

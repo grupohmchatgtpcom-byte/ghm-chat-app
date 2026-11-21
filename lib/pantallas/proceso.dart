@@ -8,7 +8,9 @@ import '../api/bandeja_avisos.dart';
 import '../modelos/fichas.dart';
 import '../modelos/util.dart';
 import '../ui/abrir_archivo.dart';
+import '../ui/apariencia.dart';
 import '../ui/ficha_comun.dart';
+import '../ui/reportar_problema_predespacho.dart';
 import '../ui/traslado_comun.dart';
 import 'armar_ruta.dart';
 import 'comentarios.dart';
@@ -21,7 +23,6 @@ import 'proceso_devoluciones.dart';
 import 'proceso_traslado.dart';
 import 'rutas_panel.dart';
 import 'visor_imagenes.dart';
-import '../ui/apariencia.dart';
 
 /// Lo que hace el botón principal de cada pedido o transferencia, según su paso (`ACCION` de la web). Las de una
 /// transferencia tienen claves propias (19 nov 2026): las de un pedido irían a `sales-order`, que no la conoce.
@@ -30,6 +31,7 @@ const _textoAccion = {
   'autorizar_con_carta': 'Aprobar con carta (mora)',
   'verificar_negociacion': '🤝 Verificar negociación',
   'facturar': '🧾 Facturar',
+  'reenviar_predespacho': '⚠️ Revisar problema y reenviar',
   'apartar': '📦 Preparar predespacho',
   'verificar': '🔍 Verificar',
   'ruta': '🚚 Asignar chofer',
@@ -291,7 +293,9 @@ class _BotonDevoluciones extends StatelessWidget {
 }
 
 /// El número del botón de un paso, como `esperan` de la web: lo que espera en su primera lista. En Verificación, también lo
-/// revisado que aún no tiene ruta; en «Ruta de entrega», a quien ya no le queda ninguna lista, sus rutas.
+/// revisado que aún no tiene ruta; en «Ruta de entrega», a quien ya no le queda ninguna lista, sus rutas. En Facturación
+/// y Predespacho no se suma `devueltos` al número principal porque [_BotonPaso] ya muestra la pastilla `↩ N devuelto(s)`,
+/// en paridad exacta con `esperan` de la web (`chat/proceso.blade.php`).
 int esperanEnElPaso(Map<String, dynamic> paso, Map<String, dynamic> conteo, Map<String, dynamic> inicio) {
   final clave = txt(paso, 'clave');
   var vistas = aListaDeMapas(paso['vistas']);
@@ -463,14 +467,18 @@ class _ProcesoPasoPantallaState extends State<ProcesoPasoPantalla> {
   String get _clave => txt(widget.paso, 'clave');
   int get _conv => aInt(widget.inicio['conv_propia']);
 
-  /// Sin nada por revisar, quien verifica entra a lo que le falta por asignar. La pedida por el enlace de una ficha manda,
-  /// si el paso la tiene.
+  /// Sin nada por revisar, quien verifica entra a lo que le falta por asignar; sin nada por facturar o preparar pero
+  /// con devueltos, Facturación y Predespacho abren en «devueltos». La pedida por el enlace de una ficha manda, si el paso la tiene.
   String _vistaInicial() {
     final vistas = _vistas;
     if (vistas.isEmpty) return '';
     if (widget.vistaInicial.isNotEmpty && vistas.any((v) => txt(v, 'clave') == widget.vistaInicial)) return widget.vistaInicial;
     final c = aMapa(aMapa(widget.inicio['conteos'])[_clave]);
-    return _clave == 'verificacion' && aInt(c['por_verificar']) == 0 && aInt(c['por_asignar']) > 0 ? 'por_asignar' : txt(vistas.first, 'clave');
+    bool tiene(String clave) => vistas.any((v) => txt(v, 'clave') == clave);
+    if (_clave == 'facturacion' && aInt(c['por_facturar']) == 0 && aInt(c['devueltos']) > 0 && tiene('devueltos')) return 'devueltos';
+    if (_clave == 'predespacho' && aInt(c['por_preparar']) == 0 && aInt(c['devueltos']) > 0 && tiene('devueltos')) return 'devueltos';
+    if (_clave == 'verificacion' && aInt(c['por_verificar']) == 0 && aInt(c['por_asignar']) > 0 && tiene('por_asignar')) return 'por_asignar';
+    return txt(vistas.first, 'clave');
   }
 
   /// Las pestañas. En «Ruta de entrega», las rutas primero y, de las listas de antes, las que le queden a quien mira
@@ -588,6 +596,7 @@ class _ProcesoPasoPantallaState extends State<ProcesoPasoPantalla> {
     final paso = switch (a) {
       'autorizar' || 'autorizar_con_carta' => PasoPedido.autorizar,
       'verificar_negociacion' => PasoPedido.verificarNegociacion,
+      'reenviar_predespacho' => PasoPedido.reenviarPredespacho,
       'apartar' => PasoPedido.apartar,
       'verificar' => PasoPedido.verificar,
       'ruta' => PasoPedido.ruta,
@@ -605,6 +614,8 @@ class _ProcesoPasoPantallaState extends State<ProcesoPasoPantalla> {
         pedidoId: aInt(p['id']),
         folio: txt(p, 'folio'),
         pedido: p,
+        maxProblema: leerMaxProblema(widget.inicio['max_problema']),
+        motivosProblema: leerMotivosProblema(widget.inicio['motivos_problema']),
         // Contado oficina no lleva ruta: aprobar ya lo deja entregado.
         alAprobarSalida: conRutas && !aBool(p['oficina']) ? () => aprobada = true : null,
       ),
@@ -634,6 +645,8 @@ class _ProcesoPasoPantallaState extends State<ProcesoPasoPantalla> {
         folio: folio,
         fila: p,
         maxFotos: aInt(widget.inicio['max_fotos']) > 0 ? aInt(widget.inicio['max_fotos']) : 10,
+        maxProblema: leerMaxProblema(widget.inicio['max_problema']),
+        motivosProblema: leerMotivosProblema(widget.inicio['motivos_problema']),
         alAprobarSalida: conRutas ? () => aprobada = true : null,
       ),
     ));
@@ -843,9 +856,16 @@ class _PedidoDelProceso extends StatelessWidget {
     final principal = acciones.contains('armar_ruta') ? 'armar_ruta' : acciones.firstOrNull;
     final ruta = p['ruta'] is Map<String, dynamic> ? p['ruta'] as Map<String, dynamic> : null;
     final tipo = txt(p, 'tipo');
+    final problema = p['problema'] is Map<String, dynamic> ? p['problema'] as Map<String, dynamic> : null;
+    final corregido = p['corregido'] is Map<String, dynamic> ? p['corregido'] as Map<String, dynamic> : null;
     final devuelto = p['devuelto'] is Map<String, dynamic> ? p['devuelto'] as Map<String, dynamic> : null;
     final fotos = aMapa(p['fotos']);
     final estado = txt(p, 'estado');
+    final quienHace = problema != null
+        ? 'facturación'
+        : (estado == 'ruta' && tipo == 'pop'
+            ? 'el vendedor que lo pidió'
+            : (aBool(p['por_direccion']) ? 'Dirección' : _quien[estado]));
     final sellos = <Widget>[
       if (tipo == 'pop') const Pastilla('🎁 POP · no se cobra', fondo: Color(0xFFF3E8FF), letra: Color(0xFF6D28D9)),
       if (tipo == 'comodato') const Pastilla('🤝 Comodato · no se cobra', fondo: Color(0xFFCCFBF1), letra: Color(0xFF0F766E)),
@@ -889,6 +909,21 @@ class _PedidoDelProceso extends StatelessWidget {
             ),
           if (enRuta && !aBool(p['oficina']) && txt(p, 'direccion').isNotEmpty) Text('📍 ${txt(p, 'direccion')}', style: TextStyle(fontSize: 12, color: pal.gris)),
           if (sellos.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8), child: Wrap(spacing: 6, runSpacing: 6, children: sellos)),
+          if (problema != null)
+            Recuadro(
+              tono: Recuadro.rojo,
+              margen: const EdgeInsets.only(top: 8),
+              titulo: '⚠ Problema reportado en almacén${txt(problema, 'quien').isEmpty ? '' : ' · ${txt(problema, 'quien')}'}${txt(problema, 'cuando').isEmpty ? '' : ' · ${txt(problema, 'cuando')}'}',
+              texto: txt(problema, 'notas'),
+              pie: txt(problema, 'problemas').isEmpty ? '' : 'Productos: ${txt(problema, 'problemas')}',
+            ),
+          if (corregido != null)
+            Recuadro(
+              tono: Recuadro.verde,
+              margen: const EdgeInsets.only(top: 8),
+              titulo: '✓ Corregido por Facturación${txt(corregido, 'quien').isEmpty ? '' : ' · ${txt(corregido, 'quien')}'}${txt(corregido, 'cuando').isEmpty ? '' : ' · ${txt(corregido, 'cuando')}'}',
+              texto: txt(corregido, 'notas'),
+            ),
           if (devuelto != null)
             Container(
               width: double.infinity,
@@ -907,15 +942,16 @@ class _PedidoDelProceso extends StatelessWidget {
                 ],
               ),
             ),
+          _Fotos(urls: (fotos['problema_almacen'] is List ? fotos['problema_almacen'] as List : const []).map(aTexto).toList(), etiqueta: 'Fotos del problema'),
           _Fotos(urls: (fotos['factura'] is List ? fotos['factura'] as List : const []).map(aTexto).toList(), etiqueta: 'Factura'),
           _Fotos(urls: (fotos['apartado'] is List ? fotos['apartado'] as List : const []).map(aTexto).toList(), etiqueta: 'Predespacho'),
           _Fotos(urls: (fotos['entregado'] is List ? fotos['entregado'] as List : const []).map(aTexto).toList(), etiqueta: 'Entrega'),
-          if (principal == null && ruta == null && _quien[estado] != null)
+          if (principal == null && ruta == null && quienHace != null)
             Padding(
               padding: const EdgeInsets.only(top: 6),
               child: Text(
                 // Un POP en ruta lo entrega el vendedor que lo pidió (26 oct 2026).
-                'Lo hace ${estado == 'ruta' && tipo == 'pop' ? 'el vendedor que lo pidió' : (aBool(p['por_direccion']) ? 'Dirección' : _quien[estado])}.',
+                'Lo hace $quienHace.',
                 style: TextStyle(fontSize: 12, color: pal.gris, fontStyle: FontStyle.italic),
               ),
             ),
@@ -985,6 +1021,7 @@ class _TrasladoDelProceso extends StatelessWidget {
     final principal = acciones.firstOrNull;
     final ruta = p['ruta'] is Map<String, dynamic> ? p['ruta'] as Map<String, dynamic> : null;
     final rechazo = aMapa(t['rechazo']);
+    final esAlmacen = txt(rechazo, 'origen') == 'almacen';
     final devuelto = aMapa(p['devuelto']);
     final estado = txt(p, 'estado');
     final origen = txt(t, 'origen');
@@ -1047,7 +1084,7 @@ class _TrasladoDelProceso extends StatelessWidget {
               Recuadro(
                 tono: Recuadro.rojo,
                 margen: const EdgeInsets.only(top: 8),
-                titulo: '✕ Rechazada${txt(rechazo, 'quien').isEmpty ? '' : ' · ${txt(rechazo, 'quien')}'}${txt(rechazo, 'cuando').isEmpty ? '' : ' · ${txt(rechazo, 'cuando')}'}',
+                titulo: '${esAlmacen ? '⚠ Devuelta por almacén' : '✕ Rechazada'}${txt(rechazo, 'quien').isEmpty ? '' : ' · ${txt(rechazo, 'quien')}'}${txt(rechazo, 'cuando').isEmpty ? '' : ' · ${txt(rechazo, 'cuando')}'}',
                 texto: txt(rechazo, 'motivo'),
               ),
             if (devuelto.isNotEmpty)
@@ -1058,6 +1095,7 @@ class _TrasladoDelProceso extends StatelessWidget {
                 texto: txt(devuelto, 'notas'),
                 pie: txt(devuelto, 'diferencias').isEmpty ? '' : 'No cuadra: ${txt(devuelto, 'diferencias')}',
               ),
+            _Fotos(urls: _fotos('problema_almacen'), etiqueta: 'Fotos del problema'),
             _Fotos(urls: _fotos('factura'), etiqueta: 'Factura del traslado'),
             _Fotos(urls: _fotos('apartado'), etiqueta: 'Predespacho'),
             _Fotos(urls: _fotos('entregado'), etiqueta: 'Entrega'),
@@ -1082,7 +1120,11 @@ class _TrasladoDelProceso extends StatelessWidget {
                       key: ValueKey('proceso_traslado_accion_$id'),
                       onPressed: () => alAccion(principal),
                       style: estiloBoton,
-                      child: Text(principal == 'apartar_traslado' && devuelto.isNotEmpty ? '📦 Volver a preparar' : (_textoAccion[principal] ?? principal)),
+                      child: Text(principal == 'apartar_traslado' && devuelto.isNotEmpty
+                          ? '📦 Volver a preparar'
+                          : (principal == 'reenviar_traslado' && esAlmacen
+                              ? '⚠️ Ver problema y reenviar'
+                              : (_textoAccion[principal] ?? principal))),
                     ),
                   if (principal == 'armar_ruta' && hayRutasAbiertas)
                     OutlinedButton(key: ValueKey('sumar-ruta-$id'), onPressed: () => alAccion('sumar_ruta'), child: const Text('➕ Asignar a ruta existente')),

@@ -156,11 +156,14 @@ class _FichaPedidoPantallaState extends State<FichaPedidoPantalla> {
     }
   }
 
-  /// `…/sales-order/123/solicitar-eliminacion` de la web → la misma ruta en la API de la app.
+  /// `…/sales-order/123/solicitar-eliminacion` o `…/mi-panel/proceso/123/reenviar-predespacho` de la web → la misma ruta en la API de la app.
   static String? _rutaDeLaApi(String url) {
     final camino = Uri.tryParse(url)?.path ?? '';
-    final i = camino.indexOf('/sales-order/');
-    return i < 0 ? null : camino.substring(i);
+    for (final prefijo in const ['/sales-order/', '/mi-panel/proceso/']) {
+      final i = camino.indexOf(prefijo);
+      if (i >= 0) return camino.substring(i);
+    }
+    return null;
   }
 
   /// El cuadro del motivo (`pedidoPedirMotivo` de la web): hasta 500 letras; si es obligatorio, no se envía vacío.

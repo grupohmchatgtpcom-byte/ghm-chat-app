@@ -8,23 +8,35 @@ import '../api/api.dart';
 import '../modelos/fichas.dart';
 import '../modelos/util.dart';
 import '../ui/abrir_archivo.dart';
+import '../ui/apariencia.dart';
 import '../ui/ficha_comun.dart';
 import '../ui/firma.dart';
+import '../ui/reportar_problema_predespacho.dart';
 import '../ui/zona_fotos.dart';
 import 'ficha_pedido.dart';
+import 'proceso_traslado.dart' show Recuadro;
 import 'visor_imagenes.dart';
-import '../ui/apariencia.dart';
 
 /// Los pasos del pedido que se hacen con su pantalla. «Facturar» abre el POS: no está aquí. [verificarNegociacion] es la
 /// «Verificación de negociación» (7 nov 2026), entre el gerente y facturación; [verificar] es la de logística.
-enum PasoPedido { autorizar, verificarNegociacion, apartar, verificar, ruta, entregar }
+enum PasoPedido { autorizar, verificarNegociacion, reenviarPredespacho, apartar, verificar, ruta, entregar }
 
 /// Un paso del pedido, como la hoja de «Proceso de facturación» de la web (`chat/proceso.blade.php`): los datos salen de
 /// `mi-panel/proceso/{id}` (los únicos que traen el número de cada línea, los choferes y la carta de mora) y cada botón
 /// llama al MISMO método del servidor que la web. El predespacho y la entrega van con su foto, obligatoria, por la
 /// puerta de `mi-panel/proceso/{id}/apartar|entregar`.
 class PasoPedidoPantalla extends StatefulWidget {
-  const PasoPedidoPantalla({super.key, required this.api, required this.paso, required this.pedidoId, required this.folio, this.pedido = const {}, this.alAprobarSalida});
+  const PasoPedidoPantalla({
+    super.key,
+    required this.api,
+    required this.paso,
+    required this.pedidoId,
+    required this.folio,
+    this.pedido = const {},
+    this.maxProblema = maxFotosProblemaDefault,
+    this.motivosProblema = motivosProblemaDefault,
+    this.alAprobarSalida,
+  });
 
   final Api api;
   final PasoPedido paso;
@@ -33,6 +45,8 @@ class PasoPedidoPantalla extends StatefulWidget {
 
   /// La ficha del chat, si se abrió desde ella: dirección y chofer de la entrega.
   final Map<String, dynamic> pedido;
+  final int maxProblema;
+  final Map<String, String> motivosProblema;
 
   /// Verificado y aprobado, no al devolverlo al almacén: lo que sigue. Sin esto, se avisa y se vuelve.
   final VoidCallback? alAprobarSalida;
@@ -141,6 +155,7 @@ class _PasoPedidoPantallaState extends State<PasoPedidoPantalla> {
   String get _titulo => switch (widget.paso) {
         PasoPedido.autorizar => _creditoOficina ? 'Aprobar · Dirección' : 'Aprobar',
         PasoPedido.verificarNegociacion => 'Verificación de negociación',
+        PasoPedido.reenviarPredespacho => 'Problema de almacén',
         PasoPedido.apartar => 'Predespacho',
         PasoPedido.verificar => 'Verificación',
         PasoPedido.ruta => _esPop ? 'Entregar al vendedor' : 'Asignar chofer',
@@ -229,6 +244,9 @@ class _PasoPedidoPantallaState extends State<PasoPedidoPantalla> {
     }
     await _hacer(() => widget.api.post('/sales-order/${widget.pedidoId}/rechazar-negociacion', {'motivo': motivo}));
   }
+
+  Future<void> _reenviarPredespacho() =>
+      _hacer(() => widget.api.post('/mi-panel/proceso/${widget.pedidoId}/reenviar-predespacho', {'notas': _notas.text.trim()}));
 
   Future<void> _guardarAvance() =>
       _hacer(() => widget.api.post('/sales-order/${widget.pedidoId}/apartar', {'lineas': _lineasJson(), 'notas': _notas.text.trim(), 'confirmar': '0'}), cerrar: false);
@@ -368,6 +386,9 @@ class _PasoPedidoPantallaState extends State<PasoPedidoPantalla> {
           PasoBoton(texto: _rechazando ? 'Confirmar rechazo' : 'Rechazar', color: const Color(0xFFDC2626), claro: !_rechazando, alTocar: _rechazarNegociacion),
           PasoBoton(texto: '✓ Negociación correcta', color: const Color(0xFF16A34A), alTocar: _aprobarNegociacion),
         ],
+      PasoPedido.reenviarPredespacho => [
+          PasoBoton(texto: '📦 Enviar al predespacho', color: const Color(0xFF16A34A), alTocar: _reenviarPredespacho),
+        ],
       PasoPedido.apartar => [
           PasoBoton(texto: 'Guardar avance', color: pal.azulPrimario, claro: true, alTocar: _guardarAvance),
           PasoBoton(texto: '✓ Confirmar', color: const Color(0xFF16A34A), alTocar: _confirmarApartado),
@@ -427,16 +448,23 @@ class _PasoPedidoPantallaState extends State<PasoPedidoPantalla> {
         hijos.addAll(_autorizar(d));
       case PasoPedido.verificarNegociacion:
         hijos.addAll(_verificarNegociacion(d));
+      case PasoPedido.reenviarPredespacho:
+        hijos.addAll(_cuerpoReenviarPredespacho(d));
       case PasoPedido.apartar:
         {
+        final corregido = _recuadroCorregido(d);
+        if (corregido != null) hijos.add(corregido);
         final devuelto = _devuelto(d);
         if (devuelto != null) hijos.add(PasoAviso(titulo: '↩ Lo devolvió logística${txt(devuelto, 'quien').isEmpty ? '' : ' · ${txt(devuelto, 'quien')}'}', texto: txt(devuelto, 'notas')));
         hijos
           ..add(_bloqueLineas(marcar: true))
           ..add(_zonaFotos(clave: 'factura', titulo: '🧾 Foto de la factura', derecha: 'obligatoria · solo una', lista: _factura, max: 1))
           ..add(_zonaFotos(clave: 'productos', titulo: '📷 Fotos de los productos', derecha: 'obligatoria · de 1 a $_maxPredespacho', lista: _fotos, max: _maxPredespacho))
-          ..add(PasoBloque(child: _campoNotas('Nota para logística (opcional)', _notas)))
-          ..add(_historial(d));
+          ..add(PasoBloque(child: _campoNotas('Nota para logística (opcional)', _notas)));
+        if (txt(d, 'status') == 'processed' && aBool(d['puede_reportar_problema'])) {
+          hijos.add(_bloqueReportarProblema());
+        }
+        hijos.add(_historial(d));
         }
       case PasoPedido.verificar:
         {
@@ -570,6 +598,11 @@ class _PasoPedidoPantallaState extends State<PasoPedidoPantalla> {
         final direccion = txt(widget.pedido, 'direccion');
         final chofer = txt(widget.pedido, 'chofer');
         final enPredespacho = _entregaEnPredespacho;
+        final esProcessed = txt(d, 'status') == 'processed';
+        if (esProcessed) {
+          final corregido = _recuadroCorregido(d);
+          if (corregido != null) hijos.add(corregido);
+        }
         hijos
           ..add(PasoBloque(
             child: Column(
@@ -599,9 +632,138 @@ class _PasoPedidoPantallaState extends State<PasoPedidoPantalla> {
         hijos
           ..add(_zonaFotos(clave: 'entrega', titulo: '📷 Foto de la entrega', derecha: enPredespacho ? 'obligatoria · de 1 a $max' : 'obligatoria · hasta $max', lista: _fotos, max: max))
           ..add(PasoBloque(child: _campoNotas('Nota de la entrega (opcional)', _notas)));
+        if (esProcessed && aBool(d['puede_reportar_problema'])) {
+          hijos.add(_bloqueReportarProblema());
+        }
         }
     }
     return ListView(padding: const EdgeInsets.fromLTRB(14, 14, 14, 24), children: hijos);
+  }
+
+  Widget? _recuadroCorregido(Map<String, dynamic> d) {
+    final corr = aMapa(d['corregido']);
+    if (corr.isEmpty) return null;
+    return Recuadro(
+      tono: Recuadro.verde,
+      titulo: '✓ Corregido por Facturación${txt(corr, 'quien').isEmpty ? '' : ' · ${txt(corr, 'quien')}'}',
+      texto: txt(corr, 'notas'),
+    );
+  }
+
+  Widget _bloqueReportarProblema() {
+    return ReportarProblemaPredespacho(
+      api: widget.api,
+      ruta: '/mi-panel/proceso/${widget.pedidoId}/reportar-problema',
+      esTraslado: false,
+      lineas: _lineas,
+      maxFotos: widget.maxProblema,
+      motivos: widget.motivosProblema,
+      ocupado: _ocupado,
+      alCambiarOcupado: (v) => setState(() => _ocupado = v),
+      alReportar: () {
+        if (mounted) Navigator.of(context).pop(true);
+      },
+    );
+  }
+
+  List<Widget> _cuerpoReenviarPredespacho(Map<String, dynamic> d) {
+    final prob = aMapa(d['problema']).isNotEmpty ? aMapa(d['problema']) : aMapa(widget.pedido['problema']);
+    final probLineas = <Map<String, dynamic>>[];
+    final rawLineas = prob['lineas'];
+    if (rawLineas is Map) {
+      for (final v in rawLineas.values) {
+        if (v is Map) probLineas.add(Map<String, dynamic>.from(v));
+      }
+    } else if (rawLineas is List) {
+      probLineas.addAll(aListaDeMapas(rawLineas));
+    }
+    final fotosProb = _fotosDe(d, 'problema_almacen');
+    final editarUrl = txt(d, 'editar_factura_url');
+    final facturaUrl = txt(d, 'factura_url');
+    final devolucionUrl = txt(d, 'devolucion_url');
+    final tituloProb = '⚠ Problema reportado en almacén${txt(prob, 'quien').isEmpty ? '' : ' · ${txt(prob, 'quien')}'}${txt(prob, 'cuando').isEmpty ? '' : ' · ${txt(prob, 'cuando')}'}';
+
+    return [
+      Container(
+        width: double.infinity,
+        margin: const EdgeInsets.only(bottom: 12),
+        padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+        decoration: BoxDecoration(
+          color: pal.claro(const Color(0xFFFEF2F2)),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: pal.claro(const Color(0xFFFECACA))),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(tituloProb, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: pal.oscuro(const Color(0xFF991B1B)))),
+            if (txt(prob, 'notas').isNotEmpty)
+              Padding(padding: const EdgeInsets.only(top: 3), child: Text(txt(prob, 'notas'), style: TextStyle(fontSize: 13, height: 1.4, color: pal.tinta2))),
+            if (probLineas.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    for (final item in probLineas)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 3),
+                        child: Text.rich(
+                          TextSpan(children: [
+                            const TextSpan(text: '• '),
+                            TextSpan(text: txt(item, 'producto'), style: const TextStyle(fontWeight: FontWeight.w800)),
+                            TextSpan(text: ': ${txt(item, 'motivo_label').isNotEmpty ? txt(item, 'motivo_label') : txt(item, 'motivo')}'),
+                            if (txt(item, 'nota').isNotEmpty) TextSpan(text: ' — ${txt(item, 'nota')}'),
+                          ]),
+                          style: TextStyle(fontSize: 12.5, height: 1.35, color: pal.tinta2),
+                        ),
+                      ),
+                  ],
+                ),
+              )
+            else if (txt(prob, 'problemas').isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text('Productos: ${txt(prob, 'problemas')}', style: TextStyle(fontSize: 12, color: pal.gris)),
+              ),
+          ],
+        ),
+      ),
+      if (fotosProb.isNotEmpty) PasoBloque(titulo: 'Fotos del problema', child: PasoMiniaturas(urls: fotosProb)),
+      if (editarUrl.isNotEmpty || facturaUrl.isNotEmpty || devolucionUrl.isNotEmpty)
+        PasoBloque(
+          titulo: '🧾 Acciones de Facturación',
+          derecha: txt(d, 'factura').isEmpty ? null : txt(d, 'factura'),
+          child: Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              if (editarUrl.isNotEmpty)
+                OutlinedButton(
+                  onPressed: () => abrirEnlace(context, urlDelSitio(editarUrl)),
+                  child: const Text('✏️ Editar factura en POS'),
+                ),
+              if (facturaUrl.isNotEmpty)
+                OutlinedButton(
+                  onPressed: () => abrirEnlace(context, urlDelSitio(facturaUrl)),
+                  child: const Text('🧾 Ver factura'),
+                ),
+              if (devolucionUrl.isNotEmpty)
+                OutlinedButton(
+                  onPressed: () => abrirEnlace(context, urlDelSitio(devolucionUrl)),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: pal.oscuro(const Color(0xFFC2410C)),
+                    side: BorderSide(color: pal.claro(const Color(0xFFFED7AA))),
+                  ),
+                  child: const Text('↩️ Solicitar devolución'),
+                ),
+            ],
+          ),
+        ),
+      _bloqueLineas(marcar: false),
+      PasoBloque(child: _campoNotas('¿Qué se corrigió? (lo verá almacén)', _notas)),
+      _historial(d),
+    ];
   }
 
   /// La última devolución de logística, si el pedido volvió al almacén por ella.

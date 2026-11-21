@@ -8,6 +8,7 @@ import '../modelos/fichas.dart';
 import '../modelos/util.dart';
 import '../ui/apariencia.dart';
 import '../ui/ficha_comun.dart';
+import '../ui/reportar_problema_predespacho.dart';
 import '../ui/traslado_comun.dart';
 import '../ui/zona_fotos.dart';
 import 'paso_pedido.dart' show PasoBloque, PasoBoton, PasoMarca, PasoMiniaturas;
@@ -47,6 +48,8 @@ class TrasladoPasoPantalla extends StatefulWidget {
     required this.folio,
     this.fila = const {},
     this.maxFotos = 10,
+    this.maxProblema = maxFotosProblemaDefault,
+    this.motivosProblema = motivosProblemaDefault,
     this.alAprobarSalida,
   });
 
@@ -60,6 +63,8 @@ class TrasladoPasoPantalla extends StatefulWidget {
 
   /// Las fotos de la entrega que caben (`max_fotos` del inicio del Proceso).
   final int maxFotos;
+  final int maxProblema;
+  final Map<String, String> motivosProblema;
 
   /// La salida aprobada (no al devolverla): lo que sigue, armar su ruta. Sin esto, se avisa y se vuelve.
   final VoidCallback? alAprobarSalida;
@@ -360,11 +365,15 @@ class _TrasladoPasoPantallaState extends State<TrasladoPasoPantalla> {
     }
     final rechazo = aMapa(d['rechazo']);
     if (rechazo.isNotEmpty) {
+      final esAlm = txt(rechazo, 'origen') == 'almacen';
+      final quien = txt(rechazo, 'quien').isEmpty ? (esAlm ? 'Almacén' : 'Dirección') : txt(rechazo, 'quien');
       hijos.add(Recuadro(
         tono: Recuadro.rojo,
-        titulo: '✕ Rechazada por ${txt(rechazo, 'quien').isEmpty ? 'Dirección' : txt(rechazo, 'quien')}${txt(rechazo, 'cuando').isEmpty ? '' : ' · ${txt(rechazo, 'cuando')}'}',
+        titulo: '${esAlm ? '⚠ Problema reportado en almacén · ' : '✕ Rechazada por '}$quien${txt(rechazo, 'cuando').isEmpty ? '' : ' · ${txt(rechazo, 'cuando')}'}',
         texto: txt(rechazo, 'motivo'),
       ));
+      final fotosProb = _fotosDe(d, 'problema_almacen');
+      if (fotosProb.isNotEmpty) hijos.add(PasoBloque(titulo: 'Fotos del problema', child: PasoMiniaturas(urls: fotosProb)));
     }
     if (txt(d, 'nota').isNotEmpty) {
       hijos.add(PasoBloque(titulo: '📝 Nota de la solicitud', child: Text(txt(d, 'nota'), style: TextStyle(fontSize: 13.5, color: pal.tinta2, height: 1.4))));
@@ -406,8 +415,23 @@ class _TrasladoPasoPantallaState extends State<TrasladoPasoPantalla> {
         }
         hijos
           ..add(_zonaFotos(clave: 'productos', titulo: '📷 Fotos de los productos', derecha: 'obligatoria · de 1 a $_maxPredespacho', lista: _fotos, max: _maxPredespacho))
-          ..add(PasoBloque(child: _campoNotas('Nota para logística (opcional)', _notas)))
-          ..add(_historial(d));
+          ..add(PasoBloque(child: _campoNotas('Nota para logística (opcional)', _notas)));
+        if (aBool(_puede['reportar_problema'])) {
+          hijos.add(ReportarProblemaPredespacho(
+            api: widget.api,
+            ruta: '$_base/reportar_problema',
+            esTraslado: true,
+            lineas: _lineas,
+            maxFotos: widget.maxProblema,
+            motivos: widget.motivosProblema,
+            ocupado: _ocupado,
+            alCambiarOcupado: (v) => setState(() => _ocupado = v),
+            alReportar: () {
+              if (mounted) Navigator.of(context).pop(true);
+            },
+          ));
+        }
+        hijos.add(_historial(d));
       case PasoTraslado.verificar:
         final factura = _fotosDe(d, 'factura');
         final apartado = _fotosDe(d, 'apartado');
@@ -719,6 +743,7 @@ class Recuadro extends StatelessWidget {
 
   static const rojo = (fondo: Color(0xFFFEF2F2), borde: Color(0xFFFECACA), letra: Color(0xFF991B1B));
   static const ambar = (fondo: Color(0xFFFFFBEB), borde: Color(0xFFFDE68A), letra: Color(0xFF92400E));
+  static const verde = (fondo: Color(0xFFECFDF5), borde: Color(0xFF86EFAC), letra: Color(0xFF047857));
 
   final ({Color fondo, Color borde, Color letra}) tono;
   final String titulo;

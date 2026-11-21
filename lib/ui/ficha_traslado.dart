@@ -22,7 +22,12 @@ import 'traslado_comun.dart';
 const pasosTraslado = ['Solicitada', 'Autorizada', 'Preparada', 'Verificada', 'En camino', 'Entregada'];
 
 /// Lo que se cuenta en el recuadro ámbar según lo que pasó (`motivoDe` de la web).
-const _motivoDe = {'rechazado': 'Motivo de Dirección', 'devuelto': 'Lo que vio logística', 'no_entregado': 'Por qué no se entregó'};
+const _motivoDe = {
+  'rechazado': 'Motivo de Dirección',
+  'problema_almacen': 'Problema en almacén',
+  'devuelto': 'Lo que vio logística',
+  'no_entregado': 'Por qué no se entregó',
+};
 
 class TarjetaTraslado extends StatelessWidget {
   const TarjetaTraslado({super.key, required this.ficha, required this.c, required this.comentar});
@@ -98,10 +103,13 @@ class TarjetaTraslado extends StatelessWidget {
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(txt(s, 'estado_label').isEmpty ? pasos[paso] : txt(s, 'estado_label'),
-                    style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: pal.tinta)),
-                const SizedBox(width: 8),
                 Expanded(
+                  child: Text(txt(s, 'estado_label').isEmpty ? pasos[paso] : txt(s, 'estado_label'),
+                      style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: pal.tinta)),
+                ),
+                const SizedBox(width: 8),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 170),
                   child: Text('${paso + 1} de ${pasos.length}${chofer.isEmpty ? '' : ' · Chofer: $chofer'}',
                       textAlign: TextAlign.right, style: TextStyle(fontSize: 11.5, color: pal.oscuro(const Color(0xFF475569)))),
                 ),

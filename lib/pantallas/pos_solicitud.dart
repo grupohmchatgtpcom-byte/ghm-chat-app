@@ -962,6 +962,75 @@ class _RevisarState extends State<_Revisar> {
     if (mounted) setState(() {});
   }
 
+  String _etiquetaImpuestoElegido() {
+    final id = _e.taxRateId;
+    if (id == null) return 'Ninguno';
+    final op = _e.opcionesImpuesto.where((o) => aInt(o['id']) == id).firstOrNull;
+    final nombre = op != null ? aTexto(op['nombre']) : aTexto(_e.impuestoCalculado['nombre']);
+    final pct = op != null ? aNum(op['pct']) : aNum(_e.impuestoCalculado['pct']);
+    if (nombre.isEmpty) return pct > 0 ? _pct(pct) : 'Ninguno';
+    return nombre.contains('%') || pct <= 0 ? nombre : '$nombre (${_pct(pct)})';
+  }
+
+  Future<void> _elegirImpuesto() async {
+    final elegido = await showModalBottomSheet<int>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      backgroundColor: pal.tarjeta,
+      builder: (c) => ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(c).height * 0.75),
+        child: SafeArea(
+          child: ListView(
+            shrinkWrap: true,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                child: Text('Impuesto del pedido', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: pal.tinta)),
+              ),
+              ListTile(
+                key: const ValueKey('pos_impuesto_opcion_0'),
+                title: Text('Ninguno', style: TextStyle(color: pal.tinta, fontWeight: _e.taxRateId == null ? FontWeight.w800 : FontWeight.w500)),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text('0 %', style: TextStyle(fontSize: 13, color: pal.gris)),
+                    if (_e.taxRateId == null) ...[
+                      const SizedBox(width: 8),
+                      Icon(Icons.check_rounded, color: pal.azulPrimario, size: 20),
+                    ],
+                  ],
+                ),
+                onTap: () => Navigator.of(c).pop(0),
+              ),
+              for (final o in _e.opcionesImpuesto)
+                Builder(builder: (_) {
+                  final id = aInt(o['id']);
+                  final activo = _e.taxRateId == id;
+                  return ListTile(
+                    key: ValueKey('pos_impuesto_opcion_$id'),
+                    title: Text(aTexto(o['nombre']), style: TextStyle(color: pal.tinta, fontWeight: activo ? FontWeight.w800 : FontWeight.w500)),
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(_pct(aNum(o['pct'])), style: TextStyle(fontSize: 13, color: pal.gris, fontWeight: FontWeight.w600)),
+                        if (activo) ...[
+                          const SizedBox(width: 8),
+                          Icon(Icons.check_rounded, color: pal.azulPrimario, size: 20),
+                        ],
+                      ],
+                    ),
+                    onTap: () => Navigator.of(c).pop(id),
+                  );
+                }),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (elegido != null) _e.cambiarImpuesto(elegido == 0 ? null : elegido);
+  }
+
   Future<void> _enviar() async {
     if (_e.conCarrito && (_e.calculando || _e.carrito == null)) {
       await _e.recalcular();
@@ -1259,6 +1328,7 @@ class _RevisarState extends State<_Revisar> {
 
   List<Widget> _negociacionYTotales(Map<String, dynamic>? carrito) {
     final d = aMapa(carrito?['descuento']);
+    final imp = aMapa(carrito?['impuesto']);
     final tope = d['tope'];
     // Al facturar un pedido, el descuento de la factura solo lo cambia el Admin (`editable`); los demás ven el del pedido.
     final puede = _e.facturando ? aBool(d['editable']) : _e.puedeDescuento;
@@ -1436,6 +1506,67 @@ class _RevisarState extends State<_Revisar> {
               Align(
                 alignment: Alignment.centerLeft,
                 child: Text('Se aplica ${_pct(aNum(d['pct']))}: es lo más que permite esta negociación.', style: TextStyle(fontSize: 12, color: pal.oscuro(Color(0xFF93540A)))),
+              ),
+            if (_e.impuestoHabilitado)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: InkWell(
+                  key: const ValueKey('pos_impuesto_selector'),
+                  borderRadius: BorderRadius.circular(8),
+                  onTap: _elegirImpuesto,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Flexible(
+                                    child: Text('Impuesto del pedido (+)', style: TextStyle(fontSize: 14, color: pal.tinta)),
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Icon(Icons.edit_outlined, size: 15, color: pal.azulPrimario),
+                                ],
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                _etiquetaImpuestoElegido(),
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: _e.taxRateId != null ? FontWeight.w700 : FontWeight.w500,
+                                  color: _e.taxRateId != null ? pal.azulPrimario : pal.gris,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        SizedBox(
+                          width: 90,
+                          child: Text(
+                            carrito == null ? '—' : (aNum(imp['monto']) > 0 ? '+${usd(imp['monto'])}' : usd(0)),
+                            textAlign: TextAlign.end,
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: aNum(imp['monto']) > 0 ? FontWeight.w700 : FontWeight.w400,
+                              color: pal.tinta,
+                              fontFeatures: const [FontFeature.tabularFigures()],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              )
+            else if (carrito != null && aNum(imp['monto']) > 0)
+              _Total(
+                'Impuesto (${aTexto(imp['nombre']).isNotEmpty ? aTexto(imp['nombre']) : _pct(aNum(imp['pct']))})',
+                '+${usd(imp['monto'])}',
               ),
             const Divider(height: 18),
             _Total(_e.calculando ? 'Total (calculando…)' : 'Total', carrito == null ? '—' : usd(carrito['total']), fuerte: true),

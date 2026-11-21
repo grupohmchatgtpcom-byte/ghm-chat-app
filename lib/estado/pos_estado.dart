@@ -264,11 +264,14 @@ class PosEstado extends ChangeNotifier {
   String nota = '';
   bool guardando = false;
 
-  // El pedido: negociación, descuento y el carrito del servidor.
+  // El pedido: negociación, descuento, impuesto y el carrito del servidor.
   String condicion = 'contado';
   String moneda = 'divisa';
   int? dias;
   double descuentoPct = 0;
+
+  /// El impuesto del pedido (`tax_rate_id` de `pos_form_totals` / `TaxRate`): null = Ninguno.
+  int? taxRateId;
 
   /// La modalidad del contado (26 oct 2026, la barra Negociación de la web: «al tildar Contado se abren tres casillas
   /// más»): `prepagado`, `contado_oficina`, `contado_camion` o vacía; y la del crédito (7 nov 2026, «Crédito → Divisa o
@@ -557,6 +560,12 @@ class PosEstado extends ChangeNotifier {
   Map<String, dynamic> get descuentos => aMapa(carrito?['descuentos']);
   bool get puedeDescuento => aBool(inicio?['puede_descuento']);
   bool get puedeDias => aBool(inicio?['puede_dias']);
+
+  /// Configuración de «Impuesto del pedido(+)» que manda `pos/inicio` (`habilitado`, `defecto`, `opciones`).
+  Map<String, dynamic> get configImpuesto => aMapa(inicio?['impuesto']);
+  List<Map<String, dynamic>> get opcionesImpuesto => aListaDeMapas(configImpuesto['opciones']);
+  bool get impuestoHabilitado => !esMaterial && materialPedido == null && aBool(configImpuesto['habilitado']) && opcionesImpuesto.isNotEmpty;
+  Map<String, dynamic> get impuestoCalculado => aMapa(carrito?['impuesto']);
   double get unidades => lineas.fold<double>(0, (a, l) => a + l.cantidad);
   double get costoTotal => lineas.fold<double>(0, (a, l) => a + (l.producto.costo ?? 0) * l.cantidad);
 
@@ -610,6 +619,7 @@ class PosEstado extends ChangeNotifier {
         'negociacion_nueva': _negociacionesElegidas != _negociacionesVistas,
         'dias': dias,
         'descuento_pct': descuentoPct,
+        'tax_rate_id': taxRateId,
         'modo_descuento': modoDescuento,
         'automatico': automatico,
         'desc1_pct': desc1Pct,
@@ -651,6 +661,8 @@ class PosEstado extends ChangeNotifier {
     if (aBool(b['negociacion_nueva'])) _negociacionesElegidas = _negociacionesVistas + 1;
     dias = b['dias'] == null ? null : aInt(b['dias']);
     descuentoPct = aNum(b['descuento_pct']);
+    final tax = aInt(b['tax_rate_id']);
+    taxRateId = tax > 0 ? tax : null;
     modoDescuento = aTexto(b['modo_descuento']).isEmpty ? null : aTexto(b['modo_descuento']);
     automatico = aBool(b['automatico']);
     desc1Pct = aNumONulo(b['desc1_pct']);
@@ -732,6 +744,10 @@ class PosEstado extends ChangeNotifier {
       if (!_restaurado) {
         if (aTexto(n['condicion']).isNotEmpty) condicion = aTexto(n['condicion']);
         if (aTexto(n['moneda']).isNotEmpty) moneda = aTexto(n['moneda']);
+        final defTax = aInt(aMapa(r['impuesto'])['defecto']);
+        if (defTax > 0) taxRateId = defTax;
+      } else if (taxRateId != null && impuestoHabilitado && !opcionesImpuesto.any((o) => aInt(o['id']) == taxRateId)) {
+        taxRateId = null;
       }
       if (facturando) {
         _cargarPedido(aMapa(r['pedido']));
@@ -772,6 +788,8 @@ class PosEstado extends ChangeNotifier {
     dias = aInt(p['dias']);
     nota = aTexto(p['nota']);
     descuentoPct = aNum(p['descuento_pct']);
+    final taxPedido = aInt(p['tax_rate_id']);
+    taxRateId = taxPedido > 0 ? taxPedido : null;
     lineas
       ..clear()
       ..addAll([
@@ -1067,6 +1085,14 @@ class PosEstado extends ChangeNotifier {
     _cambioDelCarrito();
   }
 
+  /// El impuesto del pedido (`tax_rate_id`): null o <= 0 lo deja en Ninguno.
+  void cambiarImpuesto(int? id) {
+    final nuevo = id != null && id > 0 ? id : null;
+    if (nuevo == taxRateId) return;
+    taxRateId = nuevo;
+    _cambioDelCarrito();
+  }
+
   /// Otra casilla de modo (`cambiarModo` de la web): lo escrito en las líneas se olvida y, fuera de general, el Desc.1.
   void cambiarModoDescuento(String modo) {
     if (modo == (modoDescuento ?? aTexto(descuentos['modo']))) return;
@@ -1139,6 +1165,7 @@ class PosEstado extends ChangeNotifier {
         if (dias != null) 'dias': dias,
         // Al facturar va siempre: un 0 del Admin quita el descuento del pedido, y sin él el servidor pone el del pedido.
         if (descuentoPct > 0 || facturando) 'descuento_pct': descuentoPct,
+        if (impuestoHabilitado || taxRateId != null) 'tax_rate_id': taxRateId,
         if (facturando) 'pedido_id': pedidoId,
         if (modoDescuento != null) 'descuento_modo': modoDescuento,
         if (_clientesElegidos != _clientesVistos) 'cliente_nuevo': true,

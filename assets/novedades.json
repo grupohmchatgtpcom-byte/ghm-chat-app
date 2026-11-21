@@ -1,5 +1,37 @@
 [
   {
+    "version": "0.9.46",
+    "build": 70,
+    "fecha": "2026-11-21",
+    "novedades": [
+      {
+        "emoji": "🏷️",
+        "titulo": "Panorama completo de la factura en Mis clientes",
+        "texto": "Al abrir una factura desde la Cuenta del cliente ves si tuvo descuento, si sigue vigente o si se le perdió, su historial paso a paso y todos los movimientos por día con el proceso de cada pedido y cobro, igual que en Cobro."
+      },
+      {
+        "emoji": "🧾",
+        "titulo": "Impuesto del pedido en el POS",
+        "texto": "Al crear un pedido, una cotización, una venta o facturar un pedido ya puedes elegir el impuesto del pedido (como I.V.A. 16 % o retención) o dejarlo en Ninguno, con el total calculado y guardado igual que en el POS web."
+      },
+      {
+        "emoji": "⚠️",
+        "titulo": "Reportar problemas en Predespacho (pedidos)",
+        "texto": "Almacén puede reportar un producto dañado, sin existencia o equivocado al preparar un pedido (o al entregarlo en oficina), marcar las líneas con falla, adjuntar fotos y devolverlo a Facturación."
+      },
+      {
+        "emoji": "📦",
+        "titulo": "Revisar y reenviar desde Facturación",
+        "texto": "Facturación ve los pedidos devueltos por almacén con el detalle del problema y sus fotos, puede abrir o editar la factura y reenviarlos al predespacho con una nota de lo corregido."
+      },
+      {
+        "emoji": "🔁",
+        "titulo": "Reportar problemas en transferencias",
+        "texto": "En el predespacho de una transferencia, almacén puede reportar un problema con fotos: se revierte el stock del origen y la transferencia vuelve a Solicitados → Rechazadas para corregirla y reenviarla, tanto en el Proceso como en su ficha del chat."
+      }
+    ]
+  },
+  {
     "version": "0.9.45",
     "build": 69,
     "fecha": "2026-11-20",

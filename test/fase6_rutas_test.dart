@@ -364,6 +364,83 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('la hoja de la factura muestra el descuento perdido y el historial completo de movimientos', (tester) async {
+    tester.view.physicalSize = const Size(1170, 2532);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    final api = Api(cliente: MockClient((r) async {
+      return respuestaJson({
+        'success': true,
+        'moneda': r'$',
+        'cliente': {'id': 55, 'nombre': 'LUIS MIGUEL FUENTES CHIGUITA'},
+        'documento': {'id': 127160, 'tipo': 'Factura', 'numero': '127160', 'sede': 'GHM OIL GTO', 'fecha': '2026-11-11 10:00:00', 'estado': 'Pendiente', 'total': 177.24, 'abonado': 0, 'saldo': 177.24, 'es_pedido': false},
+        'descuento': {
+          'titulo': 'Se le perdió el descuento',
+          'tenia': 17.72,
+          'pct': 10,
+          'con_descuento': 159.52,
+          'sin_descuento': 177.24,
+          'estado': 'perdido',
+          'etiqueta': '',
+          'tono': 'rojo',
+          'resumen': r'El total pasó de $159,52 a $177,24 (+$17,72) porque no se pagó antes del 14 de noviembre de 2026.',
+          'historial': [
+            {'dia': '11 nov 2026', 'hora': '10:00 a. m.', 'titulo': 'Se facturó con descuento', 'detalle': r'$159,52 en vez de $177,24.', 'tono': 'verde', 'futuro': false},
+            {'dia': '15 nov 2026', 'hora': '2:40 a. m.', 'titulo': 'Se le perdió el descuento', 'detalle': r'El total pasó de $159,52 a $177,24 (+$17,72).', 'tono': 'rojo', 'futuro': false},
+          ],
+        },
+        'historia': {
+          'saldo': 177.24,
+          'items': [
+            {
+              'clase': 'factura',
+              'dia': '2026-11-11',
+              'dia_titulo': '11 de noviembre de 2026',
+              'hora': '10:00 a. m.',
+              'titulo': 'Se emitió la factura',
+              'detalle': r'3 productos · con descuento de $17,72 (10 %)',
+              'monto': 159.52,
+              'signo': 1,
+              'saldo': 159.52,
+            },
+            {
+              'clase': 'descuento_perdido',
+              'dia': '2026-11-15',
+              'dia_titulo': '15 de noviembre de 2026',
+              'hora': '2:40 a. m.',
+              'titulo': 'Se le perdió el descuento',
+              'detalle': 'No se pagó completa antes de que terminara el 14 de noviembre de 2026.',
+              'monto': 17.72,
+              'signo': 1,
+              'saldo': 177.24,
+            },
+          ],
+        },
+        'lineas': [
+          {'producto': '15W40 SEMI SINTETICO VOLTEX 946ML', 'cantidad': 6, 'unidad': 'Pc(s)', 'precio': 10.36, 'subtotal': 62.16, 'descuento': 0},
+        ],
+        'pagos': [],
+        'pasos': [],
+      });
+    }));
+    await tester.pumpWidget(MaterialApp(
+      home: Builder(builder: (context) => Scaffold(body: TextButton(onPressed: () => verDocumento(context, api, 127160), child: const Text('abrir')))),
+    ));
+    await tester.tap(find.text('abrir'));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('mc_dto_127160')), findsOneWidget);
+    expect(find.text('Se le perdió el descuento'), findsWidgets);
+    // Con estado == 'perdido', el historial del descuento se abre solo para enseñar cuándo y por qué lo perdió.
+    expect(find.text('Se facturó con descuento'), findsOneWidget);
+
+    await tester.drag(find.byType(ListView).last, const Offset(0, -320));
+    await tester.pumpAndSettle();
+    expect(find.text('Movimientos e historial'), findsOneWidget);
+    expect(find.text('Se emitió la factura'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('Planificar rutas: el asistente arma la ruta del vendedor con sus clientes', (tester) async {
     tester.view.physicalSize = const Size(1170, 2532);
     tester.view.devicePixelRatio = 3;
