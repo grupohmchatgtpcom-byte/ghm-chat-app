@@ -334,6 +334,9 @@ class CobroEstado extends ChangeNotifier {
   String iva = '';
 
   // ── Revisar y enviar ──
+  int? editarId;
+  int fotosExistentes = 0;
+  Map<String, dynamic>? devolucionInfo;
   bool revisando = false;
   Map<String, dynamic>? revision;
   Map<String, String> errores = const {};
@@ -587,12 +590,79 @@ class CobroEstado extends ChangeNotifier {
     return listo;
   }
 
+  /// Abre un cobro devuelto por CxC para corregirlo sobre el mismo `#id`.
+  Future<bool> cargarParaEditar(int id) async {
+    cargando = true;
+    error = null;
+    _avisar();
+    try {
+      final r = exigirExito(await api.get('/ajax/cobro', query: {'accion': 'para_editar', 'id': '$id'}));
+      inicio = aMapa(r['inicio']);
+      negociacion = leerNegociacion(inicio['negociacion']);
+      final dc = aMapa(r['datos_cliente']);
+      final cob = aMapa(r['cobro']);
+      editarId = id;
+      fotosExistentes = aInt(cob['fotos_existentes']);
+      devolucionInfo = cob['devolucion'] is Map ? aMapa(cob['devolucion']) : null;
+      fotos.clear();
+      cliente = ClienteCobro.fromJson({
+        ...aMapa(cob['cliente']),
+        if (dc.containsKey('deuda')) 'deuda': dc['deuda'],
+        if (dc.containsKey('en_revision')) 'en_revision': dc['en_revision'],
+      });
+      facturas = aListaDeMapas(dc['facturas']).map(FacturaCobro.fromJson).toList();
+      remanente = RemanenteCobro.fromJson(dc['remanente']);
+      tasaHabitual = aTexto(dc['tasa_habitual']).isEmpty ? null : aTexto(dc['tasa_habitual']);
+      tasas = _leerTasas(dc['tasas'] ?? inicio['tasas']);
+      metodo = aTexto(cob['metodo']).isEmpty ? null : aTexto(cob['metodo']);
+      divisa = aTexto(cob['divisa']).isEmpty ? null : aTexto(cob['divisa']);
+      final mVal = aNum(cob['monto']).toDouble();
+      monto = mVal > 0 ? mVal.toStringAsFixed(2).replaceFirst('.', ',') : '';
+      fecha = aTexto(cob['fecha']).isEmpty ? hoy : aTexto(cob['fecha']);
+      otraFecha = fecha.isNotEmpty && fecha != hoy && fecha != ayer;
+      tasaTipo = aTexto(cob['tasa_tipo']).isEmpty ? null : aTexto(cob['tasa_tipo']);
+      tasa = aNum(cob['tasa']).toDouble();
+      banco = aTexto(cob['banco']).isEmpty ? null : aTexto(cob['banco']);
+      ref = aTexto(cob['ref']);
+      billetes
+        ..clear()
+        ..addAll({for (final e in aMapa(cob['billetes']).entries) aInt(e.key): aInt(e.value)});
+      final rep = aListaDeMapas(cob['reparto']);
+      elegidas
+        ..clear()
+        ..addAll(rep.map((x) => aTexto(x['numero'])).where((n) => n.isNotEmpty));
+      manual
+        ..clear()
+        ..addAll({
+          for (final x in rep)
+            if (aTexto(x['numero']).isNotEmpty && aNum(x['monto']) > 0) aTexto(x['numero']): aNum(x['monto']).toDouble(),
+        });
+      sobrante = aTexto(cob['sobrante']).isEmpty ? null : aTexto(cob['sobrante']);
+      pagoConDescuento = aBool(cob['pago_con_descuento']);
+      nota = aTexto(cob['nota']);
+      final iVal = aNum(cob['iva']).toDouble();
+      conIva = iVal > 0;
+      iva = conIva ? iVal.toStringAsFixed(2).replaceFirst('.', ',') : '';
+      revision = null;
+      errores = const {};
+      enviado = null;
+      cargando = false;
+      _avisar();
+      return true;
+    } on ApiError catch (e) {
+      error = e.sinRed ? '${e.avisoCorto}. Inténtalo de nuevo.' : e.mensaje;
+      cargando = false;
+      _avisar();
+      return false;
+    }
+  }
+
   Future<void> descartarBorrador() async {
     await local.guardar(_claveBorrador, '');
   }
 
   Future<void> _guardarBorrador() async {
-    if (cliente == null || enviado != null) return;
+    if (editarId != null || cliente == null || enviado != null) return;
     await local.guardar(
       _claveBorrador,
       jsonEncode({
@@ -704,7 +774,12 @@ class CobroEstado extends ChangeNotifier {
 
   Future<String?> _cargarCliente(ClienteCobro c, {required bool conservar}) async {
     try {
-      final r = exigirExito(await api.get('/ajax/cobro', query: {'accion': 'cliente', 'contact_id': '${c.id}', 'fecha': fecha.isEmpty ? hoy : fecha}));
+      final r = exigirExito(await api.get('/ajax/cobro', query: {
+        'accion': 'cliente',
+        'contact_id': '${c.id}',
+        'fecha': fecha.isEmpty ? hoy : fecha,
+        if (editarId != null) 'editar_id': '$editarId',
+      }));
       facturas = aListaDeMapas(r['facturas']).map(FacturaCobro.fromJson).toList();
       remanente = RemanenteCobro.fromJson(r['remanente']);
       tasaHabitual = aTexto(r['tasa_habitual']).isEmpty ? null : aTexto(r['tasa_habitual']);
@@ -808,7 +883,11 @@ class CobroEstado extends ChangeNotifier {
   Future<void> ponerFecha(String f) async {
     fecha = f;
     try {
-      final r = exigirExito(await api.get('/ajax/cobro', query: {'accion': 'tasas', 'fecha': f}));
+      final r = exigirExito(await api.get('/ajax/cobro', query: {
+        'accion': 'tasas',
+        'fecha': f,
+        if (editarId != null) 'editar_id': '$editarId',
+      }));
       tasas = _leerTasas(r['tasas']);
       ajustarTasa();
     } on ApiError {
@@ -904,6 +983,7 @@ class CobroEstado extends ChangeNotifier {
       if (r.sobra >= 0.005 && sobrante != null) 'anticipo_exceso': sobrante!,
       if (metodo == 'divisa' && divisa == 'dolares')
         for (final b in valoresBilletes) 'billetes_$b': '${billetes[b] ?? 0}',
+      if (editarId != null) 'editar_id': '$editarId',
     };
   }
 
@@ -947,7 +1027,12 @@ class CobroEstado extends ChangeNotifier {
     try {
       final r = await api.enviarConFotos(
         '/ajax/cobro',
-        campos: {'accion': 'guardar', 'cliente_uuid': uuid, 'conv': '$conv', ...campos()},
+        campos: {
+          'accion': editarId != null ? 'editar' : 'guardar',
+          if (editarId != null) 'editar_id': '$editarId' else 'cliente_uuid': uuid,
+          if (editarId == null) 'conv': '$conv',
+          ...campos(),
+        },
         fotos: conFotos,
         // Cada uno con su extensión: un PDF que viaja como «.jpg» se guarda roto en CxC2.
         nombres: [
@@ -962,7 +1047,7 @@ class CobroEstado extends ChangeNotifier {
         return aTexto(r['msg']).isNotEmpty ? aTexto(r['msg']) : (aTexto(r['error']).isNotEmpty ? aTexto(r['error']) : errores.values.first);
       }
       enviado = r;
-      await local.guardar(_claveBorrador, '');
+      if (editarId == null) await local.guardar(_claveBorrador, '');
       enviando = false;
       _avisar();
       return null;
@@ -1004,6 +1089,9 @@ class CobroEstado extends ChangeNotifier {
     revision = null;
     errores = const {};
     enviado = null;
+    editarId = null;
+    fotosExistentes = 0;
+    devolucionInfo = null;
     fecha = hoy;
     otraFecha = false;
     ajustarTasa();

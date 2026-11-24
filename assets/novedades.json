@@ -1,5 +1,17 @@
 [
   {
+    "version": "0.9.48",
+    "build": 72,
+    "fecha": "2026-11-24",
+    "novedades": [
+      {
+        "emoji": "✏️",
+        "titulo": "Editar cobros devueltos por Cobranza",
+        "texto": "Cuando Cobranza devuelve un cobro para corrección, ves el motivo en la ficha del chat y en Mis cobros, y puedes corregirlo sobre el mismo registro conservando sus comprobantes. También se habilitó solicitar eliminación en cobros o descuentos aún registrados."
+      }
+    ]
+  },
+  {
     "version": "0.9.47",
     "build": 71,
     "fecha": "2026-11-24",

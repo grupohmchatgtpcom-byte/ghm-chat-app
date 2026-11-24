@@ -8,7 +8,8 @@
    `storage/app/chat-app/ghm-chat-<versión>.apk` y después su `version.json` (lo que lee `App\\ChatApp\\Version`), los
    dos subidos aparte y renombrados encima (atómico). Se queda el APK anterior por si hay que volver atrás.
 
-Uso: python tools/publicar.py [--obligatoria] [--aplicar]
+Uso: python tools/publicar.py [--local] [--obligatoria] [--aplicar]
+Con --local compila y firma el APK directamente en esta PC usando la clave en Documentos y google-services.json (sin GitHub Actions).
 Sin --aplicar solo dice qué publicaría. Pide el OK del usuario: es escribir en producción.
 """
 import hashlib
@@ -21,6 +22,9 @@ import sys
 import tempfile
 import time
 
+for _flujo in (sys.stdout, sys.stderr):
+    _flujo.reconfigure(errors='replace')
+
 APP = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 REPO = 'grupohmchatgtpcom-byte/ghm-chat-app'
 HOST = 'p3plmcpnl504343.prod.phx3.secureserver.net'
@@ -30,6 +34,7 @@ CARPETA = '/home/wyb8qbg2vnz9/public_html/sistema.grupohmvenezuela.com/storage/a
 
 aplicar = '--aplicar' in sys.argv
 obligatoria = '--obligatoria' in sys.argv
+compilar_local = '--local' in sys.argv
 
 
 def sh(*cmd, entrada=None):
@@ -62,79 +67,174 @@ notas = '\n'.join(lineas)
 
 # ── 2. El APK de este commit ──
 if sh('git', 'status', '--porcelain', '--untracked-files=no'):
-    sys.exit('Hay cambios sin commitear: el APK tiene que ser de un commit que esté en GitHub.')
+    sys.exit('Hay cambios sin commitear: el APK tiene que ser de un commit limpio.')
 commit = sh('git', 'rev-parse', 'HEAD')
 rama = sh('git', 'rev-parse', '--abbrev-ref', 'HEAD')
-if commit not in sh('git', 'ls-remote', 'origin', rama):
-    sys.exit(f'El commit {commit[:8]} no está subido a origin/{rama}: haz push primero.')
+
+if compilar_local:
+    candidatos_clave = [
+        os.environ.get('GHM_CLAVE_DIR', ''),
+        r'F:\USUARIO\Documentos\GHM Chat - clave de firma',
+        os.path.expanduser(os.path.join('~', 'Documents', 'GHM Chat - clave de firma')),
+    ]
+    carpeta_clave = next((c for c in candidatos_clave if c and os.path.isdir(c)), None)
+    if not carpeta_clave:
+        sys.exit('No encontré la carpeta «GHM Chat - clave de firma» (puedes definir GHM_CLAVE_DIR).')
+
+    p12 = os.path.join(carpeta_clave, 'ghm-chat-firma.p12')
+    leeme = os.path.join(carpeta_clave, 'LEEME.txt')
+    gs_json = os.path.join(carpeta_clave, 'google-services.json')
+    for req_file in (p12, leeme, gs_json):
+        if not os.path.isfile(req_file):
+            sys.exit(f'Falta {req_file} para compilar localmente.')
+
+    txt_leeme = open(leeme, encoding='utf-8').read()
+    m_alias = re.search(r'^Alias:\s*(\S+)', txt_leeme, re.M)
+    m_clave = re.search(r'^Contrase.a:\s*(\S+)', txt_leeme, re.M)
+    m_sha = re.search(r'([0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){31})', txt_leeme)
+    if not (m_alias and m_clave and m_sha):
+        sys.exit('No pude leer Alias, Contraseña o huella SHA-256 en LEEME.txt.')
+    firma_alias = m_alias.group(1).strip()
+    firma_clave = m_clave.group(1).strip()
+    sha_esperado = m_sha.group(1).upper()
+
+    gs = json.load(open(gs_json, encoding='utf-8'))
+    cliente_gs = next(
+        (c for c in gs.get('client', [])
+         if c.get('client_info', {}).get('android_client_info', {}).get('package_name') == 'com.grupohmvenezuela.chat_ghm'),
+        (gs.get('client') or [{}])[0],
+    )
+    fcm_project = gs.get('project_info', {}).get('project_id', '')
+    fcm_sender = gs.get('project_info', {}).get('project_number', '')
+    fcm_app_id = cliente_gs.get('client_info', {}).get('mobilesdk_app_id', '')
+    fcm_api_key = (cliente_gs.get('api_key') or [{}])[0].get('current_key', '')
+    if not all((fcm_project, fcm_sender, fcm_app_id, fcm_api_key)):
+        sys.exit('google-services.json no tiene los 4 campos de Firebase (project_id, project_number, mobilesdk_app_id, current_key).')
+
+    env = os.environ.copy()
+    defaults_env = {
+        'JAVA_HOME': r'F:\herramientas\jdk-17',
+        'ANDROID_HOME': r'F:\herramientas\android-sdk',
+        'ANDROID_SDK_ROOT': r'F:\herramientas\android-sdk',
+        'GRADLE_USER_HOME': r'F:\herramientas\gradle-cache',
+        'ANDROID_USER_HOME': r'F:\herramientas\android-user',
+        'PUB_CACHE': r'F:\herramientas\pub-cache',
+    }
+    for k, v in defaults_env.items():
+        if not env.get(k) and os.path.isdir(v):
+            env[k] = v
+    jdk_bin = os.path.join(env.get('JAVA_HOME', r'F:\herramientas\jdk-17'), 'bin')
+    flutter_bat = r'F:\herramientas\flutter\bin\flutter.bat' if os.path.isfile(r'F:\herramientas\flutter\bin\flutter.bat') else 'flutter'
+    env['PATH'] = jdk_bin + ';' + os.path.join(env.get('ANDROID_HOME', r'F:\herramientas\android-sdk'), 'platform-tools') + ';' + env.get('PATH', '')
+
+    key_props = os.path.join(APP, 'android', 'key.properties')
+    key_props_existia = os.path.exists(key_props)
+    try:
+        with open(key_props, 'w', encoding='utf-8') as fh:
+            fh.write(f"storeFile={p12.replace(os.sep, '/')}\n")
+            fh.write(f"storePassword={firma_clave}\n")
+            fh.write(f"keyAlias={firma_alias}\n")
+
+        print(f'Compilando el APK de {commit[:8]} localmente (firmado + FCM)…')
+        subprocess.run([flutter_bat, 'pub', 'get'], cwd=APP, env=env, check=True)
+        subprocess.run(
+            [
+                flutter_bat, 'build', 'apk', '--release',
+                f'--dart-define=FCM_API_KEY={fcm_api_key}',
+                f'--dart-define=FCM_APP_ID={fcm_app_id}',
+                f'--dart-define=FCM_SENDER_ID={fcm_sender}',
+                f'--dart-define=FCM_PROJECT_ID={fcm_project}',
+            ],
+            cwd=APP,
+            env=env,
+            check=True,
+        )
+    finally:
+        if not key_props_existia and os.path.exists(key_props):
+            os.remove(key_props)
+
+    apk = os.path.join(APP, 'build', 'app', 'outputs', 'flutter-apk', 'app-release.apk')
+    if not os.path.isfile(apk):
+        sys.exit('No apareció build/app/outputs/flutter-apk/app-release.apk tras compilar.')
+
+    keytool = os.path.join(jdk_bin, 'keytool.exe') if os.path.isfile(os.path.join(jdk_bin, 'keytool.exe')) else 'keytool'
+    cert = subprocess.run([keytool, '-printcert', '-jarfile', apk], capture_output=True, text=True, env=env)
+    if sha_esperado not in cert.stdout.upper():
+        sys.exit('Ese APK NO quedó firmado con la clave definitiva (la huella SHA-256 no coincide): no se publica.')
+    origen_texto = 'compilación local (firma definitiva verificada)'
+else:
+    if commit not in sh('git', 'ls-remote', 'origin', rama):
+        sys.exit(f'El commit {commit[:8]} no está subido a origin/{rama}: haz push primero.')
 
 
-def ejecucion():
-    lista = json.loads(sh('gh', 'run', 'list', '-R', REPO, '--workflow', 'apk.yml', '--commit', commit,
-                          '--json', 'databaseId,event,status,conclusion', '--limit', '20'))
-    for r in lista:
-        if r['event'] in ('workflow_dispatch',) or rama == 'main':
-            if r['status'] != 'completed' or r['conclusion'] == 'success':
-                return r
-    return None
+    def ejecucion():
+        lista = json.loads(sh('gh', 'run', 'list', '-R', REPO, '--workflow', 'apk.yml', '--commit', commit,
+                              '--json', 'databaseId,event,status,conclusion', '--limit', '20'))
+        for r in lista:
+            if r['event'] in ('workflow_dispatch',) or rama == 'main':
+                if r['status'] != 'completed' or r['conclusion'] == 'success':
+                    return r
+        return None
 
 
-r = ejecucion()
-if r is None:
-    print(f'Compilando el APK de {commit[:8]} en GitHub Actions…')
-    sh('gh', 'workflow', 'run', 'apk.yml', '-R', REPO, '--ref', rama)
-    for _ in range(30):
-        time.sleep(5)
-        r = ejecucion()
-        if r:
-            break
+    r = ejecucion()
     if r is None:
-        sys.exit('No apareció la ejecución del flujo «APK».')
-if r['status'] != 'completed':
-    print(f'Esperando la ejecución {r["databaseId"]}…')
-    # `gh run watch` a veces vuelve antes de que acabe (un corte de la API, 24 oct 2026): se sigue mirando hasta que
-    # la ejecución diga «completed».
-    while r['status'] != 'completed':
-        subprocess.run(['gh', 'run', 'watch', str(r['databaseId']), '-R', REPO, '--exit-status'], cwd=APP, capture_output=True)
-        r = next(x for x in json.loads(sh('gh', 'run', 'list', '-R', REPO, '--workflow', 'apk.yml', '--commit', commit,
-                                            '--json', 'databaseId,event,status,conclusion', '--limit', '20')) if x['databaseId'] == r['databaseId'])
-        if r['status'] != 'completed':
-            time.sleep(15)
-if r['conclusion'] != 'success':
-    sys.exit(f'La ejecución {r["databaseId"]} terminó en «{r["conclusion"]}».')
-registro = sh('gh', 'run', 'view', str(r['databaseId']), '-R', REPO, '--log')
-if 'APK firmado con la clave definitiva.' not in registro:
-    sys.exit('Ese APK salió con la clave de DEPURACIÓN: Android no lo instalaría encima. Revisa los secretos FIRMA_*.')
+        print(f'Compilando el APK de {commit[:8]} en GitHub Actions…')
+        sh('gh', 'workflow', 'run', 'apk.yml', '-R', REPO, '--ref', rama)
+        for _ in range(30):
+            time.sleep(5)
+            r = ejecucion()
+            if r:
+                break
+        if r is None:
+            sys.exit('No apareció la ejecución del flujo «APK».')
+    if r['status'] != 'completed':
+        print(f'Esperando la ejecución {r["databaseId"]}…')
+        # `gh run watch` a veces vuelve antes de que acabe (un corte de la API, 24 oct 2026): se sigue mirando hasta que
+        # la ejecución diga «completed».
+        while r['status'] != 'completed':
+            subprocess.run(['gh', 'run', 'watch', str(r['databaseId']), '-R', REPO, '--exit-status'], cwd=APP, capture_output=True)
+            r = next(x for x in json.loads(sh('gh', 'run', 'list', '-R', REPO, '--workflow', 'apk.yml', '--commit', commit,
+                                                '--json', 'databaseId,event,status,conclusion', '--limit', '20')) if x['databaseId'] == r['databaseId'])
+            if r['status'] != 'completed':
+                time.sleep(15)
+    if r['conclusion'] != 'success':
+        sys.exit(f'La ejecución {r["databaseId"]} terminó en «{r["conclusion"]}».')
+    registro = sh('gh', 'run', 'view', str(r['databaseId']), '-R', REPO, '--log')
+    if 'APK firmado con la clave definitiva.' not in registro:
+        sys.exit('Ese APK salió con la clave de DEPURACIÓN: Android no lo instalaría encima. Revisa los secretos FIRMA_*.')
 
-# La descarga de GitHub (unos 80 MB) se corta a veces con la red de aquí (26 oct 2026, dos veces seguidas): se
-# reintenta, cada vez en una carpeta limpia.
-apk = None
-for intento in range(1, 7):
-    tmp = tempfile.mkdtemp(prefix='ghm-apk-')
-    d = subprocess.run(['gh', 'run', 'download', str(r['databaseId']), '-R', REPO, '-n', 'ghm-chat-apk', '-D', tmp],
-                       cwd=APP, capture_output=True)
-    if d.returncode == 0 and os.path.exists(os.path.join(tmp, 'app-release.apk')):
-        apk = os.path.join(tmp, 'app-release.apk')
-        break
-    # Sin artefacto (la cuota de artefactos llena, 10 nov 2026), el del release `apk-compilaciones`, con el sha.
-    nombre = f'app-release-{commit[:12]}.apk'
-    d2 = subprocess.run(['gh', 'release', 'download', 'apk-compilaciones', '-R', REPO, '-p', nombre, '-D', tmp, '--clobber'],
-                        cwd=APP, capture_output=True)
-    if d2.returncode == 0 and os.path.exists(os.path.join(tmp, nombre)):
-        apk = os.path.join(tmp, nombre)
-        print(f'  sin artefacto: el APK del release ({nombre})')
-        break
-    d = d if d2.returncode == 0 else d2
-    print(f'  la descarga del APK se cortó (intento {intento} de 6): {d.stderr.decode(errors="replace").strip()[:160]}')
-    time.sleep(10 * intento)
-if apk is None:
-    sys.exit('No se pudo bajar el APK de GitHub: revisa la conexión y vuelve a intentarlo.')
+    # La descarga de GitHub (unos 80 MB) se corta a veces con la red de aquí (26 oct 2026, dos veces seguidas): se
+    # reintenta, cada vez en una carpeta limpia.
+    apk = None
+    for intento in range(1, 7):
+        tmp = tempfile.mkdtemp(prefix='ghm-apk-')
+        d = subprocess.run(['gh', 'run', 'download', str(r['databaseId']), '-R', REPO, '-n', 'ghm-chat-apk', '-D', tmp],
+                           cwd=APP, capture_output=True)
+        if d.returncode == 0 and os.path.exists(os.path.join(tmp, 'app-release.apk')):
+            apk = os.path.join(tmp, 'app-release.apk')
+            break
+        # Sin artefacto (la cuota de artefactos llena, 10 nov 2026), el del release `apk-compilaciones`, con el sha.
+        nombre = f'app-release-{commit[:12]}.apk'
+        d2 = subprocess.run(['gh', 'release', 'download', 'apk-compilaciones', '-R', REPO, '-p', nombre, '-D', tmp, '--clobber'],
+                            cwd=APP, capture_output=True)
+        if d2.returncode == 0 and os.path.exists(os.path.join(tmp, nombre)):
+            apk = os.path.join(tmp, nombre)
+            print(f'  sin artefacto: el APK del release ({nombre})')
+            break
+        d = d if d2.returncode == 0 else d2
+        print(f'  la descarga del APK se cortó (intento {intento} de 6): {d.stderr.decode(errors="replace").strip()[:160]}')
+        time.sleep(10 * intento)
+    if apk is None:
+        sys.exit('No se pudo bajar el APK de GitHub: revisa la conexión y vuelve a intentarlo.')
+    origen_texto = f'ejecución {r["databaseId"]}'
+
 datos = open(apk, 'rb').read()
 archivo = f'ghm-chat-{version}.apk'
 json_version = json.dumps({'version': version, 'build': build, 'archivo': archivo, 'notas': notas, 'obligatoria': obligatoria},
                           ensure_ascii=False, indent=2).encode('utf-8')
 
-print(f'GHM Chat {version} (compilación {build}) de {commit[:8]}, ejecución {r["databaseId"]}')
+print(f'GHM Chat {version} (compilación {build}) de {commit[:8]}, {origen_texto}')
 print(f'  {archivo}: {len(datos) / 1048576:.1f} MB, sha256 {hashlib.sha256(datos).hexdigest()[:16]}…')
 print(f'  obligatoria: {"sí" if obligatoria else "no"}')
 print('  notas:\n    ' + notas.replace('\n', '\n    '))

@@ -191,6 +191,10 @@ class _FilaMio extends StatelessWidget {
                         maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: pal.oscuro(cobTinta))),
                   ),
                   const SizedBox(width: 8),
+                  if (aBool(x['devuelto'])) ...[
+                    const Pastilla('Devuelto para corrección', fondo: cobAmbarT, letra: cobAmbar),
+                    const SizedBox(width: 6),
+                  ],
                   // Con una eliminación esperando a CxC (28 oct 2026), su marca, como la web.
                   if (aBool(x['eliminacion_pendiente'])) ...[
                     const Pastilla('Eliminación pedida', fondo: cobRojoT, letra: cobRojo),
@@ -220,6 +224,12 @@ class _FilaMio extends StatelessWidget {
                       Text('Saldo a favor del cliente', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: pal.oscuro(cobSuave))),
                     ],
                   ),
+                ),
+              if (aBool(x['devuelto']) && aTexto(x['devuelto_obs']).isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Text('Devuelto: «${aTexto(x['devuelto_obs'])}»',
+                      maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: pal.oscuro(cobAmbar))),
                 ),
               if (nota.isNotEmpty)
                 Padding(
@@ -327,6 +337,8 @@ class _DetalleCobroPantallaState extends State<DetalleCobroPantalla> {
     final facturas = aListaDeMapas(s['facturas']);
     final fotos = aInt(s['fotos']);
     final aprobado = s['aprobado'] is Map ? aMapa(s['aprobado']) : null;
+    final devolucion = s['devolucion'] is Map ? aMapa(s['devolucion']) : null;
+    final devueltoActivo = devolucion != null && aBool(devolucion['activa']);
     final reporto = aMapa(s['reporto']);
     final queFalta = aTexto(s['que_falta']);
     // Con el remanente del cliente (`anticipo_cliente`, «Saldo a favor del cliente»): no lleva comprobante, y se dice.
@@ -349,6 +361,11 @@ class _DetalleCobroPantallaState extends State<DetalleCobroPantalla> {
           child: Column(
             children: [
               _ChipEstado(estado, texto: aTexto(s['estado_label']).isEmpty ? null : aTexto(s['estado_label'])),
+              if (devueltoActivo)
+                const Padding(
+                  padding: EdgeInsets.only(top: 6),
+                  child: Pastilla('Devuelto para corrección', fondo: cobAmbarT, letra: cobAmbar),
+                ),
               const SizedBox(height: 8),
               Text(cobUsd(aNum(s['total_usd'])), style: TextStyle(fontSize: 30, fontWeight: FontWeight.w800, color: pal.oscuro(cobTinta), fontFeatures: [FontFeature.tabularFigures()])),
               if (montoBs != null && montoBs > 0) Text('${bolivares(montoBs)} · $tasa', style: TextStyle(fontSize: 13, color: pal.oscuro(cobSuave))),
@@ -385,6 +402,35 @@ class _DetalleCobroPantallaState extends State<DetalleCobroPantalla> {
                   letra: cobAzul,
                   icono: Icons.verified_rounded,
                 ),
+              if (devueltoActivo) ...[
+                _Aviso(
+                  texto: 'Devuelto por ${aTexto(devolucion['por']).isEmpty ? 'CxC' : aTexto(devolucion['por'])}: «${aTexto(devolucion['obs'])}»',
+                  fondo: cobAmbarT,
+                  letra: cobAmbar,
+                  icono: Icons.reply_rounded,
+                ),
+                if (aBool(devolucion['puede_editar']))
+                  Padding(
+                    padding: const EdgeInsets.only(top: 10),
+                    child: FilledButton.icon(
+                      style: FilledButton.styleFrom(backgroundColor: cobAzul, minimumSize: const Size(double.infinity, 46)),
+                      onPressed: () async {
+                        await abrirCobro(
+                          context,
+                          api: widget.estado.api,
+                          local: widget.estado.local,
+                          miId: widget.estado.miId,
+                          conv: widget.estado.conv,
+                          chats: widget.chats,
+                          editarId: widget.id,
+                        );
+                        if (mounted) _cargar();
+                      },
+                      icon: const Icon(Icons.edit_rounded, size: 18),
+                      label: const Text('Editar cobro'),
+                    ),
+                  ),
+              ],
               if (s['eliminacion'] is Map)
                 ZonaEliminacionCobro(
                   api: widget.estado.api,

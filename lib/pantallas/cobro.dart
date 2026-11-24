@@ -55,10 +55,11 @@ String cobDiaMes(String iso) {
   return p.length == 3 ? '${p[2]}/${p[1]}' : iso;
 }
 
-/// Abre «Registrar un cobro» desde un chat ([conv]: el grupo donde queda la ficha; 0, en «Tú»).
-Future<void> abrirCobro(BuildContext context, {required Api api, required AlmacenLocal local, required int miId, int conv = 0, ChatsEstado? chats}) {
-  return Navigator.of(context).push(MaterialPageRoute<void>(
-    builder: (_) => CobroPantalla(api: api, local: local, miId: miId, conv: conv, chats: chats),
+/// Abre «Registrar un cobro» desde un chat ([conv]: el grupo donde queda la ficha; 0, en «Tú»). Con [editarId],
+/// abre el cobro devuelto por CxC para corregirlo sobre el mismo registro y devuelve su snapshot actualizado al cerrar.
+Future<Map<String, dynamic>?> abrirCobro(BuildContext context, {required Api api, required AlmacenLocal local, required int miId, int conv = 0, ChatsEstado? chats, int? editarId}) {
+  return Navigator.of(context).push<Map<String, dynamic>>(MaterialPageRoute<Map<String, dynamic>>(
+    builder: (_) => CobroPantalla(api: api, local: local, miId: miId, conv: conv, chats: chats, editarId: editarId),
   ));
 }
 
@@ -69,13 +70,14 @@ Future<void> abrirCobro(BuildContext context, {required Api api, required Almace
 /// DESPUÉS de la factura y el método»), y quien tiene remanente puede pagar con él, sin foto ni referencia. El servidor
 /// valida todo otra vez al guardar.
 class CobroPantalla extends StatefulWidget {
-  const CobroPantalla({super.key, required this.api, required this.local, required this.miId, this.conv = 0, this.chats});
+  const CobroPantalla({super.key, required this.api, required this.local, required this.miId, this.conv = 0, this.chats, this.editarId});
 
   final Api api;
   final AlmacenLocal local;
   final int miId;
   final int conv;
   final ChatsEstado? chats;
+  final int? editarId;
 
   @override
   State<CobroPantalla> createState() => _CobroPantallaState();
@@ -110,7 +112,7 @@ class _CobroPantallaState extends State<CobroPantalla> {
     super.initState();
     _e.addListener(_alCambiar);
     _abrir();
-    _consultarCashea();
+    if (widget.editarId == null) _consultarCashea();
   }
 
   Future<void> _consultarCashea() async {
@@ -146,6 +148,20 @@ class _CobroPantallaState extends State<CobroPantalla> {
   }
 
   Future<void> _abrir() async {
+    if (widget.editarId != null) {
+      final ok = await _e.cargarParaEditar(widget.editarId!);
+      if (!mounted) return;
+      _monto.text = _e.monto;
+      _ref.text = _e.ref;
+      _iva.text = _e.iva;
+      _nota.text = _e.nota;
+      if (_e.tasaTipo == 'otra' && _e.tasa > 0) {
+        _otraTasa.text = _e.tasa.toStringAsFixed(4).replaceFirst('.', ',');
+      }
+      setState(() => _abriendo = false);
+      if (ok) _ir(2);
+      return;
+    }
     final hayBorrador = await _e.iniciar();
     if (!mounted) return;
     var conCliente = false;
@@ -280,10 +296,18 @@ class _CobroPantallaState extends State<CobroPantalla> {
   @override
   Widget build(BuildContext context) {
     final enviado = _e.enviado;
-    return PopScope(
-      canPop: _e.enviado != null || _pila.isEmpty,
+    final esEditadoEnviado = enviado != null && aBool(enviado['editado']);
+    final devObs = aTexto(_e.devolucionInfo?['obs']);
+    final devPor = aTexto(_e.devolucionInfo?['por']).isEmpty ? 'CxC' : aTexto(_e.devolucionInfo?['por']);
+    return PopScope<Map<String, dynamic>>(
+      canPop: !esEditadoEnviado && (enviado != null || _pila.isEmpty),
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) _atras();
+        if (didPop) return;
+        if (esEditadoEnviado) {
+          Navigator.of(context).pop(enviado['cobro'] is Map ? aMapa(enviado['cobro']) : null);
+          return;
+        }
+        _atras();
       },
       child: Scaffold(
         backgroundColor: cobFondo,
@@ -302,6 +326,30 @@ class _CobroPantallaState extends State<CobroPantalla> {
                   : Column(
                       children: [
                         _cabecera(),
+                        if (_e.editarId != null && devObs.isNotEmpty)
+                          Container(
+                            width: double.infinity,
+                            margin: const EdgeInsets.fromLTRB(14, 10, 14, 0),
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                            decoration: BoxDecoration(
+                              color: cobAmbarT,
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(color: const Color(0xFFFCD34D)),
+                            ),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Icon(Icons.reply_rounded, size: 18, color: pal.oscuro(cobAmbar)),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    'Devuelto por $devPor: «$devObs»',
+                                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: pal.oscuro(cobAmbar), height: 1.35),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
                         Expanded(child: _cuerpo()),
                         _pie(),
                       ],
@@ -350,9 +398,12 @@ class _CobroPantallaState extends State<CobroPantalla> {
     final titulo = switch (_paso) {
       4 => _e.esEfectivo ? 'Foto de los billetes' : (titulosCobro[4] ?? ''),
       5 => _e.metodo == 'transferencia' ? '¿A qué cuenta entró?' : (_e.esBinance ? 'La referencia de Binance' : 'Los billetes'),
+      7 => _e.editarId != null ? 'Revisar corrección' : (titulosCobro[7] ?? ''),
       _ => titulosCobro[_paso] ?? '',
     };
-    final sub = _paso <= 1 || _e.cliente == null ? 'Paso ${i + 1} de ${pasos.length}' : _e.cliente!.nombre;
+    final sub = _e.editarId != null
+        ? 'Editando cobro #${_e.editarId}${_e.cliente != null ? ' · ${_e.cliente!.nombre}' : ''}'
+        : (_paso <= 1 || _e.cliente == null ? 'Paso ${i + 1} de ${pasos.length}' : _e.cliente!.nombre);
     // La foto ya tomada, en la cabecera de los pasos que vienen después de ella (para copiar la referencia), como la web.
     final primera = _paso > 4 && !_e.esRemanente ? _e.fotos.where((f) => !f.path.toLowerCase().endsWith('.pdf')).firstOrNull : null;
     return Container(
@@ -378,7 +429,7 @@ class _CobroPantallaState extends State<CobroPantalla> {
                 ),
               ),
               // «Mis cobros» vive en la cabecera del primer paso (11 nov 2026): siempre a la vista, sin empujar la lista.
-              if (_paso == 1) _BotonMisCobros(alTocar: _misCobros),
+              if (_paso == 1 && _e.editarId == null) _BotonMisCobros(alTocar: _misCobros),
               if (primera != null)
                 GestureDetector(
                   key: const ValueKey('cobro_foto_cabecera'),
@@ -443,8 +494,9 @@ class _CobroPantallaState extends State<CobroPantalla> {
           alTocar: _e.puedeSeguirDelMonto ? _siguiente : null,
         );
       case 4:
-        // El efectivo también lleva comprobante (20 oct 2026, «deben subir el comprobante a juro»): sin foto no se sigue.
-        contenido = _BotonCob(texto: 'Siguiente', alTocar: _e.fotos.isEmpty ? null : _siguiente);
+        // El efectivo también lleva comprobante (20 oct 2026, «deben subir el comprobante a juro»): al editar, se conservan los existentes si no se suben nuevos.
+        final puedeFoto = _e.fotos.isNotEmpty || (_e.editarId != null && _e.fotosExistentes > 0);
+        contenido = _BotonCob(texto: 'Siguiente', alTocar: puedeFoto ? _siguiente : null);
       case 5:
         contenido = _BotonCob(texto: 'Siguiente', alTocar: _e.puedeSeguirDeDatos ? _siguiente : null);
       case 6:
@@ -518,7 +570,9 @@ class _CobroPantallaState extends State<CobroPantalla> {
         final rev = _e.revision;
         final bloqueado = rev == null || _e.errores.isNotEmpty || (rev['bloqueos'] is List && (rev['bloqueos'] as List).isNotEmpty);
         contenido = _BotonCob(
-          texto: _e.enviando ? 'Enviando…' : 'Enviar a cobranza',
+          texto: _e.enviando
+              ? (_e.editarId != null ? 'Guardando…' : 'Enviando…')
+              : (_e.editarId != null ? 'Guardar corrección' : 'Enviar a cobranza'),
           alTocar: bloqueado || _e.enviando || _e.revisando ? null : _enviar,
         );
     }
@@ -546,6 +600,41 @@ class _CobroPantallaState extends State<CobroPantalla> {
   Widget _pasoFoto() {
     final fotos = _e.fotos;
     if (fotos.isEmpty) {
+      if (_e.editarId != null && _e.fotosExistentes > 0) {
+        final n = _e.fotosExistentes;
+        return ListView(
+          padding: const EdgeInsets.fromLTRB(18, 24, 18, 24),
+          children: [
+            Center(
+              child: Container(
+                width: 76,
+                height: 76,
+                decoration: const BoxDecoration(color: cobAzulT, shape: BoxShape.circle),
+                child: Icon(Icons.attach_file_rounded, size: 36, color: pal.oscuro(cobAzul)),
+              ),
+            ),
+            const SizedBox(height: 14),
+            Text('Ya tiene $n comprobante${n == 1 ? '' : 's'}',
+                textAlign: TextAlign.center, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: pal.oscuro(cobTinta))),
+            const SizedBox(height: 6),
+            Text(
+              'Toca «Siguiente» para mantenerlos, o sube foto(s) nueva(s) para reemplazarlos.',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 14.5, color: pal.oscuro(cobSuave), height: 1.4),
+            ),
+            const SizedBox(height: 22),
+            _BotonCob(texto: 'Tomar nueva foto', icono: Icons.photo_camera_rounded, secundario: true, alTocar: _camara),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(child: _BotonCob(texto: 'Galería', icono: Icons.photo_library_rounded, secundario: true, alTocar: _galeria)),
+                const SizedBox(width: 10),
+                Expanded(child: _BotonCob(texto: 'PDF', icono: Icons.picture_as_pdf_rounded, secundario: true, alTocar: _pdf)),
+              ],
+            ),
+          ],
+        );
+      }
       final efectivo = _e.esEfectivo;
       return ListView(
         padding: const EdgeInsets.fromLTRB(18, 24, 18, 24),
@@ -1636,7 +1725,14 @@ class _CobroPantallaState extends State<CobroPantalla> {
       if (!conRem) ('Fecha del pago', cobDiaMes(e.fecha)),
       if (r.sobra >= 0.005) ('Sobran', '${cobUsd(r.sobra)} · ${e.sobrante == '1' ? 'a favor del cliente' : 'sin asignar'}'),
       if (vieneDe.isNotEmpty) ('Viene de', vieneDe),
-      ('Comprobante', conRem ? 'No lleva: es saldo a favor' : '${e.fotos.length} foto${e.fotos.length == 1 ? '' : 's'}'),
+      (
+        'Comprobante',
+        conRem
+            ? 'No lleva: es saldo a favor'
+            : (e.fotos.isEmpty && e.editarId != null && e.fotosExistentes > 0
+                ? '${e.fotosExistentes} comprobante${e.fotosExistentes == 1 ? '' : 's'} actual${e.fotosExistentes == 1 ? '' : 'es'}'
+                : '${e.fotos.length} foto${e.fotos.length == 1 ? '' : 's'}'),
+      ),
       if (e.pagoConDescuento && !conRem) ('Aviso', 'Pagó con descuento'),
       if (rev != null && aTexto(rev['vendedor']).isNotEmpty) ('Comisiona', aTexto(rev['vendedor'])),
     ];
@@ -1732,15 +1828,20 @@ class _Enviado extends StatelessWidget {
   Widget build(BuildContext context) {
     final ficha = aMapa(r['ficha']);
     final en = aMapa(r['ficha_en']);
+    final editado = aBool(r['editado']);
     final avisados = aInt(r['avisados']);
-    final linea = avisados > 0
-        ? 'Se avisó a cobranza ($avisados ${avisados == 1 ? 'persona' : 'personas'}).'
-        : (aBool(r['ya_estaba'])
-            ? 'Ya estaba registrado: no se duplicó.'
-            : (aBool(en['grupo']) ? 'Ya lo ven los del grupo.' : 'Ninguna regla avisa a cobranza todavía: avísale tú.'));
-    final donde = aBool(en['grupo'])
-        ? 'La ficha quedó en el grupo «${aTexto(en['nombre'])}»: ahí todos ven cuándo lo verifican y lo procesan, y pueden comentarlo.'
-        : 'La ficha quedó en tu chat «Tú»: ahí ves cuándo lo verifican y lo procesan.';
+    final linea = editado
+        ? (aTexto(r['msg']).isEmpty ? 'Se guardó la corrección y se avisó a cobranza.' : aTexto(r['msg']))
+        : (avisados > 0
+            ? 'Se avisó a cobranza ($avisados ${avisados == 1 ? 'persona' : 'personas'}).'
+            : (aBool(r['ya_estaba'])
+                ? 'Ya estaba registrado: no se duplicó.'
+                : (aBool(en['grupo']) ? 'Ya lo ven los del grupo.' : 'Ninguna regla avisa a cobranza todavía: avísale tú.')));
+    final donde = editado
+        ? 'Volvió a estado Registrado para que cobranza lo verifique de nuevo.'
+        : (aBool(en['grupo'])
+            ? 'La ficha quedó en el grupo «${aTexto(en['nombre'])}»: ahí todos ven cuándo lo verifican y lo procesan, y pueden comentarlo.'
+            : 'La ficha quedó en tu chat «Tú»: ahí ves cuándo lo verifican y lo procesan.');
     return Column(
       children: [
         Expanded(
@@ -1756,7 +1857,8 @@ class _Enviado extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 16),
-              Text('Cobro #${aInt(r['id'])} enviado', textAlign: TextAlign.center, style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: pal.oscuro(cobTinta))),
+              Text(editado ? 'Cobro #${aInt(r['id'])} corregido' : 'Cobro #${aInt(r['id'])} enviado',
+                  textAlign: TextAlign.center, style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: pal.oscuro(cobTinta))),
               const SizedBox(height: 6),
               Text(linea, textAlign: TextAlign.center, style: TextStyle(fontSize: 15, color: pal.oscuro(cobTexto))),
               const SizedBox(height: 18),
@@ -1772,11 +1874,13 @@ class _Enviado extends StatelessWidget {
               ),
               const SizedBox(height: 14),
               Text(donde, textAlign: TextAlign.center, style: TextStyle(fontSize: 13.5, color: pal.oscuro(cobSuave), height: 1.4)),
-              const SizedBox(height: 18),
-              _ListaCob(children: [
-                if (e.cliente != null) _FilaCob(icono: Icons.replay_rounded, titulo: 'Otro de este cliente', sub: e.cliente!.nombre, alTocar: alOtro),
-                _FilaCob(icono: Icons.history_rounded, titulo: 'Mis cobros', sub: 'Lo que has registrado y en qué va', alTocar: alMisCobros),
-              ]),
+              if (!editado) ...[
+                const SizedBox(height: 18),
+                _ListaCob(children: [
+                  if (e.cliente != null) _FilaCob(icono: Icons.replay_rounded, titulo: 'Otro de este cliente', sub: e.cliente!.nombre, alTocar: alOtro),
+                  _FilaCob(icono: Icons.history_rounded, titulo: 'Mis cobros', sub: 'Lo que has registrado y en qué va', alTocar: alMisCobros),
+                ]),
+              ],
             ],
           ),
         ),
@@ -1785,9 +1889,17 @@ class _Enviado extends StatelessWidget {
           decoration: BoxDecoration(color: pal.tarjeta, border: Border(top: BorderSide(color: cobLinea))),
           child: Row(
             children: [
-              Expanded(child: _BotonCob(texto: 'Listo', secundario: true, alTocar: () => Navigator.of(context).pop())),
-              const SizedBox(width: 8),
-              Expanded(child: _BotonCob(texto: 'Nuevo cobro', alTocar: alNuevo)),
+              Expanded(
+                child: _BotonCob(
+                  texto: 'Listo',
+                  secundario: !editado,
+                  alTocar: () => Navigator.of(context).pop(editado && r['cobro'] is Map ? aMapa(r['cobro']) : null),
+                ),
+              ),
+              if (!editado) ...[
+                const SizedBox(width: 8),
+                Expanded(child: _BotonCob(texto: 'Nuevo cobro', alTocar: alNuevo)),
+              ],
             ],
           ),
         ),

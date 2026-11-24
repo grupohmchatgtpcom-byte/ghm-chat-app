@@ -27,6 +27,7 @@ import '../pantallas/visor_imagenes.dart';
 import '../pantallas/abrir_chat.dart';
 import '../pantallas/asistencias.dart';
 import '../pantallas/cashea.dart' show PastillaCashea, SelloCobroCashea;
+import '../pantallas/cobro.dart' show abrirCobro;
 import '../pantallas/cobro_mis.dart';
 import 'abrir_archivo.dart';
 import 'eliminacion_cobro.dart';
@@ -1488,6 +1489,21 @@ class _CobroState extends State<_Cobro> {
     if (error != null) avisoCorto(context, error, mal: true);
   }
 
+  Future<void> _editarCobro() async {
+    final res = await abrirCobro(
+      context,
+      api: widget.c.api,
+      local: widget.c.local ?? AlmacenEnArchivos(),
+      miId: widget.c.miId,
+      conv: widget.c.conv,
+      chats: widget.c.chats,
+      editarId: _id,
+    );
+    if (!mounted || res == null || res.isEmpty) return;
+    _frescos[_id] = (cuando: DateTime.now(), snap: res);
+    _avisar.add(null);
+  }
+
   /// «Marcar como recibido» (13 nov 2026, `App\Cxc2\RecibidoEfectivo`): Administración dice que ya tiene el efectivo, y
   /// el cobro pasa a verificación. Quién puede lo dice el servidor (`recibido.puede`); aquí se pregunta y se manda.
   Future<void> _recibir() async {
@@ -1556,6 +1572,8 @@ class _CobroState extends State<_Cobro> {
     // El efectivo por recibir (13 nov 2026): null si el cobro no lleva ese paso. Un servidor de antes no manda la clave,
     // y entonces la ficha y sus botones quedan como en la 0.9.36.
     final recibido = s['recibido'] is Map ? aMapa(s['recibido']) : null;
+    final devolucion = s['devolucion'] is Map ? aMapa(s['devolucion']) : null;
+    final devueltoActivo = devolucion != null && aBool(devolucion['activa']);
     final servidorNuevo = s.containsKey('recibido');
     final clase = claseCxc2(s);
     final cl = _clasesCxc2[clase]!;
@@ -1623,6 +1641,14 @@ class _CobroState extends State<_Cobro> {
           fuerte: true,
           alTocar: _recibiendo ? null : _recibir,
         ),
+      if (devueltoActivo && aBool(devolucion['puede_editar']))
+        _BotonCobro(
+          key: const ValueKey('cobro_editar_devuelto'),
+          icono: Icons.edit_rounded,
+          texto: 'Editar cobro',
+          fuerte: true,
+          alTocar: _editarCobro,
+        ),
       if (fotos > 0 && widget.c.enHilo) _BotonCobro(icono: Icons.attach_file_rounded, texto: 'Comprobante', alTocar: () => _verComprobante(fotos)),
       // La factura impresa, una por factura y hasta tres (13 nov 2026); el servidor de antes no la sabe dar.
       if (servidorNuevo)
@@ -1660,7 +1686,7 @@ class _CobroState extends State<_Cobro> {
       decoration: BoxDecoration(
         color: pal.tarjeta,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: esCashea ? const Color(0xFFF0D400) : pal.claro(Color(0xFFE2E7EF))),
+        border: Border.all(color: devueltoActivo ? const Color(0xFFF59E0B) : (esCashea ? const Color(0xFFF0D400) : pal.claro(Color(0xFFE2E7EF)))),
         boxShadow: const [BoxShadow(color: Color(0x0F0F172A), blurRadius: 8, offset: Offset(0, 2))],
       ),
       child: Opacity(
@@ -1669,6 +1695,23 @@ class _CobroState extends State<_Cobro> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             _CabeceraCobro(id: id, etiqueta: txt(s, 'estado_label').isEmpty ? estado : txt(s, 'estado_label'), tono: tono, clase: clase, cashea: esCashea),
+            if (devueltoActivo) ...[
+              const Padding(padding: EdgeInsets.only(bottom: 6), child: Sello('Devuelto para corrección', tonoAmbar)),
+              Container(
+                width: double.infinity,
+                margin: const EdgeInsets.only(bottom: 6),
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                decoration: BoxDecoration(
+                  color: pal.claro(const Color(0xFFFFFBEB)),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: pal.claro(const Color(0xFFFCD34D))),
+                ),
+                child: Text(
+                  'Devuelto por ${txt(devolucion, 'por').isEmpty ? 'CxC' : txt(devolucion, 'por')}: ${txt(devolucion, 'obs')}',
+                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: pal.oscuro(const Color(0xFF92400E)), height: 1.35),
+                ),
+              ),
+            ],
             // Un descuento o una nota de CxC2 llega por aquí también (las Reglas de «Cobro»): su sello dice qué es.
             if (clase != 'cobro') Padding(padding: const EdgeInsets.only(bottom: 6), child: Sello(cl.sello, tonoAmbar)),
             if (esCashea)
