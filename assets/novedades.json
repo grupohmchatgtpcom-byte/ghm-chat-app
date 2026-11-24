@@ -8,6 +8,11 @@
         "emoji": "✏️",
         "titulo": "Editar cobros devueltos por Cobranza",
         "texto": "Cuando Cobranza devuelve un cobro para corrección, ves el motivo en la ficha del chat y en Mis cobros, y puedes corregirlo sobre el mismo registro conservando sus comprobantes. También se habilitó solicitar eliminación en cobros o descuentos aún registrados."
+      },
+      {
+        "emoji": "⛽",
+        "titulo": "Carga y descarga de combustible",
+        "texto": "Nuevas herramientas en el chat de Vehículos con saldo vivo de depósitos, registro de cargas y descargas (depósito propio, bomba o reserva) y fichas interactivas con verificación de Operaciones y aprobación de Dirección."
       }
     ]
   },

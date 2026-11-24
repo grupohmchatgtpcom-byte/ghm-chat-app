@@ -56,6 +56,8 @@ enum TipoFicha {
   checkinDiario,
   lavadoVehiculo,
   salidaVehiculo,
+  cargaCombustible,
+  descargaCombustible,
   checkinEquipo,
   equipoCheckin,
   checkinVehiculo,
@@ -120,6 +122,10 @@ TipoFicha tipoDeFicha(FichaAccion f) {
   // por cada paso, y se pinta del snapshot. Sin esto caía en trámite, y su «Ver Ficha Completa» abriría el egreso de ese
   // número (`ajax/ficha_info` solo sirve trámites).
   if (t == 'traslado') return TipoFicha.traslado;
+  // Solicitudes de carga y descarga de combustible (Vehículos, 24 nov 2026): se identifican por entidad, clave o `snapshot.formato`.
+  final fmt = aTexto(f.snapshot['formato']);
+  if (t == 'carga_combustible' || c == 'carga_combustible' || fmt == 'carga_combustible') return TipoFicha.cargaCombustible;
+  if (t == 'descarga_combustible' || c == 'descarga_combustible' || fmt == 'descarga_combustible') return TipoFicha.descargaCombustible;
   return TipoFicha.tramite;
 }
 
@@ -181,6 +187,8 @@ TipoFicha tipoDeFicha(FichaAccion f) {
     TipoFicha.sugerencia => (tipo: 'revision_sugerencia', id: id, titulo: t('cliente').isEmpty ? 'Sugerencia de un cliente' : 'Sugerencia · ${t('cliente')}'),
     // «Transferencia TR-0012 · Galpón → El Mayor», el `data-coment-titulo` de la web.
     TipoFicha.traslado => (tipo: 'traslado', id: id, titulo: 'Transferencia ${t('folio')} · ${t('origen')} → ${t('destino')}'),
+    TipoFicha.cargaCombustible => (tipo: 'carga_combustible', id: id, titulo: t('numero').isEmpty ? 'Carga #$id' : t('numero')),
+    TipoFicha.descargaCombustible => (tipo: 'descarga_combustible', id: id, titulo: t('numero').isEmpty ? 'Descarga #$id' : t('numero')),
     TipoFicha.tramite => () {
         final esEgreso = f.clave == 'egreso' || f.clave == 'egreso_tarjeta' || f.entidadTipo == 'egreso';
         final gastoId = aInt(s['gasto_id']) > 0 ? aInt(s['gasto_id']) : (f.entidadTipo == 'egreso' ? f.entidadId : 0);

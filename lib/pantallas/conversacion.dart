@@ -54,6 +54,8 @@ import 'checkin_llaves.dart';
 import 'checkin_vehiculos.dart';
 import 'lavado_vehiculo.dart';
 import 'salida_vehiculo.dart';
+import 'carga_combustible.dart';
+import 'descarga_combustible.dart';
 import 'revision_gratis.dart';
 import 'conteo_herramienta.dart';
 import 'codigos_barras.dart';
@@ -1267,6 +1269,12 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
         // «Marcar salida» (0.9.43): su ficha sale en este chat si tiene la herramienta.
         final salida = await abrirSalidaVehiculo(context, api: _estado.api, conv: widget.conversacion.id);
         if (salida != null) _alGuardarHerramienta(salida);
+      case 'carga_combustible':
+        final carga = await abrirCargaCombustible(context, api: _estado.api, conv: widget.conversacion.id);
+        if (carga != null) _alGuardarHerramienta(carga);
+      case 'descarga_combustible':
+        final descarga = await abrirDescargaCombustible(context, api: _estado.api, conv: widget.conversacion.id);
+        if (descarga != null) _alGuardarHerramienta(descarga);
       case 'checkin_equipos':
         // «Checkin de equipos» (0.9.18): su ficha sale en este chat si tiene la herramienta.
         final auditada = await abrirCheckinEquipos(context, api: _estado.api, conv: widget.conversacion.id);
