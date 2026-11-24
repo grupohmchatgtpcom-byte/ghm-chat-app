@@ -136,8 +136,9 @@ if compilar_local:
             fh.write(f"keyAlias={firma_alias}\n")
 
         print(f'Compilando el APK de {commit[:8]} localmente (firmado + FCM)…')
-        subprocess.run([flutter_bat, 'pub', 'get'], cwd=APP, env=env, check=True)
-        subprocess.run(
+        if subprocess.run([flutter_bat, 'pub', 'get'], cwd=APP, env=env).returncode != 0:
+            sys.exit('Falló flutter pub get al preparar la compilación local.')
+        r_build = subprocess.run(
             [
                 flutter_bat, 'build', 'apk', '--release',
                 f'--dart-define=FCM_API_KEY={fcm_api_key}',
@@ -147,8 +148,9 @@ if compilar_local:
             ],
             cwd=APP,
             env=env,
-            check=True,
         )
+        if r_build.returncode != 0:
+            sys.exit('Falló la compilación local del APK.')
     finally:
         if not key_props_existia and os.path.exists(key_props):
             os.remove(key_props)
@@ -157,9 +159,23 @@ if compilar_local:
     if not os.path.isfile(apk):
         sys.exit('No apareció build/app/outputs/flutter-apk/app-release.apk tras compilar.')
 
-    keytool = os.path.join(jdk_bin, 'keytool.exe') if os.path.isfile(os.path.join(jdk_bin, 'keytool.exe')) else 'keytool'
-    cert = subprocess.run([keytool, '-printcert', '-jarfile', apk], capture_output=True, text=True, env=env)
-    if sha_esperado not in cert.stdout.upper():
+    # AGP 8+ firma con APK Signature Scheme v2/v3 (sin JAR v1): `apksigner` verifica el certificado en v1/v2/v3.
+    bt_root = os.path.join(env.get('ANDROID_HOME', r'F:\herramientas\android-sdk'), 'build-tools')
+    nombre_apksigner = 'apksigner.bat' if os.name == 'nt' else 'apksigner'
+    candidatos_apksigner = []
+    if os.path.isdir(bt_root):
+        for vdir in os.listdir(bt_root):
+            ruta_as = os.path.join(bt_root, vdir, nombre_apksigner)
+            if os.path.isfile(ruta_as):
+                clave_v = tuple(int(x) for x in re.findall(r'\d+', vdir))
+                candidatos_apksigner.append((clave_v, ruta_as))
+    if not candidatos_apksigner:
+        sys.exit(f'No encontré {nombre_apksigner} en {bt_root} para verificar la firma del APK.')
+    apksigner = sorted(candidatos_apksigner)[-1][1]
+
+    cert = subprocess.run([apksigner, 'verify', '--print-certs', apk], capture_output=True, text=True, env=env)
+    sha_hex = sha_esperado.replace(':', '').lower()
+    if cert.returncode != 0 or sha_hex not in cert.stdout.lower():
         sys.exit('Ese APK NO quedó firmado con la clave definitiva (la huella SHA-256 no coincide): no se publica.')
     origen_texto = 'compilación local (firma definitiva verificada)'
 else:
