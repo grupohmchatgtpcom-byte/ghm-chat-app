@@ -155,6 +155,71 @@ class CambioDeNegociacion extends StatelessWidget {
   }
 }
 
+/// Pastilla de modalidad para «Cambio de retiro y entrega» (`oficina` | `entrega`).
+class PastillaModoRetiroEntrega extends StatelessWidget {
+  const PastillaModoRetiroEntrega({super.key, required this.modo, this.etiqueta = '', this.grande = false});
+
+  final String modo;
+  final String etiqueta;
+  final bool grande;
+
+  @override
+  Widget build(BuildContext context) {
+    final esOficina = modo == 'oficina';
+    final (letra, fondo) = esOficina
+        ? (pal.oscuro(const Color(0xFF0B5D6E)), pal.claro(const Color(0xFFE3F2F5)))
+        : (negAzul, negAzulT);
+    final texto = etiqueta.trim().isNotEmpty ? etiqueta.trim() : (esOficina ? 'Retiro por oficina' : 'Contra camión');
+    return Container(
+      constraints: BoxConstraints(minHeight: grande ? 32 : 28),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(color: fondo, borderRadius: BorderRadius.circular(999)),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(esOficina ? Icons.storefront_rounded : Icons.local_shipping_rounded, size: grande ? 16 : 14, color: letra),
+          const SizedBox(width: 5),
+          Flexible(
+            child: Text(texto, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: grande ? 13.5 : 12.5, fontWeight: FontWeight.w700, color: letra)),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Transición visual «Retiro por oficina → Contra camión» o viceversa.
+class CambioDeModoRetiroEntrega extends StatelessWidget {
+  const CambioDeModoRetiroEntrega({
+    super.key,
+    required this.modoAntes,
+    required this.modoNuevo,
+    this.etiquetaAntes = '',
+    this.etiquetaNueva = '',
+    this.grande = false,
+  });
+
+  final String modoAntes;
+  final String modoNuevo;
+  final String etiquetaAntes;
+  final String etiquetaNueva;
+  final bool grande;
+
+  @override
+  Widget build(BuildContext context) {
+    return Wrap(
+      spacing: 6,
+      runSpacing: 6,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        PastillaModoRetiroEntrega(modo: modoAntes, etiqueta: etiquetaAntes, grande: grande),
+        Icon(Icons.arrow_forward_rounded, size: 16, color: negSuave),
+        PastillaModoRetiroEntrega(modo: modoNuevo, etiqueta: etiquetaNueva, grande: grande),
+      ],
+    );
+  }
+}
+
 /// El estado de la solicitud, con los colores que manda el servidor (`estado_color` sobre `estado_fondo`).
 class EstadoNegociacion extends StatelessWidget {
   const EstadoNegociacion(this.e, {super.key});
@@ -478,14 +543,16 @@ class _TarjetaCambioNegociacionState extends State<TarjetaCambioNegociacion> {
     final id = _id;
     final s = widget.ficha.snapshot;
     final e = EstadosNegociacion.de(id);
+    final esRetiro = (aTexto(s['subtipo']).isNotEmpty ? aTexto(s['subtipo']) : aTexto(e?['subtipo'])) == 'retiro_entrega';
     if (e != null && e['existe'] == false) {
       return _caja([
-        _Cabecera(id: id),
+        _Cabecera(id: id, esRetiro: esRetiro),
         Text('Ya no puedes ver esta solicitud.', style: TextStyle(fontSize: 13, color: negSuave)),
       ]);
     }
     final f = aMapa(s['factura']);
     final est = e ?? s;
+    final re = aMapa(e != null && e['retiro_entrega'] != null ? e['retiro_entrega'] : s['retiro_entrega']);
     final lineas = aListaDeMapas(f['lineas']);
     final pasos = aListaDeMapas(e != null && e['pasos'] != null ? e['pasos'] : s['pasos']);
     final sol = aMapa(s['solicitante']);
@@ -494,19 +561,23 @@ class _TarjetaCambioNegociacionState extends State<TarjetaCambioNegociacion> {
     final motivo = aTexto(s['motivo']).trim();
     final masLineas = aInt(f['mas_lineas']);
     final cabFactura = [
+      if (esRetiro)
+        (aBool(re['facturado']) && aTexto(re['factura_numero']).isNotEmpty ? 'Factura ${aTexto(re['factura_numero'])}' : 'Sin facturar'),
+      if (esRetiro && aTexto(re['pedido_status_label']).isNotEmpty) aTexto(re['pedido_status_label']),
       if (aTexto(f['ubicacion']).isNotEmpty) aTexto(f['ubicacion']),
       if (aTexto(f['fecha']).isNotEmpty) fechaNeg(aTexto(f['fecha'])),
     ];
+    final folioMostrar = esRetiro && aTexto(re['pedido_folio']).isNotEmpty ? aTexto(re['pedido_folio']) : aTexto(f['numero']);
     return _caja([
-      _Cabecera(id: id),
+      _Cabecera(id: id, esRetiro: esRetiro),
       Padding(padding: const EdgeInsets.only(top: 8, bottom: 6), child: Align(alignment: Alignment.centerLeft, child: EstadoNegociacion(est))),
       Text(aTexto(aMapa(s['cliente'])['nombre']), style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, height: 1.25, color: negTinta)),
       Padding(
         padding: const EdgeInsets.only(top: 2),
         child: Text.rich(
           TextSpan(children: [
-            const TextSpan(text: 'Factura '),
-            TextSpan(text: aTexto(f['numero']), style: TextStyle(fontWeight: FontWeight.w700, color: negTexto)),
+            TextSpan(text: esRetiro ? 'Pedido ' : 'Factura '),
+            TextSpan(text: folioMostrar, style: TextStyle(fontWeight: FontWeight.w700, color: negTexto)),
             if (cabFactura.isNotEmpty) TextSpan(text: ' · ${cabFactura.join(' · ')}'),
           ]),
           style: TextStyle(fontSize: 13, color: negSuave),
@@ -518,13 +589,42 @@ class _TarjetaCambioNegociacionState extends State<TarjetaCambioNegociacion> {
         runSpacing: 6,
         crossAxisAlignment: WrapCrossAlignment.end,
         children: [
-          _Monto(etiqueta: 'Saldo', valor: usd(f['saldo'])),
+          if (!esRetiro) _Monto(etiqueta: 'Saldo', valor: usd(f['saldo'])),
           _Monto(etiqueta: 'Total', valor: usd(f['total'])),
-          if (aInt(f['dias_vencida']) > 0) _SelloVencida(aInt(f['dias_vencida'])),
+          if (!esRetiro && aInt(f['dias_vencida']) > 0) _SelloVencida(aInt(f['dias_vencida'])),
+          if (esRetiro && aBool(re['en_ruta']))
+            Container(
+              constraints: const BoxConstraints(minHeight: 24),
+              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+              margin: const EdgeInsets.only(bottom: 2),
+              decoration: BoxDecoration(color: negAmbarT, borderRadius: BorderRadius.circular(999)),
+              child: Text(
+                'En ruta${aTexto(re['chofer_actual']).isNotEmpty ? ' · ${aTexto(re['chofer_actual'])}' : ''}',
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: negAmbar),
+              ),
+            ),
         ],
       ),
       const SizedBox(height: 8),
-      CambioDeNegociacion(antes: aMapa(s['antes']), nueva: aMapa(s['nueva'])),
+      if (esRetiro) ...[
+        CambioDeModoRetiroEntrega(
+          modoAntes: aTexto(re['modo_antes']).isEmpty ? 'oficina' : aTexto(re['modo_antes']),
+          modoNuevo: aTexto(re['modo_nuevo']).isEmpty ? 'entrega' : aTexto(re['modo_nuevo']),
+          etiquetaAntes: aTexto(re['modo_antes_label']),
+          etiquetaNueva: aTexto(re['modo_nuevo_label']),
+        ),
+        if (aTexto(re['direccion_entrega']).isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text('Entrega: ${aTexto(re['direccion_entrega'])}', maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: negTexto)),
+          ),
+        if (aTexto(re['chofer_sugerido']).isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Text('Chofer sugerido: ${aTexto(re['chofer_sugerido'])}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: negSuave)),
+          ),
+      ] else
+        CambioDeNegociacion(antes: aMapa(s['antes']), nueva: aMapa(s['nueva'])),
       if (descuento.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 4), child: BloqueDescuentoNegociacion(descuento)),
       if (motivo.isNotEmpty)
         Container(
@@ -575,7 +675,7 @@ class _TarjetaCambioNegociacionState extends State<TarjetaCambioNegociacion> {
         children: [
           BotonNegociacion(
             key: const ValueKey('neg_ver_factura'),
-            texto: 'Ver la factura',
+            texto: esRetiro ? 'Ver el pedido' : 'Ver la factura',
             icono: Icons.receipt_long_rounded,
             alTocar: () => verFacturaNegociacion(context, api: widget.c.api, solicitud: id),
           ),
@@ -626,9 +726,10 @@ class _TarjetaCambioNegociacionState extends State<TarjetaCambioNegociacion> {
 }
 
 class _Cabecera extends StatelessWidget {
-  const _Cabecera({required this.id});
+  const _Cabecera({required this.id, this.esRetiro = false});
 
   final int id;
+  final bool esRetiro;
 
   @override
   Widget build(BuildContext context) {
@@ -638,11 +739,16 @@ class _Cabecera extends StatelessWidget {
           width: 30,
           height: 30,
           decoration: BoxDecoration(color: negAzulT, borderRadius: BorderRadius.circular(9)),
-          child: Icon(Icons.swap_horiz_rounded, size: 19, color: negAzul),
+          child: Icon(esRetiro ? Icons.local_shipping_rounded : Icons.swap_horiz_rounded, size: 18, color: negAzul),
         ),
         const SizedBox(width: 8),
         Expanded(
-          child: Text('Cambio de negociación #$id', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: negTexto)),
+          child: Text(
+            esRetiro ? 'Cambio de retiro y entrega #$id' : 'Cambio de negociación #$id',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: negTexto),
+          ),
         ),
       ],
     );
@@ -714,16 +820,47 @@ class _HojaNota extends StatefulWidget {
 
 class _HojaNotaState extends State<_HojaNota> {
   final _nota = TextEditingController();
+  late final TextEditingController _direccion;
+  int _choferId = 0;
+  int _rutaId = 0;
   bool _enviando = false;
   String? _error;
+  Map<String, dynamic>? _facturaDetalle;
+  Map<String, dynamic> _retiroDetalle = const {};
 
   bool get _obligatoria => aBool(widget.a['obligatoria']);
   int get _min => aInt(widget.a['min']) > 0 ? aInt(widget.a['min']) : 1;
   bool get _peligro => aTexto(widget.a['estilo']) == 'peligro';
+  bool get _pideDespacho => aBool(widget.a['pide_despacho']);
+  List<Map<String, dynamic>> get _candidatos => aListaDeMapas(widget.a['candidatos']);
+
+  @override
+  void initState() {
+    super.initState();
+    _direccion = TextEditingController(text: aTexto(widget.a['direccion_entrega']));
+    _choferId = aInt(widget.a['chofer_sugerido_id']);
+    _rutaId = aInt(widget.a['ruta_sugerida_id']);
+    if (aTexto(widget.a['clave']) == 'procesar') {
+      unawaited(_cargarDetalleProcesar());
+    }
+  }
+
+  Future<void> _cargarDetalleProcesar() async {
+    try {
+      final d = exigirExito(await widget.api.get('/cambios-negociacion/api/${widget.id}/factura'));
+      final sol = aMapa(d['solicitud']);
+      if (!mounted || aTexto(sol['subtipo']) != 'retiro_entrega') return;
+      setState(() {
+        _facturaDetalle = aMapa(d['factura']);
+        _retiroDetalle = aMapa(sol['retiro_entrega']);
+      });
+    } catch (_) {}
+  }
 
   @override
   void dispose() {
     _nota.dispose();
+    _direccion.dispose();
     super.dispose();
   }
 
@@ -734,7 +871,13 @@ class _HojaNotaState extends State<_HojaNota> {
       _error = null;
     });
     try {
-      final r = exigirExito(await widget.api.post('/cambios-negociacion/${widget.id}/${aTexto(widget.a['clave'])}', {'nota': _nota.text.trim()}));
+      final body = <String, String>{'nota': _nota.text.trim()};
+      if (_pideDespacho) {
+        body['direccion_entrega'] = _direccion.text.trim();
+        if (_choferId > 0) body['chofer_id'] = '$_choferId';
+        if (_choferId > 0 && _rutaId > 0) body['ruta_id'] = '$_rutaId';
+      }
+      final r = exigirExito(await widget.api.post('/cambios-negociacion/${widget.id}/${aTexto(widget.a['clave'])}', body));
       if (!mounted) return;
       HapticFeedback.lightImpact();
       Navigator.of(context).pop(r);
@@ -752,70 +895,188 @@ class _HojaNotaState extends State<_HojaNota> {
   Widget build(BuildContext context) {
     final etiqueta = aTexto(widget.a['etiqueta']);
     final falta = _obligatoria && _nota.text.trim().length < _min;
-    return Padding(
-      padding: EdgeInsets.fromLTRB(18, 0, 18, 16 + MediaQuery.viewInsetsOf(context).bottom),
-      child: SafeArea(
-        top: false,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text('$etiqueta · Cambio #${widget.id}', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: negTinta)),
-            const SizedBox(height: 12),
-            if (_error != null)
-              Container(
-                key: const ValueKey('neg_nota_error'),
-                margin: const EdgeInsets.only(bottom: 10),
-                padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
-                decoration: BoxDecoration(color: negRojoT, borderRadius: BorderRadius.circular(12)),
-                child: Text(_error!, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: negRojo)),
-              ),
-            Text(aTexto(widget.a['pregunta']), style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: negTinta)),
-            const SizedBox(height: 8),
-            TextField(
-              key: const ValueKey('neg_nota'),
-              controller: _nota,
-              autofocus: true,
-              minLines: 4,
-              maxLines: 6,
-              maxLength: 2000,
-              textCapitalization: TextCapitalization.sentences,
-              onChanged: (_) => setState(() {}),
-              decoration: InputDecoration(
-                hintText: _obligatoria ? 'Escríbela aquí (obligatoria)' : 'Si quieres, deja una nota',
-                counterText: '',
-                filled: true,
-                fillColor: pal.tarjeta,
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: negLinea2, width: 1.5)),
-                enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: negLinea2, width: 1.5)),
-                focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: negAzul, width: 2)),
-              ),
-            ),
-            if (aTexto(widget.a['ayuda']).isNotEmpty)
-              Padding(padding: const EdgeInsets.only(top: 6), child: Text(aTexto(widget.a['ayuda']), style: TextStyle(fontSize: 13, color: negSuave))),
-            const SizedBox(height: 14),
-            Row(
-              children: [
-                Expanded(
-                  child: BotonNegociacion(texto: 'Cancelar', icono: Icons.arrow_back_rounded, grande: true, alTocar: _enviando ? null : () => Navigator.of(context).pop()),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Opacity(
-                    opacity: falta ? 0.5 : 1,
-                    child: BotonNegociacion(
-                      key: const ValueKey('neg_nota_si'),
-                      texto: _enviando ? '$etiqueta…' : etiqueta,
-                      icono: _peligro ? Icons.close_rounded : Icons.check_rounded,
-                      estilo: _peligro ? 'peligro' : 'principal',
-                      grande: true,
-                      alTocar: falta || _enviando ? null : _hacer,
-                    ),
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.82),
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(18, 0, 18, 16 + MediaQuery.viewInsetsOf(context).bottom),
+        child: SafeArea(
+          top: false,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text('$etiqueta · Cambio #${widget.id}', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: negTinta)),
+              const SizedBox(height: 12),
+              Flexible(
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (_error != null)
+                        Container(
+                          key: const ValueKey('neg_nota_error'),
+                          margin: const EdgeInsets.only(bottom: 10),
+                          padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+                          decoration: BoxDecoration(color: negRojoT, borderRadius: BorderRadius.circular(12)),
+                          child: Text(_error!, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: negRojo)),
+                        ),
+                      if (_facturaDetalle != null) ...[
+                        Container(
+                          margin: const EdgeInsets.only(bottom: 12),
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(color: negFondo, borderRadius: BorderRadius.circular(14), border: Border.all(color: negLinea)),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Text(
+                                'Pedido ${aTexto(_retiroDetalle['pedido_folio']).isNotEmpty ? aTexto(_retiroDetalle['pedido_folio']) : aTexto(_facturaDetalle!['numero'])} · '
+                                '${aBool(_retiroDetalle['facturado']) && aTexto(_retiroDetalle['factura_numero']).isNotEmpty ? 'Factura ${aTexto(_retiroDetalle['factura_numero'])}' : 'Sin facturar aún'}',
+                                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: negTinta),
+                              ),
+                              if (aMapa(_facturaDetalle!['descuento']).isNotEmpty)
+                                Padding(padding: const EdgeInsets.only(top: 6), child: BloqueDescuentoNegociacion(aMapa(_facturaDetalle!['descuento']))),
+                              for (final l in aListaDeMapas(_facturaDetalle!['lineas']))
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 8),
+                                  child: Row(
+                                    children: [
+                                      FotoProducto(aTexto(l['imagen']), lado: 40, nombre: aTexto(l['producto'])),
+                                      const SizedBox(width: 9),
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment: CrossAxisAlignment.start,
+                                          children: [
+                                            Text(aTexto(l['producto']), maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: negTinta)),
+                                            Text.rich(
+                                              TextSpan(children: [
+                                                TextSpan(text: '${cantidad(l['cantidad'])} × ${usd(l['precio'])}'),
+                                                if (aNum(l['descuento_pct']) > 0)
+                                                  TextSpan(text: ' · −${pctNeg(l['descuento_pct'])}', style: TextStyle(fontWeight: FontWeight.w700, color: negVerde)),
+                                                if (aTexto(l['sku']).isNotEmpty) TextSpan(text: ' · ${aTexto(l['sku'])}'),
+                                              ]),
+                                              style: TextStyle(fontSize: 12, color: negSuave, fontFeatures: const [FontFeature.tabularFigures()]),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                      const SizedBox(width: 6),
+                                      Text(usd(l['subtotal']), style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: negTinta, fontFeatures: const [FontFeature.tabularFigures()])),
+                                    ],
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ],
+                      if (_pideDespacho) ...[
+                        Text('Dirección de entrega', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: negTinta)),
+                        const SizedBox(height: 6),
+                        TextField(
+                          key: const ValueKey('neg_nota_direccion'),
+                          controller: _direccion,
+                          maxLength: 500,
+                          decoration: InputDecoration(
+                            hintText: 'Dirección o enlace de Google Maps',
+                            counterText: '',
+                            filled: true,
+                            fillColor: pal.tarjeta,
+                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: negLinea2, width: 1.5)),
+                            enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: negLinea2, width: 1.5)),
+                            focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: negAzul, width: 2)),
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        if (_candidatos.isNotEmpty) ...[
+                          Text('Chofer (opcional)', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: negTinta)),
+                          const SizedBox(height: 6),
+                          DropdownButtonFormField<int>(
+                            key: const ValueKey('neg_nota_chofer'),
+                            initialValue: _candidatos.any((c) => aInt(c['id']) == _choferId) ? _choferId : 0,
+                            isExpanded: true,
+                            dropdownColor: pal.tarjeta,
+                            decoration: InputDecoration(
+                              filled: true,
+                              fillColor: pal.tarjeta,
+                              border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: negLinea2, width: 1.5)),
+                              enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: negLinea2, width: 1.5)),
+                            ),
+                            items: [
+                              DropdownMenuItem<int>(value: 0, child: Text('Asignar después en Verificación', overflow: TextOverflow.ellipsis, style: TextStyle(color: negTinta))),
+                              for (final c in _candidatos)
+                                DropdownMenuItem<int>(
+                                  value: aInt(c['id']),
+                                  child: Text(
+                                    '${aTexto(c['nombre'])}${aMapa(c['vehiculo']).isNotEmpty ? ' · ${aTexto(aMapa(c['vehiculo'])['placa'])}' : ''}',
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(color: negTinta),
+                                  ),
+                                ),
+                            ],
+                            onChanged: (v) {
+                              final nuevo = v ?? 0;
+                              final cand = _candidatos.where((x) => aInt(x['id']) == nuevo).firstOrNull;
+                              final abierta = cand == null ? null : aListaDeMapas(cand['rutas']).where((r) => aBool(r['se_puede_sumar'])).firstOrNull;
+                              setState(() {
+                                _choferId = nuevo;
+                                _rutaId = abierta == null ? 0 : aInt(abierta['id']);
+                              });
+                            },
+                          ),
+                          const SizedBox(height: 12),
+                        ],
+                      ],
+                      Text(aTexto(widget.a['pregunta']), style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: negTinta)),
+                      const SizedBox(height: 8),
+                      TextField(
+                        key: const ValueKey('neg_nota'),
+                        controller: _nota,
+                        autofocus: !_pideDespacho,
+                        minLines: 3,
+                        maxLines: 5,
+                        maxLength: 2000,
+                        textCapitalization: TextCapitalization.sentences,
+                        onChanged: (_) => setState(() {}),
+                        decoration: InputDecoration(
+                          hintText: _obligatoria ? 'Escríbela aquí (obligatoria)' : 'Si quieres, deja una nota',
+                          counterText: '',
+                          filled: true,
+                          fillColor: pal.tarjeta,
+                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: negLinea2, width: 1.5)),
+                          enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: negLinea2, width: 1.5)),
+                          focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: negAzul, width: 2)),
+                        ),
+                      ),
+                      if (aTexto(widget.a['ayuda']).isNotEmpty)
+                        Padding(padding: const EdgeInsets.only(top: 6), child: Text(aTexto(widget.a['ayuda']), style: TextStyle(fontSize: 13, color: negSuave))),
+                    ],
                   ),
                 ),
-              ],
-            ),
-          ],
+              ),
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  Expanded(
+                    child: BotonNegociacion(texto: 'Cancelar', icono: Icons.arrow_back_rounded, grande: true, alTocar: _enviando ? null : () => Navigator.of(context).pop()),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Opacity(
+                      opacity: falta ? 0.5 : 1,
+                      child: BotonNegociacion(
+                        key: const ValueKey('neg_nota_si'),
+                        texto: _enviando ? '$etiqueta…' : etiqueta,
+                        icono: _peligro ? Icons.close_rounded : Icons.check_rounded,
+                        estilo: _peligro ? 'peligro' : 'principal',
+                        grande: true,
+                        alTocar: falta || _enviando ? null : _hacer,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -901,9 +1162,11 @@ class _HojaFacturaState extends State<_HojaFactura> {
   @override
   Widget build(BuildContext context) {
     final f = _f;
+    final esRetiro = aTexto(_sol['subtipo']) == 'retiro_entrega';
+    final re = aMapa(_sol['retiro_entrega']);
     final titulo = f != null && aTexto(f['numero']).isNotEmpty
-        ? 'Factura ${aTexto(f['numero'])}'
-        : (widget.solicitud != null ? 'Cambio de negociación #${widget.solicitud}' : 'La factura');
+        ? '${esRetiro ? 'Pedido' : 'Factura'} ${esRetiro && aTexto(re['pedido_folio']).isNotEmpty ? aTexto(re['pedido_folio']) : aTexto(f['numero'])}'
+        : (widget.solicitud != null ? '${esRetiro ? 'Cambio de retiro y entrega' : 'Cambio de negociación'} #${widget.solicitud}' : 'La factura');
     final acciones = widget.conAcciones ? aListaDeMapas(_sol['acciones']) : const <Map<String, dynamic>>[];
     return ConstrainedBox(
       constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.9),
@@ -929,14 +1192,25 @@ class _HojaFacturaState extends State<_HojaFactura> {
                     if (_sol.isNotEmpty) ...[
                       Align(alignment: Alignment.centerLeft, child: EstadoNegociacion(_sol)),
                       const SizedBox(height: 8),
-                      CambioDeNegociacion(antes: aMapa(_sol['antes']), nueva: aMapa(_sol['nueva']), grande: true),
+                      if (esRetiro)
+                        CambioDeModoRetiroEntrega(
+                          modoAntes: aTexto(re['modo_antes']).isEmpty ? 'oficina' : aTexto(re['modo_antes']),
+                          modoNuevo: aTexto(re['modo_nuevo']).isEmpty ? 'entrega' : aTexto(re['modo_nuevo']),
+                          etiquetaAntes: aTexto(re['modo_antes_label']),
+                          etiquetaNueva: aTexto(re['modo_nuevo_label']),
+                          grande: true,
+                        )
+                      else
+                        CambioDeNegociacion(antes: aMapa(_sol['antes']), nueva: aMapa(_sol['nueva']), grande: true),
                       const SizedBox(height: 12),
                     ],
-                    _bloque(null, [_datos(f)]),
+                    _bloque(null, [_datos(f, esRetiro: esRetiro, re: re)]),
                     _bloque(null, [_productos(f)]),
-                    _bloque('Pagos', [_pagos(f)]),
+                    if (!esRetiro) _bloque('Pagos', [_pagos(f)]),
+                    if (aTexto(_sol['motivo']).trim().isNotEmpty && esRetiro)
+                      _bloque('Motivo', [Text(aTexto(_sol['motivo']).trim(), style: TextStyle(fontSize: 13.5, height: 1.4, color: negTexto))]),
                     if (aTexto(f['nota']).trim().isNotEmpty)
-                      _bloque('Nota de la factura', [Text(aTexto(f['nota']).trim(), style: TextStyle(fontSize: 13, height: 1.4, color: negSuave))]),
+                      _bloque(esRetiro ? 'Nota' : 'Nota de la factura', [Text(aTexto(f['nota']).trim(), style: TextStyle(fontSize: 13, height: 1.4, color: negSuave))]),
                     if (aListaDeMapas(_sol['pasos']).isNotEmpty) _bloque('En qué va', [PasosNegociacion(aListaDeMapas(_sol['pasos']), completo: true)]),
                   ],
                 ),
@@ -984,18 +1258,28 @@ class _HojaFacturaState extends State<_HojaFactura> {
     );
   }
 
-  Widget _datos(Map<String, dynamic> f) {
+  Widget _datos(Map<String, dynamic> f, {bool esRetiro = false, Map<String, dynamic> re = const {}}) {
     final vence = aTexto(f['vence']).isEmpty ? '—' : fechaNeg(aTexto(f['vence']));
-    final datos = <(String, String, bool)>[
-      ('Cliente', aTexto(f['cliente']), false),
-      ('Factura', aTexto(f['numero']), false),
-      ('Total', usd(f['total']), true),
-      ('Saldo', usd(f['saldo']), true),
-      ('Fecha', fechaNeg(aTexto(f['fecha'])), false),
-      ('Vence', '$vence${aInt(f['dias_vencida']) > 0 ? ' · ${aInt(f['dias_vencida'])} d vencida' : ''}', false),
-      ('Tienda', aTexto(f['ubicacion']).isEmpty ? '—' : aTexto(f['ubicacion']), false),
-      ('Vendedor', aTexto(f['vendedor']).isEmpty ? '—' : aTexto(f['vendedor']), false),
-    ];
+    final datos = esRetiro
+        ? <(String, String, bool)>[
+            ('Cliente', aTexto(f['cliente']), false),
+            ('Pedido', aTexto(re['pedido_folio']).isNotEmpty ? aTexto(re['pedido_folio']) : aTexto(f['numero']), false),
+            ('Factura', aBool(re['facturado']) && aTexto(re['factura_numero']).isNotEmpty ? aTexto(re['factura_numero']) : 'Sin facturar aún', false),
+            ('Total', usd(f['total']), true),
+            ('Etapa', aTexto(re['pedido_status_label']).isEmpty ? '—' : aTexto(re['pedido_status_label']), false),
+            ('Tienda', aTexto(f['ubicacion']).isEmpty ? '—' : aTexto(f['ubicacion']), false),
+            ('Chofer', aTexto(re['chofer_actual']).isNotEmpty ? aTexto(re['chofer_actual']) : (aTexto(re['chofer_sugerido']).isNotEmpty ? aTexto(re['chofer_sugerido']) : '—'), false),
+          ]
+        : <(String, String, bool)>[
+            ('Cliente', aTexto(f['cliente']), false),
+            ('Factura', aTexto(f['numero']), false),
+            ('Total', usd(f['total']), true),
+            ('Saldo', usd(f['saldo']), true),
+            ('Fecha', fechaNeg(aTexto(f['fecha'])), false),
+            ('Vence', '$vence${aInt(f['dias_vencida']) > 0 ? ' · ${aInt(f['dias_vencida'])} d vencida' : ''}', false),
+            ('Tienda', aTexto(f['ubicacion']).isEmpty ? '—' : aTexto(f['ubicacion']), false),
+            ('Vendedor', aTexto(f['vendedor']).isEmpty ? '—' : aTexto(f['vendedor']), false),
+          ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -1025,14 +1309,19 @@ class _HojaFacturaState extends State<_HojaFactura> {
             ],
           );
         }),
+        if (esRetiro && aTexto(re['direccion_entrega']).isNotEmpty) ...[
+          const SizedBox(height: 10),
+          Text('Dirección de entrega', style: TextStyle(fontSize: 12.5, color: negSuave)),
+          Text(aTexto(re['direccion_entrega']), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: negTinta)),
+        ],
         const SizedBox(height: 12),
         Wrap(
           spacing: 8,
           runSpacing: 6,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            Text('Negociación hoy', style: TextStyle(fontSize: 12.5, color: negSuave)),
-            PastillaNegociacion(aMapa(f['negociacion'])),
+            Text(esRetiro ? 'Negociación resultante' : 'Negociación hoy', style: TextStyle(fontSize: 12.5, color: negSuave)),
+            PastillaNegociacion(esRetiro ? aMapa(_sol['nueva']) : aMapa(f['negociacion'])),
           ],
         ),
         if (aMapa(f['descuento']).isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8), child: BloqueDescuentoNegociacion(aMapa(f['descuento']))),

@@ -181,6 +181,12 @@ TipoFicha tipoDeFicha(FichaAccion f) {
     TipoFicha.sugerencia => (tipo: 'revision_sugerencia', id: id, titulo: t('cliente').isEmpty ? 'Sugerencia de un cliente' : 'Sugerencia · ${t('cliente')}'),
     // «Transferencia TR-0012 · Galpón → El Mayor», el `data-coment-titulo` de la web.
     TipoFicha.traslado => (tipo: 'traslado', id: id, titulo: 'Transferencia ${t('folio')} · ${t('origen')} → ${t('destino')}'),
+    TipoFicha.tramite => () {
+        final esEgreso = f.clave == 'egreso' || f.clave == 'egreso_tarjeta' || f.entidadTipo == 'egreso';
+        final gastoId = aInt(s['gasto_id']) > 0 ? aInt(s['gasto_id']) : (f.entidadTipo == 'egreso' ? f.entidadId : 0);
+        if (!esEgreso || gastoId <= 0) return null;
+        return (tipo: 'gasto', id: gastoId, titulo: 'Egreso #$gastoId${t('descripcion').isEmpty ? '' : ' · ${t('descripcion')}'}');
+      }(),
     _ => null,
   };
 }

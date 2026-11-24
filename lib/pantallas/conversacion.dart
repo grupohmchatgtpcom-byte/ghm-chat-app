@@ -46,6 +46,7 @@ import '../ui/tema.dart';
 import '../ui/texto_con_formato.dart';
 import '../ui/transiciones.dart';
 import 'cambio_negociacion.dart';
+import 'cambio_retiro_entrega.dart';
 import 'carga_compra.dart';
 import 'checkin_diario.dart';
 import 'checkin_equipos.dart';
@@ -1294,6 +1295,10 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
         // al gerente que la aprueba (o a Dirección) por el servidor (`App\Negociacion\AvisoCambio`).
         final pedida = await abrirCambioNegociacion(context, api: _estado.api, conv: widget.conversacion.id);
         if (pedida != null) _alGuardarHerramienta(pedida);
+      case 'cambio_retiro_entrega':
+        // «Cambio de retiro y entrega» (23 nov 2026): pasa un pedido entre retiro en oficina y contra camión, incluso en ruta.
+        final pedidaRet = await abrirCambioRetiroEntrega(context, api: _estado.api, conv: widget.conversacion.id);
+        if (pedidaRet != null) _alGuardarHerramienta(pedidaRet);
       case 'carga_compra':
         // «Solicitud de carga de compra» (0.9.12): la guarda el `store()` de la web, y su ficha llega al grupo «Cargas de
         // compra» por las Reglas (no a este chat): aquí solo el aviso.

@@ -5,14 +5,18 @@ import 'package:flutter/services.dart';
 
 import '../api/api.dart';
 import '../config.dart';
+import '../estado/pos_estado.dart';
 import '../modelos/fichas.dart';
 import '../modelos/util.dart';
+import '../ui/abrir_archivo.dart' show abrirEnlace;
 import '../ui/apariencia.dart';
 import '../ui/ficha_comun.dart';
 import '../ui/ficha_tarjetas.dart' show compartirPdf;
 import '../ui/filtro_de_lista.dart';
+import '../ui/filtros_vehiculo.dart';
 import '../ui/tema.dart';
 import '../ui/texto_con_formato.dart' show normalNombre;
+import 'pos_solicitud.dart';
 
 /// Lo que devuelve: el texto para el aviso al publicar, o null si se cerró sin publicar.
 Future<String?> abrirCatalogoChat(BuildContext context, {required Api api, required int conv}) {
@@ -87,6 +91,28 @@ class _CatalogoChatPantallaState extends State<CatalogoChatPantalla> {
   bool _publicando = false;
   bool _exportando = false;
 
+  String _modo = 'productos'; // 'productos' | 'ficha' | 'filtros'
+  bool _vistaLista = false;
+  FiltroVehiculo _fv = FiltroVehiculo.vacio;
+  Map<String, List<String>> _vehiculos = const {};
+  int _anioDesde = 1950;
+  int _anioHasta = DateTime.now().year + 1;
+  bool _puedePedido = false;
+  Map<String, int> _conteoTipos = const {};
+  List<String> _motores = const [];
+
+  Timer? _sugTimer;
+  int _sugSeq = 0;
+  List<Map<String, dynamic>> _sugerencias = const [];
+  bool _mostrarSugs = false;
+
+  List<Map<String, dynamic>> _sinProducto = const [];
+  int _sinTotal = 0;
+  int _sinDesde = 0;
+  String _corregida = '';
+  bool _cargandoSin = false;
+  int _sinSeq = 0;
+
   @override
   void initState() {
     super.initState();
@@ -97,6 +123,7 @@ class _CatalogoChatPantallaState extends State<CatalogoChatPantalla> {
   @override
   void dispose() {
     _espera?.cancel();
+    _sugTimer?.cancel();
     _buscar.dispose();
     _scroll.dispose();
     super.dispose();
@@ -111,6 +138,7 @@ class _CatalogoChatPantallaState extends State<CatalogoChatPantalla> {
     try {
       final d = exigirExito(await widget.api.get('/catalogo/inicio', query: {if (loc != null) 'location_id': '$loc'}));
       if (!mounted) return;
+      final anios = aMapa(d['anios']);
       setState(() {
         _inicio = d;
         _loc = aInt(d['location_id']);
@@ -119,6 +147,12 @@ class _CatalogoChatPantallaState extends State<CatalogoChatPantalla> {
         _categoria = null;
         _marca = '';
         _referencia = '';
+        _vehiculos = parsearVehiculos(d['vehiculos']);
+        if (aInt(anios['desde']) > 0) _anioDesde = aInt(anios['desde']);
+        if (aInt(anios['hasta']) > 0) _anioHasta = aInt(anios['hasta']);
+        _puedePedido = aBool(d['puede_pedido']);
+        _conteoTipos = const {};
+        _motores = const [];
       });
       _reiniciar();
     } on ApiError catch (e) {
@@ -138,6 +172,44 @@ class _CatalogoChatPantallaState extends State<CatalogoChatPantalla> {
         if (_referencia.isNotEmpty) 'category_ids': _referencia else if (_categoria != null) 'category_ids': '$_categoria',
         if (_marca.isNotEmpty) 'brand_ids': _marca,
       };
+
+  /// Los parámetros propios del modo actual (`productos`, `ficha` o `filtros`).
+  Map<String, String> get _paramsModo {
+    if (_modo == 'filtros') {
+      return {
+        'modo': 'filtros',
+        ..._fv.parametrosQuery(),
+      };
+    }
+    return {
+      'modo': _modo,
+      if (_modo == 'ficha') 'ficha_filter': 'con',
+      ..._acota,
+      'promo': _promo ? '1' : '',
+    };
+  }
+
+  void _cambiarModo(String nuevo) {
+    if (nuevo == _modo) return;
+    _sugTimer?.cancel();
+    setState(() {
+      if (nuevo == 'filtros') {
+        _categoria = null;
+        _marca = '';
+        _referencia = '';
+        _promo = false;
+      } else if (_modo == 'filtros') {
+        _fv = FiltroVehiculo.vacio;
+        _conteoTipos = const {};
+        _motores = const [];
+      }
+      _modo = nuevo;
+      _todos = false;
+      _sugerencias = const [];
+      _mostrarSugs = false;
+    });
+    _reiniciar();
+  }
 
   /// La hoja de los filtros (27 oct 2026, el usuario: «le doy a la derecha infinitamente por tantos botones»): las
   /// categorías, en bloque y con buscador, en vez de una fila sin fin. Lo elegido se aplica al cerrarla con una
@@ -178,9 +250,8 @@ class _CatalogoChatPantallaState extends State<CatalogoChatPantalla> {
     final q = {
       ..._filtros,
       'search': _buscar.text.trim(),
-      ..._acota,
+      ..._paramsModo,
       'stock_filter': _conStock ? 'con' : '',
-      'promo': _promo ? '1' : '',
     };
     final url = Uri.parse('$apiBase/catalogo/${excel ? 'excel' : 'pdf'}').replace(queryParameters: q).toString();
     final donde = _lugar;
@@ -236,6 +307,7 @@ class _CatalogoChatPantallaState extends State<CatalogoChatPantalla> {
     _total = 0;
     _error = null;
     _cargarProductos();
+    _cargarSinProducto(reiniciar: true);
   }
 
   Map<String, String> get _filtros => {
@@ -254,21 +326,31 @@ class _CatalogoChatPantallaState extends State<CatalogoChatPantalla> {
       final r = await widget.api.get('/catalogo/productos', query: {
         ..._filtros,
         'search': _buscar.text.trim(),
-        ..._acota,
+        ..._paramsModo,
         'stock_filter': _conStock ? 'con' : '',
-        'promo': _promo ? '1' : '',
         'per_page': '50',
         'page': '${_pagina + 1}',
       });
       if (!mounted || mio != _pedido) return;
+      final pag = aInt(r['current_page']);
+      final tiposRaw = r['tipos'];
+      final motoresRaw = r['motores'];
       setState(() {
         _productos.addAll(aListaDeMapas(r['data']));
-        _pagina = aInt(r['current_page']);
+        _pagina = pag;
         _ultima = aInt(r['last_page']);
         _total = aInt(r['total']);
         _labelDetal = aTexto(r['label_detal']);
         _labelMayor = aTexto(r['label_mayor']);
         _nombreLugar = aTexto(r['location_name']);
+        if (_modo == 'filtros' && pag == 1 && tiposRaw is Map) {
+          _conteoTipos = {for (final e in tiposRaw.entries) aTexto(e.key): aInt(e.value)};
+        }
+        if (motoresRaw is List) {
+          _motores = [for (final m in motoresRaw) if (aTexto(m).isNotEmpty) aTexto(m)];
+        } else if (_fv.modelo.isEmpty) {
+          _motores = const [];
+        }
         _cargando = false;
       });
     } on ApiError catch (e) {
@@ -277,6 +359,113 @@ class _CatalogoChatPantallaState extends State<CatalogoChatPantalla> {
         _cargando = false;
         _error = e.sinRed ? '${e.avisoCorto}. Inténtalo de nuevo.' : e.mensaje;
       });
+    }
+  }
+
+  Future<List<String>> _pedirMotores(String marca, String modelo) async {
+    if (_loc == null || marca.isEmpty || modelo.isEmpty) return const [];
+    try {
+      final r = await widget.api.get('/catalogo/productos', query: {
+        'location_id': '$_loc',
+        'modo': 'filtros',
+        'veh_marca': marca,
+        'veh_modelo': modelo,
+        'per_page': '1',
+      });
+      final m = r['motores'];
+      if (m is List) {
+        return [for (final item in m) if (aTexto(item).isNotEmpty) aTexto(item)];
+      }
+    } catch (_) {}
+    return const [];
+  }
+
+  Future<void> _abrirFiltrosVehiculo() async {
+    final r = await abrirHojaFiltrosVehiculo(
+      context,
+      inicial: _fv,
+      vehiculos: _vehiculos,
+      anioDesde: _anioDesde,
+      anioHasta: _anioHasta,
+      motoresIniciales: _motores,
+      alPedirMotores: _pedirMotores,
+      multiTipo: false,
+      mostrarMotor: true,
+      conteoTipos: _conteoTipos,
+    );
+    if (r == null || !mounted) return;
+    setState(() => _fv = r);
+    _reiniciar();
+  }
+
+  void _pedirSugerencias(String q) {
+    _sugTimer?.cancel();
+    final texto = q.trim();
+    if (_modo != 'filtros' || texto.length < 2) {
+      if (_sugerencias.isNotEmpty || _mostrarSugs) {
+        setState(() {
+          _sugerencias = const [];
+          _mostrarSugs = false;
+        });
+      }
+      return;
+    }
+    _sugTimer = Timer(const Duration(milliseconds: 220), () async {
+      final seq = ++_sugSeq;
+      try {
+        final r = await widget.api.get('/catalogo/vehiculos/sugerencias', query: {'q': texto});
+        if (!mounted || seq != _sugSeq || _modo != 'filtros') return;
+        final lista = aListaDeMapas(r['sugerencias']);
+        setState(() {
+          _sugerencias = lista;
+          _mostrarSugs = lista.isNotEmpty;
+        });
+      } catch (_) {}
+    });
+  }
+
+  bool get _debeCargarBloque {
+    final q = _buscar.text.trim();
+    if (_modo == 'filtros') return _fv.tieneVehiculoOReferencia || q.length >= 2;
+    if (_modo == 'productos') return q.length >= 2;
+    return false;
+  }
+
+  Future<void> _cargarSinProducto({required bool reiniciar}) async {
+    if (_loc == null || !_debeCargarBloque) {
+      if (_sinProducto.isNotEmpty || _corregida.isNotEmpty || _sinTotal > 0) {
+        setState(() {
+          _sinProducto = const [];
+          _sinTotal = 0;
+          _sinDesde = 0;
+          _corregida = '';
+          _cargandoSin = false;
+        });
+      }
+      return;
+    }
+    final seq = ++_sinSeq;
+    final desde = reiniciar ? 0 : _sinDesde;
+    setState(() => _cargandoSin = true);
+    try {
+      final r = await widget.api.get('/catalogo/vehiculos/bloque', query: {
+        'location_id': '$_loc',
+        'search': _buscar.text.trim(),
+        ..._fv.parametrosQuery(),
+        'desde': '$desde',
+      });
+      if (!mounted || seq != _sinSeq) return;
+      final fichas = aListaDeMapas(r['fichas']);
+      setState(() {
+        _sinProducto = reiniciar ? fichas : [..._sinProducto, ...fichas];
+        _sinTotal = aInt(r['total']);
+        _sinDesde = aInt(r['desde']);
+        _corregida = aTexto(r['corregida']);
+        _cargandoSin = false;
+      });
+    } catch (_) {
+      if (!mounted || seq != _sinSeq) return;
+      setState(() => _cargandoSin = false);
     }
   }
 
@@ -350,6 +539,79 @@ class _CatalogoChatPantallaState extends State<CatalogoChatPantalla> {
 
   /// Cuántos van a la ficha: lo marcado, o con «todos», todo lo filtrado.
   int get _cuantos => _todos ? _total : _elegidos.length;
+
+  List<ProductoPos> _productosParaPos() => [
+        for (final p in _elegidos.values)
+          ProductoPos.desde({
+            'variation_id': aInt(p['id']),
+            'product_id': aInt(p['product_id']),
+            'nombre': [aTexto(p['product_name']), if (aTexto(p['type']) == 'variable' && aTexto(p['variation_name']).isNotEmpty) aTexto(p['variation_name'])].join(' - '),
+            'sku': aTexto(p['sub_sku']),
+            'tipo': aTexto(p['type']).isEmpty ? 'single' : aTexto(p['type']),
+            'imagen': aTexto(p['image_url']),
+            'maneja_stock': p['stock'] != null,
+            'stock': p['stock'],
+            'stock_texto': aTexto(p['stock_texto']),
+            'unidad': aTexto(p['unidad']),
+            'precios': [
+              if (aNumONulo(p['price_detal']) != null && aNum(p['price_detal']) > 0)
+                {'tipo': _pdt ?? 'pd1', 'nombre': _labelDetal.isEmpty ? 'Detal' : _labelDetal, 'monto': aNum(p['price_detal'])},
+              if (aNumONulo(p['price_mayor']) != null && aNum(p['price_mayor']) > 0)
+                {'tipo': _pmt ?? 'pm1', 'nombre': _labelMayor.isEmpty ? 'Mayor' : _labelMayor, 'monto': aNum(p['price_mayor'])},
+            ],
+          }),
+      ];
+
+  Future<void> _abrirPedidoConElegidos() async {
+    if (_elegidos.isEmpty || _loc == null) return;
+    final msg = await Navigator.of(context).push<String>(
+      MaterialPageRoute<String>(
+        builder: (_) => PosSolicitudPantalla(
+          api: widget.api,
+          tipo: 'pedido',
+          conv: widget.conv,
+          ubicacionInicial: _loc!,
+          productosIniciales: _productosParaPos(),
+        ),
+      ),
+    );
+    if (msg != null && mounted) Navigator.of(context).pop(msg);
+  }
+
+  Future<void> _abrirDetalle(Map<String, dynamic> p) async {
+    if (_loc == null) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      backgroundColor: pal.tarjeta,
+      builder: (_) => _HojaDetalleProducto(
+        api: widget.api,
+        p: p,
+        locationId: _loc!,
+        modoFiltros: _modo == 'filtros' || aTexto(p['filtro_tipo']).isNotEmpty,
+        parametrosVehiculo: _fv.parametrosQuery(),
+        labelDetal: _labelDetal,
+        labelMayor: _labelMayor,
+        elegido: _todos || _elegidos.containsKey(aInt(p['id'])),
+        alAlternar: () => _alterar(p),
+      ),
+    );
+  }
+
+  Future<void> _solicitarFicha(Map<String, dynamic> f) async {
+    if (_loc == null || !_puedePedido) return;
+    final id = await showModalBottomSheet<int>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      backgroundColor: pal.tarjeta,
+      builder: (_) => _HojaSolicitarFiltro(api: widget.api, ficha: f, locationId: _loc!),
+    );
+    if (id != null && mounted) avisoCorto(context, 'Solicitud enviada (#$id).');
+  }
 
   Future<void> _publicar() async {
     final todos = _todos;
@@ -430,9 +692,8 @@ class _CatalogoChatPantallaState extends State<CatalogoChatPantalla> {
         if (todos) ...{
           // Sin ids: el servidor publica todo lo filtrado, con los MISMOS filtros que el listado.
           'search': _buscar.text.trim(),
-          ..._acota,
+          ..._paramsModo,
           'stock_filter': _conStock ? 'con' : '',
-          'promo': _promo ? '1' : '',
           'page': '1',
         } else
           // Separados por comas: el servidor no acepta una lista.
@@ -474,6 +735,13 @@ class _CatalogoChatPantallaState extends State<CatalogoChatPantalla> {
         ),
         actions: [
           if (inicio != null)
+            IconButton(
+              key: const ValueKey('cc_vista_lista'),
+              tooltip: _vistaLista ? 'Ver en tarjetas' : 'Ver en lista',
+              onPressed: () => setState(() => _vistaLista = !_vistaLista),
+              icon: Icon(_vistaLista ? Icons.grid_view_rounded : Icons.view_list_rounded),
+            ),
+          if (inicio != null)
             PopupMenuButton<bool>(
               key: const ValueKey('cc_exportar'),
               tooltip: 'Exportar el catálogo',
@@ -503,38 +771,121 @@ class _CatalogoChatPantallaState extends State<CatalogoChatPantalla> {
           : SafeArea(
               top: false,
               child: Container(
-                padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
+                padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
                 decoration: BoxDecoration(color: pal.tarjeta, border: Border(top: BorderSide(color: pal.borde))),
-                child: Row(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    TextButton(
-                      onPressed: _publicando
-                          ? null
-                          : () => setState(() {
-                                _todos = false;
-                                _elegidos.clear();
-                              }),
-                      child: const Text('Quitar todo'),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: FilledButton.icon(
-                        key: const ValueKey('cc_enviar'),
-                        // Con «todos», mientras se recargan los filtros todavía no se sabe cuántos son.
-                        onPressed: _publicando || _cuantos == 0 ? null : _publicar,
-                        style: FilledButton.styleFrom(minimumSize: const Size(0, 50), backgroundColor: azulGhm),
-                        icon: const Icon(Icons.send_rounded, size: 19),
-                        label: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: Text(
-                            _publicando
-                                ? 'Publicando…'
-                                : (_todos ? (_total > 0 ? 'Enviar los ${formatoEntero(_total)} al chat' : 'Enviar al chat') : 'Enviar ${_elegidos.length} al chat'),
-                            style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700),
+                    if (_puedePedido && _elegidos.isNotEmpty && !_todos) ...[
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              _elegidos.length == 1 ? '1 producto elegido' : '${_elegidos.length} productos elegidos',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: pal.gris),
+                            ),
                           ),
-                        ),
+                          TextButton(
+                            onPressed: _publicando
+                                ? null
+                                : () => setState(() {
+                                      _todos = false;
+                                      _elegidos.clear();
+                                    }),
+                            style: TextButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 10), minimumSize: const Size(0, 36), tapTargetSize: MaterialTapTargetSize.shrinkWrap),
+                            child: const Text('Quitar todo'),
+                          ),
+                        ],
                       ),
-                    ),
+                      const SizedBox(height: 6),
+                      Row(
+                        children: [
+                          Expanded(
+                            flex: 2,
+                            child: FilledButton.tonal(
+                              key: const ValueKey('cc_crear_pedido'),
+                              onPressed: _publicando ? null : _abrirPedidoConElegidos,
+                              style: FilledButton.styleFrom(minimumSize: const Size(0, 48), padding: const EdgeInsets.symmetric(horizontal: 10)),
+                              child: const FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(Icons.shopping_bag_outlined, size: 18),
+                                    SizedBox(width: 6),
+                                    Text('Pedido', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700)),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            flex: 3,
+                            child: FilledButton(
+                              key: const ValueKey('cc_enviar'),
+                              onPressed: _publicando || _cuantos == 0 ? null : _publicar,
+                              style: FilledButton.styleFrom(minimumSize: const Size(0, 48), backgroundColor: azulGhm, padding: const EdgeInsets.symmetric(horizontal: 10)),
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    const Icon(Icons.send_rounded, size: 18),
+                                    const SizedBox(width: 6),
+                                    Text(
+                                      _publicando ? 'Publicando…' : 'Enviar ${_elegidos.length} al chat',
+                                      style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ] else
+                      Row(
+                        children: [
+                          TextButton(
+                            onPressed: _publicando
+                                ? null
+                                : () => setState(() {
+                                      _todos = false;
+                                      _elegidos.clear();
+                                    }),
+                            style: TextButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 10), minimumSize: const Size(0, 48)),
+                            child: const Text('Quitar todo'),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: FilledButton(
+                              key: const ValueKey('cc_enviar'),
+                              // Con «todos», mientras se recargan los filtros todavía no se sabe cuántos son.
+                              onPressed: _publicando || _cuantos == 0 ? null : _publicar,
+                              style: FilledButton.styleFrom(minimumSize: const Size(0, 50), backgroundColor: azulGhm, padding: const EdgeInsets.symmetric(horizontal: 12)),
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    const Icon(Icons.send_rounded, size: 19),
+                                    const SizedBox(width: 8),
+                                    Text(
+                                      _publicando
+                                          ? 'Publicando…'
+                                          : (_todos ? (_total > 0 ? 'Enviar los ${formatoEntero(_total)} al chat' : 'Enviar al chat') : 'Enviar ${_elegidos.length} al chat'),
+                                      style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                   ],
                 ),
               ),
@@ -591,25 +942,52 @@ class _CatalogoChatPantallaState extends State<CatalogoChatPantalla> {
     final categorias = aListaDeMapas(_inicio?['categorias']);
     final elegida = categorias.where((c) => aInt(c['id']) == _categoria).firstOrNull;
     final activos = _filtrosActivos;
+    final esFiltros = _modo == 'filtros';
+    final vehResumen = [_fv.marca, _fv.modelo, _fv.motor, _fv.anio].where((s) => s.isNotEmpty).join(' · ');
     return Container(
       color: pal.tarjeta,
       padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          _SelectorModos(actual: _modo, alElegir: _cambiarModo),
+          const SizedBox(height: 8),
           Row(
             children: [
               Expanded(
                 child: TextField(
                   controller: _buscar,
                   textInputAction: TextInputAction.search,
-                  onChanged: (_) {
+                  onChanged: (v) {
                     _espera?.cancel();
                     _espera = Timer(const Duration(milliseconds: 400), _reiniciar);
+                    _pedirSugerencias(v);
+                  },
+                  onSubmitted: (_) {
+                    _espera?.cancel();
+                    if (_mostrarSugs) setState(() => _mostrarSugs = false);
+                    _reiniciar();
                   },
                   decoration: InputDecoration(
-                    hintText: 'Buscar por nombre o código',
+                    hintText: esFiltros ? 'Buscar por vehículo, código o referencia' : 'Buscar por nombre o código',
                     prefixIcon: const Icon(Icons.search_rounded),
+                    suffixIcon: _buscar.text.isEmpty
+                        ? null
+                        : IconButton(
+                            key: const ValueKey('cc_buscar_limpiar'),
+                            tooltip: 'Limpiar búsqueda',
+                            onPressed: () {
+                              _buscar.clear();
+                              _espera?.cancel();
+                              _sugTimer?.cancel();
+                              setState(() {
+                                _sugerencias = const [];
+                                _mostrarSugs = false;
+                              });
+                              _reiniciar();
+                            },
+                            icon: const Icon(Icons.close_rounded, size: 19),
+                          ),
                     isDense: true,
                     filled: true,
                     fillColor: pal.superficie,
@@ -651,76 +1029,259 @@ class _CatalogoChatPantallaState extends State<CatalogoChatPantalla> {
               ],
             ],
           ),
+          if (esFiltros && _mostrarSugs && _sugerencias.isNotEmpty)
+            Container(
+              key: const ValueKey('cc_sugerencias'),
+              margin: const EdgeInsets.only(top: 6),
+              constraints: const BoxConstraints(maxHeight: 210),
+              decoration: BoxDecoration(
+                color: pal.tarjeta,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: pal.borde),
+              ),
+              child: ListView.separated(
+                shrinkWrap: true,
+                padding: EdgeInsets.zero,
+                itemCount: _sugerencias.length,
+                separatorBuilder: (_, __) => Divider(height: 1, color: pal.rayaSuave),
+                itemBuilder: (_, i) {
+                  final s = _sugerencias[i];
+                  final label = aTexto(s['label']);
+                  final sub = aTexto(s['sub']);
+                  final q = aTexto(s['q']).isNotEmpty ? aTexto(s['q']) : label;
+                  return InkWell(
+                    key: ValueKey('cc_sug_$i'),
+                    onTap: () {
+                      _espera?.cancel();
+                      _sugTimer?.cancel();
+                      _buscar.text = q;
+                      _buscar.selection = TextSelection.collapsed(offset: q.length);
+                      setState(() {
+                        _mostrarSugs = false;
+                        _sugerencias = const [];
+                      });
+                      _reiniciar();
+                    },
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                      child: Row(
+                        children: [
+                          Icon(Icons.directions_car_outlined, size: 16, color: pal.gris),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: pal.tinta)),
+                          ),
+                          if (sub.isNotEmpty) ...[
+                            const SizedBox(width: 8),
+                            Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: pal.gris)),
+                          ],
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
           const SizedBox(height: 8),
           SizedBox(
             height: 36,
-            child: ListView(
-              scrollDirection: Axis.horizontal,
-              children: [
-                // Lo de todos los días a un toque; la vista de precios y las categorías, en la hoja.
-                _Chip(
-                  texto: activos > 0 ? 'Filtros · $activos' : 'Filtros',
-                  activa: activos > 0,
-                  icono: Icons.tune_rounded,
-                  alTocar: _abrirFiltros,
-                ),
-                // La categoría elegida, justo al lado de «Filtros» (al final de la fila quedaba fuera de la vista), con su ✕ para
-                // quitarla sin abrir la hoja.
-                if (elegida != null)
-                  _Chip(
-                    texto: aTexto(elegida['nombre']),
-                    activa: true,
-                    icono: Icons.close_rounded,
-                    etiqueta: 'Quitar la categoría ${aTexto(elegida['nombre'])}',
-                    alTocar: () {
-                      setState(() => _categoria = null);
-                      _reiniciar();
-                    },
+            child: esFiltros
+                ? SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: [
+                        _Chip(
+                          key: const ValueKey('cc_filtros_vehiculo'),
+                          texto: _fv.tieneAlgo ? 'Vehículo · ${_fv.totalActivos}' : 'Vehículo',
+                          activa: _fv.tieneVehiculoOReferencia || _fv.uso.isNotEmpty,
+                          icono: Icons.directions_car_outlined,
+                          alTocar: _abrirFiltrosVehiculo,
+                        ),
+                        if (_fv.marca.isNotEmpty)
+                          _Chip(
+                            texto: _fv.modelo.isNotEmpty ? '${_fv.marca} ${_fv.modelo}' : _fv.marca,
+                            activa: true,
+                            icono: Icons.close_rounded,
+                            etiqueta: 'Quitar vehículo',
+                            alTocar: () {
+                              setState(() {
+                                _fv = _fv.copyWith(marca: '');
+                                _motores = const [];
+                              });
+                              _reiniciar();
+                            },
+                          ),
+                        if (_fv.motor.isNotEmpty)
+                          _Chip(
+                            texto: _fv.motor,
+                            activa: true,
+                            icono: Icons.close_rounded,
+                            etiqueta: 'Quitar motor',
+                            alTocar: () {
+                              setState(() => _fv = _fv.copyWith(motor: ''));
+                              _reiniciar();
+                            },
+                          ),
+                        if (_fv.anio.isNotEmpty)
+                          _Chip(
+                            texto: _fv.anio,
+                            activa: true,
+                            icono: Icons.close_rounded,
+                            etiqueta: 'Quitar año',
+                            alTocar: () {
+                              setState(() => _fv = _fv.copyWith(anio: ''));
+                              _reiniciar();
+                            },
+                          ),
+                        if (_fv.referenciaValida.isNotEmpty)
+                          _Chip(
+                            texto: 'Ref: ${_fv.referenciaValida}',
+                            activa: true,
+                            icono: Icons.close_rounded,
+                            etiqueta: 'Quitar referencia',
+                            alTocar: () {
+                              setState(() => _fv = _fv.copyWith(referencia: ''));
+                              _reiniciar();
+                            },
+                          ),
+                        for (final t in FiltroVehiculo.tiposOrden)
+                          _Chip(
+                            key: ValueKey('cc_tipo_$t'),
+                            texto: (_conteoTipos[t] ?? 0) > 0 ? '${nombreTipoFiltro(t)} (${formatoEntero(_conteoTipos[t]!)})' : nombreTipoFiltro(t),
+                            activa: _fv.tipos.contains(t),
+                            icono: iconoTipoFiltro(t),
+                            alTocar: () {
+                              setState(() => _fv = _fv.conTipoAlternado(t, multi: false));
+                              _reiniciar();
+                            },
+                          ),
+                        const _Separador(),
+                        for (final u in FiltroVehiculo.usosOrden)
+                          _Chip(
+                            key: ValueKey('cc_uso_$u'),
+                            texto: nombreUsoFiltro(u),
+                            activa: _fv.uso == u,
+                            alTocar: () {
+                              setState(() => _fv = _fv.copyWith(uso: _fv.uso == u ? '' : u));
+                              _reiniciar();
+                            },
+                          ),
+                        const _Separador(),
+                        _Chip(
+                          texto: 'Con existencia',
+                          activa: _conStock,
+                          icono: Icons.inventory_2_outlined,
+                          alTocar: () {
+                            setState(() => _conStock = !_conStock);
+                            _reiniciar();
+                          },
+                        ),
+                      ],
+                    ),
+                  )
+                : ListView(
+                    scrollDirection: Axis.horizontal,
+                    children: [
+                      // Lo de todos los días a un toque; la vista de precios y las categorías, en la hoja.
+                      _Chip(
+                        texto: activos > 0 ? 'Filtros · $activos' : 'Filtros',
+                        activa: activos > 0,
+                        icono: Icons.tune_rounded,
+                        alTocar: _abrirFiltros,
+                      ),
+                      // La categoría elegida, justo al lado de «Filtros» (al final de la fila quedaba fuera de la vista), con su ✕ para
+                      // quitarla sin abrir la hoja.
+                      if (elegida != null)
+                        _Chip(
+                          texto: aTexto(elegida['nombre']),
+                          activa: true,
+                          icono: Icons.close_rounded,
+                          etiqueta: 'Quitar la categoría ${aTexto(elegida['nombre'])}',
+                          alTocar: () {
+                            setState(() => _categoria = null);
+                            _reiniciar();
+                          },
+                        ),
+                      if (_referencia.isNotEmpty)
+                        _Chip(
+                          texto: nombreDeFiltro(_referencias, _referencia),
+                          activa: true,
+                          icono: Icons.close_rounded,
+                          etiqueta: 'Quitar la referencia ${nombreDeFiltro(_referencias, _referencia)}',
+                          alTocar: () {
+                            setState(() => _referencia = '');
+                            _reiniciar();
+                          },
+                        ),
+                      if (_marca.isNotEmpty)
+                        _Chip(
+                          texto: nombreDeFiltro(_marcas, _marca),
+                          activa: true,
+                          icono: Icons.close_rounded,
+                          etiqueta: 'Quitar la marca ${nombreDeFiltro(_marcas, _marca)}',
+                          alTocar: () {
+                            setState(() => _marca = '');
+                            _reiniciar();
+                          },
+                        ),
+                      const _Separador(),
+                      _Chip(
+                        texto: 'Con existencia',
+                        activa: _conStock,
+                        icono: Icons.inventory_2_outlined,
+                        alTocar: () {
+                          setState(() => _conStock = !_conStock);
+                          _reiniciar();
+                        },
+                      ),
+                      _Chip(
+                        texto: 'Promociones',
+                        activa: _promo,
+                        icono: Icons.local_offer_outlined,
+                        alTocar: () {
+                          setState(() => _promo = !_promo);
+                          _reiniciar();
+                        },
+                      ),
+                    ],
                   ),
-                if (_referencia.isNotEmpty)
-                  _Chip(
-                    texto: nombreDeFiltro(_referencias, _referencia),
-                    activa: true,
-                    icono: Icons.close_rounded,
-                    etiqueta: 'Quitar la referencia ${nombreDeFiltro(_referencias, _referencia)}',
-                    alTocar: () {
-                      setState(() => _referencia = '');
-                      _reiniciar();
-                    },
-                  ),
-                if (_marca.isNotEmpty)
-                  _Chip(
-                    texto: nombreDeFiltro(_marcas, _marca),
-                    activa: true,
-                    icono: Icons.close_rounded,
-                    etiqueta: 'Quitar la marca ${nombreDeFiltro(_marcas, _marca)}',
-                    alTocar: () {
-                      setState(() => _marca = '');
-                      _reiniciar();
-                    },
-                  ),
-                const _Separador(),
-                _Chip(
-                  texto: 'Con existencia',
-                  activa: _conStock,
-                  icono: Icons.inventory_2_outlined,
-                  alTocar: () {
-                    setState(() => _conStock = !_conStock);
-                    _reiniciar();
-                  },
-                ),
-                _Chip(
-                  texto: 'Promociones',
-                  activa: _promo,
-                  icono: Icons.local_offer_outlined,
-                  alTocar: () {
-                    setState(() => _promo = !_promo);
-                    _reiniciar();
-                  },
-                ),
-              ],
-            ),
           ),
+          if (esFiltros && _fv.tieneVehiculo)
+            Container(
+              key: const ValueKey('cc_nota_vehiculo'),
+              margin: const EdgeInsets.only(top: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+              decoration: BoxDecoration(
+                color: pal.claro(const Color(0xFFEFF6FF)),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: azulPrimario.withValues(alpha: 0.25)),
+              ),
+              child: Row(
+                children: [
+                  Icon(Icons.info_outline_rounded, size: 16, color: pal.oscuro(azulGhm)),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      vehResumen.isEmpty
+                          ? 'Filtro por año aplicado. Confirma medidas y código antes de despachar.'
+                          : '$vehResumen · Confirma medidas y código físico antes de despachar.',
+                      style: TextStyle(fontSize: 12, color: pal.tinta2, height: 1.3),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () {
+                      setState(() {
+                        _fv = _fv.copyWith(marca: '', anio: '');
+                        _motores = const [];
+                      });
+                      _reiniciar();
+                    },
+                    style: TextButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 8), minimumSize: const Size(0, 32), tapTargetSize: MaterialTapTargetSize.shrinkWrap),
+                    child: const Text('Quitar'),
+                  ),
+                ],
+              ),
+            ),
           if (_tiposDetal.length > 1 || _tiposMayor.length > 1)
             Padding(
               padding: const EdgeInsets.only(top: 6),
@@ -767,7 +1328,8 @@ class _CatalogoChatPantallaState extends State<CatalogoChatPantalla> {
   }
 
   Widget _rejilla() {
-    if (_productos.isEmpty) {
+    final haySin = _sinProducto.isNotEmpty || _corregida.isNotEmpty || (_cargandoSin && _debeCargarBloque);
+    if (_productos.isEmpty && !haySin) {
       if (_cargando) return const CargandoFicha();
       return Center(
         child: Padding(
@@ -786,48 +1348,119 @@ class _CatalogoChatPantallaState extends State<CatalogoChatPantalla> {
     }
     return RefreshIndicator(
       onRefresh: () async => _reiniciar(),
-      child: GridView.builder(
+      child: CustomScrollView(
         controller: _scroll,
-        padding: const EdgeInsets.fromLTRB(12, 12, 12, 24),
-        gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: 220, mainAxisSpacing: 10, crossAxisSpacing: 10, childAspectRatio: 0.62),
-        itemCount: _productos.length + (_pagina < _ultima ? 1 : 0),
-        itemBuilder: (context, i) {
-          if (i >= _productos.length) return const Center(child: Padding(padding: EdgeInsets.all(16), child: CircularProgressIndicator(strokeWidth: 2.5)));
-          final p = _productos[i];
-          return _TarjetaProducto(
-            p: p,
-            elegido: _todos || _elegidos.containsKey(aInt(p['id'])),
-            labelDetal: _labelDetal,
-            labelMayor: _labelMayor,
-            alTocar: () => _alterar(p),
-          );
-        },
+        physics: const AlwaysScrollableScrollPhysics(),
+        slivers: [
+          if (_productos.isEmpty)
+            SliverToBoxAdapter(
+              child: _cargando
+                  ? const Padding(padding: EdgeInsets.symmetric(vertical: 28), child: CargandoFicha())
+                  : Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 22, 16, 8),
+                      child: Column(
+                        children: [
+                          Icon(_error != null ? Icons.cloud_off_rounded : Icons.search_off_rounded, size: 36, color: pal.gris2),
+                          const SizedBox(height: 8),
+                          Text(
+                            _error ?? 'Ningún producto en existencia con esos filtros.',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(fontSize: 14, color: pal.gris),
+                          ),
+                          if (_error != null) TextButton(onPressed: _reiniciar, child: const Text('Reintentar')),
+                        ],
+                      ),
+                    ),
+            )
+          else if (_vistaLista)
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+              sliver: SliverList.separated(
+                itemCount: _productos.length,
+                separatorBuilder: (_, __) => const SizedBox(height: 8),
+                itemBuilder: (context, i) {
+                  final p = _productos[i];
+                  return _FilaProducto(
+                    p: p,
+                    elegido: _todos || _elegidos.containsKey(aInt(p['id'])),
+                    labelDetal: _labelDetal,
+                    labelMayor: _labelMayor,
+                    alTocar: () => _alterar(p),
+                    alDetalle: () => _abrirDetalle(p),
+                  );
+                },
+              ),
+            )
+          else
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
+              sliver: SliverGrid(
+                gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: 220, mainAxisSpacing: 10, crossAxisSpacing: 10, childAspectRatio: 0.62),
+                delegate: SliverChildBuilderDelegate(
+                  (context, i) {
+                    final p = _productos[i];
+                    return _TarjetaProducto(
+                      p: p,
+                      elegido: _todos || _elegidos.containsKey(aInt(p['id'])),
+                      labelDetal: _labelDetal,
+                      labelMayor: _labelMayor,
+                      alTocar: () => _alterar(p),
+                      alDetalle: () => _abrirDetalle(p),
+                    );
+                  },
+                  childCount: _productos.length,
+                ),
+              ),
+            ),
+          if (_pagina < _ultima && _productos.isNotEmpty)
+            const SliverToBoxAdapter(
+              child: Center(child: Padding(padding: EdgeInsets.all(16), child: CircularProgressIndicator(strokeWidth: 2.5))),
+            ),
+          if (haySin)
+            SliverToBoxAdapter(
+              child: _BloqueSinProducto(
+                fichas: _sinProducto,
+                total: _sinTotal,
+                corregida: _corregida,
+                cargando: _cargandoSin,
+                puedePedido: _puedePedido,
+                alSolicitar: _solicitarFicha,
+                alVerMas: _sinProducto.length < _sinTotal ? () => _cargarSinProducto(reiniciar: false) : null,
+              ),
+            ),
+          const SliverToBoxAdapter(child: SizedBox(height: 24)),
+        ],
       ),
     );
   }
 }
 
 class _TarjetaProducto extends StatelessWidget {
-  const _TarjetaProducto({required this.p, required this.elegido, required this.labelDetal, required this.labelMayor, required this.alTocar});
+  const _TarjetaProducto({required this.p, required this.elegido, required this.labelDetal, required this.labelMayor, required this.alTocar, this.alDetalle});
 
   final Map<String, dynamic> p;
   final bool elegido;
   final String labelDetal;
   final String labelMayor;
   final VoidCallback alTocar;
+  final VoidCallback? alDetalle;
 
   @override
   Widget build(BuildContext context) {
+    final id = aInt(p['id']);
     final nombre = [aTexto(p['product_name']), if (aTexto(p['type']) == 'variable' && aTexto(p['variation_name']).isNotEmpty) aTexto(p['variation_name'])].join(' - ');
     final detal = aNumONulo(p['price_detal']);
     final mayor = aNumONulo(p['price_mayor']);
     final stock = aNum(p['stock']);
     final imagen = aTexto(p['image_url']);
+    final filtroTipo = aTexto(p['filtro_tipo']);
+    final conBrochure = aTexto(p['brochure_url']).isNotEmpty;
     // `presentacion` solo viene donde el stock se cuenta por caja; lo que se enseña es `empaque` («1x6», o «1»).
     final empaque = aTexto(p['empaque']);
     final enCajas = aTexto(p['presentacion']).isNotEmpty;
     // Con varios almacenes: «GHMOIL: 11 cajas · GALPON: 2», solo los que tienen (con dos, los dos).
     final detalle = aTexto(p['stock_detalle']);
+    final colTipo = filtroTipo.isEmpty ? null : coloresTipoFiltro(filtroTipo);
     return Material(
       color: pal.tarjeta,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: BorderSide(color: elegido ? azulGhm : pal.borde, width: elegido ? 2.2 : 1)),
@@ -847,8 +1480,56 @@ class _TarjetaProducto extends StatelessWidget {
                         ? Icon(Icons.image_outlined, size: 40, color: pal.gris2)
                         : Image.network(imagen, fit: BoxFit.contain, errorBuilder: (_, __, ___) => Icon(Icons.image_outlined, size: 40, color: pal.gris2)),
                   ),
-                  if (aInt(p['es_promocion']) == 1)
-                    const Positioned(left: 6, top: 6, child: Pastilla('Promo', fondo: Color(0xFFFFF4E2), letra: Color(0xFF93540A))),
+                  if (aInt(p['es_promocion']) == 1 || conBrochure)
+                    Positioned(
+                      left: 6,
+                      top: 6,
+                      child: Wrap(
+                        spacing: 4,
+                        children: [
+                          if (aInt(p['es_promocion']) == 1)
+                            const Pastilla('Promo', fondo: Color(0xFFFFF4E2), letra: Color(0xFF93540A)),
+                          if (conBrochure)
+                            const Pastilla('PDF', fondo: Color(0xFFDBEAFE), letra: Color(0xFF1E40AF)),
+                        ],
+                      ),
+                    ),
+                  if (colTipo != null)
+                    Positioned(
+                      left: 6,
+                      bottom: 6,
+                      child: Pastilla(nombreTipoFiltro(filtroTipo), fondo: colTipo.fondo, letra: colTipo.texto),
+                    ),
+                  if (alDetalle != null)
+                    Positioned(
+                      right: 2,
+                      bottom: 2,
+                      child: Semantics(
+                        button: true,
+                        label: 'Ver detalle y aplicaciones de $nombre',
+                        child: InkWell(
+                          key: ValueKey('cc_detalle_$id'),
+                          customBorder: const CircleBorder(),
+                          onTap: alDetalle,
+                          child: SizedBox(
+                            width: 36,
+                            height: 36,
+                            child: Center(
+                              child: Container(
+                                width: 26,
+                                height: 26,
+                                decoration: BoxDecoration(
+                                  color: pal.tarjeta.withValues(alpha: 0.92),
+                                  shape: BoxShape.circle,
+                                  border: Border.all(color: pal.borde),
+                                ),
+                                child: Icon(Icons.info_outline_rounded, size: 16, color: pal.oscuro(azulGhm)),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
                   Positioned(
                     right: 6,
                     top: 6,
@@ -922,7 +1603,7 @@ class _Precio extends StatelessWidget {
 }
 
 class _Chip extends StatelessWidget {
-  const _Chip({required this.texto, required this.activa, required this.alTocar, this.icono, this.margen = 6, this.etiqueta});
+  const _Chip({super.key, required this.texto, required this.activa, required this.alTocar, this.icono, this.margen = 6, this.etiqueta});
 
   final String texto;
   final bool activa;
@@ -1318,6 +1999,785 @@ class _HojaAlmacenesCatalogoState extends State<HojaAlmacenesCatalogo> {
               ),
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SelectorModos extends StatelessWidget {
+  const _SelectorModos({required this.actual, required this.alElegir});
+
+  final String actual;
+  final void Function(String) alElegir;
+
+  static const _modos = [
+    (clave: 'productos', titulo: 'Productos'),
+    (clave: 'ficha', titulo: 'Ficha técnica'),
+    (clave: 'filtros', titulo: 'Por vehículo'),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      key: const ValueKey('cc_modo'),
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(
+        color: pal.superficie,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: pal.borde),
+      ),
+      child: Row(
+        children: [
+          for (final m in _modos)
+            Expanded(
+              child: Semantics(
+                button: true,
+                selected: actual == m.clave,
+                child: Material(
+                  color: actual == m.clave ? azulGhm : Colors.transparent,
+                  borderRadius: BorderRadius.circular(9),
+                  child: InkWell(
+                    key: ValueKey('cc_modo_${m.clave}'),
+                    borderRadius: BorderRadius.circular(9),
+                    onTap: () => alElegir(m.clave),
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(minHeight: 38),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+                        child: Center(
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: AnimatedDefaultTextStyle(
+                              duration: const Duration(milliseconds: 180),
+                              curve: Curves.easeOutCubic,
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: actual == m.clave ? FontWeight.w700 : FontWeight.w600,
+                                color: actual == m.clave ? Colors.white : pal.tinta2,
+                              ),
+                              child: Text(m.titulo),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _FilaProducto extends StatelessWidget {
+  const _FilaProducto({
+    required this.p,
+    required this.elegido,
+    required this.labelDetal,
+    required this.labelMayor,
+    required this.alTocar,
+    required this.alDetalle,
+  });
+
+  final Map<String, dynamic> p;
+  final bool elegido;
+  final String labelDetal;
+  final String labelMayor;
+  final VoidCallback alTocar;
+  final VoidCallback alDetalle;
+
+  @override
+  Widget build(BuildContext context) {
+    final id = aInt(p['id']);
+    final nombre = [aTexto(p['product_name']), if (aTexto(p['type']) == 'variable' && aTexto(p['variation_name']).isNotEmpty) aTexto(p['variation_name'])].join(' - ');
+    final sku = aTexto(p['sub_sku']);
+    final detal = aNumONulo(p['price_detal']);
+    final mayor = aNumONulo(p['price_mayor']);
+    final stock = aNum(p['stock']);
+    final imagen = aTexto(p['image_url']);
+    final empaque = aTexto(p['empaque']);
+    final enCajas = aTexto(p['presentacion']).isNotEmpty;
+    final filtroTipo = aTexto(p['filtro_tipo']);
+    final colTipo = filtroTipo.isEmpty ? null : coloresTipoFiltro(filtroTipo);
+    final conBrochure = aTexto(p['brochure_url']).isNotEmpty;
+    return Material(
+      key: ValueKey('cc_fila_$id'),
+      color: pal.tarjeta,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: BorderSide(color: elegido ? azulGhm : pal.borde, width: elegido ? 2 : 1)),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: alTocar,
+        child: Padding(
+          padding: const EdgeInsets.all(10),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(10),
+                child: Container(
+                  width: 68,
+                  height: 68,
+                  color: pal.claro(const Color(0xFFF1F5F9)),
+                  child: imagen.isEmpty
+                      ? Icon(Icons.image_outlined, size: 28, color: pal.gris2)
+                      : Image.network(imagen, fit: BoxFit.contain, errorBuilder: (_, __, ___) => Icon(Icons.image_outlined, size: 28, color: pal.gris2)),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(nombre, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: pal.tinta, height: 1.25)),
+                    if (sku.isNotEmpty || empaque.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 2),
+                        child: Text(
+                          [if (sku.isNotEmpty) sku, if (empaque.isNotEmpty) 'Pres: $empaque'].join(' · '),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 11.5, color: pal.gris),
+                        ),
+                      ),
+                    if (colTipo != null || conBrochure || aInt(p['es_promocion']) == 1)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Wrap(
+                          spacing: 4,
+                          runSpacing: 4,
+                          children: [
+                            if (colTipo != null) Pastilla(nombreTipoFiltro(filtroTipo), fondo: colTipo.fondo, letra: colTipo.texto),
+                            if (aInt(p['es_promocion']) == 1) const Pastilla('Promo', fondo: Color(0xFFFFF4E2), letra: Color(0xFF93540A)),
+                            if (conBrochure) const Pastilla('PDF', fondo: Color(0xFFDBEAFE), letra: Color(0xFF1E40AF)),
+                          ],
+                        ),
+                      ),
+                    const SizedBox(height: 4),
+                    Wrap(
+                      spacing: 12,
+                      runSpacing: 2,
+                      children: [
+                        if (detal != null)
+                          Text(
+                            '${labelDetal.isEmpty ? 'Detal' : labelDetal}: ${usd(detal)}',
+                            style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: pal.oscuro(azulGhm), fontFeatures: const [FontFeature.tabularFigures()]),
+                          ),
+                        if (mayor != null)
+                          Text(
+                            '${labelMayor.isEmpty ? 'Mayor' : labelMayor}: ${usd(mayor)}',
+                            style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: pal.oscuro(azulGhm), fontFeatures: const [FontFeature.tabularFigures()]),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      stock > 0 ? 'Existencia: ${cantidad(stock)}${enCajas ? (stock == 1 ? ' caja' : ' cajas') : ''}' : 'Sin existencia',
+                      style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: stock > 0 ? pal.oscuro(const Color(0xFF13753C)) : pal.oscuro(const Color(0xFFB42318))),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 6),
+              Column(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  AnimatedContainer(
+                    duration: const Duration(milliseconds: 150),
+                    width: 26,
+                    height: 26,
+                    decoration: BoxDecoration(
+                      color: elegido ? azulGhm : pal.tarjeta,
+                      shape: BoxShape.circle,
+                      border: Border.all(color: elegido ? azulGhm : grisClaro, width: 1.5),
+                    ),
+                    child: elegido ? const Icon(Icons.check_rounded, size: 17, color: Colors.white) : null,
+                  ),
+                  const SizedBox(height: 6),
+                  IconButton(
+                    key: ValueKey('cc_detalle_$id'),
+                    tooltip: 'Ver detalle y aplicaciones',
+                    onPressed: alDetalle,
+                    icon: Icon(Icons.info_outline_rounded, size: 20, color: pal.oscuro(azulGhm)),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _BloqueSinProducto extends StatelessWidget {
+  const _BloqueSinProducto({
+    required this.fichas,
+    required this.total,
+    required this.corregida,
+    required this.cargando,
+    required this.puedePedido,
+    required this.alSolicitar,
+    this.alVerMas,
+  });
+
+  final List<Map<String, dynamic>> fichas;
+  final int total;
+  final String corregida;
+  final bool cargando;
+  final bool puedePedido;
+  final Future<void> Function(Map<String, dynamic>) alSolicitar;
+  final VoidCallback? alVerMas;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      key: const ValueKey('cc_sin_producto'),
+      margin: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: pal.tarjeta,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: pal.borde),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.build_circle_outlined, size: 20, color: pal.oscuro(azulGhm)),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text('No lo tenemos en existencia, solicítalo', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: pal.tinta)),
+              ),
+              if (total > 0)
+                Text(
+                  formatoEntero(total),
+                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: pal.gris, fontFeatures: const [FontFeature.tabularFigures()]),
+                ),
+            ],
+          ),
+          if (corregida.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+              decoration: BoxDecoration(color: pal.claro(const Color(0xFFFEF3C7)), borderRadius: BorderRadius.circular(8)),
+              child: Text('Buscando también coincidencias cercanas a "$corregida".', style: TextStyle(fontSize: 12.5, color: pal.oscuro(const Color(0xFF92400E)))),
+            ),
+          ],
+          if (cargando && fichas.isEmpty)
+            const Padding(padding: EdgeInsets.symmetric(vertical: 16), child: Center(child: CircularProgressIndicator(strokeWidth: 2)))
+          else
+            for (final f in fichas) ...[
+              const SizedBox(height: 10),
+              _TarjetaSinProducto(ficha: f, puedePedido: puedePedido, alSolicitar: () => alSolicitar(f)),
+            ],
+          if (alVerMas != null) ...[
+            const SizedBox(height: 10),
+            OutlinedButton(
+              key: const ValueKey('cc_sin_ver_mas'),
+              onPressed: cargando ? null : alVerMas,
+              child: Text(cargando ? 'Cargando…' : 'Ver más'),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _TarjetaSinProducto extends StatelessWidget {
+  const _TarjetaSinProducto({required this.ficha, required this.puedePedido, required this.alSolicitar});
+
+  final Map<String, dynamic> ficha;
+  final bool puedePedido;
+  final VoidCallback alSolicitar;
+
+  @override
+  Widget build(BuildContext context) {
+    final id = aInt(ficha['id']);
+    final codigo = aTexto(ficha['codigo']);
+    final tipo = aTexto(ficha['tipo']);
+    final aplicacion = aTexto(ficha['aplicacion']);
+    final col = tipo.isEmpty ? null : coloresTipoFiltro(tipo);
+    final vehs = (ficha['vehiculos'] is List) ? [for (final v in ficha['vehiculos'] as List) if (aTexto(v).isNotEmpty) aTexto(v)] : const <String>[];
+    final refs = (ficha['referencias'] is List) ? [for (final r in ficha['referencias'] as List) if (aTexto(r).isNotEmpty) aTexto(r)] : const <String>[];
+    return Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: pal.superficie,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: pal.borde),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(codigo, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: pal.tinta)),
+              ),
+              if (col != null) Pastilla(nombreTipoFiltro(tipo), fondo: col.fondo, letra: col.texto),
+            ],
+          ),
+          if (aplicacion.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Text(aplicacion, style: TextStyle(fontSize: 12.5, color: pal.tinta2)),
+          ],
+          if (vehs.isNotEmpty) ...[
+            const SizedBox(height: 3),
+            Text('Vehículos: ${vehs.take(3).join(' · ')}', style: TextStyle(fontSize: 12, color: pal.gris)),
+          ],
+          if (refs.isNotEmpty) ...[
+            const SizedBox(height: 2),
+            Text('Ref.: ${refs.take(4).join(', ')}', style: TextStyle(fontSize: 12, color: pal.gris)),
+          ],
+          if (puedePedido) ...[
+            const SizedBox(height: 8),
+            Align(
+              alignment: Alignment.centerRight,
+              child: FilledButton.tonalIcon(
+                key: ValueKey('cc_solicitar_$id'),
+                onPressed: alSolicitar,
+                icon: const Icon(Icons.add_shopping_cart_rounded, size: 17),
+                label: const Text('Solicitar'),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _HojaDetalleProducto extends StatefulWidget {
+  const _HojaDetalleProducto({
+    required this.api,
+    required this.p,
+    required this.locationId,
+    required this.modoFiltros,
+    required this.parametrosVehiculo,
+    required this.labelDetal,
+    required this.labelMayor,
+    required this.elegido,
+    required this.alAlternar,
+  });
+
+  final Api api;
+  final Map<String, dynamic> p;
+  final int locationId;
+  final bool modoFiltros;
+  final Map<String, String> parametrosVehiculo;
+  final String labelDetal;
+  final String labelMayor;
+  final bool elegido;
+  final VoidCallback alAlternar;
+
+  @override
+  State<_HojaDetalleProducto> createState() => _HojaDetalleProductoState();
+}
+
+class _HojaDetalleProductoState extends State<_HojaDetalleProducto> {
+  Map<String, dynamic>? _ficha;
+  bool _cargando = false;
+  late bool _elegido;
+
+  @override
+  void initState() {
+    super.initState();
+    _elegido = widget.elegido;
+    if (widget.modoFiltros) _cargarFicha();
+  }
+
+  Future<void> _cargarFicha() async {
+    setState(() => _cargando = true);
+    try {
+      final r = await widget.api.get('/catalogo/vehiculos/ficha', query: {
+        'variation_id': '${aInt(widget.p['id'])}',
+        if (aInt(widget.p['product_id']) > 0) 'product_id': '${aInt(widget.p['product_id'])}',
+        'location_id': '${widget.locationId}',
+        ...widget.parametrosVehiculo,
+      });
+      if (!mounted) return;
+      final f = aMapa(r['ficha']);
+      setState(() {
+        _ficha = f.isEmpty ? null : f;
+        _cargando = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _cargando = false);
+    }
+  }
+
+  List<String> _listaTexto(dynamic v) => v is List ? [for (final x in v) if (aTexto(x).trim().isNotEmpty) aTexto(x).trim()] : const <String>[];
+
+  @override
+  Widget build(BuildContext context) {
+    final p = widget.p;
+    final nombre = [aTexto(p['product_name']), if (aTexto(p['type']) == 'variable' && aTexto(p['variation_name']).isNotEmpty) aTexto(p['variation_name'])].join(' - ');
+    final sku = aTexto(p['sub_sku']);
+    final brochure = aTexto(p['brochure_url']);
+    final detal = aNumONulo(p['price_detal']);
+    final mayor = aNumONulo(p['price_mayor']);
+    final sirvePara = _listaTexto(p['sirve_para']);
+    final equivaleA = _listaTexto(p['equivale_a']);
+    final ficha = _ficha;
+    final maxH = MediaQuery.sizeOf(context).height * 0.88;
+
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxHeight: maxH),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 4, 12, 10),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(nombre, style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800, color: pal.tinta)),
+                      if (sku.isNotEmpty) Text('SKU: $sku', style: TextStyle(fontSize: 12.5, color: pal.gris)),
+                    ],
+                  ),
+                ),
+                IconButton(onPressed: () => Navigator.of(context).pop(), icon: const Icon(Icons.close_rounded)),
+              ],
+            ),
+          ),
+          Divider(height: 1, color: pal.rayaSuave),
+          Flexible(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(20, 14, 20, 16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Wrap(
+                    spacing: 12,
+                    runSpacing: 8,
+                    children: [
+                      if (detal != null)
+                        Pastilla('${widget.labelDetal.isEmpty ? 'Detal' : widget.labelDetal}: ${usd(detal)}', fondo: pal.claro(const Color(0xFFDBEAFE)), letra: pal.oscuro(azulGhm)),
+                      if (mayor != null)
+                        Pastilla('${widget.labelMayor.isEmpty ? 'Mayor' : widget.labelMayor}: ${usd(mayor)}', fondo: pal.claro(const Color(0xFFDCFCE7)), letra: pal.oscuro(const Color(0xFF15803D))),
+                    ],
+                  ),
+                  if (brochure.isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    OutlinedButton.icon(
+                      key: const ValueKey('cc_detalle_pdf'),
+                      onPressed: () => abrirEnlace(context, urlDelSitio(brochure)),
+                      icon: const Icon(Icons.picture_as_pdf_rounded, size: 18),
+                      label: const Text('Ver ficha técnica (PDF)'),
+                    ),
+                  ],
+                  if (sirvePara.isNotEmpty) ...[
+                    const SizedBox(height: 16),
+                    Text('Sirve para', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: pal.gris)),
+                    const SizedBox(height: 6),
+                    for (final s in sirvePara)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 4),
+                        child: Text('• $s', style: TextStyle(fontSize: 13.5, color: pal.tinta)),
+                      ),
+                  ],
+                  if (equivaleA.isNotEmpty) ...[
+                    const SizedBox(height: 16),
+                    Text('Equivale a', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: pal.gris)),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [for (final eq in equivaleA) Pastilla(eq, fondo: pal.superficie, letra: pal.tinta2)],
+                    ),
+                  ],
+                  if (_cargando) ...[
+                    const SizedBox(height: 16),
+                    const Center(child: Padding(padding: EdgeInsets.all(12), child: CircularProgressIndicator(strokeWidth: 2))),
+                  ] else if (ficha != null) ...[
+                    const SizedBox(height: 18),
+                    Divider(height: 1, color: pal.rayaSuave),
+                    const SizedBox(height: 14),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text('Ficha técnica ${aTexto(ficha['codigo'])}', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: pal.tinta)),
+                        ),
+                        if (aTexto(ficha['tipo']).isNotEmpty)
+                          Pastilla(nombreTipoFiltro(aTexto(ficha['tipo'])), fondo: coloresTipoFiltro(aTexto(ficha['tipo'])).fondo, letra: coloresTipoFiltro(aTexto(ficha['tipo'])).texto),
+                      ],
+                    ),
+                    if (aTexto(ficha['aplicacion']).isNotEmpty) ...[
+                      const SizedBox(height: 6),
+                      Text(aTexto(ficha['aplicacion']), style: TextStyle(fontSize: 13, color: pal.tinta2)),
+                    ],
+                    if (ficha['medidas'] is Map && (ficha['medidas'] as Map).isNotEmpty) ...[
+                      const SizedBox(height: 10),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          for (final e in (ficha['medidas'] as Map).entries)
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                              decoration: BoxDecoration(color: pal.superficie, borderRadius: BorderRadius.circular(8), border: Border.all(color: pal.borde)),
+                              child: Text('${e.key}: ${e.value}', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: pal.tinta)),
+                            ),
+                        ],
+                      ),
+                    ],
+                    if (ficha['productos'] is List && (ficha['productos'] as List).isNotEmpty) ...[
+                      const SizedBox(height: 14),
+                      Text('En tienda', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: pal.gris)),
+                      const SizedBox(height: 6),
+                      for (final prod in aListaDeMapas(ficha['productos']))
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 6),
+                          child: Row(
+                            children: [
+                              Expanded(child: Text(aTexto(prod['nombre']), style: TextStyle(fontSize: 13, color: pal.tinta))),
+                              Text(
+                                [if (aTexto(prod['precio']).isNotEmpty) aTexto(prod['precio']), if (aTexto(prod['stock']).isNotEmpty) 'Stock: ${aTexto(prod['stock'])}'].join(' · '),
+                                style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: pal.oscuro(azulGhm), fontFeatures: const [FontFeature.tabularFigures()]),
+                              ),
+                            ],
+                          ),
+                        ),
+                    ],
+                  ],
+                ],
+              ),
+            ),
+          ),
+          Divider(height: 1, color: pal.rayaSuave),
+          SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 10, 20, 12),
+              child: FilledButton.icon(
+                key: const ValueKey('cc_detalle_alternar'),
+                onPressed: () {
+                  widget.alAlternar();
+                  setState(() => _elegido = !_elegido);
+                },
+                style: FilledButton.styleFrom(minimumSize: const Size(double.infinity, 48), backgroundColor: azulGhm),
+                icon: Icon(_elegido ? Icons.check_circle_outline_rounded : Icons.add_circle_outline_rounded, size: 19),
+                label: Text(_elegido ? 'Quitar de la selección' : 'Seleccionar producto', style: const TextStyle(fontWeight: FontWeight.w700)),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _HojaSolicitarFiltro extends StatefulWidget {
+  const _HojaSolicitarFiltro({required this.api, required this.ficha, required this.locationId});
+
+  final Api api;
+  final Map<String, dynamic> ficha;
+  final int locationId;
+
+  @override
+  State<_HojaSolicitarFiltro> createState() => _HojaSolicitarFiltroState();
+}
+
+class _HojaSolicitarFiltroState extends State<_HojaSolicitarFiltro> {
+  int _cantidad = 1;
+  String _condicion = 'contado';
+  Map<String, dynamic>? _cliente;
+  final _comentario = TextEditingController();
+  final _buscarCliente = TextEditingController();
+  List<Map<String, dynamic>> _clientes = const [];
+  bool _buscandoClientes = false;
+  bool _enviando = false;
+  String? _error;
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _buscar('');
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    _comentario.dispose();
+    _buscarCliente.dispose();
+    super.dispose();
+  }
+
+  Future<void> _buscar(String q) async {
+    setState(() => _buscandoClientes = true);
+    try {
+      final r = await widget.api.get('/pos/clientes', query: {'q': q.trim(), 'location_id': '${widget.locationId}', 'limit': '20'});
+      if (!mounted) return;
+      setState(() {
+        _clientes = aListaDeMapas(r['lista']);
+        _buscandoClientes = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _buscandoClientes = false);
+    }
+  }
+
+  Future<void> _enviar() async {
+    if (_cliente == null) {
+      setState(() => _error = 'Elige el cliente que solicita el filtro.');
+      return;
+    }
+    setState(() {
+      _enviando = true;
+      _error = null;
+    });
+    try {
+      final r = exigirExito(await widget.api.postJson('/catalogo/vehiculos/solicitar', {
+        'location_id': widget.locationId,
+        'contact_id': aInt(_cliente!['id']),
+        'condicion': _condicion,
+        if (_comentario.text.trim().isNotEmpty) 'comentario': _comentario.text.trim(),
+        'lineas': [
+          {'ficha_id': aInt(widget.ficha['id']), 'cantidad': _cantidad},
+        ],
+      }));
+      if (!mounted) return;
+      Navigator.of(context).pop(aInt(r['id']));
+    } on ApiError catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _enviando = false;
+        _error = e.mensaje;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final maxH = MediaQuery.sizeOf(context).height * 0.88;
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxHeight: maxH),
+      child: Padding(
+        padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 4, 20, 10),
+              child: Text('Solicitar filtro ${aTexto(widget.ficha['codigo'])}', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: pal.tinta)),
+            ),
+            Divider(height: 1, color: pal.rayaSuave),
+            Flexible(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        Text('Cantidad', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: pal.tinta)),
+                        const Spacer(),
+                        IconButton(onPressed: _cantidad > 1 ? () => setState(() => _cantidad--) : null, icon: const Icon(Icons.remove_circle_outline_rounded)),
+                        Text('$_cantidad', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: pal.tinta, fontFeatures: const [FontFeature.tabularFigures()])),
+                        IconButton(onPressed: () => setState(() => _cantidad++), icon: const Icon(Icons.add_circle_outline_rounded)),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    SegmentedButton<String>(
+                      segments: const [
+                        ButtonSegment(value: 'contado', label: Text('Contado')),
+                        ButtonSegment(value: 'credito', label: Text('Crédito')),
+                      ],
+                      selected: {_condicion},
+                      onSelectionChanged: (s) => setState(() => _condicion = s.first),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      key: const ValueKey('cc_solicitar_cliente'),
+                      controller: _buscarCliente,
+                      onChanged: (v) {
+                        _timer?.cancel();
+                        _timer = Timer(const Duration(milliseconds: 300), () => _buscar(v));
+                      },
+                      decoration: InputDecoration(
+                        labelText: _cliente != null ? 'Cliente: ${aTexto(_cliente!['text'])}' : 'Buscar cliente',
+                        prefixIcon: const Icon(Icons.person_search_rounded),
+                        isDense: true,
+                        filled: true,
+                        fillColor: pal.superficie,
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                      ),
+                    ),
+                    if (_buscandoClientes)
+                      const Padding(padding: EdgeInsets.only(top: 6), child: LinearProgressIndicator(minHeight: 2))
+                    else if (_clientes.isNotEmpty)
+                      Container(
+                        margin: const EdgeInsets.only(top: 6),
+                        constraints: const BoxConstraints(maxHeight: 140),
+                        decoration: BoxDecoration(border: Border.all(color: pal.borde), borderRadius: BorderRadius.circular(10)),
+                        child: ListView.builder(
+                          shrinkWrap: true,
+                          itemCount: _clientes.length,
+                          itemBuilder: (_, i) {
+                            final c = _clientes[i];
+                            final sel = aInt(_cliente?['id']) == aInt(c['id']);
+                            return ListTile(
+                              key: ValueKey('cc_sol_cli_${aInt(c['id'])}'),
+                              dense: true,
+                              selected: sel,
+                              title: Text(aTexto(c['text']).isNotEmpty ? aTexto(c['text']) : aTexto(c['name']), maxLines: 1, overflow: TextOverflow.ellipsis),
+                              trailing: sel ? Icon(Icons.check_rounded, color: pal.oscuro(azulGhm), size: 18) : null,
+                              onTap: () => setState(() {
+                                _cliente = c;
+                                _error = null;
+                              }),
+                            );
+                          },
+                        ),
+                      ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      key: const ValueKey('cc_solicitar_comentario'),
+                      controller: _comentario,
+                      maxLines: 2,
+                      decoration: InputDecoration(
+                        labelText: 'Comentario u observación (opcional)',
+                        filled: true,
+                        fillColor: pal.superficie,
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                      ),
+                    ),
+                    if (_error != null) ...[
+                      const SizedBox(height: 8),
+                      Text(_error!, style: TextStyle(fontSize: 13, color: pal.oscuro(const Color(0xFFB42318)), fontWeight: FontWeight.w600)),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+            Divider(height: 1, color: pal.rayaSuave),
+            SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 10, 20, 12),
+                child: FilledButton(
+                  key: const ValueKey('cc_solicitar_enviar'),
+                  onPressed: _enviando ? null : _enviar,
+                  style: FilledButton.styleFrom(minimumSize: const Size(double.infinity, 48), backgroundColor: azulGhm),
+                  child: Text(_enviando ? 'Enviando…' : 'Enviar solicitud', style: const TextStyle(fontWeight: FontWeight.w700)),
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );

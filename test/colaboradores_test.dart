@@ -428,4 +428,218 @@ void main() {
     expect(pedidas.where((r) => r.url.path.endsWith('/colaboradores/ficha/7')).length, 2, reason: 'la ficha se vuelve a pedir con el documento nuevo');
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('expediente documental seccionado: chip naranja, pestañas Recibos/Contratos/Anticipos/Otros y escaneo Q1', (tester) async {
+    telefono(tester);
+    final pedidas = <http.Request>[];
+    final dir = Directory.systemTemp.createTempSync('colab_exp');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final foto = File('${dir.path}/recibo.jpg')..writeAsBytesSync(img.encodeJpg(img.Image(width: 40, height: 30)));
+    camaraDePrueba = (lado, calidad, frontal) async => XFile(foto.path);
+    addTearDown(() => camaraDePrueba = null);
+
+    var reciboSubido = false;
+    final api = Api(cliente: MockClient((r) async {
+      pedidas.add(r);
+      final p = r.url.path;
+      if (p.endsWith('/colaboradores/lista')) {
+        final base = listaJson();
+        final gente = List<Map<String, dynamic>>.from(base['gente'] as List);
+        gente[0] = {
+          ...gente[0],
+          'docs_faltantes': {
+            'recibos_faltantes': 1,
+            'anticipos_faltantes': 1,
+            'anticipos_mostrar': true,
+            'total_faltantes': 2,
+            'en_naranja': true,
+            'etiqueta': 'Falta 1 recibo y 1 anticipo',
+          },
+        };
+        return respuestaJson({...base, 'docs_pendientes': 1, 'gente': gente});
+      }
+      if (p.endsWith('/colaboradores/ficha/7')) {
+        final base = fichaJson(subir: true);
+        final res = List<Map<String, dynamic>>.from(base['resumen'] as List);
+        res[2] = {
+          'clave': 'documentos',
+          'titulo': 'Documentos',
+          'valor': reciboSubido ? '2' : '1',
+          'sub': reciboSubido ? 'Falta 1 anticipo' : 'Falta 1 recibo y 1 anticipo',
+          'tono': 'naranja',
+          'alerta_naranja': true,
+          'etiqueta_naranja': reciboSubido ? 'Falta 1 anticipo' : 'Falta 1 recibo y 1 anticipo',
+        };
+        return respuestaJson({
+          ...base,
+          'tipos_doc': {
+            'recibo_pago': 'Recibo de pago',
+            'anticipo_prestaciones': 'Anticipo de prestaciones',
+            'contrato': 'Contrato',
+            'otro': 'Otro',
+          },
+          'proximo': [
+            {'tipo': 'documento', 'tono': 'naranja', 'titulo': 'Faltan documentos obligatorios', 'detalle': 'Falta 1 recibo y 1 anticipo'},
+          ],
+          'resumen': res,
+          'expediente_docs': {
+            'recordatorio_recibo': 'El recibo debe estar firmado y debe tener la huella del colaborador y de RRHH.',
+            'sin_fecha_ingreso': false,
+            'fecha_ingreso': '2025-11-01',
+            'hoy': '2026-11-23',
+            'recibos': {
+              'total_obligatorios': 1,
+              'cargados': reciboSubido ? 1 : 0,
+              'faltantes': reciboSubido ? 0 : 1,
+              'anios': [
+                {'anio': 2026, 'total': 1, 'cargados': reciboSubido ? 1 : 0, 'faltantes': reciboSubido ? 0 : 1},
+              ],
+              'meses': [
+                {
+                  'clave': '2026-11',
+                  'anio': 2026,
+                  'mes': 11,
+                  'mes_nombre': 'Noviembre',
+                  'titulo': 'Noviembre 2026',
+                  'faltantes': reciboSubido ? 0 : 1,
+                  'cargados': reciboSubido ? 1 : 0,
+                  'q1': {
+                    'clave': '2026-11-Q1',
+                    'anio': 2026,
+                    'mes': 11,
+                    'quincena': 1,
+                    'codigo': 'Q1',
+                    'rango': '1–15 Nov 2026',
+                    'obligatorio': true,
+                    'cargado': reciboSubido,
+                    'faltante': !reciboSubido,
+                    'doc': reciboSubido
+                        ? {'id': 123, 'nombre': 'Recibo Nov Q1', 'url': 'https://sistema.grupohmvenezuela.com/colaboradores/documentos/123/ver'}
+                        : null,
+                  },
+                  'q2': null,
+                },
+              ],
+              'sueltos': [],
+            },
+            'contratos': {
+              'total': 1,
+              'generados': [
+                {
+                  'id': 12,
+                  'desde': '05 Oct 2026',
+                  'hasta': '05 Abr 2027',
+                  'empresa': 'GHM',
+                  'cargo': 'Director',
+                  'estado': 'vigente',
+                  'dias': 133,
+                  'firmado_empresa': true,
+                  'firmado_trabajador': false,
+                  'pdf_url': 'https://sistema.grupohmvenezuela.com/contratos/12/pdf',
+                },
+              ],
+              'adjuntos': [],
+            },
+            'anticipos': {
+              'mostrar': true,
+              'total_obligatorios': 1,
+              'cargados': 0,
+              'faltantes': 1,
+              'anios': [
+                {'anio': 2025, 'fecha_apertura': '10 dic 2025', 'obligatorio': true, 'cargado': false, 'faltante': true, 'doc': null},
+              ],
+            },
+            'otros': [
+              {'id': 50, 'tipo': 'otro', 'tipo_texto': 'Otro', 'nombre': 'Constancia', 'descripcion': '', 'fecha_mostrar': '29/08/2026', 'url': 'https://sistema.grupohmvenezuela.com/colaboradores/documentos/50/ver'},
+            ],
+            'resumen': {
+              'total_faltantes': reciboSubido ? 1 : 2,
+              'en_naranja': true,
+              'etiqueta_faltantes': reciboSubido ? 'Falta 1 anticipo' : 'Falta 1 recibo y 1 anticipo',
+            },
+          },
+        });
+      }
+      if (r.method == 'POST' && p.endsWith('/colaboradores/7/documentos')) {
+        reciboSubido = true;
+        return respuestaJson({'ok': true, 'msg': 'Documento subido.', 'id': 123});
+      }
+      return respuestaJson({'ok': false}, 404);
+    }));
+
+    await tester.pumpWidget(MaterialApp(home: ColaboradoresPantalla(api: api)));
+    await tester.pumpAndSettle();
+
+    // En la lista: aparece la pastilla naranja en la cara de Henry y el chip naranja «Faltan docs» filtra por ella.
+    expect(find.byKey(const ValueKey('c_docs_nar_7')), findsOneWidget);
+    await tocarChip(tester, 'c_docs_nar');
+    expect(find.byKey(const ValueKey('c_docs_nar')), findsOneWidget);
+    expect(find.byKey(const ValueKey('c_cara_7')), findsOneWidget);
+    expect(find.byKey(const ValueKey('c_cara_8')), findsNothing);
+
+    // Abrir la ficha: aparece la pastilla naranja en el tema Documentos y al tocarla abre el expediente seccionado.
+    await tester.tap(find.byKey(const ValueKey('c_cara_7')));
+    await tester.pumpAndSettle();
+    await tester.drag(desplazableFicha, const Offset(0, -300));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('c_tema_doc_nar')), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('c_tema_documentos')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('c_exp_recordatorio')), findsOneWidget);
+    expect(find.byKey(const ValueKey('c_exp_tab_recibos')), findsOneWidget);
+    expect(find.byKey(const ValueKey('c_exp_tab_contratos')), findsOneWidget);
+    expect(find.byKey(const ValueKey('c_exp_tab_anticipos')), findsOneWidget);
+    expect(find.byKey(const ValueKey('c_exp_tab_otros')), findsOneWidget);
+
+    // Navegar a Contratos, Anticipos y volver a Recibos.
+    await tester.tap(find.byKey(const ValueKey('c_exp_tab_contratos')));
+    await tester.pumpAndSettle();
+    expect(find.text('05 Oct 2026 – 05 Abr 2027'), findsOneWidget);
+
+    await tester.ensureVisible(find.byKey(const ValueKey('c_exp_tab_anticipos')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('c_exp_tab_anticipos')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('c_exp_subir_ant_2025')), findsOneWidget);
+
+    await tester.ensureVisible(find.byKey(const ValueKey('c_exp_tab_recibos')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('c_exp_tab_recibos')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const ValueKey('c_exp_subir_2026-11-Q1')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('c_exp_subir_2026-11-Q1')), findsOneWidget);
+
+    // Escanear Q1: abre _HojaSubir prellenado con recibo_pago + 2026/11/Q1 y envía los campos de período.
+    await tester.tap(find.byKey(const ValueKey('c_exp_subir_2026-11-Q1')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('c_sub_recordatorio')), findsOneWidget);
+
+    Future<void> esperar(bool Function() listo) async {
+      for (var i = 0; i < 150 && !listo(); i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+        await tester.pump();
+      }
+    }
+
+    await tester.ensureVisible(find.byKey(const ValueKey('c_sub_cam')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('c_sub_cam')));
+    await esperar(() => find.byKey(const ValueKey('c_sub_elegido')).evaluate().isNotEmpty);
+    await tester.ensureVisible(find.byKey(const ValueKey('c_sub_enviar')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('c_sub_enviar')));
+    await esperar(() => find.byKey(const ValueKey('c_sub_enviar')).evaluate().isEmpty);
+    await tester.pumpAndSettle();
+
+    final envio = pedidas.lastWhere((r) => r.method == 'POST');
+    final cuerpo = utf8.decode(envio.bodyBytes, allowMalformed: true);
+    expect(cuerpo, contains('name="tipo_doc"\r\n\r\nrecibo_pago\r\n'));
+    expect(cuerpo, contains('name="periodo_anio"\r\n\r\n2026\r\n'));
+    expect(cuerpo, contains('name="periodo_mes"\r\n\r\n11\r\n'));
+    expect(cuerpo, contains('name="periodo_quincena"\r\n\r\n1\r\n'));
+    expect(find.byKey(const ValueKey('c_exp_ver_2026-11-Q1')), findsOneWidget, reason: 'la hoja se actualiza en vivo al subir');
+    expect(tester.takeException(), isNull);
+  });
 }

@@ -12,6 +12,7 @@ import '../modelos/util.dart';
 import '../ui/abrir_archivo.dart';
 import '../ui/ficha_comun.dart';
 import '../ui/filtro_de_lista.dart';
+import '../ui/filtros_vehiculo.dart';
 import '../ui/tema.dart';
 import 'pos_cobro.dart';
 import '../ui/apariencia.dart';
@@ -71,7 +72,16 @@ String _pct(num v) {
 }
 
 class PosSolicitudPantalla extends StatefulWidget {
-  const PosSolicitudPantalla({super.key, required this.api, required this.tipo, this.conv = 0, this.pedidoId = 0, this.espera = const Duration(milliseconds: 400)});
+  const PosSolicitudPantalla({
+    super.key,
+    required this.api,
+    required this.tipo,
+    this.conv = 0,
+    this.pedidoId = 0,
+    this.ubicacionInicial = 0,
+    this.productosIniciales = const [],
+    this.espera = const Duration(milliseconds: 400),
+  });
 
   final Api api;
   final String tipo;
@@ -79,6 +89,10 @@ class PosSolicitudPantalla extends StatefulWidget {
 
   /// La venta que factura este pedido (`abrirFacturarPedido`), o 0.
   final int pedidoId;
+
+  /// Tienda y productos opcionales al abrir desde el catálogo del chat.
+  final int ubicacionInicial;
+  final List<ProductoPos> productosIniciales;
 
   /// Cuánto se espera tras un cambio antes de pedir el carrito al servidor.
   final Duration espera;
@@ -128,6 +142,8 @@ class _PosSolicitudPantallaState extends State<PosSolicitudPantalla> {
       tipo: widget.tipo,
       conv: widget.conv,
       pedidoId: widget.pedidoId,
+      ubicacionInicial: widget.ubicacionInicial,
+      productosIniciales: widget.productosIniciales,
       espera: widget.espera,
       local: app?.local,
       miId: app?.arranque?.usuarioId ?? 0,
@@ -139,7 +155,7 @@ class _PosSolicitudPantallaState extends State<PosSolicitudPantalla> {
   /// Si hay uno a medias, «¿lo sigues o empiezas otro?» antes de cargar: con «Seguir», lo guardado se ve aunque no haya
   /// red, y el servidor completa lo demás al llegar.
   Future<void> _abrir() async {
-    final b = await _e.leerBorrador();
+    final b = widget.productosIniciales.isNotEmpty ? null : await _e.leerBorrador();
     if (!mounted) return;
     if (b != null) {
       setState(() => _preguntando = true);
@@ -207,6 +223,20 @@ class _PosSolicitudPantallaState extends State<PosSolicitudPantalla> {
       if (si != true) return;
     }
     await _e.cambiarUbicacion(id);
+  }
+
+  Future<void> _elegirFiltroVehiculo() async {
+    final r = await abrirHojaFiltrosVehiculo(
+      context,
+      inicial: _e.filtroVehiculo,
+      vehiculos: _e.vehiculosFiltro,
+      anioDesde: _e.anioDesdeFiltro,
+      anioHasta: _e.anioHastaFiltro,
+      multiTipo: true,
+      mostrarMotor: false,
+      titulo: 'Filtros por vehículo',
+    );
+    if (r != null && mounted) _e.ponerFiltroVehiculo(r);
   }
 
   Future<void> _elegirCliente() async {
@@ -322,6 +352,14 @@ class _PosSolicitudPantallaState extends State<PosSolicitudPantalla> {
                                 _botonFiltro('Marca', 'Todas las marcas', _e.filtros['marcas'], _e.filtroMarca, (v) => _e.ponerFiltro(marca: v)),
                                 _botonFiltro('Referencia', 'Todas las referencias', _e.filtros['referencias'], _e.filtroReferencia, (v) => _e.ponerFiltro(referencia: v)),
                               ],
+                              if (_e.ofreceFiltrosVehiculo)
+                                BotonDeFiltro(
+                                  key: const ValueKey('pos_boton_filtros_vehiculo'),
+                                  titulo: 'Filtros',
+                                  valor: _e.filtroVehiculo.resumenCorto(),
+                                  alTocar: _elegirFiltroVehiculo,
+                                  alQuitar: () => _e.ponerFiltroVehiculo(FiltroVehiculo.vacio),
+                                ),
                             ],
                           ),
                         ],
@@ -570,10 +608,27 @@ class _FilaDeFiltros extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, c) {
         final n = botones.length;
-        final dosEnDos = n == 4 && (c.maxWidth - _separacion * 3) / 4 < 118;
-        if (!dosEnDos) return _fila(botones);
+        if (n <= 3) return _fila(botones);
+        if ((c.maxWidth - _separacion * (n - 1)) / n >= 114) return _fila(botones);
+        if (n == 4) {
+          return Column(
+            children: [_fila(botones.sublist(0, 2)), const SizedBox(height: _separacion), _fila(botones.sublist(2))],
+          );
+        }
+        final tresPorFila = (c.maxWidth - _separacion * 2) / 3 >= 104;
+        if (tresPorFila) {
+          return Column(
+            children: [_fila(botones.sublist(0, 3)), const SizedBox(height: _separacion), _fila(botones.sublist(3))],
+          );
+        }
         return Column(
-          children: [_fila(botones.sublist(0, 2)), const SizedBox(height: _separacion), _fila(botones.sublist(2))],
+          children: [
+            _fila(botones.sublist(0, 2)),
+            const SizedBox(height: _separacion),
+            _fila(botones.sublist(2, 4)),
+            const SizedBox(height: _separacion),
+            _fila(botones.sublist(4)),
+          ],
         );
       },
     );

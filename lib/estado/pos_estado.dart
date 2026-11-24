@@ -7,6 +7,7 @@ import '../api/api.dart';
 import '../api/borradores.dart';
 import '../modelos/fichas.dart' show usd;
 import '../modelos/util.dart';
+import '../ui/filtros_vehiculo.dart';
 
 /// El POS de la app (fase 6, `android_app/docs/PLAN.md`): el servidor calcula y la app solo muestra. El teléfono
 /// nunca manda un precio: manda productos, cantidades y lo que se eligió, y `pos/guardar` arma en el servidor el
@@ -212,6 +213,8 @@ class PosEstado extends ChangeNotifier {
     required this.tipo,
     this.conv = 0,
     this.pedidoId = 0,
+    this.ubicacionInicial = 0,
+    this.productosIniciales = const [],
     this.espera = const Duration(milliseconds: 400),
     AlmacenLocal? local,
     int miId = 0,
@@ -232,6 +235,10 @@ class PosEstado extends ChangeNotifier {
 
   /// El pedido que se factura (una venta con `pedidoId`), o 0.
   final int pedidoId;
+
+  /// Opcional: tienda y productos precargados desde el catálogo de chat.
+  final int ubicacionInicial;
+  final List<ProductoPos> productosIniciales;
 
   /// Cuánto se espera tras un cambio antes de pedir el carrito al servidor.
   final Duration espera;
@@ -256,6 +263,7 @@ class PosEstado extends ChangeNotifier {
   String filtroCategoria = '';
   String filtroMarca = '';
   String filtroReferencia = '';
+  FiltroVehiculo filtroVehiculo = FiltroVehiculo.vacio;
 
   /// El botón «Promociones» encendido: el catálogo va con `promociones=1` (`App\Ventas\PromocionesDelPos`).
   bool soloPromociones = false;
@@ -724,7 +732,19 @@ class PosEstado extends ChangeNotifier {
       ubicacion = aInt(r['ubicacion']);
       final tienda = _tiendaDelBorrador;
       _tiendaDelBorrador = null;
-      if (tienda != null && tienda != ubicacion) {
+      if (productosIniciales.isNotEmpty) {
+        if (ubicacionInicial > 0 && ubicacionInicial != ubicacion) {
+          if (cambiaUbicacion && ubicaciones.any((u) => aInt(u['id']) == ubicacionInicial)) {
+            ubicacion = ubicacionInicial;
+          } else {
+            avisoBorrador = 'Tu tienda asignada es otra: revisa la disponibilidad de los productos agregados.';
+          }
+        }
+        lineas
+          ..clear()
+          ..addAll([for (final p in productosIniciales) LineaPos(p, 1)]);
+        _calcularAlCargar = true;
+      } else if (tienda != null && tienda != ubicacion) {
         if (cambiaUbicacion && ubicaciones.any((u) => aInt(u['id']) == tienda)) {
           ubicacion = tienda;
         } else {
@@ -802,7 +822,19 @@ class PosEstado extends ChangeNotifier {
 
   /// Lo que ofrecen los filtros (`pos/inicio`); una solicitud de material o un servidor de antes no los trae.
   Map<String, dynamic> get filtros => aMapa(inicio?['filtros']);
-  bool get conFiltros => filtroCategoria.isNotEmpty || filtroMarca.isNotEmpty || filtroReferencia.isNotEmpty;
+  Map<String, List<String>> get vehiculosFiltro => parsearVehiculos(filtros['vehiculos']);
+  int get anioDesdeFiltro {
+    final d = aInt(aMapa(filtros['anios'])['desde']);
+    return d > 0 ? d : 1950;
+  }
+
+  int get anioHastaFiltro {
+    final h = aInt(aMapa(filtros['anios'])['hasta']);
+    return h > 0 ? h : DateTime.now().year + 1;
+  }
+
+  bool get ofreceFiltrosVehiculo => vehiculosFiltro.isNotEmpty;
+  bool get conFiltros => filtroCategoria.isNotEmpty || filtroMarca.isNotEmpty || filtroReferencia.isNotEmpty || filtroVehiculo.tieneAlgo;
 
   /// El botón «Promociones» (9 nov 2026 en la web): en el pedido, la cotización y la venta, no en la solicitud de POP o
   /// de comodato. El catálogo de producción ya entiende `promociones=1` (8019be82): sale salvo que `pos/inicio` diga
@@ -818,6 +850,7 @@ class PosEstado extends ChangeNotifier {
       filtroCategoria = '';
       filtroMarca = '';
       filtroReferencia = '';
+      filtroVehiculo = FiltroVehiculo.vacio;
     }
     buscar(termino);
   }
@@ -836,15 +869,38 @@ class PosEstado extends ChangeNotifier {
 
   /// Cambia un filtro y vuelve a pedir la lista. Vacío lo quita.
   void ponerFiltro({String? categoria, String? marca, String? referencia}) {
+    var activo = false;
     if (categoria != null) {
       filtroCategoria = categoria;
-      if (categoria.isNotEmpty) filtroReferencia = '';
+      if (categoria.isNotEmpty) {
+        filtroReferencia = '';
+        activo = true;
+      }
     }
     if (referencia != null) {
       filtroReferencia = referencia;
-      if (referencia.isNotEmpty) filtroCategoria = '';
+      if (referencia.isNotEmpty) {
+        filtroCategoria = '';
+        activo = true;
+      }
     }
-    if (marca != null) filtroMarca = marca;
+    if (marca != null) {
+      filtroMarca = marca;
+      if (marca.isNotEmpty) activo = true;
+    }
+    if (activo) filtroVehiculo = FiltroVehiculo.vacio;
+    buscar(termino);
+  }
+
+  /// Aplica filtros de vehículo/equivalencia y limpia categoría, marca, referencia y promociones.
+  void ponerFiltroVehiculo(FiltroVehiculo f) {
+    filtroVehiculo = f;
+    if (f.tieneAlgo) {
+      filtroCategoria = '';
+      filtroMarca = '';
+      filtroReferencia = '';
+      soloPromociones = false;
+    }
     buscar(termino);
   }
 
@@ -863,6 +919,7 @@ class PosEstado extends ChangeNotifier {
         'term': t.trim(),
         if (filtroReferencia.isNotEmpty) 'category_id': filtroReferencia else if (filtroCategoria.isNotEmpty) 'category_id': filtroCategoria,
         if (filtroMarca.isNotEmpty) 'brand_id': filtroMarca,
+        ...filtroVehiculo.parametrosQuery(incluirMotor: false),
         // «Promociones»: el servidor deja solo las promociones, ordenadas, todas en la página 1 (`hay_mas` = false).
         if (soloPromociones) 'promociones': '1',
         // Un pedido enseña también lo que no tiene stock; una venta, lo que se puede vender.

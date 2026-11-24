@@ -2508,6 +2508,7 @@ class _Tramite extends StatelessWidget {
               alCambiar: c.alCambiar,
             ),
           ),
+          if (fichaDeEgreso && gastoId > 0) _Comentar(ficha: ficha, c: c),
         ],
       ),
     );

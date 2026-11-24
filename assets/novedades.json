@@ -1,5 +1,32 @@
 [
   {
+    "version": "0.9.47",
+    "build": 71,
+    "fecha": "2026-11-24",
+    "novedades": [
+      {
+        "emoji": "🚚",
+        "titulo": "Solicitud de cambio de retiro y entrega",
+        "texto": "Elige al cliente y su pedido activo para pasarlo de retiro por oficina a contra camión (con dirección, ruta y chofer) o al revés incluso cuando ya salió en ruta, viendo la factura, el descuento y todos los productos con foto."
+      },
+      {
+        "emoji": "🏷️",
+        "titulo": "Catálogo con filtros por vehículo y 3 vistas",
+        "texto": "Busca por marca, modelo, año, motor o tipo de filtro, cambia entre cuadrícula, lista y presentación, y arma pedidos directo desde el catálogo."
+      },
+      {
+        "emoji": "🗂️",
+        "titulo": "Expediente documental de Colaboradores",
+        "texto": "Recibos de pago Q1/Q2, contratos, anticipos de prestaciones y otros documentos organizados por secciones, con alertas en naranja cuando falta alguno y escaneo desde la cámara."
+      },
+      {
+        "emoji": "💬",
+        "titulo": "Observación y comentarios en Egresos",
+        "texto": "Puedes dejar una observación opcional al aprobar un egreso y comentar directamente en sus fichas del chat."
+      }
+    ]
+  },
+  {
     "version": "0.9.46",
     "build": 70,
     "fecha": "2026-11-21",

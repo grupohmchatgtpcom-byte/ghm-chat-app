@@ -1,6 +1,7 @@
 import 'package:chat_ghm/api/api.dart';
 import 'package:chat_ghm/estado/egresos_estado.dart';
 import 'package:chat_ghm/modelos/egresos.dart';
+import 'package:chat_ghm/modelos/fichas.dart' show comentariosDe;
 import 'package:chat_ghm/modelos/mensaje.dart' show FichaAccion;
 import 'package:chat_ghm/pantallas/egresos.dart';
 import 'package:chat_ghm/ui/ficha_tarjetas.dart';
@@ -184,6 +185,8 @@ void main() {
       expect(detalleDeEstadoEgreso(e(aprJson('rechazado', por: 'Fabiola Millán', cuando: '20/11/2026 3:04 pm', nota: 'El soporte no coincide'))),
           '«El soporte no coincide» · 20/11/2026 3:04 pm');
       expect(detalleDeEstadoEgreso(e(aprJson('aprobado', por: 'Iván Gil', cuando: '20/11/2026 9:00 am', modulo: 'Nómina'))), '20/11/2026 9:00 am');
+      expect(detalleDeEstadoEgreso(e(aprJson('aprobado', por: 'María Figueroa', cuando: '20/11/2026 9:15 am', nota: 'Con soporte original'))),
+          '«Con soporte original» · 20/11/2026 9:15 am');
       expect(textoDe(aprJson('aprobado', por: 'Iván Gil', modulo: 'Nómina')), 'Aprobado en Nómina por Iván Gil');
       expect(EstadoEgreso.fromJson({'aprobacion': {'estado': 'raro'}}).aprobacion, isNull, reason: 'un estado que no conoce no se pinta');
       expect(EstadoEgreso.fromJson({'aprobacion': null}).aprobacion, isNull);
@@ -474,6 +477,30 @@ void main() {
       await abrir(tester, apiCon(listas: {'por_aprobar': listaJson(hayMas: true, porAprobar: 340)}));
       expect(find.text('Se ven los 300 primeros. Busca para encontrar otro.'), findsOneWidget);
     });
+
+    testWidgets('aprobar desde la hoja con observación opcional y botón Comentar', (tester) async {
+      await abrir(
+        tester,
+        apiCon(post: (r) {
+          final a = aprJson('aprobado', por: 'María Figueroa', cuando: '20/11/2026 3:20 pm', nota: campos(r)['nota'] ?? '');
+          return respuestaJson({
+            'ok': true,
+            'msg': 'Listo: el egreso #41 quedó aprobado.',
+            'egreso': {'aprobacion': a, 'texto': textoDe(a), 'puede_decidir': false, 'es_mio': false},
+          });
+        }),
+      );
+      await tester.tap(find.byKey(const ValueKey('egr_fila_41')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('egr_hoja_comentar')), findsOneWidget);
+      await tester.enterText(find.byKey(const ValueKey('egr_hoja_nota_aprobar')), 'Verificado con factura');
+      await tester.tap(find.byKey(const ValueKey('egr_hoja_aprobar')));
+      await tester.pumpAndSettle();
+      final post = pedidas.last;
+      expect(post.url.path, endsWith('/egresos/41/aprobar'));
+      expect(campos(post)['nota'], 'Verificado con factura');
+      expect(EstadosEgresos.de(41)!.aprobacion!.nota, 'Verificado con factura');
+    });
   });
 
   group('La franja de las fichas del chat', () {
@@ -596,17 +623,39 @@ void main() {
       expect(find.textContaining('Por aprobar'), findsNothing);
     });
 
-    testWidgets('el trámite «egreso» del chat: la aprobación de su egreso, por su número', (tester) async {
-      final api = apiCon((ids) => {for (final id in ids) id: est('aprobado', por: 'Henry Maurera', cuando: '20/11/2026 11:00 am')});
+    testWidgets('el trámite «egreso» del chat: la aprobación de su egreso, por su número, y admite comentarios', (tester) async {
+      final api = apiCon((ids) => {for (final id in ids) id: est('aprobado', por: 'Henry Maurera', cuando: '20/11/2026 11:00 am', nota: 'Aprobado OK')});
       final tramite = FichaAccion.fromJson({
         'clave': 'egreso',
         'entidad_tipo': 'egreso',
         'entidad_id': 77,
         'snapshot': {'descripcion': 'Compra de agua', 'total_bs': '1200,00', 'aprobacion': 'por_aprobar'},
       });
+      final com = comentariosDe(tramite);
+      expect(com, isNotNull);
+      expect(com!.tipo, 'gasto');
+      expect(com.id, 77);
       await pintar(tester, api, [tramite]);
       expect(pedidas.single.url.queryParameters['ids'], '77');
       expect(find.textContaining('Aprobado por Henry Maurera'), findsOneWidget);
+      expect(find.textContaining('«Aprobado OK» · 20/11/2026 11:00 am'), findsOneWidget);
+    });
+
+    testWidgets('aprobar desde la franja del chat envía observación opcional y la muestra', (tester) async {
+      final api = apiCon(
+        (ids) => {for (final id in ids) id: est('por_aprobar', decide: true)},
+        post: (r) => respuestaJson({
+          'ok': true,
+          'msg': 'Listo: el egreso #102417 quedó aprobado.',
+          'egreso': est('aprobado', por: 'María Figueroa', cuando: '20/11/2026 3:25 pm', nota: campos(r)['nota'] ?? ''),
+        }),
+      );
+      await pintar(tester, api, [movimiento()]);
+      await tester.enterText(find.byKey(const ValueKey('egr_nota_aprobar_102417')), 'Aprobado con soporte');
+      await tester.tap(find.byKey(const ValueKey('egr_aprobar_102417')));
+      await tester.pumpAndSettle();
+      expect(campos(pedidas.last)['nota'], 'Aprobado con soporte');
+      expect(find.textContaining('«Aprobado con soporte» · 20/11/2026 3:25 pm'), findsOneWidget);
     });
   });
 }

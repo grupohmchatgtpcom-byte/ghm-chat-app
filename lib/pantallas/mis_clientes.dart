@@ -1,7 +1,11 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:math' as math;
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:image_picker/image_picker.dart';
 
 import '../api/api.dart';
 import '../config.dart' show apiBase;
@@ -9,6 +13,7 @@ import '../modelos/fichas.dart';
 import '../modelos/mensaje.dart' show formatoMonto;
 import '../modelos/util.dart';
 import '../ui/abrir_archivo.dart';
+import '../ui/camara.dart';
 import '../ui/ficha_comun.dart';
 import '../ui/ficha_tarjetas.dart' show compartirPdf, porcentajeVe;
 import '../ui/historia_factura.dart';
@@ -91,6 +96,7 @@ const _etiquetasFiltro = {
   'sin_deuda': 'Sin deuda',
   'visitados': 'Visitados',
   'pendientes': 'Pendientes',
+  'sin_expediente': 'Falta expediente',
   'por_vencer': 'Por vencer (4 días o menos)',
   'vencidos_1': 'Vencidos (1 día o más)',
   'vencidos_5': 'Vencidos: justo 5 días',
@@ -714,6 +720,31 @@ class _MisClientesPantallaState extends State<MisClientesPantalla> with SingleTi
     final dias = c['dias_sin_visitar'];
     final wa = whatsappDe(aTexto(c['mobile']));
     final alerta = aInt(_inicio?['dias_alerta']) > 0 ? aInt(_inicio?['dias_alerta']) : 15;
+    final expDisponible = aBool(c['expediente_disponible']);
+    final expTotal = aInt(c['expediente_total']) > 0 ? aInt(c['expediente_total']) : 7;
+    final expListos = aInt(c['expediente_listos']);
+    final expCompleto = aBool(c['expediente_completo']) || expListos >= expTotal;
+    final faltanInfo = [
+      for (final x in (c['datos_faltantes'] is List ? c['datos_faltantes'] as List : const []))
+        if (aTexto(x).isNotEmpty) aTexto(x),
+    ];
+
+    void actualizarExp(Map<String, dynamic> estado) {
+      if (!mounted) return;
+      final idx = _clientes.indexWhere((x) => aInt(x['id']) == id);
+      if (idx < 0) return;
+      final total = aInt(estado['obligatorios_total']) > 0 ? aInt(estado['obligatorios_total']) : expTotal;
+      final listos = aInt(estado['obligatorios_listos']);
+      setState(() {
+        _clientes[idx] = {
+          ..._clientes[idx],
+          'expediente_total': total,
+          'expediente_listos': listos,
+          'expediente_completo': aBool(estado['completo']) || listos >= total,
+        };
+      });
+    }
+
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: Material(
@@ -725,7 +756,7 @@ class _MisClientesPantallaState extends State<MisClientesPantalla> with SingleTi
             if (_armando) {
               setState(() => elegido ? _elegidos.remove(id) : _elegidos.add(id));
             } else {
-              abrirFichaCliente(context, widget.api, id, conv: widget.conv, alVisitar: () => _visitar(id));
+              abrirFichaCliente(context, widget.api, id, conv: widget.conv, alVisitar: () => _visitar(id), alCambiarExpediente: actualizarExp);
             }
           },
           child: Padding(
@@ -773,6 +804,26 @@ class _MisClientesPantallaState extends State<MisClientesPantalla> with SingleTi
                           ? const Pastilla('🔴 Nunca visitado', fondo: Color(0xFFFDEEED), letra: _rojo)
                           : Pastilla('${aInt(dias) >= alerta ? '🔴' : '🕒'} ${aInt(dias)} días sin visitar',
                               fondo: aInt(dias) >= alerta ? const Color(0xFFFDEEED) : const Color(0xFFF1F5F9), letra: aInt(dias) >= alerta ? _rojo : pal.gris),
+                    if (expDisponible)
+                      GestureDetector(
+                        key: ValueKey('mc_exp_badge_$id'),
+                        onTap: () => abrirFichaCliente(
+                          context,
+                          widget.api,
+                          id,
+                          conv: widget.conv,
+                          abrirExpediente: true,
+                          alVisitar: () => _visitar(id),
+                          alCambiarExpediente: actualizarExp,
+                        ),
+                        child: expCompleto
+                            ? Pastilla('📄 Expediente $expListos/$expTotal', fondo: const Color(0xFFE7F6ED), letra: _verde)
+                            : expListos == 0
+                                ? Pastilla('📄 Sin documentos (0/$expTotal)', fondo: const Color(0xFFFDEEED), letra: _rojo)
+                                : Pastilla('📄 Falta expediente ($expListos/$expTotal)', fondo: const Color(0xFFFFF4E2), letra: _ambar),
+                      ),
+                    if (faltanInfo.isNotEmpty)
+                      Pastilla('⚠️ Falta info: ${faltanInfo.join(', ')}', fondo: const Color(0xFFFFF4E2), letra: _ambar),
                     if (aBool(c['pendiente_entrega'])) const Pastilla('🚚 Falta dirección de entrega', fondo: Color(0xFFFFF4E2), letra: _ambar),
                     if (aTexto(c['ultima_visita']).isNotEmpty) Pastilla('✅ ${fechaRuta(aTexto(c['ultima_visita']))}', fondo: const Color(0xFFE7F6ED), letra: _verde),
                   ],
@@ -1238,18 +1289,50 @@ class _CalendarioVisitasPantallaState extends State<CalendarioVisitasPantalla> {
 
 // ── La ficha del cliente ──
 
-Future<void> abrirFichaCliente(BuildContext context, Api api, int cliente, {int conv = 0, VoidCallback? alVisitar}) {
-  return Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => FichaClientePantalla(api: api, cliente: cliente, conv: conv, alVisitar: alVisitar)));
+Future<void> abrirFichaCliente(
+  BuildContext context,
+  Api api,
+  int cliente, {
+  int conv = 0,
+  bool abrirExpediente = false,
+  VoidCallback? alVisitar,
+  void Function(Map<String, dynamic> estado)? alCambiarExpediente,
+}) {
+  return Navigator.of(context).push(MaterialPageRoute<void>(
+    builder: (_) => FichaClientePantalla(
+      api: api,
+      cliente: cliente,
+      conv: conv,
+      abrirExpediente: abrirExpediente,
+      alVisitar: alVisitar,
+      alCambiarExpediente: alCambiarExpediente,
+    ),
+  ));
 }
 
-/// La ficha de un cliente de la cartera (`chatFichaCliente`): el resumen, la cuenta, las visitas y el material POP.
+/// La ficha de un cliente de la cartera (`chatFichaCliente`): el resumen, el expediente (PDFs + 5 fotos del local), la
+/// cuenta, las visitas y el material POP.
 class FichaClientePantalla extends StatefulWidget {
-  const FichaClientePantalla({super.key, required this.api, required this.cliente, this.conv = 0, this.alVisitar});
+  const FichaClientePantalla({
+    super.key,
+    required this.api,
+    required this.cliente,
+    this.conv = 0,
+    this.abrirExpediente = false,
+    this.alVisitar,
+    this.alCambiarExpediente,
+    this.elegirArchivo,
+  });
 
   final Api api;
   final int cliente;
   final int conv;
+  final bool abrirExpediente;
   final VoidCallback? alVisitar;
+  final void Function(Map<String, dynamic> estado)? alCambiarExpediente;
+
+  /// Hook opcional para pruebas: devuelve el archivo elegido para [slot] (`esPdf` = true para PDF, false para foto).
+  final Future<({File archivo, String nombre})?> Function(String slot, bool esPdf)? elegirArchivo;
 
   @override
   State<FichaClientePantalla> createState() => _FichaClientePantallaState();
@@ -1258,6 +1341,7 @@ class FichaClientePantalla extends StatefulWidget {
 class _FichaClientePantallaState extends State<FichaClientePantalla> {
   Map<String, dynamic>? _f;
   String? _error;
+  final _ocupados = <String>{};
 
   @override
   void initState() {
@@ -1274,56 +1358,207 @@ class _FichaClientePantallaState extends State<FichaClientePantalla> {
     }
   }
 
+  void _aplicarEstadoExpediente(Map<String, dynamic> estado) {
+    if (!mounted || _f == null) return;
+    setState(() => _f = {..._f!, 'expediente': estado});
+    widget.alCambiarExpediente?.call(estado);
+  }
+
+  Future<({File archivo, String nombre})?> _elegirPdf() async {
+    try {
+      final res = await FilePicker.pickFiles(type: FileType.custom, allowedExtensions: const ['pdf'], allowMultiple: false);
+      final f = res?.files.singleOrNull;
+      final ruta = f?.path;
+      if (ruta == null || ruta.isEmpty) return null;
+      return (archivo: File(ruta), nombre: (f?.name.isNotEmpty ?? false) ? f!.name : ruta.split(Platform.pathSeparator).last);
+    } on PlatformException {
+      if (mounted) avisoCorto(context, 'No se pudo abrir el selector de archivos.', mal: true);
+      return null;
+    }
+  }
+
+  Future<({File archivo, String nombre})?> _elegirFoto(String titulo) async {
+    final origen = await showModalBottomSheet<ImageSource>(
+      context: context,
+      showDragHandle: true,
+      backgroundColor: pal.tarjeta,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(titulo, style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800, color: pal.tinta)),
+              const SizedBox(height: 10),
+              ListTile(
+                leading: const Icon(Icons.photo_camera_rounded),
+                title: const Text('Tomar foto con la cámara'),
+                onTap: () => Navigator.of(ctx).pop(ImageSource.camera),
+              ),
+              ListTile(
+                leading: const Icon(Icons.photo_library_rounded),
+                title: const Text('Elegir de la galería'),
+                onTap: () => Navigator.of(ctx).pop(ImageSource.gallery),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (origen == null || !mounted) return null;
+    try {
+      final XFile? x;
+      if (origen == ImageSource.camera) {
+        x = await tomarFotoEnLaApp(context, lado: 1600, calidad: 72);
+      } else {
+        x = await ImagePicker().pickImage(source: ImageSource.gallery, maxWidth: 1600, maxHeight: 1600, imageQuality: 72);
+      }
+      if (x == null || x.path.isEmpty) return null;
+      final nombre = x.name.isNotEmpty ? x.name : x.path.split(Platform.pathSeparator).last;
+      return (archivo: File(x.path), nombre: nombre);
+    } on PlatformException {
+      if (mounted) avisoCorto(context, 'No se pudo abrir la cámara o la galería.', mal: true);
+      return null;
+    }
+  }
+
+  Future<void> _subirExpediente(String slot, {required bool esPdf, required String titulo}) async {
+    if (_ocupados.contains(slot)) return;
+    final elegido = widget.elegirArchivo != null
+        ? await widget.elegirArchivo!(slot, esPdf)
+        : (esPdf ? await _elegirPdf() : await _elegirFoto(titulo));
+    if (elegido == null || !mounted) return;
+    setState(() => _ocupados.add(slot));
+    try {
+      final res = exigirExito(await widget.api.subir(
+        '/clientes/${widget.cliente}/expediente',
+        campos: {'slot': slot},
+        archivo: elegido.archivo,
+        nombre: elegido.nombre,
+        campoArchivo: 'archivo',
+      ));
+      if (!mounted) return;
+      if (res['estado'] is Map) _aplicarEstadoExpediente(aMapa(res['estado']));
+      avisoCorto(context, aTexto(res['msg']).isEmpty ? 'Archivo guardado.' : aTexto(res['msg']));
+    } on ApiError catch (e) {
+      if (mounted) avisoCorto(context, e.sinRed ? 'Sin conexión: no se pudo subir el archivo.' : e.mensaje, mal: true);
+    } finally {
+      if (mounted) setState(() => _ocupados.remove(slot));
+    }
+  }
+
+  Future<void> _eliminarExpediente(String slot, String titulo) async {
+    if (_ocupados.contains(slot)) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Quitar archivo'),
+        content: Text('¿Quitar «$titulo» del expediente de este cliente?'),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancelar')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: _rojo),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Quitar'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    setState(() => _ocupados.add(slot));
+    try {
+      final res = exigirExito(await widget.api.post('/clientes/${widget.cliente}/expediente/$slot/eliminar'));
+      if (!mounted) return;
+      if (res['estado'] is Map) _aplicarEstadoExpediente(aMapa(res['estado']));
+      avisoCorto(context, aTexto(res['msg']).isEmpty ? 'Archivo eliminado.' : aTexto(res['msg']));
+    } on ApiError catch (e) {
+      if (mounted) avisoCorto(context, e.sinRed ? 'Sin conexión: no se pudo quitar el archivo.' : e.mensaje, mal: true);
+    } finally {
+      if (mounted) setState(() => _ocupados.remove(slot));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final f = _f;
     final c = aMapa(f?['cliente']);
+    final conExpediente = aBool(f?['expediente_disponible']);
+    final exp = aMapa(f?['expediente']);
+    final expTotal = aInt(exp['obligatorios_total']) > 0 ? aInt(exp['obligatorios_total']) : 7;
+    final expListos = aInt(exp['obligatorios_listos']);
     return DefaultTabController(
-      length: 4,
-      child: Scaffold(
-        backgroundColor: pal.pantalla(pal.superficie),
-        appBar: AppBar(
-          backgroundColor: pal.fondo,
-          surfaceTintColor: Colors.white,
-          foregroundColor: pal.tinta,
-          title: Text(aTexto(c['nombre']).isEmpty ? 'Cliente' : aTexto(c['nombre']), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
-          bottom: TabBar(
-            isScrollable: true,
-            labelColor: pal.oscuro(azulGhm),
-            indicatorColor: azulGhm,
-            unselectedLabelColor: pal.gris,
-            tabs: [Tab(text: '📋 Resumen'), Tab(text: '💰 Cuenta'), Tab(text: '🗺️ Visitas'), Tab(text: '📣 POP')],
+      key: ValueKey('fic_tabs_${conExpediente ? 5 : 4}'),
+      length: conExpediente ? 5 : 4,
+      initialIndex: conExpediente && widget.abrirExpediente ? 1 : 0,
+      child: Builder(
+        builder: (tabContext) => Scaffold(
+          backgroundColor: pal.pantalla(pal.superficie),
+          appBar: AppBar(
+            backgroundColor: pal.fondo,
+            surfaceTintColor: Colors.white,
+            foregroundColor: pal.tinta,
+            title: Text(aTexto(c['nombre']).isEmpty ? 'Cliente' : aTexto(c['nombre']), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+            bottom: TabBar(
+              isScrollable: true,
+              labelColor: pal.oscuro(azulGhm),
+              indicatorColor: azulGhm,
+              unselectedLabelColor: pal.gris,
+              tabs: [
+                const Tab(text: '📋 Resumen'),
+                if (conExpediente) Tab(text: '📄 Expediente ($expListos/$expTotal)'),
+                const Tab(text: '💰 Cuenta'),
+                const Tab(text: '🗺️ Visitas'),
+                const Tab(text: '📣 POP'),
+              ],
+            ),
           ),
+          body: f == null
+              ? CargandoFicha(error: _error, alReintentar: _error == null ? null : _cargar)
+              : TabBarView(
+                  children: [
+                    _resumen(f, tabContext),
+                    if (conExpediente) _expediente(f),
+                    _cuenta(f),
+                    _HistorialVisitas(api: widget.api, cliente: widget.cliente),
+                    _pop(f),
+                  ],
+                ),
         ),
-        body: f == null
-            ? CargandoFicha(error: _error, alReintentar: _error == null ? null : _cargar)
-            : TabBarView(
-                children: [
-                  _resumen(f),
-                  _cuenta(f),
-                  _HistorialVisitas(api: widget.api, cliente: widget.cliente),
-                  _pop(f),
-                ],
-              ),
       ),
     );
   }
 
-  Widget _resumen(Map<String, dynamic> f) {
+  Widget _resumen(Map<String, dynamic> f, BuildContext tabContext) {
     final c = aMapa(f['cliente']);
+    final conExpediente = aBool(f['expediente_disponible']);
+    final exp = aMapa(f['expediente']);
+    final expTotal = aInt(exp['obligatorios_total']) > 0 ? aInt(exp['obligatorios_total']) : 7;
+    final expListos = aInt(exp['obligatorios_listos']);
+    final expCompleto = aBool(exp['completo']) || expListos >= expTotal;
+    final expFaltan = [
+      for (final x in (exp['faltan'] is List ? exp['faltan'] as List : const []))
+        if (aTexto(x).isNotEmpty) aTexto(x),
+    ];
     final moneda = aTexto(f['moneda']).isEmpty ? '\$' : aTexto(f['moneda']);
     final deuda = aNum(f['deuda']);
     final dias = f['dias_sin_visitar'];
     final tel = aTexto(c['telefono']);
     final wa = whatsappDe(tel);
-    // Las filas de la web (`panelResumen`): la que no tiene valor no sale.
+    // Las filas de la web (`panelResumen`): avisa cuando faltan RIF, teléfono, dirección o expediente.
     final filas = <(String, String, Color?)>[
       if (aTexto(c['contacto']).isNotEmpty) ('Cliente', aTexto(c['contacto']), null),
-      if (aTexto(c['rif']).isNotEmpty) ('RIF', aTexto(c['rif']), null),
-      if (tel.isNotEmpty) ('Teléfono', tel, null),
+      aTexto(c['rif']).isNotEmpty ? ('RIF', aTexto(c['rif']), null) : ('RIF', '⚠️ Falta cargar RIF / Cédula', pal.oscuro(_ambar)),
+      tel.isNotEmpty ? ('Teléfono', tel, null) : ('Teléfono', '⚠️ Falta teléfono', pal.oscuro(_ambar)),
       if (aTexto(c['correo']).isNotEmpty) ('Correo', aTexto(c['correo']), null),
-      if (aTexto(c['direccion']).isNotEmpty) ('Dirección', aTexto(c['direccion']), null),
+      aTexto(c['direccion']).isNotEmpty ? ('Dirección', aTexto(c['direccion']), null) : ('Dirección', '⚠️ Falta dirección', pal.oscuro(_ambar)),
       aTexto(c['vendedor']).isEmpty ? ('Vendedor', 'Sin vendedor', pal.gris) : ('Vendedor', aTexto(c['vendedor']), null),
+      if (conExpediente)
+        expCompleto
+            ? ('Expediente', '✅ Completo ($expListos/$expTotal)', pal.oscuro(_verde))
+            : expListos == 0
+                ? ('Expediente', '⚠️ Sin documentos ni fotos (0/$expTotal)', pal.oscuro(_rojo))
+                : ('Expediente', '⚠️ Incompleto ($expListos/$expTotal)${expFaltan.isEmpty ? '' : ' · faltan: ${expFaltan.join(', ')}'}', pal.oscuro(_ambar)),
       aTexto(f['ultima_visita']).isEmpty
           ? ('Última visita', 'Nunca visitado', pal.gris)
           : (
@@ -1351,6 +1586,19 @@ class _FichaClientePantallaState extends State<FichaClientePantalla> {
                 style: FilledButton.styleFrom(backgroundColor: azulGhm),
                 child: const Text('🗺️ Iniciar visita'),
               ),
+            if (conExpediente)
+              expCompleto
+                  ? OutlinedButton(
+                      key: const ValueKey('mc_ir_expediente'),
+                      onPressed: () => DefaultTabController.of(tabContext).animateTo(1),
+                      child: Text('📄 Ver expediente ($expListos/$expTotal)'),
+                    )
+                  : FilledButton(
+                      key: const ValueKey('mc_ir_expediente'),
+                      onPressed: () => DefaultTabController.of(tabContext).animateTo(1),
+                      style: FilledButton.styleFrom(backgroundColor: _ambar),
+                      child: Text('📄 Subir docs/fotos ($expListos/$expTotal)'),
+                    ),
             if (tel.isNotEmpty) OutlinedButton(onPressed: () => abrirEnlace(context, 'tel:$tel'), child: const Text('📞 Llamar')),
             if (wa != null) OutlinedButton(onPressed: () => abrirEnlace(context, 'https://wa.me/$wa'), child: const Text('✆ WhatsApp')),
             if (aTexto(c['mapa']).isNotEmpty) OutlinedButton(onPressed: () => abrirEnlace(context, aTexto(c['mapa'])), child: const Text('📍 Cómo llegar')),
@@ -1377,6 +1625,336 @@ class _FichaClientePantallaState extends State<FichaClientePantalla> {
           ),
         ),
       ],
+    );
+  }
+
+  /// Expediente del cliente: documentos PDF (Cédula, RIF, Acta constitutiva) y 5 fotos de referencia del local.
+  Widget _expediente(Map<String, dynamic> f) {
+    final exp = aMapa(f['expediente']);
+    final archivos = aMapa(exp['archivos']);
+    final slots = aMapa(f['expediente_slots']);
+    final docsSlots = aMapa(slots['documentos']);
+    final fotosSlots = aMapa(slots['fotos']);
+    final puede = aBool(f['expediente_puede_subir']);
+    final total = aInt(exp['obligatorios_total']) > 0 ? aInt(exp['obligatorios_total']) : 7;
+    final listos = aInt(exp['obligatorios_listos']);
+    final opcListos = aInt(exp['opcionales_listos']);
+    final completo = aBool(exp['completo']) || listos >= total;
+    final faltan = [
+      for (final x in (exp['faltan'] is List ? exp['faltan'] as List : const []))
+        if (aTexto(x).isNotEmpty) aTexto(x),
+    ];
+
+    final Color barraFondo;
+    final Color barraBorde;
+    final Color barraTexto;
+    final String barraTitulo;
+    final String barraDetalle;
+    if (completo) {
+      barraFondo = pal.claro(const Color(0xFFE7F6ED));
+      barraBorde = _verde;
+      barraTexto = pal.oscuro(_verde);
+      barraTitulo = '✅ Expediente completo ($listos/$total): ';
+      barraDetalle = 'Cédula, RIF y las 5 fotos del local cargados${opcListos > 0 ? ' (incluye Acta constitutiva).' : '.'}';
+    } else if (listos == 0) {
+      barraFondo = pal.claro(const Color(0xFFFDEEED));
+      barraBorde = _rojo;
+      barraTexto = pal.oscuro(_rojo);
+      barraTitulo = '⚠️ Sin documentos ni fotos cargados (0/$total): ';
+      barraDetalle = 'Sube la Cédula, el RIF en PDF y las 5 fotos de referencia del local.';
+    } else {
+      barraFondo = pal.claro(const Color(0xFFFFF4E2));
+      barraBorde = _ambar;
+      barraTexto = pal.oscuro(_ambar);
+      barraTitulo = 'Pendientes por subir (${faltan.length}): ';
+      barraDetalle = '${faltan.join(', ')}.';
+    }
+
+    // Todas las fotos cargadas para poder deslizar entre ellas al ampliar una.
+    final fotosCargadas = <(String slot, String titulo, String url)>[];
+    for (final entry in fotosSlots.entries) {
+      final a = aMapa(archivos[entry.key]);
+      final u = aTexto(a['url']);
+      if (u.isNotEmpty) {
+        final meta = aMapa(entry.value);
+        fotosCargadas.add((entry.key, aTexto(meta['titulo']).isEmpty ? entry.key : aTexto(meta['titulo']), u));
+      }
+    }
+
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(14, 14, 14, 28),
+      children: [
+        Container(
+          key: const ValueKey('mc_exp_barra'),
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: barraFondo,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: barraBorde),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text.rich(
+                TextSpan(children: [
+                  TextSpan(text: barraTitulo, style: const TextStyle(fontWeight: FontWeight.w800)),
+                  TextSpan(text: barraDetalle),
+                ]),
+                style: TextStyle(fontSize: 13, height: 1.35, color: barraTexto),
+              ),
+              if (!puede)
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Text(
+                    'Solo el vendedor asignado o quien edita clientes puede subir archivos.',
+                    style: TextStyle(fontSize: 11.5, color: barraTexto.withValues(alpha: 0.85)),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 14),
+        Text('1. Documentos del cliente (PDF)', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: pal.gris)),
+        const SizedBox(height: 8),
+        for (final entry in docsSlots.entries) _tarjetaDocExpediente(entry.key, aMapa(entry.value), archivos[entry.key] is Map ? aMapa(archivos[entry.key]) : null, puede),
+        const SizedBox(height: 14),
+        Text('2. Fotos de referencia del local (5 obligatorias)', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: pal.gris)),
+        const SizedBox(height: 8),
+        for (final entry in fotosSlots.entries)
+          _tarjetaFotoExpediente(
+            entry.key,
+            aMapa(entry.value),
+            archivos[entry.key] is Map ? aMapa(archivos[entry.key]) : null,
+            puede,
+            fotosCargadas,
+          ),
+      ],
+    );
+  }
+
+  Widget _tarjetaDocExpediente(String slot, Map<String, dynamic> meta, Map<String, dynamic>? a, bool puede) {
+    final titulo = aTexto(meta['titulo']).isEmpty ? slot : aTexto(meta['titulo']);
+    final ayuda = aTexto(meta['ayuda']);
+    final obligatorio = aBool(meta['obligatorio']);
+    final subiendo = _ocupados.contains(slot);
+    final url = aTexto(a?['url']);
+    final info = [
+      aTexto(a?['nombre_original']),
+      aTexto(a?['tamano']),
+      aTexto(a?['cuando']),
+      aTexto(a?['quien']),
+    ].where((x) => x.isNotEmpty).join(' · ');
+
+    return Container(
+      key: ValueKey('mc_exp_slot_$slot'),
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: pal.tarjeta,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: a != null ? _verde : (obligatorio ? _ambar : pal.borde)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('📄 $titulo', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: pal.tinta)),
+                    if (ayuda.isNotEmpty) Text(ayuda, style: TextStyle(fontSize: 12, color: pal.gris)),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              a != null
+                  ? const Pastilla('✓ Cargado', fondo: Color(0xFFE7F6ED), letra: _verde)
+                  : obligatorio
+                      ? const Pastilla('Obligatorio', fondo: Color(0xFFFFF4E2), letra: _ambar)
+                      : Pastilla('Opcional', fondo: const Color(0xFFF1F5F9), letra: pal.gris),
+            ],
+          ),
+          if (info.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(info, style: TextStyle(fontSize: 11.5, color: pal.gris)),
+            ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            children: [
+              if (url.isNotEmpty)
+                OutlinedButton(
+                  onPressed: () => abrirEnlace(context, url),
+                  child: const Text('👁 Ver PDF'),
+                ),
+              if (puede)
+                a == null
+                    ? FilledButton(
+                        key: ValueKey('mc_exp_subir_$slot'),
+                        onPressed: subiendo ? null : () => _subirExpediente(slot, esPdf: true, titulo: titulo),
+                        style: FilledButton.styleFrom(backgroundColor: azulGhm),
+                        child: Text(subiendo ? 'Subiendo…' : '📤 Subir PDF'),
+                      )
+                    : OutlinedButton(
+                        key: ValueKey('mc_exp_subir_$slot'),
+                        onPressed: subiendo ? null : () => _subirExpediente(slot, esPdf: true, titulo: titulo),
+                        child: Text(subiendo ? 'Subiendo…' : '↻ Reemplazar PDF'),
+                      ),
+              if (puede && a != null)
+                OutlinedButton(
+                  key: ValueKey('mc_exp_del_$slot'),
+                  onPressed: subiendo ? null : () => _eliminarExpediente(slot, titulo),
+                  style: OutlinedButton.styleFrom(foregroundColor: _rojo),
+                  child: const Text('🗑'),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _tarjetaFotoExpediente(
+    String slot,
+    Map<String, dynamic> meta,
+    Map<String, dynamic>? a,
+    bool puede,
+    List<(String slot, String titulo, String url)> fotosCargadas,
+  ) {
+    final titulo = aTexto(meta['titulo']).isEmpty ? slot : aTexto(meta['titulo']);
+    final ayuda = aTexto(meta['ayuda']);
+    final subiendo = _ocupados.contains(slot);
+    final url = aTexto(a?['url']);
+    final info = [aTexto(a?['cuando']), aTexto(a?['quien'])].where((x) => x.isNotEmpty).join(' · ');
+
+    void abrirFoto() {
+      if (url.isEmpty) return;
+      final idx = fotosCargadas.indexWhere((x) => x.$1 == slot);
+      if (idx >= 0) {
+        verImagenes(
+          context,
+          [for (final x in fotosCargadas) NetworkImage(x.$3, headers: widget.api.cabeceras)],
+          inicial: idx,
+          titulos: [for (final x in fotosCargadas) x.$2],
+        );
+      } else {
+        verImagenes(context, [NetworkImage(url, headers: widget.api.cabeceras)], titulo: titulo);
+      }
+    }
+
+    return Container(
+      key: ValueKey('mc_exp_slot_$slot'),
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: pal.tarjeta,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: a != null ? _verde : _ambar),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('📷 $titulo', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: pal.tinta)),
+                    if (ayuda.isNotEmpty) Text(ayuda, style: TextStyle(fontSize: 12, color: pal.gris)),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              a != null
+                  ? const Pastilla('✓ Cargada', fondo: Color(0xFFE7F6ED), letra: _verde)
+                  : const Pastilla('Falta', fondo: Color(0xFFFFF4E2), letra: _ambar),
+            ],
+          ),
+          const SizedBox(height: 8),
+          if (url.isNotEmpty)
+            GestureDetector(
+              onTap: abrirFoto,
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(10),
+                child: SizedBox(
+                  height: 155,
+                  width: double.infinity,
+                  child: Image.network(
+                    url,
+                    headers: widget.api.cabeceras,
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, __, ___) => Container(
+                      color: pal.superficie,
+                      alignment: Alignment.center,
+                      child: Text('No se pudo cargar la vista previa', style: TextStyle(fontSize: 12, color: pal.gris)),
+                    ),
+                  ),
+                ),
+              ),
+            )
+          else
+            Container(
+              height: 92,
+              width: double.infinity,
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: pal.superficie,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: pal.borde),
+              ),
+              alignment: Alignment.center,
+              child: Text(
+                '📷 Sin foto${ayuda.isEmpty ? '' : ' · $ayuda'}',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 12.5, color: pal.gris),
+              ),
+            ),
+          if (info.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(info, style: TextStyle(fontSize: 11.5, color: pal.gris)),
+            ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            children: [
+              if (url.isNotEmpty)
+                OutlinedButton(
+                  onPressed: abrirFoto,
+                  child: const Text('👁 Ver'),
+                ),
+              if (puede)
+                a == null
+                    ? FilledButton(
+                        key: ValueKey('mc_exp_subir_$slot'),
+                        onPressed: subiendo ? null : () => _subirExpediente(slot, esPdf: false, titulo: titulo),
+                        style: FilledButton.styleFrom(backgroundColor: azulGhm),
+                        child: Text(subiendo ? 'Subiendo…' : '📷 Tomar / subir foto'),
+                      )
+                    : OutlinedButton(
+                        key: ValueKey('mc_exp_subir_$slot'),
+                        onPressed: subiendo ? null : () => _subirExpediente(slot, esPdf: false, titulo: titulo),
+                        child: Text(subiendo ? 'Subiendo…' : '↻ Cambiar foto'),
+                      ),
+              if (puede && a != null)
+                OutlinedButton(
+                  key: ValueKey('mc_exp_del_$slot'),
+                  onPressed: subiendo ? null : () => _eliminarExpediente(slot, titulo),
+                  style: OutlinedButton.styleFrom(foregroundColor: _rojo),
+                  child: const Text('🗑'),
+                ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 

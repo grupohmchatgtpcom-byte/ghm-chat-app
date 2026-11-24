@@ -31,6 +31,7 @@ class _FranjaEgresoState extends State<FranjaEgreso> {
   StreamSubscription<void>? _escucha;
   Timer? _cada;
   final _motivo = TextEditingController();
+  final _notaAprobar = TextEditingController();
   bool _rechazando = false;
   bool _enviando = false;
   String? _error;
@@ -61,6 +62,7 @@ class _FranjaEgresoState extends State<FranjaEgreso> {
     _cada?.cancel();
     EstadosEgresos.soltar();
     _motivo.dispose();
+    _notaAprobar.dispose();
     super.dispose();
   }
 
@@ -70,7 +72,8 @@ class _FranjaEgresoState extends State<FranjaEgreso> {
       _error = null;
     });
     try {
-      final r = await aprobarEgreso(widget.api, widget.gastoId);
+      final r = await aprobarEgreso(widget.api, widget.gastoId, nota: _notaAprobar.text);
+      _notaAprobar.clear();
       if (mounted) avisoCorto(context, '✅ ${r.msg}');
     } on ApiError catch (e) {
       if (mounted) avisoCorto(context, '⚠️ ${e.sinRed ? 'Sin conexión: no se guardó.' : e.mensaje}', mal: true);
@@ -194,6 +197,29 @@ class _FranjaEgresoState extends State<FranjaEgreso> {
                 child: Text(_error!,
                     key: const ValueKey('egr_error'), style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: pal.oscuro(const Color(0xFFB91C1C)))),
               ),
+          ],
+          if (decide && !_rechazando) ...[
+            const SizedBox(height: 8),
+            TextField(
+              key: ValueKey('egr_nota_aprobar_${widget.gastoId}'),
+              controller: _notaAprobar,
+              maxLength: motivoMaxEgreso,
+              enabled: !_enviando,
+              textCapitalization: TextCapitalization.sentences,
+              style: TextStyle(fontSize: 13.5, height: 1.35, color: pal.tinta),
+              decoration: InputDecoration(
+                hintText: 'Observación al aprobar (opcional)',
+                hintStyle: TextStyle(color: pal.gris2, fontSize: 13),
+                isDense: true,
+                counterText: '',
+                filled: true,
+                fillColor: pal.tarjeta,
+                contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(9), borderSide: BorderSide(color: pal.claro(const Color(0xFFCBD5E1)))),
+                enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(9), borderSide: BorderSide(color: pal.claro(const Color(0xFFCBD5E1)))),
+                focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(9), borderSide: BorderSide(color: pal.oscuro(const Color(0xFF15803D)), width: 1.5)),
+              ),
+            ),
           ],
           if (decide)
             Padding(

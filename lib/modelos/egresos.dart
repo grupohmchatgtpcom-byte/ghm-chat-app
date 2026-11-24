@@ -307,7 +307,7 @@ String detalleDeEstadoEgreso(EstadoEgreso e) {
   if (a.porAprobar) {
     return e.puedeDecidir ? 'Revisa el soporte y decide.' : 'Lo aprueban María, Fabiola o Henry. El día no se cierra mientras espere.';
   }
-  return [if (a.rechazado && a.nota.isNotEmpty) '«${a.nota}»', if (a.cuando.isNotEmpty) a.cuando].join(' · ');
+  return [if ((a.rechazado || a.aprobado) && a.nota.isNotEmpty) '«${a.nota}»', if (a.cuando.isNotEmpty) a.cuando].join(' · ');
 }
 
 /// El mínimo y el máximo de letras del motivo de un rechazo (`AprobacionEgresos::MOTIVO_MIN`/`MAX`).

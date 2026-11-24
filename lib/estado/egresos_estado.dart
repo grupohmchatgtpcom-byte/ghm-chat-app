@@ -9,9 +9,13 @@ import '../modelos/util.dart';
 /// Lo que se respondió al decidir (`aprobar`/`rechazar`): el aviso y el egreso como quedó.
 typedef DecisionEgreso = ({String msg, EstadoEgreso? egreso});
 
-/// Aprueba el egreso [id]. Lanza [ApiError] con el texto del servidor (403 sin permiso, 404 si ya no existe, 409 si ya se
-/// decidió o alguien se adelantó); lo que se sepa de cómo quedó va a [EstadosEgresos] igual, para que las fichas lo vean.
-Future<DecisionEgreso> aprobarEgreso(Api api, int id) => _decidir(api, id, 'aprobar', null);
+/// Aprueba el egreso [id], opcionalmente con una [nota] u observación. Lanza [ApiError] con el texto del servidor (403
+/// sin permiso, 404 si ya no existe, 409 si ya se decidió o alguien se adelantó); lo que se sepa de cómo quedó va a
+/// [EstadosEgresos] igual, para que las fichas lo vean.
+Future<DecisionEgreso> aprobarEgreso(Api api, int id, {String nota = ''}) {
+  final n = nota.trim();
+  return _decidir(api, id, 'aprobar', n.isEmpty ? null : {'nota': n});
+}
 
 /// Rechaza el egreso [id] con su [motivo] (de 5 a 500 letras; más corto, 422).
 Future<DecisionEgreso> rechazarEgreso(Api api, int id, String motivo) => _decidir(api, id, 'rechazar', {'motivo': motivo.trim()});
@@ -184,10 +188,10 @@ class EgresosEstado extends ChangeNotifier {
 
   /// Aprueba [id]: sale de «Por aprobar» al instante, y lo aprobado y lo rechazado se vuelven a pedir al abrirlos. Devuelve
   /// el aviso y el que sigue para decidir (con el buscador puesto), o lanza [ApiError].
-  Future<({String msg, Egreso? siguiente})> aprobar(int id) async {
+  Future<({String msg, Egreso? siguiente})> aprobar(int id, {String nota = ''}) async {
     final sig = vista == 'por_aprobar' ? siguienteEgreso(filtrados, id) : null;
     try {
-      await aprobarEgreso(api, id);
+      await aprobarEgreso(api, id, nota: nota);
       _quitar(id, 'aprobado');
       return (msg: 'Aprobado el #$id${sig != null ? '. Va el siguiente.' : '.'}', siguiente: sig);
     } on ApiError catch (e) {

@@ -51,6 +51,11 @@ const _cAnillo = Color(0xFFD97706);
 Color get _cAmbarVelo => pal.claro(const Color(0xFFFEF3C7));
 Color get _cAmbarFondo => pal.claro(const Color(0xFFFFFBEB));
 Color get _cAmbarBorde => pal.claro(const Color(0xFFFCD34D));
+Color get _cNaranja => pal.oscuro(const Color(0xFFC2410C));
+const _cNaranjaAnillo = Color(0xFFF97316);
+Color get _cNaranjaVelo => pal.claro(const Color(0xFFFFEDD5));
+Color get _cNaranjaFondo => pal.claro(const Color(0xFFFFF7ED));
+Color get _cNaranjaBorde => pal.claro(const Color(0xFFFB923C));
 Color get _cRojo => pal.oscuro(const Color(0xFFB91C1C));
 Color get _cRojoVelo => pal.claro(const Color(0xFFFEE2E2));
 Color get _cVioleta => pal.oscuro(const Color(0xFF6D28D9));
@@ -159,6 +164,19 @@ String _iniciales(Map<String, dynamic> p) {
 
 List<String> _avisos(Map<String, dynamic> p) =>
     p['avisos'] is List ? [for (final a in p['avisos'] as List) if (aTexto(a).trim().isNotEmpty) aTexto(a).trim()] : const <String>[];
+
+bool _enNaranjaDocs(Map<String, dynamic> p) {
+  final est = txt(p, 'estado');
+  if (est.isNotEmpty && est != 'activo') return false;
+  return p['docs_faltantes'] is Map && aBool(aMapa(p['docs_faltantes'])['en_naranja']);
+}
+
+String _etiquetaDocsNar(Map<String, dynamic> p) => _enNaranjaDocs(p) ? txt(aMapa(p['docs_faltantes']), 'etiqueta') : '';
+
+const _mesesNombre = [
+  'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
+  'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre',
+];
 
 /// Los estados del contrato (7 nov 2026, `Contrato::estadoDe` del servidor), en el orden de los chips.
 const _estadosContrato = [('vigente', 'Contrato vigente'), ('por_vencer', 'Por vencer'), ('vencido', 'Vencido'), ('sin', 'Sin contrato')];
@@ -332,14 +350,17 @@ class _Cara extends StatelessWidget {
     final (fondo, letra) = _tinte(aInt(p['id']));
     final url = _urlFoto(txt(p, 'foto'));
     final at = _avisos(p).isNotEmpty;
+    final docNar = !at && _enNaranjaDocs(p);
     return Container(
       width: lado,
       height: lado,
       decoration: BoxDecoration(
         color: fondo,
         shape: BoxShape.circle,
-        // La primera sombra se pinta debajo: el ámbar de 3 px por fuera y el aro del papel de 3 px por dentro.
-        boxShadow: at ? [const BoxShadow(color: _cAnillo, spreadRadius: 6), BoxShadow(color: _cPapel, spreadRadius: 3)] : null,
+        // La primera sombra se pinta debajo: el ámbar (o naranja por docs faltantes) de 3 px por fuera y el aro del papel por dentro.
+        boxShadow: at
+            ? [const BoxShadow(color: _cAnillo, spreadRadius: 6), BoxShadow(color: _cPapel, spreadRadius: 3)]
+            : (docNar ? [const BoxShadow(color: _cNaranjaAnillo, spreadRadius: 6), BoxShadow(color: _cPapel, spreadRadius: 3)] : null),
       ),
       child: ClipOval(
         child: Stack(
@@ -386,6 +407,7 @@ class _ColaboradoresPantallaState extends State<ColaboradoresPantalla> {
   /// `activo`, `suspendido`, `retirado`, `egreso` o `todos`.
   String _estado = 'activo';
   bool _atencion = false;
+  bool _docsNar = false;
 
   /// El estado del contrato que se filtra (de los activos), o '' para todos.
   String _contrato = '';
@@ -447,6 +469,7 @@ class _ColaboradoresPantallaState extends State<ColaboradoresPantalla> {
         for (final p in _gente)
           if ((_estado == 'todos' || txt(p, 'estado') == _estado) &&
               (!_atencion || _avisos(p).isNotEmpty) &&
+              (!_docsNar || _enNaranjaDocs(p)) &&
               (_contrato.isEmpty || _estadoContrato(p) == _contrato) &&
               _enTienda(p) &&
               _coincide(p))
@@ -462,6 +485,7 @@ class _ColaboradoresPantallaState extends State<ColaboradoresPantalla> {
       _estado = e;
       if (e != 'activo') {
         _atencion = false;
+        _docsNar = false;
         _contrato = '';
       }
     });
@@ -481,6 +505,14 @@ class _ColaboradoresPantallaState extends State<ColaboradoresPantalla> {
     setState(() {
       _atencion = !_atencion;
       if (_atencion) _estado = 'activo';
+    });
+    _arriba();
+  }
+
+  void _alternarDocsNar() {
+    setState(() {
+      _docsNar = !_docsNar;
+      if (_docsNar) _estado = 'activo';
     });
     _arriba();
   }
@@ -536,22 +568,26 @@ class _ColaboradoresPantallaState extends State<ColaboradoresPantalla> {
     _arriba();
   }
 
-  void _abrir(Map<String, dynamic> p) {
-    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => ColaboradorFichaPantalla(api: widget.api, persona: p, hoy: _hoy)));
+  Future<void> _abrir(Map<String, dynamic> p) async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(builder: (_) => ColaboradorFichaPantalla(api: widget.api, persona: p, hoy: _hoy, alCambiar: _cargar)),
+    );
   }
 
-  // ── Los chips: cada estado con su número (de la tienda elegida), «Piden atención» y la tienda ──
+  // ── Los chips: cada estado con su número (de la tienda elegida), «Piden atención», «Faltan docs» y la tienda ──
 
   List<Widget> _chips() {
     final cuenta = <String, int>{'todos': 0};
     final contratos = <String, int>{};
     var atencion = 0;
+    var docsNar = 0;
     for (final p in _gente) {
       if (!_enTienda(p)) continue;
       final e = txt(p, 'estado');
       cuenta[e] = (cuenta[e] ?? 0) + 1;
       cuenta['todos'] = cuenta['todos']! + 1;
       if (_avisos(p).isNotEmpty) atencion++;
+      if (_enNaranjaDocs(p)) docsNar++;
       final k = _estadoContrato(p);
       if (k.isNotEmpty) contratos[k] = (contratos[k] ?? 0) + 1;
     }
@@ -565,11 +601,13 @@ class _ColaboradoresPantallaState extends State<ColaboradoresPantalla> {
     for (final t in _tiendas) {
       if (aInt(t['id']) == _tienda) tienda = t;
     }
-    // Lo que más se usa va primero: «Activos», «Piden atención» y la tienda se ven sin deslizar la fila.
+    // Lo que más se usa va primero: «Activos», «Piden atención», «Faltan docs» y la tienda se ven sin deslizar la fila.
     final chips = <Widget>[
       estado('activo', 'Activos')!,
       if (atencion > 0 || _atencion)
         _Chip(clave: 'c_atencion', texto: 'Piden atención', numero: atencion, pulsado: _atencion, ambar: true, icono: Icons.warning_amber_rounded, alTocar: _alternarAtencion),
+      if (docsNar > 0 || _docsNar)
+        _Chip(clave: 'c_docs_nar', texto: 'Faltan docs', numero: docsNar, pulsado: _docsNar, naranja: true, icono: Icons.description_outlined, alTocar: _alternarDocsNar),
       if (_tiendas.length > 1 || _tienda != null)
         _Chip(
           clave: 'c_tiendas',
@@ -726,6 +764,7 @@ class _Chip extends StatelessWidget {
     required this.alTocar,
     this.numero,
     this.ambar = false,
+    this.naranja = false,
     this.icono,
     this.flecha = false,
     this.punto,
@@ -736,6 +775,7 @@ class _Chip extends StatelessWidget {
   final int? numero;
   final bool pulsado;
   final bool ambar;
+  final bool naranja;
   final IconData? icono;
   final bool flecha;
 
@@ -745,22 +785,21 @@ class _Chip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // Pulsado: la tinta (o el ámbar fijo) de fondo; el texto, el papel. El ámbar pulsado no cambia de noche: es su
-    // propio fondo y el blanco se lee encima.
+    // Pulsado: la tinta (o el ámbar/naranja fijo) de fondo; el texto, el papel.
     final Color fondo;
     final Color letra;
     final Color cifra;
     final Color? borde;
     if (pulsado) {
-      fondo = ambar ? const Color(0xFFB45309) : _cTinta;
-      letra = ambar ? Colors.white : _cPapel;
-      cifra = ambar ? const Color(0xFFFDE68A) : _cPapel.withAlpha(0xB8);
+      fondo = ambar ? const Color(0xFFB45309) : (naranja ? const Color(0xFFEA580C) : _cTinta);
+      letra = (ambar || naranja) ? Colors.white : _cPapel;
+      cifra = ambar ? const Color(0xFFFDE68A) : (naranja ? const Color(0xFFFFEDD5) : _cPapel.withAlpha(0xB8));
       borde = null;
     } else {
-      fondo = ambar ? _cAmbarFondo : _cPapel;
-      letra = ambar ? _cAmbar : _cTinta2;
-      cifra = ambar ? _cAmbar : _cGris2;
-      borde = ambar ? _cAmbarBorde : _cLinea;
+      fondo = ambar ? _cAmbarFondo : (naranja ? _cNaranjaFondo : _cPapel);
+      letra = ambar ? _cAmbar : (naranja ? _cNaranja : _cTinta2);
+      cifra = ambar ? _cAmbar : (naranja ? _cNaranja : _cGris2);
+      borde = ambar ? _cAmbarBorde : (naranja ? _cNaranjaBorde : _cLinea);
     }
     return Semantics(
       button: true,
@@ -861,10 +900,12 @@ class _Celda extends StatelessWidget {
     };
     final cargo = _frase(txt(p, 'cargo'));
     final debajo = cargo.isNotEmpty ? cargo : txt(p, 'tienda');
+    final docNar = _etiquetaDocsNar(p);
     final etiqueta = '${txt(p, 'nombre')} ${txt(p, 'apellido')}'
         '${txt(p, 'cargo').isEmpty ? '' : ', ${txt(p, 'cargo')}'}'
         '${txt(p, 'tienda').isEmpty ? '' : ', ${txt(p, 'tienda')}'}'
         '${avisos.isEmpty ? '' : '. Pide atención: ${avisos.join(', ')}'}'
+        '${docNar.isEmpty ? '' : '. Documentos: $docNar'}'
         '${cumple == 0 ? '. Cumple años hoy' : ''}';
     return Semantics(
       button: true,
@@ -929,6 +970,23 @@ class _Celda extends StatelessWidget {
                       textAlign: TextAlign.center,
                       style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: _cAmbar, height: 1.3)),
                 ),
+              if (docNar.isNotEmpty)
+                Container(
+                  key: ValueKey('c_docs_nar_$id'),
+                  margin: const EdgeInsets.only(top: 4),
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: _cNaranjaVelo,
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(color: _cNaranjaBorde),
+                  ),
+                  child: Text(
+                    docNar,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: _cNaranja, height: 1.2),
+                  ),
+                ),
             ],
           ),
         ),
@@ -962,13 +1020,14 @@ class _Vacio extends StatelessWidget {
 // ── La ficha ──
 
 class ColaboradorFichaPantalla extends StatefulWidget {
-  const ColaboradorFichaPantalla({super.key, required this.api, required this.persona, this.hoy = ''});
+  const ColaboradorFichaPantalla({super.key, required this.api, required this.persona, this.hoy = '', this.alCambiar});
 
   final Api api;
 
   /// Lo que ya se sabe de la cuadrícula (nombre, cargo, foto, avisos): la cabecera se pinta antes de que llegue la ficha.
   final Map<String, dynamic> persona;
   final String hoy;
+  final VoidCallback? alCambiar;
 
   @override
   State<ColaboradorFichaPantalla> createState() => _ColaboradorFichaPantallaState();
@@ -1032,7 +1091,12 @@ class _ColaboradorFichaPantallaState extends State<ColaboradorFichaPantalla> {
   Map<String, dynamic> get _p {
     final d = _d;
     if (d == null) return widget.persona;
-    return {...widget.persona, for (final k in const ['nombre', 'apellido', 'cargo', 'tienda', 'foto']) k: d[k]};
+    final expRes = d['expediente_docs'] is Map ? aMapa(aMapa(d['expediente_docs'])['resumen']) : const <String, dynamic>{};
+    return {
+      ...widget.persona,
+      for (final k in const ['nombre', 'apellido', 'cargo', 'tienda', 'foto']) k: d[k],
+      if (expRes.isNotEmpty) 'docs_faltantes': expRes,
+    };
   }
 
   // ── Abrir lo que enlaza una fila ──
@@ -1122,9 +1186,48 @@ class _ColaboradorFichaPantallaState extends State<ColaboradorFichaPantalla> {
 
   // ── El detalle de un tema y subir un documento ──
 
-  Future<void> _verTema(String clave) async {
+  Future<void> _verTema(String clave, {String tabInicialDoc = 'recibos'}) async {
     final d = _d;
     if (d == null) return;
+    if (clave == 'documentos' && d['expediente_docs'] is Map && aMapa(d['expediente_docs']).isNotEmpty) {
+      final puedeSubir = aBool(aMapa(d['puede'])['subir_doc']);
+      await showModalBottomSheet<void>(
+        context: context,
+        backgroundColor: _cPapel,
+        isScrollControlled: true,
+        useSafeArea: true,
+        showDragHandle: true,
+        shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(26))),
+        builder: (_) => DraggableScrollableSheet(
+          expand: false,
+          initialChildSize: 0.82,
+          minChildSize: 0.45,
+          maxChildSize: 0.96,
+          builder: (ctx, scroll) => _HojaExpedienteDocs(
+            titulo: 'Documentos de ${_cortoDe(_p)}',
+            expedienteInicial: aMapa(d['expediente_docs']),
+            tabInicial: tabInicialDoc,
+            scroll: scroll,
+            puedeSubir: puedeSubir,
+            hoy: DateTime.tryParse(txt(aMapa(d['expediente_docs']), 'hoy')) ?? DateTime.tryParse(widget.hoy),
+            alAbrir: _abrirUrl,
+            alSubir: (sol) async {
+              final ok = await _subir(
+                tipoInicial: sol.tipo,
+                anioInicial: sol.anio,
+                mesInicial: sol.mes,
+                quincenaInicial: sol.quincena,
+                reemplazarDocId: sol.reemplazarDocId,
+              );
+              if (!ok || !mounted) return null;
+              final nuevo = _d?['expediente_docs'];
+              return nuevo is Map ? aMapa(nuevo) : null;
+            },
+          ),
+        ),
+      );
+      return;
+    }
     final det = aMapa(aMapa(d['detalles'])[clave]);
     if (det.isEmpty) return;
     final conSubir = txt(det, 'accion') == 'subir' && aBool(aMapa(d['puede'])['subir_doc']);
@@ -1146,10 +1249,17 @@ class _ColaboradorFichaPantallaState extends State<ColaboradorFichaPantalla> {
     if (r == 'subir' && mounted) await _subir();
   }
 
-  Future<void> _subir() async {
+  Future<bool> _subir({
+    String? tipoInicial,
+    int? anioInicial,
+    int? mesInicial,
+    int? quincenaInicial,
+    int? reemplazarDocId,
+  }) async {
     final d = _d;
-    if (d == null || !aBool(aMapa(d['puede'])['subir_doc'])) return;
+    if (d == null || !aBool(aMapa(d['puede'])['subir_doc'])) return false;
     final tipos = <String, String>{for (final e in aMapa(d['tipos_doc']).entries) e.key: aTexto(e.value)};
+    final exp = d['expediente_docs'] is Map ? aMapa(d['expediente_docs']) : const <String, dynamic>{};
     final msg = await showModalBottomSheet<String>(
       context: context,
       backgroundColor: _cPapel,
@@ -1157,11 +1267,25 @@ class _ColaboradorFichaPantallaState extends State<ColaboradorFichaPantalla> {
       useSafeArea: true,
       showDragHandle: true,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(26))),
-      builder: (_) => _HojaSubir(api: widget.api, id: _id, para: _cortoDe(_p), tipos: tipos, hoy: DateTime.tryParse(widget.hoy)),
+      builder: (_) => _HojaSubir(
+        api: widget.api,
+        id: _id,
+        para: _cortoDe(_p),
+        tipos: tipos,
+        hoy: DateTime.tryParse(txt(exp, 'hoy')) ?? DateTime.tryParse(widget.hoy),
+        tipoInicial: tipoInicial,
+        anioInicial: anioInicial,
+        mesInicial: mesInicial,
+        quincenaInicial: quincenaInicial,
+        reemplazarDocId: reemplazarDocId,
+        recordatorioRecibo: txt(exp, 'recordatorio_recibo'),
+      ),
     );
-    if (msg == null || !mounted) return;
+    if (msg == null || !mounted) return false;
     _decir(msg);
     await _cargar();
+    widget.alCambiar?.call();
+    return true;
   }
 
   // ── La pantalla ──
@@ -1298,7 +1422,10 @@ class _ColaboradorFichaPantallaState extends State<ColaboradorFichaPantalla> {
           children: [
             for (final (i, x) in lista.indexed) ...[
               if (i > 0) Divider(height: 1, color: _cLinea),
-              _FilaProximo(x: x),
+              _FilaProximo(
+                x: x,
+                alTocar: txt(x, 'tipo') == 'documento' ? () => _verTema('documentos') : null,
+              ),
             ],
           ],
         ),
@@ -1485,10 +1612,12 @@ class _Accion extends StatelessWidget {
     'cumple' => Icons.cake_outlined,
     'rostro' => Icons.face_outlined,
     'perfil' => Icons.person_outline_rounded,
+    'documento' => Icons.description_outlined,
     _ => Icons.warning_amber_rounded,
   };
   return switch (txt(x, 'tono')) {
     'aviso' => (icono, _cAmbarVelo, _cAmbar),
+    'naranja' => (icono, _cNaranjaVelo, _cNaranja),
     'mal' => (icono, _cRojoVelo, _cRojo),
     'bien' => (icono, _cRosaVelo, _cRosa),
     _ => (icono, _cHueco, _cTinta2),
@@ -1496,14 +1625,15 @@ class _Accion extends StatelessWidget {
 }
 
 class _FilaProximo extends StatelessWidget {
-  const _FilaProximo({required this.x});
+  const _FilaProximo({required this.x, this.alTocar});
 
   final Map<String, dynamic> x;
+  final VoidCallback? alTocar;
 
   @override
   Widget build(BuildContext context) {
     final (icono, velo, color) = _estiloProximo(x);
-    return Padding(
+    final cuerpo = Padding(
       padding: const EdgeInsets.all(10),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1525,9 +1655,12 @@ class _FilaProximo extends StatelessWidget {
               ],
             ),
           ),
+          if (alTocar != null) Padding(padding: const EdgeInsets.only(top: 6, left: 4), child: Icon(Icons.chevron_right_rounded, size: 18, color: color)),
         ],
       ),
     );
+    if (alTocar == null) return cuerpo;
+    return Material(color: Colors.transparent, child: InkWell(borderRadius: BorderRadius.circular(12), onTap: alTocar, child: cuerpo));
   }
 }
 
@@ -1550,6 +1683,7 @@ class _FilaProximo extends StatelessWidget {
 Color _colorTono(String tono, Color normal) => switch (tono) {
       'bien' => _cVerde,
       'aviso' => _cAmbar,
+      'naranja' => _cNaranja,
       'mal' => _cRojo,
       _ => normal,
     };
@@ -1563,21 +1697,30 @@ class _Tema extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final clave = txt(t, 'clave');
-    final (icono, velo, color) = _estiloTema(clave);
+    final alertaNar = clave == 'documentos' && aBool(t['alerta_naranja']);
+    final etiquetaNar = alertaNar ? txt(t, 'etiqueta_naranja') : '';
+    final (icono, veloBase, colorBase) = _estiloTema(clave);
+    final velo = alertaNar ? _cNaranjaVelo : veloBase;
+    final color = alertaNar ? _cNaranja : colorBase;
+    final tono = txt(t, 'tono');
     return Semantics(
       button: true,
       label: '${txt(t, 'titulo')}: ${txt(t, 'valor')}, ${txt(t, 'sub')}. Ver el detalle',
       excludeSemantics: true,
       child: Material(
         key: ValueKey('c_tema_$clave'),
-        color: _cPapel,
+        color: alertaNar ? _cNaranjaFondo : _cPapel,
         borderRadius: BorderRadius.circular(20),
         child: InkWell(
           borderRadius: BorderRadius.circular(20),
           onTap: alTocar,
           child: Container(
             padding: const EdgeInsets.fromLTRB(14, 14, 14, 13),
-            decoration: BoxDecoration(borderRadius: BorderRadius.circular(20), boxShadow: _sombra, border: _bordeNoche),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(20),
+              boxShadow: _sombra,
+              border: alertaNar ? Border.all(color: _cNaranjaBorde, width: 1.5) : _bordeNoche,
+            ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -1593,13 +1736,38 @@ class _Tema extends StatelessWidget {
                     Expanded(
                       child: Text(txt(t, 'titulo'), maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: _cGris)),
                     ),
-                    Icon(Icons.chevron_right_rounded, size: 18, color: _cLinea2),
+                    Icon(Icons.chevron_right_rounded, size: 18, color: alertaNar ? _cNaranja : _cLinea2),
                   ],
                 ),
                 const SizedBox(height: 8),
                 Text(txt(t, 'valor'), style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: _cTinta, letterSpacing: -0.4, height: 1.15, fontFeatures: _tabular)),
                 const SizedBox(height: 4),
-                Text(txt(t, 'sub'), style: TextStyle(fontSize: 12.5, color: _colorTono(txt(t, 'tono'), _cGris), height: 1.4)),
+                Text(
+                  txt(t, 'sub'),
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: tono == 'naranja' ? FontWeight.w700 : FontWeight.w400,
+                    color: _colorTono(tono, _cGris),
+                    height: 1.4,
+                  ),
+                ),
+                if (etiquetaNar.isNotEmpty)
+                  Container(
+                    key: const ValueKey('c_tema_doc_nar'),
+                    margin: const EdgeInsets.only(top: 6),
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: _cNaranjaVelo,
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(color: _cNaranjaBorde),
+                    ),
+                    child: Text(
+                      etiquetaNar,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: _cNaranja, height: 1.2),
+                    ),
+                  ),
               ],
             ),
           ),
@@ -1867,16 +2035,859 @@ class _FilaDetalle extends StatelessWidget {
   }
 }
 
+// ── La hoja del expediente documental seccionado (Recibos Q1/Q2, Contratos, Anticipos 10-dic, Otros) ──
+
+class _SolicitudSubir {
+  const _SolicitudSubir({required this.tipo, this.anio, this.mes, this.quincena, this.reemplazarDocId});
+
+  final String tipo;
+  final int? anio;
+  final int? mes;
+  final int? quincena;
+  final int? reemplazarDocId;
+}
+
+class _HojaExpedienteDocs extends StatefulWidget {
+  const _HojaExpedienteDocs({
+    required this.titulo,
+    required this.expedienteInicial,
+    required this.tabInicial,
+    required this.scroll,
+    required this.puedeSubir,
+    required this.alAbrir,
+    required this.alSubir,
+    this.hoy,
+  });
+
+  final String titulo;
+  final Map<String, dynamic> expedienteInicial;
+  final String tabInicial;
+  final ScrollController scroll;
+  final bool puedeSubir;
+  final DateTime? hoy;
+  final Future<void> Function(String url, String titulo) alAbrir;
+  final Future<Map<String, dynamic>?> Function(_SolicitudSubir sol) alSubir;
+
+  @override
+  State<_HojaExpedienteDocs> createState() => _HojaExpedienteDocsState();
+}
+
+class _HojaExpedienteDocsState extends State<_HojaExpedienteDocs> {
+  late Map<String, dynamic> _exp = widget.expedienteInicial;
+  late String _tab;
+  int? _anio;
+  int? _mes;
+  int? _quincena;
+  String _estadoRec = 'todos'; // todos | faltantes | cargados
+  DateTime? _fechaFiltro;
+  final _buscarOtros = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    final antMostrar = aBool(aMapa(_exp['anticipos'])['mostrar']);
+    _tab = (widget.tabInicial == 'anticipos' && !antMostrar) ? 'recibos' : widget.tabInicial;
+  }
+
+  @override
+  void dispose() {
+    _buscarOtros.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pedirSubida(_SolicitudSubir sol) async {
+    final nuevo = await widget.alSubir(sol);
+    if (nuevo != null && mounted) {
+      setState(() => _exp = nuevo);
+    }
+  }
+
+  Future<void> _elegirFechaRecibo() async {
+    final hoy = widget.hoy ?? DateTime.now();
+    final f = await showDatePicker(
+      context: context,
+      initialDate: _fechaFiltro ?? hoy,
+      firstDate: DateTime(2000),
+      lastDate: hoy,
+      helpText: 'Ir a quincena por fecha',
+    );
+    if (f != null && mounted) {
+      setState(() {
+        _fechaFiltro = f;
+        _anio = f.year;
+        _mes = f.month;
+        _quincena = f.day <= 15 ? 1 : 2;
+        _estadoRec = 'todos';
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final rec = aMapa(_exp['recibos']);
+    final cts = aMapa(_exp['contratos']);
+    final ant = aMapa(_exp['anticipos']);
+    final antMostrar = aBool(ant['mostrar']);
+    final otros = aListaDeMapas(_exp['otros']);
+    return ListView(
+      controller: widget.scroll,
+      padding: EdgeInsets.fromLTRB(16, 0, 16, 20 + MediaQuery.paddingOf(context).bottom),
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: Semantics(
+                header: true,
+                child: Text(widget.titulo, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: _cTinta, letterSpacing: -0.3, height: 1.25)),
+              ),
+            ),
+            const SizedBox(width: 8),
+            IconButton.filledTonal(
+              tooltip: 'Cerrar',
+              style: IconButton.styleFrom(backgroundColor: _cSuelo, foregroundColor: _cTinta, minimumSize: const Size(38, 38)),
+              icon: const Icon(Icons.close_rounded, size: 18),
+              onPressed: () => Navigator.of(context).pop(),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: [
+              _tabPill(
+                clave: 'c_exp_tab_recibos',
+                id: 'recibos',
+                texto: 'Recibos',
+                contador: '${aInt(rec['cargados'])}/${aInt(rec['total_obligatorios'])}',
+                alerta: aInt(rec['faltantes']) > 0,
+              ),
+              const SizedBox(width: 8),
+              _tabPill(
+                clave: 'c_exp_tab_contratos',
+                id: 'contratos',
+                texto: 'Contratos',
+                contador: '${aInt(cts['total'])}',
+              ),
+              if (antMostrar) ...[
+                const SizedBox(width: 8),
+                _tabPill(
+                  clave: 'c_exp_tab_anticipos',
+                  id: 'anticipos',
+                  texto: 'Anticipos',
+                  contador: '${aInt(ant['cargados'])}/${aInt(ant['total_obligatorios'])}',
+                  alerta: aInt(ant['faltantes']) > 0,
+                ),
+              ],
+              const SizedBox(width: 8),
+              _tabPill(
+                clave: 'c_exp_tab_otros',
+                id: 'otros',
+                texto: 'Otros',
+                contador: '${otros.length}',
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 14),
+        if (_tab == 'recibos') ..._buildRecibos(rec),
+        if (_tab == 'contratos') ..._buildContratos(cts),
+        if (_tab == 'anticipos') ..._buildAnticipos(ant),
+        if (_tab == 'otros') ..._buildOtros(otros),
+      ],
+    );
+  }
+
+  Widget _tabPill({required String clave, required String id, required String texto, required String contador, bool alerta = false}) {
+    final activo = _tab == id;
+    return Material(
+      key: ValueKey(clave),
+      color: activo ? _cTinta : _cHueco,
+      shape: StadiumBorder(side: activo ? BorderSide.none : BorderSide(color: alerta ? _cNaranjaBorde : _cLinea, width: 1.5)),
+      child: InkWell(
+        customBorder: const StadiumBorder(),
+        onTap: () => setState(() => _tab = id),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(texto, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: activo ? _cPapel : _cTinta2)),
+              const SizedBox(width: 6),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                decoration: BoxDecoration(
+                  color: activo
+                      ? (alerta ? const Color(0xFFEA580C) : _cPapel.withAlpha(0x28))
+                      : (alerta ? _cNaranjaVelo : _cLinea),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  contador,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w800,
+                    color: activo ? Colors.white : (alerta ? _cNaranja : _cGris),
+                    fontFeatures: _tabular,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _avisoNaranja({Key? key, required String titulo, required String texto}) {
+    return Container(
+      key: key,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: _cNaranjaFondo,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: _cNaranjaBorde),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(Icons.warning_amber_rounded, size: 19, color: _cNaranja),
+          const SizedBox(width: 9),
+          Expanded(
+            child: RichText(
+              text: TextSpan(
+                style: TextStyle(fontSize: 13, color: _cTinta, height: 1.4),
+                children: [
+                  TextSpan(text: '$titulo ', style: TextStyle(fontWeight: FontWeight.w800, color: _cNaranja)),
+                  TextSpan(text: texto),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _pillEstado(String texto, {required String tono}) {
+    final (bg, fg, bd) = switch (tono) {
+      'ok' => (_cVerdeVelo, _cVerde, _cVerde.withAlpha(0x40)),
+      'nar' => (_cNaranjaVelo, _cNaranja, _cNaranjaBorde),
+      _ => (_cLinea, _cGris, _cLinea2),
+    };
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(999), border: Border.all(color: bd)),
+      child: Text(texto, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: fg)),
+    );
+  }
+
+  List<Widget> _buildRecibos(Map<String, dynamic> rec) {
+    final recordatorio = txt(_exp, 'recordatorio_recibo');
+    final sinFecha = aBool(_exp['sin_fecha_ingreso']);
+    final anios = aListaDeMapas(rec['anios']);
+    final meses = aListaDeMapas(rec['meses']);
+    final sueltos = aListaDeMapas(rec['sueltos']);
+    final faltantes = aInt(rec['faltantes']);
+    final cargados = aInt(rec['cargados']);
+
+    final out = <Widget>[
+      if (recordatorio.isNotEmpty) ...[
+        _avisoNaranja(key: const ValueKey('c_exp_recordatorio'), titulo: 'Recordatorio obligatorio:', texto: recordatorio),
+        const SizedBox(height: 12),
+      ],
+    ];
+
+    if (sinFecha) {
+      out.add(_avisoNaranja(
+        titulo: 'Falta fecha de ingreso:',
+        texto: 'Registra la fecha de ingreso del colaborador en la ficha para calcular sus quincenas Q1 y Q2.',
+      ));
+      return out;
+    }
+
+    // Filtros compactos: Año, Mes, Quincena, Fecha rápida y Estado.
+    out.add(
+      Container(
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(color: _cHueco, borderRadius: BorderRadius.circular(14), border: Border.all(color: _cLinea)),
+        child: Column(
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: _selectCompacto<int?>(
+                    clave: 'c_exp_r_anio',
+                    valor: _anio,
+                    items: [
+                      const DropdownMenuItem<int?>(value: null, child: Text('Todos los años')),
+                      for (final a in anios)
+                        DropdownMenuItem<int?>(
+                          value: aInt(a['anio']),
+                          child: Text('${aInt(a['anio'])}${aInt(a['faltantes']) > 0 ? ' (faltan ${aInt(a['faltantes'])})' : ''}'),
+                        ),
+                    ],
+                    alCambiar: (v) => setState(() {
+                      _anio = v;
+                      _fechaFiltro = null;
+                    }),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: _selectCompacto<int?>(
+                    clave: 'c_exp_r_mes',
+                    valor: _mes,
+                    items: [
+                      const DropdownMenuItem<int?>(value: null, child: Text('Todos los meses')),
+                      for (var i = 0; i < 12; i++) DropdownMenuItem<int?>(value: i + 1, child: Text(_mesesNombre[i])),
+                    ],
+                    alCambiar: (v) => setState(() {
+                      _mes = v;
+                      _fechaFiltro = null;
+                    }),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: _selectCompacto<int?>(
+                    clave: 'c_exp_r_q',
+                    valor: _quincena,
+                    items: const [
+                      DropdownMenuItem<int?>(value: null, child: Text('Q1 y Q2')),
+                      DropdownMenuItem<int?>(value: 1, child: Text('Q1 (1 al 15)')),
+                      DropdownMenuItem<int?>(value: 2, child: Text('Q2 (16 al fin)')),
+                    ],
+                    alCambiar: (v) => setState(() => _quincena = v),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    key: const ValueKey('c_exp_r_fecha'),
+                    onPressed: _elegirFechaRecibo,
+                    icon: const Icon(Icons.event_outlined, size: 17),
+                    label: Text(
+                      _fechaFiltro == null ? 'Ir a fecha' : _fechaCorta(_fechaFiltro!),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: _fechaFiltro == null ? _cTinta2 : _cAzul,
+                      backgroundColor: _cPapel,
+                      minimumSize: const Size(0, 40),
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      side: BorderSide(color: _fechaFiltro == null ? _cLinea2 : _cAzul),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                      textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            _selectCompacto<String>(
+              clave: 'c_exp_r_est',
+              valor: _estadoRec,
+              items: [
+                const DropdownMenuItem(value: 'todos', child: Text('Todas las quincenas')),
+                DropdownMenuItem(value: 'faltantes', child: Text('Solo faltantes ($faltantes)')),
+                DropdownMenuItem(value: 'cargados', child: Text('Solo cargados ($cargados)')),
+              ],
+              alCambiar: (v) {
+                if (v != null) setState(() => _estadoRec = v);
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+    out.add(const SizedBox(height: 12));
+
+    final tarjetas = <Widget>[];
+    for (final m in meses) {
+      if (_anio != null && aInt(m['anio']) != _anio) continue;
+      if (_mes != null && aInt(m['mes']) != _mes) continue;
+      final slotsWidgets = <Widget>[];
+      for (final nq in const [1, 2]) {
+        final raw = m['q$nq'];
+        if (raw is! Map) continue;
+        final s = aMapa(raw);
+        final cargado = aBool(s['cargado']);
+        final faltante = aBool(s['faltante']);
+        if (_quincena != null && _quincena != nq) continue;
+        if (_estadoRec == 'faltantes' && !faltante) continue;
+        if (_estadoRec == 'cargados' && !cargado) continue;
+        slotsWidgets.add(_slotRecibo(s, nq));
+      }
+      if (slotsWidgets.isEmpty) continue;
+      final faltMes = aInt(m['faltantes']);
+      tarjetas.add(
+        Container(
+          margin: const EdgeInsets.only(bottom: 12),
+          decoration: BoxDecoration(
+            color: _cHueco,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: faltMes > 0 ? _cNaranjaBorde : _cLinea),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                color: faltMes > 0 ? _cNaranjaFondo : _cPapel,
+                child: Row(
+                  children: [
+                    Expanded(child: Text(txt(m, 'titulo'), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: _cTinta))),
+                    _pillEstado(faltMes > 0 ? 'Faltan $faltMes' : 'Completo', tono: faltMes > 0 ? 'nar' : 'ok'),
+                  ],
+                ),
+              ),
+              for (final (idx, sw) in slotsWidgets.indexed) ...[
+                Divider(height: 1, color: idx == 0 ? _cLinea : _cLinea),
+                sw,
+              ],
+            ],
+          ),
+        ),
+      );
+    }
+
+    if (tarjetas.isEmpty) {
+      out.add(Container(
+        padding: const EdgeInsets.all(18),
+        decoration: BoxDecoration(color: _cHueco, borderRadius: BorderRadius.circular(14)),
+        child: Text('Ninguna quincena coincide con ese filtro.', textAlign: TextAlign.center, style: TextStyle(fontSize: 13.5, color: _cGris)),
+      ));
+    } else {
+      out.addAll(tarjetas);
+    }
+
+    if (sueltos.isNotEmpty) {
+      out.add(const SizedBox(height: 6));
+      out.add(Padding(
+        padding: const EdgeInsets.only(bottom: 6, left: 2),
+        child: Text('Recibos sin período asignado', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: _cTinta2)),
+      ));
+      out.add(Container(
+        decoration: BoxDecoration(color: _cHueco, borderRadius: BorderRadius.circular(16), border: Border.all(color: _cLinea)),
+        clipBehavior: Clip.antiAlias,
+        child: Column(
+          children: [
+            for (final (i, x) in sueltos.indexed) ...[
+              if (i > 0) Divider(height: 1, color: _cLinea),
+              _FilaDetalle(
+                f: {'t': txt(x, 'nombre'), 'm': txt(x, 'fecha_mostrar'), 'd': txt(x, 'descripcion')},
+                alAbrir: txt(x, 'url').isEmpty ? null : () => widget.alAbrir(txt(x, 'url'), txt(x, 'nombre')),
+              ),
+            ],
+          ],
+        ),
+      ));
+    }
+
+    return out;
+  }
+
+  Widget _slotRecibo(Map<String, dynamic> s, int nq) {
+    final cargado = aBool(s['cargado']);
+    final faltante = aBool(s['faltante']);
+    final doc = s['doc'] is Map ? aMapa(s['doc']) : null;
+    final codigo = txt(s, 'codigo');
+    final rango = txt(s, 'rango');
+    final clave = txt(s, 'clave');
+    return Container(
+      color: faltante ? _cNaranjaFondo.withAlpha(0x80) : _cPapel,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('$codigo · $rango', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: _cTinta)),
+                    const SizedBox(height: 2),
+                    Text(
+                      doc != null ? txt(doc, 'nombre') : (faltante ? 'Sin recibo cargado' : 'Quincena en curso'),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 12.5, color: faltante ? _cNaranja : _cGris, fontWeight: faltante ? FontWeight.w700 : FontWeight.w400),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              _pillEstado(cargado ? 'Cargado' : (faltante ? 'Falta cargar' : 'En curso'), tono: cargado ? 'ok' : (faltante ? 'nar' : 'no')),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            children: [
+              if (doc != null && txt(doc, 'url').isNotEmpty)
+                OutlinedButton.icon(
+                  key: ValueKey('c_exp_ver_$clave'),
+                  onPressed: () => widget.alAbrir(txt(doc, 'url'), txt(doc, 'nombre')),
+                  icon: const Icon(Icons.visibility_outlined, size: 16),
+                  label: const Text('Ver'),
+                  style: _estiloBtnChico(),
+                ),
+              if (doc != null && widget.puedeSubir)
+                OutlinedButton.icon(
+                  key: ValueKey('c_exp_reemp_$clave'),
+                  onPressed: () => _pedirSubida(_SolicitudSubir(
+                    tipo: 'recibo_pago',
+                    anio: aInt(s['anio']),
+                    mes: aInt(s['mes']),
+                    quincena: nq,
+                    reemplazarDocId: aInt(doc['id']),
+                  )),
+                  icon: const Icon(Icons.sync_rounded, size: 16),
+                  label: const Text('Reemplazar'),
+                  style: _estiloBtnChico(),
+                ),
+              if (doc == null && widget.puedeSubir)
+                FilledButton.icon(
+                  key: ValueKey('c_exp_subir_$clave'),
+                  onPressed: () => _pedirSubida(_SolicitudSubir(
+                    tipo: 'recibo_pago',
+                    anio: aInt(s['anio']),
+                    mes: aInt(s['mes']),
+                    quincena: nq,
+                  )),
+                  icon: const Icon(Icons.photo_camera_outlined, size: 16),
+                  label: Text('Escanear $codigo'),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: faltante ? const Color(0xFFEA580C) : const Color(0xFF1D4ED8),
+                    foregroundColor: Colors.white,
+                    minimumSize: const Size(0, 36),
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                    textStyle: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800),
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  List<Widget> _buildContratos(Map<String, dynamic> cts) {
+    final gen = aListaDeMapas(cts['generados']);
+    final adj = aListaDeMapas(cts['adjuntos']);
+    return [
+      Padding(
+        padding: const EdgeInsets.only(bottom: 6, left: 2),
+        child: Text('Contratos emitidos (PDF)', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: _cTinta2)),
+      ),
+      if (gen.isEmpty)
+        Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(color: _cHueco, borderRadius: BorderRadius.circular(14)),
+          child: Text('No hay contratos generados en Contratos.', textAlign: TextAlign.center, style: TextStyle(fontSize: 13.5, color: _cGris)),
+        )
+      else
+        Container(
+          decoration: BoxDecoration(color: _cHueco, borderRadius: BorderRadius.circular(16), border: Border.all(color: _cLinea)),
+          clipBehavior: Clip.antiAlias,
+          child: Column(
+            children: [
+              for (final (i, ct) in gen.indexed) ...[
+                if (i > 0) Divider(height: 1, color: _cLinea),
+                _FilaDetalle(
+                  f: {
+                    't': '${txt(ct, 'desde')} – ${txt(ct, 'hasta')}',
+                    'm': switch (txt(ct, 'estado')) { 'vencido' => 'Vencido', 'por_vencer' => 'Por vencer', _ => 'Vigente' },
+                    'tono': switch (txt(ct, 'estado')) { 'vencido' => 'mal', 'por_vencer' => 'aviso', _ => 'bien' },
+                    'd': '${txt(ct, 'cargo')} · ${txt(ct, 'empresa')} · ${aBool(ct['firmado_trabajador']) ? 'Firmado' : 'Falta firma del trabajador'}',
+                  },
+                  alAbrir: txt(ct, 'pdf_url').isEmpty ? null : () => widget.alAbrir(txt(ct, 'pdf_url'), 'Contrato ${txt(ct, 'desde')}'),
+                ),
+              ],
+            ],
+          ),
+        ),
+      const SizedBox(height: 16),
+      Padding(
+        padding: const EdgeInsets.only(bottom: 6, left: 2),
+        child: Text('Contratos escaneados', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: _cTinta2)),
+      ),
+      if (adj.isEmpty)
+        Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(color: _cHueco, borderRadius: BorderRadius.circular(14)),
+          child: Text('Sin contratos escaneados adjuntos.', textAlign: TextAlign.center, style: TextStyle(fontSize: 13.5, color: _cGris)),
+        )
+      else
+        Container(
+          decoration: BoxDecoration(color: _cHueco, borderRadius: BorderRadius.circular(16), border: Border.all(color: _cLinea)),
+          clipBehavior: Clip.antiAlias,
+          child: Column(
+            children: [
+              for (final (i, x) in adj.indexed) ...[
+                if (i > 0) Divider(height: 1, color: _cLinea),
+                _FilaDetalle(
+                  f: {'t': txt(x, 'nombre'), 'm': txt(x, 'fecha_mostrar')},
+                  alAbrir: txt(x, 'url').isEmpty ? null : () => widget.alAbrir(txt(x, 'url'), txt(x, 'nombre')),
+                ),
+              ],
+            ],
+          ),
+        ),
+      if (widget.puedeSubir) ...[
+        const SizedBox(height: 16),
+        FilledButton.icon(
+          key: const ValueKey('c_exp_subir_contrato'),
+          onPressed: () => _pedirSubida(const _SolicitudSubir(tipo: 'contrato')),
+          icon: const Icon(Icons.photo_camera_outlined),
+          label: const Text('Escanear contrato'),
+          style: FilledButton.styleFrom(
+            backgroundColor: const Color(0xFF1D4ED8),
+            foregroundColor: Colors.white,
+            minimumSize: const Size.fromHeight(50),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+            textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+          ),
+        ),
+      ],
+    ];
+  }
+
+  List<Widget> _buildAnticipos(Map<String, dynamic> ant) {
+    final anios = aListaDeMapas(ant['anios']);
+    return [
+      _avisoNaranja(
+        titulo: 'Anticipo anual obligatorio:',
+        texto: 'se habilita cada año desde el 10 de diciembre.',
+      ),
+      const SizedBox(height: 12),
+      for (final a in anios) _tarjetaAnticipo(a),
+    ];
+  }
+
+  Widget _tarjetaAnticipo(Map<String, dynamic> a) {
+    final anio = aInt(a['anio']);
+    final cargado = aBool(a['cargado']);
+    final faltante = aBool(a['faltante']);
+    final doc = a['doc'] is Map ? aMapa(a['doc']) : null;
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: faltante ? _cNaranjaFondo : _cPapel,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: faltante ? _cNaranjaBorde : _cLinea),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('Año $anio', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: _cTinta)),
+                    const SizedBox(height: 2),
+                    Text(
+                      'Desde ${txt(a, 'fecha_apertura')} · ${doc != null ? txt(doc, 'nombre') : 'Falta cargar'}',
+                      style: TextStyle(fontSize: 12.5, color: faltante ? _cNaranja : _cGris, fontWeight: faltante ? FontWeight.w700 : FontWeight.w400),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              _pillEstado(cargado ? 'Cargado' : 'Obligatorio', tono: cargado ? 'ok' : 'nar'),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            children: [
+              if (doc != null && txt(doc, 'url').isNotEmpty)
+                OutlinedButton.icon(
+                  onPressed: () => widget.alAbrir(txt(doc, 'url'), txt(doc, 'nombre')),
+                  icon: const Icon(Icons.visibility_outlined, size: 16),
+                  label: const Text('Ver'),
+                  style: _estiloBtnChico(),
+                ),
+              if (doc != null && widget.puedeSubir)
+                OutlinedButton.icon(
+                  onPressed: () => _pedirSubida(_SolicitudSubir(
+                    tipo: 'anticipo_prestaciones',
+                    anio: anio,
+                    reemplazarDocId: aInt(doc['id']),
+                  )),
+                  icon: const Icon(Icons.sync_rounded, size: 16),
+                  label: const Text('Reemplazar'),
+                  style: _estiloBtnChico(),
+                ),
+              if (doc == null && widget.puedeSubir)
+                FilledButton.icon(
+                  key: ValueKey('c_exp_subir_ant_$anio'),
+                  onPressed: () => _pedirSubida(_SolicitudSubir(tipo: 'anticipo_prestaciones', anio: anio)),
+                  icon: const Icon(Icons.photo_camera_outlined, size: 16),
+                  label: Text('Escanear anticipo $anio'),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: const Color(0xFFEA580C),
+                    foregroundColor: Colors.white,
+                    minimumSize: const Size(0, 36),
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                    textStyle: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800),
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  List<Widget> _buildOtros(List<Map<String, dynamic>> otros) {
+    final q = _norm(_buscarOtros.text.trim());
+    final filtrados = [
+      for (final x in otros)
+        if (q.isEmpty || _norm('${txt(x, 'nombre')} ${txt(x, 'tipo_texto')} ${txt(x, 'descripcion')}').contains(q)) x,
+    ];
+    return [
+      TextField(
+        key: const ValueKey('c_exp_otros_q'),
+        controller: _buscarOtros,
+        onChanged: (_) => setState(() {}),
+        style: TextStyle(fontSize: 14.5, color: _cTinta),
+        decoration: InputDecoration(
+          isDense: true,
+          filled: true,
+          fillColor: _cHueco,
+          hintText: 'Buscar en otros documentos…',
+          hintStyle: TextStyle(color: _cGris2),
+          prefixIcon: Icon(Icons.search_rounded, size: 19, color: _cGris2),
+          contentPadding: const EdgeInsets.symmetric(vertical: 11, horizontal: 12),
+          border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: _cLinea)),
+          enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: _cLinea)),
+        ),
+      ),
+      const SizedBox(height: 12),
+      if (filtrados.isEmpty)
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(color: _cHueco, borderRadius: BorderRadius.circular(14)),
+          child: Text('Sin otros documentos que coincidan.', textAlign: TextAlign.center, style: TextStyle(fontSize: 13.5, color: _cGris)),
+        )
+      else
+        Container(
+          decoration: BoxDecoration(color: _cHueco, borderRadius: BorderRadius.circular(16), border: Border.all(color: _cLinea)),
+          clipBehavior: Clip.antiAlias,
+          child: Column(
+            children: [
+              for (final (i, x) in filtrados.indexed) ...[
+                if (i > 0) Divider(height: 1, color: _cLinea),
+                _FilaDetalle(
+                  f: {'t': txt(x, 'nombre'), 'm': txt(x, 'tipo_texto'), 'd': txt(x, 'fecha_mostrar')},
+                  alAbrir: txt(x, 'url').isEmpty ? null : () => widget.alAbrir(txt(x, 'url'), txt(x, 'nombre')),
+                ),
+              ],
+            ],
+          ),
+        ),
+      if (widget.puedeSubir) ...[
+        const SizedBox(height: 16),
+        FilledButton.icon(
+          key: const ValueKey('c_exp_subir_otro'),
+          onPressed: () => _pedirSubida(const _SolicitudSubir(tipo: 'otro')),
+          icon: const Icon(Icons.upload_file_outlined),
+          label: const Text('Subir otro documento'),
+          style: FilledButton.styleFrom(
+            backgroundColor: const Color(0xFF1D4ED8),
+            foregroundColor: Colors.white,
+            minimumSize: const Size.fromHeight(50),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+            textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+          ),
+        ),
+      ],
+    ];
+  }
+
+  ButtonStyle _estiloBtnChico() => OutlinedButton.styleFrom(
+        foregroundColor: _cTinta2,
+        backgroundColor: _cPapel,
+        minimumSize: const Size(0, 36),
+        padding: const EdgeInsets.symmetric(horizontal: 11),
+        side: BorderSide(color: _cLinea2),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        textStyle: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+      );
+
+  Widget _selectCompacto<T>({
+    required String clave,
+    required T valor,
+    required List<DropdownMenuItem<T>> items,
+    required ValueChanged<T?> alCambiar,
+  }) {
+    return Container(
+      height: 40,
+      padding: const EdgeInsets.symmetric(horizontal: 10),
+      decoration: BoxDecoration(color: _cPapel, borderRadius: BorderRadius.circular(10), border: Border.all(color: _cLinea2)),
+      child: DropdownButtonHideUnderline(
+        child: DropdownButton<T>(
+          key: ValueKey(clave),
+          value: valor,
+          isExpanded: true,
+          isDense: true,
+          dropdownColor: _cPapel,
+          style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: _cTinta),
+          items: items,
+          onChanged: alCambiar,
+        ),
+      ),
+    );
+  }
+}
+
 // ── La hoja de subir un documento (al `documentoSubir` de la web) ──
 
 class _HojaSubir extends StatefulWidget {
-  const _HojaSubir({required this.api, required this.id, required this.para, required this.tipos, this.hoy});
+  const _HojaSubir({
+    required this.api,
+    required this.id,
+    required this.para,
+    required this.tipos,
+    this.hoy,
+    this.tipoInicial,
+    this.anioInicial,
+    this.mesInicial,
+    this.quincenaInicial,
+    this.reemplazarDocId,
+    this.recordatorioRecibo = '',
+  });
 
   final Api api;
   final int id;
   final String para;
   final Map<String, String> tipos;
   final DateTime? hoy;
+  final String? tipoInicial;
+  final int? anioInicial;
+  final int? mesInicial;
+  final int? quincenaInicial;
+  final int? reemplazarDocId;
+  final String recordatorioRecibo;
 
   @override
   State<_HojaSubir> createState() => _HojaSubirState();
@@ -1884,6 +2895,9 @@ class _HojaSubir extends StatefulWidget {
 
 class _HojaSubirState extends State<_HojaSubir> {
   String? _tipo;
+  late int _periodoAnio;
+  late int _periodoMes;
+  late int _periodoQuincena;
   File? _archivo;
   String _nombreArchivo = '';
   String? _mime;
@@ -1894,6 +2908,18 @@ class _HojaSubirState extends State<_HojaSubir> {
   String? _error;
   double? _progreso;
   bool _enviando = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final ref = widget.hoy ?? DateTime.now();
+    if (widget.tipoInicial != null && widget.tipos.containsKey(widget.tipoInicial)) {
+      _tipo = widget.tipoInicial;
+    }
+    _periodoAnio = widget.anioInicial ?? ref.year;
+    _periodoMes = (widget.mesInicial != null && widget.mesInicial! >= 1 && widget.mesInicial! <= 12) ? widget.mesInicial! : ref.month;
+    _periodoQuincena = (widget.quincenaInicial == 1 || widget.quincenaInicial == 2) ? widget.quincenaInicial! : (ref.day <= 15 ? 1 : 2);
+  }
 
   @override
   void dispose() {
@@ -1981,8 +3007,9 @@ class _HojaSubirState extends State<_HojaSubir> {
     if (e.status == 413) return 'El archivo pesa demasiado para el servidor.';
     if (e.status == 422) {
       final errores = aMapa(e.cuerpo?['errors']);
-      final campo = errores['archivo_doc'];
-      if (campo is List && campo.isNotEmpty) return aTexto(campo.first);
+      for (final v in errores.values) {
+        if (v is List && v.isNotEmpty && aTexto(v.first).isNotEmpty) return aTexto(v.first);
+      }
       return e.mensaje.isEmpty ? 'El archivo no es válido.' : e.mensaje;
     }
     if (e.status >= 500) return 'El servidor dio un error. Prueba otra vez.';
@@ -2006,13 +3033,24 @@ class _HojaSubirState extends State<_HojaSubir> {
       _error = null;
     });
     try {
+      final campos = <String, String>{
+        'tipo_doc': tipo,
+        'nombre_visible_doc': _nombre.text.trim(),
+        'fecha_documento_doc': _fecha == null ? '' : _iso(_fecha!),
+      };
+      if (tipo == 'recibo_pago' || tipo == 'anticipo_prestaciones') {
+        campos['periodo_anio'] = '$_periodoAnio';
+      }
+      if (tipo == 'recibo_pago') {
+        campos['periodo_mes'] = '$_periodoMes';
+        campos['periodo_quincena'] = '$_periodoQuincena';
+      }
+      if (widget.reemplazarDocId != null && widget.reemplazarDocId! > 0) {
+        campos['reemplazar_doc_id'] = '${widget.reemplazarDocId}';
+      }
       final r = exigirExito(await widget.api.enviarConArchivos(
         '/mi-panel/colaboradores/${widget.id}/documentos',
-        campos: {
-          'tipo_doc': tipo,
-          'nombre_visible_doc': _nombre.text.trim(),
-          'fecha_documento_doc': _fecha == null ? '' : _iso(_fecha!),
-        },
+        campos: campos,
         archivos: [(campo: 'archivo_doc', archivo: archivo, nombre: _nombreArchivo, tipo: _mime)],
         alProgreso: (p) {
           if (mounted) setState(() => _progreso = p);
@@ -2069,6 +3107,30 @@ class _HojaSubirState extends State<_HojaSubir> {
                     ),
                 ],
               ),
+              if (_tipo == 'recibo_pago' && widget.recordatorioRecibo.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                Container(
+                  key: const ValueKey('c_sub_recordatorio'),
+                  padding: const EdgeInsets.all(11),
+                  decoration: BoxDecoration(color: _cNaranjaFondo, borderRadius: BorderRadius.circular(12), border: Border.all(color: _cNaranjaBorde)),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Icon(Icons.warning_amber_rounded, size: 18, color: _cNaranja),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(widget.recordatorioRecibo, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: _cNaranja, height: 1.35)),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+              if (_tipo == 'recibo_pago' || _tipo == 'anticipo_prestaciones') ...[
+                const SizedBox(height: 14),
+                Text(_tipo == 'recibo_pago' ? 'Período del recibo (obligatorio)' : 'Año del anticipo (obligatorio)', style: rotulo),
+                const SizedBox(height: 8),
+                _selectorPeriodo(),
+              ],
               const SizedBox(height: 16),
               Text('El archivo', style: rotulo),
               const SizedBox(height: 8),
@@ -2188,6 +3250,85 @@ class _HojaSubirState extends State<_HojaSubir> {
           ),
         ),
       ),
+    );
+  }
+
+  Widget _selectorPeriodo() {
+    final anioActual = (widget.hoy ?? DateTime.now()).year;
+    final anios = <int>{
+      for (var y = anioActual + 1; y >= anioActual - 6; y--) y,
+      _periodoAnio,
+    }.toList()
+      ..sort((a, b) => b.compareTo(a));
+
+    Widget caja<T>({required String clave, required T valor, required List<DropdownMenuItem<T>> items, required ValueChanged<T?> alCambiar}) => Container(
+          height: 44,
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          decoration: BoxDecoration(color: _cPapel, borderRadius: BorderRadius.circular(12), border: Border.all(color: _cLinea2)),
+          child: DropdownButtonHideUnderline(
+            child: DropdownButton<T>(
+              key: ValueKey(clave),
+              value: valor,
+              isExpanded: true,
+              dropdownColor: _cPapel,
+              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: _cTinta),
+              items: items,
+              onChanged: _enviando ? null : alCambiar,
+            ),
+          ),
+        );
+
+    if (_tipo == 'anticipo_prestaciones') {
+      return caja<int>(
+        clave: 'c_sub_anio',
+        valor: _periodoAnio,
+        items: [for (final y in anios) DropdownMenuItem(value: y, child: Text('Año $y'))],
+        alCambiar: (v) {
+          if (v != null) setState(() => _periodoAnio = v);
+        },
+      );
+    }
+    return Column(
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: caja<int>(
+                clave: 'c_sub_anio',
+                valor: _periodoAnio,
+                items: [for (final y in anios) DropdownMenuItem(value: y, child: Text('$y'))],
+                alCambiar: (v) {
+                  if (v != null) setState(() => _periodoAnio = v);
+                },
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              flex: 2,
+              child: caja<int>(
+                clave: 'c_sub_mes',
+                valor: _periodoMes,
+                items: [for (var i = 0; i < 12; i++) DropdownMenuItem(value: i + 1, child: Text(_mesesNombre[i]))],
+                alCambiar: (v) {
+                  if (v != null) setState(() => _periodoMes = v);
+                },
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        caja<int>(
+          clave: 'c_sub_q',
+          valor: _periodoQuincena,
+          items: const [
+            DropdownMenuItem(value: 1, child: Text('Q1 · 1 al 15')),
+            DropdownMenuItem(value: 2, child: Text('Q2 · 16 al fin de mes')),
+          ],
+          alCambiar: (v) {
+            if (v != null) setState(() => _periodoQuincena = v);
+          },
+        ),
+      ],
     );
   }
 

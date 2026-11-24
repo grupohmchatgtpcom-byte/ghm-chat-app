@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:chat_ghm/api/api.dart';
 import 'package:chat_ghm/estado/visita_estado.dart';
@@ -438,6 +439,130 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Movimientos e historial'), findsOneWidget);
     expect(find.text('Se emitió la factura'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Expediente del cliente: etiquetas de faltantes, pestaña Expediente, subir PDF y eliminar', (tester) async {
+    tester.view.physicalSize = const Size(1170, 2532);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+
+    final tmpPdf = File('${Directory.systemTemp.path}/cedula_test_${DateTime.now().microsecondsSinceEpoch}.pdf')
+      ..writeAsBytesSync(const [0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x34]);
+    addTearDown(() {
+      if (tmpPdf.existsSync()) tmpPdf.deleteSync();
+    });
+
+    var subido = false;
+    var eliminado = false;
+    final api = Api(cliente: MockClient((r) async {
+      if (r.url.path.endsWith('/clientes/55/expediente') && r.method == 'POST') {
+        subido = true;
+        return respuestaJson({
+          'success': 1,
+          'msg': 'Cédula guardada.',
+          'estado': {
+            'archivos': {
+              'cedula': {
+                'slot': 'cedula',
+                'archivo': 'c55_cedula.pdf',
+                'url': 'https://sistema.grupohmvenezuela.com/uploads/clientes_expediente/c55_cedula.pdf',
+                'nombre_original': 'cedula.pdf',
+                'tamano': '1 KB',
+                'cuando': '21/11/2026 17:20',
+                'quien': 'Ana Pérez',
+              },
+            },
+            'obligatorios_total': 7,
+            'obligatorios_listos': 1,
+            'opcionales_listos': 0,
+            'completo': false,
+            'faltan': ['RIF', 'Fachada de frente'],
+          },
+        });
+      }
+      if (r.url.path.endsWith('/clientes/55/expediente/cedula/eliminar') && r.method == 'POST') {
+        eliminado = true;
+        return respuestaJson({
+          'success': 1,
+          'msg': 'Archivo eliminado.',
+          'estado': {
+            'archivos': {},
+            'obligatorios_total': 7,
+            'obligatorios_listos': 0,
+            'opcionales_listos': 0,
+            'completo': false,
+            'faltan': ['Cédula', 'RIF'],
+          },
+        });
+      }
+      return respuestaJson({
+        'success': true,
+        'moneda': r'$',
+        'cliente': {'id': 55, 'nombre': 'ZZ Bodega La Esquina', 'rif': '', 'telefono': '', 'direccion': ''},
+        'deuda': 0,
+        'documentos': [],
+        'pop': [],
+        'expediente_disponible': true,
+        'expediente_puede_subir': true,
+        'expediente': {
+          'archivos': {},
+          'obligatorios_total': 7,
+          'obligatorios_listos': 0,
+          'opcionales_listos': 0,
+          'completo': false,
+          'faltan': ['Cédula', 'RIF', 'Fachada de frente'],
+        },
+        'expediente_slots': {
+          'documentos': {
+            'cedula': {'titulo': 'Cédula', 'ayuda': 'Documento PDF de identidad', 'obligatorio': true, 'icono': 'pdf'},
+            'rif': {'titulo': 'RIF', 'ayuda': 'PDF del RIF vigente', 'obligatorio': true, 'icono': 'pdf'},
+          },
+          'fotos': {
+            'foto_fachada': {'titulo': 'Fachada de frente', 'ayuda': 'Frente del local', 'obligatorio': true, 'icono': 'foto'},
+          },
+        },
+      });
+    }));
+
+    await tester.pumpWidget(MaterialApp(
+      home: FichaClientePantalla(
+        api: api,
+        cliente: 55,
+        elegirArchivo: (slot, esPdf) async => (archivo: tmpPdf, nombre: 'cedula.pdf'),
+      ),
+    ));
+    await tester.pumpAndSettle();
+
+    // En Resumen se muestran las alertas de información faltante y el botón de subir docs/fotos.
+    expect(find.text('⚠️ Falta cargar RIF / Cédula'), findsOneWidget);
+    expect(find.text('⚠️ Falta teléfono'), findsOneWidget);
+    expect(find.byKey(const ValueKey('mc_ir_expediente')), findsOneWidget);
+
+    // Tocar el botón lleva a la pestaña Expediente.
+    await tester.tap(find.byKey(const ValueKey('mc_ir_expediente')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('mc_exp_barra')), findsOneWidget);
+    expect(find.byKey(const ValueKey('mc_exp_subir_cedula')), findsOneWidget);
+
+    // Subir PDF de Cédula actualiza el contador a 1/7 y muestra el botón de eliminar.
+    await tester.tap(find.byKey(const ValueKey('mc_exp_subir_cedula')));
+    for (var i = 0; i < 100 && !subido; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+      await tester.pump();
+    }
+    await tester.pumpAndSettle();
+    expect(subido, isTrue);
+    expect(find.text('📄 Expediente (1/7)'), findsOneWidget);
+    expect(find.byKey(const ValueKey('mc_exp_del_cedula')), findsOneWidget);
+
+    // Eliminar archivo tras confirmar vuelve a 0/7.
+    await tester.tap(find.byKey(const ValueKey('mc_exp_del_cedula')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Quitar'));
+    await tester.pumpAndSettle();
+    expect(eliminado, isTrue);
+    expect(find.text('📄 Expediente (0/7)'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

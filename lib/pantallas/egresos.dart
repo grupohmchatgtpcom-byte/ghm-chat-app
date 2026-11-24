@@ -12,6 +12,7 @@ import '../ui/apariencia.dart';
 import '../ui/ficha_comun.dart' show FotoDeRed, avisoCorto;
 import '../ui/galeria_soportes.dart';
 import '../ui/tareas_comun.dart';
+import 'comentarios.dart';
 
 // «Egresos por aprobar» de Mi panel (app 0.9.45, 20 nov 2026, `App\Gastos\AprobacionEgresos`). Es la página del teléfono de
 // la web (`chat/egresos_aprobar.blade.php`) en nativo, con su orden y sus textos, y el mundo de Tareas y Observaciones:
@@ -627,6 +628,7 @@ class _HojaEgreso extends StatefulWidget {
 class _HojaEgresoState extends State<_HojaEgreso> {
   late int _id = widget.id;
   final _motivo = TextEditingController();
+  final _notaAprobar = TextEditingController();
   final _scroll = ScrollController();
   bool _rechazando = false;
   bool _enviando = false;
@@ -646,6 +648,7 @@ class _HojaEgresoState extends State<_HojaEgreso> {
   void dispose() {
     widget.e.removeListener(_alCambiar);
     _motivo.dispose();
+    _notaAprobar.dispose();
     _scroll.dispose();
     super.dispose();
   }
@@ -663,7 +666,8 @@ class _HojaEgresoState extends State<_HojaEgreso> {
       _hecho = null;
     });
     try {
-      final r = await widget.e.aprobar(eg.id);
+      final r = await widget.e.aprobar(eg.id, nota: _notaAprobar.text);
+      _notaAprobar.clear();
       if (!mounted) return;
       final sig = r.siguiente;
       if (sig == null || widget.e.porId(sig.id) == null) {
@@ -904,6 +908,35 @@ class _HojaEgresoState extends State<_HojaEgreso> {
           const RotuloTarea('Observación'),
           SelectableText(eg.observacion, style: TextStyle(fontSize: 15, height: 1.45, color: tTinta)),
         ],
+        if (eg.puedeDecidir) ...[
+          const SizedBox(height: 14),
+          const RotuloTarea('Observación al aprobar (opcional)'),
+          TextField(
+            key: const ValueKey('egr_hoja_nota_aprobar'),
+            controller: _notaAprobar,
+            minLines: 2,
+            maxLines: 4,
+            maxLength: motivoMaxEgreso,
+            enabled: !_enviando,
+            textCapitalization: TextCapitalization.sentences,
+            style: TextStyle(fontSize: 15, height: 1.4, color: tTinta),
+            decoration: campoTarea(pista: 'Opcional: nota para quien registró el egreso').copyWith(counterText: ''),
+          ),
+        ],
+        const SizedBox(height: 14),
+        BotonTarea(
+          key: const ValueKey('egr_hoja_comentar'),
+          texto: 'Comentar',
+          icono: Icons.chat_bubble_outline_rounded,
+          estilo: EstiloBoton.claro,
+          alTocar: () => abrirComentarios(
+            context,
+            widget.e.api,
+            tipo: 'gasto',
+            id: eg.id,
+            titulo: '${eg.tipo} #${eg.id}${eg.descripcion.isEmpty ? '' : ' · ${eg.descripcion}'}',
+          ),
+        ),
         if (a != null && !a.porAprobar) ...[
           const SizedBox(height: 14),
           Container(
