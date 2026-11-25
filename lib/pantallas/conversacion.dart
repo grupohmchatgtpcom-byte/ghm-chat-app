@@ -90,7 +90,14 @@ import 'visor_foto.dart';
 /// Fase 3: fotos, videos, documentos, contactos y notas de voz; el panel de emojis; las menciones; el buscador del
 /// chat; y los botones flotantes de la web, «ir al final» (con lo nuevo que hay debajo) y «@» (a donde me mencionaron).
 class ConversacionPantalla extends StatefulWidget {
-  const ConversacionPantalla({super.key, required this.conversacion, required this.chats, this.compartido});
+  const ConversacionPantalla({
+    super.key,
+    required this.conversacion,
+    required this.chats,
+    this.compartido,
+    this.fechaInicial,
+    this.mensajeInicialId,
+  });
 
   final Conversacion conversacion;
 
@@ -100,6 +107,12 @@ class ConversacionPantalla extends StatefulWidget {
   /// Lo que otra app compartió con GHM Chat para este chat (el lote de [CompartirEntrante], 18 nov 2026): al abrir, en
   /// cuanto esté preparado, va a la vista previa o a su confirmación ([_ConversacionPantallaState._recibirCompartido]).
   final int? compartido;
+
+  /// Fecha elegida desde el calendario de la lista de chats para abrir directo allí (25 nov 2026).
+  final DateTime? fechaInicial;
+
+  /// Mensaje exacto al abrir desde una búsqueda por fecha (evita una petición extra a `ajax/ir_a_fecha`).
+  final int? mensajeInicialId;
 
   @override
   State<ConversacionPantalla> createState() => _ConversacionPantallaState();
@@ -317,9 +330,21 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
     // ahí, así que no había banda, se quedaba abajo y ya no lo volvía a intentar (29 oct 2026).
     if (!_colocadoAlAbrir && _estado.recibido && _estado.mensajes.isNotEmpty) {
       _colocadoAlAbrir = true;
-      // Después de que la lista diga qué se ve de las filas nuevas: sus posiciones se ponen al día en otro callback
-      // del mismo cuadro, y la microtarea corre cuando ese cuadro terminó.
-      WidgetsBinding.instance.addPostFrameCallback((_) => scheduleMicrotask(_irALaBanda));
+      final msgId = widget.mensajeInicialId;
+      final fecha = widget.fechaInicial;
+      if (msgId != null && msgId > 0) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) unawaited(_irAMensaje(msgId));
+        });
+      } else if (fecha != null) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) unawaited(_saltarAFecha(fecha));
+        });
+      } else {
+        // Después de que la lista diga qué se ve de las filas nuevas: sus posiciones se ponen al día en otro callback
+        // del mismo cuadro, y la microtarea corre cuando ese cuadro terminó.
+        WidgetsBinding.instance.addPostFrameCallback((_) => scheduleMicrotask(_irALaBanda));
+      }
     }
     // Lo que llega desde que se abrió (de otros, o lo que acabo de mandar) entra con su animación; lo que trae la
     // carga de la apertura (lo no leído), no.
@@ -874,6 +899,11 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
       confirmText: 'Ir',
     );
     if (f == null || !mounted) return;
+    await _saltarAFecha(f);
+  }
+
+  /// Pide a `ajax/ir_a_fecha` el primer mensaje de [f] (o el último anterior) y salta hasta él.
+  Future<void> _saltarAFecha(DateTime f) async {
     String dos(int n) => n.toString().padLeft(2, '0');
     try {
       final r = await _estado.api.get('/ajax/ir_a_fecha', query: {'conv': '${widget.conversacion.id}', 'fecha': '${f.year}-${dos(f.month)}-${dos(f.day)}'});

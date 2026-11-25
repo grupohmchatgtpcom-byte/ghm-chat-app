@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
+import '../api/api.dart';
 import '../estado/app_estado.dart';
 import '../estado/campana_estado.dart';
 import '../estado/celebraciones_estado.dart';
@@ -11,6 +12,7 @@ import '../estado/chats_estado.dart';
 import '../modelos/carpeta.dart';
 import '../modelos/conversacion.dart';
 import '../modelos/ubicacion.dart';
+import '../modelos/util.dart';
 import '../ui/apariencia.dart';
 import '../ui/avatar.dart';
 import '../ui/cambio_de_tema.dart';
@@ -79,6 +81,10 @@ class _ChatsPantallaState extends State<ChatsPantalla> {
   bool _buscando = false;
   String _busqueda = '';
   final _buscador = TextEditingController();
+  DateTime? _fechaBusqueda;
+  bool _buscandoFecha = false;
+  Map<int, _ResumenFecha>? _chatsDeFecha;
+  int _genFecha = 0;
 
   /// Quién cumple años o celebra su aniversario hoy (29 oct 2026): la tarjeta de arriba de «Todos los chats».
   late final CelebracionesEstado _celebraciones;
@@ -144,9 +150,18 @@ class _ChatsPantallaState extends State<ChatsPantalla> {
     }
   }
 
-  void _abrir(Conversacion c) {
+  void _abrir(Conversacion c, {DateTime? fechaInicial, int? mensajeInicialId}) {
     final chats = context.read<ChatsEstado>();
-    Navigator.of(context).push(RutaChat<void>(builder: (_) => ConversacionPantalla(conversacion: c, chats: chats)));
+    Navigator.of(context).push(
+      RutaChat<void>(
+        builder: (_) => ConversacionPantalla(
+          conversacion: c,
+          chats: chats,
+          fechaInicial: fechaInicial,
+          mensajeInicialId: mensajeInicialId,
+        ),
+      ),
+    );
   }
 
   /// El lápiz: «Nuevo mensaje», con «Nuevo grupo» arriba de los contactos (como Telegram) si el rol puede crearlos.
@@ -351,11 +366,84 @@ class _ChatsPantallaState extends State<ChatsPantalla> {
         _carpetaAbierta = null;
       });
 
-  void _cerrarBuscador() => setState(() {
-        _buscando = false;
-        _busqueda = '';
-        _buscador.clear();
-      });
+  void _cerrarBuscador() {
+    _genFecha++;
+    setState(() {
+      _buscando = false;
+      _busqueda = '';
+      _buscador.clear();
+      _fechaBusqueda = null;
+      _chatsDeFecha = null;
+      _buscandoFecha = false;
+    });
+  }
+
+  /// El calendario del buscador de chats: elige un día y filtra con el servidor (`ajax/buscar_chats_fecha`) o en local.
+  Future<void> _elegirFechaBusqueda() async {
+    final hoy = DateTime.now();
+    final actual = _fechaBusqueda;
+    final f = await showDatePicker(
+      context: context,
+      initialDate: actual != null && !actual.isAfter(hoy) ? actual : hoy,
+      firstDate: DateTime(2020),
+      lastDate: hoy,
+      helpText: 'Buscar chats por fecha',
+      cancelText: 'Cancelar',
+      confirmText: 'Elegir',
+    );
+    if (f == null || !mounted) return;
+    if (!_buscando) setState(() => _buscando = true);
+    await _buscarPorFecha(DateTime(f.year, f.month, f.day));
+  }
+
+  Future<void> _buscarPorFecha(DateTime f) async {
+    final gen = ++_genFecha;
+    final api = context.read<AppEstado>().api;
+    String dos(int n) => n.toString().padLeft(2, '0');
+    setState(() {
+      _fechaBusqueda = f;
+      _buscandoFecha = true;
+      _chatsDeFecha = null;
+    });
+    try {
+      final r = await api.get('/ajax/buscar_chats_fecha', query: {'fecha': '${f.year}-${dos(f.month)}-${dos(f.day)}'});
+      if (!mounted || gen != _genFecha || !_buscando) return;
+      if (r['ok'] == true && r['chats'] is List) {
+        final mapa = <int, _ResumenFecha>{};
+        for (final x in aListaDeMapas(r['chats'])) {
+          final cid = aInt(x['conversacion_id']);
+          if (cid <= 0) continue;
+          mapa[cid] = _ResumenFecha(
+            primerMensajeId: aInt(x['primer_mensaje_id']),
+            total: aInt(x['total']),
+            ultimaFecha: aFecha(x['ultima_fecha']),
+            texto: aTexto(x['texto']).trim(),
+          );
+        }
+        setState(() {
+          _chatsDeFecha = mapa;
+          _buscandoFecha = false;
+        });
+        return;
+      }
+    } on ApiError {
+      // Un servidor de antes o sin red: respalda filtrando con la fecha local de cada conversación.
+    }
+    if (!mounted || gen != _genFecha || !_buscando) return;
+    setState(() {
+      _chatsDeFecha = null;
+      _buscandoFecha = false;
+    });
+  }
+
+  void _quitarFechaBusqueda() {
+    _genFecha++;
+    setState(() {
+      _fechaBusqueda = null;
+      _chatsDeFecha = null;
+      _buscandoFecha = false;
+    });
+  }
 
   Future<void> _refrescar(ChatsEstado e) async {
     unawaited(_celebraciones.cargar());
@@ -375,12 +463,13 @@ class _ChatsPantallaState extends State<ChatsPantalla> {
     final carpeta = _carpetaAbierta == null ? null : estado.carpetas.where((f) => f.id == _carpetaAbierta).firstOrNull;
     final enSub = _verArchivados || carpeta != null;
 
-    Widget fila(Conversacion c) => _FilaChat(
+    Widget fila(Conversacion c, {_ResumenFecha? resumenFecha, VoidCallback? alTocar}) => _FilaChat(
           conversacion: c,
           enLinea: c.enLinea || estado.enLinea.contains(c.otroUsuarioId),
           escribiendo: estado.textoEscribiendo(c),
           elegido: _sel.contains(c.id),
-          alTocar: () => _sel.isEmpty ? _abrir(c) : _alternarSel(c),
+          resumenFecha: resumenFecha,
+          alTocar: alTocar ?? () => _sel.isEmpty ? _abrir(c) : _alternarSel(c),
           alMantener: () => _alternarSel(c),
         );
 
@@ -443,12 +532,62 @@ class _ChatsPantallaState extends State<ChatsPantalla> {
       Widget? encima;
       if (_buscando) {
         final q = _busqueda.trim().toLowerCase();
-        final halladas = q.isEmpty
-            ? const <Conversacion>[]
-            : todas
-                .where((c) => c.titulo.toLowerCase().contains(q) || c.subtitulo.toLowerCase().contains(q) || c.ultimoMensajeTexto.toLowerCase().contains(q))
-                .toList();
-        encima = lista([for (final c in halladas) fila(c)], vacio: q.isEmpty ? 'Escribe el nombre de un chat o algo que se dijo en él.' : 'Ningún chat coincide.');
+        final fecha = _fechaBusqueda;
+        final mapaFecha = _chatsDeFecha;
+        if (fecha != null) {
+          if (_buscandoFecha) {
+            encima = Center(child: CircularProgressIndicator(color: pal.tgAzul));
+          } else {
+            final halladas = todas.where((c) {
+              if (mapaFecha != null) {
+                final res = mapaFecha[c.id];
+                if (res == null) return false;
+                if (q.isEmpty) return true;
+                return c.titulo.toLowerCase().contains(q) ||
+                    c.subtitulo.toLowerCase().contains(q) ||
+                    c.ultimoMensajeTexto.toLowerCase().contains(q) ||
+                    res.texto.toLowerCase().contains(q);
+              }
+              final f = c.fechaUltimoMensaje;
+              if (f == null || !mismoDia(f, fecha)) return false;
+              if (q.isEmpty) return true;
+              return c.titulo.toLowerCase().contains(q) ||
+                  c.subtitulo.toLowerCase().contains(q) ||
+                  c.ultimoMensajeTexto.toLowerCase().contains(q);
+            }).toList();
+            if (mapaFecha != null) {
+              halladas.sort((a, b) {
+                final fa = mapaFecha[a.id]?.ultimaFecha ?? a.fechaUltimoMensaje ?? DateTime(2000);
+                final fb = mapaFecha[b.id]?.ultimaFecha ?? b.fechaUltimoMensaje ?? DateTime(2000);
+                return fb.compareTo(fa);
+              });
+            }
+            final diaTxt = separadorDeDia(fecha).toLowerCase();
+            encima = lista(
+              [
+                for (final c in halladas)
+                  fila(
+                    c,
+                    resumenFecha: mapaFecha?[c.id],
+                    alTocar: () => _abrir(c, fechaInicial: fecha, mensajeInicialId: mapaFecha?[c.id]?.primerMensajeId),
+                  ),
+              ],
+              vacio: q.isEmpty
+                  ? 'No hay chats con mensajes del $diaTxt.'
+                  : 'Ningún chat coincide con «${_busqueda.trim()}» el $diaTxt.',
+            );
+          }
+        } else {
+          final halladas = q.isEmpty
+              ? const <Conversacion>[]
+              : todas
+                  .where((c) => c.titulo.toLowerCase().contains(q) || c.subtitulo.toLowerCase().contains(q) || c.ultimoMensajeTexto.toLowerCase().contains(q))
+                  .toList();
+          encima = lista(
+            [for (final c in halladas) fila(c)],
+            vacio: q.isEmpty ? 'Escribe el nombre de un chat o elige una fecha en el calendario.' : 'Ningún chat coincide.',
+          );
+        }
       } else if (carpeta != null) {
         encima = lista(
           [for (final c in todas.where((c) => carpeta.convs.contains(c.id) && !c.archivado)) fila(c)],
@@ -495,12 +634,23 @@ class _ChatsPantallaState extends State<ChatsPantalla> {
                       alCerrar: () => setState(_sel.clear),
                       alAccion: (accion) => _accionSel(estado, accion, carpeta, app.arranque?.administrar ?? false),
                     )
-                  else if (_buscando)
+                  else if (_buscando) ...[
                     _CabeceraBuscador(
                       controlador: _buscador,
+                      fechaActiva: _fechaBusqueda != null,
+                      alElegirFecha: _elegirFechaBusqueda,
                       alEscribir: (v) => setState(() => _busqueda = v),
                       alCerrar: _cerrarBuscador,
-                    )
+                    ),
+                    if (_fechaBusqueda case final fecha?)
+                      _BarraFechaBusqueda(
+                        fecha: fecha,
+                        cargando: _buscandoFecha,
+                        resultados: _chatsDeFecha?.length,
+                        alCambiar: _elegirFechaBusqueda,
+                        alQuitar: _quitarFechaBusqueda,
+                      ),
+                  ]
                   else if (carpeta != null)
                     _CabeceraSub(
                       titulo: '${carpeta.icono} ${carpeta.nombre}'.trim(),
@@ -645,9 +795,17 @@ class _OpcionMenu extends StatelessWidget {
 }
 
 class _CabeceraBuscador extends StatelessWidget {
-  const _CabeceraBuscador({required this.controlador, required this.alEscribir, required this.alCerrar});
+  const _CabeceraBuscador({
+    required this.controlador,
+    required this.fechaActiva,
+    required this.alElegirFecha,
+    required this.alEscribir,
+    required this.alCerrar,
+  });
 
   final TextEditingController controlador;
+  final bool fechaActiva;
+  final VoidCallback alElegirFecha;
   final ValueChanged<String> alEscribir;
   final VoidCallback alCerrar;
 
@@ -666,13 +824,17 @@ class _CabeceraBuscador extends StatelessWidget {
               textInputAction: TextInputAction.search,
               style: TextStyle(fontSize: 17, color: pal.tgNombre),
               cursorColor: pal.tgAzul,
-              decoration: InputDecoration(hintText: 'Buscar', hintStyle: TextStyle(color: pal.tgHora, fontSize: 17), border: InputBorder.none),
+              decoration: InputDecoration(
+                hintText: fechaActiva ? 'Filtrar chats de esta fecha' : 'Buscar',
+                hintStyle: TextStyle(color: pal.tgHora, fontSize: 17),
+                border: InputBorder.none,
+              ),
             ),
           ),
           ListenableBuilder(
             listenable: controlador,
             builder: (context, _) => controlador.text.isEmpty
-                ? const SizedBox(width: 12)
+                ? const SizedBox.shrink()
                 : IconButton(
                     tooltip: 'Borrar',
                     icon: Icon(Icons.close_rounded, color: pal.tgIconoGris),
@@ -681,6 +843,82 @@ class _CabeceraBuscador extends StatelessWidget {
                       alEscribir('');
                     },
                   ),
+          ),
+          IconButton(
+            key: const ValueKey('chats_buscador_fecha'),
+            tooltip: 'Buscar por fecha',
+            onPressed: alElegirFecha,
+            icon: Icon(Icons.calendar_month_rounded, color: fechaActiva ? pal.tgAzulTexto : pal.tgIconoGris),
+          ),
+          const SizedBox(width: 4),
+        ],
+      ),
+    );
+  }
+}
+
+class _BarraFechaBusqueda extends StatelessWidget {
+  const _BarraFechaBusqueda({
+    required this.fecha,
+    required this.cargando,
+    this.resultados,
+    required this.alCambiar,
+    required this.alQuitar,
+  });
+
+  final DateTime fecha;
+  final bool cargando;
+  final int? resultados;
+  final VoidCallback alCambiar;
+  final VoidCallback alQuitar;
+
+  @override
+  Widget build(BuildContext context) {
+    final dia = separadorDeDia(fecha);
+    final cuenta = !cargando && resultados != null
+        ? ' · ${resultados == 1 ? '1 chat' : '$resultados chats'}'
+        : '';
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
+      child: Row(
+        children: [
+          Material(
+            color: pal.seleccion,
+            borderRadius: BorderRadius.circular(18),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(18),
+              onTap: alCambiar,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(12, 7, 12, 7),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.calendar_month_rounded, size: 16, color: pal.tgAzulTexto),
+                    const SizedBox(width: 6),
+                    Text(
+                      '$dia$cuenta',
+                      style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: pal.tgAzulTexto),
+                    ),
+                    if (cargando) ...[
+                      const SizedBox(width: 8),
+                      SizedBox(
+                        width: 13,
+                        height: 13,
+                        child: CircularProgressIndicator(strokeWidth: 2, color: pal.tgAzulTexto),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 4),
+          IconButton(
+            key: const ValueKey('chats_buscador_fecha_quitar'),
+            tooltip: 'Quitar fecha',
+            onPressed: alQuitar,
+            visualDensity: VisualDensity.compact,
+            icon: Icon(Icons.close_rounded, size: 19, color: pal.tgIconoGris),
           ),
         ],
       ),
@@ -1214,8 +1452,25 @@ class _Fila extends StatelessWidget {
   return (autor: null, texto: limpio(t), mio: false);
 }
 
+class _ResumenFecha {
+  const _ResumenFecha({required this.primerMensajeId, required this.total, this.ultimaFecha, this.texto = ''});
+
+  final int primerMensajeId;
+  final int total;
+  final DateTime? ultimaFecha;
+  final String texto;
+}
+
 class _FilaChat extends StatelessWidget {
-  const _FilaChat({required this.conversacion, required this.enLinea, required this.alTocar, required this.alMantener, this.escribiendo, this.elegido = false});
+  const _FilaChat({
+    required this.conversacion,
+    required this.enLinea,
+    required this.alTocar,
+    required this.alMantener,
+    this.escribiendo,
+    this.elegido = false,
+    this.resumenFecha,
+  });
 
   final Conversacion conversacion;
   final bool enLinea;
@@ -1228,14 +1483,20 @@ class _FilaChat extends StatelessWidget {
   /// Elegido en el modo selección.
   final bool elegido;
 
+  /// Resumen de actividad de la fecha filtrada (cuando viene de `ajax/buscar_chats_fecha`).
+  final _ResumenFecha? resumenFecha;
+
   @override
   Widget build(BuildContext context) {
     final c = conversacion;
+    final res = resumenFecha;
     final escribe = escribiendo;
     final v = vistaPrevia(c);
     final Widget linea;
     if (escribe != null) {
       linea = Text(escribe, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 15, color: pal.tgAzulTexto));
+    } else if (res != null && res.texto.isNotEmpty) {
+      linea = Text(res.texto, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 15, color: pal.tgMensaje));
     } else {
       linea = Text.rich(
         TextSpan(children: [
@@ -1248,7 +1509,18 @@ class _FilaChat extends StatelessWidget {
       );
     }
     final Widget? derecha;
-    if (c.menciones > 0 || c.noLeidos > 0 || c.comentarios > 0) {
+    if (res != null) {
+      derecha = res.total > 0
+          ? Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              decoration: BoxDecoration(color: pal.seleccion, borderRadius: BorderRadius.circular(11)),
+              child: Text(
+                '${res.total} msj',
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: pal.tgAzulTexto),
+              ),
+            )
+          : null;
+    } else if (c.menciones > 0 || c.noLeidos > 0 || c.comentarios > 0) {
       derecha = Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -1271,6 +1543,9 @@ class _FilaChat extends StatelessWidget {
     } else {
       derecha = null;
     }
+    final horaMostrada = res?.ultimaFecha != null
+        ? horaCorta(res!.ultimaFecha!)
+        : (c.fechaUltimoMensaje == null ? null : fechaDeLista(c.fechaUltimoMensaje!));
     return _Fila(
       avatar: Avatar(
         // El color es el de la persona en un privado (el mismo de su nombre en los grupos) y el del chat en un grupo.
@@ -1285,13 +1560,13 @@ class _FilaChat extends StatelessWidget {
       elegido: elegido,
       titulo: c.titulo,
       iconosTitulo: [if (c.silenciado) Icons.volume_off_rounded],
-      antesDeLaHora: v.mio && escribe == null
+      antesDeLaHora: res == null && v.mio && escribe == null
           ? Padding(
               padding: EdgeInsets.only(right: 3),
               child: Icon(Icons.done_rounded, size: 16, color: pal.oscuro(tgPalomitasLista)),
             )
           : null,
-      hora: c.fechaUltimoMensaje == null ? null : fechaDeLista(c.fechaUltimoMensaje!),
+      hora: horaMostrada,
       linea: linea,
       derecha: derecha,
       alTocar: alTocar,
