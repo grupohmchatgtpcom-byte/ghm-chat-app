@@ -2113,14 +2113,48 @@ class _Tramite extends StatelessWidget {
     final fecha = c.fecha != null
         ? fechaErp('${c.fecha!.year}-${'${c.fecha!.month}'.padLeft(2, '0')}-${'${c.fecha!.day}'.padLeft(2, '0')} ${'${c.fecha!.hour}'.padLeft(2, '0')}:${'${c.fecha!.minute}'.padLeft(2, '0')}')
         : fechaErp(txt(s, 'fecha'));
-    final soporte = txt(s, 'comprobante_egreso').isNotEmpty || txt(s, 'comprobante').isNotEmpty || txt(s, 'foto').isNotEmpty;
-    final esEgreso = txt(s, 'comprobante_egreso').isNotEmpty || (estado == 'APROBADO' && soporte);
+    final soportesLista = <({String url, String etiqueta, bool pdf})>[];
+    final vistosSop = <String>{};
+    void pushSop(String raw, String etiqueta, {bool pdf = false}) {
+      final u = urlDelSitio(raw);
+      if (u.isEmpty || !vistosSop.add(u)) return;
+      soportesLista.add((url: u, etiqueta: etiqueta, pdf: pdf || esPdf(u)));
+    }
+
+    final rawComprobante = txt(s, 'comprobante_egreso').isNotEmpty
+        ? txt(s, 'comprobante_egreso')
+        : (txt(s, 'comprobante').isNotEmpty
+            ? txt(s, 'comprobante')
+            : (txt(s, 'foto').isNotEmpty ? txt(s, 'foto') : txt(s, 'adjunto_ruta')));
+    final esEgreso = txt(s, 'comprobante_egreso').isNotEmpty || (estado == 'APROBADO' && rawComprobante.isNotEmpty);
     final aprobado = estado == 'APROBADO' || estado == 'EJECUTADO' || esEgreso;
     final observado = estado == 'EN_OBSERVACION' || (nota.isNotEmpty && estado != 'RECHAZADO' && estado != 'APROBADO' && estado != 'EJECUTADO');
     // La aprobación del egreso (0.9.45): la de la web pide `esEgreso` (su clave, su tipo o el texto) y el egreso que nació
     // de ella (`gasto_id`) o, en el trámite «egreso», su propio número.
     final fichaDeEgreso = ficha.clave == 'egreso' || ficha.clave == 'egreso_tarjeta' || ficha.entidadTipo == 'egreso' || contenido.contains('Egreso');
     final gastoId = aInt(s['gasto_id']) > 0 ? aInt(s['gasto_id']) : (ficha.entidadTipo == 'egreso' ? ficha.entidadId : 0);
+
+    final sDetalle = aListaDeMapas(s['soportes_detalle']);
+    final sUrls = s['soportes'] is List ? (s['soportes'] as List).map(aTexto).where((u) => u.isNotEmpty).toList() : const <String>[];
+    if (sDetalle.isNotEmpty) {
+      for (var i = 0; i < sDetalle.length; i++) {
+        final sp = sDetalle[i];
+        final et = txt(sp, 'etiqueta').isNotEmpty ? txt(sp, 'etiqueta') : (i == 0 ? 'Pago / referencia' : (i == 1 ? 'Factura' : 'Soporte ${i + 1}'));
+        pushSop(txt(sp, 'url'), et, pdf: aBool(sp['pdf']));
+      }
+    } else if (sUrls.isNotEmpty) {
+      for (var i = 0; i < sUrls.length; i++) {
+        pushSop(sUrls[i], i == 0 ? 'Pago / referencia' : (i == 1 ? 'Factura' : 'Soporte ${i + 1}'));
+      }
+    } else {
+      if (rawComprobante.isNotEmpty) {
+        pushSop(rawComprobante, (esEgreso || fichaDeEgreso) ? 'Pago / referencia' : 'Soporte');
+      }
+      if (txt(s, 'soporte_factura').isNotEmpty) {
+        pushSop(txt(s, 'soporte_factura'), 'Factura');
+      }
+    }
+    final soporte = soportesLista.isNotEmpty;
     return CajaFicha(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -2219,15 +2253,7 @@ class _Tramite extends StatelessWidget {
                 ],
               ),
             ),
-          if (soporte)
-            Container(
-              width: double.infinity,
-              margin: const EdgeInsets.only(top: 4, bottom: 4),
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-              decoration: BoxDecoration(color: pal.superficie, borderRadius: BorderRadius.circular(8), border: Border.all(color: pal.borde)),
-              child: Text('${esEgreso ? '🧾 Comprobante de Pago' : '📷 Soporte adjunto'} · se ve en la ficha completa',
-                  style: TextStyle(fontSize: 11, color: pal.oscuro(Color(0xFF475569)), fontWeight: FontWeight.w700)),
-            ),
+          if (soporte) _SoportesTramite(soportes: soportesLista, esEgreso: esEgreso || fichaDeEgreso),
           BotonFicha(
             texto: '📄 Ver Ficha Completa ↗',
             color: const Color(0xFF0284C7),
@@ -2241,6 +2267,171 @@ class _Tramite extends StatelessWidget {
             ),
           ),
           if (fichaDeEgreso && gastoId > 0) _Comentar(ficha: ficha, c: c),
+        ],
+      ),
+    );
+  }
+}
+
+/// Bloque de soportes en la ficha de trámite/egreso: muestra 1 o 2+ soportes (pago/referencia + factura) igual que la web.
+class _SoportesTramite extends StatelessWidget {
+  const _SoportesTramite({required this.soportes, required this.esEgreso});
+
+  final List<({String url, String etiqueta, bool pdf})> soportes;
+  final bool esEgreso;
+
+  @override
+  Widget build(BuildContext context) {
+    final fotos = <ImageProvider>[];
+    final indiceFoto = <int, int>{};
+    for (var i = 0; i < soportes.length; i++) {
+      if (!soportes[i].pdf) {
+        indiceFoto[i] = fotos.length;
+        fotos.add(NetworkImage(soportes[i].url));
+      }
+    }
+
+    Widget vistaContenido(int i, double alto) {
+      final sp = soportes[i];
+      if (sp.pdf) {
+        return InkWell(
+          onTap: () => abrirEnlace(context, sp.url),
+          borderRadius: BorderRadius.circular(6),
+          child: Container(
+            height: alto,
+            decoration: BoxDecoration(
+              color: pal.claro(const Color(0xFFEFF6FF)),
+              borderRadius: BorderRadius.circular(6),
+              border: Border.all(color: pal.claro(const Color(0xFFBFDBFE))),
+            ),
+            alignment: Alignment.center,
+            child: Text(
+              '📄 Ver PDF',
+              style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: pal.oscuro(const Color(0xFF0284C7))),
+            ),
+          ),
+        );
+      }
+      return GestureDetector(
+        onTap: () => verImagenes(context, fotos, inicial: indiceFoto[i] ?? 0, titulo: sp.etiqueta),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(6),
+          child: Image.network(
+            sp.url,
+            height: alto,
+            width: double.infinity,
+            fit: BoxFit.cover,
+            errorBuilder: (_, __, ___) => InkWell(
+              onTap: () => abrirEnlace(context, sp.url),
+              child: Container(
+                height: alto,
+                color: pal.claro(const Color(0xFFF1F5F9)),
+                alignment: Alignment.center,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.attach_file_rounded, color: pal.oscuro(const Color(0xFF475569))),
+                    const SizedBox(height: 3),
+                    Text('Abrir soporte', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: pal.oscuro(const Color(0xFF0284C7)))),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    if (soportes.length == 1) {
+      final unico = soportes.first;
+      return Container(
+        width: double.infinity,
+        margin: const EdgeInsets.only(top: 4, bottom: 6),
+        padding: const EdgeInsets.fromLTRB(10, 8, 10, 9),
+        decoration: BoxDecoration(color: pal.superficie, borderRadius: BorderRadius.circular(8), border: Border.all(color: pal.borde)),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    esEgreso ? '🧾 Soporte de Pago / Referencia' : '📷 Soporte adjunto',
+                    style: TextStyle(fontSize: 11, color: pal.oscuro(const Color(0xFF475569)), fontWeight: FontWeight.w700),
+                  ),
+                ),
+                InkWell(
+                  onTap: () => abrirEnlace(context, unico.url),
+                  child: Text('Ver completo ↗', style: TextStyle(fontSize: 11, color: pal.oscuro(const Color(0xFF0284C7)), fontWeight: FontWeight.w800)),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            vistaContenido(0, unico.pdf ? 68 : 140),
+          ],
+        ),
+      );
+    }
+
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(top: 4, bottom: 6),
+      padding: const EdgeInsets.fromLTRB(10, 8, 10, 9),
+      decoration: BoxDecoration(color: pal.superficie, borderRadius: BorderRadius.circular(8), border: Border.all(color: pal.borde)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            '🧾 Soportes (${soportes.length}) · Pago y Factura',
+            style: TextStyle(fontSize: 11, color: pal.oscuro(const Color(0xFF475569)), fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 6),
+          for (var i = 0; i < soportes.length; i += 2) ...[
+            if (i > 0) const SizedBox(height: 8),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(child: _tarjetaMiniSoporte(context, soportes[i], vistaContenido(i, 105))),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: i + 1 < soportes.length
+                      ? _tarjetaMiniSoporte(context, soportes[i + 1], vistaContenido(i + 1, 105))
+                      : const SizedBox.shrink(),
+                ),
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _tarjetaMiniSoporte(BuildContext context, ({String url, String etiqueta, bool pdf}) sp, Widget contenido) {
+    return Container(
+      padding: const EdgeInsets.all(6),
+      decoration: BoxDecoration(color: pal.tarjeta, borderRadius: BorderRadius.circular(8), border: Border.all(color: pal.borde)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  sp.etiqueta,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, color: pal.tinta),
+                ),
+              ),
+              const SizedBox(width: 4),
+              InkWell(
+                onTap: () => abrirEnlace(context, sp.url),
+                child: Text('↗', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: pal.oscuro(const Color(0xFF0284C7)))),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          contenido,
         ],
       ),
     );

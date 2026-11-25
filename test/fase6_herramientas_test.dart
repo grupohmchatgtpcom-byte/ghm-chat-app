@@ -180,7 +180,15 @@ void main() {
   });
 
   group('Egreso', () {
-    testWidgets('pide la categoría y manda el monto y la cuenta en los campos de su forma de pago', (tester) async {
+    testWidgets('pide categoría, cuenta y soporte de pago obligatorio; y manda ambos archivos (pago + factura)', (tester) async {
+      final tmp = Directory.systemTemp.createTempSync('egreso_test_');
+      final pagoPdf = File('${tmp.path}/pago.pdf')..writeAsStringSync('%PDF-pago');
+      final facturaPdf = File('${tmp.path}/factura.pdf')..writeAsStringSync('%PDF-factura');
+      addTearDown(() {
+        TramiteNuevoPantalla.elegirDePrueba = null;
+        if (tmp.existsSync()) tmp.deleteSync(recursive: true);
+      });
+
       final pedidos = <http.Request>[];
       final api = Api(cliente: MockClient((r) async {
         pedidos.add(r);
@@ -212,6 +220,26 @@ void main() {
       await tester.tap(find.text('Banesco 0134').last);
       await tester.pumpAndSettle();
       await tocar(tester, find.widgetWithText(FilledButton, 'Registrar egreso'));
+      expect(find.text('Debes adjuntar el soporte de pago / referencia para registrar el egreso.'), findsOneWidget);
+
+      TramiteNuevoPantalla.elegirDePrueba = (_) async => [pagoPdf.path];
+      await tester.scrollUntilVisible(find.byKey(const ValueKey('egreso_soporte_archivo')), 200, scrollable: find.byType(Scrollable).first);
+      await tocar(tester, find.byKey(const ValueKey('egreso_soporte_archivo')));
+      expect(find.text('pago.pdf'), findsOneWidget);
+
+      TramiteNuevoPantalla.elegirDePrueba = (_) async => [facturaPdf.path];
+      await tester.scrollUntilVisible(find.byKey(const ValueKey('egreso_factura_archivo')), 200, scrollable: find.byType(Scrollable).first);
+      await tocar(tester, find.byKey(const ValueKey('egreso_factura_archivo')));
+      expect(find.text('factura.pdf'), findsOneWidget);
+
+      await tester.ensureVisible(find.widgetWithText(FilledButton, 'Registrar egreso'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Registrar egreso'));
+      for (var i = 0; i < 100 && resultado == null; i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+        await tester.pump();
+      }
+      await tester.pumpAndSettle();
       expect(resultado, 'Egreso guardado exitosamente en Gastos y Flujo de Caja');
 
       final cuerpo = utf8.decode(pedidos.last.bodyBytes, allowMalformed: true);
@@ -222,6 +250,12 @@ void main() {
       expect(campo(cuerpo, 'payload[cuenta_bancaria_id]'), '2');
       expect(campo(cuerpo, 'payload[total_bs_tr]'), '1500');
       expect(campo(cuerpo, 'payload[tasa_tr]'), '36.5');
+      expect(cuerpo, contains('name="archivo_soporte"'));
+      expect(cuerpo, contains('filename="pago.pdf"'));
+      expect(cuerpo, contains('%PDF-pago'));
+      expect(cuerpo, contains('name="archivo_factura"'));
+      expect(cuerpo, contains('filename="factura.pdf"'));
+      expect(cuerpo, contains('%PDF-factura'));
       // 7 nov 2026: el egreso ya no lleva observación (ni el campo ni lo que se manda), como la web y el chat.
       expect(campo(cuerpo, 'payload[observacion]'), isNull);
     });

@@ -335,11 +335,13 @@ void main() {
     final s = _Servidor('egreso');
     const clave = 'u3_borrador_egreso_c77';
     final copia = File('${carpetaDe(clave).path}/1_comprobante.pdf')..writeAsStringSync('%PDF');
+    final copiaFac = File('${carpetaDe(clave).path}/2_factura.pdf')..writeAsStringSync('%PDF-fac');
     await Borrador(local, clave: clave).guardar({
       'desc': 'Pago de internet',
       'categoria': '3',
       'monto': '1.500,00',
       'soporte': {'ruta': copia.path, 'nombre': 'comprobante.pdf', 'tipo': 'application/pdf'},
+      'factura': {'ruta': copiaFac.path, 'nombre': 'factura.pdf', 'tipo': 'application/pdf'},
     });
     await _montar(tester, _sesion(s.api, local), (c) => abrirTramiteNuevo(c, api: s.api, clave: 'egreso', conv: 77));
     await _abrir(tester);
@@ -349,9 +351,11 @@ void main() {
     expect(await _texto(tester, 'Descripción *'), isEmpty);
     expect(await _texto(tester, 'Monto en Bs *'), isEmpty);
     expect(find.text('comprobante.pdf'), findsNothing);
+    expect(find.text('factura.pdf'), findsNothing);
     expect(local.datos[clave], '', reason: 'lo guardado, fuera');
-    await _esperarDisco(tester, () => !copia.existsSync());
+    await _esperarDisco(tester, () => !copia.existsSync() && !copiaFac.existsSync());
     expect(copia.existsSync(), isFalse, reason: 'y la copia del comprobante');
+    expect(copiaFac.existsSync(), isFalse, reason: 'y la copia de la factura');
     await tester.pumpWidget(const SizedBox());
   });
 
@@ -375,6 +379,7 @@ void main() {
     final s = _Servidor('egreso')..sinRed = true;
     const clave = 'u3_borrador_egreso_c77';
     final copia = File('${carpetaDe(clave).path}/1_comprobante.pdf')..writeAsStringSync('%PDF');
+    final copiaFac = File('${carpetaDe(clave).path}/2_factura.pdf')..writeAsStringSync('%PDF-fac');
     final datos = Map<String, dynamic>.of(_formData('egreso'))
       ..remove('proveedores')
       ..remove('productos')
@@ -388,6 +393,7 @@ void main() {
       'forma': 'zelle',
       'monto': '25',
       'soporte': {'ruta': copia.path, 'nombre': 'comprobante.pdf', 'tipo': 'application/pdf'},
+      'factura': {'ruta': copiaFac.path, 'nombre': 'factura.pdf', 'tipo': 'application/pdf'},
     });
     await _montar(tester, _sesion(s.api, local), (c) => abrirTramiteNuevo(c, api: s.api, clave: 'egreso', conv: 77));
     await _abrir(tester);
@@ -401,6 +407,8 @@ void main() {
     expect(await _texto(tester, 'Monto en \$ *'), '25');
     await tester.scrollUntilVisible(find.text('comprobante.pdf'), 200, scrollable: find.byType(Scrollable).first);
     expect(find.text('comprobante.pdf'), findsOneWidget, reason: 'y su comprobante');
+    await tester.scrollUntilVisible(find.text('factura.pdf'), 200, scrollable: find.byType(Scrollable).first);
+    expect(find.text('factura.pdf'), findsOneWidget, reason: 'y su factura');
     await tester.pumpWidget(const SizedBox());
   });
 }

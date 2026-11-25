@@ -11,6 +11,7 @@ import '../modelos/mensaje.dart';
 import '../modelos/util.dart';
 import '../ui/abrir_archivo.dart';
 import '../ui/ficha_comun.dart';
+import '../ui/galeria_soportes.dart' show esPdf;
 import 'visor_imagenes.dart';
 import '../ui/apariencia.dart';
 
@@ -219,9 +220,43 @@ class _FichaTramitePantallaState extends State<FichaTramitePantalla> {
     final adjunto = aMapa(data['adjunto']);
     final rutaAdjunto = txt(adjunto, 'ruta_relativa').isNotEmpty ? txt(adjunto, 'ruta_relativa') : txt(s, 'adjunto_ruta');
     final nombreAdjunto = txt(adjunto, 'nombre_original').isNotEmpty ? txt(adjunto, 'nombre_original') : txt(s, 'adjunto_nombre');
-    // Nunca la ruta de `uploads/chat` a pelo: es pública y se salta el control de quién es del chat. `archivo` lo valida.
-    final urlAdjunto = rutaAdjunto.isEmpty ? '' : '$apiBase/archivo?ruta=${Uri.encodeQueryComponent(rutaAdjunto)}';
-    final esImagen = RegExp(r'\.(jpe?g|png|webp|gif)$', caseSensitive: false).hasMatch(rutaAdjunto);
+    final soportes = <({String url, String etiqueta, String nombre, bool esChat, bool pdf})>[];
+    final vistos = <String>{};
+    void agregarSoporte(String raw, String etiqueta, {String nombre = '', bool pdf = false}) {
+      final r = raw.trim();
+      if (r.isEmpty) return;
+      final limpia = r.startsWith('/') ? r.substring(1) : r;
+      final esChat = limpia.startsWith('uploads/chat/');
+      // Nunca la ruta de `uploads/chat` a pelo: es pública y se salta el control de quién es del chat. `archivo` lo valida.
+      final url = esChat ? '$apiBase/archivo?ruta=${Uri.encodeQueryComponent(limpia)}' : urlDelSitio(r);
+      if (url.isEmpty || !vistos.add(url)) return;
+      final nom = nombre.trim().isNotEmpty ? nombre.trim() : limpia.split('/').last;
+      soportes.add((url: url, etiqueta: etiqueta, nombre: nom, esChat: esChat, pdf: pdf || esPdf(r)));
+    }
+
+    final sDetalle = aListaDeMapas(s['soportes_detalle']);
+    final sUrls = s['soportes'] is List ? (s['soportes'] as List).map(aTexto).where((u) => u.isNotEmpty).toList() : const <String>[];
+    for (var i = 0; i < sDetalle.length; i++) {
+      final sp = sDetalle[i];
+      final et = txt(sp, 'etiqueta').isNotEmpty ? txt(sp, 'etiqueta') : (i == 0 ? 'Pago / referencia' : (i == 1 ? 'Factura' : 'Soporte ${i + 1}'));
+      agregarSoporte(txt(sp, 'url'), et, nombre: i == 0 ? nombreAdjunto : '', pdf: aBool(sp['pdf']));
+    }
+    for (var i = 0; i < sUrls.length; i++) {
+      agregarSoporte(sUrls[i], i == 0 ? 'Pago / referencia' : (i == 1 ? 'Factura' : 'Soporte ${i + 1}'), nombre: i == 0 ? nombreAdjunto : '');
+    }
+    if (rutaAdjunto.isNotEmpty) agregarSoporte(rutaAdjunto, 'Pago / referencia', nombre: nombreAdjunto);
+    if (txt(s, 'comprobante_egreso').isNotEmpty) agregarSoporte(txt(s, 'comprobante_egreso'), 'Pago / referencia');
+    if (txt(s, 'comprobante').isNotEmpty) agregarSoporte(txt(s, 'comprobante'), 'Pago / referencia');
+    if (txt(s, 'soporte_factura').isNotEmpty) agregarSoporte(txt(s, 'soporte_factura'), 'Factura');
+
+    final fotosSoportes = <ImageProvider>[];
+    final indiceFotoSoporte = <int, int>{};
+    for (var i = 0; i < soportes.length; i++) {
+      if (!soportes[i].pdf) {
+        indiceFotoSoporte[i] = fotosSoportes.length;
+        fotosSoportes.add(NetworkImage(soportes[i].url, headers: soportes[i].esChat ? widget.api.cabeceras : null));
+      }
+    }
     final items = aListaDeMapas(dc['items']);
     final acciones = aListaDeMapas(data['acciones_disponibles']);
     final urlVer = txt(data, 'url_ver');
@@ -370,26 +405,33 @@ class _FichaTramitePantallaState extends State<FichaTramitePantalla> {
                 ),
             ],
           )),
-        if (urlAdjunto.isNotEmpty)
+        if (soportes.isNotEmpty)
           caja(Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const MiniEtiqueta('📎 Comprobante adjunto'),
-              const SizedBox(height: 8),
-              if (esImagen)
-                GestureDetector(
-                  onTap: () => verImagenes(context, [NetworkImage(urlAdjunto, headers: widget.api.cabeceras)], titulo: nombreAdjunto),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(8),
-                    child: FotoDeRed(urlAdjunto, alto: 200, ancho: double.infinity, cabeceras: widget.api.cabeceras),
+              MiniEtiqueta(soportes.length > 1 ? '📎 Soportes adjuntos (${soportes.length})' : '📎 Comprobante adjunto'),
+              for (var i = 0; i < soportes.length; i++) ...[
+                const SizedBox(height: 8),
+                if (soportes.length > 1 || soportes[i].etiqueta.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 4),
+                    child: Text(soportes[i].etiqueta, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: pal.tinta2)),
                   ),
-                )
-              else
-                OutlinedButton.icon(
-                  onPressed: () => _abrirDocumento(urlAdjunto, nombreAdjunto),
-                  icon: const Icon(Icons.description_outlined),
-                  label: Text(nombreAdjunto.isEmpty ? 'Abrir el documento' : nombreAdjunto, overflow: TextOverflow.ellipsis),
-                ),
+                if (!soportes[i].pdf)
+                  GestureDetector(
+                    onTap: () => verImagenes(context, fotosSoportes, inicial: indiceFotoSoporte[i] ?? 0, titulo: soportes[i].nombre.isEmpty ? soportes[i].etiqueta : soportes[i].nombre),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(8),
+                      child: FotoDeRed(soportes[i].url, alto: 200, ancho: double.infinity, cabeceras: soportes[i].esChat ? widget.api.cabeceras : null),
+                    ),
+                  )
+                else
+                  OutlinedButton.icon(
+                    onPressed: () => soportes[i].esChat ? _abrirDocumento(soportes[i].url, soportes[i].nombre) : abrirEnlace(context, soportes[i].url),
+                    icon: const Icon(Icons.description_outlined),
+                    label: Text(soportes[i].nombre.isEmpty ? 'Abrir ${soportes[i].etiqueta}' : soportes[i].nombre, overflow: TextOverflow.ellipsis),
+                  ),
+              ],
             ],
           )),
         if (acciones.isNotEmpty)

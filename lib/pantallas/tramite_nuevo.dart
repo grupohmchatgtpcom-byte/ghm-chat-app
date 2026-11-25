@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
-import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -172,7 +171,7 @@ Future<String?> extensionDeImagen(File f) async {
 /// servidor; aquí solo se enseña).
 double comisionEgreso(double montoBs) => montoBs <= 0 ? 0 : math.max(r2(montoBs * 0.003), 2.0);
 
-/// Los archivos que el servidor acepta como comprobante (los demás los ignora EN SILENCIO y guarda igual).
+/// Los archivos que el servidor acepta en solicitudes generales. En egresos el backend acepta fotos y PDF (`_tiposSoporteEgreso`).
 const tiposSoporte = {
   'jpg': 'image/jpeg',
   'jpeg': 'image/jpeg',
@@ -182,6 +181,14 @@ const tiposSoporte = {
   'doc': 'application/msword',
   'docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   'xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+};
+
+const _tiposSoporteEgreso = {
+  'jpg': 'image/jpeg',
+  'jpeg': 'image/jpeg',
+  'png': 'image/png',
+  'webp': 'image/webp',
+  'pdf': 'application/pdf',
 };
 
 /// Sin tildes ni mayúsculas, para buscar «Ferretería» escribiendo «ferreteria».
@@ -329,6 +336,9 @@ class _TramiteNuevoPantallaState extends State<TramiteNuevoPantalla> {
   File? _soporte;
   String _soporteNombre = '';
   String _soporteTipo = '';
+  File? _factura;
+  String _facturaNombre = '';
+  String _facturaTipo = '';
 
   // ── Ingreso: los campos del egreso de arriba, más estos ──
   final _montoUsd = TextEditingController();
@@ -521,6 +531,7 @@ class _TramiteNuevoPantallaState extends State<TramiteNuevoPantalla> {
       _cuenta != null ||
       _forma != 'transferencia' ||
       _soporte != null ||
+      _factura != null ||
       _soportes.isNotEmpty;
 
   /// Lo de `ajax/form_data` que va con el borrador, para pintar el formulario sin red: sin las listas largas, que solo
@@ -532,6 +543,7 @@ class _TramiteNuevoPantallaState extends State<TramiteNuevoPantalla> {
   Map<String, dynamic> _paraBorrador() {
     final d = _datos;
     final soporte = _soporte;
+    final factura = _factura;
     return {
       if (d != null) 'datos': _datosDelBorrador ? d : _datosParaBorrador(d),
       // Solicitud de pago y presupuesto.
@@ -564,6 +576,7 @@ class _TramiteNuevoPantallaState extends State<TramiteNuevoPantalla> {
       'tasa_tocada': _tasaInicial == null ? _tasa.text.trim().isNotEmpty : _tasa.text != _tasaInicial,
       'obs_egreso': _obsEgreso.text,
       if (soporte != null) 'soporte': {'ruta': soporte.path, 'nombre': _soporteNombre, 'tipo': _soporteTipo},
+      if (factura != null) 'factura': {'ruta': factura.path, 'nombre': _facturaNombre, 'tipo': _facturaTipo},
       'monto_usd': _montoUsd.text,
       'origen_monto': _origenMonto,
       'soportes': [for (final s in _soportes) {'ruta': s.archivo.path, 'extension': s.extension}],
@@ -621,6 +634,13 @@ class _TramiteNuevoPantallaState extends State<TramiteNuevoPantalla> {
       _soporte = File(ruta);
       _soporteNombre = aTexto(s['nombre']);
       _soporteTipo = aTexto(s['tipo']);
+    }
+    final fac = aMapa(b['factura']);
+    final rutaFac = aTexto(fac['ruta']);
+    if (Borrador.queExisten([rutaFac]).isNotEmpty && tiposSoporte.containsValue(aTexto(fac['tipo']))) {
+      _factura = File(rutaFac);
+      _facturaNombre = aTexto(fac['nombre']);
+      _facturaTipo = aTexto(fac['tipo']);
     }
     _montoUsd.text = t('monto_usd');
     if (t('origen_monto') == 'usd') _origenMonto = 'usd';
@@ -835,33 +855,38 @@ class _TramiteNuevoPantallaState extends State<TramiteNuevoPantalla> {
     setState(() => _fecha = '${d.year}-${'${d.month}'.padLeft(2, '0')}-${'${d.day}'.padLeft(2, '0')}');
   }
 
-  Future<void> _soporteDe(String origen) async {
+  Future<void> _soporteDe(String origen, {bool esFactura = false}) async {
     try {
       final prueba = TramiteNuevoPantalla.elegirDePrueba;
       if (prueba != null) {
         final rutas = await prueba(origen);
         if (rutas.isEmpty) return;
-        await _ponerSoporte(File(rutas.first), origen == 'archivo' ? rutas.first.split('/').last : 'comprobante.jpg');
+        final defNombre = esFactura ? 'factura.jpg' : 'comprobante.jpg';
+        await _ponerSoporte(File(rutas.first), origen == 'archivo' ? rutas.first.split(RegExp(r'[/\\]')).last : defNombre, esFactura: esFactura);
       } else if (origen == 'archivo') {
-        final r = await FilePicker.pickFiles(type: FileType.custom, allowedExtensions: tiposSoporte.keys.toList());
+        final r = await FilePicker.pickFiles(type: FileType.custom, allowedExtensions: _tiposSoporteEgreso.keys.toList());
         final f = r?.files.firstOrNull;
         if (f?.path == null) return;
-        await _ponerSoporte(File(f!.path!), f.name);
+        await _ponerSoporte(File(f!.path!), f.name, esFactura: esFactura);
       } else {
         final x = await pedirFoto(context, origen == 'camara' ? ImageSource.camera : ImageSource.gallery, lado: 1600, calidad: 60);
         if (x == null) return;
-        await _ponerSoporte(File(x.path), 'comprobante.jpg');
+        await _ponerSoporte(File(x.path), esFactura ? 'factura.jpg' : 'comprobante.jpg', esFactura: esFactura);
       }
     } on PlatformException {
       if (mounted) avisoCorto(context, 'No se pudo abrir el selector.', mal: true);
     }
   }
 
-  Future<void> _ponerSoporte(File f, String nombre) async {
+  Future<void> _ponerSoporte(File f, String nombre, {bool esFactura = false}) async {
     final ext = nombre.contains('.') ? nombre.split('.').last.toLowerCase() : '';
-    final tipo = tiposSoporte[ext];
+    final tipo = _tiposSoporteEgreso[ext];
     if (tipo == null) {
-      avisoCorto(context, 'Ese archivo no se puede adjuntar: solo fotos, PDF, Word o Excel.', mal: true);
+      avisoCorto(
+        context,
+        esFactura ? 'El soporte de factura debe ser una imagen (JPG, PNG, WEBP) o PDF.' : 'El soporte de pago / referencia debe ser una imagen (JPG, PNG, WEBP) o PDF.',
+        mal: true,
+      );
       return;
     }
     final pesa = f.existsSync() ? f.lengthSync() : 0;
@@ -873,9 +898,15 @@ class _TramiteNuevoPantallaState extends State<TramiteNuevoPantalla> {
     final copia = await _copiar(f);
     if (!mounted) return;
     setState(() {
-      _soporte = copia;
-      _soporteNombre = nombre;
-      _soporteTipo = tipo;
+      if (esFactura) {
+        _factura = copia;
+        _facturaNombre = nombre;
+        _facturaTipo = tipo;
+      } else {
+        _soporte = copia;
+        _soporteNombre = nombre;
+        _soporteTipo = tipo;
+      }
     });
   }
 
@@ -1093,6 +1124,8 @@ class _TramiteNuevoPantallaState extends State<TramiteNuevoPantalla> {
         error = f.faltaMonto;
       } else if (f.cuenta != null && _cuenta == null) {
         error = 'Selecciona el banco: sin él, el movimiento no entra en el saldo de ninguna cuenta.';
+      } else if (_soporte == null) {
+        error = 'Debes adjuntar el soporte de pago / referencia para registrar el egreso.';
       }
     } else {
       if (!_esPresupuesto && _provNombre.text.trim().isEmpty) {
@@ -1135,10 +1168,26 @@ class _TramiteNuevoPantallaState extends State<TramiteNuevoPantalla> {
         Navigator.of(context).pop('Ingreso #${aInt(ok['id'])} registrado en el Flujo de Caja.${en.isEmpty ? '' : ' Su ficha quedó en $en.'}');
         return;
       }
-      final r = _esEgreso
-          ? await widget.api.formulario('/ajax/ejecutar_integracion',
-              campos: camposEgreso(), archivo: _soporte, campoArchivo: 'archivo_soporte', nombre: _soporteNombre, tipo: _soporteTipo.isEmpty ? null : _soporteTipo)
-          : await widget.api.formulario('/ajax/ejecutar_integracion', campos: camposSolicitud(enviarAhora: enviarAhora));
+      final Map<String, dynamic> r;
+      if (_esEgreso) {
+        var pintado = -1;
+        r = await widget.api.enviarConArchivos(
+          '/ajax/ejecutar_integracion',
+          campos: camposEgreso(),
+          archivos: [
+            (campo: 'archivo_soporte', archivo: _soporte!, nombre: _soporteNombre, tipo: _soporteTipo.isEmpty ? null : _soporteTipo),
+            if (_factura != null) (campo: 'archivo_factura', archivo: _factura!, nombre: _facturaNombre, tipo: _facturaTipo.isEmpty ? null : _facturaTipo),
+          ],
+          alProgreso: (p) {
+            final ahora = (p * 100).floor();
+            if (ahora == pintado || !mounted) return;
+            pintado = ahora;
+            setState(() => _progreso = p);
+          },
+        );
+      } else {
+        r = await widget.api.formulario('/ajax/ejecutar_integracion', campos: camposSolicitud(enviarAhora: enviarAhora));
+      }
       final ok = exigirExito(r);
       _olvidarBorrador();
       if (!mounted) return;
@@ -1602,58 +1651,97 @@ class _TramiteNuevoPantallaState extends State<TramiteNuevoPantalla> {
             ),
         ],
       ),
-      _Seccion(
-        titulo: 'Comprobante',
-        children: [
-          if (_soporte != null)
-            Container(
-              margin: const EdgeInsets.only(top: 10),
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(color: pal.superficie, borderRadius: BorderRadius.circular(12), border: Border.all(color: pal.borde)),
-              child: Row(
-                children: [
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(8),
-                    child: _soporteTipo.startsWith('image/')
-                        ? Image.file(_soporte!, width: 52, height: 52, fit: BoxFit.cover)
-                        : Container(width: 52, height: 52, color: pal.claro(Color(0xFFE9EFF9)), child: Icon(Icons.description_rounded, color: pal.oscuro(azulGhm))),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(_soporteNombre, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
-                  ),
-                  IconButton(
-                    tooltip: 'Quitar',
-                    onPressed: () => setState(() {
-                      _soporte = null;
-                      _soporteNombre = '';
-                      _soporteTipo = '';
-                    }),
-                    icon: const Icon(Icons.close_rounded),
-                  ),
-                ],
-              ),
-            ),
-          Padding(
-            padding: const EdgeInsets.only(top: 10),
-            child: Row(
-              children: [
-                Expanded(child: _BotonChico(icono: Icons.photo_camera_rounded, texto: 'Cámara', alTocar: () => _soporteDe('camara'))),
-                const SizedBox(width: 8),
-                Expanded(child: _BotonChico(icono: Icons.photo_library_rounded, texto: 'Galería', alTocar: () => _soporteDe('galeria'))),
-                const SizedBox(width: 8),
-                Expanded(child: _BotonChico(icono: Icons.attach_file_rounded, texto: 'Archivo', alTocar: () => _soporteDe('archivo'))),
-              ],
-            ),
-          ),
-          Padding(
-            padding: EdgeInsets.only(top: 6, left: 2),
-            child: Text('Foto, PDF, Word o Excel, hasta 5 MB.', style: TextStyle(fontSize: 12.5, color: pal.gris)),
-          ),
-        ],
+      _bloqueArchivoEgreso(
+        titulo: 'Soporte de pago / referencia *',
+        ayuda: 'Captura de transferencia, pago móvil o recibo (JPG, PNG, WEBP o PDF, hasta 5 MB).',
+        archivo: _soporte,
+        nombre: _soporteNombre,
+        tipo: _soporteTipo,
+        prefijoKey: 'egreso_soporte',
+        tooltipQuitar: 'Quitar soporte',
+        alElegir: (origen) => _soporteDe(origen),
+        alQuitar: () => setState(() {
+          _soporte = null;
+          _soporteNombre = '';
+          _soporteTipo = '';
+        }),
+      ),
+      _bloqueArchivoEgreso(
+        titulo: 'Soporte de factura (opcional)',
+        ayuda: 'Foto o PDF de la factura del proveedor (también saldrá en la ficha del chat).',
+        archivo: _factura,
+        nombre: _facturaNombre,
+        tipo: _facturaTipo,
+        prefijoKey: 'egreso_factura',
+        tooltipQuitar: 'Quitar factura',
+        alElegir: (origen) => _soporteDe(origen, esFactura: true),
+        alQuitar: () => setState(() {
+          _factura = null;
+          _facturaNombre = '';
+          _facturaTipo = '';
+        }),
       ),
       // 7 nov 2026: el egreso ya no lleva «Observación» (pedido del usuario, como la web y el chat). El ingreso sí.
     ];
+  }
+
+  Widget _bloqueArchivoEgreso({
+    required String titulo,
+    required String ayuda,
+    required File? archivo,
+    required String nombre,
+    required String tipo,
+    required String prefijoKey,
+    required String tooltipQuitar,
+    required void Function(String origen) alElegir,
+    required VoidCallback alQuitar,
+  }) {
+    return _Seccion(
+      titulo: titulo,
+      children: [
+        if (archivo != null)
+          Container(
+            margin: const EdgeInsets.only(top: 10),
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(color: pal.superficie, borderRadius: BorderRadius.circular(12), border: Border.all(color: pal.borde)),
+            child: Row(
+              children: [
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(8),
+                  child: tipo.startsWith('image/')
+                      ? Image.file(archivo, width: 52, height: 52, fit: BoxFit.cover)
+                      : Container(width: 52, height: 52, color: pal.claro(const Color(0xFFE9EFF9)), child: Icon(Icons.description_rounded, color: pal.oscuro(azulGhm))),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(nombre, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+                ),
+                IconButton(
+                  tooltip: tooltipQuitar,
+                  onPressed: alQuitar,
+                  icon: const Icon(Icons.close_rounded),
+                ),
+              ],
+            ),
+          ),
+        Padding(
+          padding: const EdgeInsets.only(top: 10),
+          child: Row(
+            children: [
+              Expanded(child: _BotonChico(key: ValueKey('${prefijoKey}_camara'), icono: Icons.photo_camera_rounded, texto: 'Cámara', alTocar: () => alElegir('camara'))),
+              const SizedBox(width: 8),
+              Expanded(child: _BotonChico(key: ValueKey('${prefijoKey}_galeria'), icono: Icons.photo_library_rounded, texto: 'Galería', alTocar: () => alElegir('galeria'))),
+              const SizedBox(width: 8),
+              Expanded(child: _BotonChico(key: ValueKey('${prefijoKey}_archivo'), icono: Icons.attach_file_rounded, texto: 'Archivo', alTocar: () => alElegir('archivo'))),
+            ],
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.only(top: 6, left: 2),
+          child: Text(ayuda, style: TextStyle(fontSize: 12.5, color: pal.gris)),
+        ),
+      ],
+    );
   }
 
   Widget _avisoTasa(Map<String, dynamic> d) {
@@ -2066,7 +2154,7 @@ class _Mini extends StatelessWidget {
 }
 
 class _BotonChico extends StatelessWidget {
-  const _BotonChico({required this.icono, required this.texto, required this.alTocar});
+  const _BotonChico({super.key, required this.icono, required this.texto, required this.alTocar});
 
   final IconData icono;
   final String texto;
