@@ -43,6 +43,7 @@ import 'ficha_comun.dart';
 import 'ficha_egreso.dart';
 import 'ficha_inventario.dart';
 import 'ficha_lavado_salida.dart';
+import 'ficha_marketing.dart';
 import 'ficha_sugerencia.dart';
 import 'ficha_traslado.dart';
 import 'galeria_soportes.dart';
@@ -118,6 +119,7 @@ class TarjetaFicha extends StatelessWidget {
       TipoFicha.cobro => _Cobro(ficha: ficha, c: contexto),
       TipoFicha.ruta => _Ruta(ficha: ficha, c: contexto),
       TipoFicha.movimiento => _Movimiento(ficha: ficha, c: contexto),
+      TipoFicha.marketing => TarjetaMarketing(ficha: ficha, c: contexto),
       TipoFicha.catalogo => _Catalogo(ficha: ficha, c: contexto),
       TipoFicha.checkinDiario => TarjetaCheckinDiario(ficha: ficha),
       TipoFicha.lavadoVehiculo => TarjetaLavado(ficha: ficha),

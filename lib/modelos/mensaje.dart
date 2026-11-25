@@ -16,7 +16,13 @@ String citaDeFicha(String contenido) {
     final j = jsonDecode(contenido);
     if (j is Map) {
       final titulo = aTexto(j['titulo']).trim();
-      return '📋 ${titulo.isNotEmpty ? titulo : FichaAccion.tituloDe(aTexto(j['formato'] ?? j['tipo']))}';
+      final desc = aTexto(j['descripcion']).trim();
+      final push = aTexto(j['push']).trim();
+      final respaldo = desc.isNotEmpty ? desc : push;
+      final etiqueta = titulo.isNotEmpty
+          ? titulo
+          : (respaldo.isNotEmpty ? respaldo : FichaAccion.tituloDe(aTexto(j['formato'] ?? j['tipo'])));
+      return '📋 $etiqueta';
     }
   } catch (_) {
     // Un JSON cortado (una cita vieja del servidor): solo «Ficha».
@@ -204,6 +210,7 @@ class FichaAccion {
         'cierre_flujo': 'Cierre del flujo de caja',
         'visita': 'Visita',
         'ruta': 'Ruta',
+        'marketing': 'Material de marketing',
         'catalogo': 'Catálogo',
         'cobro': 'Cobro',
         'cotizacion': 'Cotización',

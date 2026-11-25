@@ -1721,7 +1721,9 @@ class _PanelDescuentos extends StatelessWidget {
     final d = estado.descuentos;
     if (!aBool(d['visible'])) return const SizedBox.shrink();
     final modos = [for (final m in (d['modos'] is List ? d['modos'] as List : const [])) aTexto(m)];
-    final modo = aTexto(d['modo']);
+    final modoServidor = aTexto(d['modo']);
+    final modoOptimista = estado.modoDescuento;
+    final modo = modoOptimista != null && modos.contains(modoOptimista) ? modoOptimista : modoServidor;
     final auto = aMapa(d['automatico']);
     final d1 = aMapa(d['desc1']);
     final esp = aMapa(d['especial']);
@@ -1856,10 +1858,19 @@ class _FilaPct extends StatelessWidget {
 /// Un campo de %: lo que se escribe va al servidor; al salir del campo enseña lo que de verdad se aplicó (el servidor
 /// lo recorta a su máximo, como la casilla de la web). Vacío = null.
 class _CampoPct extends StatefulWidget {
-  const _CampoPct({required this.valor, required this.alCambiar, this.ancho = 70});
+  const _CampoPct({
+    super.key,
+    required this.valor,
+    required this.alCambiar,
+    this.pendiente = false,
+    this.alTerminar,
+    this.ancho = 70,
+  });
 
   final double? valor;
   final ValueChanged<double?> alCambiar;
+  final bool pendiente;
+  final VoidCallback? alTerminar;
   final double ancho;
 
   @override
@@ -1869,6 +1880,7 @@ class _CampoPct extends StatefulWidget {
 class _CampoPctState extends State<_CampoPct> {
   late final _ctl = TextEditingController(text: _texto(widget.valor));
   final _foco = FocusNode();
+  bool _cambioLocal = false;
 
   static String _texto(double? v) => v == null ? '' : _cantidad(v);
 
@@ -1876,14 +1888,23 @@ class _CampoPctState extends State<_CampoPct> {
   void initState() {
     super.initState();
     _foco.addListener(() {
-      if (!_foco.hasFocus && mounted) setState(() => _ctl.text = _texto(widget.valor));
+      if (_foco.hasFocus || !mounted) return;
+      if (_cambioLocal) {
+        widget.alTerminar?.call();
+        return;
+      }
+      if (!widget.pendiente) setState(() => _ctl.text = _texto(widget.valor));
     });
   }
 
   @override
   void didUpdateWidget(covariant _CampoPct antes) {
     super.didUpdateWidget(antes);
-    if (!_foco.hasFocus && antes.valor != widget.valor) _ctl.text = _texto(widget.valor);
+    if (!_foco.hasFocus && !widget.pendiente && (_cambioLocal || antes.pendiente || antes.valor != widget.valor)) {
+      _cambioLocal = false;
+      final t = _texto(widget.valor);
+      if (_ctl.text != t) _ctl.text = t;
+    }
   }
 
   @override
@@ -1904,8 +1925,20 @@ class _CampoPctState extends State<_CampoPct> {
         textAlign: TextAlign.end,
         decoration: _decoracion('0').copyWith(suffixText: '%'),
         onChanged: (t) {
+          _cambioLocal = true;
           final s = t.trim().replaceAll(',', '.');
-          widget.alCambiar(s.isEmpty ? null : double.tryParse(s));
+          if (s.isEmpty) {
+            widget.alCambiar(null);
+            return;
+          }
+          // Mientras escribe un decimal incompleto ("7." o "."), conserva el valor previo sin enviarlo como null.
+          if (s == '.' || s.endsWith('.')) return;
+          final v = double.tryParse(s);
+          if (v != null) widget.alCambiar(v);
+        },
+        onEditingComplete: () {
+          _foco.unfocus();
+          widget.alTerminar?.call();
         },
       ),
     );
@@ -2018,7 +2051,7 @@ class _DescuentoLinea extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final d = estado.descuentos;
-    final modo = aTexto(d['modo']);
+    final modo = estado.modoDescuento ?? aTexto(d['modo']);
     final dto = aMapa(calc['dto']);
     final dto2 = aMapa(calc['dto2']);
     final casilla = aBool(dto['casilla']);
@@ -2028,7 +2061,15 @@ class _DescuentoLinea extends StatelessWidget {
     final lleva = aNum(aMapa(calc['descuento'])['monto']);
     final etiqueta = modo == 'producto' && aBool(aMapa(d['automatico'])['activo']) && propio > 0;
     final excepcion = modo == 'general' && aBool(dto['excepcion']);
-    if (!casilla && !casilla2 && !etiqueta && !excepcion) return const SizedBox.shrink();
+    if (!casilla && !casilla2 && !etiqueta && !excepcion) {
+      if (modo == 'producto' && aBool(d['visible']) && !estado.calculando) {
+        return Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Text('Sin descuento por producto disponible', style: TextStyle(fontSize: 12, color: pal.gris)),
+        );
+      }
+      return const SizedBox.shrink();
+    }
     final detalle = TextStyle(fontSize: 12, color: pal.gris);
     return Padding(
       padding: const EdgeInsets.only(top: 8, right: 8),
@@ -2056,7 +2097,13 @@ class _DescuentoLinea extends StatelessWidget {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Text('Dto ', style: TextStyle(fontSize: 13, color: pal.tinta2, fontWeight: FontWeight.w600)),
-                      _CampoPct(valor: aBool(dto['manual']) || aNum(dto['pct']) > 0 ? aNum(dto['pct']) : null, alCambiar: (v) => estado.cambiarDto(linea, v)),
+                      _CampoPct(
+                        key: ValueKey('dto_${Object.hash(linea, 'dto')}'),
+                        valor: aBool(dto['manual']) || aNum(dto['pct']) > 0 ? aNum(dto['pct']) : null,
+                        pendiente: estado.calculando,
+                        alCambiar: (v) => estado.cambiarDto(linea, v),
+                        alTerminar: () => estado.recalcular(),
+                      ),
                       Text('  máx. ${_pct(aNum(dto['tope']))}', style: detalle),
                     ],
                   ),
@@ -2065,7 +2112,13 @@ class _DescuentoLinea extends StatelessWidget {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Text('Dto 2 ', style: TextStyle(fontSize: 13, color: pal.oscuro(_verdePm), fontWeight: FontWeight.w600)),
-                      _CampoPct(valor: linea.dto2Pct == null && aNum(dto2['pct']) <= 0 ? null : aNum(dto2['pct']), alCambiar: (v) => estado.cambiarDto2(linea, v)),
+                      _CampoPct(
+                        key: ValueKey('dto2_${Object.hash(linea, 'dto2')}'),
+                        valor: linea.dto2Pct == null && aNum(dto2['pct']) <= 0 ? null : aNum(dto2['pct']),
+                        pendiente: estado.calculando,
+                        alCambiar: (v) => estado.cambiarDto2(linea, v),
+                        alTerminar: () => estado.recalcular(),
+                      ),
                       Text('  máx. ${_pct(aNum(dto2['tope']))}', style: detalle),
                     ],
                   ),

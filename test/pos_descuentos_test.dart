@@ -251,4 +251,162 @@ void main() {
     expect(find.text('Si paga a tiempo (Desc. 2)'), findsOneWidget);
     expect(find.text('\$87,00'), findsOneWidget, reason: '95 menos los 8 del pronto pago');
   });
+
+  testWidgets('en Por producto escribe decimales sin borrarse al perder foco y avisa si una linea no tiene casilla', (tester) async {
+    tester.view.physicalSize = const Size(1170, 2532);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    final carritos = <Map<String, dynamic>>[];
+
+    final api = Api(cliente: MockClient((r) async {
+      final p = r.url.path;
+      if (p.endsWith('/pos/inicio')) {
+        return respuestaJson({
+          'success': true,
+          'tipo': 'pedido',
+          'nombre': 'Pedido',
+          'ubicaciones': [
+            {'id': 3, 'nombre': 'GHM Maturín'},
+          ],
+          'ubicacion': 3,
+          'cambia_ubicacion': false,
+        });
+      }
+      if (p.endsWith('/pos/productos')) {
+        return respuestaJson({
+          'success': true,
+          'pagina': 1,
+          'hay_mas': false,
+          'productos': [
+            {
+              'variation_id': 701,
+              'product_id': 70,
+              'nombre': 'Aceite Admin',
+              'sku': 'AC-701',
+              'tipo': 'single',
+              'maneja_stock': true,
+              'stock': 20,
+              'unidad': 'Und',
+              'precios': [
+                {'nombre': 'Precio 1', 'monto': 100.0},
+              ],
+            },
+            {
+              'variation_id': 702,
+              'product_id': 71,
+              'nombre': 'Filtro Sin Dto',
+              'sku': 'FL-702',
+              'tipo': 'single',
+              'maneja_stock': true,
+              'stock': 20,
+              'unidad': 'Und',
+              'precios': [
+                {'nombre': 'Precio 1', 'monto': 50.0},
+              ],
+            },
+          ],
+        });
+      }
+      if (p.endsWith('/pos/clientes')) {
+        return respuestaJson([
+          {'id': 77, 'text': 'ZZ Cliente (GHM-1)', 'mobile': '04141234567'},
+        ]);
+      }
+      if (p.endsWith('/pos/carrito')) {
+        final body = jsonDecode(r.body) as Map<String, dynamic>;
+        carritos.add(body);
+        final modo = (body['descuento_modo'] as String?) ?? 'ninguno';
+        final rawLineas = (body['lineas'] as List).cast<Map<String, dynamic>>();
+        final out = <Map<String, dynamic>>[];
+        for (final rl in rawLineas) {
+          final vid = rl['variation_id'];
+          final dtoIn = (rl['dto_pct'] as num?)?.toDouble() ?? 0.0;
+          if (vid == 701) {
+            final pct = modo == 'producto' ? dtoIn : 0.0;
+            out.add({
+              'variation_id': 701,
+              'precio_lista': 100.0,
+              'precio': 100.0 * (1 - pct / 100.0),
+              'total': 100.0 * (1 - pct / 100.0),
+              'descuento': {'tipo': 'percentage', 'monto': pct},
+              'dto': {
+                'casilla': modo == 'producto',
+                'pct': pct,
+                'tope': 100.0,
+                'manual': pct > 0,
+              },
+            });
+          } else {
+            out.add({
+              'variation_id': 702,
+              'precio_lista': 50.0,
+              'precio': 50.0,
+              'total': 50.0,
+              'dto': {'casilla': false, 'pct': 0.0, 'tope': 0.0},
+            });
+          }
+        }
+        return respuestaJson({
+          'success': true,
+          'lineas': out,
+          'total': out.fold<double>(0, (s, x) => s + (x['total'] as num).toDouble()),
+          'descuentos': {
+            'visible': true,
+            'modos': ['ninguno', 'producto', 'general'],
+            'modo': modo,
+          },
+        });
+      }
+      return respuestaJson({'success': true});
+    }));
+
+    await tester.pumpWidget(MaterialApp(
+      home: Builder(
+        builder: (context) => Scaffold(
+          body: TextButton(
+            onPressed: () => abrirSolicitudMaterial(context, api: api, tipo: 'pedido', conv: 40),
+            child: const Text('abrir'),
+          ),
+        ),
+      ),
+    ));
+    await tester.tap(find.text('abrir'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('Añadir').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Añadir').first);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Elegir el cliente'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('ZZ Cliente (GHM-1)'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Revisar y enviar'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Por producto'));
+    await tester.pumpAndSettle(const Duration(milliseconds: 500));
+
+    expect(find.text('Sin descuento por producto disponible'), findsOneWidget);
+    final campoDto = find.descendant(
+      of: find.byWidgetPredicate((w) => w.runtimeType.toString() == '_LineaPedido'),
+      matching: find.byType(TextField),
+    ).first;
+    expect(campoDto, findsOneWidget);
+
+    await tester.enterText(campoDto, '12.');
+    await tester.pump();
+    await tester.enterText(campoDto, '12.5');
+    await tester.pump();
+    // Pierde foco antes de que termine el debounce: no debe borrar el 12.5 escrito.
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pumpAndSettle(const Duration(milliseconds: 500));
+
+    expect(carritos.last['lineas'], contains(equals({'variation_id': 701, 'cantidad': 1.0, 'dto_pct': 12.5})));
+    final textoCampo = tester.widget<TextField>(campoDto).controller?.text ?? '';
+    expect(textoCampo, '12,50', reason: 'conserva el valor formateado tras perder foco y recalcular');
+    expect(find.textContaining('87,50'), findsWidgets);
+  });
 }

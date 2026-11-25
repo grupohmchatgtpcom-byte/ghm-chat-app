@@ -7,15 +7,20 @@ import 'util.dart';
 class ArchivoMarketing {
   const ArchivoMarketing({required this.id, required this.nombre, this.mime = '', this.tamano = 0, this.tipo = '', required this.descarga, this.miniatura = ''});
 
-  factory ArchivoMarketing.fromJson(Map<String, dynamic> j) => ArchivoMarketing(
-        id: aTexto(j['id']),
-        nombre: aTexto(j['nombre']).trim().isEmpty ? 'Archivo' : aTexto(j['nombre']).trim(),
-        mime: aTexto(j['mime']).trim(),
-        tamano: aInt(j['tamano']),
-        tipo: aTexto(j['tipo']).trim().toUpperCase(),
-        descarga: aTexto(j['descarga']).trim(),
-        miniatura: aTexto(j['miniatura']).trim(),
-      );
+  factory ArchivoMarketing.fromJson(Map<String, dynamic> j) {
+    final id = aTexto(j['id']).trim();
+    final descarga = aTexto(j['descarga']).trim();
+    final miniatura = aTexto(j['miniatura']).trim();
+    return ArchivoMarketing(
+      id: id,
+      nombre: aTexto(j['nombre']).trim().isEmpty ? 'Archivo' : aTexto(j['nombre']).trim(),
+      mime: aTexto(j['mime']).trim(),
+      tamano: aInt(j['tamano']),
+      tipo: aTexto(j['tipo']).trim().toUpperCase(),
+      descarga: descarga.isNotEmpty ? descarga : urlDescargaDrive(id),
+      miniatura: miniatura.isNotEmpty ? miniatura : urlMiniaturaDrive(id),
+    );
+  }
 
   /// El id del archivo en Google Drive.
   final String id;
@@ -117,4 +122,26 @@ String tamanoMarketing(int bytes) {
 String fechaCortaMarketing(String ymd) {
   final f = DateTime.tryParse(ymd);
   return f == null ? ymd : '${f.day}/${f.month}';
+}
+
+/// «20/11/2026»: `YYYY-MM-DD` completo para mostrar la fecha de publicación en la ficha del chat.
+String fechaPublicarDMY(String ymd) {
+  final m = RegExp(r'^(\d{4})-(\d{2})-(\d{2})$').firstMatch(ymd.trim());
+  if (m == null) return ymd.trim();
+  return '${m.group(3)}/${m.group(2)}/${m.group(1)}';
+}
+
+/// URL directa de descarga en Drive cuando el snapshot de chat solo trae el `id` del archivo.
+String urlDescargaDrive(String id) {
+  final limpio = id.trim();
+  if (limpio.isEmpty) return '';
+  return 'https://drive.google.com/uc?export=download&id=${Uri.encodeComponent(limpio)}';
+}
+
+/// URL directa de miniatura en Drive (como `Material::urlMiniatura` y `renderizarTarjetaMarketing`).
+String urlMiniaturaDrive(String id, {int intento = 0}) {
+  final limpio = id.trim();
+  if (limpio.isEmpty) return '';
+  final base = 'https://drive.google.com/thumbnail?id=${Uri.encodeComponent(limpio)}&sz=w400';
+  return intento > 0 ? '$base&r=$intento' : base;
 }

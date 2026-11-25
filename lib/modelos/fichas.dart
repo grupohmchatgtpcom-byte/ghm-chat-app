@@ -37,6 +37,7 @@ const tonoAzulClaro = Tono(Color(0xFFEFF6FF), Color(0xFF1D4ED8), Color(0xFFBFDBF
 /// resto de asistencia (comparten clave) y lo que no es nada de lo demás es un trámite (solicitud de pago,
 /// presupuesto, egreso).
 enum TipoFicha {
+  marketing,
   catalogo,
   pedido,
   cotizacion,
@@ -72,6 +73,7 @@ enum TipoFicha {
 TipoFicha tipoDeFicha(FichaAccion f) {
   final t = f.entidadTipo;
   final c = f.clave;
+  if (t == 'marketing' || c == 'marketing') return TipoFicha.marketing;
   if (t == 'catalogo' || c == 'catalogo') return TipoFicha.catalogo;
   if (t == 'pedido' || c == 'pedido') return TipoFicha.pedido;
   if (t == 'cotizacion') return TipoFicha.cotizacion;
