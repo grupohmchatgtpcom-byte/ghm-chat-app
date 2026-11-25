@@ -1,5 +1,42 @@
 [
   {
+    "version": "0.9.49",
+    "build": 73,
+    "fecha": "2026-11-25",
+    "novedades": [
+      {
+        "emoji": "🧾",
+        "titulo": "Cierre de caja en vivo y verificación",
+        "texto": "La ficha del chat muestra pasos (Cerrada, Recibida y Verificada), devolución activa, desglose, soportes e historial; y la herramienta nativa suma las 4 pestañas incluyendo Verificar hacia Flujo de caja."
+      },
+      {
+        "emoji": "💳",
+        "titulo": "Soporte de pago obligatorio y factura en Egresos",
+        "texto": "Al registrar un egreso desde el chat se exige el soporte de pago o referencia, puedes adjuntar la factura del proveedor como extra y ambos quedan visibles directo en la ficha."
+      },
+      {
+        "emoji": "✏️",
+        "titulo": "Editar comentarios en fotos del chat",
+        "texto": "Ya puedes agregar, editar o quitar el pie de foto en mensajes con imagen propios, igual que en WhatsApp y Telegram."
+      },
+      {
+        "emoji": "✅",
+        "titulo": "Asignar tareas en dos pasos",
+        "texto": "Desde Mi panel primero eliges los colaboradores y luego completas el detalle, vencimiento y prioridad de la tarea."
+      },
+      {
+        "emoji": "📅",
+        "titulo": "Calendario nativo en la búsqueda de chats",
+        "texto": "Filtra conversaciones por fecha exacta desde el buscador de chats."
+      },
+      {
+        "emoji": "📣",
+        "titulo": "Material de marketing y descuento por producto en POS",
+        "texto": "Nueva ficha de material de marketing en el chat y corrección al aplicar descuentos por producto en el POS."
+      }
+    ]
+  },
+  {
     "version": "0.9.48",
     "build": 72,
     "fecha": "2026-11-24",
