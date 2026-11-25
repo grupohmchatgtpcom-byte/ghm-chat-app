@@ -261,20 +261,25 @@ void main() {
     expect(posts(pedidas).single.bodyFields, {'acepta': '1'});
     expect(find.text('Listo desde el servidor.'), findsOneWidget);
 
-    // «Agregar» → Dora → Asignar con ella ya elegida.
+    // «Agregar» → Dora → Paso 1 de Asignar con ella ya elegida.
     await tester.scrollUntilVisible(find.byKey(const ValueKey('t_agregar')), 200, scrollable: _lista);
     await tocar(tester, find.byKey(const ValueKey('t_agregar')));
     expect(find.text('Ángel Suárez'), findsOneWidget);
     await tocar(tester, find.byKey(const ValueKey('t_agregar_6')));
     expect(find.text('Asignar tarea'), findsWidgets);
     expect(find.text('¿Para quién? · 1 elegida', findRichText: true), findsOneWidget);
+    expect(find.byKey(const ValueKey('t_titulo')), findsNothing, reason: 'el formulario va en el paso 2');
     sinDesbordes(tester);
+    // Otra persona más en paso 1: el botón dice Siguiente (2).
+    await tocar(tester, find.byKey(const ValueKey('t_para_5')));
+    expect(find.text('Siguiente (2)'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('t_asignar_siguiente')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Paso 2 de 2'), findsOneWidget);
+    expect(find.text('Asignar a 2'), findsOneWidget);
     await tester.enterText(find.byKey(const ValueKey('t_titulo')), 'Contar las cajas');
     await tocar(tester, find.byKey(const ValueKey('t_atajo_0')));
     expect(find.text('Vence hoy 4:00 pm · en 2 h', findRichText: true), findsOneWidget);
-    // Otra persona más: el botón dice a cuántas.
-    await tocar(tester, find.byKey(const ValueKey('t_para_5')));
-    expect(find.text('Asignar a 2'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('t_hoja_enviar')));
     await tester.pumpAndSettle();
     final p = posts(pedidas).last;
@@ -291,12 +296,53 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('t_asignar')));
     await tester.pumpAndSettle();
     await tocar(tester, find.byKey(const ValueKey('t_para_2')));
+    await tester.tap(find.byKey(const ValueKey('t_asignar_siguiente')));
+    await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const ValueKey('t_titulo')), 'Contar las cajas');
     await tocar(tester, find.byKey(const ValueKey('t_atajo_0')));
     await tester.tap(find.byKey(const ValueKey('t_hoja_enviar')));
     await tester.pumpAndSettle();
     expect(find.text(msg), findsOneWidget);
     expect(find.text('Contar las cajas'), findsOneWidget);
+    await desmontar(tester, e);
+  });
+
+  testWidgets('asignar tarea en dos pasos: exige colaborador en paso 1 y conserva lo escrito al volver', (tester) async {
+    final e = await montar(tester, datosDeCoordinador());
+    await tocar(tester, find.byKey(const ValueKey('t_seg_equipo')));
+    await tester.tap(find.byKey(const ValueKey('t_asignar')));
+    await tester.pumpAndSettle();
+
+    // Sin elegir nadie no deja pasar al paso 2.
+    expect(find.text('Siguiente'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('t_asignar_siguiente')));
+    await tester.pumpAndSettle();
+    expect(find.text('Elige a quién se la asignas.'), findsOneWidget);
+    expect(find.byKey(const ValueKey('t_titulo')), findsNothing);
+
+    // Elige a Ana y avanza al paso 2.
+    await tocar(tester, find.byKey(const ValueKey('t_para_2')));
+    expect(find.text('Siguiente (1)'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('t_asignar_siguiente')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('t_titulo')), findsOneWidget);
+    await tester.enterText(find.byKey(const ValueKey('t_titulo')), 'Revisar inventario');
+    await tocar(tester, find.byKey(const ValueKey('t_atajo_0')));
+    sinDesbordes(tester);
+
+    // Vuelve al paso 1 a sumar a Beto: conserva título y hora al regresar al paso 2.
+    await tocar(tester, find.byKey(const ValueKey('t_asignar_atras')));
+    expect(find.byKey(const ValueKey('t_titulo')), findsNothing);
+    await tocar(tester, find.byKey(const ValueKey('t_para_3')));
+    await tester.tap(find.byKey(const ValueKey('t_asignar_siguiente')));
+    await tester.pumpAndSettle();
+    expect(find.text('Revisar inventario'), findsOneWidget);
+    expect(find.text('Asignar a 2'), findsOneWidget);
+    sinDesbordes(tester);
+
+    await tester.tap(find.byKey(const ValueKey('t_hoja_enviar')));
+    await tester.pumpAndSettle();
+    expect(posts(pedidas).last.bodyFields, {'para[0]': '2', 'para[1]': '3', 'titulo': 'Revisar inventario', 'detalle': '', 'vence': '2026-11-13T16:00'});
     await desmontar(tester, e);
   });
 

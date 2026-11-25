@@ -78,11 +78,12 @@ Future<void> abrirEquipos(BuildContext context, TareasEstado e, {PasoEquipos ini
 /// El marco de una hoja: el título con su ✕ (que la cierra del todo), lo de dentro, que se desplaza, y el pie fijo.
 /// Es `HojaCz` de Cashea con los colores de esta pantalla y una ✕ que no se queda en un paso intermedio.
 class _Marco extends StatelessWidget {
-  const _Marco({required this.titulo, required this.hijos, this.pie});
+  const _Marco({required this.titulo, required this.hijos, this.pie, this.scroll});
 
   final String titulo;
   final List<Widget> hijos;
   final Widget? pie;
+  final ScrollController? scroll;
 
   @override
   Widget build(BuildContext context) {
@@ -118,6 +119,7 @@ class _Marco extends StatelessWidget {
             ),
             Flexible(
               child: SingleChildScrollView(
+                controller: scroll,
                 padding: EdgeInsets.fromLTRB(16, 2, 16, pie == null ? 18 + abajo : 14),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: hijos),
               ),
@@ -935,6 +937,8 @@ class _HojaAsignarState extends State<HojaAsignar> {
   final _para = <int>[];
   final _titulo = TextEditingController();
   final _detalle = TextEditingController();
+  final _scroll = ScrollController();
+  int _paso = 1;
   String _busca = '';
   DateTime? _vence;
   int? _atajo;
@@ -953,6 +957,7 @@ class _HojaAsignarState extends State<HojaAsignar> {
     widget.e.removeListener(_alCambiar);
     _titulo.dispose();
     _detalle.dispose();
+    _scroll.dispose();
     super.dispose();
   }
 
@@ -960,10 +965,48 @@ class _HojaAsignarState extends State<HojaAsignar> {
     if (mounted) setState(() {});
   }
 
+  void _subirAlInicio() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _scroll.hasClients) _scroll.jumpTo(0);
+    });
+  }
+
   void _tocar(int id) => setState(() {
         if (!_para.remove(id)) _para.add(id);
         _error = null;
       });
+
+  void _irAPaso2() {
+    if (_para.isEmpty) {
+      setState(() => _error = 'Elige a quién se la asignas.');
+      return;
+    }
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _paso = 2;
+      _busca = '';
+      _error = null;
+    });
+    _subirAlInicio();
+  }
+
+  void _volverAPaso1() {
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _paso = 1;
+      _busca = '';
+      _error = null;
+    });
+    _subirAlInicio();
+  }
+
+  String _resumenPara(List<PersonaTarea> elegidas) {
+    if (elegidas.isEmpty) return '';
+    if (elegidas.length == 1) return elegidas.first.nombre;
+    final primeros = [for (final p in elegidas.take(2)) p.primerNombre].join(', ');
+    final resto = elegidas.length - 2;
+    return resto > 0 ? '$primeros y $resto más' : primeros;
+  }
 
   Future<void> _asignar() async {
     if (_enviando) return;
@@ -990,78 +1033,157 @@ class _HojaAsignarState extends State<HojaAsignar> {
     final gente = [...?d?.equipo]..sort((a, b) => compararNombres(a.nombre, b.nombre));
     final visibles = [for (final p in gente) if (_para.contains(p.id) || nombreCoincide(p.nombre, _busca)) p];
     final n = _para.length;
-    return PopScope(
-      canPop: !_enviando,
-      child: _Marco(
-        titulo: 'Asignar tarea',
-        hijos: [
-          RotuloTarea('¿Para quién?', extra: n == 0 ? '' : '$n ${n == 1 ? 'elegida' : 'elegidas'}'),
-          if (gente.length > 12) ...[BuscadorTarea(llave: const ValueKey('t_buscar_para'), alCambiar: (q) => setState(() => _busca = q)), const SizedBox(height: 10)],
-          if (gente.isEmpty)
-            const _Texto('No tienes a quién asignarle tareas: tu equipo está vacío.')
-          else
-            LayoutBuilder(
-              builder: (context, caja) {
-                final ancho = (caja.maxWidth - 12) / 4;
-                return Wrap(
-                  spacing: 4,
-                  runSpacing: 4,
-                  children: [for (final p in visibles) SizedBox(width: ancho, child: _Quien(p: p, elegido: _para.contains(p.id), alTocar: () => _tocar(p.id)))],
-                );
-              },
-            ),
-          const SizedBox(height: 16),
-          const RotuloTarea('¿Qué hay que hacer?'),
-          TextField(
-            key: const ValueKey('t_titulo'),
-            controller: _titulo,
-            maxLength: 160,
-            textCapitalization: TextCapitalization.sentences,
-            onChanged: (_) {
-              if (_error != null) setState(() => _error = null);
+    final elegidas = [
+      for (final id in _para)
+        if (gente.where((p) => p.id == id).firstOrNull case final p?) p,
+    ];
+    final List<Widget> hijos;
+    final Widget pie;
+
+    if (_paso == 1) {
+      hijos = [
+        Text('Paso 1 de 2 · Selecciona a los colaboradores', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: tGris)),
+        const SizedBox(height: 6),
+        RotuloTarea('¿Para quién?', extra: n == 0 ? '' : '$n ${n == 1 ? 'elegida' : 'elegidas'}'),
+        if (gente.length > 12) ...[BuscadorTarea(llave: const ValueKey('t_buscar_para'), alCambiar: (q) => setState(() => _busca = q)), const SizedBox(height: 10)],
+        if (gente.isEmpty)
+          const _Texto('No tienes a quién asignarle tareas: tu equipo está vacío.')
+        else
+          LayoutBuilder(
+            builder: (context, caja) {
+              final ancho = (caja.maxWidth - 12) / 4;
+              return Wrap(
+                spacing: 4,
+                runSpacing: 4,
+                children: [for (final p in visibles) SizedBox(width: ancho, child: _Quien(p: p, elegido: _para.contains(p.id), alTocar: () => _tocar(p.id)))],
+              );
             },
-            style: TextStyle(fontSize: 16, color: tTinta),
-            decoration: campoTarea(pista: 'Por ejemplo: ordenar la vitrina de filtros'),
           ),
-          const SizedBox(height: 16),
-          const RotuloTarea('Detalle', extra: 'opcional'),
-          TextField(
-            key: const ValueKey('t_detalle'),
-            controller: _detalle,
-            maxLength: 5000,
-            minLines: 2,
-            maxLines: 6,
-            textCapitalization: TextCapitalization.sentences,
-            style: TextStyle(fontSize: 16, height: 1.45, color: tTinta),
-            decoration: campoTarea(pista: 'Lo que necesita saber para hacerla bien'),
-          ),
-          const SizedBox(height: 16),
-          CampoHora(
-            e: widget.e,
-            titulo: '¿Para cuándo?',
-            valor: _vence,
-            atajo: _atajo,
-            alCambiar: (v, a) => setState(() {
-              _vence = v;
-              _atajo = a;
-              _error = null;
-            }),
+      ];
+      pie = Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (_error != null) ...[ErrorTarea(_error!), const SizedBox(height: 10)],
+          BotonTarea(
+            key: const ValueKey('t_asignar_siguiente'),
+            texto: n == 0 ? 'Siguiente' : 'Siguiente ($n)',
+            icono: Icons.arrow_forward_rounded,
+            alTocar: gente.isEmpty ? null : _irAPaso2,
           ),
         ],
-        pie: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (_error != null) ...[ErrorTarea(_error!), const SizedBox(height: 10)],
-            BotonTarea(
-              key: const ValueKey('t_hoja_enviar'),
-              texto: _enviando ? 'Asignando…' : (n > 1 ? 'Asignar a $n' : 'Asignar'),
-              icono: Icons.add_rounded,
-              cargando: _enviando,
-              alTocar: _asignar,
-            ),
-          ],
+      );
+    } else {
+      hijos = [
+        Align(
+          alignment: Alignment.centerLeft,
+          child: EnlaceTarea(
+            key: const ValueKey('t_asignar_atras'),
+            texto: 'Cambiar colaboradores',
+            icono: Icons.chevron_left_rounded,
+            alTocar: _enviando ? null : _volverAPaso1,
+          ),
         ),
+        const SizedBox(height: 4),
+        Material(
+          color: tAzulVelo,
+          borderRadius: BorderRadius.circular(16),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(16),
+            onTap: _enviando ? null : _volverAPaso1,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              child: Row(
+                children: [
+                  CaritasTarea(elegidas),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Paso 2 de 2 · Para $n ${n == 1 ? 'colaborador' : 'colaboradores'}',
+                          style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: tGris),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          _resumenPara(elegidas),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: tTinta),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 16),
+        const RotuloTarea('¿Qué hay que hacer?'),
+        TextField(
+          key: const ValueKey('t_titulo'),
+          controller: _titulo,
+          maxLength: 160,
+          textCapitalization: TextCapitalization.sentences,
+          onChanged: (_) {
+            if (_error != null) setState(() => _error = null);
+          },
+          style: TextStyle(fontSize: 16, color: tTinta),
+          decoration: campoTarea(pista: 'Por ejemplo: ordenar la vitrina de filtros'),
+        ),
+        const SizedBox(height: 16),
+        const RotuloTarea('Detalle', extra: 'opcional'),
+        TextField(
+          key: const ValueKey('t_detalle'),
+          controller: _detalle,
+          maxLength: 5000,
+          minLines: 2,
+          maxLines: 6,
+          textCapitalization: TextCapitalization.sentences,
+          style: TextStyle(fontSize: 16, height: 1.45, color: tTinta),
+          decoration: campoTarea(pista: 'Lo que necesita saber para hacerla bien'),
+        ),
+        const SizedBox(height: 16),
+        CampoHora(
+          e: widget.e,
+          titulo: '¿Para cuándo?',
+          valor: _vence,
+          atajo: _atajo,
+          alCambiar: (v, a) => setState(() {
+            _vence = v;
+            _atajo = a;
+            _error = null;
+          }),
+        ),
+      ];
+      pie = Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (_error != null) ...[ErrorTarea(_error!), const SizedBox(height: 10)],
+          BotonTarea(
+            key: const ValueKey('t_hoja_enviar'),
+            texto: _enviando ? 'Asignando…' : (n > 1 ? 'Asignar a $n' : 'Asignar'),
+            icono: Icons.add_rounded,
+            cargando: _enviando,
+            alTocar: _asignar,
+          ),
+        ],
+      );
+    }
+
+    return PopScope(
+      canPop: !_enviando && _paso == 1,
+      onPopInvokedWithResult: (hecho, _) {
+        if (!hecho && !_enviando && _paso == 2) _volverAPaso1();
+      },
+      child: _Marco(
+        titulo: 'Asignar tarea',
+        scroll: _scroll,
+        hijos: hijos,
+        pie: pie,
       ),
     );
   }
