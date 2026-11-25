@@ -2,14 +2,16 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../api/api.dart';
+import '../modelos/fichas.dart' show urlDelSitio;
 import '../modelos/mensaje.dart' show formatoMonto;
 import '../modelos/util.dart';
 import '../ui/abrir_archivo.dart';
+import '../ui/apariencia.dart';
+import '../ui/cierre_caja_comun.dart';
 import '../ui/ficha_comun.dart';
 import '../ui/tema.dart';
-import '../ui/apariencia.dart';
 
-/// Lo que devuelve: el texto del servidor si se recibió o devolvió algún cierre, o null.
+/// Lo que devuelve: el texto del servidor si se recibió, devolvió o verificó algún cierre, o null.
 Future<String?> abrirCierreCajas(BuildContext context, {required Api api, required int conv}) {
   return Navigator.of(context).push<String>(MaterialPageRoute<String>(builder: (_) => CierreCajasPantalla(api: api, conv: conv)));
 }
@@ -18,6 +20,7 @@ Future<String?> abrirCierreCajas(BuildContext context, {required Api api, requir
 const obsDevolverMin = 10;
 
 const _verde = Color(0xFF13753C);
+const _teal = Color(0xFF0F766E);
 const _ambar = Color(0xFF93540A);
 const _rojo = Color(0xFFB42318);
 
@@ -25,9 +28,9 @@ Color colorDiferencia(String c) => switch (c) { 'mal' => _rojo, 'aviso' => _amba
 
 const _titulosGrupo = {'operaciones': 'Del POS y tasas', 'dolares': 'En dólares', 'bolivares': 'En bolívares', 'ajustes': 'Ajustes'};
 
-/// «Cierre de cajas» (`caja_tienda/chat.blade.php`, fase 6): los cierres de las tiendas por recibir, los devueltos y
-/// los recibidos, contra los MISMOS endpoints (`CajaTiendaRevisionController`). Los montos llegan ya escritos
-/// («$ 100,00»): se enseñan tal cual, nunca se leen.
+/// «Cierre de cajas» (`caja_tienda/chat.blade.php`): los cierres por recibir, por verificar (Flujo de caja), devueltos y
+/// el historial de recibidos/verificados, contra los MISMOS endpoints (`CajaTiendaRevisionController`). Los montos llegan ya
+/// escritos («$ 100,00»): se enseñan tal cual, nunca se leen.
 class CierreCajasPantalla extends StatefulWidget {
   const CierreCajasPantalla({super.key, required this.api, required this.conv});
 
@@ -39,16 +42,31 @@ class CierreCajasPantalla extends StatefulWidget {
 }
 
 class _CierreCajasPantallaState extends State<CierreCajasPantalla> with SingleTickerProviderStateMixin {
-  late final TabController _tabs = TabController(length: 3, vsync: this)..addListener(_alCambiarPestana);
+  late final TabController _tabs = TabController(length: 4, vsync: this)..addListener(_alCambiarPestana);
   Map<String, dynamic>? _lista;
   Map<String, dynamic>? _recibidos;
   String? _error;
   bool _cargando = false;
+  bool _pestanaInicialAplicada = false;
   final _buscar = TextEditingController();
   String _modo = 'mes';
   DateTime _dia = DateTime.now();
   DateTimeRange? _rango;
   String? _ultimoMsg;
+
+  bool get _puedeRecibirPerm {
+    final p = aMapa(_lista?['permisos']);
+    return p.containsKey('recibir') ? aBool(p['recibir']) : true;
+  }
+
+  bool get _puedeVerificarPerm => aBool(aMapa(_lista?['permisos'])['verificar']);
+
+  String get _subtitulo {
+    if (_lista == null) return 'Revisa y recibe los cierres de las tiendas';
+    if (_puedeRecibirPerm && _puedeVerificarPerm) return 'Recibe, devuelve o verifica y procesa al flujo de caja';
+    if (!_puedeRecibirPerm && _puedeVerificarPerm) return 'Verifica y procesa los cierres recibidos al flujo de caja';
+    return 'Revisa y recibe los cierres de las tiendas';
+  }
 
   @override
   void initState() {
@@ -64,7 +82,7 @@ class _CierreCajasPantallaState extends State<CierreCajasPantalla> with SingleTi
   }
 
   void _alCambiarPestana() {
-    if (!_tabs.indexIsChanging && _tabs.index == 2 && _recibidos == null) _cargarRecibidos();
+    if (!_tabs.indexIsChanging && _tabs.index == 3 && _recibidos == null) _cargarRecibidos();
     setState(() {});
   }
 
@@ -76,15 +94,23 @@ class _CierreCajasPantallaState extends State<CierreCajasPantalla> with SingleTi
     try {
       final r = exigirExito(await widget.api.get('/caja-tienda/chat/lista'));
       if (!mounted) return;
+      final permisos = aMapa(r['permisos']);
+      final puedeRec = permisos.containsKey('recibir') ? aBool(permisos['recibir']) : true;
+      final puedeVer = aBool(permisos['verificar']);
+      final debeIrAVerificar = !_pestanaInicialAplicada && !puedeRec && puedeVer;
+      _pestanaInicialAplicada = true;
       setState(() {
         _lista = r;
         _cargando = false;
       });
+      if (debeIrAVerificar && _tabs.index != 1) {
+        _tabs.index = 1;
+      }
     } on ApiError catch (e) {
       if (!mounted) return;
       setState(() {
         _cargando = false;
-        _error = e.status == 403 ? 'Tu rol no puede recibir cierres de caja.' : (e.sinRed ? 'Sin conexión: revisa la red y vuelve a intentarlo.' : e.mensaje);
+        _error = e.status == 403 ? 'Tu rol no puede revisar o verificar cierres de caja.' : (e.sinRed ? 'Sin conexión: revisa la red y vuelve a intentarlo.' : e.mensaje);
       });
     }
   }
@@ -132,8 +158,15 @@ class _CierreCajasPantallaState extends State<CierreCajasPantalla> with SingleTi
   @override
   Widget build(BuildContext context) {
     final l = _lista;
-    final pendientes = aListaDeMapas(l?['pendientes']).where(_coincide).toList();
-    final devueltos = aListaDeMapas(l?['devueltos']).where(_coincide).toList();
+    final pendientesRaw = aListaDeMapas(l?['pendientes']);
+    final porVerificarRaw = aListaDeMapas(l?['por_verificar']);
+    final devueltosRaw = aListaDeMapas(l?['devueltos']);
+
+    final pendientes = pendientesRaw.where(_coincide).toList();
+    final porVerificar = porVerificarRaw.where(_coincide).toList();
+    final devueltos = devueltosRaw.where(_coincide).toList();
+    final resaltarVerificar = _puedeVerificarPerm && porVerificarRaw.isNotEmpty;
+
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
@@ -149,20 +182,34 @@ class _CierreCajasPantallaState extends State<CierreCajasPantalla> with SingleTi
           title: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('Cierre de cajas', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
-              Text('Revisa y recibe los cierres de las tiendas', style: TextStyle(fontSize: 12.5, color: pal.gris)),
+              const Text('Cierre de cajas', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+              Text(_subtitulo, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: pal.gris)),
             ],
           ),
-          actions: [IconButton(tooltip: 'Actualizar', onPressed: _cargando ? null : () => _tabs.index == 2 ? _cargarRecibidos() : _cargar(), icon: const Icon(Icons.refresh_rounded))],
+          actions: [
+            IconButton(
+              tooltip: 'Actualizar',
+              onPressed: _cargando ? null : () => _tabs.index == 3 ? _cargarRecibidos() : _cargar(),
+              icon: const Icon(Icons.refresh_rounded),
+            ),
+          ],
           bottom: TabBar(
             controller: _tabs,
+            isScrollable: true,
+            tabAlignment: TabAlignment.start,
             labelColor: pal.oscuro(azulGhm),
             indicatorColor: azulGhm,
             unselectedLabelColor: pal.gris,
             tabs: [
-              Tab(text: l == null ? 'Por recibir' : 'Por recibir · ${aListaDeMapas(l['pendientes']).length}'),
-              Tab(text: l == null ? 'Devueltos' : 'Devueltos · ${aListaDeMapas(l['devueltos']).length}'),
-              const Tab(text: 'Recibidos'),
+              Tab(text: l == null ? 'Por recibir' : 'Por recibir · ${pendientesRaw.length}'),
+              Tab(
+                child: Text(
+                  l == null ? 'Verificar' : 'Verificar · ${porVerificarRaw.length}',
+                  style: resaltarVerificar ? TextStyle(color: pal.oscuro(_teal), fontWeight: FontWeight.w800) : null,
+                ),
+              ),
+              Tab(text: l == null ? 'Devueltos' : 'Devueltos · ${devueltosRaw.length}'),
+              const Tab(text: 'Historial'),
             ],
           ),
         ),
@@ -192,6 +239,7 @@ class _CierreCajasPantallaState extends State<CierreCajasPantalla> with SingleTi
                       controller: _tabs,
                       children: [
                         _listaDe(pendientes, const ('✨', 'Todo recibido', 'No hay cierres esperando.')),
+                        _listaDe(porVerificar, const ('✅', 'Nada pendiente por verificar', 'Todos los cierres recibidos ya fueron verificados.'), enPorVerificar: true),
                         _listaDe(devueltos, const ('👌', 'Ningún cierre devuelto', 'Los que devuelvas salen aquí hasta que la tienda los corrija.')),
                         _pestanaRecibidos(),
                       ],
@@ -203,7 +251,7 @@ class _CierreCajasPantallaState extends State<CierreCajasPantalla> with SingleTi
     );
   }
 
-  Widget _listaDe(List<Map<String, dynamic>> filas, (String, String, String) vacio) {
+  Widget _listaDe(List<Map<String, dynamic>> filas, (String, String, String) vacio, {bool enPorVerificar = false}) {
     return RefreshIndicator(
       onRefresh: _cargar,
       child: filas.isEmpty
@@ -211,7 +259,11 @@ class _CierreCajasPantallaState extends State<CierreCajasPantalla> with SingleTi
           : ListView.builder(
               padding: const EdgeInsets.fromLTRB(14, 6, 14, 24),
               itemCount: filas.length,
-              itemBuilder: (context, i) => _FilaCierre(f: filas[i], alTocar: () => _abrir(aInt(filas[i]['id']))),
+              itemBuilder: (context, i) => _FilaCierre(
+                f: filas[i],
+                enPorVerificar: enPorVerificar,
+                alTocar: () => _abrir(aInt(filas[i]['id'])),
+              ),
             ),
     );
   }
@@ -269,7 +321,11 @@ class _CierreCajasPantallaState extends State<CierreCajasPantalla> with SingleTi
                       : ListView.builder(
                           padding: const EdgeInsets.fromLTRB(14, 6, 14, 24),
                           itemCount: filas.length,
-                          itemBuilder: (context, i) => _FilaCierre(f: filas[i], alTocar: () => _abrir(aInt(filas[i]['id']))),
+                          itemBuilder: (context, i) => _FilaCierre(
+                            f: filas[i],
+                            enHistorial: true,
+                            alTocar: () => _abrir(aInt(filas[i]['id'])),
+                          ),
                         ),
                 ),
         ),
@@ -279,14 +335,21 @@ class _CierreCajasPantallaState extends State<CierreCajasPantalla> with SingleTi
 }
 
 class _FilaCierre extends StatelessWidget {
-  const _FilaCierre({required this.f, required this.alTocar});
+  const _FilaCierre({required this.f, required this.alTocar, this.enPorVerificar = false, this.enHistorial = false});
 
   final Map<String, dynamic> f;
   final VoidCallback alTocar;
+  final bool enPorVerificar;
+  final bool enHistorial;
 
   @override
   Widget build(BuildContext context) {
     final color = colorDiferencia(aTexto(f['color']));
+    final recPor = aTexto(f['recibido_por']);
+    final recEn = aTexto(f['recibido_en']);
+    final verPor = aTexto(f['verificado_por']);
+    final verEn = aTexto(f['verificado_en']);
+
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: Material(
@@ -305,7 +368,7 @@ class _FilaCierre extends StatelessWidget {
                     Text('#${aInt(f['id'])}', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: pal.gris)),
                     const SizedBox(width: 8),
                     Expanded(child: Text('${aTexto(f['dia'])} ${aTexto(f['fecha'])}', style: TextStyle(fontSize: 13, color: pal.gris))),
-                    Text('\$ ${aTexto(f['total'])}', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: pal.tinta, fontFeatures: [FontFeature.tabularFigures()])),
+                    Text('\$ ${aTexto(f['total'])}', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: pal.tinta, fontFeatures: const [FontFeature.tabularFigures()])),
                   ],
                 ),
                 const SizedBox(height: 4),
@@ -320,7 +383,13 @@ class _FilaCierre extends StatelessWidget {
                     Pastilla('${aInt(f['campos'])} montos · ${aInt(f['soportes'])} soportes', fondo: const Color(0xFFF1F5F9), letra: pal.gris),
                     if (f['corregido'] == true) const Pastilla('✏️ Corregido', fondo: Color(0xFFFFF4E2), letra: _ambar),
                     if (aTexto(f['devuelto_por']).isNotEmpty) Pastilla('↩ Devuelto por ${aTexto(f['devuelto_por'])}', fondo: const Color(0xFFFDEEED), letra: _rojo),
-                    if (aTexto(f['recibido_por']).isNotEmpty) Pastilla('✓ ${aTexto(f['recibido_por'])} · ${aTexto(f['recibido_en'])}', fondo: const Color(0xFFE7F6ED), letra: _verde),
+                    if (recPor.isNotEmpty) Pastilla('✓ $recPor${recEn.isEmpty ? '' : ' · $recEn'}', fondo: const Color(0xFFE7F6ED), letra: _verde),
+                    if (verPor.isNotEmpty)
+                      Pastilla('✓ Verificado · $verPor${verEn.isEmpty ? '' : ' · $verEn'}', fondo: const Color(0xFFE6F7F5), letra: _teal)
+                    else if (enPorVerificar)
+                      const Pastilla('⏳ Por verificar', fondo: Color(0xFFE6F7F5), letra: _teal)
+                    else if (enHistorial && recPor.isNotEmpty)
+                      const Pastilla('⏳ Por verificar', fondo: Color(0xFFFFF4E2), letra: _ambar),
                   ],
                 ),
               ],
@@ -333,9 +402,10 @@ class _FilaCierre extends StatelessWidget {
 }
 
 /// Un cierre para revisarlo: cada caja con sus montos por grupo y sus soportes; marcar lo correcto, rechazar un
-/// soporte borroso y, al final, recibirlo (todo marcado y nada rechazado) o devolverlo con lo que hay que corregir.
+/// soporte borroso, recibirlo (o recibirlo con faltante) o devolverlo; y si ya está recibido y el rol puede verificar,
+/// verificarlo y procesarlo en Flujo de Caja.
 class CierrePantalla extends StatefulWidget {
-  const CierrePantalla({super.key, required this.api, required this.id, required this.conv});
+  const CierrePantalla({super.key, required this.api, required this.id, this.conv = 0});
 
   final Api api;
   final int id;
@@ -347,12 +417,15 @@ class CierrePantalla extends StatefulWidget {
 
 class _CierrePantallaState extends State<CierrePantalla> {
   Map<String, dynamic>? _c;
+  Map<String, dynamic> _permisos = const {};
   String? _error;
+  String? _ultimoMsg;
 
   /// `registroId|clave` de cada monto marcado correcto y de cada soporte rechazado, como los quiere el servidor.
   final _ok = <String>{};
   final _rechazados = <String>{};
   final _obs = TextEditingController();
+  final _obsVerif = TextEditingController();
   bool _enviando = false;
 
   @override
@@ -364,6 +437,7 @@ class _CierrePantallaState extends State<CierrePantalla> {
   @override
   void dispose() {
     _obs.dispose();
+    _obsVerif.dispose();
     super.dispose();
   }
 
@@ -372,6 +446,7 @@ class _CierrePantallaState extends State<CierrePantalla> {
       final r = exigirExito(await widget.api.get('/caja-tienda/chat/cierres/${widget.id}'));
       if (!mounted) return;
       setState(() {
+        _permisos = aMapa(r['permisos']);
         _c = aMapa(r['cierre']);
         _error = null;
       });
@@ -382,7 +457,12 @@ class _CierrePantallaState extends State<CierrePantalla> {
 
   List<Map<String, dynamic>> get _cajas => aListaDeMapas(_c?['cajas']);
   int get _totalCampos => _cajas.fold<int>(0, (a, c) => a + aListaDeMapas(c['campos']).length);
-  bool get _porRecibir => _c?['por_recibir'] == true;
+
+  bool get _puedeVerificarPerm => aBool(_permisos['verificar']);
+
+  bool get _puedeRecibir => _c?['puede_recibir_ahora'] != null ? _c!['puede_recibir_ahora'] == true : _c?['por_recibir'] == true;
+  bool get _puedeVerificar => _c?['puede_verificar_ahora'] == true;
+  bool get _diaFirmado => _c?['dia_firmado'] == true;
 
   /// Lo que le falta al cierre (0 si cuadra o sobra), 10 nov 2026 (`Revision::faltante`): por recibir, se ofrece «Recibir con
   /// faltante»; recibido, se enseña en rojo porque lo asume la tienda.
@@ -399,7 +479,7 @@ class _CierrePantallaState extends State<CierrePantalla> {
         registro: registro,
         rechazados: _rechazados,
         campo: campo,
-        editable: _porRecibir,
+        editable: _puedeRecibir,
         alCambiar: () => setState(() {}),
       ),
     ));
@@ -454,11 +534,61 @@ class _CierrePantallaState extends State<CierrePantalla> {
         'conv': widget.conv,
       }));
       if (!mounted) return;
-      Navigator.of(context).pop(aTexto(r['msg']).isEmpty ? 'Listo.' : aTexto(r['msg']));
+      final msg = aTexto(r['msg']).isEmpty ? 'Listo.' : aTexto(r['msg']);
+      if (recibir && _puedeVerificarPerm) {
+        _ultimoMsg = msg;
+        setState(() => _enviando = false);
+        avisoCorto(context, msg);
+        await _cargar();
+      } else {
+        Navigator.of(context).pop(msg);
+      }
     } on ApiError catch (e) {
       if (!mounted) return;
       setState(() => _enviando = false);
       avisoCorto(context, e.sinRed ? 'Sin conexión: no se guardó.' : e.mensaje, mal: true);
+    }
+  }
+
+  /// Verifica y procesa el cierre en el Flujo de Caja (`POST /caja-tienda/chat/cierres/{id}/verificar`).
+  Future<void> _verificar() async {
+    final si = await showDialog<bool>(
+      context: context,
+      builder: (d) => AlertDialog(
+        title: Text('¿Verificar y procesar cierre #${widget.id}?'),
+        content: Text(
+          'El cierre quedará verificado y procesado en el Flujo de Caja.'
+          '${_diaFirmado ? '\n\n⚠️ El día ya figura firmado en Flujo de Caja.' : ''}',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(d).pop(false), child: const Text('Cancelar')),
+          FilledButton(
+            onPressed: () => Navigator.of(d).pop(true),
+            style: FilledButton.styleFrom(backgroundColor: _teal),
+            child: const Text('Verificar y procesar'),
+          ),
+        ],
+      ),
+    );
+    if (si != true || !mounted) return;
+    setState(() => _enviando = true);
+    try {
+      final r = exigirExito(await widget.api.postJson('/caja-tienda/chat/cierres/${widget.id}/verificar', {
+        'observacion': _obsVerif.text.trim(),
+      }));
+      if (!mounted) return;
+      final msg = aTexto(r['msg']).isNotEmpty
+          ? aTexto(r['msg'])
+          : (r['ya_verificado'] == true ? 'Este cierre ya estaba verificado.' : 'Cierre verificado y procesado en el flujo de caja.');
+      _ultimoMsg = msg;
+      _obsVerif.clear();
+      setState(() => _enviando = false);
+      avisoCorto(context, msg);
+      await _cargar();
+    } on ApiError catch (e) {
+      if (!mounted) return;
+      setState(() => _enviando = false);
+      avisoCorto(context, e.sinRed ? 'Sin conexión: no se verificó.' : e.mensaje, mal: true);
     }
   }
 
@@ -517,31 +647,43 @@ class _CierrePantallaState extends State<CierrePantalla> {
   @override
   Widget build(BuildContext context) {
     final c = _c;
-    return Scaffold(
-      backgroundColor: pal.pantalla(pal.superficie),
-      appBar: AppBar(
-        backgroundColor: pal.fondo,
-        surfaceTintColor: Colors.white,
-        foregroundColor: pal.tinta,
-        titleSpacing: 0,
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('Cierre #${widget.id}', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
-            if (c != null)
-              Text('${aTexto(c['cajero'])} · ${aTexto(c['dia'])} ${aTexto(c['fecha'])}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: pal.gris)),
-          ],
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) Navigator.of(context).pop(_ultimoMsg);
+      },
+      child: Scaffold(
+        backgroundColor: pal.pantalla(pal.superficie),
+        appBar: AppBar(
+          backgroundColor: pal.fondo,
+          surfaceTintColor: Colors.white,
+          foregroundColor: pal.tinta,
+          titleSpacing: 0,
+          title: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Cierre #${widget.id}', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+              if (c != null)
+                Text('${aTexto(c['cajero'])} · ${aTexto(c['dia'])} ${aTexto(c['fecha'])}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: pal.gris)),
+            ],
+          ),
         ),
+        body: c == null ? CargandoFicha(error: _error, alReintentar: _error == null ? null : _cargar) : _cuerpo(c),
+        bottomNavigationBar: c == null ? null : (_puedeRecibir ? _pie() : (_puedeVerificar ? _pieVerificar() : null)),
       ),
-      body: c == null ? CargandoFicha(error: _error, alReintentar: _error == null ? null : _cargar) : _cuerpo(c),
-      bottomNavigationBar: c == null || !_porRecibir ? null : _pie(),
     );
   }
 
   Widget _cuerpo(Map<String, dynamic> c) {
     final dev = c['devolucion'] is Map ? aMapa(c['devolucion']) : null;
     final rec = c['recibido'] is Map ? aMapa(c['recibido']) : null;
+    final ver = c['verificado'] is Map ? aMapa(c['verificado']) : null;
+    final pasos = aListaDeMapas(c['pasos']);
+    final historial = aListaDeMapas(c['historial']);
+    final estadoClave = aTexto(c['estado_clave']);
+    final estadoLabel = aTexto(c['estado_label']);
     final revisadoOk = (aMapa(c['revision'])['ok'] is List ? aMapa(c['revision'])['ok'] as List : const []).map(aTexto).toSet();
+
     return ListView(
       padding: const EdgeInsets.fromLTRB(14, 12, 14, 24),
       children: [
@@ -551,11 +693,24 @@ class _CierrePantallaState extends State<CierrePantalla> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(aTexto(c['tiendas']), style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: pal.tinta)),
-              const SizedBox(height: 4),
-              Text('Total \$ ${aTexto(c['total'])}', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: pal.tinta, fontFeatures: [FontFeature.tabularFigures()])),
-              Text('Diferencia ${aTexto(c['diferencia'])}', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: colorDiferencia(aTexto(c['color'])))),
-              if (_porRecibir) ...[
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(child: Text(aTexto(c['tiendas']), style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: pal.tinta))),
+                  if (estadoLabel.isNotEmpty) ...[
+                    const SizedBox(width: 8),
+                    ChipEstadoCierre(clave: estadoClave.isEmpty ? aTexto(c['estado']) : estadoClave, etiqueta: estadoLabel),
+                  ],
+                ],
+              ),
+              if (pasos.isNotEmpty) PasosCierreCaja(pasos: pasos),
+              const SizedBox(height: 6),
+              Text('Total \$ ${aTexto(c['total'])}', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: pal.tinta, fontFeatures: const [FontFeature.tabularFigures()])),
+              Text(
+                '${aTexto(c['operaciones']).isEmpty ? '' : 'Operaciones \$ ${aTexto(c['operaciones'])} · '}Diferencia ${aTexto(c['diferencia'])}',
+                style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: colorDiferencia(aTexto(c['color']))),
+              ),
+              if (_puedeRecibir) ...[
                 const SizedBox(height: 10),
                 ClipRRect(
                   borderRadius: BorderRadius.circular(4),
@@ -563,7 +718,7 @@ class _CierrePantallaState extends State<CierrePantalla> {
                     value: _totalCampos == 0 ? 0 : (_ok.length / _totalCampos).clamp(0.0, 1.0),
                     minHeight: 6,
                     color: _verde,
-                    backgroundColor: pal.claro(Color(0xFFEEF1F5)),
+                    backgroundColor: pal.claro(const Color(0xFFEEF1F5)),
                   ),
                 ),
                 const SizedBox(height: 4),
@@ -580,8 +735,24 @@ class _CierrePantallaState extends State<CierrePantalla> {
         if (c['corregido'] == true) const _Aviso('Corregido por la tienda. Lo marcado en ámbar es lo que se devolvió: míralo primero.', _ambar),
         if (rec != null) _Aviso('✓ Recibido por ${aTexto(rec['por'])} · ${aTexto(rec['en'])}${aTexto(rec['observacion']).isEmpty ? '' : '\n«${aTexto(rec['observacion'])}»'}', _verde),
         if (rec != null && _faltante > 0) _Aviso('⚠️ Recibido con faltante de $_faltanteTexto · Lo asume la tienda', _rojo),
+        if (ver != null)
+          _Aviso(
+            '✓ Verificado y procesado en Flujo de Caja por ${aTexto(ver['por'])}${aTexto(ver['en']).isEmpty ? '' : ' · ${aTexto(ver['en'])}'}${aTexto(ver['observacion']).isEmpty ? '' : '\n«${aTexto(ver['observacion'])}»'}',
+            _teal,
+          ),
+        if (rec != null && ver == null && _diaFirmado)
+          const _Aviso('🔒 El día ya está firmado en Flujo de Caja. Verifica con precaución o consulta administración.', _ambar),
+        if (!_puedeRecibir && !_puedeVerificar && rec != null && ver == null && !_puedeVerificarPerm)
+          _Aviso('Solo lectura: cierre recibido, pendiente de verificación en Flujo de Caja.', pal.gris),
         for (final caja in _cajas) _caja(caja, revisadoOk),
-        if (_porRecibir) ...[
+        if (historial.isNotEmpty)
+          Container(
+            margin: const EdgeInsets.only(top: 12),
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(color: pal.tarjeta, borderRadius: BorderRadius.circular(16), border: Border.all(color: pal.borde)),
+            child: HistorialCierreCaja(historial: historial),
+          ),
+        if (_puedeRecibir) ...[
           const SizedBox(height: 12),
           TextField(
             controller: _obs,
@@ -592,6 +763,21 @@ class _CierrePantallaState extends State<CierrePantalla> {
             onChanged: (_) => setState(() {}),
             decoration: InputDecoration(
               labelText: 'Observación (obligatoria si lo devuelves)',
+              filled: true,
+              fillColor: pal.tarjeta,
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+            ),
+          ),
+        ] else if (_puedeVerificar) ...[
+          const SizedBox(height: 12),
+          TextField(
+            controller: _obsVerif,
+            minLines: 2,
+            maxLines: 4,
+            inputFormatters: [LengthLimitingTextInputFormatter(1000)],
+            textCapitalization: TextCapitalization.sentences,
+            decoration: InputDecoration(
+              labelText: 'Observación de verificación (opcional)',
               filled: true,
               fillColor: pal.tarjeta,
               border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
@@ -619,7 +805,7 @@ class _CierrePantallaState extends State<CierrePantalla> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Container(
-            color: pal.claro(Color(0xFFF8FAFC)),
+            color: pal.claro(const Color(0xFFF8FAFC)),
             padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
             child: Row(
               children: [
@@ -648,11 +834,11 @@ class _CierrePantallaState extends State<CierrePantalla> {
 
   Widget _campo(Map<String, dynamic> caja, int registro, Map<String, dynamic> f, bool sedevolvio, Set<String> revisadoOk) {
     final clave = '$registro|${aTexto(f['clave'])}';
-    final marcado = _porRecibir ? _ok.contains(clave) : revisadoOk.contains(clave);
+    final marcado = _puedeRecibir ? _ok.contains(clave) : revisadoOk.contains(clave);
     final soportes = (f['soportes'] is List ? f['soportes'] as List : const []).map(aTexto).toList();
     final rechazadosAqui = soportes.where((s) => _rechazados.contains('$registro|$s')).length;
     return Container(
-      color: sedevolvio ? pal.claro(Color(0xFFFFF7E6)) : null,
+      color: sedevolvio ? pal.claro(const Color(0xFFFFF7E6)) : null,
       padding: const EdgeInsets.fromLTRB(14, 6, 6, 6),
       child: Row(
         children: [
@@ -661,7 +847,7 @@ class _CierrePantallaState extends State<CierrePantalla> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(aTexto(f['etiqueta']), style: TextStyle(fontSize: 13.5, color: pal.tinta2)),
-                Text(aTexto(f['valor']), style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: pal.tinta, fontFeatures: [FontFeature.tabularFigures()])),
+                Text(aTexto(f['valor']), style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: pal.tinta, fontFeatures: const [FontFeature.tabularFigures()])),
                 if (sedevolvio) Text('Se devolvió: revísalo', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: pal.oscuro(_ambar))),
                 if (soportes.isNotEmpty)
                   TextButton.icon(
@@ -673,14 +859,14 @@ class _CierrePantallaState extends State<CierrePantalla> {
               ],
             ),
           ),
-          if (_porRecibir)
+          if (_puedeRecibir)
             IconButton(
               tooltip: marcado ? 'Quitar la marca' : 'Monto correcto',
               onPressed: () => setState(() => marcado ? _ok.remove(clave) : _ok.add(clave)),
               icon: Icon(marcado ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded, color: pal.oscuro(marcado ? _verde : grisClaro), size: 30),
             )
           else if (marcado)
-            Padding(padding: EdgeInsets.all(10), child: Icon(Icons.check_circle_rounded, color: pal.oscuro(_verde))),
+            Padding(padding: const EdgeInsets.all(10), child: Icon(Icons.check_circle_rounded, color: pal.oscuro(_verde))),
         ],
       ),
     );
@@ -734,6 +920,25 @@ class _CierrePantallaState extends State<CierrePantalla> {
       ),
     );
   }
+
+  Widget _pieVerificar() {
+    return SafeArea(
+      top: false,
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
+        decoration: BoxDecoration(color: pal.tarjeta, border: Border(top: BorderSide(color: pal.borde))),
+        child: FilledButton(
+          key: const ValueKey('cierre_verificar_btn'),
+          onPressed: _enviando ? null : _verificar,
+          style: FilledButton.styleFrom(minimumSize: const Size(0, 50), backgroundColor: _teal),
+          child: Text(
+            _enviando ? 'Verificando…' : '✓ Verificar y procesar (Flujo de caja)',
+            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 /// Los soportes de un monto, uno tras otro: la foto (tocar amplía) o el PDF; rechazar el que se ve borroso y, al
@@ -761,7 +966,7 @@ class _VisorSoportesState extends State<_VisorSoportes> {
     final clave = '${widget.registro}|${aTexto(s['clave'])}';
     final rechazado = widget.rechazados.contains(clave);
     final ultimo = _i == widget.soportes.length - 1;
-    final url = aTexto(s['url']);
+    final url = urlDelSitio(aTexto(s['url']));
     return Scaffold(
       backgroundColor: Colors.black,
       appBar: AppBar(
@@ -818,7 +1023,7 @@ class _VisorSoportesState extends State<_VisorSoportes> {
                           setState(() => rechazado ? widget.rechazados.remove(clave) : widget.rechazados.add(clave));
                           widget.alCambiar();
                         },
-                        style: OutlinedButton.styleFrom(foregroundColor: pal.oscuro(rechazado ? Colors.white : const Color(0xFFFCA5A5)), side: BorderSide(color: pal.claro(Color(0xFFFCA5A5))), backgroundColor: rechazado ? _rojo : null, minimumSize: const Size(0, 48)),
+                        style: OutlinedButton.styleFrom(foregroundColor: pal.oscuro(rechazado ? Colors.white : const Color(0xFFFCA5A5)), side: BorderSide(color: pal.claro(const Color(0xFFFCA5A5))), backgroundColor: rechazado ? _rojo : null, minimumSize: const Size(0, 48)),
                         child: Text(rechazado ? '✕ Rechazado' : 'Rechazar: está borroso'),
                       ),
                     ),

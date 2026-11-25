@@ -197,4 +197,117 @@ void main() {
     expect(find.text('⚠️ Recibido con faltante de \$ 12,50 · Lo asume la tienda'), findsOneWidget);
     expect(find.byKey(const ValueKey('cierre_recibir_faltante')), findsNothing, reason: 'ya recibido: sin pie');
   });
+
+  testWidgets('pestaña Verificar: auto-selecciona si solo verifica, muestra Historial con verificado y permite verificar cierre', (tester) async {
+    final pedidos = <http.Request>[];
+    var verificado = false;
+    final api = Api(
+      cliente: MockClient((r) async {
+        pedidos.add(r);
+        if (r.url.path.endsWith('/caja-tienda/chat/lista')) {
+          if (r.url.queryParameters['ver'] == 'recibidos') {
+            return respuestaJson({
+              'success': true,
+              'total': '2.400,00',
+              'recibidos': [
+                {'id': 900, 'fecha': '24/11/2026', 'dia': 'mar', 'cajero': 'Luis', 'tiendas': 'ABANICO MOTORS', 'n_cajas': 1, 'total': '1.200,00', 'diferencia': '0,00', 'color': 'ok', 'campos': 3, 'soportes': 1, 'recibido_por': 'Rita', 'recibido_en': '24/11 6:00 pm', 'verificado_por': 'Carlos', 'verificado_en': '25/11 8:00 am'},
+                {'id': 901, 'fecha': '25/11/2026', 'dia': 'mié', 'cajero': 'Ana', 'tiendas': 'GHM Centro', 'n_cajas': 1, 'total': '1.200,00', 'diferencia': '0,00', 'color': 'ok', 'campos': 2, 'soportes': 1, 'recibido_por': 'Rita', 'recibido_en': '25/11 9:00 am'},
+              ],
+            });
+          }
+          return respuestaJson({
+            'success': true,
+            'permisos': {'recibir': false, 'verificar': true},
+            'pendientes': const [],
+            'por_verificar': verificado
+                ? const []
+                : [
+                    {'id': 901, 'fecha': '25/11/2026', 'dia': 'mié', 'cajero': 'Ana', 'tiendas': 'GHM Centro', 'n_cajas': 1, 'total': '1.200,00', 'diferencia': '0,00', 'color': 'ok', 'campos': 2, 'soportes': 1, 'recibido_por': 'Rita', 'recibido_en': '25/11 9:00 am'},
+                  ],
+            'devueltos': const [],
+          });
+        }
+        if (r.method == 'POST' && r.url.path.endsWith('/caja-tienda/chat/cierres/901/verificar')) {
+          verificado = true;
+          return respuestaJson({'success': true, 'verificado': true, 'msg': 'Cierre #901 verificado y procesado en el flujo de caja.'});
+        }
+        return respuestaJson({
+          'success': true,
+          'permisos': {'recibir': false, 'verificar': true},
+          'cierre': {
+            'id': 901,
+            'fecha': '25/11/2026',
+            'dia': 'mié',
+            'cajero': 'Ana',
+            'tiendas': 'GHM Centro',
+            'operaciones': '1.200,00',
+            'total': '1.200,00',
+            'diferencia': '0,00',
+            'color': 'ok',
+            'estado': verificado ? 'verificado' : 'recibido',
+            'estado_clave': verificado ? 'verificado' : 'recibido',
+            'estado_label': verificado ? 'Verificado' : 'Recibido · por verificar',
+            'por_recibir': false,
+            'puede_recibir_ahora': false,
+            'puede_verificar_ahora': !verificado,
+            'dia_firmado': !verificado,
+            'pasos': [
+              {'clave': 'cerrada', 'etiqueta': 'Cerrada', 'estado': 'ok'},
+              {'clave': 'recibida', 'etiqueta': 'Recibida', 'estado': 'ok'},
+              {'clave': 'verificada', 'etiqueta': 'Verificada', 'estado': verificado ? 'ok' : 'actual'},
+            ],
+            'recibido': {'por': 'Rita', 'en': '25/11 9:00 am', 'observacion': ''},
+            'verificado': verificado ? {'por': 'Carlos', 'en': '25/11 10:00 am', 'observacion': 'Todo cuadrado'} : null,
+            'historial': [
+              {'evento': 'recibido', 'etiqueta': 'Recibido', 'quien': 'Rita', 'cuando': '25/11 9:00 am', 'observacion': '', 'tono': 'ok'},
+              if (verificado) {'evento': 'verificado', 'etiqueta': 'Verificado y procesado (Flujo de caja)', 'quien': 'Carlos', 'cuando': '25/11 10:00 am', 'observacion': 'Todo cuadrado', 'tono': 'ok'},
+            ],
+            'cajas': const [],
+          },
+        });
+      }),
+    );
+
+    await tester.pumpWidget(MaterialApp(home: CierreCajasPantalla(api: api, conv: 40)));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Verifica y procesa los cierres recibidos al flujo de caja'), findsOneWidget);
+    expect(find.text('Verificar · 1'), findsOneWidget);
+    // Auto-seleccionó Verificar y ya muestra la tarjeta de #901 sin cambiar de pestaña manualmente.
+    expect(find.text('GHM Centro'), findsOneWidget);
+    expect(find.text('⏳ Por verificar'), findsOneWidget);
+
+    // Probar Historial primero.
+    await tester.tap(find.text('Historial'));
+    await tester.pumpAndSettle();
+    expect(find.text('✓ Verificado · Carlos · 25/11 8:00 am'), findsOneWidget);
+    expect(find.text('⏳ Por verificar'), findsOneWidget);
+
+    // Volver a Verificar y abrir el cierre #901.
+    await tester.tap(find.text('Verificar · 1'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('GHM Centro'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Recibido · por verificar'), findsOneWidget);
+    expect(find.text('Cerrada'), findsOneWidget);
+    expect(find.text('Recibida'), findsOneWidget);
+    expect(find.text('Verificada'), findsOneWidget);
+    expect(find.textContaining('El día ya está firmado en Flujo de Caja'), findsOneWidget);
+    expect(find.text('HISTORIAL DEL CIERRE'), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField), 'Todo cuadrado');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('cierre_verificar_btn')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Verificar y procesar'));
+    await tester.pumpAndSettle();
+
+    final envio = pedidos.lastWhere((r) => r.method == 'POST');
+    expect(envio.url.path, endsWith('/caja-tienda/chat/cierres/901/verificar'));
+    expect(jsonDecode(envio.body), {'observacion': 'Todo cuadrado'});
+    expect(find.text('Cierre #901 verificado y procesado en el flujo de caja.'), findsOneWidget);
+    expect(find.text('Verificado'), findsOneWidget);
+    expect(find.byKey(const ValueKey('cierre_verificar_btn')), findsNothing);
+  });
 }
