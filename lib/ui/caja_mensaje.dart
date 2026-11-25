@@ -373,7 +373,7 @@ class _CajaMensajeState extends State<CajaMensaje> with SingleTickerProviderStat
                                           if (widget.panelEmojis) widget.alCambiarPanel(false);
                                         },
                                         decoration: InputDecoration(
-                                          hintText: 'Mensaje',
+                                          hintText: ed?.tipo == 'imagen' ? 'Añadir comentario…' : 'Mensaje',
                                           hintStyle: TextStyle(color: pal.gris2, fontSize: 16.5),
                                           border: InputBorder.none,
                                           isDense: true,
@@ -422,11 +422,12 @@ class _CajaMensajeState extends State<CajaMensaje> with SingleTickerProviderStat
 
   Widget _botonEnviar() {
     final editando = widget.editando != null;
+    final puedeEnviar = _hayTexto || (editando && widget.editando!.tipo == 'imagen');
     return Semantics(
       button: true,
       label: editando ? 'Guardar el cambio' : 'Enviar',
       child: GestureDetector(
-        onTap: _hayTexto ? widget.alEnviar : null,
+        onTap: puedeEnviar ? widget.alEnviar : null,
         child: Container(
           width: 48,
           height: 48,
@@ -526,7 +527,7 @@ class _BandaRespuesta extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(editando ? 'Editar mensaje' : 'Respondiendo a ${r.esMio ? 'ti' : r.autorNombre}',
+                Text(editando ? (r.tipo == 'imagen' ? 'Editar pie de foto' : 'Editar mensaje') : 'Respondiendo a ${r.esMio ? 'ti' : r.autorNombre}',
                     style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: pal.tgAzulTexto)),
                 Text(sinFormato(r.resumen), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: pal.tinta2)),
               ],

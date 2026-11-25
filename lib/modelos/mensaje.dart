@@ -430,9 +430,9 @@ class Mensaje {
   final bool editable;
   final int? editableHasta;
 
-  /// «Editar» en el menú: un texto mío, no reenviado ni borrado, y dentro de los 10 minutos desde que otro lo vio.
+  /// «Editar» en el menú: un texto o foto mío, no reenviado ni borrado, y dentro de los 10 minutos desde que otro lo vio.
   bool sePuedeEditar([DateTime? ahora]) {
-    if (!esMio || !editable || esProvisional || tipo != 'texto' || reenviado || esEliminado) return false;
+    if (!esMio || !editable || esProvisional || (tipo != 'texto' && tipo != 'imagen') || reenviado || esEliminado) return false;
     final hasta = editableHasta;
     return hasta == null || (ahora ?? DateTime.now()).millisecondsSinceEpoch < hasta;
   }

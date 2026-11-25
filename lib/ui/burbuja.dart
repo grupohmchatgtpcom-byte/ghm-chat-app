@@ -521,7 +521,7 @@ class _Contenido extends StatelessWidget {
     switch (m.tipo) {
       case 'imagen':
         if (adj == null) break;
-        return _Foto(mensaje: m, adjunto: adj, api: api, archivos: archivos, pie: m.contenido, alVer: alVerFoto);
+        return _Foto(mensaje: m, adjunto: adj, api: api, archivos: archivos, pie: m.contenido, menciones: menciones, yo: yo, alVer: alVerFoto);
       case 'video':
         if (adj == null) break;
         return _Video(mensaje: m, adjunto: adj, archivos: archivos, pie: m.contenido);
@@ -617,13 +617,24 @@ class _Subiendo extends StatelessWidget {
 }
 
 class _Foto extends StatelessWidget {
-  const _Foto({required this.mensaje, required this.adjunto, required this.api, required this.archivos, required this.pie, this.alVer});
+  const _Foto({
+    required this.mensaje,
+    required this.adjunto,
+    required this.api,
+    required this.archivos,
+    required this.pie,
+    this.menciones = const [],
+    this.yo = '',
+    this.alVer,
+  });
 
   final Mensaje mensaje;
   final Adjunto adjunto;
   final Api api;
   final Archivos? archivos;
   final String pie;
+  final List<String> menciones;
+  final String yo;
   final void Function(Mensaje)? alVer;
 
   void _abrir(BuildContext context) {
@@ -679,7 +690,12 @@ class _Foto extends StatelessWidget {
         if (pie.trim().isNotEmpty)
           Padding(
             padding: const EdgeInsets.fromLTRB(7, 5, 7, 0),
-            child: Text.rich(textoConFormato(pie, TextStyle(fontSize: Apariencia.instancia.tamanoTexto - 0.5, color: pal.texto, height: 1.3))),
+            child: _TextoMensaje(
+              texto: pie,
+              base: TextStyle(fontSize: Apariencia.instancia.tamanoTexto - 0.5, color: pal.texto, height: 1.3),
+              menciones: menciones,
+              yo: yo,
+            ),
           ),
       ],
     );

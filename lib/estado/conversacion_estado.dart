@@ -520,8 +520,8 @@ class ConversacionEstado extends ChangeNotifier {
     final m = editando;
     if (m == null) return null;
     final contenido = texto.trim();
-    if (contenido.isEmpty) return 'El mensaje no puede quedar vacío.';
-    if (contenido == m.contenido) {
+    if (contenido.isEmpty && m.tipo != 'imagen') return 'El mensaje no puede quedar vacío.';
+    if (contenido == m.contenido.trim()) {
       cancelarEdicion();
       return null;
     }

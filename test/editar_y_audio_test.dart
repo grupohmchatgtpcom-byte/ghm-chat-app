@@ -25,16 +25,18 @@ void main() {
         ..['editable_hasta'] = hasta;
 
   group('Editar un mensaje', () {
-    test('solo lo propio, de texto y dentro del plazo', () {
+    test('solo lo propio, de texto o foto, y dentro del plazo', () {
       final ahora = DateTime(2026, 10, 27, 12);
       final ms = ahora.millisecondsSinceEpoch;
       expect(Mensaje.fromJson(mio()).sePuedeEditar(ahora), isTrue, reason: 'nadie lo vio: sin límite');
       expect(Mensaje.fromJson(mio(hasta: ms + 60000)).sePuedeEditar(ahora), isTrue);
       expect(Mensaje.fromJson(mio(hasta: ms - 1)).sePuedeEditar(ahora), isFalse, reason: 'lo vieron hace más de 10 minutos');
       expect(Mensaje.fromJson(mio(editable: false)).sePuedeEditar(ahora), isFalse);
-      expect(Mensaje.fromJson(mio(tipo: 'imagen')).sePuedeEditar(ahora), isFalse);
+      expect(Mensaje.fromJson(mio(tipo: 'imagen', contenido: '')).sePuedeEditar(ahora), isTrue, reason: 'las fotos admiten agregar o editar su pie');
+      expect(Mensaje.fromJson(mio(tipo: 'audio')).sePuedeEditar(ahora), isFalse);
+      expect(Mensaje.fromJson(mio(tipo: 'video')).sePuedeEditar(ahora), isFalse);
       expect(Mensaje.fromJson(mensajeJson(id: 31)..['editable'] = true).sePuedeEditar(ahora), isFalse, reason: 'no es mío');
-      final reenviado = mio()..['reenviado'] = true;
+      final reenviado = mio(tipo: 'imagen')..['reenviado'] = true;
       expect(Mensaje.fromJson(reenviado).sePuedeEditar(ahora), isFalse);
     });
 
@@ -130,6 +132,67 @@ void main() {
       expect(find.byTooltip('Adjuntar'), findsNothing);
       await t.tap(find.byTooltip('Cancelar'));
       expect(cancelado, isTrue);
+    });
+
+    test('editar el pie de una foto permite agregarlo y dejarlo vacío', () async {
+      final pedidas = <http.Request>[];
+      final api = Api(cliente: MockClient((r) async {
+        pedidas.add(r);
+        if (r.url.path.endsWith('/ajax/mensajes')) {
+          return respuestaJson({
+            'ok': true,
+            'mensajes': [mio(id: 35, tipo: 'imagen', contenido: '')],
+            'max_leido_id': 0,
+            'hay_mas': false,
+            'ediciones': 0,
+          });
+        }
+        final cuerpo = r.bodyFields['contenido'] ?? '';
+        return respuestaJson({
+          'ok': true,
+          'conversacion_id': 5,
+          'mensaje': {'id': 35, 'contenido': cuerpo, 'editado': true, 'editado_en': '2026-11-25 16:00:00', 'editable': true, 'editable_hasta': null},
+        });
+      }));
+      final e = ConversacionEstado(api, conv, miId: 3, miNombre: 'Yo');
+      await e.cargar();
+
+      e.editar(e.mensajes.single);
+      expect(await e.guardarEdicion('Soporte transferencia'), isNull);
+      expect(e.mensajes.single.contenido, 'Soporte transferencia');
+      expect(e.mensajes.single.editado, isTrue);
+
+      e.editar(e.mensajes.single);
+      expect(await e.guardarEdicion('   '), isNull, reason: 'en una foto sí se permite quitar el comentario');
+      expect(e.mensajes.single.contenido, '');
+      expect(pedidas.last.bodyFields, {'mensaje_id': '35', 'contenido': ''});
+    });
+
+    testWidgets('la caja al editar una foto dice «Editar pie de foto» y deja guardar incluso vacío', (t) async {
+      final m = Mensaje.fromJson(mio(id: 36, tipo: 'imagen', contenido: ''));
+      var guardado = false;
+      await t.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: Column(children: [
+            const Spacer(),
+            CajaMensaje(
+              controlador: TextEditingController(text: ''),
+              foco: FocusNode(),
+              respondiendo: null,
+              alCancelarRespuesta: () {},
+              editando: m,
+              alCancelarEdicion: () {},
+              alEnviar: () => guardado = true,
+              panelEmojis: false,
+              alCambiarPanel: (_) {},
+            ),
+          ]),
+        ),
+      ));
+      expect(find.text('Editar pie de foto'), findsOneWidget);
+      expect(find.text('📷 Foto'), findsOneWidget);
+      await t.tap(find.byIcon(Icons.check_rounded));
+      expect(guardado, isTrue);
     });
   });
 
