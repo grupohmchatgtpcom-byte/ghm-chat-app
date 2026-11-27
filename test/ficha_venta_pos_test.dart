@@ -1,6 +1,8 @@
 import 'package:chat_ghm/api/api.dart';
+import 'package:chat_ghm/estado/comentarios_estado.dart';
 import 'package:chat_ghm/modelos/fichas.dart';
 import 'package:chat_ghm/modelos/mensaje.dart';
+import 'package:chat_ghm/ui/ficha_comun.dart';
 import 'package:chat_ghm/ui/ficha_tarjetas.dart';
 import 'package:chat_ghm/ui/ficha_venta_pos.dart';
 import 'package:flutter/material.dart';
@@ -167,5 +169,53 @@ void main() {
     expect(find.textContaining('Ref: 1136'), findsOneWidget);
     expect(find.text('MERCANTIL 1'), findsOneWidget);
     expect(find.text('Custom pay 1'), findsNothing);
+  });
+
+  testWidgets('En burbuja móvil angosta los botones Ver factura, Devolver y Comentar quedan alineados y sin aplastarse', (tester) async {
+    final api = Api(cliente: MockClient((_) async => throw UnimplementedError()));
+    final f = _fichaVentaPos();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: Center(
+              child: SizedBox(
+                width: 260,
+                child: TarjetaVentaPos(
+                  ficha: f,
+                  c: ContextoFicha(api: api, mensajeId: 55, conv: 10),
+                  comentar: BotonComentarios(
+                    info: const InfoComentarios(conteo: 0, sinLeer: 0, autores: []),
+                    alTocar: () {},
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final rVer = tester.getRect(find.byKey(const ValueKey('vpos_ver_987')));
+    final rDev = tester.getRect(find.byKey(const ValueKey('vpos_devolver_987')));
+    final rCom = tester.getRect(find.byType(BotonComentarios));
+
+    // Ver factura completa no se aplasta ni se estira verticalmente en 20 líneas
+    expect(rVer.width, greaterThan(200));
+    expect(rVer.height, lessThan(56));
+    expect(rDev.width, greaterThan(200));
+    expect(rDev.height, lessThan(56));
+    expect(rCom.width, greaterThan(200));
+    expect(rCom.height, lessThan(60));
+
+    // Alineados verticalmente en columna con bordes coincidentes y sin huecos grandes
+    expect((rVer.left - rDev.left).abs(), lessThan(1));
+    expect((rVer.right - rDev.right).abs(), lessThan(1));
+    expect((rVer.left - rCom.left).abs(), lessThan(1));
+    expect((rVer.right - rCom.right).abs(), lessThan(1));
+    expect(rDev.top - rVer.bottom, inInclusiveRange(4, 14));
+    expect(rCom.top - rDev.bottom, inInclusiveRange(0, 14));
   });
 }

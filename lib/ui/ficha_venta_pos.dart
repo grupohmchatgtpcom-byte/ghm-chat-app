@@ -191,44 +191,39 @@ class TarjetaVentaPos extends StatelessWidget {
             ),
           ],
           const SizedBox(height: 8),
-          Row(
-            children: [
-              Expanded(
-                child: ElevatedButton.icon(
-                  onPressed: () => _abrirDetalle(context, id, folio, estadoLabel, _tonoEstado(s), s, items, pagos, devolvible),
-                  icon: const Icon(Icons.receipt_long_outlined, size: 17),
-                  label: const Text('Ver factura completa'),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFFB45309),
-                    foregroundColor: Colors.white,
-                    elevation: 0,
-                    padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 10),
-                    textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                  ),
-                ),
-              ),
-              if (devolvible) ...[
-                const SizedBox(width: 6),
-                OutlinedButton(
-                  onPressed: () => abrirDevolucionFactura(context, api: c.api, facturaInicialId: id),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: const Color(0xFFBE123C),
-                    side: const BorderSide(color: Color(0xFFFECDD3)),
-                    backgroundColor: const Color(0xFFFFF1F2),
-                    padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 10),
-                    textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                  ),
-                  child: const Text('↩️ Devolver'),
-                ),
-              ],
-              if (comentar is! SizedBox) ...[
-                const SizedBox(width: 6),
-                comentar,
-              ],
-            ],
+          ElevatedButton.icon(
+            key: ValueKey('vpos_ver_$id'),
+            onPressed: () => _abrirDetalle(context, id, folio, estadoLabel, _tonoEstado(s), s, items, pagos, devolvible),
+            icon: const Icon(Icons.receipt_long_outlined, size: 17),
+            label: const Text('Ver factura completa', maxLines: 1, overflow: TextOverflow.ellipsis),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFFB45309),
+              foregroundColor: Colors.white,
+              elevation: 0,
+              minimumSize: const Size.fromHeight(40),
+              padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 12),
+              textStyle: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+            ),
           ),
+          if (devolvible) ...[
+            const SizedBox(height: 6),
+            OutlinedButton(
+              key: ValueKey('vpos_devolver_$id'),
+              onPressed: () => abrirDevolucionFactura(context, api: c.api, facturaInicialId: id),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: pal.oscuro(const Color(0xFFBE123C)),
+                side: BorderSide(color: pal.claro(const Color(0xFFFECDD3))),
+                backgroundColor: pal.claro(const Color(0xFFFFF1F2)),
+                minimumSize: const Size.fromHeight(38),
+                padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 12),
+                textStyle: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+              ),
+              child: const Text('↩️ Devolver', maxLines: 1, overflow: TextOverflow.ellipsis),
+            ),
+          ],
+          comentar,
         ],
       ),
     );
