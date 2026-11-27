@@ -169,12 +169,22 @@ class MiniEtiqueta extends StatelessWidget {
 /// ancho de dos pasos y no se peguen («SolicitadoAutorizadoNegociación…» a 360 dp). [compacta] es la de la burbuja, sin
 /// nombres y con «Paso 4 de 8 · Facturado» debajo. [paso] va en la línea de ocho (`pasoPedidoV2`).
 class LineaDePasos extends StatelessWidget {
-  const LineaDePasos({super.key, required this.paso, required this.denegado, this.compacta = false, this.etiquetas = pasosPedido});
+  const LineaDePasos({
+    super.key,
+    required this.paso,
+    required this.denegado,
+    this.compacta = false,
+    this.etiquetas = pasosPedido,
+    this.textoDenegado = '⛔ Denegado',
+    this.textoFin,
+  });
 
   final int paso;
   final bool denegado;
   final bool compacta;
   final List<String> etiquetas;
+  final String textoDenegado;
+  final String? textoFin;
 
   static const _rojo = Color(0xFFB91C1C);
 
@@ -269,7 +279,11 @@ class LineaDePasos extends StatelessWidget {
     );
     final fila = LayoutBuilder(builder: (context, c) => linea(c.maxWidth / pasos));
     if (!compacta) return fila;
-    final actual = denegado ? '⛔ Denegado' : (paso >= 1 && paso <= pasos ? 'Paso $paso de $pasos · ${etiquetas[paso - 1]}' : 'Sin etapa');
+    final actual = denegado
+        ? textoDenegado
+        : (_fin && textoFin != null
+            ? textoFin!
+            : (paso >= 1 && paso <= pasos ? 'Paso $paso de $pasos · ${etiquetas[paso - 1]}' : 'Sin etapa'));
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [

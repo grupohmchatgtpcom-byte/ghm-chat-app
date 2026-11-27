@@ -11,6 +11,7 @@ import '../ui/ficha_comun.dart' show FotoDeRed, avisoCorto;
 import '../ui/tareas_comun.dart';
 import 'comentarios.dart';
 import 'observacion_nueva.dart';
+import 'observaciones_jira.dart';
 import 'visor_imagenes.dart';
 
 // «Observaciones» de Mi panel (app 0.9.45, 20 nov 2026, Jesús: «un dashboard en Mi panel para ver las observaciones; ver
@@ -96,6 +97,9 @@ class _ObservacionesPantallaState extends State<ObservacionesPantalla> {
   @override
   Widget build(BuildContext context) {
     final d = _e.datos;
+    if (d != null && d.flujoJira) {
+      return ObservacionesJiraVista(api: widget.api, estado: _e, tomarFotos: widget.tomarFotos);
+    }
     final ancho = MediaQuery.sizeOf(context).width;
     final lado = math.max(16.0, (ancho - 640) / 2 + 16);
     return Scaffold(

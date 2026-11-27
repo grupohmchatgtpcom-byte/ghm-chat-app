@@ -1,0 +1,1479 @@
+import 'dart:io';
+import 'dart:math' as math;
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:image_picker/image_picker.dart';
+
+import '../api/api.dart';
+import '../estado/observaciones_estado.dart';
+import '../modelos/fichas.dart' show urlDelSitio;
+import '../modelos/observaciones.dart';
+import '../ui/apariencia.dart';
+import '../ui/camara.dart';
+import '../ui/ficha_comun.dart' show FotoDeRed, LineaDePasos, avisoCorto;
+import '../ui/tareas_comun.dart';
+import 'comentarios.dart';
+import 'observacion_nueva.dart';
+import 'visor_imagenes.dart';
+
+// Vista nativa Jira de «Sugerencias y Desarrollo» para Mi panel (27 nov 2026):
+//  - Pestañas por perfil:
+//      * Dirección (`puedeAprobar`): Aprobación | Tablero | Sugerencias | Historial
+//      * Desarrollador (`puedeVerTablero && !puedeAprobar`): Tablero | Sugerencias | Historial
+//      * Usuario normal: Mis sugerencias | Historial
+//  - Tablero Kanban con 4 columnas: Hacer, En proceso, En revisión y Finalizado.
+//  - Evidencia opcional de hasta 4 fotos al enviar a revisión (cámara o galería).
+//  - Historial Diario / Semanal / Mensual con KPIs, desempeño por desarrollador y detalle de fases.
+
+Color get _morado => pal.oscuro(const Color(0xFF6D28D9));
+Color get _moradoVelo => pal.claro(const Color(0xFFEDE9FE));
+Color get _teal => pal.oscuro(const Color(0xFF0F766E));
+Color get _tealVelo => pal.claro(const Color(0xFFCCFBF1));
+Color get _indigo => pal.oscuro(const Color(0xFF4338CA));
+Color get _indigoVelo => pal.claro(const Color(0xFFE0E7FF));
+
+({Color tono, Color velo}) _tonoFase(String f) => switch (f) {
+      'pendiente_aprobacion' => (tono: tAmbar, velo: tAmbarVelo),
+      'por_hacer' => (tono: tAzul, velo: tAzulVelo),
+      'en_proceso' => (tono: _indigo, velo: _indigoVelo),
+      'en_revision' => (tono: _morado, velo: _moradoVelo),
+      'finalizado' => (tono: tVerde, velo: tVerdeVelo),
+      'rechazada' => (tono: tRojo, velo: tRojoVelo),
+      _ => (tono: tGris, velo: tLinea),
+    };
+
+({Color tono, Color velo}) _tonoPrio(String p) => switch (p) {
+      'alta' => (tono: tRojo, velo: tRojoVelo),
+      'media' => (tono: tAmbar, velo: tAmbarVelo),
+      _ => (tono: tAzul, velo: tAzulVelo),
+    };
+
+class ObservacionesJiraVista extends StatefulWidget {
+  const ObservacionesJiraVista({
+    super.key,
+    required this.api,
+    required this.estado,
+    this.tomarFotos,
+  });
+
+  final Api api;
+  final ObservacionesEstado estado;
+  final TomarFotosObservacion? tomarFotos;
+
+  @override
+  State<ObservacionesJiraVista> createState() => _ObservacionesJiraVistaState();
+}
+
+class _ObservacionesJiraVistaState extends State<ObservacionesJiraVista> {
+  final _buscar = TextEditingController();
+
+  ObservacionesEstado get _e => widget.estado;
+
+  @override
+  void initState() {
+    super.initState();
+    _buscar.text = _e.q;
+    _e.addListener(_alCambiar);
+  }
+
+  @override
+  void dispose() {
+    _e.removeListener(_alCambiar);
+    _buscar.dispose();
+    super.dispose();
+  }
+
+  void _alCambiar() {
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _crear({required bool directa}) async {
+    final d = _e.datos;
+    final msg = await abrirObservacionNueva(
+      context,
+      api: widget.api,
+      conv: 0,
+      desdeChat: false,
+      directa: directa,
+      mostrarTitulo: true,
+      desarrolladores: d?.desarrolladores ?? const [],
+      tomarFotos: widget.tomarFotos,
+    );
+    if (msg == null || !mounted) return;
+    avisoCorto(context, msg);
+    _e.historial = null;
+    await _e.cargar(silencio: true);
+  }
+
+  Future<void> _abrirDetalle(Observacion o, {String? accionInicial}) async {
+    final msg = await abrirDetalleJira(
+      context,
+      _e,
+      o.id,
+      accionInicial: accionInicial,
+      tomarFotos: widget.tomarFotos,
+    );
+    if (msg != null && mounted) avisoCorto(context, msg);
+  }
+
+  Future<void> _accionRapida(Observacion o, String acc) async {
+    if (acc == 'iniciar') {
+      try {
+        final msg = await _e.iniciar(o.id);
+        if (mounted) avisoCorto(context, msg);
+      } on ApiError catch (err) {
+        if (mounted) avisoCorto(context, err.mensaje, mal: true);
+      }
+      return;
+    }
+    await _abrirDetalle(o, accionInicial: acc);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final d = _e.datos!;
+    final ancho = MediaQuery.sizeOf(context).width;
+    final lado = math.max(14.0, (ancho - 680) / 2 + 14);
+    final porAprobar = d.conteoFase('pendiente_aprobacion');
+    final enRev = d.conteoFase('en_revision');
+    final subPartes = <String>[
+      if (d.propias) 'Tus sugerencias' else if (d.soloDesarrollo) 'Tablero de desarrollo' else 'Gestión integral',
+      if (d.puedeAprobar && porAprobar > 0) '$porAprobar por aprobar',
+      if (d.puedeVerTablero && enRev > 0) '$enRev en revisión',
+    ];
+
+    return Scaffold(
+      backgroundColor: tSuelo,
+      appBar: AppBar(
+        backgroundColor: tSuelo,
+        foregroundColor: tTinta,
+        surfaceTintColor: Colors.transparent,
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('Sugerencias', style: TextStyle(fontWeight: FontWeight.w800)),
+            Text(subPartes.join(' · '), style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: tGris)),
+          ],
+        ),
+        actions: [
+          if (d.puedeAprobar)
+            Padding(
+              padding: const EdgeInsets.only(right: 6),
+              child: TextButton.icon(
+                key: const ValueKey('jr_btn_directa'),
+                onPressed: () => _crear(directa: true),
+                style: TextButton.styleFrom(
+                  backgroundColor: _teal,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                ),
+                icon: const Icon(Icons.bolt_rounded, size: 17),
+                label: const Text('Directa', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800)),
+              ),
+            ),
+          IconButton(
+            key: const ValueKey('jr_btn_refrescar'),
+            tooltip: 'Actualizar',
+            icon: const Icon(Icons.refresh_rounded),
+            onPressed: () {
+              _e.historial = null;
+              _e.cargar(silencio: true);
+              if (_e.tabJira == 'historial') _e.cargarHistorial();
+            },
+          ),
+        ],
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(54),
+          child: Column(
+            children: [
+              _BarraTabsJira(d: d, e: _e, lado: lado),
+              SizedBox(height: 2, child: (_e.cargando || _e.cargandoHistorial) ? const LinearProgressIndicator(minHeight: 2) : null),
+            ],
+          ),
+        ),
+      ),
+      floatingActionButton: _e.puedeEscribir && _e.tabJira != 'historial'
+          ? FloatingActionButton.extended(
+              key: const ValueKey('jr_btn_sugerencia'),
+              onPressed: () => _crear(directa: false),
+              backgroundColor: tAzul,
+              foregroundColor: Colors.white,
+              icon: const Icon(Icons.add_rounded),
+              label: const Text('Sugerencia', style: TextStyle(fontWeight: FontWeight.w800)),
+            )
+          : null,
+      body: RefreshIndicator(
+        onRefresh: () async {
+          _e.historial = null;
+          await _e.cargar(silencio: true);
+          if (_e.tabJira == 'historial') await _e.cargarHistorial();
+        },
+        child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: EdgeInsets.fromLTRB(lado, 10, lado, 100 + MediaQuery.paddingOf(context).bottom),
+          children: switch (_e.tabJira) {
+            'aprobacion' => _vistaAprobacion(d),
+            'tablero' => _vistaTablero(d),
+            'historial' => _vistaHistorial(d),
+            _ => _vistaUsuarios(d),
+          },
+        ),
+      ),
+    );
+  }
+
+  Widget _filtros(DatosObservaciones d, {bool conDev = false}) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        TextField(
+          key: const ValueKey('jr_buscar'),
+          controller: _buscar,
+          onChanged: _e.buscar,
+          textInputAction: TextInputAction.search,
+          style: TextStyle(fontSize: 15, color: tTinta),
+          decoration: campoTarea(pista: 'Buscar por #ID, título, texto o persona…', prefijo: Icon(Icons.search_rounded, color: tGris2)).copyWith(
+            suffixIcon: _e.q.isEmpty
+                ? null
+                : IconButton(
+                    icon: Icon(Icons.close_rounded, color: tGris2),
+                    onPressed: () {
+                      _buscar.clear();
+                      _e.buscar('');
+                    },
+                  ),
+          ),
+        ),
+        const SizedBox(height: 8),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: [
+              _ChipFiltro(
+                texto: 'Todas',
+                activo: _e.prioridad.isEmpty,
+                alTocar: () {
+                  if (_e.prioridad.isNotEmpty) _e.filtrarPrioridad(_e.prioridad);
+                },
+              ),
+              for (final p in prioridadesObs)
+                Padding(
+                  padding: const EdgeInsets.only(left: 6),
+                  child: _ChipFiltro(
+                    llave: ValueKey('jr_prio_$p'),
+                    texto: nombrePrioridadObs[p]!,
+                    activo: _e.prioridad == p,
+                    alTocar: () => _e.filtrarPrioridad(p),
+                  ),
+                ),
+              if (conDev) ...[
+                const SizedBox(width: 8),
+                Container(
+                  height: 34,
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  decoration: BoxDecoration(color: tPapel, borderRadius: BorderRadius.circular(18), border: Border.all(color: tLinea)),
+                  child: DropdownButtonHideUnderline(
+                    child: DropdownButton<String>(
+                      key: const ValueKey('jr_filtro_dev'),
+                      value: (_e.filtroDev == '' ||
+                              _e.filtroDev == 'mias' ||
+                              _e.filtroDev == 'sin' ||
+                              d.desarrolladores.any((dv) => '${dv.id}' == _e.filtroDev))
+                          ? _e.filtroDev
+                          : '',
+                      isDense: true,
+                      style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: tTinta),
+                      items: [
+                        const DropdownMenuItem(value: '', child: Text('Todos los devs')),
+                        const DropdownMenuItem(value: 'mias', child: Text('Asignadas a mí')),
+                        const DropdownMenuItem(value: 'sin', child: Text('Sin asignar')),
+                        for (final dv in d.desarrolladores) DropdownMenuItem(value: '${dv.id}', child: Text(dv.nombre)),
+                      ],
+                      onChanged: (v) => _e.filtrarDev(v ?? ''),
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  List<Widget> _vistaAprobacion(DatosObservaciones d) {
+    final todas = filtrarObservaciones(d, d.observaciones, prioridad: _e.prioridad, q: _e.q);
+    final porAprobar = todas.where((o) => o.flujoEstado == 'pendiente_aprobacion').toList();
+    final enRev = todas.where((o) => o.flujoEstado == 'en_revision').toList();
+    return [
+      _filtros(d),
+      const SizedBox(height: 14),
+      _EncabezadoSeccion('⏳ Pendientes de aprobación (${porAprobar.length})'),
+      if (porAprobar.isEmpty)
+        const _CajaVacia('Sin sugerencias por aprobar', 'Todas las sugerencias de los usuarios ya fueron revisadas.')
+      else
+        for (final o in porAprobar) _TarjetaJira(o: o, d: d, ahora: _e.ahora, modo: 'aprobacion', alVer: () => _abrirDetalle(o), alAccion: (a) => _accionRapida(o, a)),
+      const SizedBox(height: 16),
+      _EncabezadoSeccion('🔍 En revisión — listas para finalizar (${enRev.length})'),
+      if (enRev.isEmpty)
+        const _CajaVacia('Nada en revisión ahora', 'Cuando un desarrollador envíe una tarea a revisión, aparecerá aquí.')
+      else
+        for (final o in enRev) _TarjetaJira(o: o, d: d, ahora: _e.ahora, modo: 'aprobacion', alVer: () => _abrirDetalle(o), alAccion: (a) => _accionRapida(o, a)),
+    ];
+  }
+
+  List<Widget> _vistaTablero(DatosObservaciones d) {
+    final todas = filtrarObservaciones(d, d.observaciones, prioridad: _e.prioridad, dev: _e.filtroDev, q: _e.q);
+    final peso = {'alta': 0, 'media': 1, 'baja': 2};
+    final porCol = <String, List<Observacion>>{for (final f in fasesTableroObs) f: []};
+    for (final o in todas) {
+      porCol[o.flujoEstado]?.add(o);
+    }
+    for (final k in porCol.keys) {
+      porCol[k]!.sort((a, b) {
+        if (k == 'finalizado') {
+          return (b.fases.finalizadaEn ?? DateTime(0)).compareTo(a.fases.finalizadaEn ?? DateTime(0));
+        }
+        final c = (peso[a.prioridad] ?? 1).compareTo(peso[b.prioridad] ?? 1);
+        return c != 0 ? c : b.id.compareTo(a.id);
+      });
+    }
+    final items = porCol[_e.colTablero] ?? const [];
+    return [
+      _filtros(d, conDev: true),
+      const SizedBox(height: 12),
+      SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          children: [
+            for (final col in fasesTableroObs)
+              Padding(
+                padding: const EdgeInsets.only(right: 6),
+                child: _ChipFiltro(
+                  llave: ValueKey('jr_col_$col'),
+                  texto: etiquetasFaseObs[col] ?? col,
+                  conteo: porCol[col]!.length,
+                  activo: _e.colTablero == col,
+                  alTocar: () => _e.verColumnaTablero(col),
+                ),
+              ),
+          ],
+        ),
+      ),
+      const SizedBox(height: 12),
+      if (items.isEmpty)
+        _CajaVacia('Sin tareas en ${etiquetasFaseObs[_e.colTablero] ?? _e.colTablero}', 'No hay tareas en esta columna con los filtros actuales.')
+      else
+        for (final o in items) _TarjetaJira(o: o, d: d, ahora: _e.ahora, modo: 'kanban', alVer: () => _abrirDetalle(o), alAccion: (a) => _accionRapida(o, a)),
+    ];
+  }
+
+  List<Widget> _vistaUsuarios(DatosObservaciones d) {
+    final ops = const [
+      ('activas', 'Activas'),
+      ('pendiente_aprobacion', 'Por aprobar'),
+      ('por_hacer', 'Hacer'),
+      ('en_proceso', 'En proceso'),
+      ('en_revision', 'En revisión'),
+      ('finalizado', 'Finalizadas'),
+      ('rechazada', 'Rechazadas'),
+      ('todas', 'Todas'),
+    ];
+    final lista = filtrarObservaciones(d, d.observaciones, prioridad: _e.prioridad, q: _e.q).where((o) {
+      if (_e.faseUsr == 'todas') return true;
+      if (_e.faseUsr == 'activas') return o.activa;
+      return o.flujoEstado == _e.faseUsr;
+    }).toList();
+    return [
+      _filtros(d),
+      const SizedBox(height: 10),
+      SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          children: [
+            for (final (k, lbl) in ops)
+              Padding(
+                padding: const EdgeInsets.only(right: 6),
+                child: _ChipFiltro(
+                  llave: ValueKey('jr_fase_$k'),
+                  texto: lbl,
+                  activo: _e.faseUsr == k,
+                  alTocar: () => _e.filtrarFaseUsr(k),
+                ),
+              ),
+          ],
+        ),
+      ),
+      const SizedBox(height: 12),
+      if (lista.isEmpty)
+        const _CajaVacia('No hay sugerencias en esta vista', 'Usa «+ Sugerencia» para enviar una nueva o cambia los filtros.')
+      else
+        for (final o in lista) _TarjetaJira(o: o, d: d, ahora: _e.ahora, modo: 'usuarios', alVer: () => _abrirDetalle(o), alAccion: (a) => _accionRapida(o, a)),
+    ];
+  }
+
+  List<Widget> _vistaHistorial(DatosObservaciones d) {
+    final h = _e.historial;
+    return [
+      // Selector Diario | Semanal | Mensual
+      Container(
+        padding: const EdgeInsets.all(4),
+        decoration: BoxDecoration(color: tPapel, borderRadius: BorderRadius.circular(14), border: Border.all(color: tLinea)),
+        child: Row(
+          children: [
+            for (final (k, lbl) in const [('diario', 'Diario'), ('semanal', 'Semanal'), ('mensual', 'Mensual')])
+              Expanded(
+                child: GestureDetector(
+                  key: ValueKey('jr_h_$k'),
+                  onTap: () => _e.cargarHistorial(periodo: k, fecha: ''),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(vertical: 9),
+                    decoration: BoxDecoration(
+                      color: _e.histPeriodo == k ? tAzul : Colors.transparent,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    alignment: Alignment.center,
+                    child: Text(lbl, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: _e.histPeriodo == k ? Colors.white : tGris)),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+      const SizedBox(height: 10),
+      if (h != null)
+        Row(
+          children: [
+            IconButton.outlined(
+              key: const ValueKey('jr_h_ant'),
+              icon: const Icon(Icons.chevron_left_rounded),
+              onPressed: () => _e.cargarHistorial(fecha: h.anterior),
+            ),
+            Expanded(
+              child: Column(
+                children: [
+                  Text(h.etiqueta, textAlign: TextAlign.center, style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: tTinta)),
+                  Text('${h.inicio} al ${h.fin}', style: TextStyle(fontSize: 11.5, color: tGris)),
+                ],
+              ),
+            ),
+            TextButton(
+              onPressed: () => _e.cargarHistorial(fecha: ''),
+              child: const Text('Actual', style: TextStyle(fontWeight: FontWeight.w800)),
+            ),
+            IconButton.outlined(
+              key: const ValueKey('jr_h_sig'),
+              icon: const Icon(Icons.chevron_right_rounded),
+              onPressed: () => _e.cargarHistorial(fecha: h.siguiente),
+            ),
+          ],
+        ),
+      const SizedBox(height: 10),
+      if (_e.errorHistorial != null)
+        _CajaVacia('No se pudo cargar el historial', _e.errorHistorial!)
+      else if (h == null)
+        const _CajaVacia('Cargando historial…', 'Calculando tiempos y fases del período.')
+      else ...[
+        GridView.count(
+          crossAxisCount: 2,
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          mainAxisSpacing: 8,
+          crossAxisSpacing: 8,
+          childAspectRatio: 2.15,
+          children: [
+            _KpiCard('Creadas', '${h.kpis.creadas}', sub: '${h.kpis.directas} directas'),
+            _KpiCard('Aprobadas (Hacer)', '${h.kpis.aprobadas}'),
+            _KpiCard('Iniciadas', '${h.kpis.iniciadas}'),
+            _KpiCard('En revisión', '${h.kpis.enRevision}'),
+            _KpiCard('Finalizadas', '${h.kpis.finalizadas}', color: tVerde),
+            _KpiCard('Promedio proceso', h.kpis.duracionPromedioTexto, sub: 'Total: ${h.kpis.duracionTotalTexto}', color: _indigo),
+          ],
+        ),
+        if (h.porDesarrollador.isNotEmpty) ...[
+          const SizedBox(height: 16),
+          const _EncabezadoSeccion('👩‍💻 Desempeño por desarrollador'),
+          for (final dv in h.porDesarrollador)
+            Container(
+              margin: const EdgeInsets.only(bottom: 8),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(color: tPapel, borderRadius: BorderRadius.circular(14), border: Border.all(color: tLinea)),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      CaraTarea(dv.persona, lado: 26),
+                      const SizedBox(width: 8),
+                      Expanded(child: Text(dv.persona.nombre, style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: tTinta))),
+                      Text('⏱ ${dv.tiempoProcesoTexto}', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: _indigo, fontFeatures: tTabular)),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    children: [
+                      _MiniDato('Hacer', '${dv.porHacer}'),
+                      _MiniDato('Proceso', '${dv.enProceso}'),
+                      _MiniDato('Revisión', '${dv.enRevision}'),
+                      _MiniDato('Fin', '${dv.finalizadas}', color: tVerde),
+                      _MiniDato('Prom', dv.tiempoPromedioTexto),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+        ],
+        const SizedBox(height: 14),
+        _EncabezadoSeccion('📜 Tareas del período (${h.tareas.length})'),
+        if (h.tareas.isEmpty)
+          _CajaVacia('Sin actividad en este período', 'No hubo tareas creadas, movidas ni finalizadas entre ${h.inicio} y ${h.fin}.')
+        else
+          for (final t in h.tareas)
+            Container(
+              margin: const EdgeInsets.only(bottom: 8),
+              decoration: BoxDecoration(color: tPapel, borderRadius: BorderRadius.circular(14), border: Border.all(color: tLinea)),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(14),
+                onTap: () => _abrirDetalle(t),
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(child: Text('#${t.id} · ${t.titulo}', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: tTinta))),
+                          _Badge(t.flujoLabel, _tonoFase(t.flujoEstado)),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      Wrap(
+                        spacing: 10,
+                        runSpacing: 4,
+                        children: [
+                          if (t.asignadoA != null) Text('👤 ${h.persona(t.asignadoA!).nombre}', style: TextStyle(fontSize: 12, color: tGris)),
+                          Text('⏱ ${t.duracionProcesoTexto}', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: _indigo, fontFeatures: tTabular)),
+                          if (t.fases.enProcesoEn != null) Text('Inicio: ${fechaCortaObs(t.fases.enProcesoEn)}', style: TextStyle(fontSize: 11.5, color: tGris2)),
+                          if (t.fases.finalizadaEn != null) Text('Fin: ${fechaCortaObs(t.fases.finalizadaEn)}', style: TextStyle(fontSize: 11.5, color: tVerde)),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+      ],
+    ];
+  }
+}
+
+class _BarraTabsJira extends StatelessWidget {
+  const _BarraTabsJira({required this.d, required this.e, required this.lado});
+
+  final DatosObservaciones d;
+  final ObservacionesEstado e;
+  final double lado;
+
+  @override
+  Widget build(BuildContext context) {
+    final porAprobar = d.conteoFase('pendiente_aprobacion');
+    final enRev = d.conteoFase('en_revision');
+    final enTablero = d.conteoFase('por_hacer') + d.conteoFase('en_proceso') + enRev;
+    final activas = d.observaciones.where((o) => o.activa).length;
+
+    final tabs = <(String, String, int?, bool)>[
+      if (d.puedeAprobar) ('aprobacion', 'Aprobación', porAprobar + enRev, (porAprobar + enRev) > 0),
+      if (d.puedeVerTablero) ('tablero', 'Tablero', enTablero, false),
+      ('usuarios', d.propias ? 'Mis sugerencias' : 'Sugerencias', activas, false),
+      ('historial', 'Historial', null, false),
+    ];
+
+    return SizedBox(
+      height: 50,
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        padding: EdgeInsets.symmetric(horizontal: lado, vertical: 6),
+        child: Row(
+          children: [
+            for (var i = 0; i < tabs.length; i++)
+              Padding(
+                padding: EdgeInsets.only(right: i == tabs.length - 1 ? 0 : 6),
+                child: Builder(builder: (_) {
+                  final (k, lbl, cnt, alerta) = tabs[i];
+                  final on = e.tabJira == k;
+                  return GestureDetector(
+                    key: ValueKey('jr_tab_$k'),
+                    onTap: () => e.verTabJira(k),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      decoration: BoxDecoration(
+                        color: on ? tAzul : tPapel,
+                        borderRadius: BorderRadius.circular(11),
+                        border: Border.all(color: on ? tAzul : tLinea),
+                      ),
+                      alignment: Alignment.center,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(lbl, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: on ? Colors.white : tGris)),
+                          if (cnt != null) ...[
+                            const SizedBox(width: 6),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                              decoration: BoxDecoration(
+                                color: on ? Colors.white.withValues(alpha: 0.22) : (alerta ? tAmbar : tLinea),
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                              child: Text(
+                                '$cnt',
+                                style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: on || alerta ? Colors.white : tTinta, fontFeatures: tTabular),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  );
+                }),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _TarjetaJira extends StatelessWidget {
+  const _TarjetaJira({
+    required this.o,
+    required this.d,
+    required this.ahora,
+    required this.modo,
+    required this.alVer,
+    required this.alAccion,
+  });
+
+  final Observacion o;
+  final DatosObservaciones d;
+  final DateTime ahora;
+  final String modo;
+  final VoidCallback alVer;
+  final ValueChanged<String> alAccion;
+
+  @override
+  Widget build(BuildContext context) {
+    final aut = d.persona(o.autor);
+    final dev = o.asignadoA != null ? d.persona(o.asignadoA!) : null;
+    final dur = formatearDuracionObs(o.duracionEnVivoSeg(ahora));
+    final progreso = progresoFaseObs(o.flujoEstado, esDirecta: o.esDirecta);
+
+    final acciones = <Widget>[];
+    if (modo == 'aprobacion') {
+      if (o.flujoEstado == 'pendiente_aprobacion') {
+        acciones.add(_BtnMini(llave: ValueKey('jr_acc_aprobar_${o.id}'), texto: '✓ Aprobar', color: tVerde, alTocar: () => alAccion('aprobar')));
+        acciones.add(_BtnMini(llave: ValueKey('jr_acc_rechazar_${o.id}'), texto: 'Rechazar', color: tRojo, claro: true, alTocar: () => alAccion('rechazar')));
+      } else if (o.flujoEstado == 'en_revision') {
+        acciones.add(_BtnMini(llave: ValueKey('jr_acc_finalizar_${o.id}'), texto: '🏁 Finalizar', color: tVerde, alTocar: () => alAccion('finalizar')));
+        acciones.add(_BtnMini(llave: ValueKey('jr_acc_devolver_${o.id}'), texto: '↩ Devolver', color: tAmbar, alTocar: () => alAccion('devolver')));
+      }
+    } else if (modo == 'kanban') {
+      if (o.flujoEstado == 'por_hacer' && d.puedeVerTablero) {
+        acciones.add(_BtnMini(llave: ValueKey('jr_acc_iniciar_${o.id}'), texto: '▶ Iniciar', color: tAzul, alTocar: () => alAccion('iniciar')));
+      } else if (o.flujoEstado == 'en_proceso' && d.puedeVerTablero) {
+        acciones.add(_BtnMini(llave: ValueKey('jr_acc_revision_${o.id}'), texto: '🔍 A revisión', color: _teal, alTocar: () => alAccion('revision')));
+      } else if (o.flujoEstado == 'en_revision' && d.puedeAprobar) {
+        acciones.add(_BtnMini(llave: ValueKey('jr_acc_finalizar_${o.id}'), texto: '🏁 Finalizar', color: tVerde, alTocar: () => alAccion('finalizar')));
+        acciones.add(_BtnMini(llave: ValueKey('jr_acc_devolver_${o.id}'), texto: '↩', color: tAmbar, alTocar: () => alAccion('devolver')));
+      }
+    }
+
+    return Container(
+      key: ValueKey('jr_card_${o.id}'),
+      margin: const EdgeInsets.only(bottom: 10),
+      decoration: BoxDecoration(color: tPapel, borderRadius: BorderRadius.circular(15), border: Border.all(color: tLinea), boxShadow: tSombra),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(15),
+        onTap: alVer,
+        child: Padding(
+          padding: const EdgeInsets.all(13),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(child: Text('#${o.id} · ${o.tipo}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: tGris2))),
+                  Wrap(
+                    spacing: 5,
+                    children: [
+                      if (o.esDirecta) _Badge('Directa', (tono: _teal, velo: _tealVelo)),
+                      _Badge(nombrePrioridadObs[o.prioridad] ?? 'Media', _tonoPrio(o.prioridad)),
+                      if (modo != 'kanban') _Badge(o.flujoLabel, _tonoFase(o.flujoEstado)),
+                    ],
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Text(o.titulo, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: tTinta, height: 1.28)),
+              if (o.descripcion.isNotEmpty && o.descripcion != o.titulo)
+                Padding(
+                  padding: const EdgeInsets.only(top: 3),
+                  child: Text(o.descripcion, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: tGris, height: 1.35)),
+                ),
+              if (modo == 'usuarios') ...[
+                const SizedBox(height: 6),
+                LineaDePasos(
+                  paso: progreso.paso,
+                  denegado: progreso.rechazada,
+                  compacta: true,
+                  etiquetas: progreso.etiquetas,
+                  textoDenegado: '⛔ Rechazada por Dirección',
+                  textoFin: '✓ Finalizado',
+                ),
+              ],
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 10,
+                runSpacing: 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Row(mainAxisSize: MainAxisSize.min, children: [CaraTarea(aut, lado: 20), const SizedBox(width: 5), Text(aut.nombre, style: TextStyle(fontSize: 12, color: tGris))]),
+                  if (dev != null)
+                    Row(mainAxisSize: MainAxisSize.min, children: [Text('→ ', style: TextStyle(color: tGris2)), CaraTarea(dev, lado: 20), const SizedBox(width: 5), Text(dev.nombre, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: tTinta2))])
+                  else if (o.flujoEstado != 'pendiente_aprobacion' && o.flujoEstado != 'rechazada')
+                    Text('Sin asignar', style: TextStyle(fontSize: 12, color: tGris2)),
+                  if (o.origen.isNotEmpty) Text('📍 ${o.origen}', style: TextStyle(fontSize: 12, color: tGris)),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: o.flujoEstado == 'en_proceso' ? _indigoVelo : tHueco,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      '⏱ $dur',
+                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: o.flujoEstado == 'en_proceso' ? _indigo : tGris, fontFeatures: tTabular),
+                    ),
+                  ),
+                  if (o.fotos.isNotEmpty) Padding(padding: const EdgeInsets.only(left: 8), child: Text('🖼 ${o.fotos.length}', style: TextStyle(fontSize: 12, color: tGris2))),
+                  if (o.fotosRevision.isNotEmpty) Padding(padding: const EdgeInsets.only(left: 8), child: Text('📸 ${o.fotosRevision.length}', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: _morado))),
+                  const Spacer(),
+                  for (var i = 0; i < acciones.length; i++) Padding(padding: EdgeInsets.only(left: i == 0 ? 0 : 6), child: acciones[i]),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ── Hoja de detalle y acciones Jira ──
+
+Future<String?> abrirDetalleJira(
+  BuildContext context,
+  ObservacionesEstado e,
+  int id, {
+  String? accionInicial,
+  TomarFotosObservacion? tomarFotos,
+}) {
+  return showModalBottomSheet<String>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    showDragHandle: true,
+    backgroundColor: tPapel,
+    constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.94),
+    builder: (_) => _HojaJira(e: e, id: id, accionInicial: accionInicial, tomarFotos: tomarFotos),
+  );
+}
+
+class _HojaJira extends StatefulWidget {
+  const _HojaJira({required this.e, required this.id, this.accionInicial, this.tomarFotos});
+
+  final ObservacionesEstado e;
+  final int id;
+  final String? accionInicial;
+  final TomarFotosObservacion? tomarFotos;
+
+  @override
+  State<_HojaJira> createState() => _HojaJiraState();
+}
+
+class _HojaJiraState extends State<_HojaJira> {
+  final _nota = TextEditingController();
+  final _picker = ImagePicker();
+  String? _subAccion;
+  int? _devSel;
+  String _prioSel = 'media';
+  final _fotosRev = <File>[];
+  bool _enviando = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _subAccion = widget.accionInicial;
+    final o = widget.e.porId(widget.id);
+    if (o != null) {
+      _devSel = o.asignadoA;
+      _prioSel = o.prioridad;
+    }
+    widget.e.addListener(_alCambiar);
+  }
+
+  @override
+  void dispose() {
+    widget.e.removeListener(_alCambiar);
+    _nota.dispose();
+    super.dispose();
+  }
+
+  void _alCambiar() {
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _agregarFotosRev(ImageSource fuente) async {
+    final libres = 4 - _fotosRev.length;
+    if (libres <= 0) return;
+    try {
+      final List<String> rutas;
+      final tomar = widget.tomarFotos;
+      if (tomar != null) {
+        rutas = await tomar(fuente, libres);
+      } else if (fuente == ImageSource.gallery) {
+        final xs = await _picker.pickMultiImage(maxWidth: 1600, maxHeight: 1600, imageQuality: 70, limit: libres > 1 ? libres : null);
+        rutas = [for (final x in xs) x.path];
+      } else {
+        final x = await pedirFoto(context, fuente, lado: 1600, calidad: 70);
+        rutas = [if (x != null) x.path];
+      }
+      if (!mounted || rutas.isEmpty) return;
+      setState(() {
+        for (final r in rutas.take(libres)) {
+          _fotosRev.add(File(r));
+        }
+      });
+    } on PlatformException {
+      if (mounted) avisoCorto(context, 'No se pudo abrir la cámara o galería.', mal: true);
+    }
+  }
+
+  Future<void> _ejecutarSubAccion(Observacion o) async {
+    final acc = _subAccion;
+    if (acc == null) return;
+    final texto = _nota.text.trim();
+    if ((acc == 'rechazar' || acc == 'devolver') && texto.length < 3) {
+      setState(() => _error = acc == 'rechazar' ? 'Escribe el motivo del rechazo (mínimo 3 letras).' : 'Indica qué ajustes hacen falta (mínimo 3 letras).');
+      return;
+    }
+    setState(() {
+      _enviando = true;
+      _error = null;
+    });
+    try {
+      final String msg;
+      switch (acc) {
+        case 'aprobar':
+          msg = await widget.e.aprobar(o.id, asignadoA: _devSel, prioridadNueva: _prioSel, nota: texto);
+        case 'rechazar':
+          msg = await widget.e.rechazar(o.id, texto);
+        case 'revision':
+          msg = await widget.e.enviarRevision(o.id, nota: texto, fotos: _fotosRev);
+        case 'devolver':
+          msg = await widget.e.devolverProceso(o.id, texto);
+        case 'finalizar':
+          msg = await widget.e.finalizar(o.id, nota: texto);
+        default:
+          return;
+      }
+      if (mounted) Navigator.of(context).pop(msg);
+    } on ApiError catch (err) {
+      if (!mounted) return;
+      setState(() {
+        _enviando = false;
+        _error = err.sinRed ? 'Sin conexión: no se guardó.' : err.mensaje;
+      });
+    }
+  }
+
+  Future<void> _ejecutarDirecta(Future<String> Function() fn) async {
+    setState(() {
+      _enviando = true;
+      _error = null;
+    });
+    try {
+      final msg = await fn();
+      if (mounted) Navigator.of(context).pop(msg);
+    } on ApiError catch (err) {
+      if (!mounted) return;
+      setState(() {
+        _enviando = false;
+        _error = err.sinRed ? 'Sin conexión: no se guardó.' : err.mensaje;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final d = widget.e.datos;
+    final o = widget.e.porId(widget.id);
+    if (d == null || o == null) {
+      return const Padding(padding: EdgeInsets.all(24), child: Text('Esta tarea ya no está disponible.'));
+    }
+    final aut = d.persona(o.autor);
+    final dev = o.asignadoA != null ? d.persona(o.asignadoA!) : null;
+    final progreso = progresoFaseObs(o.flujoEstado, esDirecta: o.esDirecta);
+    final dur = formatearDuracionObs(o.duracionEnVivoSeg(widget.e.ahora));
+
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+      child: SingleChildScrollView(
+        key: ValueKey('jr_hoja_${o.id}'),
+        padding: const EdgeInsets.fromLTRB(18, 0, 18, 24),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text('Tarea #${o.id}', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: tGris2)),
+            const SizedBox(height: 2),
+            Text(o.titulo, style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: tTinta, height: 1.2)),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                _Badge(o.flujoLabel, _tonoFase(o.flujoEstado)),
+                _Badge(nombrePrioridadObs[o.prioridad] ?? 'Media', _tonoPrio(o.prioridad)),
+                if (o.esDirecta) _Badge('Tarea directa', (tono: _teal, velo: _tealVelo)),
+                _Badge('⏱ En proceso: $dur', (tono: _indigo, velo: _indigoVelo)),
+                if (o.duracionTotalTexto != null) _Badge('Ciclo: ${o.duracionTotalTexto}', (tono: tGris, velo: tHueco)),
+              ],
+            ),
+            if (_error != null) ...[const SizedBox(height: 12), ErrorTarea(_error!)],
+            if (_subAccion != null) ...[const SizedBox(height: 12), _subform(o, d)],
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.fromLTRB(10, 10, 10, 6),
+              decoration: BoxDecoration(color: tHueco, borderRadius: BorderRadius.circular(14), border: Border.all(color: tLinea)),
+              child: LineaDePasos(
+                paso: progreso.paso,
+                denegado: progreso.rechazada,
+                compacta: false,
+                etiquetas: progreso.etiquetas,
+                textoDenegado: '⛔ Rechazada por Dirección',
+                textoFin: '✓ Finalizado',
+              ),
+            ),
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(color: tHueco, borderRadius: BorderRadius.circular(14), border: Border.all(color: tLinea)),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SelectableText(o.descripcion, style: TextStyle(fontSize: 15, height: 1.45, color: tTinta)),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 4,
+                    children: [
+                      Text('Solicitante: ${aut.nombre}', style: TextStyle(fontSize: 12.5, color: tGris, fontWeight: FontWeight.w600)),
+                      if (o.origen.isNotEmpty) Text('📍 ${o.origen}', style: TextStyle(fontSize: 12.5, color: tGris)),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            if (o.fotos.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              _EncabezadoSeccion('🖼 Fotos de la solicitud (${o.fotos.length})'),
+              _TiraFotos(fotos: o.fotos, titulo: o.titulo),
+            ],
+            if (o.fotosRevision.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(color: _moradoVelo, borderRadius: BorderRadius.circular(14)),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('📸 Evidencia enviada a revisión (${o.fotosRevision.length})', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: _morado)),
+                    const SizedBox(height: 8),
+                    _TiraFotos(fotos: o.fotosRevision, titulo: 'Evidencia de revisión'),
+                  ],
+                ),
+              ),
+            ],
+            if (o.flujoEstado == 'rechazada' && o.motivoRechazo.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(color: tRojoVelo, borderRadius: BorderRadius.circular(12)),
+                child: Text('Motivo de rechazo: ${o.motivoRechazo}', style: TextStyle(fontSize: 13.5, color: tRojo, fontWeight: FontWeight.w600)),
+              ),
+            ],
+            if (o.flujoEstado != 'pendiente_aprobacion' && o.flujoEstado != 'rechazada') ...[
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                decoration: BoxDecoration(borderRadius: BorderRadius.circular(12), border: Border.all(color: tLinea)),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text('Desarrollador: ${dev?.nombre ?? 'Sin asignar'}', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: tTinta)),
+                    ),
+                    if (d.puedeVerTablero && o.flujoEstado != 'finalizado' && d.desarrolladores.isNotEmpty)
+                      DropdownButton<int?>(
+                        key: const ValueKey('jr_reasig_sel'),
+                        value: d.desarrolladores.any((x) => x.id == _devSel) ? _devSel : null,
+                        hint: const Text('Asignar'),
+                        underline: const SizedBox.shrink(),
+                        items: [
+                          const DropdownMenuItem<int?>(value: null, child: Text('Sin asignar')),
+                          for (final dv in d.desarrolladores) DropdownMenuItem<int?>(value: dv.id, child: Text(dv.nombre)),
+                        ],
+                        onChanged: _enviando
+                            ? null
+                            : (v) {
+                                setState(() => _devSel = v);
+                                _ejecutarDirecta(() => widget.e.asignar(o.id, v));
+                              },
+                      ),
+                  ],
+                ),
+              ),
+            ],
+            const SizedBox(height: 14),
+            const _EncabezadoSeccion('Fechas de inicio de fases'),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                _CajaFase('Creada', fechaCortaObs(o.fases.creadaEn)),
+                _CajaFase('Hacer', fechaCortaObs(o.fases.toDoEn)),
+                _CajaFase('En proceso', fechaCortaObs(o.fases.enProcesoEn)),
+                _CajaFase('En revisión', fechaCortaObs(o.fases.enRevisionEn)),
+                _CajaFase('Finalizado', fechaCortaObs(o.fases.finalizadaEn)),
+              ],
+            ),
+            if (_subAccion == null) ...[
+              const SizedBox(height: 14),
+              _botonesAccion(o, d),
+            ],
+            if (o.historial.isNotEmpty) ...[
+              const SizedBox(height: 18),
+              _EncabezadoSeccion('Historial de proceso (${o.historial.length})'),
+              for (final ev in o.historial)
+                Container(
+                  margin: const EdgeInsets.only(bottom: 8),
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(color: tHueco, borderRadius: BorderRadius.circular(12), border: Border.all(color: tLinea)),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Wrap(
+                        spacing: 6,
+                        children: [
+                          Text(
+                            ev.faseAnteriorLabel != null ? '${ev.faseAnteriorLabel} → ${ev.faseNuevaLabel}' : ev.faseNuevaLabel,
+                            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: tTinta),
+                          ),
+                          if (ev.duracionAnteriorTexto != null)
+                            Text('duró ${ev.duracionAnteriorTexto}', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: _indigo)),
+                        ],
+                      ),
+                      if (ev.nota.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 3), child: Text(ev.nota, style: TextStyle(fontSize: 13, color: tTinta2))),
+                      if (ev.fotos.isNotEmpty) ...[
+                        const SizedBox(height: 6),
+                        _TiraFotos(fotos: ev.fotos, titulo: 'Evidencia', lado: 56),
+                      ],
+                      const SizedBox(height: 4),
+                      Text(
+                        '${ev.userId != null ? d.persona(ev.userId!).nombre : 'Sistema'} · ${fechaCortaObs(ev.en)}',
+                        style: TextStyle(fontSize: 11.5, color: tGris2),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _botonesAccion(Observacion o, DatosObservaciones d) {
+    final btns = <Widget>[];
+    if (d.puedeAprobar && (o.flujoEstado == 'pendiente_aprobacion' || o.flujoEstado == 'rechazada')) {
+      btns.add(FilledButton.icon(
+        key: const ValueKey('jr_hoja_aprobar'),
+        style: FilledButton.styleFrom(backgroundColor: tVerde, foregroundColor: Colors.white),
+        onPressed: _enviando ? null : () => setState(() => _subAccion = 'aprobar'),
+        icon: const Icon(Icons.check_rounded, size: 18),
+        label: const Text('Aprobar → Hacer'),
+      ));
+      if (o.flujoEstado == 'pendiente_aprobacion') {
+        btns.add(OutlinedButton.icon(
+          key: const ValueKey('jr_hoja_rechazar'),
+          style: OutlinedButton.styleFrom(foregroundColor: tRojo, side: BorderSide(color: tRojo)),
+          onPressed: _enviando ? null : () => setState(() => _subAccion = 'rechazar'),
+          icon: const Icon(Icons.close_rounded, size: 18),
+          label: const Text('Rechazar'),
+        ));
+      }
+    }
+    if (d.puedeVerTablero && o.flujoEstado == 'por_hacer') {
+      btns.add(FilledButton.icon(
+        key: const ValueKey('jr_hoja_iniciar'),
+        style: FilledButton.styleFrom(backgroundColor: tAzul, foregroundColor: Colors.white),
+        onPressed: _enviando ? null : () => _ejecutarDirecta(() => widget.e.iniciar(o.id)),
+        icon: const Icon(Icons.play_arrow_rounded, size: 18),
+        label: const Text('Tomar e iniciar proceso'),
+      ));
+    }
+    if (d.puedeVerTablero && o.flujoEstado == 'en_proceso') {
+      btns.add(FilledButton.icon(
+        key: const ValueKey('jr_hoja_revision'),
+        style: FilledButton.styleFrom(backgroundColor: _teal, foregroundColor: Colors.white),
+        onPressed: _enviando ? null : () => setState(() => _subAccion = 'revision'),
+        icon: const Icon(Icons.fact_check_outlined, size: 18),
+        label: const Text('Enviar a revisión'),
+      ));
+    }
+    if (d.puedeAprobar && o.flujoEstado == 'en_revision') {
+      btns.add(FilledButton.icon(
+        key: const ValueKey('jr_hoja_finalizar'),
+        style: FilledButton.styleFrom(backgroundColor: tVerde, foregroundColor: Colors.white),
+        onPressed: _enviando ? null : () => setState(() => _subAccion = 'finalizar'),
+        icon: const Icon(Icons.flag_rounded, size: 18),
+        label: const Text('Aprobar y finalizar'),
+      ));
+      btns.add(FilledButton.icon(
+        key: const ValueKey('jr_hoja_devolver'),
+        style: FilledButton.styleFrom(backgroundColor: tAmbar, foregroundColor: Colors.white),
+        onPressed: _enviando ? null : () => setState(() => _subAccion = 'devolver'),
+        icon: const Icon(Icons.undo_rounded, size: 18),
+        label: const Text('Devolver a En proceso'),
+      ));
+    }
+    if (o.conversacion) {
+      btns.add(OutlinedButton.icon(
+        onPressed: _enviando
+            ? null
+            : () async {
+                await abrirComentarios(context, widget.e.api, tipo: 'observacion', id: o.id, titulo: 'Sugerencia #${o.id}');
+                await widget.e.cargar(silencio: true);
+              },
+        icon: const Icon(Icons.chat_bubble_outline_rounded, size: 18),
+        label: Text(o.comentarios > 0 ? 'Comentarios (${o.comentarios})' : 'Comentar'),
+      ));
+    }
+    return Wrap(spacing: 8, runSpacing: 8, children: btns);
+  }
+
+  Widget _subform(Observacion o, DatosObservaciones d) {
+    final acc = _subAccion!;
+    final (titulo, btnTxt, color, pista) = switch (acc) {
+      'aprobar' => ('Aprobar y pasar a Hacer', 'Confirmar aprobación', tVerde, 'Indicaciones para desarrollo (opcional)…'),
+      'rechazar' => ('Rechazar sugerencia', 'Confirmar rechazo', tRojo, 'Explica el motivo del rechazo…'),
+      'revision' => ('Enviar a En revisión', 'Confirmar envío a revisión', _teal, 'Qué se hizo o cómo probarlo (opcional)…'),
+      'devolver' => ('Devolver a En proceso', 'Devolver con ajustes', tAmbar, 'Indica qué hace falta corregir…'),
+      _ => ('Aprobar y finalizar tarea', 'Confirmar finalización', tVerde, 'Comentario de cierre (opcional)…'),
+    };
+
+    return Container(
+      key: ValueKey('jr_subform_$acc'),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(color: tHueco, borderRadius: BorderRadius.circular(14), border: Border.all(color: color.withValues(alpha: 0.45))),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(titulo, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: color)),
+          const SizedBox(height: 10),
+          if (acc == 'aprobar') ...[
+            if (d.desarrolladores.isNotEmpty) ...[
+              Text('Desarrollador (opcional)', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: tGris)),
+              const SizedBox(height: 4),
+              DropdownButtonFormField<int?>(
+                initialValue: d.desarrolladores.any((x) => x.id == _devSel) ? _devSel : null,
+                isExpanded: true,
+                decoration: InputDecoration(filled: true, fillColor: tPapel, border: OutlineInputBorder(borderRadius: BorderRadius.circular(10))),
+                items: [
+                  const DropdownMenuItem<int?>(value: null, child: Text('Libre para cualquier dev', overflow: TextOverflow.ellipsis)),
+                  for (final dv in d.desarrolladores) DropdownMenuItem<int?>(value: dv.id, child: Text(dv.nombre, overflow: TextOverflow.ellipsis)),
+                ],
+                onChanged: (v) => setState(() => _devSel = v),
+              ),
+              const SizedBox(height: 10),
+            ],
+            Text('Prioridad', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: tGris)),
+            const SizedBox(height: 4),
+            DropdownButtonFormField<String>(
+              initialValue: _prioSel,
+              isExpanded: true,
+              decoration: InputDecoration(filled: true, fillColor: tPapel, border: OutlineInputBorder(borderRadius: BorderRadius.circular(10))),
+              items: [for (final p in prioridadesObs) DropdownMenuItem(value: p, child: Text(nombrePrioridadObs[p]!))],
+              onChanged: (v) => setState(() => _prioSel = v ?? 'media'),
+            ),
+            const SizedBox(height: 10),
+          ],
+          TextField(
+            key: const ValueKey('jr_subform_nota'),
+            controller: _nota,
+            minLines: 2,
+            maxLines: 5,
+            decoration: InputDecoration(
+              hintText: pista,
+              filled: true,
+              fillColor: tPapel,
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+            ),
+          ),
+          if (acc == 'revision') ...[
+            const SizedBox(height: 10),
+            Text('Evidencia opcional (hasta 4 fotos: ${_fotosRev.length}/4)', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: tGris)),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (var i = 0; i < _fotosRev.length; i++)
+                  Stack(
+                    children: [
+                      ClipRRect(borderRadius: BorderRadius.circular(10), child: Image.file(_fotosRev[i], width: 64, height: 64, fit: BoxFit.cover)),
+                      Positioned(
+                        right: 2,
+                        top: 2,
+                        child: GestureDetector(
+                          onTap: () => setState(() => _fotosRev.removeAt(i)),
+                          child: Container(
+                            padding: const EdgeInsets.all(2),
+                            decoration: const BoxDecoration(color: Color(0xCC0F172A), shape: BoxShape.circle),
+                            child: const Icon(Icons.close_rounded, size: 14, color: Colors.white),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                if (_fotosRev.length < 4) ...[
+                  OutlinedButton.icon(
+                    key: const ValueKey('jr_rev_camara'),
+                    onPressed: _enviando ? null : () => _agregarFotosRev(ImageSource.camera),
+                    icon: const Icon(Icons.photo_camera_rounded, size: 18),
+                    label: const Text('Cámara'),
+                  ),
+                  OutlinedButton.icon(
+                    key: const ValueKey('jr_rev_galeria'),
+                    onPressed: _enviando ? null : () => _agregarFotosRev(ImageSource.gallery),
+                    icon: const Icon(Icons.photo_library_rounded, size: 18),
+                    label: const Text('Galería'),
+                  ),
+                ],
+              ],
+            ),
+          ],
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton(
+                  onPressed: _enviando
+                      ? null
+                      : () => setState(() {
+                            _subAccion = null;
+                            _error = null;
+                          }),
+                  child: const Text('Cancelar'),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                flex: 2,
+                child: FilledButton(
+                  key: const ValueKey('jr_subform_ok'),
+                  style: FilledButton.styleFrom(backgroundColor: color, foregroundColor: Colors.white),
+                  onPressed: _enviando ? null : () => _ejecutarSubAccion(o),
+                  child: Text(_enviando ? 'Guardando…' : btnTxt, style: const TextStyle(fontWeight: FontWeight.w800)),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ── Pequeños widgets auxiliares limpios ──
+
+class _EncabezadoSeccion extends StatelessWidget {
+  const _EncabezadoSeccion(this.texto);
+  final String texto;
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: Text(texto, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: tTinta2)),
+      );
+}
+
+class _CajaVacia extends StatelessWidget {
+  const _CajaVacia(this.titulo, this.texto);
+  final String titulo;
+  final String texto;
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 24),
+        decoration: BoxDecoration(color: tPapel, borderRadius: BorderRadius.circular(14), border: Border.all(color: tLinea)),
+        child: Column(
+          children: [
+            Text(titulo, textAlign: TextAlign.center, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: tTinta)),
+            const SizedBox(height: 4),
+            Text(texto, textAlign: TextAlign.center, style: TextStyle(fontSize: 13, color: tGris)),
+          ],
+        ),
+      );
+}
+
+class _Badge extends StatelessWidget {
+  const _Badge(this.texto, this.tono);
+  final String texto;
+  final ({Color tono, Color velo}) tono;
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+        decoration: BoxDecoration(color: tono.velo, borderRadius: BorderRadius.circular(999)),
+        child: Text(texto, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: tono.tono)),
+      );
+}
+
+class _ChipFiltro extends StatelessWidget {
+  const _ChipFiltro({this.llave, required this.texto, this.conteo, required this.activo, required this.alTocar});
+  final Key? llave;
+  final String texto;
+  final int? conteo;
+  final bool activo;
+  final VoidCallback alTocar;
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+        key: llave,
+        onTap: alTocar,
+        child: Container(
+          height: 34,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          decoration: BoxDecoration(
+            color: activo ? tAzul : tPapel,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: activo ? tAzul : tLinea),
+          ),
+          alignment: Alignment.center,
+          child: Text(
+            conteo == null ? texto : '$texto ($conteo)',
+            style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: activo ? Colors.white : tGris),
+          ),
+        ),
+      );
+}
+
+class _BtnMini extends StatelessWidget {
+  const _BtnMini({this.llave, required this.texto, required this.color, this.claro = false, required this.alTocar});
+  final Key? llave;
+  final String texto;
+  final Color color;
+  final bool claro;
+  final VoidCallback alTocar;
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+        key: llave,
+        onTap: alTocar,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          decoration: BoxDecoration(
+            color: claro ? color.withValues(alpha: 0.12) : color,
+            borderRadius: BorderRadius.circular(9),
+            border: claro ? Border.all(color: color.withValues(alpha: 0.35)) : null,
+          ),
+          child: Text(texto, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: claro ? color : Colors.white)),
+        ),
+      );
+}
+
+class _KpiCard extends StatelessWidget {
+  const _KpiCard(this.titulo, this.valor, {this.sub, this.color});
+  final String titulo;
+  final String valor;
+  final String? sub;
+  final Color? color;
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        decoration: BoxDecoration(color: tPapel, borderRadius: BorderRadius.circular(14), border: Border.all(color: tLinea)),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Text(titulo, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: tGris)),
+            Text(valor, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: color ?? tTinta, fontFeatures: tTabular)),
+            if (sub != null) Text(sub!, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11, color: tGris2)),
+          ],
+        ),
+      );
+}
+
+class _MiniDato extends StatelessWidget {
+  const _MiniDato(this.lbl, this.val, {this.color});
+  final String lbl;
+  final String val;
+  final Color? color;
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+        decoration: BoxDecoration(color: tHueco, borderRadius: BorderRadius.circular(8)),
+        child: Text('$lbl: $val', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: color ?? tTinta2, fontFeatures: tTabular)),
+      );
+}
+
+class _CajaFase extends StatelessWidget {
+  const _CajaFase(this.lbl, this.fecha);
+  final String lbl;
+  final String fecha;
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+        decoration: BoxDecoration(color: tHueco, borderRadius: BorderRadius.circular(10), border: Border.all(color: tLinea)),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(lbl, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: tGris2)),
+            Text(fecha, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: tTinta, fontFeatures: tTabular)),
+          ],
+        ),
+      );
+}
+
+class _TiraFotos extends StatelessWidget {
+  const _TiraFotos({required this.fotos, required this.titulo, this.lado = 78});
+  final List<String> fotos;
+  final String titulo;
+  final double lado;
+  @override
+  Widget build(BuildContext context) => SizedBox(
+        height: lado,
+        child: ListView.separated(
+          scrollDirection: Axis.horizontal,
+          itemCount: fotos.length,
+          separatorBuilder: (_, __) => const SizedBox(width: 8),
+          itemBuilder: (context, i) => GestureDetector(
+            onTap: () => verImagenes(context, [for (final f in fotos) NetworkImage(urlDelSitio(f))], inicial: i, titulo: titulo),
+            child: ClipRRect(borderRadius: BorderRadius.circular(10), child: FotoDeRed(urlDelSitio(fotos[i]), ancho: lado, alto: lado)),
+          ),
+        ),
+      );
+}

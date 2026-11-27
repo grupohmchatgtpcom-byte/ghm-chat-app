@@ -1,0 +1,427 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:chat_ghm/api/api.dart';
+import 'package:chat_ghm/estado/observaciones_estado.dart';
+import 'package:chat_ghm/modelos/mensaje.dart';
+import 'package:chat_ghm/modelos/observaciones.dart';
+import 'package:chat_ghm/pantallas/observaciones.dart';
+import 'package:chat_ghm/ui/ficha_tarjetas.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+
+import 'apoyo.dart';
+
+Map<String, dynamic> tareaJiraJson({
+  required int id,
+  String titulo = 'Mejorar reporte POS',
+  String descripcion = 'Detalle completo de la solicitud',
+  String prioridad = 'alta',
+  String flujoEstado = 'pendiente_aprobacion',
+  bool esDirecta = false,
+  int autor = 5,
+  int? asignadoA,
+  int durSeg = 0,
+  List<String> fotosRev = const [],
+  String motivoRechazo = '',
+}) =>
+    {
+      'id': id,
+      'tipo_id': 4,
+      'tipo': 'Sugerencia',
+      'categoria': '',
+      'origen': 'Tienda Centro',
+      'prioridad': prioridad,
+      'titulo': titulo,
+      'descripcion': descripcion,
+      'autor': autor,
+      'creada_en': '2026-11-26T09:00:00-04:00',
+      'fotos': const [],
+      'fotos_revision': fotosRev,
+      'comentarios': 0,
+      'conversacion': false,
+      'estado': flujoEstado == 'finalizado' ? 'resuelta' : 'pendiente',
+      'resuelta': flujoEstado == 'finalizado' ? {'en': '2026-11-26T12:00:00-04:00', 'por': 8, 'nota': 'Aprobada'} : null,
+      'flujo_estado': flujoEstado,
+      'flujo_label': etiquetasFaseObs[flujoEstado] ?? flujoEstado,
+      'es_directa': esDirecta,
+      'asignado_a': asignadoA,
+      'motivo_rechazo': motivoRechazo,
+      'fases': {
+        'creada_en': '2026-11-26T09:00:00-04:00',
+        'to_do_en': flujoEstado != 'pendiente_aprobacion' && flujoEstado != 'rechazada' ? '2026-11-26T09:15:00-04:00' : null,
+        'en_proceso_en': flujoEstado == 'en_proceso' || flujoEstado == 'en_revision' || flujoEstado == 'finalizado' ? '2026-11-26T09:30:00-04:00' : null,
+        'en_proceso_desde_en': flujoEstado == 'en_proceso' ? '2026-11-26T10:30:00-04:00' : null,
+        'en_revision_en': flujoEstado == 'en_revision' || flujoEstado == 'finalizado' ? '2026-11-26T11:00:00-04:00' : null,
+        'finalizada_en': flujoEstado == 'finalizado' ? '2026-11-26T12:00:00-04:00' : null,
+      },
+      'duracion_proceso_seg': durSeg,
+      'duracion_proceso_texto': formatearDuracionObs(durSeg),
+      'historial': [
+        {
+          'id': 1,
+          'user_id': autor,
+          'fase_anterior': null,
+          'fase_nueva': 'pendiente_aprobacion',
+          'fase_nueva_label': 'Por aprobar',
+          'nota': 'Sugerencia creada.',
+          'en': '2026-11-26T09:00:00-04:00',
+        },
+      ],
+    };
+
+Map<String, dynamic> datosJiraJson({
+  required String alcance,
+  required bool puedeAprobar,
+  required bool puedeVerTablero,
+  required List<Map<String, dynamic>> obs,
+}) =>
+    {
+      'ok': true,
+      'ahora': '2026-11-26T11:30:00-04:00',
+      'alcance': alcance,
+      'puede_resolver': puedeAprobar,
+      'flujo_jira': true,
+      'puede_aprobar': puedeAprobar,
+      'puede_ver_tablero': puedeVerTablero,
+      'yo': 5,
+      'limites': {'nota_min': 3, 'nota_max': 500},
+      'totales': {'pendientes': obs.length, 'alta': 1, 'resueltas': 0, 'resueltas_30': 0},
+      'conteos_flujo': {
+        'pendiente_aprobacion': obs.where((x) => x['flujo_estado'] == 'pendiente_aprobacion').length,
+        'por_hacer': obs.where((x) => x['flujo_estado'] == 'por_hacer').length,
+        'en_proceso': obs.where((x) => x['flujo_estado'] == 'en_proceso').length,
+        'en_revision': obs.where((x) => x['flujo_estado'] == 'en_revision').length,
+        'finalizado': obs.where((x) => x['flujo_estado'] == 'finalizado').length,
+        'rechazada': obs.where((x) => x['flujo_estado'] == 'rechazada').length,
+      },
+      'desarrolladores': [
+        {'id': 10, 'nombre': 'Carlos Dev', 'iniciales': 'CD', 'foto': null, 'color': '#2563eb'},
+      ],
+      'personas': {
+        '5': {'id': 5, 'nombre': 'María Tienda', 'iniciales': 'MT', 'foto': null, 'color': '#16a34a'},
+        '8': {'id': 8, 'nombre': 'Henry Dirección', 'iniciales': 'HD', 'foto': null, 'color': '#0f766e'},
+        '10': {'id': 10, 'nombre': 'Carlos Dev', 'iniciales': 'CD', 'foto': null, 'color': '#2563eb'},
+      },
+      'observaciones': obs,
+    };
+
+Map<String, dynamic> historialJiraJson(String periodo) => {
+      'ok': true,
+      'periodo': periodo,
+      'fecha': '2026-11-26',
+      'etiqueta': periodo == 'diario' ? 'Jue 26 Nov 2026' : (periodo == 'mensual' ? 'Noviembre 2026' : '23 nov – 29 nov 2026'),
+      'inicio': '2026-11-23',
+      'fin': '2026-11-29',
+      'anterior': '2026-11-16',
+      'siguiente': '2026-11-30',
+      'kpis': {
+        'total_actividad': 2,
+        'creadas': 2,
+        'directas': 1,
+        'aprobadas': 2,
+        'iniciadas': 2,
+        'en_revision': 1,
+        'finalizadas': 1,
+        'rechazadas': 0,
+        'duracion_proceso_total_texto': '1h 30m',
+        'duracion_proceso_promedio_texto': '1h 30m',
+      },
+      'por_desarrollador': [
+        {
+          'user_id': 10,
+          'persona': {'id': 10, 'nombre': 'Carlos Dev', 'iniciales': 'CD', 'foto': null, 'color': '#2563eb'},
+          'por_hacer': 0,
+          'en_proceso': 1,
+          'en_revision': 0,
+          'finalizadas': 1,
+          'tiempo_proceso_texto': '1h 30m',
+          'tiempo_promedio_texto': '1h 30m',
+        },
+      ],
+      'personas': {
+        '10': {'id': 10, 'nombre': 'Carlos Dev', 'iniciales': 'CD', 'foto': null, 'color': '#2563eb'},
+      },
+      'tareas': [
+        tareaJiraJson(id: 99, titulo: 'Reporte mensual ventas', flujoEstado: 'finalizado', asignadoA: 10, durSeg: 5400),
+      ],
+    };
+
+void pantallaMovil(WidgetTester tester) {
+  tester.view.physicalSize = const Size(1080, 2600);
+  tester.view.devicePixelRatio = 2.5;
+  addTearDown(tester.view.reset);
+}
+
+void main() {
+  group('Modelos Jira y progreso', () {
+    test('progresoFaseObs calcula 5 pasos para sugerencia, 4 para directa y sin To Do', () {
+      expect(etiquetasFaseObs['por_hacer'], 'Hacer');
+      expect(progresoFaseObs('pendiente_aprobacion'), (paso: 1, rechazada: false, etiquetas: pasosSugerenciaObs));
+      expect(progresoFaseObs('por_hacer'), (paso: 2, rechazada: false, etiquetas: pasosSugerenciaObs));
+      expect(progresoFaseObs('en_revision', esDirecta: true), (paso: 3, rechazada: false, etiquetas: pasosDirectaObs));
+      expect(progresoFaseObs('finalizado'), (paso: 5, rechazada: false, etiquetas: pasosSugerenciaObs));
+      expect(progresoFaseObs('rechazada').rechazada, isTrue);
+    });
+
+    test('cronómetro en vivo suma los segundos activos cuando está en_proceso', () {
+      final o = Observacion.fromJson(tareaJiraJson(id: 1, flujoEstado: 'en_proceso', durSeg: 600));
+      final ahora = DateTime.parse('2026-11-26T11:00:00-04:00'); // +30 min desde 10:30
+      expect(o.duracionEnVivoSeg(ahora), 2400);
+      expect(formatearDuracionObs(2400), '40m');
+    });
+  });
+
+  group('Visibilidad por perfil y flujo en pantalla', () {
+    testWidgets('Desarrollador (sin permiso aprobar) ve Tablero pero NO ve Aprobación ni botón Directa', (tester) async {
+      pantallaMovil(tester);
+      final llamadas = <http.Request>[];
+      final api = Api(
+        cliente: MockClient((r) async {
+          llamadas.add(r);
+          if (r.url.path.endsWith('/observaciones/escribir')) {
+            return respuestaJson({'ok': true, 'tipos': const [], 'puede_sugerir_general': true, 'prioridades': const {}, 'max_fotos': 4, 'ubicaciones': const []});
+          }
+          if (r.method == 'POST') return respuestaJson({'ok': true, 'msg': 'Hecho'});
+          return respuestaJson(datosJiraJson(
+            alcance: 'desarrollo',
+            puedeAprobar: false,
+            puedeVerTablero: true,
+            obs: [
+              tareaJiraJson(id: 11, titulo: 'Arreglar impresión térmica', flujoEstado: 'por_hacer', asignadoA: 10),
+              tareaJiraJson(id: 12, titulo: 'Ajustar tasa BCV', flujoEstado: 'en_proceso', asignadoA: 10, durSeg: 1800),
+            ],
+          ));
+        }),
+      );
+      final e = ObservacionesEstado(api, reloj: () => DateTime.parse('2026-11-26T11:30:00-04:00'));
+      addTearDown(e.dispose);
+
+      // Crear archivo PNG 1x1 válido para adjuntar evidencia en revisión
+      final tmpDir = Directory.systemTemp.createTempSync('obs_jira_rev_');
+      addTearDown(() async {
+        PaintingBinding.instance.imageCache.clear();
+        PaintingBinding.instance.imageCache.clearLiveImages();
+        try {
+          tmpDir.deleteSync(recursive: true);
+        } catch (_) {}
+      });
+      final imgFile = File('${tmpDir.path}/captura.png')
+        ..writeAsBytesSync(base64Decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='));
+
+      await tester.pumpWidget(MaterialApp(
+        home: ObservacionesPantalla(
+          api: api,
+          estado: e,
+          tomarFotos: (_, __) async => [imgFile.path],
+        ),
+      ));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey('jr_tab_aprobacion')), findsNothing);
+      expect(find.byKey(const ValueKey('jr_btn_directa')), findsNothing);
+      expect(find.byKey(const ValueKey('jr_tab_tablero')), findsOneWidget);
+      expect(find.text('Hacer (1)'), findsOneWidget);
+      expect(find.textContaining('To Do'), findsNothing);
+
+      // Iniciar tarea #11 directo desde Kanban
+      await tester.tap(find.byKey(const ValueKey('jr_acc_iniciar_11')));
+      await tester.pumpAndSettle();
+      expect(llamadas.any((r) => r.method == 'POST' && r.url.path.endsWith('/mi-panel/observaciones/11/iniciar')), isTrue);
+
+      // Cambiar a columna En proceso y enviar tarea #12 a revisión con foto de evidencia
+      await tester.tap(find.byKey(const ValueKey('jr_col_en_proceso')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('jr_acc_revision_12')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('jr_subform_revision')), findsOneWidget);
+      await tester.enterText(find.byKey(const ValueKey('jr_subform_nota')), 'Probado con capturas');
+      await tester.tap(find.byKey(const ValueKey('jr_rev_galeria')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('1/4'), findsOneWidget);
+      await tester.ensureVisible(find.byKey(const ValueKey('jr_subform_ok')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('jr_subform_ok')));
+      for (var i = 0; i < 100 && !llamadas.any((r) => r.method == 'POST' && r.url.path.endsWith('/mi-panel/observaciones/12/revision')); i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+        await tester.pump();
+      }
+      await tester.pumpAndSettle();
+
+      final reqRev = llamadas.singleWhere((r) => r.method == 'POST' && r.url.path.endsWith('/mi-panel/observaciones/12/revision'));
+      final cuerpoRev = utf8.decode(reqRev.bodyBytes, allowMalformed: true);
+      expect(cuerpoRev, contains('Probado con capturas'));
+      expect(cuerpoRev, contains('name="fotos[]"'));
+      expect(cuerpoRev, contains('filename="evidencia-1.jpg"'));
+    });
+
+    testWidgets('Dirección ve Aprobación, botón Directa, aprueba sugerencia y consulta Historial Diario/Mensual', (tester) async {
+      pantallaMovil(tester);
+      final llamadas = <http.Request>[];
+      final api = Api(
+        cliente: MockClient((r) async {
+          llamadas.add(r);
+          if (r.url.path.endsWith('/observaciones/escribir')) {
+            return respuestaJson({'ok': true, 'tipos': const [], 'puede_sugerir_general': true, 'prioridades': const {}, 'max_fotos': 4, 'ubicaciones': const []});
+          }
+          if (r.url.path.endsWith('/mi-panel/observaciones/historial')) {
+            return respuestaJson(historialJiraJson(r.url.queryParameters['periodo'] ?? 'semanal'));
+          }
+          if (r.method == 'POST') return respuestaJson({'ok': true, 'msg': 'Sugerencia aprobada.'});
+          return respuestaJson(datosJiraJson(
+            alcance: 'todas',
+            puedeAprobar: true,
+            puedeVerTablero: true,
+            obs: [
+              tareaJiraJson(id: 21, titulo: 'Sonido al verificar pago móvil', flujoEstado: 'pendiente_aprobacion'),
+            ],
+          ));
+        }),
+      );
+      final e = ObservacionesEstado(api, reloj: () => DateTime.parse('2026-11-26T11:30:00-04:00'));
+      addTearDown(e.dispose);
+
+      await tester.pumpWidget(MaterialApp(home: ObservacionesPantalla(api: api, estado: e)));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey('jr_tab_aprobacion')), findsOneWidget);
+      expect(find.byKey(const ValueKey('jr_btn_directa')), findsOneWidget);
+      expect(find.text('Sonido al verificar pago móvil'), findsOneWidget);
+
+      // Aprobar sugerencia #21
+      await tester.tap(find.byKey(const ValueKey('jr_acc_aprobar_21')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('jr_subform_ok')));
+      await tester.pumpAndSettle();
+      expect(llamadas.any((r) => r.method == 'POST' && r.url.path.endsWith('/mi-panel/observaciones/21/aprobar')), isTrue);
+
+      // Ir a Historial y cambiar de Semanal a Mensual
+      await tester.ensureVisible(find.byKey(const ValueKey('jr_tab_historial')));
+      await tester.tap(find.byKey(const ValueKey('jr_tab_historial')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Reporte mensual ventas'), findsOneWidget);
+      expect(find.text('Carlos Dev'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('jr_h_mensual')));
+      await tester.pumpAndSettle();
+      expect(find.text('Noviembre 2026'), findsOneWidget);
+    });
+
+    testWidgets('Usuario normal solo ve Mis sugerencias e Historial', (tester) async {
+      pantallaMovil(tester);
+      final api = Api(
+        cliente: MockClient((r) async {
+          if (r.url.path.endsWith('/observaciones/escribir')) {
+            return respuestaJson({'ok': true, 'tipos': const [], 'puede_sugerir_general': true, 'prioridades': const {}, 'max_fotos': 4, 'ubicaciones': const []});
+          }
+          return respuestaJson(datosJiraJson(
+            alcance: 'propias',
+            puedeAprobar: false,
+            puedeVerTablero: false,
+            obs: [tareaJiraJson(id: 31, titulo: 'Mi sugerencia de tienda', flujoEstado: 'en_proceso', asignadoA: 10)],
+          ));
+        }),
+      );
+      final e = ObservacionesEstado(api);
+      addTearDown(e.dispose);
+
+      await tester.pumpWidget(MaterialApp(home: ObservacionesPantalla(api: api, estado: e)));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey('jr_tab_aprobacion')), findsNothing);
+      expect(find.byKey(const ValueKey('jr_tab_tablero')), findsNothing);
+      expect(find.byKey(const ValueKey('jr_tab_usuarios')), findsOneWidget);
+      expect(find.byKey(const ValueKey('jr_tab_historial')), findsOneWidget);
+      expect(find.text('Mi sugerencia de tienda'), findsOneWidget);
+    });
+  });
+
+  group('Ficha de observación en el chat con circulitos', () {
+    Widget pintarFicha(Map<String, dynamic> snap) {
+      final api = Api(cliente: MockClient((_) async => respuestaJson({'ok': true})));
+      final ficha = FichaAccion(
+        clave: 'observacion',
+        entidadTipo: 'observacion',
+        entidadId: snap['id'] as int? ?? 1,
+        snapshot: snap,
+      );
+      return MaterialApp(
+        home: Scaffold(
+          body: Padding(
+            padding: const EdgeInsets.all(16),
+            child: TarjetaFicha(ficha: ficha, contexto: ContextoFicha(api: api)),
+          ),
+        ),
+      );
+    }
+
+    testWidgets('pinta circulitos para En proceso, Finalizado, Rechazada y Directa (4 pasos) sin botón de seguimiento', (tester) async {
+      await tester.pumpWidget(pintarFicha({
+        'id': 50,
+        'prioridad': 'alta',
+        'prioridad_label': 'Alta',
+        'tipo': 'Sugerencia',
+        'titulo': 'Optimizar POS',
+        'descripcion': 'Reducir latencia al escanear.',
+        'autor': 'María Tienda',
+        'fecha': '2026-11-26 09:00',
+        'flujo_estado': 'en_proceso',
+        'es_directa': false,
+        'asignado_a_nombre': 'Carlos Dev',
+        'duracion_proceso_texto': '45m',
+      }));
+      expect(find.byKey(const ValueKey('obs_ficha_pasos')), findsOneWidget);
+      expect(find.text('Paso 3 de 5 · En proceso'), findsOneWidget);
+      expect(find.text('👤 Carlos Dev'), findsOneWidget);
+      expect(find.text('⏱ 45m'), findsOneWidget);
+      expect(find.textContaining('Ver seguimiento'), findsNothing);
+
+      // Finalizado
+      await tester.pumpWidget(pintarFicha({
+        'id': 51,
+        'prioridad': 'media',
+        'prioridad_label': 'Media',
+        'tipo': 'Sugerencia',
+        'descripcion': 'Columna vendedor',
+        'autor': 'María',
+        'fecha': '2026-11-26 09:00',
+        'flujo_estado': 'finalizado',
+        'resolucion': 'Desplegado en producción.',
+      }));
+      expect(find.text('✓ Finalizado'), findsOneWidget);
+      expect(find.text('Resolución: Desplegado en producción.'), findsOneWidget);
+
+      // Rechazada
+      await tester.pumpWidget(pintarFicha({
+        'id': 52,
+        'prioridad': 'baja',
+        'prioridad_label': 'Baja',
+        'tipo': 'Sugerencia',
+        'descripcion': 'Borrar facturas sin permiso',
+        'autor': 'María',
+        'fecha': '2026-11-26 09:00',
+        'flujo_estado': 'rechazada',
+        'motivo_rechazo': 'Requiere auditoría.',
+      }));
+      expect(find.text('⛔ Rechazada por Dirección'), findsOneWidget);
+      expect(find.text('Motivo: Requiere auditoría.'), findsOneWidget);
+
+      // Directa (4 pasos)
+      await tester.pumpWidget(pintarFicha({
+        'id': 53,
+        'prioridad': 'alta',
+        'prioridad_label': 'Alta',
+        'tipo': 'Tarea directa',
+        'descripcion': 'Ajustar redondeo',
+        'autor': 'Henry',
+        'fecha': '2026-11-26 09:00',
+        'flujo_estado': 'en_revision',
+        'es_directa': true,
+      }));
+      expect(find.text('Paso 3 de 4 · En revisión'), findsOneWidget);
+      expect(find.text('📌 Directa'), findsOneWidget);
+    });
+  });
+}

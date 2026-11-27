@@ -1,14 +1,55 @@
 import 'tareas.dart' show PersonaTarea;
 import 'util.dart';
 
-// «Observaciones» de Mi panel (app 0.9.45, 20 nov 2026, `App\Observaciones\Panel`): ver las observaciones (todas, o solo las
-// que uno escribió), marcarlas resueltas con una nota y reabrirlas. Es la página del teléfono de la web
-// (`chat/observaciones.blade.php`) en nativo; aquí va lo que se lee del servidor y las cuentas de la pantalla, sin Flutter.
+// «Observaciones / Sugerencias (flujo Jira)» de Mi panel (app 0.9.45 + flujo Jira 27 nov 2026,
+// `App\Observaciones\Panel` + `App\Observaciones\FlujoJira`):
+// - Retrocompatible con servidores anteriores que no mandan `flujo_jira: true` (vista clásica Pendientes | Resueltas).
+// - Con `flujo_jira: true`: apartado de usuarios, aprobación de Dirección/Henry, tablero Kanban
+//   (Hacer → En proceso → En revisión → Finalizado), evidencias de revisión (hasta 4 fotos) e historial Diario/Semanal/Mensual.
 
 /// Las tres prioridades, de la más urgente a la menos.
 const prioridadesObs = ['alta', 'media', 'baja'];
 
 const nombrePrioridadObs = {'alta': 'Alta', 'media': 'Media', 'baja': 'Baja'};
+
+/// Las cuatro fases del tablero Kanban de desarrollo (en orden).
+const fasesTableroObs = ['por_hacer', 'en_proceso', 'en_revision', 'finalizado'];
+
+const etiquetasFaseObs = {
+  'pendiente_aprobacion': 'Por aprobar',
+  'rechazada': 'Rechazada',
+  'por_hacer': 'Hacer',
+  'en_proceso': 'En proceso',
+  'en_revision': 'En revisión',
+  'finalizado': 'Finalizado',
+};
+
+/// Etiquetas de la línea de circulitos (5 para sugerencia de usuario, 4 para tarea directa de Dirección).
+const pasosSugerenciaObs = ['Aprobar', 'Hacer', 'En proceso', 'En revisión', 'Finalizado'];
+const pasosDirectaObs = ['Hacer', 'En proceso', 'En revisión', 'Finalizado'];
+
+/// Paso (1..N) para pintar `LineaDePasos` con circulitos en fichas del chat y en el tablero.
+({int paso, bool rechazada, List<String> etiquetas}) progresoFaseObs(String fase, {bool esDirecta = false}) {
+  final etiquetas = esDirecta ? pasosDirectaObs : pasosSugerenciaObs;
+  if (fase == 'rechazada') return (paso: 1, rechazada: true, etiquetas: etiquetas);
+  final orden = esDirecta ? const ['por_hacer', 'en_proceso', 'en_revision', 'finalizado'] : const ['pendiente_aprobacion', 'por_hacer', 'en_proceso', 'en_revision', 'finalizado'];
+  final idx = orden.indexOf(fase);
+  return (paso: idx >= 0 ? idx + 1 : 1, rechazada: false, etiquetas: etiquetas);
+}
+
+/// Formatea segundos en texto humano limpio: «0m», «45s», «12m», «2h 15m», «1d 4h».
+String formatearDuracionObs(int seg) {
+  final s = seg < 0 ? 0 : seg;
+  if (s < 60) return s == 0 ? '0m' : '${s}s';
+  final min = s ~/ 60;
+  if (min < 60) return '${min}m';
+  final h = min ~/ 60;
+  final rm = min % 60;
+  if (h < 24) return rm > 0 ? '${h}h ${rm}m' : '${h}h';
+  final d = h ~/ 24;
+  final rh = h % 24;
+  return rh > 0 ? '${d}d ${rh}h' : '${d}d';
+}
 
 /// Lo que dice el cuadro de Mi panel (`observaciones_resumen`): las pendientes y cuántas son de prioridad alta.
 typedef ResumenObservaciones = ({int pendientes, int alta});
@@ -29,6 +70,83 @@ class Resolucion {
   final String nota;
 }
 
+class FasesObs {
+  const FasesObs({
+    this.creadaEn,
+    this.aprobadaEn,
+    this.toDoEn,
+    this.enProcesoEn,
+    this.enProcesoDesdeEn,
+    this.enRevisionEn,
+    this.finalizadaEn,
+    this.rechazadaEn,
+  });
+
+  factory FasesObs.fromJson(Map<String, dynamic> j, {DateTime? fallbackCreada}) => FasesObs(
+        creadaEn: DateTime.tryParse(aTexto(j['creada_en'])) ?? fallbackCreada,
+        aprobadaEn: DateTime.tryParse(aTexto(j['aprobada_en'])),
+        toDoEn: DateTime.tryParse(aTexto(j['to_do_en'])),
+        enProcesoEn: DateTime.tryParse(aTexto(j['en_proceso_en'])),
+        enProcesoDesdeEn: DateTime.tryParse(aTexto(j['en_proceso_desde_en'])),
+        enRevisionEn: DateTime.tryParse(aTexto(j['en_revision_en'])),
+        finalizadaEn: DateTime.tryParse(aTexto(j['finalizada_en'])),
+        rechazadaEn: DateTime.tryParse(aTexto(j['rechazada_en'])),
+      );
+
+  final DateTime? creadaEn;
+  final DateTime? aprobadaEn;
+  final DateTime? toDoEn;
+  final DateTime? enProcesoEn;
+  final DateTime? enProcesoDesdeEn;
+  final DateTime? enRevisionEn;
+  final DateTime? finalizadaEn;
+  final DateTime? rechazadaEn;
+}
+
+class EventoFlujoObs {
+  const EventoFlujoObs({
+    required this.id,
+    this.userId,
+    this.faseAnterior,
+    this.faseAnteriorLabel,
+    required this.faseNueva,
+    required this.faseNuevaLabel,
+    this.asignadoA,
+    this.nota = '',
+    this.fotos = const [],
+    this.duracionAnteriorTexto,
+    this.en,
+  });
+
+  factory EventoFlujoObs.fromJson(Map<String, dynamic> j) => EventoFlujoObs(
+        id: aInt(j['id']),
+        userId: aInt(j['user_id']) > 0 ? aInt(j['user_id']) : null,
+        faseAnterior: aTexto(j['fase_anterior']).isEmpty ? null : aTexto(j['fase_anterior']),
+        faseAnteriorLabel: aTexto(j['fase_anterior_label']).isEmpty ? null : aTexto(j['fase_anterior_label']),
+        faseNueva: aTexto(j['fase_nueva']),
+        faseNuevaLabel: aTexto(j['fase_nueva_label']).isEmpty
+            ? (etiquetasFaseObs[aTexto(j['fase_nueva'])] ?? aTexto(j['fase_nueva']))
+            : aTexto(j['fase_nueva_label']),
+        asignadoA: aInt(j['asignado_a']) > 0 ? aInt(j['asignado_a']) : null,
+        nota: aTexto(j['nota']).trim(),
+        fotos: [for (final f in (j['fotos'] is List ? j['fotos'] as List : const [])) if (aTexto(f).isNotEmpty) aTexto(f)],
+        duracionAnteriorTexto: aTexto(j['duracion_anterior_texto']).isEmpty ? null : aTexto(j['duracion_anterior_texto']),
+        en: DateTime.tryParse(aTexto(j['en'])),
+      );
+
+  final int id;
+  final int? userId;
+  final String? faseAnterior;
+  final String? faseAnteriorLabel;
+  final String faseNueva;
+  final String faseNuevaLabel;
+  final int? asignadoA;
+  final String nota;
+  final List<String> fotos;
+  final String? duracionAnteriorTexto;
+  final DateTime? en;
+}
+
 class Observacion {
   const Observacion({
     required this.id,
@@ -37,18 +155,41 @@ class Observacion {
     this.categoria = '',
     this.origen = '',
     required this.prioridad,
+    this.titulo = '',
     required this.descripcion,
     required this.autor,
     this.creadaEn,
     this.fotos = const [],
+    this.fotosRevision = const [],
     this.comentarios = 0,
     this.conversacion = false,
     this.resuelta,
+    this.flujoEstado = 'pendiente_aprobacion',
+    this.flujoLabel = 'Por aprobar',
+    this.esDirecta = false,
+    this.asignadoA,
+    this.aprobadaPor,
+    this.motivoRechazo = '',
+    this.fases = const FasesObs(),
+    this.duracionProcesoSeg = 0,
+    this.duracionProcesoTexto = '0m',
+    this.duracionTotalTexto,
+    this.historial = const [],
   });
 
   factory Observacion.fromJson(Map<String, dynamic> j) {
     final p = aTexto(j['prioridad']);
     final r = j['resuelta'];
+    final creada = DateTime.tryParse(aTexto(j['creada_en'])) ?? DateTime.tryParse(aTexto(aMapa(j['fases'])['creada_en']));
+    final resueltaObj = r is Map<String, dynamic> && aTexto(j['estado']) != 'pendiente'
+        ? Resolucion(en: DateTime.tryParse(aTexto(r['en'])), por: aInt(r['por']), nota: aTexto(r['nota']).trim())
+        : null;
+    final flujoRaw = aTexto(j['flujo_estado']);
+    final flujo = flujoRaw.isNotEmpty ? flujoRaw : (resueltaObj != null ? 'finalizado' : 'pendiente_aprobacion');
+    final desc = aTexto(j['descripcion']).trim();
+    final titRaw = aTexto(j['titulo']).trim();
+    final evsRaw = j['historial'] is List ? j['historial'] : (j['eventos'] is List ? j['eventos'] : const []);
+    final durSeg = aInt(j['duracion_proceso_seg']);
     return Observacion(
       id: aInt(j['id']),
       tipoId: aInt(j['tipo_id']),
@@ -56,16 +197,28 @@ class Observacion {
       categoria: aTexto(j['categoria']).trim(),
       origen: aTexto(j['origen']).trim(),
       prioridad: prioridadesObs.contains(p) ? p : 'media',
-      descripcion: aTexto(j['descripcion']).trim(),
+      titulo: titRaw.isNotEmpty ? titRaw : desc,
+      descripcion: desc,
       autor: aInt(j['autor']),
-      creadaEn: DateTime.tryParse(aTexto(j['creada_en'])),
+      creadaEn: creada,
       fotos: [for (final f in (j['fotos'] is List ? j['fotos'] as List : const [])) if (aTexto(f).isNotEmpty) aTexto(f)],
+      fotosRevision: [for (final f in (j['fotos_revision'] is List ? j['fotos_revision'] as List : const [])) if (aTexto(f).isNotEmpty) aTexto(f)],
       comentarios: aInt(j['comentarios']),
       conversacion: aBool(j['conversacion']),
-      // `estado` y `resuelta` dicen lo mismo; manda `resuelta`, que trae quién, cuándo y la nota.
-      resuelta: r is Map<String, dynamic> && aTexto(j['estado']) != 'pendiente'
-          ? Resolucion(en: DateTime.tryParse(aTexto(r['en'])), por: aInt(r['por']), nota: aTexto(r['nota']).trim())
-          : null,
+      resuelta: resueltaObj,
+      flujoEstado: flujo,
+      flujoLabel: aTexto(j['flujo_label']).trim().isNotEmpty ? aTexto(j['flujo_label']).trim() : (etiquetasFaseObs[flujo] ?? flujo),
+      esDirecta: aBool(j['es_directa']),
+      asignadoA: aInt(j['asignado_a']) > 0 ? aInt(j['asignado_a']) : null,
+      aprobadaPor: aInt(j['aprobada_por']) > 0 ? aInt(j['aprobada_por']) : null,
+      motivoRechazo: aTexto(j['motivo_rechazo']).trim(),
+      fases: FasesObs.fromJson(aMapa(j['fases']), fallbackCreada: creada),
+      duracionProcesoSeg: durSeg,
+      duracionProcesoTexto: aTexto(j['duracion_proceso_texto']).trim().isNotEmpty
+          ? aTexto(j['duracion_proceso_texto']).trim()
+          : formatearDuracionObs(durSeg),
+      duracionTotalTexto: aTexto(j['duracion_total_texto']).trim().isEmpty ? null : aTexto(j['duracion_total_texto']).trim(),
+      historial: aListaDeMapas(evsRaw).map(EventoFlujoObs.fromJson).toList(),
     );
   }
 
@@ -75,23 +228,49 @@ class Observacion {
   final String categoria;
   final String origen;
   final String prioridad;
+  final String titulo;
   final String descripcion;
   final int autor;
   final DateTime? creadaEn;
   final List<String> fotos;
+  final List<String> fotosRevision;
   final int comentarios;
 
   /// Si quien mira tiene su conversación: quien ve todas no siempre la recibió, y entonces no puede abrirla.
   final bool conversacion;
   final Resolucion? resuelta;
 
-  bool get pendiente => resuelta == null;
+  // Campos del flujo Jira
+  final String flujoEstado;
+  final String flujoLabel;
+  final bool esDirecta;
+  final int? asignadoA;
+  final int? aprobadaPor;
+  final String motivoRechazo;
+  final FasesObs fases;
+  final int duracionProcesoSeg;
+  final String duracionProcesoTexto;
+  final String? duracionTotalTexto;
+  final List<EventoFlujoObs> historial;
+
+  bool get pendiente => resuelta == null && flujoEstado != 'finalizado';
+  bool get activa => flujoEstado != 'finalizado' && flujoEstado != 'rechazada';
+
+  /// Segundos reales en proceso (sumando el tramo vivo si actualmente está `en_proceso`).
+  int duracionEnVivoSeg(DateTime ahora) {
+    if (flujoEstado == 'en_proceso' && fases.enProcesoDesdeEn != null) {
+      final delta = ahora.difference(fases.enProcesoDesdeEn!).inSeconds;
+      return duracionProcesoSeg + (delta > 0 ? delta : 0);
+    }
+    return duracionProcesoSeg;
+  }
 
   /// «Mantenimiento · Electricidad · Tienda Centro»: el tipo, la categoría y el origen que tenga.
   String get meta => [tipo, categoria, origen].where((s) => s.isNotEmpty).join(' · ');
 
-  /// Lo que se busca: el texto, el tipo, la categoría, el origen, quién la escribió y la nota de la resolución.
-  String busqueda(String autorNombre) => [descripcion, tipo, categoria, origen, autorNombre, resuelta?.nota ?? ''].join(' ');
+  /// Lo que se busca: el ID, título, texto, tipo, categoría, origen, solicitante, desarrollador y nota.
+  String busqueda(String autorNombre, {String devNombre = ''}) =>
+      ['#$id', titulo, descripcion, tipo, categoria, origen, autorNombre, devNombre, resuelta?.nota ?? '', motivoRechazo].join(' ');
 }
 
 class DatosObservaciones {
@@ -108,14 +287,22 @@ class DatosObservaciones {
     required this.resueltas30,
     required this.personas,
     required this.observaciones,
+    this.flujoJira = false,
+    this.puedeAprobar = false,
+    this.puedeVerTablero = false,
+    this.conteosFlujo = const {},
+    this.desarrolladores = const [],
   });
 
   factory DatosObservaciones.fromJson(Map<String, dynamic> j) {
     final l = aMapa(j['limites']);
     final t = aMapa(j['totales']);
+    final cf = aMapa(j['conteos_flujo']);
+    final alcanceRaw = aTexto(j['alcance']);
+    final alcance = alcanceRaw == 'propias' || alcanceRaw == 'desarrollo' ? alcanceRaw : 'todas';
     return DatosObservaciones(
       ahora: DateTime.tryParse(aTexto(j['ahora'])),
-      alcance: aTexto(j['alcance']) == 'propias' ? 'propias' : 'todas',
+      alcance: alcance,
       puedeResolver: aBool(j['puede_resolver']),
       yo: aInt(j['yo']),
       notaMin: aInt(l['nota_min']) > 0 ? aInt(l['nota_min']) : 3,
@@ -126,13 +313,18 @@ class DatosObservaciones {
       resueltas30: aInt(t['resueltas_30']),
       personas: {for (final p in aMapa(j['personas']).values) if (p is Map<String, dynamic>) aInt(p['id']): PersonaTarea.fromJson(p)},
       observaciones: aListaDeMapas(j['observaciones']).map(Observacion.fromJson).where((o) => o.id > 0).toList(),
+      flujoJira: aBool(j['flujo_jira']),
+      puedeAprobar: aBool(j['puede_aprobar']),
+      puedeVerTablero: aBool(j['puede_ver_tablero']),
+      conteosFlujo: {for (final e in cf.entries) e.key: aInt(e.value)},
+      desarrolladores: aListaDeMapas(j['desarrolladores']).map(PersonaTarea.fromJson).where((p) => p.id > 0).toList(),
     );
   }
 
   /// La hora del servidor al responder: los «hace 5 min» se cuentan con ella, no con el reloj del teléfono.
   final DateTime? ahora;
 
-  /// 'todas', o 'propias' si solo ve las que escribió.
+  /// 'todas', 'desarrollo' o 'propias'.
   final String alcance;
   final bool puedeResolver;
   final int yo;
@@ -147,12 +339,144 @@ class DatosObservaciones {
   final Map<int, PersonaTarea> personas;
   final List<Observacion> observaciones;
 
+  // Campos del flujo Jira
+  final bool flujoJira;
+  final bool puedeAprobar;
+  final bool puedeVerTablero;
+  final Map<String, int> conteosFlujo;
+  final List<PersonaTarea> desarrolladores;
+
   bool get propias => alcance == 'propias';
+  bool get soloDesarrollo => alcance == 'desarrollo';
+
+  int conteoFase(String fase) => conteosFlujo[fase] ?? observaciones.where((o) => o.flujoEstado == fase).length;
 
   PersonaTarea persona(int id) => personas[id] ?? PersonaTarea(id: id, nombre: 'Usuario retirado');
 
-  /// Las de una vista: 'pendientes' o 'resueltas'.
+  /// Las de una vista clásica: 'pendientes' o 'resueltas'.
   List<Observacion> deLaVista(String vista) => [for (final o in observaciones) if (vista == 'resueltas' ? !o.pendiente : o.pendiente) o];
+}
+
+// ── Modelos del Historial Diario / Semanal / Mensual ──
+
+class KpisHistorialObs {
+  const KpisHistorialObs({
+    this.totalActividad = 0,
+    this.creadas = 0,
+    this.directas = 0,
+    this.aprobadas = 0,
+    this.iniciadas = 0,
+    this.enRevision = 0,
+    this.finalizadas = 0,
+    this.rechazadas = 0,
+    this.duracionTotalTexto = '0m',
+    this.duracionPromedioTexto = '0m',
+  });
+
+  factory KpisHistorialObs.fromJson(Map<String, dynamic> j) => KpisHistorialObs(
+        totalActividad: aInt(j['total_actividad']),
+        creadas: aInt(j['creadas']),
+        directas: aInt(j['directas']),
+        aprobadas: aInt(j['aprobadas']),
+        iniciadas: aInt(j['iniciadas']),
+        enRevision: aInt(j['en_revision']),
+        finalizadas: aInt(j['finalizadas']),
+        rechazadas: aInt(j['rechazadas']),
+        duracionTotalTexto: aTexto(j['duracion_proceso_total_texto']).isEmpty ? '0m' : aTexto(j['duracion_proceso_total_texto']),
+        duracionPromedioTexto: aTexto(j['duracion_proceso_promedio_texto']).isEmpty ? '0m' : aTexto(j['duracion_proceso_promedio_texto']),
+      );
+
+  final int totalActividad;
+  final int creadas;
+  final int directas;
+  final int aprobadas;
+  final int iniciadas;
+  final int enRevision;
+  final int finalizadas;
+  final int rechazadas;
+  final String duracionTotalTexto;
+  final String duracionPromedioTexto;
+}
+
+class ResumenDevObs {
+  const ResumenDevObs({
+    required this.userId,
+    required this.persona,
+    this.porHacer = 0,
+    this.enProceso = 0,
+    this.enRevision = 0,
+    this.finalizadas = 0,
+    this.tiempoProcesoTexto = '0m',
+    this.tiempoPromedioTexto = '0m',
+  });
+
+  factory ResumenDevObs.fromJson(Map<String, dynamic> j) {
+    final uid = aInt(j['user_id']);
+    final p = aMapa(j['persona']);
+    return ResumenDevObs(
+      userId: uid,
+      persona: p.isNotEmpty ? PersonaTarea.fromJson(p) : PersonaTarea(id: uid, nombre: 'Usuario #$uid'),
+      porHacer: aInt(j['por_hacer']),
+      enProceso: aInt(j['en_proceso']),
+      enRevision: aInt(j['en_revision']),
+      finalizadas: aInt(j['finalizadas']),
+      tiempoProcesoTexto: aTexto(j['tiempo_proceso_texto']).isEmpty ? '0m' : aTexto(j['tiempo_proceso_texto']),
+      tiempoPromedioTexto: aTexto(j['tiempo_promedio_texto']).isEmpty ? '0m' : aTexto(j['tiempo_promedio_texto']),
+    );
+  }
+
+  final int userId;
+  final PersonaTarea persona;
+  final int porHacer;
+  final int enProceso;
+  final int enRevision;
+  final int finalizadas;
+  final String tiempoProcesoTexto;
+  final String tiempoPromedioTexto;
+}
+
+class HistorialObservaciones {
+  const HistorialObservaciones({
+    required this.periodo,
+    required this.fecha,
+    required this.etiqueta,
+    required this.inicio,
+    required this.fin,
+    required this.anterior,
+    required this.siguiente,
+    required this.kpis,
+    required this.porDesarrollador,
+    required this.personas,
+    required this.tareas,
+  });
+
+  factory HistorialObservaciones.fromJson(Map<String, dynamic> j) => HistorialObservaciones(
+        periodo: aTexto(j['periodo']).isEmpty ? 'semanal' : aTexto(j['periodo']),
+        fecha: aTexto(j['fecha']),
+        etiqueta: aTexto(j['etiqueta']),
+        inicio: aTexto(j['inicio']),
+        fin: aTexto(j['fin']),
+        anterior: aTexto(j['anterior']),
+        siguiente: aTexto(j['siguiente']),
+        kpis: KpisHistorialObs.fromJson(aMapa(j['kpis'])),
+        porDesarrollador: aListaDeMapas(j['por_desarrollador']).map(ResumenDevObs.fromJson).toList(),
+        personas: {for (final p in aMapa(j['personas']).values) if (p is Map<String, dynamic>) aInt(p['id']): PersonaTarea.fromJson(p)},
+        tareas: aListaDeMapas(j['tareas']).map(Observacion.fromJson).where((o) => o.id > 0).toList(),
+      );
+
+  final String periodo;
+  final String fecha;
+  final String etiqueta;
+  final String inicio;
+  final String fin;
+  final String anterior;
+  final String siguiente;
+  final KpisHistorialObs kpis;
+  final List<ResumenDevObs> porDesarrollador;
+  final Map<int, PersonaTarea> personas;
+  final List<Observacion> tareas;
+
+  PersonaTarea persona(int id) => personas[id] ?? PersonaTarea(id: id, nombre: 'Usuario #$id');
 }
 
 /// Para buscar: minúsculas y sin acentos.
@@ -168,15 +492,31 @@ String normalObs(String t) {
   return b.toString();
 }
 
-/// Las de [lista] que pasan los filtros: la prioridad (salvo con [sinPrioridad], que es para contar los chips), el tipo y
-/// cada palabra de [q] en el texto, el tipo, la categoría, el origen, quién la escribió o la nota.
-List<Observacion> filtrarObservaciones(DatosObservaciones d, List<Observacion> lista, {String prioridad = '', int tipo = 0, String q = '', bool sinPrioridad = false}) {
+/// Las de [lista] que pasan los filtros: prioridad, tipo, desarrollador y búsqueda sin acentos.
+List<Observacion> filtrarObservaciones(
+  DatosObservaciones d,
+  List<Observacion> lista, {
+  String prioridad = '',
+  int tipo = 0,
+  String dev = '',
+  String q = '',
+  bool sinPrioridad = false,
+}) {
   final palabras = normalObs(q).split(RegExp(r'\s+')).where((p) => p.isNotEmpty).toList();
+  bool pasaDev(Observacion o) {
+    if (dev.isEmpty) return true;
+    if (dev == 'sin') return o.asignadoA == null;
+    if (dev == 'mias') return o.asignadoA == d.yo;
+    return o.asignadoA?.toString() == dev;
+  }
+
   return [
     for (final o in lista)
       if ((sinPrioridad || prioridad.isEmpty || o.prioridad == prioridad) &&
           (tipo == 0 || o.tipoId == tipo) &&
-          (palabras.isEmpty || palabras.every(normalObs(o.busqueda(d.persona(o.autor).nombre)).contains)))
+          pasaDev(o) &&
+          (palabras.isEmpty ||
+              palabras.every(normalObs(o.busqueda(d.persona(o.autor).nombre, devNombre: o.asignadoA != null ? d.persona(o.asignadoA!).nombre : '')).contains)))
         o,
   ];
 }
@@ -204,8 +544,7 @@ const _mesesObs = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sept
 
 String _horaObs(DateTime d) => '${d.hour % 12 == 0 ? 12 : d.hour % 12}:${d.minute.toString().padLeft(2, '0')} ${d.hour < 12 ? 'a. m.' : 'p. m.'}';
 
-/// «hace un momento», «hace 5 min», «hace 3 h», «ayer, 4:10 p. m.», «12 nov, 9:05 a. m.», como la web. Las horas van en
-/// la del teléfono (Venezuela); [ahora] es la hora del servidor.
+/// «hace un momento», «hace 5 min», «hace 3 h», «ayer, 4:10 p. m.», «12 nov, 9:05 a. m.», como la web.
 String cuandoObs(DateTime? t, DateTime ahora) {
   if (t == null) return '';
   final l = t.toLocal();
@@ -224,6 +563,13 @@ String fechaLargaObs(DateTime? t) {
   if (t == null) return '';
   final l = t.toLocal();
   return '${l.day} ${_mesesObs[l.month - 1]} ${l.year}, ${_horaObs(l)}';
+}
+
+/// «26 nov, 9:05 a. m.»: fecha corta para fases e historial.
+String fechaCortaObs(DateTime? t) {
+  if (t == null) return '—';
+  final l = t.toLocal();
+  return '${l.day} ${_mesesObs[l.month - 1]}, ${_horaObs(l)}';
 }
 
 /// El primer nombre de una persona («Ana»), como dice quién resolvió en la fila.

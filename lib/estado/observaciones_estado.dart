@@ -1,12 +1,14 @@
+import 'dart:io';
+
 import 'package:flutter/foundation.dart';
 
 import '../api/api.dart';
 import '../modelos/observaciones.dart';
 import '../modelos/util.dart';
 
-/// El estado de «Observaciones» de Mi panel (app 0.9.45): lo que mandó el servidor (`mi-panel/observaciones`), la vista
-/// (Pendientes | Resueltas), los filtros y lo que se hace con una (resolver, reabrir). Escribir una nueva es la pantalla
-/// de siempre (`ObservacionNuevaPantalla`), y aquí solo se mira si la persona es autora de algún tipo para ofrecerla.
+/// El estado de «Observaciones / Sugerencias (flujo Jira)» de Mi panel.
+/// Soporta tanto la vista clásica (Pendientes | Resueltas) cuando `flujoJira == false`
+/// como el flujo Jira completo (Aprobación, Tablero Kanban, Sugerencias, Historial Diario/Semanal/Mensual).
 class ObservacionesEstado extends ChangeNotifier {
   ObservacionesEstado(this.api, {DateTime Function()? reloj}) : _reloj = reloj ?? DateTime.now;
 
@@ -17,7 +19,7 @@ class ObservacionesEstado extends ChangeNotifier {
   bool cargando = false;
   String? error;
 
-  /// Si es autora de algún tipo (`observaciones/escribir`): sin ninguno no se ofrece «Nueva observación».
+  /// Si es autora de algún tipo (`observaciones/escribir`) o tiene acceso al flujo Jira.
   bool puedeEscribir = false;
   bool _escribirPedido = false;
 
@@ -26,10 +28,24 @@ class ObservacionesEstado extends ChangeNotifier {
   /// La hora del servidor, ahora mismo.
   DateTime get ahora => _reloj().add(desfase);
 
+  // Vista clásica (cuando `flujoJira == false`)
   String vista = 'pendientes';
   String prioridad = '';
   int tipo = 0;
   String q = '';
+
+  // Estado del flujo Jira
+  String tabJira = ''; // 'aprobacion' | 'tablero' | 'usuarios' | 'historial'
+  String colTablero = 'por_hacer';
+  String faseUsr = 'activas';
+  String filtroDev = '';
+
+  // Historial Diario / Semanal / Mensual
+  String histPeriodo = 'semanal';
+  String histFecha = '';
+  HistorialObservaciones? historial;
+  bool cargandoHistorial = false;
+  String? errorHistorial;
 
   bool _vivo = true;
 
@@ -57,6 +73,10 @@ class ObservacionesEstado extends ChangeNotifier {
       if (d.ahora != null) desfase = d.ahora!.difference(_reloj());
       datos = d;
       error = null;
+      if (d.flujoJira) {
+        puedeEscribir = true;
+        _elegirTabInicial(d);
+      }
       // Un tipo elegido que ya no tiene ninguna se suelta, o la lista quedaría vacía sin que se entienda por qué.
       if (tipo != 0 && !d.observaciones.any((o) => o.tipoId == tipo)) tipo = 0;
     } on ApiError catch (e) {
@@ -67,10 +87,27 @@ class ObservacionesEstado extends ChangeNotifier {
     }
   }
 
+  void _elegirTabInicial(DatosObservaciones d) {
+    if (tabJira.isEmpty) {
+      final pendientesDir = d.conteoFase('pendiente_aprobacion') + d.conteoFase('en_revision');
+      if (d.puedeAprobar && pendientesDir > 0) {
+        tabJira = 'aprobacion';
+      } else if (d.puedeVerTablero) {
+        tabJira = 'tablero';
+      } else {
+        tabJira = 'usuarios';
+      }
+    }
+    if (!d.puedeAprobar && tabJira == 'aprobacion') tabJira = d.puedeVerTablero ? 'tablero' : 'usuarios';
+    if (!d.puedeVerTablero && tabJira == 'tablero') tabJira = 'usuarios';
+  }
+
   Future<void> _pedirEscribir() async {
     try {
       final d = exigirExito(await api.get('/observaciones/escribir'));
-      puedeEscribir = aListaDeMapas(d['tipos']).isNotEmpty;
+      if (aListaDeMapas(d['tipos']).isNotEmpty || aBool(d['puede_sugerir_general'])) {
+        puedeEscribir = true;
+      }
     } on ApiError {
       _escribirPedido = false; // se vuelve a mirar en la próxima carga
     }
@@ -81,6 +118,33 @@ class ObservacionesEstado extends ChangeNotifier {
     if (vista == v) return;
     vista = v;
     prioridad = '';
+    _avisar();
+  }
+
+  void verTabJira(String t) {
+    if (tabJira == t) return;
+    tabJira = t;
+    _avisar();
+    if (t == 'historial' && historial == null && !cargandoHistorial) {
+      cargarHistorial();
+    }
+  }
+
+  void verColumnaTablero(String col) {
+    if (colTablero == col) return;
+    colTablero = col;
+    _avisar();
+  }
+
+  void filtrarFaseUsr(String fase) {
+    if (faseUsr == fase) return;
+    faseUsr = fase;
+    _avisar();
+  }
+
+  void filtrarDev(String dev) {
+    if (filtroDev == dev) return;
+    filtroDev = dev;
     _avisar();
   }
 
@@ -102,22 +166,114 @@ class ObservacionesEstado extends ChangeNotifier {
   void limpiarFiltros() {
     prioridad = '';
     tipo = 0;
+    filtroDev = '';
     q = '';
     _avisar();
+  }
+
+  // ── Historial Diario / Semanal / Mensual ──
+
+  Future<void> cargarHistorial({String? periodo, String? fecha}) async {
+    if (periodo != null) histPeriodo = periodo;
+    if (fecha != null) histFecha = fecha;
+    cargandoHistorial = true;
+    errorHistorial = null;
+    _avisar();
+    try {
+      final qParams = <String, String>{
+        'periodo': histPeriodo,
+        if (histFecha.isNotEmpty) 'fecha': histFecha,
+      };
+      final r = exigirExito(await api.get('/mi-panel/observaciones/historial', query: qParams));
+      historial = HistorialObservaciones.fromJson(r);
+      errorHistorial = null;
+    } on ApiError catch (e) {
+      errorHistorial = e.sinRed ? '${e.avisoCorto}. Inténtalo otra vez.' : e.mensaje;
+    } finally {
+      cargandoHistorial = false;
+      _avisar();
+    }
+  }
+
+  // ── Acciones del flujo clásico y Jira ──
+
+  Future<String> _trasAccion(Map<String, dynamic> r, String defecto) async {
+    historial = null;
+    await cargar(silencio: true);
+    if (tabJira == 'historial') {
+      await cargarHistorial();
+    }
+    return aTexto(r['msg']).isEmpty ? defecto : aTexto(r['msg']);
   }
 
   /// Marca una resuelta con su nota. Devuelve el aviso del servidor, o lanza [ApiError] con su motivo.
   Future<String> resolver(int id, String nota) async {
     final r = exigirExito(await api.post('/mi-panel/observaciones/$id/resolver', {'nota': nota.trim()}));
-    await cargar(silencio: true);
-    return aTexto(r['msg']).isEmpty ? 'Marcada como resuelta.' : aTexto(r['msg']);
+    return _trasAccion(r, 'Marcada como resuelta.');
   }
 
   Future<String> reabrir(int id) async {
     final r = exigirExito(await api.post('/mi-panel/observaciones/$id/reabrir'));
-    await cargar(silencio: true);
-    return aTexto(r['msg']).isEmpty ? 'Reabierta: vuelve a pendientes.' : aTexto(r['msg']);
+    return _trasAccion(r, 'Reabierta: vuelve a pendientes.');
   }
 
-  Observacion? porId(int id) => datos?.observaciones.where((o) => o.id == id).firstOrNull;
+  Future<String> aprobar(int id, {int? asignadoA, String? prioridadNueva, String nota = ''}) async {
+    final r = exigirExito(await api.post('/mi-panel/observaciones/$id/aprobar', {
+      if (asignadoA != null && asignadoA > 0) 'asignado_a': '$asignadoA',
+      if (prioridadNueva != null && prioridadNueva.isNotEmpty) 'prioridad': prioridadNueva,
+      if (nota.trim().isNotEmpty) 'nota': nota.trim(),
+    }));
+    return _trasAccion(r, 'Sugerencia aprobada. Ya está disponible en Hacer.');
+  }
+
+  Future<String> rechazar(int id, String motivo) async {
+    final r = exigirExito(await api.post('/mi-panel/observaciones/$id/rechazar', {'motivo': motivo.trim()}));
+    return _trasAccion(r, 'Sugerencia rechazada.');
+  }
+
+  Future<String> iniciar(int id, {String nota = ''}) async {
+    final r = exigirExito(await api.post('/mi-panel/observaciones/$id/iniciar', {
+      if (nota.trim().isNotEmpty) 'nota': nota.trim(),
+    }));
+    return _trasAccion(r, 'Tarea iniciada: ahora está En proceso.');
+  }
+
+  Future<String> enviarRevision(int id, {String nota = '', List<File> fotos = const []}) async {
+    final Map<String, dynamic> r;
+    if (fotos.isEmpty) {
+      r = exigirExito(await api.post('/mi-panel/observaciones/$id/revision', {
+        if (nota.trim().isNotEmpty) 'nota': nota.trim(),
+      }));
+    } else {
+      r = exigirExito(await api.enviarConFotos(
+        '/mi-panel/observaciones/$id/revision',
+        campos: {if (nota.trim().isNotEmpty) 'nota': nota.trim()},
+        fotos: fotos.take(4).toList(),
+        nombres: [for (var i = 0; i < fotos.take(4).length; i++) 'evidencia-${i + 1}.jpg'],
+      ));
+    }
+    return _trasAccion(r, 'Tarea enviada a En revisión.');
+  }
+
+  Future<String> devolverProceso(int id, String nota) async {
+    final r = exigirExito(await api.post('/mi-panel/observaciones/$id/devolver', {'nota': nota.trim()}));
+    return _trasAccion(r, 'Devuelta a En proceso.');
+  }
+
+  Future<String> finalizar(int id, {String nota = ''}) async {
+    final r = exigirExito(await api.post('/mi-panel/observaciones/$id/finalizar', {
+      if (nota.trim().isNotEmpty) 'nota': nota.trim(),
+    }));
+    return _trasAccion(r, 'Tarea aprobada y marcada como Finalizada.');
+  }
+
+  Future<String> asignar(int id, int? devId) async {
+    final r = exigirExito(await api.post('/mi-panel/observaciones/$id/asignar', {
+      'asignado_a': devId != null && devId > 0 ? '$devId' : '',
+    }));
+    return _trasAccion(r, devId != null && devId > 0 ? 'Desarrollador asignado.' : 'Asignación quitada.');
+  }
+
+  Observacion? porId(int id) =>
+      datos?.observaciones.where((o) => o.id == id).firstOrNull ?? historial?.tareas.where((o) => o.id == id).firstOrNull;
 }
