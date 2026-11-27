@@ -812,14 +812,15 @@ class _MetaTiendaPantallaState extends State<MetaTiendaPantalla> {
       cifras.add(_Cifra('Hoy', czUsd(hoy['neto']),
           sub: '${czPlural(aInt(hoy['facturas']), 'factura', 'facturas')}${aNum(t['por_dia']) > 0 ? ' · tocan ${metaUsd0(aNum(t['por_dia']))} al día' : ''}'));
     }
-    // Cuántos productos CM y CX vendió la tienda en el mes (10 nov 2026, el usuario: «pon también cuántos CX y CM han vendido»).
+    // Cuánto vendió la tienda en productos CM y CX en el mes (monto en $ principal y unidades debajo).
     final cmcx = t['cmcx'] is Map ? aMapa(t['cmcx']) : null;
     if (cmcx != null) {
       for (final k in const ['CM', 'CX']) {
         final c = aMapa(cmcx[k]);
+        final u = aNum(c['unidades']);
         final cuando = estado == 'cerrado' ? 'en $nombreMes' : 'este mes';
-        cifras.add(_Cifra('Productos $k vendidos', metaCantidad(aNum(c['unidades'])),
-            sub: aNum(c['monto']) > 0.004 ? '${czUsd(c['monto'])} $cuando' : 'ninguno $cuando'));
+        cifras.add(_Cifra('Productos $k vendidos', czUsd(c['monto']),
+            sub: u > 0.0005 ? '${metaCantidad(u)} ${(u - 1).abs() < 0.0005 ? 'vendido' : 'vendidos'} $cuando' : 'ninguno $cuando'));
       }
     }
     final comp = t['comparacion'] is Map ? aMapa(t['comparacion']) : null;

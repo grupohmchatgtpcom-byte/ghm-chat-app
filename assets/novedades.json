@@ -1,5 +1,17 @@
 [
   {
+    "version": "0.9.52",
+    "build": 77,
+    "fecha": "2026-11-27",
+    "novedades": [
+      {
+        "emoji": "📊",
+        "titulo": "Productos CM y CX en Meta de la tienda",
+        "texto": "Muestra el monto vendido en dólares como cifra principal y las unidades vendidas debajo, igual que en la web."
+      }
+    ]
+  },
+  {
     "version": "0.9.50",
     "build": 75,
     "fecha": "2026-11-27",

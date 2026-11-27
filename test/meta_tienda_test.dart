@@ -215,8 +215,11 @@ void main() {
     expect(find.text('Productos que faltan'), findsNothing, reason: 'se quitó (10 nov 2026)');
     expect(find.text('\$456'), findsOneWidget, reason: 'por día');
     expect(find.text('Productos CM vendidos'), findsOneWidget);
-    expect(find.text('260'), findsOneWidget);
+    expect(find.text('\$2.333,73'), findsOneWidget);
+    expect(find.text('260 vendidos este mes'), findsOneWidget);
     expect(find.text('Productos CX vendidos'), findsOneWidget);
+    expect(find.text('\$31,00'), findsOneWidget);
+    expect(find.text('7 vendidos este mes'), findsOneWidget);
     expect(find.text('Faltarían \$183'), findsOneWidget);
     expect(find.text('+29,2 %'), findsOneWidget);
     expect(find.byKey(const ValueKey('mt_este_mes')), findsNothing, reason: 'ya es este mes');
@@ -390,6 +393,45 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('mt_sin_ant')));
     await tester.pumpAndSettle();
     expect(pedidas.where((u) => u.path.endsWith('/meta-tienda/datos')).last.queryParameters['mes'], '2026-08');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('CM y CX muestran singular (1 vendido), cero (ninguno) y mes cerrado', (tester) async {
+    telefono(tester);
+    Api apiConCmcx(String estado) => Api(cliente: MockClient((r) async {
+          final p = r.url.path;
+          if (p.endsWith('/mi-panel/meta-tienda/inicio')) {
+            return respuestaJson({'ok': true, 'hoy': '2026-09-20', 'mes': '2026-09', 'facturas': true, 'parcial': false, 'gestionar': false});
+          }
+          if (p.endsWith('/mi-panel/meta-tienda/datos')) {
+            final d = datosJson();
+            final tb = Map<String, dynamic>.from(d['tablero'] as Map);
+            tb['estado'] = estado;
+            tb['cmcx'] = {
+              'CM': {'unidades': 1, 'monto': 12.5},
+              'CX': {'unidades': 0, 'monto': 0},
+            };
+            d['tablero'] = tb;
+            return respuestaJson(d);
+          }
+          if (p.endsWith('/mi-panel/meta-tienda/facturas')) return respuestaJson(facturasJson(r.url.queryParameters['dia'] ?? ''));
+          return respuestaJson({'ok': false, 'msg': 'no'}, 404);
+        }));
+
+    await tester.pumpWidget(MaterialApp(home: MetaTiendaPantalla(api: apiConCmcx('en_curso'))));
+    await tester.pumpAndSettle();
+    expect(find.text('\$12,50'), findsOneWidget);
+    expect(find.text('1 vendido este mes'), findsOneWidget);
+    expect(find.text('\$0,00'), findsOneWidget);
+    expect(find.text('ninguno este mes'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpWidget(MaterialApp(home: MetaTiendaPantalla(api: apiConCmcx('cerrado'))));
+    await tester.pumpAndSettle();
+    expect(find.text('\$12,50'), findsOneWidget);
+    expect(find.text('1 vendido en septiembre'), findsOneWidget);
+    expect(find.text('\$0,00'), findsOneWidget);
+    expect(find.text('ninguno en septiembre'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }
