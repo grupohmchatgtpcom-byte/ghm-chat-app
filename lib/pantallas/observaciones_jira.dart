@@ -4,6 +4,9 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:open_filex/open_filex.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../api/api.dart';
 import '../estado/observaciones_estado.dart';
@@ -49,17 +52,25 @@ Color get _indigoVelo => pal.claro(const Color(0xFFE0E7FF));
       _ => (tono: tAzul, velo: tAzulVelo),
     };
 
+const Color _rojoPdf = Color(0xFFDC2626);
+const Color _verdeExcel = Color(0xFF15803D);
+
+/// Callback opcional para pruebas de exportación Excel / PDF del historial.
+typedef ExportarHistorialObs = Future<String?> Function(Uri url, String nombreArchivo, {required bool excel});
+
 class ObservacionesJiraVista extends StatefulWidget {
   const ObservacionesJiraVista({
     super.key,
     required this.api,
     required this.estado,
     this.tomarFotos,
+    this.exportarArchivo,
   });
 
   final Api api;
   final ObservacionesEstado estado;
   final TomarFotosObservacion? tomarFotos;
+  final ExportarHistorialObs? exportarArchivo;
 
   @override
   State<ObservacionesJiraVista> createState() => _ObservacionesJiraVistaState();
@@ -67,6 +78,7 @@ class ObservacionesJiraVista extends StatefulWidget {
 
 class _ObservacionesJiraVistaState extends State<ObservacionesJiraVista> {
   final _buscar = TextEditingController();
+  String? _exportando;
 
   ObservacionesEstado get _e => widget.estado;
 
@@ -86,6 +98,58 @@ class _ObservacionesJiraVistaState extends State<ObservacionesJiraVista> {
 
   void _alCambiar() {
     if (mounted) setState(() {});
+  }
+
+  Future<void> _exportarHistorial({required bool excel}) async {
+    final h = _e.historial;
+    if (_exportando != null || h == null) return;
+    final mensajero = ScaffoldMessenger.of(context);
+    final url = _e.urlExportarHistorial(excel: excel);
+    final slug = '${h.periodo}_${h.inicio}'.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_');
+    final nombre = 'historial_sugerencias_$slug.${excel ? 'xlsx' : 'pdf'}';
+    final mime = excel ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' : 'application/pdf';
+    final etiqueta = excel ? 'Excel' : 'reporte PDF';
+
+    setState(() => _exportando = excel ? 'excel' : 'pdf');
+    try {
+      final personalizado = widget.exportarArchivo;
+      if (personalizado != null) {
+        final err = await personalizado(url, nombre, excel: excel);
+        if (mounted && err != null) avisoCorto(context, err, mal: true);
+        return;
+      }
+      final dir = await getTemporaryDirectory();
+      final f = await widget.api.descargar(url.toString(), File('${dir.path}/$nombre'));
+      final r = await OpenFilex.open(f.path, type: mime);
+      if (!mounted) return;
+      if (r.type == ResultType.noAppToOpen) {
+        await SharePlus.instance.share(ShareParams(
+          files: [XFile(f.path, mimeType: mime)],
+          text: 'Historial ${h.periodo} de Sugerencias (${h.etiqueta})',
+          subject: 'Historial de Sugerencias y Desarrollo',
+        ));
+      } else if (r.type == ResultType.done) {
+        mensajero.showSnackBar(SnackBar(
+          content: Text('${excel ? 'Excel' : 'PDF'} listo: $nombre'),
+          action: SnackBarAction(
+            label: 'Compartir',
+            onPressed: () => SharePlus.instance.share(ShareParams(
+              files: [XFile(f.path, mimeType: mime)],
+              text: 'Historial ${h.periodo} de Sugerencias (${h.etiqueta})',
+              subject: 'Historial de Sugerencias y Desarrollo',
+            )),
+          ),
+        ));
+      } else {
+        avisoCorto(context, r.message.isEmpty ? 'No se pudo abrir el $etiqueta.' : r.message, mal: true);
+      }
+    } on ApiError catch (e) {
+      if (mounted) avisoCorto(context, e.sinRed ? '${e.avisoCorto}: no se pudo bajar el $etiqueta.' : e.mensaje, mal: true);
+    } catch (_) {
+      if (mounted) avisoCorto(context, 'No se pudo generar el $etiqueta.', mal: true);
+    } finally {
+      if (mounted) setState(() => _exportando = null);
+    }
   }
 
   Future<void> _crear({required bool directa}) async {
@@ -443,7 +507,7 @@ class _ObservacionesJiraVistaState extends State<ObservacionesJiraVista> {
         ),
       ),
       const SizedBox(height: 10),
-      if (h != null)
+      if (h != null) ...[
         Row(
           children: [
             IconButton.outlined(
@@ -470,6 +534,45 @@ class _ObservacionesJiraVistaState extends State<ObservacionesJiraVista> {
             ),
           ],
         ),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            Expanded(
+              child: FilledButton.icon(
+                key: const ValueKey('jr_h_excel'),
+                style: FilledButton.styleFrom(
+                  backgroundColor: _verdeExcel,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(vertical: 10),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(11)),
+                ),
+                onPressed: _exportando == null ? () => _exportarHistorial(excel: true) : null,
+                icon: _exportando == 'excel'
+                    ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                    : const Icon(Icons.table_chart_outlined, size: 18),
+                label: Text(_exportando == 'excel' ? 'Descargando…' : 'Excel', style: const TextStyle(fontWeight: FontWeight.w800)),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: FilledButton.icon(
+                key: const ValueKey('jr_h_pdf'),
+                style: FilledButton.styleFrom(
+                  backgroundColor: _rojoPdf,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(vertical: 10),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(11)),
+                ),
+                onPressed: _exportando == null ? () => _exportarHistorial(excel: false) : null,
+                icon: _exportando == 'pdf'
+                    ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                    : const Icon(Icons.picture_as_pdf_rounded, size: 18),
+                label: Text(_exportando == 'pdf' ? 'Generando…' : 'Reporte PDF', style: const TextStyle(fontWeight: FontWeight.w800)),
+              ),
+            ),
+          ],
+        ),
+      ],
       const SizedBox(height: 10),
       if (_e.errorHistorial != null)
         _CajaVacia('No se pudo cargar el historial', _e.errorHistorial!)

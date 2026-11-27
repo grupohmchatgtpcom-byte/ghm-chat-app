@@ -283,7 +283,17 @@ void main() {
       final e = ObservacionesEstado(api, reloj: () => DateTime.parse('2026-11-26T11:30:00-04:00'));
       addTearDown(e.dispose);
 
-      await tester.pumpWidget(MaterialApp(home: ObservacionesPantalla(api: api, estado: e)));
+      final exportados = <({Uri url, String nombre, bool excel})>[];
+      await tester.pumpWidget(MaterialApp(
+        home: ObservacionesPantalla(
+          api: api,
+          estado: e,
+          exportarArchivo: (url, nombre, {required excel}) async {
+            exportados.add((url: url, nombre: nombre, excel: excel));
+            return null;
+          },
+        ),
+      ));
       await tester.pumpAndSettle();
 
       expect(find.byKey(const ValueKey('jr_tab_aprobacion')), findsOneWidget);
@@ -307,6 +317,27 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('jr_h_mensual')));
       await tester.pumpAndSettle();
       expect(find.text('Noviembre 2026'), findsOneWidget);
+
+      // Botón PDF en rojo típico (#DC2626) y botón Excel en verde (#15803D)
+      final btnPdf = tester.widget<FilledButton>(find.byKey(const ValueKey('jr_h_pdf')));
+      expect(btnPdf.style?.backgroundColor?.resolve(const <WidgetState>{}), const Color(0xFFDC2626));
+      final btnExcel = tester.widget<FilledButton>(find.byKey(const ValueKey('jr_h_excel')));
+      expect(btnExcel.style?.backgroundColor?.resolve(const <WidgetState>{}), const Color(0xFF15803D));
+
+      await tester.tap(find.byKey(const ValueKey('jr_h_excel')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('jr_h_pdf')));
+      await tester.pumpAndSettle();
+
+      expect(exportados, hasLength(2));
+      expect(exportados[0].excel, isTrue);
+      expect(exportados[0].url.path, endsWith('/mi-panel/observaciones/historial/excel'));
+      expect(exportados[0].url.queryParameters['periodo'], 'mensual');
+      expect(exportados[0].nombre, endsWith('.xlsx'));
+      expect(exportados[1].excel, isFalse);
+      expect(exportados[1].url.path, endsWith('/mi-panel/observaciones/historial/pdf'));
+      expect(exportados[1].url.queryParameters['periodo'], 'mensual');
+      expect(exportados[1].nombre, endsWith('.pdf'));
     });
 
     testWidgets('Usuario normal solo ve Mis sugerencias e Historial', (tester) async {

@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 
 import '../api/api.dart';
+import '../config.dart';
 import '../modelos/observaciones.dart';
 import '../modelos/util.dart';
 
@@ -193,6 +194,17 @@ class ObservacionesEstado extends ChangeNotifier {
       cargandoHistorial = false;
       _avisar();
     }
+  }
+
+  /// URL con el período y fecha actuales para descargar el historial en Excel (.xlsx) o PDF (.pdf) con el token.
+  Uri urlExportarHistorial({required bool excel}) {
+    final h = historial;
+    final periodo = h?.periodo ?? histPeriodo;
+    final fecha = histFecha.isNotEmpty ? histFecha : (h?.fecha ?? '');
+    return Uri.parse('$apiBase/mi-panel/observaciones/historial/${excel ? 'excel' : 'pdf'}').replace(queryParameters: {
+      'periodo': periodo,
+      if (fecha.isNotEmpty) 'fecha': fecha,
+    });
   }
 
   // ── Acciones del flujo clásico y Jira ──

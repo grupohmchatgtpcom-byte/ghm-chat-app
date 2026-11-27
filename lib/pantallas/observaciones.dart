@@ -38,7 +38,7 @@ IconData _iconoDe(String p) => switch (p) {
     };
 
 class ObservacionesPantalla extends StatefulWidget {
-  const ObservacionesPantalla({super.key, required this.api, this.estado, this.tomarFotos});
+  const ObservacionesPantalla({super.key, required this.api, this.estado, this.tomarFotos, this.exportarArchivo});
 
   final Api api;
 
@@ -47,6 +47,9 @@ class ObservacionesPantalla extends StatefulWidget {
 
   /// Solo para las pruebas: la cámara del formulario de una nueva.
   final TomarFotosObservacion? tomarFotos;
+
+  /// Solo para las pruebas: intercepta la descarga/apertura del Excel o PDF del historial.
+  final ExportarHistorialObs? exportarArchivo;
 
   @override
   State<ObservacionesPantalla> createState() => _ObservacionesPantallaState();
@@ -98,7 +101,12 @@ class _ObservacionesPantallaState extends State<ObservacionesPantalla> {
   Widget build(BuildContext context) {
     final d = _e.datos;
     if (d != null && d.flujoJira) {
-      return ObservacionesJiraVista(api: widget.api, estado: _e, tomarFotos: widget.tomarFotos);
+      return ObservacionesJiraVista(
+        api: widget.api,
+        estado: _e,
+        tomarFotos: widget.tomarFotos,
+        exportarArchivo: widget.exportarArchivo,
+      );
     }
     final ancho = MediaQuery.sizeOf(context).width;
     final lado = math.max(16.0, (ancho - 640) / 2 + 16);
