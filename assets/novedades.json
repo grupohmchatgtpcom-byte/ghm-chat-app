@@ -1,5 +1,32 @@
 [
   {
+    "version": "0.9.53",
+    "build": 78,
+    "fecha": "2026-11-27",
+    "novedades": [
+      {
+        "emoji": "📋",
+        "titulo": "Tablero Jira de Sugerencias y Desarrollo",
+        "texto": "Flujo completo por perfil en Mi panel: Dirección aprueba, rechaza y crea tareas directas; Desarrollo gestiona las columnas Hacer, En proceso, En revisión y Finalizado con fotos de evidencia y tiempo en vivo."
+      },
+      {
+        "emoji": "📊",
+        "titulo": "Historial Diario, Semanal y Mensual en Excel y PDF",
+        "texto": "Revisa KPIs, fechas por fase y desempeño por desarrollador, y descarga o comparte el reporte directo en Excel o PDF."
+      },
+      {
+        "emoji": "🟢",
+        "titulo": "Fichas de Sugerencias con línea de pasos en vivo",
+        "texto": "Las tarjetas en el chat muestran el avance paso a paso con circulitos y la evidencia enviada a revisión."
+      },
+      {
+        "emoji": "🧾",
+        "titulo": "Botones alineados en fichas de Factura POS",
+        "texto": "Se corrigió la alineación y espaciado de Ver factura completa, Devolver y Comentar en pantallas móviles."
+      }
+    ]
+  },
+  {
     "version": "0.9.52",
     "build": 77,
     "fecha": "2026-11-27",
