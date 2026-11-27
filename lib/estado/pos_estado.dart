@@ -363,8 +363,14 @@ class PosEstado extends ChangeNotifier {
   bool get cambiaUbicacion => aBool(inicio?['cambia_ubicacion']);
   String get nombreUbicacion => aTexto(ubicaciones.where((u) => aInt(u['id']) == ubicacion).firstOrNull?['nombre']);
 
-  /// El «+» del buscador de clientes (`customer.create`, como el del POS web).
+  /// El «+» del buscador de clientes (`customer.create`, como el del POS web) y edición rápida desde la ficha.
   bool get puedeCrearCliente => aBool(inicio?['puede_crear_cliente']);
+  bool get puedeEditarCliente => aBool(inicio?['puede_editar_cliente']);
+  bool get clienteEsGenerico {
+    final c = cliente;
+    if (c == null) return false;
+    return aBool(c['generico']) || aInt(c['is_default']) == 1 || aTexto(c['contact_type']) == 'default';
+  }
   bool get esMaterial => tipo == 'pop' || tipo == 'comodato';
   /// El pedido y la cotización.
   bool get esPedido => tipo == 'pedido' || tipo == 'cotizacion';
@@ -1386,6 +1392,36 @@ class PosEstado extends ChangeNotifier {
       'correo': correo.trim(),
     }));
     return aMapa(r['cliente']);
+  }
+
+  /// Actualiza los datos fiscales/contacto del cliente elegido desde el POS nativo (`POST pos/clientes/{id}/actualizar-datos`).
+  Future<String> actualizarDatosCliente({
+    required String taxPrefix,
+    required String taxNumber,
+    String firstName = '',
+    String lastName = '',
+    String supplierBusinessName = '',
+    required String mobile,
+    required String addressLine1,
+  }) async {
+    final id = aInt(cliente?['id']);
+    if (id <= 0) throw ApiError(422, 'Elige un cliente para editar sus datos.');
+    final r = exigirExito(await api.postJson('/pos/clientes/$id/actualizar-datos', {
+      'tax_prefix': taxPrefix.trim().toUpperCase(),
+      'tax_number': taxNumber.trim(),
+      if (firstName.trim().isNotEmpty) 'first_name': firstName.trim(),
+      if (lastName.trim().isNotEmpty) 'last_name': lastName.trim(),
+      if (supplierBusinessName.trim().isNotEmpty) 'supplier_business_name': supplierBusinessName.trim(),
+      'mobile': mobile.trim(),
+      'address_line_1': addressLine1.trim(),
+    }));
+    final actualizado = aMapa(r['cliente']);
+    if (actualizado.isNotEmpty) {
+      cliente = {...?cliente, ...actualizado};
+      _guardarBorrador();
+      notifyListeners();
+    }
+    return aTexto(r['msg']).isEmpty ? 'Datos del cliente actualizados.' : aTexto(r['msg']);
   }
 }
 

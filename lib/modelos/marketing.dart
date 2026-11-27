@@ -1,3 +1,4 @@
+import '../config.dart';
 import 'util.dart';
 
 // «Material de marketing» de Mi panel (app 0.9.45, 20 nov 2026; el módulo es de David, `App\Marketing`, y la app lo lee por
@@ -5,19 +6,33 @@ import 'util.dart';
 // de Google Drive. Solo VER y DESCARGAR: publicar sigue en la web. Aquí va lo que se lee del servidor, sin Flutter.
 
 class ArchivoMarketing {
-  const ArchivoMarketing({required this.id, required this.nombre, this.mime = '', this.tamano = 0, this.tipo = '', required this.descarga, this.miniatura = ''});
+  const ArchivoMarketing({
+    required this.id,
+    required this.nombre,
+    this.mime = '',
+    this.tamano = 0,
+    this.tipo = '',
+    this.archivoLocal = '',
+    required this.descarga,
+    this.miniatura = '',
+  });
 
   factory ArchivoMarketing.fromJson(Map<String, dynamic> j) {
     final id = aTexto(j['id']).trim();
+    final archivoLocal = aTexto(j['archivo_local']).trim();
     final descarga = aTexto(j['descarga']).trim();
     final miniatura = aTexto(j['miniatura']).trim();
+    final urlDescarga = descarga.isNotEmpty
+        ? descarga
+        : (archivoLocal.isNotEmpty ? urlArchivoLocalMarketing(archivoLocal) : urlDescargaDrive(id));
     return ArchivoMarketing(
       id: id,
       nombre: aTexto(j['nombre']).trim().isEmpty ? 'Archivo' : aTexto(j['nombre']).trim(),
       mime: aTexto(j['mime']).trim(),
       tamano: aInt(j['tamano']),
       tipo: aTexto(j['tipo']).trim().toUpperCase(),
-      descarga: descarga.isNotEmpty ? descarga : urlDescargaDrive(id),
+      archivoLocal: archivoLocal,
+      descarga: urlDescarga,
       miniatura: miniatura.isNotEmpty ? miniatura : urlMiniaturaDrive(id),
     );
   }
@@ -31,14 +46,21 @@ class ArchivoMarketing {
   /// La carpeta de donde salió: REELS, PUBLICIDAD, TASA, CARRUSEL, FLYERS u OTRO.
   final String tipo;
 
-  /// La descarga, directo de Drive: nunca pasa por el hosting (un video por PHP tumba la cuenta).
+  /// Nombre de archivo comprimido guardado en `public/uploads/marketing/` (cuando existe).
+  final String archivoLocal;
+
+  /// La descarga, directo de Drive o de la copia comprimida local cuando `archivoLocal` está presente.
   final String descarga;
 
   /// La miniatura de Drive, de 400 px.
   final String miniatura;
 
-  bool get esVideo => mime.startsWith('video/');
-  bool get esImagen => mime.startsWith('image/');
+  bool get esVideo => mime.toLowerCase().startsWith('video/');
+  bool get esImagen => mime.toLowerCase().startsWith('image/');
+  bool get esVisual {
+    final m = mime.toLowerCase();
+    return m.isEmpty || m.startsWith('image/') || m.startsWith('video/');
+  }
 }
 
 class PublicacionMarketing {
@@ -131,6 +153,20 @@ String fechaPublicarDMY(String ymd) {
   return '${m.group(3)}/${m.group(2)}/${m.group(1)}';
 }
 
+/// URL de descarga de una copia comprimida en `public/uploads/marketing/`.
+String urlArchivoLocalMarketing(String archivoLocal) {
+  final limpio = archivoLocal.trim();
+  if (limpio.isEmpty) return '';
+  return '$servidor/uploads/marketing/${Uri.encodeComponent(limpio)}';
+}
+
+/// URL para ver el archivo completo en Google Drive (`/file/d/<id>/view`).
+String urlVerDrive(String id) {
+  final limpio = id.trim();
+  if (limpio.isEmpty) return '';
+  return 'https://drive.google.com/file/d/${Uri.encodeComponent(limpio)}/view';
+}
+
 /// URL directa de descarga en Drive cuando el snapshot de chat solo trae el `id` del archivo.
 String urlDescargaDrive(String id) {
   final limpio = id.trim();
@@ -139,9 +175,9 @@ String urlDescargaDrive(String id) {
 }
 
 /// URL directa de miniatura en Drive (como `Material::urlMiniatura` y `renderizarTarjetaMarketing`).
-String urlMiniaturaDrive(String id, {int intento = 0}) {
+String urlMiniaturaDrive(String id, {int intento = 0, String tamano = 'w400'}) {
   final limpio = id.trim();
   if (limpio.isEmpty) return '';
-  final base = 'https://drive.google.com/thumbnail?id=${Uri.encodeComponent(limpio)}&sz=w400';
+  final base = 'https://drive.google.com/thumbnail?id=${Uri.encodeComponent(limpio)}&sz=$tamano';
   return intento > 0 ? '$base&r=$intento' : base;
 }

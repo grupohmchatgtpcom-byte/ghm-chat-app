@@ -47,6 +47,7 @@ import 'ficha_lavado_salida.dart';
 import 'ficha_marketing.dart';
 import 'ficha_sugerencia.dart';
 import 'ficha_traslado.dart';
+import 'ficha_venta_pos.dart';
 import 'galeria_soportes.dart';
 import 'tema.dart';
 import 'apariencia.dart';
@@ -134,6 +135,7 @@ class TarjetaFicha extends StatelessWidget {
       TipoFicha.codigoBarras => TarjetaCodigoBarras(ficha: ficha, c: contexto, comentar: _Comentar(ficha: ficha, c: contexto)),
       TipoFicha.sugerencia => TarjetaSugerencia(ficha: ficha, c: contexto, comentar: _Comentar(ficha: ficha, c: contexto)),
       TipoFicha.traslado => TarjetaTraslado(ficha: ficha, c: contexto, comentar: _Comentar(ficha: ficha, c: contexto)),
+      TipoFicha.ventaPos => TarjetaVentaPos(ficha: ficha, c: contexto, comentar: _Comentar(ficha: ficha, c: contexto)),
       TipoFicha.tramite => _Tramite(ficha: ficha, c: contexto),
     };
   }

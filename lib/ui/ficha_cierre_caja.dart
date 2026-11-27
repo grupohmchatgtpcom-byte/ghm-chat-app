@@ -7,6 +7,8 @@ import '../modelos/fichas.dart';
 import '../modelos/mensaje.dart';
 import '../modelos/util.dart';
 import '../pantallas/cierre_cajas.dart' show CierrePantalla;
+import '../pantallas/cuadrar_caja.dart' show abrirCuadrarCaja;
+import '../pantallas/mi_cierre_caja.dart' show abrirDetalleMiCierre;
 import 'abrir_archivo.dart';
 import 'apariencia.dart';
 import 'cierre_caja_comun.dart';
@@ -161,6 +163,30 @@ class _TarjetaCierreCajaState extends State<TarjetaCierreCaja> {
     }
   }
 
+  Future<void> _abrirCuadrar(int id) async {
+    final api = widget.c.api;
+    final alCambiar = widget.c.alCambiar;
+    final msg = await abrirCuadrarCaja(context, api: api, cierreId: id);
+    if (!mounted) return;
+    TarjetaCierreCaja.refrescar(api, id);
+    if (msg != null) {
+      avisoCorto(context, msg);
+      alCambiar?.call();
+    }
+  }
+
+  Future<void> _abrirMiCierre(int id) async {
+    final api = widget.c.api;
+    final alCambiar = widget.c.alCambiar;
+    final msg = await abrirDetalleMiCierre(context, api: api, cierreId: id);
+    if (!mounted) return;
+    TarjetaCierreCaja.refrescar(api, id);
+    if (msg != null) {
+      avisoCorto(context, msg);
+      alCambiar?.call();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final a = widget.ficha.snapshot;
@@ -252,6 +278,8 @@ class _TarjetaCierreCajaState extends State<TarjetaCierreCaja> {
     final puedeRecibir = conBotones && aBool(e['puede_recibir']);
     final puedeVerificar = conBotones && !puedeRecibir && aBool(e['puede_verificar']);
     final puedeAbrir = conBotones && !puedeRecibir && !puedeVerificar && aBool(e['puede_abrir_herramienta']);
+    final puedeCuadrar = conBotones && aBool(e['puede_cuadrar']);
+    final puedeMiCierre = conBotones && !puedeCuadrar && aBool(e['puede_mi_cierre']) && !aBool(e['puede_abrir_herramienta']);
 
     return CajaFicha(
       recortar: true,
@@ -421,6 +449,39 @@ class _TarjetaCierreCajaState extends State<TarjetaCierreCaja> {
                             devuelto ? '↩ Ver devolución' : (verificado ? '✓ Caja verificada' : '🧾 Abrir caja'),
                             style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
                           ),
+                        ),
+                      ),
+                  ],
+                  if (puedeCuadrar || puedeMiCierre) ...[
+                    const SizedBox(height: 8),
+                    if (puedeCuadrar)
+                      SizedBox(
+                        width: double.infinity,
+                        child: FilledButton(
+                          key: ValueKey('btn_cuadrar_caja_$_id'),
+                          onPressed: () => _abrirCuadrar(_id),
+                          style: FilledButton.styleFrom(
+                            backgroundColor: const Color(0xFFEA580C),
+                            foregroundColor: Colors.white,
+                            minimumSize: const Size(0, 38),
+                            padding: const EdgeInsets.symmetric(horizontal: 12),
+                          ),
+                          child: const Text('🔧 Cuadrar caja', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
+                        ),
+                      )
+                    else
+                      SizedBox(
+                        width: double.infinity,
+                        child: OutlinedButton(
+                          key: ValueKey('btn_ver_mi_cierre_$_id'),
+                          onPressed: () => _abrirMiCierre(_id),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: pal.oscuro(const Color(0xFF0F766E)),
+                            side: BorderSide(color: pal.borde),
+                            minimumSize: const Size(0, 36),
+                            padding: const EdgeInsets.symmetric(horizontal: 12),
+                          ),
+                          child: const Text('🏪 Ver mi cierre', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
                         ),
                       ),
                   ],

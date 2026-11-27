@@ -276,4 +276,93 @@ void main() {
     expect(find.text('DALE MOTORS'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('botones de tienda en ficha: Cuadrar caja y Ver mi cierre', (tester) async {
+    final rutasPedidas = <String>[];
+    final api = Api(
+      cliente: MockClient((r) async {
+        rutasPedidas.add(r.url.path);
+        if (r.url.path.endsWith('/caja-tienda/chat/estados')) {
+          return respuestaJson({
+            'success': true,
+            'estados': {
+              '801': estadoVivo576(
+                clave: 'devuelto',
+                estado: 'Devuelto',
+                porRecibir: false,
+                devuelto: true,
+                puedeRecibir: false,
+                puedeVerificar: false,
+                puedeAbrir: false,
+              )..['puede_cuadrar'] = true..['puede_mi_cierre'] = true,
+              '802': estadoVivo576(
+                clave: 'por_recibir',
+                estado: 'Cerrada · por recibir',
+                porRecibir: true,
+                puedeRecibir: false,
+                puedeVerificar: false,
+                puedeAbrir: false,
+              )..['puede_cuadrar'] = false..['puede_mi_cierre'] = true,
+            },
+          });
+        }
+        if (r.url.path.endsWith('/caja-tienda/cierres/801/cuadrar/datos')) {
+          return respuestaJson({
+            'cierre': {'id': 801, 'cajero': 'ANDREA', 'fecha': '26/11/2026', 'tiendas': 'DALE MOTORS'},
+            'devolucion': {},
+            'ventas': const [],
+            'cajas': const [],
+          });
+        }
+        if (r.url.path.endsWith('/caja-tienda/mi-cierre/cierre/802')) {
+          return respuestaJson({
+            'success': true,
+            'cierre': {
+              'id': 802,
+              'fecha': '26/11/2026',
+              'dia': 'jue',
+              'cajero': 'ANDREA',
+              'tiendas': 'DALE MOTORS',
+              'estado': 'Cerrada · por recibir',
+              'pasos': const [],
+              'cajas': const [],
+            },
+          });
+        }
+        return respuestaJson({'success': true});
+      }),
+    );
+
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: SingleChildScrollView(
+          child: SizedBox(
+            width: 360,
+            child: Column(
+              children: [
+                TarjetaFicha(ficha: fichaCierre(801), contexto: ContextoFicha(api: api)),
+                TarjetaFicha(ficha: fichaCierre(802), contexto: ContextoFicha(api: api)),
+              ],
+            ),
+          ),
+        ),
+      ),
+    ));
+    await tester.pumpAndSettle();
+
+    expect(find.text('🔧 Cuadrar caja'), findsOneWidget);
+    expect(find.text('🏪 Ver mi cierre'), findsOneWidget);
+
+    await tester.ensureVisible(find.byKey(const ValueKey('btn_cuadrar_caja_801')));
+    await tester.tap(find.byKey(const ValueKey('btn_cuadrar_caja_801')));
+    await tester.pumpAndSettle();
+    expect(rutasPedidas.any((p) => p.endsWith('/caja-tienda/cierres/801/cuadrar/datos')), isTrue);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.byKey(const ValueKey('btn_ver_mi_cierre_802')));
+    await tester.tap(find.byKey(const ValueKey('btn_ver_mi_cierre_802')));
+    await tester.pumpAndSettle();
+    expect(rutasPedidas.any((p) => p.endsWith('/caja-tienda/mi-cierre/cierre/802')), isTrue);
+  });
 }

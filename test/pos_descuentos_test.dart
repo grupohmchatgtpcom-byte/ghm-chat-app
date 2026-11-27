@@ -409,4 +409,139 @@ void main() {
     expect(textoCampo, '12,50', reason: 'conserva el valor formateado tras perder foco y recalcular');
     expect(find.textContaining('87,50'), findsWidgets);
   });
+
+  testWidgets('bloquea el descuento de factura por reglas propias y aclara cuando en general todos tienen regla propia', (tester) async {
+    tester.view.physicalSize = const Size(1170, 2532);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+
+    final api = Api(cliente: MockClient((r) async {
+      final p = r.url.path;
+      if (p.endsWith('/pos/inicio')) {
+        return respuestaJson({
+          'success': true,
+          'tipo': 'pedido',
+          'nombre': 'Nuevo pedido',
+          'ubicaciones': [
+            {'id': 19, 'nombre': 'GHMOIL'},
+          ],
+          'ubicacion': 19,
+          'negociacion': {'visible': true, 'condicion': 'contado', 'moneda': 'divisa'},
+          'puede_descuento': true,
+          'puede_dias': false,
+        });
+      }
+      if (p.endsWith('/pos/productos')) {
+        return respuestaJson({
+          'success': true,
+          'productos': [
+            {'variation_id': 1484, 'nombre': '0W20 FULL SINTETICO VOLTEX', 'sku': '2296', 'tipo': 'single', 'precios': []},
+          ],
+        });
+      }
+      if (p.endsWith('/pos/clientes')) {
+        return respuestaJson([
+          {'id': 77, 'text': 'ZZ Cliente (GHM-1)'},
+        ]);
+      }
+      final b = jsonDecode(r.body) as Map<String, dynamic>;
+      final modo = (b['descuento_modo'] as String?) ?? 'ninguno';
+      final desc1 = (b['desc1_pct'] as num?)?.toDouble() ?? 0.0;
+      final enGeneral = modo == 'general';
+      final pctLinea = enGeneral && desc1 > 0 ? 20.0 : 0.0;
+      final precio = 88.0 * (1 - pctLinea / 100.0);
+      return respuestaJson({
+        'success': true,
+        'lineas': [
+          {
+            'variation_id': 1484,
+            'cantidad': 2,
+            'precio': precio,
+            'precio_lista': 88.0,
+            'total': precio * 2,
+            'marca': 'VOLTEX',
+            'descuento': {'tipo': 'percentage', 'monto': pctLinea},
+            'dto': {
+              'casilla': modo == 'producto',
+              'pct': 0.0,
+              'tope': 20.0,
+              'manual': false,
+              'excepcion': enGeneral && desc1 > 0,
+              'origen': 'marca',
+              'propio': 20.0,
+            },
+            'dto2': {'casilla': false, 'pct': 0.0, 'tope': 0.0},
+            'opciones': [],
+            'empaques': [],
+          },
+        ],
+        'errores': [],
+        'descuento': {
+          'puede': true,
+          'pedido': 0.0,
+          'pct': 0.0,
+          'tope': enGeneral || modo == 'producto' ? 0.0 : null,
+          'monto': 0.0,
+          'en_general': enGeneral,
+          'bloqueado': enGeneral ? 'general' : (modo == 'producto' ? 'producto' : 'propio'),
+        },
+        'descuentos': {
+          'visible': true,
+          'modos': ['ninguno', 'producto', 'general'],
+          'modo': modo,
+          'automatico': {'puede': true, 'activo': false},
+          'desc1': {'visible': true, 'pct': enGeneral ? (desc1 > 40 ? 40.0 : desc1) : 0.0, 'tope': 40.0, 'del_dia': true},
+          'especial': {'activo': false, 'marcado': false, 'ficha': 0, 'tope': 0, 'pct': 0},
+          'general_pct': enGeneral ? (desc1 > 40 ? 40.0 : desc1) : 0.0,
+          'excepciones': enGeneral && desc1 > 0 ? ['0W20 FULL SINTETICO VOLTEX: su marca VOLTEX tiene 20 %'] : [],
+          'pronto_pago': {'monto': 0.0, 'pct': null},
+        },
+        'subtotal': precio * 2,
+        'total': precio * 2,
+      });
+    }));
+
+    await tester.pumpWidget(MaterialApp(home: PosSolicitudPantalla(api: api, tipo: 'pedido', espera: Duration.zero)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Añadir'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Elegir el cliente'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('ZZ Cliente (GHM-1)'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Revisar y enviar'));
+    await tester.pumpAndSettle();
+
+    // En «Ninguno», con producto de regla propia o de marca: no sale el campo de descuento general en totales.
+    await tester.scrollUntilVisible(
+      find.text('Descuento de la factura: hay productos con descuento propio o de marca; usa «General» o «Por producto» para respetar cada regla.'),
+      200,
+      scrollable: find.descendant(of: find.byType(ListView), matching: find.byType(Scrollable)).first,
+    );
+    expect(find.textContaining('Descuento (máx.'), findsNothing);
+
+    await tester.scrollUntilVisible(
+      find.text('General'),
+      -200,
+      scrollable: find.descendant(of: find.byType(ListView), matching: find.byType(Scrollable)).first,
+    );
+    await tester.tap(find.text('General'));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text('Los productos con descuento propio o de marca conservarán su propio % (producto > marca > general).'),
+      findsOneWidget,
+    );
+
+    final campoDesc1 = find.descendant(
+      of: find.byWidgetPredicate((w) => w.runtimeType.toString() == '_PanelDescuentos'),
+      matching: find.byType(TextField),
+    ).first;
+    await tester.enterText(campoDesc1, '40');
+    await tester.pumpAndSettle();
+
+    expect(find.text('No aplica el general: todos los productos tienen descuento propio o de marca.'), findsOneWidget);
+    expect(find.textContaining('Aplicado por línea:'), findsNothing);
+    expect(find.textContaining('No aplica el 40 % general: VOLTEX tiene 20 %'), findsOneWidget);
+  });
 }

@@ -16,6 +16,7 @@ import '../modelos/util.dart';
 import '../ui/apariencia.dart';
 import '../ui/avatar.dart';
 import '../ui/cambio_de_tema.dart';
+import '../ui/cumpleanos.dart';
 import '../ui/fechas.dart';
 import '../ui/hojas_chats.dart';
 import '../ui/navidad.dart';
@@ -100,7 +101,19 @@ class _ChatsPantallaState extends State<ChatsPantalla> {
   }
 
   void _alCambiarCelebraciones() {
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    setState(() {});
+    _saludoDeCumpleanos();
+  }
+
+  /// El día del cumpleaños del usuario, una vez por año (salvo `prueba: true`).
+  void _saludoDeCumpleanos() {
+    if (!mounted) return;
+    final datos = _celebraciones.tomarSaludoCumpleanos();
+    if (datos == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(mostrarSaludoCumpleanos(context, datos));
+    });
   }
 
   /// El día que el tema de Navidad se pone solo, una vez: también si la app ya estaba abierta y vuelve a primer plano.
@@ -664,6 +677,9 @@ class _ChatsPantallaState extends State<ChatsPantalla> {
                       nombre: app.arranque?.nombre ?? '',
                       miId: app.arranque?.usuarioId ?? 0,
                       puedeCrearGrupo: app.arranque?.crearGrupo ?? false,
+                      alCumpleanos: _celebraciones.miCumpleanos == null
+                          ? null
+                          : () => mostrarSaludoCumpleanos(context, _celebraciones.miCumpleanos!),
                       campana: widget.campana,
                       alCampana: _abrirCampana,
                       alBuscar: _abrirBuscador,
@@ -720,6 +736,7 @@ class _Cabecera extends StatelessWidget {
     required this.nombre,
     required this.miId,
     required this.puedeCrearGrupo,
+    this.alCumpleanos,
     this.campana,
     required this.alCampana,
     required this.alBuscar,
@@ -729,6 +746,7 @@ class _Cabecera extends StatelessWidget {
   final String nombre;
   final int miId;
   final bool puedeCrearGrupo;
+  final VoidCallback? alCumpleanos;
   final CampanaEstado? campana;
   final ValueChanged<CampanaEstado> alCampana;
   final VoidCallback alBuscar;
@@ -751,6 +769,13 @@ class _Cabecera extends StatelessWidget {
           Expanded(
             child: _nombreDeLaApp(),
           ),
+          if (alCumpleanos != null)
+            IconButton(
+              key: const ValueKey('btn_mi_cumpleanos'),
+              tooltip: 'Ver mi saludo de cumpleaños',
+              onPressed: alCumpleanos,
+              icon: const Text('🎂', style: TextStyle(fontSize: 19)),
+            ),
           if (campana case final c?) BotonCampana(campana: c, alTocar: () => alCampana(c)),
           IconButton(tooltip: 'Buscar', onPressed: alBuscar, icon: Icon(Icons.search_rounded, color: pal.tgIconoGris, size: 25)),
           PopupMenuButton<String>(

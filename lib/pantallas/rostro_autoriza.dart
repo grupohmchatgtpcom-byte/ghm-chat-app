@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -48,10 +47,23 @@ class QuienAutoriza {
 MotorDeRostros Function(Api api)? motorDeRostrosDePrueba;
 
 /// Abre la cámara para identificar a quien autoriza la devolución [devolucionId]. Null si se cancela.
-Future<QuienAutoriza?> identificarQuienAutoriza(BuildContext context, {required Api api, required int devolucionId, Map<String, dynamic>? motor}) {
+Future<QuienAutoriza?> identificarQuienAutoriza(
+  BuildContext context, {
+  required Api api,
+  int devolucionId = 0,
+  String? rutaRostro,
+  String? titulo,
+  Map<String, dynamic>? motor,
+}) {
   return Navigator.of(context).push<QuienAutoriza>(MaterialPageRoute(
     fullscreenDialog: true,
-    builder: (_) => RostroAutorizaPantalla(api: api, devolucionId: devolucionId, motor: motor),
+    builder: (_) => RostroAutorizaPantalla(
+      api: api,
+      devolucionId: devolucionId,
+      rutaRostro: rutaRostro,
+      titulo: titulo,
+      motor: motor,
+    ),
   ));
 }
 
@@ -61,10 +73,20 @@ const _rojo = Color(0xFFB42318);
 const _pizarra = Color(0xFF334155);
 
 class RostroAutorizaPantalla extends StatefulWidget {
-  const RostroAutorizaPantalla({super.key, required this.api, required this.devolucionId, this.motor, this.tomarFoto});
+  const RostroAutorizaPantalla({
+    super.key,
+    required this.api,
+    this.devolucionId = 0,
+    this.rutaRostro,
+    this.titulo,
+    this.motor,
+    this.tomarFoto,
+  });
 
   final Api api;
   final int devolucionId;
+  final String? rutaRostro;
+  final String? titulo;
 
   /// face-api del servidor, si lo manda; si no, el de la app ([motorFaceApiDelSistema]).
   final Map<String, dynamic>? motor;
@@ -191,7 +213,7 @@ class _RostroAutorizaPantallaState extends State<RostroAutorizaPantalla> with Wi
     unawaited(_m.pausar());
     try {
       final r = exigirExito(await widget.api.enviarConBytes(
-        '/mi-panel/proceso/devoluciones/${widget.devolucionId}/rostro',
+        widget.rutaRostro ?? '/mi-panel/proceso/devoluciones/${widget.devolucionId}/rostro',
         campos: {'descriptores': jsonEncode(lista)},
         campo: 'foto',
         datos: foto,
@@ -296,7 +318,7 @@ class _RostroAutorizaPantallaState extends State<RostroAutorizaPantalla> with Wi
     final ocupado = _enviando || _etapa != null || _espejando;
     return Scaffold(
       backgroundColor: pal.pantalla(pal.superficie),
-      appBar: AppBar(title: const Text('Quién autoriza en almacén'), backgroundColor: pal.pantalla(pal.superficie)),
+      appBar: AppBar(title: Text(widget.titulo ?? 'Quién autoriza en almacén'), backgroundColor: pal.pantalla(pal.superficie)),
       body: SafeArea(
         top: false,
         child: Column(

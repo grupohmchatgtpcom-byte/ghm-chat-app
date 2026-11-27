@@ -1,5 +1,37 @@
 [
   {
+    "version": "0.9.50",
+    "build": 75,
+    "fecha": "2026-11-27",
+    "novedades": [
+      {
+        "emoji": "↩️",
+        "titulo": "Devolución de factura en tiendas",
+        "texto": "Filtra tus facturas recientes, revisa productos con foto y solicita Saldo a favor (Anticipo) o Reembolso de dinero (Por Administración o Por caja de tienda), con fotos y Face ID."
+      },
+      {
+        "emoji": "🧾",
+        "titulo": "Fichas de Factura POS mejoradas",
+        "texto": "Fotos de productos, datos y consumo del cliente, métodos reales (Zelle, Pago móvil, Biopago, etc.) con referencia, insignia C de Cashea (40% inicial / 60% Cashea) y botón «Devolver esta factura»."
+      },
+      {
+        "emoji": "👤",
+        "titulo": "Datos del cliente en el POS nativo",
+        "texto": "Consulta Cédula/RIF, teléfono, dirección, código y saldo a favor directo en la ficha del POS y edita datos faltantes sin salir."
+      },
+      {
+        "emoji": "🏪",
+        "titulo": "Cerrar mi caja y Cuadrar caja",
+        "texto": "Haz el cierre diario de tienda desde el chat con soporte y cuadra ventas devueltas."
+      },
+      {
+        "emoji": "🎂",
+        "titulo": "Celebraciones y mejoras visuales",
+        "texto": "Saludos de cumpleaños y aniversario en el chat junto a correcciones en fichas de Marketing."
+      }
+    ]
+  },
+  {
     "version": "0.9.49",
     "build": 73,
     "fecha": "2026-11-25",

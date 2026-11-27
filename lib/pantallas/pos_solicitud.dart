@@ -250,8 +250,26 @@ class _PosSolicitudPantallaState extends State<PosSolicitudPantalla> {
     if (c != null) _e.elegirCliente(c);
   }
 
+  Future<void> _editarCliente() async {
+    if (_e.cliente == null || _e.clienteEsGenerico) return;
+    final msg = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      backgroundColor: pal.tarjeta,
+      builder: (_) => _EditarClientePosHoja(estado: _e),
+    );
+    if (msg != null && msg.isNotEmpty && mounted) {
+      avisoCorto(context, msg);
+    }
+  }
+
   Future<void> _revisar() async {
-    final msg = await Navigator.of(context).push(MaterialPageRoute<String>(builder: (_) => _Revisar(estado: _e, color: _color, elegirCliente: _elegirCliente)));
+    final msg = await Navigator.of(context).push(
+      MaterialPageRoute<String>(
+        builder: (_) => _Revisar(estado: _e, color: _color, elegirCliente: _elegirCliente, editarCliente: _editarCliente),
+      ),
+    );
     if (msg != null && mounted) Navigator.of(context).pop(msg);
   }
 
@@ -261,7 +279,7 @@ class _PosSolicitudPantallaState extends State<PosSolicitudPantalla> {
     // Facturar un pedido no pasa por el catálogo: sus productos ya están, así que abre en revisar y cobrar. Salir no
     // pierde nada (el pedido sigue ahí), por eso no pregunta.
     if (_e.facturando && cargado && _e.cajaAbierta) {
-      return _Revisar(estado: _e, color: _color, elegirCliente: _elegirCliente);
+      return _Revisar(estado: _e, color: _color, elegirCliente: _elegirCliente, editarCliente: _editarCliente);
     }
     return PopScope(
       canPop: _e.lineas.isEmpty || _e.facturando,
@@ -313,7 +331,15 @@ class _PosSolicitudPantallaState extends State<PosSolicitudPantalla> {
                         _Fila(
                           icono: Icons.person_outline_rounded,
                           alTocar: _elegirCliente,
-                          child: Padding(padding: const EdgeInsets.symmetric(vertical: 10), child: _ClienteElegido(cliente: _e.cliente)),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 8),
+                            child: _ClienteElegido(
+                              cliente: _e.cliente,
+                              generico: _e.clienteEsGenerico,
+                              alEditar: _e.cliente != null && !_e.clienteEsGenerico && _e.puedeEditarCliente ? _editarCliente : null,
+                              compacta: true,
+                            ),
+                          ),
                         ),
                         const SizedBox(height: 8),
                         TextField(
@@ -567,19 +593,141 @@ class _AbrirCajaState extends State<_AbrirCaja> {
 }
 
 class _ClienteElegido extends StatelessWidget {
-  const _ClienteElegido({required this.cliente});
+  const _ClienteElegido({
+    required this.cliente,
+    this.generico = false,
+    this.alEditar,
+    this.compacta = false,
+  });
 
   final Map<String, dynamic>? cliente;
+  final bool generico;
+  final VoidCallback? alEditar;
+  final bool compacta;
 
   @override
   Widget build(BuildContext context) {
     final c = cliente;
-    if (c == null) return Text('Elegir el cliente', style: TextStyle(fontSize: 15, color: pal.oscuro(azulGhm), fontWeight: FontWeight.w700));
+    if (c == null) {
+      return Text('Elegir el cliente', style: TextStyle(fontSize: 15, color: pal.oscuro(azulGhm), fontWeight: FontWeight.w700));
+    }
+    if (generico) {
+      return Row(
+        children: [
+          Flexible(
+            child: Text(aTexto(c['text']).isEmpty ? 'Cliente genérico' : aTexto(c['text']),
+                maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: pal.tinta)),
+          ),
+          const SizedBox(width: 8),
+          Pastilla('Genérico', fondo: const Color(0xFFFEF3C7), letra: const Color(0xFF92400E)),
+        ],
+      );
+    }
+
+    final nombre = aTexto(c['customer_name']).isNotEmpty ? aTexto(c['customer_name']) : aTexto(c['text']);
+    final traeFicha = c.containsKey('tax_number') || c.containsKey('address_line_1') || c.containsKey('codigo_cliente') || c.containsKey('balance');
+    if (!traeFicha) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(aTexto(c['text']), maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: pal.tinta)),
+          if (aTexto(c['mobile']).isNotEmpty) Text(aTexto(c['mobile']), style: TextStyle(fontSize: 12.5, color: pal.gris)),
+        ],
+      );
+    }
+
+    final codigo = aTexto(c['codigo_cliente']);
+    final doc = aTexto(c['tax_number']);
+    final tel = aTexto(c['mobile']);
+    final dir1 = aTexto(c['address_line_1']);
+    final ciudad = aTexto(c['city']);
+    final dir = [dir1, if (ciudad.isNotEmpty && !dir1.toLowerCase().contains(ciudad.toLowerCase())) ciudad].join(', ');
+    final saldo = aNum(c['balance']);
+    final faltan = doc.isEmpty || tel.isEmpty || dir1.isEmpty;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(aTexto(c['text']), maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: pal.tinta)),
-        if (aTexto(c['mobile']).isNotEmpty) Text(aTexto(c['mobile']), style: TextStyle(fontSize: 12.5, color: pal.gris)),
+        Row(
+          children: [
+            Expanded(
+              child: Text(nombre, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: pal.tinta)),
+            ),
+            if (codigo.isNotEmpty) ...[
+              const SizedBox(width: 6),
+              Pastilla(codigo, fondo: pal.superficie, letra: pal.gris),
+            ],
+            if (alEditar != null) ...[
+              const SizedBox(width: 6),
+              InkWell(
+                key: const ValueKey('pos_editar_cliente'),
+                onTap: alEditar,
+                borderRadius: BorderRadius.circular(8),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: pal.azulPrimario.withAlpha(20),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.edit_outlined, size: 13, color: pal.azulPrimario),
+                      const SizedBox(width: 3),
+                      Text('Editar', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: pal.azulPrimario)),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+        const SizedBox(height: 3),
+        Wrap(
+          spacing: 10,
+          runSpacing: 2,
+          children: [
+            _datoCliente(Icons.badge_outlined, doc.isNotEmpty ? doc : 'Sin cédula/RIF', falta: doc.isEmpty),
+            _datoCliente(Icons.phone_outlined, tel.isNotEmpty ? tel : 'Sin teléfono', falta: tel.isEmpty),
+          ],
+        ),
+        if (!compacta || dir.isNotEmpty || faltan)
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: _datoCliente(Icons.place_outlined, dir.isNotEmpty ? dir : 'Sin dirección fiscal', falta: dir1.isEmpty, multilinea: !compacta),
+          ),
+        if (saldo > 0 || faltan)
+          Padding(
+            padding: const EdgeInsets.only(top: 5),
+            child: Wrap(
+              spacing: 6,
+              runSpacing: 4,
+              children: [
+                if (saldo > 0) Pastilla('Saldo a favor: ${usd(saldo)}', fondo: const Color(0xFFD1FAE5), letra: const Color(0xFF065F46)),
+                if (faltan) const Pastilla('Faltan datos', fondo: Color(0xFFFEF3C7), letra: Color(0xFF92400E)),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _datoCliente(IconData icono, String texto, {bool falta = false, bool multilinea = false}) {
+    final color = falta ? pal.oscuro(_ambar) : pal.gris;
+    return Row(
+      mainAxisSize: multilinea ? MainAxisSize.max : MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(padding: const EdgeInsets.only(top: 1.5), child: Icon(icono, size: 13, color: color)),
+        const SizedBox(width: 4),
+        Flexible(
+          child: Text(
+            texto,
+            maxLines: multilinea ? 2 : 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 12, color: color, fontWeight: falta ? FontWeight.w700 : FontWeight.w500),
+          ),
+        ),
       ],
     );
   }
@@ -959,10 +1107,15 @@ class _BuscarClienteState extends State<_BuscarCliente> {
                       itemCount: _lista.length,
                       itemBuilder: (context, i) {
                         final c = _lista[i];
+                        final sub = [
+                          if (aTexto(c['tax_number']).isNotEmpty) aTexto(c['tax_number']),
+                          if (aTexto(c['mobile']).isNotEmpty) aTexto(c['mobile']),
+                          if (aNum(c['balance']) > 0) 'Saldo: ${usd(c['balance'])}',
+                        ].join(' · ');
                         return ListTile(
                           leading: const Icon(Icons.person_outline_rounded),
                           title: Text(aTexto(c['text']), maxLines: 2, overflow: TextOverflow.ellipsis),
-                          subtitle: aTexto(c['mobile']).isEmpty ? null : Text(aTexto(c['mobile'])),
+                          subtitle: sub.isEmpty ? null : Text(sub),
                           onTap: () => Navigator.of(context).pop(c),
                         );
                       },
@@ -978,11 +1131,12 @@ class _BuscarClienteState extends State<_BuscarCliente> {
 /// Revisar lo elegido y enviar. En el pedido, cada línea y el total son los del servidor (`pos/carrito`), con la
 /// negociación y el descuento.
 class _Revisar extends StatefulWidget {
-  const _Revisar({required this.estado, required this.color, required this.elegirCliente});
+  const _Revisar({required this.estado, required this.color, required this.elegirCliente, this.editarCliente});
 
   final PosEstado estado;
   final Color color;
   final Future<void> Function() elegirCliente;
+  final Future<void> Function()? editarCliente;
 
   @override
   State<_Revisar> createState() => _RevisarState();
@@ -1276,8 +1430,13 @@ class _RevisarState extends State<_Revisar> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(_e.nombre, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: pal.oscuro(widget.color))),
+                    const SizedBox(height: 6),
+                    _ClienteElegido(
+                      cliente: _e.cliente,
+                      generico: _e.clienteEsGenerico,
+                      alEditar: _e.cliente != null && !_e.clienteEsGenerico && _e.puedeEditarCliente ? widget.editarCliente : null,
+                    ),
                     const SizedBox(height: 4),
-                    _ClienteElegido(cliente: _e.cliente),
                     Text(_e.nombreUbicacion, style: TextStyle(fontSize: 12.5, color: pal.gris)),
                     if (_e.facturando) ..._sellosDelPedido(),
                   ],
@@ -1525,7 +1684,9 @@ class _RevisarState extends State<_Revisar> {
                       ? 'Descuento de la factura: en descuento general va por línea, así que queda en 0.'
                       : (bloqueado == 'producto'
                           ? 'Descuento de la factura: con «Por producto» el descuento va en cada línea, así que queda en 0.'
-                          : 'Descuento de la factura: hay productos con descuento, así que queda en 0.'),
+                          : (bloqueado == 'propio'
+                              ? 'Descuento de la factura: hay productos con descuento propio o de marca; usa «General» o «Por producto» para respetar cada regla.'
+                              : 'Descuento de la factura: hay productos con descuento, así que queda en 0.')),
                   style: TextStyle(fontSize: 12.5, color: pal.gris),
                 ),
               )
@@ -1729,6 +1890,9 @@ class _PanelDescuentos extends StatelessWidget {
     final esp = aMapa(d['especial']);
     final prontoPago = aNum(aMapa(d['pronto_pago'])['monto']);
     final excepciones = [for (final x in (d['excepciones'] is List ? d['excepciones'] as List : const [])) aTexto(x)];
+    final buenas = estado.lineas.where((l) => aTexto(l.calculada?['error']).isEmpty).toList();
+    final conPropio = buenas.where((l) => aNum(aMapa(l.calculada?['dto'])['propio']) > 0).length;
+    final sinPropio = buenas.length - conPropio;
     final nota = TextStyle(fontSize: 12.5, color: pal.gris);
     return Container(
       margin: const EdgeInsets.only(top: 12),
@@ -1777,18 +1941,35 @@ class _PanelDescuentos extends StatelessWidget {
                 titulo: 'Desc. 1',
                 detalle: 'máx. ${_pct(aNum(d1['tope']))}${aBool(d1['del_dia']) ? ' del día' : ''}',
                 valor: estado.desc1Pct == null ? null : aNum(d1['pct']),
+                pendiente: estado.calculando,
                 alCambiar: estado.cambiarDesc1,
+                alTerminar: () => estado.recalcular(),
               ),
             if (aBool(esp['activo']))
               _FilaPct(
                 titulo: 'Desc. 2 pronto pago',
                 detalle: 'máx. ${_pct(aNum(esp['tope']))} · cliente especial',
                 valor: aNum(esp['pct']),
+                pendiente: estado.calculando,
                 alCambiar: estado.cambiarDesc2,
+                alTerminar: () => estado.recalcular(),
                 color: _verdePm,
               ),
             if (aNum(d['general_pct']) > 0)
-              Padding(padding: const EdgeInsets.only(top: 4), child: Text('Aplicado por línea: ${_pct(aNum(d['general_pct']))}', style: nota)),
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(
+                  sinPropio > 0
+                      ? 'Aplicado por línea: ${_pct(aNum(d['general_pct']))}'
+                      : 'No aplica el general: todos los productos tienen descuento propio o de marca.',
+                  style: nota,
+                ),
+              )
+            else if (conPropio > 0)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text('Los productos con descuento propio o de marca conservarán su propio % (producto > marca > general).', style: nota),
+              ),
             if (excepciones.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.only(top: 4),
@@ -1822,12 +2003,22 @@ class _PanelDescuentos extends StatelessWidget {
 
 /// Un % del panel: su título, su máximo y el campo.
 class _FilaPct extends StatelessWidget {
-  const _FilaPct({required this.titulo, required this.detalle, required this.valor, required this.alCambiar, Color? color}) : _color = color;
+  const _FilaPct({
+    required this.titulo,
+    required this.detalle,
+    required this.valor,
+    required this.alCambiar,
+    this.pendiente = false,
+    this.alTerminar,
+    Color? color,
+  }) : _color = color;
 
   final String titulo;
   final String detalle;
   final double? valor;
   final ValueChanged<double?> alCambiar;
+  final bool pendiente;
+  final VoidCallback? alTerminar;
   final Color? _color;
 
   /// Si no se dio, el de la paleta del modo (un valor por defecto no puede leerla).
@@ -1848,7 +2039,7 @@ class _FilaPct extends StatelessWidget {
               ],
             ),
           ),
-          _CampoPct(valor: valor, alCambiar: alCambiar, ancho: 84),
+          _CampoPct(valor: valor, pendiente: pendiente, alCambiar: alCambiar, alTerminar: alTerminar, ancho: 84),
         ],
       ),
     );
@@ -2328,6 +2519,188 @@ class _ClienteNuevoPantallaState extends State<ClienteNuevoPantalla> {
                 : const Text('Guardar cliente'),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Hoja modal para completar o corregir los datos del cliente elegido sin salir del POS nativo.
+class _EditarClientePosHoja extends StatefulWidget {
+  const _EditarClientePosHoja({required this.estado});
+
+  final PosEstado estado;
+
+  @override
+  State<_EditarClientePosHoja> createState() => _EditarClientePosHojaState();
+}
+
+class _EditarClientePosHojaState extends State<_EditarClientePosHoja> {
+  static const _letras = ['V', 'E', 'J', 'G', 'P', 'C'];
+
+  String _prefijo = 'V';
+  late final TextEditingController _doc;
+  late final TextEditingController _nombre;
+  late final TextEditingController _apellido;
+  late final TextEditingController _razon;
+  late final TextEditingController _tel;
+  late final TextEditingController _dir;
+  bool _guardando = false;
+  String? _error;
+
+  bool get _esEmpresa => _prefijo == 'J' || _prefijo == 'G' || _prefijo == 'C';
+
+  @override
+  void initState() {
+    super.initState();
+    final c = widget.estado.cliente ?? const <String, dynamic>{};
+    final rawDoc = aTexto(c['tax_number']).trim();
+    var p = aTexto(c['tax_prefix']).toUpperCase();
+    var num = aTexto(c['tax_digits']);
+    if (p.isEmpty && rawDoc.isNotEmpty) {
+      final upper = rawDoc.toUpperCase();
+      if (_letras.contains(upper[0])) {
+        p = upper[0];
+        num = upper.substring(1).replaceFirst(RegExp(r'^[\-\s]+'), '');
+      } else {
+        num = rawDoc;
+      }
+    }
+    _prefijo = _letras.contains(p) ? p : 'V';
+    final nom = aTexto(c['first_name']);
+    final ape = aTexto(c['last_name']);
+    final emp = aTexto(c['supplier_business_name']);
+    final baseName = aTexto(c['customer_name']).isNotEmpty ? aTexto(c['customer_name']) : aTexto(c['text']);
+
+    _doc = TextEditingController(text: num);
+    _nombre = TextEditingController(text: nom.isNotEmpty ? nom : baseName);
+    _apellido = TextEditingController(text: ape);
+    _razon = TextEditingController(text: emp.isNotEmpty ? emp : baseName);
+    _tel = TextEditingController(text: aTexto(c['mobile']));
+    _dir = TextEditingController(text: aTexto(c['address_line_1']));
+  }
+
+  @override
+  void dispose() {
+    for (final ctrl in [_doc, _nombre, _apellido, _razon, _tel, _dir]) {
+      ctrl.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _guardar() async {
+    setState(() => _error = null);
+    if (_doc.text.trim().isEmpty || _tel.text.trim().isEmpty || _dir.text.trim().isEmpty) {
+      setState(() => _error = 'Completa cédula/RIF, teléfono y dirección fiscal.');
+      return;
+    }
+    if (_esEmpresa && _razon.text.trim().isEmpty) {
+      setState(() => _error = 'Escribe la razón social.');
+      return;
+    }
+    if (!_esEmpresa && (_nombre.text.trim().isEmpty || _apellido.text.trim().isEmpty)) {
+      setState(() => _error = 'Escribe nombre y apellido del cliente.');
+      return;
+    }
+    setState(() => _guardando = true);
+    try {
+      final msg = await widget.estado.actualizarDatosCliente(
+        taxPrefix: _prefijo,
+        taxNumber: _doc.text.trim(),
+        firstName: _esEmpresa ? '' : _nombre.text.trim(),
+        lastName: _esEmpresa ? '' : _apellido.text.trim(),
+        supplierBusinessName: _esEmpresa ? _razon.text.trim() : '',
+        mobile: _tel.text.trim(),
+        addressLine1: _dir.text.trim(),
+      );
+      if (!mounted) return;
+      Navigator.of(context).pop(msg);
+    } on ApiError catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _guardando = false;
+        _error = e.sinRed ? '${e.avisoCorto}: no se pudieron guardar los datos.' : e.mensaje;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.fromLTRB(16, 0, 16, MediaQuery.viewInsetsOf(context).bottom + 16),
+      child: SingleChildScrollView(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text('Datos del cliente', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: pal.tinta)),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 6,
+              children: [
+                for (final l in _letras)
+                  ChoiceChip(
+                    label: Text(l, style: const TextStyle(fontWeight: FontWeight.w800)),
+                    selected: _prefijo == l,
+                    onSelected: (_) => setState(() => _prefijo = l),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: _doc,
+              keyboardType: TextInputType.number,
+              decoration: _decoracion('Ej: 12345678').copyWith(labelText: 'Cédula / RIF ($_prefijo) *', prefixText: '$_prefijo-'),
+            ),
+            const SizedBox(height: 10),
+            if (_esEmpresa)
+              TextField(
+                controller: _razon,
+                textCapitalization: TextCapitalization.words,
+                decoration: _decoracion('Nombre de empresa').copyWith(labelText: 'Razón social *'),
+              )
+            else ...[
+              TextField(
+                controller: _nombre,
+                textCapitalization: TextCapitalization.words,
+                decoration: _decoracion('Nombre').copyWith(labelText: 'Nombre *'),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: _apellido,
+                textCapitalization: TextCapitalization.words,
+                decoration: _decoracion('Apellido').copyWith(labelText: 'Apellido *'),
+              ),
+            ],
+            const SizedBox(height: 10),
+            TextField(
+              controller: _tel,
+              keyboardType: TextInputType.phone,
+              decoration: _decoracion('04141234567').copyWith(labelText: 'Teléfono *'),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: _dir,
+              minLines: 2,
+              maxLines: 3,
+              textCapitalization: TextCapitalization.sentences,
+              decoration: _decoracion('Calle, sector, ciudad').copyWith(labelText: 'Dirección fiscal *'),
+            ),
+            if (_error != null)
+              Container(
+                margin: const EdgeInsets.only(top: 10),
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(color: pal.claro(const Color(0xFFFEF2F2)), borderRadius: BorderRadius.circular(10)),
+                child: Text(_error!, style: TextStyle(color: pal.oscuro(_rojo), fontSize: 13, fontWeight: FontWeight.w600)),
+              ),
+            const SizedBox(height: 14),
+            FilledButton(
+              key: const ValueKey('pos_guardar_cliente'),
+              onPressed: _guardando ? null : _guardar,
+              style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(46)),
+              child: Text(_guardando ? 'Guardando…' : 'Guardar cambios', style: const TextStyle(fontWeight: FontWeight.w800)),
+            ),
+          ],
+        ),
       ),
     );
   }

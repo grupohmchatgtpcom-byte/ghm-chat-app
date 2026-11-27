@@ -61,6 +61,8 @@ import 'conteo_herramienta.dart';
 import 'codigos_barras.dart';
 import 'catalogo_chat.dart';
 import 'cierre_cajas.dart';
+import 'mi_cierre_caja.dart';
+import 'devolucion_factura.dart';
 import 'cobro.dart';
 import 'descuentos_dia.dart';
 import 'comentarios.dart';
@@ -1244,6 +1246,14 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
         // La ficha de lo recibido o devuelto queda en este chat si tiene la herramienta, y en el «Tú» del cajero.
         final revisado = await abrirCierreCajas(context, api: _estado.api, conv: widget.conversacion.id);
         if (revisado != null) _alGuardarHerramienta(revisado);
+      case 'cierre_tienda':
+        // Cierre diario y cuadre de devoluciones para tiendas.
+        final hecho = await abrirMiCierreCaja(context, api: _estado.api, conv: widget.conversacion.id);
+        if (hecho != null) _alGuardarHerramienta(hecho);
+      case 'devolucion_factura':
+        // Devolución de factura para tiendas: recientes, fotos de mercancía y Face ID.
+        final dev = await abrirDevolucionFactura(context, api: _estado.api);
+        if (dev != null) _alGuardarHerramienta(dev);
       case 'mi_planificacion' || 'panel_equipo':
         // Lo que se asigna o se cumple llega a los chats «Tú» por el servidor: aquí no hay ficha que traer.
         await abrirPlanificacion(context, _estado.api, equipo: elegida == 'panel_equipo');

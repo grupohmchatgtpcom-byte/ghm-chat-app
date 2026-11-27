@@ -3,6 +3,7 @@ import 'package:chat_ghm/api/api.dart';
 import 'package:chat_ghm/api/fotos.dart';
 import 'package:chat_ghm/estado/celebraciones_estado.dart';
 import 'package:chat_ghm/ui/avatar.dart';
+import 'package:chat_ghm/ui/cumpleanos.dart';
 import 'package:chat_ghm/ui/tarjeta_celebraciones.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -18,8 +19,10 @@ Map<String, dynamic> aniversario(int colaborador, String nombre, int anos, {int 
     {'tipo': 'aniversario', 'colaborador_id': colaborador, 'nombre': nombre, 'cargo': 'VENDEDOR', 'anos': anos, 'usuario_id': usuario == 0 ? null : usuario, 'foto': null};
 
 /// `celebraciones` del servidor (`App\Chat\Celebraciones`).
-Api servidor(List<Map<String, dynamic>> lista, {String fecha = '2026-10-29'}) => Api(
-      cliente: MockClient((r) async => r.url.path.endsWith('/celebraciones') ? respuestaJson({'ok': true, 'fecha': fecha, 'celebraciones': lista}) : respuestaJson({'ok': true})),
+Api servidor(List<Map<String, dynamic>> lista, {String fecha = '2026-10-29', Map<String, dynamic>? miCumpleanos}) => Api(
+      cliente: MockClient((r) async => r.url.path.endsWith('/celebraciones')
+          ? respuestaJson({'ok': true, 'fecha': fecha, 'celebraciones': lista, if (miCumpleanos != null) 'mi_cumpleanos': miCumpleanos})
+          : respuestaJson({'ok': true})),
     );
 
 Celebracion de(Map<String, dynamic> j) => Celebracion.desde(j);
@@ -146,5 +149,108 @@ void main() {
 
     await tester.pumpWidget(icono(miId: 4, propia: '/uploads/media/4_yo.jpg'));
     expect(find.byType(FotoDeAvatar), findsOneWidget, reason: 'la del arranque, mientras no llega el mapa');
+  });
+
+  test('mi_cumpleanos se toma una sola vez por año, vuelve al año siguiente y en prueba siempre abre', () async {
+    final local = AlmacenEnMemoria();
+    Map<String, dynamic> payload({int anio = 2026, bool prueba = false}) => {
+          'uid': 103,
+          'nombre': 'Jesus',
+          'anio': anio,
+          'titulo': '¡Feliz Cumpleaños, Jesus!',
+          'mensaje': 'Muy feliz cumpleaños te desea Grupo GHM. Gracias por todo lo que brindas a esta empresa, el equipo de GHM te desea un Feliz Cumpleaños.',
+          'prueba': prueba,
+        };
+
+    final e1 = CelebracionesEstado(servidor([], miCumpleanos: payload()), local: local, miId: 103);
+    await e1.cargar();
+    expect(e1.miCumpleanos, isNotNull);
+    final tomado = e1.tomarSaludoCumpleanos();
+    expect(tomado?.titulo, '¡Feliz Cumpleaños, Jesus!');
+    expect(e1.tomarSaludoCumpleanos(), isNull, reason: 'una vez en la sesión');
+    expect(e1.miCumpleanos, isNotNull, reason: 'sigue disponible para el botón 🎂');
+    await Future<void>.delayed(Duration.zero);
+
+    final e2 = CelebracionesEstado(servidor([], miCumpleanos: payload()), local: local, miId: 103);
+    await e2.cargar();
+    expect(e2.tomarSaludoCumpleanos(), isNull, reason: 'el mismo año ya quedó guardado en el teléfono');
+    expect(e2.miCumpleanos, isNotNull);
+
+    final e2027 = CelebracionesEstado(servidor([], fecha: '2027-11-26', miCumpleanos: payload(anio: 2027)), local: local, miId: 103);
+    await e2027.cargar();
+    expect(e2027.tomarSaludoCumpleanos()?.anio, 2027, reason: 'al año siguiente vuelve a salir');
+
+    final ePrueba = CelebracionesEstado(servidor([], miCumpleanos: payload(prueba: true)), local: local, miId: 103);
+    await ePrueba.cargar();
+    expect(ePrueba.tomarSaludoCumpleanos()?.prueba, isTrue, reason: 'con prueba=true siempre abre');
+
+    e1.dispose();
+    e2.dispose();
+    e2027.dispose();
+    ePrueba.dispose();
+  });
+
+  testWidgets('el saludo de cumpleaños enseña título, mensaje, repite la animación y cierra con ¡Gracias!', (tester) async {
+    tester.view.physicalSize = const Size(1170, 2532);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+
+    final datos = MiCumpleanos.desde({
+      'uid': 103,
+      'nombre': 'Jesus',
+      'anio': 2026,
+      'titulo': '¡Feliz Cumpleaños, Jesus!',
+      'mensaje': 'Muy feliz cumpleaños te desea Grupo GHM. Gracias por todo lo que brindas a esta empresa, el equipo de GHM te desea un Feliz Cumpleaños.',
+      'prueba': false,
+    });
+
+    await tester.pumpWidget(MaterialApp(
+      home: Builder(
+        builder: (context) => Scaffold(
+          body: TextButton(onPressed: () => mostrarSaludoCumpleanos(context, datos), child: const Text('abrir')),
+        ),
+      ),
+    ));
+
+    await tester.tap(find.text('abrir'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 2400));
+
+    expect(find.text('GRUPO GHM · HOY CELEBRAMOS TU DÍA'), findsOneWidget);
+    expect(find.text('¡Feliz Cumpleaños, Jesus!'), findsOneWidget);
+    expect(
+      find.text('Muy feliz cumpleaños te desea Grupo GHM. Gracias por todo lo que brindas a esta empresa, el equipo de GHM te desea un Feliz Cumpleaños.'),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('cumpleanos_gracias')), findsOneWidget);
+    expect(find.byKey(const ValueKey('cumpleanos_repetir')), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('cumpleanos_repetir')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 2400));
+    expect(find.text('¡Feliz Cumpleaños, Jesus!'), findsOneWidget, reason: 'repetir no cierra el saludo');
+
+    await tester.tap(find.byKey(const ValueKey('cumpleanos_gracias')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('¡Feliz Cumpleaños, Jesus!'), findsNothing);
+  });
+
+  testWidgets('con «quitar animaciones» el saludo de cumpleaños se queda quieto', (tester) async {
+    final datos = MiCumpleanos.desde({'uid': 103, 'nombre': 'Jesus', 'anio': 2026, 'prueba': false});
+    await tester.pumpWidget(MediaQuery(
+      data: const MediaQueryData(disableAnimations: true),
+      child: MaterialApp(
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: TextButton(onPressed: () => mostrarSaludoCumpleanos(context, datos), child: const Text('abrir')),
+          ),
+        ),
+      ),
+    ));
+    await tester.tap(find.text('abrir'));
+    await tester.pumpAndSettle();
+    expect(find.text('¡Feliz Cumpleaños, Jesus!'), findsOneWidget);
+    expect(tester.hasRunningAnimations, isFalse);
   });
 }

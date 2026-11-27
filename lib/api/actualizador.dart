@@ -102,7 +102,7 @@ class Actualizador {
     return await f.exists() && (v.tamanio <= 0 || await f.length() == v.tamanio) ? f : null;
   }
 
-  Future<File> _archivo(VersionPublicada v) async => File('${(await getTemporaryDirectory()).path}/ghm-chat-${v.version}.apk');
+  Future<File> _archivo(VersionPublicada v) async => File('${(await getTemporaryDirectory()).path}/ghm-chat-${v.version}-${v.build}.apk');
 
   /// Cuántas veces se reintenta sola una descarga cortada, siguiendo desde donde iba.
   static const reintentos = 6;
