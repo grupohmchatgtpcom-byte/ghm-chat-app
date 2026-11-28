@@ -1,5 +1,27 @@
 [
   {
+    "version": "0.9.54",
+    "build": 79,
+    "fecha": "2026-11-28",
+    "novedades": [
+      {
+        "emoji": "⚡",
+        "titulo": "Cambios de fase instantáneos en Observaciones",
+        "texto": "Mover una tarea entre Hacer, En proceso, En revisión y Finalizado actualiza el tablero en un solo viaje HTTP y sin bloqueos."
+      },
+      {
+        "emoji": "👤",
+        "titulo": "Selector de desarrollador corregido en el detalle",
+        "texto": "El apartado del desarrollador asignado ahora se muestra ordenado a ancho completo en modo claro y oscuro, sin cortarse en vertical."
+      },
+      {
+        "emoji": "📝",
+        "titulo": "Observaciones unificadas con botón único por permisos",
+        "texto": "Un solo botón «Nueva observación» según tus permisos, campo Observación obligatorio de primero (sin título aparte), origen condicional según la categoría y fotos visibles directo en las tarjetas."
+      }
+    ]
+  },
+  {
     "version": "0.9.53",
     "build": 78,
     "fecha": "2026-11-27",

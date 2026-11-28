@@ -160,7 +160,7 @@ class _ObservacionesJiraVistaState extends State<ObservacionesJiraVista> {
       conv: 0,
       desdeChat: false,
       directa: directa,
-      mostrarTitulo: true,
+      mostrarTitulo: false,
       desarrolladores: d?.desarrolladores ?? const [],
       tomarFotos: widget.tomarFotos,
     );
@@ -202,7 +202,7 @@ class _ObservacionesJiraVistaState extends State<ObservacionesJiraVista> {
     final porAprobar = d.conteoFase('pendiente_aprobacion');
     final enRev = d.conteoFase('en_revision');
     final subPartes = <String>[
-      if (d.propias) 'Tus sugerencias' else if (d.soloDesarrollo) 'Tablero de desarrollo' else 'Gestión integral',
+      if (d.propias) 'Mis observaciones' else if (d.soloDesarrollo) 'Tablero de desarrollo' else 'Gestión integral',
       if (d.puedeAprobar && porAprobar > 0) '$porAprobar por aprobar',
       if (d.puedeVerTablero && enRev > 0) '$enRev en revisión',
     ];
@@ -216,27 +216,11 @@ class _ObservacionesJiraVistaState extends State<ObservacionesJiraVista> {
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('Sugerencias', style: TextStyle(fontWeight: FontWeight.w800)),
+            const Text('Observaciones', style: TextStyle(fontWeight: FontWeight.w800)),
             Text(subPartes.join(' · '), style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: tGris)),
           ],
         ),
         actions: [
-          if (d.puedeAprobar)
-            Padding(
-              padding: const EdgeInsets.only(right: 6),
-              child: TextButton.icon(
-                key: const ValueKey('jr_btn_directa'),
-                onPressed: () => _crear(directa: true),
-                style: TextButton.styleFrom(
-                  backgroundColor: _teal,
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                ),
-                icon: const Icon(Icons.bolt_rounded, size: 17),
-                label: const Text('Directa', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800)),
-              ),
-            ),
           IconButton(
             key: const ValueKey('jr_btn_refrescar'),
             tooltip: 'Actualizar',
@@ -258,14 +242,14 @@ class _ObservacionesJiraVistaState extends State<ObservacionesJiraVista> {
           ),
         ),
       ),
-      floatingActionButton: _e.puedeEscribir && _e.tabJira != 'historial'
+      floatingActionButton: (_e.puedeEscribir || d.creaDirecto) && _e.tabJira != 'historial'
           ? FloatingActionButton.extended(
-              key: const ValueKey('jr_btn_sugerencia'),
-              onPressed: () => _crear(directa: false),
-              backgroundColor: tAzul,
+              key: const ValueKey('jr_btn_nueva'),
+              onPressed: () => _crear(directa: d.creaDirecto),
+              backgroundColor: d.creaDirecto ? _teal : tAzul,
               foregroundColor: Colors.white,
               icon: const Icon(Icons.add_rounded),
-              label: const Text('Sugerencia', style: TextStyle(fontWeight: FontWeight.w800)),
+              label: const Text('Nueva observación', style: TextStyle(fontWeight: FontWeight.w800)),
             )
           : null,
       body: RefreshIndicator(
@@ -693,7 +677,7 @@ class _BarraTabsJira extends StatelessWidget {
     final tabs = <(String, String, int?, bool)>[
       if (d.puedeAprobar) ('aprobacion', 'Aprobación', porAprobar + enRev, (porAprobar + enRev) > 0),
       if (d.puedeVerTablero) ('tablero', 'Tablero', enTablero, false),
-      ('usuarios', d.propias ? 'Mis sugerencias' : 'Sugerencias', activas, false),
+      ('usuarios', d.propias ? 'Mis observaciones' : 'Observaciones', activas, false),
       ('historial', 'Historial', null, false),
     ];
 
@@ -822,12 +806,34 @@ class _TarjetaJira extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 6),
-              Text(o.titulo, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: tTinta, height: 1.28)),
+              Text(o.titulo, maxLines: 3, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: tTinta, height: 1.28)),
               if (o.descripcion.isNotEmpty && o.descripcion != o.titulo)
                 Padding(
                   padding: const EdgeInsets.only(top: 3),
                   child: Text(o.descripcion, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: tGris, height: 1.35)),
                 ),
+              if (o.fotos.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                SizedBox(
+                  key: ValueKey('jr_card_fotos_${o.id}'),
+                  height: 54,
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    itemCount: math.min(o.fotos.length, 4),
+                    separatorBuilder: (_, __) => const SizedBox(width: 6),
+                    itemBuilder: (ctx, i) {
+                      final urls = [for (final f in o.fotos) urlDelSitio(f)];
+                      return GestureDetector(
+                        onTap: () => verImagenes(ctx, [for (final u in urls) NetworkImage(u)], inicial: i, titulo: 'Observación #${o.id}'),
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(8),
+                          child: FotoDeRed(urls[i], ancho: 54, alto: 54),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ],
               if (modo == 'usuarios') ...[
                 const SizedBox(height: 6),
                 LineaDePasos(
@@ -1047,9 +1053,11 @@ class _HojaJiraState extends State<_HojaJira> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text('Tarea #${o.id}', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: tGris2)),
-            const SizedBox(height: 2),
-            Text(o.titulo, style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: tTinta, height: 1.2)),
+            Text('Observación #${o.id}', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: tGris2)),
+            if (o.titulo.isNotEmpty && o.titulo != o.descripcion) ...[
+              const SizedBox(height: 2),
+              Text(o.titulo, style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: tTinta, height: 1.2)),
+            ],
             const SizedBox(height: 10),
             Wrap(
               spacing: 6,

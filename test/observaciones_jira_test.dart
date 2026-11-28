@@ -24,6 +24,7 @@ Map<String, dynamic> tareaJiraJson({
   int autor = 5,
   int? asignadoA,
   int durSeg = 0,
+  List<String> fotos = const [],
   List<String> fotosRev = const [],
   String motivoRechazo = '',
 }) =>
@@ -38,7 +39,7 @@ Map<String, dynamic> tareaJiraJson({
       'descripcion': descripcion,
       'autor': autor,
       'creada_en': '2026-11-26T09:00:00-04:00',
-      'fotos': const [],
+      'fotos': fotos,
       'fotos_revision': fotosRev,
       'comentarios': 0,
       'conversacion': false,
@@ -75,6 +76,7 @@ Map<String, dynamic> tareaJiraJson({
 Map<String, dynamic> datosJiraJson({
   required String alcance,
   required bool puedeAprobar,
+  bool puedeCrearDirecta = false,
   required bool puedeVerTablero,
   required List<Map<String, dynamic>> obs,
 }) =>
@@ -85,6 +87,7 @@ Map<String, dynamic> datosJiraJson({
       'puede_resolver': puedeAprobar,
       'flujo_jira': true,
       'puede_aprobar': puedeAprobar,
+      'puede_crear_directa': puedeCrearDirecta,
       'puede_ver_tablero': puedeVerTablero,
       'yo': 5,
       'limites': {'nota_min': 3, 'nota_max': 500},
@@ -222,6 +225,7 @@ void main() {
 
       expect(find.byKey(const ValueKey('jr_tab_aprobacion')), findsNothing);
       expect(find.byKey(const ValueKey('jr_btn_directa')), findsNothing);
+      expect(find.byKey(const ValueKey('jr_btn_nueva')), findsOneWidget);
       expect(find.byKey(const ValueKey('jr_tab_tablero')), findsOneWidget);
       expect(find.text('Hacer (1)'), findsOneWidget);
       expect(find.textContaining('To Do'), findsNothing);
@@ -297,7 +301,8 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byKey(const ValueKey('jr_tab_aprobacion')), findsOneWidget);
-      expect(find.byKey(const ValueKey('jr_btn_directa')), findsOneWidget);
+      expect(find.byKey(const ValueKey('jr_btn_directa')), findsNothing);
+      expect(find.byKey(const ValueKey('jr_btn_nueva')), findsOneWidget);
       expect(find.text('Sonido al verificar pago móvil'), findsOneWidget);
 
       // Aprobar sugerencia #21
@@ -512,6 +517,98 @@ void main() {
       // El selector debe quedar debajo de la etiqueta y ocupar ancho completo limpio
       expect(dropRect.top, greaterThanOrEqualTo(lblRect.bottom));
       expect(dropRect.width, greaterThan(220));
+    });
+
+    testWidgets('botón único por permiso directa, sin título separado, origen condicional y fotos en tarjeta', (tester) async {
+      pantallaMovil(tester);
+      final llamadas = <http.Request>[];
+      final datos = datosJiraJson(
+        alcance: 'todas',
+        puedeAprobar: false,
+        puedeCrearDirecta: true,
+        puedeVerTablero: true,
+        obs: [
+          tareaJiraJson(
+            id: 88,
+            titulo: '',
+            descripcion: 'Bombillo dañado en pasillo principal',
+            flujoEstado: 'por_hacer',
+            fotos: ['uploads/observaciones/demo.jpg'],
+          ),
+        ],
+      );
+      final api = Api(
+        cliente: MockClient((r) async {
+          llamadas.add(r);
+          if (r.url.path.endsWith('/observaciones/escribir')) {
+            return respuestaJson({
+              'ok': true,
+              'tipos': const [],
+              'categorias': [
+                {'id': 1, 'nombre': 'Sistemas', 'requiere_origen': false},
+                {'id': 2, 'nombre': 'Mantenimiento tienda', 'requiere_origen': true},
+              ],
+              'puede_sugerir_general': true,
+              'prioridades': {'alta': 'Alta', 'media': 'Media', 'baja': 'Baja'},
+              'max_fotos': 4,
+              'ubicaciones': [
+                {'id': 8, 'nombre': 'GHM Maturín'},
+              ],
+            });
+          }
+          if (r.method == 'POST') return respuestaJson({'ok': true, 'msg': 'Creada directa', 'datos': datos});
+          return respuestaJson(datos);
+        }),
+      );
+      final e = ObservacionesEstado(api, reloj: () => DateTime.parse('2026-11-26T11:30:00-04:00'));
+      addTearDown(e.dispose);
+
+      await tester.pumpWidget(MaterialApp(home: ObservacionesPantalla(api: api, estado: e)));
+      await tester.pumpAndSettle();
+
+      // 1) La tarjeta de resumen muestra la tira de miniaturas cuando trae fotos
+      expect(find.byKey(const ValueKey('jr_card_fotos_88')), findsOneWidget);
+
+      // 2) Un único botón «Nueva observación» que por permiso `puede_crear_directa` abre en modo directo sin campo título
+      await tester.tap(find.byKey(const ValueKey('jr_btn_nueva')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('obs_titulo')), findsNothing);
+      expect(find.byKey(const ValueKey('obs_desc')), findsOneWidget);
+      expect(find.text('Crear observación → Hacer'), findsOneWidget);
+
+      // 3) Sin categoría con requiere_origen, el selector de Origen NO aparece
+      expect(find.byKey(const ValueKey('obs_ori_sel')), findsNothing);
+
+      // Al elegir categoría que requiere origen, aparece Origen *
+      await tester.tap(find.byKey(const ValueKey('obs_cat_sel')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Mantenimiento tienda').last);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('obs_ori_sel')), findsOneWidget);
+
+      // Observación obligatoria: enviar vacío muestra error
+      await tester.tap(find.text('Crear observación → Hacer'));
+      await tester.pumpAndSettle();
+      expect(find.text('Escribe la observación antes de enviarla.'), findsOneWidget);
+
+      // Con observación pero sin origen elegido -> pide origen
+      await tester.enterText(find.byKey(const ValueKey('obs_desc')), 'Revisar aire acondicionado');
+      await tester.tap(find.text('Crear observación → Hacer'));
+      await tester.pumpAndSettle();
+      expect(find.text('Elige el origen / ubicación para esta categoría.'), findsOneWidget);
+
+      // Elegir origen y enviar -> va a /mi-panel/observaciones/directa
+      await tester.tap(find.byKey(const ValueKey('obs_ori_sel')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('GHM Maturín').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Crear observación → Hacer'));
+      for (var i = 0; i < 50 && !llamadas.any((r) => r.method == 'POST' && r.url.path.endsWith('/mi-panel/observaciones/directa')); i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+        await tester.pump();
+      }
+      await tester.pumpAndSettle();
+      expect(llamadas.any((r) => r.method == 'POST' && r.url.path.endsWith('/mi-panel/observaciones/directa')), isTrue);
     });
   });
 }
