@@ -68,6 +68,7 @@ enum TipoFicha {
   sugerencia,
   traslado,
   ventaPos,
+  precioProducto,
   tramite,
 }
 
@@ -130,6 +131,7 @@ TipoFicha tipoDeFicha(FichaAccion f) {
   if (t == 'carga_combustible' || c == 'carga_combustible' || fmt == 'carga_combustible') return TipoFicha.cargaCombustible;
   if (t == 'descarga_combustible' || c == 'descarga_combustible' || fmt == 'descarga_combustible') return TipoFicha.descargaCombustible;
   if (t == 'venta_pos' || c == 'venta_pos' || fmt == 'venta_pos') return TipoFicha.ventaPos;
+  if (t == 'precio_producto' || c == 'precio_producto' || fmt == 'precio_producto') return TipoFicha.precioProducto;
   return TipoFicha.tramite;
 }
 
@@ -152,6 +154,7 @@ TipoFicha tipoDeFicha(FichaAccion f) {
     TipoFicha.llavesJuego => f.entidadId > 0 ? f.entidadId : aInt(s['juego_id']),
     TipoFicha.sugerencia => f.entidadId > 0 ? f.entidadId : aInt(s['sugerencia_id']),
     TipoFicha.ventaPos => f.entidadId > 0 ? f.entidadId : aInt(s['transaction_id']),
+    TipoFicha.precioProducto => f.entidadId > 0 ? f.entidadId : aInt(s['lote_id']),
     _ => aInt(s['id']) > 0 ? aInt(s['id']) : f.entidadId,
   };
   if (id <= 0) return null;
@@ -198,6 +201,11 @@ TipoFicha tipoDeFicha(FichaAccion f) {
         tipo: 'venta_pos',
         id: id,
         titulo: t('folio').isEmpty ? 'Factura #$id' : 'Factura ${t('folio')}${t('cliente').isEmpty ? '' : ' · ${t('cliente')}'}',
+      ),
+    TipoFicha.precioProducto => (
+        tipo: 'precio_producto',
+        id: id,
+        titulo: '${t('titulo').isEmpty ? 'Precios' : t('titulo')}${t('canal_label').isEmpty ? '' : ' · ${t('canal_label')}'}',
       ),
     TipoFicha.tramite => () {
         final esEgreso = f.clave == 'egreso' || f.clave == 'egreso_tarjeta' || f.entidadTipo == 'egreso';

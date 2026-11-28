@@ -177,6 +177,7 @@ class LineaDePasos extends StatelessWidget {
     this.etiquetas = pasosPedido,
     this.textoDenegado = '⛔ Denegado',
     this.textoFin,
+    this.colorActivo,
   });
 
   final int paso;
@@ -185,12 +186,13 @@ class LineaDePasos extends StatelessWidget {
   final List<String> etiquetas;
   final String textoDenegado;
   final String? textoFin;
+  final Color? colorActivo;
 
   static const _rojo = Color(0xFFB91C1C);
 
   /// Finalizado: todos rellenos y en verde, como `ped-tl-fin` de la web.
   bool get _fin => !denegado && paso >= etiquetas.length;
-  Color get _tono => _fin ? verdePedido : azulPedido;
+  Color get _tono => _fin ? verdePedido : (colorActivo ?? azulPedido);
 
   bool _hecho(int n) => denegado ? n == 1 : (_fin || n < paso);
   bool _actual(int n) => !denegado && !_fin && n == paso;

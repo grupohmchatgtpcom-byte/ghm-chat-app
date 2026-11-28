@@ -1,5 +1,37 @@
 [
   {
+    "version": "0.9.55",
+    "build": 80,
+    "fecha": "2026-11-28",
+    "novedades": [
+      {
+        "emoji": "💲",
+        "titulo": "Actualización de precios y Cambio por diferencial",
+        "texto": "Fichas nativas en los grupos Actualización de precios Tiendas, GHM OIL y TECNO con foto ampliable, código SKU, precio anterior tachado → nuevo con % de variación, buscador paginado y comentarios."
+      },
+      {
+        "emoji": "🚚",
+        "titulo": "Solicitud de traslado en el chat",
+        "texto": "Nueva herramienta por pasos en ⊞ para pedir mercancía desde uno o varios almacenes hacia tu tienda en bultos o sueltas, con fotos, stock por sede y seguimiento en vivo."
+      },
+      {
+        "emoji": "📦",
+        "titulo": "Dashboard de Traslados en Mi panel",
+        "texto": "Verifica, predespacha con fotos y autoriza traslados desde Mi panel con filtro por tienda, origen, destino y ajuste de cantidades antes de aprobar."
+      },
+      {
+        "emoji": "🔁",
+        "titulo": "Fichas de traslado con pasos numerados, fotos e historial",
+        "texto": "Las fichas en el chat ahora muestran la línea de pasos del 1 al 6, fotos de los productos y el historial completo de avance."
+      },
+      {
+        "emoji": "🎯",
+        "titulo": "Conteo específico, PDF en ventas y cobros en efectivo",
+        "texto": "Inicia conteos específicos por producto, comparte facturas en PDF por WhatsApp desde Ventas y revisa fichas nativas de cierre de cobros en efectivo e IVA en Bs."
+      }
+    ]
+  },
+  {
     "version": "0.9.54",
     "build": 79,
     "fecha": "2026-11-28",

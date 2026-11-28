@@ -25,6 +25,7 @@ import 'metas.dart';
 import 'mi_aviso.dart';
 import 'observaciones.dart';
 import 'proceso.dart';
+import 'traslados_panel.dart';
 import 'checkin_equipos_panel.dart';
 import 'checkin_llaves_panel.dart';
 import 'bitacora_vehiculos.dart' show ControlDiarioEntrada;
@@ -331,6 +332,21 @@ class _Botones extends StatelessWidget {
         titulo: 'Proceso de facturación',
         numero: p.procesoPorHacer,
         alTocar: () => abrir(ProcesoPantalla(api: api)),
+      ));
+    }
+    if (p.ve('traslados')) {
+      final tr = p.trasladosResumen;
+      final n = aInt(tr?['por_hacer']);
+      final alertas = aInt(tr?['alertas']);
+      final porAut = aInt(tr?['por_autorizar']);
+      cuadros.add(_Cuadro(
+        icono: '🚚',
+        fondo: const Color(0xFFCFFAFE),
+        titulo: 'Traslados',
+        numero: n,
+        pastilla: alertas > 0 ? '$alertas con alerta' : (porAut > 0 ? '$porAut por autorizar' : null),
+        pastillaAmbar: alertas > 0,
+        alTocar: () => abrir(TrasladosPanelPantalla(api: api)),
       ));
     }
     // «Carga de compra» y «Descarga de inventario» (27 oct 2026), como la web: el número es lo que espera un paso de

@@ -117,6 +117,7 @@ class MiPanel {
     required this.convPropia,
     required this.pasos,
     required this.procesoPorHacer,
+    this.trasladosResumen,
     this.inventarioPorHacer = const {},
     this.prospectosPorRevisar = 0,
     this.checkinHoy = 0,
@@ -164,6 +165,7 @@ class MiPanel {
       convPropia: aInt(j['conv_propia']),
       pasos: {for (final e in pasos.entries) aInt(e.key): aTexto(aMapa(e.value)['label'])},
       procesoPorHacer: aInt(j['proceso_por_hacer']),
+      trasladosResumen: j['traslados_resumen'] is Map<String, dynamic> ? j['traslados_resumen'] as Map<String, dynamic> : null,
       inventarioPorHacer: {for (final e in aMapa(j['inventario_por_hacer']).entries) e.key: aInt(e.value)},
       prospectosPorRevisar: aInt(j['prospectos_por_revisar']),
       checkinHoy: aInt(j['checkin_diario_hoy']),
@@ -213,6 +215,7 @@ class MiPanel {
   /// 1 → «Solicitado» … 7 → «Entregado».
   final Map<int, String> pasos;
   final int procesoPorHacer;
+  final Map<String, dynamic>? trasladosResumen;
 
   /// «Carga de compra» y «Descarga de inventario» (27 oct 2026): `carga` → lo que espera un paso de quien mira
   /// (`EnMiPanel::porHacerIds`), y desde la 0.9.8 el «Conteo de inventario» (`conteo`, `ConteoEnMiPanel::porHacerIds`).

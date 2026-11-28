@@ -48,6 +48,7 @@ import '../ui/transiciones.dart';
 import 'cambio_negociacion.dart';
 import 'cambio_retiro_entrega.dart';
 import 'carga_compra.dart';
+import 'solicitud_traslado.dart';
 import 'checkin_diario.dart';
 import 'checkin_equipos.dart';
 import 'checkin_llaves.dart';
@@ -1352,6 +1353,9 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
         // compra» por las Reglas (no a este chat): aquí solo el aviso.
         final cargada = await abrirCargaCompra(context, api: _estado.api);
         if (cargada != null) _alGuardarHerramienta(cargada);
+      case 'solicitud_traslado':
+        final trfMsg = await abrirSolicitudTraslado(context, api: _estado.api, convId: widget.conversacion.id);
+        if (trfMsg != null) _alGuardarHerramienta(trfMsg);
       default:
         final h = lista.where((x) => aTexto(x['clave']) == elegida).firstOrNull;
         await _herramientaEnLaWeb(aTexto(h?['titulo']));
