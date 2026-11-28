@@ -55,10 +55,25 @@ class Actualizador {
 
   static const _canal = MethodChannel('ghm.chat/instalar');
 
+  String? _abiCache;
+
+  /// Arquitectura principal del dispositivo (p. ej. `arm64-v8a`) para descargar APK dividido por ABI.
+  Future<String> abi() async {
+    if (_abiCache != null) return _abiCache!;
+    try {
+      final raw = await _canal.invokeMethod<String>('abi');
+      _abiCache = (raw ?? '').trim();
+    } catch (_) {
+      _abiCache = '';
+    }
+    return _abiCache!;
+  }
+
   /// La versión nueva, o null si esta ya es la última (o no se pudo saber).
   Future<VersionPublicada?> buscar() async {
     try {
-      final r = await api.get('/version');
+      final a = await abi();
+      final r = await api.get('/version', query: a.isNotEmpty ? {'abi': a} : null);
       if (!aBool(r['hay'])) return null;
       final v = VersionPublicada.fromJson(r);
       return v.build > buildApp ? v : null;
@@ -119,9 +134,11 @@ class Actualizador {
       if (f == null) {
         f = await _archivo(v);
         if (await f.exists()) await f.delete();
+        final a = await abi();
+        final urlDescarga = a.isNotEmpty ? '$apiBase/descargar?abi=${Uri.encodeQueryComponent(a)}' : '$apiBase/descargar';
         for (var intento = 1;; intento++) {
           try {
-            await api.descargar('$apiBase/descargar', f, alProgreso: alProgreso, tamanio: v.tamanio, continuar: true);
+            await api.descargar(urlDescarga, f, alProgreso: alProgreso, tamanio: v.tamanio, continuar: true);
             break;
           } on ApiError catch (e) {
             if (!e.sinRed || intento >= reintentos) rethrow;

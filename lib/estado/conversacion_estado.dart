@@ -129,29 +129,45 @@ class ConversacionEstado extends ChangeNotifier {
     error = null;
     // Lo guardado y lo que espera en la cola, al instante.
     final guardados = await _leerGuardados();
+    var edGuardado = -1;
     if (guardados.isNotEmpty) {
       mensajes
         ..clear()
         ..addAll(guardados);
       cargando = false;
+      hayMas = guardados.length >= 50;
+      final edRaw = await local?.leer('u${miId}_conv_${id}_ed');
+      if (edRaw != null) edGuardado = int.tryParse(edRaw) ?? -1;
     }
     _sumarPendientes();
     _avisar();
     // Con muchos no leídos, hasta el primero de ellos (el servidor da 100 como mucho), como la web: así la banda cae
-    // donde toca y se abre ahí.
+    // donde toca y se abre ahí. Si hay caché tibia con su versión de ediciones, pide delta incremental (`delta_desde`).
     final pedir = conversacion.noLeidos + 10;
     final limite = pedir < 50 ? 50 : (pedir > 100 ? 100 : pedir);
+    final ultimoCache = guardados.isNotEmpty ? guardados.fold<int>(0, (a, m) => m.id > a ? m.id : a) : 0;
+    final pedirDelta = ultimoCache > 0 && edGuardado >= 0 && conversacion.noLeidos <= 30;
     final version = _version;
     try {
-      final r = await api.get('/ajax/mensajes', query: {'conv': '$id', 'limite': '$limite'});
+      final r = await api.get('/ajax/mensajes', query: {
+        'conv': '$id',
+        'limite': '$limite',
+        if (pedirDelta) 'delta_desde': '$ultimoCache',
+        if (pedirDelta) 'ed_cliente': '$edGuardado',
+      });
       // Si mientras tanto se saltó a un mensaje (una «@», una cita), la lista es la del salto: no se pisa.
       if (version == _version) {
-        final provisionales = mensajes.where((m) => m.esProvisional).toList();
-        mensajes
-          ..clear()
-          ..addAll(aListaDeMapas(r['mensajes']).map(Mensaje.fromJson))
-          ..addAll(provisionales);
-        hayMas = aBool(r['hay_mas']);
+        final llegados = aListaDeMapas(r['mensajes']).map(Mensaje.fromJson).toList();
+        if (aBool(r['delta']) && guardados.isNotEmpty) {
+          if (llegados.isNotEmpty) _fusionar(llegados);
+        } else {
+          final provisionales = mensajes.where((m) => m.esProvisional).toList();
+          mensajes
+            ..clear()
+            ..addAll(llegados)
+            ..addAll(provisionales);
+          hayMas = aBool(r['hay_mas']);
+        }
       }
       fijados = aListaDeMapas(r['mensajes_fijados']).map(MensajeFijado.fromJson).toList();
       if (r.containsKey('ediciones')) ediciones = aInt(r['ediciones']);
@@ -243,6 +259,7 @@ class ConversacionEstado extends ChangeNotifier {
     final confirmados = mensajes.where((m) => !m.esProvisional).toList();
     final ultimos = confirmados.length > 50 ? confirmados.sublist(confirmados.length - 50) : confirmados;
     l.guardar('u${miId}_conv_$id', jsonEncode(ultimos.map((m) => m.toJson()).toList()));
+    if (ediciones >= 0) l.guardar('u${miId}_conv_${id}_ed', '$ediciones');
   }
 
   /// Vuelve a pedir los últimos 50 y los pone al día: reacciones, fijados y

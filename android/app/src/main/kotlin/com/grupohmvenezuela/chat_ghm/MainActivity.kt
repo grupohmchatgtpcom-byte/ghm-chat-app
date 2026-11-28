@@ -345,6 +345,7 @@ class MainActivity : FlutterActivity() {
                     "puede" -> resultado.success(
                         Build.VERSION.SDK_INT < Build.VERSION_CODES.O || packageManager.canRequestPackageInstalls()
                     )
+                    "abi" -> resultado.success(Build.SUPPORTED_ABIS.firstOrNull() ?: "")
                     // Mientras baja la versión nueva: apagada, Android corta la red de la app (24 oct 2026).
                     "pantalla" -> {
                         if (llamada.argument<Boolean>("encendida") == true) {
