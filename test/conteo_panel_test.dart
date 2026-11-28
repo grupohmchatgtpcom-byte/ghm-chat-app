@@ -385,7 +385,10 @@ void main() {
     await tester.pumpWidget(MaterialApp(home: ConteoPantalla(api: api)));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.widgetWithText(FilledButton, '👍 Aceptar el conteo'));
+    final btnAceptar = find.widgetWithText(FilledButton, '👍 Aceptar el conteo');
+    await tester.ensureVisible(btnAceptar);
+    await tester.pumpAndSettle();
+    await tester.tap(btnAceptar);
     await tester.pumpAndSettle();
     expect(pedidas.last.url.path, endsWith('/mi-panel/conteos/53'));
     expect(find.byType(AlertDialog), findsOneWidget, reason: 'el paso de la tarjeta abre su cuadro en cuanto llega el detalle');

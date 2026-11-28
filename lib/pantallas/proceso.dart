@@ -765,11 +765,11 @@ class _ProcesoPasoPantallaState extends State<ProcesoPasoPantalla> {
                 _esperaBuscar = Timer(const Duration(milliseconds: 350), _cargar);
               },
               decoration: InputDecoration(
-                // Desde el 9 nov 2026 el servidor busca también por el número de la factura (`ProcesoFacturacion::lista`), y desde
-                // el 19 nov las transferencias por su número y por sus tiendas (`EnElProceso::lista`).
+                // Desde el 9 nov 2026 el servidor busca también por el número de la factura (`ProcesoFacturacion::lista`), desde
+                // el 19 nov las transferencias por su número y por sus tiendas (`EnElProceso::lista`), y desde el 27 nov por producto.
                 hintText: !_traslados
-                    ? 'Buscar por pedido, factura o cliente'
-                    : (_clase == 'traslados' ? 'Buscar por número o tienda' : 'Pedido, factura, cliente o tienda'),
+                    ? 'Buscar por pedido, factura, cliente o producto'
+                    : (_clase == 'traslados' ? 'Buscar por número, tienda o producto' : 'Pedido, factura, cliente, tienda o producto'),
                 prefixIcon: const Icon(Icons.search_rounded),
                 isDense: true,
                 filled: true,

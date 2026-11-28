@@ -672,9 +672,9 @@ class _ClienteElegido extends StatelessWidget {
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(Icons.edit_outlined, size: 13, color: pal.azulPrimario),
+                      Icon(Icons.verified_user_outlined, size: 13, color: pal.azulPrimario),
                       const SizedBox(width: 3),
-                      Text('Editar', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: pal.azulPrimario)),
+                      Text('Verificar datos', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: pal.azulPrimario)),
                     ],
                   ),
                 ),
@@ -2632,7 +2632,7 @@ class _EditarClientePosHojaState extends State<_EditarClientePosHoja> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text('Datos del cliente', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: pal.tinta)),
+            Text('Verificar datos del cliente', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: pal.tinta)),
             const SizedBox(height: 10),
             Wrap(
               spacing: 6,

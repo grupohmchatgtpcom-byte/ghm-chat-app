@@ -275,7 +275,7 @@ void main() {
     expect(find.text('Ferretería El Tornillo'), findsNothing);
     expect(find.byKey(const ValueKey('proceso_traslado_44')), findsOneWidget);
     final buscador = tester.widget<TextField>(find.byType(TextField));
-    expect(buscador.decoration?.hintText, 'Buscar por número o tienda');
+    expect(buscador.decoration?.hintText, 'Buscar por número, tienda o producto');
 
     await tester.tap(find.byKey(const ValueKey('proceso_clase_pedidos')));
     await tester.pumpAndSettle();

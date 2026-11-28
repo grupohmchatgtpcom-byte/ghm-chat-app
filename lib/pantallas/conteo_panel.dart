@@ -52,6 +52,9 @@ const _vacio = {
 const _rojo = Color(0xFFB91C1C);
 const _verde = Color(0xFF15803D);
 const _azul = Color(0xFF1D4ED8);
+const _violeta = Color(0xFF5B21B6);
+const _violetaFondo = Color(0xFFEDE9FE);
+const _violetaBorde = Color(0xFFC4B5FD);
 
 /// El ámbar de «te toca» en las fases de arriba: la insignia (con su tinta, que se lee igual de día y de noche) y el
 /// borde de la fase, un punto más oscuro de día para que se distinga sobre la tarjeta blanca.
@@ -219,8 +222,8 @@ class _ConteoPantallaState extends State<ConteoPantalla> {
   }
 
   /// Contar en el teléfono: uno nuevo, o seguir uno abierto. Al volver, la lista se pone al día.
-  Future<void> _contar({int? id, bool ayudar = false}) async {
-    await abrirContarConteo(context, widget.api, id: id, local: widget.local, miId: widget.miId, fases: _fases, ayudar: ayudar);
+  Future<void> _contar({int? id, bool ayudar = false, bool especifico = false}) async {
+    await abrirContarConteo(context, widget.api, id: id, local: widget.local, miId: widget.miId, fases: _fases, ayudar: ayudar, especifico: especifico);
     if (mounted) _cargar();
   }
 
@@ -365,6 +368,22 @@ class _ConteoPantallaState extends State<ConteoPantalla> {
                     padding: const EdgeInsets.only(bottom: 10),
                     child: Text('Del conteo en la tienda al ajuste de stock, y contar desde el teléfono.', style: TextStyle(fontSize: 13, color: pal.gris)),
                   ),
+                  if (_puedeCrear)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: OutlinedButton.icon(
+                        key: const ValueKey('cn_iniciar_especifico'),
+                        onPressed: () => _contar(especifico: true),
+                        style: OutlinedButton.styleFrom(
+                          minimumSize: const Size.fromHeight(44),
+                          foregroundColor: pal.oscuro(_violeta),
+                          backgroundColor: pal.claro(const Color(0xFFF5F3FF)),
+                          side: BorderSide(color: pal.claro(_violetaBorde)),
+                        ),
+                        icon: const Icon(Icons.gps_fixed_rounded),
+                        label: const Text('Iniciar conteo específico'),
+                      ),
+                    ),
                   _pestanas(),
                   if (ayuda.isNotEmpty)
                     Padding(
@@ -580,11 +599,25 @@ class _ConteoPantallaState extends State<ConteoPantalla> {
               padding: const EdgeInsets.only(top: 4),
               child: Text(texto, textAlign: TextAlign.center, style: TextStyle(fontSize: 13.5, color: pal.gris, height: 1.35)),
             ),
-          if (_vista == 'contando' && _puedeCrear && q.isEmpty && !_hayFiltros)
+          if (_vista == 'contando' && _puedeCrear && q.isEmpty && !_hayFiltros) ...[
             Padding(
               padding: const EdgeInsets.only(top: 12),
               child: FilledButton.icon(onPressed: () => _contar(), icon: const Icon(Icons.add_rounded), label: const Text('Nuevo conteo')),
             ),
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: OutlinedButton.icon(
+                onPressed: () => _contar(especifico: true),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: pal.oscuro(_violeta),
+                  backgroundColor: pal.claro(const Color(0xFFF5F3FF)),
+                  side: BorderSide(color: pal.claro(_violetaBorde)),
+                ),
+                icon: const Icon(Icons.gps_fixed_rounded),
+                label: const Text('Iniciar conteo específico'),
+              ),
+            ),
+          ],
           if (otra != null)
             Padding(
               padding: const EdgeInsets.only(top: 10),
@@ -950,7 +983,7 @@ class _Cifras extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final neta = aNum(x['neta']);
-    final pc = x['por_contar'] is Map<String, dynamic> ? x['por_contar'] as Map<String, dynamic> : null;
+    final pc = !aBool(x['es_especifico']) && x['por_contar'] is Map<String, dynamic> ? x['por_contar'] as Map<String, dynamic> : null;
     Widget cifra(String et, String v, {bool cero = false, Widget? debajo, Color? color}) => Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -1064,6 +1097,7 @@ class _TarjetaConteo extends StatelessWidget {
                     runSpacing: 6,
                     children: [
                       _ChipEstado(x: it),
+                      if (aBool(it['es_especifico'])) const Pastilla('Conteo específico', fondo: _violetaFondo, letra: _violeta, grande: true),
                       if (aBool(it['por_hacer'])) Pastilla('Te toca', fondo: const Color(0xFFFEF3C7), letra: const Color(0xFFB45309), grande: true),
                       if (it['solicitud_anulacion'] is Map) Pastilla('Anulación pedida', fondo: const Color(0xFFFEE2E2), letra: _rojo, grande: true),
                       if (lider.isEmpty && clave == 'aprobado') Pastilla('Sin líder de tienda', fondo: const Color(0xFFFEE2E2), letra: _rojo, grande: true),
@@ -1170,7 +1204,12 @@ class TarjetaDeOtroConteo extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(txt(c, 'numero'), style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: pal.tinta)),
+            Row(
+              children: [
+                Expanded(child: Text(txt(c, 'numero'), style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: pal.tinta))),
+                if (aBool(c['es_especifico'])) const Pastilla('Específico', fondo: _violetaFondo, letra: _violeta),
+              ],
+            ),
             Padding(
               padding: const EdgeInsets.only(top: 2),
               child: Text(txt(c, 'tienda').isEmpty ? 'Sin tienda' : txt(c, 'tienda'),
@@ -1344,7 +1383,8 @@ class _ConteoDetallePantallaState extends State<ConteoDetallePantalla> {
       avisoCorto(context, 'No se puede aplicar: la tienda no tiene líder de tienda asignado. Asígnalo en Configuración → Ubicaciones y vuelve a abrir el conteo.', mal: true);
       return;
     }
-    if (clave == 'finalizar' && (_ceros.isNotEmpty || _sinFoto.isNotEmpty || porContarDeConteo(d) > 0)) {
+    final porContar = aBool(d['es_especifico']) ? 0 : porContarDeConteo(d);
+    if (clave == 'finalizar' && (_ceros.isNotEmpty || _sinFoto.isNotEmpty || porContar > 0)) {
       await _noSePuedeTerminar();
       return;
     }
@@ -1358,7 +1398,7 @@ class _ConteoDetallePantallaState extends State<ConteoDetallePantalla> {
   Future<void> _noSePuedeTerminar() async {
     final ceros = _ceros;
     final sinFoto = _sinFoto;
-    final tienda = porContarDeConteo(_d ?? const {});
+    final tienda = aBool(_d?['es_especifico']) ? 0 : porContarDeConteo(_d ?? const {});
     final seguir = _accion('continuar');
     List<Widget> lista(List<Map<String, dynamic>> l) => [
           for (final x in l.take(8)) Text('• ${txt(x, 'producto')}', style: TextStyle(fontSize: 13, color: pal.tinta2)),
@@ -1652,6 +1692,7 @@ class _ConteoDetallePantallaState extends State<ConteoDetallePantalla> {
             runSpacing: 6,
             children: [
               _ChipEstado(x: d),
+              if (aBool(d['es_especifico'])) const Pastilla('Conteo específico', fondo: _violetaFondo, letra: _violeta, grande: true),
               if (aBool(d['por_hacer'])) Pastilla('Te toca', fondo: const Color(0xFFFEF3C7), letra: const Color(0xFFB45309), grande: true),
             ],
           ),
@@ -1697,7 +1738,7 @@ class _ConteoDetallePantallaState extends State<ConteoDetallePantalla> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           _Cifras(x: d),
-          if (d['por_contar'] is Map)
+          if (!aBool(d['es_especifico']) && d['por_contar'] is Map)
             Padding(
               padding: const EdgeInsets.only(top: 4),
               child: Text('Productos de la tienda con stock que este conteo no incluyó: en vivo mientras está abierto; fijo desde que se terminó.',

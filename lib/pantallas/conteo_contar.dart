@@ -47,9 +47,10 @@ Future<bool> abrirContarConteo(
   List<Map<String, dynamic>>? fases,
   bool desdeHerramienta = false,
   bool ayudar = false,
+  bool especifico = false,
 }) async {
   final ver = await Navigator.of(context).push<int>(MaterialPageRoute<int>(
-    builder: (_) => ContarConteoPantalla(api: api, id: id, local: local, miId: miId, desdeHerramienta: desdeHerramienta, ayudar: ayudar),
+    builder: (_) => ContarConteoPantalla(api: api, id: id, local: local, miId: miId, desdeHerramienta: desdeHerramienta, ayudar: ayudar, especifico: especifico),
   ));
   if (ver == _alChat) return true;
   if (ver == null || !abrirElDetalle || !context.mounted) return false;
@@ -63,10 +64,13 @@ Future<bool> abrirContarConteo(
 enum _Vista { falta, hecho, todo }
 
 class ContarConteoPantalla extends StatefulWidget {
-  const ContarConteoPantalla({super.key, required this.api, this.id, this.local, this.miId = 0, this.desdeHerramienta = false, this.ayudar = false});
+  const ContarConteoPantalla({super.key, required this.api, this.id, this.local, this.miId = 0, this.desdeHerramienta = false, this.ayudar = false, this.especifico = false});
 
   /// Desde «Ayudar» (el conteo abierto de otro, 16 nov 2026): se abre con `ayudar=1` y el primer guardado anota a quien ayuda.
   final bool ayudar;
+
+  /// Conteo específico: cualquier producto y cierre sin exigir toda la tienda.
+  final bool especifico;
 
   final Api api;
 
@@ -85,7 +89,7 @@ class ContarConteoPantalla extends StatefulWidget {
 }
 
 class _ContarConteoPantallaState extends State<ContarConteoPantalla> with WidgetsBindingObserver {
-  late final ConteoContarEstado _e = ConteoContarEstado(api: widget.api, local: widget.local, miId: widget.miId, id: widget.id, ayudar: widget.ayudar);
+  late final ConteoContarEstado _e = ConteoContarEstado(api: widget.api, local: widget.local, miId: widget.miId, id: widget.id, ayudar: widget.ayudar, especifico: widget.especifico);
   final _filtro = TextEditingController();
   final _filtroTiendas = TextEditingController();
   bool _saliendo = false;
@@ -241,7 +245,7 @@ class _ContarConteoPantallaState extends State<ContarConteoPantalla> with Widget
         final id = _e.id;
         final si = await _preguntar(
           titulo: 'No se pudo guardar',
-          texto: '${id != null ? 'Lo contado quedó en este teléfono y se recupera al volver a abrir el conteo #$id.' : 'Lo contado quedó en este teléfono y se recupera al abrir «Nuevo conteo» otra vez.'} ¿Sales igual?',
+          texto: '${id != null ? 'Lo contado quedó en este teléfono y se recupera al volver a abrir el conteo #$id.' : 'Lo contado quedó en este teléfono y se recupera al abrir «${_e.esEspecifico ? 'Iniciar conteo específico' : 'Nuevo conteo'}» otra vez.'} ¿Sales igual?',
           si: 'Salir',
           no: 'Seguir aquí',
         );
@@ -771,6 +775,8 @@ class _ContarConteoPantallaState extends State<ContarConteoPantalla> with Widget
           ),
         if (e.id == null && e.lineas.isEmpty)
           _nota('Vas a contar en ${e.nombreTienda}', '', _azul, botones: [OutlinedButton(onPressed: e.cambiarTienda, child: const Text('Cambiar'))]),
+        if (e.esEspecifico)
+          _nota('Conteo específico', 'Puedes buscar o escanear cualquier producto y terminar el conteo sin contar todo lo que hay en la tienda.', _azul),
         if (e.porEmpaque) _nota('En esta tienda se cuenta por caja', 'El stock del sistema y lo que cuentes van en cajas del producto, no en unidades.', _ambar),
         if (e.lineas.isEmpty) ...[
           _nota(
@@ -867,7 +873,7 @@ class _ContarConteoPantallaState extends State<ContarConteoPantalla> with Widget
           ),
           Padding(
             padding: const EdgeInsets.only(top: 8),
-            child: Text('${ConteoContarEstado.textoAntesDeTerminar} «Guardar borrador» manda al grupo cómo va.',
+            child: Text('${e.textoFaltaParaTerminar} «Guardar borrador» manda al grupo cómo va.',
                 textAlign: TextAlign.center, style: TextStyle(fontSize: 12.5, color: pal.gris, height: 1.35)),
           ),
         ],
@@ -1396,7 +1402,9 @@ class _HojaBuscarState extends State<_HojaBuscar> {
       final p = await widget.e.buscarCodigo(t);
       if (!mounted) return;
       if (p == null) {
-        setState(() => _codigo = 'Ningún producto de esta tienda tiene el código «$t».');
+        setState(() => _codigo = widget.e.esEspecifico
+            ? 'Ningún producto del catálogo tiene el código «$t».'
+            : 'Ningún producto de esta tienda tiene el código «$t».');
         return;
       }
       // El mismo código en varias presentaciones (el 15W40 de litro y el de tambor): se elige, como en «Reconocer».
@@ -1482,7 +1490,7 @@ class _HojaBuscarState extends State<_HojaBuscar> {
                           onTap: () => Navigator.of(context).pop(_Elegido(variationId: l.variationId)),
                         ),
                     ],
-                    _Rotulo('De la tienda'),
+                    _Rotulo(widget.e.esEspecifico ? (f.isNotEmpty ? 'Resultados en el catálogo' : 'Productos del catálogo') : 'De la tienda'),
                     if (_cargando && _items.isEmpty)
                       const Padding(padding: EdgeInsets.all(20), child: Center(child: CircularProgressIndicator()))
                     else if (_error.isNotEmpty)
@@ -1500,8 +1508,12 @@ class _HojaBuscarState extends State<_HojaBuscar> {
                         padding: const EdgeInsets.all(16),
                         child: Text(
                           f.isNotEmpty
-                              ? 'Nada con «${_q.text.trim()}» que falte por contar aquí. Lo que el sistema tiene en 0 no sale en la lista: si lo tienes en la mano, escribe su código de barras y toca «Buscar».'
-                              : 'Ya contaste todos los productos con stock de esta tienda. Lo que el sistema tiene en 0 no sale en la lista: si lo tienes en la mano, búscalo por su código.',
+                              ? (widget.e.esEspecifico
+                                  ? 'Nada con «${_q.text.trim()}» en el catálogo. Prueba con otra palabra, o escribe su código de barras y toca «Buscar».'
+                                  : 'Nada con «${_q.text.trim()}» que falte por contar aquí. Lo que el sistema tiene en 0 no sale en la lista: si lo tienes en la mano, escribe su código de barras y toca «Buscar».')
+                              : (widget.e.esEspecifico
+                                  ? 'Escribe el nombre, SKU o código de cualquier producto para agregarlo.'
+                                  : 'Ya contaste todos los productos con stock de esta tienda. Lo que el sistema tiene en 0 no sale en la lista: si lo tienes en la mano, búscalo por su código.'),
                           textAlign: TextAlign.center,
                           style: TextStyle(fontSize: 13, color: pal.gris),
                         ),

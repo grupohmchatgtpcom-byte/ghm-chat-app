@@ -385,6 +385,7 @@ class _CobroPantallaState extends State<CobroPantalla> {
     _monto.clear();
     _ref.clear();
     _iva.clear();
+    _editandoIva = false;
     _nota.clear();
     _buscar.clear();
     _otraTasa.clear();
@@ -1520,15 +1521,51 @@ class _CobroPantallaState extends State<CobroPantalla> {
     );
   }
 
+  void _cambiarMonedaIva(String moneda) {
+    if (_e.ivaMoneda == moneda) return;
+    final actual = leerMonto(_e.iva);
+    if (actual > 0 && _e.tasa > 0) {
+      final conv = moneda == 'bs' ? r2(actual * _e.tasa) : r2(actual / _e.tasa);
+      final t = formatoMonto(conv);
+      _iva.value = TextEditingValue(text: t, selection: TextSelection.collapsed(offset: t.length));
+      _e.iva = t;
+    }
+    _e.ivaMoneda = moneda;
+    _e.sobrante = null;
+    _e.cambio();
+  }
+
   /// El IVA y «pagó con descuento», al pie del reparto: solo cuando entra dinero (con remanente no salen).
   List<Widget> _casillasDelPago() {
     final e = _e;
+    if (!e.esBs && e.ivaMoneda == 'bs') e.ivaMoneda = 'usd';
+    final repInicial = e.reparto;
+    final subtituloIva = !e.conIva && repInicial.sobra >= 0.005
+        ? 'Sobran ${cobUsd(repInicial.sobra)} sobre la factura · márcalo si corresponden al IVA.'
+        : 'Esa parte se descuenta del pago y no se abona a la factura.';
+    final pagado = e.pagado;
+    final tope = e.topeElegidas;
+    final excedente = r2(pagado - tope);
+    final iva16 = r2(pagado * 16 / 116);
+    final chipsSug = <(String, double)>[
+      if (excedente > 0.005 && excedente < pagado - 0.005) ('Diferencia', excedente),
+      if (iva16 > 0.005 && iva16 < pagado - 0.005 && (iva16 - excedente).abs() >= 0.01) ('16 % incluido', iva16),
+    ];
+    final enBsIva = e.ivaMoneda == 'bs' && e.esBs;
+    double enMonedaIva(double usd) => (enBsIva && e.tasa > 0) ? r2(usd * e.tasa) : usd;
+    String fmtChipIva(double usd) => (enBsIva && e.tasa > 0) ? bolivares(enMonedaIva(usd)) : cobUsd(usd);
+    final notaIva = e.ivaUsd > 0
+        ? (enBsIva
+            ? 'Equivale a ${cobUsd(e.ivaUsd)} · quedan ${cobUsd(e.paraFacturas)} para facturas.'
+            : 'Se descuentan ${cobUsd(e.ivaUsd)} del pago · quedan ${cobUsd(e.paraFacturas)} para facturas.')
+        : (enBsIva ? 'Escribe el IVA en bolívares (o cambia a \$).' : 'Escribe el IVA en dólares${e.esBs ? ' (o cambia a Bs)' : ''}.');
+
     return [
       const SizedBox(height: 6),
       _Casilla(
         valor: e.conIva,
         titulo: 'El pago incluye IVA',
-        sub: 'Esa parte no se abona a la factura, como en CxC2.',
+        sub: subtituloIva,
         alCambiar: (v) {
           e.conIva = v;
           if (!v) {
@@ -1542,40 +1579,91 @@ class _CobroPantallaState extends State<CobroPantalla> {
       ),
       if (e.conIva)
         _editandoIva || e.ivaUsd <= 0
-            ? Row(
+            ? Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Expanded(
-                    child: Container(
-                      height: 52,
-                      padding: const EdgeInsets.symmetric(horizontal: 14),
-                      decoration: BoxDecoration(color: pal.tarjeta, borderRadius: BorderRadius.circular(14), border: Border.all(color: cobLinea, width: 1.5)),
-                      child: Row(
-                        children: [
-                          Text('\$', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: pal.oscuro(cobSuave))),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: TextField(
-                              controller: _iva,
-                              keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                              textAlign: TextAlign.right,
-                              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
-                              decoration: const InputDecoration(border: InputBorder.none, hintText: '0,00'),
-                              onChanged: (t) => e.iva = t,
-                            ),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Container(
+                          height: 52,
+                          padding: const EdgeInsets.symmetric(horizontal: 14),
+                          decoration: BoxDecoration(color: pal.tarjeta, borderRadius: BorderRadius.circular(14), border: Border.all(color: cobLinea, width: 1.5)),
+                          child: Row(
+                            children: [
+                              Text(enBsIva ? 'Bs' : r'$', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: pal.oscuro(cobSuave))),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: TextField(
+                                  key: const ValueKey('cobro_iva_input'),
+                                  controller: _iva,
+                                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                                  textAlign: TextAlign.right,
+                                  style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+                                  decoration: const InputDecoration(border: InputBorder.none, hintText: '0,00'),
+                                  onChanged: (t) {
+                                    e.iva = t;
+                                    e.sobrante = null;
+                                    e.cambio();
+                                  },
+                                ),
+                              ),
+                            ],
                           ),
+                        ),
+                      ),
+                      if (e.esBs) ...[
+                        const SizedBox(width: 6),
+                        ToggleButtons(
+                          isSelected: [!enBsIva, enBsIva],
+                          onPressed: (i) => _cambiarMonedaIva(i == 1 ? 'bs' : 'usd'),
+                          borderRadius: BorderRadius.circular(12),
+                          constraints: const BoxConstraints(minWidth: 40, minHeight: 50),
+                          selectedColor: Colors.white,
+                          fillColor: cobAzul,
+                          color: pal.oscuro(cobTinta),
+                          textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800),
+                          children: const [Text(r'$'), Text('Bs')],
+                        ),
+                      ],
+                      const SizedBox(width: 6),
+                      FilledButton(
+                        onPressed: () {
+                          setState(() => _editandoIva = false);
+                          e.sobrante = null;
+                          e.cambio();
+                        },
+                        style: FilledButton.styleFrom(backgroundColor: cobAzul, minimumSize: const Size(0, 50)),
+                        child: const Text('Listo'),
+                      ),
+                    ],
+                  ),
+                  if (chipsSug.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: [
+                          for (final (et, usd) in chipsSug)
+                            ActionChip(
+                              label: Text('$et · ${fmtChipIva(usd)}', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: pal.oscuro(cobAzul))),
+                              backgroundColor: pal.claro(cobAzulT),
+                              side: BorderSide(color: pal.claro(cobLinea)),
+                              onPressed: () {
+                                final t = formatoMonto(enMonedaIva(usd));
+                                _iva.value = TextEditingValue(text: t, selection: TextSelection.collapsed(offset: t.length));
+                                e.iva = t;
+                                e.sobrante = null;
+                                e.cambio();
+                              },
+                            ),
                         ],
                       ),
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  FilledButton(
-                    onPressed: () {
-                      setState(() => _editandoIva = false);
-                      e.sobrante = null;
-                      e.cambio();
-                    },
-                    style: FilledButton.styleFrom(backgroundColor: cobAzul, minimumSize: const Size(0, 52)),
-                    child: const Text('Listo'),
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4, left: 4, bottom: 4),
+                    child: Text(notaIva, style: TextStyle(fontSize: 12.5, color: pal.oscuro(cobSuave))),
                   ),
                 ],
               )
@@ -1583,7 +1671,12 @@ class _CobroPantallaState extends State<CobroPantalla> {
                 padding: const EdgeInsets.only(left: 4, bottom: 6),
                 child: Row(
                   children: [
-                    Flexible(child: Text('IVA incluido ${cobUsd(e.ivaUsd)} · ', style: TextStyle(fontSize: 14, color: pal.oscuro(cobTexto)))),
+                    Flexible(
+                      child: Text(
+                        'IVA incluido ${cobUsd(e.ivaUsd)}${enBsIva ? ' (${bolivares(leerMonto(e.iva))})' : ''} · ',
+                        style: TextStyle(fontSize: 14, color: pal.oscuro(cobTexto)),
+                      ),
+                    ),
                     GestureDetector(
                       onTap: () => setState(() => _editandoIva = true),
                       child: Text('Cambiar', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: pal.oscuro(cobAzul))),

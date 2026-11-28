@@ -210,10 +210,11 @@ class ResumenConteo {
 }
 
 class ConteoContarEstado extends ChangeNotifier {
-  ConteoContarEstado({required this.api, AlmacenLocal? local, this.miId = 0, int? id, bool ayudar = false})
+  ConteoContarEstado({required this.api, AlmacenLocal? local, this.miId = 0, int? id, bool ayudar = false, bool especifico = false})
       : local = local ?? AlmacenEnMemoria(),
         _idPedido = id,
-        _ayudar = ayudar;
+        _ayudar = ayudar,
+        esEspecifico = especifico;
 
   final Api api;
   final AlmacenLocal local;
@@ -227,6 +228,9 @@ class ConteoContarEstado extends ChangeNotifier {
   /// Se abrió desde «Ayudar» (el conteo abierto de otro, 16 nov 2026, `App\Conteos\Ayuda`): se pide con `ayudar=1`, que
   /// deja abrirlo a quien todavía no ayuda. Abrir no anota nada: lo anota el primer guardado.
   final bool _ayudar;
+
+  /// Conteo específico: permite buscar cualquier producto del catálogo y finalizar sin exigir toda la tienda.
+  bool esEspecifico;
 
   /// Quien abre solo AYUDA a contar (`conteo.solo_ayuda`): lo que cuenta se suma, pero el conteo es de su dueño. Cada
   /// guardado lleva `ayudar`, no se termina desde aquí y la nota no es suya.
@@ -337,7 +341,7 @@ class ConteoContarEstado extends ChangeNotifier {
   int get ubicacionId => aInt(ubicacion?['id']);
   bool get porEmpaque => aBool(ubicacion?['cuenta_por_empaque']);
   String get nombreTienda => aTexto(ubicacion?['tienda']).isNotEmpty ? aTexto(ubicacion?['tienda']) : aTexto(ubicacion?['nombre']);
-  String get titulo => id != null ? 'Conteo #$id' : 'Nuevo conteo';
+  String get titulo => id != null ? 'Conteo #$id${esEspecifico ? ' · Específico' : ''}' : (esEspecifico ? 'Conteo específico' : 'Nuevo conteo');
 
   @override
   void dispose() {
@@ -365,7 +369,10 @@ class ConteoContarEstado extends ChangeNotifier {
     final pedido = _idPedido;
     try {
       final r = exigirExito(await api.get(pedido == null ? '/mi-panel/conteos/contar' : '/mi-panel/conteos/contar/$pedido',
-          query: pedido != null && _ayudar ? const {'ayudar': '1'} : null));
+          query: {
+            if (pedido != null && _ayudar) 'ayudar': '1',
+            if (pedido == null && esEspecifico) 'especifico': '1',
+          }));
       ubicaciones = aListaDeMapas(r['ubicaciones']);
       gruposFicha = [
         if (r['grupos_ficha'] is List)
@@ -419,6 +426,7 @@ class ConteoContarEstado extends ChangeNotifier {
 
   void _ponerConteo(Map<String, dynamic> c) {
     id = aInt(c['id']) > 0 ? aInt(c['id']) : null;
+    esEspecifico = aBool(c['es_especifico']);
     marca = '';
     ubicacion = {
       'id': aInt(c['ubicacion_id']),
@@ -431,7 +439,7 @@ class ConteoContarEstado extends ChangeNotifier {
     esMio = c['es_mio'] != false;
     supervisor = aTexto(c['supervisor']);
     _firmaGuardada = _firma();
-    deLaTienda = c['de_la_tienda'] == null ? null : aInt(c['de_la_tienda']);
+    deLaTienda = esEspecifico || c['de_la_tienda'] == null ? null : aInt(c['de_la_tienda']);
     // Un servidor de antes no la manda: se guarda como siempre, sin revisión.
     _rev = c['revision'] is num ? (c['revision'] as num).toInt() : null;
     _base = id == null ? {} : _mapaDe(lineas);
@@ -490,7 +498,7 @@ class ConteoContarEstado extends ChangeNotifier {
   Future<void> refrescarTiendas() async {
     if (etapa != EtapaContar.tienda) return;
     try {
-      final r = exigirExito(await api.get('/mi-panel/conteos/contar'));
+      final r = exigirExito(await api.get('/mi-panel/conteos/contar', query: esEspecifico ? const {'especifico': '1'} : null));
       if (etapa != EtapaContar.tienda || r['ubicaciones'] is! List) return;
       ubicaciones = aListaDeMapas(r['ubicaciones']);
       _avisar();
@@ -668,13 +676,20 @@ class ConteoContarEstado extends ChangeNotifier {
       'location_id': ubicacionId,
       'term': term.trim(),
       'exclude': [for (final l in lineas) l.variationId],
+      if (esEspecifico) 'es_especifico': 1,
+      if (id != null) 'inventory_count_id': id,
     });
     return aListaDeMapas(r['results']);
   }
 
   /// El producto de un código de barras o SKU (`searchProduct`, exacto y si no, por nombre). Null si no hay ninguno.
   Future<Map<String, dynamic>?> buscarCodigo(String term) async {
-    final r = await api.postJson('/inventory-counts/search-product', {'location_id': ubicacionId, 'term': term.trim()});
+    final r = await api.postJson('/inventory-counts/search-product', {
+      'location_id': ubicacionId,
+      'term': term.trim(),
+      if (esEspecifico) 'es_especifico': 1,
+      if (id != null) 'inventory_count_id': id,
+    });
     return r['success'] == true ? r : null;
   }
 
@@ -813,7 +828,7 @@ class ConteoContarEstado extends ChangeNotifier {
       final alDia = _adoptar(aListaDeMapas(r['lineas']), _base);
       if (r['revision'] is num) _rev = (r['revision'] as num).toInt();
       final pc = r['por_contar'];
-      if (pc is Map) deLaTienda = aInt(pc['mas']) + aInt(pc['menos']);
+      if (!esEspecifico && pc is Map) deLaTienda = aInt(pc['mas']) + aInt(pc['menos']);
       if (r['contando'] is List) contando = aListaDeMapas(r['contando']);
       if (alDia) _firmaGuardada = _firma();
       _avisar();
@@ -890,6 +905,7 @@ class ConteoContarEstado extends ChangeNotifier {
       'location_id': ubicacionId,
       'notes': notas.trim().isEmpty ? null : notas.trim(),
       'lines': [for (final l in lineas) l.paraGuardar()],
+      if (esEspecifico) 'es_especifico': 1,
       if (sinNumero && marca.isNotEmpty) 'client_token': marca,
       // Aquí el blanco (null) es «sin contar» y el 0, «no hay ninguno» (29 oct 2026, e33a4435 del servidor): sin esta
       // marca, `store()` lee el 0 como las pantallas de antes y lo guarda en blanco, sin ningún error.
@@ -941,7 +957,7 @@ class ConteoContarEstado extends ChangeNotifier {
       // Lo de la tienda que falta por contar, con la cuenta del servidor (12 nov 2026: sin eso no se termina). Un servidor
       // de antes no lo manda: se sigue con la cuenta de aquí.
       final pc = r['por_contar'];
-      if (pc is Map) deLaTienda = aInt(pc['mas']) + aInt(pc['menos']);
+      if (!esEspecifico && pc is Map) deLaTienda = aInt(pc['mas']) + aInt(pc['menos']);
       if (soporte) _soporte = aTexto(r['soporte']);
       final h = DateTime.now();
       horaGuardado = '${h.hour.toString().padLeft(2, '0')}:${h.minute.toString().padLeft(2, '0')}';
@@ -1011,6 +1027,11 @@ class ConteoContarEstado extends ChangeNotifier {
   static const textoAntesDeTerminar =
       'Antes de terminar, que nada quede sin cantidad (0 si no hay ninguno), que todo tenga su foto y que esté contado todo lo de la tienda.';
 
+  /// Lo que pide terminar según sea conteo general o específico.
+  String get textoFaltaParaTerminar => esEspecifico
+      ? 'Antes de terminar, que nada quede sin cantidad (0 si no hay ninguno) y que todo lo agregado tenga su foto.'
+      : textoAntesDeTerminar;
+
   /// Lo que dice «Terminar» cuando, al ponerse al día, llegó lo contado en otra pantalla (el texto de la web).
   static const textoLlegoDeOtra = 'Llegó lo contado en otra pantalla. Revísalo y vuelve a terminar.';
 
@@ -1061,7 +1082,7 @@ class ConteoContarEstado extends ChangeNotifier {
     if (terminando || etapa != EtapaContar.contando) return null;
     // El conteo de otro lo termina su dueño (el servidor lo rechaza igual).
     if (soloAyuda) return 'Terminar este conteo le toca a $aQuienSeAyuda.';
-    if (sinContar.isNotEmpty || sinFoto.isNotEmpty) return textoAntesDeTerminar;
+    if (sinContar.isNotEmpty || sinFoto.isNotEmpty) return textoFaltaParaTerminar;
     terminando = true;
     _avisar();
     // Primero ponerse al día (16 nov 2026): si otra pantalla contó algo que aquí no se había visto, se enseña y se pide
@@ -1135,7 +1156,7 @@ class ConteoContarEstado extends ChangeNotifier {
 
   // ── Lo que queda en el teléfono ─────────────────────────────────
 
-  String _clave(int? numero) => 'u${miId}_conteo_${numero == null ? 'nuevo' : 'c$numero'}';
+  String _clave(int? numero) => 'u${miId}_conteo_${numero == null ? (esEspecifico ? 'nuevo_esp' : 'nuevo') : 'c$numero'}';
 
   static List<LineaConteo> _lineasDe(Map<String, dynamic> b) => [for (final l in aListaDeMapas(b['lineas'])) LineaConteo.deBorrador(l)];
 
@@ -1169,6 +1190,7 @@ class ConteoContarEstado extends ChangeNotifier {
       'v': 1,
       't': DateTime.now().millisecondsSinceEpoch,
       'id': id,
+      'es_especifico': esEspecifico,
       'marca': id == null ? marca : '',
       'ubicacion': ubicacion,
       'notas': notas,
@@ -1188,6 +1210,7 @@ class ConteoContarEstado extends ChangeNotifier {
     if (g == null) return;
     borrador = null;
     if (id == null) {
+      if (g.containsKey('es_especifico')) esEspecifico = aBool(g['es_especifico']);
       ubicacion = Map<String, dynamic>.from(aMapa(g['ubicacion']));
       marca = aTexto(g['marca']).isNotEmpty ? aTexto(g['marca']) : _nuevaMarca();
     }

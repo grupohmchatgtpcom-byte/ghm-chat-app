@@ -1,5 +1,37 @@
 [
   {
+    "version": "0.9.54",
+    "build": 79,
+    "fecha": "2026-11-28",
+    "novedades": [
+      {
+        "emoji": "🎯",
+        "titulo": "Conteo específico de inventario",
+        "texto": "Inicia conteos específicos desde Mi panel o la herramienta Conteo de inventario eligiendo cualquier producto del catálogo y cerrando sin exigir toda la tienda."
+      },
+      {
+        "emoji": "🧾",
+        "titulo": "Compartir factura en PDF por WhatsApp desde Ventas",
+        "texto": "Desde el detalle de cada factura en Mi panel › Ventas puedes generar y compartir su PDF por WhatsApp o abrirlo en el teléfono."
+      },
+      {
+        "emoji": "💵",
+        "titulo": "Ficha nativa de Cierre de cobros en efectivo",
+        "texto": "Muestra totales en dólares y bolívares, lista de cobros con detalle individual, comprobantes e imágenes de soporte y soporte PDF."
+      },
+      {
+        "emoji": "💰",
+        "titulo": "IVA incluido en vivo y en Bs al registrar cobros",
+        "texto": "El reparto se recalcula mientras escribes el IVA y puedes ingresarlo en bolívares o dólares con atajos de Diferencia y 16 % incluido."
+      },
+      {
+        "emoji": "📊",
+        "titulo": "Productos CM y CX en Meta de la tienda",
+        "texto": "Incluye los cambios de 0.9.52 con el monto en dólares como cifra principal y unidades vendidas debajo, junto a la búsqueda por producto en Proceso."
+      }
+    ]
+  },
+  {
     "version": "0.9.53",
     "build": 78,
     "fecha": "2026-11-27",

@@ -1,10 +1,15 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:open_filex/open_filex.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../api/api.dart';
+import '../config.dart';
 import '../estado/cashea_estado.dart' show czCompacto, czNumero, czPlural, czUsd;
 import '../modelos/fichas.dart' show fechaErp;
 import '../modelos/util.dart';
@@ -1810,6 +1815,7 @@ class _HojaFactura extends StatefulWidget {
 class _HojaFacturaState extends State<_HojaFactura> {
   Map<String, dynamic>? _f;
   String? _error;
+  bool _bajandoPdf = false;
 
   @override
   void initState() {
@@ -1824,6 +1830,52 @@ class _HojaFacturaState extends State<_HojaFactura> {
       if (mounted) setState(() => _f = r);
     } on ApiError catch (e) {
       if (mounted) setState(() => _error = e.sinRed ? '${e.avisoCorto}. Inténtalo de nuevo.' : e.mensaje);
+    }
+  }
+
+  bool get _conPdf => widget.ruta == '/mi-panel/ventas/factura' && widget.id > 0;
+
+  Future<void> _pdf({required bool compartir}) async {
+    final f = _f;
+    if (f == null || _bajandoPdf) return;
+    final numero = txt(f, 'numero').isEmpty ? '${widget.id}' : txt(f, 'numero');
+    final cliente = txt(f, 'cliente').isEmpty ? 'Cliente' : txt(f, 'cliente');
+    String limpio(String s) => s.replaceAll(RegExp(r'[\\/:*?"<>|]+'), ' ').trim();
+    final nombreArchivo = 'Factura_${limpio(numero)}_-_${limpio(cliente)}.pdf'.replaceAll(' ', '_');
+    final texto = 'Hola ${limpio(cliente)}, te compartimos tu Factura N.º $numero por ${czUsd(f['total'])}.';
+    final mensajero = ScaffoldMessenger.maybeOf(context);
+    setState(() => _bajandoPdf = true);
+    try {
+      final dir = await getTemporaryDirectory();
+      final archivo = await widget.api.descargar('$apiBase/mi-panel/ventas/factura/${widget.id}/pdf', File('${dir.path}/$nombreArchivo'));
+      if (!mounted) return;
+      if (compartir) {
+        await SharePlus.instance.share(ShareParams(
+          files: [XFile(archivo.path, mimeType: 'application/pdf')],
+          text: texto,
+          subject: 'Factura N.º $numero',
+        ));
+      } else {
+        final r = await OpenFilex.open(archivo.path, type: 'application/pdf');
+        if (!mounted) return;
+        if (r.type == ResultType.noAppToOpen) {
+          await SharePlus.instance.share(ShareParams(
+            files: [XFile(archivo.path, mimeType: 'application/pdf')],
+            text: texto,
+            subject: 'Factura N.º $numero',
+          ));
+        } else if (r.type != ResultType.done) {
+          mensajero
+            ?..hideCurrentSnackBar()
+            ..showSnackBar(SnackBar(content: Text(r.message.isEmpty ? 'No se pudo abrir el PDF.' : r.message)));
+        }
+      }
+    } on ApiError catch (e) {
+      if (mounted) avisoCorto(context, e.sinRed ? '${e.avisoCorto}: no se pudo bajar el PDF.' : e.mensaje, mal: true);
+    } catch (_) {
+      if (mounted) avisoCorto(context, 'No se pudo generar el PDF de la factura.', mal: true);
+    } finally {
+      if (mounted) setState(() => _bajandoPdf = false);
     }
   }
 
@@ -1861,6 +1913,42 @@ class _HojaFacturaState extends State<_HojaFactura> {
     final total = aNum(f['total']);
     return [
       Padding(padding: const EdgeInsets.only(top: 2), child: Text(fechaErp(txt(f, 'fecha')), style: TextStyle(fontSize: 13, color: _vGris))),
+      if (_conPdf) ...[
+        const SizedBox(height: 12),
+        Row(
+          children: [
+            Expanded(
+              child: FilledButton.icon(
+                key: const ValueKey('v_fac_pdf_btn'),
+                onPressed: _bajandoPdf ? null : () => _pdf(compartir: true),
+                style: FilledButton.styleFrom(
+                  backgroundColor: const Color(0xFF16A34A),
+                  foregroundColor: Colors.white,
+                  minimumSize: const Size(0, 44),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13)),
+                  textStyle: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800),
+                ),
+                icon: _bajandoPdf
+                    ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                    : const Icon(Icons.share_rounded, size: 19),
+                label: Text(_bajandoPdf ? 'Generando PDF…' : 'Compartir PDF por WhatsApp'),
+              ),
+            ),
+            const SizedBox(width: 8),
+            IconButton.outlined(
+              key: const ValueKey('v_fac_pdf_abrir'),
+              tooltip: 'Abrir PDF',
+              onPressed: _bajandoPdf ? null : () => _pdf(compartir: false),
+              style: IconButton.styleFrom(
+                minimumSize: const Size(44, 44),
+                side: BorderSide(color: _vLinea),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13)),
+              ),
+              icon: Icon(Icons.picture_as_pdf_outlined, color: _vTinta, size: 20),
+            ),
+          ],
+        ),
+      ],
       const SizedBox(height: 14),
       for (final (k, v) in datos)
         Padding(

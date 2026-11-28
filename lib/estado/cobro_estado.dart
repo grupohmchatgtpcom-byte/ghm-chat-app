@@ -332,6 +332,7 @@ class CobroEstado extends ChangeNotifier {
   String nota = '';
   bool conIva = false;
   String iva = '';
+  String ivaMoneda = 'usd';
 
   // ── Revisar y enviar ──
   int? editarId;
@@ -396,8 +397,29 @@ class CobroEstado extends ChangeNotifier {
   double get montoNumero => leerMonto(monto);
   double get totalUsd => esBs ? (tasa > 0 ? r2(montoNumero / tasa) : 0) : montoNumero;
 
-  /// Con remanente no hay IVA: no entra dinero.
-  double get ivaUsd => conIva && !esRemanente ? leerMonto(iva) : 0;
+  /// Con remanente no hay IVA: no entra dinero. Soporta entrada en USD o en Bs cuando el método es en Bs.
+  double get ivaUsd {
+    if (!conIva || esRemanente) return 0;
+    final v = leerMonto(iva);
+    if (v <= 0) return 0;
+    if (ivaMoneda == 'bs' && esBs) return tasa > 0 ? r2(v / tasa) : 0;
+    return v;
+  }
+
+  /// Suma cubrible de las facturas elegidas (respetando desc. 2 y montos manuales).
+  double get topeElegidas {
+    final porNumero = {for (final f in facturas) f.numero: f};
+    var total = 0.0;
+    for (final n in elegidas) {
+      final f = porNumero[n];
+      if (f == null || f.ambigua) continue;
+      var tope = math.max(0.0, r2(f.disponible - (f.reservaDesc2 ? f.desc2 : 0)));
+      final m = manual[n];
+      if (m != null) tope = math.min(f.disponible, m);
+      total = r2(total + tope);
+    }
+    return total;
+  }
 
   /// Lo que se reparte entre las facturas: el pago menos el IVA.
   double get paraFacturas => r2(totalUsd - math.min(ivaUsd, totalUsd));
@@ -491,6 +513,7 @@ class CobroEstado extends ChangeNotifier {
       metodo = null;
       divisa = null;
     }
+    if (!esBs && ivaMoneda == 'bs') ivaMoneda = 'usd';
     _tasaDeLaNegociacion();
     cambio();
   }
@@ -572,6 +595,7 @@ class CobroEstado extends ChangeNotifier {
     nota = aTexto(j['nota']);
     conIva = aBool(j['con_iva']);
     iva = aTexto(j['iva']);
+    ivaMoneda = aTexto(j['iva_moneda']) == 'bs' && esBs ? 'bs' : 'usd';
     fotos
       ..clear()
       ..addAll((j['fotos'] is List ? j['fotos'] as List : const []).map((p) => File(aTexto(p))).where((f) => f.existsSync()));
@@ -643,6 +667,7 @@ class CobroEstado extends ChangeNotifier {
       final iVal = aNum(cob['iva']).toDouble();
       conIva = iVal > 0;
       iva = conIva ? iVal.toStringAsFixed(2).replaceFirst('.', ',') : '';
+      ivaMoneda = 'usd';
       revision = null;
       errores = const {};
       enviado = null;
@@ -686,6 +711,7 @@ class CobroEstado extends ChangeNotifier {
         'nota': nota,
         'con_iva': conIva,
         'iva': iva,
+        'iva_moneda': ivaMoneda,
         'fotos': fotos.map((f) => f.path).toList(),
       }),
     );
@@ -839,6 +865,7 @@ class CobroEstado extends ChangeNotifier {
       divisa = null;
       conIva = false;
       iva = '';
+      ivaMoneda = 'usd';
       sobrante = null;
       pagoConDescuento = false;
       otraFecha = false;
@@ -846,6 +873,7 @@ class CobroEstado extends ChangeNotifier {
       if (fecha != hoy) await ponerFecha(hoy);
       return;
     }
+    if (!esBs && ivaMoneda == 'bs') ivaMoneda = 'usd';
     _ultimoMetodo = (metodo: m, divisa: d);
     local.guardar(_claveMetodo, '$m|${d ?? ''}');
     _tasaDeLaNegociacion();
@@ -1086,6 +1114,7 @@ class CobroEstado extends ChangeNotifier {
     nota = '';
     conIva = false;
     iva = '';
+    ivaMoneda = 'usd';
     revision = null;
     errores = const {};
     enviado = null;

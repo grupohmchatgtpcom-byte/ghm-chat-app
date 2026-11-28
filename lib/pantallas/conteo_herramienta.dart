@@ -20,6 +20,9 @@ String _textoDe(ApiError e) => e.sinRed ? '${e.avisoCorto}. Inténtalo de nuevo.
 const _verde = Color(0xFF15803D);
 const _ambar = Color(0xFFB45309);
 const _rojo = Color(0xFFB91C1C);
+const _violeta = Color(0xFF5B21B6);
+const _violetaFondo = Color(0xFFEDE9FE);
+const _violetaBorde = Color(0xFFC4B5FD);
 
 /// Los colores de los estados de lo enviado (`AvisoConteo::ESTADOS`): fondo y letra.
 (Color, Color) colorDeEstadoConteo(String color) => switch (color) {
@@ -68,9 +71,9 @@ class _ConteoInventarioPantallaState extends State<ConteoInventarioPantalla> {
   }
 
   /// Contar (seguir uno o empezar otro). Terminado con «Volver al chat», se cierra la herramienta; si no, se vuelve aquí.
-  Future<void> _contar({int? id, bool ayudar = false}) async {
+  Future<void> _contar({int? id, bool ayudar = false, bool especifico = false}) async {
     HapticFeedback.selectionClick();
-    final alChat = await abrirContarConteo(context, widget.api, id: id, local: widget.local, miId: widget.miId, desdeHerramienta: true, ayudar: ayudar);
+    final alChat = await abrirContarConteo(context, widget.api, id: id, local: widget.local, miId: widget.miId, desdeHerramienta: true, ayudar: ayudar, especifico: especifico);
     if (!mounted) return;
     if (alChat) {
       Navigator.of(context).pop();
@@ -144,14 +147,14 @@ class _ConteoInventarioPantallaState extends State<ConteoInventarioPantalla> {
           ]),
         ],
       ] else
-        _Empezar(grande: true, tope: tope, alTocar: () => _contar()),
+        _Empezar(grande: true, tope: tope, alTocar: () => _contar(), alEspecifico: () => _contar(especifico: true)),
       if (rechazados.isNotEmpty) ...[
         const _Titulo('Rechazados'),
         for (final c in rechazados) _FilaRechazado(c: c, reabriendo: _reabriendo == aInt(c['id']), alReabrir: () => _reabrir(c)),
       ],
       if (abiertos.isNotEmpty) ...[
         const SizedBox(height: 14),
-        _Empezar(grande: false, tope: tope, alTocar: () => _contar()),
+        _Empezar(grande: false, tope: tope, alTocar: () => _contar(), alEspecifico: () => _contar(especifico: true)),
       ],
       if (grupos.isNotEmpty)
         Padding(
@@ -273,8 +276,9 @@ class _Principal extends StatelessWidget {
   Widget build(BuildContext context) {
     final lineas = aInt(c['lineas']);
     final listos = aInt(c['listos']);
-    // Listo para terminar: todo con cantidad y foto, y nada de la tienda sin agregar (12 nov 2026: sin eso no se termina).
-    final completo = lineas > 0 && listos >= lineas && aInt(c['de_la_tienda']) == 0;
+    final esEsp = aBool(c['es_especifico']);
+    // Listo para terminar: todo con cantidad y foto, y nada de la tienda sin agregar (salvo conteo específico).
+    final completo = lineas > 0 && listos >= lineas && (esEsp || aInt(c['de_la_tienda']) == 0);
     final pildoras = _pildorasDe(c);
     final cuando = txt(c, 'guardado_hace');
     return Container(
@@ -284,7 +288,14 @@ class _Principal extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text('Sigue donde quedaste', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: pal.gris, letterSpacing: 0.2)),
+          Row(
+            children: [
+              Expanded(
+                child: Text('Sigue donde quedaste', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: pal.gris, letterSpacing: 0.2)),
+              ),
+              if (esEsp) const Pastilla('Específico', fondo: _violetaFondo, letra: _violeta),
+            ],
+          ),
           const SizedBox(height: 4),
           Text(txt(c, 'tienda'), style: TextStyle(fontSize: 21, fontWeight: FontWeight.w800, color: pal.tinta, height: 1.2)),
           const SizedBox(height: 2),
@@ -351,7 +362,15 @@ class _FilaAbierto extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(txt(c, 'tienda'), style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: pal.tinta)),
+                  Row(
+                    children: [
+                      Flexible(child: Text(txt(c, 'tienda'), style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: pal.tinta))),
+                      if (aBool(c['es_especifico'])) ...[
+                        const SizedBox(width: 6),
+                        const Pastilla('Específico', fondo: _violetaFondo, letra: _violeta),
+                      ],
+                    ],
+                  ),
                   Text(
                     '${txt(c, 'numero')}${txt(c, 'guardado_hace').isEmpty ? '' : ' · ${txt(c, 'guardado_hace')}'}',
                     style: TextStyle(fontSize: 12.5, color: pal.gris),
@@ -396,6 +415,10 @@ class _FilaRechazado extends StatelessWidget {
           Row(
             children: [
               Expanded(child: Text(txt(c, 'tienda'), style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: pal.tinta))),
+              if (aBool(c['es_especifico'])) ...[
+                const Pastilla('Específico', fondo: _violetaFondo, letra: _violeta),
+                const SizedBox(width: 6),
+              ],
               const Pastilla('Rechazado', fondo: Color(0xFFFEE2E2), letra: _rojo),
             ],
           ),
@@ -422,10 +445,11 @@ class _FilaRechazado extends StatelessWidget {
 }
 
 class _Empezar extends StatelessWidget {
-  const _Empezar({required this.grande, required this.alTocar, this.tope = ''});
+  const _Empezar({required this.grande, required this.alTocar, this.alEspecifico, this.tope = ''});
 
   final bool grande;
   final VoidCallback alTocar;
+  final VoidCallback? alEspecifico;
 
   /// Por qué no se puede empezar otro (`tope`): el botón se apaga y se dice.
   final String tope;
@@ -445,6 +469,21 @@ class _Empezar extends StatelessWidget {
             icon: const Icon(Icons.add_rounded),
             label: const Text('Empezar un conteo'),
           ),
+          if (alEspecifico != null) ...[
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              key: const ValueKey('ci_empezar_especifico'),
+              onPressed: tope.isEmpty ? alEspecifico : null,
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size.fromHeight(50),
+                foregroundColor: pal.oscuro(_violeta),
+                backgroundColor: pal.claro(const Color(0xFFF5F3FF)),
+                side: BorderSide(color: pal.claro(_violetaBorde)),
+              ),
+              icon: const Icon(Icons.gps_fixed_rounded),
+              label: const Text('Iniciar conteo específico'),
+            ),
+          ],
         ],
       );
     }
@@ -472,6 +511,22 @@ class _Empezar extends StatelessWidget {
             icon: const Icon(Icons.add_rounded),
             label: const Text('Empezar un conteo'),
           ),
+          if (alEspecifico != null) ...[
+            const SizedBox(height: 10),
+            OutlinedButton.icon(
+              key: const ValueKey('ci_empezar_especifico'),
+              onPressed: tope.isEmpty ? alEspecifico : null,
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size.fromHeight(50),
+                foregroundColor: pal.oscuro(_violeta),
+                backgroundColor: pal.claro(const Color(0xFFF5F3FF)),
+                side: BorderSide(color: pal.claro(_violetaBorde)),
+                textStyle: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800),
+              ),
+              icon: const Icon(Icons.gps_fixed_rounded),
+              label: const Text('Iniciar conteo específico'),
+            ),
+          ],
         ],
       ),
     );
@@ -505,6 +560,10 @@ class _FilaEnviado extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 8),
+          if (aBool(c['es_especifico'])) ...[
+            const Pastilla('Específico', fondo: _violetaFondo, letra: _violeta),
+            const SizedBox(width: 6),
+          ],
           Pastilla(txt(c, 'estado'), fondo: fondo, letra: letra),
         ],
       ),
