@@ -289,6 +289,7 @@ class DatosObservaciones {
     required this.observaciones,
     this.flujoJira = false,
     this.puedeAprobar = false,
+    this.puedeCrearDirecta = false,
     this.puedeVerTablero = false,
     this.conteosFlujo = const {},
     this.desarrolladores = const [],
@@ -315,6 +316,7 @@ class DatosObservaciones {
       observaciones: aListaDeMapas(j['observaciones']).map(Observacion.fromJson).where((o) => o.id > 0).toList(),
       flujoJira: aBool(j['flujo_jira']),
       puedeAprobar: aBool(j['puede_aprobar']),
+      puedeCrearDirecta: aBool(j['puede_crear_directa']),
       puedeVerTablero: aBool(j['puede_ver_tablero']),
       conteosFlujo: {for (final e in cf.entries) e.key: aInt(e.value)},
       desarrolladores: aListaDeMapas(j['desarrolladores']).map(PersonaTarea.fromJson).where((p) => p.id > 0).toList(),
@@ -342,12 +344,14 @@ class DatosObservaciones {
   // Campos del flujo Jira
   final bool flujoJira;
   final bool puedeAprobar;
+  final bool puedeCrearDirecta;
   final bool puedeVerTablero;
   final Map<String, int> conteosFlujo;
   final List<PersonaTarea> desarrolladores;
 
   bool get propias => alcance == 'propias';
   bool get soloDesarrollo => alcance == 'desarrollo';
+  bool get creaDirecto => puedeCrearDirecta || puedeAprobar;
 
   int conteoFase(String fase) => conteosFlujo[fase] ?? observaciones.where((o) => o.flujoEstado == fase).length;
 

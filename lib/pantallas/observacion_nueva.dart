@@ -47,7 +47,7 @@ Future<String?> abrirObservacionNueva(
       tomarFotos: tomarFotos,
       desdeChat: desdeChat,
       directa: directa,
-      mostrarTitulo: mostrarTitulo || directa,
+      mostrarTitulo: mostrarTitulo,
       desarrolladores: desarrolladores,
     ),
   ));
@@ -106,7 +106,6 @@ class _ObservacionNuevaPantallaState extends State<ObservacionNuevaPantalla> {
   int? _origen;
   int? _asignadoA;
   String _prioridad = 'media';
-  final _titulo = TextEditingController();
   final _desc = TextEditingController();
   final _fotos = <File>[];
   final _picker = ImagePicker();
@@ -141,7 +140,6 @@ class _ObservacionNuevaPantallaState extends State<ObservacionNuevaPantalla> {
       if (_debeGuardar()) unawaited(b.guardar(_datosDelBorrador()));
       b.cerrar();
     }
-    _titulo.dispose();
     _desc.dispose();
     super.dispose();
   }
@@ -194,15 +192,32 @@ class _ObservacionNuevaPantallaState extends State<ObservacionNuevaPantalla> {
       _categoria = null;
       _origen = null;
     }
-    if (_categoria != null && !aListaDeMapas(_tipoActual['categorias']).any((c) => aInt(c['id']) == _categoria)) _categoria = null;
-    final ubicaciones = _origenesDelTipo.isNotEmpty ? _origenesDelTipo : aListaDeMapas(d['ubicaciones']);
-    if (_origen != null && !ubicaciones.any((u) => aInt(u['id']) == _origen)) _origen = null;
+    if (_categoria != null && !_categoriasDisponibles.any((c) => aInt(c['id']) == _categoria)) _categoria = null;
+    final ubicaciones = _ubicacionesDisponibles;
+    if (_origen != null && (!ubicaciones.any((u) => aInt(u['id']) == _origen) || !_mostrarOrigen)) _origen = null;
     if (_fotos.length > _maxFotos) _fotos.removeRange(_maxFotos, _fotos.length);
   }
 
   List<Map<String, dynamic>> get _tipos => aListaDeMapas(_datos?['tipos']);
   Map<String, dynamic> get _tipoActual => _tipos.where((t) => aInt(t['id']) == _tipo).firstOrNull ?? const {};
   List<Map<String, dynamic>> get _origenesDelTipo => aListaDeMapas(_tipoActual['origenes']);
+  List<Map<String, dynamic>> get _categoriasDisponibles {
+    final delTipo = aListaDeMapas(_tipoActual['categorias']);
+    return delTipo.isNotEmpty ? delTipo : aListaDeMapas(_datos?['categorias']);
+  }
+
+  Map<String, dynamic>? get _categoriaActual =>
+      _categoria == null ? null : _categoriasDisponibles.where((c) => aInt(c['id']) == _categoria).firstOrNull;
+  List<Map<String, dynamic>> get _ubicacionesDisponibles =>
+      _origenesDelTipo.isNotEmpty ? _origenesDelTipo : aListaDeMapas(_datos?['ubicaciones']);
+  bool get _usaReglaCategoriaOrigen => _categoriasDisponibles.isNotEmpty;
+  bool get _origenRequeridoPorCategoria => _categoriaActual != null && aBool(_categoriaActual!['requiere_origen']);
+  bool get _mostrarOrigen {
+    if (_ubicacionesDisponibles.isEmpty) return false;
+    if (_usaReglaCategoriaOrigen) return _origenRequeridoPorCategoria;
+    return true;
+  }
+
   int get _maxFotos => aInt(_datos?['max_fotos']) > 0 ? aInt(_datos?['max_fotos']) : 4;
   bool get _puedeSugerirGeneral => widget.directa || aBool(_datos?['puede_sugerir_general']);
   bool get _tieneFormulario => _tipos.isNotEmpty || _puedeSugerirGeneral;
@@ -328,14 +343,15 @@ class _ObservacionNuevaPantallaState extends State<ObservacionNuevaPantalla> {
   Future<void> _enviar() async {
     FocusScope.of(context).unfocus();
     final desc = _desc.text.trim();
-    final tit = _titulo.text.trim();
     final esGeneral = !widget.directa && _tipos.isEmpty && _puedeSugerirGeneral;
     String? error;
     if (!widget.directa && !esGeneral && _tipo == null) {
       error = 'Elige de qué tipo es.';
-    } else if (desc.isEmpty && tit.isEmpty) {
-      error = widget.directa ? 'Escribe el título o la descripción de la tarea.' : 'Escribe la observación antes de enviarla.';
-    } else if (!widget.directa && !esGeneral && _origenesDelTipo.isNotEmpty && _origen == null) {
+    } else if (desc.isEmpty) {
+      error = 'Escribe la observación antes de enviarla.';
+    } else if (_usaReglaCategoriaOrigen && _mostrarOrigen && _origen == null) {
+      error = 'Elige el origen / ubicación para esta categoría.';
+    } else if (!_usaReglaCategoriaOrigen && !widget.directa && !esGeneral && _origenesDelTipo.isNotEmpty && _origen == null) {
       error = 'Elige el origen: este tipo lo pide.';
     }
     if (error != null) {
@@ -351,12 +367,11 @@ class _ObservacionNuevaPantallaState extends State<ObservacionNuevaPantalla> {
           ? '/mi-panel/observaciones/directa'
           : (esGeneral ? '/mi-panel/observaciones/sugerencia' : '/observaciones/crear');
       final campos = <String, String>{
-        if (tit.isNotEmpty) 'titulo': tit,
         if (_tipo != null) 'tipo_id': '$_tipo',
-        if (!widget.directa) 'categoria_id': _categoria?.toString() ?? '',
-        'location_id': _origen?.toString() ?? '',
+        'categoria_id': _categoria?.toString() ?? '',
+        'location_id': _mostrarOrigen ? (_origen?.toString() ?? '') : '',
         'prioridad': _prioridad,
-        'descripcion': desc.isNotEmpty ? desc : tit,
+        'descripcion': desc,
         if (widget.directa && _asignadoA != null && _asignadoA! > 0) 'asignado_a': '$_asignadoA',
         if (!widget.directa && widget.desdeChat) 'desde_chat': '1',
         if (!widget.directa && widget.desdeChat) 'conversacion_id': '${widget.conv}',
@@ -377,11 +392,11 @@ class _ObservacionNuevaPantallaState extends State<ObservacionNuevaPantalla> {
       if (!mounted) return;
       final msgSrv = aTexto(r['msg']);
       if (widget.directa) {
-        Navigator.of(context).pop(msgSrv.isNotEmpty ? msgSrv : 'Tarea directa creada y enviada a Hacer.');
+        Navigator.of(context).pop(msgSrv.isNotEmpty ? msgSrv : 'Observación creada y enviada a Hacer.');
         return;
       }
       if (esGeneral) {
-        Navigator.of(context).pop(msgSrv.isNotEmpty ? msgSrv : 'Sugerencia enviada a aprobación de Dirección.');
+        Navigator.of(context).pop(msgSrv.isNotEmpty ? msgSrv : 'Observación enviada a aprobación de Dirección.');
         return;
       }
       final en = aTexto(r['ficha_en']);
@@ -404,8 +419,7 @@ class _ObservacionNuevaPantallaState extends State<ObservacionNuevaPantalla> {
         backgroundColor: pal.fondo,
         surfaceTintColor: Colors.white,
         foregroundColor: pal.tinta,
-        title: Text(widget.directa ? 'Nueva tarea directa' : (widget.mostrarTitulo ? 'Nueva sugerencia' : 'Nueva observación'),
-            style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+        title: const Text('Nueva observación', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
       ),
       body: d == null
           ? (_preguntando ? const SizedBox.shrink() : CargandoFicha(error: _errorCarga, alReintentar: _errorCarga == null ? null : _cargar))
@@ -434,11 +448,14 @@ class _ObservacionNuevaPantallaState extends State<ObservacionNuevaPantalla> {
 
   Widget _formulario() {
     final tipo = _tipoActual;
-    final categorias = aListaDeMapas(tipo['categorias']);
+    final categorias = _categoriasDisponibles;
     final origenes = _origenesDelTipo;
-    final ubicaciones = origenes.isNotEmpty ? origenes : aListaDeMapas(_datos?['ubicaciones']);
+    final ubicaciones = _ubicacionesDisponibles;
+    final mostrarOrigen = _mostrarOrigen;
+    final origenObligatorio = _usaReglaCategoriaOrigen ? _origenRequeridoPorCategoria : (origenes.isNotEmpty && !widget.directa);
     final prioridades = aMapa(_datos?['prioridades']);
     final descTipo = aTexto(tipo['descripcion']).trim();
+    final tieneCajaMeta = _tipos.isNotEmpty || categorias.isNotEmpty || mostrarOrigen || (widget.directa && widget.desarrolladores.isNotEmpty);
     return ListView(
       padding: const EdgeInsets.fromLTRB(14, 14, 14, 24),
       children: [
@@ -448,21 +465,43 @@ class _ObservacionNuevaPantallaState extends State<ObservacionNuevaPantalla> {
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(color: pal.claro(const Color(0xFFCCFBF1)), borderRadius: BorderRadius.circular(12)),
             child: Text(
-              'Tarea directa de Dirección: entra de inmediato en Hacer sin necesidad de aprobación.',
+              'Directo a desarrollo: por tus permisos, esta observación pasa de inmediato a Hacer sin aprobación previa.',
               style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: pal.oscuro(const Color(0xFF115E59))),
             ),
           )
-        else if (widget.mostrarTitulo)
+        else if (!widget.desdeChat)
           Container(
             margin: const EdgeInsets.only(bottom: 12),
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(color: pal.claro(const Color(0xFFEFF6FF)), borderRadius: BorderRadius.circular(12)),
             child: Text(
-              'Sugerencia de usuario: pasará primero por aprobación de Dirección antes de llegar a los desarrolladores.',
+              'Con aprobación: esta observación se enviará a aprobación de Dirección antes de entrar a desarrollo.',
               style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: pal.oscuro(const Color(0xFF1E40AF))),
             ),
           ),
-        if (_tipos.isNotEmpty || ubicaciones.isNotEmpty || (widget.directa && widget.desarrolladores.isNotEmpty))
+        _Caja(
+          children: [
+            const _Etiqueta('Observación *'),
+            TextField(
+              key: const ValueKey('obs_desc'),
+              controller: _desc,
+              minLines: 4,
+              maxLines: 8,
+              textCapitalization: TextCapitalization.sentences,
+              onChanged: (_) => _guardarPronto(),
+              style: const TextStyle(fontSize: 15.5),
+              decoration: InputDecoration(
+                hintText: 'Escribe qué se va a realizar, qué ocurre y cuál es el resultado esperado…',
+                filled: true,
+                fillColor: pal.tarjeta,
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: pal.borde)),
+                enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: pal.borde)),
+                focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: azulGhm, width: 1.6)),
+              ),
+            ),
+          ],
+        ),
+        if (tieneCajaMeta)
           _Caja(
             children: [
               if (_tipos.isNotEmpty) ...[
@@ -471,7 +510,7 @@ class _ObservacionNuevaPantallaState extends State<ObservacionNuevaPantalla> {
                   _Lista<int?>(
                     valor: _tipo,
                     opciones: [
-                      (null, 'General / Tarea directa'),
+                      (null, 'General'),
                       for (final t in _tipos) (aInt(t['id']), aTexto(t['nombre'])),
                     ],
                     alElegir: (v) => _cambiar(() {
@@ -492,30 +531,35 @@ class _ObservacionNuevaPantallaState extends State<ObservacionNuevaPantalla> {
                   ),
                 if (descTipo.isNotEmpty)
                   Padding(padding: const EdgeInsets.only(top: 6, left: 2), child: Text(descTipo, style: TextStyle(fontSize: 13, color: pal.gris, height: 1.35))),
-                if (!widget.directa && categorias.isNotEmpty) ...[
-                  const SizedBox(height: 14),
-                  const _Etiqueta('Categoría'),
-                  _Lista<int?>(
-                    valor: _categoria,
-                    opciones: [(null, 'Sin categoría'), for (final c in categorias) (aInt(c['id']), aTexto(c['nombre']))],
-                    alElegir: (v) => _cambiar(() => _categoria = v),
-                  ),
-                ],
               ],
-              if (ubicaciones.isNotEmpty) ...[
+              if (categorias.isNotEmpty) ...[
                 if (_tipos.isNotEmpty) const SizedBox(height: 14),
-                _Etiqueta(origenes.isNotEmpty && !widget.directa ? 'Origen *' : 'Origen'),
+                const _Etiqueta('Categoría'),
                 _Lista<int?>(
+                  llave: const ValueKey('obs_cat_sel'),
+                  valor: _categoria,
+                  opciones: [(null, 'Sin categoría'), for (final c in categorias) (aInt(c['id']), aTexto(c['nombre']))],
+                  alElegir: (v) => _cambiar(() {
+                    _categoria = v;
+                    if (!_mostrarOrigen) _origen = null;
+                  }),
+                ),
+              ],
+              if (mostrarOrigen) ...[
+                if (_tipos.isNotEmpty || categorias.isNotEmpty) const SizedBox(height: 14),
+                _Etiqueta(origenObligatorio ? 'Origen *' : 'Origen'),
+                _Lista<int?>(
+                  llave: const ValueKey('obs_ori_sel'),
                   valor: _origen,
                   opciones: [
-                    if (origenes.isEmpty || widget.directa) (null, 'Sin origen'),
+                    if (!origenObligatorio) (null, 'Sin origen'),
                     for (final u in ubicaciones) (aInt(u['id']), aTexto(u['nombre'])),
                   ],
                   alElegir: (v) => _cambiar(() => _origen = v),
                 ),
               ],
               if (widget.directa && widget.desarrolladores.isNotEmpty) ...[
-                if (_tipos.isNotEmpty || ubicaciones.isNotEmpty) const SizedBox(height: 14),
+                if (_tipos.isNotEmpty || categorias.isNotEmpty || mostrarOrigen) const SizedBox(height: 14),
                 const _Etiqueta('Asignar desarrollador (opcional)'),
                 _Lista<int?>(
                   valor: _asignadoA,
@@ -535,50 +579,6 @@ class _ObservacionNuevaPantallaState extends State<ObservacionNuevaPantalla> {
                   Expanded(child: _Prioridad(clave: e.key, texto: aTexto(e.value), activa: _prioridad == e.key, alTocar: () => _cambiar(() => _prioridad = e.key))),
                 ],
               ],
-            ),
-          ],
-        ),
-        if (widget.mostrarTitulo)
-          _Caja(
-            children: [
-              const _Etiqueta('Título breve'),
-              TextField(
-                key: const ValueKey('obs_titulo'),
-                controller: _titulo,
-                maxLength: 180,
-                textCapitalization: TextCapitalization.sentences,
-                style: const TextStyle(fontSize: 15.5),
-                decoration: InputDecoration(
-                  hintText: 'Ej. Ajustar reporte de ventas por tienda',
-                  counterText: '',
-                  filled: true,
-                  fillColor: pal.tarjeta,
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: pal.borde)),
-                  enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: pal.borde)),
-                  focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: azulGhm, width: 1.6)),
-                ),
-              ),
-            ],
-          ),
-        _Caja(
-          children: [
-            _Etiqueta(widget.directa ? 'Descripción *' : 'La observación *'),
-            TextField(
-              key: const ValueKey('obs_desc'),
-              controller: _desc,
-              minLines: 4,
-              maxLines: 8,
-              textCapitalization: TextCapitalization.sentences,
-              onChanged: (_) => _guardarPronto(),
-              style: const TextStyle(fontSize: 15.5),
-              decoration: InputDecoration(
-                hintText: 'Qué pasó, dónde y qué hace falta.',
-                filled: true,
-                fillColor: pal.tarjeta,
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: pal.borde)),
-                enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: pal.borde)),
-                focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: azulGhm, width: 1.6)),
-              ),
             ),
           ],
         ),
@@ -645,7 +645,7 @@ class _ObservacionNuevaPantallaState extends State<ObservacionNuevaPantalla> {
               child: Text(
                 _enviando
                     ? 'Enviando…'
-                    : (widget.directa ? 'Crear tarea directa → Hacer' : (widget.mostrarTitulo ? 'Enviar sugerencia a aprobación' : 'Enviar observación')),
+                    : (widget.directa ? 'Crear observación → Hacer' : 'Enviar observación'),
                 style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700),
               ),
             ),
@@ -687,8 +687,9 @@ class _Etiqueta extends StatelessWidget {
 }
 
 class _Lista<T> extends StatelessWidget {
-  const _Lista({required this.valor, required this.opciones, required this.alElegir});
+  const _Lista({this.llave, required this.valor, required this.opciones, required this.alElegir});
 
+  final Key? llave;
   final T? valor;
   final List<(T, String)> opciones;
   final ValueChanged<T> alElegir;
@@ -701,8 +702,10 @@ class _Lista<T> extends StatelessWidget {
       decoration: BoxDecoration(color: pal.tarjeta, borderRadius: BorderRadius.circular(12), border: Border.all(color: pal.borde)),
       child: DropdownButtonHideUnderline(
         child: DropdownButton<T>(
+          key: llave,
           value: hay ? valor : null,
           isExpanded: true,
+          dropdownColor: pal.tarjeta,
           // Sin elegir sale la opción vacía («Sin categoría», «Sin origen») si la hay.
           hint: Text(opciones.where((o) => o.$1 == null).firstOrNull?.$2 ?? 'Elige…'),
           items: [for (final o in opciones) DropdownMenuItem<T>(value: o.$1, child: Text(o.$2, maxLines: 1, overflow: TextOverflow.ellipsis))],

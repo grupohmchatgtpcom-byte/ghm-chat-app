@@ -209,9 +209,29 @@ class ObservacionesEstado extends ChangeNotifier {
 
   // ── Acciones del flujo clásico y Jira ──
 
+  void _aplicarDatos(DatosObservaciones d) {
+    if (d.ahora != null) desfase = d.ahora!.difference(_reloj());
+    datos = d;
+    error = null;
+    if (d.flujoJira) {
+      puedeEscribir = true;
+      _elegirTabInicial(d);
+    }
+    if (tipo != 0 && !d.observaciones.any((o) => o.tipoId == tipo)) tipo = 0;
+  }
+
   Future<String> _trasAccion(Map<String, dynamic> r, String defecto) async {
     historial = null;
-    await cargar(silencio: true);
+    final crudos = r['datos'];
+    if (crudos is Map<String, dynamic>) {
+      _aplicarDatos(DatosObservaciones.fromJson(crudos));
+      _avisar();
+    } else if (crudos is Map) {
+      _aplicarDatos(DatosObservaciones.fromJson(Map<String, dynamic>.from(crudos)));
+      _avisar();
+    } else {
+      await cargar(silencio: true);
+    }
     if (tabJira == 'historial') {
       await cargarHistorial();
     }
@@ -220,17 +240,18 @@ class ObservacionesEstado extends ChangeNotifier {
 
   /// Marca una resuelta con su nota. Devuelve el aviso del servidor, o lanza [ApiError] con su motivo.
   Future<String> resolver(int id, String nota) async {
-    final r = exigirExito(await api.post('/mi-panel/observaciones/$id/resolver', {'nota': nota.trim()}));
+    final r = exigirExito(await api.post('/mi-panel/observaciones/$id/resolver', {'nota': nota.trim(), 'con_datos': '1'}));
     return _trasAccion(r, 'Marcada como resuelta.');
   }
 
   Future<String> reabrir(int id) async {
-    final r = exigirExito(await api.post('/mi-panel/observaciones/$id/reabrir'));
+    final r = exigirExito(await api.post('/mi-panel/observaciones/$id/reabrir', {'con_datos': '1'}));
     return _trasAccion(r, 'Reabierta: vuelve a pendientes.');
   }
 
   Future<String> aprobar(int id, {int? asignadoA, String? prioridadNueva, String nota = ''}) async {
     final r = exigirExito(await api.post('/mi-panel/observaciones/$id/aprobar', {
+      'con_datos': '1',
       if (asignadoA != null && asignadoA > 0) 'asignado_a': '$asignadoA',
       if (prioridadNueva != null && prioridadNueva.isNotEmpty) 'prioridad': prioridadNueva,
       if (nota.trim().isNotEmpty) 'nota': nota.trim(),
@@ -239,12 +260,13 @@ class ObservacionesEstado extends ChangeNotifier {
   }
 
   Future<String> rechazar(int id, String motivo) async {
-    final r = exigirExito(await api.post('/mi-panel/observaciones/$id/rechazar', {'motivo': motivo.trim()}));
+    final r = exigirExito(await api.post('/mi-panel/observaciones/$id/rechazar', {'motivo': motivo.trim(), 'con_datos': '1'}));
     return _trasAccion(r, 'Sugerencia rechazada.');
   }
 
   Future<String> iniciar(int id, {String nota = ''}) async {
     final r = exigirExito(await api.post('/mi-panel/observaciones/$id/iniciar', {
+      'con_datos': '1',
       if (nota.trim().isNotEmpty) 'nota': nota.trim(),
     }));
     return _trasAccion(r, 'Tarea iniciada: ahora está En proceso.');
@@ -254,12 +276,13 @@ class ObservacionesEstado extends ChangeNotifier {
     final Map<String, dynamic> r;
     if (fotos.isEmpty) {
       r = exigirExito(await api.post('/mi-panel/observaciones/$id/revision', {
+        'con_datos': '1',
         if (nota.trim().isNotEmpty) 'nota': nota.trim(),
       }));
     } else {
       r = exigirExito(await api.enviarConFotos(
         '/mi-panel/observaciones/$id/revision',
-        campos: {if (nota.trim().isNotEmpty) 'nota': nota.trim()},
+        campos: {'con_datos': '1', if (nota.trim().isNotEmpty) 'nota': nota.trim()},
         fotos: fotos.take(4).toList(),
         nombres: [for (var i = 0; i < fotos.take(4).length; i++) 'evidencia-${i + 1}.jpg'],
       ));
@@ -268,12 +291,13 @@ class ObservacionesEstado extends ChangeNotifier {
   }
 
   Future<String> devolverProceso(int id, String nota) async {
-    final r = exigirExito(await api.post('/mi-panel/observaciones/$id/devolver', {'nota': nota.trim()}));
+    final r = exigirExito(await api.post('/mi-panel/observaciones/$id/devolver', {'nota': nota.trim(), 'con_datos': '1'}));
     return _trasAccion(r, 'Devuelta a En proceso.');
   }
 
   Future<String> finalizar(int id, {String nota = ''}) async {
     final r = exigirExito(await api.post('/mi-panel/observaciones/$id/finalizar', {
+      'con_datos': '1',
       if (nota.trim().isNotEmpty) 'nota': nota.trim(),
     }));
     return _trasAccion(r, 'Tarea aprobada y marcada como Finalizada.');
@@ -281,6 +305,7 @@ class ObservacionesEstado extends ChangeNotifier {
 
   Future<String> asignar(int id, int? devId) async {
     final r = exigirExito(await api.post('/mi-panel/observaciones/$id/asignar', {
+      'con_datos': '1',
       'asignado_a': devId != null && devId > 0 ? '$devId' : '',
     }));
     return _trasAccion(r, devId != null && devId > 0 ? 'Desarrollador asignado.' : 'Asignación quitada.');
