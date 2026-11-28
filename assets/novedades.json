@@ -28,6 +28,11 @@
         "emoji": "🎯",
         "titulo": "Conteo específico, PDF en ventas y cobros en efectivo",
         "texto": "Inicia conteos específicos por producto, comparte facturas en PDF por WhatsApp desde Ventas y revisa fichas nativas de cierre de cobros en efectivo e IVA en Bs."
+      },
+      {
+        "emoji": "📄",
+        "titulo": "PDF individual desde el ranking de Asistencias",
+        "texto": "Descarga o comparte el reporte PDF individual de cada colaborador por día, semana o mes directo desde el ranking."
       }
     ]
   },
