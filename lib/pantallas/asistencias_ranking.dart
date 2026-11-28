@@ -65,6 +65,34 @@ String urlPdfRanking(String periodo, String fecha, String orden) => Uri.parse('$
 /// El nombre con que lo manda el servidor (`ReporteRanking::nombreArchivo`).
 String archivoPdfRanking(String periodo, String fecha, String orden) => '${orden == 'extras' ? 'Horas-extras' : 'Ranking-asistencia'}-$periodo-$fecha.pdf';
 
+/// Slug ASCII del nombre para el archivo PDF individual (como `ReporteAsistenciaPersona::slugNombre`).
+String slugArchivoPdf(String nombre) {
+  const de = 'áéíóúüñÁÉÍÓÚÜÑ';
+  const a = 'aeiouunAEIOUUN';
+  final b = StringBuffer();
+  for (final r in nombre.runes) {
+    final c = String.fromCharCode(r);
+    final i = de.indexOf(c);
+    b.write(i >= 0 ? a[i] : c);
+  }
+  final limpio = b.toString().toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '-').replaceAll(RegExp(r'^-+|-+$'), '');
+  if (limpio.isEmpty) return 'colaborador';
+  return limpio.length > 50 ? limpio.substring(0, 50) : limpio;
+}
+
+/// El PDF de «Su asistencia» de un colaborador (`AsistenciasChatController::rankingPersonaPdf`): por día, semana o mes.
+String urlPdfRankingPersona(int colaborador, String periodo, String fecha) => Uri.parse('$apiBase/mi-panel/asistencias/ranking/persona/$colaborador/pdf')
+    .replace(queryParameters: {'periodo': periodo, if (fecha.isNotEmpty) 'fecha': fecha}).toString();
+
+/// El nombre con que lo manda el servidor (`ReporteAsistenciaPersona::nombreArchivo`).
+String archivoPdfRankingPersona(String nombre, String periodo, String fecha) => 'Asistencia-${slugArchivoPdf(nombre)}-$periodo-$fecha.pdf';
+
+/// El texto que acompaña al PDF individual al compartirlo: «Asistencia de Ana Pérez · Octubre 2026».
+String textoPdfRankingPersona(String nombre, String titulo) {
+  final n = nombre.trim().isEmpty ? 'colaborador' : nombre.trim();
+  return titulo.trim().isEmpty ? 'Asistencia de $n' : 'Asistencia de $n · ${titulo.trim()}';
+}
+
 const _diasPdf = ['lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado', 'domingo'];
 const _mesesPdf = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 
@@ -944,6 +972,7 @@ class _RankingPersonaPantallaState extends State<RankingPersonaPantalla> {
   Map<String, dynamic>? _d;
   String? _error;
   bool _cargando = false;
+  bool _bajandoPdf = false;
   Map<String, dynamic>? _diaTocado;
 
   @override
@@ -974,6 +1003,25 @@ class _RankingPersonaPantallaState extends State<RankingPersonaPantalla> {
     }
   }
 
+  /// El PDF de «Su asistencia» para el período que se mira (día, semana o mes). Se envía por WhatsApp o se descarga.
+  Future<void> _pdf() async {
+    final d = _d;
+    if (_bajandoPdf || d == null) return;
+    final periodo = aTexto(d['periodo']).isEmpty ? _periodo : aTexto(d['periodo']);
+    final fecha = aTexto(d['fecha']);
+    final nombre = aTexto(aMapa(d['persona'])['nombre']).isNotEmpty ? aTexto(aMapa(d['persona'])['nombre']) : widget.nombre;
+    setState(() => _bajandoPdf = true);
+    await enviarODescargarPdf(
+      context,
+      widget.e.api,
+      url: urlPdfRankingPersona(widget.colaborador, periodo, fecha),
+      archivo: archivoPdfRankingPersona(nombre, periodo, fecha),
+      titulo: 'PDF de su asistencia',
+      texto: textoPdfRankingPersona(nombre, aTexto(d['titulo'])),
+    );
+    if (mounted) setState(() => _bajandoPdf = false);
+  }
+
   @override
   Widget build(BuildContext context) {
     final d = _d;
@@ -991,6 +1039,17 @@ class _RankingPersonaPantallaState extends State<RankingPersonaPantalla> {
             Text(widget.nombre, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: pal.gris)),
           ],
         ),
+        actions: [
+          IconButton(
+            key: const ValueKey('rk_persona_pdf'),
+            tooltip: 'PDF de su asistencia',
+            onPressed: _bajandoPdf || d == null ? null : _pdf,
+            icon: _bajandoPdf
+                ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+                : const Icon(Icons.picture_as_pdf_outlined),
+          ),
+          IconButton(tooltip: 'Actualizar', onPressed: _cargando ? null : _cargar, icon: const Icon(Icons.refresh_rounded)),
+        ],
       ),
       body: Column(
         children: [

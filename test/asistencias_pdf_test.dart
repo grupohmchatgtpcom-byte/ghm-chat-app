@@ -32,6 +32,15 @@ void main() {
       expect(textoPdfRanking('extras', 'Semana del 16 al 21 de noviembre'), 'Horas extras · Semana del 16 al 21 de noviembre');
       expect(textoPdfRanking('asistencia', ''), 'Ranking de asistencia');
     });
+
+    test('el de una persona arma URL, archivo y texto para día, semana y mes', () {
+      expect(slugArchivoPdf('Ana María Pérez'), 'ana-maria-perez');
+      expect(urlPdfRankingPersona(42, 'dia', '2026-11-28'), endsWith('/mi-panel/asistencias/ranking/persona/42/pdf?periodo=dia&fecha=2026-11-28'));
+      expect(urlPdfRankingPersona(42, 'semana', '2026-11-23'), endsWith('/mi-panel/asistencias/ranking/persona/42/pdf?periodo=semana&fecha=2026-11-23'));
+      expect(urlPdfRankingPersona(42, 'mes', '2026-11-01'), endsWith('/mi-panel/asistencias/ranking/persona/42/pdf?periodo=mes&fecha=2026-11-01'));
+      expect(archivoPdfRankingPersona('Ana María Pérez', 'mes', '2026-11-01'), 'Asistencia-ana-maria-perez-mes-2026-11-01.pdf');
+      expect(textoPdfRankingPersona('Ana María Pérez', 'Noviembre 2026'), 'Asistencia de Ana María Pérez · Noviembre 2026');
+    });
   });
 
   group('La hoja del PDF', () {
