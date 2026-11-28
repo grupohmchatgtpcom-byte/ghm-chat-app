@@ -519,6 +519,39 @@ class _ChatsPantallaState extends State<ChatsPantalla> {
           final todos = p.clave == 'todos';
           final celebran = _celebraciones.visibles;
           return lista([
+            if (todos && estado.cola.pendientes.isNotEmpty)
+              Container(
+                key: const ValueKey('banner_cola_offline'),
+                margin: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                decoration: BoxDecoration(
+                  color: pal.claro(const Color(0xFFFFFBEB)),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: const Color(0xFFFDE68A)),
+                ),
+                child: Row(
+                  children: [
+                    Icon(Icons.schedule_send_rounded, size: 18, color: pal.oscuro(const Color(0xFF92400E))),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        '${estado.cola.pendientes.length} ${estado.cola.pendientes.length == 1 ? 'envío esperando conexión' : 'envíos esperando conexión'}',
+                        style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: pal.oscuro(const Color(0xFF92400E))),
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: estado.vaciarCola,
+                      style: TextButton.styleFrom(
+                        foregroundColor: pal.oscuro(const Color(0xFF92400E)),
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                        minimumSize: Size.zero,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      child: const Text('Reintentar', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
+                    ),
+                  ],
+                ),
+              ),
             // Quién celebra hoy, como la tarjeta de cumpleaños de Telegram (29 oct 2026).
             if (todos && _sel.isEmpty && celebran.isNotEmpty)
               TarjetaCelebraciones(

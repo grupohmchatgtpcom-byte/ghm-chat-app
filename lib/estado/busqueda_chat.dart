@@ -5,7 +5,15 @@ import '../modelos/util.dart';
 
 /// Un resultado de la lista del buscador: quién lo escribió, cuándo y el trozo del texto donde está lo buscado.
 class ResultadoBusqueda {
-  const ResultadoBusqueda({required this.id, required this.autor, required this.fecha, required this.texto, this.usuarioId = 0, this.esMio});
+  const ResultadoBusqueda({
+    required this.id,
+    required this.autor,
+    required this.fecha,
+    required this.texto,
+    this.usuarioId = 0,
+    this.esMio,
+    this.tipo = 'texto',
+  });
 
   factory ResultadoBusqueda.fromJson(Map<String, dynamic> j) => ResultadoBusqueda(
         id: aInt(j['id']),
@@ -14,12 +22,14 @@ class ResultadoBusqueda {
         texto: aTexto(j['texto']).trim(),
         usuarioId: aInt(j['usuario_id']),
         esMio: j.containsKey('es_mio') ? aBool(j['es_mio']) : null,
+        tipo: aTexto(j['tipo']).trim().isEmpty ? 'texto' : aTexto(j['tipo']).trim(),
       );
 
   final int id;
   final String autor;
   final DateTime? fecha;
   final String texto;
+  final String tipo;
 
   /// Quién lo escribió (0 = el sistema). Un servidor de antes del 14 nov 2026 no lo manda.
   final int usuarioId;
@@ -40,6 +50,7 @@ class BusquedaChat extends ChangeNotifier {
 
   /// Lo que se buscó en el servidor (lo que dicen [ids] e [items]).
   String q = '';
+  String filtro = '';
   List<int> ids = const [];
 
   /// El servidor cortó en su tope de 500: el contador dice «de 500+».
@@ -61,16 +72,21 @@ class BusquedaChat extends ChangeNotifier {
   int _gen = 0;
   bool _cerrada = false;
 
-  /// Busca [texto] en todo el chat. False si mientras tanto se buscó otra cosa (o se cerró): lo que llegó ya no vale.
-  Future<bool> buscar(String texto) async {
+  /// Busca [texto] (y/o [filtro]: `fichas`, `fotos`, `archivos`) en todo el chat.
+  Future<bool> buscar(String texto, {String filtro = ''}) async {
     final gen = ++_gen;
     q = texto;
+    this.filtro = filtro;
     buscando = true;
     error = null;
     errorMas = false;
     _avisar();
     try {
-      final r = await api.get('/ajax/buscar_mensajes', query: {'conv': '$conv', 'q': texto});
+      final r = await api.get('/ajax/buscar_mensajes', query: {
+        'conv': '$conv',
+        'q': texto,
+        if (filtro.isNotEmpty) 'filtro': filtro,
+      });
       if (gen != _gen || _cerrada) return false;
       if (r['ok'] == false) throw ApiError(200, aTexto(r['error']).isEmpty ? 'No se pudo buscar en todo el chat.' : aTexto(r['error']));
       ids = [for (final x in (r['ids'] is List ? r['ids'] as List : const [])) aInt(x)].where((i) => i > 0).toList();
@@ -99,7 +115,12 @@ class BusquedaChat extends ChangeNotifier {
     errorMas = false;
     _avisar();
     try {
-      final r = await api.get('/ajax/buscar_mensajes', query: {'conv': '$conv', 'q': q, 'antes': '${items.last.id}'});
+      final r = await api.get('/ajax/buscar_mensajes', query: {
+        'conv': '$conv',
+        'q': q,
+        if (filtro.isNotEmpty) 'filtro': filtro,
+        'antes': '${items.last.id}',
+      });
       if (gen != _gen || _cerrada) return;
       if (r['ok'] == false) throw ApiError(200, aTexto(r['error']).isEmpty ? 'No se pudieron traer más resultados.' : aTexto(r['error']));
       final ya = items.map((x) => x.id).toSet();
@@ -117,6 +138,7 @@ class BusquedaChat extends ChangeNotifier {
   void limpiar() {
     _gen++;
     q = '';
+    filtro = '';
     ids = const [];
     tope = false;
     items = const [];

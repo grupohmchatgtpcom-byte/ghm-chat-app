@@ -8,13 +8,14 @@ import '../api/ritmo.dart';
 import '../modelos/mensaje.dart';
 import '../modelos/util.dart';
 
-/// Lo que dice el botón de comentarios de una ficha: cuántos hay, cuántos no he leído y quién habló último.
+/// Lo que dice el botón de comentarios de una ficha: cuántos hay, cuántos no he leído, quién habló último y extracto del último comentario.
 class InfoComentarios {
-  const InfoComentarios({required this.conteo, required this.sinLeer, required this.autores});
+  const InfoComentarios({required this.conteo, required this.sinLeer, required this.autores, this.ultimo});
 
   final int conteo;
   final int sinLeer;
   final List<({int id, String nombre})> autores;
+  final ({String autor, String texto, String en})? ultimo;
 }
 
 /// Qué fichas de la conversación tienen conversación de comentarios para mí (`avisos/mios/{tipo}`, las Reglas de
@@ -81,16 +82,22 @@ class ComentariosEstado extends ChangeNotifier {
         final conteos = aMapa(r['conteos']);
         final sinLeer = aMapa(r['sin_leer']);
         final autores = aMapa(r['autores']);
+        final ultimos = aMapa(r['ultimos']);
         for (final id in ids) {
           final clave = '${e.key}:$id';
           if (!con.contains(id)) {
             _info.remove(clave);
             continue;
           }
+          final ultMap = aMapa(ultimos['$id']);
+          final ultTxt = aTexto(ultMap['texto']).trim();
           _info[clave] = InfoComentarios(
             conteo: aInt(conteos['$id']),
             sinLeer: aInt(sinLeer['$id']),
             autores: aListaDeMapas(autores['$id']).map((a) => (id: aInt(a['id']), nombre: aTexto(a['nombre']))).toList(),
+            ultimo: ultTxt.isEmpty
+                ? null
+                : (autor: aTexto(ultMap['autor']).trim(), texto: ultTxt, en: aTexto(ultMap['en']).trim()),
           );
         }
       } on ApiError {

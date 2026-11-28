@@ -10,6 +10,7 @@ import 'api/almacen_local.dart';
 import 'api/almacenamiento.dart';
 import 'api/avisos_push.dart';
 import 'api/fotos.dart';
+import 'api/telemetria.dart';
 import 'api/ubicacion_en_vivo.dart';
 import 'estado/app_estado.dart';
 import 'estado/chats_estado.dart';
@@ -24,12 +25,15 @@ import 'ui/tema.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  final estado = AppEstado(local: AlmacenEnArchivos())..iniciar();
+  TelemetriaApp.configurar(estado.api);
+  TelemetriaApp.instalarManejadores();
   // Los avisos con la app cerrada los atiende un motor aparte, que tiene que estar dicho antes de arrancar.
   if (AvisosPush.configurado) FirebaseMessaging.onBackgroundMessage(avisoEnSegundoPlano);
   // Modo nocturno, tema, texto y esquinas: se aplican en cuanto se leen (repintando la app).
   // Y «Conservar multimedia»: lo bajado hace más de esos días se borra del teléfono (sigue en el servidor).
   Apariencia.instancia.cargar().then((_) => Almacenamiento.limpiarViejos(Apariencia.instancia.conservarDias));
-  runApp(ChatGhmApp(estado: AppEstado(local: AlmacenEnArchivos())..iniciar()));
+  runApp(ChatGhmApp(estado: estado));
 }
 
 /// La app. Recibe el estado ya creado para que las pruebas le pasen uno sin
