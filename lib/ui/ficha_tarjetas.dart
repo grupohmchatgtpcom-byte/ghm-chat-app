@@ -78,6 +78,8 @@ class ContextoFicha {
     this.chats,
     this.gestionaAsistencia = false,
     this.local,
+    this.irAMensaje,
+    this.ultimoMensajeDePedido,
   });
 
   final Api api;
@@ -105,6 +107,12 @@ class ContextoFicha {
   /// Dónde guarda el teléfono lo escrito a medias de una ficha con su propio flujo («Verificar y cargar como compra»,
   /// 28 oct 2026). Sin él, el flujo funciona igual, pero lo escrito no queda para la próxima vez.
   final AlmacenLocal? local;
+
+  /// Lleva la vista a un mensaje concreto de la conversación abierta (p. ej. saltar de una ficha inhabilitada a la vigente).
+  final void Function(int mensajeId)? irAMensaje;
+
+  /// Devuelve el último mensaje cargado en la conversación para ese `pedido_id`, para inhabilitar fichas anteriores en vivo.
+  final ({int mensajeId, String estadoLabel})? Function(int pedidoId)? ultimoMensajeDePedido;
 }
 
 /// La tarjeta de una ficha según su tipo, como la pinta la web.

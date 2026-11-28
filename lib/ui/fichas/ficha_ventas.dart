@@ -14,39 +14,140 @@ class _Pedido extends StatelessWidget {
     final items = aInt(s['items_count']);
     final ultimo = aMapa(s['ultimo']);
     final id = ficha.entidadId > 0 ? ficha.entidadId : aInt(s['pedido_id']);
+    final vigente = !c.enHilo && id > 0 ? c.ultimoMensajeDePedido?.call(id) : null;
+    final superadaEnVivo = vigente != null && c.mensajeId > 0 && vigente.mensajeId > c.mensajeId;
+    final inhabilitada = !c.enHilo && (aBool(s['inhabilitada']) || superadaEnVivo);
+    final vigenteMid = superadaEnVivo ? vigente.mensajeId : aInt(s['reemplazada_por']);
+    final nuevoEstadoLbl = superadaEnVivo && vigente.estadoLabel.isNotEmpty
+        ? vigente.estadoLabel
+        : txt(s, 'nuevo_estado_label');
+    final factura = txt(s, 'factura');
+    final chofer = txt(s, 'chofer');
+    final vendedorEntrega = txt(s, 'vendedor_entrega');
+
+    final cuerpoDatos = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        CabeceraFicha(
+          icono: mat?.icono ?? '🛒',
+          titulo: mat?.nombre ?? 'Pedido de venta',
+          color: inhabilitada ? pal.gris : (mat?.color ?? azulPedido),
+          sello: Sello('${e.icono} ${e.texto}', inhabilitada ? tonoGris : e.tono),
+        ),
+        _Folio(txt(s, 'folio').isEmpty ? '#$id' : txt(s, 'folio')),
+        if (aBool(s['eliminacion_pendiente']) && !inhabilitada)
+          const Padding(padding: EdgeInsets.only(bottom: 6), child: Sello('🗑️ Eliminación solicitada', tonoRojo)),
+        LineaDePasos(paso: pasoPedidoV2(s), denegado: aBool(s['denegado']), compacta: true),
+        _Cliente(txt(s, 'cliente')),
+        DatosFicha([
+          '📍 ${txt(s, 'ubicacion').isEmpty ? '—' : txt(s, 'ubicacion')}',
+          '👤 ${txt(s, 'vendedor').isEmpty ? '—' : txt(s, 'vendedor')}',
+          if (txt(s, 'fecha').isNotEmpty) '📅 ${txt(s, 'fecha')}',
+        ]),
+        CajaTotal(
+          izquierda: mat != null
+              ? DatoFicha(etiqueta: 'Costo interno', valor: usd(s['costo_pop']), color: mat.color, tamanio: 17, debajo: 'Para el cliente: ${usd(0)}')
+              : DatoFicha(etiqueta: 'Total', valor: usd(s['total']), color: const Color(0xFF15803D), tamanio: 17),
+          derecha: DatoFicha(etiqueta: 'Productos', valor: '$items ítem${items == 1 ? '' : 's'}', derecha: true),
+        ),
+        if (txt(s, 'primer_item').isNotEmpty) PrimerProducto(icono: '🛍️', nombre: txt(s, 'primer_item'), total: items),
+        if (ultimo.isNotEmpty) _Ultimo(ultimo),
+      ],
+    );
+
     return CajaFicha(
+      recortar: true,
+      apagada: inhabilitada,
+      padding: EdgeInsets.zero,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          CabeceraFicha(
-            icono: mat?.icono ?? '🛒',
-            titulo: mat?.nombre ?? 'Pedido de venta',
-            color: mat?.color ?? azulPedido,
-            sello: Sello('${e.icono} ${e.texto}', e.tono),
+          if (inhabilitada)
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
+              decoration: BoxDecoration(
+                color: pal.claro(const Color(0xFFE2E8F0)),
+                border: Border(bottom: BorderSide(color: pal.claro(const Color(0xFFCBD5E1)))),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '🔒 FICHA INHABILITADA',
+                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.w900, letterSpacing: 0.4, color: pal.oscuro(const Color(0xFF475569))),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    nuevoEstadoLbl.isNotEmpty
+                        ? 'Estado actualizado a: $nuevoEstadoLbl${txt(s, 'nueva_factura').isNotEmpty ? ' · Factura #${txt(s, 'nueva_factura')}' : ''}'
+                        : 'El estado de este pedido se actualizó en una ficha más reciente.',
+                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: pal.oscuro(const Color(0xFF334155))),
+                  ),
+                ],
+              ),
+            )
+          else
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
+              decoration: BoxDecoration(
+                color: e.tono.fondo,
+                border: Border(bottom: BorderSide(color: e.tono.borde, width: 1.2)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '${e.icono} ESTADO: ${e.texto.toUpperCase()}',
+                    style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w900, letterSpacing: 0.4, color: pal.oscuro(e.tono.letra)),
+                  ),
+                  if (factura.isNotEmpty || (txt(s, 'estado') == 'ruta' && chofer.isNotEmpty) || vendedorEntrega.isNotEmpty) ...[
+                    const SizedBox(height: 4),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      children: [
+                        if (factura.isNotEmpty)
+                          Pastilla('🧾 Factura #$factura', fondo: const Color(0xFFFFFFFF), letra: const Color(0xFF0F172A)),
+                        if (txt(s, 'estado') == 'ruta' && chofer.isNotEmpty)
+                          Pastilla('🚚 Chofer: $chofer', fondo: const Color(0xFFFFFFFF), letra: const Color(0xFF0F172A)),
+                        if (vendedorEntrega.isNotEmpty)
+                          Pastilla('👤 Entrega: $vendedorEntrega', fondo: const Color(0xFFFFFFFF), letra: const Color(0xFF0F172A)),
+                      ],
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (inhabilitada)
+                  IgnorePointer(child: Opacity(opacity: 0.56, child: cuerpoDatos))
+                else
+                  cuerpoDatos,
+                if (inhabilitada)
+                  BotonFicha(
+                    texto: vigenteMid > 0 && c.irAMensaje != null
+                        ? '🔒 Estado actualizado · Ir a ficha vigente ↓'
+                        : '🔒 Ficha inhabilitada por actualización',
+                    color: const Color(0xFF64748B),
+                    claro: true,
+                    alTocar: vigenteMid > 0 && c.irAMensaje != null ? () => c.irAMensaje!(vigenteMid) : null,
+                  )
+                else ...[
+                  BotonFicha(
+                    texto: '📦 Ver pedido y gestionar ↗',
+                    alTocar: () => abrirFichaPedido(context, c.api, mensajeId: c.enHilo ? 0 : c.mensajeId, pedidoId: id, conv: c.conv, alCambiar: c.alCambiar),
+                  ),
+                  _Comentar(ficha: ficha, c: c),
+                ],
+              ],
+            ),
           ),
-          _Folio(txt(s, 'folio').isEmpty ? '#$id' : txt(s, 'folio')),
-          if (aBool(s['eliminacion_pendiente']))
-            const Padding(padding: EdgeInsets.only(bottom: 6), child: Sello('🗑️ Eliminación solicitada', tonoRojo)),
-          LineaDePasos(paso: pasoPedidoV2(s), denegado: aBool(s['denegado']), compacta: true),
-          _Cliente(txt(s, 'cliente')),
-          DatosFicha([
-            '📍 ${txt(s, 'ubicacion').isEmpty ? '—' : txt(s, 'ubicacion')}',
-            '👤 ${txt(s, 'vendedor').isEmpty ? '—' : txt(s, 'vendedor')}',
-            if (txt(s, 'fecha').isNotEmpty) '📅 ${txt(s, 'fecha')}',
-          ]),
-          CajaTotal(
-            izquierda: mat != null
-                ? DatoFicha(etiqueta: 'Costo interno', valor: usd(s['costo_pop']), color: mat.color, tamanio: 17, debajo: 'Para el cliente: ${usd(0)}')
-                : DatoFicha(etiqueta: 'Total', valor: usd(s['total']), color: const Color(0xFF15803D), tamanio: 17),
-            derecha: DatoFicha(etiqueta: 'Productos', valor: '$items ítem${items == 1 ? '' : 's'}', derecha: true),
-          ),
-          if (txt(s, 'primer_item').isNotEmpty) PrimerProducto(icono: '🛍️', nombre: txt(s, 'primer_item'), total: items),
-          if (ultimo.isNotEmpty) _Ultimo(ultimo),
-          BotonFicha(
-            texto: '📦 Ver pedido y gestionar ↗',
-            alTocar: () => abrirFichaPedido(context, c.api, mensajeId: c.enHilo ? 0 : c.mensajeId, pedidoId: id, conv: c.conv, alCambiar: c.alCambiar),
-          ),
-          _Comentar(ficha: ficha, c: c),
         ],
       ),
     );

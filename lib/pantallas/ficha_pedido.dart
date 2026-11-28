@@ -278,7 +278,9 @@ class _FichaPedidoPantallaState extends State<FichaPedidoPantalla> {
   Widget _cuerpo(Map<String, dynamic> p) {
     final e = estadoDePedido(p);
     final mat = materialDePedido(p);
-    final acciones = aListaDeMapas(_datos?['acciones']).where((a) => txt(a, 'clave') != 'estatus').toList();
+    final inhabilitada = _datos?['inhabilitada'] == true || aBool(p['inhabilitada']);
+    final vigenteMid = aInt(_datos?['mensaje_vigente_id']);
+    final acciones = inhabilitada ? const <Map<String, dynamic>>[] : aListaDeMapas(_datos?['acciones']).where((a) => txt(a, 'clave') != 'estatus').toList();
     final puedeVer = _datos?['puede_ver'] != false;
     final lineas = aListaDeMapas(p['lineas']);
     // Del primer paso al último, en el orden en que llega (por id), como la web (20 nov 2026).
@@ -286,6 +288,40 @@ class _FichaPedidoPantallaState extends State<FichaPedidoPantalla> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(18, 14, 18, 28),
       children: [
+        if (inhabilitada)
+          Container(
+            margin: const EdgeInsets.only(bottom: 12),
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: pal.claro(const Color(0xFFF1F5F9)),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: pal.claro(const Color(0xFFCBD5E1))),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('🔒 Ficha inhabilitada', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w900, color: pal.oscuro(const Color(0xFF334155)))),
+                const SizedBox(height: 4),
+                Text(
+                  txt(p, 'nuevo_estado_label').isNotEmpty
+                      ? 'Este mensaje quedó inhabilitado porque el pedido pasó a «${txt(p, 'nuevo_estado_label')}».'
+                      : 'Este mensaje quedó inhabilitado porque el estado del pedido se actualizó.',
+                  style: TextStyle(fontSize: 12.5, color: pal.gris, height: 1.35),
+                ),
+                if (vigenteMid > 0) ...[
+                  const SizedBox(height: 8),
+                  BotonFicha(
+                    texto: '📦 Abrir ficha vigente ↗',
+                    alTocar: () {
+                      Navigator.of(context).pushReplacement(
+                        MaterialPageRoute(builder: (_) => FichaPedidoPantalla(api: widget.api, mensajeId: vigenteMid, pedidoId: _id, conv: widget.conv)),
+                      );
+                    },
+                  ),
+                ],
+              ],
+            ),
+          ),
         Wrap(
           alignment: WrapAlignment.spaceBetween,
           crossAxisAlignment: WrapCrossAlignment.start,

@@ -267,6 +267,23 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
       gestionaAsistencia: app.arranque?.gestionaAsistencia ?? false,
       // «Cargar como compra» desde la ficha guarda ahí lo escrito a medias (28 oct 2026).
       local: app.local,
+      irAMensaje: (id) => unawaited(_irAMensaje(id)),
+      ultimoMensajeDePedido: (pid) {
+        if (pid <= 0) return null;
+        var maxId = 0;
+        var maxLabel = '';
+        for (final m in _estado.mensajes) {
+          final f = m.accion;
+          if (f != null && !m.esEliminado && tipoDeFicha(f) == TipoFicha.pedido) {
+            final fid = f.entidadId > 0 ? f.entidadId : aInt(f.snapshot['pedido_id']);
+            if (fid == pid && m.id > maxId) {
+              maxId = m.id;
+              maxLabel = estadoDePedido(f.snapshot).texto;
+            }
+          }
+        }
+        return maxId > 0 ? (mensajeId: maxId, estadoLabel: maxLabel) : null;
+      },
     );
     widget.chats.abrir(_estado);
     // La «@» de la lista baja en cuanto aquí se ven las menciones.
