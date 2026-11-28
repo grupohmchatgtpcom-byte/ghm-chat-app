@@ -158,6 +158,7 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
   // El buscador del chat, como Telegram (14 nov 2026): lo cargado responde al instante y el servidor busca en TODO el chat
   // a los 350 ms ([BusquedaChat]); abajo, «2 de 15» y «Mostrar como lista». [_coincidencias] van del más viejo al más nuevo.
   bool _buscando = false;
+  String _filtroBusqueda = '';
   final _busqueda = TextEditingController();
   late final BusquedaChat _enElServidor;
   Timer? _esperaServidor;
@@ -711,6 +712,7 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
     _enElServidor.limpiar();
     setState(() {
       _buscando = true;
+      _filtroBusqueda = '';
       _panelEmojis = false;
       _verLista = false;
       _busqueda.clear();
@@ -728,11 +730,27 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
     _estado.cancelarSalto();
     setState(() {
       _buscando = false;
+      _filtroBusqueda = '';
       _verLista = false;
       _coincidencias = const [];
       _indice = -1;
       _resaltado = null;
     });
+  }
+
+  bool _coincideFiltroLocal(Mensaje m) {
+    return switch (_filtroBusqueda) {
+      'fichas' => m.tipo == 'accion',
+      'fotos' => m.tipo == 'imagen',
+      'archivos' => m.tipo == 'archivo' || m.tipo == 'video' || m.tipo == 'audio',
+      _ => true,
+    };
+  }
+
+  void _elegirFiltroBusqueda(String filtro) {
+    if (_filtroBusqueda == filtro) return;
+    setState(() => _filtroBusqueda = filtro);
+    _buscar(_busqueda.text);
   }
 
   /// Lo que se escribió: primero en lo cargado (responde al instante) y, a los 350 ms, en todo el chat.
@@ -744,7 +762,7 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
     _nav++;
     _estado.cancelarSalto();
     final q = normalNombre(texto);
-    if (q.isEmpty) {
+    if (q.isEmpty && _filtroBusqueda.isEmpty) {
       setState(() {
         _coincidencias = const [];
         _indice = -1;
@@ -756,7 +774,9 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
       for (final m in _estado.mensajes)
         if (!m.esEliminado &&
             !m.esProvisional &&
-            (normalNombre(_textoBuscable(m)).contains(q) ||
+            _coincideFiltroLocal(m) &&
+            (q.isEmpty ||
+                normalNombre(_textoBuscable(m)).contains(q) ||
                 normalNombre(m.adjunto?.nombre ?? '').contains(q) ||
                 normalNombre(m.autorNombre).contains(q)))
           m.id,
@@ -767,8 +787,10 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
       _indice = ids.isEmpty ? -1 : ids.length - 1;
     });
     if (ids.isNotEmpty && !_verLista) _irAMensaje(ids.last);
-    // El servidor pide 2 letras como mínimo contándolas como PHP (`mb_strlen`): un emoji es una sola, aunque en Dart mida 2.
-    if (texto.runes.length >= 2) _esperaServidor = Timer(const Duration(milliseconds: 350), () => _buscarEnTodoElChat(texto));
+    // El servidor pide 2 letras como mínimo (o un filtro de tipo activo).
+    if (texto.runes.length >= 2 || _filtroBusqueda.isNotEmpty) {
+      _esperaServidor = Timer(const Duration(milliseconds: 300), () => _buscarEnTodoElChat(texto));
+    }
   }
 
   /// Lo que se busca en un mensaje cargado: lo que se ve. Sin las marcas de formato y, de una ubicación, su nombre y su
@@ -786,7 +808,7 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
   /// antes): las flechas no pierden lo que ya se encontró. Lo que se mira en ESE momento (pudo moverse con ▲▼ mientras el
   /// servidor buscaba) sigue elegido.
   Future<void> _buscarEnTodoElChat(String texto) async {
-    if (!await _enElServidor.buscar(texto) || !mounted || !_buscando) return;
+    if (!await _enElServidor.buscar(texto, filtro: _filtroBusqueda) || !mounted || !_buscando) return;
     final mirando = _indice >= 0 && _indice < _coincidencias.length ? _coincidencias[_indice] : null;
     final error = _enElServidor.error;
     if (error != null) {
@@ -1845,67 +1867,105 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
   /// servidor busca. El contador y las flechas van abajo ([BarraBuscador]) y a la derecha.
   Widget _cabeceraBuscador() {
     final hay = _busqueda.text.isNotEmpty;
+    const filtros = [
+      ('', 'Todos'),
+      ('fichas', '📋 Fichas'),
+      ('fotos', '📷 Fotos'),
+      ('archivos', '📎 Archivos'),
+    ];
     return Padding(
-      padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 48),
-        child: Row(
-          children: [
-            _Circulo(etiqueta: 'Cerrar el buscador', alTocar: _cerrarBuscador, child: Icon(Icons.arrow_back_rounded, color: pal.tgNombre)),
-            const SizedBox(width: 6),
-            Expanded(
-              child: _Cristal(
-                child: Row(
-                  children: [
-                    const SizedBox(width: 16),
-                    Expanded(
-                      child: TextField(
-                        controller: _busqueda,
-                        autofocus: true,
-                        textInputAction: TextInputAction.search,
-                        cursorColor: pal.tgAzul,
-                        style: TextStyle(fontSize: 16, color: pal.tgNombre),
-                        decoration: InputDecoration(
-                          hintText: 'Buscar',
-                          hintStyle: TextStyle(color: pal.tgHora),
-                          border: InputBorder.none,
-                          isDense: true,
+      padding: const EdgeInsets.fromLTRB(8, 6, 8, 4),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 48),
+            child: Row(
+              children: [
+                _Circulo(etiqueta: 'Cerrar el buscador', alTocar: _cerrarBuscador, child: Icon(Icons.arrow_back_rounded, color: pal.tgNombre)),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: _Cristal(
+                    child: Row(
+                      children: [
+                        const SizedBox(width: 16),
+                        Expanded(
+                          child: TextField(
+                            controller: _busqueda,
+                            autofocus: true,
+                            textInputAction: TextInputAction.search,
+                            cursorColor: pal.tgAzul,
+                            style: TextStyle(fontSize: 16, color: pal.tgNombre),
+                            decoration: InputDecoration(
+                              hintText: 'Buscar',
+                              hintStyle: TextStyle(color: pal.tgHora),
+                              border: InputBorder.none,
+                              isDense: true,
+                            ),
+                            onChanged: _buscar,
+                            onSubmitted: (_) {},
+                          ),
                         ),
-                        onChanged: _buscar,
-                        // La lupa del teclado solo lo esconde (como Telegram): ya se está en el más reciente, y pasar al
-                        // anterior dejaba leer el penúltimo como si fuera el último.
-                        onSubmitted: (_) {},
-                      ),
+                        if (hay)
+                          IconButton(
+                            key: const ValueKey('buscador_borrar'),
+                            tooltip: 'Borrar',
+                            onPressed: () {
+                              _busqueda.clear();
+                              _buscar('');
+                            },
+                            icon: _enElServidor.buscando
+                                ? SizedBox(
+                                    width: 26,
+                                    height: 26,
+                                    child: Stack(
+                                      alignment: Alignment.center,
+                                      children: [
+                                        CircularProgressIndicator(key: const ValueKey('buscador_buscando'), strokeWidth: 2, color: pal.tgIconoGris),
+                                        Icon(Icons.close_rounded, size: 16, color: pal.tgIconoGris),
+                                      ],
+                                    ),
+                                  )
+                                : Icon(Icons.close_rounded, color: pal.tgIconoGris),
+                          ),
+                      ],
                     ),
-                    // La ✕ se puede tocar siempre, también mientras el servidor busca: entonces la rodea la ruedita.
-                    if (hay)
-                      IconButton(
-                        key: const ValueKey('buscador_borrar'),
-                        tooltip: 'Borrar',
-                        onPressed: () {
-                          _busqueda.clear();
-                          _buscar('');
-                        },
-                        icon: _enElServidor.buscando
-                            ? SizedBox(
-                                width: 26,
-                                height: 26,
-                                child: Stack(
-                                  alignment: Alignment.center,
-                                  children: [
-                                    CircularProgressIndicator(key: const ValueKey('buscador_buscando'), strokeWidth: 2, color: pal.tgIconoGris),
-                                    Icon(Icons.close_rounded, size: 16, color: pal.tgIconoGris),
-                                  ],
-                                ),
-                              )
-                            : Icon(Icons.close_rounded, color: pal.tgIconoGris),
-                      ),
-                  ],
+                  ),
                 ),
-              ),
+              ],
             ),
-          ],
-        ),
+          ),
+          const SizedBox(height: 6),
+          SizedBox(
+            height: 30,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              itemCount: filtros.length,
+              separatorBuilder: (_, __) => const SizedBox(width: 6),
+              itemBuilder: (_, i) {
+                final (k, lbl) = filtros[i];
+                final activo = _filtroBusqueda == k;
+                return GestureDetector(
+                  key: ValueKey('buscador_filtro_${k.isEmpty ? 'todos' : k}'),
+                  onTap: () => _elegirFiltroBusqueda(k),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 11),
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: activo ? pal.tgAzul : pal.tarjeta.withValues(alpha: 0.92),
+                      borderRadius: BorderRadius.circular(15),
+                      border: Border.all(color: activo ? pal.tgAzul : pal.borde),
+                    ),
+                    child: Text(
+                      lbl,
+                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: activo ? Colors.white : pal.tgNombre),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
       ),
     );
   }

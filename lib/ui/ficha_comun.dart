@@ -502,30 +502,47 @@ class BotonComentarios extends StatelessWidget {
             constraints: const BoxConstraints(minHeight: 40),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: info.conteo <= 0
-                    ? [Text('💬 Comentar', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: pal.oscuro(color)))]
-                    : [
-                        if (info.autores.isNotEmpty) ...[_Pila(autores: info.autores), const SizedBox(width: 7)],
-                        Flexible(
-                          child: Text(
-                            '${info.conteo} comentario${info.conteo == 1 ? '' : 's'}',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: pal.oscuro(color)),
-                          ),
-                        ),
-                        if (nuevo)
-                          Container(
-                            margin: const EdgeInsets.only(left: 6),
-                            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1),
-                            decoration: BoxDecoration(color: const Color(0xFFEA580C), borderRadius: BorderRadius.circular(9)),
-                            child: Text('${info.sinLeer} nuevo${info.sinLeer == 1 ? '' : 's'}',
-                                style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: Colors.white)),
-                          ),
-                        Text('  ›', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: pal.oscuro(color))),
-                      ],
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: info.conteo <= 0
+                        ? [Text('💬 Comentar', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: pal.oscuro(color)))]
+                        : [
+                            if (info.autores.isNotEmpty) ...[_Pila(autores: info.autores), const SizedBox(width: 7)],
+                            Flexible(
+                              child: Text(
+                                '${info.conteo} comentario${info.conteo == 1 ? '' : 's'}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: pal.oscuro(color)),
+                              ),
+                            ),
+                            if (nuevo)
+                              Container(
+                                margin: const EdgeInsets.only(left: 6),
+                                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1),
+                                decoration: BoxDecoration(color: const Color(0xFFEA580C), borderRadius: BorderRadius.circular(9)),
+                                child: Text('${info.sinLeer} nuevo${info.sinLeer == 1 ? '' : 's'}',
+                                    style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: Colors.white)),
+                              ),
+                            Text('  ›', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: pal.oscuro(color))),
+                          ],
+                  ),
+                  if (info.conteo > 0 && info.ultimo != null && info.ultimo!.texto.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Text(
+                        '${info.ultimo!.autor.isEmpty ? 'Alguien' : info.ultimo!.autor}: ${info.ultimo!.texto}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(fontSize: 11.5, color: pal.gris, height: 1.25),
+                      ),
+                    ),
+                ],
               ),
             ),
           ),
