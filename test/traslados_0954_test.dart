@@ -53,7 +53,7 @@ void main() {
     expect(find.text('Preparada'), findsOneWidget);
   });
 
-  testWidgets('SolicitudTrasladoPantalla completa flujo 3 pasos', (tester) async {
+  testWidgets('SolicitudTrasladoPantalla completa flujo 4 pasos (Sale de -> Llega a -> Productos -> Revisar)', (tester) async {
     String? bodyEnviado;
     final api = crearApiFalsa((req) {
       if (req.url.path.endsWith('/solicitud-traslado/inicio')) {
@@ -61,12 +61,14 @@ void main() {
           'ok': true,
           'destinos': [
             {'id': 2, 'nombre': 'Tienda Norte', 'por_bulto': false},
+            {'id': 3, 'nombre': 'Tienda Sur', 'por_bulto': false},
           ],
           'origenes': [
             {'id': 1, 'nombre': 'GHM Principal', 'por_bulto': true},
+            {'id': 4, 'nombre': 'Abanico Motors', 'por_bulto': false},
           ],
-          'destino_defecto': 2,
-          'origen_defecto': 1,
+          'destino_defecto': 0,
+          'origen_defecto': 0,
           'sin_origenes': false,
           'sin_destinos': false,
         };
@@ -129,15 +131,24 @@ void main() {
     await tester.pumpWidget(MaterialApp(home: SolicitudTrasladoPantalla(estado: estado)));
     await tester.pumpAndSettle();
 
-    // Paso 1 -> Paso 2
+    // Paso 1 (Sale de): GHM Principal (por bultos) aparece primero; tocarlo avanza directo al Paso 2
+    expect(find.text('¿De dónde sale la mercancía?'), findsOneWidget);
+    await tester.tap(find.text('GHM Principal').last);
+    await tester.pumpAndSettle();
+
+    // Paso 2 (Llega a): elegir Tienda Norte y avanzar a Productos
+    expect(find.text('¿A dónde llega desde GHM Principal?'), findsOneWidget);
+    await tester.tap(find.text('Tienda Norte'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Productos →'));
     await tester.pumpAndSettle();
 
+    // Paso 3 (Productos)
     expect(find.text('Filtro de Aceite A1'), findsOneWidget);
     await tester.tap(find.text('Pedir'));
     await tester.pumpAndSettle();
 
-    // Paso 2 -> Paso 3
+    // Paso 4 (Revisar -> Enviar)
     await tester.tap(find.text('Revisar →'));
     await tester.pumpAndSettle();
 

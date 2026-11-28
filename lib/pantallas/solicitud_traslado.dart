@@ -35,6 +35,7 @@ class SolicitudTrasladoPantalla extends StatefulWidget {
 
 class _SolicitudTrasladoPantallaState extends State<SolicitudTrasladoPantalla> {
   late final SolicitudTrasladoEstado _e = widget.estado;
+  final _sedeCtrl = TextEditingController();
   final _buscarCtrl = TextEditingController();
   final _notasCtrl = TextEditingController();
   final _scrollCtrl = ScrollController();
@@ -50,6 +51,7 @@ class _SolicitudTrasladoPantallaState extends State<SolicitudTrasladoPantalla> {
   void dispose() {
     _e.removeListener(_onUpdate);
     _e.cerrar();
+    _sedeCtrl.dispose();
     _buscarCtrl.dispose();
     _notasCtrl.dispose();
     _scrollCtrl.dispose();
@@ -104,7 +106,7 @@ class _SolicitudTrasladoPantallaState extends State<SolicitudTrasladoPantalla> {
 
   Future<void> _siguiente() async {
     FocusScope.of(context).unfocus();
-    if (_e.paso == 3) {
+    if (_e.paso == 4) {
       final err = await _e.enviar();
       if (!mounted) return;
       if (err != null) {
@@ -121,8 +123,22 @@ class _SolicitudTrasladoPantallaState extends State<SolicitudTrasladoPantalla> {
       _aviso(err, mal: true);
     } else {
       HapticFeedback.selectionClick();
+      _sedeCtrl.clear();
       if (_scrollCtrl.hasClients) _scrollCtrl.jumpTo(0);
     }
+  }
+
+  void _irAPaso(int n) {
+    FocusScope.of(context).unfocus();
+    final err = _e.irAPaso(n);
+    if (err != null) {
+      HapticFeedback.mediumImpact();
+      _aviso(err, mal: true);
+      return;
+    }
+    HapticFeedback.selectionClick();
+    _sedeCtrl.clear();
+    if (_scrollCtrl.hasClients) _scrollCtrl.jumpTo(0);
   }
 
   @override
@@ -131,7 +147,7 @@ class _SolicitudTrasladoPantallaState extends State<SolicitudTrasladoPantalla> {
     return PopScope(
       canPop: env != null || _e.paso <= 1,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop && !_e.enviando) _e.atras();
+        if (!didPop && !_e.enviando) _irAPaso(_e.paso - 1);
       },
       child: Scaffold(
         backgroundColor: pal.pantalla(pal.superficie),
@@ -144,16 +160,16 @@ class _SolicitudTrasladoPantallaState extends State<SolicitudTrasladoPantalla> {
               if (env != null || _e.paso <= 1) {
                 Navigator.of(context).pop(env != null ? aTexto(env['msg']) : null);
               } else {
-                _e.atras();
+                _irAPaso(_e.paso - 1);
               }
             },
           ),
           bottom: PreferredSize(
-            preferredSize: const Size.fromHeight(64),
+            preferredSize: const Size.fromHeight(62),
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
+              padding: const EdgeInsets.fromLTRB(12, 4, 12, 10),
               child: LineaDePasos(
-                paso: env != null ? 3 : _e.paso,
+                paso: env != null ? 4 : _e.paso,
                 denegado: false,
                 etiquetas: pasosSolicitudTraslado,
                 colorActivo: cianTraslado,
@@ -167,18 +183,49 @@ class _SolicitudTrasladoPantallaState extends State<SolicitudTrasladoPantalla> {
                 ? CargandoFicha(error: _e.error, alReintentar: _e.abrir)
                 : env != null
                     ? _VistaExito(enviada: env, alVolver: () => Navigator.of(context).pop(aTexto(env['msg'])))
-                    : ListView(
-                        controller: _scrollCtrl,
-                        padding: const EdgeInsets.fromLTRB(14, 14, 14, 100),
+                    : Column(
                         children: [
-                          if (_e.paso == 1) _PasoRuta(e: _e),
-                          if (_e.paso == 2)
-                            _PasoProductos(
-                              e: _e,
-                              buscarCtrl: _buscarCtrl,
-                              alAvisar: (m, {mal = false}) => _aviso(m, mal: mal),
+                          if (_e.paso < 4) _BoletoRuta(e: _e, alIr: _irAPaso),
+                          Expanded(
+                            child: ListView(
+                              controller: _scrollCtrl,
+                              padding: const EdgeInsets.fromLTRB(14, 12, 14, 100),
+                              children: [
+                                if (_e.paso == 1)
+                                  _PasoSeleccionSede(
+                                    e: _e,
+                                    esOrigen: true,
+                                    sedeCtrl: _sedeCtrl,
+                                    alElegir: (id) {
+                                      HapticFeedback.selectionClick();
+                                      _e.elegirOrigen(id);
+                                      _irAPaso(2);
+                                    },
+                                  ),
+                                if (_e.paso == 2)
+                                  _PasoSeleccionSede(
+                                    e: _e,
+                                    esOrigen: false,
+                                    sedeCtrl: _sedeCtrl,
+                                    alElegir: (id) {
+                                      HapticFeedback.selectionClick();
+                                      if (_e.destinoId == id) {
+                                        _irAPaso(3);
+                                      } else {
+                                        _e.elegirDestino(id);
+                                      }
+                                    },
+                                  ),
+                                if (_e.paso == 3)
+                                  _PasoProductos(
+                                    e: _e,
+                                    buscarCtrl: _buscarCtrl,
+                                    alAvisar: (m, {mal = false}) => _aviso(m, mal: mal),
+                                  ),
+                                if (_e.paso == 4) _PasoRevisar(e: _e, notasCtrl: _notasCtrl),
+                              ],
                             ),
-                          if (_e.paso == 3) _PasoRevisar(e: _e, notasCtrl: _notasCtrl),
+                          ),
                         ],
                       ),
         bottomNavigationBar: _e.inicio == null || env != null
@@ -195,29 +242,33 @@ class _SolicitudTrasladoPantallaState extends State<SolicitudTrasladoPantalla> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              _e.paso == 1
-                                  ? 'RUTA SELECCIONADA'
-                                  : '${_e.carrito.length} PROD · ${_e.cantidadTraslados} TRASLADO(S)',
+                              switch (_e.paso) {
+                                1 => 'PASO 1 DE 4 · ORIGEN',
+                                2 => 'PASO 2 DE 4 · DESTINO',
+                                _ => '${_e.carrito.length} PROD · ${_e.cantidadTraslados} TRASLADO(S)',
+                              },
                               style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, color: pal.gris),
                             ),
                             Text(
-                              _e.paso == 1
-                                  ? '${_e.origenNombre.isEmpty ? 'Origen' : _e.origenNombre} → ${_e.destinoNombre.isEmpty ? 'Destino' : _e.destinoNombre}'
-                                  : '\$ ${_e.totalGeneral.toStringAsFixed(2)}',
+                              switch (_e.paso) {
+                                1 => _e.origenNombre.isEmpty ? 'Toca de dónde sale' : 'Sale: ${_e.origenNombre}',
+                                2 => '${_e.origenNombre} → ${_e.destinoNombre.isEmpty ? 'elige destino' : _e.destinoNombre}',
+                                _ => '\$ ${_e.totalGeneral.toStringAsFixed(2)}',
+                              },
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: pal.tinta, fontFeatures: _tabular),
+                              style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: pal.tinta, fontFeatures: _tabular),
                             ),
                           ],
                         ),
                       ),
                       const SizedBox(width: 10),
                       FilledButton(
-                        style: FilledButton.styleFrom(backgroundColor: cianTraslado, minimumSize: const Size(148, 48)),
+                        style: FilledButton.styleFrom(backgroundColor: cianTraslado, minimumSize: const Size(146, 48)),
                         onPressed: _e.enviando ? null : _siguiente,
                         child: _e.enviando
                             ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2.2, color: Colors.white))
-                            : Text(switch (_e.paso) { 1 => 'Productos →', 2 => 'Revisar →', _ => 'Enviar ✓' },
+                            : Text(switch (_e.paso) { 1 => 'Destino →', 2 => 'Productos →', 3 => 'Revisar →', _ => 'Enviar ✓' },
                                 style: const TextStyle(fontWeight: FontWeight.w800)),
                       ),
                     ],
@@ -229,85 +280,297 @@ class _SolicitudTrasladoPantallaState extends State<SolicitudTrasladoPantalla> {
   }
 }
 
-class _PasoRuta extends StatelessWidget {
-  const _PasoRuta({required this.e});
+class _BoletoRuta extends StatelessWidget {
+  const _BoletoRuta({required this.e, required this.alIr});
   final SolicitudTrasladoEstado e;
+  final void Function(int paso) alIr;
 
   @override
   Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
+      decoration: BoxDecoration(color: pal.tarjeta, border: Border(bottom: BorderSide(color: pal.borde))),
+      child: Row(
+        children: [
+          Expanded(
+            child: _SlotRuta(
+              etiqueta: '📤 SALE DE',
+              valor: e.origenNombre.isEmpty ? 'Elige origen' : e.origenNombre,
+              activo: e.paso == 1,
+              listo: e.origenId > 0,
+              alTocar: () => alIr(1),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 5),
+            child: IconButton(
+              onPressed: e.puedeIntercambiar
+                  ? () {
+                      HapticFeedback.selectionClick();
+                      e.intercambiarRuta();
+                    }
+                  : null,
+              icon: const Icon(Icons.swap_horiz_rounded, size: 20),
+              tooltip: 'Invertir origen y destino',
+              style: IconButton.styleFrom(
+                backgroundColor: pal.claro(const Color(0xFFF1F5F9)),
+                foregroundColor: cianTraslado,
+                minimumSize: const Size(36, 36),
+                padding: EdgeInsets.zero,
+              ),
+            ),
+          ),
+          Expanded(
+            child: _SlotRuta(
+              etiqueta: '📥 LLEGA A',
+              valor: e.destinoNombre.isEmpty ? (e.origenId > 0 ? 'Elige destino' : 'Luego eliges') : e.destinoNombre,
+              activo: e.paso == 2,
+              listo: e.destinoId > 0,
+              alTocar: e.origenId > 0 ? () => alIr(2) : null,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SlotRuta extends StatelessWidget {
+  const _SlotRuta({
+    required this.etiqueta,
+    required this.valor,
+    required this.activo,
+    required this.listo,
+    required this.alTocar,
+  });
+
+  final String etiqueta;
+  final String valor;
+  final bool activo;
+  final bool listo;
+  final VoidCallback? alTocar;
+
+  @override
+  Widget build(BuildContext context) {
+    final bg = activo ? pal.claro(const Color(0xFFECFEFF)) : (listo ? pal.tarjeta : pal.claro(const Color(0xFFF8FAFC)));
+    final bd = activo ? cianTraslado : (listo ? pal.gris2 : pal.borde);
+    return Material(
+      color: bg,
+      borderRadius: BorderRadius.circular(11),
+      child: InkWell(
+        onTap: alTocar,
+        borderRadius: BorderRadius.circular(11),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(11),
+            border: Border.all(color: bd, width: activo ? 1.8 : 1.2),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(etiqueta, style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.w800, color: activo ? pal.oscuro(cianTraslado) : pal.gris)),
+              const SizedBox(height: 1),
+              Text(
+                valor,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 13, fontWeight: listo ? FontWeight.w800 : FontWeight.w600, color: listo ? pal.tinta : pal.gris),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _PasoSeleccionSede extends StatelessWidget {
+  const _PasoSeleccionSede({
+    required this.e,
+    required this.esOrigen,
+    required this.sedeCtrl,
+    required this.alElegir,
+  });
+
+  final SolicitudTrasladoEstado e;
+  final bool esOrigen;
+  final TextEditingController sedeCtrl;
+  final void Function(int id) alElegir;
+
+  @override
+  Widget build(BuildContext context) {
+    final lista = esOrigen ? e.origenes : e.destinosDisponibles;
+    final selId = esOrigen ? e.origenId : e.destinoId;
+    final q = e.sedeQ.trim().toLowerCase();
+    final nBultos = lista.where((x) => aBool(x['por_bulto'])).length;
+    final nUnd = lista.length - nBultos;
+
+    final filtradas = lista.where((it) {
+      final porBulto = aBool(it['por_bulto']);
+      if (e.sedeFiltro == 'bultos' && !porBulto) return false;
+      if (e.sedeFiltro == 'unidades' && porBulto) return false;
+      if (q.isNotEmpty && !aTexto(it['nombre']).toLowerCase().contains(q)) return false;
+      return true;
+    }).toList();
+
+    final bultos = filtradas.where((x) => aBool(x['por_bulto'])).toList();
+    final unidades = filtradas.where((x) => !aBool(x['por_bulto'])).toList();
+    final mostrarGrupos = e.sedeFiltro == 'all' && q.isEmpty && bultos.isNotEmpty && unidades.isNotEmpty;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text('¿A qué tienda o almacén llega?', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: pal.tinta)),
-        const SizedBox(height: 4),
-        Text('En el paso 2 podrás agregar productos de distintos almacenes en una misma solicitud.', style: TextStyle(fontSize: 13, color: pal.gris)),
-        const SizedBox(height: 14),
-        Text('LLEGA A (DESTINO)', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: pal.gris)),
-        const SizedBox(height: 8),
-        for (final d in e.destinos)
-          _OpcionRadio(
-            titulo: aTexto(d['nombre']),
-            subtitulo: aBool(d['por_bulto']) ? 'Recibe por bultos' : 'Recibe por unidades',
-            seleccionada: aInt(d['id']) == e.destinoId,
-            alTocar: () {
-              HapticFeedback.selectionClick();
-              e.elegirDestino(aInt(d['id']));
-            },
+        Text(
+          esOrigen ? '¿De dónde sale la mercancía?' : '¿A dónde llega desde ${e.origenNombre}?',
+          style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: pal.tinta),
+        ),
+        const SizedBox(height: 3),
+        Text(
+          esOrigen
+              ? 'Toca el almacén o tienda que enviará. Podrás sumar otros orígenes al elegir productos.'
+              : 'Toca la tienda o almacén que recibirá la mercancía.',
+          style: TextStyle(fontSize: 12.5, color: pal.gris),
+        ),
+        const SizedBox(height: 10),
+        TextField(
+          controller: sedeCtrl,
+          onChanged: (v) => e.actualizarFiltroSede(query: v),
+          decoration: InputDecoration(
+            hintText: 'Buscar almacén o tienda…',
+            prefixIcon: const Icon(Icons.search_rounded),
+            suffixIcon: e.sedeQ.isEmpty
+                ? null
+                : IconButton(
+                    icon: const Icon(Icons.close_rounded),
+                    onPressed: () {
+                      sedeCtrl.clear();
+                      e.actualizarFiltroSede(query: '');
+                    },
+                  ),
+            isDense: true,
+            filled: true,
+            fillColor: pal.tarjeta,
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: pal.borde)),
           ),
-        const SizedBox(height: 14),
-        Text('SALE PRINCIPALMENTE DE (ORIGEN)', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: pal.gris)),
-        const SizedBox(height: 8),
-        for (final o in e.origenes)
-          _OpcionRadio(
-            titulo: aTexto(o['nombre']),
-            subtitulo: aBool(o['por_bulto']) ? 'Despacha por bultos o sueltas' : 'Despacha en unidades',
-            seleccionada: aInt(o['id']) == e.origenId,
-            alTocar: () {
-              HapticFeedback.selectionClick();
-              e.elegirOrigen(aInt(o['id']));
-            },
+        ),
+        if (nBultos > 0 && nUnd > 0) ...[
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              ChoiceChip(
+                label: Text('Todas (${lista.length})'),
+                selected: e.sedeFiltro == 'all',
+                onSelected: (_) => e.actualizarFiltroSede(filtro: 'all'),
+              ),
+              ChoiceChip(
+                label: Text('Almacenes ($nBultos)'),
+                selected: e.sedeFiltro == 'bultos',
+                onSelected: (_) => e.actualizarFiltroSede(filtro: 'bultos'),
+              ),
+              ChoiceChip(
+                label: Text('Tiendas ($nUnd)'),
+                selected: e.sedeFiltro == 'unidades',
+                onSelected: (_) => e.actualizarFiltroSede(filtro: 'unidades'),
+              ),
+            ],
           ),
+        ],
+        const SizedBox(height: 10),
+        if (filtradas.isEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 20),
+            child: Text('Ninguna sede coincide con «${e.sedeQ}».', style: TextStyle(color: pal.gris)),
+          )
+        else if (mostrarGrupos) ...[
+          Text('ALMACENES · POR BULTOS (${bultos.length})', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: pal.gris)),
+          const SizedBox(height: 6),
+          for (final item in bultos)
+            _OpcionRadio(
+              titulo: aTexto(item['nombre']),
+              subtitulo: esOrigen ? 'Despacha por bultos o sueltas' : 'Recibe por bultos',
+              etiqueta: 'Bultos',
+              seleccionada: aInt(item['id']) == selId,
+              alTocar: () => alElegir(aInt(item['id'])),
+            ),
+          const SizedBox(height: 8),
+          Text('TIENDAS Y SEDES · UNIDADES (${unidades.length})', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: pal.gris)),
+          const SizedBox(height: 6),
+          for (final item in unidades)
+            _OpcionRadio(
+              titulo: aTexto(item['nombre']),
+              subtitulo: esOrigen ? 'Despacha por unidades' : 'Recibe por unidades',
+              etiqueta: 'Unidades',
+              seleccionada: aInt(item['id']) == selId,
+              alTocar: () => alElegir(aInt(item['id'])),
+            ),
+        ] else
+          for (final item in filtradas)
+            _OpcionRadio(
+              titulo: aTexto(item['nombre']),
+              subtitulo: esOrigen
+                  ? (aBool(item['por_bulto']) ? 'Despacha por bultos o sueltas' : 'Despacha por unidades')
+                  : (aBool(item['por_bulto']) ? 'Recibe por bultos' : 'Recibe por unidades'),
+              etiqueta: aBool(item['por_bulto']) ? 'Bultos' : 'Unidades',
+              seleccionada: aInt(item['id']) == selId,
+              alTocar: () => alElegir(aInt(item['id'])),
+            ),
       ],
     );
   }
 }
 
 class _OpcionRadio extends StatelessWidget {
-  const _OpcionRadio({required this.titulo, required this.subtitulo, required this.seleccionada, required this.alTocar});
+  const _OpcionRadio({
+    required this.titulo,
+    required this.subtitulo,
+    required this.etiqueta,
+    required this.seleccionada,
+    required this.alTocar,
+  });
   final String titulo;
   final String subtitulo;
+  final String etiqueta;
   final bool seleccionada;
   final VoidCallback alTocar;
 
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.only(bottom: 7),
       child: Material(
         color: seleccionada ? pal.claro(const Color(0xFFECFEFF)) : pal.tarjeta,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(12),
         child: InkWell(
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(12),
           onTap: alTocar,
           child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
             decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(14),
+              borderRadius: BorderRadius.circular(12),
               border: Border.all(color: seleccionada ? cianTraslado : pal.borde, width: seleccionada ? 1.8 : 1.2),
             ),
             child: Row(
               children: [
                 Icon(seleccionada ? Icons.radio_button_checked_rounded : Icons.radio_button_off_rounded,
-                    color: seleccionada ? cianTraslado : pal.gris2),
-                const SizedBox(width: 12),
+                    size: 20, color: seleccionada ? cianTraslado : pal.gris2),
+                const SizedBox(width: 10),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(titulo, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: pal.tinta)),
-                      Text(subtitulo, style: TextStyle(fontSize: 12, color: pal.gris)),
+                      Text(titulo, style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: pal.tinta)),
+                      Text(subtitulo, style: TextStyle(fontSize: 11.5, color: pal.gris)),
                     ],
                   ),
+                ),
+                const SizedBox(width: 8),
+                Pastilla(
+                  etiqueta,
+                  fondo: seleccionada ? const Color(0xFFCFFAFE) : const Color(0xFFF1F5F9),
+                  letra: seleccionada ? const Color(0xFF155E75) : const Color(0xFF334155),
                 ),
               ],
             ),

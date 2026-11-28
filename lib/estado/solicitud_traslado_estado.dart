@@ -7,7 +7,7 @@ import '../api/api.dart';
 import '../api/borradores.dart';
 import '../modelos/util.dart';
 
-const pasosSolicitudTraslado = ['Ruta', 'Productos', 'Revisar'];
+const pasosSolicitudTraslado = ['Sale de', 'Llega a', 'Productos', 'Revisar'];
 
 class LineaSolicitudTraslado {
   LineaSolicitudTraslado({
@@ -115,6 +115,8 @@ class SolicitudTrasladoEstado extends ChangeNotifier {
   int paso = 1;
   int destinoId = 0;
   int origenId = 0;
+  String sedeQ = '';
+  String sedeFiltro = 'all';
   bool todosOrigenes = true;
   String q = '';
   String notas = '';
@@ -122,10 +124,26 @@ class SolicitudTrasladoEstado extends ChangeNotifier {
   Timer? _timer;
 
   List<Map<String, dynamic>> get destinos => aListaDeMapas(inicio?['destinos']);
-  List<Map<String, dynamic>> get origenes =>
-      aListaDeMapas(inicio?['origenes']).where((o) => aInt(o['id']) != destinoId).toList();
+  List<Map<String, dynamic>> get destinosDisponibles =>
+      destinos.where((d) => aInt(d['id']) != origenId).toList();
+  List<Map<String, dynamic>> get origenes {
+    final lista = aListaDeMapas(inicio?['origenes']).toList();
+    lista.sort((a, b) {
+      final ab = aBool(a['por_bulto']);
+      final bb = aBool(b['por_bulto']);
+      if (ab != bb) return ab ? -1 : 1;
+      return aTexto(a['nombre']).toLowerCase().compareTo(aTexto(b['nombre']).toLowerCase());
+    });
+    return lista;
+  }
+
   String get destinoNombre => aTexto(destinos.where((d) => aInt(d['id']) == destinoId).firstOrNull?['nombre']);
   String get origenNombre => aTexto(origenes.where((o) => aInt(o['id']) == origenId).firstOrNull?['nombre']);
+  bool get puedeIntercambiar =>
+      origenId > 0 &&
+      destinoId > 0 &&
+      origenes.any((o) => aInt(o['id']) == destinoId) &&
+      destinos.any((d) => aInt(d['id']) == origenId);
 
   double get totalGeneral => carrito.fold(0, (s, l) => s + l.subtotal);
   int get cantidadTraslados => carrito.map((l) => l.origenId).toSet().length;
@@ -138,6 +156,7 @@ class SolicitudTrasladoEstado extends ChangeNotifier {
     origenId = aInt(b['origen_id']);
     notas = aTexto(b['notas']);
     carrito = aListaDeMapas(b['carrito']).map(LineaSolicitudTraslado.fromJson).toList();
+    paso = (origenId > 0 && destinoId > 0) ? 3 : (origenId > 0 ? 2 : 1);
     notifyListeners();
   }
 
@@ -160,6 +179,9 @@ class SolicitudTrasladoEstado extends ChangeNotifier {
       inicio = r;
       if (destinoId <= 0) destinoId = aInt(r['destino_defecto']);
       if (origenId <= 0 || origenId == destinoId) origenId = aInt(r['origen_defecto']);
+      if (paso == 1 && origenId > 0 && destinoId <= 0) {
+        paso = 2;
+      }
     } on ApiError catch (e) {
       error = e.sinRed ? '${e.avisoCorto}. Inténtalo de nuevo.' : e.mensaje;
     } finally {
@@ -168,12 +190,14 @@ class SolicitudTrasladoEstado extends ChangeNotifier {
     }
   }
 
+  void actualizarFiltroSede({String? query, String? filtro}) {
+    if (query != null) sedeQ = query;
+    if (filtro != null) sedeFiltro = filtro;
+    notifyListeners();
+  }
+
   void elegirDestino(int id) {
     destinoId = id;
-    if (origenId == destinoId) {
-      final otro = origenes.firstOrNull;
-      origenId = otro != null ? aInt(otro['id']) : 0;
-    }
     resultados = [];
     _guardarPronto();
     notifyListeners();
@@ -181,9 +205,40 @@ class SolicitudTrasladoEstado extends ChangeNotifier {
 
   void elegirOrigen(int id) {
     origenId = id;
+    if (destinoId == id) {
+      final rest = destinosDisponibles;
+      destinoId = rest.length == 1 ? aInt(rest.first['id']) : 0;
+    }
     resultados = [];
     _guardarPronto();
     notifyListeners();
+  }
+
+  void intercambiarRuta() {
+    if (!puedeIntercambiar) return;
+    final prev = origenId;
+    origenId = destinoId;
+    destinoId = prev;
+    resultados = [];
+    _guardarPronto();
+    notifyListeners();
+    if (paso == 3) unawaited(buscarProductos(q));
+  }
+
+  String? irAPaso(int n) {
+    if (n == 2 && origenId <= 0) return 'Primero elige de dónde sale la mercancía.';
+    if (n == 3 && (origenId <= 0 || destinoId <= 0 || origenId == destinoId)) {
+      return 'Elige el origen y el destino primero.';
+    }
+    if (n == 4 && carrito.isEmpty) return 'Agrega al menos un producto.';
+    if (n == 1 || n == 2) {
+      sedeQ = '';
+      sedeFiltro = 'all';
+    }
+    paso = n;
+    notifyListeners();
+    if (n == 3 && resultados.isEmpty && !buscando) unawaited(buscarProductos(''));
+    return null;
   }
 
   void toggleAlcance(bool todos) {
@@ -221,7 +276,9 @@ class SolicitudTrasladoEstado extends ChangeNotifier {
   String? agregarProducto(Map<String, dynamic> p) {
     if (!aBool(p['tiene_p1'])) return 'Este producto no tiene precio P1.';
     final origenesP = aListaDeMapas(p['stock_origenes']);
-    final so = origenesP.where((o) => aNum(o['disponible']) > 0).firstOrNull ?? origenesP.firstOrNull;
+    final so = origenesP.where((o) => aInt(o['origen_id']) == origenId && aNum(o['disponible']) > 0).firstOrNull ??
+        origenesP.where((o) => aNum(o['disponible']) > 0).firstOrNull ??
+        origenesP.firstOrNull;
     if (so == null) return 'Sin stock disponible en tus almacenes.';
     final metodos = aListaDeMapas(so['metodos']);
     final met = metodos.where((m) => aInt(m['max']) > 0).firstOrNull ?? metodos.firstOrNull;
@@ -303,28 +360,15 @@ class SolicitudTrasladoEstado extends ChangeNotifier {
   }
 
   String? siguiente() {
-    if (paso == 1) {
-      if (destinoId <= 0 || origenId <= 0 || destinoId == origenId) {
-        return 'Elige el destino y el origen principal.';
-      }
-      paso = 2;
-      notifyListeners();
-      if (resultados.isEmpty && !buscando) unawaited(buscarProductos(''));
-      return null;
-    }
-    if (paso == 2) {
-      if (carrito.isEmpty) return 'Agrega al menos un producto.';
-      paso = 3;
-      notifyListeners();
-      return null;
-    }
+    if (paso == 1) return irAPaso(2);
+    if (paso == 2) return irAPaso(3);
+    if (paso == 3) return irAPaso(4);
     return null;
   }
 
   void atras() {
     if (paso > 1) {
-      paso--;
-      notifyListeners();
+      irAPaso(paso - 1);
     }
   }
 
