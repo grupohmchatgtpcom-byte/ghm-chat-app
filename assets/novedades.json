@@ -1,5 +1,32 @@
 [
   {
+    "version": "0.9.56",
+    "build": 81,
+    "fecha": "2026-11-28",
+    "novedades": [
+      {
+        "emoji": "⚡",
+        "titulo": "Actualizaciones 65 % más livianas y chats más rápidos",
+        "texto": "La app ahora se reparte dividida por arquitectura (~46 MB en vez de 128 MB) y al abrir un chat sincroniza solo los mensajes nuevos (delta sync)."
+      },
+      {
+        "emoji": "🔎",
+        "titulo": "Buscador en chat con filtros por tipo",
+        "texto": "Filtra tus búsquedas dentro de cada conversación con chips rápidos: Todos, Fichas, Fotos y Archivos."
+      },
+      {
+        "emoji": "💬",
+        "titulo": "Vista previa del último comentario y cola sin conexión",
+        "texto": "Las fichas del chat muestran el último comentario sin abrir el hilo, y si pierdes señal verás una barra clara con tus envíos pendientes y botón para reintentar."
+      },
+      {
+        "emoji": "🩺",
+        "titulo": "Estabilidad y telemetría silenciosa",
+        "texto": "Reportes automáticos de cierres inesperados al panel de Sistemas para detectar y corregir fallos más rápido."
+      }
+    ]
+  },
+  {
     "version": "0.9.55",
     "build": 80,
     "fecha": "2026-11-28",
