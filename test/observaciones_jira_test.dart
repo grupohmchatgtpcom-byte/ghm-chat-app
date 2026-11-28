@@ -454,5 +454,64 @@ void main() {
       expect(find.text('Paso 3 de 4 · En revisión'), findsOneWidget);
       expect(find.text('📌 Directa'), findsOneWidget);
     });
+
+    testWidgets('selector de desarrollador en hoja de detalle nunca se aplasta verticalmente con nombres largos', (tester) async {
+      // Pantalla estrecha de teléfono (360dp de ancho)
+      tester.view.physicalSize = const Size(900, 2000);
+      tester.view.devicePixelRatio = 2.5;
+      addTearDown(tester.view.reset);
+
+      final datos = datosJiraJson(
+        alcance: 'desarrollo',
+        puedeAprobar: false,
+        puedeVerTablero: true,
+        obs: [
+          tareaJiraJson(
+            id: 77,
+            titulo: 'Grupo para colaboradores',
+            descripcion: 'Grupo para todos los colaboradores notificar su llegada tarde.',
+            flujoEstado: 'por_hacer',
+            asignadoA: null,
+          ),
+        ],
+      );
+      datos['desarrolladores'] = [
+        {'id': 10, 'nombre': 'Alejandro Maximiliano Rodríguez Hernández del Valle', 'iniciales': 'AR', 'foto': null, 'color': '#2563eb'},
+        {'id': 11, 'nombre': 'Carlos Dev', 'iniciales': 'CD', 'foto': null, 'color': '#16a34a'},
+      ];
+
+      final api = Api(
+        cliente: MockClient((r) async {
+          if (r.url.path.endsWith('/observaciones/escribir')) {
+            return respuestaJson({'ok': true, 'tipos': const [], 'puede_sugerir_general': true, 'prioridades': const {}, 'max_fotos': 4, 'ubicaciones': const []});
+          }
+          if (r.method == 'POST') return respuestaJson({'ok': true, 'msg': 'Asignado', 'datos': datos});
+          return respuestaJson(datos);
+        }),
+      );
+      final e = ObservacionesEstado(api, reloj: () => DateTime.parse('2026-11-26T11:30:00-04:00'));
+      addTearDown(e.dispose);
+
+      await tester.pumpWidget(MaterialApp(home: ObservacionesPantalla(api: api, estado: e)));
+      await tester.pumpAndSettle();
+
+      // Abrir hoja de detalle de la tarea #77
+      await tester.tap(find.textContaining('Grupo para todos los colaboradores').first);
+      await tester.pumpAndSettle();
+
+      final lblFinder = find.text('Desarrollador asignado');
+      final dropFinder = find.byKey(const ValueKey('jr_reasig_sel'));
+      expect(lblFinder, findsOneWidget);
+      expect(dropFinder, findsOneWidget);
+
+      final lblRect = tester.getRect(lblFinder);
+      final dropRect = tester.getRect(dropFinder);
+      // La etiqueta debe verse en una sola línea horizontal (nunca apilada verticalmente)
+      expect(lblRect.height, lessThan(26), reason: 'La etiqueta no debe partirse en líneas verticales');
+      expect(lblRect.width, greaterThan(120), reason: 'La etiqueta debe ocupar ancho horizontal legible');
+      // El selector debe quedar debajo de la etiqueta y ocupar ancho completo limpio
+      expect(dropRect.top, greaterThanOrEqualTo(lblRect.bottom));
+      expect(dropRect.width, greaterThan(220));
+    });
   });
 }

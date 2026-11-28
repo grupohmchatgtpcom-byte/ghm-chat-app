@@ -348,12 +348,14 @@ class _ObservacionesJiraVistaState extends State<ObservacionesJiraVista> {
                           ? _e.filtroDev
                           : '',
                       isDense: true,
+                      dropdownColor: tPapel,
                       style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: tTinta),
                       items: [
-                        const DropdownMenuItem(value: '', child: Text('Todos los devs')),
-                        const DropdownMenuItem(value: 'mias', child: Text('Asignadas a mí')),
-                        const DropdownMenuItem(value: 'sin', child: Text('Sin asignar')),
-                        for (final dv in d.desarrolladores) DropdownMenuItem(value: '${dv.id}', child: Text(dv.nombre)),
+                        const DropdownMenuItem(value: '', child: Text('Todos los devs', maxLines: 1, overflow: TextOverflow.ellipsis)),
+                        const DropdownMenuItem(value: 'mias', child: Text('Asignadas a mí', maxLines: 1, overflow: TextOverflow.ellipsis)),
+                        const DropdownMenuItem(value: 'sin', child: Text('Sin asignar', maxLines: 1, overflow: TextOverflow.ellipsis)),
+                        for (final dv in d.desarrolladores)
+                          DropdownMenuItem(value: '${dv.id}', child: Text(dv.nombre, maxLines: 1, overflow: TextOverflow.ellipsis)),
                       ],
                       onChanged: (v) => _e.filtrarDev(v ?? ''),
                     ),
@@ -1126,29 +1128,74 @@ class _HojaJiraState extends State<_HojaJira> {
             if (o.flujoEstado != 'pendiente_aprobacion' && o.flujoEstado != 'rechazada') ...[
               const SizedBox(height: 12),
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                decoration: BoxDecoration(borderRadius: BorderRadius.circular(12), border: Border.all(color: tLinea)),
-                child: Row(
+                width: double.infinity,
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: tHueco,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: tLinea),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Expanded(
-                      child: Text('Desarrollador: ${dev?.nombre ?? 'Sin asignar'}', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: tTinta)),
+                    Row(
+                      children: [
+                        Icon(Icons.person_outline_rounded, size: 16, color: tGris),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            'Desarrollador asignado',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: tGris),
+                          ),
+                        ),
+                      ],
                     ),
+                    const SizedBox(height: 8),
                     if (d.puedeVerTablero && o.flujoEstado != 'finalizado' && d.desarrolladores.isNotEmpty)
-                      DropdownButton<int?>(
-                        key: const ValueKey('jr_reasig_sel'),
-                        value: d.desarrolladores.any((x) => x.id == _devSel) ? _devSel : null,
-                        hint: const Text('Asignar'),
-                        underline: const SizedBox.shrink(),
-                        items: [
-                          const DropdownMenuItem<int?>(value: null, child: Text('Sin asignar')),
-                          for (final dv in d.desarrolladores) DropdownMenuItem<int?>(value: dv.id, child: Text(dv.nombre)),
-                        ],
-                        onChanged: _enviando
-                            ? null
-                            : (v) {
-                                setState(() => _devSel = v);
-                                _ejecutarDirecta(() => widget.e.asignar(o.id, v));
-                              },
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: tPapel,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: tLinea),
+                        ),
+                        child: DropdownButtonHideUnderline(
+                          child: DropdownButton<int?>(
+                            key: const ValueKey('jr_reasig_sel'),
+                            value: d.desarrolladores.any((x) => x.id == _devSel) ? _devSel : null,
+                            isExpanded: true,
+                            dropdownColor: tPapel,
+                            hint: Text('Sin asignar', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14, color: tGris)),
+                            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: tTinta),
+                            items: [
+                              DropdownMenuItem<int?>(
+                                value: null,
+                                child: Text('Sin asignar', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: tGris)),
+                              ),
+                              for (final dv in d.desarrolladores)
+                                DropdownMenuItem<int?>(
+                                  value: dv.id,
+                                  child: Text(dv.nombre, maxLines: 1, overflow: TextOverflow.ellipsis),
+                                ),
+                            ],
+                            onChanged: _enviando
+                                ? null
+                                : (v) {
+                                    setState(() => _devSel = v);
+                                    _ejecutarDirecta(() => widget.e.asignar(o.id, v));
+                                  },
+                          ),
+                        ),
+                      )
+                    else
+                      Text(
+                        dev?.nombre ?? 'Sin asignar',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: tTinta),
                       ),
                   ],
                 ),
