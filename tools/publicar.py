@@ -8,7 +8,9 @@
    `storage/app/chat-app/ghm-chat-<versión>.apk` y después su `version.json` (lo que lee `App\\ChatApp\\Version`), los
    dos subidos aparte y renombrados encima (atómico). Se queda el APK anterior por si hay que volver atrás.
 
-Uso: python tools/publicar.py [--local] [--obligatoria] [--aplicar]
+Uso: python tools/publicar.py [--local] [--obligatoria] [--aplicar] [--sin-abi] [--republicar]
+Con --local, ademas del APK universal (respaldo para apps viejas) se compilan los livianos por arquitectura
+(`--split-per-abi`, ~46 MB) y se anuncian en `archivos` del version.json; --sin-abi lo desactiva.
 Con --local compila y firma el APK directamente en esta PC usando la clave en Documentos y google-services.json (sin GitHub Actions).
 Sin --aplicar solo dice qué publicaría. Pide el OK del usuario: es escribir en producción.
 """
@@ -35,6 +37,9 @@ CARPETA = '/home/wyb8qbg2vnz9/public_html/sistema.grupohmvenezuela.com/storage/a
 aplicar = '--aplicar' in sys.argv
 obligatoria = '--obligatoria' in sys.argv
 compilar_local = '--local' in sys.argv
+sin_abi = '--sin-abi' in sys.argv  # solo el APK universal (sin los livianos por arquitectura)
+republicar = '--republicar' in sys.argv  # vuelve a subir la MISMA compilación (p. ej. para añadir los APK por ABI)
+archivos_abi = {}
 
 
 def sh(*cmd, entrada=None):
@@ -151,11 +156,31 @@ if compilar_local:
         )
         if r_build.returncode != 0:
             sys.exit('Falló la compilación local del APK.')
+        if not sin_abi:
+            _universal = os.path.join(tempfile.mkdtemp(prefix='ghm-apk-uni-'), 'app-release.apk')
+            import shutil
+            shutil.copyfile(os.path.join(APP, 'build', 'app', 'outputs', 'flutter-apk', 'app-release.apk'), _universal)
+            print('Compilando también los APK livianos por arquitectura (--split-per-abi)…')
+            r_split = subprocess.run(
+                [
+                    flutter_bat, 'build', 'apk', '--release', '--split-per-abi',
+                    f'--dart-define=FCM_API_KEY={fcm_api_key}',
+                    f'--dart-define=FCM_APP_ID={fcm_app_id}',
+                    f'--dart-define=FCM_SENDER_ID={fcm_sender}',
+                    f'--dart-define=FCM_PROJECT_ID={fcm_project}',
+                ],
+                cwd=APP,
+                env=env,
+            )
+            if r_split.returncode != 0:
+                sys.exit('Falló la compilación local de los APK por arquitectura.')
     finally:
         if not key_props_existia and os.path.exists(key_props):
             os.remove(key_props)
 
     apk = os.path.join(APP, 'build', 'app', 'outputs', 'flutter-apk', 'app-release.apk')
+    if not sin_abi:
+        apk = _universal
     if not os.path.isfile(apk):
         sys.exit('No apareció build/app/outputs/flutter-apk/app-release.apk tras compilar.')
 
@@ -178,6 +203,17 @@ if compilar_local:
     if cert.returncode != 0 or sha_hex not in cert.stdout.lower():
         sys.exit('Ese APK NO quedó firmado con la clave definitiva (la huella SHA-256 no coincide): no se publica.')
     origen_texto = 'compilación local (firma definitiva verificada)'
+    if not sin_abi:
+        for nombre_abi in ('armeabi-v7a', 'arm64-v8a', 'x86_64'):
+            ruta_abi = os.path.join(APP, 'build', 'app', 'outputs', 'flutter-apk', f'app-{nombre_abi}-release.apk')
+            if not os.path.isfile(ruta_abi):
+                continue
+            c_abi = subprocess.run([apksigner, 'verify', '--print-certs', ruta_abi], capture_output=True, text=True, env=env)
+            if c_abi.returncode != 0 or sha_hex not in c_abi.stdout.lower():
+                sys.exit(f'El APK {nombre_abi} NO quedó firmado con la clave definitiva: no se publica.')
+            archivos_abi[nombre_abi] = ruta_abi
+        if not archivos_abi:
+            sys.exit('No aparecieron los APK por arquitectura tras compilar con --split-per-abi.')
 else:
     if commit not in sh('git', 'ls-remote', 'origin', rama):
         sys.exit(f'El commit {commit[:8]} no está subido a origin/{rama}: haz push primero.')
@@ -247,11 +283,15 @@ else:
 
 datos = open(apk, 'rb').read()
 archivo = f'ghm-chat-{version}.apk'
-json_version = json.dumps({'version': version, 'build': build, 'archivo': archivo, 'notas': notas, 'obligatoria': obligatoria},
-                          ensure_ascii=False, indent=2).encode('utf-8')
+_json = {'version': version, 'build': build, 'archivo': archivo, 'notas': notas, 'obligatoria': obligatoria}
+if archivos_abi:
+    _json['archivos'] = {a: f'ghm-chat-{version}-{a}.apk' for a in archivos_abi}
+json_version = json.dumps(_json, ensure_ascii=False, indent=2).encode('utf-8')
 
 print(f'GHM Chat {version} (compilación {build}) de {commit[:8]}, {origen_texto}')
 print(f'  {archivo}: {len(datos) / 1048576:.1f} MB, sha256 {hashlib.sha256(datos).hexdigest()[:16]}…')
+for _a, _r in archivos_abi.items():
+    print(f'  ghm-chat-{version}-{_a}.apk: {os.path.getsize(_r) / 1048576:.1f} MB')
 print(f'  obligatoria: {"sí" if obligatoria else "no"}')
 print('  notas:\n    ' + notas.replace('\n', '\n    '))
 if not aplicar:
@@ -280,7 +320,7 @@ try:
         antes = json.loads(sftp.open(posixpath.join(CARPETA, 'version.json')).read().decode('utf-8'))
     except IOError:
         pass
-    if antes and int(antes.get('build', 0)) >= build:
+    if antes and int(antes.get('build', 0)) >= build and not republicar:
         sys.exit(f'Arriba ya está la {antes.get("version")} (compilación {antes.get("build")}): sube la compilación en el pubspec.')
 
     # Primero el APK entero; solo después el JSON que lo anuncia.
@@ -291,14 +331,23 @@ try:
     if sftp.stat(destino + '.up_tmp').st_size != len(datos):
         sys.exit('El APK no llegó entero; no se publicó nada.')
     sftp.posix_rename(destino + '.up_tmp', destino)
+    for _a, _r in archivos_abi.items():
+        _d = posixpath.join(CARPETA, f'ghm-chat-{version}-{_a}.apk')
+        _datos = open(_r, 'rb').read()
+        with sftp.open(_d + '.up_tmp', 'wb') as fh:
+            fh.set_pipelined(True)
+            fh.write(_datos)
+        if sftp.stat(_d + '.up_tmp').st_size != len(_datos):
+            sys.exit(f'El APK {_a} no llegó entero; no se publicó el JSON.')
+        sftp.posix_rename(_d + '.up_tmp', _d)
     with sftp.open(posixpath.join(CARPETA, 'version.json.up_tmp'), 'wb') as fh:
         fh.write(json_version)
     sftp.posix_rename(posixpath.join(CARPETA, 'version.json.up_tmp'), posixpath.join(CARPETA, 'version.json'))
 
     # Se queda el anterior (para volver atrás: su version.json se rehace a mano); los más viejos se borran.
-    guardar = {archivo, (antes or {}).get('archivo')}
+    guardar = {archivo, (antes or {}).get('archivo'), *_json.get('archivos', {}).values(), *((antes or {}).get('archivos') or {}).values()}
     for f in sftp.listdir(CARPETA):
-        if f.endswith('.apk') and f not in guardar:
+        if f.endswith('.apk') and f not in guardar and not republicar:
             sftp.remove(posixpath.join(CARPETA, f))
     arriba = json.loads(sftp.open(posixpath.join(CARPETA, 'version.json')).read().decode('utf-8'))
     print(f'Publicada: {arriba["version"]} (compilación {arriba["build"]}), {sftp.stat(destino).st_size} bytes.')
