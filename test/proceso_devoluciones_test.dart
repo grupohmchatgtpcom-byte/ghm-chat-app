@@ -564,4 +564,36 @@ void main() {
       expect(vuelta.single?.token, 'tok-e');
     });
   });
+
+  testWidgets('un reembolso con accion desembolsar muestra «Procesar reembolso» y «Desembolsar en el sistema»', (tester) async {
+    final api = Api(cliente: MockClient((r) async {
+      return respuestaJson({
+        'success': true,
+        'id': 99,
+        'folio': 'Reembolso #99',
+        'tipo': 'reembolso',
+        'estado': 'aprobada',
+        'estado_label': 'Aprobada',
+        'cliente': 'STEFANY CARVAJAL',
+        'monto': 10.0,
+        'acciones': ['desembolsar', 'rechazar', 'anular'],
+        'url': 'https://sistema.grupohmvenezuela.com/return-requests/99',
+        'lineas': [],
+        'factura_info': {'numero': '130163', 'fecha': '28/11/2026', 'total': 10.0},
+        'historial': [],
+      });
+    }));
+
+    await tester.pumpWidget(MaterialApp(
+      home: ProcesoDevolucionPantalla(
+        api: api,
+        devolucion: {'id': 99, 'folio': 'Reembolso #99', 'acciones': ['desembolsar', 'rechazar', 'anular']},
+      ),
+    ));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Procesar reembolso · #99'), findsOneWidget);
+    expect(find.text('💳 Desembolsar en el sistema ↗'), findsOneWidget);
+    expect(find.text('Rechazar'), findsOneWidget);
+  });
 }

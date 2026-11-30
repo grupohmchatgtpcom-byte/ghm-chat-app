@@ -31,6 +31,7 @@ const _textoAccion = {
   'verificar': '📦 Verificar la mercancía',
   'aprobar': 'Revisar y aprobar',
   'procesar': '↩️ Procesar devolución',
+  'desembolsar': '💳 Procesar reembolso',
 };
 
 /// El título de la hoja (`DEV_TITULO`).
@@ -38,6 +39,7 @@ const _tituloPaso = {
   'verificar': 'Verificar la mercancía',
   'aprobar': 'Aprobar devolución',
   'procesar': 'Procesar devolución',
+  'desembolsar': 'Procesar reembolso',
 };
 
 /// El botón verde del pie de la hoja (`DEV_HACER`).
@@ -45,6 +47,7 @@ const _textoHacer = {
   'verificar': '✓ Mercancía verificada',
   'aprobar': '✓ Aprobar',
   'procesar': '↩️ Procesar',
+  'desembolsar': '💳 Desembolsar en el sistema ↗',
 };
 
 /// La nota del paso, opcional (`DEV_NOTA`).
@@ -56,8 +59,8 @@ const _notaPaso = {
 
 List<String> _accionesDe(Map<String, dynamic> d) => (d['acciones'] is List ? d['acciones'] as List : const []).map(aTexto).toList();
 
-/// El paso que toca —verificar, aprobar o procesar—, o '' si ninguno. Rechazar y anular van dentro de la hoja.
-String _principal(List<String> acciones) => const ['verificar', 'aprobar', 'procesar'].where(acciones.contains).firstOrNull ?? '';
+/// El paso que toca —verificar, aprobar, procesar o desembolsar—, o '' si ninguno. Rechazar y anular van dentro de la hoja.
+String _principal(List<String> acciones) => const ['verificar', 'aprobar', 'procesar', 'desembolsar'].where(acciones.contains).firstOrNull ?? '';
 
 /// «Pidió Ana Pérez · Hoy · Pendiente».
 String _subtitulo(Map<String, dynamic> d) => [
@@ -707,7 +710,7 @@ class _ProcesoDevolucionPantallaState extends State<ProcesoDevolucionPantalla> {
           if (_servidorNuevo)
             _zonaFotos(titulo: '🧾 Foto de la factura', nombre: 'Foto de la factura', fotos: _fotosFactura, max: widget.maxFotosFactura, obligatoria: false, clave: 'factura'),
         ],
-        if (principal.isNotEmpty) _Bloque(child: _campoNotas('${_notaPaso[principal] ?? 'Nota'} (opcional)')),
+        if (principal.isNotEmpty && principal != 'desembolsar') _Bloque(child: _campoNotas('${_notaPaso[principal] ?? 'Nota'} (opcional)')),
         _Historial(eventos: aListaDeMapas(d['historial'])),
         if (url.isNotEmpty)
           OutlinedButton.icon(
@@ -723,11 +726,18 @@ class _ProcesoDevolucionPantallaState extends State<ProcesoDevolucionPantalla> {
   Widget _pie() {
     final acciones = _accionesDe(_datos);
     final principal = _principal(acciones);
+    final url = txt(_datos, 'url');
     final rojo = acciones.contains('rechazar') ? 'rechazar' : (acciones.contains('anular') ? 'anular' : '');
     final botones = <Widget>[
       if (rojo.isNotEmpty)
         _Boton(texto: rojo == 'anular' ? 'Anular' : 'Rechazar', color: const Color(0xFFDC2626), claro: true, alTocar: () => _rechazar(rojo)),
-      if (principal.isNotEmpty)
+      if (principal == 'desembolsar')
+        _Boton(
+          texto: _textoHacer['desembolsar']!,
+          color: const Color(0xFF16A34A),
+          alTocar: url.isEmpty ? null : () => abrirEnlace(context, url),
+        )
+      else if (principal.isNotEmpty)
         _Boton(texto: _textoHacer[principal] ?? principal, color: const Color(0xFF16A34A), alTocar: () => _hacerPaso(principal)),
       if (rojo.isEmpty && principal.isEmpty) _Boton(texto: 'Cerrar', color: pal.azulPrimario, claro: true, alTocar: () => Navigator.of(context).pop()),
     ];
