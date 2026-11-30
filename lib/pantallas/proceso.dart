@@ -14,6 +14,7 @@ import '../ui/reportar_problema_predespacho.dart';
 import '../ui/traslado_comun.dart';
 import 'armar_ruta.dart';
 import 'comentarios.dart';
+import 'detalle_entrega.dart';
 import 'ficha_pedido.dart';
 import 'llamada_ruta.dart';
 import 'mi_ruta.dart';
@@ -589,6 +590,12 @@ class _ProcesoPasoPantallaState extends State<ProcesoPasoPantalla> {
       }
       return;
     }
+    if (a == 'ver_entrega') {
+      await Navigator.of(context).push<void>(MaterialPageRoute(
+        builder: (_) => DetalleEntregaPantalla(api: widget.api, pedidoId: aInt(p['id']), folio: txt(p, 'folio'), pedido: p, conv: _conv),
+      ));
+      return;
+    }
     if (esTraslado) {
       await _accionTraslado(a, p);
       return;
@@ -861,6 +868,7 @@ class _PedidoDelProceso extends StatelessWidget {
     final devuelto = p['devuelto'] is Map<String, dynamic> ? p['devuelto'] as Map<String, dynamic> : null;
     final fotos = aMapa(p['fotos']);
     final estado = txt(p, 'estado');
+    final esEntregado = estado == 'despachado' || estado == 'completed' || p['entregado'] != null;
     final quienHace = problema != null
         ? 'facturación'
         : (estado == 'ruta' && tipo == 'pop'
@@ -882,7 +890,15 @@ class _PedidoDelProceso extends StatelessWidget {
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
       padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-      decoration: BoxDecoration(color: pal.tarjeta, borderRadius: BorderRadius.circular(14), border: Border.all(color: pal.claro(Color(0xFFE7E9EC)))),
+      decoration: BoxDecoration(
+        color: pal.tarjeta,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: esEntregado
+              ? (pal.nocturno ? const Color(0xFF166534) : const Color(0xFFBBF7D0))
+              : pal.claro(const Color(0xFFE7E9EC)),
+        ),
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -898,7 +914,14 @@ class _PedidoDelProceso extends StatelessWidget {
           Padding(padding: const EdgeInsets.only(top: 2), child: Text(txt(p, 'cliente'), style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: pal.tinta2))),
           Text([txt(p, 'vendedor'), txt(p, 'hace'), txt(p, 'estado_label')].where((x) => x.isNotEmpty).join(' · '), style: TextStyle(fontSize: 12, color: pal.gris)),
           // Cuándo y quién lo entregó (10 nov 2026, como la web): «Entregadas» va por la fecha de la entrega.
-          if (p['entregado'] case final Map<String, dynamic> ent when txt(ent, 'cuando').isNotEmpty)
+          if (esEntregado)
+            _SelloEntregado(
+              key: ValueKey('proceso_entregado_${aInt(p['id'])}'),
+              entregado: aMapa(p['entregado']),
+              chofer: txt(p, 'chofer'),
+              oficina: aBool(p['oficina']),
+            )
+          else if (p['entregado'] case final Map<String, dynamic> ent when txt(ent, 'cuando').isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(top: 2),
               child: Text(
@@ -942,11 +965,16 @@ class _PedidoDelProceso extends StatelessWidget {
                 ],
               ),
             ),
-          _Fotos(urls: (fotos['problema_almacen'] is List ? fotos['problema_almacen'] as List : const []).map(aTexto).toList(), etiqueta: 'Fotos del problema'),
-          _Fotos(urls: (fotos['factura'] is List ? fotos['factura'] as List : const []).map(aTexto).toList(), etiqueta: 'Factura'),
-          _Fotos(urls: (fotos['apartado'] is List ? fotos['apartado'] as List : const []).map(aTexto).toList(), etiqueta: 'Predespacho'),
-          _Fotos(urls: (fotos['entregado'] is List ? fotos['entregado'] as List : const []).map(aTexto).toList(), etiqueta: 'Entrega'),
-          if (principal == null && ruta == null && quienHace != null)
+          if (esEntregado)
+            _EvidenciaEntrega(fotos: fotos)
+          else ...[
+            _Fotos(urls: (fotos['problema_almacen'] is List ? fotos['problema_almacen'] as List : const []).map(aTexto).toList(), etiqueta: 'Fotos del problema'),
+            _Fotos(urls: (fotos['firmada'] is List ? fotos['firmada'] as List : const []).map(aTexto).toList(), etiqueta: 'Factura firmada por el cliente'),
+            _Fotos(urls: (fotos['factura'] is List ? fotos['factura'] as List : const []).map(aTexto).toList(), etiqueta: 'Factura'),
+            _Fotos(urls: (fotos['apartado'] is List ? fotos['apartado'] as List : const []).map(aTexto).toList(), etiqueta: 'Predespacho'),
+            _Fotos(urls: (fotos['entregado'] is List ? fotos['entregado'] as List : const []).map(aTexto).toList(), etiqueta: 'Entrega'),
+          ],
+          if (principal == null && ruta == null && !esEntregado && quienHace != null)
             Padding(
               padding: const EdgeInsets.only(top: 6),
               child: Text(
@@ -979,6 +1007,13 @@ class _PedidoDelProceso extends StatelessWidget {
                         : (principal == 'ruta' && tipo == 'pop'
                             ? '🎁 Entregar al vendedor'
                             : (principal == 'entregar_oficina' && estado == 'processed' ? _textoEntregarEnPredespacho : (_textoAccion[principal] ?? principal)))),
+                  )
+                else if (esEntregado)
+                  FilledButton(
+                    key: ValueKey('ver-entrega-${aInt(p['id'])}'),
+                    onPressed: () => alAccion('ver_entrega'),
+                    style: FilledButton.styleFrom(minimumSize: const Size(0, 40), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10))),
+                    child: const Text('📦 Ver entrega y fotos'),
                   ),
                 // A la vista, sin tener que elegir antes al chofer. Un POP lo lleva quien lo pidió.
                 if (principal == 'armar_ruta' && hayRutasAbiertas && tipo != 'pop')
@@ -992,6 +1027,227 @@ class _PedidoDelProceso extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _SelloEntregado extends StatelessWidget {
+  const _SelloEntregado({super.key, required this.entregado, required this.chofer, required this.oficina});
+
+  final Map<String, dynamic> entregado;
+  final String chofer;
+  final bool oficina;
+
+  @override
+  Widget build(BuildContext context) {
+    final cuando = txt(entregado, 'cuando');
+    final quien = txt(entregado, 'quien').isNotEmpty ? txt(entregado, 'quien') : chofer;
+    final fondo = pal.nocturno ? const Color(0xFF052E16) : const Color(0xFFF0FDF4);
+    final borde = pal.nocturno ? const Color(0xFF166534) : const Color(0xFFBBF7D0);
+    final verde = pal.oscuro(const Color(0xFF166534));
+    return Container(
+      margin: const EdgeInsets.only(top: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(color: fondo, borderRadius: BorderRadius.circular(10), border: Border.all(color: borde)),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              '✅ Entregado${cuando.isEmpty ? '' : ' $cuando'}${quien.isEmpty ? '' : ' · $quien'}',
+              style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: verde),
+            ),
+          ),
+          const SizedBox(width: 6),
+          Pastilla(
+            oficina ? '🏢 Oficina' : '🚚 Ruta',
+            fondo: pal.nocturno ? const Color(0xFF14532D) : const Color(0xFFDCFCE7),
+            letra: verde,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _EvidenciaEntrega extends StatelessWidget {
+  const _EvidenciaEntrega({required this.fotos});
+
+  final Map<String, dynamic> fotos;
+
+  List<String> _lista(String clave) {
+    final v = fotos[clave];
+    return (v is List ? v : const []).map(aTexto).where((u) => u.isNotEmpty).toList();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final firmadas = _lista('firmada');
+    final entrega = _lista('entregado');
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: _CajaEvidencia(
+              titulo: '📄 Factura firmada',
+              badge: firmadas.isEmpty ? 'Pendiente' : '${firmadas.length} ${firmadas.length == 1 ? 'foto' : 'fotos'}',
+              destacada: firmadas.isNotEmpty,
+              urls: firmadas,
+              vacio: 'Sin foto de factura firmada',
+              etiquetaVisor: 'Factura firmada por el cliente',
+              unaGrande: true,
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: _CajaEvidencia(
+              titulo: '📦 Entrega',
+              badge: '${entrega.length} ${entrega.length == 1 ? 'foto' : 'fotos'}',
+              destacada: false,
+              urls: entrega,
+              vacio: 'Sin fotos de entrega',
+              etiquetaVisor: 'Fotos de la entrega',
+              unaGrande: false,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _CajaEvidencia extends StatelessWidget {
+  const _CajaEvidencia({
+    required this.titulo,
+    required this.badge,
+    required this.destacada,
+    required this.urls,
+    required this.vacio,
+    required this.etiquetaVisor,
+    required this.unaGrande,
+  });
+
+  final String titulo;
+  final String badge;
+  final bool destacada;
+  final List<String> urls;
+  final String vacio;
+  final String etiquetaVisor;
+  final bool unaGrande;
+
+  @override
+  Widget build(BuildContext context) {
+    final fondo = destacada ? (pal.nocturno ? const Color(0xFF052E16) : const Color(0xFFF0FDF4)) : pal.pantalla(pal.superficie);
+    final borde = destacada ? (pal.nocturno ? const Color(0xFF166534) : const Color(0xFFBBF7D0)) : pal.claro(const Color(0xFFE2E8F0));
+    final verde = pal.oscuro(const Color(0xFF166534));
+    final imgs = [for (final u in urls) NetworkImage(u)];
+
+    return Container(
+      padding: const EdgeInsets.all(8),
+      decoration: BoxDecoration(color: fondo, borderRadius: BorderRadius.circular(12), border: Border.all(color: borde)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  titulo,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: destacada ? verde : pal.tinta),
+                ),
+              ),
+              const SizedBox(width: 4),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                decoration: BoxDecoration(
+                  color: destacada ? (pal.nocturno ? const Color(0xFF14532D) : const Color(0xFFDCFCE7)) : pal.claro(const Color(0xFFE2E8F0)),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  badge,
+                  style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: destacada ? verde : pal.gris),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          if (urls.isEmpty)
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 10),
+              decoration: BoxDecoration(
+                color: pal.tarjeta,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: pal.claro(const Color(0xFFCBD5E1))),
+              ),
+              child: Text(vacio, textAlign: TextAlign.center, style: TextStyle(fontSize: 11, color: pal.gris)),
+            )
+          else if (unaGrande)
+            GestureDetector(
+              onTap: () => verImagenes(context, imgs, inicial: 0, titulo: etiquetaVisor),
+              child: Stack(
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: FotoDeRed(urls.first, ancho: double.infinity, alto: 82),
+                  ),
+                  if (urls.length > 1)
+                    Positioned(
+                      right: 6,
+                      bottom: 6,
+                      child: _BadgeMas(texto: '+${urls.length - 1}'),
+                    ),
+                ],
+              ),
+            )
+          else
+            Row(
+              children: [
+                for (var i = 0; i < (urls.length > 3 ? 3 : urls.length); i++)
+                  Expanded(
+                    child: Padding(
+                      padding: EdgeInsets.only(right: i == 2 || i == urls.length - 1 ? 0 : 4),
+                      child: GestureDetector(
+                        onTap: () => verImagenes(context, imgs, inicial: i, titulo: etiquetaVisor),
+                        child: Stack(
+                          children: [
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(7),
+                              child: FotoDeRed(urls[i], ancho: double.infinity, alto: 48),
+                            ),
+                            if (i == 2 && urls.length > 3)
+                              Positioned(
+                                right: 3,
+                                bottom: 3,
+                                child: _BadgeMas(texto: '+${urls.length - 3}'),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _BadgeMas extends StatelessWidget {
+  const _BadgeMas({required this.texto});
+
+  final String texto;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(color: const Color(0xCC0F172A), borderRadius: BorderRadius.circular(999)),
+      child: Text(texto, style: const TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w800)),
     );
   }
 }
