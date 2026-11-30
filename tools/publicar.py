@@ -124,7 +124,7 @@ if compilar_local:
         if not env.get(k) and os.path.isdir(v):
             env[k] = v
     jdk_bin = os.path.join(env.get('JAVA_HOME', r'F:\herramientas\jdk-17'), 'bin')
-    flutter_bat = r'F:\herramientas\flutter\bin\flutter.bat' if os.path.isfile(r'F:\herramientas\flutter\bin\flutter.bat') else 'flutter'
+    flutter_bat = r'F:\herramientas\flutter\bin\flutter.bat' if os.path.isfile(r'F:\herramientas\flutter\bin\flutter.bat') else 'flutter.bat'
     env['PATH'] = jdk_bin + ';' + os.path.join(env.get('ANDROID_HOME', r'F:\herramientas\android-sdk'), 'platform-tools') + ';' + env.get('PATH', '')
 
     key_props = os.path.join(APP, 'android', 'key.properties')
