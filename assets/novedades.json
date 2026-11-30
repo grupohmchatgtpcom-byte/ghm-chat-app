@@ -1,5 +1,22 @@
 [
   {
+    "version": "0.9.57",
+    "build": 82,
+    "fecha": "2026-11-30",
+    "novedades": [
+      {
+        "emoji": "🔢",
+        "titulo": "Mensajes sin leer en cada pestaña",
+        "texto": "Las pestañas Todos, No leídas, Grupos y Privados ahora muestran cuántos mensajes tienes sin leer, igual que en la web."
+      },
+      {
+        "emoji": "🧾",
+        "titulo": "Fichas de pedido siempre al día",
+        "texto": "Al cambiar el estado de un pedido, la ficha nueva queda arriba con el estado actual y las anteriores se inhabilitan, con un salto directo a la vigente."
+      }
+    ]
+  },
+  {
     "version": "0.9.56",
     "build": 81,
     "fecha": "2026-11-28",
