@@ -263,7 +263,12 @@ import paramiko  # noqa: E402
 
 ssh = paramiko.SSHClient()
 ssh.set_missing_host_key_policy(paramiko.AutoAddPolicy())
-ssh.connect(HOST, username=USER, key_filename=KEY, timeout=30)
+_pp = os.environ.get('GODADDY_SSH_PASSPHRASE')
+if not _pp:
+    _f = os.path.join(os.path.dirname(APP), '_clave_ssh.txt')
+    if os.path.isfile(_f):
+        _pp = open(_f, encoding='utf-8').read().strip()
+ssh.connect(HOST, username=USER, key_filename=KEY, passphrase=_pp or None, timeout=30)
 sftp = ssh.open_sftp()
 try:
     try:
