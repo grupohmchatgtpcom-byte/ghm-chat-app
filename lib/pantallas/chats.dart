@@ -37,10 +37,11 @@ class _Pestana {
   final String texto;
   final String icono;
 
-  /// Los chats de la pestaña: sin los archivados ni los que están en una carpeta, que salen DENTRO de ella (como en la
-  /// web).
+  /// Los chats de la pestaña: sin los archivados, y en «Todos» sin los que están en una carpeta porque salen DENTRO
+  /// de ella (como en la web).
   bool incluye(Conversacion c, Set<int> enCarpetas) {
-    if (c.archivado || enCarpetas.contains(c.id)) return false;
+    if (c.archivado) return false;
+    if (clave == 'todos' && enCarpetas.contains(c.id)) return false;
     return switch (clave) {
       'no_leidas' => c.noLeidos > 0 || c.menciones > 0 || c.comentarios > 0,
       'grupos' => c.esGrupo,
@@ -722,15 +723,13 @@ class _ChatsPantallaState extends State<ChatsPantalla> {
                   if (!_buscando && !enSub)
                     _BarraPestanas(
                       pestanas: pestanas,
-                      // Cuántos chats sin leer; en «Todos», también los de dentro de las carpetas.
+                      // Cuántos mensajes sin leer; en «Todos», también los de dentro de las carpetas.
                       contadores: [
                         for (final p in pestanas)
                           todas
                               .where((c) =>
-                                  (p.incluye(c, enCarpetas) || (p.clave == 'todos' && enCarpetas.contains(c.id) && !c.archivado)) &&
-                                  c.noLeidos > 0 &&
-                                  !c.silenciado)
-                              .length,
+                                  p.incluye(c, enCarpetas) || (p.clave == 'todos' && enCarpetas.contains(c.id) && !c.archivado))
+                              .fold(0, (a, c) => a + c.noLeidos),
                       ],
                       actual: _actual,
                       paginas: _paginas,
@@ -1236,7 +1235,7 @@ class _Chip extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(horizontal: 5),
                 alignment: Alignment.center,
                 decoration: BoxDecoration(color: elegida ? pal.tgAzul : pal.tgContadorSilenciado, borderRadius: BorderRadius.circular(10)),
-                child: Text(contador > 99 ? '99+' : '$contador', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: Colors.white, height: 1)),
+                child: Text(contador > 9999 ? '9999+' : '$contador', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: Colors.white, height: 1)),
               ),
             ],
           ],
