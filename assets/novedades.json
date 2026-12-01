@@ -1,5 +1,27 @@
 [
   {
+    "version": "0.9.58",
+    "build": 83,
+    "fecha": "2026-12-01",
+    "novedades": [
+      {
+        "emoji": "🔍",
+        "titulo": "Buscador, favoritas y uso frecuente en Herramientas",
+        "texto": "Filtra tus herramientas por nombre, marca favoritas con la estrella ⭐ y ten siempre arriba las que más usas."
+      },
+      {
+        "emoji": "📦",
+        "titulo": "Pedidos entregados con factura firmada y detalle de entrega",
+        "texto": "Nueva vista para consultar la entrega completa y la factura firmada directamente desde el proceso de pedidos."
+      },
+      {
+        "emoji": "↩️",
+        "titulo": "Procesar reembolso en devoluciones",
+        "texto": "Ahora puedes desembolsar y procesar reembolsos de devoluciones directamente desde la app."
+      }
+    ]
+  },
+  {
     "version": "0.9.57",
     "build": 82,
     "fecha": "2026-11-30",
