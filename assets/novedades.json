@@ -1,5 +1,54 @@
 [
   {
+    "version": "0.9.59",
+    "build": 84,
+    "fecha": "2026-12-01",
+    "novedades": [
+      {
+        "emoji": "🚚",
+        "titulo": "Transferencias entregadas con factura firmada y detalle",
+        "texto": "Las transferencias entregadas muestran su factura firmada, fotos de entrega y hoja completa con evidencia previa colapsada."
+      },
+      {
+        "emoji": "⚡",
+        "titulo": "Miniaturas ligeras en Entregadas",
+        "texto": "Las listas cargan miniaturas rápidas de ~8 KB manteniendo las fotos en alta resolución al ampliar."
+      },
+      {
+        "emoji": "🤝",
+        "titulo": "Contrato de Comodato y plazo de préstamo",
+        "texto": "Elige la duración del comodato en el POS, abre el contrato directo desde la ficha o proceso y exige la foto del contrato firmado al entregar."
+      },
+      {
+        "emoji": "💬",
+        "titulo": "Observaciones con Discutir y Pausar/Reanudar proceso",
+        "texto": "Acciones rápidas mejoradas y tarjetas responsivas en observaciones."
+      }
+    ]
+  },
+  {
+    "version": "0.9.58",
+    "build": 83,
+    "fecha": "2026-12-01",
+    "novedades": [
+      {
+        "emoji": "🔍",
+        "titulo": "Buscador, favoritas y uso frecuente en Herramientas",
+        "texto": "Filtra tus herramientas por nombre, marca favoritas con la estrella ⭐ y ten siempre arriba las que más usas."
+      },
+      {
+        "emoji": "📦",
+        "titulo": "Pedidos entregados con factura firmada y detalle de entrega",
+        "texto": "Nueva vista para consultar la entrega completa y la factura firmada directamente desde el proceso de pedidos."
+      },
+      {
+        "emoji": "↩️",
+        "titulo": "Procesar reembolso en devoluciones",
+        "texto": "Ahora puedes desembolsar y procesar reembolsos de devoluciones directamente desde la app."
+      }
+    ]
+  },
+  {
     "version": "0.9.57",
     "build": 82,
     "fecha": "2026-11-30",
