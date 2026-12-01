@@ -640,6 +640,10 @@ class PosEstado extends ChangeNotifier {
         'automatico': automatico,
         'desc1_pct': desc1Pct,
         'desc2_pct': desc2Pct,
+        if (tipo == 'comodato') ...{
+          'comodato_plazo': comodatoPlazo,
+          if (comodatoRetorno != null) 'comodato_retorno': _isoFecha(comodatoRetorno!),
+        },
         // La del envío: si el pedido llegó y se perdió la respuesta, seguirlo y reenviarlo no lo duplica.
         'clave_envio': claveEnvio,
       };
@@ -683,6 +687,10 @@ class PosEstado extends ChangeNotifier {
     automatico = aBool(b['automatico']);
     desc1Pct = aNumONulo(b['desc1_pct']);
     desc2Pct = aNumONulo(b['desc2_pct']);
+    final plazoB = aTexto(b['comodato_plazo']);
+    if (plazoB.isNotEmpty) comodatoPlazo = plazoB;
+    final retB = aTexto(b['comodato_retorno']);
+    comodatoRetorno = retB.isNotEmpty ? DateTime.tryParse(retB) : null;
     final clave = aTexto(b['clave_envio']);
     if (clave.isNotEmpty) claveEnvio = clave;
     _restaurado = true;

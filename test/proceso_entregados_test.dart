@@ -1,5 +1,8 @@
+import 'dart:convert';
+
 import 'package:chat_ghm/api/api.dart';
 import 'package:chat_ghm/pantallas/paso_pedido.dart';
+import 'package:chat_ghm/pantallas/pos_solicitud.dart';
 import 'package:chat_ghm/pantallas/proceso.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -289,5 +292,62 @@ void main() {
 
     expect(find.text('📄 Contrato de comodato'), findsOneWidget);
     expect(find.text('📷 Foto del Contrato de Comodato firmado por el cliente'), findsOneWidget);
+  });
+
+  testWidgets('POS solicitud de comodato muestra duracion del prestamo y envia comodato_plazo', (tester) async {
+    _telefonoAlto(tester);
+    Map<String, dynamic>? enviado;
+
+    final api = Api(cliente: MockClient((r) async {
+      if (r.url.path.endsWith('/pos/inicio')) {
+        return respuestaJson({
+          'success': true,
+          'tiendas': [
+            {'id': 1, 'nombre': 'Principal', 'puede': true},
+          ],
+        });
+      }
+      if (r.url.path.endsWith('/pos/productos')) {
+        return respuestaJson({
+          'success': true,
+          'productos': [
+            {'variation_id': 100, 'product_id': 10, 'nombre': 'Exhibidor GHM', 'sku': 'EXH-1', 'tipo': 'single', 'precio': 0, 'costo': 45, 'stock': 5, 'material': 'comodato'},
+          ],
+        });
+      }
+      if (r.url.path.endsWith('/pos/clientes')) {
+        return respuestaJson([
+          {'id': 50, 'text': 'Cliente Demo', 'mobile': '04141234567'},
+        ]);
+      }
+      if (r.url.path.endsWith('/pos/guardar')) {
+        enviado = jsonDecode(r.body) as Map<String, dynamic>;
+        return respuestaJson({'success': true, 'msg': 'Solicitud registrada.'});
+      }
+      return respuestaJson({'success': true});
+    }));
+
+    await tester.pumpWidget(MaterialApp(home: PosSolicitudPantalla(api: api, tipo: 'comodato')));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('Añadir'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Elegir el cliente'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cliente Demo'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Revisar y enviar'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('⏱ Duración del préstamo'), findsOneWidget);
+    expect(find.byKey(const ValueKey('comodato_plazo_dropdown')), findsOneWidget);
+
+    await tester.tap(find.text('Enviar solicitud'));
+    await tester.pumpAndSettle();
+
+    expect(enviado?['tipo'], 'comodato');
+    expect(enviado?['comodato_plazo'], 'indefinido');
   });
 }
