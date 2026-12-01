@@ -11,13 +11,14 @@ import '../ui/ficha_comun.dart';
 import '../ui/reportar_problema_predespacho.dart';
 import '../ui/traslado_comun.dart';
 import '../ui/zona_fotos.dart';
+import 'detalle_entrega.dart';
 import 'paso_pedido.dart' show PasoBloque, PasoBoton, PasoMarca, PasoMiniaturas;
 import 'visor_imagenes.dart';
 
 /// Lo que se hace con una transferencia en su hoja (`pintarHojaTraslado` de `chat/proceso.blade.php`). [ver] es la hoja sin
 /// nada que hacer: el boleto, lo que lleva y lo que le ha pasado. En la web eso es «Ver en Transferencias», una pantalla con
 /// sesión que con el token no se abre.
-enum PasoTraslado { ver, autorizar, reenviar, facturar, apartar, verificar, entregar }
+enum PasoTraslado { ver, verEntrega, autorizar, reenviar, facturar, apartar, verificar, entregar }
 
 /// La hoja de cada acción de la fila (`ACCION` de la web). `armar_ruta` no está: es la hoja de un pedido, que ya sabe de
 /// traslados (`RutasEntregaController::armar`).
@@ -28,6 +29,7 @@ PasoTraslado? pasoDeTraslado(String accion) => switch (accion) {
       'apartar_traslado' => PasoTraslado.apartar,
       'verificar_traslado' => PasoTraslado.verificar,
       'entregar' => PasoTraslado.entregar,
+      'ver_entrega' => PasoTraslado.verEntrega,
       'ver' => PasoTraslado.ver,
       _ => null,
     };
@@ -146,12 +148,14 @@ class _TrasladoPasoPantallaState extends State<TrasladoPasoPantalla> {
       PasoTraslado.apartar when aBool(pu['apartar']) => PasoTraslado.apartar,
       PasoTraslado.verificar when aBool(pu['verificar']) => PasoTraslado.verificar,
       PasoTraslado.entregar => PasoTraslado.entregar,
+      PasoTraslado.verEntrega => PasoTraslado.verEntrega,
       _ => PasoTraslado.ver,
     };
   }
 
   String get _titulo => switch (widget.paso) {
         PasoTraslado.ver => 'Transferencia',
+        PasoTraslado.verEntrega => 'Detalle de entrega',
         PasoTraslado.autorizar => 'Autorizar',
         PasoTraslado.reenviar => 'Rechazada',
         PasoTraslado.facturar => 'Facturar',
@@ -310,7 +314,7 @@ class _TrasladoPasoPantallaState extends State<TrasladoPasoPantalla> {
           PasoBoton(texto: '✓ Aprobar salida', color: _verde, alTocar: _aprobarSalida),
         ],
       PasoTraslado.entregar => [PasoBoton(texto: '✓ Marcar entregado', color: _verde, alTocar: _entregar)],
-      PasoTraslado.ver => [
+      PasoTraslado.ver || PasoTraslado.verEntrega => [
           if (facturaUrl.isNotEmpty)
             PasoBoton(
               texto: '🧾 Ver factura',
@@ -461,6 +465,80 @@ class _TrasladoPasoPantallaState extends State<TrasladoPasoPantalla> {
           ..add(_bloqueLineas(marcar: false))
           ..add(_zonaFotos(clave: 'entrega', titulo: '📷 Fotos de la entrega', derecha: 'obligatoria · de 1 a ${widget.maxFotos}', lista: _fotos, max: widget.maxFotos))
           ..add(PasoBloque(child: _campoNotas('Nota de la entrega (opcional)', _notas)))
+          ..add(_historial(d));
+      case PasoTraslado.verEntrega:
+        final ent = aMapa(d['entregado']).isNotEmpty ? aMapa(d['entregado']) : aMapa(widget.fila['entregado']);
+        final firmadas = _fotosDe(d, 'firmada');
+        final entregaFotos = _fotosDe(d, 'entregado');
+        final facPre = _fotosDe(d, 'factura');
+        final apartFotos = _fotosDe(d, 'apartado');
+        final cargaFotos = _fotosDe(d, 'carga');
+        final probFotos = _fotosDe(d, 'problema_almacen');
+        final totalPrevias = facPre.length + apartFotos.length + cargaFotos.length + probFotos.length;
+        final quienEnt = [txt(ent, 'quien'), txt(d, 'chofer'), txt(widget.fila, 'chofer')].firstWhere((s) => s.isNotEmpty, orElse: () => '—');
+        final fechaEnt = txt(ent, 'fecha_completa').isNotEmpty ? txt(ent, 'fecha_completa') : txt(ent, 'cuando');
+        final dirEnt = txt(d, 'direccion').isNotEmpty ? txt(d, 'direccion') : txt(widget.fila, 'direccion');
+        final mapaEnt = txt(d, 'mapa').isNotEmpty ? txt(d, 'mapa') : txt(widget.fila, 'mapa');
+        final facNum = txt(d, 'factura').isNotEmpty ? txt(d, 'factura') : (txt(widget.fila, 'factura').isNotEmpty ? txt(widget.fila, 'factura') : widget.folio);
+        hijos
+          ..add(HeroEntrega(
+            tituloEstado: '✅ Transferencia entregada',
+            fechaEnt: fechaEnt,
+            quienEnt: quienEnt,
+            etiquetaModalidad: 'Destino',
+            valorModalidad: _destino,
+            etiquetaFactura: 'Factura / Folio',
+            facNum: facNum,
+            etiquetaDireccion: 'Ubicación destino',
+            dirEnt: dirEnt,
+            notasEnt: txt(ent, 'notas'),
+            mapaEnt: mapaEnt,
+          ))
+          ..add(SeccionFotosEntrega(
+            titulo: '📄 Factura del traslado firmada',
+            subtitulo: 'Copia firmada recibida al entregar la transferencia',
+            etiquetaVisor: 'Factura del traslado firmada',
+            vacioTexto: 'No se cargó foto de la factura firmada en esta entrega.',
+            urls: firmadas,
+            destacada: true,
+          ))
+          ..add(SeccionFotosEntrega(
+            titulo: '📦 Fotos de la entrega',
+            subtitulo: 'Evidencia fotográfica tomada al entregar la mercancía',
+            etiquetaVisor: 'Fotos de la entrega',
+            vacioTexto: 'No hay fotos adicionales de la entrega registradas.',
+            urls: entregaFotos,
+            destacada: false,
+          ));
+        if (totalPrevias > 0) {
+          hijos.add(Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Container(
+              decoration: BoxDecoration(
+                color: pal.tarjeta,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: pal.claro(const Color(0xFFE2E8F0))),
+              ),
+              child: ExpansionTile(
+                shape: const Border(),
+                collapsedShape: const Border(),
+                title: Text(
+                  '🏭 Evidencia de predespacho y carga ($totalPrevias ${totalPrevias == 1 ? 'foto' : 'fotos'})',
+                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: pal.tinta2),
+                ),
+                childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                children: [
+                  if (facPre.isNotEmpty) FilaFotosPrevia(titulo: 'Factura de predespacho (almacén)', urls: facPre),
+                  if (apartFotos.isNotEmpty) FilaFotosPrevia(titulo: 'Predespacho (almacén)', urls: apartFotos),
+                  if (cargaFotos.isNotEmpty) FilaFotosPrevia(titulo: 'Carga del chofer', urls: cargaFotos),
+                  if (probFotos.isNotEmpty) FilaFotosPrevia(titulo: 'Fotos de problema reportado', urls: probFotos),
+                ],
+              ),
+            ),
+          ));
+        }
+        hijos
+          ..add(_bloqueLineas(marcar: false, conPrecio: true))
           ..add(_historial(d));
       case PasoTraslado.ver || PasoTraslado.autorizar || PasoTraslado.reenviar || PasoTraslado.facturar:
         hijos.add(_bloqueLineas(marcar: false, conPrecio: true));

@@ -270,6 +270,8 @@ class PosEstado extends ChangeNotifier {
 
   final lineas = <LineaPos>[];
   String nota = '';
+  String comodatoPlazo = 'indefinido';
+  DateTime? comodatoRetorno;
   bool guardando = false;
 
   // El pedido: negociación, descuento, impuesto y el carrito del servidor.
@@ -1216,6 +1218,21 @@ class PosEstado extends ChangeNotifier {
     _guardarBorrador();
   }
 
+  void cambiarComodatoPlazo(String plazo) {
+    comodatoPlazo = plazo;
+    if (plazo != 'fecha') comodatoRetorno = null;
+    notifyListeners();
+    _guardarBorrador();
+  }
+
+  void cambiarComodatoRetorno(DateTime? fecha) {
+    comodatoRetorno = fecha;
+    notifyListeners();
+    _guardarBorrador();
+  }
+
+  String _isoFecha(DateTime d) => '${d.year}-${'${d.month}'.padLeft(2, '0')}-${'${d.day}'.padLeft(2, '0')}';
+
   Map<String, dynamic> _cabecera() => {
         'tipo': tipo,
         'location_id': ubicacion,
@@ -1237,6 +1254,10 @@ class PosEstado extends ChangeNotifier {
         if (desc2Pct != null) 'desc2_pct': desc2Pct,
         if (esVenta) 'pagos': [for (final p in pagos) p.paraServidor()],
         if (esVenta && anticipo) 'anticipo': true,
+        if (tipo == 'comodato') ...{
+          'comodato_plazo': comodatoPlazo,
+          if (comodatoPlazo == 'fecha' && comodatoRetorno != null) 'comodato_retorno': _isoFecha(comodatoRetorno!),
+        },
       };
 
   /// El carrito del pedido o de la venta, calculado por el servidor (`pos/carrito`); en la venta, con su cobro.
@@ -1291,6 +1312,7 @@ class PosEstado extends ChangeNotifier {
   List<String> faltantes() => [
         if (cliente == null) 'Elige el cliente.',
         if (lineas.isEmpty) 'Añade al menos un producto.',
+        if (tipo == 'comodato' && comodatoPlazo == 'fecha' && comodatoRetorno == null) 'Elige la fecha de retorno del comodato.',
         if (conCarrito) ...[for (final l in lineas) if (aTexto(l.calculada?['error']).isNotEmpty) '${l.producto.nombre}: ${aTexto(l.calculada!['error'])}'],
       ];
 

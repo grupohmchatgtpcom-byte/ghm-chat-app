@@ -1,4 +1,5 @@
 import 'package:chat_ghm/api/api.dart';
+import 'package:chat_ghm/pantallas/paso_pedido.dart';
 import 'package:chat_ghm/pantallas/proceso.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -138,5 +139,155 @@ void main() {
     await tester.scrollUntilVisible(find.text('FACTURA DE PREDESPACHO (ALMACÉN)'), 200, scrollable: scroller);
     expect(find.text('FACTURA DE PREDESPACHO (ALMACÉN)'), findsOneWidget);
     expect(find.text('PREDESPACHO (ALMACÉN)'), findsOneWidget);
+  });
+
+  testWidgets('transferencia entregada usa fotos_mini en tarjeta y abre PasoTraslado.verEntrega', (tester) async {
+    _telefonoAlto(tester);
+    final pedidas = <String>[];
+
+    final inicio = {
+      'success': true,
+      'pasos': [
+        {
+          'clave': 'entregado',
+          'titulo': 'Entregadas',
+          'ico': '✅',
+          'vistas': [
+            {'clave': 'entregados', 'nombre': 'Entregadas', 'hecho': true},
+          ],
+          'traslados': true,
+        },
+      ],
+      'conteos': {'entregado': {'entregados': 1}},
+      'periodos': [
+        {'clave': 'hoy', 'nombre': 'Hoy'},
+      ],
+      'periodo_defecto': 'hoy',
+      'dias_hechos': 30,
+      'max_fotos': 5,
+    };
+
+    final trasladoLista = {
+      'id': 602,
+      'clase': 'traslado',
+      'folio': 'TR-0602',
+      'vendedor': 'Luis Vendedor',
+      'hace': 'hoy',
+      'estado': 'entregado',
+      'estado_label': 'Entregada',
+      'total': 95.0,
+      'chofer': 'Pedro Chofer',
+      'factura': 'FAC-TR-602',
+      'factura_url': 'https://example.com/tr602.pdf',
+      'direccion': 'Av. Principal Maracay',
+      'mapa': 'https://maps.google.com/?q=10.2,-67.6',
+      'acciones': <String>[],
+      'traslado': {
+        'origen': 'Almacén Central',
+        'destino': 'Tienda Maracay',
+        'lineas': 1,
+      },
+      'entregado': {
+        'cuando': 'hoy 02:15 PM',
+        'fecha_completa': '01/12/2026 02:15 PM',
+        'quien': 'Pedro Chofer',
+        'notas': 'Recibido completo',
+      },
+      'fotos': {
+        'firmada': ['https://example.com/full/firmada_tr.jpg'],
+        'entregado': ['https://example.com/full/entrega_tr.jpg'],
+        'apartado': ['https://example.com/full/apartado_tr.jpg'],
+      },
+      'fotos_mini': {
+        'firmada': ['https://example.com/mini/firmada_tr.jpg'],
+        'entregado': ['https://example.com/mini/entrega_tr.jpg'],
+        'apartado': ['https://example.com/mini/apartado_tr.jpg'],
+      },
+    };
+
+    final api = Api(cliente: MockClient((r) async {
+      pedidas.add(r.url.path);
+      if (r.url.path.endsWith('/proceso/inicio')) return respuestaJson(inicio);
+      if (r.url.path.endsWith('/proceso/datos')) {
+        return respuestaJson({'success': true, 'pedidos': [trasladoLista], 'desde': 0, 'hay_mas': false, 'conteos': inicio['conteos'], 'rutas_abiertas': 0});
+      }
+      if (r.url.path.endsWith('/mi-panel/proceso/602')) {
+        return respuestaJson({
+          'success': true,
+          ...trasladoLista,
+          'lineas': [
+            {'id': 1, 'producto': 'Bujía NGK', 'cantidad': 10, 'precio': 9.5, 'subtotal': 95.0},
+          ],
+          'historial': [
+            {'label': 'Entregada', 'quien': 'Pedro Chofer', 'cuando': '01/12/2026 02:15 PM'},
+          ],
+        });
+      }
+      return respuestaJson({'success': true});
+    }));
+
+    await tester.pumpWidget(MaterialApp(home: ProcesoPantalla(api: api)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Entregadas'));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('proceso_traslado_entregado_602')), findsOneWidget);
+    expect(find.text('🔁 Transferencia'), findsNWidgets(2));
+    expect(find.text('✅ Entregado hoy 02:15 PM · Pedro Chofer'), findsOneWidget);
+    expect(find.byKey(const ValueKey('ver-entrega-traslado-602')), findsOneWidget);
+
+    // Verifica que la miniatura en la tarjeta usa la URL de fotos_mini.
+    final imgs = tester.widgetList<Image>(find.byType(Image)).map((im) => im.image).whereType<NetworkImage>().map((n) => n.url).toList();
+    expect(imgs, contains('https://example.com/mini/firmada_tr.jpg'));
+    expect(imgs, contains('https://example.com/mini/entrega_tr.jpg'));
+    expect(imgs, isNot(contains('https://example.com/full/firmada_tr.jpg')));
+
+    await tester.tap(find.byKey(const ValueKey('ver-entrega-traslado-602')));
+    await tester.pumpAndSettle();
+
+    expect(pedidas.any((p) => p.endsWith('/mi-panel/proceso/602')), isTrue);
+    expect(find.text('Detalle de entrega · TR-0602'), findsOneWidget);
+    expect(find.text('✅ Transferencia entregada'), findsOneWidget);
+    expect(find.text('📄 Factura del traslado firmada'), findsOneWidget);
+    expect(find.text('📦 Fotos de la entrega'), findsOneWidget);
+    expect(find.text('🏭 Evidencia de predespacho y carga (1 foto)'), findsOneWidget);
+  });
+
+  testWidgets('comodato muestra boton contrato y exige foto de contrato firmado al entregar', (tester) async {
+    _telefonoAlto(tester);
+    final api = Api(cliente: MockClient((r) async {
+      if (r.url.path.endsWith('/mi-panel/proceso/703')) {
+        return respuestaJson({
+          'success': true,
+          'id': 703,
+          'status': 'ruta',
+          'tipo': 'comodato',
+          'comodato': true,
+          'con_firmada': true,
+          'contrato_comodato_url': 'https://example.com/comodato/703',
+          'oficina': false,
+          'chofer': 'Juan Chofer',
+          'lineas': [
+            {'id': 1, 'producto': 'Exhibidor GHM', 'cantidad': 1},
+          ],
+          'historial': <dynamic>[],
+        });
+      }
+      return respuestaJson({'success': true});
+    }));
+
+    await tester.pumpWidget(MaterialApp(
+      home: PasoPedidoPantalla(
+        api: api,
+        paso: PasoPedido.entregar,
+        pedidoId: 703,
+        folio: 'PED-0703',
+        pedido: const {'id': 703, 'tipo': 'comodato', 'contrato_comodato_url': 'https://example.com/comodato/703'},
+      ),
+    ));
+    await tester.pumpAndSettle();
+
+    expect(find.text('📄 Contrato de comodato'), findsOneWidget);
+    expect(find.text('📷 Foto del Contrato de Comodato firmado por el cliente'), findsOneWidget);
   });
 }

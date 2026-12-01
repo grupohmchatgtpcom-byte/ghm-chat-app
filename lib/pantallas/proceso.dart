@@ -512,6 +512,7 @@ class _ProcesoPasoPantallaState extends State<ProcesoPasoPantalla> {
   String _iso(DateTime d) => '${d.year}-${'${d.month}'.padLeft(2, '0')}-${'${d.day}'.padLeft(2, '0')}';
 
   Future<void> _cargar({bool mas = false}) async {
+    if (!mas) _esperaBuscar?.cancel();
     final mia = ++_pedido;
     if (_vista == 'rutas') {
       setState(() {
@@ -590,14 +591,14 @@ class _ProcesoPasoPantallaState extends State<ProcesoPasoPantalla> {
       }
       return;
     }
+    if (esTraslado) {
+      await _accionTraslado(a, p);
+      return;
+    }
     if (a == 'ver_entrega') {
       await Navigator.of(context).push<void>(MaterialPageRoute(
         builder: (_) => DetalleEntregaPantalla(api: widget.api, pedidoId: aInt(p['id']), folio: txt(p, 'folio'), pedido: p, conv: _conv),
       ));
-      return;
-    }
-    if (esTraslado) {
-      await _accionTraslado(a, p);
       return;
     }
     final paso = switch (a) {
@@ -867,6 +868,7 @@ class _PedidoDelProceso extends StatelessWidget {
     final corregido = p['corregido'] is Map<String, dynamic> ? p['corregido'] as Map<String, dynamic> : null;
     final devuelto = p['devuelto'] is Map<String, dynamic> ? p['devuelto'] as Map<String, dynamic> : null;
     final fotos = aMapa(p['fotos']);
+    final fotosMini = aMapa(p['fotos_mini']);
     final estado = txt(p, 'estado');
     final esEntregado = estado == 'despachado' || estado == 'completed' || p['entregado'] != null;
     final quienHace = problema != null
@@ -966,13 +968,13 @@ class _PedidoDelProceso extends StatelessWidget {
               ),
             ),
           if (esEntregado)
-            _EvidenciaEntrega(fotos: fotos)
+            _EvidenciaEntrega(fotos: fotos, fotosMini: fotosMini)
           else ...[
-            _Fotos(urls: (fotos['problema_almacen'] is List ? fotos['problema_almacen'] as List : const []).map(aTexto).toList(), etiqueta: 'Fotos del problema'),
-            _Fotos(urls: (fotos['firmada'] is List ? fotos['firmada'] as List : const []).map(aTexto).toList(), etiqueta: 'Factura firmada por el cliente'),
-            _Fotos(urls: (fotos['factura'] is List ? fotos['factura'] as List : const []).map(aTexto).toList(), etiqueta: 'Factura'),
-            _Fotos(urls: (fotos['apartado'] is List ? fotos['apartado'] as List : const []).map(aTexto).toList(), etiqueta: 'Predespacho'),
-            _Fotos(urls: (fotos['entregado'] is List ? fotos['entregado'] as List : const []).map(aTexto).toList(), etiqueta: 'Entrega'),
+            _Fotos(urls: _listaFotos(fotos, 'problema_almacen'), miniaturas: _listaFotos(fotosMini, 'problema_almacen'), etiqueta: 'Fotos del problema'),
+            _Fotos(urls: _listaFotos(fotos, 'firmada'), miniaturas: _listaFotos(fotosMini, 'firmada'), etiqueta: 'Factura firmada por el cliente'),
+            _Fotos(urls: _listaFotos(fotos, 'factura'), miniaturas: _listaFotos(fotosMini, 'factura'), etiqueta: 'Factura'),
+            _Fotos(urls: _listaFotos(fotos, 'apartado'), miniaturas: _listaFotos(fotosMini, 'apartado'), etiqueta: 'Predespacho'),
+            _Fotos(urls: _listaFotos(fotos, 'entregado'), miniaturas: _listaFotos(fotosMini, 'entregado'), etiqueta: 'Entrega'),
           ],
           if (principal == null && ruta == null && !esEntregado && quienHace != null)
             Padding(
@@ -1020,6 +1022,12 @@ class _PedidoDelProceso extends StatelessWidget {
                   OutlinedButton(key: ValueKey('sumar-ruta-${aInt(p['id'])}'), onPressed: () => alAccion('sumar_ruta'), child: const Text('➕ Asignar a ruta existente')),
                 OutlinedButton(onPressed: alComentar, child: const Text('💬 Comentar')),
                 OutlinedButton(onPressed: alFicha, child: const Text('Ficha')),
+                if (txt(p, 'contrato_comodato_url').isNotEmpty)
+                  OutlinedButton(
+                    key: ValueKey('contrato-comodato-${aInt(p['id'])}'),
+                    onPressed: () => abrirEnlace(context, txt(p, 'contrato_comodato_url')),
+                    child: const Text('📄 Contrato de comodato'),
+                  ),
                 if (mapa.isNotEmpty && const ['verificado', 'ruta', 'despachado', 'completed'].contains(estado))
                   OutlinedButton(onPressed: () => abrirEnlace(context, mapa), child: const Text('📍 Mapa')),
               ],
@@ -1031,12 +1039,18 @@ class _PedidoDelProceso extends StatelessWidget {
   }
 }
 
+List<String> _listaFotos(Map<String, dynamic> m, String clave) {
+  final v = m[clave];
+  return (v is List ? v : const []).map(aTexto).where((u) => u.isNotEmpty).toList();
+}
+
 class _SelloEntregado extends StatelessWidget {
-  const _SelloEntregado({super.key, required this.entregado, required this.chofer, required this.oficina});
+  const _SelloEntregado({super.key, required this.entregado, required this.chofer, required this.oficina, this.badgeDerecha});
 
   final Map<String, dynamic> entregado;
   final String chofer;
   final bool oficina;
+  final String? badgeDerecha;
 
   @override
   Widget build(BuildContext context) {
@@ -1059,7 +1073,7 @@ class _SelloEntregado extends StatelessWidget {
           ),
           const SizedBox(width: 6),
           Pastilla(
-            oficina ? '🏢 Oficina' : '🚚 Ruta',
+            badgeDerecha ?? (oficina ? '🏢 Oficina' : '🚚 Ruta'),
             fondo: pal.nocturno ? const Color(0xFF14532D) : const Color(0xFFDCFCE7),
             letra: verde,
           ),
@@ -1070,19 +1084,18 @@ class _SelloEntregado extends StatelessWidget {
 }
 
 class _EvidenciaEntrega extends StatelessWidget {
-  const _EvidenciaEntrega({required this.fotos});
+  const _EvidenciaEntrega({required this.fotos, this.fotosMini = const {}, this.etiquetaFirmada = 'Factura firmada por el cliente'});
 
   final Map<String, dynamic> fotos;
-
-  List<String> _lista(String clave) {
-    final v = fotos[clave];
-    return (v is List ? v : const []).map(aTexto).where((u) => u.isNotEmpty).toList();
-  }
+  final Map<String, dynamic> fotosMini;
+  final String etiquetaFirmada;
 
   @override
   Widget build(BuildContext context) {
-    final firmadas = _lista('firmada');
-    final entrega = _lista('entregado');
+    final firmadas = _listaFotos(fotos, 'firmada');
+    final firmadasMini = _listaFotos(fotosMini, 'firmada');
+    final entrega = _listaFotos(fotos, 'entregado');
+    final entregaMini = _listaFotos(fotosMini, 'entregado');
     return Padding(
       padding: const EdgeInsets.only(top: 8),
       child: Row(
@@ -1094,8 +1107,9 @@ class _EvidenciaEntrega extends StatelessWidget {
               badge: firmadas.isEmpty ? 'Pendiente' : '${firmadas.length} ${firmadas.length == 1 ? 'foto' : 'fotos'}',
               destacada: firmadas.isNotEmpty,
               urls: firmadas,
+              miniaturas: firmadasMini,
               vacio: 'Sin foto de factura firmada',
-              etiquetaVisor: 'Factura firmada por el cliente',
+              etiquetaVisor: etiquetaFirmada,
               unaGrande: true,
             ),
           ),
@@ -1106,6 +1120,7 @@ class _EvidenciaEntrega extends StatelessWidget {
               badge: '${entrega.length} ${entrega.length == 1 ? 'foto' : 'fotos'}',
               destacada: false,
               urls: entrega,
+              miniaturas: entregaMini,
               vacio: 'Sin fotos de entrega',
               etiquetaVisor: 'Fotos de la entrega',
               unaGrande: false,
@@ -1123,6 +1138,7 @@ class _CajaEvidencia extends StatelessWidget {
     required this.badge,
     required this.destacada,
     required this.urls,
+    this.miniaturas = const [],
     required this.vacio,
     required this.etiquetaVisor,
     required this.unaGrande,
@@ -1132,9 +1148,12 @@ class _CajaEvidencia extends StatelessWidget {
   final String badge;
   final bool destacada;
   final List<String> urls;
+  final List<String> miniaturas;
   final String vacio;
   final String etiquetaVisor;
   final bool unaGrande;
+
+  String _mini(int i) => i < miniaturas.length && miniaturas[i].isNotEmpty ? miniaturas[i] : urls[i];
 
   @override
   Widget build(BuildContext context) {
@@ -1192,7 +1211,7 @@ class _CajaEvidencia extends StatelessWidget {
                 children: [
                   ClipRRect(
                     borderRadius: BorderRadius.circular(8),
-                    child: FotoDeRed(urls.first, ancho: double.infinity, alto: 82),
+                    child: FotoDeRed(_mini(0), ancho: double.infinity, alto: 82),
                   ),
                   if (urls.length > 1)
                     Positioned(
@@ -1216,7 +1235,7 @@ class _CajaEvidencia extends StatelessWidget {
                           children: [
                             ClipRRect(
                               borderRadius: BorderRadius.circular(7),
-                              child: FotoDeRed(urls[i], ancho: double.infinity, alto: 48),
+                              child: FotoDeRed(_mini(i), ancho: double.infinity, alto: 48),
                             ),
                             if (i == 2 && urls.length > 3)
                               Positioned(
@@ -1263,10 +1282,8 @@ class _TrasladoDelProceso extends StatelessWidget {
   final bool hayRutasAbiertas;
   final void Function(String accion) alAccion;
 
-  List<String> _fotos(String etapa) {
-    final l = aMapa(p['fotos'])[etapa];
-    return l is List ? l.map(aTexto).toList() : const [];
-  }
+  List<String> _fotos(String etapa) => _listaFotos(aMapa(p['fotos']), etapa);
+  List<String> _fotosMini(String etapa) => _listaFotos(aMapa(p['fotos_mini']), etapa);
 
   @override
   Widget build(BuildContext context) {
@@ -1280,6 +1297,7 @@ class _TrasladoDelProceso extends StatelessWidget {
     final esAlmacen = txt(rechazo, 'origen') == 'almacen';
     final devuelto = aMapa(p['devuelto']);
     final estado = txt(p, 'estado');
+    final esEntregado = const ['entregado', 'final', 'completed'].contains(estado) || p['entregado'] != null;
     final origen = txt(t, 'origen');
     final destino = txt(t, 'destino');
     final lineas = aInt(t['lineas']);
@@ -1291,7 +1309,7 @@ class _TrasladoDelProceso extends StatelessWidget {
     ].where((x) => x.isNotEmpty).join(' · ');
     final direccion = txt(p, 'direccion');
     final lugar = direccion.isNotEmpty && const ['logistica', 'ruta'].contains(estado) ? (direccion.startsWith(destino) ? direccion : '$destino · $direccion') : '';
-    final quien = principal == null && rechazo.isEmpty && ruta == null ? _quienTraslado[estado] : null;
+    final quien = principal == null && rechazo.isEmpty && ruta == null && !esEntregado ? _quienTraslado[estado] : null;
     final chips = <Widget>[
       if (txt(p, 'chofer').isNotEmpty) Pastilla('👤 ${txt(p, 'chofer')}', fondo: const Color(0xFFF1F5F9), letra: const Color(0xFF475569)),
       if (ruta != null) Pastilla('🚚 Ruta · ${txt(ruta, 'nombre')}', fondo: const Color(0xFFDBEAFE), letra: const Color(0xFF1D4ED8)),
@@ -1304,7 +1322,15 @@ class _TrasladoDelProceso extends StatelessWidget {
         key: ValueKey('proceso_traslado_$id'),
         margin: const EdgeInsets.only(bottom: 10),
         padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-        decoration: BoxDecoration(color: pal.tarjeta, borderRadius: BorderRadius.circular(14), border: Border.all(color: pal.claro(const Color(0xFFE7E9EC)))),
+        decoration: BoxDecoration(
+          color: pal.tarjeta,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: esEntregado
+                ? (pal.nocturno ? const Color(0xFF166534) : const Color(0xFFBBF7D0))
+                : pal.claro(const Color(0xFFE7E9EC)),
+          ),
+        ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -1329,7 +1355,15 @@ class _TrasladoDelProceso extends StatelessWidget {
             ),
             Padding(padding: const EdgeInsets.only(top: 4), child: RutaDeTraslado(origen: origen, destino: destino)),
             if (sub.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 2), child: Text(sub, style: TextStyle(fontSize: 12, color: pal.gris))),
-            if (p['entregado'] case final Map<String, dynamic> ent when txt(ent, 'cuando').isNotEmpty)
+            if (esEntregado)
+              _SelloEntregado(
+                key: ValueKey('proceso_traslado_entregado_$id'),
+                entregado: aMapa(p['entregado']),
+                chofer: txt(p, 'chofer'),
+                oficina: false,
+                badgeDerecha: '🔁 Transferencia',
+              )
+            else if (p['entregado'] case final Map<String, dynamic> ent when txt(ent, 'cuando').isNotEmpty)
               Padding(
                 padding: const EdgeInsets.only(top: 2),
                 child: Text('✅ Entregado ${txt(ent, 'cuando')}', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: pal.oscuro(const Color(0xFF15803D)))),
@@ -1351,10 +1385,19 @@ class _TrasladoDelProceso extends StatelessWidget {
                 texto: txt(devuelto, 'notas'),
                 pie: txt(devuelto, 'diferencias').isEmpty ? '' : 'No cuadra: ${txt(devuelto, 'diferencias')}',
               ),
-            _Fotos(urls: _fotos('problema_almacen'), etiqueta: 'Fotos del problema'),
-            _Fotos(urls: _fotos('factura'), etiqueta: 'Factura del traslado'),
-            _Fotos(urls: _fotos('apartado'), etiqueta: 'Predespacho'),
-            _Fotos(urls: _fotos('entregado'), etiqueta: 'Entrega'),
+            if (esEntregado)
+              _EvidenciaEntrega(
+                fotos: aMapa(p['fotos']),
+                fotosMini: aMapa(p['fotos_mini']),
+                etiquetaFirmada: 'Factura del traslado firmada',
+              )
+            else ...[
+              _Fotos(urls: _fotos('problema_almacen'), miniaturas: _fotosMini('problema_almacen'), etiqueta: 'Fotos del problema'),
+              _Fotos(urls: _fotos('firmada'), miniaturas: _fotosMini('firmada'), etiqueta: 'Factura del traslado firmada'),
+              _Fotos(urls: _fotos('factura'), miniaturas: _fotosMini('factura'), etiqueta: 'Factura del traslado'),
+              _Fotos(urls: _fotos('apartado'), miniaturas: _fotosMini('apartado'), etiqueta: 'Predespacho'),
+              _Fotos(urls: _fotos('entregado'), miniaturas: _fotosMini('entregado'), etiqueta: 'Entrega'),
+            ],
             if (quien != null)
               Padding(
                 padding: const EdgeInsets.only(top: 6),
@@ -1381,6 +1424,13 @@ class _TrasladoDelProceso extends StatelessWidget {
                           : (principal == 'reenviar_traslado' && esAlmacen
                               ? '⚠️ Ver problema y reenviar'
                               : (_textoAccion[principal] ?? principal))),
+                    )
+                  else if (esEntregado)
+                    FilledButton(
+                      key: ValueKey('ver-entrega-traslado-$id'),
+                      onPressed: () => alAccion('ver_entrega'),
+                      style: estiloBoton,
+                      child: const Text('📦 Ver entrega y fotos'),
                     ),
                   if (principal == 'armar_ruta' && hayRutasAbiertas)
                     OutlinedButton(key: ValueKey('sumar-ruta-$id'), onPressed: () => alAccion('sumar_ruta'), child: const Text('➕ Asignar a ruta existente')),
@@ -1398,9 +1448,10 @@ class _TrasladoDelProceso extends StatelessWidget {
 }
 
 class _Fotos extends StatelessWidget {
-  const _Fotos({required this.urls, required this.etiqueta});
+  const _Fotos({required this.urls, this.miniaturas = const [], required this.etiqueta});
 
   final List<String> urls;
+  final List<String> miniaturas;
   final String etiqueta;
 
   @override
@@ -1423,7 +1474,10 @@ class _Fotos extends StatelessWidget {
                     padding: const EdgeInsets.only(right: 6),
                     child: GestureDetector(
                       onTap: () => verImagenes(context, [for (final u in urls) NetworkImage(u)], inicial: i, titulo: etiqueta),
-                      child: ClipRRect(borderRadius: BorderRadius.circular(8), child: FotoDeRed(urls[i], ancho: 64, alto: 64)),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(8),
+                        child: FotoDeRed(i < miniaturas.length && miniaturas[i].isNotEmpty ? miniaturas[i] : urls[i], ancho: 64, alto: 64),
+                      ),
                     ),
                   ),
               ],

@@ -1464,6 +1464,7 @@ class _RevisarState extends State<_Revisar> {
               padding: const EdgeInsets.only(top: 4),
               child: Text('Costo interno total ${usd(_e.costoTotal)} · para el cliente vale 0', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: pal.tinta2)),
             ),
+          if (_e.tipo == 'comodato') ..._bloqueComodatoPlazo(),
           if (_e.conCarrito) ..._negociacionYTotales(carrito),
           const SizedBox(height: 14),
           Text('Nota (opcional)', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: pal.tinta2)),
@@ -1498,6 +1499,59 @@ class _RevisarState extends State<_Revisar> {
         ),
       ),
     );
+  }
+
+  static const _plazosComodato = [
+    ('indefinido', 'Indefinido (mientras trabaje con GHM)'),
+    ('2_dias', '2 días'),
+    ('7_dias', '7 días'),
+    ('15_dias', '15 días'),
+    ('1_mes', '1 mes'),
+    ('3_meses', '3 meses'),
+    ('6_meses', '6 meses'),
+    ('1_anio', '1 año'),
+    ('fecha', 'Fecha específica…'),
+  ];
+
+  List<Widget> _bloqueComodatoPlazo() {
+    final ret = _e.comodatoRetorno;
+    final textoFecha = ret == null ? 'Elegir fecha de retorno' : '${'${ret.day}'.padLeft(2, '0')}/${'${ret.month}'.padLeft(2, '0')}/${ret.year}';
+    return [
+      const SizedBox(height: 12),
+      Text('⏱ Duración del préstamo', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: pal.tinta2)),
+      const SizedBox(height: 6),
+      DropdownButtonFormField<String>(
+        key: const ValueKey('comodato_plazo_dropdown'),
+        initialValue: _e.comodatoPlazo,
+        isExpanded: true,
+        decoration: _decoracion('Duración del comodato'),
+        items: [
+          for (final (clave, nombre) in _plazosComodato)
+            DropdownMenuItem(value: clave, child: Text(nombre, overflow: TextOverflow.ellipsis)),
+        ],
+        onChanged: (v) {
+          if (v != null) _e.cambiarComodatoPlazo(v);
+        },
+      ),
+      if (_e.comodatoPlazo == 'fecha') ...[
+        const SizedBox(height: 8),
+        OutlinedButton.icon(
+          key: const ValueKey('comodato_retorno_btn'),
+          onPressed: () async {
+            final hoy = DateTime.now();
+            final elegida = await showDatePicker(
+              context: context,
+              initialDate: ret ?? hoy.add(const Duration(days: 7)),
+              firstDate: hoy,
+              lastDate: DateTime(hoy.year + 5),
+            );
+            if (elegida != null) _e.cambiarComodatoRetorno(elegida);
+          },
+          icon: const Icon(Icons.calendar_today_rounded, size: 18),
+          label: Text(textoFecha),
+        ),
+      ],
+    ];
   }
 
   /// Lo que dice de este pedido la cabecera: que se cobra lo aprobado, o que es material a 0.

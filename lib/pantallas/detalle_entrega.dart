@@ -84,6 +84,7 @@ class _DetalleEntregaPantallaState extends State<DetalleEntregaPantalla> {
     final mapaEnt = txt(d, 'mapa').isNotEmpty ? txt(d, 'mapa') : txt(widget.pedido, 'mapa');
     final facNum = txt(d, 'factura').isNotEmpty ? txt(d, 'factura') : txt(widget.pedido, 'factura');
     final facUrl = txt(d, 'factura_url').isNotEmpty ? txt(d, 'factura_url') : txt(widget.pedido, 'factura_url');
+    final contratoUrl = txt(d, 'contrato_comodato_url').isNotEmpty ? txt(d, 'contrato_comodato_url') : txt(widget.pedido, 'contrato_comodato_url');
     final notasEnt = txt(ent, 'notas');
     final lineas = aListaDeMapas(d['lineas']);
     final historial = aListaDeMapas(d['historial']);
@@ -102,17 +103,18 @@ class _DetalleEntregaPantallaState extends State<DetalleEntregaPantalla> {
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(14, 10, 14, 24),
                 children: [
-                  _HeroEntrega(
+                  HeroEntrega(
                     fechaEnt: fechaEnt,
                     quienEnt: quienEnt,
-                    oficina: oficina,
+                    valorModalidad: oficina ? '🏢 Retiro en oficina' : '🚚 Entrega en ruta',
                     facNum: facNum,
-                    dirEnt: dirEnt,
+                    dirEnt: oficina ? '' : dirEnt,
                     notasEnt: notasEnt,
-                    mapaEnt: mapaEnt,
+                    mapaEnt: oficina ? '' : mapaEnt,
+                    contratoComodatoUrl: contratoUrl,
                   ),
                   const SizedBox(height: 12),
-                  _SeccionFotosEntrega(
+                  SeccionFotosEntrega(
                     titulo: '📄 Factura firmada por el cliente',
                     subtitulo: 'Copia firmada recibida al entregar el pedido',
                     etiquetaVisor: 'Factura firmada por el cliente',
@@ -121,7 +123,7 @@ class _DetalleEntregaPantallaState extends State<DetalleEntregaPantalla> {
                     destacada: true,
                   ),
                   const SizedBox(height: 12),
-                  _SeccionFotosEntrega(
+                  SeccionFotosEntrega(
                     titulo: '📦 Fotos de la entrega',
                     subtitulo: 'Evidencia fotográfica tomada al entregar la mercancía',
                     etiquetaVisor: 'Fotos de la entrega',
@@ -146,10 +148,10 @@ class _DetalleEntregaPantallaState extends State<DetalleEntregaPantalla> {
                         ),
                         childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
                         children: [
-                          if (facPre.isNotEmpty) _FilaFotosPrevia(titulo: 'Factura de predespacho (almacén)', urls: facPre),
-                          if (apartFotos.isNotEmpty) _FilaFotosPrevia(titulo: 'Predespacho (almacén)', urls: apartFotos),
-                          if (cargaFotos.isNotEmpty) _FilaFotosPrevia(titulo: 'Carga del chofer', urls: cargaFotos),
-                          if (probFotos.isNotEmpty) _FilaFotosPrevia(titulo: 'Fotos de problema reportado', urls: probFotos),
+                          if (facPre.isNotEmpty) FilaFotosPrevia(titulo: 'Factura de predespacho (almacén)', urls: facPre),
+                          if (apartFotos.isNotEmpty) FilaFotosPrevia(titulo: 'Predespacho (almacén)', urls: apartFotos),
+                          if (cargaFotos.isNotEmpty) FilaFotosPrevia(titulo: 'Carga del chofer', urls: cargaFotos),
+                          if (probFotos.isNotEmpty) FilaFotosPrevia(titulo: 'Fotos de problema reportado', urls: probFotos),
                         ],
                       ),
                     ),
@@ -204,24 +206,35 @@ class _DetalleEntregaPantallaState extends State<DetalleEntregaPantalla> {
   }
 }
 
-class _HeroEntrega extends StatelessWidget {
-  const _HeroEntrega({
+class HeroEntrega extends StatelessWidget {
+  const HeroEntrega({
+    super.key,
+    this.tituloEstado = '✅ Pedido entregado',
     required this.fechaEnt,
     required this.quienEnt,
-    required this.oficina,
+    this.etiquetaModalidad = 'Modalidad',
+    required this.valorModalidad,
+    this.etiquetaFactura = 'Factura',
     required this.facNum,
+    this.etiquetaDireccion = 'Dirección',
     required this.dirEnt,
     required this.notasEnt,
     required this.mapaEnt,
+    this.contratoComodatoUrl = '',
   });
 
+  final String tituloEstado;
   final String fechaEnt;
   final String quienEnt;
-  final bool oficina;
+  final String etiquetaModalidad;
+  final String valorModalidad;
+  final String etiquetaFactura;
   final String facNum;
+  final String etiquetaDireccion;
   final String dirEnt;
   final String notasEnt;
   final String mapaEnt;
+  final String contratoComodatoUrl;
 
   @override
   Widget build(BuildContext context) {
@@ -240,7 +253,7 @@ class _HeroEntrega extends StatelessWidget {
             spacing: 8,
             runSpacing: 4,
             children: [
-              Text('✅ Pedido entregado', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: verde)),
+              Text(tituloEstado, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: verde)),
               if (fechaEnt.isNotEmpty) Text(fechaEnt, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: pal.oscuro(const Color(0xFF15803D)))),
             ],
           ),
@@ -250,9 +263,9 @@ class _HeroEntrega extends StatelessWidget {
             runSpacing: 8,
             children: [
               _DatoHero(etiqueta: 'Entregado por', valor: quienEnt),
-              _DatoHero(etiqueta: 'Modalidad', valor: oficina ? '🏢 Retiro en oficina' : '🚚 Entrega en ruta'),
-              if (facNum.isNotEmpty) _DatoHero(etiqueta: 'Factura', valor: '🧾 $facNum'),
-              if (dirEnt.isNotEmpty && !oficina) _DatoHero(etiqueta: 'Dirección', valor: dirEnt),
+              if (valorModalidad.isNotEmpty) _DatoHero(etiqueta: etiquetaModalidad, valor: valorModalidad),
+              if (facNum.isNotEmpty) _DatoHero(etiqueta: etiquetaFactura, valor: '🧾 $facNum'),
+              if (dirEnt.isNotEmpty) _DatoHero(etiqueta: etiquetaDireccion, valor: dirEnt),
             ],
           ),
           if (notasEnt.isNotEmpty)
@@ -267,7 +280,7 @@ class _HeroEntrega extends StatelessWidget {
               ),
               child: Text('Nota de entrega: $notasEnt', style: TextStyle(fontSize: 12.5, color: pal.tinta2)),
             ),
-          if (mapaEnt.isNotEmpty && !oficina)
+          if (mapaEnt.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(top: 10),
               child: SizedBox(
@@ -275,6 +288,17 @@ class _HeroEntrega extends StatelessWidget {
                 child: OutlinedButton(
                   onPressed: () => abrirEnlace(context, mapaEnt),
                   child: const Text('📍 Ver ubicación en el mapa'),
+                ),
+              ),
+            ),
+          if (contratoComodatoUrl.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: SizedBox(
+                width: double.infinity,
+                child: OutlinedButton(
+                  onPressed: () => abrirEnlace(context, contratoComodatoUrl),
+                  child: const Text('📄 Contrato de comodato'),
                 ),
               ),
             ),
@@ -312,8 +336,9 @@ class _DatoHero extends StatelessWidget {
   }
 }
 
-class _SeccionFotosEntrega extends StatelessWidget {
-  const _SeccionFotosEntrega({
+class SeccionFotosEntrega extends StatelessWidget {
+  const SeccionFotosEntrega({
+    super.key,
     required this.titulo,
     required this.subtitulo,
     required this.etiquetaVisor,
@@ -406,8 +431,8 @@ class _SeccionFotosEntrega extends StatelessWidget {
   }
 }
 
-class _FilaFotosPrevia extends StatelessWidget {
-  const _FilaFotosPrevia({required this.titulo, required this.urls});
+class FilaFotosPrevia extends StatelessWidget {
+  const FilaFotosPrevia({super.key, required this.titulo, required this.urls});
 
   final String titulo;
   final List<String> urls;

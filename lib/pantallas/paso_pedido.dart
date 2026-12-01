@@ -149,6 +149,10 @@ class _PasoPedidoPantallaState extends State<PasoPedidoPantalla> {
   /// entrega en Predespacho con la foto de la entrega y la de la factura firmada por el cliente, y pasa a Entregadas.
   bool get _entregaEnPredespacho => _oficina && txt(_d ?? const {}, 'status') == 'processed';
 
+  bool get _esComodato => txt(_d ?? const {}, 'tipo') == 'comodato' || txt(widget.pedido, 'tipo') == 'comodato' || aBool(_d?['comodato']) || aBool(widget.pedido['comodato']);
+
+  bool get _conFirmada => _entregaEnPredespacho || _esComodato || aBool(_d?['con_firmada']) || aBool(widget.pedido['con_firmada']);
+
   /// Crédito oficina (7 nov 2026): no lo aprueba el gerente, sino Dirección. Lo dicen el detalle o la fila de la lista.
   bool get _creditoOficina => aBool(_d?['credito_oficina']) || aBool(widget.pedido['credito_oficina']);
 
@@ -341,13 +345,17 @@ class _PasoPedidoPantallaState extends State<PasoPedidoPantalla> {
       avisoCorto(context, 'Falta la foto de la entrega: es obligatoria.', mal: true);
       return;
     }
-    if (_entregaEnPredespacho) {
+    if (_conFirmada) {
       if (_firmada.isEmpty) {
-        avisoCorto(context, 'Falta la foto de la factura firmada por el cliente: es obligatoria.', mal: true);
+        avisoCorto(
+          context,
+          _esComodato ? 'Falta la foto del Contrato de Comodato firmado por el cliente: es obligatoria.' : 'Falta la foto de la factura firmada por el cliente: es obligatoria.',
+          mal: true,
+        );
         return;
       }
       await _hacer(() => widget.api.enviarConArchivos(
-            '/mi-panel/proceso/${widget.pedidoId}/entregar-oficina',
+            '/mi-panel/proceso/${widget.pedidoId}/${_entregaEnOficina ? 'entregar-oficina' : 'entregar'}',
             campos: {'notas': _notas.text.trim()},
             archivos: [
               (campo: 'foto_firmada', archivo: _firmada.first, nombre: 'firmada.jpg', tipo: null),
@@ -623,10 +631,27 @@ class _PasoPedidoPantallaState extends State<PasoPedidoPantalla> {
             ),
           ))
           ..add(_bloqueLineas(marcar: false));
+        final contratoUrl = txt(d, 'contrato_comodato_url').isNotEmpty ? txt(d, 'contrato_comodato_url') : txt(widget.pedido, 'contrato_comodato_url');
+        if (contratoUrl.isNotEmpty) {
+          hijos.add(PasoBloque(
+            child: OutlinedButton(
+              onPressed: () => abrirEnlace(context, contratoUrl),
+              child: const Text('📄 Contrato de comodato'),
+            ),
+          ));
+        }
         if (enPredespacho) {
           final factura = _fotosDe(d, 'factura');
           if (factura.isNotEmpty) hijos.add(PasoBloque(titulo: 'Factura', child: PasoMiniaturas(urls: factura)));
-          hijos.add(_zonaFotos(clave: 'firmada', titulo: '🧾 Foto de la factura firmada por el cliente', derecha: 'obligatoria · solo una', lista: _firmada, max: 1));
+        }
+        if (_conFirmada) {
+          hijos.add(_zonaFotos(
+            clave: 'firmada',
+            titulo: _esComodato ? '📷 Foto del Contrato de Comodato firmado por el cliente' : '🧾 Foto de la factura firmada por el cliente',
+            derecha: 'obligatoria · solo una',
+            lista: _firmada,
+            max: 1,
+          ));
         }
         final max = enPredespacho ? _maxEntregaPredespacho : _maxEntrega;
         hijos
