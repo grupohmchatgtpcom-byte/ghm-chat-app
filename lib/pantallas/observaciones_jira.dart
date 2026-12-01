@@ -39,6 +39,7 @@ Color get _indigoVelo => pal.claro(const Color(0xFFE0E7FF));
 ({Color tono, Color velo}) _tonoFase(String f) => switch (f) {
       'pendiente_aprobacion' => (tono: tAmbar, velo: tAmbarVelo),
       'por_hacer' => (tono: tAzul, velo: tAzulVelo),
+      'en_discusion' => (tono: pal.oscuro(const Color(0xFF0E7490)), velo: pal.claro(const Color(0xFFCFFAFE))),
       'en_proceso' => (tono: _indigo, velo: _indigoVelo),
       'en_revision' => (tono: _morado, velo: _moradoVelo),
       'finalizado' => (tono: tVerde, velo: tVerdeVelo),
@@ -182,9 +183,9 @@ class _ObservacionesJiraVistaState extends State<ObservacionesJiraVista> {
   }
 
   Future<void> _accionRapida(Observacion o, String acc) async {
-    if (acc == 'iniciar') {
+    if (acc == 'iniciar' || acc == 'reanudar') {
       try {
-        final msg = await _e.iniciar(o.id);
+        final msg = acc == 'reanudar' ? await _e.reanudar(o.id) : await _e.iniciar(o.id);
         if (mounted) avisoCorto(context, msg);
       } on ApiError catch (err) {
         if (mounted) avisoCorto(context, err.mensaje, mal: true);
@@ -425,6 +426,7 @@ class _ObservacionesJiraVistaState extends State<ObservacionesJiraVista> {
       ('activas', 'Activas'),
       ('pendiente_aprobacion', 'Por aprobar'),
       ('por_hacer', 'Hacer'),
+      ('en_discusion', 'Discutir'),
       ('en_proceso', 'En proceso'),
       ('en_revision', 'En revisión'),
       ('finalizado', 'Finalizadas'),
@@ -772,8 +774,17 @@ class _TarjetaJira extends StatelessWidget {
     } else if (modo == 'kanban') {
       if (o.flujoEstado == 'por_hacer' && d.puedeVerTablero) {
         acciones.add(_BtnMini(llave: ValueKey('jr_acc_iniciar_${o.id}'), texto: '▶ Iniciar', color: tAzul, alTocar: () => alAccion('iniciar')));
+        acciones.add(_BtnMini(llave: ValueKey('jr_acc_discutir_${o.id}'), texto: 'Discutir', color: pal.oscuro(const Color(0xFF0E7490)), claro: true, alTocar: () => alAccion('discutir')));
+      } else if (o.flujoEstado == 'en_discusion' && d.puedeVerTablero) {
+        acciones.add(_BtnMini(llave: ValueKey('jr_acc_iniciar_${o.id}'), texto: '▶ Retomar', color: tAzul, alTocar: () => alAccion('iniciar')));
       } else if (o.flujoEstado == 'en_proceso' && d.puedeVerTablero) {
-        acciones.add(_BtnMini(llave: ValueKey('jr_acc_revision_${o.id}'), texto: '🔍 A revisión', color: _teal, alTocar: () => alAccion('revision')));
+        if (o.enPausa) {
+          acciones.add(_BtnMini(llave: ValueKey('jr_acc_reanudar_${o.id}'), texto: '▶ Reanudar', color: tVerde, alTocar: () => alAccion('reanudar')));
+        } else {
+          acciones.add(_BtnMini(llave: ValueKey('jr_acc_pausar_${o.id}'), texto: '⏸ Pausar', color: tAmbar, claro: true, alTocar: () => alAccion('pausar')));
+          acciones.add(_BtnMini(llave: ValueKey('jr_acc_discutir_${o.id}'), texto: 'Discutir', color: pal.oscuro(const Color(0xFF0E7490)), claro: true, alTocar: () => alAccion('discutir')));
+        }
+        acciones.add(_BtnMini(llave: ValueKey('jr_acc_revision_${o.id}'), texto: '🔍 Revisión', color: _teal, alTocar: () => alAccion('revision')));
       } else if (o.flujoEstado == 'en_revision' && d.puedeAprobar) {
         acciones.add(_BtnMini(llave: ValueKey('jr_acc_finalizar_${o.id}'), texto: '🏁 Finalizar', color: tVerde, alTocar: () => alAccion('finalizar')));
         acciones.add(_BtnMini(llave: ValueKey('jr_acc_devolver_${o.id}'), texto: '↩', color: tAmbar, alTocar: () => alAccion('devolver')));
@@ -799,6 +810,7 @@ class _TarjetaJira extends StatelessWidget {
                     spacing: 5,
                     children: [
                       if (o.esDirecta) _Badge('Directa', (tono: _teal, velo: _tealVelo)),
+                      if (o.enPausa) _Badge('⏸ En pausa${o.motivoPausa.isEmpty ? '' : ' · ${o.motivoPausa}'}', (tono: tAmbar, velo: tAmbarVelo)),
                       _Badge(nombrePrioridadObs[o.prioridad] ?? 'Media', _tonoPrio(o.prioridad)),
                       if (modo != 'kanban') _Badge(o.flujoLabel, _tonoFase(o.flujoEstado)),
                     ],
@@ -865,20 +877,27 @@ class _TarjetaJira extends StatelessWidget {
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                     decoration: BoxDecoration(
-                      color: o.flujoEstado == 'en_proceso' ? _indigoVelo : tHueco,
+                      color: o.flujoEstado == 'en_proceso' ? (o.enPausa ? tAmbarVelo : _indigoVelo) : tHueco,
                       borderRadius: BorderRadius.circular(8),
                     ),
                     child: Text(
-                      '⏱ $dur',
-                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: o.flujoEstado == 'en_proceso' ? _indigo : tGris, fontFeatures: tTabular),
+                      '${o.enPausa ? '⏸' : '⏱'} $dur',
+                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: o.flujoEstado == 'en_proceso' ? (o.enPausa ? tAmbar : _indigo) : tGris, fontFeatures: tTabular),
                     ),
                   ),
                   if (o.fotos.isNotEmpty) Padding(padding: const EdgeInsets.only(left: 8), child: Text('🖼 ${o.fotos.length}', style: TextStyle(fontSize: 12, color: tGris2))),
                   if (o.fotosRevision.isNotEmpty) Padding(padding: const EdgeInsets.only(left: 8), child: Text('📸 ${o.fotosRevision.length}', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: _morado))),
-                  const Spacer(),
-                  for (var i = 0; i < acciones.length; i++) Padding(padding: EdgeInsets.only(left: i == 0 ? 0 : 6), child: acciones[i]),
                 ],
               ),
+              if (acciones.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  alignment: WrapAlignment.end,
+                  children: acciones,
+                ),
+              ],
             ],
           ),
         ),
@@ -982,8 +1001,10 @@ class _HojaJiraState extends State<_HojaJira> {
     final acc = _subAccion;
     if (acc == null) return;
     final texto = _nota.text.trim();
-    if ((acc == 'rechazar' || acc == 'devolver') && texto.length < 3) {
-      setState(() => _error = acc == 'rechazar' ? 'Escribe el motivo del rechazo (mínimo 3 letras).' : 'Indica qué ajustes hacen falta (mínimo 3 letras).');
+    if ((acc == 'rechazar' || acc == 'devolver' || acc == 'discutir') && texto.length < 3) {
+      setState(() => _error = acc == 'rechazar'
+          ? 'Escribe el motivo del rechazo (mínimo 3 letras).'
+          : (acc == 'discutir' ? 'Explica qué está confuso o falta definir (mínimo 3 letras).' : 'Indica qué ajustes hacen falta (mínimo 3 letras).'));
       return;
     }
     setState(() {
@@ -997,6 +1018,10 @@ class _HojaJiraState extends State<_HojaJira> {
           msg = await widget.e.aprobar(o.id, asignadoA: _devSel, prioridadNueva: _prioSel, nota: texto);
         case 'rechazar':
           msg = await widget.e.rechazar(o.id, texto);
+        case 'discutir':
+          msg = await widget.e.discutir(o.id, texto);
+        case 'pausar':
+          msg = await widget.e.pausar(o.id, motivo: texto);
         case 'revision':
           msg = await widget.e.enviarRevision(o.id, nota: texto, fotos: _fotosRev);
         case 'devolver':
@@ -1296,8 +1321,46 @@ class _HojaJiraState extends State<_HojaJira> {
         icon: const Icon(Icons.play_arrow_rounded, size: 18),
         label: const Text('Tomar e iniciar proceso'),
       ));
+      btns.add(OutlinedButton.icon(
+        key: const ValueKey('jr_hoja_discutir'),
+        onPressed: _enviando ? null : () => setState(() => _subAccion = 'discutir'),
+        icon: const Icon(Icons.forum_outlined, size: 18),
+        label: const Text('Discutir'),
+      ));
+    }
+    if (d.puedeVerTablero && o.flujoEstado == 'en_discusion') {
+      btns.add(FilledButton.icon(
+        key: const ValueKey('jr_hoja_iniciar'),
+        style: FilledButton.styleFrom(backgroundColor: tAzul, foregroundColor: Colors.white),
+        onPressed: _enviando ? null : () => _ejecutarDirecta(() => widget.e.iniciar(o.id)),
+        icon: const Icon(Icons.play_arrow_rounded, size: 18),
+        label: const Text('Retomar en proceso'),
+      ));
     }
     if (d.puedeVerTablero && o.flujoEstado == 'en_proceso') {
+      if (o.enPausa) {
+        btns.add(FilledButton.icon(
+          key: const ValueKey('jr_hoja_reanudar'),
+          style: FilledButton.styleFrom(backgroundColor: tVerde, foregroundColor: Colors.white),
+          onPressed: _enviando ? null : () => _ejecutarDirecta(() => widget.e.reanudar(o.id)),
+          icon: const Icon(Icons.play_arrow_rounded, size: 18),
+          label: const Text('Reanudar proceso'),
+        ));
+      } else {
+        btns.add(OutlinedButton.icon(
+          key: const ValueKey('jr_hoja_pausar'),
+          style: OutlinedButton.styleFrom(foregroundColor: tAmbar, side: BorderSide(color: tAmbar)),
+          onPressed: _enviando ? null : () => setState(() => _subAccion = 'pausar'),
+          icon: const Icon(Icons.pause_rounded, size: 18),
+          label: const Text('Pausar proceso'),
+        ));
+        btns.add(OutlinedButton.icon(
+          key: const ValueKey('jr_hoja_discutir'),
+          onPressed: _enviando ? null : () => setState(() => _subAccion = 'discutir'),
+          icon: const Icon(Icons.forum_outlined, size: 18),
+          label: const Text('Discutir'),
+        ));
+      }
       btns.add(FilledButton.icon(
         key: const ValueKey('jr_hoja_revision'),
         style: FilledButton.styleFrom(backgroundColor: _teal, foregroundColor: Colors.white),
@@ -1342,6 +1405,8 @@ class _HojaJiraState extends State<_HojaJira> {
     final (titulo, btnTxt, color, pista) = switch (acc) {
       'aprobar' => ('Aprobar y pasar a Hacer', 'Confirmar aprobación', tVerde, 'Indicaciones para desarrollo (opcional)…'),
       'rechazar' => ('Rechazar sugerencia', 'Confirmar rechazo', tRojo, 'Explica el motivo del rechazo…'),
+      'discutir' => ('Pasar a Discutir', 'Confirmar Discutir', pal.oscuro(const Color(0xFF0E7490)), 'Qué está confuso o falta definir…'),
+      'pausar' => ('Pausar proceso', 'Pausar ahora', tAmbar, 'Motivo (Almuerzo, Reunión, etc.)…'),
       'revision' => ('Enviar a En revisión', 'Confirmar envío a revisión', _teal, 'Qué se hizo o cómo probarlo (opcional)…'),
       'devolver' => ('Devolver a En proceso', 'Devolver con ajustes', tAmbar, 'Indica qué hace falta corregir…'),
       _ => ('Aprobar y finalizar tarea', 'Confirmar finalización', tVerde, 'Comentario de cierre (opcional)…'),
@@ -1356,6 +1421,20 @@ class _HojaJiraState extends State<_HojaJira> {
         children: [
           Text(titulo, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: color)),
           const SizedBox(height: 10),
+          if (acc == 'pausar') ...[
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final mot in const ['Almuerzo', 'Reunión', 'Urgencia'])
+                  ActionChip(
+                    label: Text(mot),
+                    onPressed: _enviando ? null : () => _ejecutarDirecta(() => widget.e.pausar(o.id, motivo: mot)),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 10),
+          ],
           if (acc == 'aprobar') ...[
             if (d.desarrolladores.isNotEmpty) ...[
               Text('Desarrollador (opcional)', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: tGris)),

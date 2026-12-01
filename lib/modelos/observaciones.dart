@@ -12,13 +12,14 @@ const prioridadesObs = ['alta', 'media', 'baja'];
 
 const nombrePrioridadObs = {'alta': 'Alta', 'media': 'Media', 'baja': 'Baja'};
 
-/// Las cuatro fases del tablero Kanban de desarrollo (en orden).
-const fasesTableroObs = ['por_hacer', 'en_proceso', 'en_revision', 'finalizado'];
+/// Las cinco fases del tablero Kanban de desarrollo (en orden).
+const fasesTableroObs = ['por_hacer', 'en_discusion', 'en_proceso', 'en_revision', 'finalizado'];
 
 const etiquetasFaseObs = {
   'pendiente_aprobacion': 'Por aprobar',
   'rechazada': 'Rechazada',
   'por_hacer': 'Hacer',
+  'en_discusion': 'Discutir',
   'en_proceso': 'En proceso',
   'en_revision': 'En revisión',
   'finalizado': 'Finalizado',
@@ -75,6 +76,7 @@ class FasesObs {
     this.creadaEn,
     this.aprobadaEn,
     this.toDoEn,
+    this.enDiscusionEn,
     this.enProcesoEn,
     this.enProcesoDesdeEn,
     this.enRevisionEn,
@@ -86,6 +88,7 @@ class FasesObs {
         creadaEn: DateTime.tryParse(aTexto(j['creada_en'])) ?? fallbackCreada,
         aprobadaEn: DateTime.tryParse(aTexto(j['aprobada_en'])),
         toDoEn: DateTime.tryParse(aTexto(j['to_do_en'])),
+        enDiscusionEn: DateTime.tryParse(aTexto(j['en_discusion_en'])),
         enProcesoEn: DateTime.tryParse(aTexto(j['en_proceso_en'])),
         enProcesoDesdeEn: DateTime.tryParse(aTexto(j['en_proceso_desde_en'])),
         enRevisionEn: DateTime.tryParse(aTexto(j['en_revision_en'])),
@@ -96,6 +99,7 @@ class FasesObs {
   final DateTime? creadaEn;
   final DateTime? aprobadaEn;
   final DateTime? toDoEn;
+  final DateTime? enDiscusionEn;
   final DateTime? enProcesoEn;
   final DateTime? enProcesoDesdeEn;
   final DateTime? enRevisionEn;
@@ -171,6 +175,9 @@ class Observacion {
     this.aprobadaPor,
     this.motivoRechazo = '',
     this.fases = const FasesObs(),
+    this.enPausa = false,
+    this.pausadaEn,
+    this.motivoPausa = '',
     this.duracionProcesoSeg = 0,
     this.duracionProcesoTexto = '0m',
     this.duracionTotalTexto,
@@ -213,6 +220,9 @@ class Observacion {
       aprobadaPor: aInt(j['aprobada_por']) > 0 ? aInt(j['aprobada_por']) : null,
       motivoRechazo: aTexto(j['motivo_rechazo']).trim(),
       fases: FasesObs.fromJson(aMapa(j['fases']), fallbackCreada: creada),
+      enPausa: aBool(j['en_pausa']),
+      pausadaEn: DateTime.tryParse(aTexto(j['pausada_en'])),
+      motivoPausa: aTexto(j['motivo_pausa']).trim(),
       duracionProcesoSeg: durSeg,
       duracionProcesoTexto: aTexto(j['duracion_proceso_texto']).trim().isNotEmpty
           ? aTexto(j['duracion_proceso_texto']).trim()
@@ -248,6 +258,9 @@ class Observacion {
   final int? aprobadaPor;
   final String motivoRechazo;
   final FasesObs fases;
+  final bool enPausa;
+  final DateTime? pausadaEn;
+  final String motivoPausa;
   final int duracionProcesoSeg;
   final String duracionProcesoTexto;
   final String? duracionTotalTexto;
@@ -256,9 +269,9 @@ class Observacion {
   bool get pendiente => resuelta == null && flujoEstado != 'finalizado';
   bool get activa => flujoEstado != 'finalizado' && flujoEstado != 'rechazada';
 
-  /// Segundos reales en proceso (sumando el tramo vivo si actualmente está `en_proceso`).
+  /// Segundos reales en proceso (sumando el tramo vivo si actualmente está `en_proceso` y sin pausa).
   int duracionEnVivoSeg(DateTime ahora) {
-    if (flujoEstado == 'en_proceso' && fases.enProcesoDesdeEn != null) {
+    if (flujoEstado == 'en_proceso' && !enPausa && fases.enProcesoDesdeEn != null) {
       final delta = ahora.difference(fases.enProcesoDesdeEn!).inSeconds;
       return duracionProcesoSeg + (delta > 0 ? delta : 0);
     }

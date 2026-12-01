@@ -272,6 +272,30 @@ class ObservacionesEstado extends ChangeNotifier {
     return _trasAccion(r, 'Tarea iniciada: ahora está En proceso.');
   }
 
+  Future<String> discutir(int id, String nota) async {
+    final r = exigirExito(await api.post('/mi-panel/observaciones/$id/discutir', {
+      'nota': nota.trim(),
+      'con_datos': '1',
+    }));
+    return _trasAccion(r, 'Tarea movida a Discutir.');
+  }
+
+  Future<String> pausar(int id, {String motivo = ''}) async {
+    final r = exigirExito(await api.post('/mi-panel/observaciones/$id/pausar', {
+      'con_datos': '1',
+      if (motivo.trim().isNotEmpty) 'motivo': motivo.trim(),
+    }));
+    return _trasAccion(r, 'Proceso pausado.');
+  }
+
+  Future<String> reanudar(int id, {String nota = ''}) async {
+    final r = exigirExito(await api.post('/mi-panel/observaciones/$id/reanudar', {
+      'con_datos': '1',
+      if (nota.trim().isNotEmpty) 'nota': nota.trim(),
+    }));
+    return _trasAccion(r, 'Proceso reanudado.');
+  }
+
   Future<String> enviarRevision(int id, {String nota = '', List<File> fotos = const []}) async {
     final Map<String, dynamic> r;
     if (fotos.isEmpty) {

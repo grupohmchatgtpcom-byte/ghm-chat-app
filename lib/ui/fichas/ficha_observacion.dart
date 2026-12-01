@@ -90,7 +90,7 @@ class _Observacion extends StatelessWidget {
                       textoFin: '✓ Finalizado',
                     ),
                   ),
-                  if (esDirecta || devNombre.isNotEmpty || durTexto.isNotEmpty)
+                  if (esDirecta || devNombre.isNotEmpty || durTexto.isNotEmpty || aBool(o['en_pausa']))
                     Padding(
                       padding: const EdgeInsets.only(bottom: 7),
                       child: Wrap(
@@ -98,6 +98,9 @@ class _Observacion extends StatelessWidget {
                         runSpacing: 4,
                         children: [
                           if (esDirecta) Text('📌 Directa', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: pal.oscuro(const Color(0xFF0F766E)))),
+                          if (aBool(o['en_pausa']))
+                            Text('⏸ En pausa${txt(o, 'motivo_pausa').isEmpty ? '' : ' · ${txt(o, 'motivo_pausa')}'}',
+                                style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: pal.oscuro(const Color(0xFFB45309)))),
                           if (devNombre.isNotEmpty) Text('👤 $devNombre', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: pal.gris)),
                           if (durTexto.isNotEmpty) Text('⏱ $durTexto', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: pal.gris)),
                         ],

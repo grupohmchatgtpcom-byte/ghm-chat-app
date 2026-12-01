@@ -236,6 +236,8 @@ void main() {
       expect(llamadas.any((r) => r.method == 'POST' && r.url.path.endsWith('/mi-panel/observaciones/11/iniciar')), isTrue);
 
       // Cambiar a columna En proceso y enviar tarea #12 a revisión con foto de evidencia
+      await tester.ensureVisible(find.byKey(const ValueKey('jr_col_en_proceso')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('jr_col_en_proceso')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('jr_acc_revision_12')));
@@ -609,6 +611,99 @@ void main() {
       }
       await tester.pumpAndSettle();
       expect(llamadas.any((r) => r.method == 'POST' && r.url.path.endsWith('/mi-panel/observaciones/directa')), isTrue);
+    });
+
+    testWidgets('Desarrollador puede pasar a Discutir, Pausar por Almuerzo (congelando reloj) y Reanudar', (tester) async {
+      pantallaMovil(tester);
+      final llamadas = <http.Request>[];
+      var faseActual = 'por_hacer';
+      var enPausa = false;
+      var motivoPausa = '';
+
+      Map<String, dynamic> tareaDinamica() => {
+            ...tareaJiraJson(id: 31, titulo: 'Validar descuento en caja', flujoEstado: faseActual),
+            'en_pausa': enPausa,
+            'motivo_pausa': motivoPausa,
+            'duracion_proceso_seg': 600,
+            'fases': {
+              'creada_en': '2026-12-01T08:00:00-04:00',
+              'to_do_en': '2026-12-01T08:05:00-04:00',
+              'en_proceso_desde_en': (!enPausa && faseActual == 'en_proceso') ? '2026-12-01T09:00:00-04:00' : null,
+            },
+          };
+
+      final api = Api(
+        cliente: MockClient((r) async {
+          llamadas.add(r);
+          if (r.url.path.endsWith('/observaciones/escribir')) {
+            return respuestaJson({'ok': true, 'tipos': const [], 'prioridades': const {}, 'max_fotos': 4, 'ubicaciones': const []});
+          }
+          if (r.url.path.endsWith('/discutir')) {
+            faseActual = 'en_discusion';
+            return respuestaJson({'ok': true, 'msg': 'Tarea movida a Discutir.', 'datos': datosJiraJson(alcance: 'desarrollo', puedeAprobar: false, puedeVerTablero: true, obs: [tareaDinamica()])});
+          }
+          if (r.url.path.endsWith('/iniciar')) {
+            faseActual = 'en_proceso';
+            enPausa = false;
+            return respuestaJson({'ok': true, 'msg': 'En proceso.', 'datos': datosJiraJson(alcance: 'desarrollo', puedeAprobar: false, puedeVerTablero: true, obs: [tareaDinamica()])});
+          }
+          if (r.url.path.endsWith('/pausar')) {
+            enPausa = true;
+            motivoPausa = 'Almuerzo';
+            return respuestaJson({'ok': true, 'msg': 'Proceso pausado.', 'datos': datosJiraJson(alcance: 'desarrollo', puedeAprobar: false, puedeVerTablero: true, obs: [tareaDinamica()])});
+          }
+          if (r.url.path.endsWith('/reanudar')) {
+            enPausa = false;
+            motivoPausa = '';
+            return respuestaJson({'ok': true, 'msg': 'Proceso reanudado.', 'datos': datosJiraJson(alcance: 'desarrollo', puedeAprobar: false, puedeVerTablero: true, obs: [tareaDinamica()])});
+          }
+          return respuestaJson(datosJiraJson(alcance: 'desarrollo', puedeAprobar: false, puedeVerTablero: true, obs: [tareaDinamica()]));
+        }),
+      );
+
+      final e = ObservacionesEstado(api, reloj: () => DateTime.parse('2026-12-01T09:15:00-04:00'));
+      addTearDown(e.dispose);
+
+      await tester.pumpWidget(MaterialApp(home: ObservacionesPantalla(api: api, estado: e)));
+      await tester.pumpAndSettle();
+
+      // 1) Pasar a Discutir desde Hacer
+      await tester.tap(find.byKey(const ValueKey('jr_acc_discutir_31')));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const ValueKey('jr_subform_nota')), 'Falta confirmar regla de caja');
+      await tester.ensureVisible(find.byKey(const ValueKey('jr_subform_ok')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('jr_subform_ok')));
+      await tester.pumpAndSettle();
+      expect(llamadas.any((r) => r.url.path.endsWith('/mi-panel/observaciones/31/discutir')), isTrue);
+      expect(e.porId(31)?.flujoEstado, 'en_discusion');
+
+      // 2) Retomar en proceso y pausar por Almuerzo
+      await tester.ensureVisible(find.byKey(const ValueKey('jr_col_en_discusion')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('jr_col_en_discusion')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('jr_acc_iniciar_31')));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byKey(const ValueKey('jr_col_en_proceso')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('jr_col_en_proceso')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('jr_acc_pausar_31')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Almuerzo'));
+      await tester.pumpAndSettle();
+      expect(llamadas.any((r) => r.url.path.endsWith('/mi-panel/observaciones/31/pausar')), isTrue);
+      final enPausaObs = e.porId(31)!;
+      expect(enPausaObs.enPausa, isTrue);
+      expect(enPausaObs.duracionEnVivoSeg(DateTime.parse('2026-12-01T10:30:00-04:00')), 600);
+
+      // 3) Reanudar directo con 1 toque
+      await tester.tap(find.byKey(const ValueKey('jr_acc_reanudar_31')));
+      await tester.pumpAndSettle();
+      expect(llamadas.any((r) => r.url.path.endsWith('/mi-panel/observaciones/31/reanudar')), isTrue);
+      expect(e.porId(31)?.enPausa, isFalse);
     });
   });
 }
