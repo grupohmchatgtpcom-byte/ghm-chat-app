@@ -82,9 +82,9 @@ tasks.matching { it.name.startsWith("compileFlutterBuild") }.configureEach {
     inputs.file(rootProject.file("../pubspec.yaml"))
 }
 
-// `versionCode` estrictamente creciente entre versiones (`10000 + build * 10 + abiOffset`) para que tanto el APK
-// universal (`offset = 0`) como los divididos por ABI (`1`, `2`, `4`) tengan siempre mayor `versionCode` que cualquier
-// variante de una compilación anterior (incluyendo los `2083`/`2084` que dejó el esquema `abi * 1000 + build`).
+// `versionCode` estrictamente creciente entre versiones (`build * 10000 + abiOffset`) para superar tanto los
+// `12861`/`1486x` de 0.9.60 (donde Flutter 3.35 sumó `abi * 1000` encima) como cualquier combinación futura entre
+// compilaciones con Flutter 3.35 y Flutter 3.47+.
 androidComponents {
     onVariants { variant ->
         val baseBuild = flutter.versionCode ?: 1
@@ -98,7 +98,7 @@ androidComponents {
                 it.filterType == com.android.build.api.variant.FilterConfiguration.FilterType.ABI
             }?.identifier
             val offset = if (abiFilter != null) (abiOffsets[abiFilter] ?: 0) else 0
-            output.versionCode.set(10000 + baseBuild * 10 + offset)
+            output.versionCode.set(baseBuild * 10000 + offset)
         }
     }
 }

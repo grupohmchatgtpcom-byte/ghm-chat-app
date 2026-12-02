@@ -128,8 +128,21 @@ if compilar_local:
         'PUB_CACHE': r'F:\herramientas\pub-cache',
     }
     for k, v in defaults_env.items():
-        if not env.get(k) and os.path.isdir(v):
+        if (not env.get(k) or not os.path.isdir(env.get(k, ''))) and os.path.isdir(v):
             env[k] = v
+    if not env.get('JAVA_HOME') or not os.path.isfile(os.path.join(env.get('JAVA_HOME', ''), 'bin', 'java.exe')):
+        for cand_jdk in (
+            r'C:\Program Files\Android\Android Studio\jbr',
+            os.path.expanduser(r'~\.gradle\jdks\eclipse_adoptium-17-amd64-windows.2'),
+        ):
+            if os.path.isfile(os.path.join(cand_jdk, 'bin', 'java.exe')):
+                env['JAVA_HOME'] = cand_jdk
+                break
+    if not env.get('ANDROID_HOME') or not os.path.isdir(env.get('ANDROID_HOME', '')):
+        cand_sdk = os.path.join(os.environ.get('LOCALAPPDATA', ''), 'Android', 'Sdk')
+        if os.path.isdir(cand_sdk):
+            env['ANDROID_HOME'] = cand_sdk
+            env['ANDROID_SDK_ROOT'] = cand_sdk
     jdk_bin = os.path.join(env.get('JAVA_HOME', r'F:\herramientas\jdk-17'), 'bin')
     flutter_bat = r'F:\herramientas\flutter\bin\flutter.bat' if os.path.isfile(r'F:\herramientas\flutter\bin\flutter.bat') else 'flutter.bat'
     env['PATH'] = jdk_bin + ';' + os.path.join(env.get('ANDROID_HOME', r'F:\herramientas\android-sdk'), 'platform-tools') + ';' + env.get('PATH', '')
