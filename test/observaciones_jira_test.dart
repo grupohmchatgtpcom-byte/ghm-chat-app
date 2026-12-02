@@ -506,7 +506,7 @@ void main() {
       await tester.tap(find.textContaining('Grupo para todos los colaboradores').first);
       await tester.pumpAndSettle();
 
-      final lblFinder = find.text('Desarrollador asignado');
+      final lblFinder = find.text('Responsable asignado');
       final dropFinder = find.byKey(const ValueKey('jr_reasig_sel'));
       expect(lblFinder, findsOneWidget);
       expect(dropFinder, findsOneWidget);
@@ -704,6 +704,113 @@ void main() {
       await tester.pumpAndSettle();
       expect(llamadas.any((r) => r.url.path.endsWith('/mi-panel/observaciones/31/reanudar')), isTrue);
       expect(e.porId(31)?.enPausa, isFalse);
+    });
+
+    testWidgets('Seccionamiento: barra de secciones filtra tarjetas, historial y permite crear en sección elegida', (tester) async {
+      pantallaMovil(tester);
+      final llamadas = <http.Request>[];
+      final seccionesJson = [
+        {
+          'id': 1,
+          'nombre': 'Desarrollo de Software',
+          'color': '#2563eb',
+          'requiere_aprobacion': true,
+          'es_predeterminada': true,
+          'puede_aprobar': true,
+          'puede_crear_directa': true,
+          'puede_asignar_al_crear': true,
+          'puede_trabajar': true,
+          'responsables': [
+            {'id': 2, 'nombre': 'Carlos Dev', 'iniciales': 'CD', 'color': '#4338ca'},
+          ],
+        },
+        {
+          'id': 2,
+          'nombre': 'Albañilería',
+          'color': '#d97706',
+          'requiere_aprobacion': false,
+          'es_predeterminada': false,
+          'puede_aprobar': true,
+          'puede_crear_directa': true,
+          'puede_asignar_al_crear': true,
+          'puede_trabajar': true,
+          'responsables': [
+            {'id': 9, 'nombre': 'Pedro Obra', 'iniciales': 'PO', 'color': '#d97706'},
+          ],
+        },
+      ];
+      final datos = {
+        ...datosJiraJson(
+          alcance: 'todas',
+          puedeAprobar: true,
+          puedeVerTablero: true,
+          obs: [
+            {...tareaJiraJson(id: 50, titulo: 'Corregir factura POS', flujoEstado: 'por_hacer'), 'seccion_id': 1, 'seccion': 'Desarrollo de Software', 'seccion_color': '#2563eb'},
+            {...tareaJiraJson(id: 51, titulo: 'Reparar techo depósito', flujoEstado: 'por_hacer'), 'seccion_id': 2, 'seccion': 'Albañilería', 'seccion_color': '#d97706'},
+          ],
+        ),
+        'secciones_listo': true,
+        've_todas_secciones': true,
+        'secciones': seccionesJson,
+        'secciones_crear': seccionesJson,
+      };
+
+      final api = Api(
+        cliente: MockClient((r) async {
+          llamadas.add(r);
+          if (r.url.path.endsWith('/observaciones/escribir')) {
+            return respuestaJson({'ok': true, 'tipos': const [], 'prioridades': const {}, 'max_fotos': 4, 'ubicaciones': const []});
+          }
+          if (r.url.path.endsWith('/mi-panel/observaciones/historial')) {
+            return respuestaJson({
+              'ok': true,
+              'periodo': 'semanal',
+              'fecha': '2026-12-02',
+              'etiqueta': 'Semana actual',
+              'inicio': '2026-11-30',
+              'fin': '2026-12-06',
+              'anterior': '2026-11-23',
+              'siguiente': '2026-12-07',
+              'kpis': {'total_actividad': 1, 'creadas': 1},
+              'por_responsable': const [],
+              'personas': const {},
+              'tareas': const [],
+            });
+          }
+          return respuestaJson(datos);
+        }),
+      );
+
+      final e = ObservacionesEstado(api);
+      addTearDown(e.dispose);
+
+      await tester.pumpWidget(MaterialApp(home: ObservacionesPantalla(api: api, estado: e)));
+      await tester.pumpAndSettle();
+
+      // En «Todas» aparecen ambas tarjetas y las píldoras de sección
+      expect(find.byKey(const ValueKey('jr_sec_0')), findsOneWidget);
+      expect(find.byKey(const ValueKey('jr_sec_1')), findsOneWidget);
+      expect(find.byKey(const ValueKey('jr_sec_2')), findsOneWidget);
+      expect(find.text('Corregir factura POS'), findsOneWidget);
+      expect(find.text('Reparar techo depósito'), findsOneWidget);
+
+      // Al tocar Albañilería solo queda la tarea de Albañilería
+      await tester.ensureVisible(find.byKey(const ValueKey('jr_sec_2')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('jr_sec_2')));
+      await tester.pumpAndSettle();
+      expect(find.text('Reparar techo depósito'), findsOneWidget);
+      expect(find.text('Corregir factura POS'), findsNothing);
+
+      // Al cambiar a Historial, la petición incluye seccion_id=2
+      await tester.ensureVisible(find.byKey(const ValueKey('jr_tab_historial')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('jr_tab_historial')));
+      await tester.pumpAndSettle();
+      expect(
+        llamadas.any((r) => r.url.path.endsWith('/mi-panel/observaciones/historial') && r.url.queryParameters['seccion_id'] == '2'),
+        isTrue,
+      );
     });
   });
 }

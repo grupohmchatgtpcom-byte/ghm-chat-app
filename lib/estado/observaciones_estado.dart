@@ -37,6 +37,7 @@ class ObservacionesEstado extends ChangeNotifier {
 
   // Estado del flujo Jira
   String tabJira = ''; // 'aprobacion' | 'tablero' | 'usuarios' | 'historial'
+  int seccionId = 0; // 0 = Todas las secciones visibles
   String colTablero = 'por_hacer';
   String faseUsr = 'activas';
   String filtroDev = '';
@@ -76,6 +77,7 @@ class ObservacionesEstado extends ChangeNotifier {
       error = null;
       if (d.flujoJira) {
         puedeEscribir = true;
+        _syncSeccion(d);
         _elegirTabInicial(d);
       }
       // Un tipo elegido que ya no tiene ninguna se suelta, o la lista quedaría vacía sin que se entienda por qué.
@@ -127,6 +129,34 @@ class ObservacionesEstado extends ChangeNotifier {
     tabJira = t;
     _avisar();
     if (t == 'historial' && historial == null && !cargandoHistorial) {
+      cargarHistorial();
+    }
+  }
+
+  void _syncSeccion(DatosObservaciones d) {
+    if (d.secciones.isEmpty) {
+      seccionId = 0;
+      return;
+    }
+    if (!d.veTodasSecciones && d.secciones.length == 1) {
+      seccionId = d.secciones.first.id;
+    } else if (seccionId > 0 && !d.secciones.any((s) => s.id == seccionId)) {
+      seccionId = !d.veTodasSecciones ? d.secciones.first.id : 0;
+    }
+  }
+
+  void filtrarSeccion(int id) {
+    if (seccionId == id) return;
+    seccionId = id;
+    if (filtroDev.isNotEmpty && filtroDev != 'mias' && filtroDev != 'sin' && datos != null) {
+      final validos = datos!.responsablesDeSeccion(id > 0 ? id : null);
+      if (!validos.any((p) => '${p.id}' == filtroDev)) {
+        filtroDev = '';
+      }
+    }
+    historial = null;
+    _avisar();
+    if (tabJira == 'historial') {
       cargarHistorial();
     }
   }
@@ -184,6 +214,7 @@ class ObservacionesEstado extends ChangeNotifier {
       final qParams = <String, String>{
         'periodo': histPeriodo,
         if (histFecha.isNotEmpty) 'fecha': histFecha,
+        if (seccionId > 0) 'seccion_id': '$seccionId',
       };
       final r = exigirExito(await api.get('/mi-panel/observaciones/historial', query: qParams));
       historial = HistorialObservaciones.fromJson(r);
@@ -196,7 +227,7 @@ class ObservacionesEstado extends ChangeNotifier {
     }
   }
 
-  /// URL con el período y fecha actuales para descargar el historial en Excel (.xlsx) o PDF (.pdf) con el token.
+  /// URL con el período, fecha y sección actuales para descargar el historial en Excel (.xlsx) o PDF (.pdf) con el token.
   Uri urlExportarHistorial({required bool excel}) {
     final h = historial;
     final periodo = h?.periodo ?? histPeriodo;
@@ -204,6 +235,7 @@ class ObservacionesEstado extends ChangeNotifier {
     return Uri.parse('$apiBase/mi-panel/observaciones/historial/${excel ? 'excel' : 'pdf'}').replace(queryParameters: {
       'periodo': periodo,
       if (fecha.isNotEmpty) 'fecha': fecha,
+      if (seccionId > 0) 'seccion_id': '$seccionId',
     });
   }
 
@@ -215,6 +247,7 @@ class ObservacionesEstado extends ChangeNotifier {
     error = null;
     if (d.flujoJira) {
       puedeEscribir = true;
+      _syncSeccion(d);
       _elegirTabInicial(d);
     }
     if (tipo != 0 && !d.observaciones.any((o) => o.tipoId == tipo)) tipo = 0;

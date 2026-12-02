@@ -53,6 +53,12 @@ Color get _indigoVelo => pal.claro(const Color(0xFFE0E7FF));
       _ => (tono: tAzul, velo: tAzulVelo),
     };
 
+Color _colorHex(String hex) {
+  final limpio = hex.replaceAll('#', '').trim();
+  final val = int.tryParse(limpio.length == 6 ? 'FF$limpio' : limpio, radix: 16);
+  return val != null ? Color(val) : tAzul;
+}
+
 const Color _rojoPdf = Color(0xFFDC2626);
 const Color _verdeExcel = Color(0xFF15803D);
 
@@ -162,7 +168,9 @@ class _ObservacionesJiraVistaState extends State<ObservacionesJiraVista> {
       desdeChat: false,
       directa: directa,
       mostrarTitulo: false,
-      desarrolladores: d?.desarrolladores ?? const [],
+      desarrolladores: d?.responsablesDeSeccion(_e.seccionId > 0 ? _e.seccionId : null) ?? const [],
+      secciones: d?.seccionesCrear ?? const [],
+      seccionInicial: _e.seccionId > 0 ? _e.seccionId : null,
       tomarFotos: widget.tomarFotos,
     );
     if (msg == null || !mounted) return;
@@ -200,10 +208,11 @@ class _ObservacionesJiraVistaState extends State<ObservacionesJiraVista> {
     final d = _e.datos!;
     final ancho = MediaQuery.sizeOf(context).width;
     final lado = math.max(14.0, (ancho - 680) / 2 + 14);
-    final porAprobar = d.conteoFase('pendiente_aprobacion');
-    final enRev = d.conteoFase('en_revision');
+    final porAprobar = d.conteoFase('pendiente_aprobacion', seccionId: _e.seccionId);
+    final enRev = d.conteoFase('en_revision', seccionId: _e.seccionId);
+    final secAct = _e.seccionId > 0 ? d.seccionPorId(_e.seccionId) : null;
     final subPartes = <String>[
-      if (d.propias) 'Mis observaciones' else if (d.soloDesarrollo) 'Tablero de desarrollo' else 'Gestión integral',
+      if (secAct != null) secAct.nombre else if (d.propias) 'Mis observaciones' else if (d.soloDesarrollo) 'Tablero de equipo' else 'Todas las secciones',
       if (d.puedeAprobar && porAprobar > 0) '$porAprobar por aprobar',
       if (d.puedeVerTablero && enRev > 0) '$enRev en revisión',
     ];
@@ -262,18 +271,25 @@ class _ObservacionesJiraVistaState extends State<ObservacionesJiraVista> {
         child: ListView(
           physics: const AlwaysScrollableScrollPhysics(),
           padding: EdgeInsets.fromLTRB(lado, 10, lado, 100 + MediaQuery.paddingOf(context).bottom),
-          children: switch (_e.tabJira) {
-            'aprobacion' => _vistaAprobacion(d),
-            'tablero' => _vistaTablero(d),
-            'historial' => _vistaHistorial(d),
-            _ => _vistaUsuarios(d),
-          },
+          children: [
+            if (d.secciones.isNotEmpty) ...[
+              _BarraSeccionesJira(d: d, e: _e),
+              const SizedBox(height: 10),
+            ],
+            ...switch (_e.tabJira) {
+              'aprobacion' => _vistaAprobacion(d),
+              'tablero' => _vistaTablero(d),
+              'historial' => _vistaHistorial(d),
+              _ => _vistaUsuarios(d),
+            },
+          ],
         ),
       ),
     );
   }
 
   Widget _filtros(DatosObservaciones d, {bool conDev = false}) {
+    final resps = d.responsablesDeSeccion(_e.seccionId > 0 ? _e.seccionId : null);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -283,7 +299,7 @@ class _ObservacionesJiraVistaState extends State<ObservacionesJiraVista> {
           onChanged: _e.buscar,
           textInputAction: TextInputAction.search,
           style: TextStyle(fontSize: 15, color: tTinta),
-          decoration: campoTarea(pista: 'Buscar por #ID, título, texto o persona…', prefijo: Icon(Icons.search_rounded, color: tGris2)).copyWith(
+          decoration: campoTarea(pista: 'Buscar por #ID, título, sección, texto o persona…', prefijo: Icon(Icons.search_rounded, color: tGris2)).copyWith(
             suffixIcon: _e.q.isEmpty
                 ? null
                 : IconButton(
@@ -329,17 +345,17 @@ class _ObservacionesJiraVistaState extends State<ObservacionesJiraVista> {
                       value: (_e.filtroDev == '' ||
                               _e.filtroDev == 'mias' ||
                               _e.filtroDev == 'sin' ||
-                              d.desarrolladores.any((dv) => '${dv.id}' == _e.filtroDev))
+                              resps.any((dv) => '${dv.id}' == _e.filtroDev))
                           ? _e.filtroDev
                           : '',
                       isDense: true,
                       dropdownColor: tPapel,
                       style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: tTinta),
                       items: [
-                        const DropdownMenuItem(value: '', child: Text('Todos los devs', maxLines: 1, overflow: TextOverflow.ellipsis)),
+                        const DropdownMenuItem(value: '', child: Text('Todos los responsables', maxLines: 1, overflow: TextOverflow.ellipsis)),
                         const DropdownMenuItem(value: 'mias', child: Text('Asignadas a mí', maxLines: 1, overflow: TextOverflow.ellipsis)),
                         const DropdownMenuItem(value: 'sin', child: Text('Sin asignar', maxLines: 1, overflow: TextOverflow.ellipsis)),
-                        for (final dv in d.desarrolladores)
+                        for (final dv in resps)
                           DropdownMenuItem(value: '${dv.id}', child: Text(dv.nombre, maxLines: 1, overflow: TextOverflow.ellipsis)),
                       ],
                       onChanged: (v) => _e.filtrarDev(v ?? ''),
@@ -355,28 +371,28 @@ class _ObservacionesJiraVistaState extends State<ObservacionesJiraVista> {
   }
 
   List<Widget> _vistaAprobacion(DatosObservaciones d) {
-    final todas = filtrarObservaciones(d, d.observaciones, prioridad: _e.prioridad, q: _e.q);
-    final porAprobar = todas.where((o) => o.flujoEstado == 'pendiente_aprobacion').toList();
-    final enRev = todas.where((o) => o.flujoEstado == 'en_revision').toList();
+    final todas = filtrarObservaciones(d, d.observaciones, seccionId: _e.seccionId, prioridad: _e.prioridad, q: _e.q);
+    final porAprobar = todas.where((o) => o.flujoEstado == 'pendiente_aprobacion' && (o.puedeAprobar ?? d.puedeAprobar)).toList();
+    final enRev = todas.where((o) => o.flujoEstado == 'en_revision' && (o.puedeAprobar ?? d.puedeAprobar)).toList();
     return [
       _filtros(d),
       const SizedBox(height: 14),
       _EncabezadoSeccion('⏳ Pendientes de aprobación (${porAprobar.length})'),
       if (porAprobar.isEmpty)
-        const _CajaVacia('Sin sugerencias por aprobar', 'Todas las sugerencias de los usuarios ya fueron revisadas.')
+        const _CajaVacia('Sin observaciones por aprobar', 'Todas las solicitudes de esta vista ya fueron revisadas.')
       else
-        for (final o in porAprobar) _TarjetaJira(o: o, d: d, ahora: _e.ahora, modo: 'aprobacion', alVer: () => _abrirDetalle(o), alAccion: (a) => _accionRapida(o, a)),
+        for (final o in porAprobar) _TarjetaJira(o: o, d: d, ahora: _e.ahora, modo: 'aprobacion', mostrarSeccion: _e.seccionId == 0, alVer: () => _abrirDetalle(o), alAccion: (a) => _accionRapida(o, a)),
       const SizedBox(height: 16),
       _EncabezadoSeccion('🔍 En revisión — listas para finalizar (${enRev.length})'),
       if (enRev.isEmpty)
-        const _CajaVacia('Nada en revisión ahora', 'Cuando un desarrollador envíe una tarea a revisión, aparecerá aquí.')
+        const _CajaVacia('Nada en revisión ahora', 'Cuando un responsable envíe una tarea a revisión, aparecerá aquí.')
       else
-        for (final o in enRev) _TarjetaJira(o: o, d: d, ahora: _e.ahora, modo: 'aprobacion', alVer: () => _abrirDetalle(o), alAccion: (a) => _accionRapida(o, a)),
+        for (final o in enRev) _TarjetaJira(o: o, d: d, ahora: _e.ahora, modo: 'aprobacion', mostrarSeccion: _e.seccionId == 0, alVer: () => _abrirDetalle(o), alAccion: (a) => _accionRapida(o, a)),
     ];
   }
 
   List<Widget> _vistaTablero(DatosObservaciones d) {
-    final todas = filtrarObservaciones(d, d.observaciones, prioridad: _e.prioridad, dev: _e.filtroDev, q: _e.q);
+    final todas = filtrarObservaciones(d, d.observaciones, seccionId: _e.seccionId, prioridad: _e.prioridad, dev: _e.filtroDev, q: _e.q);
     final peso = {'alta': 0, 'media': 1, 'baja': 2};
     final porCol = <String, List<Observacion>>{for (final f in fasesTableroObs) f: []};
     for (final o in todas) {
@@ -417,7 +433,7 @@ class _ObservacionesJiraVistaState extends State<ObservacionesJiraVista> {
       if (items.isEmpty)
         _CajaVacia('Sin tareas en ${etiquetasFaseObs[_e.colTablero] ?? _e.colTablero}', 'No hay tareas en esta columna con los filtros actuales.')
       else
-        for (final o in items) _TarjetaJira(o: o, d: d, ahora: _e.ahora, modo: 'kanban', alVer: () => _abrirDetalle(o), alAccion: (a) => _accionRapida(o, a)),
+        for (final o in items) _TarjetaJira(o: o, d: d, ahora: _e.ahora, modo: 'kanban', mostrarSeccion: _e.seccionId == 0, alVer: () => _abrirDetalle(o), alAccion: (a) => _accionRapida(o, a)),
     ];
   }
 
@@ -433,7 +449,7 @@ class _ObservacionesJiraVistaState extends State<ObservacionesJiraVista> {
       ('rechazada', 'Rechazadas'),
       ('todas', 'Todas'),
     ];
-    final lista = filtrarObservaciones(d, d.observaciones, prioridad: _e.prioridad, q: _e.q).where((o) {
+    final lista = filtrarObservaciones(d, d.observaciones, seccionId: _e.seccionId, prioridad: _e.prioridad, q: _e.q).where((o) {
       if (_e.faseUsr == 'todas') return true;
       if (_e.faseUsr == 'activas') return o.activa;
       return o.flujoEstado == _e.faseUsr;
@@ -460,9 +476,9 @@ class _ObservacionesJiraVistaState extends State<ObservacionesJiraVista> {
       ),
       const SizedBox(height: 12),
       if (lista.isEmpty)
-        const _CajaVacia('No hay sugerencias en esta vista', 'Usa «+ Sugerencia» para enviar una nueva o cambia los filtros.')
+        const _CajaVacia('No hay observaciones en esta vista', 'Usa «+ Nueva observación» para enviar una nueva o cambia los filtros.')
       else
-        for (final o in lista) _TarjetaJira(o: o, d: d, ahora: _e.ahora, modo: 'usuarios', alVer: () => _abrirDetalle(o), alAccion: (a) => _accionRapida(o, a)),
+        for (final o in lista) _TarjetaJira(o: o, d: d, ahora: _e.ahora, modo: 'usuarios', mostrarSeccion: true, alVer: () => _abrirDetalle(o), alAccion: (a) => _accionRapida(o, a)),
     ];
   }
 
@@ -585,7 +601,7 @@ class _ObservacionesJiraVistaState extends State<ObservacionesJiraVista> {
         ),
         if (h.porDesarrollador.isNotEmpty) ...[
           const SizedBox(height: 16),
-          const _EncabezadoSeccion('👩‍💻 Desempeño por desarrollador'),
+          const _EncabezadoSeccion('👥 Desempeño por responsable'),
           for (final dv in h.porDesarrollador)
             Container(
               margin: const EdgeInsets.only(bottom: 8),
@@ -662,6 +678,141 @@ class _ObservacionesJiraVistaState extends State<ObservacionesJiraVista> {
   }
 }
 
+class _BarraSeccionesJira extends StatelessWidget {
+  const _BarraSeccionesJira({required this.d, required this.e});
+
+  final DatosObservaciones d;
+  final ObservacionesEstado e;
+
+  int _contar(int sid) {
+    return d.observaciones.where((o) {
+      if (sid > 0 && o.seccionId != sid) return false;
+      if (e.tabJira == 'aprobacion') {
+        return o.flujoEstado == 'pendiente_aprobacion' || o.flujoEstado == 'en_revision';
+      }
+      return o.flujoEstado == 'por_hacer' || o.flujoEstado == 'en_discusion' || o.flujoEstado == 'en_proceso' || o.flujoEstado == 'en_revision';
+    }).length;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        children: [
+          if (d.veTodasSecciones)
+            Padding(
+              padding: const EdgeInsets.only(right: 6),
+              child: _PillSeccion(
+                llave: const ValueKey('jr_sec_0'),
+                nombre: 'Todas',
+                color: tTinta,
+                conteo: _contar(0),
+                activo: e.seccionId == 0,
+                alTocar: () => e.filtrarSeccion(0),
+              ),
+            ),
+          for (final s in d.secciones)
+            Padding(
+              padding: const EdgeInsets.only(right: 6),
+              child: _PillSeccion(
+                llave: ValueKey('jr_sec_${s.id}'),
+                nombre: s.nombre,
+                color: _colorHex(s.color),
+                conteo: _contar(s.id),
+                activo: e.seccionId == s.id,
+                alTocar: () => e.filtrarSeccion(s.id),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PillSeccion extends StatelessWidget {
+  const _PillSeccion({
+    this.llave,
+    required this.nombre,
+    required this.color,
+    required this.conteo,
+    required this.activo,
+    required this.alTocar,
+  });
+
+  final Key? llave;
+  final String nombre;
+  final Color color;
+  final int conteo;
+  final bool activo;
+  final VoidCallback alTocar;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      key: llave,
+      onTap: alTocar,
+      child: Container(
+        height: 34,
+        padding: const EdgeInsets.symmetric(horizontal: 11),
+        decoration: BoxDecoration(
+          color: activo ? color.withValues(alpha: 0.12) : tPapel,
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(color: activo ? color : tLinea, width: activo ? 1.4 : 1),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(width: 8, height: 8, decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
+            const SizedBox(width: 6),
+            Text(nombre, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: activo ? tTinta : tGris)),
+            const SizedBox(width: 6),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+              decoration: BoxDecoration(
+                color: activo ? color : tHueco,
+                borderRadius: BorderRadius.circular(999),
+              ),
+              child: Text(
+                '$conteo',
+                style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: activo ? Colors.white : tGris, fontFeatures: tTabular),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ChipSeccionBadge extends StatelessWidget {
+  const _ChipSeccionBadge({required this.nombre, required this.colorHex});
+
+  final String nombre;
+  final String colorHex;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = _colorHex(colorHex);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+      decoration: BoxDecoration(
+        color: c.withValues(alpha: 0.10),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: c.withValues(alpha: 0.32)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(width: 6, height: 6, decoration: BoxDecoration(color: c, shape: BoxShape.circle)),
+          const SizedBox(width: 4),
+          Text(nombre, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: tTinta2)),
+        ],
+      ),
+    );
+  }
+}
+
 class _BarraTabsJira extends StatelessWidget {
   const _BarraTabsJira({required this.d, required this.e, required this.lado});
 
@@ -671,13 +822,15 @@ class _BarraTabsJira extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final porAprobar = d.conteoFase('pendiente_aprobacion');
-    final enRev = d.conteoFase('en_revision');
-    final enTablero = d.conteoFase('por_hacer') + d.conteoFase('en_proceso') + enRev;
-    final activas = d.observaciones.where((o) => o.activa).length;
+    final sid = e.seccionId;
+    final obsSec = sid > 0 ? d.observaciones.where((o) => o.seccionId == sid).toList() : d.observaciones;
+    final porAprobar = obsSec.where((o) => o.flujoEstado == 'pendiente_aprobacion' && (o.puedeAprobar ?? d.puedeAprobar)).length;
+    final enRevAprob = obsSec.where((o) => o.flujoEstado == 'en_revision' && (o.puedeAprobar ?? d.puedeAprobar)).length;
+    final enTablero = obsSec.where((o) => o.flujoEstado == 'por_hacer' || o.flujoEstado == 'en_discusion' || o.flujoEstado == 'en_proceso' || o.flujoEstado == 'en_revision').length;
+    final activas = obsSec.where((o) => o.activa).length;
 
     final tabs = <(String, String, int?, bool)>[
-      if (d.puedeAprobar) ('aprobacion', 'Aprobación', porAprobar + enRev, (porAprobar + enRev) > 0),
+      if (d.puedeAprobar) ('aprobacion', 'Aprobación', porAprobar + enRevAprob, (porAprobar + enRevAprob) > 0),
       if (d.puedeVerTablero) ('tablero', 'Tablero', enTablero, false),
       ('usuarios', d.propias ? 'Mis observaciones' : 'Observaciones', activas, false),
       ('historial', 'Historial', null, false),
@@ -744,6 +897,7 @@ class _TarjetaJira extends StatelessWidget {
     required this.d,
     required this.ahora,
     required this.modo,
+    this.mostrarSeccion = false,
     required this.alVer,
     required this.alAccion,
   });
@@ -752,6 +906,7 @@ class _TarjetaJira extends StatelessWidget {
   final DatosObservaciones d;
   final DateTime ahora;
   final String modo;
+  final bool mostrarSeccion;
   final VoidCallback alVer;
   final ValueChanged<String> alAccion;
 
@@ -761,23 +916,25 @@ class _TarjetaJira extends StatelessWidget {
     final dev = o.asignadoA != null ? d.persona(o.asignadoA!) : null;
     final dur = formatearDuracionObs(o.duracionEnVivoSeg(ahora));
     final progreso = progresoFaseObs(o.flujoEstado, esDirecta: o.esDirecta);
+    final puedeTrab = o.puedeTrabajar ?? d.puedeVerTablero;
+    final puedeAprob = o.puedeAprobar ?? d.puedeAprobar;
 
     final acciones = <Widget>[];
     if (modo == 'aprobacion') {
-      if (o.flujoEstado == 'pendiente_aprobacion') {
+      if (o.flujoEstado == 'pendiente_aprobacion' && puedeAprob) {
         acciones.add(_BtnMini(llave: ValueKey('jr_acc_aprobar_${o.id}'), texto: '✓ Aprobar', color: tVerde, alTocar: () => alAccion('aprobar')));
         acciones.add(_BtnMini(llave: ValueKey('jr_acc_rechazar_${o.id}'), texto: 'Rechazar', color: tRojo, claro: true, alTocar: () => alAccion('rechazar')));
-      } else if (o.flujoEstado == 'en_revision') {
+      } else if (o.flujoEstado == 'en_revision' && puedeAprob) {
         acciones.add(_BtnMini(llave: ValueKey('jr_acc_finalizar_${o.id}'), texto: '🏁 Finalizar', color: tVerde, alTocar: () => alAccion('finalizar')));
         acciones.add(_BtnMini(llave: ValueKey('jr_acc_devolver_${o.id}'), texto: '↩ Devolver', color: tAmbar, alTocar: () => alAccion('devolver')));
       }
     } else if (modo == 'kanban') {
-      if (o.flujoEstado == 'por_hacer' && d.puedeVerTablero) {
+      if (o.flujoEstado == 'por_hacer' && puedeTrab) {
         acciones.add(_BtnMini(llave: ValueKey('jr_acc_iniciar_${o.id}'), texto: '▶ Iniciar', color: tAzul, alTocar: () => alAccion('iniciar')));
         acciones.add(_BtnMini(llave: ValueKey('jr_acc_discutir_${o.id}'), texto: 'Discutir', color: pal.oscuro(const Color(0xFF0E7490)), claro: true, alTocar: () => alAccion('discutir')));
-      } else if (o.flujoEstado == 'en_discusion' && d.puedeVerTablero) {
+      } else if (o.flujoEstado == 'en_discusion' && puedeTrab) {
         acciones.add(_BtnMini(llave: ValueKey('jr_acc_iniciar_${o.id}'), texto: '▶ Retomar', color: tAzul, alTocar: () => alAccion('iniciar')));
-      } else if (o.flujoEstado == 'en_proceso' && d.puedeVerTablero) {
+      } else if (o.flujoEstado == 'en_proceso' && puedeTrab) {
         if (o.enPausa) {
           acciones.add(_BtnMini(llave: ValueKey('jr_acc_reanudar_${o.id}'), texto: '▶ Reanudar', color: tVerde, alTocar: () => alAccion('reanudar')));
         } else {
@@ -785,7 +942,7 @@ class _TarjetaJira extends StatelessWidget {
           acciones.add(_BtnMini(llave: ValueKey('jr_acc_discutir_${o.id}'), texto: 'Discutir', color: pal.oscuro(const Color(0xFF0E7490)), claro: true, alTocar: () => alAccion('discutir')));
         }
         acciones.add(_BtnMini(llave: ValueKey('jr_acc_revision_${o.id}'), texto: '🔍 Revisión', color: _teal, alTocar: () => alAccion('revision')));
-      } else if (o.flujoEstado == 'en_revision' && d.puedeAprobar) {
+      } else if (o.flujoEstado == 'en_revision' && puedeAprob) {
         acciones.add(_BtnMini(llave: ValueKey('jr_acc_finalizar_${o.id}'), texto: '🏁 Finalizar', color: tVerde, alTocar: () => alAccion('finalizar')));
         acciones.add(_BtnMini(llave: ValueKey('jr_acc_devolver_${o.id}'), texto: '↩', color: tAmbar, alTocar: () => alAccion('devolver')));
       }
@@ -808,7 +965,9 @@ class _TarjetaJira extends StatelessWidget {
                   Expanded(child: Text('#${o.id} · ${o.tipo}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: tGris2))),
                   Wrap(
                     spacing: 5,
+                    runSpacing: 4,
                     children: [
+                      if (mostrarSeccion && o.seccion.isNotEmpty) _ChipSeccionBadge(nombre: o.seccion, colorHex: o.seccionColor),
                       if (o.esDirecta) _Badge('Directa', (tono: _teal, velo: _tealVelo)),
                       if (o.enPausa) _Badge('⏸ En pausa${o.motivoPausa.isEmpty ? '' : ' · ${o.motivoPausa}'}', (tono: tAmbar, velo: tAmbarVelo)),
                       _Badge(nombrePrioridadObs[o.prioridad] ?? 'Media', _tonoPrio(o.prioridad)),
@@ -1088,6 +1247,7 @@ class _HojaJiraState extends State<_HojaJira> {
               spacing: 6,
               runSpacing: 6,
               children: [
+                if (o.seccion.isNotEmpty) _ChipSeccionBadge(nombre: o.seccion, colorHex: o.seccionColor),
                 _Badge(o.flujoLabel, _tonoFase(o.flujoEstado)),
                 _Badge(nombrePrioridadObs[o.prioridad] ?? 'Media', _tonoPrio(o.prioridad)),
                 if (o.esDirecta) _Badge('Tarea directa', (tono: _teal, velo: _tealVelo)),
@@ -1160,79 +1320,83 @@ class _HojaJiraState extends State<_HojaJira> {
             ],
             if (o.flujoEstado != 'pendiente_aprobacion' && o.flujoEstado != 'rechazada') ...[
               const SizedBox(height: 12),
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: tHueco,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: tLinea),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Icon(Icons.person_outline_rounded, size: 16, color: tGris),
-                        const SizedBox(width: 6),
-                        Expanded(
-                          child: Text(
-                            'Desarrollador asignado',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: tGris),
+              Builder(builder: (_) {
+                final respsSec = d.responsablesDeSeccion(o.seccionId);
+                final puedeTrab = o.puedeTrabajar ?? d.puedeVerTablero;
+                return Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: tHueco,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: tLinea),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Icon(Icons.person_outline_rounded, size: 16, color: tGris),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              'Responsable asignado',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: tGris),
+                            ),
                           ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    if (d.puedeVerTablero && o.flujoEstado != 'finalizado' && d.desarrolladores.isNotEmpty)
-                      Container(
-                        width: double.infinity,
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
-                        decoration: BoxDecoration(
-                          color: tPapel,
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(color: tLinea),
-                        ),
-                        child: DropdownButtonHideUnderline(
-                          child: DropdownButton<int?>(
-                            key: const ValueKey('jr_reasig_sel'),
-                            value: d.desarrolladores.any((x) => x.id == _devSel) ? _devSel : null,
-                            isExpanded: true,
-                            dropdownColor: tPapel,
-                            hint: Text('Sin asignar', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14, color: tGris)),
-                            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: tTinta),
-                            items: [
-                              DropdownMenuItem<int?>(
-                                value: null,
-                                child: Text('Sin asignar', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: tGris)),
-                              ),
-                              for (final dv in d.desarrolladores)
-                                DropdownMenuItem<int?>(
-                                  value: dv.id,
-                                  child: Text(dv.nombre, maxLines: 1, overflow: TextOverflow.ellipsis),
-                                ),
-                            ],
-                            onChanged: _enviando
-                                ? null
-                                : (v) {
-                                    setState(() => _devSel = v);
-                                    _ejecutarDirecta(() => widget.e.asignar(o.id, v));
-                                  },
-                          ),
-                        ),
-                      )
-                    else
-                      Text(
-                        dev?.nombre ?? 'Sin asignar',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: tTinta),
+                        ],
                       ),
-                  ],
-                ),
-              ),
+                      const SizedBox(height: 8),
+                      if (puedeTrab && o.flujoEstado != 'finalizado' && respsSec.isNotEmpty)
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: tPapel,
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: tLinea),
+                          ),
+                          child: DropdownButtonHideUnderline(
+                            child: DropdownButton<int?>(
+                              key: const ValueKey('jr_reasig_sel'),
+                              value: respsSec.any((x) => x.id == _devSel) ? _devSel : null,
+                              isExpanded: true,
+                              dropdownColor: tPapel,
+                              hint: Text('Sin asignar', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14, color: tGris)),
+                              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: tTinta),
+                              items: [
+                                DropdownMenuItem<int?>(
+                                  value: null,
+                                  child: Text('Sin asignar', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: tGris)),
+                                ),
+                                for (final dv in respsSec)
+                                  DropdownMenuItem<int?>(
+                                    value: dv.id,
+                                    child: Text(dv.nombre, maxLines: 1, overflow: TextOverflow.ellipsis),
+                                  ),
+                              ],
+                              onChanged: _enviando
+                                  ? null
+                                  : (v) {
+                                      setState(() => _devSel = v);
+                                      _ejecutarDirecta(() => widget.e.asignar(o.id, v));
+                                    },
+                            ),
+                          ),
+                        )
+                      else
+                        Text(
+                          dev?.nombre ?? 'Sin asignar',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: tTinta),
+                        ),
+                    ],
+                  ),
+                );
+              }),
             ],
             const SizedBox(height: 14),
             const _EncabezadoSeccion('Fechas de inicio de fases'),
@@ -1294,8 +1458,10 @@ class _HojaJiraState extends State<_HojaJira> {
   }
 
   Widget _botonesAccion(Observacion o, DatosObservaciones d) {
+    final puedeAprob = o.puedeAprobar ?? d.puedeAprobar;
+    final puedeTrab = o.puedeTrabajar ?? d.puedeVerTablero;
     final btns = <Widget>[];
-    if (d.puedeAprobar && (o.flujoEstado == 'pendiente_aprobacion' || o.flujoEstado == 'rechazada')) {
+    if (puedeAprob && (o.flujoEstado == 'pendiente_aprobacion' || o.flujoEstado == 'rechazada')) {
       btns.add(FilledButton.icon(
         key: const ValueKey('jr_hoja_aprobar'),
         style: FilledButton.styleFrom(backgroundColor: tVerde, foregroundColor: Colors.white),
@@ -1313,7 +1479,7 @@ class _HojaJiraState extends State<_HojaJira> {
         ));
       }
     }
-    if (d.puedeVerTablero && o.flujoEstado == 'por_hacer') {
+    if (puedeTrab && o.flujoEstado == 'por_hacer') {
       btns.add(FilledButton.icon(
         key: const ValueKey('jr_hoja_iniciar'),
         style: FilledButton.styleFrom(backgroundColor: tAzul, foregroundColor: Colors.white),
@@ -1328,7 +1494,7 @@ class _HojaJiraState extends State<_HojaJira> {
         label: const Text('Discutir'),
       ));
     }
-    if (d.puedeVerTablero && o.flujoEstado == 'en_discusion') {
+    if (puedeTrab && o.flujoEstado == 'en_discusion') {
       btns.add(FilledButton.icon(
         key: const ValueKey('jr_hoja_iniciar'),
         style: FilledButton.styleFrom(backgroundColor: tAzul, foregroundColor: Colors.white),
@@ -1337,7 +1503,7 @@ class _HojaJiraState extends State<_HojaJira> {
         label: const Text('Retomar en proceso'),
       ));
     }
-    if (d.puedeVerTablero && o.flujoEstado == 'en_proceso') {
+    if (puedeTrab && o.flujoEstado == 'en_proceso') {
       if (o.enPausa) {
         btns.add(FilledButton.icon(
           key: const ValueKey('jr_hoja_reanudar'),
@@ -1369,7 +1535,7 @@ class _HojaJiraState extends State<_HojaJira> {
         label: const Text('Enviar a revisión'),
       ));
     }
-    if (d.puedeAprobar && o.flujoEstado == 'en_revision') {
+    if (puedeAprob && o.flujoEstado == 'en_revision') {
       btns.add(FilledButton.icon(
         key: const ValueKey('jr_hoja_finalizar'),
         style: FilledButton.styleFrom(backgroundColor: tVerde, foregroundColor: Colors.white),
@@ -1436,21 +1602,28 @@ class _HojaJiraState extends State<_HojaJira> {
             const SizedBox(height: 10),
           ],
           if (acc == 'aprobar') ...[
-            if (d.desarrolladores.isNotEmpty) ...[
-              Text('Desarrollador (opcional)', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: tGris)),
-              const SizedBox(height: 4),
-              DropdownButtonFormField<int?>(
-                initialValue: d.desarrolladores.any((x) => x.id == _devSel) ? _devSel : null,
-                isExpanded: true,
-                decoration: InputDecoration(filled: true, fillColor: tPapel, border: OutlineInputBorder(borderRadius: BorderRadius.circular(10))),
-                items: [
-                  const DropdownMenuItem<int?>(value: null, child: Text('Libre para cualquier dev', overflow: TextOverflow.ellipsis)),
-                  for (final dv in d.desarrolladores) DropdownMenuItem<int?>(value: dv.id, child: Text(dv.nombre, overflow: TextOverflow.ellipsis)),
+            Builder(builder: (_) {
+              final respsSec = d.responsablesDeSeccion(o.seccionId);
+              if (respsSec.isEmpty) return const SizedBox.shrink();
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text('Responsable (opcional)', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: tGris)),
+                  const SizedBox(height: 4),
+                  DropdownButtonFormField<int?>(
+                    initialValue: respsSec.any((x) => x.id == _devSel) ? _devSel : null,
+                    isExpanded: true,
+                    decoration: InputDecoration(filled: true, fillColor: tPapel, border: OutlineInputBorder(borderRadius: BorderRadius.circular(10))),
+                    items: [
+                      const DropdownMenuItem<int?>(value: null, child: Text('Libre para el equipo', overflow: TextOverflow.ellipsis)),
+                      for (final dv in respsSec) DropdownMenuItem<int?>(value: dv.id, child: Text(dv.nombre, overflow: TextOverflow.ellipsis)),
+                    ],
+                    onChanged: (v) => setState(() => _devSel = v),
+                  ),
+                  const SizedBox(height: 10),
                 ],
-                onChanged: (v) => setState(() => _devSel = v),
-              ),
-              const SizedBox(height: 10),
-            ],
+              );
+            }),
             Text('Prioridad', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: tGris)),
             const SizedBox(height: 4),
             DropdownButtonFormField<String>(

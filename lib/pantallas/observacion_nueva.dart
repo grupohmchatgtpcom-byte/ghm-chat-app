@@ -10,6 +10,7 @@ import '../api/almacen_local.dart';
 import '../api/api.dart';
 import '../api/borradores.dart';
 import '../estado/app_estado.dart';
+import '../modelos/observaciones.dart' show SeccionObs;
 import '../modelos/tareas.dart' show PersonaTarea;
 import '../modelos/util.dart';
 import '../ui/camara.dart';
@@ -36,6 +37,8 @@ Future<String?> abrirObservacionNueva(
   bool directa = false,
   bool mostrarTitulo = false,
   List<PersonaTarea> desarrolladores = const [],
+  List<SeccionObs> secciones = const [],
+  int? seccionInicial,
 }) {
   final app = context.read<AppEstado?>();
   return Navigator.of(context).push<String>(MaterialPageRoute<String>(
@@ -49,13 +52,15 @@ Future<String?> abrirObservacionNueva(
       directa: directa,
       mostrarTitulo: mostrarTitulo,
       desarrolladores: desarrolladores,
+      secciones: secciones,
+      seccionInicial: seccionInicial,
     ),
   ));
 }
 
-/// «Observación / Sugerencia» (fase 6 + flujo Jira 27 nov 2026):
-/// soporta sugerencias tradicionales, sugerencias generales sin tipos configurados (`puede_sugerir_general`)
-/// y tareas directas de Dirección (`directa: true`, que entran directo a «Hacer»).
+/// «Observación / Sugerencia» (fase 6 + flujo Jira + Secciones 2 dic 2026):
+/// soporta sugerencias tradicionales, sugerencias generales sin tipos configurados (`puede_sugerir_general`),
+/// secciones con flujo directo o con aprobación, y tareas directas (`directa: true`).
 class ObservacionNuevaPantalla extends StatefulWidget {
   const ObservacionNuevaPantalla({
     super.key,
@@ -68,6 +73,8 @@ class ObservacionNuevaPantalla extends StatefulWidget {
     this.directa = false,
     this.mostrarTitulo = false,
     this.desarrolladores = const [],
+    this.secciones = const [],
+    this.seccionInicial,
   });
 
   final Api api;
@@ -76,14 +83,18 @@ class ObservacionNuevaPantalla extends StatefulWidget {
   /// Escrita desde la herramienta del chat: su ficha queda en ese chat. Desde Mi panel, no.
   final bool desdeChat;
 
-  /// Modo tarea directa de Dirección (entra directo a «Hacer» sin aprobación previa).
+  /// Modo tarea directa (entra directo a «Hacer» sin aprobación previa).
   final bool directa;
 
   /// Muestra el campo opcional de título breve (flujo Jira).
   final bool mostrarTitulo;
 
-  /// Desarrolladores disponibles para asignar al crear una tarea directa.
+  /// Responsables disponibles para asignar (respaldo si no vienen por sección).
   final List<PersonaTarea> desarrolladores;
+
+  /// Secciones activas donde se puede crear la observación.
+  final List<SeccionObs> secciones;
+  final int? seccionInicial;
 
   /// Dónde va el borrador y de quién es: sin los dos, sin borrador, como antes.
   final AlmacenLocal? local;
@@ -101,11 +112,38 @@ class _ObservacionNuevaPantallaState extends State<ObservacionNuevaPantalla> {
   String? _errorCarga;
   String? _error;
   bool _enviando = false;
+  int? _seccionId;
   int? _tipo;
   int? _categoria;
   int? _origen;
   int? _asignadoA;
   String _prioridad = 'media';
+
+  SeccionObs? get _seccionActual {
+    if (widget.secciones.isEmpty) return null;
+    for (final s in widget.secciones) {
+      if (s.id == _seccionId) return s;
+    }
+    return widget.secciones.first;
+  }
+
+  bool get _entraDirecto {
+    final s = _seccionActual;
+    if (s != null) return s.puedeCrearDirecta || !s.requiereAprobacion;
+    return widget.directa;
+  }
+
+  bool get _puedeAsignar {
+    final s = _seccionActual;
+    if (s != null) return _entraDirecto && s.puedeAsignarAlCrear;
+    return widget.directa;
+  }
+
+  List<PersonaTarea> get _responsablesActuales {
+    final s = _seccionActual;
+    if (s != null) return s.responsables;
+    return widget.desarrolladores;
+  }
   final _desc = TextEditingController();
   final _fotos = <File>[];
   final _picker = ImagePicker();
@@ -129,6 +167,10 @@ class _ObservacionNuevaPantallaState extends State<ObservacionNuevaPantalla> {
   @override
   void initState() {
     super.initState();
+    if (widget.secciones.isNotEmpty) {
+      final init = widget.seccionInicial;
+      _seccionId = (init != null && widget.secciones.any((s) => s.id == init)) ? init : widget.secciones.first.id;
+    }
     _abrir();
   }
 
@@ -363,18 +405,23 @@ class _ObservacionNuevaPantallaState extends State<ObservacionNuevaPantalla> {
       _error = null;
     });
     try {
-      final ruta = widget.directa
+      final sec = _seccionActual;
+      final usaDirecta = sec != null
+          ? (sec.puedeCrearDirecta && (sec.requiereAprobacion || sec.puedeAsignarAlCrear))
+          : widget.directa;
+      final ruta = usaDirecta
           ? '/mi-panel/observaciones/directa'
           : (esGeneral ? '/mi-panel/observaciones/sugerencia' : '/observaciones/crear');
       final campos = <String, String>{
+        if (sec != null) 'seccion_id': '${sec.id}',
         if (_tipo != null) 'tipo_id': '$_tipo',
         'categoria_id': _categoria?.toString() ?? '',
         'location_id': _mostrarOrigen ? (_origen?.toString() ?? '') : '',
         'prioridad': _prioridad,
         'descripcion': desc,
-        if (widget.directa && _asignadoA != null && _asignadoA! > 0) 'asignado_a': '$_asignadoA',
-        if (!widget.directa && widget.desdeChat) 'desde_chat': '1',
-        if (!widget.directa && widget.desdeChat) 'conversacion_id': '${widget.conv}',
+        if (_puedeAsignar && _asignadoA != null && _asignadoA! > 0) 'asignado_a': '$_asignadoA',
+        if (!usaDirecta && widget.desdeChat) 'desde_chat': '1',
+        if (!usaDirecta && widget.desdeChat) 'conversacion_id': '${widget.conv}',
       };
       final r = exigirExito(await widget.api.enviarConFotos(
         ruta,
@@ -455,17 +502,23 @@ class _ObservacionNuevaPantallaState extends State<ObservacionNuevaPantalla> {
     final origenObligatorio = _usaReglaCategoriaOrigen ? _origenRequeridoPorCategoria : (origenes.isNotEmpty && !widget.directa);
     final prioridades = aMapa(_datos?['prioridades']);
     final descTipo = aTexto(tipo['descripcion']).trim();
-    final tieneCajaMeta = _tipos.isNotEmpty || categorias.isNotEmpty || mostrarOrigen || (widget.directa && widget.desarrolladores.isNotEmpty);
+    final sec = _seccionActual;
+    final entraDirecto = _entraDirecto;
+    final puedeAsignar = _puedeAsignar;
+    final responsables = _responsablesActuales;
+    final tieneCajaMeta = widget.secciones.isNotEmpty || _tipos.isNotEmpty || categorias.isNotEmpty || mostrarOrigen || (puedeAsignar && responsables.isNotEmpty);
     return ListView(
       padding: const EdgeInsets.fromLTRB(14, 14, 14, 24),
       children: [
-        if (widget.directa)
+        if (entraDirecto)
           Container(
             margin: const EdgeInsets.only(bottom: 12),
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(color: pal.claro(const Color(0xFFCCFBF1)), borderRadius: BorderRadius.circular(12)),
             child: Text(
-              'Directo a desarrollo: por tus permisos, esta observación pasa de inmediato a Hacer sin aprobación previa.',
+              sec != null && !sec.requiereAprobacion
+                  ? 'Directo a Hacer: la sección ${sec.nombre} no requiere aprobación previa.'
+                  : 'Directo al tablero: por tus permisos, esta observación pasa de inmediato a Hacer sin aprobación previa.',
               style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: pal.oscuro(const Color(0xFF115E59))),
             ),
           )
@@ -475,7 +528,7 @@ class _ObservacionNuevaPantallaState extends State<ObservacionNuevaPantalla> {
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(color: pal.claro(const Color(0xFFEFF6FF)), borderRadius: BorderRadius.circular(12)),
             child: Text(
-              'Con aprobación: esta observación se enviará a aprobación de Dirección antes de entrar a desarrollo.',
+              'Con aprobación: esta observación se enviará a aprobación antes de entrar al tablero${sec != null ? ' de ${sec.nombre}' : ''}.',
               style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: pal.oscuro(const Color(0xFF1E40AF))),
             ),
           ),
@@ -504,6 +557,24 @@ class _ObservacionNuevaPantallaState extends State<ObservacionNuevaPantalla> {
         if (tieneCajaMeta)
           _Caja(
             children: [
+              if (widget.secciones.isNotEmpty) ...[
+                const _Etiqueta('Sección / Área *'),
+                _Lista<int>(
+                  llave: const ValueKey('obs_sec_sel'),
+                  valor: sec?.id,
+                  opciones: [
+                    for (final s in widget.secciones) (s.id, '${s.nombre}${s.requiereAprobacion ? '' : ' (directo)'}'),
+                  ],
+                  alElegir: (v) => _cambiar(() {
+                    _seccionId = v;
+                    if (_asignadoA != null && !_responsablesActuales.any((p) => p.id == _asignadoA)) {
+                      _asignadoA = null;
+                    }
+                  }),
+                ),
+                if (_tipos.isNotEmpty || categorias.isNotEmpty || mostrarOrigen || (puedeAsignar && responsables.isNotEmpty))
+                  const SizedBox(height: 14),
+              ],
               if (_tipos.isNotEmpty) ...[
                 _Etiqueta(widget.directa ? 'Tipo (opcional)' : '¿De qué tipo? *'),
                 if (widget.directa)
@@ -558,12 +629,12 @@ class _ObservacionNuevaPantallaState extends State<ObservacionNuevaPantalla> {
                   alElegir: (v) => _cambiar(() => _origen = v),
                 ),
               ],
-              if (widget.directa && widget.desarrolladores.isNotEmpty) ...[
+              if (puedeAsignar && responsables.isNotEmpty) ...[
                 if (_tipos.isNotEmpty || categorias.isNotEmpty || mostrarOrigen) const SizedBox(height: 14),
-                const _Etiqueta('Asignar desarrollador (opcional)'),
+                const _Etiqueta('Asignar responsable (opcional)'),
                 _Lista<int?>(
-                  valor: _asignadoA,
-                  opciones: [(null, 'Sin asignar (libre en Hacer)'), for (final dev in widget.desarrolladores) (dev.id, dev.nombre)],
+                  valor: responsables.any((p) => p.id == _asignadoA) ? _asignadoA : null,
+                  opciones: [(null, 'Sin asignar (libre en Hacer)'), for (final dev in responsables) (dev.id, dev.nombre)],
                   alElegir: (v) => _cambiar(() => _asignadoA = v),
                 ),
               ],
@@ -640,12 +711,12 @@ class _ObservacionNuevaPantallaState extends State<ObservacionNuevaPantalla> {
               onPressed: _enviando ? null : _enviar,
               style: FilledButton.styleFrom(
                 minimumSize: const Size(0, 50),
-                backgroundColor: widget.directa ? const Color(0xFF0F766E) : azulGhm,
+                backgroundColor: _entraDirecto ? const Color(0xFF0F766E) : azulGhm,
               ),
               child: Text(
                 _enviando
                     ? 'Enviando…'
-                    : (widget.directa ? 'Crear observación → Hacer' : 'Enviar observación'),
+                    : (_entraDirecto ? 'Crear observación → Hacer' : 'Enviar observación'),
                 style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700),
               ),
             ),

@@ -151,11 +151,58 @@ class EventoFlujoObs {
   final DateTime? en;
 }
 
+class SeccionObs {
+  const SeccionObs({
+    required this.id,
+    required this.nombre,
+    this.descripcion = '',
+    this.color = '#2563eb',
+    this.requiereAprobacion = true,
+    this.esPredeterminada = false,
+    this.puedeAprobar = false,
+    this.puedeCrearDirecta = false,
+    this.puedeAsignarAlCrear = false,
+    this.puedeTrabajar = false,
+    this.responsables = const [],
+  });
+
+  factory SeccionObs.fromJson(Map<String, dynamic> j) => SeccionObs(
+        id: aInt(j['id']),
+        nombre: aTexto(j['nombre']).trim(),
+        descripcion: aTexto(j['descripcion']).trim(),
+        color: aTexto(j['color']).trim().isEmpty ? '#2563eb' : aTexto(j['color']).trim(),
+        requiereAprobacion: j.containsKey('requiere_aprobacion') ? aBool(j['requiere_aprobacion']) : true,
+        esPredeterminada: aBool(j['es_predeterminada']),
+        puedeAprobar: aBool(j['puede_aprobar']),
+        puedeCrearDirecta: aBool(j['puede_crear_directa']),
+        puedeAsignarAlCrear: aBool(j['puede_asignar_al_crear']),
+        puedeTrabajar: aBool(j['puede_trabajar']),
+        responsables: aListaDeMapas(j['responsables']).map(PersonaTarea.fromJson).where((p) => p.id > 0).toList(),
+      );
+
+  final int id;
+  final String nombre;
+  final String descripcion;
+  final String color;
+  final bool requiereAprobacion;
+  final bool esPredeterminada;
+  final bool puedeAprobar;
+  final bool puedeCrearDirecta;
+  final bool puedeAsignarAlCrear;
+  final bool puedeTrabajar;
+  final List<PersonaTarea> responsables;
+}
+
 class Observacion {
   const Observacion({
     required this.id,
     required this.tipoId,
     required this.tipo,
+    this.seccionId,
+    this.seccion = '',
+    this.seccionColor = '#2563eb',
+    this.puedeAprobar,
+    this.puedeTrabajar,
     this.categoria = '',
     this.origen = '',
     required this.prioridad,
@@ -197,10 +244,16 @@ class Observacion {
     final titRaw = aTexto(j['titulo']).trim();
     final evsRaw = j['historial'] is List ? j['historial'] : (j['eventos'] is List ? j['eventos'] : const []);
     final durSeg = aInt(j['duracion_proceso_seg']);
+    final secIdRaw = aInt(j['seccion_id']);
     return Observacion(
       id: aInt(j['id']),
       tipoId: aInt(j['tipo_id']),
       tipo: aTexto(j['tipo']).trim().isEmpty ? 'Observación' : aTexto(j['tipo']).trim(),
+      seccionId: secIdRaw > 0 ? secIdRaw : null,
+      seccion: aTexto(j['seccion']).trim(),
+      seccionColor: aTexto(j['seccion_color']).trim().isEmpty ? '#2563eb' : aTexto(j['seccion_color']).trim(),
+      puedeAprobar: j.containsKey('puede_aprobar') ? aBool(j['puede_aprobar']) : null,
+      puedeTrabajar: j.containsKey('puede_trabajar') ? aBool(j['puede_trabajar']) : null,
       categoria: aTexto(j['categoria']).trim(),
       origen: aTexto(j['origen']).trim(),
       prioridad: prioridadesObs.contains(p) ? p : 'media',
@@ -235,6 +288,11 @@ class Observacion {
   final int id;
   final int tipoId;
   final String tipo;
+  final int? seccionId;
+  final String seccion;
+  final String seccionColor;
+  final bool? puedeAprobar;
+  final bool? puedeTrabajar;
   final String categoria;
   final String origen;
   final String prioridad;
@@ -281,9 +339,9 @@ class Observacion {
   /// «Mantenimiento · Electricidad · Tienda Centro»: el tipo, la categoría y el origen que tenga.
   String get meta => [tipo, categoria, origen].where((s) => s.isNotEmpty).join(' · ');
 
-  /// Lo que se busca: el ID, título, texto, tipo, categoría, origen, solicitante, desarrollador y nota.
+  /// Lo que se busca: el ID, título, texto, sección, tipo, categoría, origen, solicitante, responsable y nota.
   String busqueda(String autorNombre, {String devNombre = ''}) =>
-      ['#$id', titulo, descripcion, tipo, categoria, origen, autorNombre, devNombre, resuelta?.nota ?? '', motivoRechazo].join(' ');
+      ['#$id', titulo, descripcion, seccion, tipo, categoria, origen, autorNombre, devNombre, resuelta?.nota ?? '', motivoRechazo].join(' ');
 }
 
 class DatosObservaciones {
@@ -306,6 +364,9 @@ class DatosObservaciones {
     this.puedeVerTablero = false,
     this.conteosFlujo = const {},
     this.desarrolladores = const [],
+    this.secciones = const [],
+    this.seccionesCrear = const [],
+    this.veTodasSecciones = false,
   });
 
   factory DatosObservaciones.fromJson(Map<String, dynamic> j) {
@@ -314,6 +375,7 @@ class DatosObservaciones {
     final cf = aMapa(j['conteos_flujo']);
     final alcanceRaw = aTexto(j['alcance']);
     final alcance = alcanceRaw == 'propias' || alcanceRaw == 'desarrollo' ? alcanceRaw : 'todas';
+    final respsRaw = j['responsables'] is List ? j['responsables'] : j['desarrolladores'];
     return DatosObservaciones(
       ahora: DateTime.tryParse(aTexto(j['ahora'])),
       alcance: alcance,
@@ -332,7 +394,10 @@ class DatosObservaciones {
       puedeCrearDirecta: aBool(j['puede_crear_directa']),
       puedeVerTablero: aBool(j['puede_ver_tablero']),
       conteosFlujo: {for (final e in cf.entries) e.key: aInt(e.value)},
-      desarrolladores: aListaDeMapas(j['desarrolladores']).map(PersonaTarea.fromJson).where((p) => p.id > 0).toList(),
+      desarrolladores: aListaDeMapas(respsRaw).map(PersonaTarea.fromJson).where((p) => p.id > 0).toList(),
+      secciones: aListaDeMapas(j['secciones']).map(SeccionObs.fromJson).where((s) => s.id > 0).toList(),
+      seccionesCrear: aListaDeMapas(j['secciones_crear']).map(SeccionObs.fromJson).where((s) => s.id > 0).toList(),
+      veTodasSecciones: aBool(j['ve_todas_secciones']),
     );
   }
 
@@ -354,19 +419,44 @@ class DatosObservaciones {
   final Map<int, PersonaTarea> personas;
   final List<Observacion> observaciones;
 
-  // Campos del flujo Jira
+  // Campos del flujo Jira y Secciones
   final bool flujoJira;
   final bool puedeAprobar;
   final bool puedeCrearDirecta;
   final bool puedeVerTablero;
   final Map<String, int> conteosFlujo;
   final List<PersonaTarea> desarrolladores;
+  final List<SeccionObs> secciones;
+  final List<SeccionObs> seccionesCrear;
+  final bool veTodasSecciones;
 
   bool get propias => alcance == 'propias';
   bool get soloDesarrollo => alcance == 'desarrollo';
   bool get creaDirecto => puedeCrearDirecta || puedeAprobar;
 
-  int conteoFase(String fase) => conteosFlujo[fase] ?? observaciones.where((o) => o.flujoEstado == fase).length;
+  SeccionObs? seccionPorId(int? id) {
+    if (id == null || id <= 0) return null;
+    for (final s in secciones) {
+      if (s.id == id) return s;
+    }
+    for (final s in seccionesCrear) {
+      if (s.id == id) return s;
+    }
+    return null;
+  }
+
+  List<PersonaTarea> responsablesDeSeccion(int? secId) {
+    final s = seccionPorId(secId);
+    if (s != null) return s.responsables;
+    return desarrolladores;
+  }
+
+  int conteoFase(String fase, {int seccionId = 0}) {
+    if (seccionId > 0) {
+      return observaciones.where((o) => o.seccionId == seccionId && o.flujoEstado == fase).length;
+    }
+    return conteosFlujo[fase] ?? observaciones.where((o) => o.flujoEstado == fase).length;
+  }
 
   PersonaTarea persona(int id) => personas[id] ?? PersonaTarea(id: id, nombre: 'Usuario retirado');
 
@@ -476,7 +566,7 @@ class HistorialObservaciones {
         anterior: aTexto(j['anterior']),
         siguiente: aTexto(j['siguiente']),
         kpis: KpisHistorialObs.fromJson(aMapa(j['kpis'])),
-        porDesarrollador: aListaDeMapas(j['por_desarrollador']).map(ResumenDevObs.fromJson).toList(),
+        porDesarrollador: aListaDeMapas(j['por_responsable'] is List ? j['por_responsable'] : j['por_desarrollador']).map(ResumenDevObs.fromJson).toList(),
         personas: {for (final p in aMapa(j['personas']).values) if (p is Map<String, dynamic>) aInt(p['id']): PersonaTarea.fromJson(p)},
         tareas: aListaDeMapas(j['tareas']).map(Observacion.fromJson).where((o) => o.id > 0).toList(),
       );
@@ -509,10 +599,11 @@ String normalObs(String t) {
   return b.toString();
 }
 
-/// Las de [lista] que pasan los filtros: prioridad, tipo, desarrollador y búsqueda sin acentos.
+/// Las de [lista] que pasan los filtros: sección, prioridad, tipo, responsable y búsqueda sin acentos.
 List<Observacion> filtrarObservaciones(
   DatosObservaciones d,
   List<Observacion> lista, {
+  int seccionId = 0,
   String prioridad = '',
   int tipo = 0,
   String dev = '',
@@ -529,7 +620,8 @@ List<Observacion> filtrarObservaciones(
 
   return [
     for (final o in lista)
-      if ((sinPrioridad || prioridad.isEmpty || o.prioridad == prioridad) &&
+      if ((seccionId <= 0 || o.seccionId == seccionId) &&
+          (sinPrioridad || prioridad.isEmpty || o.prioridad == prioridad) &&
           (tipo == 0 || o.tipoId == tipo) &&
           pasaDev(o) &&
           (palabras.isEmpty ||
