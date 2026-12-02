@@ -12,4 +12,4 @@ const versionApp = '0.9.60';
 
 /// El número de compilación (lo que va tras el «+» del `version:` del pubspec): la app se actualiza sola si el
 /// servidor reparte uno mayor (fase 8). Va a mano por la misma razón que [versionApp]: sube con el pubspec.
-const buildApp = 85;
+const buildApp = 86;

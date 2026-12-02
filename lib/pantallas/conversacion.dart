@@ -1206,6 +1206,45 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
     }
   }
 
+  Future<bool> _toggleFavoritaHerramienta(String clave, bool favorita) async {
+    try {
+      final r = await _estado.api.post('/ajax/herramienta_pref', {
+        'accion': 'favorita',
+        'clave': clave,
+        'favorita': favorita ? '1' : '0',
+      });
+      if (r['ok'] != true) return false;
+      final actual = _herramientasDelChat;
+      if (actual != null) {
+        final nuevaLista = ordenarHerramientas(
+          actual.lista.map((e) => aTexto(e['clave']) == clave ? {...e, 'favorita': favorita} : e).toList(),
+        );
+        final h = HerramientasDelChat(lista: nuevaLista, adminTodas: actual.adminTodas, avisoFuera: actual.avisoFuera);
+        _herramientasDelChat = h;
+        unawaited(_estado.local?.guardar(_claveHerramientas, jsonEncode(h.paraGuardar())));
+      }
+      return true;
+    } catch (_) {
+      if (mounted) _aviso('No se pudo actualizar favorita.');
+      return false;
+    }
+  }
+
+  void _registrarUsoHerramienta(String clave) {
+    final actual = _herramientasDelChat;
+    if (actual != null) {
+      final nuevaLista = ordenarHerramientas(
+        actual.lista.map((e) => aTexto(e['clave']) == clave ? {...e, 'usos': herramientaUsos(e) + 1} : e).toList(),
+      );
+      final h = HerramientasDelChat(lista: nuevaLista, adminTodas: actual.adminTodas, avisoFuera: actual.avisoFuera);
+      _herramientasDelChat = h;
+      unawaited(_estado.local?.guardar(_claveHerramientas, jsonEncode(h.paraGuardar())));
+    }
+    unawaited(
+      _estado.api.post('/ajax/herramienta_pref', {'accion': 'uso', 'clave': clave}).catchError((_) => <String, dynamic>{}),
+    );
+  }
+
   Future<void> _abrirHerramientas() async {
     setState(() => _panelEmojis = false);
     final guardada = _herramientasDelChat ?? await _herramientasGuardadas();
@@ -1231,12 +1270,14 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
       sinRed: _herramientasSinRed,
       adminTodas: herramientas.adminTodas,
       avisoFuera: herramientas.avisoFuera,
+      onToggleFavorita: _toggleFavoritaHerramienta,
     );
     if (elegida == null || !mounted) return;
     if (elegida.startsWith('!')) {
       _aviso('Tu rol no puede usar esta herramienta.');
       return;
     }
+    _registrarUsoHerramienta(elegida);
     switch (elegida) {
       case 'mi_aviso':
         await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const MiAvisoPantalla()));

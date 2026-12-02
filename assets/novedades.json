@@ -1,9 +1,14 @@
 [
   {
     "version": "0.9.60",
-    "build": 85,
+    "build": 86,
     "fecha": "2026-12-02",
     "novedades": [
+      {
+        "emoji": "🔍",
+        "titulo": "Buscador, favoritas y uso frecuente en Herramientas",
+        "texto": "Filtra tus herramientas por nombre, marca favoritas con la estrella ⭐ y ten siempre arriba las que más usas."
+      },
       {
         "emoji": "🔧",
         "titulo": "Corrección de actualización y paquetes livianos por arquitectura",
