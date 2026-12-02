@@ -308,6 +308,7 @@ class ChatsEstado extends ChangeNotifier with WidgetsBindingObserver {
     String descripcion = '',
     required List<int> miembros,
     List<String> herramientas = const [],
+    bool vistaRestringida = false,
   }) async {
     try {
       final r = await api.post('/ajax/grupos', {
@@ -316,6 +317,7 @@ class ChatsEstado extends ChangeNotifier with WidgetsBindingObserver {
         'descripcion': descripcion.trim(),
         for (var i = 0; i < miembros.length; i++) 'miembros[$i]': '${miembros[i]}',
         for (var i = 0; i < herramientas.length; i++) 'extensiones[$i]': herramientas[i],
+        if (vistaRestringida) 'vista_restringida': '1',
       });
       final id = aInt(r['conversacion_id']);
       if (id <= 0) return (null, 'No se pudo crear el grupo.');
@@ -350,6 +352,29 @@ class ChatsEstado extends ChangeNotifier with WidgetsBindingObserver {
       return null;
     } on ApiError catch (e) {
       return e.mensaje;
+    }
+  }
+
+  /// Configura la vista restringida de mensajes de un grupo (`ajax/grupos`, `accion=visibilidad`).
+  Future<(Map<String, dynamic>?, String?)> cambiarVisibilidadGrupo(
+    int conv, {
+    bool? vistaRestringida,
+    String? aplicarATodos,
+    int? usuarioId,
+    bool? soloPropios,
+  }) async {
+    try {
+      final r = await api.post('/ajax/grupos', {
+        'accion': 'visibilidad',
+        'conversacion_id': '$conv',
+        if (vistaRestringida != null) 'vista_restringida': vistaRestringida ? '1' : '0',
+        if (aplicarATodos != null && aplicarATodos.isNotEmpty) 'aplicar_a_todos': aplicarATodos,
+        if (usuarioId != null && usuarioId > 0) 'usuario_id': '$usuarioId',
+        if (soloPropios != null) 'solo_propios': soloPropios ? '1' : '0',
+      });
+      return (r, null);
+    } on ApiError catch (e) {
+      return (null, e.mensaje);
     }
   }
 

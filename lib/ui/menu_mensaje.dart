@@ -74,10 +74,11 @@ Future<void> mostrarMenuMensaje(
             builder: (_) => ReenviarPantalla(conversaciones: destinos, alReenviar: (ids) => estado.reenviar(m, ids)),
           ));
         }),
-        _Opcion('📌', m.fijado ? 'Desfijar' : 'Fijar', () async {
-          cerrar();
-          avisar(await estado.fijar(m));
-        }),
+        if (!estado.miVistaRestringida)
+          _Opcion('📌', m.fijado ? 'Desfijar' : 'Fijar', () async {
+            cerrar();
+            avisar(await estado.fijar(m));
+          }),
         if (m.tipo != 'accion')
           _Opcion('📋', 'Copiar', () async {
             cerrar();

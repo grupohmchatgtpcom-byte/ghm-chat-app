@@ -64,6 +64,8 @@ class MiembroGrupo {
     required this.esYo,
     required this.enLinea,
     this.foto = '',
+    this.esDuenoServidor = false,
+    this.soloPropios = false,
   });
 
   factory MiembroGrupo.fromJson(Map<String, dynamic> j) => MiembroGrupo(
@@ -75,6 +77,8 @@ class MiembroGrupo {
         esYo: aBool(j['es_yo']),
         enLinea: aBool(j['en_linea']),
         foto: aTexto(j['foto']),
+        esDuenoServidor: aBool(j['es_dueno']),
+        soloPropios: aBool(j['solo_propios']),
       );
 
   final int id;
@@ -89,8 +93,10 @@ class MiembroGrupo {
 
   /// Su foto (la de su usuario del sistema); vacía si no tiene.
   final String foto;
+  final bool esDuenoServidor;
+  final bool soloPropios;
 
-  bool get esDueno => rolGrupo == 'propietario';
+  bool get esDueno => rolGrupo == 'propietario' || esDuenoServidor;
 }
 
 /// Un enlace que alguien compartió en el chat.
@@ -123,6 +129,10 @@ class DetalleChat {
     required this.enlaces,
     this.foto = '',
     this.puedeFoto = false,
+    this.vistaRestringida = false,
+    this.miVistaRestringida = false,
+    this.puedeConfigurarVista = false,
+    this.creadoPor = 0,
   });
 
   factory DetalleChat.fromJson(Map<String, dynamic> j) {
@@ -144,6 +154,10 @@ class DetalleChat {
       // La del grupo, o la de la otra persona en un privado.
       foto: aTexto(j['tipo']) == 'grupo' ? aTexto(j['foto_url']) : aTexto(j['usuario'] is Map ? (j['usuario'] as Map)['foto'] : null),
       puedeFoto: aBool(j['puede_foto']),
+      vistaRestringida: aBool(j['vista_restringida']),
+      miVistaRestringida: aBool(j['mi_vista_restringida']),
+      puedeConfigurarVista: aBool(j['puede_configurar_vista']),
+      creadoPor: aInt(j['creado_por']),
     );
   }
 
@@ -186,4 +200,8 @@ class DetalleChat {
 
   /// Puede cambiar la foto del grupo: la misma regla que el nombre (`Fotos::puedeEditarGrupo`).
   final bool puedeFoto;
+  final bool vistaRestringida;
+  final bool miVistaRestringida;
+  final bool puedeConfigurarVista;
+  final int creadoPor;
 }

@@ -21,6 +21,7 @@ class Conversacion {
     required this.ultimoMensajeTexto,
     required this.fechaUltimoMensaje,
     this.foto = '',
+    this.miVistaRestringida = false,
   });
 
   factory Conversacion.fromJson(Map<String, dynamic> j) {
@@ -43,6 +44,7 @@ class Conversacion {
       ultimoMensajeTexto: aTexto(j['ultimo_mensaje_texto']),
       fechaUltimoMensaje: aFecha(j['fecha_ultimo_mensaje'] ?? j['ultimo_mensaje_fecha']),
       foto: aTexto(j['foto']),
+      miVistaRestringida: aBool(j['mi_vista_restringida']),
     );
   }
 
@@ -75,6 +77,9 @@ class Conversacion {
   /// La foto (ruta pública): la de la otra persona en un privado, la del grupo en un grupo; vacía si no tiene.
   final String foto;
 
+  /// En un grupo, si quien consulta solo puede ver sus propios mensajes, respuestas, menciones y fijados.
+  final bool miVistaRestringida;
+
   bool get esGrupo => tipo == 'grupo';
 
   /// Para guardarla en el teléfono: las mismas claves que manda el servidor.
@@ -97,5 +102,6 @@ class Conversacion {
         'ultimo_mensaje_texto': ultimoMensajeTexto,
         'fecha_ultimo_mensaje': fechaUltimoMensaje?.toIso8601String(),
         'foto': foto,
+        'mi_vista_restringida': miVistaRestringida,
       };
 }

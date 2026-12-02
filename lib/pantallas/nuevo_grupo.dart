@@ -37,6 +37,7 @@ class _NuevoGrupoPantallaState extends State<NuevoGrupoPantalla> {
   final _nombre = TextEditingController();
   final _descripcion = TextEditingController();
   final Set<String> _herramientas = {};
+  bool _vistaRestringida = false;
   bool _creando = false;
 
   /// La foto elegida para el grupo (ya recortada); se sube en cuanto el grupo existe.
@@ -89,6 +90,7 @@ class _NuevoGrupoPantallaState extends State<NuevoGrupoPantalla> {
       descripcion: _descripcion.text,
       miembros: _elegidos.keys.toList(),
       herramientas: [for (final h in herramientasDeGrupo) if (_herramientas.contains(h.$1)) h.$1],
+      vistaRestringida: _vistaRestringida,
     );
     if (!mounted) return;
     setState(() => _creando = false);
@@ -317,6 +319,22 @@ class _NuevoGrupoPantallaState extends State<NuevoGrupoPantalla> {
           decoration: const InputDecoration(labelText: 'Descripción (opcional)', border: OutlineInputBorder()),
         ),
         const SizedBox(height: 10),
+        Container(
+          decoration: BoxDecoration(color: pal.tarjeta, borderRadius: BorderRadius.circular(14), border: Border.all(color: pal.borde)),
+          clipBehavior: Clip.antiAlias,
+          child: SwitchListTile(
+            key: const ValueKey('nuevo_grupo_vista_restringida'),
+            value: _vistaRestringida,
+            onChanged: (v) => setState(() => _vistaRestringida = v),
+            activeThumbColor: pal.azulPrimario,
+            title: Text('🔒 Vista restringida de mensajes', style: TextStyle(fontWeight: FontWeight.w600, color: pal.tinta, fontSize: 14)),
+            subtitle: Text(
+              'Los miembros solo verán sus propios mensajes, respuestas directas, menciones y fijados.',
+              style: TextStyle(fontSize: 12, color: pal.gris),
+            ),
+          ),
+        ),
+        const SizedBox(height: 14),
         Text('HERRAMIENTAS DEL GRUPO', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, letterSpacing: 0.6, color: pal.gris)),
         const SizedBox(height: 4),
         Text('Las que salen en su ⊞. Se pueden cambiar después.', style: TextStyle(fontSize: 12.5, color: pal.gris2)),

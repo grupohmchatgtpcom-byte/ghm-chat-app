@@ -1574,8 +1574,9 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
                 final yo = miembros.where((m) => m.yo).map((m) => m.nombre).firstOrNull ?? '';
                 final nombres = [for (final m in miembros) m.nombre];
                 final hayFijado = e.fijados.isNotEmpty && !_buscando;
-                // Lo que tapan arriba la cabecera flotante y la barra del fijado: la lista empieza debajo.
-                final altoArriba = arriba + (_altoArriba ?? (60 + (hayFijado ? 58 : 0)));
+                final hayRestringida = e.miVistaRestringida && !_buscando;
+                // Lo que tapan arriba la cabecera flotante, el fijado y la franja de vista restringida: la lista empieza debajo.
+                final altoArriba = arriba + (_altoArriba ?? (60 + (hayFijado ? 58 : 0) + (hayRestringida ? 42 : 0)));
                 WidgetsBinding.instance.addPostFrameCallback((_) => _medirArriba());
                 return Stack(
                   fit: StackFit.expand,
@@ -1798,6 +1799,7 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
                                 alTocar: _tocarFijado,
                                 alVerTodos: _verFijados,
                               ),
+                            if (hayRestringida) const _BarraVistaRestringida(),
                           ],
                         ),
                       ),
@@ -2050,11 +2052,17 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
       );
     }
     if (e.mensajes.isEmpty) {
-      return const Center(
-        child: _Servicio(
-          child: Padding(
-            padding: EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-            child: Text('No hay mensajes aún.\n¡Escribe el primero!', textAlign: TextAlign.center, style: TextStyle(color: Colors.white, fontSize: 14.5, height: 1.4)),
+      final vacioTxt = e.miVistaRestringida
+          ? '🔒 Aún no tienes mensajes visibles aquí. Escribe un mensaje o espera a que te respondan o etiqueten.'
+          : 'No hay mensajes aún.\n¡Escribe el primero!';
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 24),
+          child: _Servicio(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              child: Text(vacioTxt, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 14.5, height: 1.4)),
+            ),
           ),
         ),
       );
@@ -2495,6 +2503,34 @@ class _DeslizarParaResponderState extends State<_DeslizarParaResponder> {
 /// La barra del mensaje fijado de Telegram, flotando bajo la cabecera: la raya azul partida en tantos trozos como
 /// fijados (hasta 4), «Mensaje fijado #N» y su texto. Tocarla va a ese mensaje y enseña el anterior; el icono de la
 /// derecha abre la lista de todos.
+class _BarraVistaRestringida extends StatelessWidget {
+  const _BarraVistaRestringida();
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(8, 0, 8, 6),
+      child: Container(
+        key: const ValueKey('barra_vista_restringida'),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        decoration: _Cristal.decoracion().copyWith(borderRadius: BorderRadius.circular(14)),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                '🔒 Vista restringida: solo ves tus mensajes, respuestas, menciones y fijados',
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: pal.tinta2, height: 1.25),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _BarraFijado extends StatelessWidget {
   const _BarraFijado({required this.fijado, required this.numero, required this.total, required this.alTocar, required this.alVerTodos});
 

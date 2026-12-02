@@ -58,6 +58,9 @@ class ConversacionEstado extends ChangeNotifier {
   bool hayMas = false;
   String? error;
 
+  /// En un grupo con vista restringida para mí: solo veo mis mensajes, respuestas directas, menciones y fijados.
+  late bool miVistaRestringida = conversacion.miVistaRestringida;
+
   /// Hasta dónde leyeron los demás: mis mensajes hasta aquí van con ✓✓.
   int maxLeidoId = 0;
 
@@ -127,8 +130,11 @@ class ConversacionEstado extends ChangeNotifier {
   Future<void> cargar() async {
     cargando = true;
     error = null;
-    // Lo guardado y lo que espera en la cola, al instante.
-    final guardados = await _leerGuardados();
+    final vrRaw = await local?.leer('u${miId}_conv_${id}_vr');
+    final vrGuardada = vrRaw == null ? null : (vrRaw == '1');
+    final mismoModoVista = vrGuardada == null ? !miVistaRestringida : vrGuardada == miVistaRestringida;
+    // Lo guardado y lo que espera en la cola, al instante (solo si el modo de vista restringida coincide con la caché).
+    final guardados = mismoModoVista ? await _leerGuardados() : const <Mensaje>[];
     var edGuardado = -1;
     if (guardados.isNotEmpty) {
       mensajes
@@ -138,27 +144,43 @@ class ConversacionEstado extends ChangeNotifier {
       hayMas = guardados.length >= 50;
       final edRaw = await local?.leer('u${miId}_conv_${id}_ed');
       if (edRaw != null) edGuardado = int.tryParse(edRaw) ?? -1;
+    } else if (!mismoModoVista) {
+      mensajes.removeWhere((m) => !m.esProvisional);
     }
     _sumarPendientes();
     _avisar();
     // Con muchos no leídos, hasta el primero de ellos (el servidor da 100 como mucho), como la web: así la banda cae
-    // donde toca y se abre ahí. Si hay caché tibia con su versión de ediciones, pide delta incremental (`delta_desde`).
+    // donde toca y se abre ahí. Si hay caché tibia con su versión de ediciones y el mismo modo de vista, pide delta (`delta_desde`).
     final pedir = conversacion.noLeidos + 10;
     final limite = pedir < 50 ? 50 : (pedir > 100 ? 100 : pedir);
     final ultimoCache = guardados.isNotEmpty ? guardados.fold<int>(0, (a, m) => m.id > a ? m.id : a) : 0;
-    final pedirDelta = ultimoCache > 0 && edGuardado >= 0 && conversacion.noLeidos <= 30;
+    final pedirDelta = mismoModoVista && ultimoCache > 0 && edGuardado >= 0 && conversacion.noLeidos <= 30;
     final version = _version;
     try {
-      final r = await api.get('/ajax/mensajes', query: {
+      var r = await api.get('/ajax/mensajes', query: {
         'conv': '$id',
         'limite': '$limite',
         if (pedirDelta) 'delta_desde': '$ultimoCache',
         if (pedirDelta) 'ed_cliente': '$edGuardado',
       });
+      var fueDelta = pedirDelta;
+      if (r.containsKey('mi_vista_restringida')) {
+        final nuevaRest = aBool(r['mi_vista_restringida']);
+        if (nuevaRest != miVistaRestringida) {
+          miVistaRestringida = nuevaRest;
+          if (pedirDelta) {
+            r = await api.get('/ajax/mensajes', query: {
+              'conv': '$id',
+              'limite': '$limite',
+            });
+            fueDelta = false;
+          }
+        }
+      }
       // Si mientras tanto se saltó a un mensaje (una «@», una cita), la lista es la del salto: no se pisa.
       if (version == _version) {
         final llegados = aListaDeMapas(r['mensajes']).map(Mensaje.fromJson).toList();
-        if (aBool(r['delta']) && guardados.isNotEmpty) {
+        if (fueDelta && aBool(r['delta']) && guardados.isNotEmpty) {
           if (llegados.isNotEmpty) _fusionar(llegados);
         } else {
           final provisionales = mensajes.where((m) => m.esProvisional).toList();
@@ -259,7 +281,39 @@ class ConversacionEstado extends ChangeNotifier {
     final confirmados = mensajes.where((m) => !m.esProvisional).toList();
     final ultimos = confirmados.length > 50 ? confirmados.sublist(confirmados.length - 50) : confirmados;
     l.guardar('u${miId}_conv_$id', jsonEncode(ultimos.map((m) => m.toJson()).toList()));
+    l.guardar('u${miId}_conv_${id}_vr', miVistaRestringida ? '1' : '0');
     if (ediciones >= 0) l.guardar('u${miId}_conv_${id}_ed', '$ediciones');
+  }
+
+  /// Recarga completa sin `delta_desde` cuando el servidor cambia en vivo `mi_vista_restringida` (restringido ↔ libre).
+  Future<void> _recargarPorCambioDeVista() async {
+    final version = ++_version;
+    historial = false;
+    nuevosFuera = 0;
+    try {
+      final r = await api.get('/ajax/mensajes', query: {
+        'conv': '$id',
+        'limite': '50',
+      });
+      if (version != _version) return;
+      if (r.containsKey('mi_vista_restringida')) {
+        miVistaRestringida = aBool(r['mi_vista_restringida']);
+      }
+      final llegados = aListaDeMapas(r['mensajes']).map(Mensaje.fromJson).toList();
+      final provisionales = mensajes.where((m) => m.esProvisional).toList();
+      mensajes
+        ..clear()
+        ..addAll(llegados)
+        ..addAll(provisionales);
+      hayMas = aBool(r['hay_mas']);
+      fijados = aListaDeMapas(r['mensajes_fijados']).map(MensajeFijado.fromJson).toList();
+      if (r.containsKey('ediciones')) ediciones = aInt(r['ediciones']);
+      _ponerLeidos(aInt(r['max_leido_id']));
+      _guardar();
+    } on ApiError {
+      // El siguiente sondeo o apertura reintenta.
+    }
+    _avisar();
   }
 
   /// Vuelve a pedir los últimos 50 y los pone al día: reacciones, fijados y
@@ -486,6 +540,15 @@ class ConversacionEstado extends ChangeNotifier {
 
   /// Lo que trajo el sondeo para esta conversación.
   void alSondear(Map<String, dynamic> r) {
+    if (r.containsKey('mi_vista_restringida')) {
+      final nuevaRest = aBool(r['mi_vista_restringida']);
+      if (nuevaRest != miVistaRestringida) {
+        miVistaRestringida = nuevaRest;
+        unawaited(_recargarPorCambioDeVista());
+        _avisar();
+        return;
+      }
+    }
     if (r.containsKey('ediciones')) ediciones = aInt(r['ediciones']);
     final editados = aListaDeMapas(r['editados']);
     if (editados.isNotEmpty) {

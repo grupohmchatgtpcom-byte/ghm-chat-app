@@ -24,6 +24,7 @@ import '../ui/imagen_chat.dart';
 import '../ui/tema.dart';
 import 'elegir_contacto.dart';
 import 'herramientas_grupo.dart';
+import 'visibilidad_grupo.dart';
 import 'visor_foto.dart';
 
 /// «Info. del chat», como la de la web (tocar la cabecera de la conversación): en un grupo, su descripción, sus
@@ -160,6 +161,18 @@ class _InfoChatPantallaState extends State<InfoChatPantalla> {
     if (cambio == true) await _cargar();
   }
 
+  Future<void> _visibilidad(DetalleChat d) async {
+    final cambio = await Navigator.of(context).push<bool>(MaterialPageRoute(
+      builder: (_) => VisibilidadGrupoPantalla(
+        chats: widget.chats,
+        conv: d.id,
+        vistaRestringidaInicial: d.vistaRestringida,
+        miembros: d.miembros,
+      ),
+    ));
+    if (cambio == true) await _cargar();
+  }
+
   Future<void> _agregar(DetalleChat d) async {
     final p = await Navigator.of(context).push<Map<String, dynamic>>(MaterialPageRoute(
       builder: (_) => ElegirContactoPantalla(
@@ -199,6 +212,12 @@ class _InfoChatPantallaState extends State<InfoChatPantalla> {
             ),
             const Divider(height: 1),
             ListTile(leading: const Icon(Icons.chat_bubble_outline_rounded), title: const Text('Enviar mensaje'), onTap: () => Navigator.pop(hoja, 'chat')),
+            if (d.puedeConfigurarVista && !m.esDueno)
+              ListTile(
+                leading: Icon(m.soloPropios ? Icons.visibility_outlined : Icons.lock_outline_rounded),
+                title: Text(m.soloPropios ? 'Permitir ver todos los mensajes' : 'Restringir vista de mensajes'),
+                onTap: () => Navigator.pop(hoja, 'visibilidad'),
+              ),
             if (gestiona)
               ListTile(
                 leading: Icon(Icons.person_remove_outlined, color: pal.oscuro(Color(0xFFB91C1C))),
@@ -218,6 +237,18 @@ class _InfoChatPantallaState extends State<InfoChatPantalla> {
         return;
       }
       widget.alAbrirChat(c);
+      return;
+    }
+    if (que == 'visibilidad') {
+      final nuevoRestringido = !m.soloPropios;
+      final (_, error) = await widget.chats.cambiarVisibilidadGrupo(d.id, usuarioId: m.id, soloPropios: nuevoRestringido);
+      if (!mounted) return;
+      if (error != null) {
+        _aviso(error);
+      } else {
+        _aviso(nuevoRestringido ? '${m.nombre}: vista restringida activada.' : '${m.nombre}: ahora ve todos los mensajes.');
+      }
+      await _cargar();
       return;
     }
     final ok = await showDialog<bool>(
@@ -557,6 +588,53 @@ class _InfoChatPantallaState extends State<InfoChatPantalla> {
           ),
         ),
       ),
+      if (d.puedeConfigurarVista || d.miVistaRestringida) ...[
+        const SizedBox(height: 12),
+        _Tarjeta(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 8, 14),
+            child: Builder(
+              builder: (_) {
+                final cantRest = d.miembros.where((m) => !m.esDueno && m.soloPropios).length;
+                final resumen = !d.puedeConfigurarVista && d.miVistaRestringida
+                    ? '🔒 Tu vista en este grupo está restringida: solo ves tus propios mensajes, respuestas directas, menciones y fijados.'
+                    : (cantRest == 0 ? 'Todos ven todos los mensajes' : '🔒 $cantRest miembro${cantRest == 1 ? '' : 's'} con vista restringida');
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        const Expanded(child: _Titulo('Vista de mensajes')),
+                        if (d.puedeConfigurarVista)
+                          TextButton(
+                            key: const ValueKey('btn_configurar_vista_grupo'),
+                            onPressed: () => _visibilidad(d),
+                            child: const Text('Configurar'),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: Text(resumen, style: TextStyle(fontSize: 13.5, color: pal.tinta2, height: 1.35)),
+                    ),
+                    if (d.puedeConfigurarVista && d.vistaRestringida) ...[
+                      const SizedBox(height: 4),
+                      Padding(
+                        padding: const EdgeInsets.only(right: 8),
+                        child: Text(
+                          'Los nuevos integrantes entran restringidos automáticamente.',
+                          style: TextStyle(fontSize: 12, color: pal.gris2),
+                        ),
+                      ),
+                    ],
+                  ],
+                );
+              },
+            ),
+          ),
+        ),
+      ],
       const SizedBox(height: 12),
       _Tarjeta(
         child: Column(
@@ -581,7 +659,19 @@ class _InfoChatPantallaState extends State<InfoChatPantalla> {
                         decoration: BoxDecoration(color: pal.superficie, borderRadius: BorderRadius.circular(999)),
                         child: Text('Dueño', style: TextStyle(fontSize: 11.5, color: pal.tinta2, fontWeight: FontWeight.w600)),
                       )
-                    : null,
+                    : (d.puedeConfigurarVista && m.soloPropios
+                        ? Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: pal.nocturno ? const Color(0xFF451A03) : const Color(0xFFFEF3C7),
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Text(
+                              '🔒 Restringido',
+                              style: TextStyle(fontSize: 11.5, color: pal.oscuro(const Color(0xFFB45309)), fontWeight: FontWeight.w600),
+                            ),
+                          )
+                        : null),
               ),
           ],
         ),
