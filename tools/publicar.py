@@ -132,8 +132,8 @@ if compilar_local:
             env[k] = v
     if not env.get('JAVA_HOME') or not os.path.isfile(os.path.join(env.get('JAVA_HOME', ''), 'bin', 'java.exe')):
         for cand_jdk in (
-            r'C:\Program Files\Android\Android Studio\jbr',
             os.path.expanduser(r'~\.gradle\jdks\eclipse_adoptium-17-amd64-windows.2'),
+            r'C:\Program Files\Android\Android Studio\jbr',
         ):
             if os.path.isfile(os.path.join(cand_jdk, 'bin', 'java.exe')):
                 env['JAVA_HOME'] = cand_jdk
