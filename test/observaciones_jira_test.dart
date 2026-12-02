@@ -5,6 +5,7 @@ import 'package:chat_ghm/api/api.dart';
 import 'package:chat_ghm/estado/observaciones_estado.dart';
 import 'package:chat_ghm/modelos/mensaje.dart';
 import 'package:chat_ghm/modelos/observaciones.dart';
+import 'package:chat_ghm/pantallas/observacion_nueva.dart';
 import 'package:chat_ghm/pantallas/observaciones.dart';
 import 'package:chat_ghm/ui/ficha_tarjetas.dart';
 import 'package:flutter/material.dart';
@@ -811,6 +812,141 @@ void main() {
         llamadas.any((r) => r.url.path.endsWith('/mi-panel/observaciones/historial') && r.url.queryParameters['seccion_id'] == '2'),
         isTrue,
       );
+    });
+
+    testWidgets('Crear desde el chat carga secciones_crear del servidor y envía seccion_id + desde_chat', (tester) async {
+      pantallaMovil(tester);
+      String? cuerpoEnviado;
+      String? rutaEnviada;
+      final api = Api(
+        cliente: MockClient.streaming((req, bodyStream) async {
+          final bytes = await bodyStream.toBytes();
+          final bodyText = utf8.decode(bytes, allowMalformed: true);
+          if (req.url.path.endsWith('/observaciones/escribir')) {
+            final res = jsonEncode({
+              'success': true,
+              'tipos': [
+                {'id': 7, 'nombre': 'General', 'descripcion': '', 'origenes': const [], 'categorias': const []},
+              ],
+              'secciones_crear': [
+                {
+                  'id': 1,
+                  'nombre': 'Desarrollo de Software',
+                  'color': '#2563eb',
+                  'requiere_aprobacion': true,
+                  'puede_crear_directa': true,
+                  'puede_asignar_al_crear': true,
+                },
+                {
+                  'id': 3,
+                  'nombre': 'Mantenimiento',
+                  'color': '#7c3aed',
+                  'requiere_aprobacion': false,
+                  'puede_crear_directa': true,
+                  'puede_asignar_al_crear': true,
+                },
+              ],
+              'prioridades': {'alta': 'Alta', 'media': 'Media', 'baja': 'Baja'},
+              'max_fotos': 4,
+              'ubicaciones': const [],
+            });
+            return http.StreamedResponse(Stream.value(utf8.encode(res)), 200, headers: {'content-type': 'application/json'});
+          }
+          rutaEnviada = req.url.path;
+          cuerpoEnviado = bodyText;
+          final ok = jsonEncode({'success': true, 'id': 99, 'ficha_en': 'Grupo Mantenimiento'});
+          return http.StreamedResponse(Stream.value(utf8.encode(ok)), 200, headers: {'content-type': 'application/json'});
+        }),
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ObservacionNuevaPantalla(api: api, conv: 42, desdeChat: true),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey('obs_sec_sel')), findsOneWidget);
+
+      // Elegir sección Mantenimiento (sin aprobación previa)
+      await tester.ensureVisible(find.byKey(const ValueKey('obs_sec_sel')));
+      await tester.tap(find.byKey(const ValueKey('obs_sec_sel')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Mantenimiento (directo)').last);
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('Directo a Hacer: la sección Mantenimiento no requiere aprobación previa.'), findsOneWidget);
+
+      await tester.enterText(find.byKey(const ValueKey('obs_desc')), 'Cambiar bombillo almacén');
+      await tester.tap(find.text('Crear observación → Hacer'));
+      await tester.pumpAndSettle();
+
+      expect(rutaEnviada, endsWith('/observaciones/crear'));
+      expect(cuerpoEnviado, contains('name="seccion_id"'));
+      expect(cuerpoEnviado, contains('3'));
+      expect(cuerpoEnviado, contains('name="desde_chat"'));
+      expect(cuerpoEnviado, contains('name="conversacion_id"'));
+      expect(cuerpoEnviado, contains('42'));
+    });
+
+    testWidgets('Devolver desde Finalizado permite elegir fase destino y la envía al servidor', (tester) async {
+      pantallaMovil(tester);
+      final devueltas = <Map<String, String>>[];
+      final datos = datosJiraJson(
+        alcance: 'todas',
+        puedeAprobar: true,
+        puedeVerTablero: true,
+        obs: [
+          tareaJiraJson(id: 88, titulo: 'Ajustar reporte fiscal', flujoEstado: 'finalizado', asignadoA: 2),
+        ],
+      );
+
+      final api = Api(
+        cliente: MockClient((r) async {
+          if (r.url.path.endsWith('/mi-panel/observaciones/88/devolver')) {
+            devueltas.add(Uri.splitQueryString(r.body));
+            return respuestaJson({'ok': true, 'msg': 'Devuelta a Hacer.', 'datos': datos});
+          }
+          if (r.url.path.endsWith('/observaciones/escribir')) {
+            return respuestaJson({'ok': true, 'tipos': const [], 'prioridades': const {}, 'max_fotos': 4, 'ubicaciones': const []});
+          }
+          return respuestaJson(datos);
+        }),
+      );
+
+      final e = ObservacionesEstado(api);
+      addTearDown(e.dispose);
+
+      await tester.pumpWidget(MaterialApp(home: ObservacionesPantalla(api: api, estado: e)));
+      await tester.pumpAndSettle();
+
+      // Ir a la columna Finalizado en el tablero
+      await tester.ensureVisible(find.byKey(const ValueKey('jr_tab_tablero')));
+      await tester.tap(find.byKey(const ValueKey('jr_tab_tablero')));
+      await tester.pumpAndSettle();
+
+      await tester.ensureVisible(find.byKey(const ValueKey('jr_col_finalizado')));
+      await tester.tap(find.byKey(const ValueKey('jr_col_finalizado')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey('jr_acc_devolver_88')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('jr_acc_devolver_88')));
+      await tester.pumpAndSettle();
+
+      // Elegir destino «Hacer» (por_hacer)
+      expect(find.byKey(const ValueKey('jr_devolver_destino')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('jr_devolver_destino')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Hacer').last);
+      await tester.pumpAndSettle();
+
+      await tester.enterText(find.byKey(const ValueKey('jr_subform_nota')), 'Faltó incluir total en bolívares');
+      await tester.tap(find.byKey(const ValueKey('jr_subform_ok')));
+      await tester.pumpAndSettle();
+
+      expect(devueltas, hasLength(1));
+      expect(devueltas.first['destino'], 'por_hacer');
+      expect(devueltas.first['nota'], 'Faltó incluir total en bolívares');
     });
   });
 }

@@ -942,9 +942,13 @@ class _TarjetaJira extends StatelessWidget {
           acciones.add(_BtnMini(llave: ValueKey('jr_acc_discutir_${o.id}'), texto: 'Discutir', color: pal.oscuro(const Color(0xFF0E7490)), claro: true, alTocar: () => alAccion('discutir')));
         }
         acciones.add(_BtnMini(llave: ValueKey('jr_acc_revision_${o.id}'), texto: '🔍 Revisión', color: _teal, alTocar: () => alAccion('revision')));
-      } else if (o.flujoEstado == 'en_revision' && puedeAprob) {
-        acciones.add(_BtnMini(llave: ValueKey('jr_acc_finalizar_${o.id}'), texto: '🏁 Finalizar', color: tVerde, alTocar: () => alAccion('finalizar')));
+      } else if (o.flujoEstado == 'en_revision' && (puedeAprob || d.puedeResolver)) {
+        if (puedeAprob) {
+          acciones.add(_BtnMini(llave: ValueKey('jr_acc_finalizar_${o.id}'), texto: '🏁 Finalizar', color: tVerde, alTocar: () => alAccion('finalizar')));
+        }
         acciones.add(_BtnMini(llave: ValueKey('jr_acc_devolver_${o.id}'), texto: '↩', color: tAmbar, alTocar: () => alAccion('devolver')));
+      } else if (o.flujoEstado == 'finalizado' && (puedeAprob || d.puedeResolver)) {
+        acciones.add(_BtnMini(llave: ValueKey('jr_acc_devolver_${o.id}'), texto: '↩ Devolver', color: tAmbar, claro: true, alTocar: () => alAccion('devolver')));
       }
     }
 
@@ -1103,6 +1107,7 @@ class _HojaJiraState extends State<_HojaJira> {
   String? _subAccion;
   int? _devSel;
   String _prioSel = 'media';
+  String _destinoDevolver = 'en_proceso';
   final _fotosRev = <File>[];
   bool _enviando = false;
   String? _error;
@@ -1184,7 +1189,7 @@ class _HojaJiraState extends State<_HojaJira> {
         case 'revision':
           msg = await widget.e.enviarRevision(o.id, nota: texto, fotos: _fotosRev);
         case 'devolver':
-          msg = await widget.e.devolverProceso(o.id, texto);
+          msg = await widget.e.devolverProceso(o.id, texto, destino: _destinoDevolver);
         case 'finalizar':
           msg = await widget.e.finalizar(o.id, nota: texto);
         default:
@@ -1543,12 +1548,19 @@ class _HojaJiraState extends State<_HojaJira> {
         icon: const Icon(Icons.flag_rounded, size: 18),
         label: const Text('Aprobar y finalizar'),
       ));
+    }
+    if ((puedeAprob || d.puedeResolver) && (o.flujoEstado == 'en_revision' || o.flujoEstado == 'finalizado')) {
       btns.add(FilledButton.icon(
         key: const ValueKey('jr_hoja_devolver'),
         style: FilledButton.styleFrom(backgroundColor: tAmbar, foregroundColor: Colors.white),
-        onPressed: _enviando ? null : () => setState(() => _subAccion = 'devolver'),
+        onPressed: _enviando
+            ? null
+            : () => setState(() {
+                  _destinoDevolver = 'en_proceso';
+                  _subAccion = 'devolver';
+                }),
         icon: const Icon(Icons.undo_rounded, size: 18),
-        label: const Text('Devolver a En proceso'),
+        label: Text(o.flujoEstado == 'finalizado' ? 'Devolver tarea' : 'Devolver'),
       ));
     }
     if (o.conversacion) {
@@ -1569,12 +1581,12 @@ class _HojaJiraState extends State<_HojaJira> {
   Widget _subform(Observacion o, DatosObservaciones d) {
     final acc = _subAccion!;
     final (titulo, btnTxt, color, pista) = switch (acc) {
-      'aprobar' => ('Aprobar y pasar a Hacer', 'Confirmar aprobación', tVerde, 'Indicaciones para desarrollo (opcional)…'),
+      'aprobar' => ('Aprobar y pasar a Hacer', 'Confirmar aprobación', tVerde, 'Indicaciones para el responsable (opcional)…'),
       'rechazar' => ('Rechazar sugerencia', 'Confirmar rechazo', tRojo, 'Explica el motivo del rechazo…'),
       'discutir' => ('Pasar a Discutir', 'Confirmar Discutir', pal.oscuro(const Color(0xFF0E7490)), 'Qué está confuso o falta definir…'),
       'pausar' => ('Pausar proceso', 'Pausar ahora', tAmbar, 'Motivo (Almuerzo, Reunión, etc.)…'),
       'revision' => ('Enviar a En revisión', 'Confirmar envío a revisión', _teal, 'Qué se hizo o cómo probarlo (opcional)…'),
-      'devolver' => ('Devolver a En proceso', 'Devolver con ajustes', tAmbar, 'Indica qué hace falta corregir…'),
+      'devolver' => ('Devolver tarea', 'Confirmar devolución', tAmbar, 'Indica qué hace falta corregir…'),
       _ => ('Aprobar y finalizar tarea', 'Confirmar finalización', tVerde, 'Comentario de cierre (opcional)…'),
     };
 
@@ -1587,6 +1599,33 @@ class _HojaJiraState extends State<_HojaJira> {
         children: [
           Text(titulo, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: color)),
           const SizedBox(height: 10),
+          if (acc == 'devolver') ...[
+            Builder(builder: (_) {
+              final opciones = <(String, String)>[
+                ('en_proceso', 'En proceso'),
+                ('por_hacer', 'Hacer'),
+                ('en_discusion', 'Discutir'),
+                if (o.flujoEstado == 'finalizado') ('en_revision', 'En revisión'),
+              ];
+              final valor = opciones.any((x) => x.$1 == _destinoDevolver) ? _destinoDevolver : 'en_proceso';
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text('Devolver a fase', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: tGris)),
+                  const SizedBox(height: 4),
+                  DropdownButtonFormField<String>(
+                    key: const ValueKey('jr_devolver_destino'),
+                    initialValue: valor,
+                    isExpanded: true,
+                    decoration: InputDecoration(filled: true, fillColor: tPapel, border: OutlineInputBorder(borderRadius: BorderRadius.circular(10))),
+                    items: [for (final op in opciones) DropdownMenuItem<String>(value: op.$1, child: Text(op.$2))],
+                    onChanged: (v) => setState(() => _destinoDevolver = v ?? 'en_proceso'),
+                  ),
+                  const SizedBox(height: 10),
+                ],
+              );
+            }),
+          ],
           if (acc == 'pausar') ...[
             Wrap(
               spacing: 6,

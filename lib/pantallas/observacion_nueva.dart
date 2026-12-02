@@ -118,22 +118,37 @@ class _ObservacionNuevaPantallaState extends State<ObservacionNuevaPantalla> {
   int? _origen;
   int? _asignadoA;
   String _prioridad = 'media';
+  List<SeccionObs> _seccionesServidor = const [];
+
+  List<SeccionObs> get _secciones => widget.secciones.isNotEmpty ? widget.secciones : _seccionesServidor;
 
   SeccionObs? get _seccionActual {
-    if (widget.secciones.isEmpty) return null;
-    for (final s in widget.secciones) {
+    final secs = _secciones;
+    if (secs.isEmpty) return null;
+    for (final s in secs) {
       if (s.id == _seccionId) return s;
     }
-    return widget.secciones.first;
+    return secs.first;
+  }
+
+  bool get _usaDirecta {
+    if (widget.desdeChat) return false;
+    final s = _seccionActual;
+    if (s != null) return s.puedeCrearDirecta && (s.requiereAprobacion || s.puedeAsignarAlCrear);
+    return widget.directa;
   }
 
   bool get _entraDirecto {
     final s = _seccionActual;
-    if (s != null) return s.puedeCrearDirecta || !s.requiereAprobacion;
+    if (s != null) {
+      if (!s.requiereAprobacion) return true;
+      return !widget.desdeChat && s.puedeCrearDirecta;
+    }
     return widget.directa;
   }
 
   bool get _puedeAsignar {
+    if (widget.desdeChat) return false;
     final s = _seccionActual;
     if (s != null) return _entraDirecto && s.puedeAsignarAlCrear;
     return widget.directa;
@@ -227,6 +242,13 @@ class _ObservacionNuevaPantallaState extends State<ObservacionNuevaPantalla> {
   /// primer tipo, como siempre.
   void _ponerDatos(Map<String, dynamic> d) {
     _datos = d;
+    final secsSrv = [for (final s in aListaDeMapas(d['secciones_crear'])) SeccionObs.fromJson(s)];
+    if (secsSrv.isNotEmpty) _seccionesServidor = secsSrv;
+    final secs = _secciones;
+    if (secs.isNotEmpty && (_seccionId == null || !secs.any((s) => s.id == _seccionId))) {
+      final init = widget.seccionInicial;
+      _seccionId = (init != null && secs.any((s) => s.id == init)) ? init : secs.first.id;
+    }
     final tipos = aListaDeMapas(d['tipos']);
     _tipoPorDefecto = tipos.isEmpty ? null : aInt(tipos.first['id']);
     if (!tipos.any((t) => aInt(t['id']) == _tipo)) {
@@ -283,6 +305,7 @@ class _ObservacionNuevaPantallaState extends State<ObservacionNuevaPantalla> {
   void _restaurar(Map<String, dynamic> b) {
     final d = aMapa(b['datos']);
     _datosGuardados = d.isEmpty ? null : d;
+    if (b['seccion_id'] is num) _seccionId = aInt(b['seccion_id']);
     _tipo = b['tipo'] is num ? aInt(b['tipo']) : null;
     _categoria = b['categoria'] is num ? aInt(b['categoria']) : null;
     _origen = b['origen'] is num ? aInt(b['origen']) : null;
@@ -314,6 +337,7 @@ class _ObservacionNuevaPantallaState extends State<ObservacionNuevaPantalla> {
   Map<String, dynamic> _datosDelBorrador() => {
         'vale': _valeLaPena,
         'datos': _datos,
+        'seccion_id': _seccionId,
         'tipo': _tipo,
         'categoria': _categoria,
         'origen': _origen,
@@ -406,9 +430,7 @@ class _ObservacionNuevaPantallaState extends State<ObservacionNuevaPantalla> {
     });
     try {
       final sec = _seccionActual;
-      final usaDirecta = sec != null
-          ? (sec.puedeCrearDirecta && (sec.requiereAprobacion || sec.puedeAsignarAlCrear))
-          : widget.directa;
+      final usaDirecta = _usaDirecta;
       final ruta = usaDirecta
           ? '/mi-panel/observaciones/directa'
           : (esGeneral ? '/mi-panel/observaciones/sugerencia' : '/observaciones/crear');
@@ -503,10 +525,11 @@ class _ObservacionNuevaPantallaState extends State<ObservacionNuevaPantalla> {
     final prioridades = aMapa(_datos?['prioridades']);
     final descTipo = aTexto(tipo['descripcion']).trim();
     final sec = _seccionActual;
+    final secs = _secciones;
     final entraDirecto = _entraDirecto;
     final puedeAsignar = _puedeAsignar;
     final responsables = _responsablesActuales;
-    final tieneCajaMeta = widget.secciones.isNotEmpty || _tipos.isNotEmpty || categorias.isNotEmpty || mostrarOrigen || (puedeAsignar && responsables.isNotEmpty);
+    final tieneCajaMeta = secs.isNotEmpty || _tipos.isNotEmpty || categorias.isNotEmpty || mostrarOrigen || (puedeAsignar && responsables.isNotEmpty);
     return ListView(
       padding: const EdgeInsets.fromLTRB(14, 14, 14, 24),
       children: [
@@ -557,13 +580,13 @@ class _ObservacionNuevaPantallaState extends State<ObservacionNuevaPantalla> {
         if (tieneCajaMeta)
           _Caja(
             children: [
-              if (widget.secciones.isNotEmpty) ...[
+              if (secs.isNotEmpty) ...[
                 const _Etiqueta('Sección / Área *'),
                 _Lista<int>(
                   llave: const ValueKey('obs_sec_sel'),
                   valor: sec?.id,
                   opciones: [
-                    for (final s in widget.secciones) (s.id, '${s.nombre}${s.requiereAprobacion ? '' : ' (directo)'}'),
+                    for (final s in secs) (s.id, '${s.nombre}${s.requiereAprobacion ? '' : ' (directo)'}'),
                   ],
                   alElegir: (v) => _cambiar(() {
                     _seccionId = v;

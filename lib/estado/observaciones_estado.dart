@@ -347,9 +347,13 @@ class ObservacionesEstado extends ChangeNotifier {
     return _trasAccion(r, 'Tarea enviada a En revisión.');
   }
 
-  Future<String> devolverProceso(int id, String nota) async {
-    final r = exigirExito(await api.post('/mi-panel/observaciones/$id/devolver', {'nota': nota.trim(), 'con_datos': '1'}));
-    return _trasAccion(r, 'Devuelta a En proceso.');
+  Future<String> devolverProceso(int id, String nota, {String? destino}) async {
+    final r = exigirExito(await api.post('/mi-panel/observaciones/$id/devolver', {
+      'nota': nota.trim(),
+      'con_datos': '1',
+      if (destino != null && destino.isNotEmpty) 'destino': destino,
+    }));
+    return _trasAccion(r, 'Tarea devuelta.');
   }
 
   Future<String> finalizar(int id, {String nota = ''}) async {
@@ -365,7 +369,7 @@ class ObservacionesEstado extends ChangeNotifier {
       'con_datos': '1',
       'asignado_a': devId != null && devId > 0 ? '$devId' : '',
     }));
-    return _trasAccion(r, devId != null && devId > 0 ? 'Desarrollador asignado.' : 'Asignación quitada.');
+    return _trasAccion(r, devId != null && devId > 0 ? 'Responsable asignado.' : 'Asignación quitada.');
   }
 
   Observacion? porId(int id) =>

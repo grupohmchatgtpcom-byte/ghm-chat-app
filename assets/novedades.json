@@ -1,5 +1,27 @@
 [
   {
+    "version": "0.9.61",
+    "build": 87,
+    "fecha": "2026-12-02",
+    "novedades": [
+      {
+        "emoji": "🗂️",
+        "titulo": "Secciones por área en Observaciones",
+        "texto": "Organiza y filtra el tablero por áreas como Desarrollo de Software, Albañilería, Vehículos o Mantenimiento, eligiendo sección desde Mi panel o el chat."
+      },
+      {
+        "emoji": "↩️",
+        "titulo": "Devolver tareas desde Finalizado y elegir fase",
+        "texto": "Devuelve tareas desde Finalizado o En revisión eligiendo la fase destino (Hacer, Discutir, En proceso o En revisión)."
+      },
+      {
+        "emoji": "🔒",
+        "titulo": "Vista restringida de mensajes en grupos",
+        "texto": "Soporte para grupos con vista restringida y sincronización mejorada de caché."
+      }
+    ]
+  },
+  {
     "version": "0.9.60",
     "build": 86,
     "fecha": "2026-12-02",
