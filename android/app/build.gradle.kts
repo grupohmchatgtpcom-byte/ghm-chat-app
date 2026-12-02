@@ -71,6 +71,36 @@ flutter {
     source = "../.."
 }
 
+// En Windows, si la ruta del proyecto contiene espacios, `flutter_build.d` escapa `\ ` y Gradle puede marcar
+// `compileFlutterBuild*` como UP-TO-DATE empaquetando un snapshot Dart viejo. Declarar explícitamente las entradas
+// obliga a recompilar siempre que cambien `lib/`, `assets/` o `pubspec.yaml`.
+tasks.matching { it.name.startsWith("compileFlutterBuild") }.configureEach {
+    inputs.dir(rootProject.file("../lib"))
+    inputs.dir(rootProject.file("../assets"))
+    inputs.file(rootProject.file("../pubspec.yaml"))
+}
+
+// `versionCode` estrictamente creciente entre versiones (`10000 + build * 10 + abiOffset`) para que tanto el APK
+// universal (`offset = 0`) como los divididos por ABI (`1`, `2`, `4`) tengan siempre mayor `versionCode` que cualquier
+// variante de una compilación anterior (incluyendo los `2083`/`2084` que dejó el esquema `abi * 1000 + build`).
+androidComponents {
+    onVariants { variant ->
+        val baseBuild = flutter.versionCode ?: 1
+        val abiOffsets = mapOf(
+            "armeabi-v7a" to 1,
+            "arm64-v8a" to 2,
+            "x86_64" to 4,
+        )
+        variant.outputs.forEach { output ->
+            val abiFilter = output.filters.find {
+                it.filterType == com.android.build.api.variant.FilterConfiguration.FilterType.ABI
+            }?.identifier
+            val offset = if (abiFilter != null) (abiOffsets[abiFilter] ?: 0) else 0
+            output.versionCode.set(10000 + baseBuild * 10 + offset)
+        }
+    }
+}
+
 dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
 }

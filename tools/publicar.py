@@ -19,10 +19,12 @@ import json
 import os
 import posixpath
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
 import time
+import zipfile
 
 for _flujo in (sys.stdout, sys.stderr):
     _flujo.reconfigure(errors='replace')
@@ -141,11 +143,18 @@ if compilar_local:
             fh.write(f"keyAlias={firma_alias}\n")
 
         print(f'Compilando el APK de {commit[:8]} localmente (firmado + FCM)…')
+        # Limpia artefactos Dart previos: en rutas de Windows con espacios, `flutter_build.d` puede dejar snapshots viejos.
+        for _stale in (
+            os.path.join(APP, '.dart_tool', 'flutter_build'),
+            os.path.join(APP, 'build', 'app', 'intermediates', 'flutter'),
+        ):
+            shutil.rmtree(_stale, ignore_errors=True)
         if subprocess.run([flutter_bat, 'pub', 'get'], cwd=APP, env=env).returncode != 0:
             sys.exit('Falló flutter pub get al preparar la compilación local.')
         r_build = subprocess.run(
             [
                 flutter_bat, 'build', 'apk', '--release',
+                '--target-platform=android-arm,android-arm64',
                 f'--dart-define=FCM_API_KEY={fcm_api_key}',
                 f'--dart-define=FCM_APP_ID={fcm_app_id}',
                 f'--dart-define=FCM_SENDER_ID={fcm_sender}',
@@ -158,7 +167,6 @@ if compilar_local:
             sys.exit('Falló la compilación local del APK.')
         if not sin_abi:
             _universal = os.path.join(tempfile.mkdtemp(prefix='ghm-apk-uni-'), 'app-release.apk')
-            import shutil
             shutil.copyfile(os.path.join(APP, 'build', 'app', 'outputs', 'flutter-apk', 'app-release.apk'), _universal)
             print('Compilando también los APK livianos por arquitectura (--split-per-abi)…')
             r_split = subprocess.run(
@@ -202,6 +210,19 @@ if compilar_local:
     sha_hex = sha_esperado.replace(':', '').lower()
     if cert.returncode != 0 or sha_hex not in cert.stdout.lower():
         sys.exit('Ese APK NO quedó firmado con la clave definitiva (la huella SHA-256 no coincide): no se publica.')
+    def _verificar_contenido_apk(ruta_apk, etiqueta):
+        with zipfile.ZipFile(ruta_apk) as zf:
+            rutas_nov = [n for n in zf.namelist() if n.endswith('assets/novedades.json')]
+            if not rutas_nov:
+                sys.exit(f'El APK {etiqueta} no contiene assets/novedades.json.')
+            primera = ( json.loads(zf.read(rutas_nov[0]).decode('utf-8')) or [{}] )[0]
+            if primera.get('version') != version or int(primera.get('build', 0)) != build:
+                sys.exit(
+                    f'El APK {etiqueta} empaquetó assets viejos ({primera.get("version")}+{primera.get("build")} '
+                    f'en vez de {version}+{build}): compilación abortada.'
+                )
+
+    _verificar_contenido_apk(apk, 'universal')
     origen_texto = 'compilación local (firma definitiva verificada)'
     if not sin_abi:
         for nombre_abi in ('armeabi-v7a', 'arm64-v8a', 'x86_64'):
@@ -211,6 +232,7 @@ if compilar_local:
             c_abi = subprocess.run([apksigner, 'verify', '--print-certs', ruta_abi], capture_output=True, text=True, env=env)
             if c_abi.returncode != 0 or sha_hex not in c_abi.stdout.lower():
                 sys.exit(f'El APK {nombre_abi} NO quedó firmado con la clave definitiva: no se publica.')
+            _verificar_contenido_apk(ruta_abi, nombre_abi)
             archivos_abi[nombre_abi] = ruta_abi
         if not archivos_abi:
             sys.exit('No aparecieron los APK por arquitectura tras compilar con --split-per-abi.')

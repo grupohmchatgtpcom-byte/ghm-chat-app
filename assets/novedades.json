@@ -1,5 +1,27 @@
 [
   {
+    "version": "0.9.60",
+    "build": 85,
+    "fecha": "2026-12-02",
+    "novedades": [
+      {
+        "emoji": "🔧",
+        "titulo": "Corrección de actualización y paquetes livianos por arquitectura",
+        "texto": "Soluciona el empaquetado en caché que instaló la 0.9.50 y unifica el código de versión para actualizar sin bloqueos (~46 MB por arquitectura)."
+      },
+      {
+        "emoji": "🚚",
+        "titulo": "Transferencias entregadas con factura firmada y detalle",
+        "texto": "Las transferencias entregadas muestran su factura firmada, fotos de entrega y hoja completa con evidencia previa colapsada."
+      },
+      {
+        "emoji": "🤝",
+        "titulo": "Contrato de Comodato y plazo de préstamo",
+        "texto": "Elige la duración del comodato en el POS, abre el contrato directo desde la ficha o proceso y exige la foto del contrato firmado al entregar."
+      }
+    ]
+  },
+  {
     "version": "0.9.59",
     "build": 84,
     "fecha": "2026-12-01",
