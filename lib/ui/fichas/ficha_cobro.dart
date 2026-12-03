@@ -109,6 +109,18 @@ class _CobroState extends State<_Cobro> {
     _avisar.add(null);
   }
 
+  Future<void> _editarCasheaCobranza() async {
+    final res = await abrirEditarCasheaCobranza(context, api: widget.c.api, registroId: _id);
+    if (!mounted || res == null) return;
+    if (res.isNotEmpty) {
+      _frescos[_id] = (cuando: DateTime.now(), snap: res);
+      _avisar.add(null);
+    } else {
+      _frescos.remove(_id);
+      _pedir(widget.c.api, _id);
+    }
+  }
+
   /// «Marcar como recibido» (13 nov 2026, `App\Cxc2\RecibidoEfectivo`): Administración dice que ya tiene el efectivo, y
   /// el cobro pasa a verificación. Quién puede lo dice el servidor (`recibido.puede`); aquí se pregunta y se manda.
   Future<void> _recibir() async {
@@ -254,6 +266,14 @@ class _CobroState extends State<_Cobro> {
           fuerte: true,
           alTocar: _editarCobro,
         ),
+      if (esCashea && aBool(s['puede_editar_cashea_cobranza']))
+        _BotonCobro(
+          key: const ValueKey('cobro_editar_cashea_cobranza'),
+          icono: Icons.tune_rounded,
+          texto: 'Editar monto Cashea',
+          fuerte: true,
+          alTocar: _editarCasheaCobranza,
+        ),
       if (fotos > 0 && widget.c.enHilo) _BotonCobro(icono: Icons.attach_file_rounded, texto: 'Comprobante', alTocar: () => _verComprobante(fotos)),
       // La factura impresa, una por factura y hasta tres (13 nov 2026); el servidor de antes no la sabe dar.
       if (servidorNuevo)
@@ -322,7 +342,12 @@ class _CobroState extends State<_Cobro> {
             if (esCashea)
               Padding(
                 padding: const EdgeInsets.only(bottom: 6),
-                child: SelloCobroCashea(financia: aNum(s['cashea_usd']).toDouble(), orden: txt(s, 'cashea_orden')),
+                child: SelloCobroCashea(
+                  financia: aNum(s['cashea_usd']).toDouble(),
+                  orden: txt(s, 'cashea_orden'),
+                  inicialUsd: aNum(s['cashea_inicial_usd']).toDouble(),
+                  inicialPct: aNum(s['cashea_inicial_pct']).toDouble(),
+                ),
               ),
             // Los comprobantes en grande (24 oct 2026, como la web); en el hilo de comentarios, solo el botón.
             if (fotos > 0 && !widget.c.enHilo)
@@ -419,6 +444,36 @@ class _CobroState extends State<_Cobro> {
                 ),
               ),
             if (nota.isNotEmpty) _LineaCobro('«$nota»', cursiva: true),
+            if (s['historial_cambios'] is List && (s['historial_cambios'] as List).isNotEmpty)
+              Builder(builder: (_) {
+                final ult = aMapa((s['historial_cambios'] as List).first);
+                final cant = (s['historial_cambios'] as List).length;
+                return Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                    decoration: BoxDecoration(
+                      color: pal.claro(const Color(0xFFF8FAFC)),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: pal.claro(const Color(0xFFE2E8F0))),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '📝 ${txt(ult, 'titulo')}${txt(ult, 'quien').isEmpty ? '' : ' · ${txt(ult, 'quien')}'}${cant > 1 ? ' (+${cant - 1})' : ''}',
+                          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: pal.tinta),
+                        ),
+                        if (txt(ult, 'resumen').isNotEmpty)
+                          Text(txt(ult, 'resumen'), style: TextStyle(fontSize: 12, color: pal.oscuro(texto), height: 1.3)),
+                        if (txt(ult, 'motivo').isNotEmpty)
+                          Text('«${txt(ult, 'motivo')}»', style: TextStyle(fontSize: 11.5, fontStyle: FontStyle.italic, color: pal.oscuro(suave))),
+                      ],
+                    ),
+                  ),
+                );
+              }),
             // La solicitud de eliminación (28 oct 2026): su aviso y, a quien le toca, sus botones. La respuesta trae la
             // ficha al día y se pinta sin esperar al minuto.
             if (s['eliminacion'] is Map)

@@ -596,4 +596,57 @@ void main() {
     expect(find.text('💳 Desembolsar en el sistema ↗'), findsOneWidget);
     expect(find.text('Rechazar'), findsOneWidget);
   });
+
+  testWidgets('muestra aviso cuando la mercancía sigue en ruta con el chofer y etiquetas de reembolso por autorizar', (tester) async {
+    telefonoAlto(tester);
+    final apiRuta = Api(cliente: MockClient((_) async => respuestaJson({
+          ...detalleJson(acciones: const []),
+          'en_ruta_chofer': {
+            'parada_id': 12,
+            'ruta_id': 5,
+            'ruta_estado': 'en_ruta',
+            'pedido_id': 88,
+            'pedido_folio': 'PED-0088',
+            'chofer_id': 4,
+            'chofer': 'Carlos Gómez',
+            'cargada_en_calle': true,
+          },
+        })));
+    await tester.pumpWidget(MaterialApp(
+      home: ProcesoDevolucionPantalla(
+        key: const ValueKey('ruta_31'),
+        api: apiRuta,
+        devolucion: {'id': 31, 'folio': 'Devolución #31', 'acciones': const []},
+      ),
+    ));
+    await tester.pumpAndSettle();
+
+    expect(find.text('🚚 En ruta con Carlos Gómez'), findsOneWidget);
+    expect(find.textContaining('PED-0088 sigue cargada en calle'), findsOneWidget);
+    expect(find.textContaining('Lo hace dirección'), findsNothing);
+
+    final apiReemb = Api(cliente: MockClient((_) async => respuestaJson({
+          ...detalleJson(tipo: 'reembolso', acciones: const ['aprobar', 'rechazar']),
+          'tipo_label': 'Reembolso',
+          'estado': 'por_autorizar',
+          'estado_label': 'Por autorizar en tienda',
+          'metodo_reembolso': 'Pago móvil',
+          'datos_bancarios': '0414-1234567 · V-12345678 · Banesco',
+        })));
+    await tester.pumpWidget(MaterialApp(
+      home: ProcesoDevolucionPantalla(
+        key: const ValueKey('reemb_31'),
+        api: apiReemb,
+        devolucion: {'id': 31, 'folio': 'Reembolso #31', 'tipo': 'reembolso', 'acciones': const ['aprobar', 'rechazar']},
+      ),
+    ));
+    await tester.pumpAndSettle();
+
+    expect(find.text('📝 Motivo del reembolso'), findsOneWidget);
+    expect(find.text('💸 Es un reembolso'), findsOneWidget);
+    expect(find.text('Método: Pago móvil'), findsOneWidget);
+    expect(find.text('Beneficiario: 0414-1234567 · V-12345678 · Banesco'), findsOneWidget);
+    expect(find.text('Lo que se reembolsa'), findsOneWidget);
+    expect(find.text('✓ Autorizar por tienda'), findsOneWidget);
+  });
 }

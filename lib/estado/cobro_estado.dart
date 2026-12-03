@@ -338,6 +338,8 @@ class CobroEstado extends ChangeNotifier {
   int? editarId;
   int fotosExistentes = 0;
   Map<String, dynamic>? devolucionInfo;
+  int? casheaCobroId;
+  Map<String, dynamic>? casheaDetalle;
   bool revisando = false;
   Map<String, dynamic>? revision;
   Map<String, String> errores = const {};
@@ -628,6 +630,8 @@ class CobroEstado extends ChangeNotifier {
       editarId = id;
       fotosExistentes = aInt(cob['fotos_existentes']);
       devolucionInfo = cob['devolucion'] is Map ? aMapa(cob['devolucion']) : null;
+      casheaCobroId = aInt(cob['cashea_cobro_id']) > 0 ? aInt(cob['cashea_cobro_id']) : null;
+      casheaDetalle = cob['cashea'] is Map ? aMapa(cob['cashea']) : null;
       fotos.clear();
       cliente = ClienteCobro.fromJson({
         ...aMapa(cob['cliente']),

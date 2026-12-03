@@ -8,6 +8,7 @@ import 'package:chat_ghm/modelos/mensaje.dart';
 import 'package:chat_ghm/pantallas/cashea.dart';
 import 'package:chat_ghm/pantallas/cobro.dart';
 import 'package:chat_ghm/pantallas/cobro_cashea.dart';
+import 'package:chat_ghm/pantallas/cobro_cashea_editar_cobranza.dart';
 import 'package:chat_ghm/ui/ficha_tarjetas.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -841,5 +842,254 @@ void main() {
         '["ZZB-0101"]');
     final k = CobroCashea.deServidor(_cobro(estado: 'exitoso', orden: '123456789'));
     expect((k.estado, k.orden, k.registro, k.puedeAnular, k.clienteRif), ('exitoso', '123456789', null, true, 'J-40123456-7'));
+  });
+
+  group(r'Inicial flexible (%, $ y Bs con 7 decimales), corrección y edición de Cobranza', () {
+    test(r'calcula inicial exacta con hasta 7 decimales en %, $ y Bs', () {
+      const total = 912.0;
+      const tasa = 559.254;
+      // En Bs: Bs 283.751,12 / 559,254 = $507,3743237 -> redondeado $507,37 (55,6331 % exacto) y Bs exactos conservados.
+      final enBs = calcularInicialCashea(
+        total,
+        EstadoInicialCashea(modo: 'otro', tipo: 'bs', valor: '283.751,12'),
+        tasa: tasa,
+      );
+      expect(enBs.valido, isTrue);
+      expect(enBs.bs, 283751.12);
+      expect(enBs.inicial, 507.37);
+      expect(enBs.financiado, 404.63);
+      expect(enBs.inicialExacto, closeTo(507.3743237, 0.000001));
+
+      // En % con 6 decimales: 55,6331495 % de $912 => Bs 283.751,12 exactos.
+      final enPct = calcularInicialCashea(
+        total,
+        EstadoInicialCashea(modo: 'otro', tipo: 'pct', valor: '55,6331495'),
+        tasa: tasa,
+      );
+      expect(enPct.valido, isTrue);
+      expect(enPct.bs, 283751.12);
+      expect(enPct.inicial, 507.37);
+      expect(enPct.financiado, 404.63);
+      expect(
+        camposInicialParaServidor(EstadoInicialCashea(modo: 'otro', tipo: 'pct', valor: '55,6331495')),
+        {'inicial_pct': '55.6331495'},
+      );
+      expect(
+        camposInicialParaServidor(EstadoInicialCashea(modo: 'otro', tipo: 'usd', valor: '507,3743237'), montoRef: total),
+        {'inicial_usd': '507.3743237'},
+      );
+      expect(
+        camposInicialParaServidor(EstadoInicialCashea(modo: 'otro', tipo: 'bs', valor: '283.751,12'), montoRef: total, tasa: tasa),
+        {'inicial_bs': '283751.12'},
+      );
+    });
+
+    testWidgets('CobroPantalla(editarId) abre la corrección nativa de Cashea y envía POST /cobro-cashea/{id}/corregir', (tester) async {
+      tester.view.physicalSize = const Size(1170, 2532);
+      tester.view.devicePixelRatio = 3;
+      addTearDown(tester.view.reset);
+
+      final enviados = <http.Request>[];
+      final casheaDevuelto = {
+        ..._cobro(
+          id: 41,
+          estado: 'registrado',
+          registro: 14801,
+          orden: '123456789',
+          pago: {
+            'metodo': 'transferencia',
+            'metodo_nombre': 'Transferencia o pago móvil',
+            'banco': 'Mercantil 0105',
+            'ref': '123456',
+            'bs': 9827.16,
+            'tasa': _tasa,
+            'fecha': '2026-11-17',
+          },
+        ),
+        'inicial_pct': 40,
+        'inicial_modo': 'pct',
+        'fotos_existentes': 2,
+        'devolucion': {
+          'activa': true,
+          'por': 'Lismaury',
+          'fecha': '17/11/2026',
+          'obs': 'Pagó 60 % de inicial en Cashea',
+          'puede_editar': true,
+        },
+      };
+
+      final api = Api(
+        cliente: MockClient((r) async {
+          enviados.add(r);
+          if (r.url.path.endsWith('/ajax/cobro') && r.url.queryParameters['accion'] == 'para_editar') {
+            return respuestaJson({
+              'ok': true,
+              'inicio': {'ok': true, 'hoy': '2026-11-17', 'minima': '2026-11-10', 'tasas': {}, 'negociacion': {}},
+              'datos_cliente': {'deuda': 250, 'facturas': []},
+              'cobro': {
+                'id': 14801,
+                'cliente': {'id': 9, 'nombre': 'Taller El Tornillo'},
+                'metodo': 'transferencia',
+                'monto': 9827.16,
+                'fecha': '2026-11-17',
+                'tasa': _tasa,
+                'tasa_tipo': 'bcv',
+                'banco': 'Mercantil 0105',
+                'ref': '123456',
+                'reparto': [
+                  {'numero': 'ZZB-0101', 'monto': 100},
+                ],
+                'fotos_existentes': 2,
+                'cashea_cobro_id': 41,
+                'cashea': casheaDevuelto,
+                'devolucion': casheaDevuelto['devolucion'],
+              },
+            });
+          }
+          if (r.url.path.endsWith('/cobro-cashea/datos') && r.url.queryParameters['accion'] == 'inicio') {
+            return respuestaJson(_inicio());
+          }
+          if (r.method == 'POST' && r.url.path.endsWith('/cobro-cashea/41/corregir')) {
+            return respuestaJson({
+              'ok': true,
+              'id': 14801,
+              'registro': 14801,
+              'editado': true,
+              'msg': 'Cobro Cashea corregido.',
+              'cobro': {...casheaDevuelto, 'inicial': 60, 'financiado': 40, 'inicial_pct': 60},
+              'ficha': {'id': 14801, 'existe': true, 'estado': 'registrado', 'cashea_usd': 40, 'cashea_inicial_usd': 60, 'cashea_inicial_pct': 60},
+            });
+          }
+          return respuestaJson({'ok': false}, 404);
+        }),
+      );
+
+      Map<String, dynamic>? fichaDevuelta;
+      await tester.pumpWidget(MaterialApp(
+        home: Builder(
+          builder: (c) => Scaffold(
+            body: FilledButton(
+              onPressed: () async {
+                fichaDevuelta = await abrirCobro(c, api: api, local: AlmacenEnMemoria(), miId: 3, editarId: 14801);
+              },
+              child: const Text('Editar Cashea'),
+            ),
+          ),
+        ),
+      ));
+
+      await _tocar(tester, find.text('Editar Cashea'));
+      expect(find.byType(CobroCasheaPantalla), findsOneWidget);
+      expect(find.textContaining('Devuelto por Lismaury'), findsOneWidget);
+      expect(find.textContaining('Pagó 60 % de inicial en Cashea'), findsOneWidget);
+
+      await _tocar(tester, find.byKey(const ValueKey('cz_cor_ini_modo_60')));
+      await _tocar(tester, find.byKey(const ValueKey('cz_corregir_guardar')));
+
+      final post = enviados.singleWhere((r) => r.method == 'POST' && r.url.path.endsWith('/cobro-cashea/41/corregir'));
+      final body = Uri.splitQueryString(post.body);
+      expect(body['inicial_pct'], '60');
+      expect(body['orden'], '123456789');
+      expect(body['ref'], '123456');
+      expect(fichaDevuelta?['cashea_inicial_pct'], 60);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('Cobranza edita un cobro Cashea en modo Otro -> Bs y envía motivo obligatorio', (tester) async {
+      tester.view.physicalSize = const Size(1170, 2532);
+      tester.view.devicePixelRatio = 3;
+      addTearDown(tester.view.reset);
+
+      final enviados = <http.Request>[];
+      final api = Api(
+        cliente: MockClient((r) async {
+          enviados.add(r);
+          if (r.url.path.endsWith('/cobro-cashea/datos') && r.url.queryParameters['accion'] == 'para_editar_cobranza') {
+            return respuestaJson({
+              'ok': true,
+              'inicial_min_pct': 40,
+              'inicial_max_pct': 90,
+              'bancos': ['Mercantil 0105', 'Banesco 0134'],
+              'registro': {
+                'id': 14801,
+                'cashea_cobro_id': 41,
+                'estado': 'registrado',
+                'cliente': 'Taller El Tornillo',
+                'vendedor': 'Ana Pérez',
+                'total_usd': 912.0,
+                'inicial_usd': 364.8,
+                'inicial_exacto': 364.8,
+                'inicial_pct': 40.0,
+                'inicial_modo': 'pct',
+                'cashea_usd': 547.2,
+                'financiado_pct': 60.0,
+                'monto_bs': 203955.86,
+                'tasa': 559.254,
+                'metodo': 'transferencia',
+                'banco': 'Mercantil 0105',
+                'ref': '123456',
+                'fecha': '2026-11-17',
+                'orden': '123456789',
+                'nota': '',
+              },
+              'historial': [
+                {
+                  'id': 1,
+                  'accion': 'registrar',
+                  'titulo': 'Registrado',
+                  'resumen': 'Inicial 40 %',
+                  'motivo': '',
+                  'quien': 'Ana Pérez',
+                  'fecha_fmt': '17/11/2026',
+                  'tono': 'gris',
+                },
+              ],
+            });
+          }
+          if (r.method == 'POST' && r.url.path.endsWith('/cobro-cashea/registro/14801/editar')) {
+            return respuestaJson({
+              'ok': true,
+              'msg': 'Cobro Cashea actualizado.',
+              'registro_id': 14801,
+              'ficha': {'id': 14801, 'existe': true, 'cashea_inicial_usd': 507.37, 'cashea_usd': 404.63},
+            });
+          }
+          return respuestaJson({'ok': false}, 404);
+        }),
+      );
+
+      Map<String, dynamic>? resultado;
+      await tester.pumpWidget(MaterialApp(
+        home: Builder(
+          builder: (c) => Scaffold(
+            body: FilledButton(
+              onPressed: () async {
+                resultado = await abrirEditarCasheaCobranza(c, api: api, registroId: 14801);
+              },
+              child: const Text('Editar Cobranza'),
+            ),
+          ),
+        ),
+      ));
+
+      await _tocar(tester, find.text('Editar Cobranza'));
+      expect(find.text('Editar cobro Cashea #14801'), findsOneWidget);
+
+      await _tocar(tester, find.byKey(const ValueKey('cz_cob_ini_modo_otro')));
+      await _tocar(tester, find.byKey(const ValueKey('cz_cob_ini_tipo_bs')));
+      await _teclear(tester, find.byKey(const ValueKey('cz_cob_ini_valor')), '283751,12');
+      await tester.scrollUntilVisible(find.text('Historial previo (1)'), 200, scrollable: find.byType(Scrollable).first);
+      expect(find.text('Historial previo (1)'), findsOneWidget);
+      await _teclear(tester, find.byKey(const ValueKey('cz_cob_motivo')), 'Ajuste exacto al pago móvil en Bs');
+      await _tocar(tester, find.byKey(const ValueKey('cz_cob_guardar')));
+
+      final post = enviados.singleWhere((r) => r.method == 'POST');
+      final campos = Uri.splitQueryString(post.body);
+      expect(campos['inicial_bs'], '283751.12');
+      expect(campos['monto_bs'], '283751.12');
+      expect(campos['motivo'], 'Ajuste exacto al pago móvil en Bs');
+      expect(resultado?['cashea_inicial_usd'], 507.37);
+      await tester.pumpWidget(const SizedBox());
+    });
   });
 }

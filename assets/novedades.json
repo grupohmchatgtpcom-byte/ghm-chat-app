@@ -1,5 +1,27 @@
 [
   {
+    "version": "0.9.62",
+    "build": 88,
+    "fecha": "2026-12-03",
+    "novedades": [
+      {
+        "emoji": "💛",
+        "titulo": "Cobro por Cashea flexible y edición con historial",
+        "texto": "Elige 40 %, 50 %, 60 % u Otro en porcentaje, dólares o bolívares con precisión de hasta 7 decimales, corrige cobros devueltos y edita desde Cobranza con registro de cambios."
+      },
+      {
+        "emoji": "↩️",
+        "titulo": "Devoluciones sincronizadas con ruta y reembolsos",
+        "texto": "Avisa cuando la mercancía sigue en ruta con el chofer antes de verificar en almacén e integra la autorización y verificación de reembolsos."
+      },
+      {
+        "emoji": "📸",
+        "titulo": "Más fotos en predespacho de pedidos y transferencias",
+        "texto": "Permite adjuntar hasta 3 fotos de factura y hasta 20 fotos de productos al preparar el predespacho."
+      }
+    ]
+  },
+  {
     "version": "0.9.61",
     "build": 87,
     "fecha": "2026-12-02",

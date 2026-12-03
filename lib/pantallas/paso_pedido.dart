@@ -33,6 +33,8 @@ class PasoPedidoPantalla extends StatefulWidget {
     required this.pedidoId,
     required this.folio,
     this.pedido = const {},
+    this.maxPredespacho = 20,
+    this.maxFactura = 3,
     this.maxProblema = maxFotosProblemaDefault,
     this.motivosProblema = motivosProblemaDefault,
     this.alAprobarSalida,
@@ -45,6 +47,8 @@ class PasoPedidoPantalla extends StatefulWidget {
 
   /// La ficha del chat, si se abrió desde ella: dirección y chofer de la entrega.
   final Map<String, dynamic> pedido;
+  final int maxPredespacho;
+  final int maxFactura;
   final int maxProblema;
   final Map<String, String> motivosProblema;
 
@@ -86,7 +90,6 @@ class _PasoPedidoPantallaState extends State<PasoPedidoPantalla> {
   /// Cuántas caben, como `FotosDelPedido::MAXIMOS`. La entrega en Predespacho admite las 10 del servidor.
   static const _maxEntrega = 4;
   static const _maxEntregaPredespacho = 10;
-  static const _maxPredespacho = 10;
 
   @override
   void initState() {
@@ -273,7 +276,13 @@ class _PasoPedidoPantallaState extends State<PasoPedidoPantalla> {
           '/mi-panel/proceso/${widget.pedidoId}/apartar',
           campos: {'lineas': _lineasJson(), 'notas': _notas.text.trim(), 'confirmar': '1'},
           archivos: [
-            (campo: 'foto_factura', archivo: _factura.first, nombre: 'factura.jpg', tipo: null),
+            for (var i = 0; i < _factura.length; i++)
+              (
+                campo: _factura.length > 1 ? 'foto_factura[]' : 'foto_factura',
+                archivo: _factura[i],
+                nombre: _factura.length > 1 ? 'factura${i + 1}.jpg' : 'factura.jpg',
+                tipo: null,
+              ),
             for (var i = 0; i < _fotos.length; i++) (campo: 'fotos[]', archivo: _fotos[i], nombre: 'foto${i + 1}.jpg', tipo: null),
           ],
           alProgreso: (p) => setState(() => _progreso = p),
@@ -466,8 +475,20 @@ class _PasoPedidoPantallaState extends State<PasoPedidoPantalla> {
         if (devuelto != null) hijos.add(PasoAviso(titulo: '↩ Lo devolvió logística${txt(devuelto, 'quien').isEmpty ? '' : ' · ${txt(devuelto, 'quien')}'}', texto: txt(devuelto, 'notas')));
         hijos
           ..add(_bloqueLineas(marcar: true))
-          ..add(_zonaFotos(clave: 'factura', titulo: '🧾 Foto de la factura', derecha: 'obligatoria · solo una', lista: _factura, max: 1))
-          ..add(_zonaFotos(clave: 'productos', titulo: '📷 Fotos de los productos', derecha: 'obligatoria · de 1 a $_maxPredespacho', lista: _fotos, max: _maxPredespacho))
+          ..add(_zonaFotos(
+            clave: 'factura',
+            titulo: '🧾 Foto de la factura',
+            derecha: widget.maxFactura > 1 ? 'obligatoria · de 1 a ${widget.maxFactura}' : 'obligatoria · solo una',
+            lista: _factura,
+            max: widget.maxFactura,
+          ))
+          ..add(_zonaFotos(
+            clave: 'productos',
+            titulo: '📷 Fotos de los productos',
+            derecha: 'obligatoria · de 1 a ${widget.maxPredespacho}',
+            lista: _fotos,
+            max: widget.maxPredespacho,
+          ))
           ..add(PasoBloque(child: _campoNotas('Nota para logística (opcional)', _notas)));
         if (txt(d, 'status') == 'processed' && aBool(d['puede_reportar_problema'])) {
           hijos.add(_bloqueReportarProblema());

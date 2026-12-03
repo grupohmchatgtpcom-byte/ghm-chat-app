@@ -33,6 +33,7 @@ import 'cashea.dart'
         czTinta,
         czTinta2,
         czTintaFija;
+import 'cobro_cashea_editar_cobranza.dart';
 import 'cobro_mis.dart' show verFacturaCashea;
 import 'visor_imagenes.dart';
 
@@ -79,21 +80,44 @@ String _iniciales(String nombre) {
 }
 
 /// Abre el cobro por Cashea. [inicio] es lo que ya pidió «Registrar un cobro» para enseñar el botón (no se pide dos
-/// veces); [alVerCobro] abre el cobro ya registrado en CxC2 («Ver el cobro» del final).
-Future<void> abrirCobroCashea(BuildContext context, {required Api api, int conv = 0, InicioCashea? inicio, void Function(int registro)? alVerCobro}) {
-  return Navigator.of(context).push(MaterialPageRoute<void>(
-    builder: (_) => CobroCasheaPantalla(api: api, conv: conv, inicio: inicio, alVerCobro: alVerCobro),
+/// veces); [alVerCobro] abre el cobro ya registrado en CxC2 («Ver el cobro» del final); [corregirCobro] entra directo a
+/// corregir un cobro por Cashea devuelto por Cobranza y devuelve la ficha actualizada al cerrar.
+Future<Map<String, dynamic>?> abrirCobroCashea(
+  BuildContext context, {
+  required Api api,
+  int conv = 0,
+  InicioCashea? inicio,
+  CobroCashea? corregirCobro,
+  void Function(int registro)? alVerCobro,
+}) {
+  return Navigator.of(context).push<Map<String, dynamic>>(MaterialPageRoute<Map<String, dynamic>>(
+    builder: (_) => CobroCasheaPantalla(
+      api: api,
+      conv: conv,
+      inicio: inicio,
+      corregirCobro: corregirCobro,
+      alVerCobro: alVerCobro,
+    ),
   ));
 }
 
-enum PasoCz { inicio, cliente, curso, qr, no, anular, registrar, listo, fin }
+enum PasoCz { inicio, cliente, curso, qr, no, anular, registrar, corregir, listo, fin }
 
 class CobroCasheaPantalla extends StatefulWidget {
-  const CobroCasheaPantalla({super.key, required this.api, this.conv = 0, this.inicio, this.alVerCobro, this.estado});
+  const CobroCasheaPantalla({
+    super.key,
+    required this.api,
+    this.conv = 0,
+    this.inicio,
+    this.corregirCobro,
+    this.alVerCobro,
+    this.estado,
+  });
 
   final Api api;
   final int conv;
   final InicioCashea? inicio;
+  final CobroCashea? corregirCobro;
   final void Function(int registro)? alVerCobro;
 
   /// Para las pruebas: el estado ya armado.
@@ -125,7 +149,14 @@ class _CobroCasheaPantallaState extends State<CobroCasheaPantalla> {
   void initState() {
     super.initState();
     _e.addListener(_alCambiar);
-    _cargarInicio();
+    if (widget.corregirCobro != null) {
+      _prepararCorreccionEnVista(widget.corregirCobro!);
+      _paso = PasoCz.corregir;
+      _cargando = false;
+      unawaited(_e.preparar());
+    } else {
+      _cargarInicio();
+    }
   }
 
   @override
@@ -227,7 +258,7 @@ class _CobroCasheaPantallaState extends State<CobroCasheaPantalla> {
         _cargarInicio();
       case PasoCz.curso:
         _vigilarCurso();
-      case PasoCz.registrar:
+      case PasoCz.registrar || PasoCz.corregir:
         _e.preparar();
       default:
         break;
@@ -286,6 +317,13 @@ class _CobroCasheaPantallaState extends State<CobroCasheaPantalla> {
     _irAlCobro();
   }
 
+  void _prepararCorreccionEnVista(CobroCashea k) {
+    _e.prepararCorreccion(k);
+    _orden.text = _e.orden;
+    _ref.text = _e.ref;
+    _nota.text = _e.nota;
+  }
+
   /// Un proceso abierto, al paso donde va.
   void _irAlCobro() {
     final k = _e.cobro;
@@ -295,6 +333,13 @@ class _CobroCasheaPantallaState extends State<CobroCasheaPantalla> {
     } else if (k.estado == 'exitoso' && k.registro == null) {
       _limpiarPago();
       _ir(PasoCz.registrar);
+    } else if (k.estado == 'registrado' && k.puedeCorregirDevuelto) {
+      _prepararCorreccionEnVista(k);
+      _ir(PasoCz.corregir);
+    } else if (k.estado == 'registrado' && k.registro != null) {
+      _e.registro = k.registro;
+      _e.corregido = false;
+      _ir(PasoCz.listo);
     } else {
       _aviso('Ese cobro por Cashea está «${k.estadoNombre.isEmpty ? k.estado : k.estadoNombre}».', mal: false);
     }
@@ -336,6 +381,35 @@ class _CobroCasheaPantallaState extends State<CobroCasheaPantalla> {
       return;
     }
     _rama(PasoCz.listo);
+  }
+
+  Future<void> _corregir() async {
+    final error = await _e.corregir();
+    if (!mounted) return;
+    if (error != null) {
+      _aviso(error);
+      return;
+    }
+    if (widget.corregirCobro != null) {
+      if (_e.mensajeExito.isNotEmpty) _aviso(_e.mensajeExito, mal: false);
+      Navigator.of(context).pop(_e.fichaActualizada);
+      return;
+    }
+    _rama(PasoCz.listo);
+  }
+
+  Future<void> _elegirFechaCorreccion() async {
+    final hoy = DateTime.now();
+    final actual = DateTime.tryParse(_e.fechaPago) ?? hoy;
+    final d = await showDatePicker(
+      context: context,
+      initialDate: actual.isAfter(hoy) ? hoy : actual,
+      firstDate: DateTime(hoy.year - 2),
+      lastDate: hoy,
+    );
+    if (d == null || !mounted) return;
+    _e.fechaPago = '${d.year}-${'${d.month}'.padLeft(2, '0')}-${'${d.day}'.padLeft(2, '0')}';
+    _e.cambio();
   }
 
   // ── Las fotos ──
@@ -410,7 +484,7 @@ class _CobroCasheaPantallaState extends State<CobroCasheaPantalla> {
     return PopScope(
       canPop: _pila.isEmpty && !_e.enviando,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop && _atras()) Navigator.of(context).pop();
+        if (!didPop && _atras()) Navigator.of(context).pop(_e.fichaActualizada);
       },
       child: AnnotatedRegion<SystemUiOverlayStyle>(
         value: pal.nocturno ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
@@ -422,7 +496,7 @@ class _CobroCasheaPantallaState extends State<CobroCasheaPantalla> {
                 titulo: titulo,
                 sub: sub,
                 alVolver: () {
-                  if (_atras()) Navigator.of(context).maybePop();
+                  if (_atras()) Navigator.of(context).pop(_e.fichaActualizada);
                 },
               ),
               Expanded(
@@ -450,12 +524,13 @@ class _CobroCasheaPantallaState extends State<CobroCasheaPantalla> {
     final k = _e.cobro;
     final cliente = k?.clienteNombre ?? '';
     return switch (_paso) {
-      PasoCz.inicio => ('Cobro por Cashea', 'Facturas vencidas · el cliente paga el ${_e.paga} %'),
+      PasoCz.inicio => ('Cobro por Cashea', 'Facturas vencidas · inicial desde el ${_e.paga} %'),
       PasoCz.cliente => ('Cobro por Cashea', _e.cliente?.nombre ?? ''),
       PasoCz.qr => ('Escanea y paga', k == null ? '' : 'Compra por ${czUsd(k.monto)}'),
       PasoCz.no => ('No se pudo en Cashea', cliente),
       PasoCz.anular => ('Anular el cobro', cliente),
       PasoCz.registrar => ('Registrar el cobro', cliente),
+      PasoCz.corregir => ('Corregir cobro #${k?.registro ?? ''}', cliente),
       _ => ('Cobro por Cashea', cliente),
     };
   }
@@ -482,6 +557,7 @@ class _CobroCasheaPantallaState extends State<CobroCasheaPantalla> {
       PasoCz.no => _pasoMotivo(anular: false),
       PasoCz.anular => _pasoMotivo(anular: true),
       PasoCz.registrar => _pasoRegistrar(),
+      PasoCz.corregir => _pasoCorregir(),
       PasoCz.listo => _pasoListo(),
       PasoCz.fin => _pasoFin(),
     };
@@ -525,10 +601,40 @@ class _CobroCasheaPantallaState extends State<CobroCasheaPantalla> {
           alTocar: _motivo.text.trim().isEmpty ? null : () => _cerrar(_paso == PasoCz.anular),
         ),
       PasoCz.registrar => _pieRegistrar(),
+      PasoCz.corregir => _pieCorregir(),
       PasoCz.listo => Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            if (_e.cobro?.puedeCorregirDevuelto == true) ...[
+              _BotonCz(
+                key: const ValueKey('cz_ir_corregir'),
+                texto: 'Corregir cobro devuelto',
+                icono: Icons.edit_rounded,
+                ancho: true,
+                alTocar: () {
+                  _prepararCorreccionEnVista(_e.cobro!);
+                  _ir(PasoCz.corregir);
+                },
+              ),
+              const SizedBox(height: 10),
+            ],
+            if (_e.cobro?.puedeEditarCobranza == true && _e.registro != null) ...[
+              _BotonCz(
+                key: const ValueKey('cz_editar_cobranza'),
+                texto: 'Editar monto (Cobranza)',
+                icono: Icons.tune_rounded,
+                tipo: _TipoBoton.claro,
+                ancho: true,
+                alTocar: () async {
+                  final f = await abrirEditarCasheaCobranza(context, api: widget.api, registroId: _e.registro!);
+                  if (!mounted || f == null) return;
+                  _e.fichaActualizada = f;
+                  if (_e.cobro != null) await _e.verCobro(_e.cobro!.id, reiniciar: false);
+                },
+              ),
+              const SizedBox(height: 10),
+            ],
             _BotonCz(key: const ValueKey('cz_otro'), texto: 'Otro cobro por Cashea', conC: true, ancho: true, alTocar: _alInicio),
             if (widget.alVerCobro != null) ...[
               const SizedBox(height: 10),
@@ -758,19 +864,37 @@ class _CobroCasheaPantallaState extends State<CobroCasheaPantalla> {
                 ),
             ],
             const SizedBox(height: 16),
-            _BarraReparto(paga: _e.paga, financia: _e.financia),
+            SelectorInicialCashea(
+              clavePrefijo: 'cz_cli_ini',
+              estado: _e.iniCliente,
+              monto: error.isEmpty || (_e.iniCliente.modo == 'otro' && _e.marcadas.isNotEmpty) ? _e.montoElegido : 0,
+              tasa: _e.tasa,
+              minPct: _e.inicialMinPct,
+              maxPct: _e.inicialMaxPct,
+              sobreNegro: true,
+              mostrarResumen: false,
+              titulo: '¿Qué porcentaje de inicial va a pagar?',
+              alCambiar: () {
+                _e.pedirConfirmacion(false);
+                _e.cambio();
+              },
+            ),
+            const SizedBox(height: 14),
+            _BarraReparto(paga: _e.calculoCliente.pagaPct, financia: _e.calculoCliente.financiaPct),
             const SizedBox(height: 14),
             _Leyenda(
               color: Colors.white,
-              titulo: 'El cliente paga hoy · ${_e.paga} %',
+              titulo: 'El cliente paga hoy · ${fmtPctCashea(_e.calculoCliente.pagaPct)} %',
               valor: czUsd(p.inicial),
-              detalle: tasaOk ? '${czBs(p.inicial * _e.tasa)} a tasa BCV ${czTasa(_e.tasa)}' : (_e.inicio?.sinTasa ?? 'Sin tasa BCV de hoy.'),
+              detalle: tasaOk
+                  ? '${czBs(p.monto > 0 ? _e.calculoCliente.bs : 0)} a tasa BCV ${czTasa(_e.tasa)}'
+                  : (_e.inicio?.sinTasa ?? 'Sin tasa BCV de hoy.'),
               claveTexto: 'cz_inicial',
             ),
             const SizedBox(height: 11),
             _Leyenda(
               color: czAmarillo,
-              titulo: 'Cashea financia · ${_e.financia} %',
+              titulo: 'Cashea financia · ${fmtPctCashea(_e.calculoCliente.financiaPct)} %',
               valor: czUsd(p.financiado),
               detalle: 'Cashea se lo paga a la empresa en su semana.',
               claveTexto: 'cz_financiado',
@@ -991,7 +1115,7 @@ class _CobroCasheaPantallaState extends State<CobroCasheaPantalla> {
         Text('El cliente compra en Cashea por', textAlign: TextAlign.center, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: czTinta2)),
         Center(child: MontoCz(k.monto, tamano: 40, color: czTinta)),
         const SizedBox(height: 18),
-        _LeyendaClara(k: k, paga: _e.paga, financia: _e.financia),
+        _LeyendaClara(k: k, paga: k.inicialPct, financia: k.financiadoPct),
         const SizedBox(height: 18),
         _PasoNumerado(1, [_negritaN('Escanea el código'), const TextSpan(text: ' con la app de Cashea.')]),
         _PasoNumerado(2, [_negritaN('Compra por ${czUsd(k.monto)}'), TextSpan(text: ' y paga la inicial de ${czUsd(k.inicial)}.')]),
@@ -1101,6 +1225,7 @@ class _CobroCasheaPantallaState extends State<CobroCasheaPantalla> {
     final k = _e.cobro!;
     final i = _e.inicio;
     final tasaOk = _e.tasaOk;
+    final calc = _e.calculoPago;
     final bs = _e.inicialBs;
     final bancos = i?.bancos ?? const <String>[];
     if (_e.banco != null && !bancos.contains(_e.banco)) _e.banco = null;
@@ -1147,13 +1272,23 @@ class _CobroCasheaPantallaState extends State<CobroCasheaPantalla> {
             const SizedBox(height: 12),
             _Leyenda(
               color: Colors.white,
-              titulo: 'Inicial que recibes · ${_e.paga} %',
-              valor: czUsd(k.inicial),
+              titulo: 'Inicial que recibes · ${fmtPctCashea(calc.pagaPct)} %',
+              valor: czUsd(calc.inicial),
               detalle: tasaOk ? '${czBs(bs)} a tasa BCV ${czTasa(_e.tasa)}' : (i?.sinTasa ?? 'Sin tasa BCV de hoy.'),
             ),
             const SizedBox(height: 11),
-            _Leyenda(color: czAmarillo, titulo: 'Lo financia Cashea · ${_e.financia} %', valor: czUsd(k.financiado)),
+            _Leyenda(color: czAmarillo, titulo: 'Lo financia Cashea · ${fmtPctCashea(calc.financiaPct)} %', valor: czUsd(calc.financiado)),
           ],
+        ),
+        const SizedBox(height: 14),
+        SelectorInicialCashea(
+          clavePrefijo: 'cz_reg_ini',
+          estado: _e.iniPago,
+          monto: k.monto,
+          tasa: _e.tasa,
+          minPct: _e.inicialMinPct,
+          maxPct: _e.inicialMaxPct,
+          alCambiar: _e.cambio,
         ),
         if (!tasaOk && i != null) Padding(padding: const EdgeInsets.only(top: 14), child: _CajaError(texto: i.sinTasa)),
         _Titulo('¿Cómo pagó la inicial?', arriba: 24),
@@ -1260,6 +1395,211 @@ class _CobroCasheaPantallaState extends State<CobroCasheaPantalla> {
     );
   }
 
+  // ── 5. Corregir cobro devuelto por Cobranza ──
+
+  Widget _pasoCorregir() {
+    final k = _e.cobro!;
+    final i = _e.inicio;
+    final dev = k.devolucion;
+    final calc = _e.calculoPago;
+    final tasa = _e.tasaParaPago;
+    final bs = calc.bs;
+    final bancos = <String>[
+      for (final b in i?.bancos ?? const <String>[]) b,
+      if (_e.banco != null && _e.banco!.isNotEmpty && !(i?.bancos.contains(_e.banco!) ?? false)) _e.banco!,
+    ];
+    final efectivo = _e.metodo == 'efectivo_bs';
+    return _Lienzo(
+      children: [
+        if (dev != null && dev.activa)
+          Container(
+            margin: const EdgeInsets.only(bottom: 14),
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: pal.claro(const Color(0xFFFFFBEB)),
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: pal.claro(const Color(0xFFFCD34D))),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '↩ Devuelto por ${dev.por.isEmpty ? 'Cobranza' : dev.por}${dev.fecha.isEmpty ? '' : ' · ${dev.fecha}'}',
+                  style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: pal.oscuro(const Color(0xFF92400E))),
+                ),
+                if (dev.obs.isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Text('«${dev.obs}»', style: TextStyle(fontSize: 13, color: pal.tinta2, height: 1.35)),
+                ],
+              ],
+            ),
+          ),
+        _TarjetaNegra(
+          children: [
+            Text('Cobro #${k.registro ?? ''} · ${k.clienteNombre}',
+                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: _sobreNegroSuave)),
+            const SizedBox(height: 2),
+            MontoCz(k.monto, tamano: 36, color: Colors.white),
+            const SizedBox(height: 12),
+            _Leyenda(
+              color: Colors.white,
+              titulo: 'Inicial que recibe · ${fmtPctCashea(calc.pagaPct)} %',
+              valor: czUsd(calc.inicial),
+              detalle: tasa > 0 ? '${czBs(bs)} a tasa BCV ${czTasa(tasa)}' : '',
+            ),
+            const SizedBox(height: 11),
+            _Leyenda(color: czAmarillo, titulo: 'Lo financia Cashea · ${fmtPctCashea(calc.financiaPct)} %', valor: czUsd(calc.financiado)),
+          ],
+        ),
+        const SizedBox(height: 14),
+        SelectorInicialCashea(
+          clavePrefijo: 'cz_cor_ini',
+          estado: _e.iniPago,
+          monto: k.monto,
+          tasa: tasa,
+          minPct: _e.inicialMinPct,
+          maxPct: _e.inicialMaxPct,
+          alCambiar: _e.cambio,
+        ),
+        const SizedBox(height: 14),
+        _TarjetaBlanca(
+          children: [
+            _Rotulo('N.º de orden de Cashea'),
+            _CampoCz(
+              key: const ValueKey('cz_cor_orden'),
+              controlador: _orden,
+              pista: 'Ej. 123456789',
+              grande: true,
+              teclado: TextInputType.datetime,
+              formatos: [FilteringTextInputFormatter.allow(RegExp(r'[0-9/ ]')), LengthLimitingTextInputFormatter(200)],
+              alCambiar: (t) {
+                _e.orden = t;
+                _e.cambio();
+              },
+            ),
+            const SizedBox(height: 14),
+            _Rotulo('Fecha del pago de la inicial'),
+            OutlinedButton.icon(
+              key: const ValueKey('cz_cor_fecha'),
+              onPressed: _elegirFechaCorreccion,
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size.fromHeight(48),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+              ),
+              icon: const Icon(Icons.event_rounded),
+              label: Text(_e.fechaPago.isEmpty ? 'Elegir fecha' : fechaCz(_e.fechaPago)),
+            ),
+          ],
+        ),
+        _Titulo('¿Cómo pagó la inicial?', arriba: 24),
+        _Opcion(
+          key: const ValueKey('cz_cor_metodo_transferencia'),
+          icono: Icons.phone_iphone_rounded,
+          titulo: 'Transferencia o pago móvil',
+          sub: bs > 0 ? czBs(bs) : '',
+          activa: _e.metodo == 'transferencia',
+          alTocar: () {
+            _e.metodo = 'transferencia';
+            _e.cambio();
+          },
+        ),
+        const SizedBox(height: 10),
+        _Opcion(
+          key: const ValueKey('cz_cor_metodo_efectivo'),
+          icono: Icons.payments_rounded,
+          titulo: 'Efectivo en bolívares',
+          sub: bs > 0 ? '${czBs(bs)} · lo recibe Administración' : '',
+          activa: efectivo,
+          alTocar: () {
+            _e.metodo = 'efectivo_bs';
+            _e.cambio();
+          },
+        ),
+        if (_e.metodo == 'transferencia') ...[
+          _Titulo('¿A qué cuenta entró?', arriba: 24),
+          if (bancos.isNotEmpty)
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final b in bancos)
+                  _Chip(
+                    key: ValueKey('cz_cor_banco_$b'),
+                    texto: b,
+                    activo: _e.banco == b,
+                    alTocar: () {
+                      _e.banco = b;
+                      _e.cambio();
+                    },
+                  ),
+              ],
+            ),
+          const SizedBox(height: 16),
+          _Rotulo('Referencia'),
+          _CampoCz(
+            key: const ValueKey('cz_cor_ref'),
+            controlador: _ref,
+            pista: 'De 6 a 12 dígitos',
+            teclado: TextInputType.number,
+            formatos: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(12)],
+            alCambiar: (t) {
+              _e.ref = t;
+              _e.cambio();
+            },
+          ),
+        ],
+        _Titulo(
+          k.fotosExistentes > 0
+              ? 'Reemplazar comprobante (opcional · ya tiene ${k.fotosExistentes})'
+              : (efectivo ? 'Foto de los billetes o del recibo' : 'Foto del comprobante'),
+          arriba: 24,
+        ),
+        _Fotos(
+          fotos: _e.fotos,
+          max: _e.maxFotos,
+          alAgregar: _agregarFoto,
+          alQuitar: _e.quitarFoto,
+          alVer: _verFoto,
+        ),
+        const SizedBox(height: 16),
+        _Rotulo('Nota para cobranza', opcional: true),
+        _CampoCz(
+          key: const ValueKey('cz_cor_nota'),
+          controlador: _nota,
+          pista: 'Qué corregiste o aclaración',
+          lineas: 2,
+          formatos: [LengthLimitingTextInputFormatter(300)],
+          alCambiar: (t) => _e.nota = t,
+        ),
+        if (k.historial.isNotEmpty) ...[
+          const SizedBox(height: 18),
+          ListaHistorialCashea(cambios: k.historial),
+        ],
+      ],
+    );
+  }
+
+  Widget _pieCorregir() {
+    final k = _e.cobro;
+    final error = _e.errorCorregir;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (error.isNotEmpty) _Falta(error),
+        _BotonCz(
+          key: const ValueKey('cz_corregir_guardar'),
+          texto: _e.enviando ? 'Guardando…' : 'Guardar corrección',
+          icono: Icons.save_rounded,
+          ancho: true,
+          cargando: _e.enviando,
+          extra: k == null ? null : czUsd(k.monto),
+          alTocar: error.isEmpty ? _corregir : null,
+        ),
+      ],
+    );
+  }
+
   // ── 6. Listo / cerrado ──
 
   Widget _pasoListo() {
@@ -1273,16 +1613,26 @@ class _CobroCasheaPantallaState extends State<CobroCasheaPantalla> {
     final ref = pg?.ref ?? '';
     // El cobro sigue el proceso normal: cobranza lo verifica y lo procesa. Si el servidor dijera que ya se procesó, se dice.
     final procesado = _e.procesado || k.registroEstado == 'procesado';
+    final corregido = _e.corregido;
     return _Lienzo(
       children: [
         const SizedBox(height: 10),
         const Center(child: _ListoOk()),
         const SizedBox(height: 14),
-        _H2('Cobro #${_e.registro} ${procesado ? 'procesado' : 'registrado'}', centro: true),
+        _H2(
+          corregido
+              ? 'Cobro #${_e.registro} corregido'
+              : 'Cobro #${_e.registro} ${procesado ? 'procesado' : 'registrado'}',
+          centro: true,
+        ),
         _Parrafo(
-          procesado
-              ? 'Las facturas ya quedaron pagadas.'
-              : (efectivo ? 'Administración recibe el efectivo; después cobranza lo verifica y lo procesa.' : 'Cobranza lo verifica y lo procesa.'),
+          corregido
+              ? 'Las correcciones ya se enviaron a Cobranza para su revisión.'
+              : (procesado
+                  ? 'Las facturas ya quedaron pagadas.'
+                  : (efectivo
+                      ? 'Administración recibe el efectivo; después cobranza lo verifica y lo procesa.'
+                      : 'Cobranza lo verifica y lo procesa.')),
           centro: true,
         ),
         const SizedBox(height: 18),
@@ -1329,9 +1679,13 @@ class _CobroCasheaPantallaState extends State<CobroCasheaPantalla> {
               const SizedBox(height: 4),
               _FilaRecibo('Cliente', k.clienteNombre, k.clienteRif),
               _FilaRecibo('Tipo de pago', k.esAbono ? 'Abono' : 'Pago completo', ''),
-              _FilaRecibo('Inicial del cliente · ${_e.paga} %', czUsd(k.inicial), bs > 0 ? '${czBs(bs)}${tasa > 0 ? ' a tasa BCV ${czTasa(tasa)}' : ''}' : ''),
+              _FilaRecibo(
+                'Inicial del cliente · ${fmtPctCashea(k.inicialPct)} %',
+                czUsd(k.inicial),
+                bs > 0 ? '${czBs(bs)}${tasa > 0 ? ' a tasa BCV ${czTasa(tasa)}' : ''}' : '',
+              ),
               _FilaRecibo('Cómo la pagó', metodoNombre, banco.isEmpty ? '' : '$banco${ref.isEmpty ? '' : ' · ref. $ref'}'),
-              _FilaRecibo('Financia Cashea · ${_e.financia} %', czUsd(k.financiado), k.orden.isEmpty ? '' : 'Orden ${k.orden}'),
+              _FilaRecibo('Financia Cashea · ${fmtPctCashea(k.financiadoPct)} %', czUsd(k.financiado), k.orden.isEmpty ? '' : 'Orden ${k.orden}'),
               if (k.vendedor.isNotEmpty) _FilaRecibo('Vendedor', k.vendedor, ''),
               Container(
                 margin: const EdgeInsets.only(top: 6),
@@ -1358,6 +1712,10 @@ class _CobroCasheaPantallaState extends State<CobroCasheaPantalla> {
             ],
           ),
         ),
+        if (k.historial.isNotEmpty) ...[
+          const SizedBox(height: 16),
+          ListaHistorialCashea(cambios: k.historial),
+        ],
       ],
     );
   }
@@ -1819,12 +2177,14 @@ class _Segmento extends StatelessWidget {
 class _BarraReparto extends StatelessWidget {
   const _BarraReparto({required this.paga, required this.financia});
 
-  final int paga;
-  final int financia;
+  final double paga;
+  final double financia;
 
   @override
   Widget build(BuildContext context) {
     final quieto = MediaQuery.disableAnimationsOf(context);
+    final flexPaga = (paga * 10).round().clamp(1, 999);
+    final flexFin = (financia * 10).round().clamp(1, 999);
     final barra = ClipRRect(
       borderRadius: BorderRadius.circular(6),
       child: Container(
@@ -1832,9 +2192,9 @@ class _BarraReparto extends StatelessWidget {
         color: const Color(0xFF2C2C29),
         child: Row(
           children: [
-            Expanded(flex: paga, child: Container(decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(3)))),
+            Expanded(flex: flexPaga, child: Container(decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(3)))),
             const SizedBox(width: 3),
-            Expanded(flex: financia, child: Container(decoration: BoxDecoration(color: czAmarillo, borderRadius: BorderRadius.circular(3)))),
+            Expanded(flex: flexFin, child: Container(decoration: BoxDecoration(color: czAmarillo, borderRadius: BorderRadius.circular(3)))),
           ],
         ),
       ),
@@ -1912,8 +2272,8 @@ class _LeyendaClara extends StatelessWidget {
   const _LeyendaClara({required this.k, required this.paga, required this.financia});
 
   final CobroCashea k;
-  final int paga;
-  final int financia;
+  final double paga;
+  final double financia;
 
   @override
   Widget build(BuildContext context) {
@@ -1949,10 +2309,10 @@ class _LeyendaClara extends StatelessWidget {
       decoration: BoxDecoration(color: czSuelo, borderRadius: BorderRadius.circular(18), border: Border.all(color: czLinea)),
       child: Column(
         children: [
-          fila(czTinta, 'Inicial del cliente · $paga %', czUsd(k.inicial),
+          fila(czTinta, 'Inicial del cliente · ${fmtPctCashea(paga)} %', czUsd(k.inicial),
               k.inicialBs != null && k.inicialBs! > 0 ? '${czBs(k.inicialBs)} a tasa BCV ${czTasa(k.tasaBcv ?? 0)}' : ''),
           const SizedBox(height: 11),
-          fila(czAmarillo, 'Cashea financia · $financia %', czUsd(k.financiado), '', borde: true),
+          fila(czAmarillo, 'Cashea financia · ${fmtPctCashea(financia)} %', czUsd(k.financiado), '', borde: true),
         ],
       ),
     );

@@ -622,6 +622,8 @@ class _ProcesoPasoPantallaState extends State<ProcesoPasoPantalla> {
         pedidoId: aInt(p['id']),
         folio: txt(p, 'folio'),
         pedido: p,
+        maxPredespacho: aInt(widget.inicio['max_predespacho']) > 0 ? aInt(widget.inicio['max_predespacho']) : 20,
+        maxFactura: aInt(widget.inicio['max_factura']) > 0 ? aInt(widget.inicio['max_factura']) : 3,
         maxProblema: leerMaxProblema(widget.inicio['max_problema']),
         motivosProblema: leerMotivosProblema(widget.inicio['motivos_problema']),
         // Contado oficina no lleva ruta: aprobar ya lo deja entregado.
@@ -653,6 +655,8 @@ class _ProcesoPasoPantallaState extends State<ProcesoPasoPantalla> {
         folio: folio,
         fila: p,
         maxFotos: aInt(widget.inicio['max_fotos']) > 0 ? aInt(widget.inicio['max_fotos']) : 10,
+        maxPredespacho: aInt(widget.inicio['max_predespacho']) > 0 ? aInt(widget.inicio['max_predespacho']) : 20,
+        maxFactura: aInt(widget.inicio['max_factura']) > 0 ? aInt(widget.inicio['max_factura']) : 3,
         maxProblema: leerMaxProblema(widget.inicio['max_problema']),
         motivosProblema: leerMotivosProblema(widget.inicio['motivos_problema']),
         alAprobarSalida: conRutas ? () => aprobada = true : null,

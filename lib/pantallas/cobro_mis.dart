@@ -14,6 +14,7 @@ import '../ui/foto_producto.dart';
 import '../ui/historia_factura.dart';
 import 'cashea.dart' show PastillaCashea, SelloCobroCashea;
 import 'cobro.dart';
+import 'cobro_cashea_editar_cobranza.dart' show ListaHistorialCashea, abrirEditarCasheaCobranza;
 import 'comentarios.dart';
 import '../ui/apariencia.dart';
 
@@ -374,7 +375,24 @@ class _DetalleCobroPantallaState extends State<DetalleCobroPantalla> {
               // Un «Cobro por Cashea» (17 nov 2026): lo que financia Cashea y su orden, con la C.
               if (aNum(s['cashea_usd']) > 0.005) ...[
                 const SizedBox(height: 10),
-                SelloCobroCashea(financia: aNum(s['cashea_usd']).toDouble(), orden: aTexto(s['cashea_orden'])),
+                SelloCobroCashea(
+                  financia: aNum(s['cashea_usd']).toDouble(),
+                  orden: aTexto(s['cashea_orden']),
+                  inicialUsd: aNum(s['cashea_inicial_usd']).toDouble(),
+                  inicialPct: aNum(s['cashea_inicial_pct']).toDouble(),
+                ),
+                if (aBool(s['puede_editar_cashea_cobranza'])) ...[
+                  const SizedBox(height: 10),
+                  OutlinedButton.icon(
+                    key: const ValueKey('detalle_editar_cashea_cobranza'),
+                    onPressed: () async {
+                      final f = await abrirEditarCasheaCobranza(context, api: widget.estado.api, registroId: widget.id);
+                      if (f != null && mounted) _cargar();
+                    },
+                    icon: const Icon(Icons.tune_rounded, size: 18),
+                    label: const Text('Editar monto Cashea'),
+                  ),
+                ],
               ],
             ],
           ),
@@ -529,6 +547,13 @@ class _DetalleCobroPantallaState extends State<DetalleCobroPantalla> {
                 ),
               ),
             ),
+          ),
+        ],
+        if (s['historial_cambios'] is List && (s['historial_cambios'] as List).isNotEmpty) ...[
+          const _Etiqueta('Historial del cobro'),
+          ListaHistorialCashea(
+            cambios: [for (final h in aListaDeMapas(s['historial_cambios'])) CambioHistorialCashea.deServidor(h)],
+            titulo: 'Ediciones y correcciones',
           ),
         ],
       ],

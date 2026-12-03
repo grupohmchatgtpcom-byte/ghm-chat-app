@@ -50,6 +50,8 @@ class TrasladoPasoPantalla extends StatefulWidget {
     required this.folio,
     this.fila = const {},
     this.maxFotos = 10,
+    this.maxPredespacho = 20,
+    this.maxFactura = 3,
     this.maxProblema = maxFotosProblemaDefault,
     this.motivosProblema = motivosProblemaDefault,
     this.alAprobarSalida,
@@ -65,6 +67,8 @@ class TrasladoPasoPantalla extends StatefulWidget {
 
   /// Las fotos de la entrega que caben (`max_fotos` del inicio del Proceso).
   final int maxFotos;
+  final int maxPredespacho;
+  final int maxFactura;
   final int maxProblema;
   final Map<String, String> motivosProblema;
 
@@ -91,11 +95,8 @@ class _TrasladoPasoPantallaState extends State<TrasladoPasoPantalla> {
   bool _rechazando = false;
   final _fotos = <File>[];
 
-  /// La foto de la factura del traslado en el predespacho: una sola y en su propio campo.
+  /// Las fotos de la factura del traslado en el predespacho: de 1 a [widget.maxFactura].
   final _factura = <File>[];
-
-  /// Cuántas fotos de los productos caben en el predespacho (`FotosDelPedido::MAXIMOS`).
-  static const _maxPredespacho = 10;
 
   @override
   void initState() {
@@ -244,7 +245,13 @@ class _TrasladoPasoPantallaState extends State<TrasladoPasoPantalla> {
           '$_base/apartar',
           campos: {'lineas': _lineasJson(), 'notas': _notas.text.trim(), 'confirmar': '1'},
           archivos: [
-            (campo: 'foto_factura', archivo: _factura.first, nombre: 'factura.jpg', tipo: null),
+            for (var i = 0; i < _factura.length; i++)
+              (
+                campo: _factura.length > 1 ? 'foto_factura[]' : 'foto_factura',
+                archivo: _factura[i],
+                nombre: _factura.length > 1 ? 'factura${i + 1}.jpg' : 'factura.jpg',
+                tipo: null,
+              ),
             for (var i = 0; i < _fotos.length; i++) (campo: 'fotos[]', archivo: _fotos[i], nombre: 'foto${i + 1}.jpg', tipo: null),
           ],
           alProgreso: (p) => setState(() => _progreso = p),
@@ -403,7 +410,13 @@ class _TrasladoPasoPantallaState extends State<TrasladoPasoPantalla> {
         }
         hijos
           ..add(_bloqueLineas(marcar: true))
-          ..add(_zonaFotos(clave: 'factura', titulo: '🧾 Foto de la factura del traslado', derecha: 'obligatoria · solo una', lista: _factura, max: 1));
+          ..add(_zonaFotos(
+            clave: 'factura',
+            titulo: '🧾 Foto de la factura del traslado',
+            derecha: widget.maxFactura > 1 ? 'obligatoria · de 1 a ${widget.maxFactura}' : 'obligatoria · solo una',
+            lista: _factura,
+            max: widget.maxFactura,
+          ));
         if (txt(d, 'factura_url').isNotEmpty) {
           hijos.add(Padding(
             padding: const EdgeInsets.only(bottom: 12),
@@ -418,7 +431,13 @@ class _TrasladoPasoPantallaState extends State<TrasladoPasoPantalla> {
           ));
         }
         hijos
-          ..add(_zonaFotos(clave: 'productos', titulo: '📷 Fotos de los productos', derecha: 'obligatoria · de 1 a $_maxPredespacho', lista: _fotos, max: _maxPredespacho))
+          ..add(_zonaFotos(
+            clave: 'productos',
+            titulo: '📷 Fotos de los productos',
+            derecha: 'obligatoria · de 1 a ${widget.maxPredespacho}',
+            lista: _fotos,
+            max: widget.maxPredespacho,
+          ))
           ..add(PasoBloque(child: _campoNotas('Nota para logística (opcional)', _notas)));
         if (aBool(_puede['reportar_problema'])) {
           hijos.add(ReportarProblemaPredespacho(

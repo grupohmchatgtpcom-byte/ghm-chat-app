@@ -29,6 +29,7 @@ import '../pantallas/abrir_chat.dart';
 import '../pantallas/asistencias.dart';
 import '../pantallas/cashea.dart' show PastillaCashea, SelloCobroCashea;
 import '../pantallas/cobro.dart' show abrirCobro;
+import '../pantallas/cobro_cashea_editar_cobranza.dart' show abrirEditarCasheaCobranza;
 import '../pantallas/cobro_mis.dart';
 import 'abrir_archivo.dart';
 import 'eliminacion_cobro.dart';

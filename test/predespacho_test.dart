@@ -53,7 +53,11 @@ void main() {
 
   tearDown(() {
     camaraDePrueba = null;
-    carpeta.deleteSync(recursive: true);
+    try {
+      carpeta.deleteSync(recursive: true);
+    } on FileSystemException {
+      // En Windows el decodificador de imágenes puede soltar el archivo unos ms después.
+    }
   });
 
   /// Con una ruta debajo: al terminar, el paso vuelve a ella.
@@ -117,20 +121,35 @@ void main() {
     expect(cuerpo, contains('name="confirmar"'));
   });
 
-  testWidgets('la factura admite una sola y los productos, hasta 10', (tester) async {
+  testWidgets('la factura admite de 1 a 3 fotos (en foto_factura[]) y los productos, hasta 20', (tester) async {
     await abrir(tester, PasoPedido.apartar);
-    expect(find.text('obligatoria · de 1 a 10'), findsOneWidget);
+    expect(find.text('obligatoria · de 1 a 3'), findsOneWidget);
+    expect(find.text('obligatoria · de 1 a 20'), findsOneWidget);
 
-    await tomar(tester, 'factura');
+    for (var i = 0; i < 3; i++) {
+      expect(activo(tester, 'factura'), isTrue, reason: 'la ${i + 1}.ª de factura cabe');
+      await tomar(tester, 'factura');
+    }
     expect(activo(tester, 'factura'), isFalse);
-    expect(find.text('Ya tienes 1'), findsOneWidget);
+    expect(find.text('Ya tienes 3'), findsOneWidget);
 
-    for (var i = 0; i < 10; i++) {
-      expect(activo(tester, 'productos'), isTrue, reason: 'la ${i + 1}.ª cabe');
+    for (var i = 0; i < 20; i++) {
+      expect(activo(tester, 'productos'), isTrue, reason: 'la ${i + 1}.ª de productos cabe');
       await tomar(tester, 'productos');
     }
     expect(activo(tester, 'productos'), isFalse);
-    expect(find.text('Ya tienes 10'), findsOneWidget);
+    expect(find.text('Ya tienes 20'), findsOneWidget);
+
+    await tester.tap(find.text('✓ Confirmar'));
+    await tester.pump();
+    for (var i = 0; i < 400 && enviados.isEmpty; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 25)));
+      await tester.pump();
+    }
+    await tester.pumpAndSettle();
+    final cuerpo = utf8.decode(enviados.single.bodyBytes, allowMalformed: true);
+    expect('name="foto_factura[]"'.allMatches(cuerpo), hasLength(3));
+    expect('name="fotos[]"'.allMatches(cuerpo), hasLength(20));
   });
 
   testWidgets('la entrega sigue igual: sin factura y hasta 4', (tester) async {

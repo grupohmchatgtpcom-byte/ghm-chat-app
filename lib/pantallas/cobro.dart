@@ -151,6 +151,16 @@ class _CobroPantallaState extends State<CobroPantalla> {
     if (widget.editarId != null) {
       final ok = await _e.cargarParaEditar(widget.editarId!);
       if (!mounted) return;
+      if (ok && _e.casheaCobroId != null && _e.casheaDetalle != null) {
+        final ficha = await abrirCobroCashea(
+          context,
+          api: widget.api,
+          conv: widget.conv,
+          corregirCobro: CobroCashea.deServidor(_e.casheaDetalle!),
+        );
+        if (mounted) Navigator.of(context).pop(ficha);
+        return;
+      }
       _monto.text = _e.monto;
       _ref.text = _e.ref;
       _iva.text = _e.iva;

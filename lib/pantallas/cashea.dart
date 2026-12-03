@@ -10,6 +10,7 @@ import 'package:path_provider/path_provider.dart';
 
 import '../api/api.dart';
 import '../estado/cashea_estado.dart';
+import '../estado/cobro_cashea_estado.dart' show fmtPctCashea;
 import '../modelos/montos.dart';
 import '../modelos/util.dart';
 import '../ui/abrir_archivo.dart';
@@ -132,34 +133,54 @@ class PastillaCashea extends StatelessWidget {
 /// El sello de un cobro que vino de un «Cobro por Cashea» (`.cob-sello-cashea`): «Cobro por Cashea · Cashea financia
 /// $X · orden Y», en el amarillo velado. Lo lleva la ficha del cobro en el chat y su detalle en «Mis cobros».
 class SelloCobroCashea extends StatelessWidget {
-  const SelloCobroCashea({super.key, required this.financia, this.orden = ''});
+  const SelloCobroCashea({
+    super.key,
+    required this.financia,
+    this.orden = '',
+    this.inicialUsd,
+    this.inicialPct,
+  });
 
   final double financia;
   final String orden;
+  final double? inicialUsd;
+  final double? inicialPct;
 
   @override
-  Widget build(BuildContext context) => Container(
-        key: const ValueKey('sello_cashea'),
-        padding: const EdgeInsets.fromLTRB(6, 5, 10, 5),
-        decoration: BoxDecoration(color: pal.claro(const Color(0xFFFFF8C4)), borderRadius: BorderRadius.circular(10)),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const CMiniCashea(),
-            const SizedBox(width: 6),
-            Flexible(
-              child: Text.rich(
-                TextSpan(children: [
+  Widget build(BuildContext context) {
+    final iniUsd = inicialUsd ?? 0;
+    final iniPct = inicialPct ?? 0;
+    final conInicial = iniUsd > 0.005;
+    return Container(
+      key: const ValueKey('sello_cashea'),
+      padding: const EdgeInsets.fromLTRB(6, 5, 10, 5),
+      decoration: BoxDecoration(color: pal.claro(const Color(0xFFFFF8C4)), borderRadius: BorderRadius.circular(10)),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const CMiniCashea(),
+          const SizedBox(width: 6),
+          Flexible(
+            child: Text.rich(
+              TextSpan(children: [
+                if (conInicial) ...[
+                  TextSpan(text: 'Cobro por Cashea · Inicial${iniPct > 0 ? ' ${fmtPctCashea(iniPct)} %' : ''} '),
+                  TextSpan(text: czUsd(iniUsd), style: const TextStyle(fontWeight: FontWeight.w800)),
+                  const TextSpan(text: ' + Cashea '),
+                  TextSpan(text: czUsd(financia), style: const TextStyle(fontWeight: FontWeight.w800)),
+                ] else ...[
                   const TextSpan(text: 'Cobro por Cashea · Cashea financia '),
                   TextSpan(text: czUsd(financia), style: const TextStyle(fontWeight: FontWeight.w800)),
-                  if (orden.isNotEmpty) TextSpan(text: ' · orden $orden'),
-                ]),
-                style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, height: 1.35, color: pal.oscuro(const Color(0xFF4A3D00)), fontFeatures: _tabular),
-              ),
+                ],
+                if (orden.isNotEmpty) TextSpan(text: ' · orden $orden'),
+              ]),
+              style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, height: 1.35, color: pal.oscuro(const Color(0xFF4A3D00)), fontFeatures: _tabular),
             ),
-          ],
-        ),
-      );
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 /// Un monto como lo enseña Cashea: el entero grande y el «$» y los céntimos arriba, pequeños. Si no cabe, se achica.

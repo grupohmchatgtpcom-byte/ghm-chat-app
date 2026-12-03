@@ -469,7 +469,7 @@ class _TrasladoDetallePanelPantallaState extends State<TrasladoDetallePanelPanta
   final _verificado = <int, bool>{};
   final _motivoCtrl = TextEditingController();
   final _notasCtrl = TextEditingController();
-  File? _fotoFactura;
+  final _fotosFactura = <File>[];
   final _fotosProd = <File>[];
 
   @override
@@ -531,7 +531,7 @@ class _TrasladoDetallePanelPantallaState extends State<TrasladoDetallePanelPanta
       if (!mounted) return;
       _aviso(txt(r, 'msg').isEmpty ? 'Actualizado' : txt(r, 'msg'));
       _ajustando = false;
-      _fotoFactura = null;
+      _fotosFactura.clear();
       _fotosProd.clear();
       _motivoCtrl.clear();
       _notasCtrl.clear();
@@ -745,22 +745,26 @@ class _TrasladoDetallePanelPantallaState extends State<TrasladoDetallePanelPanta
                       Expanded(
                         child: OutlinedButton.icon(
                           icon: const Icon(Icons.camera_alt_outlined),
-                          label: Text(_fotoFactura == null ? 'Foto factura' : 'Factura ✓'),
-                          onPressed: () async {
-                            final x = await pedirFoto(context, ImageSource.camera);
-                            if (x != null) setState(() => _fotoFactura = File(x.path));
-                          },
+                          label: Text(_fotosFactura.isEmpty ? 'Foto factura (1–3)' : 'Factura (${_fotosFactura.length}/3) ✓'),
+                          onPressed: _fotosFactura.length >= 3
+                              ? null
+                              : () async {
+                                  final x = await pedirFoto(context, ImageSource.camera);
+                                  if (x != null && _fotosFactura.length < 3) setState(() => _fotosFactura.add(File(x.path)));
+                                },
                         ),
                       ),
                       const SizedBox(width: 8),
                       Expanded(
                         child: OutlinedButton.icon(
                           icon: const Icon(Icons.photo_camera_back_outlined),
-                          label: Text('Fotos (${_fotosProd.length})'),
-                          onPressed: () async {
-                            final x = await pedirFoto(context, ImageSource.camera);
-                            if (x != null && _fotosProd.length < 10) setState(() => _fotosProd.add(File(x.path)));
-                          },
+                          label: Text('Fotos (${_fotosProd.length}/20)'),
+                          onPressed: _fotosProd.length >= 20
+                              ? null
+                              : () async {
+                                  final x = await pedirFoto(context, ImageSource.camera);
+                                  if (x != null && _fotosProd.length < 20) setState(() => _fotosProd.add(File(x.path)));
+                                },
                         ),
                       ),
                     ],
@@ -778,7 +782,13 @@ class _TrasladoDetallePanelPantallaState extends State<TrasladoDetallePanelPanta
                                 'lineas': jsonEncode({for (final e in _apartado.entries) '${e.key}': {'apartado': e.value ? 1 : 0}}),
                               },
                               archivos: [
-                                if (_fotoFactura != null) (campo: 'foto_factura', archivo: _fotoFactura!, nombre: 'factura.jpg', tipo: 'image/jpeg'),
+                                for (var i = 0; i < _fotosFactura.length; i++)
+                                  (
+                                    campo: _fotosFactura.length == 1 ? 'foto_factura' : 'foto_factura[]',
+                                    archivo: _fotosFactura[i],
+                                    nombre: 'factura_${i + 1}.jpg',
+                                    tipo: 'image/jpeg',
+                                  ),
                                 for (var i = 0; i < _fotosProd.length; i++)
                                   (campo: 'fotos[]', archivo: _fotosProd[i], nombre: 'prod_${i + 1}.jpg', tipo: 'image/jpeg'),
                               ],

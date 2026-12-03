@@ -364,6 +364,7 @@ class _Cabecera extends StatelessWidget {
     final sub = _subtitulo(d);
     final rechazo = txt(d, 'estado') == 'rechazada' ? txt(d, 'nota') : '';
     final quien = txt(d, 'quien');
+    final enRuta = aMapa(d['en_ruta_chofer']);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -406,7 +407,32 @@ class _Cabecera extends StatelessWidget {
               ],
             ),
           ),
-        if (conQuien && quien.isNotEmpty)
+        if (enRuta.isNotEmpty)
+          Container(
+            width: double.infinity,
+            margin: const EdgeInsets.only(top: 8),
+            padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+            decoration: BoxDecoration(
+              color: pal.claro(const Color(0xFFFEF2F2)),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: pal.claro(const Color(0xFFFECACA))),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '🚚 En ruta con ${txt(enRuta, 'chofer')}',
+                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: pal.oscuro(const Color(0xFF991B1B))),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  'La mercancía del pedido ${txt(enRuta, 'pedido_folio')} sigue cargada en calle. El chofer debe marcar «Ya lo devolví» al entregarla en almacén antes de poder verificarla.',
+                  style: TextStyle(fontSize: 12.5, color: pal.tinta2, height: 1.35),
+                ),
+              ],
+            ),
+          ),
+        if (conQuien && enRuta.isEmpty && quien.isNotEmpty)
           Padding(
             padding: const EdgeInsets.only(top: 6),
             child: Text('Lo hace $quien.', style: TextStyle(fontSize: 12, color: pal.gris, fontStyle: FontStyle.italic)),
@@ -424,16 +450,22 @@ class _Sellos extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final credito = txt(d, 'tipo') == 'credito';
+    final tipo = txt(d, 'tipo');
+    final esReembolso = tipo == 'reembolso';
+    final credito = tipo == 'credito';
     return Wrap(
       spacing: 6,
       runSpacing: 6,
       children: [
         if (txt(d, 'tipo_label').isNotEmpty)
           Pastilla(
-            txt(d, 'tipo_label'),
-            fondo: credito ? const Color(0xFFEDE9FE) : const Color(0xFFDBEAFE),
-            letra: credito ? const Color(0xFF6D28D9) : const Color(0xFF1D4ED8),
+            '${esReembolso ? '💸 ' : ''}${txt(d, 'tipo_label')}',
+            fondo: esReembolso
+                ? const Color(0xFFFEF3C7)
+                : (credito ? const Color(0xFFEDE9FE) : const Color(0xFFDBEAFE)),
+            letra: esReembolso
+                ? const Color(0xFFB45309)
+                : (credito ? const Color(0xFF6D28D9) : const Color(0xFF1D4ED8)),
           ),
         if (txt(d, 'factura').isNotEmpty) Pastilla('🧾 ${txt(d, 'factura')}', fondo: const Color(0xFFDCFCE7), letra: const Color(0xFF15803D)),
         if (txt(d, 'tienda').isNotEmpty) Pastilla('🏬 ${txt(d, 'tienda')}', fondo: const Color(0xFFF1F5F9), letra: const Color(0xFF475569)),
@@ -503,7 +535,11 @@ class _ProcesoDevolucionPantallaState extends State<ProcesoDevolucionPantalla> {
   /// Verificar en almacén pide el rostro de quien autoriza.
   bool get _pideRostro => aBool(_d?['pide_rostro']) && _principal(_accionesDe(_datos)) == 'verificar';
 
-  String get _titulo => '${_tituloPaso[_principal(_accionesDe(_datos))] ?? 'Devolución'} · #$_id';
+  String get _titulo {
+    final p = _principal(_accionesDe(_datos));
+    final base = _tituloPaso[p] ?? (txt(_datos, 'tipo') == 'reembolso' ? 'Reembolso' : 'Devolución');
+    return '$base · #$_id';
+  }
 
   @override
   void initState() {
@@ -560,6 +596,10 @@ class _ProcesoDevolucionPantallaState extends State<ProcesoDevolucionPantalla> {
       if (caja != null) {
         unawaited(Scrollable.ensureVisible(caja, alignment: 0.3, duration: const Duration(milliseconds: 260), curve: const Cubic(0.23, 1, 0.32, 1)));
       }
+      return;
+    }
+    if (que == 'verificar' && txt(_datos, 'tipo') == 'reembolso' && _notas.text.trim().isEmpty) {
+      avisoCorto(context, 'Escribe la observación de la verificación del reembolso: es obligatoria.', mal: true);
       return;
     }
     if (que == 'procesar') {
@@ -674,14 +714,52 @@ class _ProcesoDevolucionPantallaState extends State<ProcesoDevolucionPantalla> {
     final lineas = aListaDeMapas(d['lineas']);
     final factura = aMapa(d['factura_info']);
     final url = txt(d, 'url');
+    final esReembolso = txt(d, 'tipo') == 'reembolso';
+    final metodoReemb = txt(d, 'metodo_reembolso');
+    final datosBancarios = txt(d, 'datos_bancarios');
+    final reembNotaObligatoria = esReembolso && principal == 'verificar';
     return ListView(
       padding: const EdgeInsets.fromLTRB(14, 14, 14, 24),
       children: [
         _Bloque(child: _Cabecera(d: d, conQuien: principal.isEmpty)),
         if (txt(d, 'motivo').isNotEmpty)
           _Bloque(
-            titulo: '📝 Motivo de la devolución',
+            titulo: esReembolso ? '📝 Motivo del reembolso' : '📝 Motivo de la devolución',
             child: Text(txt(d, 'motivo'), style: TextStyle(fontSize: 13.5, color: pal.tinta2, height: 1.4)),
+          ),
+        if (esReembolso)
+          Container(
+            margin: const EdgeInsets.only(bottom: 12),
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+            decoration: BoxDecoration(
+              color: pal.claro(const Color(0xFFFFFBEB)),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: pal.claro(const Color(0xFFFDE68A))),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '💸 Es un reembolso',
+                  style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: pal.oscuro(const Color(0xFF92400E))),
+                ),
+                if (metodoReemb.isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Text('Método: $metodoReemb', style: TextStyle(fontSize: 13, color: pal.tinta2, height: 1.35)),
+                ],
+                if (datosBancarios.isNotEmpty) ...[
+                  const SizedBox(height: 2),
+                  Text('Beneficiario: $datosBancarios', style: TextStyle(fontSize: 13, color: pal.tinta2, height: 1.35)),
+                ],
+                if (principal == 'desembolsar') ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    'El pago con sus comprobantes se registra en el sistema.',
+                    style: TextStyle(fontSize: 12.5, color: pal.gris, height: 1.35),
+                  ),
+                ],
+              ],
+            ),
           ),
         _Bloque(
           titulo: 'Productos',
@@ -700,7 +778,7 @@ class _ProcesoDevolucionPantallaState extends State<ProcesoDevolucionPantalla> {
             children: [
               if (txt(factura, 'fecha').isNotEmpty) _Renglon(etiqueta: 'Fecha', valor: txt(factura, 'fecha')),
               _Renglon(etiqueta: 'Total de la factura', valor: usd(factura['total'])),
-              _Renglon(etiqueta: 'Lo que se devuelve', valor: usd(d['monto']), grande: true),
+              _Renglon(etiqueta: esReembolso ? 'Lo que se reembolsa' : 'Lo que se devuelve', valor: usd(d['monto']), grande: true),
             ],
           ),
         ),
@@ -710,7 +788,14 @@ class _ProcesoDevolucionPantallaState extends State<ProcesoDevolucionPantalla> {
           if (_servidorNuevo)
             _zonaFotos(titulo: '🧾 Foto de la factura', nombre: 'Foto de la factura', fotos: _fotosFactura, max: widget.maxFotosFactura, obligatoria: false, clave: 'factura'),
         ],
-        if (principal.isNotEmpty && principal != 'desembolsar') _Bloque(child: _campoNotas('${_notaPaso[principal] ?? 'Nota'} (opcional)')),
+        if (principal.isNotEmpty && principal != 'desembolsar')
+          _Bloque(
+            child: _campoNotas(
+              reembNotaObligatoria
+                  ? 'Observación de la verificación (obligatoria)'
+                  : '${_notaPaso[principal] ?? 'Nota'} (opcional)',
+            ),
+          ),
         _Historial(eventos: aListaDeMapas(d['historial'])),
         if (url.isNotEmpty)
           OutlinedButton.icon(
@@ -720,6 +805,16 @@ class _ProcesoDevolucionPantallaState extends State<ProcesoDevolucionPantalla> {
           ),
       ],
     );
+  }
+
+  String _etiquetaBotonPaso(String principal, Map<String, dynamic> d) {
+    if (txt(d, 'tipo') == 'reembolso') {
+      if (principal == 'verificar') return '✓ Verificar reembolso';
+      if (principal == 'aprobar') {
+        return txt(d, 'estado') == 'por_autorizar' ? '✓ Autorizar por tienda' : '✓ Aprobar reembolso';
+      }
+    }
+    return _textoHacer[principal] ?? principal;
   }
 
   /// Rechazar (o anular) a la izquierda, en rojo; el paso, en verde. Si no le toca nada, «Cerrar».
@@ -738,7 +833,7 @@ class _ProcesoDevolucionPantallaState extends State<ProcesoDevolucionPantalla> {
           alTocar: url.isEmpty ? null : () => abrirEnlace(context, url),
         )
       else if (principal.isNotEmpty)
-        _Boton(texto: _textoHacer[principal] ?? principal, color: const Color(0xFF16A34A), alTocar: () => _hacerPaso(principal)),
+        _Boton(texto: _etiquetaBotonPaso(principal, _datos), color: const Color(0xFF16A34A), alTocar: () => _hacerPaso(principal)),
       if (rojo.isEmpty && principal.isEmpty) _Boton(texto: 'Cerrar', color: pal.azulPrimario, claro: true, alTocar: () => Navigator.of(context).pop()),
     ];
     return Material(
