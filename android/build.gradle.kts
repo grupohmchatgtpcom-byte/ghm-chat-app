@@ -17,9 +17,11 @@ subprojects {
 }
 subprojects {
     project.evaluationDependsOn(":app")
-    if (project.name == "file_picker") {
+    if (project.name == "file_picker" || project.name == "audio_session") {
         project.pluginManager.withPlugin("com.android.library") {
-            project.pluginManager.apply("org.jetbrains.kotlin.android")
+            if (!project.pluginManager.hasPlugin("org.jetbrains.kotlin.android")) {
+                project.pluginManager.apply("org.jetbrains.kotlin.android")
+            }
             project.tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinCompile::class.java).configureEach {
                 compilerOptions.jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
             }
