@@ -1,5 +1,32 @@
 [
   {
+    "version": "0.9.63",
+    "build": 89,
+    "fecha": "2026-12-03",
+    "novedades": [
+      {
+        "emoji": "📡",
+        "titulo": "Menús, tableros y fichas sin conexión",
+        "texto": "Consulta las herramientas del chat, Mi panel, Metas, Ventas, En el proceso, Cashea y el detalle de fichas guardadas aunque te quedes sin señal."
+      },
+      {
+        "emoji": "📦",
+        "titulo": "Catálogo descargable y PDF sin internet",
+        "texto": "Descarga tus almacenes con precios y fotos para buscar productos, filtrar por vehículo y generar o enviar el PDF del catálogo sin conexión."
+      },
+      {
+        "emoji": "📍",
+        "titulo": "Visitas y rutas sin señal con hora real",
+        "texto": "Prepara tu ruta del día, completa visitas con GPS y fotos sin internet y sincronízalas automáticamente conservando la hora exacta en que las hiciste."
+      },
+      {
+        "emoji": "🛒",
+        "titulo": "Pedidos y cotizaciones sin conexión",
+        "texto": "Arma pedidos, cotizaciones y solicitudes POP sin red, también directo al cerrar una visita, con cálculo estimado local y envío automático al volver la señal."
+      }
+    ]
+  },
+  {
     "version": "0.9.62",
     "build": 88,
     "fecha": "2026-12-03",

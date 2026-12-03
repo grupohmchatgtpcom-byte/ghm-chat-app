@@ -6,9 +6,15 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:provider/provider.dart';
 
+import '../api/almacen_local.dart';
 import '../api/api.dart';
+import '../api/cache_offline.dart';
+import '../api/pos_offline.dart';
+import '../api/visitas_offline.dart';
 import '../config.dart' show apiBase;
+import '../estado/app_estado.dart';
 import '../modelos/fichas.dart';
 import '../modelos/mensaje.dart' show formatoMonto;
 import '../modelos/util.dart';
@@ -155,6 +161,15 @@ class _MisClientesPantallaState extends State<MisClientesPantalla> with SingleTi
   // Asignada
   Map<String, dynamic>? _asignada;
 
+  // Offline
+  bool _clientesOffline = false;
+  String _clientesOfflineEn = '';
+  bool _sincronizandoCola = false;
+
+  AppEstado? get _app => context.read<AppEstado?>();
+  int get _miUid => _app?.arranque?.usuarioId ?? aInt(aMapa(_inicio?['yo'])['id']);
+  ColaVisitasOffline? get _colaVisitas => _app?.colaVisitas;
+
   @override
   void initState() {
     super.initState();
@@ -185,6 +200,9 @@ class _MisClientesPantallaState extends State<MisClientesPantalla> with SingleTi
         _fechaHoy = aTexto(r['hoy']);
         _error = null;
       });
+      if (_colaVisitas != null && _miUid > 0) {
+        unawaited(_colaVisitas!.cargar(_miUid, local: _app?.local));
+      }
       _cargarMi();
       // La pestaña con la que se abrió no pasa por `_alCambiarPestana`.
       if (_tabs.index == 1) _cargarClientes(reiniciar: true);
@@ -197,7 +215,7 @@ class _MisClientesPantallaState extends State<MisClientesPantalla> with SingleTi
   String get _hoy => aTexto(_inicio?['hoy']);
   bool get _puedeArmar => aBool(_inicio?['puede_armar']);
 
-  Future<void> _cargarMi() async {
+  Future<void> _cargarMi({bool silencioso = false}) async {
     setState(() => _cargandoMi = true);
     try {
       final r = exigirExito(await widget.api.get('/rutas/chat/mi-ruta', query: {'fecha': _fechaHoy, if (_vendedor > 0) 'vendedor_id': '$_vendedor'}));
@@ -207,10 +225,19 @@ class _MisClientesPantallaState extends State<MisClientesPantalla> with SingleTi
         _vendedor = aInt(r['vendedor_id']);
         _cargandoMi = false;
       });
+      if (!esRespuestaOffline(r) && _app != null && _miUid > 0 && _fechaHoy == _hoy && r['ruta'] is Map) {
+        unawaited(VisitasOffline.instancia.precalentarParadasDeHoy(
+          widget.api,
+          usuarioId: _miUid,
+          paradas: aListaDeMapas(aMapa(r['ruta'])['paradas']),
+        ));
+      }
     } on ApiError catch (e) {
       if (!mounted) return;
       setState(() => _cargandoMi = false);
-      avisoCorto(context, e.sinRed ? 'Sin conexión: no se pudo cargar la ruta.' : e.mensaje, mal: true);
+      if (!silencioso) {
+        avisoCorto(context, e.sinRed ? 'Sin conexión: no se pudo cargar la ruta.' : e.mensaje, mal: true);
+      }
     }
   }
 
@@ -228,6 +255,7 @@ class _MisClientesPantallaState extends State<MisClientesPantalla> with SingleTi
         if (_vendedor > 0) 'vendedor_id': '$_vendedor',
       }));
       if (!mounted) return;
+      final offline = esRespuestaOffline(r);
       setState(() {
         if (reiniciar) _clientes.clear();
         _clientes.addAll(aListaDeMapas(r['clientes']));
@@ -235,20 +263,55 @@ class _MisClientesPantallaState extends State<MisClientesPantalla> with SingleTi
         _hayMas = aBool(r['hay_mas']);
         _deudaTotal = r['deuda_total'] == null ? null : aNum(r['deuda_total']);
         _cargandoClientes = false;
+        _clientesOffline = offline;
+        _clientesOfflineEn = offline ? fechaRespuestaOffline(r) : '';
       });
+      if (!offline && _filtro == 'todos' && _sinVisitaSel.isEmpty && _buscar.text.trim().isEmpty && _pagina == 1 && _miUid > 0 && _app != null) {
+        unawaited(VisitasOffline.instancia.guardarCartera(
+          _miUid,
+          aListaDeMapas(r['clientes']),
+          conteos: r['conteos'] is Map ? aMapa(r['conteos']) : null,
+          deudaTotal: r['deuda_total'] == null ? null : aNum(r['deuda_total']),
+          completa: !aBool(r['hay_mas']),
+        ));
+      }
     } on ApiError catch (e) {
       if (!mounted) return;
+      if (e.sinRed && _miUid > 0) {
+        final localRes = await VisitasOffline.instancia.consultarClientesLocal(
+          _miUid,
+          filtro: _filtro,
+          sinVisita: _sinVisitaSel,
+          buscar: _buscar.text,
+          pagina: _pagina,
+          diasAlerta: aInt(_inicio?['dias_alerta']) > 0 ? aInt(_inicio?['dias_alerta']) : 15,
+        );
+        if (!mounted) return;
+        if (localRes != null) {
+          setState(() {
+            if (reiniciar) _clientes.clear();
+            _clientes.addAll(aListaDeMapas(localRes['clientes']));
+            if (localRes['conteos'] is Map) _conteos = aMapa(localRes['conteos']);
+            _hayMas = aBool(localRes['hay_mas']);
+            _deudaTotal = localRes['deuda_total'] == null ? null : aNum(localRes['deuda_total']);
+            _cargandoClientes = false;
+            _clientesOffline = true;
+            _clientesOfflineEn = fechaRespuestaOffline(localRes);
+          });
+          return;
+        }
+      }
       setState(() => _cargandoClientes = false);
       avisoCorto(context, e.sinRed ? 'Sin conexión: no se pudieron cargar tus clientes.' : e.mensaje, mal: true);
     }
   }
 
-  Future<void> _cargarAsignada() async {
+  Future<void> _cargarAsignada({bool silencioso = false}) async {
     try {
       final r = exigirExito(await widget.api.get('/rutas/chat/ruta-asignada', query: {if (_vendedor > 0) 'vendedor_id': '$_vendedor'}));
       if (mounted) setState(() => _asignada = r);
     } on ApiError catch (e) {
-      if (mounted) avisoCorto(context, e.sinRed ? 'Sin conexión.' : e.mensaje, mal: true);
+      if (mounted && !silencioso) avisoCorto(context, e.sinRed ? 'Sin conexión.' : e.mensaje, mal: true);
     }
   }
 
@@ -275,7 +338,69 @@ class _MisClientesPantallaState extends State<MisClientesPantalla> with SingleTi
     }
   }
 
-  Future<void> _visitar(int cliente, {int parada = 0, int ruta = 0}) async {
+  Map<String, dynamic>? _buscarClienteLocal(int cliente) {
+    for (final p in aListaDeMapas(aMapa(_mi?['ruta'])['paradas'])) {
+      if (aInt(p['contact_id']) == cliente) return p;
+    }
+    for (final c in _clientes) {
+      if (aInt(c['id']) == cliente) return c;
+    }
+    for (final r in aListaDeMapas(_asignada?['rutas'])) {
+      for (final c in aListaDeMapas(r['clientes'])) {
+        if (aInt(c['contact_id']) == cliente) return c;
+      }
+    }
+    return null;
+  }
+
+  Future<void> _sincronizarPendientes() async {
+    final cola = _colaVisitas;
+    if (cola == null || _sincronizandoCola || _miUid <= 0) return;
+    setState(() => _sincronizandoCola = true);
+    try {
+      final subidas = await cola.sincronizar(widget.api, _miUid, local: _app?.local);
+      if (!mounted) return;
+      if (subidas > 0) {
+        avisoCorto(context, subidas == 1 ? '✅ Se subió 1 visita pendiente.' : '✅ Se subieron $subidas visitas pendientes.');
+        _cargarMi(silencioso: true);
+        if (_asignada != null) _cargarAsignada(silencioso: true);
+      } else {
+        final quedan = cola.pendientesDe(_miUid);
+        final err = quedan.map((v) => v.ultimoError).whereType<String>().firstOrNull;
+        avisoCorto(context, err ?? 'Todavía no hay conexión para subir las visitas.', mal: true);
+      }
+    } finally {
+      if (mounted) setState(() => _sincronizandoCola = false);
+    }
+  }
+
+  Future<void> _abrirHojaOffline() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      backgroundColor: pal.tarjeta,
+      builder: (_) => _HojaRutaOffline(
+        api: widget.api,
+        usuarioId: _miUid,
+        vendedorId: _vendedor,
+        local: _app?.local,
+        alSincronizar: () {
+          if (!mounted) return;
+          _cargarMi(silencioso: true);
+          if (_asignada != null) _cargarAsignada(silencioso: true);
+        },
+        alPreparar: () {
+          if (!mounted) return;
+          setState(() {});
+          _cargarInicio();
+        },
+      ),
+    );
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _visitar(int cliente, {int parada = 0, int ruta = 0, Map<String, dynamic>? clienteRespaldo}) async {
     var p = parada, r = ruta;
     // Desde la cartera: si el cliente está pendiente en MI ruta de hoy, la visita cierra esa parada y marca la llegada
     // (lo mismo que hace `paradaDeHoy` en el servidor, que sin la ruta no sabría a qué ruta apuntar la llegada).
@@ -290,15 +415,70 @@ class _MisClientesPantallaState extends State<MisClientesPantalla> with SingleTi
         }
       }
     }
-    final guardada = await abrirVisita(context, widget.api, cliente: cliente, parada: p, ruta: r, conv: widget.conv);
+    final respaldo = clienteRespaldo ?? _buscarClienteLocal(cliente);
+    final guardada = await abrirVisita(
+      context,
+      widget.api,
+      cliente: cliente,
+      parada: p,
+      ruta: r,
+      conv: widget.conv,
+      clienteRespaldo: respaldo,
+    );
     if (guardada != true || !mounted) return;
-    _cargarMi();
-    if (_asignada != null) _cargarAsignada();
+    _cargarMi(silencioso: true);
+    if (_asignada != null) _cargarAsignada(silencioso: true);
+  }
+
+  Widget _bannerPendientes(List<VisitaPendiente> pendientes) {
+    final err = pendientes.map((x) => x.ultimoError).whereType<String>().firstOrNull;
+    return Material(
+      color: const Color(0xFFFFF4E2),
+      child: InkWell(
+        onTap: _abrirHojaOffline,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
+          child: Row(
+            children: [
+              const Text('⏳', style: TextStyle(fontSize: 16)),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      pendientes.length == 1
+                          ? '1 visita guardada sin señal (${pendientes.first.horaCorta}) · se subirá al volver internet'
+                          : '${pendientes.length} visitas guardadas sin señal · se subirán al volver internet',
+                      style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: pal.oscuro(_ambar)),
+                    ),
+                    if (err != null && err.isNotEmpty)
+                      Text(err, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11.5, color: pal.oscuro(_rojo))),
+                  ],
+                ),
+              ),
+              TextButton(
+                onPressed: _sincronizandoCola ? null : _sincronizarPendientes,
+                child: Text(_sincronizandoCola ? 'Subiendo…' : 'Subir'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final i = _inicio;
+    final preparado = VisitasOffline.instancia.resumenEnMemoria(_miUid) != null;
+    final enOffline = esRespuestaOffline(_inicio) || esRespuestaOffline(_mi) || _clientesOffline || esRespuestaOffline(_asignada);
+    final fechaOff = [
+      fechaRespuestaOffline(_mi),
+      _clientesOfflineEn,
+      fechaRespuestaOffline(_asignada),
+      fechaRespuestaOffline(_inicio),
+    ].firstWhere((x) => x.isNotEmpty, orElse: () => '');
     return Scaffold(
       backgroundColor: pal.pantalla(pal.superficie),
       appBar: AppBar(
@@ -314,6 +494,15 @@ class _MisClientesPantallaState extends State<MisClientesPantalla> with SingleTi
           ],
         ),
         actions: [
+          IconButton(
+            key: const ValueKey('mc_descarga_offline'),
+            tooltip: 'Ruta y clientes sin conexión',
+            onPressed: _abrirHojaOffline,
+            icon: Icon(
+              preparado ? Icons.offline_pin_rounded : Icons.download_for_offline_outlined,
+              color: preparado ? _verde : pal.tinta,
+            ),
+          ),
           TextButton.icon(
             onPressed: i == null ? null : () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => MisPedidosPantalla(api: widget.api, conv: widget.conv))),
             icon: const Text('🧾'),
@@ -328,9 +517,32 @@ class _MisClientesPantallaState extends State<MisClientesPantalla> with SingleTi
           tabs: const [Tab(text: '🗺️ Hoy'), Tab(text: '👥 Clientes'), Tab(text: '📌 Asignada')],
         ),
       ),
-      body: i == null
-          ? CargandoFicha(error: _error, alReintentar: _error == null ? null : _cargarInicio)
-          : TabBarView(controller: _tabs, children: [_hoyTab(), _clientesTab(), _asignadaTab()]),
+      body: ValueListenableBuilder<int>(
+        valueListenable: ColaVisitasOffline.instancia.cambios,
+        builder: (context, _, __) {
+          final pendientes = _colaVisitas != null ? _colaVisitas!.pendientesDe(_miUid) : const <VisitaPendiente>[];
+          return Column(
+            children: [
+              if (pendientes.isNotEmpty) _bannerPendientes(pendientes),
+              if (enOffline)
+                BannerDatosOffline(
+                  guardadoEn: fechaOff,
+                  margen: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+                  alReintentar: () {
+                    _cargarInicio();
+                    if (_tabs.index == 1) _cargarClientes(reiniciar: true);
+                    if (_tabs.index == 2) _cargarAsignada();
+                  },
+                ),
+              Expanded(
+                child: i == null
+                    ? CargandoFicha(error: _error, alReintentar: _error == null ? null : _cargarInicio)
+                    : TabBarView(controller: _tabs, children: [_hoyTab(), _clientesTab(), _asignadaTab()]),
+              ),
+            ],
+          );
+        },
+      ),
       bottomNavigationBar: _armando && _tabs.index == 1
           ? SafeArea(
               top: false,
@@ -535,6 +747,9 @@ class _MisClientesPantallaState extends State<MisClientesPantalla> with SingleTi
     final visitada = aTexto(p['estado']) == 'visitado';
     final res = _resultados[aTexto(p['resultado'])];
     final destino = aTexto(p['destino']);
+    final pend = !visitada && _colaVisitas != null
+        ? _colaVisitas!.pendienteParaParadaOCliente(_miUid, paradaId: aInt(p['id']), clienteId: aInt(p['contact_id']))
+        : null;
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.all(12),
@@ -555,7 +770,7 @@ class _MisClientesPantallaState extends State<MisClientesPantalla> with SingleTi
               const SizedBox(width: 10),
               Expanded(
                 child: InkWell(
-                  onTap: aInt(p['contact_id']) > 0 ? () => abrirFichaCliente(context, widget.api, aInt(p['contact_id']), conv: widget.conv, alVisitar: () => _visitar(aInt(p['contact_id']), parada: aInt(p['id']), ruta: rutaId)) : null,
+                  onTap: aInt(p['contact_id']) > 0 ? () => abrirFichaCliente(context, widget.api, aInt(p['contact_id']), conv: widget.conv, alVisitar: () => _visitar(aInt(p['contact_id']), parada: aInt(p['id']), ruta: rutaId, clienteRespaldo: p)) : null,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -581,9 +796,12 @@ class _MisClientesPantallaState extends State<MisClientesPantalla> with SingleTi
                         spacing: 6,
                         runSpacing: 4,
                         children: [
-                          visitada
-                              ? Pastilla('✅ Visitado${aTexto(p['hora_visita']).isEmpty ? '' : ' ${aTexto(p['hora_visita'])}'}', fondo: const Color(0xFFE7F6ED), letra: _verde)
-                              : Pastilla('Pendiente', fondo: Color(0xFFF1F5F9), letra: pal.gris),
+                          if (visitada)
+                            Pastilla('✅ Visitado${aTexto(p['hora_visita']).isEmpty ? '' : ' ${aTexto(p['hora_visita'])}'}', fondo: const Color(0xFFE7F6ED), letra: _verde)
+                          else if (pend != null)
+                            Pastilla('⏳ Guardada sin señal ${pend.horaCorta}', fondo: const Color(0xFFFFF4E2), letra: _ambar)
+                          else
+                            Pastilla('Pendiente', fondo: Color(0xFFF1F5F9), letra: pal.gris),
                           if (aTexto(p['hora_llegada']).isNotEmpty) Pastilla('🕒 Llegaste ${aTexto(p['hora_llegada'])}', fondo: const Color(0xFFE9EFF9), letra: _azul),
                           if (visitada && res != null) Pastilla(res.$1, fondo: res.$2.withValues(alpha: 0.1), letra: res.$2),
                         ],
@@ -600,9 +818,9 @@ class _MisClientesPantallaState extends State<MisClientesPantalla> with SingleTi
             Padding(
               padding: const EdgeInsets.only(top: 8),
               child: visitada
-                  ? OutlinedButton(onPressed: () => _visitar(aInt(p['contact_id']), parada: aInt(p['id']), ruta: rutaId), child: const Text('🔁 Visitar de nuevo'))
+                  ? OutlinedButton(onPressed: () => _visitar(aInt(p['contact_id']), parada: aInt(p['id']), ruta: rutaId, clienteRespaldo: p), child: const Text('🔁 Visitar de nuevo'))
                   : FilledButton(
-                      onPressed: () => _visitar(aInt(p['contact_id']), parada: aInt(p['id']), ruta: rutaId),
+                      onPressed: () => _visitar(aInt(p['contact_id']), parada: aInt(p['id']), ruta: rutaId, clienteRespaldo: p),
                       style: FilledButton.styleFrom(backgroundColor: azulGhm),
                       child: const Text('🚀 Iniciar visita'),
                     ),
@@ -714,6 +932,7 @@ class _MisClientesPantallaState extends State<MisClientesPantalla> with SingleTi
 
   Widget _filaCliente(Map<String, dynamic> c) {
     final id = aInt(c['id']);
+    final pend = _colaVisitas?.pendienteParaParadaOCliente(_miUid, clienteId: id);
     final elegido = _elegidos.contains(id);
     final asignado = aBool(c['asignado']);
     final deuda = aNum(c['deuda']);
@@ -756,7 +975,7 @@ class _MisClientesPantallaState extends State<MisClientesPantalla> with SingleTi
             if (_armando) {
               setState(() => elegido ? _elegidos.remove(id) : _elegidos.add(id));
             } else {
-              abrirFichaCliente(context, widget.api, id, conv: widget.conv, alVisitar: () => _visitar(id), alCambiarExpediente: actualizarExp);
+              abrirFichaCliente(context, widget.api, id, conv: widget.conv, alVisitar: () => _visitar(id, clienteRespaldo: c), alCambiarExpediente: actualizarExp);
             }
           },
           child: Padding(
@@ -825,6 +1044,7 @@ class _MisClientesPantallaState extends State<MisClientesPantalla> with SingleTi
                     if (faltanInfo.isNotEmpty)
                       Pastilla('⚠️ Falta info: ${faltanInfo.join(', ')}', fondo: const Color(0xFFFFF4E2), letra: _ambar),
                     if (aBool(c['pendiente_entrega'])) const Pastilla('🚚 Falta dirección de entrega', fondo: Color(0xFFFFF4E2), letra: _ambar),
+                    if (pend != null) Pastilla('⏳ Pendiente de subir · ${pend.horaCorta}', fondo: const Color(0xFFFFF4E2), letra: _ambar),
                     if (aTexto(c['ultima_visita']).isNotEmpty) Pastilla('✅ ${fechaRuta(aTexto(c['ultima_visita']))}', fondo: const Color(0xFFE7F6ED), letra: _verde),
                   ],
                 ),
@@ -922,6 +1142,7 @@ class _MisClientesPantallaState extends State<MisClientesPantalla> with SingleTi
     };
     final perdidos = aInt(c['perdidos']);
     final resultado = aTexto(c['resultado']);
+    final pend = _colaVisitas?.pendienteParaParadaOCliente(_miUid, paradaId: aInt(c['id']), clienteId: aInt(c['contact_id']));
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.all(12),
@@ -930,7 +1151,7 @@ class _MisClientesPantallaState extends State<MisClientesPantalla> with SingleTi
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           InkWell(
-            onTap: () => abrirFichaCliente(context, widget.api, aInt(c['contact_id']), conv: widget.conv, alVisitar: () => _visitar(aInt(c['contact_id']), parada: aInt(c['id']), ruta: rutaId)),
+            onTap: () => abrirFichaCliente(context, widget.api, aInt(c['contact_id']), conv: widget.conv, alVisitar: () => _visitar(aInt(c['contact_id']), parada: aInt(c['id']), ruta: rutaId, clienteRespaldo: c)),
             child: Text(aTexto(c['nombre']), style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: pal.tinta)),
           ),
           if (aTexto(c['direccion']).isNotEmpty) Text('📍 ${aTexto(c['direccion'])}', style: TextStyle(fontSize: 12.5, color: pal.gris)),
@@ -945,6 +1166,7 @@ class _MisClientesPantallaState extends State<MisClientesPantalla> with SingleTi
             runSpacing: 4,
             children: [
               Pastilla(texto, fondo: color.withValues(alpha: 0.1), letra: color),
+              if (pend != null) Pastilla('⏳ Guardada sin señal ${pend.horaCorta}', fondo: const Color(0xFFFFF4E2), letra: _ambar),
               if (perdidos > 0) Pastilla('🔁 $perdidos ${perdidos == 1 ? unidad.$1 : unidad.$2} sin visitar', fondo: const Color(0xFFFDEEED), letra: _rojo),
               aTexto(c['ultima_visita']).isEmpty
                   ? Pastilla('Sin visitar', fondo: Color(0xFFF1F5F9), letra: pal.gris)
@@ -968,11 +1190,11 @@ class _MisClientesPantallaState extends State<MisClientesPantalla> with SingleTi
               padding: const EdgeInsets.only(top: 8),
               child: ciclo == 'al_dia'
                   ? OutlinedButton(
-                      onPressed: () => _visitar(aInt(c['contact_id']), parada: aInt(c['id']), ruta: rutaId),
+                      onPressed: () => _visitar(aInt(c['contact_id']), parada: aInt(c['id']), ruta: rutaId, clienteRespaldo: c),
                       child: Text(aTexto(c['ultima_visita']).isEmpty ? '🚀 Iniciar visita' : '🔁 Visitar de nuevo'),
                     )
                   : FilledButton(
-                      onPressed: () => _visitar(aInt(c['contact_id']), parada: aInt(c['id']), ruta: rutaId),
+                      onPressed: () => _visitar(aInt(c['contact_id']), parada: aInt(c['id']), ruta: rutaId, clienteRespaldo: c),
                       style: FilledButton.styleFrom(backgroundColor: azulGhm),
                       child: Text(aTexto(c['ultima_visita']).isEmpty ? '🚀 Iniciar visita' : '🔁 Visitar de nuevo'),
                     ),
@@ -2438,20 +2660,177 @@ class _MisPedidosPantallaState extends State<MisPedidosPantalla> {
   String _filtro = 'en_curso';
   Map<String, dynamic>? _d;
   String? _error;
+  bool _subiendoCola = false;
+  int _uid = 0;
+  AlmacenLocal? _local;
 
   @override
   void initState() {
     super.initState();
+    AppEstado? app;
+    try {
+      app = context.read<AppEstado>();
+    } on ProviderNotFoundException {
+      app = null;
+    }
+    _uid = app?.arranque?.usuarioId ?? 0;
+    _local = app?.local;
+    if (_uid > 0) {
+      unawaited(ColaPedidosOffline.instancia.cargar(_uid, local: _local));
+    }
     _cargar();
   }
 
   Future<void> _cargar() async {
     try {
       final r = exigirExito(await widget.api.get('/rutas/chat/mis-pedidos', query: {'filtro': _filtro}));
-      if (mounted) setState(() => _d = r);
+      if (mounted) {
+        setState(() {
+          _d = r;
+          _error = null;
+        });
+      }
     } on ApiError catch (e) {
-      if (mounted) setState(() => _error = e.sinRed ? 'Sin conexión.' : e.mensaje);
+      if (!mounted) return;
+      if (e.sinRed && _uid > 0 && ColaPedidosOffline.instancia.pendientesDe(_uid).isNotEmpty) {
+        setState(() {
+          _d ??= const {'conteos': {}, 'items': [], '_offline': true};
+          _error = null;
+        });
+      } else {
+        setState(() => _error = e.sinRed ? 'Sin conexión.' : e.mensaje);
+      }
     }
+  }
+
+  Future<void> _sincronizarCola() async {
+    if (_subiendoCola || _uid <= 0) return;
+    setState(() => _subiendoCola = true);
+    try {
+      final enviados = await ColaPedidosOffline.instancia.sincronizar(widget.api, _uid, local: _local);
+      if (!mounted) return;
+      final restantes = ColaPedidosOffline.instancia.pendientesDe(_uid);
+      if (enviados > 0) {
+        avisoCorto(context, enviados == 1 ? '✅ 1 solicitud subida al servidor.' : '✅ $enviados solicitudes subidas al servidor.');
+        await _cargar();
+      } else if (restantes.isNotEmpty) {
+        final err = restantes.first.ultimoError;
+        avisoCorto(context, err ?? 'Sin conexión: siguen en cola para subir.', mal: err != null);
+      }
+    } finally {
+      if (mounted) setState(() => _subiendoCola = false);
+    }
+  }
+
+  Future<void> _descartarPendiente(PedidoPendiente p) async {
+    final si = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('¿Descartar de la cola?'),
+        content: Text('Se borrará ${p.etiquetaTipo.toLowerCase()} de «${p.clienteNombre.isEmpty ? 'Cliente' : p.clienteNombre}» guardada sin señal.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(c).pop(false), child: const Text('Cancelar')),
+          TextButton(onPressed: () => Navigator.of(c).pop(true), child: const Text('Descartar')),
+        ],
+      ),
+    );
+    if (si != true || !mounted) return;
+    await ColaPedidosOffline.instancia.eliminar(_uid, p.claveEnvio, local: _local);
+    setState(() {});
+  }
+
+  Widget _seccionPendientes() {
+    if (_uid <= 0) return const SizedBox.shrink();
+    return ValueListenableBuilder<int>(
+      valueListenable: ColaPedidosOffline.instancia.cambios,
+      builder: (_, __, ___) {
+        final pendientes = ColaPedidosOffline.instancia.pendientesDe(_uid);
+        if (pendientes.isEmpty) return const SizedBox.shrink();
+        return Container(
+          margin: const EdgeInsets.only(bottom: 12),
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: pal.claro(const Color(0xFFFFFBEB)),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: pal.claro(const Color(0xFFFDE68A))),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '⏳ En cola sin señal (${pendientes.length})',
+                      style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: pal.oscuro(_ambar)),
+                    ),
+                  ),
+                  FilledButton.tonal(
+                    onPressed: _subiendoCola ? null : _sincronizarCola,
+                    child: FittedBox(fit: BoxFit.scaleDown, child: Text(_subiendoCola ? 'Subiendo…' : 'Subir ahora')),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              for (final p in pendientes)
+                Container(
+                  margin: const EdgeInsets.only(top: 6),
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: pal.tarjeta,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: pal.borde),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              '${p.iconoTipo} ${p.etiquetaTipo} · ${p.horaCorta}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: pal.tinta),
+                            ),
+                          ),
+                          Text(
+                            p.tipo == 'pop' || p.tipo == 'comodato' ? 'Costo ${usd(p.costoEstimado)}' : usd(p.totalEstimado),
+                            style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: pal.tinta),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        [
+                          p.clienteNombre.isEmpty ? 'Cliente #${p.clienteId}' : p.clienteNombre,
+                          if (p.ubicacionNombre.isNotEmpty) p.ubicacionNombre,
+                          '${p.unidades == p.unidades.roundToDouble() ? '${p.unidades.round()}' : p.unidades.toStringAsFixed(2)} uds',
+                        ].join(' · '),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 12, color: pal.gris),
+                      ),
+                      if (p.ultimoError != null) ...[
+                        const SizedBox(height: 4),
+                        Text('⚠️ ${p.ultimoError}', style: TextStyle(fontSize: 12, color: pal.oscuro(_rojo), fontWeight: FontWeight.w600)),
+                      ],
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: TextButton(
+                          onPressed: () => _descartarPendiente(p),
+                          style: TextButton.styleFrom(visualDensity: VisualDensity.compact, foregroundColor: pal.oscuro(_rojo)),
+                          child: const Text('Descartar'),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        );
+      },
+    );
   }
 
   @override
@@ -2470,6 +2849,12 @@ class _MisPedidosPantallaState extends State<MisPedidosPantalla> {
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(14, 10, 14, 24),
                 children: [
+                  if (esRespuestaOffline(d))
+                    BannerDatosOffline(
+                      guardadoEn: fechaRespuestaOffline(d),
+                      alReintentar: _cargar,
+                    ),
+                  _seccionPendientes(),
                   Wrap(
                     spacing: 6,
                     children: [
@@ -2587,4 +2972,227 @@ int metrosEntre(double lat1, double lon1, double lat2, double lon2) {
   final dLon = (lon2 - lon1) * r;
   final h = math.pow(math.sin(dLat / 2), 2) + math.cos(lat1 * r) * math.cos(lat2 * r) * math.pow(math.sin(dLon / 2), 2);
   return (2 * radio * math.asin(math.min(1, math.sqrt(h)))).round();
+}
+
+/// Hoja de control offline en «Mis clientes»: prepara ruta + cartera + plantillas antes de salir sin señal
+/// y muestra/sincroniza las visitas guardadas en cola con su hora original.
+class _HojaRutaOffline extends StatefulWidget {
+  const _HojaRutaOffline({
+    required this.api,
+    required this.usuarioId,
+    required this.vendedorId,
+    required this.local,
+    required this.alSincronizar,
+    required this.alPreparar,
+  });
+
+  final Api api;
+  final int usuarioId;
+  final int vendedorId;
+  final dynamic local;
+  final VoidCallback alSincronizar;
+  final VoidCallback alPreparar;
+
+  @override
+  State<_HojaRutaOffline> createState() => _HojaRutaOfflineState();
+}
+
+class _HojaRutaOfflineState extends State<_HojaRutaOffline> {
+  ResumenRutaOffline? _resumen;
+  bool _descargando = false;
+  bool _cancelado = false;
+  bool _sincronizando = false;
+  String _etapa = '';
+  int _actual = 0;
+  int _total = 1;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _cargar();
+  }
+
+  Future<void> _cargar() async {
+    final r = await VisitasOffline.instancia.cargarResumen(widget.usuarioId);
+    if (widget.usuarioId > 0) {
+      await ColaVisitasOffline.instancia.cargar(widget.usuarioId, local: widget.local);
+    }
+    if (mounted) setState(() => _resumen = r);
+  }
+
+  Future<void> _preparar() async {
+    if (widget.usuarioId <= 0 || _descargando) return;
+    setState(() {
+      _descargando = true;
+      _cancelado = false;
+      _error = null;
+      _etapa = 'Preparando descarga…';
+      _actual = 0;
+      _total = 1;
+    });
+    try {
+      final res = await VisitasOffline.instancia.prepararRutaOffline(
+        widget.api,
+        usuarioId: widget.usuarioId,
+        vendedorId: widget.vendedorId,
+        alProgreso: (etapa, actual, total) {
+          if (!mounted) return;
+          setState(() {
+            _etapa = etapa;
+            _actual = actual;
+            _total = total < 1 ? 1 : total;
+          });
+        },
+        cancelado: () => _cancelado,
+      );
+      if (!mounted) return;
+      setState(() {
+        _resumen = res;
+        _descargando = false;
+      });
+      widget.alPreparar();
+      avisoCorto(context, '✅ Ruta lista sin señal (${res.clientes} clientes, ${res.paradasPreparadas} formularios).');
+    } on ApiError catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _descargando = false;
+        _error = e.sinRed ? 'Sin conexión: conéctate un momento para preparar la ruta.' : e.mensaje;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _descargando = false;
+        if (!_cancelado) _error = 'Descarga interrumpida.';
+      });
+    }
+  }
+
+  Future<void> _subirAhora() async {
+    if (_sincronizando || widget.usuarioId <= 0) return;
+    setState(() {
+      _sincronizando = true;
+      _error = null;
+    });
+    try {
+      final n = await ColaVisitasOffline.instancia.sincronizar(widget.api, widget.usuarioId, local: widget.local);
+      if (!mounted) return;
+      setState(() => _sincronizando = false);
+      if (n > 0) {
+        widget.alSincronizar();
+        avisoCorto(context, n == 1 ? '✅ 1 visita subida con su hora real.' : '✅ $n visitas subidas con su hora real.');
+      } else {
+        avisoCorto(context, 'No se pudo subir aún. Revisa la conexión.', mal: true);
+      }
+    } catch (_) {
+      if (mounted) setState(() => _sincronizando = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final res = _resumen;
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(18, 0, 18, 18),
+        child: ValueListenableBuilder<int>(
+          valueListenable: ColaVisitasOffline.instancia.cambios,
+          builder: (context, _, __) {
+            final pendientes = ColaVisitasOffline.instancia.pendientesDe(widget.usuarioId);
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text('📡 Ruta y visitas sin conexión', style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800, color: pal.tinta)),
+                const SizedBox(height: 6),
+                Text(
+                  'Descarga hoy tus rutas, clientes y formulario de visita para trabajar sin cobertura. Cada visita se guarda con la hora exacta en que se hizo y sube sola al volver internet.',
+                  style: TextStyle(fontSize: 13, color: pal.gris, height: 1.35),
+                ),
+                const SizedBox(height: 12),
+                if (res != null)
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(color: pal.claro(const Color(0xFFE7F6ED)), borderRadius: BorderRadius.circular(12)),
+                    child: Text(
+                      '✅ Listo: ${res.clientes} clientes · ${res.paradasPreparadas} formularios'
+                      '${res.tienePlantilla ? ' · plantilla guardada' : ''}',
+                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: pal.oscuro(_verde)),
+                    ),
+                  )
+                else
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(color: pal.superficie, borderRadius: BorderRadius.circular(12)),
+                    child: Text('Aún no se descargó el paquete completo de ruta y cartera.', style: TextStyle(fontSize: 13, color: pal.gris)),
+                  ),
+                const SizedBox(height: 10),
+                if (_descargando) ...[
+                  Text(_etapa, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: pal.tinta2)),
+                  const SizedBox(height: 6),
+                  LinearProgressIndicator(value: _total > 0 ? (_actual / _total).clamp(0.0, 1.0) : null, color: azulGhm),
+                  const SizedBox(height: 6),
+                  TextButton(
+                    onPressed: () => setState(() => _cancelado = true),
+                    child: const Text('Cancelar descarga'),
+                  ),
+                ] else
+                  FilledButton.icon(
+                    onPressed: widget.usuarioId <= 0 ? null : _preparar,
+                    style: FilledButton.styleFrom(backgroundColor: azulGhm),
+                    icon: const Icon(Icons.download_for_offline_rounded),
+                    label: Text(res == null ? 'Preparar ruta y clientes offline' : 'Actualizar paquete offline'),
+                  ),
+                if (_error != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Text(_error!, style: TextStyle(fontSize: 12.5, color: pal.oscuro(_rojo), fontWeight: FontWeight.w600)),
+                  ),
+                if (pendientes.isNotEmpty) ...[
+                  const SizedBox(height: 14),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text('⏳ En cola (${pendientes.length})', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: pal.tinta)),
+                      ),
+                      TextButton(
+                        onPressed: _sincronizando ? null : _subirAhora,
+                        child: Text(_sincronizando ? 'Subiendo…' : '☁️ Subir ahora'),
+                      ),
+                    ],
+                  ),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: 200),
+                    child: ListView(
+                      shrinkWrap: true,
+                      children: [
+                        for (final p in pendientes)
+                          ListTile(
+                            dense: true,
+                            contentPadding: EdgeInsets.zero,
+                            title: Text(p.clienteNombre, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w700, color: pal.tinta)),
+                            subtitle: Text(
+                              'Hora real: ${p.fechaVisita.length >= 16 ? p.fechaVisita.substring(0, 16) : p.fechaVisita}'
+                              '${p.ultimoError != null ? '\n${p.ultimoError}' : ''}',
+                              style: TextStyle(fontSize: 12, color: p.ultimoError != null ? pal.oscuro(_rojo) : pal.gris),
+                            ),
+                            trailing: IconButton(
+                              tooltip: 'Descartar visita',
+                              icon: Icon(Icons.delete_outline_rounded, color: pal.oscuro(_rojo), size: 20),
+                              onPressed: () async {
+                                await ColaVisitasOffline.instancia.descartar(p.clave, widget.usuarioId, local: widget.local);
+                              },
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
 }

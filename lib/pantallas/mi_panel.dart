@@ -76,15 +76,29 @@ class _MiPanelPantallaState extends State<MiPanelPantalla> {
 
   Future<void> _cargar() async {
     if (_cargando) return;
+    final api = context.read<AppEstado>().api;
+    if (_panel == null) {
+      final cache = await api.leerCache('/mi-panel/datos');
+      if (cache != null && mounted && _panel == null) {
+        setState(() => _panel = MiPanel.fromJson(cache));
+      }
+    }
+    if (!mounted) return;
     setState(() {
       _cargando = true;
       _error = null;
     });
     try {
-      final p = await pedirMiPanel(context.read<AppEstado>().api);
+      final p = await pedirMiPanel(api);
       if (mounted) setState(() => _panel = p);
     } on ApiError catch (e) {
-      if (mounted) setState(() => _error = e.sinRed ? '${e.avisoCorto}. Desliza hacia abajo para reintentar.' : e.mensaje);
+      if (mounted) {
+        if (_panel == null) {
+          setState(() => _error = e.sinRed ? '${e.avisoCorto}. Desliza hacia abajo para reintentar.' : e.mensaje);
+        } else if (!e.sinRed) {
+          avisoCorto(context, e.mensaje, mal: true);
+        }
+      }
     }
     if (mounted) setState(() => _cargando = false);
   }
@@ -102,7 +116,11 @@ class _MiPanelPantallaState extends State<MiPanelPantalla> {
     final nombre = (app.arranque?.nombre ?? '').split(' ').first;
     return Scaffold(
       backgroundColor: pal.pantalla(pal.superficie),
-      appBar: AppBar(title: const Text('Mi panel'), backgroundColor: pal.pantalla(pal.superficie)),
+      appBar: AppBar(
+        title: const Text('Mi panel'),
+        backgroundColor: pal.pantalla(pal.superficie),
+        bottom: _cargando && p != null ? const PreferredSize(preferredSize: Size.fromHeight(2), child: LinearProgressIndicator(minHeight: 2)) : null,
+      ),
       body: RefreshIndicator(
         onRefresh: _cargar,
         child: ListView(
@@ -121,6 +139,7 @@ class _MiPanelPantallaState extends State<MiPanelPantalla> {
             if (p == null)
               (_error == null ? const CargandoFicha() : CargandoFicha(error: _error, alReintentar: _cargar))
             else ...[
+              if (p.esOffline) BannerDatosOffline(guardadoEn: p.offlineEn, alReintentar: _cargar),
               if (p.miAviso != null) _TarjetaAviso(aviso: p.miAviso!, alTocar: () => _abrir(const MiAvisoPantalla())),
               _Botones(panel: p, abrir: _abrir),
               if (!p.puedeMetas && !p.secciones.values.any((v) => v) && p.miAviso == null)
@@ -772,7 +791,24 @@ class _PedidosDelPanelPantallaState extends State<PedidosDelPanelPantalla> {
   }
 
   Future<void> _abrir(PedidoDelPanel x) async {
-    await abrirFichaPedido(context, widget.api, pedidoId: x.id, conv: _p.convPropia);
+    await abrirFichaPedido(
+      context,
+      widget.api,
+      pedidoId: x.id,
+      conv: _p.convPropia,
+      snapshotInicial: {
+        'pedido_id': x.id,
+        'folio': x.folio,
+        'cliente': x.cliente,
+        'vendedor': x.vendedor,
+        'total': x.total,
+        'estado': x.estado,
+        'estado_label': x.estadoLabel,
+        'paso': x.paso,
+        'denegado': x.denegado,
+        'fecha': x.hace,
+      },
+    );
     if (mounted) _filtrar(const {});
   }
 
@@ -791,6 +827,7 @@ class _PedidosDelPanelPantallaState extends State<PedidosDelPanelPantalla> {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(14, 8, 14, 30),
           children: [
+            if (p.esOffline) BannerDatosOffline(guardadoEn: p.offlineEn, alReintentar: () => _filtrar(const {})),
             if (p.conFiltros) _filtros(p),
             if (p.pedidos.isEmpty)
               Padding(

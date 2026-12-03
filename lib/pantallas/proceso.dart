@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../api/api.dart';
 import '../api/avisos_push.dart';
 import '../api/bandeja_avisos.dart';
+import '../api/cache_offline.dart';
 import '../modelos/fichas.dart';
 import '../modelos/util.dart';
 import '../ui/abrir_archivo.dart';
@@ -131,7 +132,7 @@ class _ProcesoPantallaState extends State<ProcesoPantalla> with WidgetsBindingOb
       final r = exigirExito(await widget.api.get('/mi-panel/proceso/inicio'));
       if (!mounted) return;
       setState(() => _inicio = r);
-      final porAtender = aListaDeMapas(r['mis_rutas']).where((x) => txt(x, 'estado') == 'cerrada').firstOrNull;
+      final porAtender = esRespuestaOffline(r) ? null : aListaDeMapas(r['mis_rutas']).where((x) => txt(x, 'estado') == 'cerrada').firstOrNull;
       if (porAtender != null && !_yaLlamo) {
         _yaLlamo = true;
         unawaited(_abrirRuta(porAtender));
@@ -165,6 +166,7 @@ class _ProcesoPantallaState extends State<ProcesoPantalla> with WidgetsBindingOb
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(14, 8, 14, 30),
                 children: [
+                  if (esRespuestaOffline(i)) BannerDatosOffline(guardadoEn: fechaRespuestaOffline(i), alReintentar: _cargar),
                   // Las rutas de quien mira, por lo que les falta: aceptar, cargar o entregar (12 nov 2026). Es lo primero
                   // que tiene que hacer.
                   if (misRutas.isNotEmpty) ...[

@@ -1,3 +1,4 @@
+import '../api/cache_offline.dart';
 import 'fichas.dart' show pasoPedidoV2;
 import 'observaciones.dart' show ResumenObservaciones, resumenObservacionesDe;
 import 'tareas.dart' show ResumenTareas, resumenTareasDe;
@@ -142,6 +143,8 @@ class MiPanel {
     required this.puedePresupuestar,
     required this.puedeMetas,
     this.metaTiendaFranja = false,
+    this.esOffline = false,
+    this.offlineEn = '',
   });
 
   factory MiPanel.fromJson(Map<String, dynamic> j) {
@@ -190,6 +193,8 @@ class MiPanel {
       puedePresupuestar: aBool(j['puede_presupuestar']),
       puedeMetas: aBool(j['puede_metas']),
       metaTiendaFranja: aBool(j['meta_tienda_franja']),
+      esOffline: esRespuestaOffline(j),
+      offlineEn: fechaRespuestaOffline(j),
     );
   }
 
@@ -278,6 +283,10 @@ class MiPanel {
 
   /// «Meta de la tienda» como franja a lo ancho (la gente de la tienda) o como botón (los demás). 0.9.32, 10 nov 2026.
   final bool metaTiendaFranja;
+
+  /// Si este panel vino de la caché offline del teléfono.
+  final bool esOffline;
+  final String offlineEn;
 
   bool ve(String seccion) => secciones[seccion] ?? false;
 

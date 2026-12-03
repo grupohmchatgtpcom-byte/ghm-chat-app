@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../api/api.dart';
+import '../api/cache_offline.dart';
 import '../config.dart' show apiBase;
 import '../modelos/fichas.dart';
 import '../modelos/util.dart';
@@ -15,9 +16,25 @@ import '../ui/apariencia.dart';
 
 /// Abre la ficha completa de un pedido: por el mensaje que la tiene, o por su número y una conversación de quien mira
 /// (desde un hilo de comentarios, Mi panel o una visita).
-Future<void> abrirFichaPedido(BuildContext context, Api api, {int mensajeId = 0, int pedidoId = 0, int conv = 0, VoidCallback? alCambiar}) async {
+Future<void> abrirFichaPedido(
+  BuildContext context,
+  Api api, {
+  int mensajeId = 0,
+  int pedidoId = 0,
+  int conv = 0,
+  VoidCallback? alCambiar,
+  Map<String, dynamic>? snapshotInicial,
+}) async {
   final cambio = await Navigator.of(context).push<bool>(
-    MaterialPageRoute(builder: (_) => FichaPedidoPantalla(api: api, mensajeId: mensajeId, pedidoId: pedidoId, conv: conv)),
+    MaterialPageRoute(
+      builder: (_) => FichaPedidoPantalla(
+        api: api,
+        mensajeId: mensajeId,
+        pedidoId: pedidoId,
+        conv: conv,
+        snapshotInicial: snapshotInicial,
+      ),
+    ),
   );
   if (cambio == true) alCambiar?.call();
 }
@@ -25,12 +42,20 @@ Future<void> abrirFichaPedido(BuildContext context, Api api, {int mensajeId = 0,
 /// La ficha del pedido (`abrirPedidoChat` + `detallePedidoHtml` de la web): el paso en el que va, los datos, «Te toca a
 /// ti» con lo que quien mira puede hacer, los productos, la cuenta, la observación y el historial.
 class FichaPedidoPantalla extends StatefulWidget {
-  const FichaPedidoPantalla({super.key, required this.api, this.mensajeId = 0, this.pedidoId = 0, this.conv = 0});
+  const FichaPedidoPantalla({
+    super.key,
+    required this.api,
+    this.mensajeId = 0,
+    this.pedidoId = 0,
+    this.conv = 0,
+    this.snapshotInicial,
+  });
 
   final Api api;
   final int mensajeId;
   final int pedidoId;
   final int conv;
+  final Map<String, dynamic>? snapshotInicial;
 
   @override
   State<FichaPedidoPantalla> createState() => _FichaPedidoPantallaState();
@@ -49,15 +74,68 @@ class _FichaPedidoPantallaState extends State<FichaPedidoPantalla> {
 
   Future<void> _cargar() async {
     setState(() => _error = null);
+    final query = widget.mensajeId > 0
+        ? {'mensaje_id': '${widget.mensajeId}'}
+        : {'pedido_id': '${widget.pedidoId}', 'conv': '${widget.conv}'};
+    if (_datos == null) {
+      final cache = await widget.api.leerCache('/ajax/pedido', query: query);
+      if (cache != null && mounted && _datos == null) {
+        setState(() => _datos = cache);
+      }
+    }
     try {
-      final query = widget.mensajeId > 0
-          ? {'mensaje_id': '${widget.mensajeId}'}
-          : {'pedido_id': '${widget.pedidoId}', 'conv': '${widget.conv}'};
       final r = exigirExito(await widget.api.get('/ajax/pedido', query: query));
       if (mounted) setState(() => _datos = r);
     } on ApiError catch (e) {
-      if (mounted) setState(() => _error = e.sinRed ? '${e.avisoCorto}. Inténtalo de nuevo.' : e.mensaje);
+      if (!mounted) return;
+      if (_datos == null) {
+        final respaldo = e.sinRed ? _respaldoDeSnapshot() : null;
+        if (respaldo != null) {
+          setState(() => _datos = respaldo);
+        } else {
+          setState(() => _error = e.sinRed ? '${e.avisoCorto}. Inténtalo de nuevo.' : e.mensaje);
+        }
+      } else if (!e.sinRed) {
+        avisoCorto(context, e.mensaje, mal: true);
+      }
     }
+  }
+
+  Map<String, dynamic>? _respaldoDeSnapshot() {
+    final s = widget.snapshotInicial;
+    if (s == null || s.isEmpty) return null;
+    final itemsCount = aInt(s['items_count']);
+    final primerItem = txt(s, 'primer_item');
+    final lineas = s['lineas'] is List && (s['lineas'] as List).isNotEmpty
+        ? s['lineas']
+        : (primerItem.isNotEmpty
+            ? [
+                {
+                  'producto': primerItem,
+                  'cantidad': 1,
+                  'unidad': 'ítem',
+                  if (itemsCount <= 1 && aNum(s['total']) > 0) 'subtotal': s['total'],
+                },
+              ]
+            : const <Map<String, dynamic>>[]);
+    final ultimo = aMapa(s['ultimo']);
+    final historial = ultimo.isNotEmpty ? [ultimo] : const <Map<String, dynamic>>[];
+    return {
+      'ok': true,
+      '_offline': true,
+      '_solo_resumen': true,
+      'conversacion_id': widget.conv,
+      'inhabilitada': aBool(s['inhabilitada']),
+      'mensaje_vigente_id': aInt(s['reemplazada_por']),
+      'acciones': const <Map<String, dynamic>>[],
+      'puede_ver': true,
+      'pedido': {
+        ...s,
+        if (aInt(s['pedido_id']) <= 0 && widget.pedidoId > 0) 'pedido_id': widget.pedidoId,
+        'lineas': lineas,
+        'historial': historial,
+      },
+    };
   }
 
   Map<String, dynamic> get _pedido => aMapa(_datos?['pedido']);
@@ -278,9 +356,12 @@ class _FichaPedidoPantallaState extends State<FichaPedidoPantalla> {
   Widget _cuerpo(Map<String, dynamic> p) {
     final e = estadoDePedido(p);
     final mat = materialDePedido(p);
+    final offline = esRespuestaOffline(_datos);
     final inhabilitada = _datos?['inhabilitada'] == true || aBool(p['inhabilitada']);
     final vigenteMid = aInt(_datos?['mensaje_vigente_id']);
-    final acciones = inhabilitada ? const <Map<String, dynamic>>[] : aListaDeMapas(_datos?['acciones']).where((a) => txt(a, 'clave') != 'estatus').toList();
+    final acciones = (inhabilitada || offline)
+        ? const <Map<String, dynamic>>[]
+        : aListaDeMapas(_datos?['acciones']).where((a) => txt(a, 'clave') != 'estatus').toList();
     final puedeVer = _datos?['puede_ver'] != false;
     final lineas = aListaDeMapas(p['lineas']);
     // Del primer paso al último, en el orden en que llega (por id), como la web (20 nov 2026).
@@ -288,6 +369,12 @@ class _FichaPedidoPantallaState extends State<FichaPedidoPantalla> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(18, 14, 18, 28),
       children: [
+        if (offline)
+          BannerDatosOffline(
+            guardadoEn: fechaRespuestaOffline(_datos),
+            soloResumen: esSoloResumenOffline(_datos),
+            alReintentar: _cargar,
+          ),
         if (inhabilitada)
           Container(
             margin: const EdgeInsets.only(bottom: 12),
@@ -383,7 +470,9 @@ class _FichaPedidoPantallaState extends State<FichaPedidoPantalla> {
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
             decoration: BoxDecoration(color: pal.superficie, borderRadius: BorderRadius.circular(10), border: Border.all(color: grisClaro)),
             child: Text(
-              '🔒 En este paso no hay nada que te toque hacer${puedeVer ? '' : ' (no tienes permiso para ver el detalle del pedido)'}.',
+              offline
+                  ? '📡 Sin conexión: estás viendo el detalle guardado. Las acciones se habilitan al recuperar internet.'
+                  : '🔒 En este paso no hay nada que te toque hacer${puedeVer ? '' : ' (no tienes permiso para ver el detalle del pedido)'}.',
               style: TextStyle(fontSize: 12.5, color: pal.gris),
             ),
           ),
@@ -396,6 +485,14 @@ class _FichaPedidoPantallaState extends State<FichaPedidoPantalla> {
           ),
         SeccionFicha('🛍️ Productos (${lineas.length})'),
         LineasPedido(lineas: lineas, material: mat),
+        if (esSoloResumenOffline(_datos) && aInt(p['items_count']) > lineas.length)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(
+              'Este pedido tiene ${aInt(p['items_count'])} productos en total; sin conexión solo se muestra el resumen del chat.',
+              style: TextStyle(fontSize: 12, color: pal.gris),
+            ),
+          ),
         _Totales(p: p, lineas: lineas),
         if (txt(p, 'nota').isNotEmpty || txt(p, 'nota_interna').isNotEmpty) ...[
           const SeccionFicha('📝 Observación'),

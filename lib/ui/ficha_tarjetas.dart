@@ -10,6 +10,8 @@ import 'package:share_plus/share_plus.dart';
 
 import '../api/almacen_local.dart';
 import '../api/api.dart';
+import '../api/catalogo_offline.dart';
+import '../api/pdf_catalogo_offline.dart';
 import '../config.dart';
 import '../estado/chats_estado.dart';
 import '../estado/comentarios_estado.dart';
@@ -51,6 +53,7 @@ import 'ficha_precio_producto.dart';
 import 'ficha_sugerencia.dart';
 import 'ficha_traslado.dart';
 import 'ficha_venta_pos.dart';
+import 'foto_producto.dart';
 import 'galeria_soportes.dart';
 import 'tema.dart';
 import 'apariencia.dart';

@@ -1,5 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
+import '../api/api.dart';
+import '../api/catalogo_offline.dart';
 import '../modelos/fichas.dart';
 import '../pantallas/visor_imagenes.dart';
 import 'apariencia.dart';
@@ -53,6 +57,56 @@ class FotoProducto extends StatelessWidget {
         onTap: () => verImagenes(context, [NetworkImage(url, headers: cabeceras)], titulo: nombre),
         child: cuadro,
       ),
+    );
+  }
+}
+
+/// Foto de producto de catálogo con caché local automática en disco:
+/// si la miniatura está guardada en [CatalogoOffline], se lee directamente del teléfono
+/// sin depender de conexión; si no, muestra de red y la guarda en segundo plano.
+class FotoProductoCatalogo extends StatelessWidget {
+  const FotoProductoCatalogo({
+    super.key,
+    required this.api,
+    required this.url,
+    this.fit = BoxFit.contain,
+    this.vacio,
+    this.ancho,
+    this.alto,
+  });
+
+  final Api api;
+  final String url;
+  final BoxFit fit;
+  final Widget? vacio;
+  final double? ancho;
+  final double? alto;
+
+  @override
+  Widget build(BuildContext context) {
+    final fallback = vacio ?? Icon(Icons.image_outlined, size: (ancho ?? 48) * 0.5, color: pal.gris2);
+    final limpio = url.trim();
+    if (!CatalogoOffline.esUrlFotoValida(limpio)) return fallback;
+
+    final archivo = CatalogoOffline.instancia.archivoFotoEnDisco(limpio);
+    if (archivo != null) {
+      return Image.file(
+        archivo,
+        fit: fit,
+        width: ancho,
+        height: alto,
+        errorBuilder: (_, __, ___) => fallback,
+      );
+    }
+
+    unawaited(CatalogoOffline.instancia.cachearFotoEnFondo(api, limpio));
+    final completa = limpio.startsWith('http') ? limpio : urlDelSitio(limpio);
+    return Image.network(
+      completa,
+      fit: fit,
+      width: ancho,
+      height: alto,
+      errorBuilder: (_, __, ___) => fallback,
     );
   }
 }

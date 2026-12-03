@@ -141,7 +141,7 @@ class _Pedido extends StatelessWidget {
                 else ...[
                   BotonFicha(
                     texto: '📦 Ver pedido y gestionar ↗',
-                    alTocar: () => abrirFichaPedido(context, c.api, mensajeId: c.enHilo ? 0 : c.mensajeId, pedidoId: id, conv: c.conv, alCambiar: c.alCambiar),
+                    alTocar: () => abrirFichaPedido(context, c.api, mensajeId: c.enHilo ? 0 : c.mensajeId, pedidoId: id, conv: c.conv, alCambiar: c.alCambiar, snapshotInicial: s),
                   ),
                   _Comentar(ficha: ficha, c: c),
                 ],
@@ -179,7 +179,7 @@ class _Cotizacion extends StatelessWidget {
           _Folio(txt(s, 'folio').isEmpty ? '#${ficha.entidadId}' : txt(s, 'folio')),
           if (idPedido > 0)
             InkWell(
-              onTap: () => abrirFichaPedido(context, c.api, pedidoId: idPedido, conv: c.conv, alCambiar: c.alCambiar),
+              onTap: () => abrirFichaPedido(context, c.api, pedidoId: idPedido, conv: c.conv, alCambiar: c.alCambiar, snapshotInicial: pedido),
               child: Padding(
                 padding: const EdgeInsets.symmetric(vertical: 4),
                 child: Text.rich(TextSpan(
@@ -206,7 +206,7 @@ class _Cotizacion extends StatelessWidget {
           BotonFicha(
             texto: s['vigente'] == false ? '📄 Ver la cotización ↗' : '📄 Ver y enviar al cliente ↗',
             color: _oro,
-            alTocar: c.mensajeId > 0 ? () => abrirCotizacion(context, c.api, mensajeId: c.mensajeId, conv: c.conv, alCambiar: c.alCambiar) : null,
+            alTocar: c.mensajeId > 0 ? () => abrirCotizacion(context, c.api, mensajeId: c.mensajeId, conv: c.conv, alCambiar: c.alCambiar, snapshotInicial: s) : null,
           ),
         ],
       ),
@@ -225,7 +225,7 @@ class _Visita extends StatelessWidget {
   static const _marino = Color(0xFF0C4A6E);
 
   void _abrir(BuildContext context) {
-    if (c.mensajeId > 0) abrirVisita(context, c.api, mensajeId: c.mensajeId, conv: c.conv, alCambiar: c.alCambiar);
+    if (c.mensajeId > 0) abrirVisita(context, c.api, mensajeId: c.mensajeId, conv: c.conv, alCambiar: c.alCambiar, snapshotInicial: ficha.snapshot);
   }
 
   @override
@@ -323,7 +323,7 @@ class _Visita extends StatelessWidget {
                     child: Wrap(
                       spacing: 6,
                       runSpacing: 6,
-                      children: [for (final cp in comprobantes) ChipDocumento(cp: cp, alTocarPedido: (id) => abrirFichaPedido(context, c.api, pedidoId: id, conv: c.conv))],
+                      children: [for (final cp in comprobantes) ChipDocumento(cp: cp, alTocarPedido: (id) => abrirFichaPedido(context, c.api, pedidoId: id, conv: c.conv, snapshotInicial: cp))],
                     ),
                   ),
                 BotonFicha(

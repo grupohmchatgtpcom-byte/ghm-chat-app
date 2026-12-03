@@ -6,15 +6,19 @@ import 'package:flutter/widgets.dart';
 import '../api/almacen_local.dart';
 import '../api/api.dart';
 import '../api/avisos_push.dart';
+import '../api/catalogo_offline.dart';
 import '../api/fotos.dart';
 import '../api/hora_servidor.dart';
+import '../api/pos_offline.dart';
 import '../api/tiempo_real.dart';
 import '../api/ubicacion_en_vivo.dart';
+import '../api/visitas_offline.dart';
 import '../modelos/carpeta.dart';
 import '../modelos/conversacion.dart';
 import '../modelos/detalle_chat.dart';
 import '../modelos/util.dart';
 import '../api/ritmo.dart';
+import '../ui/herramientas_chat.dart' show HerramientasDelChat, chatConHerramientas;
 import 'cola_envio.dart';
 import 'conversacion_estado.dart';
 
@@ -29,7 +33,7 @@ import 'conversacion_estado.dart';
 /// sondea cada 4-8 s. Con la app en segundo plano no se sondea ni se escucha:
 /// los avisos van por FCM.
 class ChatsEstado extends ChangeNotifier with WidgetsBindingObserver {
-  ChatsEstado(this.api, {Map<String, dynamic>? tiempoReal, this.observarCicloDeVida = true, this.local, this.miId = 0})
+  ChatsEstado(this.api, {Map<String, dynamic>? tiempoReal, this.observarCicloDeVida = true, this.local, this.miId = 0, this.esAdmin = false})
       : cola = ColaEnvio(api, local, miId) {
     if (observarCicloDeVida) {
       WidgetsBinding.instance.addObserver(this);
@@ -62,6 +66,8 @@ class ChatsEstado extends ChangeNotifier with WidgetsBindingObserver {
   /// pruebas que no lo necesitan.
   final AlmacenLocal? local;
   final int miId;
+  final bool esAdmin;
+  bool _herramientasPrecalentadas = false;
 
   /// Lo escrito sin red, esperando a que vuelva la señal.
   final ColaEnvio cola;
@@ -232,6 +238,69 @@ class ChatsEstado extends ChangeNotifier with WidgetsBindingObserver {
       _carpetasPedidas = true;
       cargarCarpetas();
     }
+    if (!sinRed && observarCicloDeVida && local != null && !_herramientasPrecalentadas) {
+      _herramientasPrecalentadas = true;
+      unawaited(precalentarHerramientas());
+    }
+  }
+
+  /// Pre-calienta en segundo plano los menús ⊞ (`ajax/integraciones`) de los chats del usuario
+  /// para que funcionen sin internet incluso si aún no se abrieron manualmente.
+  Future<void> precalentarHerramientas({int maxChats = 25}) async {
+    final almacen = local;
+    if (almacen == null || _cerrado) return;
+    final candidatos = <Conversacion>[
+      ...conversaciones.where((c) => c.esPropia && chatConHerramientas(c, admin: esAdmin)),
+      ...conversaciones.where((c) => !c.esPropia && c.favorito && chatConHerramientas(c, admin: esAdmin)),
+      ...conversaciones.where((c) => !c.esPropia && !c.favorito && chatConHerramientas(c, admin: esAdmin)),
+    ].take(maxChats).toList();
+
+    final claveBase = 'u${miId}_herramientas_base';
+    var baseLista = (await almacen.leer(claveBase))?.isNotEmpty ?? false;
+    final propia = candidatos.where((c) => c.esPropia).firstOrNull;
+    if (!baseLista) {
+      final convBase = propia?.id ?? 0;
+      try {
+        final r = await api.get('/ajax/integraciones', query: {'conv': '$convBase'});
+        if (_cerrado) return;
+        final h = HerramientasDelChat.fromJson(r);
+        if (propia != null) {
+          await almacen.guardar('u${miId}_herramientas_${propia.id}', jsonEncode(h.paraGuardar()));
+        }
+        await _guardarHerramientasBase(almacen, claveBase, h);
+        baseLista = true;
+      } on ApiError catch (e) {
+        if (e.sinRed) return;
+      } catch (_) {}
+    }
+
+    for (final c in candidatos) {
+      if (_cerrado) return;
+      final clave = 'u${miId}_herramientas_${c.id}';
+      final ya = await almacen.leer(clave);
+      if (ya != null && ya.isNotEmpty) continue;
+      try {
+        final r = await api.get('/ajax/integraciones', query: {'conv': '${c.id}'});
+        if (_cerrado) return;
+        final h = HerramientasDelChat.fromJson(r);
+        await almacen.guardar(clave, jsonEncode(h.paraGuardar()));
+        if (!baseLista) {
+          await _guardarHerramientasBase(almacen, claveBase, h);
+          baseLista = true;
+        }
+      } on ApiError catch (e) {
+        if (e.sinRed) return;
+      } catch (_) {}
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
+  }
+
+  Future<void> _guardarHerramientasBase(AlmacenLocal almacen, String claveBase, HerramientasDelChat h) async {
+    final limpias = <Map<String, dynamic>>[
+      for (final item in h.lista) Map<String, dynamic>.from(item)..remove('en_chat'),
+    ];
+    final base = HerramientasDelChat(lista: limpias, adminTodas: false);
+    await almacen.guardar(claveBase, jsonEncode(base.paraGuardar()));
   }
 
   bool _carpetasPedidas = false;
@@ -474,7 +543,13 @@ class ChatsEstado extends ChangeNotifier with WidgetsBindingObserver {
         }
       }
       // Volvió la señal (o nunca se fue): lo que esperaba en la cola, sale.
-      if (cola.pendientes.isNotEmpty) vaciarCola();
+      if (cola.pendientes.isNotEmpty ||
+          (local != null &&
+              (CatalogoOffline.instancia.puedeHaberPublicacionesPendientes ||
+                  ColaPedidosOffline.instancia.puedeHaberPendientes ||
+                  ColaVisitasOffline.instancia.puedeHaberPendientes))) {
+        vaciarCola();
+      }
       error = null;
       sinRed = false;
       _fallosServidor = 0;
@@ -616,19 +691,44 @@ class ChatsEstado extends ChangeNotifier with WidgetsBindingObserver {
 
   /// Manda lo que espera en la cola y avisa al chat abierto de cada uno.
   Future<void> vaciarCola() async {
-    if (cola.pendientes.isEmpty) return;
+    final hayCatalogo = local != null && CatalogoOffline.instancia.puedeHaberPublicacionesPendientes;
+    final hayPedidos = local != null &&
+        miId > 0 &&
+        (ColaPedidosOffline.instancia.puedeHaberPendientes ||
+            await local!.leer(ColaPedidosOffline.claveBandera(miId)) == '1');
+    final hayVisitas = local != null &&
+        miId > 0 &&
+        (ColaVisitasOffline.instancia.puedeHaberPendientes ||
+            await local!.leer(ColaVisitasOffline.claveBandera(miId)) == '1');
+    if (cola.pendientes.isEmpty && !hayCatalogo && !hayPedidos && !hayVisitas) return;
     var alguno = false;
-    await cola.vaciar(
-      alEnviar: (p, real) {
-        alguno = true;
-        final a = abierta;
-        if (a != null && a.id == p.conv) a.confirmarPendiente(p.clienteUuid, real);
-      },
-      alRechazar: (p, error) {
-        final a = abierta;
-        if (a != null && a.id == p.conv) a.rechazarPendiente(p.clienteUuid, error);
-      },
-    );
+    if (cola.pendientes.isNotEmpty) {
+      await cola.vaciar(
+        alEnviar: (p, real) {
+          alguno = true;
+          final a = abierta;
+          if (a != null && a.id == p.conv) a.confirmarPendiente(p.clienteUuid, real);
+        },
+        alRechazar: (p, error) {
+          final a = abierta;
+          if (a != null && a.id == p.conv) a.rechazarPendiente(p.clienteUuid, error);
+        },
+      );
+    }
+    if (hayCatalogo) {
+      final publicados = await CatalogoOffline.instancia.vaciarPublicaciones(api, local, miId);
+      if (publicados > 0) alguno = true;
+    }
+    // Primero los pedidos/cotizaciones offline: así, si pertenecen a una visita del mismo cliente que también quedó en
+    // cola, al evaluarla justo después el servidor los sella y asocia automáticamente (`PedidoDeVisita::sellar`).
+    if (hayPedidos) {
+      final enviados = await ColaPedidosOffline.instancia.sincronizar(api, miId, local: local);
+      if (enviados > 0) alguno = true;
+    }
+    if (hayVisitas) {
+      final subidas = await ColaVisitasOffline.instancia.sincronizar(api, miId, local: local);
+      if (subidas > 0) alguno = true;
+    }
     if (alguno) sondear();
   }
 

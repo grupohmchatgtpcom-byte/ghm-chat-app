@@ -198,6 +198,7 @@ class _Tramite extends StatelessWidget {
               entidadTipo: ficha.entidadTipo.isEmpty ? ficha.clave : ficha.entidadTipo,
               entidadId: ficha.entidadId,
               alCambiar: c.alCambiar,
+              snapshotInicial: s,
             ),
           ),
           if (fichaDeEgreso && gastoId > 0) _Comentar(ficha: ficha, c: c),

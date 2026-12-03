@@ -9,6 +9,7 @@ import 'package:open_filex/open_filex.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../api/api.dart';
+import '../api/cache_offline.dart';
 import '../estado/cashea_estado.dart';
 import '../estado/cobro_cashea_estado.dart' show fmtPctCashea;
 import '../modelos/montos.dart';
@@ -573,6 +574,12 @@ class _CasheaPantallaState extends State<CasheaPantalla> with SingleTickerProvid
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
+                          if (esRespuestaOffline(_e.datos))
+                            BannerDatosOffline(
+                              guardadoEn: fechaRespuestaOffline(_e.datos),
+                              alReintentar: _e.abrir,
+                              margen: const EdgeInsets.only(top: 4, bottom: 8),
+                            ),
                           _TarjetaDeuda(e: _e, animar: !_contado && !_sinAnimar),
                           _AvisoAzul(deuda: _e.datos == null ? null : _e.deuda),
                           _Filtros(e: _e, alQuitarBusqueda: _quitarBusqueda),

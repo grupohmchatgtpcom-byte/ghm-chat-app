@@ -3,7 +3,12 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../api/almacen_local.dart';
+import '../api/almacenamiento.dart';
 import '../api/api.dart';
+import '../api/cache_offline.dart';
+import '../api/catalogo_offline.dart';
+import '../api/pdf_catalogo_offline.dart';
 import '../config.dart';
 import '../estado/pos_estado.dart';
 import '../modelos/fichas.dart';
@@ -14,13 +19,24 @@ import '../ui/ficha_comun.dart';
 import '../ui/ficha_tarjetas.dart' show compartirPdf;
 import '../ui/filtro_de_lista.dart';
 import '../ui/filtros_vehiculo.dart';
+import '../ui/foto_producto.dart';
 import '../ui/tema.dart';
 import '../ui/texto_con_formato.dart' show normalNombre;
 import 'pos_solicitud.dart';
 
 /// Lo que devuelve: el texto para el aviso al publicar, o null si se cerró sin publicar.
-Future<String?> abrirCatalogoChat(BuildContext context, {required Api api, required int conv}) {
-  return Navigator.of(context).push<String>(MaterialPageRoute<String>(builder: (_) => CatalogoChatPantalla(api: api, conv: conv)));
+Future<String?> abrirCatalogoChat(
+  BuildContext context, {
+  required Api api,
+  required int conv,
+  AlmacenLocal? local,
+  int? miId,
+}) {
+  return Navigator.of(context).push<String>(
+    MaterialPageRoute<String>(
+      builder: (_) => CatalogoChatPantalla(api: api, conv: conv, local: local, miId: miId),
+    ),
+  );
 }
 
 /// Cuántos productos lleva una ficha como mucho (`CatalogoChat::MAX_ITEMS`).
@@ -34,10 +50,12 @@ const topePdfCatalogo = 500;
 /// precio, categorías) salen de `catalogo/inicio`, el listado del MISMO `catalogo/productos` y la ficha la publica
 /// `ajax/catalogo_publicar`, con `variation_ids` separados por comas (una lista da un 500).
 class CatalogoChatPantalla extends StatefulWidget {
-  const CatalogoChatPantalla({super.key, required this.api, required this.conv});
+  const CatalogoChatPantalla({super.key, required this.api, required this.conv, this.local, this.miId});
 
   final Api api;
   final int conv;
+  final AlmacenLocal? local;
+  final int? miId;
 
   @override
   State<CatalogoChatPantalla> createState() => _CatalogoChatPantallaState();
@@ -113,11 +131,36 @@ class _CatalogoChatPantallaState extends State<CatalogoChatPantalla> {
   bool _cargandoSin = false;
   int _sinSeq = 0;
 
+  bool _usandoOffline = false;
+  String _fechaOffline = '';
+  Map<int, ResumenAlmacenOffline> _resumenesOffline = const {};
+
+  AlmacenLocal? get _local => widget.local ?? widget.api.cacheOffline?.almacen;
+  int get _uid => widget.miId ?? widget.api.cacheOffline?.usuarioActual ?? 0;
+  bool get _almacenDescargado => _loc != null && _resumenesOffline.containsKey(_loc);
+
   @override
   void initState() {
     super.initState();
     _scroll.addListener(_alDesplazar);
+    unawaited(_prepararOffline());
     _cargarInicio();
+  }
+
+  Future<void> _prepararOffline() async {
+    try {
+      await CatalogoOffline.instancia.preparar();
+      await _refrescarResumenesOffline();
+    } catch (_) {
+      // En pruebas sin canal de path_provider ni carpetaDePrueba configurada.
+    }
+  }
+
+  Future<void> _refrescarResumenesOffline() async {
+    try {
+      final res = await CatalogoOffline.instancia.listarResumenes(_uid);
+      if (mounted) setState(() => _resumenesOffline = res);
+    } catch (_) {}
   }
 
   @override
@@ -133,30 +176,72 @@ class _CatalogoChatPantallaState extends State<CatalogoChatPantalla> {
     if (_scroll.position.pixels > _scroll.position.maxScrollExtent - 600 && !_cargando && _pagina < _ultima) _cargarProductos();
   }
 
+  void _aplicarInicio(
+    Map<String, dynamic> d, {
+    required bool offline,
+    required String fechaOffline,
+  }) {
+    final anios = aMapa(d['anios']);
+    setState(() {
+      _inicio = d;
+      _loc = aInt(d['location_id']);
+      _pdt = aTexto(d['price_detal_type']).isEmpty ? null : aTexto(d['price_detal_type']);
+      _pmt = aTexto(d['price_mayor_type']).isEmpty ? null : aTexto(d['price_mayor_type']);
+      _categoria = null;
+      _marca = '';
+      _referencia = '';
+      _vehiculos = parsearVehiculos(d['vehiculos']);
+      if (aInt(anios['desde']) > 0) _anioDesde = aInt(anios['desde']);
+      if (aInt(anios['hasta']) > 0) _anioHasta = aInt(anios['hasta']);
+      _puedePedido = aBool(d['puede_pedido']);
+      _conteoTipos = const {};
+      _motores = const [];
+      _usandoOffline = offline;
+      _fechaOffline = fechaOffline;
+    });
+    _reiniciar(forzarRed: !offline);
+  }
+
   Future<void> _cargarInicio([int? loc]) async {
     setState(() => _errorInicio = null);
     try {
       final d = exigirExito(await widget.api.get('/catalogo/inicio', query: {if (loc != null) 'location_id': '$loc'}));
       if (!mounted) return;
-      final anios = aMapa(d['anios']);
-      setState(() {
-        _inicio = d;
-        _loc = aInt(d['location_id']);
-        _pdt = aTexto(d['price_detal_type']).isEmpty ? null : aTexto(d['price_detal_type']);
-        _pmt = aTexto(d['price_mayor_type']).isEmpty ? null : aTexto(d['price_mayor_type']);
-        _categoria = null;
-        _marca = '';
-        _referencia = '';
-        _vehiculos = parsearVehiculos(d['vehiculos']);
-        if (aInt(anios['desde']) > 0) _anioDesde = aInt(anios['desde']);
-        if (aInt(anios['hasta']) > 0) _anioHasta = aInt(anios['hasta']);
-        _puedePedido = aBool(d['puede_pedido']);
-        _conteoTipos = const {};
-        _motores = const [];
-      });
-      _reiniciar();
+      final offline = esRespuestaOffline(d);
+      _aplicarInicio(
+        d,
+        offline: offline,
+        fechaOffline: fechaRespuestaOffline(d),
+      );
     } on ApiError catch (e) {
-      if (mounted) setState(() => _errorInicio = e.status == 403 ? (e.mensaje.contains('almac') ? e.mensaje : 'Tu rol no puede usar el catálogo.') : e.mensaje);
+      if (e.sinRed) {
+        try {
+          if (loc != null && loc > 0) {
+            final alm = await CatalogoOffline.instancia.leerAlmacen(_uid, loc);
+            if (alm != null && alm.inicio.isNotEmpty && mounted) {
+              await _refrescarResumenesOffline();
+              if (!mounted) return;
+              _aplicarInicio(alm.inicio, offline: true, fechaOffline: alm.guardadoEn);
+              return;
+            }
+          } else {
+            final guardado = await CatalogoOffline.instancia.leerInicio(_uid);
+            if (guardado != null && mounted) {
+              await _refrescarResumenesOffline();
+              if (!mounted) return;
+              _aplicarInicio(guardado.$1, offline: true, fechaOffline: guardado.$2);
+              return;
+            }
+          }
+        } catch (_) {}
+      }
+      if (mounted) {
+        setState(() => _errorInicio = e.status == 403
+            ? (e.mensaje.contains('almac') ? e.mensaje : 'Tu rol no puede usar el catálogo.')
+            : (e.sinRed
+                ? '${e.avisoCorto}. Descarga el catálogo cuando tengas señal para usarlo sin internet.'
+                : e.mensaje));
+      }
     }
   }
 
@@ -246,7 +331,15 @@ class _CatalogoChatPantallaState extends State<CatalogoChatPantalla> {
   /// ni por `<` ni por `{`.
   Future<void> _exportar(bool excel) async {
     if (_exportando || _loc == null) return;
+    if (excel && _usandoOffline) {
+      avisoCorto(context, 'Sin conexión: el Excel requiere red, pero puedes exportar y compartir en PDF.', mal: true);
+      return;
+    }
     setState(() => _exportando = true);
+    if (!excel && (_usandoOffline || widget.api.sinRedReciente)) {
+      await _exportarPdfLocal();
+      return;
+    }
     final q = {
       ..._filtros,
       'search': _buscar.text.trim(),
@@ -260,8 +353,116 @@ class _CatalogoChatPantallaState extends State<CatalogoChatPantalla> {
     final nombre = excel ? 'Catálogo${donde.isEmpty ? '' : ' $donde'} $fecha.xlsx' : 'Catálogo${donde.isEmpty ? '' : ' $donde'}.pdf';
     final error = await compartirPdf(widget.api, url, nombre, 'Catálogo de productos${donde.isEmpty ? '' : ' de $donde'}', excel: excel);
     if (!mounted) return;
+    if (!excel && error != null && (error.toLowerCase().contains('conexión') || error.toLowerCase().contains('tardó'))) {
+      await _exportarPdfLocal();
+      return;
+    }
     setState(() => _exportando = false);
     if (error != null) avisoCorto(context, error, mal: true);
+  }
+
+  Future<void> _exportarPdfLocal() async {
+    final loc = _loc;
+    if (loc == null) {
+      if (mounted) setState(() => _exportando = false);
+      return;
+    }
+    try {
+      await CatalogoOffline.instancia.preparar();
+    } catch (_) {}
+
+    List<Map<String, dynamic>> items = const [];
+    var donde = _lugar;
+    var lblD = _labelDetal;
+    var lblM = _labelMayor;
+
+    if (!_todos && _elegidos.isNotEmpty) {
+      items = _elegidos.values.toList();
+    } else {
+      final localRes = await CatalogoOffline.instancia.consultarTodosParaPdf(
+        usuarioId: _uid,
+        locationId: loc,
+        extras: _extras,
+        priceDetalType: _pdt,
+        priceMayorType: _pmt,
+        vista: _vista,
+        modo: _modo,
+        search: _buscar.text.trim(),
+        conStock: _conStock,
+        promo: _promo,
+        categoria: _categoria,
+        referencia: _referencia,
+        marca: _marca,
+        fv: _fv,
+        maxItems: topePdfCatalogo,
+      );
+      if (localRes != null) {
+        if (localRes.total > topePdfCatalogo) {
+          if (!mounted) return;
+          setState(() => _exportando = false);
+          avisoCorto(context, 'Hay ${formatoEntero(localRes.total)} productos: filtra hasta $topePdfCatalogo para generar el PDF sin conexión.', mal: true);
+          return;
+        }
+        items = localRes.items;
+        if (localRes.locationName.isNotEmpty) donde = localRes.locationName;
+        if (localRes.labelDetal.isNotEmpty) lblD = localRes.labelDetal;
+        if (localRes.labelMayor.isNotEmpty) lblM = localRes.labelMayor;
+      } else if (_productos.isNotEmpty) {
+        items = _productos.take(topePdfCatalogo).toList();
+      }
+    }
+
+    if (items.isEmpty) {
+      if (!mounted) return;
+      setState(() => _exportando = false);
+      avisoCorto(context, 'No hay productos cargados para generar el PDF.', mal: true);
+      return;
+    }
+
+    final bytes = PdfCatalogoOffline.generar(
+      titulo: donde.isEmpty ? 'GHM · Catálogo' : 'GHM · $donde',
+      ubicacion: donde,
+      vista: _vista,
+      labelDetal: lblD,
+      labelMayor: lblM,
+      items: items,
+      esOffline: true,
+    );
+    final nombre = 'Catálogo${donde.isEmpty ? '' : ' $donde'}.pdf';
+    final error = await PdfCatalogoOffline.compartirPdfLocal(
+      bytes: bytes,
+      nombre: nombre,
+      texto: 'Catálogo de productos${donde.isEmpty ? '' : ' de $donde'}',
+    );
+    if (!mounted) return;
+    setState(() => _exportando = false);
+    if (error != null) avisoCorto(context, error, mal: true);
+  }
+
+  Future<void> _abrirDescargaOffline() async {
+    final ubicaciones = aListaDeMapas(_inicio?['ubicaciones']);
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      backgroundColor: pal.tarjeta,
+      builder: (_) => _HojaDescargaCatalogo(
+        api: widget.api,
+        usuarioId: _uid,
+        locActual: _loc,
+        pdt: _pdt,
+        pmt: _pmt,
+        ubicaciones: ubicaciones,
+        resumenesIniciales: _resumenesOffline,
+        alCambiar: (nuevos) {
+          if (mounted) {
+            setState(() => _resumenesOffline = nuevos);
+          }
+        },
+      ),
+    );
+    await _refrescarResumenesOffline();
   }
 
   Map<String, dynamic> get _ubicacion => aListaDeMapas(_inicio?['ubicaciones']).where((u) => aInt(u['id']) == _loc).firstOrNull ?? const {};
@@ -300,13 +501,13 @@ class _CatalogoChatPantallaState extends State<CatalogoChatPantalla> {
   List<Map<String, dynamic>> get _tiposDetal => aListaDeMapas(_ubicacion['detal']);
   List<Map<String, dynamic>> get _tiposMayor => aListaDeMapas(_ubicacion['mayor']);
 
-  void _reiniciar() {
+  void _reiniciar({bool forzarRed = false}) {
     _productos.clear();
     _pagina = 0;
     _ultima = 1;
     _total = 0;
     _error = null;
-    _cargarProductos();
+    _cargarProductos(forzarRed: forzarRed);
     _cargarSinProducto(reiniciar: true);
   }
 
@@ -318,42 +519,116 @@ class _CatalogoChatPantallaState extends State<CatalogoChatPantalla> {
         'price_view': _vista,
       };
 
-  Future<void> _cargarProductos() async {
-    if (_loc == null) return;
+  Future<Map<String, dynamic>?> _consultarLocal({int? paginaPedida}) async {
+    final loc = _loc;
+    if (loc == null) return null;
+    try {
+      return await CatalogoOffline.instancia.consultarLocal(
+        usuarioId: _uid,
+        locationId: loc,
+        extras: _extras,
+        priceDetalType: _pdt,
+        priceMayorType: _pmt,
+        vista: _vista,
+        modo: _modo,
+        search: _buscar.text.trim(),
+        conStock: _conStock,
+        promo: _promo,
+        categoria: _categoria,
+        referencia: _referencia,
+        marca: _marca,
+        fv: _fv,
+        page: paginaPedida ?? (_pagina + 1),
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  void _aplicarPaginaProductos(
+    Map<String, dynamic> r, {
+    required bool offline,
+    required String fechaOffline,
+  }) {
+    final pag = aInt(r['current_page']);
+    final tiposRaw = r['tipos'];
+    final motoresRaw = r['motores'];
+    setState(() {
+      _productos.addAll(aListaDeMapas(r['data']));
+      _pagina = pag;
+      _ultima = aInt(r['last_page']);
+      _total = aInt(r['total']);
+      _labelDetal = aTexto(r['label_detal']);
+      _labelMayor = aTexto(r['label_mayor']);
+      _nombreLugar = aTexto(r['location_name']);
+      if (_modo == 'filtros' && pag == 1 && tiposRaw is Map) {
+        _conteoTipos = {for (final e in tiposRaw.entries) aTexto(e.key): aInt(e.value)};
+      }
+      if (motoresRaw is List) {
+        _motores = [for (final m in motoresRaw) if (aTexto(m).isNotEmpty) aTexto(m)];
+      } else if (_fv.modelo.isEmpty) {
+        _motores = const [];
+      }
+      _usandoOffline = offline;
+      _fechaOffline = fechaOffline;
+      _cargando = false;
+    });
+  }
+
+  Future<void> _cargarProductos({bool forzarRed = false}) async {
+    final loc = _loc;
+    if (loc == null) return;
     final mio = ++_pedido;
     setState(() => _cargando = true);
-    try {
-      final r = await widget.api.get('/catalogo/productos', query: {
-        ..._filtros,
-        'search': _buscar.text.trim(),
-        ..._paramsModo,
-        'stock_filter': _conStock ? 'con' : '',
-        'per_page': '50',
-        'page': '${_pagina + 1}',
-      });
+
+    final descargadoEnIndice = _resumenesOffline.containsKey(loc);
+
+    if (!forzarRed && _usandoOffline && descargadoEnIndice) {
+      final localResp = await _consultarLocal();
       if (!mounted || mio != _pedido) return;
-      final pag = aInt(r['current_page']);
-      final tiposRaw = r['tipos'];
-      final motoresRaw = r['motores'];
-      setState(() {
-        _productos.addAll(aListaDeMapas(r['data']));
-        _pagina = pag;
-        _ultima = aInt(r['last_page']);
-        _total = aInt(r['total']);
-        _labelDetal = aTexto(r['label_detal']);
-        _labelMayor = aTexto(r['label_mayor']);
-        _nombreLugar = aTexto(r['location_name']);
-        if (_modo == 'filtros' && pag == 1 && tiposRaw is Map) {
-          _conteoTipos = {for (final e in tiposRaw.entries) aTexto(e.key): aInt(e.value)};
+      if (localResp != null) {
+        _aplicarPaginaProductos(localResp, offline: true, fechaOffline: fechaRespuestaOffline(localResp));
+        return;
+      }
+    }
+
+    try {
+      final r = await widget.api.get(
+        '/catalogo/productos',
+        query: {
+          ..._filtros,
+          'search': _buscar.text.trim(),
+          ..._paramsModo,
+          'stock_filter': _conStock ? 'con' : '',
+          'per_page': '50',
+          'page': '${_pagina + 1}',
+        },
+        espera: (widget.api.sinRedReciente && descargadoEnIndice) ? const Duration(seconds: 3) : const Duration(seconds: 30),
+      );
+      if (!mounted || mio != _pedido) return;
+      final offline = esRespuestaOffline(r);
+      if (offline) {
+        final localResp = await _consultarLocal();
+        if (!mounted || mio != _pedido) return;
+        if (localResp != null) {
+          _aplicarPaginaProductos(localResp, offline: true, fechaOffline: fechaRespuestaOffline(localResp));
+          return;
         }
-        if (motoresRaw is List) {
-          _motores = [for (final m in motoresRaw) if (aTexto(m).isNotEmpty) aTexto(m)];
-        } else if (_fv.modelo.isEmpty) {
-          _motores = const [];
-        }
-        _cargando = false;
-      });
+      }
+      _aplicarPaginaProductos(
+        r,
+        offline: offline,
+        fechaOffline: fechaRespuestaOffline(r),
+      );
     } on ApiError catch (e) {
+      if (e.sinRed) {
+        final localResp = await _consultarLocal();
+        if (!mounted || mio != _pedido) return;
+        if (localResp != null) {
+          _aplicarPaginaProductos(localResp, offline: true, fechaOffline: fechaRespuestaOffline(localResp));
+          return;
+        }
+      }
       if (!mounted || mio != _pedido) return;
       setState(() {
         _cargando = false;
@@ -364,6 +639,9 @@ class _CatalogoChatPantallaState extends State<CatalogoChatPantalla> {
 
   Future<List<String>> _pedirMotores(String marca, String modelo) async {
     if (_loc == null || marca.isEmpty || modelo.isEmpty) return const [];
+    if (_usandoOffline) {
+      return CatalogoOffline.instancia.motoresLocales(usuarioId: _uid, locationId: _loc!, marca: marca, modelo: modelo);
+    }
     try {
       final r = await widget.api.get('/catalogo/productos', query: {
         'location_id': '$_loc',
@@ -375,6 +653,10 @@ class _CatalogoChatPantallaState extends State<CatalogoChatPantalla> {
       final m = r['motores'];
       if (m is List) {
         return [for (final item in m) if (aTexto(item).isNotEmpty) aTexto(item)];
+      }
+    } on ApiError catch (e) {
+      if (e.sinRed) {
+        return CatalogoOffline.instancia.motoresLocales(usuarioId: _uid, locationId: _loc!, marca: marca, modelo: modelo);
       }
     } catch (_) {}
     return const [];
@@ -412,6 +694,15 @@ class _CatalogoChatPantallaState extends State<CatalogoChatPantalla> {
     }
     _sugTimer = Timer(const Duration(milliseconds: 220), () async {
       final seq = ++_sugSeq;
+      if (_usandoOffline && _loc != null) {
+        final lista = await CatalogoOffline.instancia.sugerenciasLocales(usuarioId: _uid, locationId: _loc!, query: texto);
+        if (!mounted || seq != _sugSeq || _modo != 'filtros') return;
+        setState(() {
+          _sugerencias = lista;
+          _mostrarSugs = lista.isNotEmpty;
+        });
+        return;
+      }
       try {
         final r = await widget.api.get('/catalogo/vehiculos/sugerencias', query: {'q': texto});
         if (!mounted || seq != _sugSeq || _modo != 'filtros') return;
@@ -420,6 +711,15 @@ class _CatalogoChatPantallaState extends State<CatalogoChatPantalla> {
           _sugerencias = lista;
           _mostrarSugs = lista.isNotEmpty;
         });
+      } on ApiError catch (e) {
+        if (e.sinRed && _loc != null) {
+          final lista = await CatalogoOffline.instancia.sugerenciasLocales(usuarioId: _uid, locationId: _loc!, query: texto);
+          if (!mounted || seq != _sugSeq || _modo != 'filtros') return;
+          setState(() {
+            _sugerencias = lista;
+            _mostrarSugs = lista.isNotEmpty;
+          });
+        }
       } catch (_) {}
     });
   }
@@ -432,7 +732,7 @@ class _CatalogoChatPantallaState extends State<CatalogoChatPantalla> {
   }
 
   Future<void> _cargarSinProducto({required bool reiniciar}) async {
-    if (_loc == null || !_debeCargarBloque) {
+    if (_loc == null || !_debeCargarBloque || _usandoOffline) {
       if (_sinProducto.isNotEmpty || _corregida.isNotEmpty || _sinTotal > 0) {
         setState(() {
           _sinProducto = const [];
@@ -685,25 +985,40 @@ class _CatalogoChatPantallaState extends State<CatalogoChatPantalla> {
     nota.dispose();
     if (enviar != true || !mounted) return;
     setState(() => _publicando = true);
+    final camposPublicar = <String, String>{
+      'conversacion_id': '${widget.conv}',
+      ..._filtros,
+      if (todos) ...{
+        // Sin ids: el servidor publica todo lo filtrado, con los MISMOS filtros que el listado.
+        'search': _buscar.text.trim(),
+        ..._paramsModo,
+        'stock_filter': _conStock ? 'con' : '',
+        'page': '1',
+      } else
+        // Separados por comas: el servidor no acepta una lista.
+        'variation_ids': _elegidos.keys.join(','),
+      if (texto.isNotEmpty) 'nota': texto,
+    };
     try {
-      final r = exigirExito(await widget.api.post('/ajax/catalogo_publicar', {
-        'conversacion_id': '${widget.conv}',
-        ..._filtros,
-        if (todos) ...{
-          // Sin ids: el servidor publica todo lo filtrado, con los MISMOS filtros que el listado.
-          'search': _buscar.text.trim(),
-          ..._paramsModo,
-          'stock_filter': _conStock ? 'con' : '',
-          'page': '1',
-        } else
-          // Separados por comas: el servidor no acepta una lista.
-          'variation_ids': _elegidos.keys.join(','),
-        if (texto.isNotEmpty) 'nota': texto,
-      }));
+      final r = exigirExito(await widget.api.post('/ajax/catalogo_publicar', camposPublicar));
       if (!mounted) return;
       final n = aInt(r['total']);
       Navigator.of(context).pop(n == 1 ? '🏷️ Producto publicado en el chat' : '🏷️ $n productos publicados en el chat');
     } on ApiError catch (e) {
+      if (e.sinRed && _local != null) {
+        final resumen = cuantos == 1
+            ? '1 producto de ${aTexto(_ubicacion['nombre'])}'
+            : '$cuantos productos de ${aTexto(_ubicacion['nombre'])}';
+        await CatalogoOffline.instancia.encolarPublicacion(
+          _local,
+          _uid,
+          cuerpo: camposPublicar,
+          resumen: resumen,
+        );
+        if (!mounted) return;
+        Navigator.of(context).pop('📥 Sin conexión: la ficha del catálogo quedó en cola y se enviará sola al volver la señal.');
+        return;
+      }
       if (!mounted) return;
       setState(() => _publicando = false);
       avisoCorto(context, e.sinRed ? 'Sin conexión: no se publicó.' : e.mensaje, mal: true);
@@ -736,6 +1051,16 @@ class _CatalogoChatPantallaState extends State<CatalogoChatPantalla> {
         actions: [
           if (inicio != null)
             IconButton(
+              key: const ValueKey('cc_descarga_offline'),
+              tooltip: _almacenDescargado ? 'Catálogo guardado sin conexión' : 'Descargar catálogo offline',
+              onPressed: _abrirDescargaOffline,
+              icon: Icon(
+                _almacenDescargado ? Icons.offline_pin_rounded : Icons.download_for_offline_outlined,
+                color: _almacenDescargado ? pal.oscuro(const Color(0xFF15803D)) : null,
+              ),
+            ),
+          if (inicio != null)
+            IconButton(
               key: const ValueKey('cc_vista_lista'),
               tooltip: _vistaLista ? 'Ver en tarjetas' : 'Ver en lista',
               onPressed: () => setState(() => _vistaLista = !_vistaLista),
@@ -763,6 +1088,12 @@ class _CatalogoChatPantallaState extends State<CatalogoChatPantalla> {
               children: [
                 _filtrosArriba(),
                 _barraTodos(),
+                if (_usandoOffline)
+                  BannerDatosOffline(
+                    guardadoEn: _fechaOffline,
+                    margen: const EdgeInsets.fromLTRB(12, 4, 12, 4),
+                    alReintentar: () => _cargarInicio(_loc),
+                  ),
                 Expanded(child: _rejilla()),
               ],
             ),
@@ -1340,14 +1671,14 @@ class _CatalogoChatPantallaState extends State<CatalogoChatPantalla> {
               Icon(_error != null ? Icons.cloud_off_rounded : Icons.search_off_rounded, size: 44, color: pal.gris2),
               const SizedBox(height: 10),
               Text(_error ?? 'Ningún producto con esos filtros.', textAlign: TextAlign.center, style: TextStyle(fontSize: 14.5, color: pal.gris)),
-              if (_error != null) TextButton(onPressed: _reiniciar, child: const Text('Reintentar')),
+              if (_error != null) TextButton(onPressed: () => _reiniciar(forzarRed: true), child: const Text('Reintentar')),
             ],
           ),
         ),
       );
     }
     return RefreshIndicator(
-      onRefresh: () async => _reiniciar(),
+      onRefresh: () async => _reiniciar(forzarRed: true),
       child: CustomScrollView(
         controller: _scroll,
         physics: const AlwaysScrollableScrollPhysics(),
@@ -1367,7 +1698,7 @@ class _CatalogoChatPantallaState extends State<CatalogoChatPantalla> {
                             textAlign: TextAlign.center,
                             style: TextStyle(fontSize: 14, color: pal.gris),
                           ),
-                          if (_error != null) TextButton(onPressed: _reiniciar, child: const Text('Reintentar')),
+                          if (_error != null) TextButton(onPressed: () => _reiniciar(forzarRed: true), child: const Text('Reintentar')),
                         ],
                       ),
                     ),
@@ -1381,6 +1712,7 @@ class _CatalogoChatPantallaState extends State<CatalogoChatPantalla> {
                 itemBuilder: (context, i) {
                   final p = _productos[i];
                   return _FilaProducto(
+                    api: widget.api,
                     p: p,
                     elegido: _todos || _elegidos.containsKey(aInt(p['id'])),
                     labelDetal: _labelDetal,
@@ -1400,6 +1732,7 @@ class _CatalogoChatPantallaState extends State<CatalogoChatPantalla> {
                   (context, i) {
                     final p = _productos[i];
                     return _TarjetaProducto(
+                      api: widget.api,
                       p: p,
                       elegido: _todos || _elegidos.containsKey(aInt(p['id'])),
                       labelDetal: _labelDetal,
@@ -1436,8 +1769,17 @@ class _CatalogoChatPantallaState extends State<CatalogoChatPantalla> {
 }
 
 class _TarjetaProducto extends StatelessWidget {
-  const _TarjetaProducto({required this.p, required this.elegido, required this.labelDetal, required this.labelMayor, required this.alTocar, this.alDetalle});
+  const _TarjetaProducto({
+    required this.api,
+    required this.p,
+    required this.elegido,
+    required this.labelDetal,
+    required this.labelMayor,
+    required this.alTocar,
+    this.alDetalle,
+  });
 
+  final Api api;
   final Map<String, dynamic> p;
   final bool elegido;
   final String labelDetal;
@@ -1476,9 +1818,12 @@ class _TarjetaProducto extends StatelessWidget {
                 children: [
                   Container(
                     color: pal.claro(Color(0xFFF1F5F9)),
-                    child: imagen.isEmpty
-                        ? Icon(Icons.image_outlined, size: 40, color: pal.gris2)
-                        : Image.network(imagen, fit: BoxFit.contain, errorBuilder: (_, __, ___) => Icon(Icons.image_outlined, size: 40, color: pal.gris2)),
+                    child: FotoProductoCatalogo(
+                      api: api,
+                      url: imagen,
+                      fit: BoxFit.contain,
+                      vacio: Icon(Icons.image_outlined, size: 40, color: pal.gris2),
+                    ),
                   ),
                   if (aInt(p['es_promocion']) == 1 || conBrochure)
                     Positioned(
@@ -2074,6 +2419,7 @@ class _SelectorModos extends StatelessWidget {
 
 class _FilaProducto extends StatelessWidget {
   const _FilaProducto({
+    required this.api,
     required this.p,
     required this.elegido,
     required this.labelDetal,
@@ -2082,6 +2428,7 @@ class _FilaProducto extends StatelessWidget {
     required this.alDetalle,
   });
 
+  final Api api;
   final Map<String, dynamic> p;
   final bool elegido;
   final String labelDetal;
@@ -2121,9 +2468,14 @@ class _FilaProducto extends StatelessWidget {
                   width: 68,
                   height: 68,
                   color: pal.claro(const Color(0xFFF1F5F9)),
-                  child: imagen.isEmpty
-                      ? Icon(Icons.image_outlined, size: 28, color: pal.gris2)
-                      : Image.network(imagen, fit: BoxFit.contain, errorBuilder: (_, __, ___) => Icon(Icons.image_outlined, size: 28, color: pal.gris2)),
+                  child: FotoProductoCatalogo(
+                    api: api,
+                    url: imagen,
+                    fit: BoxFit.contain,
+                    ancho: 68,
+                    alto: 68,
+                    vacio: Icon(Icons.image_outlined, size: 28, color: pal.gris2),
+                  ),
                 ),
               ),
               const SizedBox(width: 10),
@@ -2438,6 +2790,24 @@ class _HojaDetalleProductoState extends State<_HojaDetalleProducto> {
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                if (CatalogoOffline.esUrlFotoValida(aTexto(p['image_url']))) ...[
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(10),
+                    child: Container(
+                      width: 52,
+                      height: 52,
+                      color: pal.superficie,
+                      child: FotoProductoCatalogo(
+                        api: widget.api,
+                        url: aTexto(p['image_url']),
+                        fit: BoxFit.contain,
+                        ancho: 52,
+                        alto: 52,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                ],
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -2778,6 +3148,338 @@ class _HojaSolicitarFiltroState extends State<_HojaSolicitarFiltro> {
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _HojaDescargaCatalogo extends StatefulWidget {
+  const _HojaDescargaCatalogo({
+    required this.api,
+    required this.usuarioId,
+    required this.locActual,
+    required this.pdt,
+    required this.pmt,
+    required this.ubicaciones,
+    required this.resumenesIniciales,
+    required this.alCambiar,
+  });
+
+  final Api api;
+  final int usuarioId;
+  final int? locActual;
+  final String? pdt;
+  final String? pmt;
+  final List<Map<String, dynamic>> ubicaciones;
+  final Map<int, ResumenAlmacenOffline> resumenesIniciales;
+  final void Function(Map<int, ResumenAlmacenOffline>) alCambiar;
+
+  @override
+  State<_HojaDescargaCatalogo> createState() => _HojaDescargaCatalogoState();
+}
+
+class _HojaDescargaCatalogoState extends State<_HojaDescargaCatalogo> {
+  late Map<int, ResumenAlmacenOffline> _resumenes;
+  bool _incluirFotos = true;
+  bool _descargando = false;
+  int _bytesTotales = 0;
+  ProgresoDescargaCatalogo? _progreso;
+  CanceladorDescargaCatalogo? _cancelador;
+  String? _mensaje;
+  bool _error = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _resumenes = Map<int, ResumenAlmacenOffline>.from(widget.resumenesIniciales);
+    unawaited(_refrescarEstado());
+  }
+
+  Future<void> _refrescarEstado() async {
+    try {
+      final res = await CatalogoOffline.instancia.listarResumenes(widget.usuarioId);
+      final bytes = await CatalogoOffline.instancia.medirBytesTotales();
+      if (!mounted) return;
+      setState(() {
+        _resumenes = res;
+        _bytesTotales = bytes;
+      });
+      widget.alCambiar(res);
+    } catch (_) {}
+  }
+
+  Future<void> _descargar({required bool todos}) async {
+    final loc = widget.locActual;
+    if (!todos && loc == null) return;
+    final ids = todos
+        ? [for (final u in widget.ubicaciones) if (aInt(u['id']) > 0) aInt(u['id'])]
+        : [loc!];
+    if (ids.isEmpty) return;
+
+    final cancel = CanceladorDescargaCatalogo();
+    setState(() {
+      _descargando = true;
+      _cancelador = cancel;
+      _progreso = const ProgresoDescargaCatalogo(fase: 'inicio', actual: 0, total: 1, detalle: 'Iniciando descarga…');
+      _mensaje = null;
+      _error = false;
+    });
+
+    try {
+      if (ids.length == 1) {
+        final r = await CatalogoOffline.instancia.descargarAlmacen(
+          widget.api,
+          usuarioId: widget.usuarioId,
+          locationId: ids.first,
+          priceDetalType: widget.pdt,
+          priceMayorType: widget.pmt,
+          incluirFotos: _incluirFotos,
+          cancelador: cancel,
+          alProgreso: (p) {
+            if (mounted) setState(() => _progreso = p);
+          },
+        );
+        if (!mounted) return;
+        _mensaje = r.fotosCortadasPorRed
+            ? 'Catálogo guardado (${formatoEntero(r.totalProductos)} productos). Algunas fotos quedaron pendientes por falta de señal.'
+            : 'Catálogo listo sin conexión (${formatoEntero(r.totalProductos)} productos · ${formatoEntero(r.totalFotos)} fotos).';
+      } else {
+        final lista = await CatalogoOffline.instancia.descargarTodos(
+          widget.api,
+          usuarioId: widget.usuarioId,
+          locationIds: ids,
+          incluirFotos: _incluirFotos,
+          cancelador: cancel,
+          alProgreso: (p) {
+            if (mounted) setState(() => _progreso = p);
+          },
+        );
+        if (!mounted) return;
+        final totalProds = lista.fold<int>(0, (acc, e) => acc + e.totalProductos);
+        _mensaje = '${lista.length} almacenes guardados (${formatoEntero(totalProds)} productos en total).';
+      }
+      _error = false;
+    } on DescargaCatalogoCancelada {
+      if (!mounted) return;
+      _mensaje = 'Descarga cancelada.';
+      _error = false;
+    } on ApiError catch (e) {
+      if (!mounted) return;
+      _mensaje = e.sinRed ? 'Sin conexión: no se pudo completar la descarga.' : e.mensaje;
+      _error = true;
+    } catch (_) {
+      if (!mounted) return;
+      _mensaje = 'No se pudo guardar el catálogo en el teléfono.';
+      _error = true;
+    } finally {
+      _cancelador = null;
+      if (mounted) {
+        setState(() {
+          _descargando = false;
+          _progreso = null;
+        });
+        await _refrescarEstado();
+      }
+    }
+  }
+
+  Future<void> _borrar({int? locId}) async {
+    if (locId != null) {
+      await CatalogoOffline.instancia.borrarAlmacen(widget.usuarioId, locId);
+    } else {
+      await CatalogoOffline.instancia.borrarTodo(usuarioId: widget.usuarioId);
+    }
+    await _refrescarEstado();
+    if (mounted) {
+      setState(() {
+        _mensaje = locId != null ? 'Copia local del almacén eliminada.' : 'Copias locales eliminadas.';
+        _error = false;
+      });
+    }
+  }
+
+  String _textoProgreso(ProgresoDescargaCatalogo p) {
+    final prefix = p.totalAlmacenes > 1 ? '[${p.almacenActual}/${p.totalAlmacenes}${p.nombreAlmacen.isEmpty ? '' : ' · ${p.nombreAlmacen}'}] ' : '';
+    return switch (p.fase) {
+      'productos' => '${prefix}Descargando productos (${formatoEntero(p.actual)} / ${formatoEntero(p.total)})…',
+      'filtros' => '${prefix}Sincronizando filtros por vehículo…',
+      'precios' => '${prefix}Descargando listas de precios (${p.actual}/${p.total})…',
+      'guardando' => '${prefix}Guardando en el teléfono…',
+      'fotos' => '${prefix}Guardando fotos (${formatoEntero(p.actual)} / ${formatoEntero(p.total)})…',
+      _ => '$prefix${p.detalle}',
+    };
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final locActual = widget.locActual;
+    final actualResumen = locActual == null ? null : _resumenes[locActual];
+    final maxH = MediaQuery.sizeOf(context).height * 0.88;
+
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxHeight: maxH),
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 18),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Icon(Icons.offline_pin_rounded, color: pal.oscuro(azulGhm), size: 22),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text('Catálogo sin conexión', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: pal.tinta)),
+                    ),
+                    if (_bytesTotales > 0)
+                      Pastilla(
+                        Almacenamiento.legible(_bytesTotales),
+                        fondo: pal.claro(const Color(0xFFDBEAFE)),
+                        letra: pal.oscuro(azulGhm),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'Descarga los productos, precios, existencias y aplicaciones de tu almacén para buscar, filtrar y generar PDFs incluso sin señal.',
+                  style: TextStyle(fontSize: 13, color: pal.gris, height: 1.35),
+                ),
+                const SizedBox(height: 14),
+                if (widget.ubicaciones.isNotEmpty) ...[
+                  for (final u in widget.ubicaciones) ...[
+                    Builder(
+                      builder: (_) {
+                        final id = aInt(u['id']);
+                        final r = _resumenes[id];
+                        final esActual = id == locActual;
+                        final dt = r == null ? null : DateTime.tryParse(r.guardadoEn)?.toLocal();
+                        final fecha = dt == null
+                            ? ''
+                            : '${dt.day.toString().padLeft(2, '0')}/${dt.month.toString().padLeft(2, '0')} '
+                                '${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
+                        return Container(
+                          margin: const EdgeInsets.only(bottom: 8),
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                          decoration: BoxDecoration(
+                            color: esActual ? pal.claro(const Color(0xFFEFF6FF)) : pal.superficie,
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(color: esActual ? azulGhm.withValues(alpha: 0.35) : pal.borde),
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(
+                                r != null ? Icons.check_circle_rounded : Icons.cloud_download_outlined,
+                                size: 20,
+                                color: r != null ? pal.oscuro(const Color(0xFF15803D)) : pal.gris2,
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      '${aTexto(u['nombre'])}${esActual ? ' (actual)' : ''}',
+                                      style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: pal.tinta),
+                                    ),
+                                    Text(
+                                      r == null
+                                          ? 'Sin descargar'
+                                          : '${formatoEntero(r.totalProductos)} productos · ${formatoEntero(r.totalFotos)} fotos${fecha.isEmpty ? '' : ' · $fecha'}',
+                                      style: TextStyle(fontSize: 12, color: pal.gris),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              if (r != null && !_descargando)
+                                IconButton(
+                                  tooltip: 'Borrar copia de este almacén',
+                                  onPressed: () => _borrar(locId: id),
+                                  icon: Icon(Icons.delete_outline_rounded, size: 20, color: pal.gris),
+                                ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+                  ],
+                ],
+                SwitchListTile.adaptive(
+                  key: const ValueKey('cc_offline_fotos'),
+                  contentPadding: EdgeInsets.zero,
+                  title: Text('Incluir fotos de productos', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: pal.tinta)),
+                  subtitle: Text('Permite ver imágenes e incluirlas en el PDF sin internet.', style: TextStyle(fontSize: 12, color: pal.gris)),
+                  value: _incluirFotos,
+                  onChanged: _descargando ? null : (v) => setState(() => _incluirFotos = v),
+                ),
+                if (_progreso != null) ...[
+                  const SizedBox(height: 8),
+                  LinearProgressIndicator(value: _progreso!.fraccion, minHeight: 6, borderRadius: BorderRadius.circular(4)),
+                  const SizedBox(height: 6),
+                  Text(_textoProgreso(_progreso!), style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: pal.tinta2)),
+                  const SizedBox(height: 8),
+                  OutlinedButton.icon(
+                    key: const ValueKey('cc_offline_cancelar'),
+                    onPressed: () => _cancelador?.cancelar(),
+                    icon: const Icon(Icons.close_rounded, size: 18),
+                    label: const Text('Cancelar descarga'),
+                  ),
+                ],
+                if (_mensaje != null) ...[
+                  const SizedBox(height: 8),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                    decoration: BoxDecoration(
+                      color: _error ? pal.claro(const Color(0xFFFEE2E2)) : pal.claro(const Color(0xFFDCFCE7)),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Text(
+                      _mensaje!,
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        color: _error ? pal.oscuro(const Color(0xFFB91C1C)) : pal.oscuro(const Color(0xFF15803D)),
+                      ),
+                    ),
+                  ),
+                ],
+                if (!_descargando) ...[
+                  const SizedBox(height: 12),
+                  FilledButton.icon(
+                    key: const ValueKey('cc_offline_descargar_uno'),
+                    onPressed: locActual == null ? null : () => _descargar(todos: false),
+                    style: FilledButton.styleFrom(minimumSize: const Size(double.infinity, 48), backgroundColor: azulGhm),
+                    icon: Icon(actualResumen == null ? Icons.download_rounded : Icons.sync_rounded, size: 19),
+                    label: Text(
+                      actualResumen == null ? 'Descargar este almacén' : 'Actualizar este almacén',
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                  if (widget.ubicaciones.length > 1) ...[
+                    const SizedBox(height: 8),
+                    OutlinedButton.icon(
+                      key: const ValueKey('cc_offline_descargar_todos'),
+                      onPressed: () => _descargar(todos: true),
+                      style: OutlinedButton.styleFrom(minimumSize: const Size(double.infinity, 46)),
+                      icon: const Icon(Icons.warehouse_outlined, size: 18),
+                      label: Text('Descargar todos mis almacenes (${widget.ubicaciones.length})'),
+                    ),
+                  ],
+                  if (_resumenes.isNotEmpty) ...[
+                    const SizedBox(height: 4),
+                    TextButton(
+                      key: const ValueKey('cc_offline_borrar_todo'),
+                      onPressed: () => _borrar(),
+                      child: Text('Borrar todas las copias locales', style: TextStyle(color: pal.oscuro(const Color(0xFFB42318)))),
+                    ),
+                  ],
+                ],
+              ],
+            ),
+          ),
         ),
       ),
     );

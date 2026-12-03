@@ -124,17 +124,45 @@ class _Catalogo extends StatelessWidget {
     return p.isEmpty ? [Text('Sin precio', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: pal.gris2))] : p;
   }
 
+  Future<String?> _compartirPdfLocal(Map<String, dynamic> s) async {
+    final items = aListaDeMapas(s['items']);
+    if (items.isEmpty) return 'Esta tarjeta no tiene productos guardados para generar el PDF.';
+    await CatalogoOffline.instancia.preparar();
+    final donde = txt(s, 'ubicacion');
+    final bytes = PdfCatalogoOffline.generar(
+      titulo: donde.isEmpty ? 'Catálogo de productos' : 'GHM · $donde',
+      ubicacion: donde,
+      vista: txt(s, 'vista').isEmpty ? 'ambos' : txt(s, 'vista'),
+      labelDetal: txt(s, 'label_detal'),
+      labelMayor: txt(s, 'label_mayor'),
+      items: items,
+      nota: txt(s, 'nota'),
+      esOffline: true,
+    );
+    final nombre = 'Catalogo${donde.isEmpty ? '' : ' $donde'}.pdf';
+    return PdfCatalogoOffline.compartirPdfLocal(
+      bytes: bytes,
+      nombre: nombre,
+      texto: 'Catálogo de productos${donde.isEmpty ? '' : ' de $donde'}',
+    );
+  }
+
   /// [formato]: '' (el catálogo en la web), 'pdf' o 'excel' (31 oct 2026, la misma ruta del PDF con otro nombre:
   /// `/catalogo-publico/excel` con el mismo enlace firmado; un .xlsx con foto, SKU y un precio por columna).
   Future<void> _compartir(BuildContext context, Map<String, dynamic> s, String formato) async {
     final q = txt(s, 'enlace');
+    final excel = formato == 'excel';
     if (q.isEmpty) {
+      if (formato == 'pdf') {
+        final err = await _compartirPdfLocal(s);
+        if (err != null && context.mounted) avisoCorto(context, err, mal: true);
+        return;
+      }
       avisoCorto(context, 'Esta ficha no trae enlace');
       return;
     }
     final donde = txt(s, 'ubicacion');
     final url = '$servidor/catalogo-publico${formato.isEmpty ? '' : '/$formato'}?$q';
-    final excel = formato == 'excel';
     final hoy = DateTime.now();
     final fecha = '${hoy.day.toString().padLeft(2, '0')}-${hoy.month.toString().padLeft(2, '0')}-${hoy.year}';
     await mostrarCompartir(
@@ -149,6 +177,20 @@ class _Catalogo extends StatelessWidget {
       pdf: formato.isEmpty ? null : c.api,
       nombrePdf: excel ? 'Catálogo${donde.isEmpty ? '' : ' $donde'} $fecha.xlsx' : 'Catalogo${donde.isEmpty ? '' : ' $donde'}.pdf',
       excel: excel,
+      respaldoPdfOffline: formato == 'pdf' ? () => _compartirPdfLocal(s) : null,
+    );
+  }
+
+  void _verProductosEnApp(BuildContext context, Map<String, dynamic> s) {
+    Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => VistaItemsCatalogoFichaPantalla(
+          api: c.api,
+          snapshot: s,
+          preciosBuilder: _precios,
+          generarPdfLocal: () => _compartirPdfLocal(s),
+        ),
+      ),
     );
   }
 
@@ -166,7 +208,7 @@ class _Catalogo extends StatelessWidget {
         children: [
           ClipRRect(
             borderRadius: BorderRadius.circular(10),
-            child: Container(color: pal.superficie, height: 150, width: double.infinity, child: FotoDeRed(img(it), fit: BoxFit.contain)),
+            child: Container(color: pal.superficie, height: 150, width: double.infinity, child: FotoProductoCatalogo(api: c.api, url: img(it), fit: BoxFit.contain)),
           ),
           const SizedBox(height: 8),
           Text(txt(it, 'nombre'), textAlign: TextAlign.center, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: pal.tinta, height: 1.3)),
@@ -200,7 +242,7 @@ class _Catalogo extends StatelessWidget {
                 children: [
                   ClipRRect(
                     borderRadius: BorderRadius.circular(6),
-                    child: Container(color: pal.tarjeta, width: 40, height: 40, child: FotoDeRed(img(it), fit: BoxFit.contain)),
+                    child: Container(color: pal.tarjeta, width: 40, height: 40, child: FotoProductoCatalogo(api: c.api, url: img(it), fit: BoxFit.contain, ancho: 40, alto: 40)),
                   ),
                   const SizedBox(width: 8),
                   Expanded(
@@ -243,6 +285,10 @@ class _Catalogo extends StatelessWidget {
                 style: TextStyle(fontSize: 11, color: pal.gris2)),
           ),
           BotonFicha(texto: '🔗 Abrir catálogo', color: _cian, alTocar: () => _compartir(context, s, '')),
+          if (items.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            BotonFicha(texto: '👁️ Ver productos (${items.length})', color: _cian, claro: true, alTocar: () => _verProductosEnApp(context, s)),
+          ],
           const SizedBox(height: 6),
           Row(
             children: [
@@ -273,6 +319,7 @@ Future<void> mostrarCompartir(
   Api? pdf,
   String nombrePdf = 'documento.pdf',
   bool excel = false,
+  Future<String?> Function()? respaldoPdfOffline,
 }) {
   var preparando = false;
   return showModalBottomSheet<void>(
@@ -296,7 +343,12 @@ Future<void> mostrarCompartir(
                     ? null
                     : () async {
                         repintar(() => preparando = true);
-                        final error = await compartirPdf(pdf, url, nombrePdf, texto, excel: excel);
+                        var error = (!excel && pdf.sinRedReciente && respaldoPdfOffline != null)
+                            ? await respaldoPdfOffline()
+                            : await compartirPdf(pdf, url, nombrePdf, texto, excel: excel);
+                        if (error != null && !excel && respaldoPdfOffline != null && error.toLowerCase().contains('conexión')) {
+                          error = await respaldoPdfOffline();
+                        }
                         if (!hoja.mounted) return;
                         repintar(() => preparando = false);
                         if (error == null) {
@@ -369,6 +421,169 @@ Future<String?> compartirPdf(Api api, String url, String nombre, String texto, {
     return e.sinRed ? '${e.avisoCorto}: no se pudo bajar $tipo.' : e.mensaje;
   } catch (_) {
     return 'No se pudo compartir $tipo.';
+  }
+}
+
+/// Visor nativo offline para inspeccionar y exportar en PDF los productos guardados en una tarjeta `_Catalogo` del chat.
+class VistaItemsCatalogoFichaPantalla extends StatefulWidget {
+  const VistaItemsCatalogoFichaPantalla({
+    super.key,
+    required this.api,
+    required this.snapshot,
+    required this.preciosBuilder,
+    required this.generarPdfLocal,
+  });
+
+  final Api api;
+  final Map<String, dynamic> snapshot;
+  final List<Widget> Function(Map<String, dynamic> item, Map<String, dynamic> snapshot) preciosBuilder;
+  final Future<String?> Function() generarPdfLocal;
+
+  @override
+  State<VistaItemsCatalogoFichaPantalla> createState() => _VistaItemsCatalogoFichaPantallaState();
+}
+
+class _VistaItemsCatalogoFichaPantallaState extends State<VistaItemsCatalogoFichaPantalla> {
+  final _buscar = TextEditingController();
+  bool _exportando = false;
+
+  @override
+  void dispose() {
+    _buscar.dispose();
+    super.dispose();
+  }
+
+  Future<void> _exportar() async {
+    if (_exportando) return;
+    setState(() => _exportando = true);
+    final err = await widget.generarPdfLocal();
+    if (!mounted) return;
+    setState(() => _exportando = false);
+    if (err != null) avisoCorto(context, err, mal: true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = widget.snapshot;
+    final todos = aListaDeMapas(s['items']);
+    final q = _buscar.text.trim().toLowerCase();
+    final filtrados = q.isEmpty
+        ? todos
+        : todos.where((it) {
+            final t = '${txt(it, 'nombre')} ${txt(it, 'sku')} ${txt(it, 'marca')}'.toLowerCase();
+            return t.contains(q);
+          }).toList();
+    final total = aInt(s['total']) > 0 ? aInt(s['total']) : todos.length;
+    final ubic = txt(s, 'ubicacion');
+
+    return Scaffold(
+      backgroundColor: pal.pantalla(pal.superficie),
+      appBar: AppBar(
+        backgroundColor: pal.fondo,
+        foregroundColor: pal.tinta,
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(ubic.isEmpty ? 'Productos del catálogo' : ubic, style: const TextStyle(fontSize: 16.5, fontWeight: FontWeight.w700)),
+            Text('${filtrados.length} de $total productos', style: TextStyle(fontSize: 12, color: pal.gris)),
+          ],
+        ),
+        actions: [
+          IconButton(
+            tooltip: 'Compartir PDF sin conexión',
+            onPressed: _exportando ? null : _exportar,
+            icon: _exportando
+                ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+                : const Icon(Icons.picture_as_pdf_rounded),
+          ),
+        ],
+      ),
+      body: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
+            child: TextField(
+              controller: _buscar,
+              onChanged: (_) => setState(() {}),
+              decoration: InputDecoration(
+                hintText: 'Filtrar en esta tarjeta…',
+                prefixIcon: const Icon(Icons.search_rounded),
+                isDense: true,
+                filled: true,
+                fillColor: pal.tarjeta,
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: pal.borde)),
+              ),
+            ),
+          ),
+          if (total > todos.length)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 0, 14, 6),
+              child: Text(
+                'Mostrando los primeros ${todos.length} productos guardados en esta tarjeta.',
+                style: TextStyle(fontSize: 12, color: pal.gris),
+              ),
+            ),
+          Expanded(
+            child: filtrados.isEmpty
+                ? Center(child: Text('Sin coincidencias.', style: TextStyle(color: pal.gris)))
+                : ListView.separated(
+                    padding: const EdgeInsets.fromLTRB(12, 6, 12, 20),
+                    itemCount: filtrados.length,
+                    separatorBuilder: (_, __) => const SizedBox(height: 8),
+                    itemBuilder: (_, i) {
+                      final it = filtrados[i];
+                      final img = urlDelSitio(txt(it, 'imagen').isEmpty ? '/img/default.png' : txt(it, 'imagen'));
+                      final stock = aNum(it['stock']);
+                      final emp = _empaque(it);
+                      return Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: pal.tarjeta,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: pal.borde),
+                        ),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(8),
+                              child: Container(
+                                width: 56,
+                                height: 56,
+                                color: pal.superficie,
+                                child: FotoProductoCatalogo(api: widget.api, url: img, fit: BoxFit.contain, ancho: 56, alto: 56),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(txt(it, 'nombre'), style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: pal.tinta)),
+                                  if (txt(it, 'sku').isNotEmpty || emp.isNotEmpty)
+                                    Text(
+                                      [if (txt(it, 'sku').isNotEmpty) txt(it, 'sku'), if (txt(it, 'marca').isNotEmpty) txt(it, 'marca'), if (emp.isNotEmpty) 'Pres: $emp'].join(' · '),
+                                      style: TextStyle(fontSize: 11.5, color: pal.gris),
+                                    ),
+                                  const SizedBox(height: 4),
+                                  Wrap(spacing: 10, runSpacing: 4, children: widget.preciosBuilder(it, s)),
+                                  const SizedBox(height: 3),
+                                  Text(
+                                    stock > 0 ? 'Stock: ${cantidad(stock)}${_enCajas(it, stock)}' : 'Sin stock',
+                                    style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: stock > 0 ? pal.oscuro(const Color(0xFF15803D)) : pal.oscuro(const Color(0xFFB91C1C))),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+          ),
+        ],
+      ),
+    );
   }
 }
 

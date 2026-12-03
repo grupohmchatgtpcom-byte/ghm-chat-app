@@ -1,9 +1,11 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import '../modelos/util.dart';
+import 'almacen_local.dart';
 
 /// El reloj del arranque del teléfono (`elapsedRealtime`, por el canal `ghm.chat/reloj`, el mismo de `RelojServidor`): lo que
 /// cuenta desde que se encendió, aunque duerma, y que nadie mueve a mano; y cuántas veces se ha encendido.
@@ -44,11 +46,23 @@ class HoraServidor {
   /// La hora del servidor en la última ancla, con lo que marcaba el reloj del arranque en ese momento.
   static ({DateTime servidor, int transcurrido, int arranques})? _ancla;
 
+  /// Almacén para conservar la última ancla monotónica entre reinicios de la app mientras el teléfono siga encendido.
+  static AlmacenLocal? local;
+
+  static const _claveAncla = 'hora_servidor_ancla';
+
   /// Sube con cada ancla: lo que llegue tarde de una anterior no pisa a la nueva.
   static int _anclas = 0;
 
   /// La hora del servidor, ahora mismo.
   static DateTime ahora() => reloj().add(desfase);
+
+  /// Fecha y hora del servidor en formato SQL local (`YYYY-MM-DD HH:mm:ss`).
+  static String formatoSql([DateTime? d]) {
+    final x = d ?? ahora();
+    String dos(int v) => '$v'.padLeft(2, '0');
+    return '${x.year}-${dos(x.month)}-${dos(x.day)} ${dos(x.hour)}:${dos(x.minute)}:${dos(x.second)}';
+  }
 
   /// Lo que dijo el servidor al llegar (`servidor.ahora` del arranque: `2026-11-14T15:45:12-04:00`), contra el reloj del
   /// teléfono. Sin una hora que leer, se queda como estaba.
@@ -84,9 +98,43 @@ class HoraServidor {
     try {
       final a = await arranque();
       if (n != _anclas) return;
-      _ancla = (servidor: ahora(), transcurrido: a.transcurrido, arranques: a.arranques);
+      final srv = ahora();
+      _ancla = (servidor: srv, transcurrido: a.transcurrido, arranques: a.arranques);
+      final al = local;
+      if (al != null) {
+        unawaited(al.guardar(
+          _claveAncla,
+          jsonEncode({'iso': srv.toIso8601String(), 'transcurrido': a.transcurrido, 'arranques': a.arranques}),
+        ));
+      }
     } catch (_) {
       // Fuera de Android (o en las pruebas): sin el reloj del arranque, [rehacer] no hace nada.
+    }
+  }
+
+  /// Restaura la hora del servidor tras reabrir la app completamente sin señal, siempre que el teléfono no se haya
+  /// reiniciado (`arranques` coincide y `elapsedRealtime` avanzó).
+  static Future<void> restaurarAnclaDe(AlmacenLocal? almacen) async {
+    local ??= almacen;
+    final al = almacen ?? local;
+    if (al == null || conocida) return;
+    try {
+      final crudo = await al.leer(_claveAncla);
+      if (crudo == null || crudo.isEmpty) return;
+      final g = jsonDecode(crudo);
+      if (g is! Map<String, dynamic>) return;
+      final pared = paredDe(aTexto(g['iso']));
+      final transcurrido = aInt(g['transcurrido']);
+      final arranques = aInt(g['arranques']);
+      if (pared == null || transcurrido <= 0) return;
+      final a = await arranque();
+      if (conocida || a.arranques != arranques || a.transcurrido < transcurrido) return;
+      final servidor = pared.add(Duration(milliseconds: a.transcurrido - transcurrido));
+      _poner(servidor.difference(reloj()));
+      _ancla = (servidor: pared, transcurrido: transcurrido, arranques: arranques);
+      conocida = true;
+    } catch (_) {
+      // Sin ancla legible o fuera de Android: sigue con el reloj local hasta que conteste el servidor.
     }
   }
 
@@ -113,6 +161,7 @@ class HoraServidor {
     conocida = false;
     reloj = DateTime.now;
     arranque = _delTelefono;
+    local = null;
     _ancla = null;
     _anclas++;
   }

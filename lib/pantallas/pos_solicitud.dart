@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 
 import '../api/api.dart';
 import '../api/borradores.dart';
+import '../api/pos_offline.dart';
 import '../estado/app_estado.dart';
 import '../estado/pos_estado.dart';
 import '../modelos/fichas.dart';
@@ -13,6 +14,7 @@ import '../ui/abrir_archivo.dart';
 import '../ui/ficha_comun.dart';
 import '../ui/filtro_de_lista.dart';
 import '../ui/filtros_vehiculo.dart';
+import '../ui/foto_producto.dart';
 import '../ui/tema.dart';
 import 'pos_cobro.dart';
 import '../ui/apariencia.dart';
@@ -26,18 +28,24 @@ import '../ui/apariencia.dart';
 ///   y manda lo que eligió el vendedor (cantidad, PD/PM, Caja/Bulto, negociación y descuento).
 /// - Lo elegido queda como borrador en el teléfono (29 oct 2026): si el envío falla sin señal y se sale, o Android
 ///   cierra la app, al volver a abrir se ofrece seguir con él. La venta no lo lleva.
-Future<String?> abrirSolicitudMaterial(BuildContext context, {required Api api, required String tipo, int conv = 0}) {
-  return Navigator.of(context).push(MaterialPageRoute<String>(builder: (_) => PosSolicitudPantalla(api: api, tipo: tipo, conv: conv)));
+Future<String?> abrirSolicitudMaterial(BuildContext context, {required Api api, required String tipo, int conv = 0, Map<String, dynamic>? clienteInicial}) {
+  return Navigator.of(context).push(
+    MaterialPageRoute<String>(builder: (_) => PosSolicitudPantalla(api: api, tipo: tipo, conv: conv, clienteInicial: clienteInicial)),
+  );
 }
 
-Future<String?> abrirPedidoPos(BuildContext context, {required Api api, int conv = 0}) {
-  return Navigator.of(context).push(MaterialPageRoute<String>(builder: (_) => PosSolicitudPantalla(api: api, tipo: 'pedido', conv: conv)));
+Future<String?> abrirPedidoPos(BuildContext context, {required Api api, int conv = 0, Map<String, dynamic>? clienteInicial}) {
+  return Navigator.of(context).push(
+    MaterialPageRoute<String>(builder: (_) => PosSolicitudPantalla(api: api, tipo: 'pedido', conv: conv, clienteInicial: clienteInicial)),
+  );
 }
 
 /// La cotización: el mismo carrito del pedido; `store()` la deja en borrador como cotización y su ficha, con el enlace
 /// para mandársela al cliente, queda en el grupo.
-Future<String?> abrirCotizacionPos(BuildContext context, {required Api api, int conv = 0}) {
-  return Navigator.of(context).push(MaterialPageRoute<String>(builder: (_) => PosSolicitudPantalla(api: api, tipo: 'cotizacion', conv: conv)));
+Future<String?> abrirCotizacionPos(BuildContext context, {required Api api, int conv = 0, Map<String, dynamic>? clienteInicial}) {
+  return Navigator.of(context).push(
+    MaterialPageRoute<String>(builder: (_) => PosSolicitudPantalla(api: api, tipo: 'cotizacion', conv: conv, clienteInicial: clienteInicial)),
+  );
 }
 
 /// «POS (vender)»: el carrito del pedido más el cobro (`pos_cobro.dart`), con la caja abierta. Una venta no deja ficha
@@ -80,6 +88,7 @@ class PosSolicitudPantalla extends StatefulWidget {
     this.pedidoId = 0,
     this.ubicacionInicial = 0,
     this.productosIniciales = const [],
+    this.clienteInicial,
     this.espera = const Duration(milliseconds: 400),
   });
 
@@ -93,6 +102,7 @@ class PosSolicitudPantalla extends StatefulWidget {
   /// Tienda y productos opcionales al abrir desde el catálogo del chat.
   final int ubicacionInicial;
   final List<ProductoPos> productosIniciales;
+  final Map<String, dynamic>? clienteInicial;
 
   /// Cuánto se espera tras un cambio antes de pedir el carrito al servidor.
   final Duration espera;
@@ -144,9 +154,11 @@ class _PosSolicitudPantallaState extends State<PosSolicitudPantalla> {
       pedidoId: widget.pedidoId,
       ubicacionInicial: widget.ubicacionInicial,
       productosIniciales: widget.productosIniciales,
+      clienteInicial: widget.clienteInicial,
       espera: widget.espera,
       local: app?.local,
       miId: app?.arranque?.usuarioId ?? 0,
+      colaPedidos: app?.colaPedidos,
     );
     _e.addListener(_alCambiar);
     _abrir();
@@ -392,6 +404,34 @@ class _PosSolicitudPantallaState extends State<PosSolicitudPantalla> {
                       ],
                     ),
                   ),
+                  if (_e.modoOffline)
+                    BannerDatosOffline(
+                      guardadoEn: _e.guardadoOfflineEn,
+                      alReintentar: _e.reintentar,
+                      margen: const EdgeInsets.fromLTRB(12, 6, 12, 2),
+                    ),
+                  if (!_e.esVenta && _e.miId > 0)
+                    ValueListenableBuilder<int>(
+                      valueListenable: ColaPedidosOffline.instancia.cambios,
+                      builder: (_, __, ___) {
+                        final pend = ColaPedidosOffline.instancia.pendientesDe(_e.miId);
+                        if (pend.isEmpty) return const SizedBox.shrink();
+                        return Container(
+                          width: double.infinity,
+                          margin: const EdgeInsets.fromLTRB(12, 6, 12, 2),
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                          decoration: BoxDecoration(
+                            color: pal.claro(const Color(0xFFEFF6FF)),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: pal.claro(const Color(0xFFBFDBFE))),
+                          ),
+                          child: Text(
+                            '⏳ Tienes ${pend.length} ${pend.length == 1 ? 'solicitud' : 'solicitudes'} en cola sin señal (suben automáticamente al volver internet).',
+                            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: pal.oscuro(azulGhm)),
+                          ),
+                        );
+                      },
+                    ),
                   if (_e.esMaterial)
                     Container(
                       width: double.infinity,
@@ -495,6 +535,7 @@ class _PosSolicitudPantallaState extends State<PosSolicitudPantalla> {
         // La promoción agotada no entra: el toque dice por qué, con el texto de la web.
         void agotada() => avisoCorto(context, 'La promoción «${p.nombre}» está agotada en esta tienda: no alcanzan sus productos.', mal: true);
         return _TarjetaProducto(
+          api: _e.api,
           producto: p,
           linea: l,
           color: _color,
@@ -807,8 +848,9 @@ class _Fila extends StatelessWidget {
 }
 
 class _Imagen extends StatelessWidget {
-  const _Imagen(this.url, {this.lado = 52});
+  const _Imagen(this.url, {this.api, this.lado = 52});
 
+  final Api? api;
   final String url;
   final double lado;
 
@@ -820,7 +862,11 @@ class _Imagen extends StatelessWidget {
       child: SizedBox(
         width: lado,
         height: lado,
-        child: url.isEmpty ? vacio : Image.network(url, fit: BoxFit.cover, errorBuilder: (_, __, ___) => vacio),
+        child: url.isEmpty
+            ? vacio
+            : (api != null
+                ? FotoProductoCatalogo(api: api!, url: url, fit: BoxFit.cover, vacio: vacio, ancho: lado, alto: lado)
+                : Image.network(url, fit: BoxFit.cover, errorBuilder: (_, __, ___) => vacio)),
       ),
     );
   }
@@ -875,8 +921,9 @@ class _PreciosTarjeta extends StatelessWidget {
 }
 
 class _TarjetaProducto extends StatelessWidget {
-  const _TarjetaProducto({required this.producto, required this.linea, required this.color, required this.alAgregar, required this.alCambiar});
+  const _TarjetaProducto({required this.api, required this.producto, required this.linea, required this.color, required this.alAgregar, required this.alCambiar});
 
+  final Api api;
   final ProductoPos producto;
   final LineaPos? linea;
   final Color color;
@@ -894,7 +941,7 @@ class _TarjetaProducto extends StatelessWidget {
       decoration: BoxDecoration(color: pal.tarjeta, borderRadius: BorderRadius.circular(14), border: Border.all(color: linea != null ? color : pal.borde, width: linea != null ? 1.5 : 1)),
       child: Row(
         children: [
-          _Imagen(p.imagen),
+          _Imagen(p.imagen, api: api),
           const SizedBox(width: 10),
           Expanded(
             child: Column(
@@ -1415,6 +1462,20 @@ class _RevisarState extends State<_Revisar> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [for (final e in _errores) Text(e, style: TextStyle(fontSize: 13.5, color: pal.oscuro(_rojo), fontWeight: FontWeight.w600))],
+              ),
+            ),
+          if (_e.carritoEstimado)
+            Container(
+              margin: const EdgeInsets.only(bottom: 12),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: pal.claro(const Color(0xFFFEF3C7)),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: pal.claro(const Color(0xFFF59E0B))),
+              ),
+              child: Text(
+                '📡 Sin conexión: precios y totales estimados con el catálogo guardado en el teléfono. Al volver internet se enviará y el servidor calculará los montos definitivos.',
+                style: TextStyle(fontSize: 12.5, color: pal.oscuro(const Color(0xFF92400E)), fontWeight: FontWeight.w600),
               ),
             ),
           Material(
@@ -2214,7 +2275,7 @@ class _LineaPedido extends StatelessWidget {
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              _Imagen(l.producto.imagen, lado: 40),
+              _Imagen(l.producto.imagen, api: estado.api, lado: 40),
               const SizedBox(width: 8),
               Expanded(
                 child: Column(

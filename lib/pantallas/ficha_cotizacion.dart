@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../api/api.dart';
+import '../api/cache_offline.dart';
 import '../modelos/fichas.dart';
 import '../modelos/util.dart';
 import '../ui/abrir_archivo.dart';
@@ -11,21 +12,44 @@ import 'ficha_pedido.dart';
 import '../ui/apariencia.dart';
 
 /// Abre una cotización del chat, con datos frescos.
-Future<void> abrirCotizacion(BuildContext context, Api api, {required int mensajeId, int conv = 0, VoidCallback? alCambiar}) async {
-  await Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) => FichaCotizacionPantalla(api: api, mensajeId: mensajeId, conv: conv)));
-  // Abrirla la pone al día en el servidor (`CotizacionesChat::refrescar`): la ficha del chat también cambió.
-  alCambiar?.call();
+Future<void> abrirCotizacion(
+  BuildContext context,
+  Api api, {
+  required int mensajeId,
+  int conv = 0,
+  VoidCallback? alCambiar,
+  Map<String, dynamic>? snapshotInicial,
+}) async {
+  final refresco = await Navigator.of(context).push<bool>(
+    MaterialPageRoute(
+      builder: (_) => FichaCotizacionPantalla(
+        api: api,
+        mensajeId: mensajeId,
+        conv: conv,
+        snapshotInicial: snapshotInicial,
+      ),
+    ),
+  );
+  // Abrirla la pone al día en el servidor (`CotizacionesChat::refrescar`): solo avisa si hubo respuesta del servidor.
+  if (refresco == true) alCambiar?.call();
 }
 
 /// La cotización (`abrirCotizacionChat` de la web, `ajax/cotizacion`): cómo mandársela al cliente —WhatsApp a su
 /// teléfono, el enlace para abrir o imprimir, copiarlo o compartirlo— mientras siga vigente, y el detalle del pedido sin
 /// pasos ni historial: una cotización no los tiene.
 class FichaCotizacionPantalla extends StatefulWidget {
-  const FichaCotizacionPantalla({super.key, required this.api, required this.mensajeId, this.conv = 0});
+  const FichaCotizacionPantalla({
+    super.key,
+    required this.api,
+    required this.mensajeId,
+    this.conv = 0,
+    this.snapshotInicial,
+  });
 
   final Api api;
   final int mensajeId;
   final int conv;
+  final Map<String, dynamic>? snapshotInicial;
 
   @override
   State<FichaCotizacionPantalla> createState() => _FichaCotizacionPantallaState();
@@ -45,20 +69,75 @@ class _FichaCotizacionPantallaState extends State<FichaCotizacionPantalla> {
 
   Future<void> _cargar() async {
     setState(() => _error = null);
+    final query = {'mensaje_id': '${widget.mensajeId}'};
+    if (_d == null) {
+      final cache = await widget.api.leerCache('/ajax/cotizacion', query: query);
+      if (cache != null && mounted && _d == null) {
+        setState(() => _d = cache);
+      }
+    }
     try {
-      final r = exigirExito(await widget.api.get('/ajax/cotizacion', query: {'mensaje_id': '${widget.mensajeId}'}));
+      final r = exigirExito(await widget.api.get('/ajax/cotizacion', query: query));
       if (mounted) setState(() => _d = r);
     } on ApiError catch (e) {
-      if (mounted) setState(() => _error = e.sinRed ? '${e.avisoCorto}. Inténtalo de nuevo.' : e.mensaje);
+      if (!mounted) return;
+      if (_d == null) {
+        final respaldo = e.sinRed ? _respaldoDeSnapshot() : null;
+        if (respaldo != null) {
+          setState(() => _d = respaldo);
+        } else {
+          setState(() => _error = e.sinRed ? '${e.avisoCorto}. Inténtalo de nuevo.' : e.mensaje);
+        }
+      } else if (!e.sinRed) {
+        avisoCorto(context, e.mensaje, mal: true);
+      }
     }
+  }
+
+  Map<String, dynamic>? _respaldoDeSnapshot() {
+    final s = widget.snapshotInicial;
+    if (s == null || s.isEmpty) return null;
+    final itemsCount = aInt(s['items_count']);
+    final primerItem = txt(s, 'primer_item');
+    final lineas = s['lineas'] is List && (s['lineas'] as List).isNotEmpty
+        ? s['lineas']
+        : (primerItem.isNotEmpty
+            ? [
+                {
+                  'producto': primerItem,
+                  'cantidad': 1,
+                  'unidad': 'ítem',
+                  if (itemsCount <= 1 && aNum(s['total']) > 0) 'subtotal': s['total'],
+                },
+              ]
+            : const <Map<String, dynamic>>[]);
+    return {
+      'ok': true,
+      '_offline': true,
+      '_solo_resumen': true,
+      'conversacion_id': widget.conv,
+      'enlace': txt(s, 'enlace'),
+      'whatsapp': txt(s, 'whatsapp'),
+      'puede_pasar': false,
+      'cotizacion': {
+        ...s,
+        'lineas': lineas,
+      },
+    };
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: pal.fondo,
-      appBar: AppBar(title: const Text('Cotización')),
-      body: _d == null ? CargandoFicha(error: _error, alReintentar: _error == null ? null : _cargar) : RefreshIndicator(onRefresh: _cargar, child: _cuerpo(_d!)),
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) Navigator.of(context).pop(_d != null && !esRespuestaOffline(_d));
+      },
+      child: Scaffold(
+        backgroundColor: pal.fondo,
+        appBar: AppBar(title: const Text('Cotización')),
+        body: _d == null ? CargandoFicha(error: _error, alReintentar: _error == null ? null : _cargar) : RefreshIndicator(onRefresh: _cargar, child: _cuerpo(_d!)),
+      ),
     );
   }
 
@@ -74,6 +153,12 @@ class _FichaCotizacionPantallaState extends State<FichaCotizacionPantalla> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(18, 14, 18, 28),
       children: [
+        if (esRespuestaOffline(d))
+          BannerDatosOffline(
+            guardadoEn: fechaRespuestaOffline(d),
+            soloResumen: esSoloResumenOffline(d),
+            alReintentar: _cargar,
+          ),
         Row(
           children: [
             Expanded(child: Text(txt(c, 'folio'), style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: pal.oscuro(azulPedido), fontFamily: 'monospace'))),
@@ -165,6 +250,14 @@ class _FichaCotizacionPantallaState extends State<FichaCotizacionPantalla> {
         ]),
         SeccionFicha('🛍️ Productos (${lineas.length})'),
         LineasPedido(lineas: lineas, material: materialDePedido(c), conMedidas: true),
+        if (esSoloResumenOffline(d) && aInt(c['items_count']) > lineas.length)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(
+              'Esta cotización tiene ${aInt(c['items_count'])} productos en total; sin conexión solo se muestra el resumen del chat.',
+              style: TextStyle(fontSize: 12, color: pal.gris),
+            ),
+          ),
         Padding(
           padding: const EdgeInsets.only(top: 10),
           child: TotalesPedido(r: c, lineas: lineas, material: materialDePedido(c), etiquetaTotal: 'Total de la cotización', conMedidas: true),

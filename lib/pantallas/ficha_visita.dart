@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../api/api.dart';
+import '../api/cache_offline.dart';
 import '../modelos/fichas.dart';
 import '../modelos/mensaje.dart';
 import '../modelos/util.dart';
@@ -12,19 +13,42 @@ import 'visor_imagenes.dart';
 import '../ui/apariencia.dart';
 
 /// Abre el detalle de una visita del chat.
-Future<void> abrirVisita(BuildContext context, Api api, {required int mensajeId, int conv = 0, VoidCallback? alCambiar}) async {
-  final cambio = await Navigator.of(context).push<bool>(MaterialPageRoute(builder: (_) => FichaVisitaPantalla(api: api, mensajeId: mensajeId, conv: conv)));
+Future<void> abrirVisita(
+  BuildContext context,
+  Api api, {
+  required int mensajeId,
+  int conv = 0,
+  VoidCallback? alCambiar,
+  Map<String, dynamic>? snapshotInicial,
+}) async {
+  final cambio = await Navigator.of(context).push<bool>(
+    MaterialPageRoute(
+      builder: (_) => FichaVisitaPantalla(
+        api: api,
+        mensajeId: mensajeId,
+        conv: conv,
+        snapshotInicial: snapshotInicial,
+      ),
+    ),
+  );
   if (cambio == true) alCambiar?.call();
 }
 
 /// La visita entera (`abrirVisitaChat` de la web, `ajax/visita`): las fotos, si se hizo donde vive el cliente, la
 /// evaluación, lo que se hizo (pedidos, cotizaciones, cobros) y lo que quien mira puede hacer.
 class FichaVisitaPantalla extends StatefulWidget {
-  const FichaVisitaPantalla({super.key, required this.api, required this.mensajeId, this.conv = 0});
+  const FichaVisitaPantalla({
+    super.key,
+    required this.api,
+    required this.mensajeId,
+    this.conv = 0,
+    this.snapshotInicial,
+  });
 
   final Api api;
   final int mensajeId;
   final int conv;
+  final Map<String, dynamic>? snapshotInicial;
 
   @override
   State<FichaVisitaPantalla> createState() => _FichaVisitaPantallaState();
@@ -44,12 +68,50 @@ class _FichaVisitaPantallaState extends State<FichaVisitaPantalla> {
 
   Future<void> _cargar() async {
     setState(() => _error = null);
+    final query = {'mensaje_id': '${widget.mensajeId}'};
+    if (_d == null) {
+      final cache = await widget.api.leerCache('/ajax/visita', query: query);
+      if (cache != null && mounted && _d == null) {
+        setState(() => _d = cache);
+      }
+    }
     try {
-      final r = exigirExito(await widget.api.get('/ajax/visita', query: {'mensaje_id': '${widget.mensajeId}'}));
+      final r = exigirExito(await widget.api.get('/ajax/visita', query: query));
       if (mounted) setState(() => _d = r);
     } on ApiError catch (e) {
-      if (mounted) setState(() => _error = e.sinRed ? '${e.avisoCorto}. Inténtalo de nuevo.' : e.mensaje);
+      if (!mounted) return;
+      if (_d == null) {
+        final respaldo = e.sinRed ? _respaldoDeSnapshot() : null;
+        if (respaldo != null) {
+          setState(() => _d = respaldo);
+        } else {
+          setState(() => _error = e.sinRed ? '${e.avisoCorto}. Inténtalo de nuevo.' : e.mensaje);
+        }
+      } else if (!e.sinRed) {
+        avisoCorto(context, e.mensaje, mal: true);
+      }
     }
+  }
+
+  Map<String, dynamic>? _respaldoDeSnapshot() {
+    final s = widget.snapshotInicial;
+    if (s == null || s.isEmpty) return null;
+    final fotosUrl = s['fotos_url'] is List
+        ? s['fotos_url']
+        : [for (final f in (s['fotos'] is List ? s['fotos'] as List : const [])) if (aTexto(f).isNotEmpty) urlDelSitio(aTexto(f))];
+    return {
+      'ok': true,
+      '_offline': true,
+      '_solo_resumen': true,
+      'conversacion_id': widget.conv,
+      'acciones': const <Map<String, dynamic>>[],
+      'evaluacion': const <Map<String, dynamic>>[],
+      'documentos': aListaDeMapas(s['comprobantes']),
+      'visita': {
+        ...s,
+        'fotos_url': fotosUrl,
+      },
+    };
   }
 
   int get _conv => aInt(_d?['conversacion_id']) > 0 ? aInt(_d?['conversacion_id']) : widget.conv;
@@ -110,7 +172,8 @@ class _FichaVisitaPantallaState extends State<FichaVisitaPantalla> {
     final r = resultadoDeVisita(v);
     final fotos = (v['fotos_url'] is List ? v['fotos_url'] as List : const []).map(aTexto).where((f) => f.isNotEmpty).toList();
     final sellos = sellosDeVisita(v);
-    final acciones = aListaDeMapas(d['acciones']);
+    final offline = esRespuestaOffline(d);
+    final acciones = offline ? const <Map<String, dynamic>>[] : aListaDeMapas(d['acciones']);
     final evaluacion = aListaDeMapas(d['evaluacion']);
     final documentos = aListaDeMapas(d['documentos']);
     final lat = aNumONulo(v['latitud']);
@@ -119,6 +182,13 @@ class _FichaVisitaPantallaState extends State<FichaVisitaPantalla> {
     return ListView(
       padding: const EdgeInsets.only(bottom: 28),
       children: [
+        if (offline)
+          BannerDatosOffline(
+            guardadoEn: fechaRespuestaOffline(d),
+            soloResumen: esSoloResumenOffline(d),
+            alReintentar: _cargar,
+            margen: const EdgeInsets.fromLTRB(18, 10, 18, 6),
+          ),
         if (fotos.isNotEmpty)
           GestureDetector(
             onTap: () => ver(0),
@@ -247,7 +317,7 @@ class _Documento extends StatelessWidget {
           borderRadius: BorderRadius.circular(12),
           onTap: () {
             if (tipo == 'pedido' && id > 0) {
-              abrirFichaPedido(context, api, pedidoId: id, conv: conv);
+              abrirFichaPedido(context, api, pedidoId: id, conv: conv, snapshotInicial: doc);
             } else if (tipo == 'cotizacion') {
               Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) => _DetalleDocumento(doc: doc, api: api)));
             }

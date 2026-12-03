@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../api/api.dart';
+import '../api/cache_offline.dart';
 import '../modelos/fichas.dart';
 import '../modelos/mensaje.dart';
 import '../modelos/util.dart';
@@ -159,6 +160,7 @@ class _MetasPantallaState extends State<MetasPantalla> {
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(14, 4, 14, 30),
                 children: [
+                  if (esRespuestaOffline(d)) BannerDatosOffline(guardadoEn: fechaRespuestaOffline(d), alReintentar: _cargar),
                   _selectores(),
                   _Hero(d: d, yo: _yo, alFiltros: _filtros ? _abrirFiltros : null),
                   _kpis(d),

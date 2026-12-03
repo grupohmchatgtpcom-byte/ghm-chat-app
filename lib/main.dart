@@ -146,6 +146,7 @@ class Raiz extends StatelessWidget {
               tiempoReal: estado.arranque?.tiempoReal,
               local: estado.local,
               miId: estado.arranque?.usuarioId ?? 0,
+              esAdmin: estado.arranque?.admin ?? false,
             )..cargar();
           },
           child: const InicioPantalla(),

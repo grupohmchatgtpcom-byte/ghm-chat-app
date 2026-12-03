@@ -7,6 +7,9 @@ import 'package:provider/provider.dart';
 import '../api/almacen_local.dart';
 import '../api/api.dart';
 import '../api/borradores.dart';
+import '../api/pos_offline.dart';
+import '../api/visitas_offline.dart';
+import '../asistencia/reloj_servidor.dart';
 import '../estado/app_estado.dart';
 import '../estado/visita_estado.dart';
 import '../modelos/mensaje.dart' show formatoMonto;
@@ -15,6 +18,7 @@ import '../ui/abrir_archivo.dart';
 import '../ui/camara.dart';
 import '../ui/ficha_comun.dart';
 import '../ui/tema.dart';
+import 'pos_solicitud.dart';
 import '../ui/apariencia.dart';
 
 /// La cámara o la galería del teléfono: la ruta de la foto, o null si no se tomó. Las pruebas ponen la suya.
@@ -36,6 +40,9 @@ Future<bool?> abrirVisita(
   AlmacenLocal? local,
   int? miId,
   TomarFotoVisita? tomarFoto,
+  ColaVisitasOffline? colaVisitas,
+  RelojServidor? relojServidor,
+  Map<String, dynamic>? clienteRespaldo,
 }) {
   final app = context.read<AppEstado?>();
   return Navigator.of(context).push(MaterialPageRoute<bool>(
@@ -49,6 +56,9 @@ Future<bool?> abrirVisita(
       local: local ?? app?.local,
       miId: miId ?? app?.arranque?.usuarioId ?? 0,
       tomarFoto: tomarFoto,
+      colaVisitas: colaVisitas ?? app?.colaVisitas,
+      relojServidor: relojServidor ?? app?.relojServidor,
+      clienteRespaldo: clienteRespaldo,
     ),
   ));
 }
@@ -82,6 +92,9 @@ class VisitaPantalla extends StatefulWidget {
     this.local,
     this.miId = 0,
     this.tomarFoto,
+    this.colaVisitas,
+    this.relojServidor,
+    this.clienteRespaldo,
   });
 
   final Api api;
@@ -97,6 +110,9 @@ class VisitaPantalla extends StatefulWidget {
 
   /// La cámara o la galería; null = las del teléfono.
   final TomarFotoVisita? tomarFoto;
+  final ColaVisitasOffline? colaVisitas;
+  final RelojServidor? relojServidor;
+  final Map<String, dynamic>? clienteRespaldo;
 
   @override
   State<VisitaPantalla> createState() => _VisitaPantallaState();
@@ -112,6 +128,9 @@ class _VisitaPantallaState extends State<VisitaPantalla> with WidgetsBindingObse
     leerGps: widget.leerGps,
     local: widget.local,
     miId: widget.miId,
+    colaVisitas: widget.colaVisitas,
+    relojServidor: widget.relojServidor,
+    clienteRespaldo: widget.clienteRespaldo,
   );
   final _scroll = ScrollController();
   final _historial = <int>[];
@@ -347,6 +366,11 @@ class _VisitaPantallaState extends State<VisitaPantalla> with WidgetsBindingObse
                 controller: _scroll,
                 padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
                 children: [
+                  if (_v.modoOffline)
+                    const _Aviso(
+                      '📡 Sin conexión: puedes hacer la visita completa (GPS y fotos); se guardará con la hora real y subirá sola al volver internet.',
+                      tono: _Tono.aviso,
+                    ),
                   if (_errores.isNotEmpty) _CajaErrores(_errores),
                   ..._cuerpo(),
                 ],
@@ -869,11 +893,17 @@ class _VisitaPantallaState extends State<VisitaPantalla> with WidgetsBindingObse
               _v.borradorPronto();
             },
           ),
-          Row(
-            children: [
-              Expanded(child: Text(_errFactura[f.id] ?? '', style: TextStyle(fontSize: 12.5, color: pal.oscuro(_rojo)))),
-              OutlinedButton(onPressed: guardando ? null : () => _guardarFactura(f), child: Text(guardando ? 'Guardando…' : 'Guardar observación')),
-            ],
+          if ((_errFactura[f.id] ?? '').isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(_errFactura[f.id]!, style: TextStyle(fontSize: 12.5, color: pal.oscuro(_rojo))),
+            ),
+          Align(
+            alignment: Alignment.centerRight,
+            child: OutlinedButton(
+              onPressed: guardando ? null : () => _guardarFactura(f),
+              child: FittedBox(fit: BoxFit.scaleDown, child: Text(guardando ? 'Guardando…' : 'Guardar observación')),
+            ),
           ),
         ],
       ),
@@ -1039,20 +1069,18 @@ class _VisitaPantallaState extends State<VisitaPantalla> with WidgetsBindingObse
     return [
       const _Titulo('🛒 ¿Se hizo algo con el cliente?'),
       const _Parrafo('Lo que registres aquí queda como comprobante de esta visita. Si no hubo nada, sigue al cierre.'),
-      if (aTexto(d['url_pedido']).isNotEmpty)
-        _Opcion(
-          icono: '🛒',
-          titulo: 'Pedido o cotización',
-          texto: 'Abre el POS con este cliente en el navegador. Ahí eliges «Agendar pedido» o «Cotizar».',
-          alTocar: () => _enLaWeb(aTexto(d['url_pedido']), 'Pedido o cotización · $nombre'),
-        ),
-      if (aTexto(d['url_pedido_pop']).isNotEmpty)
-        _Opcion(
-          icono: '📦',
-          titulo: 'Solicitud de POP',
-          texto: 'Abre el POS solo con material POP, a 0 para el cliente. Queda en esta visita con su costo.',
-          alTocar: () => _enLaWeb(aTexto(d['url_pedido_pop']), 'Solicitud de POP · $nombre'),
-        ),
+      _Opcion(
+        icono: '🛒',
+        titulo: 'Pedido o cotización',
+        texto: 'Arma un pedido o una cotización en la app con este cliente (también funciona sin señal).',
+        alTocar: _elegirPedidoOCotizacion,
+      ),
+      _Opcion(
+        icono: '📦',
+        titulo: 'Solicitud de POP',
+        texto: 'Arma una solicitud de material POP a 0 para el cliente desde la app (también funciona sin señal).',
+        alTocar: () => _abrirSolicitudPopEnVisita(aTexto(d['url_pedido_pop']), nombre),
+      ),
       if (aTexto(d['url_cobro']).isNotEmpty)
         _Opcion(
           icono: '💵',
@@ -1083,10 +1111,85 @@ class _VisitaPantallaState extends State<VisitaPantalla> with WidgetsBindingObse
           TextButton.icon(onPressed: _v.refrescarComprobantes, icon: const Icon(Icons.refresh_rounded, size: 18), label: const Text('Actualizar')),
         ],
       ),
-      if (_v.comprobantes.isEmpty) const _Parrafo('Todavía nada. Lo que hagas en el navegador sale aquí al volver a la app.'),
+      if (_v.comprobantes.isEmpty) const _Parrafo('Todavía nada. Lo que registres aquí o en el navegador sale abajo al volver.'),
       ..._comprobantes(),
       if ((_v.descuentoAplicado ?? '').isNotEmpty) _Aviso('✅ ${_v.descuentoAplicado}', tono: _Tono.ok),
     ];
+  }
+
+  Future<void> _elegirPedidoOCotizacion() async {
+    final d = _v.datos;
+    final urlWeb = d == null ? '' : aTexto(d['url_pedido']);
+    final nombre = aTexto(_v.cliente['nombre']);
+    final accion = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      backgroundColor: pal.tarjeta,
+      builder: (c) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(8, 0, 8, 6),
+                child: Text('Pedido o cotización · $nombre', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: pal.tinta)),
+              ),
+              ListTile(
+                leading: const Text('🛒', style: TextStyle(fontSize: 22)),
+                title: const Text('Nuevo pedido en la app', style: TextStyle(fontWeight: FontWeight.w700)),
+                subtitle: const Text('Funciona con o sin internet · cliente ya elegido'),
+                onTap: () => Navigator.of(c).pop('pedido'),
+              ),
+              ListTile(
+                leading: const Text('📄', style: TextStyle(fontSize: 22)),
+                title: const Text('Cotización en la app', style: TextStyle(fontWeight: FontWeight.w700)),
+                subtitle: const Text('Funciona con o sin internet · cliente ya elegido'),
+                onTap: () => Navigator.of(c).pop('cotizacion'),
+              ),
+              if (urlWeb.isNotEmpty)
+                ListTile(
+                  leading: const Text('🌐', style: TextStyle(fontSize: 22)),
+                  title: const Text('Abrir POS en el navegador web'),
+                  onTap: () => Navigator.of(c).pop('web'),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (!mounted || accion == null) return;
+    if (accion == 'web') {
+      await _enLaWeb(urlWeb, 'Pedido o cotización · $nombre');
+      return;
+    }
+    final clientePos = _v.cliente.isEmpty ? null : PosOffline.normalizarClienteParaPos(_v.cliente);
+    final future = accion == 'cotizacion'
+        ? abrirCotizacionPos(context, api: widget.api, conv: widget.conv, clienteInicial: clientePos)
+        : abrirPedidoPos(context, api: widget.api, conv: widget.conv, clienteInicial: clientePos);
+    final msg = await future;
+    if (msg != null && mounted) {
+      avisoCorto(context, msg);
+      await _v.refrescarComprobantes();
+    }
+  }
+
+  Future<void> _abrirSolicitudPopEnVisita(String urlWeb, String nombre) async {
+    final clientePos = _v.cliente.isEmpty ? null : PosOffline.normalizarClienteParaPos(_v.cliente);
+    final msg = await abrirSolicitudMaterial(
+      context,
+      api: widget.api,
+      tipo: 'pop',
+      conv: widget.conv,
+      clienteInicial: clientePos,
+    );
+    if (msg != null && mounted) {
+      avisoCorto(context, msg);
+      await _v.refrescarComprobantes();
+    } else if (!mounted && urlWeb.isEmpty) {
+      return;
+    }
   }
 
   Future<void> _enLaWeb(String url, String titulo) async {
@@ -1355,8 +1458,12 @@ class _VisitaPantallaState extends State<VisitaPantalla> with WidgetsBindingObse
         if (mounted) setState(() => _progreso = p);
       });
       if (!mounted) return;
-      final msg = aTexto(r['msg']).isEmpty ? 'Visita registrada.' : aTexto(r['msg']);
-      avisoCorto(context, '✅ $msg${aInt(r['ficha_chat']) > 0 ? ' La ficha quedó en el chat.' : ''}');
+      if (aBool(r['encolada_offline'])) {
+        avisoCorto(context, '📥 ${aTexto(r['msg'])}');
+      } else {
+        final msg = aTexto(r['msg']).isEmpty ? 'Visita registrada.' : aTexto(r['msg']);
+        avisoCorto(context, '✅ $msg${aInt(r['ficha_chat']) > 0 ? ' La ficha quedó en el chat.' : ''}');
+      }
       Navigator.of(context).pop(true);
     } on ApiError catch (e) {
       if (mounted) _mostrarErrores([e.sinRed ? 'Sin conexión: la visita no se guardó. Inténtalo otra vez.' : e.mensaje]);

@@ -52,6 +52,14 @@ class AlmacenEnArchivos implements AlmacenLocal {
     }
   }
 
+  /// Borra una entrada puntual del almacén (para limpiar caché vieja por LRU).
+  Future<void> borrar(String clave) async {
+    try {
+      final f = File('${(await _dir()).path}/${_nombre(clave)}');
+      if (await f.exists()) await f.delete();
+    } catch (_) {}
+  }
+
   @override
   Future<void> borrarTodo() async {
     try {
@@ -71,6 +79,9 @@ class AlmacenEnMemoria implements AlmacenLocal {
 
   @override
   Future<void> guardar(String clave, String valor) async => datos[clave] = valor;
+
+  /// Borra una entrada puntual del almacén en memoria.
+  Future<void> borrar(String clave) async => datos.remove(clave);
 
   @override
   Future<void> borrarTodo() async => datos.clear();

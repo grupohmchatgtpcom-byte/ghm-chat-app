@@ -246,10 +246,11 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
     _estado = ConversacionEstado(
       app.api,
       widget.conversacion,
-      miId: app.arranque?.usuarioId ?? 0,
+      miId: app.arranque?.usuarioId ?? widget.chats.miId,
       miNombre: app.arranque?.nombre ?? '',
       local: widget.chats.local,
       cola: widget.chats.cola,
+      precalentarFichas: true,
     );
     _reproductor = ReproductorNotas(app.archivos, local: widget.chats.local)
       ..alEscuchar = _estado.marcarEscuchada
@@ -262,7 +263,7 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
       conv: widget.conversacion.id,
       comentarios: _comentarios,
       alCambiar: _estado.refrescarRecientes,
-      miId: app.arranque?.usuarioId ?? 0,
+      miId: app.arranque?.usuarioId ?? widget.chats.miId,
       chats: widget.chats,
       gestionaAsistencia: app.arranque?.gestionaAsistencia ?? false,
       // «Cargar como compra» desde la ficha guarda ahí lo escrito a medias (28 oct 2026).
@@ -1169,14 +1170,39 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
     final h = HerramientasDelChat.fromJson(r);
     _herramientasSinRed = false;
     unawaited(_estado.local?.guardar(_claveHerramientas, jsonEncode(h.paraGuardar())));
+    unawaited(_asegurarHerramientasBase(h));
     return _herramientasDelChat = h;
   }
 
+  Future<void> _asegurarHerramientasBase(HerramientasDelChat h) async {
+    final local = _estado.local;
+    if (local == null) return;
+    final claveBase = 'u${_estado.miId}_herramientas_base';
+    if (!widget.conversacion.esPropia) {
+      final actual = await local.leer(claveBase);
+      if (actual != null && actual.isNotEmpty) return;
+    }
+    final limpias = <Map<String, dynamic>>[
+      for (final item in h.lista) Map<String, dynamic>.from(item)..remove('en_chat'),
+    ];
+    final base = HerramientasDelChat(lista: limpias, adminTodas: false);
+    await local.guardar(claveBase, jsonEncode(base.paraGuardar()));
+  }
+
   Future<HerramientasDelChat?> _herramientasGuardadas() async {
-    final crudo = await _estado.local?.leer(_claveHerramientas);
-    if (crudo == null || crudo.isEmpty) return null;
+    final local = _estado.local;
+    if (local == null) return null;
+    final crudo = await local.leer(_claveHerramientas);
+    if (crudo != null && crudo.isNotEmpty) {
+      try {
+        return HerramientasDelChat.fromJson(jsonDecode(crudo));
+      } catch (_) {}
+    }
+    final baseCruda = await local.leer('u${_estado.miId}_herramientas_base');
+    if (baseCruda == null || baseCruda.isEmpty) return null;
     try {
-      return HerramientasDelChat.fromJson(jsonDecode(crudo));
+      _herramientasSinRed = true;
+      return HerramientasDelChat.fromJson(jsonDecode(baseCruda));
     } catch (_) {
       return null;
     }
@@ -1321,7 +1347,14 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
         final observacion = await abrirObservacionNueva(context, api: _estado.api, conv: widget.conversacion.id);
         if (observacion != null) _alGuardarHerramienta(observacion);
       case 'catalogo':
-        final publicado = await abrirCatalogoChat(context, api: _estado.api, conv: widget.conversacion.id);
+        final app = context.read<AppEstado>();
+        final publicado = await abrirCatalogoChat(
+          context,
+          api: _estado.api,
+          conv: widget.conversacion.id,
+          local: _estado.local ?? app.local,
+          miId: _estado.miId > 0 ? _estado.miId : (app.arranque?.usuarioId ?? 0),
+        );
         if (publicado != null) _alGuardarHerramienta(publicado);
       case 'cierre_cajas':
         // La ficha de lo recibido o devuelto queda en este chat si tiene la herramienta, y en el «Tú» del cajero.

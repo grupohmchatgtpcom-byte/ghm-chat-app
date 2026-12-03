@@ -9,6 +9,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../api/api.dart';
+import '../api/cache_offline.dart';
 import '../config.dart';
 import '../estado/cashea_estado.dart' show czCompacto, czNumero, czPlural, czUsd;
 import '../modelos/fichas.dart' show fechaErp;
@@ -581,6 +582,7 @@ class _VentasPantallaState extends State<VentasPantalla> {
                 physics: const AlwaysScrollableScrollPhysics(),
                 padding: const EdgeInsets.fromLTRB(12, 4, 12, 32),
                 children: [
+                  if (esRespuestaOffline(d)) BannerDatosOffline(guardadoEn: fechaRespuestaOffline(d), alReintentar: _cargar),
                   _panelLectura(d, p, filtros),
                   _panelEvolucion(aMapa(d['evolucion'])),
                   // Con una tienda no hay «Por tienda»; con varias, solo esas, para compararlas.

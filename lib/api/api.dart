@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:http_parser/http_parser.dart';
 
 import '../config.dart';
+import 'cache_offline.dart';
 import 'cliente_http.dart';
 
 /// Un error de la API, con el `motivo` que manda el servidor (`docs/API.md`).
@@ -79,6 +80,24 @@ class Api {
   /// entrar sin red (con él, la hora del servidor: `HoraServidor`, 14 nov 2026).
   void Function()? alResponder;
 
+  /// Caché de lectura offline para dashboards, catálogos y detalles de fichas.
+  CacheOffline? cacheOffline;
+  DateTime? _ultimoFalloRed;
+
+  /// Si falló la red recientemente (últimos 20 s): acelera las peticiones cacheables para abrir pantallas al instante.
+  bool get sinRedReciente => _ultimoFalloRed != null && DateTime.now().difference(_ultimoFalloRed!) < const Duration(seconds: 20);
+
+  /// Lee de la caché offline una petición GET guardada previamente (o null si no existe).
+  Future<Map<String, dynamic>?> leerCache(String ruta, {Map<String, String>? query}) async {
+    final c = await cacheOffline?.leer(ruta, query);
+    if (c == null) return null;
+    return <String, dynamic>{...c.datos, '_offline': true, '_offline_en': c.guardadoEn};
+  }
+
+  /// Comprueba si ya existe caché offline válida para esta ruta y query.
+  Future<bool> tieneCache(String ruta, {Map<String, String>? query}) =>
+      cacheOffline?.tiene(ruta, query) ?? Future<bool>.value(false);
+
   /// `X-Requested-With`, como el `fetch` de la web: los pasos del pedido (`SalesOrderController`) no entran sin ella, y
   /// ningún otro endpoint del chat la mira. `X-App-Version` (desde la 0.8.2): el servidor solo le da a la app lo que
   /// esta versión sabe atender, como los botones de deshacer un pedido (`TokenChatApp::versionAlMenos`).
@@ -96,8 +115,34 @@ class Api {
 
   /// [espera]: cuánto se aguarda la respuesta antes de darla por «sin red» (30 s; el terminal de asistencia pide menos,
   /// para no tener a la persona esperando con internet malo).
-  Future<Map<String, dynamic>> get(String ruta, {Map<String, String>? query, Duration espera = const Duration(seconds: 30)}) {
-    return _pedir(() => _cliente.get(_uri(ruta, query), headers: cabeceras), espera: espera);
+  Future<Map<String, dynamic>> get(String ruta, {Map<String, String>? query, Duration espera = const Duration(seconds: 30)}) async {
+    final cache = cacheOffline;
+    final cacheable = cache != null && cache.esCacheable(ruta, query);
+    var esperaEfectiva = espera;
+    if (cacheable && sinRedReciente && espera > const Duration(seconds: 3)) {
+      if (await cache.tiene(ruta, query)) {
+        esperaEfectiva = const Duration(seconds: 3);
+      }
+    }
+    try {
+      final r = await _pedir(() => _cliente.get(_uri(ruta, query), headers: cabeceras), espera: esperaEfectiva);
+      if (cacheable) {
+        unawaited(cache.guardar(ruta, query, r));
+      }
+      return r;
+    } on ApiError catch (e) {
+      if (cacheable && e.sinRed) {
+        final guardado = await cache.leer(ruta, query);
+        if (guardado != null) {
+          return <String, dynamic>{
+            ...guardado.datos,
+            '_offline': true,
+            '_offline_en': guardado.guardadoEn,
+          };
+        }
+      }
+      rethrow;
+    }
   }
 
   /// Un GET con OTRO token que el de ahora: la lista de cuentas se pide con el del teléfono del Admin aunque esté
@@ -372,10 +417,13 @@ class Api {
     try {
       r = await pedir().timeout(espera);
     } on SocketException {
+      _ultimoFalloRed = DateTime.now();
       throw ApiError(0, 'Sin conexión. Revisa tu internet.', 'red');
     } on TimeoutException {
+      _ultimoFalloRed = DateTime.now();
       throw ApiError(0, 'El servidor tardó demasiado. Revisa tu internet.', 'red');
     } on http.ClientException {
+      _ultimoFalloRed = DateTime.now();
       throw ApiError(0, 'Sin conexión. Revisa tu internet.', 'red');
     }
     return _leer(r, conToken);
@@ -391,9 +439,11 @@ class Api {
     // Y a una llamada sin su cookie de verificación, que Chrome consigue navegando y la app no, un 403 de 107 bytes que
     // no empieza por `<` (5 nov 2026): por eso va antes de leer el JSON, donde su texto en inglés pasaba por el del sistema.
     if (r.statusCode == 403 && _nombraAlAntiBots(r.bodyBytes)) {
+      _ultimoFalloRed = DateTime.now();
       throw ApiError(0, _verificando, 'verificacion');
     }
     if ((r.statusCode < 500 && _esPagina(r.bodyBytes)) || r.statusCode == 415) {
+      _ultimoFalloRed = DateTime.now();
       throw ApiError(r.statusCode, _verificando, 'verificacion');
     }
     Map<String, dynamic>? cuerpo;
@@ -409,6 +459,7 @@ class Api {
       // Una página de error del servidor (HTML): se queda sin cuerpo.
     }
     if (r.statusCode >= 200 && r.statusCode < 300 && cuerpo != null) {
+      _ultimoFalloRed = null;
       alResponder?.call();
       return cuerpo;
     }

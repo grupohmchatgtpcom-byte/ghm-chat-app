@@ -660,6 +660,81 @@ class CargandoFicha extends StatelessWidget {
   }
 }
 
+/// Banner compacto cuando los datos mostrados vienen de la caché offline del teléfono.
+class BannerDatosOffline extends StatelessWidget {
+  const BannerDatosOffline({
+    super.key,
+    this.guardadoEn = '',
+    this.soloResumen = false,
+    this.alReintentar,
+    this.margen = const EdgeInsets.only(bottom: 10),
+  });
+
+  final String guardadoEn;
+  final bool soloResumen;
+  final VoidCallback? alReintentar;
+  final EdgeInsetsGeometry margen;
+
+  static String _etiquetaFecha(String iso) {
+    final dt = DateTime.tryParse(iso)?.toLocal();
+    if (dt == null) return '';
+    final ahora = DateTime.now();
+    final diff = ahora.difference(dt);
+    if (!diff.isNegative && diff.inMinutes < 1) return 'hace un momento';
+    if (!diff.isNegative && diff.inMinutes < 60) return 'hace ${diff.inMinutes} min';
+    final hh = '${dt.hour}'.padLeft(2, '0');
+    final mm = '${dt.minute}'.padLeft(2, '0');
+    if (dt.year == ahora.year && dt.month == ahora.month && dt.day == ahora.day) {
+      return 'hoy $hh:$mm';
+    }
+    final dd = '${dt.day}'.padLeft(2, '0');
+    final mo = '${dt.month}'.padLeft(2, '0');
+    return '$dd/$mo $hh:$mm';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cuando = soloResumen ? '' : _etiquetaFecha(guardadoEn);
+    final textoBase = soloResumen
+        ? 'Sin conexión · mostrando el resumen guardado en el chat'
+        : 'Sin conexión · mostrando últimos datos guardados${cuando.isEmpty ? '' : ' ($cuando)'}';
+    return Container(
+      margin: margen,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: pal.claro(const Color(0xFFFFFBEB)),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: pal.claro(const Color(0xFFFDE68A))),
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.cloud_off_rounded, size: 17, color: pal.oscuro(const Color(0xFFB45309))),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              textoBase,
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: pal.oscuro(const Color(0xFF92400E)), height: 1.3),
+            ),
+          ),
+          if (alReintentar != null) ...[
+            const SizedBox(width: 6),
+            TextButton(
+              onPressed: alReintentar,
+              style: TextButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                minimumSize: Size.zero,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              child: Text('Reintentar', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: pal.oscuro(const Color(0xFFB45309)))),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
 /// Un aviso corto abajo, como los del chat.
 void avisoCorto(BuildContext context, String texto, {bool mal = false}) {
   ScaffoldMessenger.maybeOf(context)

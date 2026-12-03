@@ -7,11 +7,16 @@ import '../api/almacen_local.dart';
 import '../api/api.dart';
 import '../api/archivos.dart';
 import '../api/avisos_push.dart';
+import '../api/cache_offline.dart';
+import '../api/catalogo_offline.dart';
 import '../api/compartir_entrante.dart';
 import '../api/fotos.dart';
 import '../api/hora_servidor.dart';
+import '../api/pos_offline.dart';
 import '../api/sesion.dart';
 import '../api/ubicacion_en_vivo.dart';
+import '../api/visitas_offline.dart';
+import '../asistencia/reloj_servidor.dart';
 import '../config.dart';
 import '../modelos/arranque.dart';
 import '../modelos/cuentas.dart';
@@ -46,6 +51,8 @@ class AppEstado extends ChangeNotifier {
         _archivos = archivos {
     this.api.alPerderSesion = _alPerderSesion;
     this.api.alResponder = _alResponder;
+    this.api.cacheOffline = local == null ? null : CacheOffline(local!, usuarioId: () => arranque?.usuarioId ?? 0);
+    HoraServidor.local ??= local;
     // Las fotos de perfil y de grupo se bajan con la misma sesión.
     CacheFotos.api = this.api;
   }
@@ -59,6 +66,11 @@ class AppEstado extends ChangeNotifier {
 
   /// Lo guardado en el teléfono (chats, mensajes, cola). Se borra al salir.
   final AlmacenLocal? local;
+
+  RelojServidor? _relojServidor;
+  RelojServidor? get relojServidor => local == null ? null : (_relojServidor ??= RelojServidor(local!));
+  ColaPedidosOffline? get colaPedidos => local == null ? null : ColaPedidosOffline.instancia;
+  ColaVisitasOffline? get colaVisitas => local == null ? null : ColaVisitasOffline.instancia;
 
   Fase fase = Fase.cargando;
   Arranque? arranque;
@@ -137,6 +149,7 @@ class AppEstado extends ChangeNotifier {
     try {
       j = await api.getCon(token, '/arranque');
       HoraServidor.anclar(aTexto(aMapa(j['servidor'])['ahora']));
+      unawaited(relojServidor?.anclar(aMapa(j['servidor'])['reloj']));
     } on ApiError catch (e) {
       try {
         await api.post('/cuentas/salir', {'dispositivo_id': '${cuenta.dispositivoId}'});
@@ -148,6 +161,8 @@ class AppEstado extends ChangeNotifier {
     _ponerCuenta(cuenta);
     api.token = token;
     arranque = Arranque.fromJson(j);
+    unawaited(ColaPedidosOffline.instancia.cargar(arranque!.usuarioId, local: local));
+    unawaited(ColaVisitasOffline.instancia.cargar(arranque!.usuarioId, local: local));
     await local?.guardar(_claveArranque, jsonEncode(j));
     await _recordar(cuenta.usuario);
     avisoCuenta = null;
@@ -242,6 +257,10 @@ class AppEstado extends ChangeNotifier {
     final guardado = await _arranqueGuardado();
     if (guardado != null) {
       arranque = guardado;
+      await HoraServidor.restaurarAnclaDe(local);
+      unawaited(CatalogoOffline.instancia.preparar());
+      unawaited(ColaPedidosOffline.instancia.cargar(guardado.usuarioId, local: local));
+      unawaited(ColaVisitasOffline.instancia.cargar(guardado.usuarioId, local: local));
       fase = Fase.lista;
       notifyListeners();
       AvisosPush.instancia.iniciar(api);
@@ -304,10 +323,14 @@ class AppEstado extends ChangeNotifier {
       // La hora del servidor, apuntada al llegar (la del arranque guardado ya es vieja): con ella se mide lo que le queda a una
       // ubicación en tiempo real aunque el reloj del teléfono vaya adelantado o atrasado (14 nov 2026).
       HoraServidor.anclar(aTexto(aMapa(j['servidor'])['ahora']));
+      unawaited(relojServidor?.anclar(aMapa(j['servidor'])['reloj']));
       _faltaArranque = false;
       // Mientras iba se cambió de cuenta, o se salió (uno pedido por detrás, [_alResponder]): ya no es el de esta sesión.
       if (api.token != conToken) return;
       arranque = Arranque.fromJson(j);
+      unawaited(CatalogoOffline.instancia.preparar());
+      unawaited(ColaPedidosOffline.instancia.cargar(arranque!.usuarioId, local: local));
+      unawaited(ColaVisitasOffline.instancia.cargar(arranque!.usuarioId, local: local));
       if (fase != Fase.lista) AvisosPush.instancia.iniciar(api);
       fase = Fase.lista;
       await local?.guardar(_claveArranque, jsonEncode(j));
@@ -382,8 +405,14 @@ class AppEstado extends ChangeNotifier {
     _tokenPrincipal = null;
     recientes = [];
     // Un teléfono que cambia de manos no enseña los chats del anterior.
+    api.cacheOffline?.limpiarMemoria();
+    HoraServidor.local = null;
     await local?.borrarTodo();
     await archivos.borrarTodo();
+    await CatalogoOffline.instancia.borrarTodo();
+    await VisitasOffline.instancia.borrarTodo();
+    await ColaPedidosOffline.instancia.borrarTodo();
+    await ColaVisitasOffline.instancia.borrarTodo();
     api.token = null;
     arranque = null;
     _faltaArranque = false;

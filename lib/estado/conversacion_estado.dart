@@ -8,6 +8,7 @@ import '../api/almacen_local.dart';
 import '../api/api.dart';
 import '../api/ubicacion_en_vivo.dart';
 import '../modelos/conversacion.dart';
+import '../modelos/fichas.dart';
 import '../modelos/mensaje.dart';
 import '../modelos/ubicacion.dart';
 import '../modelos/util.dart';
@@ -18,12 +19,22 @@ import 'cola_envio.dart';
 /// borrar, reenviar). Los mensajes nuevos le llegan del sondeo de
 /// `ChatsEstado` (`alSondear`), igual que en la web: un solo sondeo para todo.
 class ConversacionEstado extends ChangeNotifier {
-  ConversacionEstado(this.api, this.conversacion, {required this.miId, required this.miNombre, this.local, this.cola});
+  ConversacionEstado(
+    this.api,
+    this.conversacion, {
+    required this.miId,
+    required this.miNombre,
+    this.local,
+    this.cola,
+    this.precalentarFichas = false,
+  });
 
   final Api api;
   final Conversacion conversacion;
   final int miId;
   final String miNombre;
+  final bool precalentarFichas;
+  bool _precalentandoFichas = false;
 
   /// Los últimos mensajes guardados en el teléfono: el chat abre al instante.
   final AlmacenLocal? local;
@@ -196,6 +207,9 @@ class ConversacionEstado extends ChangeNotifier {
       _ponerLeidos(aInt(r['max_leido_id']));
       _guardar();
       await marcarLeido();
+      if (precalentarFichas && api.cacheOffline != null && !_cerrada) {
+        unawaited(precalentarFichasRecientes());
+      }
     } on ApiError catch (e) {
       // Con lo guardado en pantalla, el error no tapa nada: el sondeo lo reintenta.
       if (mensajes.where((m) => !m.esProvisional).isEmpty) error = e.mensaje;
@@ -560,6 +574,9 @@ class ConversacionEstado extends ChangeNotifier {
       _fusionar(nuevos);
       _guardar();
       marcarLeido();
+      if (precalentarFichas && api.cacheOffline != null && nuevos.any((m) => m.accion != null) && !_cerrada) {
+        unawaited(precalentarFichasRecientes());
+      }
       // Una mención que llegó con el chat abierto: el servidor dice si es para mí (el botón «@»).
       if (conversacion.esGrupo && nuevos.any((m) => !m.esMio && m.contenido.contains('@'))) {
         // (las de los comentarios no traen mensaje: las pide `siLaListaTraeMas`)
@@ -569,6 +586,54 @@ class ConversacionEstado extends ChangeNotifier {
     }
     _ponerLeidos(aInt(r['max_leido_id']));
     _avisar();
+  }
+
+  /// Precarga silenciosamente las fichas recientes visibles en la conversación
+  /// (`/ajax/pedido`, `/ajax/cotizacion`, `/ajax/visita`, `/ajax/ficha_info`)
+  /// para que puedan abrirse completas incluso sin internet.
+  Future<void> precalentarFichasRecientes({int maxFichas = 8}) async {
+    if (_precalentandoFichas || _cerrada || api.cacheOffline == null) return;
+    _precalentandoFichas = true;
+    try {
+      final objetivos = <({String ruta, Map<String, String> query})>[];
+      final vistos = <String>{};
+      for (final m in mensajes.reversed) {
+        final f = m.accion;
+        if (m.esEliminado || m.esProvisional || m.id <= 0 || f == null) continue;
+        final tipo = tipoDeFicha(f);
+        String? ruta;
+        switch (tipo) {
+          case TipoFicha.pedido:
+            if (aBool(f.snapshot['inhabilitada'])) continue;
+            ruta = '/ajax/pedido';
+          case TipoFicha.cotizacion:
+            ruta = '/ajax/cotizacion';
+          case TipoFicha.visita:
+            ruta = '/ajax/visita';
+          case TipoFicha.tramite:
+            ruta = '/ajax/ficha_info';
+          default:
+            continue;
+        }
+        final clave = '$ruta:${m.id}';
+        if (!vistos.add(clave)) continue;
+        objetivos.add((ruta: ruta, query: {'mensaje_id': '${m.id}'}));
+        if (objetivos.length >= maxFichas) break;
+      }
+
+      for (final obj in objetivos) {
+        if (_cerrada) return;
+        if (await api.tieneCache(obj.ruta, query: obj.query)) continue;
+        try {
+          await api.get(obj.ruta, query: obj.query);
+        } on ApiError catch (e) {
+          if (e.sinRed) return;
+        } catch (_) {}
+        await Future<void>.delayed(const Duration(milliseconds: 80));
+      }
+    } finally {
+      _precalentandoFichas = false;
+    }
   }
 
   /// Reemplaza en la lista los mensajes que se editaron (`{id, contenido, editado, editado_en, editable,

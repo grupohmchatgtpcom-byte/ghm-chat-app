@@ -5,6 +5,10 @@ import 'package:flutter/foundation.dart';
 import '../api/almacen_local.dart';
 import '../api/api.dart';
 import '../api/borradores.dart';
+import '../api/cache_offline.dart';
+import '../api/catalogo_offline.dart';
+import '../api/hora_servidor.dart';
+import '../api/pos_offline.dart';
 import '../modelos/fichas.dart' show usd;
 import '../modelos/util.dart';
 import '../ui/filtros_vehiculo.dart';
@@ -217,8 +221,15 @@ class PosEstado extends ChangeNotifier {
     this.productosIniciales = const [],
     this.espera = const Duration(milliseconds: 400),
     AlmacenLocal? local,
-    int miId = 0,
-  }) : borrador = local != null && miId > 0 && tiposConBorrador.contains(tipo) ? Borrador(local, clave: claveBorrador(miId, tipo, conv)) : null;
+    this.miId = 0,
+    this.colaPedidos,
+    this.clienteInicial,
+  })  : _local = local,
+        borrador = local != null && miId > 0 && tiposConBorrador.contains(tipo) ? Borrador(local, clave: claveBorrador(miId, tipo, conv)) : null {
+    if (clienteInicial != null && clienteInicial!.isNotEmpty) {
+      cliente = PosOffline.normalizarClienteParaPos(clienteInicial!);
+    }
+  }
 
   /// Los que llevan borrador: no la venta (ni facturar un pedido), que va con la caja y el cobro.
   static const tiposConBorrador = {'pedido', 'cotizacion', 'pop', 'comodato'};
@@ -242,6 +253,16 @@ class PosEstado extends ChangeNotifier {
 
   /// Cuánto se espera tras un cambio antes de pedir el carrito al servidor.
   final Duration espera;
+
+  final AlmacenLocal? _local;
+  final int miId;
+  final ColaPedidosOffline? colaPedidos;
+  final Map<String, dynamic>? clienteInicial;
+
+  bool modoOffline = false;
+  bool carritoEstimado = false;
+  bool encoladoOffline = false;
+  String guardadoOfflineEn = '';
 
   Map<String, dynamic>? inicio;
   String? error;
@@ -667,7 +688,9 @@ class PosEstado extends ChangeNotifier {
     ubicacion = aInt(b['ubicacion']);
     _tiendaDelBorrador = ubicacion;
     final c = b['cliente'];
-    cliente = c is Map<String, dynamic> && c.isNotEmpty ? c : null;
+    cliente = c is Map<String, dynamic> && c.isNotEmpty
+        ? c
+        : (clienteInicial != null && clienteInicial!.isNotEmpty ? PosOffline.normalizarClienteParaPos(clienteInicial!) : null);
     if (aBool(b['cliente_nuevo'])) _clientesElegidos = _clientesVistos + 1;
     lineas
       ..clear()
@@ -743,66 +766,57 @@ class PosEstado extends ChangeNotifier {
   Future<void> cargar() async {
     try {
       final r = exigirExito(await api.get('/pos/inicio', query: {'tipo': tipo, if (facturando) 'pedido': '$pedidoId'}));
-      inicio = r;
-      inicioDelBorrador = false;
-      ubicacion = aInt(r['ubicacion']);
-      final tienda = _tiendaDelBorrador;
-      _tiendaDelBorrador = null;
-      if (productosIniciales.isNotEmpty) {
-        if (ubicacionInicial > 0 && ubicacionInicial != ubicacion) {
-          if (cambiaUbicacion && ubicaciones.any((u) => aInt(u['id']) == ubicacionInicial)) {
-            ubicacion = ubicacionInicial;
-          } else {
-            avisoBorrador = 'Tu tienda asignada es otra: revisa la disponibilidad de los productos agregados.';
-          }
-        }
-        lineas
-          ..clear()
-          ..addAll([for (final p in productosIniciales) LineaPos(p, 1)]);
-        _calcularAlCargar = true;
-      } else if (tienda != null && tienda != ubicacion) {
-        if (cambiaUbicacion && ubicaciones.any((u) => aInt(u['id']) == tienda)) {
-          ubicacion = tienda;
-        } else {
-          // La tienda del borrador ya no es de las suyas: el catálogo, los precios y los clientes son de cada tienda,
-          // así que se vacía como al cambiar de tienda.
-          lineas.clear();
-          cliente = null;
-          carrito = null;
-          avisoBorrador = 'La tienda de lo que tenías a medias ya no está entre las tuyas: se vació, como al cambiar de tienda.';
-          _guardarBorrador();
-        }
-      }
-      // La venta arranca con el cliente genérico, como el POS.
-      if (esVenta && cliente == null && r['cliente_generico'] != null && !facturando) cliente = aMapa(r['cliente_generico']);
-      final n = aMapa(r['negociacion']);
-      // La de por defecto; la de un borrador es la que eligió el vendedor.
-      if (!_restaurado) {
-        if (aTexto(n['condicion']).isNotEmpty) condicion = aTexto(n['condicion']);
-        if (aTexto(n['moneda']).isNotEmpty) moneda = aTexto(n['moneda']);
-        final defTax = aInt(aMapa(r['impuesto'])['defecto']);
-        if (defTax > 0) taxRateId = defTax;
-      } else if (taxRateId != null && impuestoHabilitado && !opcionesImpuesto.any((o) => aInt(o['id']) == taxRateId)) {
-        taxRateId = null;
-      }
-      if (facturando) {
-        _cargarPedido(aMapa(r['pedido']));
-        error = null;
-        notifyListeners();
-        return;
-      }
-      error = null;
-      notifyListeners();
-      if (_calcularAlCargar) {
-        _calcularAlCargar = false;
-        // Lo restaurado: el carrito se vuelve a pedir al servidor, como al cambiar algo.
-        if (conCarrito && lineas.isNotEmpty) _cambioDelCarrito();
-      }
-      await buscar('');
+      await _aplicarInicio(r);
+      return;
     } on ApiError catch (e) {
       if (inicioDelBorrador && e.sinRed) {
-        // Sin red, con el `inicio` del borrador: se ve lo guardado, y el catálogo dice que no hay conexión.
+        if (!esVenta && colaPedidos != null && miId > 0 && ubicacion > 0) {
+          final localCat = await PosOffline.consultarProductosPos(
+            usuarioId: miId,
+            ubicacion: ubicacion,
+            termino: termino,
+            filtroCategoria: filtroCategoria,
+            filtroReferencia: filtroReferencia,
+            filtroMarca: filtroMarca,
+            fv: filtroVehiculo,
+            soloPromociones: soloPromociones,
+            esMaterial: esMaterial,
+          );
+          if (localCat != null) {
+            modoOffline = true;
+            if (localCat.guardadoEn.isNotEmpty) guardadoOfflineEn = localCat.guardadoEn;
+            resultados = localCat.productos;
+            pagina = localCat.pagina;
+            hayMas = localCat.hayMas;
+            errorBusqueda = null;
+            error = null;
+            if (_calcularAlCargar && conCarrito && lineas.isNotEmpty) {
+              _calcularAlCargar = false;
+              await recalcular();
+            } else {
+              notifyListeners();
+            }
+            return;
+          }
+        }
+        // Sin red, con el `inicio` del borrador y sin catálogo local: se ve lo guardado, y el catálogo dice que no hay conexión.
         errorBusqueda = 'Sin conexión: no se pudo buscar.';
+      } else if (e.sinRed && !esVenta && colaPedidos != null && miId > 0) {
+        final sint = await PosOffline.leerInicioCache(miId, tipo) ??
+            await PosOffline.sintetizarInicio(
+              usuarioId: miId,
+              tipo: tipo,
+              ubicacionPreferida: ubicacionInicial,
+            );
+        if (sint != null) {
+          await _aplicarInicio(sint);
+          return;
+        }
+        if (inicioDelBorrador) {
+          inicio = null;
+          inicioDelBorrador = false;
+        }
+        error = '${e.avisoCorto}. Inténtalo de nuevo.';
       } else {
         if (inicioDelBorrador) {
           inicio = null;
@@ -812,6 +826,85 @@ class PosEstado extends ChangeNotifier {
       }
       notifyListeners();
     }
+  }
+
+  Future<void> _aplicarInicio(Map<String, dynamic> r) async {
+    inicio = r;
+    inicioDelBorrador = false;
+    modoOffline = esRespuestaOffline(r);
+    guardadoOfflineEn = fechaRespuestaOffline(r);
+    if (!modoOffline && !esVenta && !facturando && colaPedidos != null && miId > 0) {
+      unawaited(PosOffline.guardarInicioCache(miId, tipo, r));
+    }
+    ubicacion = aInt(r['ubicacion']);
+    if (modoOffline && !esVenta && colaPedidos != null && miId > 0 && CatalogoOffline.instancia.listoParaConsultar) {
+      try {
+        final resumenes = await CatalogoOffline.instancia.listarResumenes(miId);
+        if (ubicacionInicial > 0 && resumenes.containsKey(ubicacionInicial) && ubicaciones.any((u) => aInt(u['id']) == ubicacionInicial)) {
+          ubicacion = ubicacionInicial;
+        } else if (!resumenes.containsKey(ubicacion) && cambiaUbicacion && resumenes.isNotEmpty) {
+          final compat = ubicaciones.where((u) => resumenes.containsKey(aInt(u['id']))).firstOrNull;
+          if (compat != null) ubicacion = aInt(compat['id']);
+        }
+      } catch (_) {}
+    }
+    final tienda = _tiendaDelBorrador;
+    _tiendaDelBorrador = null;
+    if (productosIniciales.isNotEmpty) {
+      if (ubicacionInicial > 0 && ubicacionInicial != ubicacion) {
+        if (cambiaUbicacion && ubicaciones.any((u) => aInt(u['id']) == ubicacionInicial)) {
+          ubicacion = ubicacionInicial;
+        } else {
+          avisoBorrador = 'Tu tienda asignada es otra: revisa la disponibilidad de los productos agregados.';
+        }
+      }
+      lineas
+        ..clear()
+        ..addAll([for (final p in productosIniciales) LineaPos(p, 1)]);
+      _calcularAlCargar = true;
+    } else if (tienda != null && tienda != ubicacion) {
+      if (cambiaUbicacion && ubicaciones.any((u) => aInt(u['id']) == tienda)) {
+        ubicacion = tienda;
+      } else {
+        // La tienda del borrador ya no es de las suyas: el catálogo, los precios y los clientes son de cada tienda,
+        // así que se vacía como al cambiar de tienda.
+        lineas.clear();
+        cliente = clienteInicial != null && clienteInicial!.isNotEmpty ? PosOffline.normalizarClienteParaPos(clienteInicial!) : null;
+        carrito = null;
+        avisoBorrador = 'La tienda de lo que tenías a medias ya no está entre las tuyas: se vació, como al cambiar de tienda.';
+        _guardarBorrador();
+      }
+    }
+    // La venta arranca con el cliente genérico, como el POS; en otros tipos, respeta clienteInicial si aún no se eligió cliente.
+    if (esVenta && cliente == null && r['cliente_generico'] != null && !facturando) {
+      cliente = aMapa(r['cliente_generico']);
+    } else if (!esVenta && cliente == null && clienteInicial != null && clienteInicial!.isNotEmpty) {
+      cliente = PosOffline.normalizarClienteParaPos(clienteInicial!);
+    }
+    final n = aMapa(r['negociacion']);
+    // La de por defecto; la de un borrador es la que eligió el vendedor.
+    if (!_restaurado) {
+      if (aTexto(n['condicion']).isNotEmpty) condicion = aTexto(n['condicion']);
+      if (aTexto(n['moneda']).isNotEmpty) moneda = aTexto(n['moneda']);
+      final defTax = aInt(aMapa(r['impuesto'])['defecto']);
+      if (defTax > 0) taxRateId = defTax;
+    } else if (taxRateId != null && impuestoHabilitado && !opcionesImpuesto.any((o) => aInt(o['id']) == taxRateId)) {
+      taxRateId = null;
+    }
+    if (facturando) {
+      _cargarPedido(aMapa(r['pedido']));
+      error = null;
+      notifyListeners();
+      return;
+    }
+    error = null;
+    notifyListeners();
+    if (_calcularAlCargar) {
+      _calcularAlCargar = false;
+      // Lo restaurado: el carrito se vuelve a pedir al servidor, como al cambiar algo.
+      if (conCarrito && lineas.isNotEmpty) _cambioDelCarrito();
+    }
+    await buscar('');
   }
 
   /// El pedido que se factura, como lo carga el POS web con `?so_id=` (`auto_so_data` y sus líneas): su cliente, su
@@ -950,6 +1043,32 @@ class PosEstado extends ChangeNotifier {
       hayMas = aBool(r['hay_mas']);
     } on ApiError catch (e) {
       if (n != _busqueda) return;
+      if (e.sinRed && !esVenta && colaPedidos != null && miId > 0 && ubicacion > 0) {
+        final localCat = await PosOffline.consultarProductosPos(
+          usuarioId: miId,
+          ubicacion: ubicacion,
+          termino: t,
+          filtroCategoria: filtroCategoria,
+          filtroReferencia: filtroReferencia,
+          filtroMarca: filtroMarca,
+          fv: filtroVehiculo,
+          soloPromociones: soloPromociones,
+          pagina: mas ? pagina + 1 : 1,
+          esMaterial: esMaterial,
+        );
+        if (n != _busqueda) return;
+        if (localCat != null) {
+          modoOffline = true;
+          if (localCat.guardadoEn.isNotEmpty) guardadoOfflineEn = localCat.guardadoEn;
+          resultados = mas ? [...resultados, ...localCat.productos] : localCat.productos;
+          pagina = localCat.pagina;
+          hayMas = localCat.hayMas;
+          errorBusqueda = null;
+          buscando = false;
+          notifyListeners();
+          return;
+        }
+      }
       errorBusqueda = e.sinRed ? 'Sin conexión: no se pudo buscar.' : e.mensaje;
     }
     if (n == _busqueda) {
@@ -1284,6 +1403,8 @@ class PosEstado extends ChangeNotifier {
       if (n != _calculo) return;
       _clientesVistos = clientes;
       _negociacionesVistas = negociaciones;
+      carritoEstimado = false;
+      modoOffline = false;
       _aplicar(r, enviadas);
       // El modo que dejó el servidor (y lo que olvidó con él) también va al borrador.
       _guardarBorrador();
@@ -1291,7 +1412,24 @@ class PosEstado extends ChangeNotifier {
       if (_casheaAlTotal()) return recalcular();
     } on ApiError catch (e) {
       if (n != _calculo) return;
-      errorCarrito = e.sinRed ? 'Sin conexión: no se pudo calcular el pedido.' : e.mensaje;
+      if (e.sinRed && !esVenta && colaPedidos != null) {
+        final est = PosOffline.calcularCarritoEstimado(
+          lineas: enviadas,
+          descuentoPct: descuentoPct,
+          modoDescuento: modoDescuento,
+          desc1Pct: desc1Pct,
+          taxRateId: taxRateId,
+          opcionesImpuesto: opcionesImpuesto,
+          puedeDescuento: puedeDescuento,
+        );
+        carritoEstimado = true;
+        modoOffline = true;
+        errorCarrito = null;
+        _aplicar(est, enviadas);
+        _guardarBorrador();
+      } else {
+        errorCarrito = e.sinRed ? 'Sin conexión: no se pudo calcular el pedido.' : e.mensaje;
+      }
     }
     if (n == _calculo) {
       calculando = false;
@@ -1365,23 +1503,55 @@ class PosEstado extends ChangeNotifier {
     }
   }
 
-  /// Guarda. Devuelve el mensaje del servidor; lanza [ApiError] con su motivo.
+  /// Guarda. Devuelve el mensaje del servidor (o el de cola offline si se guardó sin red); lanza [ApiError] con su motivo.
   Future<String> guardar() async {
     guardando = true;
     notifyListeners();
+    final payload = <String, dynamic>{
+      ..._cabecera(),
+      'contact_id': aInt(cliente?['id']),
+      'lineas': [for (final l in lineas) l.paraServidor()],
+      if (nota.trim().isNotEmpty) 'nota': nota.trim(),
+      if (conv > 0) 'conv': conv,
+      'clave_envio': claveEnvio,
+    };
     try {
-      final r = exigirExito(await api.postJson('/pos/guardar', {
-        ..._cabecera(),
-        'contact_id': aInt(cliente?['id']),
-        'lineas': [for (final l in lineas) l.paraServidor()],
-        if (nota.trim().isNotEmpty) 'nota': nota.trim(),
-        if (conv > 0) 'conv': conv,
-        'clave_envio': claveEnvio,
-      }));
+      final r = exigirExito(await api.postJson('/pos/guardar', payload));
+      encoladoOffline = false;
       _envioHecho(r);
       // Enviado: el borrador sobra. Si falló (sin señal), se queda para la próxima.
       _olvidarBorrador();
       return aTexto(r['msg']).isEmpty ? (esCotizacion ? 'Cotización guardada.' : (esPedido ? 'Pedido registrado.' : 'Solicitud registrada.')) : aTexto(r['msg']);
+    } on ApiError catch (e) {
+      if (e.sinRed && !esVenta && colaPedidos != null && miId > 0) {
+        final ahoraSql = HoraServidor.formatoSql();
+        final nombreCli = aTexto(cliente?['customer_name']).isNotEmpty ? aTexto(cliente?['customer_name']) : aTexto(cliente?['text']);
+        final pendiente = PedidoPendiente(
+          claveEnvio: claveEnvio,
+          usuarioId: miId,
+          tipo: tipo,
+          ubicacionId: ubicacion,
+          ubicacionNombre: nombreUbicacion,
+          clienteId: aInt(cliente?['id']),
+          clienteNombre: nombreCli,
+          conv: conv,
+          unidades: unidades,
+          totalEstimado: total ?? 0,
+          costoEstimado: costoTotal,
+          condicion: condicion,
+          moneda: moneda,
+          creadoEn: ahoraSql,
+          timestampMs: HoraServidor.ahora().millisecondsSinceEpoch,
+          payload: payload,
+        );
+        await colaPedidos!.encolar(pendiente, local: _local);
+        encoladoOffline = true;
+        _envioHecho(const {});
+        _olvidarBorrador();
+        final quien = esCotizacion ? 'cotización guardada' : (esPedido ? 'pedido guardado' : 'solicitud guardada');
+        return '📥 Sin conexión: $quien en el teléfono (${pendiente.horaCorta}). Se enviará automáticamente al volver internet.';
+      }
+      rethrow;
     } finally {
       guardando = false;
       notifyListeners();
@@ -1395,10 +1565,31 @@ class PosEstado extends ChangeNotifier {
     claveEnvio = nuevoUuid();
   }
 
-  /// Busca clientes como el POS (`pos/clientes`, la de la web), en la tienda elegida.
   Future<List<Map<String, dynamic>>> buscarClientes(String q) async {
-    final r = await api.get('/pos/clientes', query: {'q': q.trim(), 'location_id': '$ubicacion', 'limit': '30'});
-    return aListaDeMapas(r['lista']);
+    try {
+      final r = await api.get('/pos/clientes', query: {'q': q.trim(), 'location_id': '$ubicacion', 'limit': '30'});
+      final remotos = aListaDeMapas(r['lista']);
+      if (!esRespuestaOffline(r) && !esVenta && colaPedidos != null && miId > 0 && remotos.isNotEmpty) {
+        unawaited(PosOffline.guardarClientesCache(miId, ubicacion, remotos));
+      }
+      return remotos;
+    } on ApiError catch (e) {
+      if (e.sinRed && !esVenta && colaPedidos != null && miId > 0) {
+        final cached = await PosOffline.leerClientesCache(miId, ubicacion, q);
+        final locales = await PosOffline.buscarClientesLocal(usuarioId: miId, q: q);
+        if (cached != null || locales != null) {
+          final combinados = <Map<String, dynamic>>[...?cached];
+          final vistos = {for (final c in combinados) aInt(c['id'])};
+          if (locales != null) {
+            for (final c in locales) {
+              if (!vistos.contains(aInt(c['id']))) combinados.add(c);
+            }
+          }
+          return combinados;
+        }
+      }
+      rethrow;
+    }
   }
 
   /// Registra un cliente en la tienda del pedido (27 oct 2026, `POST pos/clientes`: el `ContactController::store`

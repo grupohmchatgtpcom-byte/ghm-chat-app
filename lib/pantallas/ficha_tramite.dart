@@ -5,6 +5,7 @@ import 'package:open_filex/open_filex.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../api/api.dart';
+import '../api/cache_offline.dart';
 import '../config.dart';
 import '../modelos/fichas.dart';
 import '../modelos/mensaje.dart';
@@ -23,9 +24,16 @@ Future<void> abrirFichaTramite(
   String entidadTipo = '',
   int entidadId = 0,
   VoidCallback? alCambiar,
+  Map<String, dynamic>? snapshotInicial,
 }) async {
   final cambio = await Navigator.of(context).push<bool>(MaterialPageRoute(
-    builder: (_) => FichaTramitePantalla(api: api, mensajeId: mensajeId, entidadTipo: entidadTipo, entidadId: entidadId),
+    builder: (_) => FichaTramitePantalla(
+      api: api,
+      mensajeId: mensajeId,
+      entidadTipo: entidadTipo,
+      entidadId: entidadId,
+      snapshotInicial: snapshotInicial,
+    ),
   ));
   if (cambio == true) alCambiar?.call();
 }
@@ -33,12 +41,20 @@ Future<void> abrirFichaTramite(
 /// «Ver Ficha Completa» de un trámite (`abrirFichaInfo` de la web, `ajax/ficha_info`): el estado de hoy, los montos, el
 /// desglose, los ítems, el comprobante y lo que quien mira puede hacer (`ajax/accion_tramite`).
 class FichaTramitePantalla extends StatefulWidget {
-  const FichaTramitePantalla({super.key, required this.api, this.mensajeId = 0, this.entidadTipo = '', this.entidadId = 0});
+  const FichaTramitePantalla({
+    super.key,
+    required this.api,
+    this.mensajeId = 0,
+    this.entidadTipo = '',
+    this.entidadId = 0,
+    this.snapshotInicial,
+  });
 
   final Api api;
   final int mensajeId;
   final String entidadTipo;
   final int entidadId;
+  final Map<String, dynamic>? snapshotInicial;
 
   @override
   State<FichaTramitePantalla> createState() => _FichaTramitePantallaState();
@@ -69,15 +85,47 @@ class _FichaTramitePantallaState extends State<FichaTramitePantalla> {
 
   Future<void> _cargar() async {
     setState(() => _error = null);
+    final query = widget.mensajeId > 0
+        ? {'mensaje_id': '${widget.mensajeId}'}
+        : {'entidad_tipo': widget.entidadTipo, 'entidad_id': '${widget.entidadId}'};
+    if (_d == null) {
+      final cache = await widget.api.leerCache('/ajax/ficha_info', query: query);
+      if (cache != null && mounted && _d == null) {
+        setState(() => _d = cache);
+      }
+    }
     try {
-      final query = widget.mensajeId > 0
-          ? {'mensaje_id': '${widget.mensajeId}'}
-          : {'entidad_tipo': widget.entidadTipo, 'entidad_id': '${widget.entidadId}'};
       final r = exigirExito(await widget.api.get('/ajax/ficha_info', query: query));
       if (mounted) setState(() => _d = r);
     } on ApiError catch (e) {
-      if (mounted) setState(() => _error = e.sinRed ? '${e.avisoCorto}. Inténtalo de nuevo.' : e.mensaje);
+      if (!mounted) return;
+      if (_d == null) {
+        final respaldo = e.sinRed ? _respaldoDeSnapshot() : null;
+        if (respaldo != null) {
+          setState(() => _d = respaldo);
+        } else {
+          setState(() => _error = e.sinRed ? '${e.avisoCorto}. Inténtalo de nuevo.' : e.mensaje);
+        }
+      } else if (!e.sinRed) {
+        avisoCorto(context, e.mensaje, mal: true);
+      }
     }
+  }
+
+  Map<String, dynamic>? _respaldoDeSnapshot() {
+    final s = widget.snapshotInicial;
+    if (s == null || s.isEmpty) return null;
+    return {
+      'ok': true,
+      '_offline': true,
+      '_solo_resumen': true,
+      'mensaje_id': widget.mensajeId,
+      'entidad_tipo': widget.entidadTipo,
+      'entidad_id': widget.entidadId,
+      'snapshot': s,
+      'detalles_completos': s,
+      'acciones_disponibles': const <Map<String, dynamic>>[],
+    };
   }
 
   Future<void> _accion(Map<String, dynamic> a) async {
@@ -257,8 +305,9 @@ class _FichaTramitePantallaState extends State<FichaTramitePantalla> {
         fotosSoportes.add(NetworkImage(soportes[i].url, headers: soportes[i].esChat ? widget.api.cabeceras : null));
       }
     }
+    final offline = esRespuestaOffline(data);
     final items = aListaDeMapas(dc['items']);
-    final acciones = aListaDeMapas(data['acciones_disponibles']);
+    final acciones = offline ? const <Map<String, dynamic>>[] : aListaDeMapas(data['acciones_disponibles']);
     final urlVer = txt(data, 'url_ver');
 
     Widget caja(Widget hijo, {Color? fondo, Color? borde_}) => Container(
@@ -280,6 +329,12 @@ class _FichaTramitePantallaState extends State<FichaTramitePantalla> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
       children: [
+        if (offline)
+          BannerDatosOffline(
+            guardadoEn: fechaRespuestaOffline(data),
+            soloResumen: esSoloResumenOffline(data),
+            alReintentar: _cargar,
+          ),
         caja(Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -469,7 +524,7 @@ class _FichaTramitePantallaState extends State<FichaTramitePantalla> {
             fondo: const Color(0xFFFFFBEB),
             borde_: const Color(0xFFFDE68A),
           )
-        else if (const ['solicitado', 'en_espera', 'en_observacion'].contains(estado))
+        else if (!offline && const ['solicitado', 'en_espera', 'en_observacion'].contains(estado))
           caja(Text('🔒 Este trámite sigue abierto. Solo los usuarios con permisos de aprobación pueden actuar sobre él.',
               style: TextStyle(fontSize: 12.5, color: pal.gris))),
         if (urlVer.isNotEmpty)

@@ -9,6 +9,11 @@ import 'package:geolocator/geolocator.dart';
 import '../api/almacen_local.dart';
 import '../api/api.dart';
 import '../api/borradores.dart';
+import '../api/cache_offline.dart';
+import '../api/hora_servidor.dart';
+import '../api/pos_offline.dart';
+import '../api/visitas_offline.dart';
+import '../asistencia/reloj_servidor.dart';
 import '../modelos/mensaje.dart' show formatoMonto;
 import '../modelos/util.dart';
 
@@ -213,9 +218,13 @@ class VisitaEstado extends ChangeNotifier {
     this.conv = 0,
     LeerGps? leerGps,
     AlmacenLocal? local,
-    int miId = 0,
+    this.miId = 0,
+    this.colaVisitas,
+    this.relojServidor,
+    this.clienteRespaldo,
   })  : paradaId = parada,
         _leerGps = leerGps ?? leerGpsDelTelefono,
+        _local = local,
         borrador = local != null && miId > 0 ? Borrador(local, clave: claveBorradorVisita(miId, clienteId, conv)) : null;
 
   final Api api;
@@ -226,6 +235,11 @@ class VisitaEstado extends ChangeNotifier {
   int rutaId;
   final int conv;
   final LeerGps _leerGps;
+  final AlmacenLocal? _local;
+  final int miId;
+  final ColaVisitasOffline? colaVisitas;
+  final RelojServidor? relojServidor;
+  final Map<String, dynamic>? clienteRespaldo;
 
   int paradaId;
   Map<String, dynamic>? datos;
@@ -243,6 +257,11 @@ class VisitaEstado extends ChangeNotifier {
   String tipo = 'evaluacion';
   bool sinEvaluar = false;
   bool llegadaHecha = false;
+  String? horaLlegada;
+  bool llegadaPendiente = false;
+  Map<String, dynamic>? descuentoPendiente;
+  bool modoOffline = false;
+  bool datosSintetizados = false;
   String resultado = '';
   String nota = '';
   String observacion = '';
@@ -360,6 +379,9 @@ class VisitaEstado extends ChangeNotifier {
         'tipo': tipo,
         'empezada': empezada,
         'llegada': llegadaHecha,
+        if (horaLlegada != null) 'hora_llegada': horaLlegada,
+        'llegada_pendiente': llegadaPendiente,
+        if (descuentoPendiente != null) 'descuento_pendiente': descuentoPendiente,
         'resultado': resultado,
         'nota': nota,
         'observacion': observacion,
@@ -388,6 +410,9 @@ class VisitaEstado extends ChangeNotifier {
     sinEvaluar = tipo != 'evaluacion';
     empezada = aBool(b['empezada']);
     llegadaHecha = aBool(b['llegada']);
+    horaLlegada = aTexto(b['hora_llegada']).isEmpty ? null : aTexto(b['hora_llegada']);
+    llegadaPendiente = aBool(b['llegada_pendiente']);
+    descuentoPendiente = b['descuento_pendiente'] is Map ? Map<String, dynamic>.from(aMapa(b['descuento_pendiente'])) : null;
     resultado = aTexto(b['resultado']);
     nota = aTexto(b['nota']);
     observacion = aTexto(b['observacion']);
@@ -474,12 +499,32 @@ class VisitaEstado extends ChangeNotifier {
     Map<String, dynamic>? d;
     try {
       d = exigirExito(await api.get('/rutas/evaluar/$clienteId/datos', query: {if (paradaId > 0) 'parada': '$paradaId'}));
+      if (esRespuestaOffline(d)) {
+        modoOffline = true;
+      } else if (miId > 0 && colaVisitas != null) {
+        unawaited(VisitasOffline.instancia.aprenderDeDatos(miId, clienteId, d));
+      }
     } on ApiError catch (e) {
-      // Sin red y siguiendo un borrador: con lo que se guardó del servidor, para poder terminarla (29 oct 2026). Al
-      // guardar, el servidor lo vuelve a mirar todo.
+      // Sin red: 1) borrador; 2) ruta/cartera/plantilla offline pre-descargada (o sintetizada si hay ColaVisitasOffline).
       final guardados = aMapa(_aRestaurar?['datos']);
       if (e.sinRed && guardados.isNotEmpty) {
         d = guardados;
+        modoOffline = true;
+      } else if (e.sinRed && colaVisitas != null) {
+        final deOffline = await VisitasOffline.instancia.obtenerDatosEvaluacion(
+          miId,
+          clienteId,
+          paradaId: paradaId,
+          rutaId: rutaId,
+          clienteRespaldo: clienteRespaldo,
+        );
+        if (deOffline != null) {
+          d = deOffline;
+          modoOffline = true;
+          datosSintetizados = aBool(deOffline['_sintetizado']);
+        } else {
+          error = '${e.avisoCorto}. Inténtalo de nuevo.';
+        }
       } else {
         error = e.status == 403 ? (e.mensaje.isEmpty ? 'Tu rol no puede registrar visitas.' : e.mensaje) : (e.sinRed ? '${e.avisoCorto}. Inténtalo de nuevo.' : e.mensaje);
       }
@@ -516,6 +561,7 @@ class VisitaEstado extends ChangeNotifier {
     final max = aInt(d['max_fotos']) > 0 ? aInt(d['max_fotos']) : 4;
     fotos = List<File?>.filled(max, null);
     comprobantes = aListaDeMapas(d['comprobantes']);
+    sincronizarComprobantesLocales();
     descuento = d['descuento_especial'] is Map ? aMapa(d['descuento_especial']) : null;
     pasos = ['ubicacion', 'llegada', for (var i = 0; i < cats.length; i++) 'cat$i', 'fotos', 'acciones', 'cierre'];
     paso = 0;
@@ -579,6 +625,7 @@ class VisitaEstado extends ChangeNotifier {
     empezada = true;
     tipo = clase;
     sinEvaluar = clase != 'evaluacion';
+    horaLlegada ??= HoraServidor.formatoSql();
     if (clase == 'sin_evaluacion' && resultado.isEmpty) resultado = 'sin_evaluacion';
     if (clase == 'no_estaba' && resultado.isEmpty) resultado = 'no_estaba';
     await registrarLlegada();
@@ -591,11 +638,18 @@ class VisitaEstado extends ChangeNotifier {
   }
 
   Future<void> registrarLlegada() async {
+    horaLlegada ??= HoraServidor.formatoSql();
     if (llegadaHecha || paradaId <= 0 || rutaId <= 0) return;
     llegadaHecha = true;
     try {
-      await api.post('/rutas/planificadas/$rutaId/clientes/$paradaId/llegada');
-    } on ApiError {
+      await api.post('/rutas/planificadas/$rutaId/clientes/$paradaId/llegada', {
+        'hora_llegada': horaLlegada!,
+      });
+    } on ApiError catch (e) {
+      if (e.sinRed && colaVisitas != null) {
+        llegadaPendiente = true;
+        modoOffline = true;
+      }
       // La llegada no bloquea la visita.
     }
   }
@@ -739,31 +793,119 @@ class VisitaEstado extends ChangeNotifier {
     return c;
   }
 
-  /// Guarda la visita; devuelve la respuesta del servidor (`msg`, `ficha_chat`). Lanza [ApiError] con su motivo.
+  /// Guarda la visita; devuelve la respuesta del servidor (`msg`, `ficha_chat`) o la encola offline con su hora real si
+  /// no hay señal y hay [colaVisitas]. Lanza [ApiError] en fallos reales o sin cola habilitada.
   Future<Map<String, dynamic>> guardar({void Function(double)? alProgreso}) async {
     guardando = true;
     notifyListeners();
     try {
       final elegidas = fotos.whereType<File>().toList();
-      final r = exigirExito(await api.enviarConFotos(
-        '/rutas/evaluar/$clienteId',
-        campos: camposDelEnvio(),
-        fotos: elegidas,
-        nombres: [for (var i = 0; i < elegidas.length; i++) 'visita.jpg'],
-        alProgreso: alProgreso,
-      ));
-      guardada = true;
-      // Guardada: fuera el borrador y las copias de sus fotos (ya subieron). Si el envío falla, se queda.
-      final b = borrador;
-      if (b != null) {
-        b.cerrar();
-        unawaited(b.descartar());
+
+      // Si había observaciones de facturas o descuento anotados offline pero la señal ya volvió antes de guardar,
+      // intenta subirlos primero para adjuntar los IDs reales. Si vuelve a caer la red, encola todo junto abajo.
+      if (colaVisitas != null) {
+        try {
+          if (llegadaPendiente && rutaId > 0 && paradaId > 0) {
+            await api.post('/rutas/planificadas/$rutaId/clientes/$paradaId/llegada', {
+              if (horaLlegada != null) 'hora_llegada': horaLlegada!,
+            });
+            llegadaPendiente = false;
+          }
+          if (descuentoPendiente != null) {
+            await api.post('/rutas/evaluar/$clienteId/descuento-especial', {
+              'aplica': aTexto(descuentoPendiente!['aplica']),
+              'contado': aTexto(descuentoPendiente!['contado']),
+              'credito': aTexto(descuentoPendiente!['credito']),
+            });
+            descuentoPendiente = null;
+          }
+          for (final f in facturasVencidas) {
+            for (var idx = 0; idx < f.obsVisita.length; idx++) {
+              final o = f.obsVisita[idx];
+              if (o.$1 > 0) continue;
+              final rObs = exigirExito(await api.post('/rutas/evaluar/$clienteId/factura/${f.id}/observacion', {'observacion': o.$2}));
+              f.obsVisita[idx] = (aInt(rObs['nueva']), o.$2);
+            }
+          }
+        } on ApiError catch (e) {
+          if (!e.sinRed) rethrow;
+          return await _encolarOffline(elegidas);
+        }
       }
-      return r;
+
+      try {
+        final r = exigirExito(await api.enviarConFotos(
+          '/rutas/evaluar/$clienteId',
+          campos: camposDelEnvio(),
+          fotos: elegidas,
+          nombres: [for (var i = 0; i < elegidas.length; i++) 'visita.jpg'],
+          alProgreso: alProgreso,
+        ));
+        guardada = true;
+        // Guardada: fuera el borrador y las copias de sus fotos (ya subieron). Si el envío falla, se queda.
+        final b = borrador;
+        if (b != null) {
+          b.cerrar();
+          unawaited(b.descartar());
+        }
+        return r;
+      } on ApiError catch (e) {
+        if (e.sinRed && colaVisitas != null) {
+          return await _encolarOffline(elegidas);
+        }
+        rethrow;
+      }
     } finally {
       guardando = false;
       notifyListeners();
     }
+  }
+
+  Future<Map<String, dynamic>> _encolarOffline(List<File> elegidas) async {
+    final ahora = HoraServidor.ahora();
+    final fechaSql = HoraServidor.formatoSql(ahora);
+    final sello = await relojServidor?.ahora();
+    final obsPendientes = <Map<String, dynamic>>[
+      for (final f in facturasVencidas)
+        for (final o in f.obsVisita)
+          if (o.$1 <= 0) {'factura_id': f.id, 'texto': o.$2, 'id_servidor': 0},
+    ];
+    final nombreCli = aTexto(cliente['nombre']).isEmpty ? 'Cliente #$clienteId' : aTexto(cliente['nombre']);
+    await colaVisitas!.encolar(
+      usuarioId: miId,
+      clienteId: clienteId,
+      clienteNombre: nombreCli,
+      paradaId: paradaId,
+      rutaId: rutaId,
+      conv: conv,
+      tipo: tipo,
+      resultado: resultado,
+      nota: nota,
+      fechaVisita: fechaSql,
+      horaLlegada: horaLlegada,
+      timestampMs: sello?.ms ?? ahora.millisecondsSinceEpoch,
+      relojSello: sello?.sello,
+      horaVerificada: sello?.verificada ?? HoraServidor.conocida,
+      llegadaPendiente: llegadaPendiente,
+      obsFacturasPendientes: obsPendientes,
+      descuentoPendiente: descuentoPendiente,
+      campos: camposDelEnvio(),
+      fotos: elegidas,
+      local: _local,
+    );
+    guardada = true;
+    final b = borrador;
+    if (b != null) {
+      b.cerrar();
+      unawaited(b.descartar());
+    }
+    final horaCorta = fechaSql.length >= 16 ? fechaSql.substring(11, 16) : fechaSql;
+    return {
+      'success': 1,
+      'encolada_offline': true,
+      'hora_guardada': horaCorta,
+      'msg': 'Sin conexión: visita guardada con hora $horaCorta. Se subirá sola al volver internet.',
+    };
   }
 
   /// La observación de una factura vencida; devuelve el error o null.
@@ -777,6 +919,16 @@ class VisitaEstado extends ChangeNotifier {
       notifyListeners();
       return null;
     } on ApiError catch (e) {
+      if (e.sinRed && colaVisitas != null) {
+        f.obsVisita.add((-1, t));
+        f.observaciones = [
+          ...f.observaciones,
+          {'observacion': t, 'texto': t, 'usuario': 'Guardada sin señal', 'fecha': HoraServidor.formatoSql()},
+        ];
+        modoOffline = true;
+        notifyListeners();
+        return null;
+      }
       return e.sinRed ? 'Sin conexión: no se guardó.' : e.mensaje;
     }
   }
@@ -801,10 +953,19 @@ class VisitaEstado extends ChangeNotifier {
         'credito': '$credito',
       }));
       descuento = aMapa(r['estado']);
+      descuentoPendiente = null;
       descuentoAplicado = aTexto(r['msg']);
       notifyListeners();
       return null;
     } on ApiError catch (e) {
+      if (e.sinRed && colaVisitas != null) {
+        descuentoPendiente = {'aplica': aplica ? '1' : '0', 'contado': '$contado', 'credito': '$credito'};
+        descuento = {...?descuento, 'aplica': aplica, 'vigente': aplica, 'contado': contado, 'credito': credito};
+        descuentoAplicado = aplica ? 'Descuento guardado sin señal (se subirá con la visita).' : 'Descuento quitado sin señal.';
+        modoOffline = true;
+        notifyListeners();
+        return null;
+      }
       return e.sinRed ? 'Sin conexión: no se guardó.' : e.mensaje;
     }
   }
@@ -821,18 +982,55 @@ class VisitaEstado extends ChangeNotifier {
     return aTexto(r['msg']);
   }
 
+  /// Fusiona pedidos, cotizaciones o solicitudes POP de este cliente en espera dentro de [ColaPedidosOffline].
+  void sincronizarComprobantesLocales() {
+    if (miId <= 0 || clienteId <= 0) return;
+    final locales = ColaPedidosOffline.instancia.pendientesDeCliente(miId, clienteId);
+    if (locales.isEmpty) return;
+    final existentes = {
+      for (final c in comprobantes)
+        if (aTexto(c['_clave_envio']).isNotEmpty) aTexto(c['_clave_envio']),
+    };
+    var agrego = false;
+    for (final p in locales) {
+      if (existentes.contains(p.claveEnvio)) continue;
+      comprobantes.add({
+        '_clave_envio': p.claveEnvio,
+        '_pendiente_offline': true,
+        'tipo': p.tipo == 'cotizacion' ? 'cotizacion' : 'pedido',
+        'pop': p.tipo == 'pop' || p.tipo == 'comodato',
+        'folio': '⏳ En cola (${p.horaCorta})',
+        'total': p.totalEstimado,
+        'costo': p.costoEstimado,
+        'estado': 'Pendiente de señal',
+        'vigente': false,
+        'negociacion': {
+          'base': p.tipo == 'pop' || p.tipo == 'comodato'
+              ? p.etiquetaTipo
+              : '${p.condicion == 'credito' ? 'Crédito' : 'Contado'} · ${p.moneda == 'bcv' ? 'BCV' : 'Divisa'}',
+        },
+      });
+      agrego = true;
+    }
+    if (agrego && resultado.isEmpty) resultado = 'otro';
+  }
+
   /// Lo que quedó registrado en esta visita (un pedido o un cobro hecho en la web al volver a la app).
   Future<void> refrescarComprobantes() async {
     try {
       final d = exigirExito(await api.get('/rutas/evaluar/$clienteId/datos', query: {if (paradaId > 0) 'parada': '$paradaId'}));
-      final antes = comprobantes.length;
-      comprobantes = aListaDeMapas(d['comprobantes']);
-      if (comprobantes.length > antes && resultado.isEmpty) {
-        resultado = comprobantes.any((c) => aTexto(c['tipo']) == 'cobro') ? 'cobro' : 'otro';
+      if (!esRespuestaOffline(d)) {
+        final antes = comprobantes.length;
+        comprobantes = aListaDeMapas(d['comprobantes']);
+        if (comprobantes.length > antes && resultado.isEmpty) {
+          resultado = comprobantes.any((c) => aTexto(c['tipo']) == 'cobro') ? 'cobro' : 'otro';
+        }
       }
+      sincronizarComprobantesLocales();
       notifyListeners();
     } on ApiError {
-      // Se queda con los que ya tenía.
+      sincronizarComprobantesLocales();
+      notifyListeners();
     }
   }
 
