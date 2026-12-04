@@ -147,6 +147,69 @@ class Pastilla extends StatelessWidget {
   }
 }
 
+/// Franja ámbar de devolución activa en un pedido (`.ped-devolucion-franja` de `chat/index.blade.php`).
+/// En la tarjeta de la burbuja ([enTarjeta] = true) va de lado a lado bajo la barra de estado; en la pantalla de detalle
+/// va como bloque redondeado.
+class FranjaDevolucionPedido extends StatelessWidget {
+  const FranjaDevolucionPedido({super.key, required this.info, this.enTarjeta = true});
+
+  final ({int id, String estadoLabel}) info;
+  final bool enTarjeta;
+
+  @override
+  Widget build(BuildContext context) {
+    final titulo = '↩️ SE SOLICITÓ DEVOLUCIÓN${info.id > 0 ? ' #${info.id}' : ''}';
+    return Container(
+      key: const ValueKey('franja_devolucion_pedido'),
+      width: double.infinity,
+      margin: enTarjeta ? EdgeInsets.zero : const EdgeInsets.only(top: 10),
+      padding: EdgeInsets.symmetric(horizontal: 13, vertical: enTarjeta ? 7 : 8),
+      decoration: BoxDecoration(
+        color: pal.claro(const Color(0xFFFEF3C7)),
+        borderRadius: enTarjeta ? null : BorderRadius.circular(10),
+        border: enTarjeta
+            ? Border(bottom: BorderSide(color: pal.claro(const Color(0xFFF59E0B)), width: 1.5))
+            : Border.all(color: pal.claro(const Color(0xFFF59E0B)), width: 1.5),
+      ),
+      child: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 6,
+        runSpacing: 4,
+        children: [
+          Text(
+            titulo,
+            style: TextStyle(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w900,
+              letterSpacing: 0.3,
+              height: 1.25,
+              color: pal.oscuro(const Color(0xFF92400E)),
+            ),
+          ),
+          if (info.estadoLabel.isNotEmpty)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+              decoration: BoxDecoration(
+                color: pal.claro(const Color(0xC7FFFFFF)),
+                borderRadius: BorderRadius.circular(999),
+                border: Border.all(color: pal.claro(const Color(0x3892400E))),
+              ),
+              child: Text(
+                info.estadoLabel,
+                style: TextStyle(
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w800,
+                  color: pal.oscuro(const Color(0xFF78350F)),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
 /// La etiqueta pequeña en mayúsculas (`.ped-mini-lbl`).
 class MiniEtiqueta extends StatelessWidget {
   const MiniEtiqueta(this.texto, {super.key, Color? color}) : _color = color;

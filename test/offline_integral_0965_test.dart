@@ -18,9 +18,12 @@ import 'package:chat_ghm/estado/checkin_diario_estado.dart';
 import 'package:chat_ghm/estado/cobro_estado.dart';
 import 'package:chat_ghm/estado/conteo_contar_estado.dart';
 import 'package:chat_ghm/modelos/arranque.dart';
+import 'package:chat_ghm/modelos/mensaje.dart';
 import 'package:chat_ghm/pantallas/bitacora_vehiculos.dart';
 import 'package:chat_ghm/pantallas/cobro_mis.dart';
+import 'package:chat_ghm/pantallas/mis_clientes.dart';
 import 'package:chat_ghm/pantallas/proceso.dart';
+import 'package:chat_ghm/ui/ficha_tarjetas.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/testing.dart';
@@ -36,8 +39,8 @@ void main() {
   late File fotoPrueba1;
   late File fotoPrueba2;
 
-  setUp(() async {
-    tmpDir = await Directory.systemTemp.createTemp('ghm_offline_0965_test_');
+  setUp(() {
+    tmpDir = Directory.systemTemp.createTempSync('ghm_offline_0965_test_');
     CatalogoOffline.carpetaDePrueba = Directory('${tmpDir.path}/catalogo')..createSync(recursive: true);
     VisitasOffline.carpetaDePrueba = Directory('${tmpDir.path}/visitas')..createSync(recursive: true);
     ColaPedidosOffline.carpetaDePrueba = Directory('${tmpDir.path}/pos_cola')..createSync(recursive: true);
@@ -57,7 +60,7 @@ void main() {
     SincronizadorOffline.instancia.detener(limpiarResumen: true);
   });
 
-  tearDown(() async {
+  tearDown(() {
     SincronizadorOffline.instancia.reiniciarParaPruebas();
     DescargaSegundoPlano.instancia.reiniciarParaPruebas();
     RedTelefono.instancia.wifiDePrueba = null;
@@ -69,9 +72,11 @@ void main() {
     CobrosOffline.reiniciarParaPruebas();
     ConteosOffline.reiniciarParaPruebas();
     ColaCheckinDiarioOffline.reiniciarParaPruebas();
-    if (await tmpDir.exists()) {
-      await tmpDir.delete(recursive: true);
-    }
+    try {
+      if (tmpDir.existsSync()) {
+        tmpDir.deleteSync(recursive: true);
+      }
+    } catch (_) {}
   });
 
   Arranque arranqueAdmin() => Arranque.fromJson({
@@ -511,6 +516,7 @@ void main() {
       expect(errEnvio, isNull);
       expect(estado.enviado?['_encolado_offline'], isTrue);
       expect(ColaCobrosOffline.instancia.pendientesDe(77).length, 1);
+      estado.dispose();
     });
 
     // Verificamos que MisCobrosPantalla muestre la tarjeta de la cola offline sin conexión.
@@ -525,6 +531,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('mis_cobros_cola_offline')), findsOneWidget);
     expect(find.textContaining('Ferretería Norte'), findsWidgets);
+    await tester.pumpWidget(const SizedBox.shrink());
+    estadoMisCobros.dispose();
 
     // Reconectamos y sincronizamos automáticamente la cola.
     RedTelefono.instancia.conectadoDePrueba = true;
@@ -766,5 +774,312 @@ void main() {
     expect(cuerpoRecibido, contains('cliente_uuid'));
     expect(cuerpoRecibido, contains('fotos[1]'));
     expect(cuerpoRecibido, contains('averia_fotos[0][]'));
+  });
+
+  testWidgets('Pestaña Clientes offline muestra cartera propia y de equipo, abre FichaCliente y permite Iniciar visita sin señal', (tester) async {
+    tester.view.physicalSize = const Size(1170, 2532);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+
+    // Usuario NO admin cuyas herramientas personales solo traen ['mi_aviso', 'mi_planificacion'],
+    // y cuyo usuario «Yo» (id 88) es Gerente con 0 clientes propios pero su vendedor 42 tiene clientes.
+    final arranqueGerente = Arranque.fromJson({
+      'usuario': {'id': 88, 'username': 'gerente_ventas', 'nombre': 'Luis Gerente'},
+      'perfil': {'rol': 'Gerente Ventas'},
+      'permisos': {'admin': false, 'administrar': false, 'crear_grupo': true, 'crear_privado': true},
+      'herramientas_propias': ['mi_aviso', 'mi_planificacion'],
+      'servidor': {'ahora': '2026-12-04T09:00:00-04:00', 'zona': 'America/Caracas', 'capacidades': []},
+      'cuenta': {'puede_cambiar': false},
+    });
+
+    final cache = CacheOffline(local, usuarioId: () => 88);
+    RedTelefono.instancia.wifiDePrueba = true;
+    RedTelefono.instancia.conectadoDePrueba = true;
+
+    final apiOnline = Api(
+      cliente: MockClient((r) async {
+        final path = r.url.path;
+        final qp = r.url.queryParameters;
+        if (path.endsWith('/mi-panel/datos')) {
+          return respuestaJson({
+            'ok': true,
+            'conv_propia': 5,
+            'datos': {'secciones': {}, 'pedidos': [], 'filtros': {}},
+          });
+        }
+        if (path.endsWith('/rutas/chat/inicio')) {
+          return respuestaJson({
+            'success': true,
+            'yo': {'id': 88, 'nombre': 'Luis Gerente'},
+            'puede_mi_ruta': true,
+            'puede_planificar': true,
+            'puede_armar': true,
+            'puede_evaluar': true,
+            'dias_alerta': 15,
+            'hoy': '2026-12-04',
+          });
+        }
+        if (path.endsWith('/rutas/chat/mi-ruta')) {
+          final vid = int.tryParse(qp['vendedor_id'] ?? '') ?? 88;
+          return respuestaJson({
+            'success': true,
+            'fecha': '2026-12-04',
+            'hoy': '2026-12-04',
+            'vendedor_id': vid,
+            'elige_vendedor': true,
+            'vendedores': [
+              {'id': 88, 'nombre': 'Yo (Luis Gerente)'},
+              {'id': 42, 'nombre': 'Juan Vendedor'},
+            ],
+            'puede_evaluar': true,
+            'puede_planificar': true,
+            'ruta': null,
+          });
+        }
+        if (path.endsWith('/rutas/chat/ruta-asignada')) {
+          return respuestaJson({'success': true, 'rutas': [], 'puede_evaluar': true});
+        }
+        if (path.endsWith('/rutas/chat/mis-clientes')) {
+          final vid = int.tryParse(qp['vendedor_id'] ?? '') ?? 88;
+          if (vid == 42) {
+            return respuestaJson({
+              'success': true,
+              'hay_mas': false,
+              'conteos': {'todos': 1, 'con_deuda': 1},
+              'clientes': [
+                {
+                  'id': 707,
+                  'nombre': 'Inversiones El Faro C.A.',
+                  'rif': 'J-40707070-1',
+                  'mobile': '04147070707',
+                  'direccion': 'Zona Industrial Valencia',
+                  'position': '10.1620,-67.9920',
+                  'con_deuda': true,
+                  'deuda': 350.0,
+                  'dias_vencidos': 12,
+                  'asignado': true,
+                  'pendiente': true,
+                  'ultima_visita': null,
+                  'dias_sin_visitar': null,
+                }
+              ],
+            });
+          }
+          // El gerente en «Yo» (88) tiene 0 clientes asignados directamente:
+          return respuestaJson({
+            'success': true,
+            'hay_mas': false,
+            'conteos': {'todos': 0},
+            'clientes': [],
+          });
+        }
+        if (path.endsWith('/rutas/evaluar/707/datos')) {
+          return respuestaJson({
+            'success': 1,
+            'cliente': {
+              'id': 707,
+              'nombre': 'Inversiones El Faro C.A.',
+              'ci': 'J-40707070-1',
+              'mobile': '04147070707',
+              'direccion': 'Zona Industrial Valencia',
+              'position': '10.1620,-67.9920',
+              'tiene_ubicacion': true,
+              'tiene_entrega': true,
+              'pendiente_entrega': false,
+            },
+            'radio_metros': 500,
+            'max_fotos': 4,
+            'moneda': '\$',
+            'plantilla': [
+              {
+                'nombre': 'Exhibición',
+                'items': [
+                  {'texto': '¿Local abierto y exhibiendo?', 'tipo': 'si_no'}
+                ],
+              }
+            ],
+            'facturas_vencidas': [],
+            'comprobantes': [],
+          });
+        }
+        return respuestaJson({'ok': true, 'ubicaciones': [], 'items': [], 'clientes': []});
+      }),
+    )
+      ..token = 'tok-88'
+      ..cacheOffline = cache;
+
+    await tester.runAsync(() async {
+      await SincronizadorOffline.instancia.cargarPreferencia(local, usuarioId: 88);
+      await SincronizadorOffline.instancia.descargarAhora(
+        api: apiOnline,
+        local: local,
+        arranque: arranqueGerente,
+      );
+    });
+
+    // Cortamos totalmente el internet (incluyendo caché HTTP vacía para simular caída total a VisitasOffline).
+    RedTelefono.instancia.wifiDePrueba = false;
+    RedTelefono.instancia.conectadoDePrueba = false;
+    final apiSinRed = Api(
+      cliente: MockClient((_) async => throw const SocketException('Sin internet')),
+    )
+      ..token = 'tok-88'
+      ..cacheOffline = CacheOffline(AlmacenEnMemoria(), usuarioId: () => 88);
+
+    final appOffline = AppEstado(api: apiSinRed, almacen: AlmacenFalso('tok-88'), local: local)..arranque = arranqueGerente;
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider<AppEstado>.value(
+        value: appOffline,
+        child: MaterialApp(home: MisClientesPantalla(api: apiSinRed, conv: 5, pestana: 1)),
+      ),
+    );
+    for (var i = 0; i < 30 && find.text('Inversiones El Faro C.A.').evaluate().isEmpty; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+      await tester.pump();
+    }
+    await tester.pumpAndSettle();
+
+    // 1. El cliente del equipo aparece en la pestaña «Clientes» sin internet y trae botón directo «Iniciar visita».
+    expect(find.text('Inversiones El Faro C.A.'), findsOneWidget);
+    expect(find.byKey(const ValueKey('mc_iniciar_visita_707')), findsOneWidget);
+
+    // 2. Al tocar la fila se abre FichaClientePantalla sintetizada offline (sin error de red) con su RIF y botón «🗺️ Iniciar visita».
+    await tester.tap(find.text('Inversiones El Faro C.A.'));
+    for (var i = 0; i < 20 && find.text('J-40707070-1').evaluate().isEmpty; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+      await tester.pump();
+    }
+    await tester.pumpAndSettle();
+    expect(find.text('J-40707070-1'), findsOneWidget);
+    expect(find.text('🗺️ Iniciar visita'), findsOneWidget);
+  });
+
+  testWidgets(
+      'Tarjeta del chat y FichaPedidoPantalla muestran franja de devolución solicitada activa y la ocultan si se rechaza',
+      (tester) async {
+    final apiMock = Api(
+      cliente: MockClient((r) async {
+        if (r.url.path.endsWith('/ajax/pedido')) {
+          return respuestaJson({
+            'ok': true,
+            'mensaje_id': 91,
+            'conversacion_id': 5,
+            'inhabilitada': false,
+            'acciones': [],
+            'puede_ver': true,
+            'pedido': {
+              'pedido_id': 555,
+              'folio': 'SO-2026-0555',
+              'estado': 'processed',
+              'estado_label': 'Facturado',
+              'paso_v2': 4,
+              'cliente': 'Comercial Los Andes',
+              'vendedor': 'Carlos',
+              'ubicacion': 'Galpón Central',
+              'fecha': '04/12/2026',
+              'factura': 'FAC-9901',
+              'total': 320.0,
+              'subtotal': 320.0,
+              'items_count': 1,
+              'devolucion_solicitada': true,
+              'devolucion': {
+                'id': 42,
+                'estado': 'aprobada',
+                'estado_label': 'Aprobada',
+              },
+              'lineas': [
+                {'producto': 'Aceite 15W40', 'cantidad': 2, 'unidad': 'caja', 'precio': 160.0, 'subtotal': 320.0},
+              ],
+              'historial': [],
+            },
+          });
+        }
+        return respuestaJson({'ok': true});
+      }),
+    )..token = 'tok-88';
+
+    final fichaActiva = FichaAccion(
+      clave: 'pedido',
+      entidadTipo: 'pedido',
+      entidadId: 555,
+      snapshot: {
+        'pedido_id': 555,
+        'folio': 'SO-2026-0555',
+        'estado': 'processed',
+        'estado_label': 'Facturado',
+        'paso_v2': 4,
+        'cliente': 'Comercial Los Andes',
+        'vendedor': 'Carlos',
+        'ubicacion': 'Galpón Central',
+        'total': 320.0,
+        'items_count': 1,
+        'primer_item': 'Aceite 15W40',
+        'devolucion_solicitada': true,
+        'devolucion': {
+          'id': 42,
+          'estado': 'pendiente',
+          'estado_label': 'Pendiente',
+        },
+      },
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: TarjetaFicha(
+              ficha: fichaActiva,
+              contexto: ContextoFicha(api: apiMock, mensajeId: 91, conv: 5),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // 1. La tarjeta en la conversación muestra la franja con número y estado «Pendiente».
+    expect(find.byKey(const ValueKey('franja_devolucion_pedido')), findsOneWidget);
+    expect(find.text('↩️ SE SOLICITÓ DEVOLUCIÓN #42'), findsOneWidget);
+    expect(find.text('Pendiente'), findsOneWidget);
+
+    // 2. Al abrir la ficha completa, también muestra la franja actualizada del servidor («Aprobada»).
+    await tester.tap(find.text('📦 Ver pedido y gestionar ↗'));
+    for (var i = 0; i < 20 && find.text('Aprobada').evaluate().isEmpty; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+      await tester.pump();
+    }
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('franja_devolucion_pedido')), findsOneWidget);
+    expect(find.text('↩️ SE SOLICITÓ DEVOLUCIÓN #42'), findsOneWidget);
+    expect(find.text('Aprobada'), findsOneWidget);
+
+    // 3. Si la devolución fue rechazada (`devolucion_solicitada: false`, `devolucion: null`), la franja no aparece.
+    final fichaRechazada = FichaAccion(
+      clave: 'pedido',
+      entidadTipo: 'pedido',
+      entidadId: 555,
+      snapshot: {
+        ...fichaActiva.snapshot,
+        'devolucion_solicitada': false,
+        'devolucion': null,
+        'ultimo_etapa': 'devolucion_solicitada',
+      },
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        key: UniqueKey(),
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: TarjetaFicha(
+              ficha: fichaRechazada,
+              contexto: ContextoFicha(api: apiMock, mensajeId: 92, conv: 5),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('franja_devolucion_pedido')), findsNothing);
   });
 }

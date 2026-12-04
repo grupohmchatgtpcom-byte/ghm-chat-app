@@ -24,6 +24,7 @@ class _Pedido extends StatelessWidget {
     final factura = txt(s, 'factura');
     final chofer = txt(s, 'chofer');
     final vendedorEntrega = txt(s, 'vendedor_entrega');
+    final devolucion = devolucionDePedido(s);
 
     final cuerpoDatos = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -120,6 +121,7 @@ class _Pedido extends StatelessWidget {
                 ],
               ),
             ),
+          if (devolucion != null) FranjaDevolucionPedido(info: devolucion),
           Padding(
             padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
             child: Column(

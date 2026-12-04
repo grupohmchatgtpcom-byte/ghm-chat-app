@@ -461,6 +461,42 @@ class PosOffline {
     }
   }
 
+  /// Devuelve todos los clientes en caché local del POS para [usuarioId] (combinando ubicaciones), como respaldo offline.
+  static Future<List<Map<String, dynamic>>> todosClientesCache(int usuarioId) async {
+    if (usuarioId <= 0) return const [];
+    final porId = <int, Map<String, dynamic>>{};
+    final prefijo = '${usuarioId}_';
+    for (final e in _clientesCacheMem.entries) {
+      if (!e.key.startsWith(prefijo)) continue;
+      for (final c in e.value) {
+        final id = aInt(c['id']);
+        if (id > 0) porId.putIfAbsent(id, () => Map<String, dynamic>.from(c));
+      }
+    }
+    if (_discoListo && ColaPedidosOffline.carpetaDePrueba == null) {
+      try {
+        final dir = await _cacheDir();
+        if (dir != null && await dir.exists()) {
+          await for (final ent in dir.list(followLinks: false)) {
+            if (ent is! File) continue;
+            final nombre = ent.uri.pathSegments.isEmpty ? '' : ent.uri.pathSegments.last;
+            if (!nombre.startsWith('clientes_$prefijo') || !nombre.endsWith('.json')) continue;
+            try {
+              final d = jsonDecode(await ent.readAsString());
+              if (d is Map<String, dynamic>) {
+                for (final c in aListaDeMapas(d['clientes'])) {
+                  final id = aInt(c['id']);
+                  if (id > 0) porId.putIfAbsent(id, () => Map<String, dynamic>.from(c));
+                }
+              }
+            } catch (_) {}
+          }
+        }
+      } catch (_) {}
+    }
+    return porId.values.toList();
+  }
+
   static String _nombreEtiqueta(Map<String, dynamic> ubicPrincipal, String clave, {required bool esMayor, required String fallback}) {
     final lista = aListaDeMapas(ubicPrincipal[esMayor ? 'mayor' : 'detal']);
     for (final e in lista) {

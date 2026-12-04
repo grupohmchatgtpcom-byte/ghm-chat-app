@@ -293,6 +293,18 @@ int pasoPedidoV2(Map<String, dynamic> p) {
   return null;
 }
 
+/// Si al pedido (o a alguna de sus facturas) se le solicitó devolución y no está rechazada (`PedidosChat::devolucionDelPedido`),
+/// devuelve su número y la etiqueta de su estado para pintar la franja `.ped-devolucion-franja`.
+({int id, String estadoLabel})? devolucionDePedido(Map<String, dynamic> p) {
+  final dev = p['devolucion'] is Map ? aMapa(p['devolucion']) : const <String, dynamic>{};
+  if (aTexto(dev['estado']).trim() == 'rechazada') return null;
+  final tiene = p.containsKey('devolucion_solicitada')
+      ? (aBool(p['devolucion_solicitada']) || dev.isNotEmpty)
+      : (dev.isNotEmpty || aTexto(p['ultimo_etapa']).trim() == 'devolucion_solicitada');
+  if (!tiene) return null;
+  return (id: aInt(dev['id']), estadoLabel: aTexto(dev['estado_label']).trim());
+}
+
 // ── Trámites (solicitud de pago, presupuesto, egreso) ──
 
 ({String titulo, String icono, Color color}) cabeceraDeTramite(FichaAccion f, String contenido) {

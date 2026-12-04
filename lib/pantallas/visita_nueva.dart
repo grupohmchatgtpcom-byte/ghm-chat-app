@@ -18,6 +18,8 @@ import '../ui/abrir_archivo.dart';
 import '../ui/camara.dart';
 import '../ui/ficha_comun.dart';
 import '../ui/tema.dart';
+import '../estado/cobro_estado.dart' show ClienteCobro;
+import 'cobro.dart';
 import 'pos_solicitud.dart';
 import '../ui/apariencia.dart';
 
@@ -1081,12 +1083,12 @@ class _VisitaPantallaState extends State<VisitaPantalla> with WidgetsBindingObse
         texto: 'Arma una solicitud de material POP a 0 para el cliente desde la app (también funciona sin señal).',
         alTocar: () => _abrirSolicitudPopEnVisita(aTexto(d['url_pedido_pop']), nombre),
       ),
-      if (aTexto(d['url_cobro']).isNotEmpty)
+      if (aTexto(d['url_cobro']).isNotEmpty || _v.clienteId > 0)
         _Opcion(
           icono: '💵',
           titulo: 'Cobrar',
-          texto: 'Registra el cobro en CxC2 con este cliente puesto.',
-          alTocar: () => _enLaWeb(aTexto(d['url_cobro']), 'Cobrar · $nombre'),
+          texto: 'Registra el cobro en la app con este cliente puesto (también funciona sin señal).',
+          alTocar: () => _abrirCobroEnVisita(aTexto(d['url_cobro']), nombre),
         ),
       if (_v.descuento != null)
         _Opcion(
@@ -1115,6 +1117,41 @@ class _VisitaPantallaState extends State<VisitaPantalla> with WidgetsBindingObse
       ..._comprobantes(),
       if ((_v.descuentoAplicado ?? '').isNotEmpty) _Aviso('✅ ${_v.descuentoAplicado}', tono: _Tono.ok),
     ];
+  }
+
+  Future<void> _abrirCobroEnVisita(String urlWeb, String nombre) async {
+    final cli = _v.cliente;
+    final cid = aInt(cli['id']) > 0 ? aInt(cli['id']) : widget.cliente;
+    final loc = widget.local ?? context.read<AppEstado?>()?.local;
+    final uid = widget.miId > 0 ? widget.miId : (context.read<AppEstado?>()?.arranque?.usuarioId ?? 0);
+    if (loc != null && uid > 0 && cid > 0) {
+      final inicial = ClienteCobro(
+        id: cid,
+        nombre: nombre.isEmpty ? 'Cliente #$cid' : nombre,
+        empresa: nombre,
+        rif: aTexto(cli['ci']),
+        telefono: aTexto(cli['mobile']),
+        deuda: 0,
+        enRevision: 0,
+        vendedor: aTexto(cli['vendedor']),
+        reciente: true,
+      );
+      final enviado = await abrirCobro(
+        context,
+        api: widget.api,
+        local: loc,
+        miId: uid,
+        conv: widget.conv,
+        clienteInicial: inicial,
+      );
+      if (enviado != null && mounted) {
+        await _v.refrescarComprobantes();
+      }
+      return;
+    }
+    if (urlWeb.isNotEmpty) {
+      await _enLaWeb(urlWeb, 'Cobrar · $nombre');
+    }
   }
 
   Future<void> _elegirPedidoOCotizacion() async {

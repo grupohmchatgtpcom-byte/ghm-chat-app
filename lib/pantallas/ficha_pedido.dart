@@ -425,6 +425,21 @@ class _FichaPedidoPantallaState extends State<FichaPedidoPantalla> {
             Sello('${e.icono} ${e.texto}', e.tono, grande: true),
           ],
         ),
+        if (devolucionDePedido(p) case final dev?) FranjaDevolucionPedido(info: dev, enTarjeta: false),
+        if (aBool(p['eliminacion_pendiente']))
+          Container(
+            margin: const EdgeInsets.only(top: 10),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              color: pal.claro(const Color(0xFFFEF2F2)),
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: pal.claro(const Color(0xFFFECACA))),
+            ),
+            child: Text(
+              '🗑️ Eliminación solicitada · falta que la aprueben o la rechacen',
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: pal.oscuro(const Color(0xFFB91C1C))),
+            ),
+          ),
         Padding(padding: const EdgeInsets.only(top: 10, bottom: 14), child: LineaDePasos(paso: pasoPedidoV2(p), denegado: aBool(p['denegado']))),
         RejillaDatos(datos: [
           ('Cliente', txt(p, 'cliente').isEmpty ? '—' : txt(p, 'cliente'), null),

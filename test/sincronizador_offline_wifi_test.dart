@@ -31,8 +31,8 @@ void main() {
   late Directory tmpDir;
   late AlmacenEnMemoria local;
 
-  setUp(() async {
-    tmpDir = await Directory.systemTemp.createTemp('ghm_sync_wifi_test_');
+  setUp(() {
+    tmpDir = Directory.systemTemp.createTempSync('ghm_sync_wifi_test_');
     CatalogoOffline.carpetaDePrueba = Directory('${tmpDir.path}/catalogo')..createSync(recursive: true);
     VisitasOffline.carpetaDePrueba = Directory('${tmpDir.path}/visitas')..createSync(recursive: true);
     ColaPedidosOffline.carpetaDePrueba = Directory('${tmpDir.path}/pos_cola')..createSync(recursive: true);
@@ -48,7 +48,7 @@ void main() {
     SincronizadorOffline.instancia.detener(limpiarResumen: true);
   });
 
-  tearDown(() async {
+  tearDown(() {
     SincronizadorOffline.instancia.reiniciarParaPruebas();
     DescargaSegundoPlano.instancia.reiniciarParaPruebas();
     RedTelefono.instancia.wifiDePrueba = null;
@@ -60,9 +60,11 @@ void main() {
     CobrosOffline.reiniciarParaPruebas();
     ConteosOffline.reiniciarParaPruebas();
     ColaCheckinDiarioOffline.reiniciarParaPruebas();
-    if (await tmpDir.exists()) {
-      await tmpDir.delete(recursive: true);
-    }
+    try {
+      if (tmpDir.existsSync()) {
+        tmpDir.deleteSync(recursive: true);
+      }
+    } catch (_) {}
   });
 
   Arranque arranquePrueba() => Arranque.fromJson({

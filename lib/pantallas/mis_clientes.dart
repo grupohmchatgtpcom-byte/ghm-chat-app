@@ -192,9 +192,28 @@ class _MisClientesPantallaState extends State<MisClientesPantalla> with SingleTi
   }
 
   Future<void> _cargarInicio() async {
+    final uid = _miUid;
+    if (uid > 0) {
+      unawaited(VisitasOffline.instancia.cargarResumen(uid).then((_) {
+        if (mounted) setState(() {});
+      }));
+    }
+    if (_inicio == null) {
+      final cache = await widget.api.leerCache('/rutas/chat/inicio');
+      if (cache != null && mounted && _inicio == null) {
+        setState(() {
+          _inicio = cache;
+          _fechaHoy = aTexto(cache['hoy']);
+          _error = null;
+        });
+      }
+    }
     try {
       final r = exigirExito(await widget.api.get('/rutas/chat/inicio'));
       if (!mounted) return;
+      if (!esRespuestaOffline(r) && _miUid > 0) {
+        unawaited(VisitasOffline.instancia.guardarInicio(_miUid, r));
+      }
       setState(() {
         _inicio = r;
         _fechaHoy = aTexto(r['hoy']);
@@ -208,18 +227,52 @@ class _MisClientesPantallaState extends State<MisClientesPantalla> with SingleTi
       if (_tabs.index == 1) _cargarClientes(reiniciar: true);
       if (_tabs.index == 2) _cargarAsignada();
     } on ApiError catch (e) {
-      if (mounted) setState(() => _error = e.status == 403 ? 'Tu rol no tiene rutas.' : (e.sinRed ? '${e.avisoCorto}. Inténtalo de nuevo.' : e.mensaje));
+      if (!mounted) return;
+      if (e.sinRed && _miUid > 0) {
+        final sintetico = _inicio ??
+            await VisitasOffline.instancia.leerOSintetizarInicio(
+              _miUid,
+              nombreUsuario: _app?.arranque?.nombre ?? '',
+            );
+        if (!mounted) return;
+        setState(() {
+          _inicio = sintetico;
+          _fechaHoy = aTexto(sintetico['hoy']);
+          _error = null;
+        });
+        if (_colaVisitas != null) {
+          unawaited(_colaVisitas!.cargar(_miUid, local: _app?.local));
+        }
+        _cargarMi(silencioso: true);
+        if (_tabs.index == 1) _cargarClientes(reiniciar: true);
+        if (_tabs.index == 2) _cargarAsignada(silencioso: true);
+        return;
+      }
+      setState(() => _error = e.status == 403 ? 'Tu rol no tiene rutas.' : (e.sinRed ? '${e.avisoCorto}. Inténtalo de nuevo.' : e.mensaje));
     }
   }
 
   String get _hoy => aTexto(_inicio?['hoy']);
   bool get _puedeArmar => aBool(_inicio?['puede_armar']);
+  bool get _puedeEvaluar =>
+      (_inicio != null && _inicio!.containsKey('puede_evaluar'))
+          ? aBool(_inicio!['puede_evaluar'])
+          : (_mi != null && _mi!.containsKey('puede_evaluar') ? aBool(_mi!['puede_evaluar']) : true);
+
+  int get _yoId => aInt(aMapa(_inicio?['yo'])['id']) > 0 ? aInt(aMapa(_inicio?['yo'])['id']) : _miUid;
+  bool get _esOtroVendedor => _vendedor > 0 && _vendedor != _yoId;
 
   Future<void> _cargarMi({bool silencioso = false}) async {
     setState(() => _cargandoMi = true);
     try {
-      final r = exigirExito(await widget.api.get('/rutas/chat/mi-ruta', query: {'fecha': _fechaHoy, if (_vendedor > 0) 'vendedor_id': '$_vendedor'}));
+      final r = exigirExito(await widget.api.get('/rutas/chat/mi-ruta', query: {
+        'fecha': _fechaHoy,
+        if (_esOtroVendedor) 'vendedor_id': '$_vendedor',
+      }));
       if (!mounted) return;
+      if (!esRespuestaOffline(r) && _miUid > 0 && _fechaHoy == _hoy) {
+        unawaited(VisitasOffline.instancia.guardarMiRuta(_miUid, r, vendedorId: _esOtroVendedor ? _vendedor : 0));
+      }
       setState(() {
         _mi = r;
         _vendedor = aInt(r['vendedor_id']);
@@ -234,6 +287,35 @@ class _MisClientesPantallaState extends State<MisClientesPantalla> with SingleTi
       }
     } on ApiError catch (e) {
       if (!mounted) return;
+      if (e.sinRed && _miUid > 0) {
+        final localMi = await VisitasOffline.instancia.leerMiRuta(
+          _miUid,
+          vendedorId: _esOtroVendedor ? _vendedor : 0,
+          fecha: _fechaHoy,
+        );
+        if (!mounted) return;
+        if (localMi != null) {
+          setState(() {
+            _mi = localMi;
+            if (aInt(localMi['vendedor_id']) > 0) _vendedor = aInt(localMi['vendedor_id']);
+            _cargandoMi = false;
+          });
+          return;
+        }
+        setState(() {
+          _mi ??= {
+            'success': true,
+            '_offline': true,
+            'fecha': _fechaHoy,
+            'hoy': _hoy,
+            'vendedor_id': _vendedor > 0 ? _vendedor : _miUid,
+            'puede_evaluar': _puedeEvaluar,
+            'ruta': null,
+          };
+          _cargandoMi = false;
+        });
+        return;
+      }
       setState(() => _cargandoMi = false);
       if (!silencioso) {
         avisoCorto(context, e.sinRed ? 'Sin conexión: no se pudo cargar la ruta.' : e.mensaje, mal: true);
@@ -246,19 +328,47 @@ class _MisClientesPantallaState extends State<MisClientesPantalla> with SingleTi
       _pagina = 1;
     }
     setState(() => _cargandoClientes = true);
+    final vidQuery = _esOtroVendedor ? _vendedor : 0;
     try {
       final r = exigirExito(await widget.api.get('/rutas/chat/mis-clientes', query: {
         'filtro': _filtro,
         if (_sinVisitaSel.isNotEmpty) 'sin_visita': _sinVisitaSel,
         if (_buscar.text.trim().isNotEmpty) 'buscar': _buscar.text.trim(),
         'pagina': '$_pagina',
-        if (_vendedor > 0) 'vendedor_id': '$_vendedor',
+        if (vidQuery > 0) 'vendedor_id': '$vidQuery',
       }));
       if (!mounted) return;
       final offline = esRespuestaOffline(r);
+      final listaLlegada = aListaDeMapas(r['clientes']);
+      // Si en modo offline la caché de «Yo» vino vacía (ej. Gerente/Admin), probamos la cartera consolidada del equipo.
+      if (offline && listaLlegada.isEmpty && vidQuery == 0 && _miUid > 0) {
+        final deEquipo = await VisitasOffline.instancia.consultarClientesLocal(
+          _miUid,
+          vendedorId: 0,
+          filtro: _filtro,
+          sinVisita: _sinVisitaSel,
+          buscar: _buscar.text,
+          pagina: _pagina,
+          diasAlerta: aInt(_inicio?['dias_alerta']) > 0 ? aInt(_inicio?['dias_alerta']) : 15,
+        );
+        if (!mounted) return;
+        if (deEquipo != null && aListaDeMapas(deEquipo['clientes']).isNotEmpty) {
+          setState(() {
+            if (reiniciar) _clientes.clear();
+            _clientes.addAll(aListaDeMapas(deEquipo['clientes']));
+            if (deEquipo['conteos'] is Map) _conteos = aMapa(deEquipo['conteos']);
+            _hayMas = aBool(deEquipo['hay_mas']);
+            _deudaTotal = deEquipo['deuda_total'] == null ? null : aNum(deEquipo['deuda_total']);
+            _cargandoClientes = false;
+            _clientesOffline = true;
+            _clientesOfflineEn = fechaRespuestaOffline(deEquipo);
+          });
+          return;
+        }
+      }
       setState(() {
         if (reiniciar) _clientes.clear();
-        _clientes.addAll(aListaDeMapas(r['clientes']));
+        _clientes.addAll(listaLlegada);
         if (r['conteos'] is Map) _conteos = aMapa(r['conteos']);
         _hayMas = aBool(r['hay_mas']);
         _deudaTotal = r['deuda_total'] == null ? null : aNum(r['deuda_total']);
@@ -269,7 +379,8 @@ class _MisClientesPantallaState extends State<MisClientesPantalla> with SingleTi
       if (!offline && _filtro == 'todos' && _sinVisitaSel.isEmpty && _buscar.text.trim().isEmpty && _pagina == 1 && _miUid > 0 && _app != null) {
         unawaited(VisitasOffline.instancia.guardarCartera(
           _miUid,
-          aListaDeMapas(r['clientes']),
+          listaLlegada,
+          vendedorId: vidQuery,
           conteos: r['conteos'] is Map ? aMapa(r['conteos']) : null,
           deudaTotal: r['deuda_total'] == null ? null : aNum(r['deuda_total']),
           completa: !aBool(r['hay_mas']),
@@ -280,6 +391,7 @@ class _MisClientesPantallaState extends State<MisClientesPantalla> with SingleTi
       if (e.sinRed && _miUid > 0) {
         final localRes = await VisitasOffline.instancia.consultarClientesLocal(
           _miUid,
+          vendedorId: vidQuery,
           filtro: _filtro,
           sinVisita: _sinVisitaSel,
           buscar: _buscar.text,
@@ -307,11 +419,27 @@ class _MisClientesPantallaState extends State<MisClientesPantalla> with SingleTi
   }
 
   Future<void> _cargarAsignada({bool silencioso = false}) async {
+    final vidQuery = _esOtroVendedor ? _vendedor : 0;
     try {
-      final r = exigirExito(await widget.api.get('/rutas/chat/ruta-asignada', query: {if (_vendedor > 0) 'vendedor_id': '$_vendedor'}));
-      if (mounted) setState(() => _asignada = r);
+      final r = exigirExito(await widget.api.get('/rutas/chat/ruta-asignada', query: {if (vidQuery > 0) 'vendedor_id': '$vidQuery'}));
+      if (!mounted) return;
+      if (!esRespuestaOffline(r) && _miUid > 0) {
+        unawaited(VisitasOffline.instancia.guardarRutaAsignada(_miUid, r, vendedorId: vidQuery));
+      }
+      setState(() => _asignada = r);
     } on ApiError catch (e) {
-      if (mounted && !silencioso) avisoCorto(context, e.sinRed ? 'Sin conexión.' : e.mensaje, mal: true);
+      if (!mounted) return;
+      if (e.sinRed && _miUid > 0) {
+        final localAsig = await VisitasOffline.instancia.leerRutaAsignada(_miUid, vendedorId: vidQuery);
+        if (!mounted) return;
+        if (localAsig != null) {
+          setState(() => _asignada = localAsig);
+          return;
+        }
+        setState(() => _asignada ??= {'success': true, '_offline': true, 'rutas': const [], 'puede_evaluar': _puedeEvaluar});
+        return;
+      }
+      if (!silencioso) avisoCorto(context, e.sinRed ? 'Sin conexión.' : e.mensaje, mal: true);
     }
   }
 
@@ -835,6 +963,8 @@ class _MisClientesPantallaState extends State<MisClientesPantalla> with SingleTi
   Widget _clientesTab() {
     final conteos = _conteos ?? const <String, dynamic>{};
     final sinVisita = aMapa(conteos['sin_visita']);
+    final dMi = _mi;
+    final vendedoresLista = dMi != null && aBool(dMi['elige_vendedor']) ? aListaDeMapas(dMi['vendedores']) : const <Map<String, dynamic>>[];
     return Column(
       children: [
         Container(
@@ -842,6 +972,30 @@ class _MisClientesPantallaState extends State<MisClientesPantalla> with SingleTi
           padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
           child: Column(
             children: [
+              if (vendedoresLista.isNotEmpty)
+                Container(
+                  margin: const EdgeInsets.only(bottom: 8),
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  decoration: BoxDecoration(color: pal.superficie, borderRadius: BorderRadius.circular(12), border: Border.all(color: pal.borde)),
+                  child: DropdownButtonHideUnderline(
+                    child: DropdownButton<int>(
+                      key: const ValueKey('mc_clientes_vendedor_dd'),
+                      value: vendedoresLista.any((v) => aInt(v['id']) == _vendedor) ? _vendedor : null,
+                      isExpanded: true,
+                      items: [for (final v in vendedoresLista) DropdownMenuItem(value: aInt(v['id']), child: Text(aTexto(v['nombre'])))],
+                      onChanged: (v) {
+                        if (v == null || v == _vendedor) return;
+                        setState(() {
+                          _vendedor = v;
+                          _conteos = null;
+                          _asignada = null;
+                        });
+                        _cargarMi(silencioso: true);
+                        _cargarClientes(reiniciar: true);
+                      },
+                    ),
+                  ),
+                ),
               TextField(
                 controller: _buscar,
                 onChanged: (_) {
@@ -975,7 +1129,15 @@ class _MisClientesPantallaState extends State<MisClientesPantalla> with SingleTi
             if (_armando) {
               setState(() => elegido ? _elegidos.remove(id) : _elegidos.add(id));
             } else {
-              abrirFichaCliente(context, widget.api, id, conv: widget.conv, alVisitar: () => _visitar(id, clienteRespaldo: c), alCambiarExpediente: actualizarExp);
+              abrirFichaCliente(
+                context,
+                widget.api,
+                id,
+                conv: widget.conv,
+                clienteRespaldo: c,
+                alVisitar: _puedeEvaluar ? () => _visitar(id, clienteRespaldo: c) : null,
+                alCambiarExpediente: actualizarExp,
+              );
             }
           },
           child: Padding(
@@ -1032,7 +1194,8 @@ class _MisClientesPantallaState extends State<MisClientesPantalla> with SingleTi
                           id,
                           conv: widget.conv,
                           abrirExpediente: true,
-                          alVisitar: () => _visitar(id),
+                          clienteRespaldo: c,
+                          alVisitar: _puedeEvaluar ? () => _visitar(id, clienteRespaldo: c) : null,
                           alCambiarExpediente: actualizarExp,
                         ),
                         child: expCompleto
@@ -1048,6 +1211,23 @@ class _MisClientesPantallaState extends State<MisClientesPantalla> with SingleTi
                     if (aTexto(c['ultima_visita']).isNotEmpty) Pastilla('✅ ${fechaRuta(aTexto(c['ultima_visita']))}', fondo: const Color(0xFFE7F6ED), letra: _verde),
                   ],
                 ),
+                if (!_armando && _puedeEvaluar && id > 0)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: SizedBox(
+                      width: double.infinity,
+                      child: FilledButton.tonalIcon(
+                        key: ValueKey('mc_iniciar_visita_$id'),
+                        onPressed: () => _visitar(id, clienteRespaldo: c),
+                        icon: const Icon(Icons.place_outlined, size: 17),
+                        label: const Text('Iniciar visita'),
+                        style: FilledButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                        ),
+                      ),
+                    ),
+                  ),
               ],
             ),
           ),
@@ -1517,6 +1697,7 @@ Future<void> abrirFichaCliente(
   int cliente, {
   int conv = 0,
   bool abrirExpediente = false,
+  Map<String, dynamic>? clienteRespaldo,
   VoidCallback? alVisitar,
   void Function(Map<String, dynamic> estado)? alCambiarExpediente,
 }) {
@@ -1526,6 +1707,7 @@ Future<void> abrirFichaCliente(
       cliente: cliente,
       conv: conv,
       abrirExpediente: abrirExpediente,
+      clienteRespaldo: clienteRespaldo,
       alVisitar: alVisitar,
       alCambiarExpediente: alCambiarExpediente,
     ),
@@ -1541,6 +1723,7 @@ class FichaClientePantalla extends StatefulWidget {
     required this.cliente,
     this.conv = 0,
     this.abrirExpediente = false,
+    this.clienteRespaldo,
     this.alVisitar,
     this.alCambiarExpediente,
     this.elegirArchivo,
@@ -1550,6 +1733,7 @@ class FichaClientePantalla extends StatefulWidget {
   final int cliente;
   final int conv;
   final bool abrirExpediente;
+  final Map<String, dynamic>? clienteRespaldo;
   final VoidCallback? alVisitar;
   final void Function(Map<String, dynamic> estado)? alCambiarExpediente;
 
@@ -1572,11 +1756,37 @@ class _FichaClientePantallaState extends State<FichaClientePantalla> {
   }
 
   Future<void> _cargar() async {
+    setState(() => _error = null);
+    final ruta = '/rutas/chat/ficha/${widget.cliente}';
+    if (_f == null) {
+      final cache = await widget.api.leerCache(ruta);
+      if (cache != null && mounted && _f == null) {
+        setState(() => _f = cache);
+      }
+    }
     try {
-      final r = exigirExito(await widget.api.get('/rutas/chat/ficha/${widget.cliente}'));
+      final r = exigirExito(await widget.api.get(ruta));
       if (mounted) setState(() => _f = r);
     } on ApiError catch (e) {
-      if (mounted) setState(() => _error = e.sinRed ? '${e.avisoCorto}. Inténtalo de nuevo.' : e.mensaje);
+      if (!mounted) return;
+      if (e.sinRed) {
+        if (_f != null) return;
+        int uid = 0;
+        try {
+          uid = context.read<AppEstado?>()?.arranque?.usuarioId ?? 0;
+        } catch (_) {}
+        final sintetica = await VisitasOffline.instancia.sintetizarFichaCliente(
+          uid,
+          widget.cliente,
+          respaldo: widget.clienteRespaldo,
+        );
+        if (!mounted) return;
+        if (sintetica != null) {
+          setState(() => _f = sintetica);
+          return;
+        }
+      }
+      setState(() => _error = e.sinRed ? '${e.avisoCorto}. Inténtalo de nuevo.' : e.mensaje);
     }
   }
 
@@ -1795,6 +2005,8 @@ class _FichaClientePantallaState extends State<FichaClientePantalla> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(14, 14, 14, 24),
       children: [
+        if (esRespuestaOffline(f))
+          BannerDatosOffline(guardadoEn: fechaRespuestaOffline(f), alReintentar: _cargar),
         Wrap(
           spacing: 8,
           runSpacing: 8,

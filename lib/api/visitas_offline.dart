@@ -9,6 +9,8 @@ import 'package:path_provider/path_provider.dart';
 import '../modelos/util.dart';
 import 'almacen_local.dart';
 import 'api.dart';
+import 'cobros_offline.dart';
+import 'pos_offline.dart';
 
 /// Resumen del paquete de ruta y clientes descargado para trabajar sin conexión.
 class ResumenRutaOffline {
@@ -54,12 +56,27 @@ class VisitasOffline {
   static Directory? carpetaDePrueba;
 
   final Map<int, List<Map<String, dynamic>>> _plantillasMem = {};
-  final Map<int, Map<String, dynamic>> _carterasMem = {};
+  final Map<String, Map<String, dynamic>> _carterasMem = {};
+  final Map<int, Map<String, dynamic>> _iniciosMem = {};
+  final Map<String, Map<String, dynamic>> _miRutaMem = {};
+  final Map<String, Map<String, dynamic>> _asignadaMem = {};
   final Map<String, Map<String, dynamic>> _datosEvalMem = {};
   final Map<int, ResumenRutaOffline> _resumenMem = {};
   final Set<int> _precalentando = {};
+  final Set<String> _archivosEscritosEnPrueba = {};
+
+  bool _puedeLeerDisco(String nombreArchivo) =>
+      carpetaDePrueba == null || _archivosEscritosEnPrueba.contains(nombreArchivo);
 
   static String _claveEval(int uid, int clienteId) => '$uid:$clienteId';
+  static String _claveCartera(int uid, int vendedorId) {
+    if (vendedorId == -1) return 'u${uid}_cartera_equipo';
+    if (vendedorId <= 0 || vendedorId == uid) return 'u${uid}_cartera';
+    return 'u${uid}_cartera_v$vendedorId';
+  }
+
+  static String _claveVendedorRuta(int uid, int vendedorId) =>
+      (vendedorId <= 0 || vendedorId == uid) ? 'u$uid' : 'u${uid}_v$vendedorId';
 
   ResumenRutaOffline? resumenEnMemoria(int uid) => _resumenMem[uid];
 
@@ -85,6 +102,8 @@ class VisitasOffline {
   }
 
   Future<void> _escribirJsonArchivo(File f, Map<String, dynamic> datos) async {
+    final nombre = f.uri.pathSegments.isEmpty ? '' : f.uri.pathSegments.last;
+    if (nombre.isNotEmpty) _archivosEscritosEnPrueba.add(nombre);
     try {
       await f.parent.create(recursive: true);
       final tmp = File('${f.path}.tmp');
@@ -98,9 +117,11 @@ class VisitasOffline {
     if (uid <= 0) return null;
     final enMem = _resumenMem[uid];
     if (enMem != null) return enMem;
+    final nombre = 'u${uid}_resumen.json';
+    if (!_puedeLeerDisco(nombre)) return null;
     final dir = await _baseDir();
     if (dir == null) return null;
-    final d = await _leerJsonArchivo(File('${dir.path}/u${uid}_resumen.json'));
+    final d = await _leerJsonArchivo(File('${dir.path}/$nombre'));
     if (d == null) return null;
     final r = ResumenRutaOffline.fromJson(d);
     _resumenMem[uid] = r;
@@ -133,16 +154,156 @@ class VisitasOffline {
     }
   }
 
-  /// Guarda la cartera local de clientes. Si [completa] es false, no pisa una descarga completa previa con más filas.
+  Future<void> guardarInicio(int uid, Map<String, dynamic> inicio) async {
+    if (uid <= 0 || inicio['_offline'] == true) return;
+    final limpio = Map<String, dynamic>.from(inicio)
+      ..remove('_offline')
+      ..remove('_offline_en')
+      ..remove('_solo_resumen')
+      ..['_guardado_en'] = DateTime.now().toIso8601String();
+    _iniciosMem[uid] = limpio;
+    final dir = await _baseDir();
+    if (dir != null) await _escribirJsonArchivo(File('${dir.path}/u${uid}_inicio.json'), limpio);
+  }
+
+  Future<Map<String, dynamic>> leerOSintetizarInicio(int uid, {String nombreUsuario = ''}) async {
+    if (uid > 0) {
+      var guardado = _iniciosMem[uid];
+      final nombre = 'u${uid}_inicio.json';
+      if (guardado == null && _puedeLeerDisco(nombre)) {
+        final dir = await _baseDir();
+        if (dir != null) {
+          guardado = await _leerJsonArchivo(File('${dir.path}/$nombre'));
+          if (guardado != null) _iniciosMem[uid] = guardado;
+        }
+      }
+      if (guardado != null) {
+        return {
+          ...guardado,
+          '_offline': true,
+          '_offline_en': aTexto(guardado['_guardado_en']),
+        };
+      }
+    }
+    final ahora = DateTime.now();
+    final hoyIso = '${ahora.year}-${ahora.month.toString().padLeft(2, '0')}-${ahora.day.toString().padLeft(2, '0')}';
+    return {
+      'success': true,
+      '_offline': true,
+      '_offline_en': ahora.toIso8601String(),
+      'yo': {'id': uid, 'nombre': nombreUsuario},
+      'puede_mi_ruta': true,
+      'puede_planificar': false,
+      'puede_armar': false,
+      'puede_evaluar': true,
+      'max_fotos': 4,
+      'dias_alerta': 15,
+      'hoy': hoyIso,
+    };
+  }
+
+  Future<void> guardarMiRuta(int uid, Map<String, dynamic> miRuta, {int vendedorId = 0}) async {
+    if (uid <= 0 || miRuta['_offline'] == true) return;
+    final vidReal = vendedorId > 0 ? vendedorId : aInt(miRuta['vendedor_id']);
+    final k = _claveVendedorRuta(uid, vidReal);
+    final limpio = Map<String, dynamic>.from(miRuta)
+      ..remove('_offline')
+      ..remove('_offline_en')
+      ..remove('_solo_resumen')
+      ..['_guardado_en'] = DateTime.now().toIso8601String();
+    _miRutaMem[k] = limpio;
+    final dir = await _baseDir();
+    if (dir != null) await _escribirJsonArchivo(File('${dir.path}/${k}_miruta.json'), limpio);
+  }
+
+  Future<Map<String, dynamic>?> leerMiRuta(int uid, {int vendedorId = 0, String fecha = ''}) async {
+    if (uid <= 0) return null;
+    final k = _claveVendedorRuta(uid, vendedorId);
+    final nombre = '${k}_miruta.json';
+    var d = _miRutaMem[k];
+    if (d == null && _puedeLeerDisco(nombre)) {
+      final dir = await _baseDir();
+      if (dir != null) {
+        d = await _leerJsonArchivo(File('${dir.path}/$nombre'));
+        if (d != null) _miRutaMem[k] = d;
+      }
+    }
+    if (d == null && vendedorId > 0 && vendedorId != uid) {
+      // Si pidieron otro vendedor y no tenía ruta propia, conserva el selector `vendedores` de la base.
+      final base = await leerMiRuta(uid, vendedorId: 0);
+      if (base != null) {
+        return {
+          ...base,
+          'vendedor_id': vendedorId,
+          if (fecha.isNotEmpty) 'fecha': fecha,
+          'ruta': null,
+          '_offline': true,
+        };
+      }
+    }
+    if (d == null) return null;
+    if (fecha.isNotEmpty && aTexto(d['fecha']).isNotEmpty && aTexto(d['fecha']) != fecha) {
+      return {
+        ...d,
+        'fecha': fecha,
+        'ruta': null,
+        '_offline': true,
+        '_offline_en': aTexto(d['_guardado_en']),
+      };
+    }
+    return {
+      ...d,
+      '_offline': true,
+      '_offline_en': aTexto(d['_guardado_en']),
+    };
+  }
+
+  Future<void> guardarRutaAsignada(int uid, Map<String, dynamic> asignada, {int vendedorId = 0}) async {
+    if (uid <= 0 || asignada['_offline'] == true) return;
+    final k = _claveVendedorRuta(uid, vendedorId);
+    final limpio = Map<String, dynamic>.from(asignada)
+      ..remove('_offline')
+      ..remove('_offline_en')
+      ..remove('_solo_resumen')
+      ..['_guardado_en'] = DateTime.now().toIso8601String();
+    _asignadaMem[k] = limpio;
+    final dir = await _baseDir();
+    if (dir != null) await _escribirJsonArchivo(File('${dir.path}/${k}_asignada.json'), limpio);
+  }
+
+  Future<Map<String, dynamic>?> leerRutaAsignada(int uid, {int vendedorId = 0}) async {
+    if (uid <= 0) return null;
+    final k = _claveVendedorRuta(uid, vendedorId);
+    final nombre = '${k}_asignada.json';
+    var d = _asignadaMem[k];
+    if (d == null && _puedeLeerDisco(nombre)) {
+      final dir = await _baseDir();
+      if (dir != null) {
+        d = await _leerJsonArchivo(File('${dir.path}/$nombre'));
+        if (d != null) _asignadaMem[k] = d;
+      }
+    }
+    if (d == null) return null;
+    return {
+      ...d,
+      '_offline': true,
+      '_offline_en': aTexto(d['_guardado_en']),
+    };
+  }
+
+  /// Guarda la cartera local de clientes (propia, de un vendedor específico o `-1` para todo el equipo).
+  /// Si [completa] es false, no pisa una descarga completa previa con más filas.
   Future<void> guardarCartera(
     int uid,
     List<Map<String, dynamic>> clientes, {
+    int vendedorId = 0,
     Map<String, dynamic>? conteos,
     double? deudaTotal,
     bool completa = false,
   }) async {
     if (uid <= 0) return;
-    final previa = _carterasMem[uid];
+    final k = _claveCartera(uid, vendedorId);
+    final previa = _carterasMem[k];
     if (!completa && previa != null && aBool(previa['completa'])) {
       final anteriores = aListaDeMapas(previa['clientes']);
       if (anteriores.length >= clientes.length && clientes.isNotEmpty) return;
@@ -151,34 +312,111 @@ class VisitasOffline {
     final paquete = <String, dynamic>{
       'actualizado_en': ahora,
       'completa': completa,
+      'vendedor_id': vendedorId,
       'clientes': clientes,
       if (conteos != null) 'conteos': conteos,
       if (deudaTotal != null) 'deuda_total': deudaTotal,
     };
-    _carterasMem[uid] = paquete;
+    _carterasMem[k] = paquete;
     final dir = await _baseDir();
-    if (dir != null) await _escribirJsonArchivo(File('${dir.path}/u${uid}_cartera.json'), paquete);
+    if (dir != null) await _escribirJsonArchivo(File('${dir.path}/$k.json'), paquete);
+  }
+
+  Future<Map<String, dynamic>?> _leerCarteraRaw(int uid, int vendedorId) async {
+    if (uid <= 0) return null;
+    final k = _claveCartera(uid, vendedorId);
+    final mem = _carterasMem[k];
+    if (mem != null) return mem;
+    final nombre = '$k.json';
+    if (!_puedeLeerDisco(nombre)) return null;
+    final dir = await _baseDir();
+    if (dir == null) return null;
+    final d = await _leerJsonArchivo(File('${dir.path}/$nombre'));
+    if (d != null) _carterasMem[k] = d;
+    return d;
+  }
+
+  Future<List<Map<String, dynamic>>> _clientesRespaldoPosYCobros(int uid) async {
+    final porId = <int, Map<String, dynamic>>{};
+    try {
+      final deCobros = await CobrosOffline.instancia.buscarClientesLocal(
+        uid,
+        '',
+        incluirRespaldoVisitas: false,
+      );
+      for (final c in deCobros) {
+        final id = aInt(c['id']);
+        if (id <= 0) continue;
+        final deuda = aNum(c['deuda']);
+        porId[id] = {
+          'id': id,
+          'nombre': aTexto(c['empresa']).isNotEmpty ? aTexto(c['empresa']) : aTexto(c['nombre']),
+          'rif': aTexto(c['rif']),
+          'mobile': aTexto(c['telefono']),
+          'direccion': '',
+          'deuda': deuda,
+          'con_deuda': deuda > 0.01,
+          'vendedor': aTexto(c['vendedor']),
+        };
+      }
+    } catch (_) {}
+    try {
+      final dePos = await PosOffline.todosClientesCache(uid);
+      for (final c in dePos) {
+        final id = aInt(c['id']);
+        if (id <= 0) continue;
+        final existente = porId[id];
+        final nombre = aTexto(c['customer_name']).isNotEmpty ? aTexto(c['customer_name']) : aTexto(c['text']);
+        porId[id] = {
+          ...?existente,
+          'id': id,
+          if ((existente == null || aTexto(existente['nombre']).isEmpty) && nombre.isNotEmpty) 'nombre': nombre,
+          if ((existente == null || aTexto(existente['rif']).isEmpty) && aTexto(c['tax_number']).isNotEmpty)
+            'rif': aTexto(c['tax_number']),
+          if ((existente == null || aTexto(existente['mobile']).isEmpty) && aTexto(c['mobile']).isNotEmpty)
+            'mobile': aTexto(c['mobile']),
+          if (aTexto(c['shipping_address']).isNotEmpty || aTexto(c['address_line_1']).isNotEmpty)
+            'direccion': aTexto(c['address_line_1']).isNotEmpty ? aTexto(c['address_line_1']) : aTexto(c['shipping_address']),
+        };
+      }
+    } catch (_) {}
+    final lista = porId.values.toList()
+      ..sort((a, b) => aTexto(a['nombre']).toLowerCase().compareTo(aTexto(b['nombre']).toLowerCase()));
+    return lista;
   }
 
   /// Consulta, filtra y busca clientes guardados localmente cuando no hay conexión.
   Future<Map<String, dynamic>?> consultarClientesLocal(
     int uid, {
+    int vendedorId = 0,
     String filtro = 'todos',
     String sinVisita = '',
     String buscar = '',
     int pagina = 1,
     int porPagina = 40,
     int diasAlerta = 15,
+    bool incluirRespaldoExterno = true,
   }) async {
     if (uid <= 0) return null;
-    var paquete = _carterasMem[uid];
-    if (paquete == null) {
-      final dir = await _baseDir();
-      if (dir == null) return null;
-      paquete = await _leerJsonArchivo(File('${dir.path}/u${uid}_cartera.json'));
-      if (paquete == null) return null;
-      _carterasMem[uid] = paquete;
+    var paquete = await _leerCarteraRaw(uid, vendedorId);
+    // Si el usuario (p. ej. Admin o Gerente en «Yo») tiene 0 clientes propios, cae a la cartera consolidada de su equipo.
+    if ((vendedorId <= 0 || vendedorId == uid) && (paquete == null || aListaDeMapas(paquete['clientes']).isEmpty)) {
+      final equipo = await _leerCarteraRaw(uid, -1);
+      if (equipo != null && aListaDeMapas(equipo['clientes']).isNotEmpty) {
+        paquete = equipo;
+      }
     }
+    // Última red de seguridad: si aún no hay cartera de rutas, reconstruye desde clientes descargados de Cobros / POS.
+    if (incluirRespaldoExterno && (paquete == null || aListaDeMapas(paquete['clientes']).isEmpty)) {
+      final respaldo = await _clientesRespaldoPosYCobros(uid);
+      if (respaldo.isNotEmpty) {
+        paquete = {
+          'actualizado_en': DateTime.now().toIso8601String(),
+          'clientes': respaldo,
+        };
+      }
+    }
+    if (paquete == null) return null;
     final todos = aListaDeMapas(paquete['clientes']);
     final q = _llana(buscar);
     final hoyDias = diasAlerta;
@@ -301,11 +539,16 @@ class VisitasOffline {
     Map<String, dynamic>? clienteRespaldo,
   }) async {
     if (uid <= 0 || clienteId <= 0) return null;
-    final dir = await _baseDir();
+    final nombreEval = 'u${uid}_eval_$clienteId.json';
+    final nombrePlantilla = 'u${uid}_plantilla.json';
+    final necesitaDisco = (_datosEvalMem[_claveEval(uid, clienteId)] == null && _puedeLeerDisco(nombreEval)) ||
+        (_plantillasMem[uid] == null && _puedeLeerDisco(nombrePlantilla));
+    final dir = necesitaDisco ? await _baseDir() : null;
 
     // 1. Snapshot individual previo.
     final k = _claveEval(uid, clienteId);
-    var ind = _datosEvalMem[k] ?? (dir == null ? null : await _leerJsonArchivo(File('${dir.path}/u${uid}_eval_$clienteId.json')));
+    var ind = _datosEvalMem[k] ??
+        (dir != null && _puedeLeerDisco(nombreEval) ? await _leerJsonArchivo(File('${dir.path}/$nombreEval')) : null);
     if (ind != null && aListaDeMapas(ind['plantilla']).isNotEmpty) {
       _datosEvalMem[k] = ind;
       final copia = Map<String, dynamic>.from(ind)..['_offline'] = true;
@@ -319,7 +562,8 @@ class VisitasOffline {
     var moneda = '\$';
     var radio = 500;
     var maxFotos = 4;
-    final metaPlantilla = dir == null ? null : await _leerJsonArchivo(File('${dir.path}/u${uid}_plantilla.json'));
+    final metaPlantilla =
+        dir != null && _puedeLeerDisco(nombrePlantilla) ? await _leerJsonArchivo(File('${dir.path}/$nombrePlantilla')) : null;
     if (metaPlantilla != null) {
       final listaP = aListaDeMapas(metaPlantilla['plantilla']);
       if (listaP.isNotEmpty) {
@@ -330,17 +574,73 @@ class VisitasOffline {
       if (aInt(metaPlantilla['radio_metros']) > 0) radio = aInt(metaPlantilla['radio_metros']);
       if (aInt(metaPlantilla['max_fotos']) > 0) maxFotos = aInt(metaPlantilla['max_fotos']);
     }
-    if (plantilla == null || plantilla.isEmpty) return null;
 
     var cli = <String, dynamic>{...?clienteRespaldo};
-    var cartera = _carterasMem[uid] ?? (dir == null ? null : await _leerJsonArchivo(File('${dir.path}/u${uid}_cartera.json')));
-    if (cartera != null) {
-      _carterasMem[uid] = cartera;
-      final encontrado = aListaDeMapas(cartera['clientes']).where((x) => aInt(x['id']) == clienteId).firstOrNull;
-      if (encontrado != null) cli = {...encontrado, ...cli};
+    for (final vid in const [0, -1]) {
+      final cartera = await _leerCarteraRaw(uid, vid);
+      if (cartera != null) {
+        final encontrado = aListaDeMapas(cartera['clientes']).where((x) => aInt(x['id']) == clienteId).firstOrNull;
+        if (encontrado != null) {
+          cli = {...encontrado, ...cli};
+          break;
+        }
+      }
     }
 
-    final pos = aTexto(cli['position']);
+    // Si aún no se había descargado ninguna plantilla maestra pero el cliente viene respaldado (o está en cartera),
+    // usa una plantilla estándar para no bloquear el inicio de la visita en zonas sin señal.
+    if (plantilla == null || plantilla.isEmpty) {
+      if (cli.isEmpty) return null;
+      plantilla = const [
+        {
+          'nombre': 'Evaluación comercial',
+          'items': [
+            {
+              'texto': '¿El cliente tiene factura vencida?',
+              'tipo': 'si_no',
+              'desplegar': true,
+              'desplegar_cuando': 'ambos',
+            },
+            {
+              'texto': 'Exhibición y atención en el establecimiento',
+              'tipo': 'si_no',
+            },
+          ],
+        },
+      ];
+    }
+
+    // Si hay facturas descargadas en CobrosOffline, las expone como referencia vencida/pendiente.
+    final facturasVencidas = <Map<String, dynamic>>[];
+    try {
+      final cobCli = await CobrosOffline.instancia.armarClienteLocal(
+        uid,
+        [(id: clienteId, nombre: aTexto(cli['nombre']))],
+        '',
+      );
+      if (cobCli != null) {
+        for (final f in aListaDeMapas(cobCli['facturas'])) {
+          final disp = aNum(f['disponible']);
+          if (disp <= 0.01) continue;
+          facturasVencidas.add({
+            'id': aInt(f['id']),
+            'tipo': 'Factura',
+            'numero': aTexto(f['numero']),
+            'fecha': aTexto(f['fecha']),
+            'vence': aTexto(f['vence']),
+            'dias_vencidos': aInt(f['dias_mora']),
+            'total': aNum(f['total']),
+            'pagado': aNum(f['pagado']),
+            'saldo': disp,
+            'observaciones': const <Map<String, dynamic>>[],
+          });
+        }
+      }
+    } catch (_) {}
+
+    final pos = aTexto(cli['position']).isNotEmpty
+        ? aTexto(cli['position'])
+        : (cli['lat'] != null && cli['lng'] != null ? '${cli['lat']},${cli['lng']}' : '');
     return {
       'success': 1,
       '_offline': true,
@@ -350,8 +650,9 @@ class VisitasOffline {
       'max_fotos': maxFotos,
       'parada_id': paradaId,
       'parada_ruta_id': rutaId,
+      'url_cobro': '/cxc2?contact_id=$clienteId',
       'plantilla': plantilla,
-      'facturas_vencidas': const <Map<String, dynamic>>[],
+      'facturas_vencidas': facturasVencidas,
       'comprobantes': const <Map<String, dynamic>>[],
       'cliente': {
         'id': clienteId,
@@ -367,6 +668,125 @@ class VisitasOffline {
     };
   }
 
+  /// Sintetiza la ficha completa de un cliente (`chatFichaCliente`) sin internet a partir de la cartera local y `CobrosOffline`.
+  Future<Map<String, dynamic>?> sintetizarFichaCliente(
+    int uid,
+    int clienteId, {
+    Map<String, dynamic>? respaldo,
+  }) async {
+    if (clienteId <= 0) return null;
+    var cli = <String, dynamic>{...?respaldo};
+    if (uid > 0) {
+      for (final vid in const [0, -1]) {
+        final cartera = await _leerCarteraRaw(uid, vid);
+        if (cartera != null) {
+          final encontrado = aListaDeMapas(cartera['clientes']).where((x) => aInt(x['id']) == clienteId).firstOrNull;
+          if (encontrado != null) {
+            cli = {...encontrado, ...cli};
+            break;
+          }
+        }
+      }
+      final eval = _datosEvalMem[_claveEval(uid, clienteId)];
+      if (eval != null && eval['cliente'] is Map) {
+        cli = {...aMapa(eval['cliente']), ...cli};
+      }
+    }
+
+    final facturas = <Map<String, dynamic>>[];
+    var deuda = aNum(cli['deuda']);
+    var vendedor = aTexto(cli['vendedor']);
+    if (uid > 0) {
+      try {
+        final cobCli = await CobrosOffline.instancia.armarClienteLocal(
+          uid,
+          [(id: clienteId, nombre: aTexto(cli['nombre']))],
+          '',
+        );
+        if (cobCli != null) {
+          if (vendedor.isEmpty) vendedor = aTexto(cobCli['vendedor']);
+          var suma = 0.0;
+          for (final f in aListaDeMapas(cobCli['facturas'])) {
+            final saldo = aNum(f['disponible']);
+            if (saldo <= 0.01) continue;
+            suma += saldo;
+            facturas.add({
+              'id': aInt(f['id']),
+              'numero': aTexto(f['numero']),
+              'fecha': aTexto(f['fecha']),
+              'vence': aTexto(f['vence']),
+              'dias_vencidos': aInt(f['dias_mora']),
+              'total': aNum(f['total']),
+              'pagado': aNum(f['pagado']),
+              'saldo': saldo,
+            });
+          }
+          if (suma > 0.01 && deuda <= 0.01) deuda = suma;
+        }
+      } catch (_) {}
+    }
+
+    if (cli.isEmpty && facturas.isEmpty) return null;
+
+    final pos = aTexto(cli['position']).isNotEmpty
+        ? aTexto(cli['position'])
+        : (cli['lat'] != null && cli['lng'] != null ? '${cli['lat']},${cli['lng']}' : '');
+    final tieneUbic = aBool(cli['tiene_ubicacion']) || pos.contains(',');
+    final mapaUrl = pos.contains(',') ? 'https://www.google.com/maps/search/?api=1&query=${Uri.encodeComponent(pos)}' : '';
+    final expDisp = aBool(cli['expediente_disponible']);
+    final expTotal = aInt(cli['expediente_total']) > 0 ? aInt(cli['expediente_total']) : 7;
+    final expListos = aInt(cli['expediente_listos']);
+    final expComp = aBool(cli['expediente_completo']) || (expDisp && expListos >= expTotal);
+
+    return {
+      'success': true,
+      '_offline': true,
+      '_offline_en': DateTime.now().toIso8601String(),
+      'moneda': '\$',
+      'cliente': {
+        'id': clienteId,
+        'nombre': aTexto(cli['nombre']).isEmpty ? 'Cliente #$clienteId' : aTexto(cli['nombre']),
+        'contacto': aTexto(cli['contacto']).isNotEmpty ? aTexto(cli['contacto']) : aTexto(cli['nombre']),
+        'rif': aTexto(cli['rif']).isNotEmpty ? aTexto(cli['rif']) : aTexto(cli['ci']),
+        'telefono': aTexto(cli['mobile']).isNotEmpty ? aTexto(cli['mobile']) : aTexto(cli['telefono']),
+        'correo': aTexto(cli['correo']),
+        'direccion': aTexto(cli['direccion']),
+        'vendedor': vendedor.isEmpty ? null : vendedor,
+        'tiene_ubicacion': tieneUbic,
+        'mapa': mapaUrl.isEmpty ? null : mapaUrl,
+        'entrega': aBool(cli['pendiente_entrega']) ? null : (aTexto(cli['entrega']).isNotEmpty ? aTexto(cli['entrega']) : aTexto(cli['direccion'])),
+      },
+      'deuda': deuda,
+      'facturas': facturas,
+      'ultima_visita': aTexto(cli['ultima_visita']).isEmpty ? null : aTexto(cli['ultima_visita']),
+      'dias_sin_visitar': cli['dias_sin_visitar'] == null ? null : aInt(cli['dias_sin_visitar']),
+      'documentos': [
+        for (final f in facturas)
+          {
+            'tx': aInt(f['id']),
+            'tipo': 'Factura',
+            'numero': aTexto(f['numero']),
+            'fecha': aTexto(f['fecha']),
+            'dias_vencidos': aInt(f['dias_vencidos']),
+            'total': aNum(f['total']),
+            'abonado': aNum(f['pagado']),
+            'saldo': aNum(f['saldo']),
+          },
+      ],
+      'pop': const <Map<String, dynamic>>[],
+      'expediente_disponible': expDisp,
+      'expediente': {
+        'obligatorios_total': expTotal,
+        'obligatorios_listos': expListos,
+        'completo': expComp,
+        'faltan': const <String>[],
+        'archivos': const <String, dynamic>{},
+      },
+      'expediente_puede_subir': false,
+      'expediente_slots': const {'documentos': <String, dynamic>{}, 'fotos': <String, dynamic>{}},
+    };
+  }
+
   /// Descarga completa de ruta de hoy, ruta asignada, cartera paginada de clientes y plantillas/datos de evaluación
   /// para trabajar 100 % sin señal en la calle.
   Future<ResumenRutaOffline> prepararRutaOffline(
@@ -378,6 +798,7 @@ class VisitasOffline {
   }) async {
     alProgreso?.call('Descargando ruta del día…', 0, 1);
     final inicio = exigirExito(await api.get('/rutas/chat/inicio'));
+    await guardarInicio(usuarioId, inicio);
     final hoy = aTexto(inicio['hoy']);
     if (cancelado?.call() ?? false) throw const _Cancelado();
 
@@ -385,14 +806,16 @@ class VisitasOffline {
       'fecha': hoy,
       if (vendedorId > 0) 'vendedor_id': '$vendedorId',
     }));
+    await guardarMiRuta(usuarioId, miRuta, vendedorId: vendedorId);
     if (cancelado?.call() ?? false) throw const _Cancelado();
 
     final asignada = exigirExito(await api.get('/rutas/chat/ruta-asignada', query: {
       if (vendedorId > 0) 'vendedor_id': '$vendedorId',
     }));
+    await guardarRutaAsignada(usuarioId, asignada, vendedorId: vendedorId);
     if (cancelado?.call() ?? false) throw const _Cancelado();
 
-    // Cartera paginada (filtro = todos).
+    // Cartera paginada propia (o del vendedor pedido).
     final todosClientes = <Map<String, dynamic>>[];
     Map<String, dynamic>? conteos;
     double? deudaTotal;
@@ -412,7 +835,14 @@ class VisitasOffline {
       hayMas = aBool(r['hay_mas']);
       pag++;
     }
-    await guardarCartera(usuarioId, todosClientes, conteos: conteos, deudaTotal: deudaTotal, completa: true);
+    await guardarCartera(
+      usuarioId,
+      todosClientes,
+      vendedorId: vendedorId,
+      conteos: conteos,
+      deudaTotal: deudaTotal,
+      completa: true,
+    );
 
     // Recolecta pares (contact_id, parada_id) únicos: ruta de hoy + paradas vencidas/hoy de asignada.
     final destinos = <int, int>{};
@@ -429,10 +859,97 @@ class VisitasOffline {
         }
       }
     }
-    // Garantiza al menos una petición para aprender la plantilla de evaluación.
-    if (destinos.isEmpty && todosClientes.isNotEmpty) {
-      final cid = aInt(todosClientes.first['id']);
-      if (cid > 0) destinos[cid] = 0;
+
+    // Si quien abre es Gerente/Admin (`elige_vendedor: true`), descarga también las carteras y rutas de su equipo
+    // para que al cambiar de vendedor —o cuando su propio usuario «Yo» tiene 0 clientes— se vean todos sin señal.
+    final porIdEquipo = <int, Map<String, dynamic>>{
+      for (final c in todosClientes)
+        if (aInt(c['id']) > 0) aInt(c['id']): c,
+    };
+    if (vendedorId == 0 && aBool(miRuta['elige_vendedor'])) {
+      final otrosVendedores = [
+        for (final v in aListaDeMapas(miRuta['vendedores']))
+          if (aInt(v['id']) > 0 && aInt(v['id']) != usuarioId) v,
+      ].take(15).toList();
+      for (var idxV = 0; idxV < otrosVendedores.length; idxV++) {
+        if (cancelado?.call() ?? false) throw const _Cancelado();
+        final vMap = otrosVendedores[idxV];
+        final vid = aInt(vMap['id']);
+        final vNom = aTexto(vMap['nombre']);
+        alProgreso?.call('Descargando clientes de $vNom…', idxV + 1, otrosVendedores.length);
+        try {
+          final mrV = exigirExito(await api.get('/rutas/chat/mi-ruta', query: {
+            'fecha': hoy,
+            'vendedor_id': '$vid',
+          }));
+          await guardarMiRuta(usuarioId, mrV, vendedorId: vid);
+          for (final p in aListaDeMapas(aMapa(mrV['ruta'])['paradas'])) {
+            final cid = aInt(p['contact_id']);
+            if (cid > 0 && destinos.length < 40) destinos.putIfAbsent(cid, () => aInt(p['id']));
+          }
+        } on ApiError catch (e) {
+          if (e.sinRed) rethrow;
+        } catch (_) {}
+
+        try {
+          final asigV = exigirExito(await api.get('/rutas/chat/ruta-asignada', query: {'vendedor_id': '$vid'}));
+          await guardarRutaAsignada(usuarioId, asigV, vendedorId: vid);
+        } on ApiError catch (e) {
+          if (e.sinRed) rethrow;
+        } catch (_) {}
+
+        try {
+          final cliV = <Map<String, dynamic>>[];
+          Map<String, dynamic>? conteosV;
+          double? deudaV;
+          var pagV = 1;
+          var masV = true;
+          while (masV && pagV <= 6) {
+            if (cancelado?.call() ?? false) throw const _Cancelado();
+            final rv = exigirExito(await api.get('/rutas/chat/mis-clientes', query: {
+              'filtro': 'todos',
+              'pagina': '$pagV',
+              'vendedor_id': '$vid',
+            }));
+            for (final c in aListaDeMapas(rv['clientes'])) {
+              final conVend = <String, dynamic>{
+                if (!c.containsKey('vendedor') || aTexto(c['vendedor']).isEmpty) 'vendedor': vNom,
+                ...c,
+              };
+              cliV.add(conVend);
+              final cid = aInt(c['id']);
+              if (cid > 0) porIdEquipo.putIfAbsent(cid, () => conVend);
+            }
+            if (rv['conteos'] is Map) conteosV = aMapa(rv['conteos']);
+            if (rv['deuda_total'] != null) deudaV = aNum(rv['deuda_total']);
+            masV = aBool(rv['hay_mas']);
+            pagV++;
+          }
+          await guardarCartera(
+            usuarioId,
+            cliV,
+            vendedorId: vid,
+            conteos: conteosV,
+            deudaTotal: deudaV,
+            completa: !masV,
+          );
+        } on ApiError catch (e) {
+          if (e.sinRed) rethrow;
+        } catch (_) {}
+      }
+
+      if (porIdEquipo.isNotEmpty) {
+        final consolidada = porIdEquipo.values.toList();
+        await guardarCartera(usuarioId, consolidada, vendedorId: -1, completa: true);
+      }
+    }
+
+    // Garantiza al menos una petición para aprender la plantilla de evaluación (propia o del equipo).
+    if (destinos.isEmpty) {
+      final candidato = todosClientes.isNotEmpty
+          ? aInt(todosClientes.first['id'])
+          : (porIdEquipo.isNotEmpty ? porIdEquipo.keys.first : 0);
+      if (candidato > 0) destinos[candidato] = 0;
     }
 
     final lista = destinos.entries.take(40).toList();
@@ -462,8 +979,9 @@ class VisitasOffline {
     }
     if (cancelado?.call() ?? false) throw const _Cancelado();
 
+    final totalClientesResumen = todosClientes.isNotEmpty ? todosClientes.length : porIdEquipo.length;
     final resumen = ResumenRutaOffline(
-      clientes: todosClientes.length,
+      clientes: totalClientesResumen,
       paradasPreparadas: preparados,
       tienePlantilla: (_plantillasMem[usuarioId]?.isNotEmpty ?? false),
       actualizadoEn: DateTime.now().toIso8601String(),
@@ -504,8 +1022,12 @@ class VisitasOffline {
   Future<void> borrarTodo() async {
     _plantillasMem.clear();
     _carterasMem.clear();
+    _iniciosMem.clear();
+    _miRutaMem.clear();
+    _asignadaMem.clear();
     _datosEvalMem.clear();
     _resumenMem.clear();
+    _archivosEscritosEnPrueba.clear();
     try {
       final dir = await _baseDir();
       if (dir != null && await dir.exists()) await dir.delete(recursive: true);
@@ -517,9 +1039,13 @@ class VisitasOffline {
     carpetaDePrueba = null;
     instancia._plantillasMem.clear();
     instancia._carterasMem.clear();
+    instancia._iniciosMem.clear();
+    instancia._miRutaMem.clear();
+    instancia._asignadaMem.clear();
     instancia._datosEvalMem.clear();
     instancia._resumenMem.clear();
     instancia._precalentando.clear();
+    instancia._archivosEscritosEnPrueba.clear();
   }
 
   static String _llana(String s) {
@@ -796,6 +1322,13 @@ class ColaVisitasOffline {
     if (usuarioId <= 0) return 0;
     final lista = await cargar(usuarioId, local: local);
     if (lista.isEmpty) return 0;
+    // Asegura que pedidos y cobros registrados durante visitas offline suban primero.
+    try {
+      await ColaPedidosOffline.instancia.sincronizar(api, usuarioId, local: local);
+    } catch (_) {}
+    try {
+      await ColaCobrosOffline.instancia.sincronizar(api, usuarioId, local: local);
+    } catch (_) {}
     final dir = await _colaDir();
     var subidas = 0;
 

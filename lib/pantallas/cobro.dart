@@ -57,9 +57,26 @@ String cobDiaMes(String iso) {
 
 /// Abre «Registrar un cobro» desde un chat ([conv]: el grupo donde queda la ficha; 0, en «Tú»). Con [editarId],
 /// abre el cobro devuelto por CxC para corregirlo sobre el mismo registro y devuelve su snapshot actualizado al cerrar.
-Future<Map<String, dynamic>?> abrirCobro(BuildContext context, {required Api api, required AlmacenLocal local, required int miId, int conv = 0, ChatsEstado? chats, int? editarId}) {
+Future<Map<String, dynamic>?> abrirCobro(
+  BuildContext context, {
+  required Api api,
+  required AlmacenLocal local,
+  required int miId,
+  int conv = 0,
+  ChatsEstado? chats,
+  int? editarId,
+  ClienteCobro? clienteInicial,
+}) {
   return Navigator.of(context).push<Map<String, dynamic>>(MaterialPageRoute<Map<String, dynamic>>(
-    builder: (_) => CobroPantalla(api: api, local: local, miId: miId, conv: conv, chats: chats, editarId: editarId),
+    builder: (_) => CobroPantalla(
+      api: api,
+      local: local,
+      miId: miId,
+      conv: conv,
+      chats: chats,
+      editarId: editarId,
+      clienteInicial: clienteInicial,
+    ),
   ));
 }
 
@@ -70,7 +87,16 @@ Future<Map<String, dynamic>?> abrirCobro(BuildContext context, {required Api api
 /// DESPUÉS de la factura y el método»), y quien tiene remanente puede pagar con él, sin foto ni referencia. El servidor
 /// valida todo otra vez al guardar.
 class CobroPantalla extends StatefulWidget {
-  const CobroPantalla({super.key, required this.api, required this.local, required this.miId, this.conv = 0, this.chats, this.editarId});
+  const CobroPantalla({
+    super.key,
+    required this.api,
+    required this.local,
+    required this.miId,
+    this.conv = 0,
+    this.chats,
+    this.editarId,
+    this.clienteInicial,
+  });
 
   final Api api;
   final AlmacenLocal local;
@@ -78,6 +104,7 @@ class CobroPantalla extends StatefulWidget {
   final int conv;
   final ChatsEstado? chats;
   final int? editarId;
+  final ClienteCobro? clienteInicial;
 
   @override
   State<CobroPantalla> createState() => _CobroPantallaState();
@@ -175,7 +202,11 @@ class _CobroPantallaState extends State<CobroPantalla> {
     final hayBorrador = await _e.iniciar();
     if (!mounted) return;
     var conCliente = false;
-    if (hayBorrador) {
+    if (widget.clienteInicial != null && !hayBorrador) {
+      final errCli = await _e.elegirCliente(widget.clienteInicial!);
+      if (!mounted) return;
+      conCliente = errCli == null;
+    } else if (hayBorrador) {
       setState(() => _preguntando = true);
       final seguir = await showDialog<bool>(
         context: context,

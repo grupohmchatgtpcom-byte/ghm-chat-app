@@ -109,6 +109,7 @@ class CobrosOffline {
 
   Directory? _dirResuelto;
   final Map<int, Map<String, dynamic>> _mem = {};
+  final Set<int> _escritosEnPrueba = {};
 
   Future<Directory?> _baseDir() async {
     final prueba = carpetaDePrueba;
@@ -132,10 +133,14 @@ class CobrosOffline {
     await _baseDir();
   }
 
+  bool get _discoListo => carpetaDePrueba != null || _dirResuelto != null;
+
   Future<Map<String, dynamic>?> _leerPaquete(int uid) async {
     if (uid <= 0) return null;
     final enMem = _mem[uid];
     if (enMem != null) return enMem;
+    if (!_discoListo) return null;
+    if (carpetaDePrueba != null && !_escritosEnPrueba.contains(uid)) return null;
     final dir = await _baseDir();
     if (dir == null) return null;
     final f = File('${dir.path}/u_$uid.json');
@@ -153,6 +158,7 @@ class CobrosOffline {
   Future<void> _guardarPaquete(int uid, Map<String, dynamic> paquete) async {
     if (uid <= 0) return;
     _mem[uid] = paquete;
+    _escritosEnPrueba.add(uid);
     final dir = await _baseDir();
     if (dir == null) return;
     try {
@@ -314,7 +320,11 @@ class CobrosOffline {
     return ini['tasas'] is Map ? aMapa(ini['tasas']) : null;
   }
 
-  Future<List<Map<String, dynamic>>> buscarClientesLocal(int uid, String q) async {
+  Future<List<Map<String, dynamic>>> buscarClientesLocal(
+    int uid,
+    String q, {
+    bool incluirRespaldoVisitas = true,
+  }) async {
     final p = await _leerPaquete(uid);
     final ini = aMapa(p?['inicio']);
     final base = aListaDeMapas(ini['recientes']);
@@ -336,29 +346,60 @@ class CobrosOffline {
       if (res.length >= 40) return res;
     }
 
-    // Complemento con la cartera general descargada en VisitasOffline.
-    try {
-      final vis = await VisitasOffline.instancia.consultarClientesLocal(uid, buscar: q.trim(), pagina: 1, porPagina: 25);
-      if (vis != null) {
-        for (final cv in aListaDeMapas(vis['clientes'])) {
-          final id = aInt(cv['id']);
-          if (id <= 0 || vistos.contains(id)) continue;
-          vistos.add(id);
-          res.add({
-            'id': id,
-            'nombre': aTexto(cv['nombre']).isNotEmpty ? aTexto(cv['nombre']) : aTexto(cv['customer_name']),
-            'empresa': aTexto(cv['empresa']),
-            'rif': aTexto(cv['rif']).isNotEmpty ? aTexto(cv['rif']) : aTexto(cv['tax_number']),
-            'telefono': aTexto(cv['telefono']).isNotEmpty ? aTexto(cv['telefono']) : aTexto(cv['mobile']),
-            'deuda': aNum(cv['vencido_monto'] ?? cv['balance']),
-            'en_revision': 0,
-            'vendedor': '',
-            'reciente': false,
-          });
-          if (res.length >= 40) break;
+    // También incluye clientes sueltos guardados en el paquete de cobros aunque no estuvieran en `recientes`.
+    final mapaCli = aMapa(p?['clientes']);
+    for (final entrada in mapaCli.entries) {
+      final id = int.tryParse(entrada.key) ?? 0;
+      if (id <= 0 || vistos.contains(id)) continue;
+      final d = aMapa(entrada.value);
+      final fila = <String, dynamic>{
+        'id': id,
+        'nombre': aTexto(d['nombre']),
+        'empresa': aTexto(d['empresa']).isNotEmpty ? aTexto(d['empresa']) : aTexto(d['nombre']),
+        'rif': aTexto(d['rif']),
+        'telefono': aTexto(d['telefono']),
+        'deuda': aNum(d['deuda']),
+        'en_revision': aNum(d['en_revision']),
+        'vendedor': aTexto(d['vendedor']),
+        'reciente': false,
+      };
+      if (!coincide(fila)) continue;
+      vistos.add(id);
+      res.add(fila);
+      if (res.length >= 40) return res;
+    }
+
+    // Complemento con la cartera general descargada en VisitasOffline (sin recursión mutua).
+    if (incluirRespaldoVisitas) {
+      try {
+        final vis = await VisitasOffline.instancia.consultarClientesLocal(
+          uid,
+          buscar: q.trim(),
+          pagina: 1,
+          porPagina: 25,
+          incluirRespaldoExterno: false,
+        );
+        if (vis != null) {
+          for (final cv in aListaDeMapas(vis['clientes'])) {
+            final id = aInt(cv['id']);
+            if (id <= 0 || vistos.contains(id)) continue;
+            vistos.add(id);
+            res.add({
+              'id': id,
+              'nombre': aTexto(cv['nombre']).isNotEmpty ? aTexto(cv['nombre']) : aTexto(cv['customer_name']),
+              'empresa': aTexto(cv['empresa']),
+              'rif': aTexto(cv['rif']).isNotEmpty ? aTexto(cv['rif']) : aTexto(cv['tax_number']),
+              'telefono': aTexto(cv['telefono']).isNotEmpty ? aTexto(cv['telefono']) : aTexto(cv['mobile']),
+              'deuda': aNum(cv['vencido_monto'] ?? cv['balance']),
+              'en_revision': 0,
+              'vendedor': '',
+              'reciente': false,
+            });
+            if (res.length >= 40) break;
+          }
         }
-      }
-    } catch (_) {}
+      } catch (_) {}
+    }
     return res;
   }
 
@@ -445,6 +486,7 @@ class CobrosOffline {
 
   Future<void> borrarTodo() async {
     _mem.clear();
+    _escritosEnPrueba.clear();
     final dir = await _baseDir();
     if (dir != null && await dir.exists()) {
       try {
@@ -457,8 +499,10 @@ class CobrosOffline {
   @visibleForTesting
   static void reiniciarParaPruebas() {
     instancia._mem.clear();
+    instancia._escritosEnPrueba.clear();
     instancia._dirResuelto = null;
     carpetaDePrueba = null;
+    ColaCobrosOffline.reiniciarParaPruebas();
   }
 }
 

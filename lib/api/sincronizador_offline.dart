@@ -241,7 +241,7 @@ class SincronizadorOffline extends ChangeNotifier {
         if (abortar()) return;
       }
 
-      final clavesHerr = await _herramientasConocidas(local, uid, arranque);
+      final clavesHerr = await _herramientasConocidas(local, uid, arranque, chats: chats);
 
       // 2. Mi panel + todos los tableros, Pedidos, En el proceso, Conteos y Control diario de vehículo.
       if (rapidoVencido) {
@@ -249,31 +249,21 @@ class SincronizadorOffline extends ChangeNotifier {
         tablerosOk = await _precargarPanelYTableros(api, clavesHerr, arranque.admin, abortar);
         if (abortar()) return;
 
-        // 3. Ruta del día, cartera completa de clientes y plantillas de evaluación de visita.
-        final usaVisitas = arranque.admin ||
-            clavesHerr.isEmpty ||
-            _tieneAlguna(clavesHerr, const {'mi_ruta', 'visita', 'mis_clientes', 'mis_pedidos', 'planificar_rutas'});
-        if (usaVisitas) {
-          _fijarEtapa('Preparando ruta del día y clientes…', 0.34);
-          try {
-            final resRuta = await VisitasOffline.instancia.prepararRutaOffline(
-              api,
-              usuarioId: uid,
-              alProgreso: (etapa, actual, total) {
-                if (abortar()) return;
-                final frac = total > 0 ? (actual / total).clamp(0.0, 1.0) : 0.0;
-                _fijarEtapa(etapa, 0.34 + frac * 0.10);
-              },
-              cancelado: abortar,
-            );
-            rutaLista = resRuta.clientes > 0 || resRuta.tienePlantilla;
-          } on ApiError catch (e) {
-            if (e.sinRed) {
-              _cancelado = true;
-              return;
-            }
-          } catch (_) {}
-          if (abortar()) return;
+        // 3. Ruta del día, cartera completa de clientes (propia y de equipo) y plantillas de evaluación de visita.
+        // Siempre se intenta (si el rol no tiene acceso a Rutas, `/rutas/chat/inicio` responde 403 en 1 petición y sigue).
+        _fijarEtapa('Preparando ruta del día y clientes…', 0.34);
+        try {
+          final resRuta = await VisitasOffline.instancia.prepararRutaOffline(
+            api,
+            usuarioId: uid,
+            alProgreso: (etapa, actual, total) {
+              if (abortar()) return;
+              final frac = total > 0 ? (actual / total).clamp(0.0, 1.0) : 0.0;
+              _fijarEtapa(etapa, 0.34 + frac * 0.10);
+            },
+            cancelado: abortar,
+          );
+          rutaLista = resRuta.clientes > 0 || resRuta.tienePlantilla;
           for (final filtro in const ['en_curso', 'todos']) {
             if (abortar()) return;
             try {
@@ -285,54 +275,46 @@ class SincronizadorOffline extends ChangeNotifier {
               }
             } catch (_) {}
           }
-        }
+        } on ApiError catch (e) {
+          if (e.sinRed) {
+            _cancelado = true;
+            return;
+          }
+        } catch (_) {}
         if (abortar()) return;
 
         // 4. Cartera de cobros (tasas de 7 días + facturas pendientes por cliente).
-        final usaCobros = arranque.admin || clavesHerr.isEmpty || clavesHerr.contains('cobro');
-        if (usaCobros) {
-          _fijarEtapa('Preparando cartera de cobros y facturas…', 0.46);
-          try {
-            cobrosOk = await CobrosOffline.instancia.prepararCarteraOffline(
-              api,
-              usuarioId: uid,
-              cancelado: abortar,
-              alProgreso: (act, tot) {
-                if (abortar()) return;
-                final frac = tot > 0 ? (act / tot).clamp(0.0, 1.0) : 0.0;
-                _fijarEtapa('Facturas por cobrar ($act/$tot)…', 0.46 + frac * 0.08);
-              },
-            );
-          } on ApiError catch (e) {
-            if (e.sinRed) {
-              _cancelado = true;
-              return;
-            }
-          } catch (_) {}
-        }
+        // Siempre se intenta: si el rol no cobra en CxC2, `accion=inicio` devuelve 403 de inmediato y continúa.
+        _fijarEtapa('Preparando cartera de cobros y facturas…', 0.46);
+        try {
+          cobrosOk = await CobrosOffline.instancia.prepararCarteraOffline(
+            api,
+            usuarioId: uid,
+            cancelado: abortar,
+            alProgreso: (act, tot) {
+              if (abortar()) return;
+              final frac = tot > 0 ? (act / tot).clamp(0.0, 1.0) : 0.0;
+              _fijarEtapa('Facturas por cobrar ($act/$tot)…', 0.46 + frac * 0.08);
+            },
+          );
+        } on ApiError catch (e) {
+          if (e.sinRed) {
+            _cancelado = true;
+            return;
+          }
+        } catch (_) {}
         if (abortar()) return;
 
         // 5. Configuración POS y lista inicial de clientes por tienda para pedidos/cotizaciones offline.
-        final usaPos = arranque.admin ||
-            clavesHerr.isEmpty ||
-            _tieneAlguna(clavesHerr, const {'pedido', 'cotizacion', 'pedido_pop', 'pop', 'pedido_comodato', 'comodato', 'pos'});
-        if (usaPos) {
-          _fijarEtapa('Preparando pedidos y cotizaciones sin conexión…', 0.56);
-          await _precargarPos(api, uid, abortar);
-          if (abortar()) return;
-        }
+        _fijarEtapa('Preparando pedidos y cotizaciones sin conexión…', 0.56);
+        await _precargarPos(api, uid, abortar);
+        if (abortar()) return;
 
         await local.guardar('u${uid}_off_sync_rapido_en', ahora().toIso8601String());
       }
 
       // 6. Catálogo completo de todos los almacenes que maneja el usuario + fotos incrementales al final.
-      final usaCatalogo = arranque.admin ||
-          clavesHerr.isEmpty ||
-          _tieneAlguna(
-            clavesHerr,
-            const {'catalogo', 'pedido', 'cotizacion', 'pedido_pop', 'pedido_comodato', 'pos', 'conteo_inventario'},
-          );
-      if (usaCatalogo) {
+      {
         final locIds = await _descubrirAlmacenes(api);
         if (abortar()) return;
 
@@ -439,21 +421,33 @@ class SincronizadorOffline extends ChangeNotifier {
 
   static bool _tieneAlguna(Set<String> tiene, Set<String> buscadas) => buscadas.any(tiene.contains);
 
-  Future<Set<String>> _herramientasConocidas(AlmacenLocal local, int uid, Arranque arranque) async {
+  Future<Set<String>> _herramientasConocidas(
+    AlmacenLocal local,
+    int uid,
+    Arranque arranque, {
+    ChatsEstado? chats,
+  }) async {
     final res = <String>{
       for (final c in arranque.herramientasPropias)
         if (c.trim().isNotEmpty) c.trim(),
     };
-    try {
-      final raw = await local.leer('u${uid}_herramientas_base');
-      if (raw != null && raw.isNotEmpty) {
-        final h = HerramientasDelChat.fromJson(jsonDecode(raw));
-        for (final item in h.lista) {
-          final clave = aTexto(item['clave']).trim();
-          if (clave.isNotEmpty) res.add(clave);
+    final clavesJson = <String>[
+      'u${uid}_herramientas_base',
+      if (chats != null)
+        for (final c in chats.conversaciones.where((x) => !x.archivado).take(25)) 'u${uid}_herramientas_conv_${c.id}',
+    ];
+    for (final k in clavesJson) {
+      try {
+        final raw = await local.leer(k);
+        if (raw != null && raw.isNotEmpty) {
+          final h = HerramientasDelChat.fromJson(jsonDecode(raw));
+          for (final item in h.lista) {
+            final clave = aTexto(item['clave']).trim();
+            if (clave.isNotEmpty) res.add(clave);
+          }
         }
-      }
-    } catch (_) {}
+      } catch (_) {}
+    }
     return res;
   }
 

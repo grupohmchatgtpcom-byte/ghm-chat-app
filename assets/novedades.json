@@ -1,5 +1,27 @@
 [
   {
+    "version": "0.9.66",
+    "build": 92,
+    "fecha": "2026-12-04",
+    "novedades": [
+      {
+        "emoji": "👥",
+        "titulo": "Cartera de clientes y fichas disponibles sin internet",
+        "texto": "Descarga automáticamente tus clientes y los de tu equipo en Wi-Fi para verlos, filtrarlos y abrir su ficha completa aunque no tengas señal."
+      },
+      {
+        "emoji": "🗺️",
+        "titulo": "Iniciar visita y cobrar directo desde Clientes sin señal",
+        "texto": "Inicia visitas con un toque desde la pestaña Clientes o desde la ficha del cliente sin internet, incluyendo el registro nativo de cobros dentro de la visita."
+      },
+      {
+        "emoji": "↩️",
+        "titulo": "Franja de devolución solicitada en fichas de pedidos",
+        "texto": "Muestra de inmediato en la tarjeta del chat y dentro de la ficha del pedido cuando existe una solicitud de devolución activa y su estado actual."
+      }
+    ]
+  },
+  {
     "version": "0.9.65",
     "build": 91,
     "fecha": "2026-12-04",
