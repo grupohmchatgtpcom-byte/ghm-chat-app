@@ -3,9 +3,11 @@ import 'package:provider/provider.dart';
 
 import '../api/actualizador.dart';
 import '../api/novedades.dart';
+import '../api/sincronizador_offline.dart';
 import '../asistencia/cola_asistencia.dart';
 import '../config.dart';
 import '../estado/app_estado.dart';
+import '../estado/chats_estado.dart';
 import '../modelos/util.dart';
 import '../ui/apariencia.dart';
 import '../ui/tarjeta_version.dart';
@@ -58,6 +60,7 @@ class AjustesPantalla extends StatelessWidget {
                 ),
               ],
             ),
+            const _BloqueOffline(),
             GrupoAjustes(
               hijos: [
                 FilaAjuste(
@@ -91,6 +94,135 @@ class AjustesPantalla extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Bloque «Modo sin conexión» en Ajustes: interruptor para descarga automática en Wi-Fi y estado/botón manual.
+class _BloqueOffline extends StatefulWidget {
+  const _BloqueOffline();
+
+  @override
+  State<_BloqueOffline> createState() => _BloqueOfflineState();
+}
+
+class _BloqueOfflineState extends State<_BloqueOffline> {
+  @override
+  void initState() {
+    super.initState();
+    final app = context.read<AppEstado>();
+    SincronizadorOffline.instancia.cargarPreferencia(app.local, usuarioId: app.arranque?.usuarioId ?? 0);
+  }
+
+  ChatsEstado? _chatsOpcionales() {
+    try {
+      return Provider.of<ChatsEstado?>(context, listen: false);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  String _horaCorta(String iso) {
+    final dt = DateTime.tryParse(iso)?.toLocal();
+    if (dt == null) return '';
+    final hh = dt.hour % 12 == 0 ? 12 : dt.hour % 12;
+    final mm = dt.minute.toString().padLeft(2, '0');
+    final ap = dt.hour < 12 ? 'a. m.' : 'p. m.';
+    final hoy = DateTime.now();
+    final esHoy = dt.year == hoy.year && dt.month == hoy.month && dt.day == hoy.day;
+    return esHoy ? 'hoy $hh:$mm $ap' : '${dt.day.toString().padLeft(2, '0')}/${dt.month.toString().padLeft(2, '0')} $hh:$mm $ap';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final app = context.watch<AppEstado>();
+    return ListenableBuilder(
+      listenable: SincronizadorOffline.instancia,
+      builder: (context, _) {
+        final sync = SincronizadorOffline.instancia;
+        final hora = sync.ultimaSincronizacionIso == null ? '' : _horaCorta(sync.ultimaSincronizacionIso!);
+        final resumen = sync.ultimoResumen ?? '';
+        final subActual = sync.ultimoError != null && sync.ultimoError!.isNotEmpty
+            ? sync.ultimoError!
+            : (resumen.isNotEmpty
+                ? (hora.isNotEmpty ? '$resumen · $hora' : resumen)
+                : 'Toca para preparar todo el material ahora');
+        return GrupoAjustes(
+          titulo: 'Modo sin conexión',
+          pie: 'Cuando abras GHM Chat conectado a una red Wi-Fi, la app descargará automáticamente menús, tableros, ruta del día, clientes, pedidos y tus almacenes del catálogo.',
+          hijos: [
+            FilaAjuste(
+              icono: Icons.wifi_rounded,
+              color: const Color(0xFF0EA5E9),
+              titulo: 'Descargar material offline',
+              subtitulo: sync.activo
+                  ? 'Encendido · descarga automática al abrir en Wi-Fi'
+                  : 'Apagado · solo guarda lo que vayas abriendo',
+              alTocar: () => sync.ponerActivo(
+                !sync.activo,
+                local: app.local,
+                api: app.api,
+                arranque: app.arranque,
+                chats: _chatsOpcionales(),
+              ),
+              derecha: Switch.adaptive(
+                key: const ValueKey('ajuste_offline_wifi_switch'),
+                value: sync.activo,
+                onChanged: (v) => sync.ponerActivo(
+                  v,
+                  local: app.local,
+                  api: app.api,
+                  arranque: app.arranque,
+                  chats: _chatsOpcionales(),
+                ),
+              ),
+            ),
+            if (sync.descargando)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 14, 14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            sync.etapaActual.isEmpty ? 'Preparando material…' : sync.etapaActual,
+                            style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: pal.tinta),
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: () => sync.detener(),
+                          child: const Text('Detener'),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(4),
+                      child: LinearProgressIndicator(value: sync.progreso, minHeight: 5),
+                    ),
+                  ],
+                ),
+              )
+            else
+              FilaAjuste(
+                icono: resumen.isNotEmpty ? Icons.cloud_done_rounded : Icons.cloud_download_rounded,
+                color: const Color(0xFF2563EB),
+                titulo: 'Actualizar material ahora',
+                subtitulo: subActual,
+                alTocar: app.arranque == null
+                    ? null
+                    : () => sync.descargarAhora(
+                          api: app.api,
+                          local: app.local,
+                          arranque: app.arranque,
+                          chats: _chatsOpcionales(),
+                        ),
+              ),
+          ],
+        );
+      },
     );
   }
 }

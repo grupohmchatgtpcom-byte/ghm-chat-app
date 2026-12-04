@@ -9,6 +9,8 @@ import '../api/actualizador.dart';
 import '../api/avisos_push.dart';
 import '../api/compartir_entrante.dart';
 import '../api/novedades.dart';
+import '../api/red_telefono.dart';
+import '../api/sincronizador_offline.dart';
 import '../asistencia/cola_asistencia.dart';
 import '../config.dart';
 import '../estado/app_estado.dart';
@@ -83,6 +85,8 @@ class _InicioPantallaState extends State<InicioPantalla> with WidgetsBindingObse
     unawaited(CompartirEntrante.instancia.escuchar());
     WidgetsBinding.instance.addPostFrameCallback((_) => _alCompartir());
     _chatsDeAtajos = context.read<ChatsEstado>()..addListener(_alCambiarChats);
+    RedTelefono.instancia.iniciarEscucha();
+    RedTelefono.instancia.enWifiActual.addListener(_alCambiarWifi);
     WidgetsBinding.instance.addPostFrameCallback((_) => _avisoDeCuenta());
     // Al rato de abrir, como Xuper: lo nuevo si se acaba de actualizar y luego, ¿hay versión nueva? (fase 8).
     Future<void>.delayed(const Duration(seconds: 3), _alAbrir);
@@ -95,7 +99,10 @@ class _InicioPantallaState extends State<InicioPantalla> with WidgetsBindingObse
     if (state == AppLifecycleState.resumed && c != null && DateTime.now().difference(c) >= Actualizador.entreConsultas) {
       _buscarVersion();
     }
-    if (state == AppLifecycleState.resumed) unawaited(_subirAsistencia());
+    if (state == AppLifecycleState.resumed) {
+      unawaited(_subirAsistencia());
+      unawaited(_sincronizarOfflineWifi());
+    }
   }
 
   /// Las marcas de asistencia tomadas sin señal suben solas al abrir la app y al volver a ella (0.7.3), aunque nadie
@@ -124,6 +131,25 @@ class _InicioPantallaState extends State<InicioPantalla> with WidgetsBindingObse
     }
     await _buscarVersion();
     await _subirAsistencia();
+    unawaited(_sincronizarOfflineWifi());
+  }
+
+  void _alCambiarWifi() {
+    if (RedTelefono.instancia.enWifiActual.value && mounted) {
+      unawaited(_sincronizarOfflineWifi());
+    }
+  }
+
+  Future<void> _sincronizarOfflineWifi() async {
+    if (!mounted) return;
+    final app = context.read<AppEstado>();
+    final chats = context.read<ChatsEstado>();
+    await SincronizadorOffline.instancia.intentarAutomatico(
+      api: app.api,
+      local: app.local,
+      arranque: app.arranque,
+      chats: chats,
+    );
   }
 
   Future<void> _buscarVersion() async {
@@ -144,6 +170,7 @@ class _InicioPantallaState extends State<InicioPantalla> with WidgetsBindingObse
     AvisosPush.instancia.conversacionPedida.removeListener(_abrirPedida);
     AvisosPush.instancia.rutaPedida.removeListener(_abrirLlamadaDeRuta);
     CompartirEntrante.instancia.actual.removeListener(_alCompartir);
+    RedTelefono.instancia.enWifiActual.removeListener(_alCambiarWifi);
     _chatsDeAtajos?.removeListener(_alCambiarChats);
     _atajos.cerrar();
     _campana.dispose();

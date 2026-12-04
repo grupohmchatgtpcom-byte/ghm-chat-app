@@ -119,6 +119,39 @@ class ClienteCobro {
   String get sub => empresa.isNotEmpty ? empresa : (rif.isNotEmpty ? rif : telefono);
 }
 
+/// Lee la lista de clientes múltiples (`clientes`) enviada en un cobro o ficha.
+List<({int id, String nombre})> leerClientesCobro(dynamic v) {
+  final out = <({int id, String nombre})>[];
+  final vistos = <int>{};
+  for (final x in aListaDeMapas(v)) {
+    final id = aInt(x['id']);
+    final nombre = aTexto(x['nombre']).trim();
+    if (id > 0 && vistos.add(id)) {
+      out.add((id: id, nombre: nombre));
+    }
+  }
+  return out;
+}
+
+/// Etiqueta corta de clientes para cabeceras y tarjetas (`Nombre (+N más)` si hay varios).
+String etiquetaClientesCobro(List<({int id, String nombre})> lista, String principal) {
+  if (lista.length > 1) {
+    final primero = lista.first.nombre.isNotEmpty ? lista.first.nombre : principal;
+    return '$primero (+${lista.length - 1} más)';
+  }
+  if (lista.length == 1 && lista.first.nombre.isNotEmpty) return lista.first.nombre;
+  return principal;
+}
+
+/// Lista completa de nombres de clientes separada por ` · ` cuando hay varios.
+String etiquetaClientesCobroCompleta(List<({int id, String nombre})> lista, String principal) {
+  if (lista.length > 1) {
+    final nombres = [for (final x in lista) if (x.nombre.isNotEmpty) x.nombre];
+    if (nombres.isNotEmpty) return nombres.join(' · ');
+  }
+  return principal;
+}
+
 /// Una factura pendiente del cliente para la fecha del pago (`cliente`).
 class FacturaCobro {
   FacturaCobro({
@@ -134,6 +167,8 @@ class FacturaCobro {
     required this.reservaDesc2,
     required this.ambigua,
     this.moneda,
+    this.contactId,
+    this.clienteNombre = '',
   });
 
   factory FacturaCobro.fromJson(Map<String, dynamic> j) => FacturaCobro(
@@ -149,6 +184,8 @@ class FacturaCobro {
         reservaDesc2: aBool(j['reserva_desc2']),
         ambigua: aBool(j['ambigua']),
         moneda: _monedaDe(j['moneda']),
+        contactId: aInt(j['contact_id']) > 0 ? aInt(j['contact_id']) : null,
+        clienteNombre: aTexto(j['cliente_nombre']).trim(),
       );
 
   static String? _monedaDe(dynamic v) {
@@ -180,6 +217,8 @@ class FacturaCobro {
   /// La negociación del POS (27 oct 2026): `'divisa'`, `'bcv'` o null (las de antes y las migradas, o un servidor que
   /// no la manda). Decide con qué se cobra: ver [CobroEstado.metodosPermitidos].
   final String? moneda;
+  final int? contactId;
+  final String clienteNombre;
 
   bool get elegible => !ambigua && disponible > 0.004;
 }
@@ -307,6 +346,8 @@ class CobroEstado extends ChangeNotifier {
   String uuid = nuevoUuid();
   final fotos = <File>[];
   ClienteCobro? cliente;
+  bool multiCliente = false;
+  List<ClienteCobro> clientes = [];
   List<FacturaCobro> facturas = const [];
 
   /// El remanente del cliente que manda `cliente` (11 nov 2026), o null si no tiene.
@@ -361,6 +402,12 @@ class CobroEstado extends ChangeNotifier {
   String get hoy => aTexto(inicio['hoy']);
   String get minima => aTexto(inicio['minima']);
   bool get esCobranza => aBool(inicio['es_cobranza']);
+  bool get puedeMultiCliente => aBool(inicio['puede_multi_cliente']) && editarId == null;
+  bool get esMultiCliente => multiCliente && clientes.length > 1;
+  String get etiquetaClientes =>
+      etiquetaClientesCobro([for (final c in clientes) (id: c.id, nombre: c.nombre)], cliente?.nombre ?? '');
+  String get etiquetaClientesCompleta =>
+      etiquetaClientesCobroCompleta([for (final c in clientes) (id: c.id, nombre: c.nombre)], cliente?.nombre ?? '');
   int get maxFotos => aInt(inicio['max_fotos']) > 0 ? aInt(inicio['max_fotos']) : 5;
   int get maxBytes => aInt(inicio['max_bytes']) > 0 ? aInt(inicio['max_bytes']) : 5242880;
   List<String> get bancos => (inicio['bancos'] is List ? inicio['bancos'] as List : const []).map(aTexto).where((b) => b.isNotEmpty).toList();
@@ -387,8 +434,9 @@ class CobroEstado extends ChangeNotifier {
   bool get esRemanente => metodo == metodoRemanente;
 
   /// El remanente que se puede usar, o null: el botón «Usar remanente» solo sale con algo disponible (`remanenteCliente`
-  /// de la web). Con todo su saldo ya en otro cobro sin procesar, no sale.
+  /// de la web). Con todo su saldo ya en otro cobro sin procesar o con varios clientes, no sale.
   RemanenteCobro? get remanenteDisponible {
+    if (esMultiCliente) return null;
     final r = remanente;
     return r != null && r.disponible > 0.004 ? r : null;
   }
@@ -607,8 +655,27 @@ class CobroEstado extends ChangeNotifier {
       otraFecha = false;
     }
     var listo = false;
+    final multi = aBool(j['multi_cliente']);
+    final listaMulti = [for (final x in aListaDeMapas(j['clientes'])) ClienteCobro.fromJson(x)];
     final c = j['cliente'];
-    if (c is Map<String, dynamic>) {
+    if (multi && listaMulti.length > 1) {
+      multiCliente = true;
+      clientes = listaMulti;
+      cliente = ClienteCobro(
+        id: listaMulti.first.id,
+        nombre: listaMulti.first.nombre,
+        empresa: listaMulti.first.empresa,
+        rif: listaMulti.first.rif,
+        telefono: listaMulti.first.telefono,
+        deuda: r2(listaMulti.fold<double>(0, (a, x) => a + x.deuda)),
+        enRevision: r2(listaMulti.fold<double>(0, (a, x) => a + x.enRevision)),
+        vendedor: listaMulti.first.vendedor,
+        reciente: false,
+      );
+      listo = await _cargarClientesMultiples(listaMulti, conservar: true) == null;
+    } else if (c is Map<String, dynamic>) {
+      multiCliente = false;
+      clientes = [];
       cliente = ClienteCobro.fromJson(c);
       listo = await _cargarCliente(cliente!, conservar: true) == null;
     }
@@ -638,6 +705,14 @@ class CobroEstado extends ChangeNotifier {
         if (dc.containsKey('deuda')) 'deuda': dc['deuda'],
         if (dc.containsKey('en_revision')) 'en_revision': dc['en_revision'],
       });
+      final clientesEdit = [for (final x in aListaDeMapas(cob['clientes'])) ClienteCobro.fromJson(x)];
+      if (clientesEdit.length > 1) {
+        multiCliente = true;
+        clientes = clientesEdit;
+      } else {
+        multiCliente = false;
+        clientes = [];
+      }
       facturas = aListaDeMapas(dc['facturas']).map(FacturaCobro.fromJson).toList();
       remanente = RemanenteCobro.fromJson(dc['remanente']);
       tasaHabitual = aTexto(dc['tasa_habitual']).isEmpty ? null : aTexto(dc['tasa_habitual']);
@@ -698,6 +773,8 @@ class CobroEstado extends ChangeNotifier {
         'uuid': uuid,
         'guardado': DateTime.now().toIso8601String(),
         'cliente': cliente!.toJson(),
+        'multi_cliente': multiCliente,
+        'clientes': [for (final c in clientes) c.toJson()],
         'metodo': metodo,
         'divisa': divisa,
         'monto': monto,
@@ -787,9 +864,39 @@ class CobroEstado extends ChangeNotifier {
     _avisar();
   }
 
+  /// Activa o desactiva la selección múltiple («Varios clientes»).
+  void alternarModoMultiCliente(bool activo) {
+    multiCliente = activo;
+    if (activo) {
+      if (clientes.isEmpty && cliente != null) {
+        clientes = [cliente!];
+      }
+    } else {
+      clientes = [];
+    }
+    _avisar();
+  }
+
+  /// Agrega o quita un cliente en la selección múltiple.
+  void alternarClienteMulti(ClienteCobro c) {
+    final i = clientes.indexWhere((x) => x.id == c.id);
+    if (i >= 0) {
+      clientes.removeAt(i);
+    } else {
+      clientes.add(c);
+    }
+    _avisar();
+  }
+
+  /// Quita un cliente de la selección múltiple por su id.
+  void quitarClienteMulti(int id) {
+    clientes.removeWhere((x) => x.id == id);
+    _avisar();
+  }
+
   /// Elige el cliente y trae sus facturas para la fecha del pago. Devuelve el error, o null.
   Future<String?> elegirCliente(ClienteCobro c) async {
-    final otro = cliente?.id != c.id;
+    final otro = cliente?.id != c.id || esMultiCliente;
     if (otro) {
       elegidas.clear();
       manual.clear();
@@ -797,9 +904,72 @@ class CobroEstado extends ChangeNotifier {
     }
     final error = await _cargarCliente(c, conservar: !otro);
     if (error != null) return error;
+    multiCliente = false;
+    clientes = [];
     cliente = c;
     cambio();
     return null;
+  }
+
+  /// Carga facturas combinadas de varios clientes en un solo cobro.
+  Future<String?> elegirClientesMultiples([List<ClienteCobro>? lista]) async {
+    final elegidos = (lista ?? clientes).where((x) => x.id > 0).toList();
+    if (elegidos.length < 2) return 'Elige al menos 2 clientes.';
+    final nuevosIds = elegidos.map((x) => x.id).join(',');
+    final antesIds = clientes.map((x) => x.id).join(',');
+    final cambia = !esMultiCliente || antesIds != nuevosIds;
+    if (cambia) {
+      elegidas.clear();
+      manual.clear();
+      sobrante = null;
+    }
+    final error = await _cargarClientesMultiples(elegidos, conservar: !cambia);
+    if (error != null) return error;
+    multiCliente = true;
+    clientes = List<ClienteCobro>.from(elegidos);
+    cliente = ClienteCobro(
+      id: elegidos.first.id,
+      nombre: elegidos.first.nombre,
+      empresa: elegidos.first.empresa,
+      rif: elegidos.first.rif,
+      telefono: elegidos.first.telefono,
+      deuda: r2(elegidos.fold<double>(0, (a, x) => a + x.deuda)),
+      enRevision: r2(elegidos.fold<double>(0, (a, x) => a + x.enRevision)),
+      vendedor: elegidos.first.vendedor,
+      reciente: false,
+    );
+    if (esRemanente) {
+      metodo = null;
+      divisa = null;
+    }
+    cambio();
+    return null;
+  }
+
+  Future<String?> _cargarClientesMultiples(List<ClienteCobro> lista, {required bool conservar}) async {
+    final ids = [for (final c in lista) if (c.id > 0) c.id];
+    if (ids.length < 2) return 'Elige al menos 2 clientes.';
+    try {
+      final r = exigirExito(await api.get('/ajax/cobro', query: {
+        'accion': 'cliente',
+        'contact_id': '${ids.first}',
+        'contacts_multiples': jsonEncode(ids),
+        'fecha': fecha.isEmpty ? hoy : fecha,
+        if (editarId != null) 'editar_id': '$editarId',
+      }));
+      facturas = aListaDeMapas(r['facturas']).map(FacturaCobro.fromJson).toList();
+      remanente = null;
+      tasaHabitual = aTexto(r['tasa_habitual']).isEmpty ? null : aTexto(r['tasa_habitual']);
+      if (r['tasas'] != null) tasas = _leerTasas(r['tasas']);
+      if (tasaTipo == null || !conservar) {
+        tasaTipo = tasaHabitual ?? 'bcv';
+        ajustarTasa();
+      }
+      elegidas.removeWhere((n) => !facturas.any((f) => f.numero == n && f.elegible));
+      return null;
+    } on ApiError catch (e) {
+      return e.sinRed ? '${e.avisoCorto}: no se pudieron cargar los clientes.' : e.mensaje;
+    }
   }
 
   Future<String?> _cargarCliente(ClienteCobro c, {required bool conservar}) async {
@@ -829,6 +999,11 @@ class CobroEstado extends ChangeNotifier {
   /// Vuelve a pedir los datos del cliente (sus facturas y su remanente) sin cambiar nada de lo elegido: tras un error
   /// del remanente, para que «Cómo pagó» y el reparto enseñen lo que hay de verdad. Sin red se queda con lo que tenía.
   Future<void> refrescarCliente() async {
+    if (esMultiCliente) {
+      await _cargarClientesMultiples(clientes, conservar: true);
+      _avisar();
+      return;
+    }
     final c = cliente;
     if (c == null) return;
     await _cargarCliente(c, conservar: true);
@@ -925,8 +1100,12 @@ class CobroEstado extends ChangeNotifier {
     } on ApiError {
       // Se queda con las tasas que había; el servidor lo revisa al enviar.
     }
-    final c = cliente;
-    if (c != null) await _cargarCliente(c, conservar: true);
+    if (esMultiCliente) {
+      await _cargarClientesMultiples(clientes, conservar: true);
+    } else {
+      final c = cliente;
+      if (c != null) await _cargarCliente(c, conservar: true);
+    }
     cambio();
   }
 
@@ -999,6 +1178,7 @@ class CobroEstado extends ChangeNotifier {
     final rem = esRemanente;
     return {
       'contact_id': '${cliente?.id ?? 0}',
+      if (esMultiCliente) 'contacts_multiples': jsonEncode([for (final c in clientes) c.id]),
       'metodo': metodo ?? '',
       'tipo_divisa': metodo == 'divisa' ? (divisa ?? '') : '',
       'monto': numeroParaServidor(rem ? totalRemanente : montoNumero),
@@ -1098,10 +1278,14 @@ class CobroEstado extends ChangeNotifier {
   /// facturas y su remanente se vuelven a pedir (`elegirCliente`): lo de antes ya no dice lo que queda.
   void nuevo({bool mismoCliente = false}) {
     final c = mismoCliente ? cliente : null;
+    final esMultiMismo = mismoCliente && esMultiCliente;
+    final listaMismo = esMultiMismo ? List<ClienteCobro>.from(clientes) : <ClienteCobro>[];
     final f = mismoCliente ? facturas : const <FacturaCobro>[];
     uuid = nuevoUuid();
     fotos.clear();
     cliente = c;
+    multiCliente = esMultiMismo;
+    clientes = listaMismo;
     facturas = f;
     if (!mismoCliente) remanente = null;
     metodo = _ultimoMetodo?.metodo;

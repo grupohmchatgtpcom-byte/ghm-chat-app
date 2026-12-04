@@ -148,6 +148,7 @@ class ColaPedidosOffline {
     instancia.cambios.value = 0;
     PosOffline._inicioCacheMem.clear();
     PosOffline._clientesCacheMem.clear();
+    PosOffline._dirResuelto = null;
   }
 
   Future<Directory?> _baseDir() async {
@@ -322,18 +323,45 @@ class PosOffline {
 
   static final Map<String, Map<String, dynamic>> _inicioCacheMem = {};
   static final Map<String, List<Map<String, dynamic>>> _clientesCacheMem = {};
+  static Directory? _dirResuelto;
+
+  static bool get _discoListo => ColaPedidosOffline.carpetaDePrueba != null || _dirResuelto != null;
+
+  /// Resuelve la carpeta de caché en disco fuera del camino síncrono de pruebas `FakeAsync`.
+  static Future<void> preparar() async {
+    if (ColaPedidosOffline.carpetaDePrueba != null || _dirResuelto != null) return;
+    try {
+      final dir = Directory('${(await getApplicationSupportDirectory()).path}/pos_offline/cache');
+      if (!await dir.exists()) await dir.create(recursive: true);
+      _dirResuelto = dir;
+    } catch (_) {}
+  }
 
   static Future<Directory?> _cacheDir() async {
     try {
-      final raiz = ColaPedidosOffline.carpetaDePrueba != null
-          ? '${ColaPedidosOffline.carpetaDePrueba!.path}_cache'
-          : '${(await getApplicationSupportDirectory()).path}/pos_offline/cache';
-      final dir = Directory(raiz);
+      if (ColaPedidosOffline.carpetaDePrueba != null) {
+        final dir = Directory('${ColaPedidosOffline.carpetaDePrueba!.path}_cache');
+        if (!await dir.exists()) await dir.create(recursive: true);
+        return dir;
+      }
+      final dir = _dirResuelto;
+      if (dir == null) return null;
       if (!await dir.exists()) await dir.create(recursive: true);
       return dir;
     } catch (_) {
       return null;
     }
+  }
+
+  /// Limpia la caché en RAM y disco al cerrar sesión.
+  static Future<void> borrarTodo() async {
+    _inicioCacheMem.clear();
+    _clientesCacheMem.clear();
+    if (!_discoListo) return;
+    try {
+      final dir = await _cacheDir();
+      if (dir != null && await dir.exists()) await dir.delete(recursive: true);
+    } catch (_) {}
   }
 
   /// Guarda una copia limpia de `/pos/inicio` fuera de [AlmacenLocal] para abrir el POS offline
@@ -348,7 +376,7 @@ class PosOffline {
         ..['_offline_en'] = DateTime.now().toIso8601String();
       final k = '${usuarioId}_$tipo';
       _inicioCacheMem[k] = copia;
-      if (ColaPedidosOffline.carpetaDePrueba == null) return;
+      if (!_discoListo) return;
       final dir = await _cacheDir();
       if (dir == null) return;
       final f = File('${dir.path}/inicio_$k.json');
@@ -361,7 +389,7 @@ class PosOffline {
     try {
       final k = '${usuarioId}_$tipo';
       var data = _inicioCacheMem[k];
-      if (data == null && ColaPedidosOffline.carpetaDePrueba != null) {
+      if (data == null && _discoListo) {
         final dir = await _cacheDir();
         if (dir != null) {
           final f = File('${dir.path}/inicio_$k.json');
@@ -393,7 +421,7 @@ class PosOffline {
       }
       final merged = porId.values.toList();
       _clientesCacheMem[k] = merged;
-      if (ColaPedidosOffline.carpetaDePrueba == null) return;
+      if (!_discoListo) return;
       final dir = await _cacheDir();
       if (dir == null) return;
       final f = File('${dir.path}/clientes_$k.json');
@@ -406,7 +434,7 @@ class PosOffline {
     try {
       final k = '${usuarioId}_$ubicacion';
       var lista = _clientesCacheMem[k];
-      if (lista == null && ColaPedidosOffline.carpetaDePrueba != null) {
+      if (lista == null && _discoListo) {
         final dir = await _cacheDir();
         if (dir != null) {
           final f = File('${dir.path}/clientes_$k.json');

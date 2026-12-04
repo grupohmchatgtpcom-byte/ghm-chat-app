@@ -484,6 +484,7 @@ class CatalogoOffline {
     String? priceDetalType,
     String? priceMayorType,
     bool incluirFotos = true,
+    int maxFotosConcurrentes = 4,
     void Function(ProgresoDescargaCatalogo)? alProgreso,
     CanceladorDescargaCatalogo? cancelador,
     int almacenActual = 1,
@@ -731,7 +732,7 @@ class CatalogoOffline {
 
       if (pendientes.isNotEmpty) {
         var cursor = 0;
-        final workers = min(4, pendientes.length);
+        final workers = min(max(1, maxFotosConcurrentes), pendientes.length);
         Future<void> trabajar() async {
           while (true) {
             if (cancelador?.cancelado == true || fotosCortadasPorRed) return;
@@ -790,6 +791,7 @@ class CatalogoOffline {
     required int usuarioId,
     required List<int> locationIds,
     bool incluirFotos = true,
+    int maxFotosConcurrentes = 4,
     void Function(ProgresoDescargaCatalogo)? alProgreso,
     CanceladorDescargaCatalogo? cancelador,
   }) async {
@@ -802,6 +804,7 @@ class CatalogoOffline {
         usuarioId: usuarioId,
         locationId: unicos[i],
         incluirFotos: incluirFotos,
+        maxFotosConcurrentes: maxFotosConcurrentes,
         alProgreso: alProgreso,
         cancelador: cancelador,
         almacenActual: i + 1,
@@ -810,6 +813,117 @@ class CatalogoOffline {
       res.add(r);
     }
     return res;
+  }
+
+  /// Descarga únicamente las fotos faltantes de los almacenes ya guardados en disco.
+  /// Permite priorizar primero todos los JSON livianos y dejar las imágenes para el final.
+  Future<void> descargarFotosDeAlmacenes(
+    Api api, {
+    required int usuarioId,
+    required List<int> locationIds,
+    int maxConcurrentes = 2,
+    void Function(ProgresoDescargaCatalogo)? alProgreso,
+    CanceladorDescargaCatalogo? cancelador,
+  }) async {
+    await preparar();
+    final unicos = <int>[];
+    for (final id in locationIds) {
+      if (id > 0 && !unicos.contains(id)) unicos.add(id);
+    }
+    if (unicos.isEmpty) return;
+
+    final indice = await listarResumenes(usuarioId);
+    final fotosDir = await _asegurarCarpetaFotos();
+
+    for (var i = 0; i < unicos.length; i++) {
+      if (cancelador?.cancelado == true) throw const DescargaCatalogoCancelada();
+      final locId = unicos[i];
+      final datos = await leerAlmacen(usuarioId, locId);
+      final prev = indice[locId];
+      if (datos == null || prev == null) continue;
+
+      final urlsUnicas = <String>{};
+      for (final p in datos.productos) {
+        final u = aTexto(p['image_url']).trim();
+        if (esUrlFotoValida(u)) urlsUnicas.add(u);
+      }
+      if (urlsUnicas.isEmpty) continue;
+
+      final pendientes = <String>[];
+      var yaEnDisco = 0;
+      for (final u in urlsUnicas) {
+        if (_fotosExistentes.contains(_nombreArchivoFoto(u))) {
+          yaEnDisco++;
+        } else {
+          pendientes.add(u);
+        }
+      }
+      var procesadas = yaEnDisco;
+      var guardadas = yaEnDisco;
+      var cortadasPorRed = false;
+
+      void avisarFotos() {
+        alProgreso?.call(ProgresoDescargaCatalogo(
+          fase: 'fotos',
+          actual: min(procesadas, urlsUnicas.length),
+          total: urlsUnicas.length,
+          detalle: 'Descargando fotos…',
+          almacenActual: i + 1,
+          totalAlmacenes: unicos.length,
+          nombreAlmacen: prev.nombre,
+        ));
+      }
+
+      avisarFotos();
+      if (pendientes.isNotEmpty) {
+        var cursor = 0;
+        final workers = min(max(1, maxConcurrentes), pendientes.length);
+        Future<void> trabajar() async {
+          while (true) {
+            if (cancelador?.cancelado == true || cortadasPorRed) return;
+            if (cursor >= pendientes.length) return;
+            final url = pendientes[cursor++];
+            final nombre = _nombreArchivoFoto(url);
+            final destino = File('${fotosDir.path}/$nombre');
+            try {
+              if (!_fotosExistentes.contains(nombre) && !await destino.exists()) {
+                final completa = url.startsWith('http') ? url : urlDelSitio(url);
+                await api.descargar(completa, destino);
+              }
+              if (await destino.exists()) {
+                _fotosExistentes.add(nombre);
+                guardadas++;
+              }
+            } on ApiError catch (e) {
+              if (e.sinRed) cortadasPorRed = true;
+            } catch (_) {
+              // Ignorar 404/errores puntuales de una imagen para seguir con el resto.
+            } finally {
+              procesadas++;
+              avisarFotos();
+            }
+          }
+        }
+
+        await Future.wait([for (var w = 0; w < workers; w++) trabajar()]);
+      }
+
+      indice[locId] = ResumenAlmacenOffline(
+        locationId: prev.locationId,
+        nombre: prev.nombre,
+        guardadoEn: prev.guardadoEn,
+        totalProductos: prev.totalProductos,
+        totalFotos: guardadas,
+        bytesDatos: prev.bytesDatos,
+        priceDetalType: prev.priceDetalType,
+        priceMayorType: prev.priceMayorType,
+        labelDetal: prev.labelDetal,
+        labelMayor: prev.labelMayor,
+        fotosCortadasPorRed: cortadasPorRed || cancelador?.cancelado == true,
+      );
+      await _guardarIndice(usuarioId, indice);
+      if (cancelador?.cancelado == true) throw const DescargaCatalogoCancelada();
+    }
   }
 
   /// Borra el catálogo descargado de un almacén puntual (las fotos compartidas solo se limpian al borrar todo).

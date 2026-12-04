@@ -158,7 +158,11 @@ TipoFicha tipoDeFicha(FichaAccion f) {
     _ => aInt(s['id']) > 0 ? aInt(s['id']) : f.entidadId,
   };
   if (id <= 0) return null;
-  final cliente = aTexto(aMapa(s['cliente'])['nombre']).trim();
+  final cliLista = [
+    for (final x in aListaDeMapas(s['clientes']))
+      if (aTexto(x['nombre']).trim().isNotEmpty) aTexto(x['nombre']).trim(),
+  ];
+  final cliente = cliLista.length > 1 ? '${cliLista.first} (+${cliLista.length - 1} más)' : aTexto(aMapa(s['cliente'])['nombre']).trim();
   return switch (tipo) {
     TipoFicha.observacion => (tipo: 'observacion', id: id, titulo: t('tipo').isEmpty ? 'Observación' : t('tipo')),
     TipoFicha.asistencia => (

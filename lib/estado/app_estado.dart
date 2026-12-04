@@ -14,6 +14,7 @@ import '../api/fotos.dart';
 import '../api/hora_servidor.dart';
 import '../api/pos_offline.dart';
 import '../api/sesion.dart';
+import '../api/sincronizador_offline.dart';
 import '../api/ubicacion_en_vivo.dart';
 import '../api/visitas_offline.dart';
 import '../asistencia/reloj_servidor.dart';
@@ -259,6 +260,7 @@ class AppEstado extends ChangeNotifier {
       arranque = guardado;
       await HoraServidor.restaurarAnclaDe(local);
       unawaited(CatalogoOffline.instancia.preparar());
+      unawaited(PosOffline.preparar());
       unawaited(ColaPedidosOffline.instancia.cargar(guardado.usuarioId, local: local));
       unawaited(ColaVisitasOffline.instancia.cargar(guardado.usuarioId, local: local));
       fase = Fase.lista;
@@ -329,6 +331,7 @@ class AppEstado extends ChangeNotifier {
       if (api.token != conToken) return;
       arranque = Arranque.fromJson(j);
       unawaited(CatalogoOffline.instancia.preparar());
+      unawaited(PosOffline.preparar());
       unawaited(ColaPedidosOffline.instancia.cargar(arranque!.usuarioId, local: local));
       unawaited(ColaVisitasOffline.instancia.cargar(arranque!.usuarioId, local: local));
       if (fase != Fase.lista) AvisosPush.instancia.iniciar(api);
@@ -407,10 +410,12 @@ class AppEstado extends ChangeNotifier {
     // Un teléfono que cambia de manos no enseña los chats del anterior.
     api.cacheOffline?.limpiarMemoria();
     HoraServidor.local = null;
+    SincronizadorOffline.instancia.detener(limpiarResumen: true);
     await local?.borrarTodo();
     await archivos.borrarTodo();
     await CatalogoOffline.instancia.borrarTodo();
     await VisitasOffline.instancia.borrarTodo();
+    await PosOffline.borrarTodo();
     await ColaPedidosOffline.instancia.borrarTodo();
     await ColaVisitasOffline.instancia.borrarTodo();
     api.token = null;

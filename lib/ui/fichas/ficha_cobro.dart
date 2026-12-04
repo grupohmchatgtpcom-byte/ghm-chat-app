@@ -217,6 +217,9 @@ class _CobroState extends State<_Cobro> {
       );
     }
     final cliente = aMapa(s['cliente']);
+    final clientesLista = leerClientesCobro(s['clientes']);
+    final cliTitulo = etiquetaClientesCobro(clientesLista, txt(cliente, 'nombre'));
+    final cliCompleto = etiquetaClientesCobroCompleta(clientesLista, cliTitulo);
     final reporto = aMapa(s['reporto']);
     final verificado = aMapa(s['verificado']);
     final procesado = aMapa(s['procesado']);
@@ -299,7 +302,7 @@ class _CobroState extends State<_Cobro> {
         key: const ValueKey('cobro_comprobante_pdf'),
         icono: _bajandoPdf ? Icons.hourglass_top_rounded : Icons.picture_as_pdf_rounded,
         texto: _bajandoPdf ? 'Preparando el PDF…' : 'Comprobante PDF',
-        alTocar: () => _comprobantePdf(txt(cliente, 'nombre')),
+        alTocar: () => _comprobantePdf(cliTitulo),
       ),
       if (_puedeCxc2 == true) _BotonCobro(icono: Icons.open_in_new_rounded, texto: 'Abrir en CxC2', alTocar: () => abrirEnlace(context, '$servidor/cxc2/$id')),
       if (!soyQuienReporta && aInt(reporto['id']) > 0)
@@ -352,7 +355,12 @@ class _CobroState extends State<_Cobro> {
             // Los comprobantes en grande (24 oct 2026, como la web); en el hilo de comentarios, solo el botón.
             if (fotos > 0 && !widget.c.enHilo)
               GaleriaComprobantesCobro(api: widget.c.api, id: id, fotos: fotos, alVerTodos: () => _verComprobante(fotos)),
-            Text(txt(cliente, 'nombre'), maxLines: 3, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700, color: pal.tinta)),
+            Text(cliTitulo, maxLines: 3, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700, color: pal.tinta)),
+            if (clientesLista.length > 1)
+              Padding(
+                padding: const EdgeInsets.only(top: 2, bottom: 2),
+                child: Text(cliCompleto, style: TextStyle(fontSize: 12, color: pal.oscuro(suave), height: 1.35)),
+              ),
             const SizedBox(height: 2),
             Wrap(
               crossAxisAlignment: WrapCrossAlignment.end,

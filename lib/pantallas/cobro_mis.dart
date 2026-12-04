@@ -188,8 +188,12 @@ class _FilaMio extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Expanded(
-                    child: Text(aTexto(x['cliente']),
-                        maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: pal.oscuro(cobTinta))),
+                    child: Text(
+                      etiquetaClientesCobro(leerClientesCobro(x['clientes']), aTexto(x['cliente'])),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: pal.oscuro(cobTinta)),
+                    ),
                   ),
                   const SizedBox(width: 8),
                   if (aBool(x['devuelto'])) ...[
@@ -286,6 +290,8 @@ class _DetalleCobroPantallaState extends State<DetalleCobroPantalla> {
   Widget build(BuildContext context) {
     final s = _s;
     final cliente = s == null ? const <String, dynamic>{} : aMapa(s['cliente']);
+    final clientesLista = s == null ? const <({int id, String nombre})>[] : leerClientesCobro(s['clientes']);
+    final cliSub = etiquetaClientesCobro(clientesLista, aTexto(cliente['nombre']));
     return Scaffold(
       backgroundColor: cobFondo,
       appBar: AppBar(
@@ -297,7 +303,7 @@ class _DetalleCobroPantallaState extends State<DetalleCobroPantalla> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text('Cobro #${widget.id}', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
-            Text(aTexto(cliente['nombre']).isEmpty ? 'Detalle del cobro' : aTexto(cliente['nombre']),
+            Text(cliSub.isEmpty ? 'Detalle del cobro' : cliSub,
                 maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: pal.oscuro(cobSuave))),
           ],
         ),
@@ -331,6 +337,8 @@ class _DetalleCobroPantallaState extends State<DetalleCobroPantalla> {
     }
     final estado = aTexto(s['estado']);
     final cliente = aMapa(s['cliente']);
+    final clientesLista = leerClientesCobro(s['clientes']);
+    final nombreCab = etiquetaClientesCobro(clientesLista, aTexto(cliente['nombre']));
     final montoBs = aNumONulo(s['monto_bs']);
     final tasaTipo = aTexto(s['tasa_tipo']);
     final tasa = montoBs != null && montoBs > 0 ? '${tasaTipo.isEmpty ? 'Tasa' : tasaTipo.toUpperCase()} ${formatoMonto(aNum(s['tasa']))}' : '';
@@ -371,7 +379,19 @@ class _DetalleCobroPantallaState extends State<DetalleCobroPantalla> {
               Text(cobUsd(aNum(s['total_usd'])), style: TextStyle(fontSize: 30, fontWeight: FontWeight.w800, color: pal.oscuro(cobTinta), fontFeatures: [FontFeature.tabularFigures()])),
               if (montoBs != null && montoBs > 0) Text('${bolivares(montoBs)} · $tasa', style: TextStyle(fontSize: 13, color: pal.oscuro(cobSuave))),
               const SizedBox(height: 4),
-              Text(aTexto(cliente['nombre']), textAlign: TextAlign.center, style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600, color: pal.oscuro(cobTexto))),
+              Text(nombreCab, textAlign: TextAlign.center, style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600, color: pal.oscuro(cobTexto))),
+              if (clientesLista.length > 1) ...[
+                const SizedBox(height: 8),
+                Wrap(
+                  alignment: WrapAlignment.center,
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (final c in clientesLista)
+                      if (c.nombre.isNotEmpty) Pastilla(c.nombre, fondo: cobFondo, letra: cobTexto),
+                  ],
+                ),
+              ],
               // Un «Cobro por Cashea» (17 nov 2026): lo que financia Cashea y su orden, con la C.
               if (aNum(s['cashea_usd']) > 0.005) ...[
                 const SizedBox(height: 10),
@@ -505,9 +525,13 @@ class _DetalleCobroPantallaState extends State<DetalleCobroPantalla> {
                   if (i > 0) const Divider(height: 1, color: cobLinea),
                   _FacturaDelCobro(
                     f: facturas[i],
-                    alVer: aInt(cliente['id']) > 0
-                        ? () => verFacturaCobro(context, widget.estado, aTexto(facturas[i]['numero']), contacto: aInt(cliente['id']))
-                        : null,
+                    alVer: aInt(facturas[i]['contact_id']) > 0
+                        ? () => verFacturaCobro(context, widget.estado, aTexto(facturas[i]['numero']), contacto: aInt(facturas[i]['contact_id']))
+                        : (clientesLista.length > 1
+                            ? () => verFacturaDeLaFicha(context, widget.estado.api, widget.id, [aTexto(facturas[i]['numero'])])
+                            : (aInt(cliente['id']) > 0
+                                ? () => verFacturaCobro(context, widget.estado, aTexto(facturas[i]['numero']), contacto: aInt(cliente['id']))
+                                : null)),
                   ),
                 ],
               ],
@@ -566,7 +590,7 @@ class _DetalleCobroPantallaState extends State<DetalleCobroPantalla> {
     final reporto = aMapa(s['reporto']);
     final escribir = aInt(reporto['id']) > 0 && aInt(reporto['id']) != widget.estado.miId;
     if (hilo == null && !escribir) return null;
-    final nombre = aTexto(aMapa(s['cliente'])['nombre']);
+    final nombre = etiquetaClientesCobro(leerClientesCobro(s['clientes']), aTexto(aMapa(s['cliente'])['nombre']));
     final nuevos = hilo == null ? 0 : aInt(hilo['sin_leer']);
     final comentarios = hilo == null ? 0 : aInt(hilo['comentarios']);
     return SafeArea(

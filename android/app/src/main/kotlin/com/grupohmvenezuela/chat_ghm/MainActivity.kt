@@ -12,6 +12,9 @@ import android.content.pm.ShortcutManager
 import android.graphics.BitmapFactory
 import android.graphics.drawable.Icon
 import android.media.RingtoneManager
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -45,10 +48,12 @@ class MainActivity : FlutterActivity() {
     override fun onStart() {
         super.onStart()
         UbicacionVivoService.appALaVista = true
+        escucharRed(true)
     }
 
     override fun onStop() {
         UbicacionVivoService.appALaVista = false
+        escucharRed(false)
         super.onStop()
     }
 
@@ -301,6 +306,7 @@ class MainActivity : FlutterActivity() {
         gpsDeRuta(flutterEngine)
         ubicacionEnVivo(flutterEngine)
         tonos(flutterEngine)
+        redDelTelefono(flutterEngine)
         // Quitar de la bandeja el aviso de un chat al abrirlo (el servidor lo pone con la etiqueta «conv-N», y FCM
         // lo muestra con el id 0), y todos al cerrar sesión.
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "ghm.chat/avisos")
@@ -581,6 +587,66 @@ class MainActivity : FlutterActivity() {
                 r.success(mapOf("uri" to uri.toString(), "nombre" to (nombre ?: "Sonido")))
             }
         }
+    }
+
+    private var canalRed: MethodChannel? = null
+    private var callbackRed: ConnectivityManager.NetworkCallback? = null
+
+    /** Estado actual de red para el sincronizador offline en Wi-Fi (`ghm.chat/red`). */
+    private fun estadoDeRed(capsOverride: NetworkCapabilities? = null): Map<String, Boolean> {
+        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        val caps = capsOverride ?: cm?.getNetworkCapabilities(cm.activeNetwork)
+        val conectado = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+        val wifi = caps != null && (
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
+            )
+        val sinMedir = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) == true
+        return mapOf("conectado" to conectado, "wifi" to wifi, "sinMedir" to sinMedir)
+    }
+
+    private fun escucharRed(activar: Boolean) {
+        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+        if (!activar) {
+            val cb = callbackRed ?: return
+            callbackRed = null
+            try {
+                cm.unregisterNetworkCallback(cb)
+            } catch (_: Exception) {
+            }
+            return
+        }
+        if (callbackRed != null || canalRed == null) return
+        val cb = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                runOnUiThread { canalRed?.invokeMethod("cambio", estadoDeRed()) }
+            }
+
+            override fun onLost(network: Network) {
+                runOnUiThread { canalRed?.invokeMethod("cambio", estadoDeRed()) }
+            }
+
+            override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
+                runOnUiThread { canalRed?.invokeMethod("cambio", estadoDeRed(networkCapabilities)) }
+            }
+        }
+        try {
+            cm.registerDefaultNetworkCallback(cb)
+            callbackRed = cb
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun redDelTelefono(flutterEngine: FlutterEngine) {
+        val canal = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "ghm.chat/red")
+        canalRed = canal
+        canal.setMethodCallHandler { llamada, resultado ->
+            when (llamada.method) {
+                "estado" -> resultado.success(estadoDeRed())
+                else -> resultado.notImplemented()
+            }
+        }
+        escucharRed(true)
     }
 
     /** El canal «Mensajes» de los avisos del chat (con sonido y que se ve encima), el que pide el servidor. */

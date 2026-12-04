@@ -373,13 +373,19 @@ class _CobroPantallaState extends State<CobroPantalla> {
   /// antes ya no dice lo que queda), y directo a las facturas, como la web.
   Future<void> _otroDelCliente() async {
     final c = _e.cliente;
+    final esMulti = _e.esMultiCliente;
+    final lista = List<ClienteCobro>.from(_e.clientes);
     _e.nuevo(mismoCliente: true);
     _limpiarCampos();
     setState(() {
       _pila.clear();
       _paso = 1;
     });
-    if (c != null) await _elegir(c);
+    if (esMulti && lista.length > 1) {
+      await _elegirMultiples(lista);
+    } else if (c != null) {
+      await _elegir(c);
+    }
   }
 
   void _nuevo() {
@@ -412,9 +418,10 @@ class _CobroPantallaState extends State<CobroPantalla> {
       7 => _e.editarId != null ? 'Revisar corrección' : (titulosCobro[7] ?? ''),
       _ => titulosCobro[_paso] ?? '',
     };
+    final cliSub = _e.etiquetaClientes;
     final sub = _e.editarId != null
-        ? 'Editando cobro #${_e.editarId}${_e.cliente != null ? ' · ${_e.cliente!.nombre}' : ''}'
-        : (_paso <= 1 || _e.cliente == null ? 'Paso ${i + 1} de ${pasos.length}' : _e.cliente!.nombre);
+        ? 'Editando cobro #${_e.editarId}${cliSub.isNotEmpty ? ' · $cliSub' : ''}'
+        : (_paso <= 1 || _e.cliente == null ? 'Paso ${i + 1} de ${pasos.length}' : cliSub);
     // La foto ya tomada, en la cabecera de los pasos que vienen después de ella (para copiar la referencia), como la web.
     final primera = _paso > 4 && !_e.esRemanente ? _e.fotos.where((f) => !f.path.toLowerCase().endsWith('.pdf')).firstOrNull : null;
     return Container(
@@ -487,8 +494,16 @@ class _CobroPantallaState extends State<CobroPantalla> {
     final Widget contenido;
     switch (_paso) {
       case 1:
-        // Aquí no hay botón: elegir el cliente ya es avanzar.
-        return const SizedBox.shrink();
+        if (!_e.multiCliente) return const SizedBox.shrink();
+        final nCli = _e.clientes.length;
+        final deudaCli = r2(_e.clientes.fold<double>(0, (a, x) => a + x.deuda));
+        contenido = _BotonCob(
+          texto: 'Siguiente',
+          extra: nCli == 0
+              ? null
+              : '${nCli == 1 ? '1 cliente' : '$nCli clientes'}${deudaCli > 0.005 ? ' · ${cobUsd(deudaCli)}' : ''}',
+          alTocar: nCli >= 2 ? _elegirMultiples : null,
+        );
       case 2:
         if (_e.facturas.isEmpty) return const SizedBox.shrink();
         final n = _e.elegidas.length;
@@ -795,7 +810,72 @@ class _CobroPantallaState extends State<CobroPantalla> {
             ),
           ),
         ),
-        if (c != null)
+        if (_e.puedeMultiCliente)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 0, 14, 6),
+            child: Material(
+              key: const ValueKey('cobro_multi_toggle'),
+              color: _e.multiCliente ? pal.claro(cobAzulT) : pal.tarjeta,
+              borderRadius: BorderRadius.circular(14),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(14),
+                onTap: () => _e.alternarModoMultiCliente(!_e.multiCliente),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: _e.multiCliente ? cobAzul : cobLinea, width: _e.multiCliente ? 1.5 : 1),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(_e.multiCliente ? Icons.check_box_rounded : Icons.check_box_outline_blank_rounded,
+                          color: pal.oscuro(_e.multiCliente ? cobAzul : cobLineaF)),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text('Varios clientes', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: pal.oscuro(cobTinta))),
+                            Text('Pagar facturas de varios negocios con un solo pago',
+                                style: TextStyle(fontSize: 12.5, color: pal.oscuro(cobSuave))),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        if (_e.multiCliente)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 0, 14, 6),
+            child: _e.clientes.isEmpty
+                ? Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text('Elige 2 o más clientes de la lista o búscalos arriba.',
+                        style: TextStyle(fontSize: 13, color: pal.oscuro(cobSuave))),
+                  )
+                : Align(
+                    alignment: Alignment.centerLeft,
+                    child: Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        for (final sel in _e.clientes)
+                          InputChip(
+                            label: Text(sel.nombre,
+                                style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: pal.oscuro(cobAzul))),
+                            backgroundColor: pal.claro(cobAzulT),
+                            deleteIconColor: pal.oscuro(cobAzul),
+                            side: BorderSide(color: pal.claro(cobLinea)),
+                            onDeleted: () => _e.quitarClienteMulti(sel.id),
+                          ),
+                      ],
+                    ),
+                  ),
+          )
+        else if (c != null)
           Padding(
             padding: const EdgeInsets.fromLTRB(14, 0, 14, 6),
             child: Material(
@@ -840,16 +920,37 @@ class _CobroPantallaState extends State<CobroPantalla> {
                 if (!_e.buscando && lista.isEmpty)
                   const _VacioCob(texto: 'Ningún cliente de tu cartera se llama así.')
                 else
-                  _ListaCob(children: [for (final x in lista) _FilaCliente(c: x, alTocar: () => _elegir(x))]),
+                  _ListaCob(children: [
+                    for (final x in lista)
+                      _FilaCliente(
+                        c: x,
+                        marcado: _e.multiCliente && _e.clientes.any((k) => k.id == x.id),
+                        alTocar: _e.multiCliente ? () => _e.alternarClienteMulti(x) : () => _elegir(x),
+                      ),
+                  ]),
               ] else ...[
                 if (conDeuda.isEmpty) const _VacioCob(texto: 'Nadie de tu cartera debe ahora. Escribe el nombre del cliente.'),
                 if (conDeuda.isNotEmpty) ...[
                   _TituloCob('Con deuda: ${conDeuda.length}'),
-                  _ListaCob(children: [for (final x in conDeuda) _FilaCliente(c: x, alTocar: () => _elegir(x))]),
+                  _ListaCob(children: [
+                    for (final x in conDeuda)
+                      _FilaCliente(
+                        c: x,
+                        marcado: _e.multiCliente && _e.clientes.any((k) => k.id == x.id),
+                        alTocar: _e.multiCliente ? () => _e.alternarClienteMulti(x) : () => _elegir(x),
+                      ),
+                  ]),
                 ],
                 if (alDia.isNotEmpty) ...[
                   const _TituloCob('Cobrados hace poco · al día'),
-                  _ListaCob(children: [for (final x in alDia) _FilaCliente(c: x, alTocar: () => _elegir(x))]),
+                  _ListaCob(children: [
+                    for (final x in alDia)
+                      _FilaCliente(
+                        c: x,
+                        marcado: _e.multiCliente && _e.clientes.any((k) => k.id == x.id),
+                        alTocar: _e.multiCliente ? () => _e.alternarClienteMulti(x) : () => _elegir(x),
+                      ),
+                  ]),
                 ],
               ],
             ],
@@ -868,6 +969,17 @@ class _CobroPantallaState extends State<CobroPantalla> {
       return;
     }
     // Solo desde el paso del cliente: si mientras cargaba ya se siguió por otro lado, no se salta dos veces.
+    if (_paso == 1) _ir(2);
+  }
+
+  Future<void> _elegirMultiples([List<ClienteCobro>? lista]) async {
+    FocusScope.of(context).unfocus();
+    final error = await _e.elegirClientesMultiples(lista);
+    if (!mounted) return;
+    if (error != null) {
+      _aviso(error, mal: true);
+      return;
+    }
     if (_paso == 1) _ir(2);
   }
 
@@ -904,6 +1016,7 @@ class _CobroPantallaState extends State<CobroPantalla> {
     final vence = f.diasVencida > 0 ? 'vencida ${f.diasVencida} d' : (f.vence.isEmpty ? '' : 'vence ${cobDiaMes(f.vence)}');
     final chipNeg = _chipNegociacion(f.moneda);
     final chips = <Widget>[
+      if (e.esMultiCliente && f.clienteNombre.isNotEmpty) Pastilla(f.clienteNombre, fondo: cobAzulT, letra: cobAzul),
       if (chipNeg != null) chipNeg,
       if (aparte) const Pastilla('Se cobra aparte', fondo: Color(0xFFEEF1F5), letra: cobSuave),
       ..._chipsDeLaFactura(f),
@@ -961,7 +1074,7 @@ class _CobroPantallaState extends State<CobroPantalla> {
                 if (!f.ambigua)
                   Padding(
                     padding: const EdgeInsets.only(left: 26),
-                    child: TextButton(onPressed: () => verFacturaCobro(context, e, f.numero), child: const Text('Ver qué compró')),
+                    child: TextButton(onPressed: () => verFacturaCobro(context, e, f.numero, contacto: f.contactId), child: const Text('Ver qué compró')),
                   ),
               ],
             ),
@@ -1714,7 +1827,11 @@ class _CobroPantallaState extends State<CobroPantalla> {
     final editando = _editando == f.numero;
     final vence = f.diasVencida > 0 ? 'vencida ${f.diasVencida} d' : (f.vence.isEmpty ? '' : 'vence ${cobDiaMes(f.vence)}');
     final chipNeg = _chipNegociacion(f.moneda);
-    final chips = <Widget>[if (chipNeg != null) chipNeg, ..._chipsDeLaFactura(f)];
+    final chips = <Widget>[
+      if (_e.esMultiCliente && f.clienteNombre.isNotEmpty) Pastilla(f.clienteNombre, fondo: cobAzulT, letra: cobAzul),
+      if (chipNeg != null) chipNeg,
+      ..._chipsDeLaFactura(f),
+    ];
     final tonoMonto = recibe ? cobTinta : cobAmbar;
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
@@ -1801,7 +1918,7 @@ class _CobroPantallaState extends State<CobroPantalla> {
                     onPressed: () => _e.quitar(f.numero),
                     child: const Text('Quitar'),
                   ),
-                  TextButton(onPressed: () => verFacturaCobro(context, _e, f.numero), child: const Text('Ver qué compró')),
+                  TextButton(onPressed: () => verFacturaCobro(context, _e, f.numero, contacto: f.contactId), child: const Text('Ver qué compró')),
                 ],
               ),
             ),
@@ -1839,6 +1956,7 @@ class _CobroPantallaState extends State<CobroPantalla> {
       if (e.pagoConDescuento && !conRem) ('Aviso', 'Pagó con descuento'),
       if (rev != null && aTexto(rev['vendedor']).isNotEmpty) ('Comisiona', aTexto(rev['vendedor'])),
     ];
+    final facPorNum = {for (final f in e.facturas) f.numero: f};
     return ListView(
       padding: const EdgeInsets.fromLTRB(14, 14, 14, 24),
       children: [
@@ -1848,7 +1966,21 @@ class _CobroPantallaState extends State<CobroPantalla> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(e.cliente?.nombre ?? '', style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700, color: pal.oscuro(cobTinta))),
+              Text(
+                e.esMultiCliente ? '${e.clientes.length} clientes' : (e.cliente?.nombre ?? ''),
+                style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700, color: pal.oscuro(cobTinta)),
+              ),
+              if (e.esMultiCliente) ...[
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (final cli in e.clientes)
+                      Pastilla(cli.nombre, fondo: cobFondo, letra: cobTexto),
+                  ],
+                ),
+              ],
               const SizedBox(height: 2),
               Text(cobUsd(e.pagado), style: TextStyle(fontSize: 28, fontWeight: FontWeight.w800, color: pal.oscuro(cobTinta), fontFeatures: [FontFeature.tabularFigures()])),
               if (e.esBs) Text('${bolivares(e.montoNumero)} · ${(e.tasaTipo ?? '').toUpperCase()} ${formatoMonto(e.tasa)}', style: TextStyle(fontSize: 13, color: pal.oscuro(cobSuave))),
@@ -1870,7 +2002,16 @@ class _CobroPantallaState extends State<CobroPantalla> {
                   padding: const EdgeInsets.symmetric(vertical: 3),
                   child: Row(
                     children: [
-                      Expanded(child: Text('Factura ${x.numero}', style: TextStyle(fontSize: 14, color: pal.oscuro(cobTexto)))),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text('Factura ${x.numero}', style: TextStyle(fontSize: 14, color: pal.oscuro(cobTexto))),
+                            if (e.esMultiCliente && (facPorNum[x.numero]?.clienteNombre.isNotEmpty ?? false))
+                              Text(facPorNum[x.numero]!.clienteNombre, style: TextStyle(fontSize: 12, color: pal.oscuro(cobSuave))),
+                          ],
+                        ),
+                      ),
                       Text(cobUsd(x.monto), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: pal.oscuro(cobTinta))),
                     ],
                   ),
@@ -1971,7 +2112,16 @@ class _Enviado extends StatelessWidget {
                 child: Column(
                   children: [
                     Text(cobUsd(aNum(ficha['total_usd'])), style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800, color: pal.oscuro(cobTinta))),
-                    Text(aTexto(aMapa(ficha['cliente'])['nombre']), textAlign: TextAlign.center, style: TextStyle(fontSize: 14, color: pal.oscuro(cobSuave))),
+                    Text(
+                      etiquetaClientesCobro(
+                        leerClientesCobro(ficha['clientes']).isNotEmpty
+                            ? leerClientesCobro(ficha['clientes'])
+                            : [for (final c in e.clientes) (id: c.id, nombre: c.nombre)],
+                        aTexto(aMapa(ficha['cliente'])['nombre']),
+                      ),
+                      textAlign: TextAlign.center,
+                      style: TextStyle(fontSize: 14, color: pal.oscuro(cobSuave)),
+                    ),
                   ],
                 ),
               ),
@@ -1980,7 +2130,13 @@ class _Enviado extends StatelessWidget {
               if (!editado) ...[
                 const SizedBox(height: 18),
                 _ListaCob(children: [
-                  if (e.cliente != null) _FilaCob(icono: Icons.replay_rounded, titulo: 'Otro de este cliente', sub: e.cliente!.nombre, alTocar: alOtro),
+                  if (e.cliente != null)
+                    _FilaCob(
+                      icono: Icons.replay_rounded,
+                      titulo: e.esMultiCliente ? 'Otro de estos clientes' : 'Otro de este cliente',
+                      sub: e.etiquetaClientes,
+                      alTocar: alOtro,
+                    ),
                   _FilaCob(icono: Icons.history_rounded, titulo: 'Mis cobros', sub: 'Lo que has registrado y en qué va', alTocar: alMisCobros),
                 ]),
               ],
@@ -2133,15 +2289,16 @@ class _FilaCob extends StatelessWidget {
 }
 
 class _FilaCliente extends StatelessWidget {
-  const _FilaCliente({required this.c, required this.alTocar});
+  const _FilaCliente({required this.c, required this.alTocar, this.marcado = false});
 
   final ClienteCobro c;
   final VoidCallback alTocar;
+  final bool marcado;
 
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: Colors.transparent,
+      color: marcado ? pal.claro(cobAzulT) : Colors.transparent,
       child: InkWell(
         onTap: alTocar,
         child: Padding(
@@ -2152,8 +2309,10 @@ class _FilaCliente extends StatelessWidget {
                 width: 40,
                 height: 40,
                 alignment: Alignment.center,
-                decoration: const BoxDecoration(color: cobAzulT, shape: BoxShape.circle),
-                child: Text(inicialesDe(c.nombre), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: pal.oscuro(cobAzul))),
+                decoration: BoxDecoration(color: marcado ? cobAzul : cobAzulT, shape: BoxShape.circle),
+                child: marcado
+                    ? const Icon(Icons.check_rounded, size: 20, color: Colors.white)
+                    : Text(inicialesDe(c.nombre), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: pal.oscuro(cobAzul))),
               ),
               const SizedBox(width: 12),
               Expanded(

@@ -14,6 +14,7 @@ import '../api/catalogo_offline.dart';
 import '../api/pdf_catalogo_offline.dart';
 import '../config.dart';
 import '../estado/chats_estado.dart';
+import '../estado/cobro_estado.dart' show leerClientesCobro, etiquetaClientesCobro, etiquetaClientesCobroCompleta;
 import '../estado/comentarios_estado.dart';
 import '../modelos/fichas.dart';
 import '../modelos/mensaje.dart';

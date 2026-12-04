@@ -1,5 +1,22 @@
 [
   {
+    "version": "0.9.64",
+    "build": 90,
+    "fecha": "2026-12-04",
+    "novedades": [
+      {
+        "emoji": "📶",
+        "titulo": "Descarga automática sin conexión en Wi-Fi",
+        "texto": "Al abrir la app conectado a Wi-Fi, prepara automáticamente menús, tableros, ruta, clientes, pedidos y tus almacenes del catálogo (configurable desde Ajustes)."
+      },
+      {
+        "emoji": "🧾",
+        "titulo": "Cobros de varios clientes en un solo pago",
+        "texto": "Activa «Varios clientes» en Registrar cobro para seleccionar negocios distintos, combinar sus facturas y enviar todo en un mismo registro."
+      }
+    ]
+  },
+  {
     "version": "0.9.63",
     "build": 89,
     "fecha": "2026-12-03",
