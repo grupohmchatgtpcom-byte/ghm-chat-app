@@ -7,6 +7,7 @@ import 'package:image_picker/image_picker.dart';
 
 import '../api/almacen_local.dart';
 import '../api/api.dart';
+import '../api/conteos_offline.dart';
 import '../estado/conteo_contar_estado.dart';
 import '../modelos/conteo.dart';
 import '../modelos/fichas.dart' show urlDelSitio;
@@ -1147,7 +1148,15 @@ class _FilaLinea extends StatelessWidget {
                   else
                     ClipRRect(
                       borderRadius: BorderRadius.circular(8),
-                      child: FotoDeRed(urlFotoConteo(foto.path, miniatura: true), alto: 48, ancho: 48, cabeceras: api.cabeceras, respaldo: hueco),
+                      child: ConteosOffline.esFotoLocal(foto.path)
+                          ? Image.file(
+                              ConteosOffline.archivoFotoLocal(foto.path),
+                              width: 48,
+                              height: 48,
+                              fit: BoxFit.cover,
+                              errorBuilder: (_, __, ___) => hueco,
+                            )
+                          : FotoDeRed(urlFotoConteo(foto.path, miniatura: true), alto: 48, ancho: 48, cabeceras: api.cabeceras, respaldo: hueco),
                     ),
                   const SizedBox(width: 10),
                   Expanded(
@@ -1831,13 +1840,25 @@ class _HojaProductoState extends State<_HojaProducto> {
                             GestureDetector(
                               onTap: () => verImagenes(
                                 context,
-                                [for (final f in l.fotos) NetworkImage(urlFotoConteo(f.path), headers: e.api.cabeceras)],
+                                [
+                                  for (final f in l.fotos)
+                                    ConteosOffline.esFotoLocal(f.path)
+                                        ? FileImage(ConteosOffline.archivoFotoLocal(f.path)) as ImageProvider<Object>
+                                        : NetworkImage(urlFotoConteo(f.path), headers: e.api.cabeceras),
+                                ],
                                 inicial: i,
                                 titulo: l.nombre,
                               ),
                               child: ClipRRect(
                                 borderRadius: BorderRadius.circular(10),
-                                child: FotoDeRed(urlFotoConteo(l.fotos[i].path, miniatura: true), alto: 72, ancho: 72, cabeceras: e.api.cabeceras),
+                                child: ConteosOffline.esFotoLocal(l.fotos[i].path)
+                                    ? Image.file(
+                                        ConteosOffline.archivoFotoLocal(l.fotos[i].path),
+                                        width: 72,
+                                        height: 72,
+                                        fit: BoxFit.cover,
+                                      )
+                                    : FotoDeRed(urlFotoConteo(l.fotos[i].path, miniatura: true), alto: 72, ancho: 72, cabeceras: e.api.cabeceras),
                               ),
                             ),
                             Positioned(

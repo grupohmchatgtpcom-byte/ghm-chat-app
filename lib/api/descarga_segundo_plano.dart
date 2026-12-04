@@ -1,0 +1,105 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+
+/// Puente con `DescargaOfflineService.kt` (`ghm.chat/descarga_offline`) para mantener viva la descarga
+/// del material sin conexión en segundo plano (con notificación de progreso y botón «Detener», como WhatsApp).
+class DescargaSegundoPlano {
+  DescargaSegundoPlano._();
+
+  static final DescargaSegundoPlano instancia = DescargaSegundoPlano._();
+
+  static const _canal = MethodChannel('ghm.chat/descarga_offline');
+
+  /// En pruebas unitarias evita invocar el canal nativo y registra el estado.
+  @visibleForTesting
+  bool modoPrueba = false;
+
+  @visibleForTesting
+  bool activaEnPrueba = false;
+
+  @visibleForTesting
+  String ultimoDetallePrueba = '';
+
+  @visibleForTesting
+  int ultimoPorcentajePrueba = -1;
+
+  bool _escuchando = false;
+  VoidCallback? alDetener;
+
+  void _asegurarEscucha() {
+    if (_escuchando || modoPrueba) return;
+    _escuchando = true;
+    _canal.setMethodCallHandler((call) async {
+      if (call.method == 'detener') {
+        alDetener?.call();
+      }
+    });
+  }
+
+  Future<void> iniciar({
+    String titulo = 'Descargando material sin conexión',
+    String detalle = 'Preparando datos…',
+  }) async {
+    if (modoPrueba) {
+      activaEnPrueba = true;
+      ultimoDetallePrueba = detalle;
+      ultimoPorcentajePrueba = -1;
+      return;
+    }
+    _asegurarEscucha();
+    try {
+      await _canal.invokeMethod<void>('iniciar', {
+        'titulo': titulo,
+        'detalle': detalle,
+        'porcentaje': -1,
+      });
+    } on MissingPluginException {
+      // Fuera de Android (pruebas de escritorio).
+    } on PlatformException {
+      // Ignorado si Android bloquea iniciar FGS en segundo plano.
+    } catch (_) {}
+  }
+
+  Future<void> actualizar({required String detalle, double? progreso}) async {
+    final pct = progreso == null ? -1 : (progreso.clamp(0.0, 1.0) * 100).round();
+    if (modoPrueba) {
+      ultimoDetallePrueba = detalle;
+      ultimoPorcentajePrueba = pct;
+      return;
+    }
+    _asegurarEscucha();
+    try {
+      await _canal.invokeMethod<void>('progreso', {
+        'detalle': detalle,
+        'porcentaje': pct,
+      });
+    } on MissingPluginException {
+      // Fuera de Android.
+    } on PlatformException {
+      // Ignorado.
+    } catch (_) {}
+  }
+
+  Future<void> terminar() async {
+    if (modoPrueba) {
+      activaEnPrueba = false;
+      return;
+    }
+    try {
+      await _canal.invokeMethod<void>('terminar');
+    } on MissingPluginException {
+      // Fuera de Android.
+    } on PlatformException {
+      // Ignorado.
+    } catch (_) {}
+  }
+
+  @visibleForTesting
+  void reiniciarParaPruebas() {
+    modoPrueba = false;
+    activaEnPrueba = false;
+    ultimoDetallePrueba = '';
+    ultimoPorcentajePrueba = -1;
+    alDetener = null;
+  }
+}

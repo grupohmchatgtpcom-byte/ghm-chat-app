@@ -7,6 +7,7 @@ import 'package:path_provider/path_provider.dart';
 
 import '../api/almacen_local.dart';
 import '../api/api.dart';
+import '../api/cache_offline.dart';
 import '../modelos/conteo.dart';
 import '../modelos/fichas.dart';
 import '../modelos/util.dart';
@@ -151,45 +152,63 @@ class _ConteoPantallaState extends State<ConteoPantalla> {
 
   bool get _hayFiltros => _tienda != null || _fechas != null;
 
+  void _aplicarRespuestaPanel(Map<String, dynamic> r, {required bool inicio}) {
+    if (inicio) {
+      _iniciado = true;
+      _vistas = aListaDeMapas(r['vistas']);
+      _fases = aListaDeMapas(r['fases']);
+      _puedeCrear = aBool(r['puede_crear']);
+      if (txt(r, 'titulo').isNotEmpty) _titulo = txt(r, 'titulo');
+    }
+    if (txt(r, 'vista').isNotEmpty) _vista = txt(r, 'vista');
+    _conteos = aMapa(r['conteos']);
+    _items = aListaDeMapas(r['items']);
+    _deOtros = aListaDeMapas(r['de_otros']);
+    // Un servidor de antes no lo manda: al menos la pestaña que se mira, por sus tarjetas.
+    _porHacer = r['por_hacer'] is Map ? aMapa(r['por_hacer']) : {_vista: _items.where((it) => aBool(it['por_hacer'])).length};
+    _mas = aBool(r['mas']);
+    _ubicaciones = aListaDeMapas(r['ubicaciones']);
+    _esOffline = esRespuestaOffline(r);
+    _offlineEn = fechaRespuestaOffline(r);
+  }
+
+  bool _esOffline = false;
+  String _offlineEn = '';
+
   /// La pestaña que se mira. La primera vez, el inicio (título, pestañas y fases, con la misma forma de la lista);
   /// luego, solo la lista. Una respuesta vieja (otra pestaña, otro filtro) no pisa a la nueva.
   Future<void> _cargar() async {
     final mia = ++_pedido;
+    final inicio = !_iniciado;
+    final q = _buscar.text.trim();
+    final f = _fechas;
+    final ruta = '/mi-panel/conteos/${inicio ? 'inicio' : 'datos'}';
+    final query = <String, String>{
+      if (_vista.isNotEmpty) 'vista': _vista,
+      if (_tienda != null) 'ubicacion': '$_tienda',
+      if (f != null) 'desde': f.$1,
+      if (f != null) 'hasta': f.$2,
+      if (q.isNotEmpty) 'q': q,
+    };
+    if (inicio || _items.isEmpty) {
+      final cache = await widget.api.leerCache(ruta, query: query.isEmpty ? null : query);
+      if (cache != null && mounted && mia == _pedido) {
+        setState(() => _aplicarRespuestaPanel(cache, inicio: inicio));
+      }
+    }
+    if (!mounted || mia != _pedido) return;
     setState(() {
       _cargando = true;
       _error = null;
     });
-    final q = _buscar.text.trim();
-    final f = _fechas;
     try {
-      final inicio = !_iniciado;
-      final r = exigirExito(await widget.api.get('/mi-panel/conteos/${inicio ? 'inicio' : 'datos'}', query: {
-        if (_vista.isNotEmpty) 'vista': _vista,
-        if (_tienda != null) 'ubicacion': '$_tienda',
-        if (f != null) 'desde': f.$1,
-        if (f != null) 'hasta': f.$2,
-        if (q.isNotEmpty) 'q': q,
-      }));
+      final r = exigirExito(await widget.api.get(ruta, query: query));
       if (!mounted || mia != _pedido) return;
-      setState(() {
-        if (inicio) {
-          _iniciado = true;
-          _vistas = aListaDeMapas(r['vistas']);
-          _fases = aListaDeMapas(r['fases']);
-          _puedeCrear = aBool(r['puede_crear']);
-          if (txt(r, 'titulo').isNotEmpty) _titulo = txt(r, 'titulo');
-        }
-        if (txt(r, 'vista').isNotEmpty) _vista = txt(r, 'vista');
-        _conteos = aMapa(r['conteos']);
-        _items = aListaDeMapas(r['items']);
-        _deOtros = aListaDeMapas(r['de_otros']);
-        // Un servidor de antes no lo manda: al menos la pestaña que se mira, por sus tarjetas.
-        _porHacer = r['por_hacer'] is Map ? aMapa(r['por_hacer']) : {_vista: _items.where((it) => aBool(it['por_hacer'])).length};
-        _mas = aBool(r['mas']);
-        _ubicaciones = aListaDeMapas(r['ubicaciones']);
-      });
+      setState(() => _aplicarRespuestaPanel(r, inicio: inicio));
     } on ApiError catch (e) {
-      if (mounted && mia == _pedido) setState(() => _error = e.sinRed ? '${e.avisoCorto}. Inténtalo de nuevo.' : e.mensaje);
+      if (mounted && mia == _pedido && (!_iniciado || !e.sinRed)) {
+        setState(() => _error = e.sinRed ? '${e.avisoCorto}. Inténtalo de nuevo.' : e.mensaje);
+      }
     }
     if (mounted && mia == _pedido) setState(() => _cargando = false);
   }
@@ -364,6 +383,7 @@ class _ConteoPantallaState extends State<ConteoPantalla> {
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(14, 6, 14, 30),
                 children: [
+                  if (_esOffline) BannerDatosOffline(guardadoEn: _offlineEn, alReintentar: _cargar),
                   Padding(
                     padding: const EdgeInsets.only(bottom: 10),
                     child: Text('Del conteo en la tienda al ajuste de stock, y contar desde el teléfono.', style: TextStyle(fontSize: 13, color: pal.gris)),
@@ -1316,10 +1336,17 @@ class _ConteoDetallePantallaState extends State<ConteoDetallePantalla> {
 
   Future<void> _cargar() async {
     final vez = ++_vez;
+    final teniamosDatos = _d != null;
     setState(() {
       _error = null;
       _errorStatus = null;
     });
+    if (_d == null) {
+      final cache = await widget.api.leerCache('/mi-panel/conteos/${widget.id}');
+      if (cache != null && mounted && vez == _vez && _d == null) {
+        setState(() => _d = cache);
+      }
+    }
     try {
       final r = exigirExito(await widget.api.get('/mi-panel/conteos/${widget.id}'));
       if (!mounted || vez != _vez) return;
@@ -1328,7 +1355,9 @@ class _ConteoDetallePantallaState extends State<ConteoDetallePantalla> {
     } on ApiError catch (e) {
       if (!mounted || vez != _vez) return;
       if (_d != null) {
-        avisoCorto(context, e.sinRed ? '${e.avisoCorto}: no se puso al día.' : e.mensaje, mal: true);
+        if (teniamosDatos || !e.sinRed) {
+          avisoCorto(context, e.sinRed ? '${e.avisoCorto}: no se puso al día.' : e.mensaje, mal: true);
+        }
         return;
       }
       setState(() {

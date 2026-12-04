@@ -56,11 +56,19 @@ class _ControlDiarioEntradaState extends State<ControlDiarioEntrada> {
   }
 
   Future<void> _leer() async {
+    if (_inicio == null) {
+      final cache = await widget.api.leerCache('/mi-panel/checkin-diario/inicio');
+      if (cache != null && mounted && _inicio == null) {
+        setState(() => _inicio = cache);
+      }
+    }
     try {
       final r = await widget.api.get('/mi-panel/checkin-diario/inicio');
       if (mounted) setState(() => _inicio = r);
     } on ApiError catch (e) {
-      if (mounted) setState(() => _error = e.sinRed ? '${e.avisoCorto}. Toca para reintentar.' : e.mensaje);
+      if (mounted && _inicio == null) {
+        setState(() => _error = e.sinRed ? '${e.avisoCorto}. Toca para reintentar.' : e.mensaje);
+      }
     }
   }
 

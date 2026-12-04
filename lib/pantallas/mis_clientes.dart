@@ -2682,8 +2682,18 @@ class _MisPedidosPantallaState extends State<MisPedidosPantalla> {
   }
 
   Future<void> _cargar() async {
+    final query = {'filtro': _filtro};
+    if (_d == null) {
+      final cache = await widget.api.leerCache('/rutas/chat/mis-pedidos', query: query);
+      if (cache != null && mounted && _d == null) {
+        setState(() {
+          _d = cache;
+          _error = null;
+        });
+      }
+    }
     try {
-      final r = exigirExito(await widget.api.get('/rutas/chat/mis-pedidos', query: {'filtro': _filtro}));
+      final r = exigirExito(await widget.api.get('/rutas/chat/mis-pedidos', query: query));
       if (mounted) {
         setState(() {
           _d = r;
@@ -2692,6 +2702,7 @@ class _MisPedidosPantallaState extends State<MisPedidosPantalla> {
       }
     } on ApiError catch (e) {
       if (!mounted) return;
+      if (e.sinRed && _d != null) return;
       if (e.sinRed && _uid > 0 && ColaPedidosOffline.instancia.pendientesDe(_uid).isNotEmpty) {
         setState(() {
           _d ??= const {'conteos': {}, 'items': [], '_offline': true};

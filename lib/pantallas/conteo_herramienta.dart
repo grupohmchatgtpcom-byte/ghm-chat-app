@@ -3,6 +3,8 @@ import 'package:flutter/services.dart';
 
 import '../api/almacen_local.dart';
 import '../api/api.dart';
+import '../api/cache_offline.dart';
+import '../api/conteos_offline.dart';
 import '../modelos/util.dart';
 import '../ui/apariencia.dart';
 import '../ui/ficha_comun.dart';
@@ -53,20 +55,69 @@ class _ConteoInventarioPantallaState extends State<ConteoInventarioPantalla> {
   Map<String, dynamic>? _d;
   String? _error;
   int? _reabriendo;
+  List<Map<String, dynamic>> _pendientesOffline = const [];
+  bool _subiendoOffline = false;
 
   @override
   void initState() {
     super.initState();
+    ColaConteosOffline.instancia.cambios.addListener(_leerPendientes);
     _cargar();
+  }
+
+  @override
+  void dispose() {
+    ColaConteosOffline.instancia.cambios.removeListener(_leerPendientes);
+    super.dispose();
+  }
+
+  Future<void> _leerPendientes() async {
+    final lista = await ColaConteosOffline.instancia.listarPendientes(widget.local, widget.miId);
+    if (mounted) setState(() => _pendientesOffline = lista);
+  }
+
+  Future<void> _subirPendientes() async {
+    if (_subiendoOffline || widget.local == null || widget.miId <= 0) return;
+    setState(() => _subiendoOffline = true);
+    try {
+      final n = await ColaConteosOffline.instancia.sincronizar(widget.api, widget.miId, local: widget.local);
+      await _leerPendientes();
+      if (!mounted) return;
+      if (n > 0) {
+        avisoCorto(context, n == 1 ? '✅ 1 conteo sincronizado.' : '✅ $n conteos sincronizados.');
+        await _cargar();
+      } else if (_pendientesOffline.isNotEmpty) {
+        avisoCorto(context, 'Sin conexión: el conteo sigue guardado en el teléfono.');
+      }
+    } finally {
+      if (mounted) setState(() => _subiendoOffline = false);
+    }
   }
 
   Future<void> _cargar() async {
     setState(() => _error = null);
+    await _leerPendientes();
+    if (_d == null) {
+      final cache = await widget.api.leerCache('/mi-panel/conteo-inventario');
+      if (cache != null && mounted && _d == null) {
+        setState(() => _d = cache);
+      }
+    }
     try {
       final r = exigirExito(await widget.api.get('/mi-panel/conteo-inventario'));
       if (mounted) setState(() => _d = r);
     } on ApiError catch (e) {
-      if (mounted) setState(() => _error = _textoDe(e));
+      if (!mounted) return;
+      if (_d != null && e.sinRed) return;
+      if (e.sinRed && widget.miId > 0) {
+        final fallback = await ConteosOffline.ubicacionesDesdeCatalogo(widget.miId);
+        if (!mounted) return;
+        if (fallback.isNotEmpty || _pendientesOffline.isNotEmpty) {
+          setState(() => _d = const {'ok': true, '_offline': true});
+          return;
+        }
+      }
+      setState(() => _error = _textoDe(e));
     }
   }
 
@@ -128,6 +179,41 @@ class _ConteoInventarioPantallaState extends State<ConteoInventarioPantalla> {
     // empezar y que el servidor lo rechace. Un servidor de antes no lo manda.
     final tope = aTexto(d['tope']).trim();
     return [
+      if (esRespuestaOffline(d))
+        BannerDatosOffline(guardadoEn: fechaRespuestaOffline(d), alReintentar: _cargar),
+      if (_pendientesOffline.isNotEmpty)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: Container(
+            key: const ValueKey('ci_cola_offline'),
+            padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+            decoration: BoxDecoration(
+              color: const Color(0xFFFFFBEB),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: const Color(0xFFFCD34D)),
+            ),
+            child: Row(
+              children: [
+                const Icon(Icons.cloud_upload_outlined, size: 19, color: Color(0xFFB45309)),
+                const SizedBox(width: 9),
+                Expanded(
+                  child: Text(
+                    _pendientesOffline.length == 1
+                        ? (_pendientesOffline.first['pendiente_finalizar'] == true
+                            ? '1 conteo finalizado sin conexión pendiente por subir.'
+                            : '1 avance de conteo guardado en el teléfono.')
+                        : '${_pendientesOffline.length} conteos guardados en el teléfono pendientes por subir.',
+                    style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: Color(0xFF92400E)),
+                  ),
+                ),
+                TextButton(
+                  onPressed: _subiendoOffline ? null : _subirPendientes,
+                  child: Text(_subiendoOffline ? 'Subiendo…' : 'Subir ahora'),
+                ),
+              ],
+            ),
+          ),
+        ),
       if (bloqueo.isNotEmpty)
         _Nota(
           key: const ValueKey('ci_bloqueo'),

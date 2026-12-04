@@ -4,6 +4,10 @@ import 'package:chat_ghm/api/almacen_local.dart';
 import 'package:chat_ghm/api/api.dart';
 import 'package:chat_ghm/api/cache_offline.dart';
 import 'package:chat_ghm/api/catalogo_offline.dart';
+import 'package:chat_ghm/api/checkin_diario_offline.dart';
+import 'package:chat_ghm/api/cobros_offline.dart';
+import 'package:chat_ghm/api/conteos_offline.dart';
+import 'package:chat_ghm/api/descarga_segundo_plano.dart';
 import 'package:chat_ghm/api/pos_offline.dart';
 import 'package:chat_ghm/api/red_telefono.dart';
 import 'package:chat_ghm/api/sincronizador_offline.dart';
@@ -32,19 +36,30 @@ void main() {
     CatalogoOffline.carpetaDePrueba = Directory('${tmpDir.path}/catalogo')..createSync(recursive: true);
     VisitasOffline.carpetaDePrueba = Directory('${tmpDir.path}/visitas')..createSync(recursive: true);
     ColaPedidosOffline.carpetaDePrueba = Directory('${tmpDir.path}/pos_cola')..createSync(recursive: true);
+    CobrosOffline.carpetaDePrueba = Directory('${tmpDir.path}/cobros')..createSync(recursive: true);
+    ColaCobrosOffline.carpetaDePrueba = Directory('${tmpDir.path}/cobros_cola')..createSync(recursive: true);
+    ConteosOffline.carpetaDePrueba = Directory('${tmpDir.path}/conteos')..createSync(recursive: true);
+    ColaCheckinDiarioOffline.carpetaDePrueba = Directory('${tmpDir.path}/checkin_cola')..createSync(recursive: true);
+    DescargaSegundoPlano.instancia.modoPrueba = true;
     local = AlmacenEnMemoria();
     RedTelefono.instancia.wifiDePrueba = false;
+    RedTelefono.instancia.conectadoDePrueba = true;
     SincronizadorOffline.instancia.ahora = () => DateTime(2026, 12, 4, 8, 15);
     SincronizadorOffline.instancia.detener(limpiarResumen: true);
   });
 
   tearDown(() async {
     SincronizadorOffline.instancia.reiniciarParaPruebas();
+    DescargaSegundoPlano.instancia.reiniciarParaPruebas();
     RedTelefono.instancia.wifiDePrueba = null;
+    RedTelefono.instancia.conectadoDePrueba = null;
     CatalogoOffline.olvidarCarpeta();
     CatalogoOffline.carpetaDePrueba = null;
     VisitasOffline.reiniciarParaPruebas();
     ColaPedidosOffline.reiniciarParaPruebas();
+    CobrosOffline.reiniciarParaPruebas();
+    ConteosOffline.reiniciarParaPruebas();
+    ColaCheckinDiarioOffline.reiniciarParaPruebas();
     if (await tmpDir.exists()) {
       await tmpDir.delete(recursive: true);
     }

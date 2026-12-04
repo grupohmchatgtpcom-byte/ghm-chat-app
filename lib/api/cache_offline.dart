@@ -18,7 +18,7 @@ String fechaRespuestaOffline(Map<String, dynamic>? r) => r != null && r['_offlin
 /// activo (`u${usuarioId}_off_...`), controla un tope MRU en disco y sirve el
 /// último dato guardado cuando `Api.get` falla por corte de red o anti-bots.
 class CacheOffline {
-  CacheOffline(this.local, {required this.usuarioId, this.maxEntradas = 250});
+  CacheOffline(this.local, {required this.usuarioId, this.maxEntradas = 900});
 
   final AlmacenLocal local;
   final int Function() usuarioId;
@@ -49,6 +49,11 @@ class CacheOffline {
   ];
 
   static const _accionesCobroPermitidas = <String>{
+    'inicio',
+    'clientes',
+    'cliente',
+    'tasas',
+    'cartera_offline',
     'mis_cobros',
     'detalle',
     'estado',
@@ -68,6 +73,8 @@ class CacheOffline {
     '/rutas/evaluar/',
     '/planificacion/chat/',
     '/catalogo/',
+    '/checkin-diario/',
+    '/checkin-vehiculos/',
     '/tareas',
     '/mi-panel',
   ];
@@ -150,6 +157,10 @@ class CacheOffline {
         await local.guardar(aliasClave, jsonEncode({'u': 'alias:tramite:$tipo:$eid', 'en': ahora, 'd': limpia}));
         await _tocarIndice(uid, aliasClave);
       }
+    } else if (rNorm == '/checkin-diario/inicio') {
+      final aliasClave = 'u${uid}_off_alias_checkin_diario_ini';
+      await local.guardar(aliasClave, jsonEncode({'u': 'alias:checkin_diario:inicio', 'en': ahora, 'd': limpia}));
+      await _tocarIndice(uid, aliasClave);
     }
   }
 
@@ -188,6 +199,13 @@ class CacheOffline {
           return porAlias;
         }
       }
+    } else if (rNorm == '/checkin-diario/inicio') {
+      final aliasClave = 'u${uid}_off_alias_checkin_diario_ini';
+      final porAlias = await _leerEntrada(aliasClave, 'alias:checkin_diario:inicio');
+      if (porAlias != null) {
+        await _tocarIndice(uid, aliasClave);
+        return porAlias;
+      }
     }
     return null;
   }
@@ -209,6 +227,8 @@ class CacheOffline {
       if (tipo.isNotEmpty && eid > 0 && await _leerEntrada(_claveAliasTramite(uid, tipo, eid), 'alias:tramite:$tipo:$eid') != null) {
         return true;
       }
+    } else if (rNorm == '/checkin-diario/inicio') {
+      if (await _leerEntrada('u${uid}_off_alias_checkin_diario_ini', 'alias:checkin_diario:inicio') != null) return true;
     }
     return false;
   }

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
@@ -6,6 +7,8 @@ import 'package:flutter/foundation.dart';
 
 import '../api/almacen_local.dart';
 import '../api/api.dart';
+import '../api/cache_offline.dart';
+import '../api/cobros_offline.dart';
 import '../modelos/montos.dart';
 import '../modelos/util.dart';
 
@@ -386,6 +389,7 @@ class CobroEstado extends ChangeNotifier {
   Map<String, String> errores = const {};
   bool enviando = false;
   Map<String, dynamic>? enviado;
+  bool modoOffline = false;
 
   // ── Buscar clientes ──
   List<ClienteCobro> resultados = const [];
@@ -575,8 +579,21 @@ class CobroEstado extends ChangeNotifier {
     cargando = true;
     error = null;
     _avisar();
+    unawaited(ColaCobrosOffline.instancia.cargar(miId, local: local));
     try {
-      inicio = exigirExito(await api.get('/ajax/cobro', query: {'accion': 'inicio'}));
+      Map<String, dynamic>? r;
+      try {
+        r = exigirExito(await api.get('/ajax/cobro', query: {'accion': 'inicio'}));
+      } on ApiError catch (e) {
+        if (!e.sinRed) rethrow;
+        r = await CobrosOffline.instancia.leerInicio(miId);
+        if (r == null) rethrow;
+      }
+      inicio = r;
+      modoOffline = esRespuestaOffline(r);
+      if (!modoOffline) {
+        unawaited(CobrosOffline.instancia.guardarInicioSuelto(miId, r));
+      }
       negociacion = leerNegociacion(inicio['negociacion']);
       tasas = _leerTasas(inicio['tasas']);
       fecha = hoy;
@@ -602,7 +619,7 @@ class CobroEstado extends ChangeNotifier {
       }
       return true;
     } on ApiError catch (e) {
-      error = e.sinRed ? '${e.avisoCorto}. Inténtalo de nuevo.' : e.mensaje;
+      error = e.sinRed ? '${e.avisoCorto}. Conéctate a Wi-Fi para descargar tu cartera de cobros.' : e.mensaje;
     } on FormatException {
       await local.guardar(_claveBorrador, '');
     }
@@ -855,10 +872,18 @@ class CobroEstado extends ChangeNotifier {
     try {
       final r = exigirExito(await api.get('/ajax/cobro', query: {'accion': 'clientes', 'q': t}));
       if (mia != _busqueda) return;
+      if (esRespuestaOffline(r)) modoOffline = true;
       resultados = aListaDeMapas(r['clientes']).map(ClienteCobro.fromJson).toList();
-    } on ApiError {
+    } on ApiError catch (e) {
       if (mia != _busqueda) return;
-      resultados = const [];
+      if (e.sinRed) {
+        modoOffline = true;
+        final locales = await CobrosOffline.instancia.buscarClientesLocal(miId, t);
+        if (mia != _busqueda) return;
+        resultados = locales.map(ClienteCobro.fromJson).toList();
+      } else {
+        resultados = const [];
+      }
     }
     buscando = false;
     _avisar();
@@ -949,14 +974,27 @@ class CobroEstado extends ChangeNotifier {
   Future<String?> _cargarClientesMultiples(List<ClienteCobro> lista, {required bool conservar}) async {
     final ids = [for (final c in lista) if (c.id > 0) c.id];
     if (ids.length < 2) return 'Elige al menos 2 clientes.';
+    final fechaRef = fecha.isEmpty ? hoy : fecha;
     try {
-      final r = exigirExito(await api.get('/ajax/cobro', query: {
-        'accion': 'cliente',
-        'contact_id': '${ids.first}',
-        'contacts_multiples': jsonEncode(ids),
-        'fecha': fecha.isEmpty ? hoy : fecha,
-        if (editarId != null) 'editar_id': '$editarId',
-      }));
+      Map<String, dynamic>? r;
+      try {
+        r = exigirExito(await api.get('/ajax/cobro', query: {
+          'accion': 'cliente',
+          'contact_id': '${ids.first}',
+          'contacts_multiples': jsonEncode(ids),
+          'fecha': fechaRef,
+          if (editarId != null) 'editar_id': '$editarId',
+        }));
+      } on ApiError catch (e) {
+        if (!e.sinRed || editarId != null) rethrow;
+        r = await CobrosOffline.instancia.armarClienteLocal(
+          miId,
+          [for (final c in lista) if (c.id > 0) (id: c.id, nombre: c.nombre)],
+          fechaRef,
+        );
+        if (r == null) rethrow;
+      }
+      if (esRespuestaOffline(r)) modoOffline = true;
       facturas = aListaDeMapas(r['facturas']).map(FacturaCobro.fromJson).toList();
       remanente = null;
       tasaHabitual = aTexto(r['tasa_habitual']).isEmpty ? null : aTexto(r['tasa_habitual']);
@@ -968,18 +1006,30 @@ class CobroEstado extends ChangeNotifier {
       elegidas.removeWhere((n) => !facturas.any((f) => f.numero == n && f.elegible));
       return null;
     } on ApiError catch (e) {
-      return e.sinRed ? '${e.avisoCorto}: no se pudieron cargar los clientes.' : e.mensaje;
+      return e.sinRed ? '${e.avisoCorto}: no hay facturas descargadas de esos clientes.' : e.mensaje;
     }
   }
 
   Future<String?> _cargarCliente(ClienteCobro c, {required bool conservar}) async {
+    final fechaRef = fecha.isEmpty ? hoy : fecha;
     try {
-      final r = exigirExito(await api.get('/ajax/cobro', query: {
-        'accion': 'cliente',
-        'contact_id': '${c.id}',
-        'fecha': fecha.isEmpty ? hoy : fecha,
-        if (editarId != null) 'editar_id': '$editarId',
-      }));
+      Map<String, dynamic>? r;
+      try {
+        r = exigirExito(await api.get('/ajax/cobro', query: {
+          'accion': 'cliente',
+          'contact_id': '${c.id}',
+          'fecha': fechaRef,
+          if (editarId != null) 'editar_id': '$editarId',
+        }));
+        if (!esRespuestaOffline(r) && editarId == null) {
+          unawaited(CobrosOffline.instancia.guardarClienteSuelto(miId, c.id, r));
+        }
+      } on ApiError catch (e) {
+        if (!e.sinRed || editarId != null) rethrow;
+        r = await CobrosOffline.instancia.armarClienteLocal(miId, [(id: c.id, nombre: c.nombre)], fechaRef);
+        if (r == null) rethrow;
+      }
+      if (esRespuestaOffline(r)) modoOffline = true;
       facturas = aListaDeMapas(r['facturas']).map(FacturaCobro.fromJson).toList();
       remanente = RemanenteCobro.fromJson(r['remanente']);
       tasaHabitual = aTexto(r['tasa_habitual']).isEmpty ? null : aTexto(r['tasa_habitual']);
@@ -992,7 +1042,7 @@ class CobroEstado extends ChangeNotifier {
       elegidas.removeWhere((n) => !facturas.any((f) => f.numero == n && f.elegible));
       return null;
     } on ApiError catch (e) {
-      return e.sinRed ? '${e.avisoCorto}: no se pudo cargar el cliente.' : e.mensaje;
+      return e.sinRed ? '${e.avisoCorto}: no hay facturas descargadas de este cliente.' : e.mensaje;
     }
   }
 
@@ -1097,8 +1147,15 @@ class CobroEstado extends ChangeNotifier {
       }));
       tasas = _leerTasas(r['tasas']);
       ajustarTasa();
-    } on ApiError {
-      // Se queda con las tasas que había; el servidor lo revisa al enviar.
+    } on ApiError catch (e) {
+      if (e.sinRed) {
+        modoOffline = true;
+        final locales = await CobrosOffline.instancia.leerTasasDeFecha(miId, f);
+        if (locales != null) {
+          tasas = _leerTasas(locales);
+          ajustarTasa();
+        }
+      }
     }
     if (esMultiCliente) {
       await _cargarClientesMultiples(clientes, conservar: true);
@@ -1221,8 +1278,20 @@ class CobroEstado extends ChangeNotifier {
         errores = _erroresDe(r, 'No se pudo revisar.');
       }
     } on ApiError catch (e) {
-      errores = {'general': e.sinRed ? 'Sin conexión: no se pudo revisar. Puedes enviarlo igual y el servidor lo revisa.' : e.mensaje};
-      if (e.sinRed) revision = const {'ok': true, 'sin_red': true};
+      if (e.sinRed && editarId == null) {
+        modoOffline = true;
+        errores = const {};
+        revision = {
+          'ok': true,
+          'sin_red': true,
+          'total_usd': pagado,
+          'sobrante': reparto.sobra,
+          'vendedor': cliente?.vendedor ?? '',
+          'observacion': nota.trim(),
+        };
+      } else {
+        errores = {'general': e.sinRed ? 'Sin conexión: editar un cobro devuelto requiere internet.' : e.mensaje};
+      }
     }
     revisando = false;
     _avisar();
@@ -1264,11 +1333,54 @@ class CobroEstado extends ChangeNotifier {
       _avisar();
       return null;
     } on ApiError catch (e) {
+      if (e.sinRed && editarId == null) {
+        modoOffline = true;
+        final rutasCopia = await ColaCobrosOffline.instancia.copiarFotos(miId, uuid, conFotos);
+        final clientesLista = esMultiCliente
+            ? [for (final c in clientes) (id: c.id, nombre: c.nombre)]
+            : [if (cliente != null) (id: cliente!.id, nombre: cliente!.nombre)];
+        final resumenFac = reparto.rep.map((x) => x.numero).join(', ');
+        final item = CobroPendiente(
+          usuarioId: miId,
+          claveUuid: uuid,
+          conv: conv,
+          timestampMs: DateTime.now().millisecondsSinceEpoch,
+          creadoEnIso: DateTime.now().toIso8601String(),
+          clienteNombre: etiquetaClientes,
+          clientes: clientesLista,
+          totalUsd: pagado,
+          metodo: metodo ?? '',
+          divisa: divisa ?? '',
+          fecha: fecha.isEmpty ? hoy : fecha,
+          facturasResumen: resumenFac,
+          campos: campos(),
+          fotosLocales: rutasCopia,
+        );
+        await ColaCobrosOffline.instancia.encolar(item, local: local);
+        await local.guardar(_claveBorrador, '');
+        enviado = {
+          'ok': true,
+          '_encolado_offline': true,
+          'id': 0,
+          'ficha': {
+            'total_usd': pagado,
+            'cliente': {'id': cliente?.id ?? 0, 'nombre': cliente?.nombre ?? ''},
+            if (clientesLista.length > 1)
+              'clientes': [
+                for (final c in clientesLista) {'id': c.id, 'nombre': c.nombre},
+              ],
+          },
+          'ficha_en': {'grupo': false, 'nombre': ''},
+        };
+        enviando = false;
+        _avisar();
+        return null;
+      }
       if (e.cuerpo != null && aMapa(e.cuerpo!['errores']).isNotEmpty) errores = _erroresDe(e.cuerpo, e.mensaje);
       enviando = false;
       _avisar();
       if (e.status == 413) return 'Las fotos pesan demasiado: quita alguna.';
-      if (e.sinRed) return 'Sin conexión: el cobro no salió. Sigue aquí; toca «Enviar» otra vez.';
+      if (e.sinRed) return 'Sin conexión: editar un cobro devuelto requiere internet.';
       return e.mensaje;
     }
   }

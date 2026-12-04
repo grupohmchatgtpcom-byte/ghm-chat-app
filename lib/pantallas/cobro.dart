@@ -360,6 +360,24 @@ class _CobroPantallaState extends State<CobroPantalla> {
                               ],
                             ),
                           ),
+                        if (_e.modoOffline)
+                          Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+                            color: pal.claro(cobAmbarT),
+                            child: Row(
+                              children: [
+                                Icon(Icons.wifi_off_rounded, size: 16, color: pal.oscuro(cobAmbar)),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    'Modo sin conexión · Los cobros que envíes se subirán solos al volver internet.',
+                                    style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: pal.oscuro(cobAmbar)),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
                         Expanded(child: _cuerpo()),
                         _pie(),
                       ],
@@ -2073,19 +2091,24 @@ class _Enviado extends StatelessWidget {
     final ficha = aMapa(r['ficha']);
     final en = aMapa(r['ficha_en']);
     final editado = aBool(r['editado']);
+    final encolado = aBool(r['_encolado_offline']);
     final avisados = aInt(r['avisados']);
-    final linea = editado
-        ? (aTexto(r['msg']).isEmpty ? 'Se guardó la corrección y se avisó a cobranza.' : aTexto(r['msg']))
-        : (avisados > 0
-            ? 'Se avisó a cobranza ($avisados ${avisados == 1 ? 'persona' : 'personas'}).'
-            : (aBool(r['ya_estaba'])
-                ? 'Ya estaba registrado: no se duplicó.'
-                : (aBool(en['grupo']) ? 'Ya lo ven los del grupo.' : 'Ninguna regla avisa a cobranza todavía: avísale tú.')));
-    final donde = editado
-        ? 'Volvió a estado Registrado para que cobranza lo verifique de nuevo.'
-        : (aBool(en['grupo'])
-            ? 'La ficha quedó en el grupo «${aTexto(en['nombre'])}»: ahí todos ven cuándo lo verifican y lo procesan, y pueden comentarlo.'
-            : 'La ficha quedó en tu chat «Tú»: ahí ves cuándo lo verifican y lo procesan.');
+    final linea = encolado
+        ? 'Quedó guardado en tu teléfono sin conexión.'
+        : (editado
+            ? (aTexto(r['msg']).isEmpty ? 'Se guardó la corrección y se avisó a cobranza.' : aTexto(r['msg']))
+            : (avisados > 0
+                ? 'Se avisó a cobranza ($avisados ${avisados == 1 ? 'persona' : 'personas'}).'
+                : (aBool(r['ya_estaba'])
+                    ? 'Ya estaba registrado: no se duplicó.'
+                    : (aBool(en['grupo']) ? 'Ya lo ven los del grupo.' : 'Ninguna regla avisa a cobranza todavía: avísale tú.'))));
+    final donde = encolado
+        ? 'Apenas regrese el internet, la app lo subirá automáticamente con sus comprobantes y publicará su ficha.'
+        : (editado
+            ? 'Volvió a estado Registrado para que cobranza lo verifique de nuevo.'
+            : (aBool(en['grupo'])
+                ? 'La ficha quedó en el grupo «${aTexto(en['nombre'])}»: ahí todos ven cuándo lo verifican y lo procesan, y pueden comentarlo.'
+                : 'La ficha quedó en tu chat «Tú»: ahí ves cuándo lo verifican y lo procesan.'));
     return Column(
       children: [
         Expanded(
@@ -2096,13 +2119,22 @@ class _Enviado extends StatelessWidget {
                 child: Container(
                   width: 84,
                   height: 84,
-                  decoration: const BoxDecoration(color: cobVerdeT, shape: BoxShape.circle),
-                  child: Icon(Icons.check_rounded, size: 50, color: pal.oscuro(cobVerde)),
+                  decoration: BoxDecoration(color: encolado ? cobAmbarT : cobVerdeT, shape: BoxShape.circle),
+                  child: Icon(
+                    encolado ? Icons.schedule_send_rounded : Icons.check_rounded,
+                    size: 50,
+                    color: pal.oscuro(encolado ? cobAmbar : cobVerde),
+                  ),
                 ),
               ),
               const SizedBox(height: 16),
-              Text(editado ? 'Cobro #${aInt(r['id'])} corregido' : 'Cobro #${aInt(r['id'])} enviado',
-                  textAlign: TextAlign.center, style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: pal.oscuro(cobTinta))),
+              Text(
+                encolado
+                    ? 'Cobro guardado sin conexión'
+                    : (editado ? 'Cobro #${aInt(r['id'])} corregido' : 'Cobro #${aInt(r['id'])} enviado'),
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: pal.oscuro(cobTinta)),
+              ),
               const SizedBox(height: 6),
               Text(linea, textAlign: TextAlign.center, style: TextStyle(fontSize: 15, color: pal.oscuro(cobTexto))),
               const SizedBox(height: 18),

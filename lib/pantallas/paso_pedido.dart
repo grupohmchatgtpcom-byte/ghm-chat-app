@@ -112,26 +112,42 @@ class _PasoPedidoPantallaState extends State<PasoPedidoPantalla> {
     super.dispose();
   }
 
+  void _aplicarDetalle(Map<String, dynamic> r) {
+    for (final l in aListaDeMapas(r['lineas'])) {
+      final id = aInt(l['id']);
+      _marcas[id] = widget.paso == PasoPedido.apartar ? aBool(l['apartado']) : aBool(l['ok']);
+      _notasLinea[id] ??= TextEditingController(text: txt(l, 'nota'));
+    }
+    if (widget.paso == PasoPedido.ruta) {
+      // Desde el 26 oct 2026 el servidor da la ubicación GUARDADA (`entrega`), o ninguna y entonces se pide la de
+      // Google Maps: la fiscal ya no vale para salir en ruta (`App\Pedidos\Entrega::alPonerEnRuta`).
+      _direccion.text = r.containsKey('entrega')
+          ? txt(aMapa(r['entrega']), 'guardada')
+          : (txt(r, 'direccion').isNotEmpty ? txt(r, 'direccion') : txt(widget.pedido, 'direccion'));
+    }
+    _d = r;
+  }
+
   Future<void> _cargar() async {
     setState(() => _error = null);
+    final ruta = '/mi-panel/proceso/${widget.pedidoId}';
+    if (_d == null) {
+      final cache = await widget.api.leerCache(ruta);
+      if (cache != null && mounted && _d == null) {
+        setState(() => _aplicarDetalle(cache));
+      }
+    }
     try {
-      final r = exigirExito(await widget.api.get('/mi-panel/proceso/${widget.pedidoId}'));
+      final r = exigirExito(await widget.api.get(ruta));
       if (!mounted) return;
-      for (final l in aListaDeMapas(r['lineas'])) {
-        final id = aInt(l['id']);
-        _marcas[id] = widget.paso == PasoPedido.apartar ? aBool(l['apartado']) : aBool(l['ok']);
-        _notasLinea[id] ??= TextEditingController(text: txt(l, 'nota'));
-      }
-      if (widget.paso == PasoPedido.ruta) {
-        // Desde el 26 oct 2026 el servidor da la ubicación GUARDADA (`entrega`), o ninguna y entonces se pide la de
-        // Google Maps: la fiscal ya no vale para salir en ruta (`App\Pedidos\Entrega::alPonerEnRuta`).
-        _direccion.text = r.containsKey('entrega')
-            ? txt(aMapa(r['entrega']), 'guardada')
-            : (txt(r, 'direccion').isNotEmpty ? txt(r, 'direccion') : txt(widget.pedido, 'direccion'));
-      }
-      setState(() => _d = r);
+      setState(() => _aplicarDetalle(r));
     } on ApiError catch (e) {
-      if (mounted) setState(() => _error = e.sinRed ? '${e.avisoCorto}. Inténtalo de nuevo.' : e.mensaje);
+      if (!mounted) return;
+      if (_d == null) {
+        setState(() => _error = e.sinRed ? '${e.avisoCorto}. Inténtalo de nuevo.' : e.mensaje);
+      } else if (!e.sinRed) {
+        avisoCorto(context, e.mensaje, mal: true);
+      }
     }
   }
 

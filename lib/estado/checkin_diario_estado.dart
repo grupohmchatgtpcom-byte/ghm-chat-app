@@ -4,7 +4,9 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 
+import '../api/almacen_local.dart';
 import '../api/api.dart';
+import '../api/checkin_diario_offline.dart';
 import '../modelos/util.dart';
 
 // «Check-in diario» del vehículo, del ⊞ (app 0.9.14, 31 oct 2026), la herramienta del chat web
@@ -67,9 +69,11 @@ class PreguntaCheckin {
 }
 
 class CheckinDiarioEstado extends ChangeNotifier {
-  CheckinDiarioEstado(this.api, {this.conv = 0});
+  CheckinDiarioEstado(this.api, {this.conv = 0, this.local, this.miId = 0});
 
   final Api api;
+  final AlmacenLocal? local;
+  final int miId;
 
   /// El chat desde donde se abrió: la ficha sale ahí si ese chat tiene la herramienta.
   final int conv;
@@ -435,6 +439,67 @@ class CheckinDiarioEstado extends ChangeNotifier {
       _avisar();
       return null;
     } on ApiError catch (e) {
+      if (e.sinRed && miId > 0) {
+        final respuestasMapa = <String, String>{
+          for (final p in preguntas)
+            if (!p.soloFoto && (respuestas[p.id] ?? '').trim().isNotEmpty) '${p.id}': respuestas[p.id]!.trim(),
+        };
+        final fotosPregCopiadas = <int, String>{};
+        for (final entry in fotos.entries) {
+          if (!preguntas.any((p) => p.id == entry.key)) continue;
+          fotosPregCopiadas[entry.key] = await ColaCheckinDiarioOffline.instancia.copiarFoto(
+            miId,
+            clienteUuid,
+            'p_${entry.key}',
+            entry.value,
+          );
+        }
+        final averiasCopiadas = <({String descripcion, String urgencia, List<String> fotos})>[];
+        for (var i = 0; i < enviadas.length; i++) {
+          final av = enviadas[i];
+          final rutasAv = <String>[];
+          for (var j = 0; j < av.fotos.length; j++) {
+            rutasAv.add(await ColaCheckinDiarioOffline.instancia.copiarFoto(
+              miId,
+              clienteUuid,
+              'av_${i}_$j',
+              av.fotos[j],
+            ));
+          }
+          averiasCopiadas.add((
+            descripcion: AveriaChequeo.limpiar(av.descripcion),
+            urgencia: av.urgencia,
+            fotos: rutasAv,
+          ));
+        }
+        await ColaCheckinDiarioOffline.instancia.encolar(
+          CheckinDiarioPendiente(
+            usuarioId: miId,
+            clienteUuid: clienteUuid,
+            vehiculoId: aInt(v['id']),
+            vehiculoNombre: aTexto(v['nombre']),
+            placa: aTexto(v['placa']),
+            conv: conv,
+            timestampMs: DateTime.now().millisecondsSinceEpoch,
+            creadoEnIso: DateTime.now().toIso8601String(),
+            respuestas: respuestasMapa,
+            observacion: observacion.trim(),
+            fotosPreguntas: fotosPregCopiadas,
+            averias: averiasCopiadas,
+          ),
+          local: local,
+        );
+        enviando = false;
+        enviado = {
+          'ok': true,
+          '_encolado_offline': true,
+          'averias': enviadas.length,
+        };
+        clienteUuid = nuevoUuid();
+        mensaje = 'Check-in guardado sin conexión. Se enviará automáticamente al volver internet.';
+        _avisar();
+        return null;
+      }
       enviando = false;
       if (e.sinRed) {
         _avisar();

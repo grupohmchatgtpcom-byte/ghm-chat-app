@@ -87,7 +87,10 @@ class _InicioPantallaState extends State<InicioPantalla> with WidgetsBindingObse
     _chatsDeAtajos = context.read<ChatsEstado>()..addListener(_alCambiarChats);
     RedTelefono.instancia.iniciarEscucha();
     RedTelefono.instancia.enWifiActual.addListener(_alCambiarWifi);
+    RedTelefono.instancia.conectadoActual.addListener(_alCambiarConexion);
     WidgetsBinding.instance.addPostFrameCallback((_) => _avisoDeCuenta());
+    // Dispara la preparación offline en Wi-Fi sin quedar bloqueado por el modal de Novedades ni la búsqueda de versión.
+    Future<void>.delayed(const Duration(milliseconds: 1200), _sincronizarOfflineWifi);
     // Al rato de abrir, como Xuper: lo nuevo si se acaba de actualizar y luego, ¿hay versión nueva? (fase 8).
     Future<void>.delayed(const Duration(seconds: 3), _alAbrir);
   }
@@ -100,23 +103,25 @@ class _InicioPantallaState extends State<InicioPantalla> with WidgetsBindingObse
       _buscarVersion();
     }
     if (state == AppLifecycleState.resumed) {
-      unawaited(_subirAsistencia());
+      unawaited(_subirPendientesOffline());
       unawaited(_sincronizarOfflineWifi());
     }
   }
 
-  /// Las marcas de asistencia tomadas sin señal suben solas al abrir la app y al volver a ella (0.7.3), aunque nadie
-  /// abra «Tomar asistencia»; su mensaje sale en el grupo al subir.
-  Future<void> _subirAsistencia() async {
+  /// Las marcas de asistencia, cobros, conteos, check-ins, pedidos y visitas tomadas sin señal suben solas al abrir la app,
+  /// al volver a ella o al reconectarse la red.
+  Future<void> _subirPendientesOffline() async {
     if (!mounted) return;
     final app = context.read<AppEstado>();
+    final chats = context.read<ChatsEstado>();
     final yo = app.arranque?.usuarioId ?? 0;
     if (yo <= 0) return;
     try {
       await ColaAsistencia().subir(app.api, yo);
-    } catch (_) {
-      // Sin la carpeta (o sin señal) se queda todo donde está: la próxima vez.
-    }
+    } catch (_) {}
+    try {
+      await chats.vaciarCola();
+    } catch (_) {}
   }
 
   Future<void> _alAbrir() async {
@@ -130,13 +135,19 @@ class _InicioPantallaState extends State<InicioPantalla> with WidgetsBindingObse
       _tarjetaAbierta = false;
     }
     await _buscarVersion();
-    await _subirAsistencia();
+    await _subirPendientesOffline();
     unawaited(_sincronizarOfflineWifi());
   }
 
   void _alCambiarWifi() {
     if (RedTelefono.instancia.enWifiActual.value && mounted) {
       unawaited(_sincronizarOfflineWifi());
+    }
+  }
+
+  void _alCambiarConexion() {
+    if (RedTelefono.instancia.conectadoActual.value == true && mounted) {
+      unawaited(_subirPendientesOffline());
     }
   }
 
@@ -171,6 +182,7 @@ class _InicioPantallaState extends State<InicioPantalla> with WidgetsBindingObse
     AvisosPush.instancia.rutaPedida.removeListener(_abrirLlamadaDeRuta);
     CompartirEntrante.instancia.actual.removeListener(_alCompartir);
     RedTelefono.instancia.enWifiActual.removeListener(_alCambiarWifi);
+    RedTelefono.instancia.conectadoActual.removeListener(_alCambiarConexion);
     _chatsDeAtajos?.removeListener(_alCambiarChats);
     _atajos.cerrar();
     _campana.dispose();
@@ -342,24 +354,35 @@ class _InicioPantallaState extends State<InicioPantalla> with WidgetsBindingObse
         child: Scaffold(
         backgroundColor: pal.fondo,
         extendBody: true,
-        body: IndexedStack(
-          index: _actual,
+        body: Column(
           children: [
-            ChatsPantalla(campana: _campana),
-            sobreLaBarra(NuevoMensajePantalla(
-              chats: chats,
-              miId: app.arranque?.usuarioId ?? 0,
-              puedeCrearPrivado: app.arranque?.crearPrivado ?? false,
-              alAbrir: _abrir,
-              comoPestana: true,
-            )),
-            if (_visitadas.contains(2))
-              sobreLaBarra(MiPanelPantalla(vez: _vecesPanel))
-            else
-              const SizedBox.shrink(),
-            // «Sistema» abre el navegador: su sitio en la pila no se ve nunca.
-            const SizedBox.shrink(),
-            sobreLaBarra(const PerfilPantalla()),
+            const _BarraDescargaOffline(),
+            Expanded(
+              child: MediaQuery.removePadding(
+                context: context,
+                removeTop: false,
+                child: IndexedStack(
+                  index: _actual,
+                  children: [
+                    ChatsPantalla(campana: _campana),
+                    sobreLaBarra(NuevoMensajePantalla(
+                      chats: chats,
+                      miId: app.arranque?.usuarioId ?? 0,
+                      puedeCrearPrivado: app.arranque?.crearPrivado ?? false,
+                      alAbrir: _abrir,
+                      comoPestana: true,
+                    )),
+                    if (_visitadas.contains(2))
+                      sobreLaBarra(MiPanelPantalla(vez: _vecesPanel))
+                    else
+                      const SizedBox.shrink(),
+                    // «Sistema» abre el navegador: su sitio en la pila no se ve nunca.
+                    const SizedBox.shrink(),
+                    sobreLaBarra(const PerfilPantalla()),
+                  ],
+                ),
+              ),
+            ),
           ],
         ),
         bottomNavigationBar: _BarraPestanas(
@@ -376,6 +399,98 @@ class _InicioPantallaState extends State<InicioPantalla> with WidgetsBindingObse
     );
   }
 }
+
+/// Barra superior compacta estilo copia de seguridad de WhatsApp mientras se descarga material sin conexión.
+/// Sigue viva en segundo plano mediante `DescargaOfflineService` aunque se minimice la app o se apague la pantalla.
+class _BarraDescargaOffline extends StatelessWidget {
+  const _BarraDescargaOffline();
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: SincronizadorOffline.instancia,
+      builder: (context, _) {
+        final sync = SincronizadorOffline.instancia;
+        if (!sync.descargando) return const SizedBox.shrink();
+        final p = sync.progreso;
+        final pct = p == null ? null : (p.clamp(0.0, 1.0) * 100).round();
+        final topPad = MediaQuery.paddingOf(context).top;
+        return Material(
+          key: const ValueKey('barra_descarga_offline_whatsapp'),
+          color: pal.nocturno ? const Color(0xFF0F291E) : const Color(0xFFECFDF5),
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(14, topPad + 6, 8, 6),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
+                  children: [
+                    Icon(
+                      Icons.cloud_download_rounded,
+                      size: 18,
+                      color: pal.nocturno ? const Color(0xFF34D399) : const Color(0xFF059669),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        sync.etapaActual.isEmpty ? 'Descargando material sin conexión…' : sync.etapaActual,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                          color: pal.nocturno ? const Color(0xFFD1FAE5) : const Color(0xFF065F46),
+                        ),
+                      ),
+                    ),
+                    if (pct != null)
+                      Padding(
+                        padding: const EdgeInsets.only(left: 6),
+                        child: Text(
+                          '$pct%',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w800,
+                            color: pal.nocturno ? const Color(0xFF6EE7B7) : const Color(0xFF047857),
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ),
+                    SizedBox(
+                      width: 30,
+                      height: 28,
+                      child: IconButton(
+                        padding: EdgeInsets.zero,
+                        tooltip: 'Detener descarga',
+                        icon: Icon(
+                          Icons.close_rounded,
+                          size: 17,
+                          color: pal.nocturno ? const Color(0xFFA7F3D0) : const Color(0xFF047857),
+                        ),
+                        onPressed: () => sync.detener(),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(3),
+                  child: LinearProgressIndicator(
+                    minHeight: 3,
+                    value: p,
+                    backgroundColor: pal.nocturno ? const Color(0xFF064E3B) : const Color(0xFFA7F3D0),
+                    color: pal.nocturno ? const Color(0xFF34D399) : const Color(0xFF059669),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
 
 /// La barra de Telegram: una pastilla blanca con sombra que flota a 10 puntos del borde, y la pestaña elegida con un
 /// fondo azul claro que se desliza de una a otra.
@@ -512,3 +627,4 @@ class _BarraPestanas extends StatelessWidget {
     );
   }
 }
+

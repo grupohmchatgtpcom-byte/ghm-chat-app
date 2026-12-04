@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 
 import '../api/almacen_local.dart';
 import '../api/api.dart';
+import '../api/conteos_offline.dart';
 import '../modelos/conteo.dart';
 import '../modelos/util.dart';
 
@@ -416,8 +417,56 @@ class ConteoContarEstado extends ChangeNotifier {
       _avisar();
       if (etapa == EtapaContar.tienda) unawaited(_cargarAbiertos());
     } on ApiError catch (e) {
+      if (e.sinRed) {
+        if (pedido == null) {
+          final b = await _leerBorrador(null);
+          final ubicLocal = await ConteosOffline.ubicacionesDesdeCatalogo(miId);
+          if (ubicLocal.isNotEmpty || b != null) {
+            ubicaciones = ubicLocal;
+            id = null;
+            marca = _nuevaMarca();
+            ubicacion = null;
+            notas = '';
+            lineas = [];
+            esMio = true;
+            supervisor = '';
+            _firmaGuardada = '';
+            deLaTienda = null;
+            _rev = null;
+            _base = {};
+            soloAyuda = false;
+            contando = const [];
+            choques = [];
+            etapa = EtapaContar.tienda;
+            borrador = b;
+            _avisar();
+            return;
+          }
+        } else {
+          final b = await _leerBorrador(pedido);
+          if (b != null) {
+            id = pedido;
+            esEspecifico = aBool(b['es_especifico']);
+            marca = '';
+            ubicacion = Map<String, dynamic>.from(aMapa(b['ubicacion']));
+            notas = aTexto(b['notas']);
+            lineas = _lineasDe(b);
+            esMio = true;
+            supervisor = '';
+            _firmaGuardada = '';
+            deLaTienda = null;
+            _rev = null;
+            _base = {};
+            choques = [];
+            borrador = null;
+            etapa = EtapaContar.contando;
+            _avisar();
+            return;
+          }
+        }
+      }
       etapa = EtapaContar.error;
-      error = e.sinRed ? '${e.avisoCorto}. Inténtalo de nuevo.' : e.mensaje;
+      error = e.sinRed ? '${e.avisoCorto}. Conéctate a Wi-Fi para descargar el catálogo de tus tiendas.' : e.mensaje;
       errorSinRed = e.sinRed || e.status >= 500;
       errorDeTope = pedido == null && e.status == 403 && e.mensaje.contains('«Contando»');
       _avisar();
@@ -672,28 +721,54 @@ class ConteoContarEstado extends ChangeNotifier {
   /// el límite de 50 no se llena con ellos). Desde e33a4435 (29 oct 2026) el servidor no ofrece lo que tiene stock 0 ni
   /// sin fila de stock (los negativos sí): un sobrante entra por su código ([buscarCodigo]), que sí lo encuentra.
   Future<List<Map<String, dynamic>>> productos(String term) async {
-    final r = await api.postJson('/inventory-counts/stock-products', {
-      'location_id': ubicacionId,
-      'term': term.trim(),
-      'exclude': [for (final l in lineas) l.variationId],
-      if (esEspecifico) 'es_especifico': 1,
-      if (id != null) 'inventory_count_id': id,
-    });
-    return aListaDeMapas(r['results']);
+    try {
+      final r = await api.postJson('/inventory-counts/stock-products', {
+        'location_id': ubicacionId,
+        'term': term.trim(),
+        'exclude': [for (final l in lineas) l.variationId],
+        if (esEspecifico) 'es_especifico': 1,
+        if (id != null) 'inventory_count_id': id,
+      });
+      return aListaDeMapas(r['results']);
+    } on ApiError catch (e) {
+      if (e.sinRed) {
+        final locales = await ConteosOffline.productosStockLocal(
+          usuarioId: miId,
+          locationId: ubicacionId,
+          term: term,
+          excludeVariationIds: {for (final l in lineas) l.variationId},
+          esEspecifico: esEspecifico,
+        );
+        if (locales != null) return locales;
+      }
+      rethrow;
+    }
   }
 
   /// El producto de un código de barras o SKU (`searchProduct`, exacto y si no, por nombre). Null si no hay ninguno.
   Future<Map<String, dynamic>?> buscarCodigo(String term) async {
-    final r = await api.postJson('/inventory-counts/search-product', {
-      'location_id': ubicacionId,
-      'term': term.trim(),
-      if (esEspecifico) 'es_especifico': 1,
-      if (id != null) 'inventory_count_id': id,
-    });
-    return r['success'] == true ? r : null;
+    try {
+      final r = await api.postJson('/inventory-counts/search-product', {
+        'location_id': ubicacionId,
+        'term': term.trim(),
+        if (esEspecifico) 'es_especifico': 1,
+        if (id != null) 'inventory_count_id': id,
+      });
+      return r['success'] == true ? r : null;
+    } on ApiError catch (e) {
+      if (e.sinRed) {
+        return ConteosOffline.buscarCodigoLocal(
+          usuarioId: miId,
+          locationId: ubicacionId,
+          term: term,
+        );
+      }
+      rethrow;
+    }
   }
 
   /// Sube una foto (`uploadPhoto`, multipart con `foto`): el servidor la achica, le estampa la hora y da su ruta.
+  /// Sin red, guarda la foto en almacenamiento persistente del teléfono (`local:<ruta>`) para subirla al reconectar.
   Future<FotoConteo> subirFoto(File archivo) async {
     try {
       final r = exigirExito(await api.formulario('/inventory-counts/upload-photo',
@@ -703,6 +778,10 @@ class ConteoContarEstado extends ChangeNotifier {
       return FotoConteo(path, aTexto(r['subida_at']));
     } on ApiError catch (e) {
       if (e.status == 423) _bloquear(e.mensaje);
+      if (e.sinRed) {
+        final localFoto = await ConteosOffline.guardarFotoLocal(archivo, usuarioId: miId);
+        return FotoConteo(localFoto.path, localFoto.fecha);
+      }
       rethrow;
     }
   }
@@ -894,6 +973,48 @@ class ConteoContarEstado extends ChangeNotifier {
     final completo = Completer<bool>();
     _enCurso = completo.future;
     _avisar();
+
+    // Si hay fotos tomadas sin señal (`local:...`), se suben primero antes de mandar `/inventory-counts`.
+    try {
+      for (final l in lineas) {
+        for (var idx = 0; idx < l.fotos.length; idx++) {
+          final actualFoto = l.fotos[idx];
+          if (!ConteosOffline.esFotoLocal(actualFoto.path)) continue;
+          final arch = ConteosOffline.archivoFotoLocal(actualFoto.path);
+          if (!await arch.exists()) continue;
+          final respFoto = exigirExito(await api.formulario(
+            '/inventory-counts/upload-photo',
+            campos: const {},
+            archivo: arch,
+            campoArchivo: 'foto',
+            nombre: 'foto.jpg',
+            tipo: 'image/jpeg',
+          ));
+          final nuevoPath = aTexto(respFoto['path']);
+          if (nuevoPath.isNotEmpty) {
+            final vieja = actualFoto.path;
+            l.fotos[idx] = FotoConteo(
+              nuevoPath,
+              aTexto(respFoto['subida_at']).isNotEmpty ? aTexto(respFoto['subida_at']) : actualFoto.fecha,
+            );
+            unawaited(ConteosOffline.borrarFotoLocalSiExiste(vieja));
+          }
+        }
+      }
+    } on ApiError catch (e) {
+      errorGuardar = e;
+      if (e.sinRed) {
+        await _escribirBorrador();
+        await ColaConteosOffline.instancia.registrarClaveBorrador(local, miId, _clave(id));
+      }
+      _trasFallo(e);
+      _enCurso = null;
+      completo.complete(false);
+      _otraVez = false;
+      _avisar();
+      return false;
+    }
+
     final f = _firma();
     final sinNumero = id == null;
     // Qué cambió aquí desde lo último que se sabe del sistema: es lo que entra si otra pantalla guardó en medio.
@@ -964,12 +1085,20 @@ class ConteoContarEstado extends ChangeNotifier {
       if (sinNumero && id != null) {
         // Nació: lo del teléfono pasa a su número.
         await _borrarBorrador(null);
+        await ColaConteosOffline.instancia.quitarClaveBorrador(local, miId, _clave(null));
         if (difiere) await _escribirBorrador();
       }
-      if (!difiere) await _borrarBorrador(id);
+      if (!difiere) {
+        await _borrarBorrador(id);
+        await ColaConteosOffline.instancia.quitarClaveBorrador(local, miId, _clave(id));
+      }
       ok = true;
     } on ApiError catch (e) {
       errorGuardar = e;
+      if (e.sinRed) {
+        await _escribirBorrador();
+        await ColaConteosOffline.instancia.registrarClaveBorrador(local, miId, _clave(id));
+      }
       _trasFallo(e);
     }
     _enCurso = null;
@@ -1102,6 +1231,18 @@ class ConteoContarEstado extends ChangeNotifier {
     }
     final numero = id;
     if (!ok || numero == null) {
+      if (errorGuardar?.sinRed == true && sinContar.isEmpty && sinFoto.isEmpty) {
+        await _escribirBorrador(pendienteFinalizar: true);
+        await ColaConteosOffline.instancia.registrarClaveBorrador(local, miId, _clave(id));
+        resumenFin = resumen();
+        msgFin = 'Conteo guardado sin conexión. Se subirá y finalizará automáticamente cuando vuelva internet.';
+        etapa = EtapaContar.terminado;
+        terminando = false;
+        _timer?.cancel();
+        _reintento?.cancel();
+        _avisar();
+        return null;
+      }
       terminando = false;
       _avisar();
       final e = errorGuardar;
@@ -1117,9 +1258,23 @@ class ConteoContarEstado extends ChangeNotifier {
       _reintento?.cancel();
       await _borrarBorrador(numero);
       await _borrarBorrador(null);
+      await ColaConteosOffline.instancia.quitarClaveBorrador(local, miId, _clave(numero));
+      await ColaConteosOffline.instancia.quitarClaveBorrador(local, miId, _clave(null));
       _avisar();
       return null;
     } on ApiError catch (e) {
+      if (e.sinRed) {
+        await _escribirBorrador(pendienteFinalizar: true, forzar: true);
+        await ColaConteosOffline.instancia.registrarClaveBorrador(local, miId, _clave(numero));
+        resumenFin = resumen();
+        msgFin = 'Conteo guardado sin conexión. Se finalizará automáticamente cuando vuelva internet.';
+        etapa = EtapaContar.terminado;
+        terminando = false;
+        _timer?.cancel();
+        _reintento?.cancel();
+        _avisar();
+        return null;
+      }
       terminando = false;
       _avisar();
       if (e.status == 423) {
@@ -1181,10 +1336,10 @@ class ConteoContarEstado extends ChangeNotifier {
     _tBorrador = Timer(const Duration(milliseconds: 300), () => unawaited(_escribirBorrador()));
   }
 
-  Future<void> _escribirBorrador() async {
+  Future<void> _escribirBorrador({bool pendienteFinalizar = false, bool forzar = false}) async {
     _tBorrador?.cancel();
     // Con uno por decidir no se escribe: su clave es la misma y lo pisaría con lo de ahora.
-    if (borrador != null || ubicacion == null || !difiere) return;
+    if (borrador != null || ubicacion == null || (!difiere && !forzar && !pendienteFinalizar)) return;
     if (etapa != EtapaContar.contando && etapa != EtapaContar.bloqueado) return;
     await local.guardar(_clave(id), jsonEncode({
       'v': 1,
@@ -1194,6 +1349,7 @@ class ConteoContarEstado extends ChangeNotifier {
       'marca': id == null ? marca : '',
       'ubicacion': ubicacion,
       'notas': notas,
+      if (pendienteFinalizar) 'pendiente_finalizar': true,
       'lineas': [for (final l in lineas) l.aBorrador()],
     }));
   }

@@ -127,6 +127,12 @@ class _ProcesoPantallaState extends State<ProcesoPantalla> with WidgetsBindingOb
   }
 
   Future<void> _cargar() async {
+    if (_inicio == null) {
+      final cache = await widget.api.leerCache('/mi-panel/proceso/inicio');
+      if (cache != null && mounted && _inicio == null) {
+        setState(() => _inicio = cache);
+      }
+    }
     setState(() => _error = null);
     try {
       final r = exigirExito(await widget.api.get('/mi-panel/proceso/inicio'));
@@ -138,7 +144,9 @@ class _ProcesoPantallaState extends State<ProcesoPantalla> with WidgetsBindingOb
         unawaited(_abrirRuta(porAtender));
       }
     } on ApiError catch (e) {
-      if (mounted) setState(() => _error = e.sinRed ? '${e.avisoCorto}. Inténtalo de nuevo.' : e.mensaje);
+      if (mounted && _inicio == null) {
+        setState(() => _error = e.sinRed ? '${e.avisoCorto}. Inténtalo de nuevo.' : e.mensaje);
+      }
     }
   }
 
@@ -523,20 +531,32 @@ class _ProcesoPasoPantallaState extends State<ProcesoPasoPantalla> {
       });
       return;
     }
+    final query = <String, String>{
+      'paso': _clave,
+      'vista': _vista,
+      'desde': '${mas ? _pedidos.length : 0}',
+      'periodo': _periodo,
+      if (_traslados) 'clase': _clase,
+      if (_buscar.text.trim().isNotEmpty) 'buscar': _buscar.text.trim(),
+      if (_periodo == 'rango' && _rango != null) ...{'fecha_desde': _iso(_rango!.start), 'fecha_hasta': _iso(_rango!.end)},
+    };
+    if (!mas && _pedidos.isEmpty) {
+      final cache = await widget.api.leerCache('/mi-panel/proceso/datos', query: query);
+      if (cache != null && mounted && mia == _pedido && _pedidos.isEmpty) {
+        setState(() {
+          _pedidos.addAll(aListaDeMapas(cache['pedidos']));
+          _hayMas = aBool(cache['hay_mas']);
+          _rutasAbiertas = aInt(cache['rutas_abiertas']);
+          _conteos = cache['conteos_vista'] is Map<String, dynamic> ? cache['conteos_vista'] as Map<String, dynamic> : aMapa(cache['conteos']);
+        });
+      }
+    }
     setState(() {
       _cargando = true;
       _error = null;
     });
     try {
-      final r = exigirExito(await widget.api.get('/mi-panel/proceso/datos', query: {
-        'paso': _clave,
-        'vista': _vista,
-        'desde': '${mas ? _pedidos.length : 0}',
-        'periodo': _periodo,
-        if (_traslados) 'clase': _clase,
-        if (_buscar.text.trim().isNotEmpty) 'buscar': _buscar.text.trim(),
-        if (_periodo == 'rango' && _rango != null) ...{'fecha_desde': _iso(_rango!.start), 'fecha_hasta': _iso(_rango!.end)},
-      }));
+      final r = exigirExito(await widget.api.get('/mi-panel/proceso/datos', query: query));
       if (!mounted || mia != _pedido) return;
       setState(() {
         if (!mas) _pedidos.clear();
@@ -546,7 +566,9 @@ class _ProcesoPasoPantallaState extends State<ProcesoPasoPantalla> {
         _conteos = r['conteos_vista'] is Map<String, dynamic> ? r['conteos_vista'] as Map<String, dynamic> : aMapa(r['conteos']);
       });
     } on ApiError catch (e) {
-      if (mounted && mia == _pedido) setState(() => _error = e.sinRed ? '${e.avisoCorto}. Inténtalo de nuevo.' : e.mensaje);
+      if (mounted && mia == _pedido && _pedidos.isEmpty) {
+        setState(() => _error = e.sinRed ? '${e.avisoCorto}. Inténtalo de nuevo.' : e.mensaje);
+      }
     }
     if (mounted && mia == _pedido) setState(() => _cargando = false);
   }

@@ -1,5 +1,32 @@
 [
   {
+    "version": "0.9.65",
+    "build": 91,
+    "fecha": "2026-12-04",
+    "novedades": [
+      {
+        "emoji": "☁️",
+        "titulo": "Descarga offline en segundo plano",
+        "texto": "La preparación automática en Wi-Fi sigue corriendo aunque minimices la app o apagues la pantalla, con barra de progreso y notificación como las copias de seguridad."
+      },
+      {
+        "emoji": "🧾",
+        "titulo": "Cobros sin conexión (uno o varios clientes)",
+        "texto": "Consulta facturas pendientes sin señal, registra cobros individuales o de varios clientes con foto del comprobante y súbelos automáticamente al recuperar red."
+      },
+      {
+        "emoji": "🧮",
+        "titulo": "Conteo de inventario y control de vehículo offline",
+        "texto": "Busca productos, escanea códigos y finaliza conteos sin internet, consulta la bitácora y envía el control diario de vehículo aunque no tengas cobertura."
+      },
+      {
+        "emoji": "⚡",
+        "titulo": "Pedidos y proceso al instante sin señal",
+        "texto": "Abre Pedidos, fichas y pasos de «En el proceso» de inmediato sin esperas de red cuando trabajas desconectado."
+      }
+    ]
+  },
+  {
     "version": "0.9.64",
     "build": 90,
     "fecha": "2026-12-04",

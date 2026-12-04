@@ -38,6 +38,8 @@ class MainActivity : FlutterActivity() {
         voz = null
         // Lo compartido sigue copiándose; lo leerá la próxima (`estado`), no este motor que se va.
         if (Compartidos.alCambiar === avisoCompartido) Compartidos.alCambiar = null
+        if (DescargaOfflineService.alPedirDetener === avisoDetenerDescarga) DescargaOfflineService.alPedirDetener = null
+        escucharRed(false)
         super.onDestroy()
     }
 
@@ -53,7 +55,8 @@ class MainActivity : FlutterActivity() {
 
     override fun onStop() {
         UbicacionVivoService.appALaVista = false
-        escucharRed(false)
+        // Si hay una descarga sin conexión activa en segundo plano, seguimos escuchando la red para cortarla si pasa a datos móviles.
+        if (!DescargaOfflineService.activa) escucharRed(false)
         super.onStop()
     }
 
@@ -307,6 +310,7 @@ class MainActivity : FlutterActivity() {
         ubicacionEnVivo(flutterEngine)
         tonos(flutterEngine)
         redDelTelefono(flutterEngine)
+        descargaEnSegundoPlano(flutterEngine)
         // Quitar de la bandeja el aviso de un chat al abrirlo (el servidor lo pone con la etiqueta «conv-N», y FCM
         // lo muestra con el id 0), y todos al cerrar sesión.
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "ghm.chat/avisos")
@@ -647,6 +651,47 @@ class MainActivity : FlutterActivity() {
             }
         }
         escucharRed(true)
+    }
+
+    private var avisoDetenerDescarga: (() -> Unit)? = null
+
+    /** Servicio en primer plano estilo copia de seguridad de WhatsApp (`ghm.chat/descarga_offline`). */
+    private fun descargaEnSegundoPlano(flutterEngine: FlutterEngine) {
+        val canal = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "ghm.chat/descarga_offline")
+        val aviso: () -> Unit = { runOnUiThread { canal.invokeMethod("detener", null) } }
+        avisoDetenerDescarga = aviso
+        DescargaOfflineService.alPedirDetener = aviso
+        canal.setMethodCallHandler { llamada, resultado ->
+            when (llamada.method) {
+                "iniciar" -> {
+                    escucharRed(true)
+                    DescargaOfflineService.iniciarOActualizar(
+                        this,
+                        llamada.argument<String>("titulo"),
+                        llamada.argument<String>("detalle"),
+                        llamada.argument<Number>("porcentaje")?.toInt() ?: -1,
+                        arrancarSiNoCorre = true,
+                    )
+                    resultado.success(null)
+                }
+                "progreso" -> {
+                    DescargaOfflineService.iniciarOActualizar(
+                        this,
+                        llamada.argument<String>("titulo"),
+                        llamada.argument<String>("detalle"),
+                        llamada.argument<Number>("porcentaje")?.toInt() ?: -1,
+                        arrancarSiNoCorre = false,
+                    )
+                    resultado.success(null)
+                }
+                "terminar" -> {
+                    DescargaOfflineService.terminar(this)
+                    if (!UbicacionVivoService.appALaVista) escucharRed(false)
+                    resultado.success(null)
+                }
+                else -> resultado.notImplemented()
+            }
+        }
     }
 
     /** El canal «Mensajes» de los avisos del chat (con sonido y que se ve encima), el que pide el servidor. */

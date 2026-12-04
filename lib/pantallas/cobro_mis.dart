@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../api/api.dart';
+import '../api/cache_offline.dart';
+import '../api/cobros_offline.dart';
 import '../estado/chats_estado.dart';
 import '../estado/cobro_cashea_estado.dart';
 import '../estado/cobro_estado.dart';
@@ -58,14 +60,22 @@ class _MisCobrosPantallaState extends State<MisCobrosPantalla> {
   String _pestana = 'mios';
   Map<String, dynamic>? _datos;
   String? _error;
+  bool _subiendoCola = false;
 
   @override
   void initState() {
     super.initState();
+    ColaCobrosOffline.instancia.cargar(widget.estado.miId, local: widget.estado.local);
     _cargar();
   }
 
   Future<void> _cargar() async {
+    if (_datos == null) {
+      final cache = await widget.estado.api.leerCache('/ajax/cobro', query: const {'accion': 'mis_cobros'});
+      if (cache != null && mounted && _datos == null) {
+        setState(() => _datos = cache);
+      }
+    }
     try {
       final d = await widget.estado.misCobros();
       if (!mounted) return;
@@ -75,8 +85,129 @@ class _MisCobrosPantallaState extends State<MisCobrosPantalla> {
       });
     } on ApiError catch (e) {
       if (!mounted) return;
-      setState(() => _error = e.sinRed ? '${e.avisoCorto}. Inténtalo de nuevo.' : e.mensaje);
+      final hayEnCola = ColaCobrosOffline.instancia.pendientesDe(widget.estado.miId).isNotEmpty;
+      if (e.sinRed && (_datos != null || hayEnCola)) {
+        setState(() {
+          _datos ??= const {'ok': true, 'mios': [], 'de_mis_clientes': [], '_offline': true};
+          _error = null;
+        });
+      } else {
+        setState(() => _error = e.sinRed ? '${e.avisoCorto}. Inténtalo de nuevo.' : e.mensaje);
+      }
     }
+  }
+
+  Future<void> _sincronizarCola() async {
+    if (_subiendoCola) return;
+    setState(() => _subiendoCola = true);
+    try {
+      final n = await ColaCobrosOffline.instancia.sincronizar(
+        widget.estado.api,
+        widget.estado.miId,
+        local: widget.estado.local,
+      );
+      if (!mounted) return;
+      if (n > 0) {
+        avisoCorto(context, n == 1 ? '✅ 1 cobro subido al sistema.' : '✅ $n cobros subidos al sistema.');
+        await _cargar();
+      } else {
+        final rem = ColaCobrosOffline.instancia.pendientesDe(widget.estado.miId);
+        if (rem.isNotEmpty) {
+          avisoCorto(context, rem.first.ultimoError ?? 'Sin conexión: siguen en cola para subir.', mal: rem.first.ultimoError != null);
+        }
+      }
+    } finally {
+      if (mounted) setState(() => _subiendoCola = false);
+    }
+  }
+
+  Future<void> _descartarPendiente(CobroPendiente c) async {
+    final si = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('¿Descartar cobro en cola?'),
+        content: Text('Se borrará el cobro sin enviar de «${c.clienteNombre}» (${cobUsd(c.totalUsd)}).'),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancelar')),
+          TextButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('Descartar')),
+        ],
+      ),
+    );
+    if (si != true || !mounted) return;
+    await ColaCobrosOffline.instancia.eliminar(widget.estado.miId, c.claveUuid, local: widget.estado.local);
+    setState(() {});
+  }
+
+  Widget _bloquePendientes() {
+    return ValueListenableBuilder<int>(
+      valueListenable: ColaCobrosOffline.instancia.cambios,
+      builder: (context, _, __) {
+        final cola = ColaCobrosOffline.instancia.pendientesDe(widget.estado.miId);
+        if (cola.isEmpty) return const SizedBox.shrink();
+        return Container(
+          key: const ValueKey('mis_cobros_cola_offline'),
+          margin: const EdgeInsets.only(bottom: 12),
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: pal.claro(cobAmbarT),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: pal.claro(cobAmbar).withValues(alpha: 0.45)),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Icon(Icons.cloud_upload_outlined, size: 19, color: pal.oscuro(cobAmbar)),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      cola.length == 1
+                          ? '1 cobro pendiente por subir'
+                          : '${cola.length} cobros pendientes por subir',
+                      style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: pal.oscuro(cobAmbar)),
+                    ),
+                  ),
+                  TextButton(
+                    key: const ValueKey('mis_cobros_subir_ahora'),
+                    onPressed: _subiendoCola ? null : _sincronizarCola,
+                    child: Text(_subiendoCola ? 'Subiendo…' : 'Subir ahora'),
+                  ),
+                ],
+              ),
+              for (final c in cola)
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '${c.clienteNombre} · ${cobUsd(c.totalUsd)}',
+                              style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: pal.oscuro(cobTinta)),
+                            ),
+                            if (c.facturasResumen.isNotEmpty)
+                              Text('Facturas: ${c.facturasResumen}', style: TextStyle(fontSize: 12, color: pal.oscuro(cobSuave))),
+                            if (c.ultimoError != null)
+                              Text(c.ultimoError!, style: TextStyle(fontSize: 12, color: pal.oscuro(cobRojo), fontWeight: FontWeight.w600)),
+                          ],
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'Descartar',
+                        icon: Icon(Icons.delete_outline_rounded, size: 19, color: pal.oscuro(cobRojo)),
+                        onPressed: () => _descartarPendiente(c),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        );
+      },
+    );
   }
 
   @override
@@ -117,9 +248,13 @@ class _MisCobrosPantallaState extends State<MisCobrosPantalla> {
                 ? const CargandoFicha()
                 : lista.isEmpty
                     ? ListView(
+                        padding: const EdgeInsets.fromLTRB(14, 12, 14, 24),
                         children: [
+                          if (_pestana == 'mios') _bloquePendientes(),
+                          if (esRespuestaOffline(d))
+                            BannerDatosOffline(guardadoEn: fechaRespuestaOffline(d), alReintentar: _cargar),
                           Padding(
-                            padding: const EdgeInsets.fromLTRB(30, 70, 30, 30),
+                            padding: const EdgeInsets.fromLTRB(16, 58, 16, 30),
                             child: Column(
                               children: [
                                 const Icon(Icons.receipt_long_rounded, size: 46, color: Color(0xFF9AA6B8)),
@@ -127,7 +262,7 @@ class _MisCobrosPantallaState extends State<MisCobrosPantalla> {
                                 Text(
                                   _pestana == 'clientes'
                                       ? 'El dpto. de CxC no ha registrado cobros de tus clientes en los últimos 30 días.'
-                                      : 'No hay cobros en los últimos 30 días.',
+                                      : 'No hay cobros enviados en los últimos 30 días.',
                                   textAlign: TextAlign.center,
                                   style: TextStyle(fontSize: 14.5, color: pal.oscuro(cobSuave), height: 1.4),
                                 ),
@@ -136,21 +271,26 @@ class _MisCobrosPantallaState extends State<MisCobrosPantalla> {
                           ),
                         ],
                       )
-                    : ListView.separated(
+                    : ListView(
                         padding: const EdgeInsets.fromLTRB(14, 12, 14, 24),
-                        itemCount: lista.length,
-                        separatorBuilder: (context, i) => const SizedBox(height: 8),
-                        itemBuilder: (context, i) => _FilaMio(
-                          x: lista[i],
-                          conQuien: _pestana == 'clientes',
-                          alTocar: () async {
-                            await Navigator.of(context).push(MaterialPageRoute<void>(
-                              builder: (_) => DetalleCobroPantalla(estado: widget.estado, id: aInt(lista[i]['id']), chats: widget.chats),
-                            ));
-                            // En el detalle se pudo pedir, responder o aprobar una eliminación: la lista, al día.
-                            _cargar();
-                          },
-                        ),
+                        children: [
+                          if (_pestana == 'mios') _bloquePendientes(),
+                          if (esRespuestaOffline(d))
+                            BannerDatosOffline(guardadoEn: fechaRespuestaOffline(d), alReintentar: _cargar),
+                          for (var i = 0; i < lista.length; i++) ...[
+                            if (i > 0) const SizedBox(height: 8),
+                            _FilaMio(
+                              x: lista[i],
+                              conQuien: _pestana == 'clientes',
+                              alTocar: () async {
+                                await Navigator.of(context).push(MaterialPageRoute<void>(
+                                  builder: (_) => DetalleCobroPantalla(estado: widget.estado, id: aInt(lista[i]['id']), chats: widget.chats),
+                                ));
+                                _cargar();
+                              },
+                            ),
+                          ],
+                        ],
                       ),
       ),
     );

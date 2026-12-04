@@ -8,6 +8,7 @@ import 'package:http_parser/http_parser.dart';
 import '../config.dart';
 import 'cache_offline.dart';
 import 'cliente_http.dart';
+import 'red_telefono.dart';
 
 /// Un error de la API, con el `motivo` que manda el servidor (`docs/API.md`).
 /// La app decide qué hacer por el motivo, nunca por el texto.
@@ -118,10 +119,21 @@ class Api {
   Future<Map<String, dynamic>> get(String ruta, {Map<String, String>? query, Duration espera = const Duration(seconds: 30)}) async {
     final cache = cacheOffline;
     final cacheable = cache != null && cache.esCacheable(ruta, query);
-    var esperaEfectiva = espera;
-    if (cacheable && sinRedReciente && espera > const Duration(seconds: 3)) {
+    final sinRedOS = RedTelefono.instancia.sinConexionConfirmada;
+    if (cacheable && sinRedOS) {
+      final inmediato = await cache.leer(ruta, query);
+      if (inmediato != null) {
+        return <String, dynamic>{
+          ...inmediato.datos,
+          '_offline': true,
+          '_offline_en': inmediato.guardadoEn,
+        };
+      }
+    }
+    var esperaEfectiva = sinRedOS && espera > const Duration(seconds: 2) ? const Duration(seconds: 2) : espera;
+    if (cacheable && sinRedReciente && esperaEfectiva > const Duration(milliseconds: 1500)) {
       if (await cache.tiene(ruta, query)) {
-        esperaEfectiva = const Duration(seconds: 3);
+        esperaEfectiva = const Duration(milliseconds: 1500);
       }
     }
     try {
@@ -349,6 +361,8 @@ class Api {
       r = await _cliente.send(pedido).timeout(const Duration(seconds: 30));
     } on SocketException {
       throw ApiError(0, 'Sin conexión. Revisa tu internet.', 'red');
+    } on IOException {
+      throw ApiError(0, 'Sin conexión. Revisa tu internet.', 'red');
     } on TimeoutException {
       throw ApiError(0, 'El servidor tardó demasiado. Revisa tu internet.', 'red');
     } on http.ClientException {
@@ -417,6 +431,9 @@ class Api {
     try {
       r = await pedir().timeout(espera);
     } on SocketException {
+      _ultimoFalloRed = DateTime.now();
+      throw ApiError(0, 'Sin conexión. Revisa tu internet.', 'red');
+    } on IOException {
       _ultimoFalloRed = DateTime.now();
       throw ApiError(0, 'Sin conexión. Revisa tu internet.', 'red');
     } on TimeoutException {

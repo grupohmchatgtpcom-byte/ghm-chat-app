@@ -7,6 +7,9 @@ import '../api/almacen_local.dart';
 import '../api/api.dart';
 import '../api/avisos_push.dart';
 import '../api/catalogo_offline.dart';
+import '../api/checkin_diario_offline.dart';
+import '../api/cobros_offline.dart';
+import '../api/conteos_offline.dart';
 import '../api/fotos.dart';
 import '../api/hora_servidor.dart';
 import '../api/pos_offline.dart';
@@ -700,7 +703,26 @@ class ChatsEstado extends ChangeNotifier with WidgetsBindingObserver {
         miId > 0 &&
         (ColaVisitasOffline.instancia.puedeHaberPendientes ||
             await local!.leer(ColaVisitasOffline.claveBandera(miId)) == '1');
-    if (cola.pendientes.isEmpty && !hayCatalogo && !hayPedidos && !hayVisitas) return;
+    final hayCobros = local != null &&
+        miId > 0 &&
+        (ColaCobrosOffline.instancia.puedeHaberPendientes ||
+            await local!.leer(ColaCobrosOffline.claveBandera(miId)) == '1');
+    final hayCheckinDiario = local != null &&
+        miId > 0 &&
+        (ColaCheckinDiarioOffline.instancia.puedeHaberPendientes ||
+            await local!.leer(ColaCheckinDiarioOffline.claveBandera(miId)) == '1');
+    final hayConteos = local != null &&
+        miId > 0 &&
+        ((await local!.leer('u${miId}_conteos_offline_cola'))?.isNotEmpty ?? false);
+    if (cola.pendientes.isEmpty &&
+        !hayCatalogo &&
+        !hayPedidos &&
+        !hayVisitas &&
+        !hayCobros &&
+        !hayCheckinDiario &&
+        !hayConteos) {
+      return;
+    }
     var alguno = false;
     if (cola.pendientes.isNotEmpty) {
       await cola.vaciar(
@@ -728,6 +750,18 @@ class ChatsEstado extends ChangeNotifier with WidgetsBindingObserver {
     if (hayVisitas) {
       final subidas = await ColaVisitasOffline.instancia.sincronizar(api, miId, local: local);
       if (subidas > 0) alguno = true;
+    }
+    if (hayCobros) {
+      final cobrosSubidos = await ColaCobrosOffline.instancia.sincronizar(api, miId, local: local);
+      if (cobrosSubidos > 0) alguno = true;
+    }
+    if (hayCheckinDiario) {
+      final cdSubidos = await ColaCheckinDiarioOffline.instancia.sincronizar(api, miId, local: local);
+      if (cdSubidos > 0) alguno = true;
+    }
+    if (hayConteos) {
+      final conteosSubidos = await ColaConteosOffline.instancia.sincronizar(api, miId, local: local);
+      if (conteosSubidos > 0) alguno = true;
     }
     if (alguno) sondear();
   }

@@ -4,8 +4,12 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart' show ImageSource;
+import 'package:provider/provider.dart';
 
+import '../api/almacen_local.dart';
 import '../api/api.dart';
+import '../api/checkin_diario_offline.dart';
+import '../estado/app_estado.dart';
 import '../estado/checkin_diario_estado.dart';
 import '../modelos/util.dart';
 import '../ui/apariencia.dart';
@@ -45,8 +49,20 @@ const _botonAzul = Color(0xFF1D4ED8);
 const _botonVerde = Color(0xFF15803D);
 
 /// Abre la herramienta. Devuelve el aviso para el chat, o null si se cerró sin enviar.
-Future<String?> abrirCheckinDiario(BuildContext context, {required Api api, int conv = 0}) =>
-    Navigator.of(context).push<String>(MaterialPageRoute<String>(builder: (_) => CheckinDiarioPantalla(estado: CheckinDiarioEstado(api, conv: conv))));
+Future<String?> abrirCheckinDiario(BuildContext context, {required Api api, int conv = 0, AlmacenLocal? local, int? miId}) {
+  AppEstado? app;
+  try {
+    app = Provider.of<AppEstado?>(context, listen: false);
+  } catch (_) {}
+  final uid = miId ?? app?.arranque?.usuarioId ?? 0;
+  return Navigator.of(context).push<String>(
+    MaterialPageRoute<String>(
+      builder: (_) => CheckinDiarioPantalla(
+        estado: CheckinDiarioEstado(api, conv: conv, local: local ?? app?.local, miId: uid),
+      ),
+    ),
+  );
+}
 
 class CheckinDiarioPantalla extends StatefulWidget {
   const CheckinDiarioPantalla({super.key, required this.estado});
@@ -71,6 +87,9 @@ class _CheckinDiarioPantallaState extends State<CheckinDiarioPantalla> {
   void initState() {
     super.initState();
     _e.addListener(_alCambiar);
+    if (_e.miId > 0) {
+      unawaited(ColaCheckinDiarioOffline.instancia.cargar(_e.miId, local: _e.local));
+    }
     _e.abrir();
   }
 
@@ -372,11 +391,70 @@ class _CheckinDiarioPantallaState extends State<CheckinDiarioPantalla> {
 
   // ── El carro ───────────────────────────────────────────────
 
+  bool _subiendoCola = false;
+
+  Future<void> _sincronizarCola() async {
+    if (_subiendoCola || _e.miId <= 0) return;
+    setState(() => _subiendoCola = true);
+    try {
+      final n = await ColaCheckinDiarioOffline.instancia.sincronizar(_e.api, _e.miId, local: _e.local);
+      if (!mounted) return;
+      if (n > 0) {
+        _aviso(n == 1 ? '✅ 1 check-in subido al sistema.' : '✅ $n check-ins subidos al sistema.');
+        await _e.abrir();
+      } else {
+        final rem = ColaCheckinDiarioOffline.instancia.pendientesDe(_e.miId);
+        if (rem.isNotEmpty) {
+          _aviso(rem.first.ultimoError ?? 'Sin conexión: siguen en cola para subir.', mal: rem.first.ultimoError != null);
+        }
+      }
+    } finally {
+      if (mounted) setState(() => _subiendoCola = false);
+    }
+  }
+
   Widget _vehiculos() {
     final q = _buscar.text.trim().toLowerCase();
     final lista = _e.vehiculos.where((v) => q.isEmpty || '${aTexto(v['nombre'])} ${aTexto(v['placa'])} ${aTexto(v['detalle'])}'.toLowerCase().contains(q)).toList();
     return Column(
       children: [
+        if (_e.miId > 0)
+          ValueListenableBuilder<int>(
+            valueListenable: ColaCheckinDiarioOffline.instancia.cambios,
+            builder: (context, _, __) {
+              final cola = ColaCheckinDiarioOffline.instancia.pendientesDe(_e.miId);
+              if (cola.isEmpty) return const SizedBox.shrink();
+              return Container(
+                key: const ValueKey('cd_cola_offline'),
+                margin: const EdgeInsets.fromLTRB(14, 12, 14, 0),
+                padding: const EdgeInsets.fromLTRB(14, 10, 10, 10),
+                decoration: BoxDecoration(
+                  color: _ambarVelo,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: _ambar.withValues(alpha: 0.45)),
+                ),
+                child: Row(
+                  children: [
+                    Icon(Icons.cloud_upload_outlined, size: 19, color: _ambar),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        cola.length == 1
+                            ? '1 check-in pendiente por subir (${cola.first.vehiculoNombre})'
+                            : '${cola.length} check-ins pendientes por subir',
+                        style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: _ambar),
+                      ),
+                    ),
+                    TextButton(
+                      key: const ValueKey('cd_cola_subir'),
+                      onPressed: _subiendoCola ? null : _sincronizarCola,
+                      child: Text(_subiendoCola ? 'Subiendo…' : 'Subir ahora'),
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
         if (_e.vehiculos.length > 5)
           Padding(
             padding: const EdgeInsets.fromLTRB(14, 12, 14, 0),
@@ -698,14 +776,15 @@ class _CheckinDiarioPantallaState extends State<CheckinDiarioPantalla> {
   // ── Listo ──────────────────────────────────────────────────
 
   Widget _listo() {
+    final encolado = aBool(_e.enviado?['_encolado_offline']);
     final alertas = aInt(_e.enviado?['alertas']);
     // Con averías reportadas tampoco es «Todo en orden» (como la web): el icono de alerta, en ámbar, o en rojo si alguna no
     // deja salir el carro (o si hay respuestas malas, como siempre).
     final averias = _e.averiasReportadas;
     final conAlgo = alertas > 0 || averias > 0;
     final rojo = alertas > 0 || (averias > 0 && _e.urgenciaMasGrave == 'parado');
-    final fondoIcono = !conAlgo ? _verdeVelo : (rojo ? _rojoVelo : _ambarVelo);
-    final colorIcono = !conAlgo ? _verde : (rojo ? _rojo : _ambar);
+    final fondoIcono = encolado ? _ambarVelo : (!conAlgo ? _verdeVelo : (rojo ? _rojoVelo : _ambarVelo));
+    final colorIcono = encolado ? _ambar : (!conAlgo ? _verde : (rojo ? _rojo : _ambar));
     // Centrado; pero con las averías y la letra grande del teléfono puede no caber, y entonces se desliza.
     return LayoutBuilder(
       builder: (context, caja) => SingleChildScrollView(
@@ -722,13 +801,23 @@ class _CheckinDiarioPantallaState extends State<CheckinDiarioPantalla> {
                   height: 88,
                   key: const ValueKey('cd_listo_icono'),
                   decoration: BoxDecoration(color: fondoIcono, shape: BoxShape.circle),
-                  child: Icon(conAlgo ? Icons.report_gmailerrorred_rounded : Icons.check_rounded, size: 50, color: colorIcono),
+                  child: Icon(
+                    encolado ? Icons.schedule_send_rounded : (conAlgo ? Icons.report_gmailerrorred_rounded : Icons.check_rounded),
+                    size: 50,
+                    color: colorIcono,
+                  ),
                 ),
               ),
               const SizedBox(height: 18),
               Text(_e.mensaje, textAlign: TextAlign.center, style: TextStyle(fontSize: 21, fontWeight: FontWeight.w800, color: _tinta)),
               const SizedBox(height: 8),
-              if (alertas > 0 || averias == 0)
+              if (encolado)
+                Text(
+                  'Las fotos y respuestas quedaron seguras en este teléfono.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 15, color: _gris),
+                )
+              else if (alertas > 0 || averias == 0)
                 Text(alertas > 0 ? (alertas == 1 ? 'Quedó 1 cosa por revisar.' : 'Quedaron $alertas cosas por revisar.') : 'Todo en orden.',
                     textAlign: TextAlign.center, style: TextStyle(fontSize: 15, color: alertas > 0 ? _rojo : _gris)),
               if (averias > 0) _averiasListas(averias),

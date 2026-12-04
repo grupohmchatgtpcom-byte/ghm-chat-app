@@ -129,11 +129,23 @@ class BitacoraEstado extends ChangeNotifier {
       datos = null;
     }
     final mia = ++_vez;
+    final query = {if (fecha.isNotEmpty) 'fecha': fecha};
+    if (datos == null) {
+      final cache = await api.leerCache('/mi-panel/checkin-diario/bitacora', query: query.isEmpty ? null : query) ??
+          (fecha == hoy && fecha.isNotEmpty ? await api.leerCache('/mi-panel/checkin-diario/bitacora') : null);
+      if (cache != null && mia == _vez && datos == null) {
+        datos = cache;
+        if (aTexto(cache['fecha']).isNotEmpty) fecha = aTexto(cache['fecha']);
+        if (aBool(cache['hoy'])) hoy = fecha;
+        if (filtro != 'todo' && cuentaDe(filtro) == 0) filtro = 'todo';
+        _avisar();
+      }
+    }
     cargando = true;
     error = null;
     _avisar();
     try {
-      final r = exigirExito(await api.get('/mi-panel/checkin-diario/bitacora', query: {if (fecha.isNotEmpty) 'fecha': fecha}));
+      final r = exigirExito(await api.get('/mi-panel/checkin-diario/bitacora', query: query));
       if (mia != _vez) return;
       if (_cambioDeDia(aTexto(r['hoy_es']), volviendo: f == null) && !_cerrado) {
         // Se volvía a mirar el hoy de antes y ya no es hoy: lo que llegó es de ese día. Se pasa al nuevo.
@@ -145,7 +157,9 @@ class BitacoraEstado extends ChangeNotifier {
       if (filtro != 'todo' && cuentaDe(filtro) == 0) filtro = 'todo';
     } on ApiError catch (e) {
       if (mia != _vez) return;
-      error = e.sinRed ? '${e.avisoCorto}. Toca para reintentar.' : e.mensaje;
+      if (datos == null || !e.sinRed) {
+        error = e.sinRed ? '${e.avisoCorto}. Toca para reintentar.' : e.mensaje;
+      }
     }
     cargando = false;
     _avisar();
