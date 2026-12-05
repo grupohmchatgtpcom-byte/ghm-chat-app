@@ -490,4 +490,88 @@ void main() {
     expect(enviado!['tipo'], 'contado');
     expect(resultado, contains('Devolución por mala facturación #512'));
   });
+
+  testWidgets('devolucion por mala facturacion en tienda (es_de_tienda) muestra verificacion propia sin Predespacho',
+      (tester) async {
+    final api = Api(
+      cliente: MockClient((req) async {
+        final path = req.url.path;
+        if (path.endsWith('/devolucion-factura/factura/778')) {
+          return http.Response(
+            jsonEncode({
+              'success': 1,
+              'es_de_tienda': true,
+              'factura': {
+                'transaction_id': 778,
+                'folio': 'FAC-00778',
+                'fecha': '05/12/2026 02:15 PM',
+                'tienda': 'TIENDA VALENCIA',
+                'cliente': 'CLIENTE CONTADO',
+                'estado_label': 'Pagada',
+                'total': 45.0,
+              },
+              'lineas': [
+                {
+                  'sell_line_id': 702,
+                  'producto': 'Filtro de Aceite',
+                  'sku': 'FIL-02',
+                  'imagen': '',
+                  'vendido': 1,
+                  'devuelto': 0,
+                  'disponible': 1,
+                  'precio': 45.0,
+                  'subtotal': 45.0,
+                },
+              ],
+              'tipo_sugerido': 'contado',
+              'vencida': false,
+              'cliente_es_generico': true,
+              'puede_parcial': false,
+              'puede_solicitar': true,
+              'puede_reembolso': false,
+              'puede_verificar_aqui': false,
+              'rostro_obligatorio': false,
+              'pendiente': 0,
+              'fraccion_pagada': 1.0,
+              'tasa_dia': 50.0,
+              'max_fotos': 5,
+              'max_fotos_factura': 3,
+              'solicitudes': [],
+            }),
+            200,
+            headers: {'content-type': 'application/json; charset=utf-8'},
+          );
+        }
+        return http.Response('{}', 404);
+      }),
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: Center(
+              child: ElevatedButton(
+                onPressed: () {
+                  abrirDevolucionFactura(context, api: api, facturaInicialId: 778);
+                },
+                child: const Text('AbrirMalaFacturaTienda'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('AbrirMalaFacturaTienda'));
+    await tester.pumpAndSettle();
+
+    await tester.scrollUntilVisible(
+      find.textContaining('verifica la propia tienda con rostro (no pasa por Predespacho)'),
+      120,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.byKey(const ValueKey('opt_mala_factura')), findsOneWidget);
+    expect(find.textContaining('verifica la propia tienda con rostro (no pasa por Predespacho)'), findsOneWidget);
+  });
 }

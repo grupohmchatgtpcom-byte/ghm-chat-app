@@ -1276,7 +1276,9 @@ class _DetalleFacturaDevolucionPantallaState extends State<DetalleFacturaDevoluc
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        'Devolución por mala facturación: no solicita datos bancarios ni genera saldo a favor ni reembolso. Seguirá el proceso normal de verificación y aprobación.',
+                        aBool(d['es_de_tienda'])
+                            ? 'Devolución en tienda por mala facturación: la mercancía la verifica la propia tienda con rostro (no pasa por Predespacho) y no genera saldo a favor ni reembolso.'
+                            : 'Devolución por mala facturación: no solicita datos bancarios ni genera saldo a favor ni reembolso. Seguirá el proceso normal de verificación y aprobación.',
                         style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: pal.oscuro(const Color(0xFF92400E)), height: 1.35),
                       ),
                     ),

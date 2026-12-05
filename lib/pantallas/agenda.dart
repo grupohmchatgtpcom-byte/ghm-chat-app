@@ -889,7 +889,14 @@ class _AgendaPantallaState extends State<AgendaPantalla> {
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Text('Tu resumen', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900, letterSpacing: -0.3, color: t.tinta)),
+            Expanded(
+              child: Text(
+                'Tu resumen',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900, letterSpacing: -0.3, color: t.tinta),
+              ),
+            ),
             TextButton(
               onPressed: () => _cambiarVista('hoy'),
               style: TextButton.styleFrom(

@@ -649,4 +649,66 @@ void main() {
     expect(find.text('Lo que se reembolsa'), findsOneWidget);
     expect(find.text('✓ Autorizar por tienda'), findsOneWidget);
   });
+
+  testWidgets('en tienda (es_de_tienda=true) verificar muestra textos y rostro de tienda', (tester) async {
+    telefonoAlto(tester);
+    final filaTienda = {
+      ...filaJson(acciones: const ['verificar', 'rechazar']),
+      'es_de_tienda': true,
+    };
+    final devTienda = {
+      ...devJson(),
+      'vistas': [
+        {'clave': 'verificar', 'nombre': 'Por verificar', 'hecho': false},
+        {'clave': 'hechas', 'nombre': 'Hechas', 'hecho': true},
+      ],
+      'conteos': {'verificar': 1, 'hechas': 0},
+      'mias': {'verificar': 1},
+    };
+    final inicioTienda = {
+      ...inicioJson(),
+      'devoluciones': devTienda,
+    };
+    final api = Api(
+      cliente: MockClient((r) async {
+        if (r.url.path.endsWith('/mi-panel/proceso/devoluciones/31')) {
+          return respuestaJson({
+            ...detalleJson(
+              acciones: const ['verificar', 'rechazar'],
+              nuevo: true,
+              rostro: true,
+              historial: [
+                {
+                  'label': 'Verificada',
+                  'quien': 'Tienda',
+                  'cuando': '05/12 10:00',
+                  'notas': '',
+                  'fotos': const [],
+                  'autoriza': {'nombre': 'María Pérez', 'cargo': 'Encargada', 'foto': null},
+                },
+              ],
+            ),
+            'es_de_tienda': true,
+          });
+        }
+        return respuestaJson(listaJson(fila: filaTienda));
+      }),
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ProcesoDevolucionesPantalla(api: api, dev: devTienda, inicio: inicioTienda),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('📦 Verificar en tienda'), findsOneWidget);
+    await tester.tap(find.text('📦 Verificar en tienda'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Verificar mercancía en tienda · #31'), findsOneWidget);
+    expect(find.text('👤 Quién verifica en tienda'), findsOneWidget);
+    expect(find.text('✓ Verificada por tienda'), findsOneWidget);
+    expect(find.text('Verificó en tienda'), findsOneWidget);
+  });
 }

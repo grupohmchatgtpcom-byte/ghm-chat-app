@@ -338,7 +338,11 @@ class _TarjetaDevolucion extends StatelessWidget {
                 ? FilledButton(
                     onPressed: alAbrir,
                     style: FilledButton.styleFrom(minimumSize: const Size(0, 40), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10))),
-                    child: Text(_textoAccion[principal] ?? principal),
+                    child: Text(
+                      principal == 'verificar' && aBool(d['es_de_tienda'])
+                          ? '📦 Verificar en tienda'
+                          : (_textoAccion[principal] ?? principal),
+                    ),
                   )
                 : OutlinedButton(onPressed: alAbrir, child: const Text('Ver detalle')),
           ),
@@ -544,7 +548,9 @@ class _ProcesoDevolucionPantallaState extends State<ProcesoDevolucionPantalla> {
 
   String get _titulo {
     final p = _principal(_accionesDe(_datos));
-    final base = _tituloPaso[p] ?? (txt(_datos, 'tipo') == 'reembolso' ? 'Reembolso' : 'Devolución');
+    final base = (p == 'verificar' && aBool(_datos['es_de_tienda']))
+        ? 'Verificar mercancía en tienda'
+        : (_tituloPaso[p] ?? (txt(_datos, 'tipo') == 'reembolso' ? 'Reembolso' : 'Devolución'));
     return '$base · #$_id';
   }
 
@@ -598,7 +604,13 @@ class _ProcesoDevolucionPantallaState extends State<ProcesoDevolucionPantalla> {
   Future<void> _hacerPaso(String que) async {
     if (_ocupado || _faltaFoto()) return;
     if (que == 'verificar' && _pideRostro && _rostro == null) {
-      avisoCorto(context, 'Falta identificar con el rostro a quien autoriza en almacén: es obligatorio.', mal: true);
+      avisoCorto(
+        context,
+        aBool(_datos['es_de_tienda'])
+            ? 'Falta identificar con el rostro a quien verifica en tienda: es obligatorio.'
+            : 'Falta identificar con el rostro a quien autoriza en almacén: es obligatorio.',
+        mal: true,
+      );
       final caja = _cajaRostro.currentContext;
       if (caja != null) {
         unawaited(Scrollable.ensureVisible(caja, alignment: 0.3, duration: const Duration(milliseconds: 260), curve: const Cubic(0.23, 1, 0.32, 1)));
@@ -803,7 +815,7 @@ class _ProcesoDevolucionPantallaState extends State<ProcesoDevolucionPantalla> {
                   : '${_notaPaso[principal] ?? 'Nota'} (opcional)',
             ),
           ),
-        _Historial(eventos: aListaDeMapas(d['historial'])),
+        _Historial(eventos: aListaDeMapas(d['historial']), esTienda: aBool(d['es_de_tienda'])),
         if (url.isNotEmpty)
           OutlinedButton.icon(
             onPressed: () => abrirEnlace(context, url),
@@ -820,6 +832,9 @@ class _ProcesoDevolucionPantallaState extends State<ProcesoDevolucionPantalla> {
       if (principal == 'aprobar') {
         return txt(d, 'estado') == 'por_autorizar' ? '✓ Autorizar por tienda' : '✓ Aprobar reembolso';
       }
+    }
+    if (principal == 'verificar' && aBool(d['es_de_tienda'])) {
+      return '✓ Verificada por tienda';
     }
     return _textoHacer[principal] ?? principal;
   }
@@ -877,17 +892,20 @@ class _ProcesoDevolucionPantallaState extends State<ProcesoDevolucionPantalla> {
   /// Quien autoriza en almacén: el botón de la cámara o, ya reconocido, su foto, su nombre y su cargo (`rostroHtml`).
   Widget _bloqueRostro() {
     final q = _rostro;
+    final esTienda = aBool(_datos['es_de_tienda']);
     return KeyedSubtree(
       key: _cajaRostro,
       child: _Bloque(
-        titulo: '👤 Quién autoriza en almacén',
+        titulo: esTienda ? '👤 Quién verifica en tienda' : '👤 Quién autoriza en almacén',
         derecha: 'obligatorio',
         child: q == null
             ? Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Text(
-                    'La persona de almacén que recibe la mercancía, frente a la cámara. Tiene que estar registrada en Biometría de RRHH.',
+                    esTienda
+                        ? 'La persona de la tienda que recibe la mercancía, frente a la cámara. Tiene que estar registrada en Biometría de RRHH.'
+                        : 'La persona de almacén que recibe la mercancía, frente a la cámara. Tiene que estar registrada en Biometría de RRHH.',
                     style: TextStyle(fontSize: 13, color: pal.gris, height: 1.4),
                   ),
                   const SizedBox(height: 10),
@@ -1068,9 +1086,10 @@ class _PedirMotivoState extends State<_PedirMotivo> {
 /// en almacén con su foto y las fotos de la mercancía y de la factura que se pusieron ahí (`historialHtml`). El motivo
 /// de la solicitud no se repite: va arriba, entero.
 class _Historial extends StatelessWidget {
-  const _Historial({required this.eventos});
+  const _Historial({required this.eventos, this.esTienda = false});
 
   final List<Map<String, dynamic>> eventos;
+  final bool esTienda;
 
   @override
   Widget build(BuildContext context) {
@@ -1104,7 +1123,7 @@ class _Historial extends StatelessWidget {
                         )),
                         if (txt(lista[i], 'notas').isNotEmpty) NotaCitada(txt(lista[i], 'notas')),
                         if (txt(aMapa(lista[i]['autoriza']), 'nombre').isNotEmpty)
-                          Padding(padding: const EdgeInsets.only(top: 8), child: _Autorizo(a: aMapa(lista[i]['autoriza']))),
+                          Padding(padding: const EdgeInsets.only(top: 8), child: _Autorizo(a: aMapa(lista[i]['autoriza']), esTienda: esTienda)),
                         if (lista[i]['fotos'] is List && (lista[i]['fotos'] as List).isNotEmpty)
                           Padding(
                             padding: const EdgeInsets.only(top: 6),
@@ -1129,9 +1148,10 @@ class _Historial extends StatelessWidget {
 
 /// «Autorizó en almacén»: la foto redonda de quien se reconoció, su nombre y su cargo. Tocar la foto la abre grande.
 class _Autorizo extends StatelessWidget {
-  const _Autorizo({required this.a});
+  const _Autorizo({required this.a, this.esTienda = false});
 
   final Map<String, dynamic> a;
+  final bool esTienda;
 
   @override
   Widget build(BuildContext context) {
@@ -1151,7 +1171,7 @@ class _Autorizo extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('Autorizó en almacén', style: TextStyle(fontSize: 11.5, color: pal.gris)),
+              Text(esTienda ? 'Verificó en tienda' : 'Autorizó en almacén', style: TextStyle(fontSize: 11.5, color: pal.gris)),
               Text(txt(a, 'nombre'), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: pal.tinta, height: 1.25)),
               if (txt(a, 'cargo').isNotEmpty) Text(txt(a, 'cargo'), style: TextStyle(fontSize: 12, color: pal.gris)),
             ],

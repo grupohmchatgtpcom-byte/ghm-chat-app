@@ -176,9 +176,34 @@ class TextoHojaNotebook {
       };
 }
 
+class CapaNotebook {
+  CapaNotebook({
+    required this.id,
+    required this.nombre,
+    this.visible = true,
+  });
+
+  final String id;
+  String nombre;
+  bool visible;
+
+  factory CapaNotebook.fromJson(Map<String, dynamic> j) => CapaNotebook(
+        id: aTexto(j['id']).isEmpty ? 'capa_1' : aTexto(j['id']),
+        nombre: aTexto(j['nombre']).isEmpty ? 'Capa 1' : aTexto(j['nombre']),
+        visible: j['visible'] == null ? true : aBool(j['visible']),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'nombre': nombre,
+        'visible': visible,
+      };
+}
+
 class TrazoNotebook {
   TrazoNotebook({
     required this.id,
+    this.capaId = 'capa_1',
     required this.tipo,
     required this.color,
     required this.grosor,
@@ -186,6 +211,7 @@ class TrazoNotebook {
   });
 
   final String id;
+  String capaId;
   final String tipo; // 'pluma' | 'resaltador'
   final String color;
   final double grosor;
@@ -193,6 +219,7 @@ class TrazoNotebook {
 
   factory TrazoNotebook.fromJson(Map<String, dynamic> j) => TrazoNotebook(
         id: aTexto(j['id']).isEmpty ? 'tr_0' : aTexto(j['id']),
+        capaId: aTexto(j['capa_id']).isEmpty ? 'capa_1' : aTexto(j['capa_id']),
         tipo: aTexto(j['tipo']) == 'resaltador' ? 'resaltador' : 'pluma',
         color: aTexto(j['color']).isEmpty ? '#18181b' : aTexto(j['color']),
         grosor: aNumONulo(j['grosor']) ?? 3.0,
@@ -205,6 +232,7 @@ class TrazoNotebook {
 
   Map<String, dynamic> toJson() => {
         'id': id,
+        'capa_id': capaId,
         'tipo': tipo,
         'color': color,
         'grosor': grosor,
@@ -218,6 +246,7 @@ class TrazoNotebook {
 class FormaNotebook {
   FormaNotebook({
     required this.id,
+    this.capaId = 'capa_1',
     required this.tipo,
     required this.color,
     required this.grosor,
@@ -228,7 +257,8 @@ class FormaNotebook {
   });
 
   final String id;
-  final String tipo; // 'flecha' | 'caja' | 'caja_punteada' | 'circulo'
+  String capaId;
+  final String tipo; // 'flecha' | 'caja' | 'caja_punteada' | 'circulo' | 'linea' | 'linea_punteada' | 'linea_ondulada'
   final String color;
   final double grosor;
   final double x1;
@@ -236,11 +266,20 @@ class FormaNotebook {
   final double x2;
   final double y2;
 
+  static const tiposValidos = <String>[
+    'flecha',
+    'caja',
+    'caja_punteada',
+    'circulo',
+    'linea',
+    'linea_punteada',
+    'linea_ondulada',
+  ];
+
   factory FormaNotebook.fromJson(Map<String, dynamic> j) => FormaNotebook(
         id: aTexto(j['id']).isEmpty ? 'fm_0' : aTexto(j['id']),
-        tipo: const ['flecha', 'caja', 'caja_punteada', 'circulo'].contains(aTexto(j['tipo']))
-            ? aTexto(j['tipo'])
-            : 'flecha',
+        capaId: aTexto(j['capa_id']).isEmpty ? 'capa_1' : aTexto(j['capa_id']),
+        tipo: tiposValidos.contains(aTexto(j['tipo'])) ? aTexto(j['tipo']) : 'flecha',
         color: aTexto(j['color']).isEmpty ? '#18181b' : aTexto(j['color']),
         grosor: aNumONulo(j['grosor']) ?? 2.5,
         x1: aNumONulo(j['x1']) ?? 0.1,
@@ -251,6 +290,7 @@ class FormaNotebook {
 
   Map<String, dynamic> toJson() => {
         'id': id,
+        'capa_id': capaId,
         'tipo': tipo,
         'color': color,
         'grosor': grosor,
@@ -264,10 +304,12 @@ class FormaNotebook {
 class TextoNotebook {
   TextoNotebook({
     required this.id,
+    this.capaId = 'capa_1',
     required this.estilo,
     this.fuente = 'manuscrita',
     this.negrita = false,
     this.cursiva = false,
+    this.subrayado = false,
     required this.x,
     required this.y,
     required this.w,
@@ -280,10 +322,12 @@ class TextoNotebook {
   });
 
   final String id;
+  String capaId;
   final String estilo; // 'texto' | 'etiqueta' | 'postit' | 'titulo'
   String fuente;
   bool negrita;
   bool cursiva;
+  bool subrayado;
   double x;
   double y;
   double w;
@@ -296,6 +340,7 @@ class TextoNotebook {
 
   factory TextoNotebook.fromJson(Map<String, dynamic> j) => TextoNotebook(
         id: aTexto(j['id']).isEmpty ? 'tx_0' : aTexto(j['id']),
+        capaId: aTexto(j['capa_id']).isEmpty ? 'capa_1' : aTexto(j['capa_id']),
         estilo: const ['texto', 'etiqueta', 'postit', 'titulo'].contains(aTexto(j['estilo']))
             ? aTexto(j['estilo'])
             : 'texto',
@@ -304,6 +349,7 @@ class TextoNotebook {
             : 'manuscrita',
         negrita: aBool(j['negrita']),
         cursiva: aBool(j['cursiva']),
+        subrayado: aBool(j['subrayado']),
         x: aNumONulo(j['x']) ?? 0.12,
         y: aNumONulo(j['y']) ?? 0.14,
         w: aNumONulo(j['w']) ?? 0.44,
@@ -317,10 +363,12 @@ class TextoNotebook {
 
   Map<String, dynamic> toJson() => {
         'id': id,
+        'capa_id': capaId,
         'estilo': estilo,
         'fuente': fuente,
         'negrita': negrita,
         'cursiva': cursiva,
+        'subrayado': subrayado,
         'x': double.parse(x.toStringAsFixed(4)),
         'y': double.parse(y.toStringAsFixed(4)),
         'w': double.parse(w.toStringAsFixed(4)),
@@ -336,6 +384,7 @@ class TextoNotebook {
 class ImagenNotebook {
   ImagenNotebook({
     required this.id,
+    this.capaId = 'capa_1',
     this.archivo,
     required this.url,
     this.rutaLocal,
@@ -350,6 +399,7 @@ class ImagenNotebook {
   });
 
   final String id;
+  String capaId;
   String? archivo;
   String url;
   String? rutaLocal;
@@ -383,6 +433,7 @@ class ImagenNotebook {
     }
     return ImagenNotebook(
       id: aTexto(j['id']).isEmpty ? 'im_0' : aTexto(j['id']),
+      capaId: aTexto(j['capa_id']).isEmpty ? 'capa_1' : aTexto(j['capa_id']),
       archivo: aTexto(j['archivo']).isEmpty ? null : aTexto(j['archivo']),
       url: aTexto(j['url']),
       rutaLocal: aTexto(j['ruta_local']).isEmpty ? null : aTexto(j['ruta_local']),
@@ -399,6 +450,7 @@ class ImagenNotebook {
 
   Map<String, dynamic> toJson() => {
         'id': id,
+        'capa_id': capaId,
         if (archivo != null) 'archivo': archivo,
         'url': url,
         if (rutaLocal != null) 'ruta_local': rutaLocal,
@@ -517,26 +569,39 @@ class StickerGuardadoNotebook {
 class LienzoNotebook {
   LienzoNotebook({
     this.coordV = 2,
+    List<CapaNotebook>? capas,
     List<TrazoNotebook>? trazos,
     List<FormaNotebook>? formas,
     List<TextoNotebook>? textos,
     List<ImagenNotebook>? imagenes,
     TextoHojaNotebook? textoHoja,
-  })  : trazos = trazos ?? <TrazoNotebook>[],
+    this.videoUrl = '',
+  })  : capas = (capas == null || capas.isEmpty)
+            ? <CapaNotebook>[CapaNotebook(id: 'capa_1', nombre: 'Capa 1', visible: true)]
+            : capas,
+        trazos = trazos ?? <TrazoNotebook>[],
         formas = formas ?? <FormaNotebook>[],
         textos = textos ?? <TextoNotebook>[],
         imagenes = imagenes ?? <ImagenNotebook>[],
         textoHoja = textoHoja ?? TextoHojaNotebook();
 
   int coordV;
+  List<CapaNotebook> capas;
   List<TrazoNotebook> trazos;
   List<FormaNotebook> formas;
   List<TextoNotebook> textos;
   List<ImagenNotebook> imagenes;
   TextoHojaNotebook textoHoja;
+  String videoUrl;
+
+  bool capaVisible(String id) {
+    final cp = capas.where((c) => c.id == id).firstOrNull;
+    return cp == null ? true : cp.visible;
+  }
 
   factory LienzoNotebook.fromJson(Map<String, dynamic> j) {
     final cv = aInt(j['coord_v']) <= 0 ? 1 : aInt(j['coord_v']);
+    final cps = aListaDeMapas(j['capas']).map(CapaNotebook.fromJson).toList();
     var trs = aListaDeMapas(j['trazos']).map(TrazoNotebook.fromJson).toList();
     var fms = aListaDeMapas(j['formas']).map(FormaNotebook.fromJson).toList();
     final txs = aListaDeMapas(j['textos']).map(TextoNotebook.fromJson).toList();
@@ -552,6 +617,7 @@ class LienzoNotebook {
           for (final t in trs)
             TrazoNotebook(
               id: t.id,
+              capaId: t.capaId,
               tipo: t.tipo,
               color: t.color,
               grosor: t.grosor,
@@ -562,6 +628,7 @@ class LienzoNotebook {
           for (final f in fms)
             FormaNotebook(
               id: f.id,
+              capaId: f.capaId,
               tipo: f.tipo,
               color: f.color,
               grosor: f.grosor,
@@ -583,21 +650,25 @@ class LienzoNotebook {
 
     return LienzoNotebook(
       coordV: 2,
+      capas: cps.isEmpty ? [CapaNotebook(id: 'capa_1', nombre: 'Capa 1', visible: true)] : cps,
       trazos: trs,
       formas: fms,
       textos: txs,
       imagenes: ims,
       textoHoja: TextoHojaNotebook.fromJson(aMapa(j['texto_hoja'])),
+      videoUrl: aTexto(j['video_url']),
     );
   }
 
   Map<String, dynamic> toJson() => {
         'coord_v': 2,
+        'capas': [for (final c in capas) c.toJson()],
         'trazos': [for (final t in trazos) t.toJson()],
         'formas': [for (final f in formas) f.toJson()],
         'textos': [for (final tx in textos) tx.toJson()],
         'imagenes': [for (final im in imagenes) im.toJson()],
         'texto_hoja': textoHoja.toJson(),
+        if (videoUrl.trim().isNotEmpty) 'video_url': videoUrl.trim(),
       };
 
   LienzoNotebook clonar() => LienzoNotebook.fromJson(toJson());

@@ -267,6 +267,10 @@ void main() {
   testWidgets(
       'Notebook Digital en Mi agenda permite crear cuaderno offline, cambiar color y pauta de la hoja, agregar pestañas y sincronizar al reconectar',
       (tester) async {
+    tester.view.physicalSize = const Size(412, 915);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
     final local = AlmacenEnMemoria();
     final cache = CacheOffline(local, usuarioId: () => 51);
     Map<String, dynamic>? cuadernoSubido;
@@ -305,20 +309,51 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('nb_btn_guardar_cuaderno')));
     await tester.pumpAndSettle();
 
-    // Se abre el estudio en modo inmersivo de hoja grande (oculta el dock inferior) con pestaña «1» y hoja crema rayada.
+    // Se abre el estudio v7 en modo exploración (sin dock inferior, sin cinta 01 encima, ancho completo y 1 / 1).
     expect(find.byKey(const ValueKey('agenda_dock_notebook')), findsNothing);
-    expect(find.byKey(const ValueKey('nb_tab_1')), findsOneWidget);
+    expect(find.byKey(const ValueKey('nb_pag_badge_open')), findsOneWidget);
+    expect(find.text('1 / 1'), findsOneWidget);
+    expect(find.byKey(const ValueKey('nb_nav_dibujar')), findsOneWidget);
+    expect(find.byKey(const ValueKey('nb_tool_pluma')), findsNothing);
     expect(find.byKey(const ValueKey('nb_canvas_#fbf8f1_rayado')), findsOneWidget);
 
-    // Probamos modo Hoja Gigante (Zen) y volvemos a desplegar las herramientas.
-    await tester.tap(find.byKey(const ValueKey('nb_btn_zen')));
+    // En modo exploración (sin activar Dibujar), deslizar la hoja solo mueve el lienzo y NO raya encima.
+    await tester.drag(find.byKey(const ValueKey('nb_canvas_#fbf8f1_rayado')), const Offset(40, 25));
     await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('nb_btn_salir_zen')), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('nb_btn_salir_zen')));
-    await tester.pumpAndSettle();
+    expect(find.text('100%'), findsOneWidget);
 
-    // 3. Escribimos directo sobre la hoja con ⌨️ Teclado cambiando la tipografía a Caligrafía.
-    await tester.tap(find.byKey(const ValueKey('nb_tool_teclado')));
+    // Zoom + chip explícito «✕ Quitar zoom» que aparece cuando el zoom > 100% y restaura al 100%.
+    await tester.tap(find.byKey(const ValueKey('nb_btn_zoom_mas')));
+    await tester.pumpAndSettle();
+    expect(find.text('125%'), findsOneWidget);
+    expect(find.byKey(const ValueKey('nb_chip_quitar_zoom')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('nb_chip_quitar_zoom')));
+    await tester.pumpAndSettle();
+    expect(find.text('100%'), findsOneWidget);
+    expect(find.byKey(const ValueKey('nb_chip_quitar_zoom')), findsNothing);
+
+    // Activamos «Dibujar», verificamos la sub-barra de herramientas, trazamos una raya y salimos con ✓ Listo.
+    await tester.tap(find.byKey(const ValueKey('nb_nav_dibujar')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('nb_tool_pluma')), findsOneWidget);
+    expect(find.byKey(const ValueKey('nb_tool_magico')), findsOneWidget);
+    expect(find.byKey(const ValueKey('nb_tool_linea')), findsOneWidget);
+    expect(find.byKey(const ValueKey('nb_tool_resaltador')), findsOneWidget);
+    expect(find.byKey(const ValueKey('nb_tool_borrador')), findsOneWidget);
+    expect(find.byKey(const ValueKey('nb_tool_forma')), findsOneWidget);
+    expect(find.byKey(const ValueKey('nb_draw_done')), findsOneWidget);
+
+    await tester.drag(find.byKey(const ValueKey('nb_canvas_#fbf8f1_rayado')), const Offset(60, 0));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('nb_draw_done')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('nb_tool_pluma')), findsNothing);
+
+    // 3. Tocamos la hoja para abrir escritura directa por teclado y cambiamos la tipografía a Caligrafía.
+    await tester.tap(find.byKey(const ValueKey('nb_canvas_#fbf8f1_rayado')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('nb_kbd_done')), findsOneWidget);
+    await tester.ensureVisible(find.byKey(const ValueKey('nb_th_font_caligrafia')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('nb_th_font_caligrafia')));
     await tester.pumpAndSettle();
@@ -326,7 +361,9 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
     await tester.pumpAndSettle();
 
-    // 3B. Insertamos una palabra movible («Título libre»), la movemos y la agrandamos con A+ y tirando de la esquina.
+    // 3B. Insertamos una palabra movible («Título libre»), la movemos, la agrandamos con A+ y verificamos su asa de rotación.
+    await tester.ensureVisible(find.byKey(const ValueKey('nb_btn_palabra_movible')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('nb_btn_palabra_movible')));
     await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const ValueKey('nb_inp_texto_movible')), 'Título libre');
@@ -338,13 +375,28 @@ void main() {
     expect(find.text('Título libre'), findsOneWidget);
     await tester.drag(find.text('Título libre'), const Offset(40, 30));
     await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const ValueKey('nb_sel_txt_agrandar')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('nb_sel_txt_agrandar')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('nb_sel_txt_agrandar')));
     await tester.pumpAndSettle();
     expect(find.text('24'), findsOneWidget);
+    expect(
+      find.byWidgetPredicate((w) {
+        final k = w.key;
+        return k is ValueKey<String> && k.value.startsWith('nb_rot_txt_');
+      }),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const ValueKey('nb_sel_done')));
+    await tester.pumpAndSettle();
+    if (find.byKey(const ValueKey('nb_kbd_done')).evaluate().isNotEmpty) {
+      await tester.tap(find.byKey(const ValueKey('nb_kbd_done')));
+      await tester.pumpAndSettle();
+    }
 
-    // 4. Tocamos «Hoja» y cambiamos la pauta a Cuadrícula y el color de la hoja a Pizarra oscura (#18191e).
+    // 4. Tocamos «Plantillas» y cambiamos la pauta a Cuadrícula y el color de la hoja a Pizarra oscura (#18191e).
     await tester.tap(find.byKey(const ValueKey('nb_btn_hoja')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('nb_plantilla_cuadricula')));
@@ -358,10 +410,26 @@ void main() {
 
     expect(find.byKey(const ValueKey('nb_canvas_#18191e_cuadricula')), findsOneWidget);
 
-    // 5. Agregamos una segunda página con la pestaña «+» (hereda cuadrícula, pizarra y fuente Caligrafía).
+    // 5. Agregamos una segunda página con «+» (2 / 2) y probamos el modal «Páginas» + «Buscar» multipágina.
     await tester.tap(find.byKey(const ValueKey('nb_btn_nueva_pag')));
     await tester.pumpAndSettle();
+    expect(find.text('2 / 2'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('nb_nav_paginas')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('nb_tab_1')), findsOneWidget);
     expect(find.byKey(const ValueKey('nb_tab_2')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('nb_tab_2')));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('nb_btn_buscar')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey('nb_inp_buscar')), 'Apunte');
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('nb_search_hit_0')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('nb_search_hit_0')));
+    await tester.pumpAndSettle();
+    expect(find.text('1 / 2'), findsOneWidget);
 
     // 5. Vuelve el internet y sincronizamos la cola pendiente contra el servidor.
     RedTelefono.instancia.conectadoDePrueba = true;
@@ -443,6 +511,7 @@ void main() {
         final textos = (lz?['textos'] as List?) ?? const [];
         return pg['color_hoja'] == '#18191e' &&
             pg['plantilla'] == 'cuadricula' &&
+            ((lz?['trazos'] as List?)?.length ?? 0) == 1 &&
             lz?['texto_hoja']?['contenido'] == 'Apunte directo con teclado' &&
             lz?['texto_hoja']?['fuente'] == 'caligrafia' &&
             textos.any((t) => (t as Map)['texto'] == 'Título libre' && ((t)['tamano'] as num) >= 24);
@@ -538,5 +607,65 @@ void main() {
     final listaTrasSync = await NotebookOffline.instancia.listarStickers(51);
     expect(listaTrasSync.first.id, 915);
     expect(listaTrasSync.first.aImagenEnHoja().recortePoligono?.length, 3);
+  });
+
+  test('LienzoNotebook serializa capas, linea_ondulada, subrayado y video_url con compatibilidad', () {
+    final lz = LienzoNotebook(
+      capas: [
+        CapaNotebook(id: 'capa_1', nombre: 'Apuntes', visible: true),
+        CapaNotebook(id: 'capa_2', nombre: 'Oculta', visible: false),
+      ],
+      trazos: [
+        TrazoNotebook(
+          id: 't1',
+          capaId: 'capa_2',
+          tipo: 'pluma',
+          color: '#111827',
+          grosor: 2.5,
+          puntos: const [Offset(0.1, 0.2), Offset(0.3, 0.4)],
+        ),
+      ],
+      formas: [
+        FormaNotebook(
+          id: 'f1',
+          capaId: 'capa_1',
+          tipo: 'linea_ondulada',
+          color: '#2563eb',
+          grosor: 2.8,
+          x1: 0.1,
+          y1: 0.2,
+          x2: 0.6,
+          y2: 0.2,
+        ),
+      ],
+      textos: [
+        TextoNotebook(
+          id: 'tx1',
+          capaId: 'capa_1',
+          estilo: 'texto',
+          texto: 'Nota subrayada',
+          x: 0.2,
+          y: 0.3,
+          w: 0.35,
+          colorTexto: '#111827',
+          colorFondo: 'transparent',
+          tamano: 16,
+          rotacion: 0,
+          subrayado: true,
+        ),
+      ],
+      videoUrl: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+    );
+
+    final json = lz.toJson();
+    final restaurado = LienzoNotebook.fromJson(json);
+
+    expect(restaurado.capas.length, 2);
+    expect(restaurado.capaVisible('capa_1'), isTrue);
+    expect(restaurado.capaVisible('capa_2'), isFalse);
+    expect(restaurado.trazos.first.capaId, 'capa_2');
+    expect(restaurado.formas.first.tipo, 'linea_ondulada');
+    expect(restaurado.textos.first.subrayado, isTrue);
+    expect(restaurado.videoUrl, 'https://www.youtube.com/watch?v=dQw4w9WgXcQ');
   });
 }

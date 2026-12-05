@@ -1,5 +1,27 @@
 [
   {
+    "version": "0.9.71",
+    "build": 97,
+    "fecha": "2026-12-05",
+    "novedades": [
+      {
+        "emoji": "🏬",
+        "titulo": "Mala facturación en tiendas verificada por la propia tienda",
+        "texto": "En devoluciones de tiendas (incluyendo mala facturación), la verificación con rostro la realiza la misma tienda sin pasar por Predespacho."
+      },
+      {
+        "emoji": "📓",
+        "titulo": "Nuevo Notebook ligero sin cinta encima + paneo libre",
+        "texto": "Interfaz clara y limpia sin etiqueta que tape el renglón 1 al escribir, hoja a ancho completo aun con teclado abierto, movimiento libre sin rayar y botón «✕ Quitar zoom»."
+      },
+      {
+        "emoji": "🔍",
+        "titulo": "Capas ocultables, buscador en cuaderno, línea ondulada y rotación",
+        "texto": "Organiza apuntes por capas ocultables, busca palabras en todas las hojas, subraya con línea recta/punteada/ondulada y gira palabras o stickers desde su esquina."
+      }
+    ]
+  },
+  {
     "version": "0.9.70",
     "build": 96,
     "fecha": "2026-12-05",
