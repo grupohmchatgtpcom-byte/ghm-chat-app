@@ -11,6 +11,7 @@ import 'package:timezone/timezone.dart' as tz;
 import '../modelos/util.dart';
 import 'almacen_local.dart';
 import 'api.dart';
+import 'notebook_offline.dart';
 
 /// Paleta semántica de un tema personalizable de «Mi agenda».
 class TemaAgenda {
@@ -628,6 +629,10 @@ class AgendaOffline {
     await _baseDir();
   }
 
+  Future<Directory?> carpetaUsuario() => _baseDir();
+
+  Future<void> guardarPaqueteExterno(int uid, Map<String, dynamic> paquete) => _guardarPaquete(uid, paquete);
+
   static String hoyIso() {
     final n = DateTime.now();
     return '${n.year}-${'${n.month}'.padLeft(2, '0')}-${'${n.day}'.padLeft(2, '0')}';
@@ -669,6 +674,7 @@ class AgendaOffline {
         'hoy': hoyIso(),
         'preferencias': {'tema': 'arena', 'vista_inicial': 'inicio', 'alerta_defecto_min': 15},
         'entradas': <Map<String, dynamic>>[],
+        'cuadernos': <Map<String, dynamic>>[],
         'companeros': <Map<String, dynamic>>[],
         'cola': <Map<String, dynamic>>[],
       };
@@ -738,6 +744,20 @@ class AgendaOffline {
       }
     }
 
+    final cuadernosServidor = aListaDeMapas(r['cuadernos']);
+    final uuidsCuadServidor = <String>{
+      for (final c in cuadernosServidor)
+        if (aTexto(c['cliente_uuid']).isNotEmpty) aTexto(c['cliente_uuid']),
+    };
+    for (final localCuad in aListaDeMapas(previo['cuadernos'])) {
+      if (aBool(localCuad['_pendiente_sync'])) {
+        final cu = aTexto(localCuad['cliente_uuid']);
+        if (cu.isNotEmpty && !uuidsCuadServidor.contains(cu)) {
+          cuadernosServidor.insert(0, localCuad);
+        }
+      }
+    }
+
     final fusionado = <String, dynamic>{
       'guardado_en': DateTime.now().toIso8601String(),
       'hoy': aTexto(r['hoy']).isEmpty ? hoyIso() : aTexto(r['hoy']),
@@ -745,6 +765,9 @@ class AgendaOffline {
           ? aMapa(previo['preferencias'])
           : aMapa(r['preferencias']),
       'entradas': servidor,
+      'cuadernos': cuadernosServidor.isEmpty && !r.containsKey('cuadernos')
+          ? aListaDeMapas(previo['cuadernos'])
+          : cuadernosServidor,
       'companeros': aListaDeMapas(r['companeros']),
       'conteo_dias_anio': aMapa(r['conteo_dias_anio']),
       'cola': colaRestante,
@@ -1042,6 +1065,7 @@ class AgendaOffline {
     var procesadas = 0;
     final restantes = <Map<String, dynamic>>[];
     final entradas = aListaDeMapas(p['entradas']);
+    final cuadernos = aListaDeMapas(p['cuadernos']);
 
     try {
       for (var i = 0; i < cola.length; i++) {
@@ -1077,6 +1101,9 @@ class AgendaOffline {
           } else if (acc == 'preferencias') {
             await api.postJson('/mi-panel/agenda/preferencias', aMapa(op['payload']));
             procesadas++;
+          } else if (acc.startsWith('nb_')) {
+            final okNb = await NotebookOffline.instancia.procesarOperacionCola(api, op, cuadernos);
+            if (okNb) procesadas++;
           }
         } on ApiError catch (e) {
           if (e.sinRed) {
@@ -1087,6 +1114,7 @@ class AgendaOffline {
       }
 
       p['entradas'] = entradas;
+      p['cuadernos'] = cuadernos;
       p['cola'] = restantes;
       await _guardarPaquete(uid, p);
       await local?.guardar('u_${uid}_hay_cola_agenda', restantes.isEmpty ? '' : '1');

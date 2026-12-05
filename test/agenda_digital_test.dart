@@ -262,4 +262,128 @@ void main() {
     expect(ultimoGuardadoServidor?['titulo'], 'Llamar a distribuidor offline');
     expect((ultimoGuardadoServidor?['cliente_uuid'] as String?)?.isNotEmpty, isTrue);
   });
+
+  testWidgets(
+      'Notebook Digital en Mi agenda permite crear cuaderno offline, cambiar color y pauta de la hoja, agregar pestañas y sincronizar al reconectar',
+      (tester) async {
+    final local = AlmacenEnMemoria();
+    final cache = CacheOffline(local, usuarioId: () => 51);
+    Map<String, dynamic>? cuadernoSubido;
+    final paginasSubidas = <Map<String, dynamic>>[];
+
+    RedTelefono.instancia.conectadoDePrueba = false;
+    final apiSinRed = Api(
+      cliente: MockClient((_) async => throw const SocketException('Sin internet')),
+    )
+      ..token = 'tok-51'
+      ..cacheOffline = cache;
+
+    final appOffline = AppEstado(api: apiSinRed, almacen: AlmacenFalso('tok-51'), local: local)
+      ..arranque = arranqueUsuario();
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider<AppEstado>.value(
+        value: appOffline,
+        child: const MaterialApp(home: AgendaPantalla()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // 1. Abrimos «Notebook» desde la cápsula inferior de Mi agenda.
+    expect(find.byKey(const ValueKey('agenda_dock_notebook')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('agenda_dock_notebook')));
+    await tester.pumpAndSettle();
+    expect(find.text('📓 Notebook Digital'), findsOneWidget);
+
+    // 2. Creamos un cuaderno nuevo estando 100 % sin conexión.
+    await tester.tap(find.byKey(const ValueKey('nb_btn_nuevo_cuaderno')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey('nb_input_titulo_cuaderno')), 'Apuntes de Estrategia');
+    await tester.ensureVisible(find.byKey(const ValueKey('nb_btn_guardar_cuaderno')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('nb_btn_guardar_cuaderno')));
+    await tester.pumpAndSettle();
+
+    // Se abre el estudio con la pestaña «01» y hoja crema rayada por defecto.
+    expect(find.byKey(const ValueKey('nb_tab_1')), findsOneWidget);
+    expect(find.byKey(const ValueKey('nb_canvas_#fbf8f1_rayado')), findsOneWidget);
+
+    // 3. Tocamos «Hoja» y cambiamos la pauta a Cuadrícula y el color de la hoja a Pizarra oscura (#18191e).
+    await tester.tap(find.byKey(const ValueKey('nb_btn_hoja')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('nb_plantilla_cuadricula')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const ValueKey('nb_color_hoja_#18191e')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('nb_color_hoja_#18191e')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Listo'));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('nb_canvas_#18191e_cuadricula')), findsOneWidget);
+
+    // 4. Agregamos una segunda página con la pestaña «+» (hereda cuadrícula y color pizarra).
+    await tester.tap(find.byKey(const ValueKey('nb_btn_nueva_pag')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('nb_tab_2')), findsOneWidget);
+
+    // 5. Vuelve el internet y sincronizamos la cola pendiente contra el servidor.
+    RedTelefono.instancia.conectadoDePrueba = true;
+    final apiReconexion = Api(
+      cliente: MockClient((r) async {
+        final p = r.url.path;
+        if (p.endsWith('/mi-panel/agenda/notebook/cuaderno') && r.method == 'POST') {
+          cuadernoSubido = jsonDecode(utf8.decode(r.bodyBytes)) as Map<String, dynamic>;
+          return respuestaJson({
+            'ok': true,
+            'cuaderno': {
+              'id': 701,
+              'cliente_uuid': cuadernoSubido!['cliente_uuid'],
+              'titulo': cuadernoSubido!['titulo'],
+              'color_portada': cuadernoSubido!['color_portada'],
+              'icono': cuadernoSubido!['icono'],
+              'fijado': false,
+              'paginas': [
+                {
+                  'id': 801,
+                  'cuaderno_id': 701,
+                  'cliente_uuid': cuadernoSubido!['pagina_inicial_uuid'],
+                  'numero': 1,
+                  'titulo': 'Página 1',
+                  'color_pestana': '#ec4899',
+                  'plantilla': cuadernoSubido!['plantilla_inicial'] ?? 'rayado',
+                  'color_hoja': cuadernoSubido!['color_hoja_inicial'] ?? '#fbf8f1',
+                  'lienzo': {'trazos': [], 'formas': [], 'textos': [], 'imagenes': []},
+                },
+              ],
+            },
+          });
+        }
+        if (p.endsWith('/mi-panel/agenda/notebook/pagina') && r.method == 'POST') {
+          final body = jsonDecode(utf8.decode(r.bodyBytes)) as Map<String, dynamic>;
+          paginasSubidas.add(body);
+          return respuestaJson({
+            'ok': true,
+            'pagina': {
+              ...body,
+              'id': 800 + paginasSubidas.length,
+              'cuaderno_id': 701,
+            },
+          });
+        }
+        return respuestaJson({'ok': true});
+      }),
+    )
+      ..token = 'tok-51'
+      ..cacheOffline = cache;
+
+    await tester.runAsync(() async {
+      final n = await AgendaOffline.instancia.sincronizarColaPendiente(apiReconexion, 51, local: local);
+      expect(n, greaterThanOrEqualTo(2));
+    });
+
+    expect(cuadernoSubido?['titulo'], 'Apuntes de Estrategia');
+    expect(paginasSubidas.any((pg) => pg['color_hoja'] == '#18191e' && pg['plantilla'] == 'cuadricula'), isTrue);
+    expect(paginasSubidas.any((pg) => pg['numero'] == 2), isTrue);
+  });
 }

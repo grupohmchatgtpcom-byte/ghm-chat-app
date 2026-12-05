@@ -1,5 +1,27 @@
 [
   {
+    "version": "0.9.69",
+    "build": 95,
+    "fecha": "2026-12-05",
+    "novedades": [
+      {
+        "emoji": "📓",
+        "titulo": "Nuevo Notebook Digital dentro de Mi agenda",
+        "texto": "Crea cuadernos personales con pestañas numeradas estilo carpeta, cinta marcapáginas, pluma fluida, resaltador pastel, flechas de diagrama, etiquetas y notas adhesivas."
+      },
+      {
+        "emoji": "🎨",
+        "titulo": "Hojas personalizables en color y pauta",
+        "texto": "Cambia el color de cada hoja (crema, blanco, pizarra oscura, tonos pastel, kraft o cualquier color libre) y elige entre papel rayado, cuadrícula, puntos, Cornell o liso."
+      },
+      {
+        "emoji": "✂️",
+        "titulo": "Stickers con recorte libre y funcionamiento sin internet",
+        "texto": "Inserta fotos y recórtalas en rectángulo o dibujando su silueta con borde blanco estilo sticker, disponible 100 % sin conexión y sincronizado con la web."
+      }
+    ]
+  },
+  {
     "version": "0.9.68",
     "build": 94,
     "fecha": "2026-12-05",

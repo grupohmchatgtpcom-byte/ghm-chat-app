@@ -6,9 +6,11 @@ import 'package:provider/provider.dart';
 
 import '../api/agenda_offline.dart';
 import '../api/api.dart';
+import '../api/notebook_offline.dart';
 import '../estado/app_estado.dart';
 import '../modelos/util.dart';
 import '../ui/ficha_comun.dart' show BannerDatosOffline, avisoCorto;
+import 'notebook_agenda.dart';
 
 const _mesesLargos = <String>[
   'enero',
@@ -225,6 +227,7 @@ class _AgendaPantallaState extends State<AgendaPantalla> {
   int _anioVista = DateTime.now().year;
 
   List<EntradaAgenda> _entradas = const [];
+  List<CuadernoNotebook> _cuadernos = const [];
   List<ParticipanteAgenda> _companeros = const [];
   Map<String, dynamic> _conteoDiasAnio = const {};
   bool _cargando = false;
@@ -272,6 +275,7 @@ class _AgendaPantallaState extends State<AgendaPantalla> {
         _subVistaCal = vistaIni;
       }
       _entradas = aListaDeMapas(pkg['entradas']).map(EntradaAgenda.fromJson).toList();
+      _cuadernos = aListaDeMapas(pkg['cuadernos']).map(CuadernoNotebook.fromJson).toList();
       _companeros = aListaDeMapas(pkg['companeros']).map(ParticipanteAgenda.fromJson).toList();
       _conteoDiasAnio = aMapa(pkg['conteo_dias_anio']);
       _guardadoOfflineEn = aTexto(pkg['guardado_en']);
@@ -625,6 +629,8 @@ class _AgendaPantallaState extends State<AgendaPantalla> {
               _cuerpoInicio(t)
             else if (_vista == 'notas')
               _cuerpoNotas(t)
+            else if (_vista == 'notebook')
+              NotebookVistaAgenda(tema: t, uid: _uid)
             else ...[
               _BarraSubCalendario(
                 tema: t,
@@ -837,6 +843,19 @@ class _AgendaPantallaState extends State<AgendaPantalla> {
                     ),
                     child: const Text('📝 Nota', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
                   ),
+                  OutlinedButton(
+                    key: const ValueKey('agenda_btn_ir_notebook'),
+                    onPressed: () => _cambiarVista('notebook'),
+                    style: OutlinedButton.styleFrom(
+                      backgroundColor: t.superficie,
+                      foregroundColor: t.tinta,
+                      side: BorderSide(color: t.borde),
+                      minimumSize: const Size(0, 40),
+                      padding: const EdgeInsets.symmetric(horizontal: 13),
+                      shape: const StadiumBorder(),
+                    ),
+                    child: const Text('📓 Notebook', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
+                  ),
                 ],
               ),
             ],
@@ -1044,6 +1063,56 @@ class _AgendaPantallaState extends State<AgendaPantalla> {
                 ),
               ),
             ],
+          ),
+        ),
+        const SizedBox(height: 10),
+        Material(
+          color: t.superficie,
+          borderRadius: BorderRadius.circular(18),
+          child: InkWell(
+            key: const ValueKey('agenda_bento_notebook'),
+            borderRadius: BorderRadius.circular(18),
+            onTap: () => _cambiarVista('notebook'),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(color: t.borde),
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    width: 38,
+                    height: 38,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: t.acentoSuave,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: const Text('📓', style: TextStyle(fontSize: 19)),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Notebook Digital',
+                          style: TextStyle(fontSize: 14, fontWeight: FontWeight.w900, color: t.tinta),
+                        ),
+                        Text(
+                          '${_cuadernos.length} cuaderno${_cuadernos.length == 1 ? '' : 's'} · Hojas de colores, stickers y resaltador',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: t.tinta2),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Icon(Icons.chevron_right_rounded, color: t.tinta2),
+                ],
+              ),
+            ),
           ),
         ),
         const SizedBox(height: 14),
@@ -1733,10 +1802,10 @@ class _DockInferiorAgenda extends StatelessWidget {
           heightFactor: 1,
           alignment: Alignment.bottomCenter,
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 390),
+            constraints: const BoxConstraints(maxWidth: 436),
             child: Container(
               height: 56,
-              padding: const EdgeInsets.all(6),
+              padding: const EdgeInsets.all(5),
               decoration: BoxDecoration(
                 color: const Color(0xFF14161F),
                 borderRadius: BorderRadius.circular(999),
@@ -1751,6 +1820,7 @@ class _DockInferiorAgenda extends StatelessWidget {
                     ('inicio', 'agenda_dock_inicio', Icons.home_rounded, 'Inicio'),
                     ('calendario', 'agenda_dock_calendario', Icons.calendar_month_rounded, 'Agenda'),
                     ('notas', 'agenda_modo_notas', Icons.sticky_note_2_outlined, 'Notas'),
+                    ('notebook', 'agenda_dock_notebook', Icons.menu_book_rounded, 'Notebook'),
                   ])
                     Expanded(
                       child: GestureDetector(
@@ -1761,7 +1831,7 @@ class _DockInferiorAgenda extends StatelessWidget {
                           duration: const Duration(milliseconds: 160),
                           curve: Curves.easeOutCubic,
                           height: 44,
-                          padding: const EdgeInsets.symmetric(horizontal: 6),
+                          padding: const EdgeInsets.symmetric(horizontal: 4),
                           decoration: BoxDecoration(
                             color: activo == item.$1 ? Colors.white : Colors.transparent,
                             borderRadius: BorderRadius.circular(999),
@@ -1771,17 +1841,17 @@ class _DockInferiorAgenda extends StatelessWidget {
                             children: [
                               Icon(
                                 item.$3,
-                                size: 18,
+                                size: 16.5,
                                 color: activo == item.$1 ? const Color(0xFF0F172A) : const Color(0xFFCBD5E1),
                               ),
-                              const SizedBox(width: 5),
+                              const SizedBox(width: 4),
                               Flexible(
                                 child: Text(
                                   item.$4,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
-                                    fontSize: 12,
+                                    fontSize: 11.5,
                                     fontWeight: FontWeight.w800,
                                     color: activo == item.$1 ? const Color(0xFF0F172A) : const Color(0xFFCBD5E1),
                                   ),

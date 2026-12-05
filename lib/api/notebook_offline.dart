@@ -1,0 +1,844 @@
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+
+import '../modelos/util.dart';
+import 'agenda_offline.dart';
+import 'almacen_local.dart';
+import 'api.dart';
+
+/// Colores de hoja curados para Notebook Digital (además de admitir cualquier color libre hexadecimal).
+class ColorHojaNotebook {
+  const ColorHojaNotebook({required this.hex, required this.nombre});
+
+  final String hex;
+  final String nombre;
+
+  static const todos = <ColorHojaNotebook>[
+    ColorHojaNotebook(hex: '#fbf8f1', nombre: 'Crema'),
+    ColorHojaNotebook(hex: '#ffffff', nombre: 'Blanco'),
+    ColorHojaNotebook(hex: '#18191e', nombre: 'Pizarra'),
+    ColorHojaNotebook(hex: '#fdf2f8', nombre: 'Rosa'),
+    ColorHojaNotebook(hex: '#f5f3ff', nombre: 'Lavanda'),
+    ColorHojaNotebook(hex: '#eff6ff', nombre: 'Cielo'),
+    ColorHojaNotebook(hex: '#f0fdf4', nombre: 'Menta'),
+    ColorHojaNotebook(hex: '#fef9c3', nombre: 'Ámbar'),
+    ColorHojaNotebook(hex: '#efe5d5', nombre: 'Kraft'),
+    ColorHojaNotebook(hex: '#232038', nombre: 'Índigo'),
+  ];
+
+  static Color aColor(String hex, [Color respaldo = const Color(0xFFFBF8F1)]) {
+    final limpio = hex.trim().replaceFirst('#', '');
+    if (limpio.length == 6) {
+      final v = int.tryParse('FF$limpio', radix: 16);
+      if (v != null) return Color(v);
+    }
+    return respaldo;
+  }
+
+  static String aHex(Color c) {
+    final r = (c.r * 255.0).round().clamp(0, 255).toRadixString(16).padLeft(2, '0');
+    final g = (c.g * 255.0).round().clamp(0, 255).toRadixString(16).padLeft(2, '0');
+    final b = (c.b * 255.0).round().clamp(0, 255).toRadixString(16).padLeft(2, '0');
+    return '#$r$g$b';
+  }
+
+  static bool esOscuro(String hex) => aColor(hex).computeLuminance() < 0.34;
+}
+
+class TrazoNotebook {
+  TrazoNotebook({
+    required this.id,
+    required this.tipo,
+    required this.color,
+    required this.grosor,
+    required this.puntos,
+  });
+
+  final String id;
+  final String tipo; // 'pluma' | 'resaltador'
+  final String color;
+  final double grosor;
+  final List<Offset> puntos;
+
+  factory TrazoNotebook.fromJson(Map<String, dynamic> j) => TrazoNotebook(
+        id: aTexto(j['id']).isEmpty ? 'tr_0' : aTexto(j['id']),
+        tipo: aTexto(j['tipo']) == 'resaltador' ? 'resaltador' : 'pluma',
+        color: aTexto(j['color']).isEmpty ? '#18181b' : aTexto(j['color']),
+        grosor: aNumONulo(j['grosor']) ?? 3.0,
+        puntos: [
+          if (j['puntos'] is List)
+            for (final pt in j['puntos'] as List)
+              if (pt is List && pt.length >= 2) Offset(aNum(pt[0]), aNum(pt[1])),
+        ],
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'tipo': tipo,
+        'color': color,
+        'grosor': grosor,
+        'puntos': [
+          for (final p in puntos)
+            [double.parse(p.dx.toStringAsFixed(4)), double.parse(p.dy.toStringAsFixed(4))],
+        ],
+      };
+}
+
+class FormaNotebook {
+  FormaNotebook({
+    required this.id,
+    required this.tipo,
+    required this.color,
+    required this.grosor,
+    required this.x1,
+    required this.y1,
+    required this.x2,
+    required this.y2,
+  });
+
+  final String id;
+  final String tipo; // 'flecha' | 'caja' | 'caja_punteada' | 'circulo'
+  final String color;
+  final double grosor;
+  final double x1;
+  final double y1;
+  final double x2;
+  final double y2;
+
+  factory FormaNotebook.fromJson(Map<String, dynamic> j) => FormaNotebook(
+        id: aTexto(j['id']).isEmpty ? 'fm_0' : aTexto(j['id']),
+        tipo: const ['flecha', 'caja', 'caja_punteada', 'circulo'].contains(aTexto(j['tipo']))
+            ? aTexto(j['tipo'])
+            : 'flecha',
+        color: aTexto(j['color']).isEmpty ? '#18181b' : aTexto(j['color']),
+        grosor: aNumONulo(j['grosor']) ?? 2.5,
+        x1: aNumONulo(j['x1']) ?? 0.1,
+        y1: aNumONulo(j['y1']) ?? 0.1,
+        x2: aNumONulo(j['x2']) ?? 0.4,
+        y2: aNumONulo(j['y2']) ?? 0.2,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'tipo': tipo,
+        'color': color,
+        'grosor': grosor,
+        'x1': double.parse(x1.toStringAsFixed(4)),
+        'y1': double.parse(y1.toStringAsFixed(4)),
+        'x2': double.parse(x2.toStringAsFixed(4)),
+        'y2': double.parse(y2.toStringAsFixed(4)),
+      };
+}
+
+class TextoNotebook {
+  TextoNotebook({
+    required this.id,
+    required this.estilo,
+    required this.x,
+    required this.y,
+    required this.w,
+    required this.texto,
+    required this.colorTexto,
+    required this.colorFondo,
+    required this.tamano,
+    required this.rotacion,
+  });
+
+  final String id;
+  final String estilo; // 'texto' | 'etiqueta' | 'postit' | 'titulo'
+  double x;
+  double y;
+  double w;
+  String texto;
+  String colorTexto;
+  String colorFondo;
+  double tamano;
+  double rotacion;
+
+  factory TextoNotebook.fromJson(Map<String, dynamic> j) => TextoNotebook(
+        id: aTexto(j['id']).isEmpty ? 'tx_0' : aTexto(j['id']),
+        estilo: const ['texto', 'etiqueta', 'postit', 'titulo'].contains(aTexto(j['estilo']))
+            ? aTexto(j['estilo'])
+            : 'texto',
+        x: aNumONulo(j['x']) ?? 0.12,
+        y: aNumONulo(j['y']) ?? 0.14,
+        w: aNumONulo(j['w']) ?? 0.44,
+        texto: aTexto(j['texto']),
+        colorTexto: aTexto(j['color_texto']).isEmpty ? '#18181b' : aTexto(j['color_texto']),
+        colorFondo: aTexto(j['color_fondo']).isEmpty ? '#f9a8d4' : aTexto(j['color_fondo']),
+        tamano: aNumONulo(j['tamano']) ?? 15.0,
+        rotacion: aNumONulo(j['rotacion']) ?? 0.0,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'estilo': estilo,
+        'x': double.parse(x.toStringAsFixed(4)),
+        'y': double.parse(y.toStringAsFixed(4)),
+        'w': double.parse(w.toStringAsFixed(4)),
+        'texto': texto,
+        'color_texto': colorTexto,
+        'color_fondo': colorFondo,
+        'tamano': tamano,
+        'rotacion': rotacion,
+      };
+}
+
+class ImagenNotebook {
+  ImagenNotebook({
+    required this.id,
+    this.archivo,
+    required this.url,
+    this.rutaLocal,
+    required this.x,
+    required this.y,
+    required this.w,
+    required this.h,
+    required this.rotacion,
+    required this.stickerBorde,
+    this.recorteRect,
+    this.recortePoligono,
+  });
+
+  final String id;
+  String? archivo;
+  String url;
+  String? rutaLocal;
+  double x;
+  double y;
+  double w;
+  double h;
+  double rotacion;
+  bool stickerBorde;
+  List<double>? recorteRect; // [l, t, r, b] 0..1
+  List<Offset>? recortePoligono; // [[x, y], ...] 0..1
+
+  factory ImagenNotebook.fromJson(Map<String, dynamic> j) {
+    List<double>? rect;
+    if (j['recorte_rect'] is List && (j['recorte_rect'] as List).length == 4) {
+      final l = j['recorte_rect'] as List;
+      rect = [
+        aNum(l[0]),
+        aNum(l[1]),
+        aNumONulo(l[2]) ?? 1.0,
+        aNumONulo(l[3]) ?? 1.0,
+      ];
+    }
+    List<Offset>? poly;
+    if (j['recorte_poligono'] is List && (j['recorte_poligono'] as List).length >= 3) {
+      poly = [
+        for (final pt in j['recorte_poligono'] as List)
+          if (pt is List && pt.length >= 2) Offset(aNum(pt[0]), aNum(pt[1])),
+      ];
+      if (poly.length < 3) poly = null;
+    }
+    return ImagenNotebook(
+      id: aTexto(j['id']).isEmpty ? 'im_0' : aTexto(j['id']),
+      archivo: aTexto(j['archivo']).isEmpty ? null : aTexto(j['archivo']),
+      url: aTexto(j['url']),
+      rutaLocal: aTexto(j['ruta_local']).isEmpty ? null : aTexto(j['ruta_local']),
+      x: aNumONulo(j['x']) ?? 0.2,
+      y: aNumONulo(j['y']) ?? 0.2,
+      w: aNumONulo(j['w']) ?? 0.42,
+      h: aNumONulo(j['h']) ?? 0.42,
+      rotacion: aNumONulo(j['rotacion']) ?? 0.0,
+      stickerBorde: j['sticker_borde'] == null ? true : aBool(j['sticker_borde']),
+      recorteRect: rect,
+      recortePoligono: poly,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        if (archivo != null) 'archivo': archivo,
+        'url': url,
+        if (rutaLocal != null) 'ruta_local': rutaLocal,
+        'x': double.parse(x.toStringAsFixed(4)),
+        'y': double.parse(y.toStringAsFixed(4)),
+        'w': double.parse(w.toStringAsFixed(4)),
+        'h': double.parse(h.toStringAsFixed(4)),
+        'rotacion': rotacion,
+        'sticker_borde': stickerBorde,
+        'recorte_rect': recorteRect,
+        'recorte_poligono': recortePoligono == null
+            ? null
+            : [
+                for (final p in recortePoligono!)
+                  [double.parse(p.dx.toStringAsFixed(4)), double.parse(p.dy.toStringAsFixed(4))],
+              ],
+      };
+}
+
+class LienzoNotebook {
+  LienzoNotebook({
+    List<TrazoNotebook>? trazos,
+    List<FormaNotebook>? formas,
+    List<TextoNotebook>? textos,
+    List<ImagenNotebook>? imagenes,
+  })  : trazos = trazos ?? <TrazoNotebook>[],
+        formas = formas ?? <FormaNotebook>[],
+        textos = textos ?? <TextoNotebook>[],
+        imagenes = imagenes ?? <ImagenNotebook>[];
+
+  List<TrazoNotebook> trazos;
+  List<FormaNotebook> formas;
+  List<TextoNotebook> textos;
+  List<ImagenNotebook> imagenes;
+
+  factory LienzoNotebook.fromJson(Map<String, dynamic> j) => LienzoNotebook(
+        trazos: aListaDeMapas(j['trazos']).map(TrazoNotebook.fromJson).toList(),
+        formas: aListaDeMapas(j['formas']).map(FormaNotebook.fromJson).toList(),
+        textos: aListaDeMapas(j['textos']).map(TextoNotebook.fromJson).toList(),
+        imagenes: aListaDeMapas(j['imagenes']).map(ImagenNotebook.fromJson).toList(),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'trazos': [for (final t in trazos) t.toJson()],
+        'formas': [for (final f in formas) f.toJson()],
+        'textos': [for (final tx in textos) tx.toJson()],
+        'imagenes': [for (final im in imagenes) im.toJson()],
+      };
+
+  LienzoNotebook clonar() => LienzoNotebook.fromJson(toJson());
+}
+
+class PaginaNotebook {
+  PaginaNotebook({
+    required this.id,
+    required this.cuadernoId,
+    this.clienteUuid,
+    required this.numero,
+    required this.titulo,
+    required this.colorPestana,
+    required this.plantilla,
+    required this.colorHoja,
+    required this.lienzo,
+    this.pendienteSync = false,
+  });
+
+  int id;
+  int cuadernoId;
+  final String? clienteUuid;
+  int numero;
+  String titulo;
+  String colorPestana;
+  String plantilla;
+  String colorHoja;
+  LienzoNotebook lienzo;
+  bool pendienteSync;
+
+  factory PaginaNotebook.fromJson(Map<String, dynamic> j) => PaginaNotebook(
+        id: aInt(j['id']),
+        cuadernoId: aInt(j['cuaderno_id']),
+        clienteUuid: aTexto(j['cliente_uuid']).isEmpty ? null : aTexto(j['cliente_uuid']),
+        numero: aInt(j['numero']) <= 0 ? 1 : aInt(j['numero']),
+        titulo: aTexto(j['titulo']).isEmpty ? 'Página 1' : aTexto(j['titulo']),
+        colorPestana: aTexto(j['color_pestana']).isEmpty ? '#ec4899' : aTexto(j['color_pestana']),
+        plantilla: const ['rayado', 'cuadricula', 'puntos', 'cornell', 'blanco'].contains(aTexto(j['plantilla']))
+            ? aTexto(j['plantilla'])
+            : 'rayado',
+        colorHoja: aTexto(j['color_hoja']).isEmpty ? '#fbf8f1' : aTexto(j['color_hoja']),
+        lienzo: LienzoNotebook.fromJson(aMapa(j['lienzo'])),
+        pendienteSync: aBool(j['_pendiente_sync']),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'cuaderno_id': cuadernoId,
+        if (clienteUuid != null) 'cliente_uuid': clienteUuid,
+        'numero': numero,
+        'titulo': titulo,
+        'color_pestana': colorPestana,
+        'plantilla': plantilla,
+        'color_hoja': colorHoja,
+        'lienzo': lienzo.toJson(),
+        if (pendienteSync) '_pendiente_sync': true,
+      };
+}
+
+class CuadernoNotebook {
+  CuadernoNotebook({
+    required this.id,
+    this.clienteUuid,
+    required this.titulo,
+    required this.colorPortada,
+    required this.icono,
+    required this.fijado,
+    required this.paginas,
+    this.pendienteSync = false,
+  });
+
+  int id;
+  final String? clienteUuid;
+  String titulo;
+  String colorPortada;
+  String icono;
+  bool fijado;
+  List<PaginaNotebook> paginas;
+  bool pendienteSync;
+
+  factory CuadernoNotebook.fromJson(Map<String, dynamic> j) => CuadernoNotebook(
+        id: aInt(j['id']),
+        clienteUuid: aTexto(j['cliente_uuid']).isEmpty ? null : aTexto(j['cliente_uuid']),
+        titulo: aTexto(j['titulo']).isEmpty ? 'Mi cuaderno' : aTexto(j['titulo']),
+        colorPortada: aTexto(j['color_portada']).isEmpty ? 'lavanda' : aTexto(j['color_portada']),
+        icono: aTexto(j['icono']).isEmpty ? '📓' : aTexto(j['icono']),
+        fijado: aBool(j['fijado']),
+        paginas: aListaDeMapas(j['paginas']).map(PaginaNotebook.fromJson).toList(),
+        pendienteSync: aBool(j['_pendiente_sync']),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        if (clienteUuid != null) 'cliente_uuid': clienteUuid,
+        'titulo': titulo,
+        'color_portada': colorPortada,
+        'icono': icono,
+        'fijado': fijado,
+        'paginas': [for (final p in paginas) p.toJson()],
+        if (pendienteSync) '_pendiente_sync': true,
+      };
+}
+
+/// Persistencia local y sincronización 100 % sin conexión para «Notebook Digital» dentro de `AgendaOffline`.
+class NotebookOffline {
+  NotebookOffline._();
+
+  static final NotebookOffline instancia = NotebookOffline._();
+
+  static const pestanasHex = <String>[
+    '#ec4899',
+    '#8b5cf6',
+    '#3b82f6',
+    '#10b981',
+    '#f59e0b',
+    '#ef4444',
+    '#14b8a6',
+    '#6366f1',
+  ];
+
+  Future<List<CuadernoNotebook>> listar(int uid) async {
+    final pkg = await AgendaOffline.instancia.leerPaquete(uid);
+    return aListaDeMapas(pkg['cuadernos']).map(CuadernoNotebook.fromJson).toList();
+  }
+
+  Future<CuadernoNotebook> guardarCuaderno(
+    Api api,
+    int uid, {
+    int? id,
+    String? clienteUuid,
+    required String titulo,
+    String colorPortada = 'lavanda',
+    String icono = '📓',
+    String plantillaInicial = 'rayado',
+    String colorHojaInicial = '#fbf8f1',
+    AlmacenLocal? local,
+  }) async {
+    final p = Map<String, dynamic>.from(await AgendaOffline.instancia.leerPaquete(uid));
+    final cuadernos = aListaDeMapas(p['cuadernos']);
+    final ahoraUs = DateTime.now().microsecondsSinceEpoch;
+    final uuid = (clienteUuid ?? '').isNotEmpty ? clienteUuid! : 'nbc_${uid}_$ahoraUs';
+    final pagUuid = 'nbp_${uid}_${ahoraUs + 1}';
+
+    final payload = <String, dynamic>{
+      if (id != null && id > 0) 'id': id,
+      'cliente_uuid': uuid,
+      'pagina_inicial_uuid': pagUuid,
+      'titulo': titulo,
+      'color_portada': colorPortada,
+      'icono': icono,
+      'plantilla_inicial': plantillaInicial,
+      'color_hoja_inicial': colorHojaInicial,
+    };
+
+    try {
+      final r = exigirExito(await api.postJson('/mi-panel/agenda/notebook/cuaderno', payload));
+      final guardado = CuadernoNotebook.fromJson(aMapa(r['cuaderno']));
+      final idx = cuadernos.indexWhere((x) => aInt(x['id']) == guardado.id || aTexto(x['cliente_uuid']) == uuid);
+      if (idx >= 0) {
+        cuadernos[idx] = guardado.toJson();
+      } else {
+        cuadernos.insert(0, guardado.toJson());
+      }
+      p['cuadernos'] = cuadernos;
+      await AgendaOffline.instancia.guardarPaqueteExterno(uid, p);
+      return guardado;
+    } on ApiError catch (e) {
+      if (!e.sinRed) rethrow;
+    }
+
+    // Creación o edición 100 % sin internet.
+    final idLocal = (id != null && id != 0) ? id : -(ahoraUs % 900000000);
+    final idxExist = cuadernos.indexWhere((x) => aInt(x['id']) == idLocal || aTexto(x['cliente_uuid']) == uuid);
+    CuadernoNotebook localCuad;
+    if (idxExist >= 0) {
+      final prev = CuadernoNotebook.fromJson(cuadernos[idxExist]);
+      prev.titulo = titulo;
+      prev.colorPortada = colorPortada;
+      prev.icono = icono;
+      prev.pendienteSync = true;
+      localCuad = prev;
+      cuadernos[idxExist] = localCuad.toJson();
+    } else {
+      final pagLocal = PaginaNotebook(
+        id: -(ahoraUs % 800000000) - 1,
+        cuadernoId: idLocal,
+        clienteUuid: pagUuid,
+        numero: 1,
+        titulo: 'Página 1',
+        colorPestana: pestanasHex.first,
+        plantilla: plantillaInicial,
+        colorHoja: colorHojaInicial,
+        lienzo: LienzoNotebook(),
+        pendienteSync: true,
+      );
+      localCuad = CuadernoNotebook(
+        id: idLocal,
+        clienteUuid: uuid,
+        titulo: titulo,
+        colorPortada: colorPortada,
+        icono: icono,
+        fijado: false,
+        paginas: [pagLocal],
+        pendienteSync: true,
+      );
+      cuadernos.insert(0, localCuad.toJson());
+    }
+
+    final cola = aListaDeMapas(p['cola']);
+    cola.removeWhere((op) => aTexto(op['accion']) == 'nb_cuaderno' && aTexto(op['cliente_uuid']) == uuid);
+    cola.add({
+      'accion': 'nb_cuaderno',
+      'id_local': idLocal,
+      'cliente_uuid': uuid,
+      'payload': payload,
+    });
+    p['cuadernos'] = cuadernos;
+    p['cola'] = cola;
+    await AgendaOffline.instancia.guardarPaqueteExterno(uid, p);
+    await local?.guardar('u_${uid}_hay_cola_agenda', '1');
+    return localCuad;
+  }
+
+  Future<void> eliminarCuaderno(Api api, int uid, int cuadernoId, {AlmacenLocal? local}) async {
+    final p = Map<String, dynamic>.from(await AgendaOffline.instancia.leerPaquete(uid));
+    final cuadernos = aListaDeMapas(p['cuadernos'])..removeWhere((x) => aInt(x['id']) == cuadernoId);
+    final cola = aListaDeMapas(p['cola']);
+
+    if (cuadernoId < 0) {
+      cola.removeWhere((op) => aInt(op['id_local']) == cuadernoId || aInt(aMapa(op['payload'])['cuaderno_id']) == cuadernoId);
+      p['cuadernos'] = cuadernos;
+      p['cola'] = cola;
+      await AgendaOffline.instancia.guardarPaqueteExterno(uid, p);
+      return;
+    }
+
+    p['cuadernos'] = cuadernos;
+    await AgendaOffline.instancia.guardarPaqueteExterno(uid, p);
+    try {
+      await api.postJson('/mi-panel/agenda/notebook/cuaderno/$cuadernoId/eliminar', const {});
+      return;
+    } on ApiError catch (e) {
+      if (!e.sinRed) rethrow;
+    }
+
+    cola.add({'accion': 'nb_eliminar_cuaderno', 'id': cuadernoId});
+    p['cola'] = cola;
+    await AgendaOffline.instancia.guardarPaqueteExterno(uid, p);
+    await local?.guardar('u_${uid}_hay_cola_agenda', '1');
+  }
+
+  Future<PaginaNotebook> guardarPagina(
+    Api api,
+    int uid,
+    PaginaNotebook pagina, {
+    String? cuadernoUuid,
+    AlmacenLocal? local,
+  }) async {
+    final p = Map<String, dynamic>.from(await AgendaOffline.instancia.leerPaquete(uid));
+    final cuadernos = aListaDeMapas(p['cuadernos']);
+    final cIdx = cuadernos.indexWhere((c) => aInt(c['id']) == pagina.cuadernoId);
+    final cUuid = cuadernoUuid ?? (cIdx >= 0 ? aTexto(cuadernos[cIdx]['cliente_uuid']) : '');
+    final ahoraUs = DateTime.now().microsecondsSinceEpoch;
+    final pUuid = (pagina.clienteUuid ?? '').isNotEmpty ? pagina.clienteUuid! : 'nbp_${uid}_$ahoraUs';
+
+    if (pagina.id == 0) {
+      pagina.id = -(ahoraUs % 850000000);
+    }
+
+    // 1. Actualización local instantánea (0 ms de espera visual al dibujar o cambiar color de hoja).
+    if (cIdx >= 0) {
+      final cuad = CuadernoNotebook.fromJson(cuadernos[cIdx]);
+      final pIdx = cuad.paginas.indexWhere((x) => x.id == pagina.id || (x.clienteUuid != null && x.clienteUuid == pUuid));
+      final copiaLocal = PaginaNotebook(
+        id: pagina.id,
+        cuadernoId: pagina.cuadernoId,
+        clienteUuid: pUuid,
+        numero: pagina.numero,
+        titulo: pagina.titulo,
+        colorPestana: pagina.colorPestana,
+        plantilla: pagina.plantilla,
+        colorHoja: pagina.colorHoja,
+        lienzo: pagina.lienzo.clonar(),
+        pendienteSync: true,
+      );
+      if (pIdx >= 0) {
+        cuad.paginas[pIdx] = copiaLocal;
+      } else {
+        cuad.paginas.add(copiaLocal);
+      }
+      cuadernos[cIdx] = cuad.toJson();
+      p['cuadernos'] = cuadernos;
+      await AgendaOffline.instancia.guardarPaqueteExterno(uid, p);
+    }
+
+    // 2. Si el cuaderno ya existe en el servidor, intentamos subir imágenes locales pendientes y guardar la página.
+    if (pagina.cuadernoId > 0) {
+      try {
+        await _subirImagenesPendientesDeLienzo(api, pagina.lienzo);
+        final payload = <String, dynamic>{
+          if (pagina.id > 0) 'id': pagina.id,
+          'cuaderno_id': pagina.cuadernoId,
+          if (cUuid.isNotEmpty) 'cuaderno_uuid': cUuid,
+          'cliente_uuid': pUuid,
+          'numero': pagina.numero,
+          'titulo': pagina.titulo,
+          'color_pestana': pagina.colorPestana,
+          'plantilla': pagina.plantilla,
+          'color_hoja': pagina.colorHoja,
+          'lienzo': pagina.lienzo.toJson(),
+        };
+        final r = exigirExito(await api.postJson('/mi-panel/agenda/notebook/pagina', payload));
+        final remota = PaginaNotebook.fromJson(aMapa(r['pagina']));
+        // Conserva `rutaLocal` de cada imagen para que siga viéndose incluso si luego cortan internet.
+        for (final imRem in remota.lienzo.imagenes) {
+          final imLoc = pagina.lienzo.imagenes.where((x) => x.id == imRem.id).firstOrNull;
+          if (imLoc?.rutaLocal != null) imRem.rutaLocal = imLoc!.rutaLocal;
+        }
+        final pRef = Map<String, dynamic>.from(await AgendaOffline.instancia.leerPaquete(uid));
+        final cuadsRef = aListaDeMapas(pRef['cuadernos']);
+        final ci = cuadsRef.indexWhere((c) => aInt(c['id']) == remota.cuadernoId);
+        if (ci >= 0) {
+          final cuad = CuadernoNotebook.fromJson(cuadsRef[ci]);
+          final pi = cuad.paginas.indexWhere((x) => x.id == pagina.id || x.id == remota.id || x.clienteUuid == pUuid);
+          if (pi >= 0) {
+            cuad.paginas[pi] = remota;
+          } else {
+            cuad.paginas.add(remota);
+          }
+          cuadsRef[ci] = cuad.toJson();
+          pRef['cuadernos'] = cuadsRef;
+          await AgendaOffline.instancia.guardarPaqueteExterno(uid, pRef);
+        }
+        return remota;
+      } on ApiError catch (e) {
+        if (!e.sinRed) rethrow;
+      }
+    }
+
+    // 3. Sin señal (o cuaderno aún pendiente de sync): encolar `nb_pagina`.
+    final pCola = Map<String, dynamic>.from(await AgendaOffline.instancia.leerPaquete(uid));
+    final cola = aListaDeMapas(pCola['cola']);
+    cola.removeWhere((op) => aTexto(op['accion']) == 'nb_pagina' && aTexto(op['cliente_uuid']) == pUuid);
+    cola.add({
+      'accion': 'nb_pagina',
+      'id_local': pagina.id,
+      'cliente_uuid': pUuid,
+      'cuaderno_id': pagina.cuadernoId,
+      'cuaderno_uuid': cUuid,
+      'pagina': PaginaNotebook(
+        id: pagina.id,
+        cuadernoId: pagina.cuadernoId,
+        clienteUuid: pUuid,
+        numero: pagina.numero,
+        titulo: pagina.titulo,
+        colorPestana: pagina.colorPestana,
+        plantilla: pagina.plantilla,
+        colorHoja: pagina.colorHoja,
+        lienzo: pagina.lienzo.clonar(),
+        pendienteSync: true,
+      ).toJson(),
+    });
+    pCola['cola'] = cola;
+    await AgendaOffline.instancia.guardarPaqueteExterno(uid, pCola);
+    await local?.guardar('u_${uid}_hay_cola_agenda', '1');
+    return pagina..pendienteSync = true;
+  }
+
+  Future<CuadernoNotebook?> eliminarPagina(
+    Api api,
+    int uid,
+    PaginaNotebook pagina, {
+    AlmacenLocal? local,
+  }) async {
+    final p = Map<String, dynamic>.from(await AgendaOffline.instancia.leerPaquete(uid));
+    final cuadernos = aListaDeMapas(p['cuadernos']);
+    final ci = cuadernos.indexWhere((c) => aInt(c['id']) == pagina.cuadernoId);
+    if (ci < 0) return null;
+
+    final cuad = CuadernoNotebook.fromJson(cuadernos[ci]);
+    if (cuad.paginas.length <= 1) {
+      cuad.paginas.first.lienzo = LienzoNotebook();
+      cuad.paginas.first.titulo = 'Página 1';
+      await guardarPagina(api, uid, cuad.paginas.first, local: local);
+      return cuad;
+    }
+
+    cuad.paginas.removeWhere((x) => x.id == pagina.id);
+    for (var i = 0; i < cuad.paginas.length; i++) {
+      cuad.paginas[i].numero = i + 1;
+    }
+    cuadernos[ci] = cuad.toJson();
+    p['cuadernos'] = cuadernos;
+    await AgendaOffline.instancia.guardarPaqueteExterno(uid, p);
+
+    if (pagina.id > 0) {
+      try {
+        final r = exigirExito(await api.postJson('/mi-panel/agenda/notebook/pagina/${pagina.id}/eliminar', const {}));
+        final rem = CuadernoNotebook.fromJson(aMapa(r['cuaderno']));
+        cuadernos[ci] = rem.toJson();
+        p['cuadernos'] = cuadernos;
+        await AgendaOffline.instancia.guardarPaqueteExterno(uid, p);
+        return rem;
+      } on ApiError catch (e) {
+        if (!e.sinRed) rethrow;
+      }
+      final cola = aListaDeMapas(p['cola'])..add({'accion': 'nb_eliminar_pagina', 'id': pagina.id});
+      p['cola'] = cola;
+      await AgendaOffline.instancia.guardarPaqueteExterno(uid, p);
+      await local?.guardar('u_${uid}_hay_cola_agenda', '1');
+    }
+    return cuad;
+  }
+
+  /// Guarda una copia privada de la foto en el teléfono para uso instantáneo sin internet y, si hay señal, la sube.
+  Future<ImagenNotebook> prepararImagenParaHoja(Api api, int uid, File origen) async {
+    final dirBase = await AgendaOffline.instancia.carpetaUsuario();
+    String rutaFinal = origen.path;
+    if (dirBase != null) {
+      final sub = Directory('${dirBase.path}/nb_img');
+      if (!sub.existsSync()) sub.createSync(recursive: true);
+      final ext = origen.path.toLowerCase().endsWith('.png') ? 'png' : 'jpg';
+      final copia = File('${sub.path}/loc_${DateTime.now().microsecondsSinceEpoch}.$ext');
+      origen.copySync(copia.path);
+      rutaFinal = copia.path;
+    }
+
+    String? archivoRemoto;
+    String urlRemota = '';
+    try {
+      final r = exigirExito(await api.formulario(
+        '/mi-panel/agenda/notebook/imagen',
+        campos: const {},
+        archivo: File(rutaFinal),
+        campoArchivo: 'imagen',
+        nombre: rutaFinal.split(Platform.pathSeparator).last,
+        tipo: rutaFinal.endsWith('.png') ? 'image/png' : 'image/jpeg',
+      ));
+      archivoRemoto = aTexto(r['archivo']).isEmpty ? null : aTexto(r['archivo']);
+      urlRemota = aTexto(r['url']);
+    } catch (_) {
+      // Sin conexión queda con `rutaLocal` y sube automáticamente cuando vuelva la red.
+    }
+
+    return ImagenNotebook(
+      id: 'im_${DateTime.now().microsecondsSinceEpoch}',
+      archivo: archivoRemoto,
+      url: urlRemota,
+      rutaLocal: rutaFinal,
+      x: 0.24,
+      y: 0.20,
+      w: 0.44,
+      h: 0.44,
+      rotacion: 0,
+      stickerBorde: true,
+    );
+  }
+
+  Future<void> _subirImagenesPendientesDeLienzo(Api api, LienzoNotebook lienzo) async {
+    for (final im in lienzo.imagenes) {
+      if ((im.archivo ?? '').isEmpty && (im.rutaLocal ?? '').isNotEmpty) {
+        final f = File(im.rutaLocal!);
+        if (!f.existsSync()) continue;
+        final r = exigirExito(await api.formulario(
+          '/mi-panel/agenda/notebook/imagen',
+          campos: const {},
+          archivo: f,
+          campoArchivo: 'imagen',
+          nombre: f.path.split(Platform.pathSeparator).last,
+          tipo: f.path.endsWith('.png') ? 'image/png' : 'image/jpeg',
+        ));
+        im.archivo = aTexto(r['archivo']).isEmpty ? null : aTexto(r['archivo']);
+        im.url = aTexto(r['url']);
+      }
+    }
+  }
+
+  /// Ejecutado por `AgendaOffline.sincronizarColaPendiente` para subir operaciones de Notebook al reconectar.
+  Future<bool> procesarOperacionCola(
+    Api api,
+    Map<String, dynamic> op,
+    List<Map<String, dynamic>> cuadernos,
+  ) async {
+    final acc = aTexto(op['accion']);
+    if (acc == 'nb_cuaderno') {
+      final pl = Map<String, dynamic>.from(aMapa(op['payload']))..remove('id');
+      final r = exigirExito(await api.postJson('/mi-panel/agenda/notebook/cuaderno', pl));
+      final rem = CuadernoNotebook.fromJson(aMapa(r['cuaderno']));
+      final idLoc = aInt(op['id_local']);
+      final cu = aTexto(op['cliente_uuid']);
+      final idx = cuadernos.indexWhere((x) => aInt(x['id']) == idLoc || aTexto(x['cliente_uuid']) == cu);
+      if (idx >= 0) {
+        cuadernos[idx] = rem.toJson();
+      } else {
+        cuadernos.insert(0, rem.toJson());
+      }
+      return true;
+    }
+    if (acc == 'nb_pagina') {
+      final pag = PaginaNotebook.fromJson(aMapa(op['pagina']));
+      await _subirImagenesPendientesDeLienzo(api, pag.lienzo);
+      final cUuid = aTexto(op['cuaderno_uuid']);
+      var cIdReal = pag.cuadernoId;
+      if (cIdReal <= 0 && cUuid.isNotEmpty) {
+        final cMatch = cuadernos.where((c) => aTexto(c['cliente_uuid']) == cUuid).firstOrNull;
+        if (cMatch != null) cIdReal = aInt(cMatch['id']);
+      }
+      final r = exigirExito(await api.postJson('/mi-panel/agenda/notebook/pagina', {
+        if (pag.id > 0) 'id': pag.id,
+        if (cIdReal > 0) 'cuaderno_id': cIdReal,
+        if (cUuid.isNotEmpty) 'cuaderno_uuid': cUuid,
+        if (pag.clienteUuid != null) 'cliente_uuid': pag.clienteUuid,
+        'numero': pag.numero,
+        'titulo': pag.titulo,
+        'color_pestana': pag.colorPestana,
+        'plantilla': pag.plantilla,
+        'color_hoja': pag.colorHoja,
+        'lienzo': pag.lienzo.toJson(),
+      }));
+      final remPag = PaginaNotebook.fromJson(aMapa(r['pagina']));
+      final ci = cuadernos.indexWhere((c) => aInt(c['id']) == remPag.cuadernoId || (cUuid.isNotEmpty && aTexto(c['cliente_uuid']) == cUuid));
+      if (ci >= 0) {
+        final cuad = CuadernoNotebook.fromJson(cuadernos[ci]);
+        final pi = cuad.paginas.indexWhere((x) => x.id == pag.id || x.id == remPag.id || x.clienteUuid == pag.clienteUuid);
+        if (pi >= 0) {
+          cuad.paginas[pi] = remPag;
+        } else {
+          cuad.paginas.add(remPag);
+        }
+        cuadernos[ci] = cuad.toJson();
+      }
+      return true;
+    }
+    if (acc == 'nb_eliminar_cuaderno') {
+      await api.postJson('/mi-panel/agenda/notebook/cuaderno/${aInt(op['id'])}/eliminar', const {});
+      return true;
+    }
+    if (acc == 'nb_eliminar_pagina') {
+      await api.postJson('/mi-panel/agenda/notebook/pagina/${aInt(op['id'])}/eliminar', const {});
+      return true;
+    }
+    return false;
+  }
+}
