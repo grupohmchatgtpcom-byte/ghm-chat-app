@@ -1,5 +1,27 @@
 [
   {
+    "version": "0.9.68",
+    "build": 94,
+    "fecha": "2026-12-05",
+    "novedades": [
+      {
+        "emoji": "🏠",
+        "titulo": "Portada Bento en Mi agenda con Pendientes y Realizadas",
+        "texto": "Al entrar ves al instante tu progreso del día, acceso rápido para crear actividades o alertas y tarjetas separadas de Pendientes, Realizadas y Notas."
+      },
+      {
+        "emoji": "✨",
+        "titulo": "Ficha de lectura limpia y barra inferior tipo cápsula",
+        "texto": "Toca cualquier actividad para revisarla cómodamente, tachar puntos de su lista o marcarla como realizada sin caer directo al formulario, y navega con la nueva barra inferior."
+      },
+      {
+        "emoji": "🔴",
+        "titulo": "Insignia rediseñada en Mi panel",
+        "texto": "Nuevo indicador circular flotante en el botón de Agenda de Mi panel, más limpio y proporcionado."
+      }
+    ]
+  },
+  {
     "version": "0.9.67",
     "build": 93,
     "fecha": "2026-12-05",

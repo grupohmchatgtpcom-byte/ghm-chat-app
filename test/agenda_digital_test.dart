@@ -165,8 +165,13 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('mi_panel_btn_agenda')), findsOneWidget);
     expect(find.text('Agenda'), findsOneWidget);
+    // La insignia circular flotante nunca se estira verticalmente en el AppBar (altura exacta 20 px).
+    final cajaBadge = tester.getSize(
+      find.ancestor(of: find.text('1'), matching: find.byType(Container)).first,
+    );
+    expect(cajaBadge.height, 20.0);
 
-    // 2. Tocamos el icono de la esquina superior derecha y entramos a AgendaPantalla.
+    // 2. Tocamos el botón y entramos a la Portada Bento «Inicio» (Pendientes, Realizadas y Crear nueva).
     await tester.tap(find.byKey(const ValueKey('mi_panel_btn_agenda')));
     for (var i = 0; i < 20 && find.text('Comité de ventas matutino').evaluate().isEmpty; i++) {
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
@@ -175,17 +180,36 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(AgendaPantalla), findsOneWidget);
+    expect(find.text('Tu resumen'), findsOneWidget);
+    expect(find.byKey(const ValueKey('agenda_bento_pendientes')), findsOneWidget);
+    expect(find.byKey(const ValueKey('agenda_bento_realizadas')), findsOneWidget);
+    expect(find.byKey(const ValueKey('agenda_btn_crear_hero')), findsOneWidget);
     expect(find.text('Comité de ventas matutino'), findsOneWidget);
     expect(find.text('MG'), findsOneWidget);
 
-    // 3. Cambiamos entre las 4 vistas (Semana -> Año -> Notas -> Hoy) y cambiamos el tema a «Lavanda Studio».
+    // 3. Al tocar una actividad abre primero la Ficha de lectura limpia (y no el formulario directo).
+    await tester.ensureVisible(find.text('Comité de ventas matutino'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Comité de ventas matutino'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('agenda_det_completar')), findsOneWidget);
+    expect(find.byKey(const ValueKey('agenda_det_editar')), findsOneWidget);
+    expect(find.text('LISTA DE CONTROL'), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.close_rounded));
+    await tester.pumpAndSettle();
+
+    // 4. Navegamos con la barra inferior tipo cápsula (Agenda -> Semana -> Año -> Día -> Notas -> Inicio) y cambiamos tema.
+    await tester.tap(find.byKey(const ValueKey('agenda_dock_calendario')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('agenda_modo_semana')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('agenda_modo_anio')));
     await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('agenda_modo_hoy')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('agenda_modo_notas')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('agenda_modo_hoy')));
+    await tester.tap(find.byKey(const ValueKey('agenda_dock_inicio')));
     await tester.pumpAndSettle();
 
     await tester.tap(find.byKey(const ValueKey('agenda_btn_tema')));

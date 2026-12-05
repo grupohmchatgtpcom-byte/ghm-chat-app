@@ -667,7 +667,7 @@ class AgendaOffline {
 
   Map<String, dynamic> _paqueteVacio() => <String, dynamic>{
         'hoy': hoyIso(),
-        'preferencias': {'tema': 'arena', 'vista_inicial': 'hoy', 'alerta_defecto_min': 15},
+        'preferencias': {'tema': 'arena', 'vista_inicial': 'inicio', 'alerta_defecto_min': 15},
         'entradas': <Map<String, dynamic>>[],
         'companeros': <Map<String, dynamic>>[],
         'cola': <Map<String, dynamic>>[],
@@ -907,6 +907,55 @@ class AgendaOffline {
     return optimista;
   }
 
+  Future<EntradaAgenda?> alternarFijada(
+    Api api,
+    int uid,
+    int entradaId, {
+    AlmacenLocal? local,
+  }) async {
+    final p = Map<String, dynamic>.from(await leerPaquete(uid));
+    final entradas = aListaDeMapas(p['entradas']);
+    final idx = entradas.indexWhere((x) => aInt(x['id']) == entradaId);
+    if (idx < 0) return null;
+
+    final actual = EntradaAgenda.fromJson(entradas[idx]);
+    final nuevoFijada = !actual.fijada;
+    final optimista = actual.copyWith(fijada: nuevoFijada);
+    entradas[idx] = optimista.toJson();
+    p['entradas'] = entradas;
+    await _guardarPaquete(uid, p);
+
+    if (entradaId > 0) {
+      try {
+        final r = exigirExito(await api.postJson('/mi-panel/agenda/$entradaId/fijar', {'fijada': nuevoFijada}));
+        final fresca = EntradaAgenda.fromJson(aMapa(r['entrada']));
+        entradas[idx] = fresca.toJson();
+        p['entradas'] = entradas;
+        await _guardarPaquete(uid, p);
+        return fresca;
+      } on ApiError catch (e) {
+        if (!e.sinRed) rethrow;
+      }
+    }
+
+    final cola = aListaDeMapas(p['cola']);
+    if (entradaId < 0) {
+      for (final op in cola) {
+        if (aTexto(op['accion']) == 'guardar' && aInt(op['id_local']) == entradaId) {
+          final pl = Map<String, dynamic>.from(aMapa(op['payload']));
+          pl['fijada'] = nuevoFijada;
+          op['payload'] = pl;
+        }
+      }
+    } else {
+      cola.add({'accion': 'fijar', 'id': entradaId, 'fijada': nuevoFijada});
+    }
+    p['cola'] = cola;
+    await _guardarPaquete(uid, p);
+    await local?.guardar('u_${uid}_hay_cola_agenda', '1');
+    return optimista;
+  }
+
   Future<void> eliminarEntrada(
     Api api,
     int uid,
@@ -1013,6 +1062,12 @@ class AgendaOffline {
             await api.postJson('/mi-panel/agenda/$id/completar', {
               if (op.containsKey('completada')) 'completada': op['completada'],
               if (op['subtarea_id'] != null) 'subtarea_id': op['subtarea_id'],
+            });
+            procesadas++;
+          } else if (acc == 'fijar') {
+            final id = aInt(op['id']);
+            await api.postJson('/mi-panel/agenda/$id/fijar', {
+              if (op.containsKey('fijada')) 'fijada': op['fijada'],
             });
             procesadas++;
           } else if (acc == 'eliminar') {

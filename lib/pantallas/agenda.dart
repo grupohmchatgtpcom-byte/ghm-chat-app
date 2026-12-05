@@ -54,6 +54,20 @@ DateTime _parseYmd(String ymd) {
 
 String _sumarDias(String ymd, int delta) => _fmtYmd(_parseYmd(ymd).add(Duration(days: delta)));
 
+String _fechaHumana(String? ymd) {
+  if (ymd == null || ymd.isEmpty) return 'Sin fecha fija';
+  final d = _parseYmd(ymd);
+  final sem = _diasLargos[d.weekday - 1];
+  return '${sem[0].toUpperCase()}${sem.substring(1)} ${d.day} de ${_mesesLargos[d.month - 1]}';
+}
+
+String _etiquetaTipoAgenda(String tipo) => switch (tipo) {
+      'recordatorio' => '🔔 Alerta',
+      'tarea' => '✓ Control diario',
+      'nota' => '📝 Nota',
+      _ => '📅 Evento',
+    };
+
 /// Botón de acceso rápido a «Mi agenda» para la esquina superior derecha de `Mi panel`.
 class BotonAgendaMiPanel extends StatelessWidget {
   const BotonAgendaMiPanel({
@@ -74,86 +88,112 @@ class BotonAgendaMiPanel extends StatelessWidget {
         final mem = AgendaOffline.instancia.pendientesHoyEnMemoria(uid);
         final conteo = mem ?? pendientesRemoto ?? 0;
         final oscuro = Theme.of(context).brightness == Brightness.dark;
-        return Padding(
-          padding: const EdgeInsets.only(right: 12),
-          child: Semantics(
-            button: true,
-            label: conteo > 0 ? 'Abrir Mi agenda, $conteo pendientes hoy' : 'Abrir Mi agenda',
-            child: Material(
-              color: Colors.transparent,
-              child: InkWell(
-                key: const ValueKey('mi_panel_btn_agenda'),
-                onTap: alAbrir,
-                borderRadius: BorderRadius.circular(14),
-                child: Ink(
-                  height: 40,
-                  padding: const EdgeInsets.symmetric(horizontal: 11),
-                  decoration: BoxDecoration(
-                    color: oscuro ? const Color(0xFF1E2430) : Colors.white,
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(
-                      color: oscuro ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
-                    ),
-                    boxShadow: oscuro
-                        ? null
-                        : const [
-                            BoxShadow(
-                              color: Color(0x0F0F172A),
-                              blurRadius: 8,
-                              offset: Offset(0, 2),
+        return Center(
+          child: Padding(
+            padding: const EdgeInsets.only(right: 12),
+            child: Semantics(
+              button: true,
+              label: conteo > 0 ? 'Abrir Mi agenda, $conteo pendientes hoy' : 'Abrir Mi agenda',
+              child: Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  Material(
+                    color: Colors.transparent,
+                    child: InkWell(
+                      key: const ValueKey('mi_panel_btn_agenda'),
+                      onTap: alAbrir,
+                      borderRadius: BorderRadius.circular(13),
+                      child: Ink(
+                        height: 38,
+                        padding: const EdgeInsets.fromLTRB(9, 0, 12, 0),
+                        decoration: BoxDecoration(
+                          color: oscuro ? const Color(0xFF1E2430) : Colors.white,
+                          borderRadius: BorderRadius.circular(13),
+                          border: Border.all(
+                            color: oscuro ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+                          ),
+                          boxShadow: oscuro
+                              ? null
+                              : const [
+                                  BoxShadow(
+                                    color: Color(0x0D0F172A),
+                                    blurRadius: 8,
+                                    offset: Offset(0, 2),
+                                  ),
+                                ],
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
+                              width: 24,
+                              height: 24,
+                              decoration: BoxDecoration(
+                                color: oscuro ? const Color(0x336366F1) : const Color(0xFFEEF2FF),
+                                borderRadius: BorderRadius.circular(7),
+                              ),
+                              child: Icon(
+                                Icons.calendar_today_rounded,
+                                size: 13.5,
+                                color: oscuro ? const Color(0xFF818CF8) : const Color(0xFF4F46E5),
+                              ),
+                            ),
+                            const SizedBox(width: 7),
+                            Text(
+                              'Agenda',
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: -0.2,
+                                color: oscuro ? const Color(0xFFF8FAFC) : const Color(0xFF0F172A),
+                              ),
                             ),
                           ],
+                        ),
+                      ),
+                    ),
                   ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Container(
-                        width: 26,
-                        height: 26,
-                        decoration: BoxDecoration(
-                          color: oscuro ? const Color(0x33F59E0B) : const Color(0xFFFEF3C7),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Icon(
-                          Icons.calendar_month_rounded,
-                          size: 16,
-                          color: oscuro ? const Color(0xFFFBBF24) : const Color(0xFFB45309),
-                        ),
-                      ),
-                      const SizedBox(width: 7),
-                      Text(
-                        'Agenda',
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: -0.2,
-                          color: oscuro ? const Color(0xFFF8FAFC) : const Color(0xFF0F172A),
-                        ),
-                      ),
-                      if (conteo > 0) ...[
-                        const SizedBox(width: 6),
-                        Container(
-                          constraints: const BoxConstraints(minWidth: 19, minHeight: 19),
-                          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                  if (conteo > 0)
+                    Positioned(
+                      top: -5,
+                      right: -5,
+                      child: IgnorePointer(
+                        child: Container(
+                          height: 20,
+                          constraints: const BoxConstraints(minWidth: 20),
+                          padding: const EdgeInsets.symmetric(horizontal: 5),
                           decoration: BoxDecoration(
-                            color: const Color(0xFFC85A32),
+                            color: const Color(0xFFEF4444),
                             borderRadius: BorderRadius.circular(999),
+                            border: Border.all(
+                              color: oscuro ? const Color(0xFF0F172A) : Colors.white,
+                              width: 2,
+                            ),
+                            boxShadow: const [
+                              BoxShadow(
+                                color: Color(0x47EF4444),
+                                blurRadius: 5,
+                                offset: Offset(0, 2),
+                              ),
+                            ],
                           ),
-                          alignment: Alignment.center,
-                          child: Text(
-                            conteo > 99 ? '99+' : '$conteo',
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 10.5,
-                              fontWeight: FontWeight.w900,
-                              fontFeatures: [FontFeature.tabularFigures()],
+                          child: Center(
+                            widthFactor: 1,
+                            child: Text(
+                              conteo > 99 ? '99+' : '$conteo',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 10.5,
+                                height: 1.0,
+                                fontWeight: FontWeight.w900,
+                                fontFeatures: [FontFeature.tabularFigures()],
+                              ),
                             ),
                           ),
                         ),
-                      ],
-                    ],
-                  ),
-                ),
+                      ),
+                    ),
+                ],
               ),
             ),
           ),
@@ -172,7 +212,9 @@ class AgendaPantalla extends StatefulWidget {
 }
 
 class _AgendaPantallaState extends State<AgendaPantalla> {
-  String _vista = 'hoy';
+  String _vista = 'inicio';
+  String _subVistaCal = 'hoy';
+  String _seccionInicio = 'pendientes';
   String _temaClave = 'arena';
   int _alertaDefectoMin = 15;
   late String _hoy = AgendaOffline.hoyIso();
@@ -226,8 +268,8 @@ class _AgendaPantallaState extends State<AgendaPantalla> {
       if (aTexto(pkg['hoy']).isNotEmpty) _hoy = aTexto(pkg['hoy']);
       if (tema.isNotEmpty) _temaClave = tema;
       if (prefs['alerta_defecto_min'] != null) _alertaDefectoMin = aInt(prefs['alerta_defecto_min']);
-      if (aplicarVistaInicial && const ['hoy', 'semana', 'anio', 'notas'].contains(vistaIni)) {
-        _vista = vistaIni;
+      if (aplicarVistaInicial && const ['hoy', 'semana', 'anio'].contains(vistaIni)) {
+        _subVistaCal = vistaIni;
       }
       _entradas = aListaDeMapas(pkg['entradas']).map(EntradaAgenda.fromJson).toList();
       _companeros = aListaDeMapas(pkg['companeros']).map(ParticipanteAgenda.fromJson).toList();
@@ -284,7 +326,12 @@ class _AgendaPantallaState extends State<AgendaPantalla> {
 
   Future<void> _cambiarVista(String nueva) async {
     HapticFeedback.selectionClick();
-    setState(() => _vista = nueva);
+    setState(() {
+      _vista = nueva;
+      if (const ['hoy', 'semana', 'anio'].contains(nueva)) {
+        _subVistaCal = nueva;
+      }
+    });
     final app = context.read<AppEstado>();
     unawaited(AgendaOffline.instancia.guardarPreferencias(
       app.api,
@@ -321,6 +368,30 @@ class _AgendaPantallaState extends State<AgendaPantalla> {
       if (mounted) _aplicarPaquete(pkg);
     } on ApiError catch (err) {
       if (mounted) avisoCorto(context, err.mensaje, mal: true);
+    }
+  }
+
+  Future<void> _abrirDetalle(EntradaAgenda inicial) async {
+    final brilloOscuro = Theme.of(context).brightness == Brightness.dark;
+    final tema = TemaAgenda.deClave(_temaClave, brilloOscuroSistema: brilloOscuro);
+    final accion = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => _HojaDetalleAgenda(
+        tema: tema,
+        entradaInicial: inicial,
+        uid: _uid,
+      ),
+    );
+    if (!mounted) return;
+    final pkg = await AgendaOffline.instancia.leerPaquete(_uid);
+    if (!mounted) return;
+    _aplicarPaquete(pkg);
+    if (accion == 'editar') {
+      final actualizada = _entradas.where((x) => x.id == inicial.id).firstOrNull ?? inicial;
+      await _abrirEditor(entrada: actualizada);
     }
   }
 
@@ -504,22 +575,24 @@ class _AgendaPantallaState extends State<AgendaPantalla> {
               )
             : null,
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        key: const ValueKey('agenda_fab_nueva'),
-        backgroundColor: t.acento,
-        foregroundColor: t.acentoTinta,
-        onPressed: () => _abrirEditor(),
-        icon: const Icon(Icons.add_rounded),
-        label: Text(
-          _vista == 'notas' ? 'Nueva nota' : 'Agendar',
-          style: const TextStyle(fontWeight: FontWeight.w800),
-        ),
+      extendBody: true,
+      bottomNavigationBar: _DockInferiorAgenda(
+        tema: t,
+        vistaActual: _vista,
+        alElegirDock: (dock) {
+          if (dock == 'calendario') {
+            _cambiarVista(_subVistaCal);
+          } else {
+            _cambiarVista(dock);
+          }
+        },
+        alNuevo: () => _abrirEditor(),
       ),
       body: RefreshIndicator(
         color: t.acento,
         onRefresh: _refrescar,
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 6, 16, 96),
+          padding: const EdgeInsets.fromLTRB(16, 6, 16, 108),
           children: [
             if (_modoOffline)
               BannerDatosOffline(
@@ -542,30 +615,492 @@ class _AgendaPantallaState extends State<AgendaPantalla> {
                   onChanged: (_) => setState(() {}),
                   decoration: InputDecoration(
                     icon: Icon(Icons.search_rounded, color: t.tinta2, size: 20),
-                    hintText: 'Buscar evento, nota, lugar o compañero…',
+                    hintText: 'Buscar tarea, alerta, nota o compañero…',
                     hintStyle: TextStyle(color: t.tinta2),
                     border: InputBorder.none,
                   ),
                 ),
               ),
-            _BarraModosAgenda(
-              tema: t,
-              vistaActual: _vista,
-              alElegir: _cambiarVista,
-              alNuevoRapido: () => _abrirEditor(),
-            ),
-            const SizedBox(height: 14),
-            if (_vista == 'hoy')
-              _cuerpoHoy(t)
-            else if (_vista == 'semana')
-              _cuerpoSemana(t)
-            else if (_vista == 'anio')
-              _cuerpoAnio(t)
-            else
-              _cuerpoNotas(t),
+            if (_vista == 'inicio')
+              _cuerpoInicio(t)
+            else if (_vista == 'notas')
+              _cuerpoNotas(t)
+            else ...[
+              _BarraSubCalendario(
+                tema: t,
+                vistaActual: _vista,
+                mostrarIrAHoy: _fechaActiva != _hoy,
+                alElegir: _cambiarVista,
+                alIrAHoy: () => setState(() => _fechaActiva = _hoy),
+              ),
+              const SizedBox(height: 14),
+              if (_vista == 'hoy')
+                _cuerpoHoy(t)
+              else if (_vista == 'semana')
+                _cuerpoSemana(t)
+              else
+                _cuerpoAnio(t),
+            ],
           ],
         ),
       ),
+    );
+  }
+
+  Widget _tiraSieteDias(TemaAgenda t) {
+    final dt = _parseYmd(_fechaActiva);
+    final offsetDom = dt.weekday % 7;
+    final inicioSem = _sumarDias(_fechaActiva, -offsetDom);
+    final dias7 = [for (var i = 0; i < 7; i++) _sumarDias(inicioSem, i)];
+    return Row(
+      children: [
+        for (var i = 0; i < dias7.length; i++) ...[
+          if (i > 0) const SizedBox(width: 5),
+          Expanded(
+            child: _PastillaDiaTira(
+              ymd: dias7[i],
+              activo: dias7[i] == _fechaActiva,
+              tieneItems: _entradasDeDia(dias7[i]).isNotEmpty,
+              tema: t,
+              alTocar: () {
+                HapticFeedback.selectionClick();
+                setState(() => _fechaActiva = dias7[i]);
+              },
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _cuerpoInicio(TemaAgenda t) {
+    final delDia = _entradasDeDia(_fechaActiva);
+    final pendDia = delDia.where((e) => !e.completada).toList();
+    final realDia = delDia.where((e) => e.completada).toList();
+
+    final todasActivas = _entradas
+        .where((e) => _coincideBusqueda(e) && !(e.tipo == 'nota' && (e.horaInicio ?? '').isEmpty && (e.fecha ?? '').isEmpty))
+        .toList();
+    final pendGlobal = todasActivas.where((e) => !e.completada).toList();
+    final realGlobal = todasActivas.where((e) => e.completada).toList();
+    final notasTodas = _entradas.where((e) => (e.tipo == 'nota' || e.fijada) && _coincideBusqueda(e)).toList();
+
+    final listaVisible = switch (_seccionInicio) {
+      'pendientes' => pendDia.isNotEmpty ? pendDia : pendGlobal.take(10).toList(),
+      'realizadas' => realDia.isNotEmpty ? realDia : realGlobal.take(10).toList(),
+      _ => delDia,
+    };
+
+    final totalHoy = delDia.length;
+    final pct = totalHoy > 0 ? ((realDia.length * 100) / totalHoy).round() : 0;
+    final prox = pendDia.where((x) => (x.horaInicio ?? '').isNotEmpty).firstOrNull ?? pendDia.firstOrNull;
+    final esHoy = _fechaActiva == _hoy;
+
+    final colorPendBg = t.esOscuro ? const Color(0xFFB45309) : const Color(0xFFF5B963);
+    final colorPendInk = t.esOscuro ? const Color(0xFFFFFBEB) : const Color(0xFF261804);
+    final colorRealBg = t.esOscuro ? const Color(0xFF1E3A2F) : const Color(0xFFCFE8DC);
+    final colorRealInk = t.esOscuro ? const Color(0xFFECFDF5) : const Color(0xFF12291D);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // 1. Tarjeta Hero superior (resumen + crear nueva)
+        Container(
+          padding: const EdgeInsets.all(18),
+          decoration: BoxDecoration(
+            color: t.esOscuro ? const Color(0xFF1F2532) : t.acentoSuave.withValues(alpha: 0.72),
+            borderRadius: BorderRadius.circular(24),
+            border: Border.all(color: t.borde),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                          decoration: BoxDecoration(
+                            color: t.superficie,
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Text(
+                            '🗓️ ${esHoy ? 'Control de hoy' : _fechaHumana(_fechaActiva)}',
+                            style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: t.tinta),
+                          ),
+                        ),
+                        const SizedBox(height: 9),
+                        Text(
+                          pendDia.isEmpty
+                              ? (totalHoy > 0 ? '¡Todo listo por hoy!' : 'Tu día está despejado')
+                              : 'Tienes ${pendDia.length} pendiente${pendDia.length == 1 ? '' : 's'}',
+                          style: TextStyle(
+                            fontSize: 22,
+                            height: 1.12,
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: -0.6,
+                            color: t.tinta,
+                          ),
+                        ),
+                        const SizedBox(height: 5),
+                        Text(
+                          prox != null
+                              ? 'Próximo: ${(prox.horaInicio ?? '').isNotEmpty ? '${prox.horaInicio} · ' : ''}${prox.titulo}'
+                              : 'Organiza tus tareas, alertas sonoras y notas personales.',
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: t.tinta2),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Container(
+                    width: 56,
+                    height: 56,
+                    decoration: BoxDecoration(
+                      color: t.superficie,
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(color: t.borde),
+                    ),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Text(
+                          totalHoy > 0 ? '$pct%' : '✓',
+                          style: TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.w900,
+                            height: 1.0,
+                            color: t.acento,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          '${realDia.length}/$totalHoy',
+                          style: TextStyle(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w800,
+                            color: t.tinta2,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  FilledButton.icon(
+                    key: const ValueKey('agenda_btn_crear_hero'),
+                    onPressed: () => _abrirEditor(fechaInicial: _fechaActiva),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: t.pastillaActiva,
+                      foregroundColor: t.pastillaActivaTinta,
+                      minimumSize: const Size(0, 40),
+                      padding: const EdgeInsets.symmetric(horizontal: 15),
+                      shape: const StadiumBorder(),
+                    ),
+                    icon: const Icon(Icons.add_rounded, size: 19),
+                    label: const Text('Crear nueva', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800)),
+                  ),
+                  OutlinedButton(
+                    onPressed: () => _abrirEditor(fechaInicial: _fechaActiva, tipoInicial: 'recordatorio'),
+                    style: OutlinedButton.styleFrom(
+                      backgroundColor: t.superficie,
+                      foregroundColor: t.tinta,
+                      side: BorderSide(color: t.borde),
+                      minimumSize: const Size(0, 40),
+                      padding: const EdgeInsets.symmetric(horizontal: 13),
+                      shape: const StadiumBorder(),
+                    ),
+                    child: const Text('🔔 Alerta', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
+                  ),
+                  OutlinedButton(
+                    onPressed: () => _abrirEditor(fechaInicial: '', tipoInicial: 'nota'),
+                    style: OutlinedButton.styleFrom(
+                      backgroundColor: t.superficie,
+                      foregroundColor: t.tinta,
+                      side: BorderSide(color: t.borde),
+                      minimumSize: const Size(0, 40),
+                      padding: const EdgeInsets.symmetric(horizontal: 13),
+                      shape: const StadiumBorder(),
+                    ),
+                    child: const Text('📝 Nota', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        // 2. Tira táctil de 7 días
+        _tiraSieteDias(t),
+        const SizedBox(height: 14),
+        // 3. Bento de Resumen (Pendientes izquierda · Realizadas + Notas derecha)
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text('Tu resumen', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900, letterSpacing: -0.3, color: t.tinta)),
+            TextButton(
+              onPressed: () => _cambiarVista('hoy'),
+              style: TextButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              ),
+              child: Text('Ver calendario ›', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: t.acento)),
+            ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(
+                flex: 53,
+                child: Material(
+                  color: colorPendBg,
+                  borderRadius: BorderRadius.circular(22),
+                  child: InkWell(
+                    key: const ValueKey('agenda_bento_pendientes'),
+                    borderRadius: BorderRadius.circular(22),
+                    onTap: () {
+                      HapticFeedback.selectionClick();
+                      setState(() => _seccionInicio = 'pendientes');
+                    },
+                    child: Container(
+                      constraints: const BoxConstraints(minHeight: 174),
+                      padding: const EdgeInsets.all(15),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(22),
+                        border: Border.all(
+                          color: _seccionInicio == 'pendientes' ? t.tinta : Colors.transparent,
+                          width: 2,
+                        ),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: t.esOscuro ? 0.18 : 0.48),
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Text(
+                              '⏳ Por hacer',
+                              style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: colorPendInk),
+                            ),
+                          ),
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                '${pendDia.length}',
+                                style: TextStyle(
+                                  fontSize: 34,
+                                  height: 1.0,
+                                  fontWeight: FontWeight.w900,
+                                  color: colorPendInk,
+                                  fontFeatures: const [FontFeature.tabularFigures()],
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                'Pendientes',
+                                style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800, color: colorPendInk),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                '${pendGlobal.length} en total',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: colorPendInk.withValues(alpha: 0.82)),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                flex: 47,
+                child: Column(
+                  children: [
+                    Expanded(
+                      child: Material(
+                        color: colorRealBg,
+                        borderRadius: BorderRadius.circular(22),
+                        child: InkWell(
+                          key: const ValueKey('agenda_bento_realizadas'),
+                          borderRadius: BorderRadius.circular(22),
+                          onTap: () {
+                            HapticFeedback.selectionClick();
+                            setState(() => _seccionInicio = 'realizadas');
+                          },
+                          child: Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.all(14),
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(22),
+                              border: Border.all(
+                                color: _seccionInicio == 'realizadas' ? t.tinta : Colors.transparent,
+                                width: 2,
+                              ),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                  decoration: BoxDecoration(
+                                    color: Colors.white.withValues(alpha: t.esOscuro ? 0.16 : 0.52),
+                                    borderRadius: BorderRadius.circular(999),
+                                  ),
+                                  child: Text(
+                                    '✓ Listas',
+                                    style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, color: colorRealInk),
+                                  ),
+                                ),
+                                Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      '${realDia.length}',
+                                      style: TextStyle(
+                                        fontSize: 26,
+                                        height: 1.05,
+                                        fontWeight: FontWeight.w900,
+                                        color: colorRealInk,
+                                        fontFeatures: const [FontFeature.tabularFigures()],
+                                      ),
+                                    ),
+                                    Text(
+                                      'Realizadas',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: colorRealInk),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Material(
+                      color: t.acentoSuave,
+                      borderRadius: BorderRadius.circular(18),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(18),
+                        onTap: () => _cambiarVista('notas'),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 11),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      '📌 Notas',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: t.tinta),
+                                    ),
+                                    Text(
+                                      '${notasTodas.length} guardada${notasTodas.length == 1 ? '' : 's'}',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: t.tinta2),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              Icon(Icons.chevron_right_rounded, size: 18, color: t.tinta),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 14),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: [
+              for (final sec in [
+                ('pendientes', 'Pendientes (${pendDia.isNotEmpty ? pendDia.length : pendGlobal.length})'),
+                ('realizadas', 'Realizadas (${realDia.isNotEmpty ? realDia.length : realGlobal.length})'),
+                ('todas', 'Todo el día (${delDia.length})'),
+              ])
+                Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: ChoiceChip(
+                    label: Text(sec.$2),
+                    selected: _seccionInicio == sec.$1,
+                    selectedColor: t.acentoSuave,
+                    backgroundColor: t.superficie,
+                    side: BorderSide(color: _seccionInicio == sec.$1 ? t.acento : t.borde),
+                    labelStyle: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                      color: _seccionInicio == sec.$1 ? (t.esOscuro ? t.tinta : t.acento) : t.tinta2,
+                    ),
+                    onSelected: (_) => setState(() => _seccionInicio = sec.$1),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 10),
+        if (listaVisible.isEmpty)
+          _EstadoVacioAgenda(
+            tema: t,
+            icono: _seccionInicio == 'realizadas' ? Icons.task_alt_rounded : Icons.wb_sunny_outlined,
+            titulo: _seccionInicio == 'realizadas'
+                ? 'Aún no hay tareas marcadas como realizadas'
+                : 'No tienes pendientes en esta vista',
+            subtitulo: _seccionInicio == 'realizadas'
+                ? 'Marca cualquier actividad con el círculo ✓ y aparecerá aquí.'
+                : 'Toca «+ Crear nueva» para programar una reunión, control diario o alerta.',
+            textoBoton: '+ Crear nueva',
+            alTocar: () => _abrirEditor(fechaInicial: _fechaActiva),
+          )
+        else
+          for (final item in listaVisible)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: _TarjetaEntradaAgenda(
+                entrada: item,
+                alTocar: () => _abrirDetalle(item),
+                alCompletar: () => _alternarCompletada(item),
+                alCompletarSubtarea: (stId) => _alternarCompletada(item, subtareaId: stId),
+              ),
+            ),
+      ],
     );
   }
 
@@ -763,7 +1298,7 @@ class _AgendaPantallaState extends State<AgendaPantalla> {
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: t.tinta),
                     ),
-                    onPressed: () => _abrirEditor(entrada: nf),
+                    onPressed: () => _abrirDetalle(nf),
                   ),
               ],
             ),
@@ -820,7 +1355,7 @@ class _AgendaPantallaState extends State<AgendaPantalla> {
               padding: const EdgeInsets.only(bottom: 12),
               child: _TarjetaEntradaAgenda(
                 entrada: item,
-                alTocar: () => _abrirEditor(entrada: item),
+                alTocar: () => _abrirDetalle(item),
                 alCompletar: () => _alternarCompletada(item),
                 alCompletarSubtarea: (stId) => _alternarCompletada(item, subtareaId: stId),
               ),
@@ -933,11 +1468,11 @@ class _AgendaPantallaState extends State<AgendaPantalla> {
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Expanded(child: _ColumnaFranjaSemana(etiqueta: '08:00', lista: manana, tono: tono, alAbrir: (e) => _abrirEditor(entrada: e))),
+                        Expanded(child: _ColumnaFranjaSemana(etiqueta: '08:00', lista: manana, tono: tono, alAbrir: _abrirDetalle)),
                         const SizedBox(width: 6),
-                        Expanded(child: _ColumnaFranjaSemana(etiqueta: '12:00', lista: tarde, tono: tono, alAbrir: (e) => _abrirEditor(entrada: e))),
+                        Expanded(child: _ColumnaFranjaSemana(etiqueta: '12:00', lista: tarde, tono: tono, alAbrir: _abrirDetalle)),
                         const SizedBox(width: 6),
-                        Expanded(child: _ColumnaFranjaSemana(etiqueta: '18:00', lista: cierre, tono: tono, alAbrir: (e) => _abrirEditor(entrada: e))),
+                        Expanded(child: _ColumnaFranjaSemana(etiqueta: '18:00', lista: cierre, tono: tono, alAbrir: _abrirDetalle)),
                       ],
                     ),
                   ),
@@ -1069,7 +1604,7 @@ class _AgendaPantallaState extends State<AgendaPantalla> {
             ),
             child: ListTile(
               contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-              onTap: () => _abrirEditor(entrada: n),
+              onTap: () => _abrirDetalle(n),
               leading: Container(
                 width: 14,
                 height: 14,
@@ -1103,82 +1638,554 @@ class _AgendaPantallaState extends State<AgendaPantalla> {
   }
 }
 
-class _BarraModosAgenda extends StatelessWidget {
-  const _BarraModosAgenda({
+class _BarraSubCalendario extends StatelessWidget {
+  const _BarraSubCalendario({
     required this.tema,
     required this.vistaActual,
+    required this.mostrarIrAHoy,
     required this.alElegir,
-    required this.alNuevoRapido,
+    required this.alIrAHoy,
   });
 
   final TemaAgenda tema;
   final String vistaActual;
+  final bool mostrarIrAHoy;
   final void Function(String) alElegir;
-  final VoidCallback alNuevoRapido;
+  final VoidCallback alIrAHoy;
 
   @override
   Widget build(BuildContext context) {
     const opciones = [
-      ('hoy', 'Hoy'),
+      ('hoy', 'Día'),
       ('semana', 'Semana'),
       ('anio', 'Año'),
-      ('notas', 'Notas'),
     ];
     return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        Expanded(
-          child: SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children: [
-                for (final op in opciones)
-                  Padding(
-                    padding: const EdgeInsets.only(right: 6),
-                    child: Semantics(
-                      button: true,
-                      selected: vistaActual == op.$1,
-                      child: InkWell(
-                        key: ValueKey('agenda_modo_${op.$1}'),
-                        borderRadius: BorderRadius.circular(999),
-                        onTap: () => alElegir(op.$1),
+        Container(
+          padding: const EdgeInsets.all(4),
+          decoration: BoxDecoration(
+            color: tema.superficie,
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(color: tema.borde),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final op in opciones)
+                InkWell(
+                  key: ValueKey('agenda_modo_${op.$1}'),
+                  borderRadius: BorderRadius.circular(999),
+                  onTap: () => alElegir(op.$1),
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 150),
+                    curve: Curves.easeOutCubic,
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+                    decoration: BoxDecoration(
+                      color: vistaActual == op.$1 ? tema.pastillaActiva : Colors.transparent,
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Text(
+                      op.$2,
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w800,
+                        color: vistaActual == op.$1 ? tema.pastillaActivaTinta : tema.tinta2,
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        if (mostrarIrAHoy)
+          TextButton(
+            onPressed: alIrAHoy,
+            child: Text('Ir a hoy', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: tema.acento)),
+          ),
+      ],
+    );
+  }
+}
+
+class _DockInferiorAgenda extends StatelessWidget {
+  const _DockInferiorAgenda({
+    required this.tema,
+    required this.vistaActual,
+    required this.alElegirDock,
+    required this.alNuevo,
+  });
+
+  final TemaAgenda tema;
+  final String vistaActual;
+  final void Function(String) alElegirDock;
+  final VoidCallback alNuevo;
+
+  @override
+  Widget build(BuildContext context) {
+    final activo = const ['hoy', 'semana', 'anio'].contains(vistaActual) ? 'calendario' : vistaActual;
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 0, 14, 10),
+        child: Align(
+          heightFactor: 1,
+          alignment: Alignment.bottomCenter,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 390),
+            child: Container(
+              height: 56,
+              padding: const EdgeInsets.all(6),
+              decoration: BoxDecoration(
+                color: const Color(0xFF14161F),
+                borderRadius: BorderRadius.circular(999),
+                border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+                boxShadow: const [
+                  BoxShadow(color: Color(0x470F172A), blurRadius: 24, offset: Offset(0, 10)),
+                ],
+              ),
+              child: Row(
+                children: [
+                  for (final item in const [
+                    ('inicio', 'agenda_dock_inicio', Icons.home_rounded, 'Inicio'),
+                    ('calendario', 'agenda_dock_calendario', Icons.calendar_month_rounded, 'Agenda'),
+                    ('notas', 'agenda_modo_notas', Icons.sticky_note_2_outlined, 'Notas'),
+                  ])
+                    Expanded(
+                      child: GestureDetector(
+                        key: ValueKey(item.$2),
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () => alElegirDock(item.$1),
                         child: AnimatedContainer(
                           duration: const Duration(milliseconds: 160),
                           curve: Curves.easeOutCubic,
-                          padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 8),
+                          height: 44,
+                          padding: const EdgeInsets.symmetric(horizontal: 6),
                           decoration: BoxDecoration(
-                            color: vistaActual == op.$1 ? tema.pastillaActiva : Colors.transparent,
+                            color: activo == item.$1 ? Colors.white : Colors.transparent,
                             borderRadius: BorderRadius.circular(999),
-                            border: Border.all(
-                              color: vistaActual == op.$1 ? tema.pastillaActiva : tema.borde,
-                              width: 1.4,
-                            ),
                           ),
-                          child: Text(
-                            op.$2,
-                            style: TextStyle(
-                              fontSize: 13.5,
-                              fontWeight: FontWeight.w800,
-                              color: vistaActual == op.$1 ? tema.pastillaActivaTinta : tema.tinta,
-                            ),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Icon(
+                                item.$3,
+                                size: 18,
+                                color: activo == item.$1 ? const Color(0xFF0F172A) : const Color(0xFFCBD5E1),
+                              ),
+                              const SizedBox(width: 5),
+                              Flexible(
+                                child: Text(
+                                  item.$4,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w800,
+                                    color: activo == item.$1 ? const Color(0xFF0F172A) : const Color(0xFFCBD5E1),
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ),
                     ),
+                  const SizedBox(width: 4),
+                  SizedBox(
+                    width: 44,
+                    height: 44,
+                    child: Material(
+                      color: tema.acento,
+                      shape: const CircleBorder(),
+                      child: InkWell(
+                        key: const ValueKey('agenda_fab_nueva'),
+                        customBorder: const CircleBorder(),
+                        onTap: alNuevo,
+                        child: Icon(Icons.add_rounded, color: tema.acentoTinta, size: 24),
+                      ),
+                    ),
                   ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
-        IconButton.filled(
-          onPressed: alNuevoRapido,
-          style: IconButton.styleFrom(
-            backgroundColor: tema.acento,
-            foregroundColor: tema.acentoTinta,
-            minimumSize: const Size(40, 40),
-          ),
-          icon: const Icon(Icons.add_rounded, size: 22),
+      ),
+    );
+  }
+}
+
+/// Hoja de lectura limpia (estilo Apple Reminders / Calendar): muestra la actividad con claridad y permite
+/// marcarla realizada o tachar su checklist antes de decidir si quieres editarla.
+class _HojaDetalleAgenda extends StatefulWidget {
+  const _HojaDetalleAgenda({
+    required this.tema,
+    required this.entradaInicial,
+    required this.uid,
+  });
+
+  final TemaAgenda tema;
+  final EntradaAgenda entradaInicial;
+  final int uid;
+
+  @override
+  State<_HojaDetalleAgenda> createState() => _HojaDetalleAgendaState();
+}
+
+class _HojaDetalleAgendaState extends State<_HojaDetalleAgenda> {
+  late EntradaAgenda _entrada = widget.entradaInicial;
+  bool _procesando = false;
+
+  Future<void> _alternarCompleta({String? subtareaId}) async {
+    if (_procesando) return;
+    HapticFeedback.lightImpact();
+    final app = context.read<AppEstado>();
+    setState(() => _procesando = true);
+    try {
+      final act = await AgendaOffline.instancia.alternarCompletada(
+        app.api,
+        widget.uid,
+        _entrada.id,
+        subtareaId: subtareaId,
+        local: app.local,
+      );
+      if (mounted && act != null) setState(() => _entrada = act);
+    } on ApiError catch (e) {
+      if (mounted) avisoCorto(context, e.mensaje, mal: true);
+    } finally {
+      if (mounted) setState(() => _procesando = false);
+    }
+  }
+
+  Future<void> _alternarFijada() async {
+    if (_procesando) return;
+    HapticFeedback.selectionClick();
+    final app = context.read<AppEstado>();
+    setState(() => _procesando = true);
+    try {
+      final act = await AgendaOffline.instancia.alternarFijada(
+        app.api,
+        widget.uid,
+        _entrada.id,
+        local: app.local,
+      );
+      if (mounted && act != null) setState(() => _entrada = act);
+    } on ApiError catch (e) {
+      if (mounted) avisoCorto(context, e.mensaje, mal: true);
+    } finally {
+      if (mounted) setState(() => _procesando = false);
+    }
+  }
+
+  Future<void> _eliminar() async {
+    if (_procesando) return;
+    final app = context.read<AppEstado>();
+    setState(() => _procesando = true);
+    try {
+      await AgendaOffline.instancia.eliminarEntrada(app.api, widget.uid, _entrada.id, local: app.local);
+      if (!mounted) return;
+      avisoCorto(context, _entrada.esMia ? 'Eliminado de tu agenda.' : 'Saliste del evento.');
+      Navigator.of(context).pop('eliminado');
+    } on ApiError catch (e) {
+      if (mounted) avisoCorto(context, e.mensaje, mal: true);
+    } finally {
+      if (mounted) setState(() => _procesando = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = widget.tema;
+    final tono = TonoTarjetaAgenda.deClave(_entrada.color);
+    final e = _entrada;
+    final hechasSt = e.subtareas.where((s) => s.hecho).length;
+    final horaTxt = (e.horaInicio ?? '').isNotEmpty
+        ? ((e.horaFin ?? '').isNotEmpty ? '${e.horaInicio} – ${e.horaFin}' : e.horaInicio!)
+        : '';
+
+    return Container(
+      decoration: BoxDecoration(
+        color: t.superficie,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(26)),
+      ),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(18, 12, 18, 24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Center(
+              child: Container(
+                width: 38,
+                height: 4,
+                margin: const EdgeInsets.only(bottom: 14),
+                decoration: BoxDecoration(color: t.borde, borderRadius: BorderRadius.circular(99)),
+              ),
+            ),
+            Row(
+              children: [
+                Expanded(
+                  child: Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
+                        decoration: BoxDecoration(color: tono.fondo, borderRadius: BorderRadius.circular(999)),
+                        child: Text(
+                          _etiquetaTipoAgenda(e.tipo),
+                          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: tono.tinta),
+                        ),
+                      ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
+                        decoration: BoxDecoration(
+                          color: e.completada ? const Color(0xFFDCFCE7) : t.fondo,
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(color: e.completada ? const Color(0xFF86EFAC) : t.borde),
+                        ),
+                        child: Text(
+                          e.completada ? '✓ Realizada' : '⏳ Pendiente',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w800,
+                            color: e.completada ? const Color(0xFF166534) : t.tinta2,
+                          ),
+                        ),
+                      ),
+                      if (e.fijada)
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                          decoration: BoxDecoration(color: t.acentoSuave, borderRadius: BorderRadius.circular(999)),
+                          child: Text(
+                            '📌 Fijada',
+                            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: t.esOscuro ? t.tinta : t.acento),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  icon: Icon(Icons.close_rounded, color: t.tinta2),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Text(
+              e.titulo,
+              style: TextStyle(
+                fontSize: 22,
+                height: 1.2,
+                fontWeight: FontWeight.w900,
+                letterSpacing: -0.4,
+                color: t.tinta,
+              ),
+            ),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 7,
+              runSpacing: 7,
+              children: [
+                if ((e.fecha ?? '').isNotEmpty)
+                  _ChipDetalleMeta(tema: t, texto: '🗓️ ${_fechaHumana(e.fecha)}'),
+                if (horaTxt.isNotEmpty)
+                  _ChipDetalleMeta(tema: t, texto: '⏰ $horaTxt'),
+                if (e.ubicacion.isNotEmpty)
+                  _ChipDetalleMeta(tema: t, texto: '📍 ${e.ubicacion}'),
+                if (e.alertas.isNotEmpty)
+                  _ChipDetalleMeta(
+                    tema: t,
+                    texto: '🔔 ${e.alertas.map((m) => m == 0 ? 'A la hora' : '$m min antes').join(', ')}',
+                  ),
+                if (e.repeticion != 'ninguna')
+                  _ChipDetalleMeta(tema: t, texto: '↻ ${e.repeticion}'),
+                if (e.pendienteSync)
+                  _ChipDetalleMeta(tema: t, texto: '⏳ Pendiente de sincronizar'),
+              ],
+            ),
+            if (e.descripcion.isNotEmpty) ...[
+              const SizedBox(height: 14),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: t.fondo,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: t.borde),
+                ),
+                child: SelectableText(
+                  e.descripcion,
+                  style: TextStyle(fontSize: 14.5, height: 1.5, color: t.tinta),
+                ),
+              ),
+            ],
+            if (e.subtareas.isNotEmpty) ...[
+              const SizedBox(height: 14),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.fromLTRB(14, 12, 14, 8),
+                decoration: BoxDecoration(
+                  color: t.fondo,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: t.borde),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text('LISTA DE CONTROL', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: t.tinta2)),
+                        Text('$hechasSt de ${e.subtareas.length}', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: t.tinta2)),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    for (final st in e.subtareas)
+                      InkWell(
+                        onTap: () => _alternarCompleta(subtareaId: st.id),
+                        borderRadius: BorderRadius.circular(10),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 8),
+                          child: Row(
+                            children: [
+                              Icon(
+                                st.hecho ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
+                                size: 20,
+                                color: st.hecho ? const Color(0xFF15803D) : t.acento,
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  st.texto,
+                                  style: TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w600,
+                                    color: st.hecho ? t.tinta2 : t.tinta,
+                                    decoration: st.hecho ? TextDecoration.lineThrough : null,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+            if (e.participantes.isNotEmpty) ...[
+              const SizedBox(height: 14),
+              Text('PARTICIPANTES', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: t.tinta2)),
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final p in e.participantes)
+                    _ChipDetalleMeta(tema: t, texto: '👤 ${p.nombre}'),
+                ],
+              ),
+            ],
+            const SizedBox(height: 18),
+            SizedBox(
+              width: double.infinity,
+              height: 48,
+              child: FilledButton.icon(
+                key: const ValueKey('agenda_det_completar'),
+                onPressed: _procesando ? null : () => _alternarCompleta(),
+                style: FilledButton.styleFrom(
+                  backgroundColor: e.completada ? t.pastillaActiva : const Color(0xFF15803D),
+                  foregroundColor: e.completada ? t.pastillaActivaTinta : Colors.white,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                ),
+                icon: Icon(e.completada ? Icons.replay_rounded : Icons.check_circle_outline_rounded, size: 20),
+                label: Text(
+                  e.completada ? 'Volver a pendientes' : 'Marcar como realizada',
+                  style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                if (e.esMia) ...[
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: _procesando ? null : _alternarFijada,
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size(0, 42),
+                        side: BorderSide(color: t.borde),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      ),
+                      child: Text(
+                        e.fijada ? 'Desfijar' : '📌 Fijar',
+                        style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: t.tinta),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: OutlinedButton(
+                      key: const ValueKey('agenda_det_editar'),
+                      onPressed: _procesando ? null : () => Navigator.of(context).pop('editar'),
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size(0, 42),
+                        side: BorderSide(color: t.borde),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      ),
+                      child: Text(
+                        '✏️ Editar',
+                        style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: t.tinta),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                ],
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: _procesando ? null : _eliminar,
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size(0, 42),
+                      side: const BorderSide(color: Color(0x40B91C1C)),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    ),
+                    child: Text(
+                      e.esMia ? '🗑️ Eliminar' : 'Salir',
+                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: Color(0xFFB91C1C)),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
         ),
-      ],
+      ),
+    );
+  }
+}
+
+class _ChipDetalleMeta extends StatelessWidget {
+  const _ChipDetalleMeta({required this.tema, required this.texto});
+
+  final TemaAgenda tema;
+  final String texto;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: tema.fondo,
+        borderRadius: BorderRadius.circular(11),
+        border: Border.all(color: tema.borde),
+      ),
+      child: Text(
+        texto,
+        style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: tema.tinta),
+      ),
     );
   }
 }
@@ -1900,7 +2907,7 @@ class _HojaEditarAgendaState extends State<_HojaEditarAgenda> {
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Text(
-                    widget.entrada == null ? 'Nueva entrada' : 'Detalle en tu agenda',
+                    widget.entrada == null ? 'Nueva actividad' : 'Editar actividad',
                     style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: t.tinta),
                   ),
                   TextButton(
