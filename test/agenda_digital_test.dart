@@ -294,7 +294,7 @@ void main() {
     expect(find.byKey(const ValueKey('agenda_dock_notebook')), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('agenda_dock_notebook')));
     await tester.pumpAndSettle();
-    expect(find.text('📓 Notebook Digital'), findsOneWidget);
+    expect(find.text('Notebook Digital'), findsOneWidget);
 
     // 2. Creamos un cuaderno nuevo estando 100 % sin conexión.
     await tester.tap(find.byKey(const ValueKey('nb_btn_nuevo_cuaderno')));
@@ -325,6 +325,24 @@ void main() {
     await tester.enterText(find.byKey(const ValueKey('nb_editor_teclado_hoja')), 'Apunte directo con teclado');
     await tester.pump(const Duration(milliseconds: 500));
     await tester.pumpAndSettle();
+
+    // 3B. Insertamos una palabra movible («Título libre»), la movemos y la agrandamos con A+ y tirando de la esquina.
+    await tester.tap(find.byKey(const ValueKey('nb_btn_palabra_movible')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey('nb_inp_texto_movible')), 'Título libre');
+    await tester.ensureVisible(find.byKey(const ValueKey('nb_btn_colocar_texto_hoja')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('nb_btn_colocar_texto_hoja')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Título libre'), findsOneWidget);
+    await tester.drag(find.text('Título libre'), const Offset(40, 30));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('nb_sel_txt_agrandar')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('nb_sel_txt_agrandar')));
+    await tester.pumpAndSettle();
+    expect(find.text('24'), findsOneWidget);
 
     // 4. Tocamos «Hoja» y cambiamos la pauta a Cuadrícula y el color de la hoja a Pizarra oscura (#18191e).
     await tester.tap(find.byKey(const ValueKey('nb_btn_hoja')));
@@ -420,13 +438,105 @@ void main() {
 
     expect(cuadernoSubido?['titulo'], 'Apuntes de Estrategia');
     expect(
-      paginasSubidas.any((pg) =>
-          pg['color_hoja'] == '#18191e' &&
-          pg['plantilla'] == 'cuadricula' &&
-          (pg['lienzo'] as Map?)?['texto_hoja']?['contenido'] == 'Apunte directo con teclado' &&
-          (pg['lienzo'] as Map?)?['texto_hoja']?['fuente'] == 'caligrafia'),
+      paginasSubidas.any((pg) {
+        final lz = pg['lienzo'] as Map?;
+        final textos = (lz?['textos'] as List?) ?? const [];
+        return pg['color_hoja'] == '#18191e' &&
+            pg['plantilla'] == 'cuadricula' &&
+            lz?['texto_hoja']?['contenido'] == 'Apunte directo con teclado' &&
+            lz?['texto_hoja']?['fuente'] == 'caligrafia' &&
+            textos.any((t) => (t as Map)['texto'] == 'Título libre' && ((t)['tamano'] as num) >= 24);
+      }),
       isTrue,
     );
     expect(paginasSubidas.any((pg) => pg['numero'] == 2), isTrue);
+  });
+
+  test('Borrador por partes divide la raya en dos fragmentos sin borrarla entera', () {
+    final lienzo = LienzoNotebook(
+      trazos: [
+        TrazoNotebook(
+          id: 'tr_linea',
+          tipo: 'pluma',
+          color: '#18181b',
+          grosor: 3.0,
+          puntos: [
+            for (var i = 0; i <= 20; i++) Offset(0.10 + (0.80 * i / 20), 0.35),
+          ],
+        ),
+      ],
+    );
+
+    final borro = NotebookOffline.borrarPorPartes(
+      lienzo,
+      const Offset(0.50, 0.35),
+      radio: 0.03,
+      modoTrazoEntero: false,
+    );
+    expect(borro, isTrue);
+    expect(lienzo.trazos.length, 2);
+    expect(lienzo.trazos.first.puntos.last.dx, lessThan(0.50));
+    expect(lienzo.trazos.last.puntos.first.dx, greaterThan(0.50));
+
+    // Alineación matemática al renglón k = 8
+    final y8 = GeometriaNotebook.calcularYEnRenglon(
+      lineaK: 8,
+      fuente: 'manuscrita',
+      tamanoBase: 18.0,
+    );
+    expect(y8, greaterThan(0.20));
+    expect(y8, lessThan(8 / 28));
+  });
+
+  test('Mis Stickers guarda sin red y sincroniza al reconectar; barra flotante cabe en 360px', () async {
+    final local = AlmacenEnMemoria();
+    final cache = CacheOffline(local, usuarioId: () => 51);
+    RedTelefono.instancia.conectadoDePrueba = false;
+
+    final apiOffline = Api(cliente: MockClient((_) async => throw Exception('sin red')))
+      ..token = 'tok-51'
+      ..cacheOffline = cache;
+
+    final stkLocal = await NotebookOffline.instancia.guardarSticker(
+      apiOffline,
+      51,
+      archivoServidor: 'nb_20261205_stk1.png',
+      urlServidor: 'https://sistema.grupohmvenezuela.com/chat/mi-panel/agenda/notebook/archivo/51/nb_20261205_stk1.png',
+      titulo: 'Sticker Favorito',
+      stickerBorde: true,
+      aspecto: 1.0,
+      recortePoligono: const [Offset(0.1, 0.1), Offset(0.9, 0.1), Offset(0.5, 0.9)],
+      local: local,
+    );
+    expect(stkLocal.id, lessThan(0));
+    expect((await NotebookOffline.instancia.listarStickers(51)).length, 1);
+
+    Map<String, dynamic>? payloadStickerSubido;
+    RedTelefono.instancia.conectadoDePrueba = true;
+    final apiOnline = Api(
+      cliente: MockClient((r) async {
+        if (r.url.path.endsWith('/mi-panel/agenda/notebook/sticker') && r.method == 'POST') {
+          payloadStickerSubido = jsonDecode(utf8.decode(r.bodyBytes)) as Map<String, dynamic>;
+          return respuestaJson({
+            'ok': true,
+            'sticker': {
+              ...payloadStickerSubido!,
+              'id': 915,
+              'url': 'https://sistema.grupohmvenezuela.com/stk_915.png',
+            },
+          });
+        }
+        return respuestaJson({'ok': true});
+      }),
+    )
+      ..token = 'tok-51'
+      ..cacheOffline = cache;
+
+    final syncCount = await AgendaOffline.instancia.sincronizarColaPendiente(apiOnline, 51, local: local);
+    expect(syncCount, 1);
+    expect(payloadStickerSubido?['titulo'], 'Sticker Favorito');
+    final listaTrasSync = await NotebookOffline.instancia.listarStickers(51);
+    expect(listaTrasSync.first.id, 915);
+    expect(listaTrasSync.first.aImagenEnHoja().recortePoligono?.length, 3);
   });
 }

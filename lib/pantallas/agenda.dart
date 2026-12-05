@@ -1824,8 +1824,8 @@ class _DockInferiorAgenda extends StatelessWidget {
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 436),
             child: Container(
-              height: 56,
-              padding: const EdgeInsets.all(5),
+              height: 60,
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
               decoration: BoxDecoration(
                 color: const Color(0xFF14161F),
                 borderRadius: BorderRadius.circular(999),
@@ -1850,28 +1850,31 @@ class _DockInferiorAgenda extends StatelessWidget {
                         child: AnimatedContainer(
                           duration: const Duration(milliseconds: 160),
                           curve: Curves.easeOutCubic,
-                          height: 44,
-                          padding: const EdgeInsets.symmetric(horizontal: 4),
+                          height: 50,
+                          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 3),
                           decoration: BoxDecoration(
                             color: activo == item.$1 ? Colors.white : Colors.transparent,
                             borderRadius: BorderRadius.circular(999),
                           ),
-                          child: Row(
+                          child: Column(
                             mainAxisAlignment: MainAxisAlignment.center,
                             children: [
                               Icon(
                                 item.$3,
-                                size: 16.5,
+                                size: 18,
                                 color: activo == item.$1 ? const Color(0xFF0F172A) : const Color(0xFFCBD5E1),
                               ),
-                              const SizedBox(width: 4),
-                              Flexible(
+                              const SizedBox(height: 2),
+                              FittedBox(
+                                fit: BoxFit.scaleDown,
                                 child: Text(
                                   item.$4,
                                   maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
+                                  softWrap: false,
                                   style: TextStyle(
-                                    fontSize: 11.5,
+                                    fontSize: 10.5,
+                                    height: 1.05,
+                                    letterSpacing: -0.15,
                                     fontWeight: FontWeight.w800,
                                     color: activo == item.$1 ? const Color(0xFF0F172A) : const Color(0xFFCBD5E1),
                                   ),
@@ -1882,10 +1885,10 @@ class _DockInferiorAgenda extends StatelessWidget {
                         ),
                       ),
                     ),
-                  const SizedBox(width: 4),
+                  const SizedBox(width: 5),
                   SizedBox(
-                    width: 44,
-                    height: 44,
+                    width: 46,
+                    height: 46,
                     child: Material(
                       color: tema.acento,
                       shape: const CircleBorder(),

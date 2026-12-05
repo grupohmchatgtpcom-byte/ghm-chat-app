@@ -453,6 +453,7 @@ class _Sellos extends StatelessWidget {
     final tipo = txt(d, 'tipo');
     final esReembolso = tipo == 'reembolso';
     final credito = tipo == 'credito';
+    final malaFactura = aBool(d['es_mala_facturacion']) || txt(d, 'modalidad_reembolso') == 'mala_factura';
     return Wrap(
       spacing: 6,
       runSpacing: 6,
@@ -466,6 +467,12 @@ class _Sellos extends StatelessWidget {
             letra: esReembolso
                 ? const Color(0xFFB45309)
                 : (credito ? const Color(0xFF6D28D9) : const Color(0xFF1D4ED8)),
+          ),
+        if (malaFactura)
+          const Pastilla(
+            '⚠️ Mala facturación',
+            fondo: Color(0xFFFEF3C7),
+            letra: Color(0xFFB45309),
           ),
         if (txt(d, 'factura').isNotEmpty) Pastilla('🧾 ${txt(d, 'factura')}', fondo: const Color(0xFFDCFCE7), letra: const Color(0xFF15803D)),
         if (txt(d, 'tienda').isNotEmpty) Pastilla('🏬 ${txt(d, 'tienda')}', fondo: const Color(0xFFF1F5F9), letra: const Color(0xFF475569)),

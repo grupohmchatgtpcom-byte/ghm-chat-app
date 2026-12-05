@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
@@ -6,6 +7,45 @@ import '../modelos/util.dart';
 import 'agenda_offline.dart';
 import 'almacen_local.dart';
 import 'api.dart';
+
+/// Geometría canónica compartida Web + App Android:
+/// Hoja `1 : 1.40` con `20` columnas × `28` bandas cuadradas (`H / 28 == W / 20`).
+class GeometriaNotebook {
+  static const double aspectoHoja = 1.40;
+  static const int bandasY = 28;
+  static const int columnasX = 20;
+  static const int primeraLineaRayado = 3;
+  static const int ultimaLineaRayado = 26;
+  static const double anchoBase = 380.0;
+
+  static double ratioAscensoFuente(String clave) {
+    switch (clave) {
+      case 'caligrafia':
+        return 0.76;
+      case 'manuscrita':
+        return 0.77;
+      case 'serif':
+        return 0.79;
+      default:
+        return 0.78;
+    }
+  }
+
+  /// Calcula la coordenada `y` normalizada (`0..1`) para que la línea base del texto
+  /// descanse matemáticamente sobre el renglón `lineaK` (`3..26`).
+  static double calcularYEnRenglon({
+    required int lineaK,
+    required String fuente,
+    required double tamanoBase,
+  }) {
+    const pasoBase = (anchoBase * aspectoHoja) / bandasY; // 19.0 px
+    final escalaExtra = (fuente == 'manuscrita' || fuente == 'caligrafia') ? 1.10 : 1.0;
+    final fsReal = tamanoBase * escalaExtra;
+    final ratioAsc = ratioAscensoFuente(fuente);
+    final offsetNorm = ((ratioAsc * fsReal) + 1.0) / (bandasY * pasoBase);
+    return ((lineaK / bandasY) - offsetNorm).clamp(0.01, 0.965);
+  }
+}
 
 /// Colores de hoja curados para Notebook Digital (además de admitir cualquier color libre hexadecimal).
 class ColorHojaNotebook {
@@ -46,7 +86,7 @@ class ColorHojaNotebook {
   static bool esOscuro(String hex) => aColor(hex).computeLuminance() < 0.34;
 }
 
-/// Las 6 familias tipográficas curadas para escritura en hoja, etiquetas y Lápiz Mágico.
+/// Las 6 familias tipográficas curadas para escritura en hoja, etiquetas y Auto-letra.
 class FuenteNotebook {
   const FuenteNotebook({
     required this.clave,
@@ -79,7 +119,7 @@ class FuenteNotebook {
     double? height,
   }) {
     final fam = familiaDe(clave);
-    final escalaExtra = clave == 'manuscrita' || clave == 'caligrafia' ? 1.14 : 1.0;
+    final escalaExtra = clave == 'manuscrita' || clave == 'caligrafia' ? 1.10 : 1.0;
     return TextStyle(
       fontFamily: fam,
       fontSize: fontSize * escalaExtra,
@@ -96,7 +136,7 @@ class TextoHojaNotebook {
   TextoHojaNotebook({
     this.contenido = '',
     this.fuente = 'manuscrita',
-    this.tamano = 19.0,
+    this.tamano = 16.5,
     this.color = '',
     this.negrita = false,
     this.cursiva = false,
@@ -116,7 +156,7 @@ class TextoHojaNotebook {
         fuente: FuenteNotebook.todas.any((f) => f.clave == aTexto(j['fuente']))
             ? aTexto(j['fuente'])
             : 'manuscrita',
-        tamano: aNumONulo(j['tamano']) ?? 19.0,
+        tamano: aNumONulo(j['tamano']) ?? 16.5,
         color: aTexto(j['color']),
         negrita: aBool(j['negrita']),
         cursiva: aBool(j['cursiva']),
@@ -236,6 +276,7 @@ class TextoNotebook {
     required this.colorFondo,
     required this.tamano,
     required this.rotacion,
+    this.lineaK,
   });
 
   final String id;
@@ -251,6 +292,7 @@ class TextoNotebook {
   String colorFondo;
   double tamano;
   double rotacion;
+  int? lineaK;
 
   factory TextoNotebook.fromJson(Map<String, dynamic> j) => TextoNotebook(
         id: aTexto(j['id']).isEmpty ? 'tx_0' : aTexto(j['id']),
@@ -267,9 +309,10 @@ class TextoNotebook {
         w: aNumONulo(j['w']) ?? 0.44,
         texto: aTexto(j['texto']),
         colorTexto: aTexto(j['color_texto']).isEmpty ? '#18181b' : aTexto(j['color_texto']),
-        colorFondo: aTexto(j['color_fondo']).isEmpty ? '#f9a8d4' : aTexto(j['color_fondo']),
+        colorFondo: aTexto(j['color_fondo']).isEmpty ? '#fde047' : aTexto(j['color_fondo']),
         tamano: aNumONulo(j['tamano']) ?? 18.0,
         rotacion: aNumONulo(j['rotacion']) ?? 0.0,
+        lineaK: j['linea_k'] == null ? null : aInt(j['linea_k']),
       );
 
   Map<String, dynamic> toJson() => {
@@ -286,6 +329,7 @@ class TextoNotebook {
         'color_fondo': colorFondo,
         'tamano': tamano,
         'rotacion': rotacion,
+        if (lineaK != null) 'linea_k': lineaK,
       };
 }
 
@@ -344,8 +388,8 @@ class ImagenNotebook {
       rutaLocal: aTexto(j['ruta_local']).isEmpty ? null : aTexto(j['ruta_local']),
       x: aNumONulo(j['x']) ?? 0.2,
       y: aNumONulo(j['y']) ?? 0.2,
-      w: aNumONulo(j['w']) ?? 0.42,
-      h: aNumONulo(j['h']) ?? 0.42,
+      w: aNumONulo(j['w']) ?? 0.36,
+      h: aNumONulo(j['h']) ?? 0.26,
       rotacion: aNumONulo(j['rotacion']) ?? 0.0,
       stickerBorde: j['sticker_borde'] == null ? true : aBool(j['sticker_borde']),
       recorteRect: rect,
@@ -374,8 +418,105 @@ class ImagenNotebook {
       };
 }
 
+/// Sticker guardado en la biblioteca personal «Mis Stickers» para reutilizarlo en cualquier hoja o cuaderno.
+class StickerGuardadoNotebook {
+  StickerGuardadoNotebook({
+    required this.id,
+    this.clienteUuid,
+    required this.titulo,
+    this.archivo,
+    required this.url,
+    this.rutaLocal,
+    this.stickerBorde = true,
+    this.aspecto = 1.0,
+    this.recorteRect,
+    this.recortePoligono,
+    this.pendienteSync = false,
+  });
+
+  int id;
+  final String? clienteUuid;
+  String titulo;
+  String? archivo;
+  String url;
+  String? rutaLocal;
+  bool stickerBorde;
+  double aspecto;
+  List<double>? recorteRect;
+  List<Offset>? recortePoligono;
+  bool pendienteSync;
+
+  factory StickerGuardadoNotebook.fromJson(Map<String, dynamic> j) {
+    List<double>? rect;
+    if (j['recorte_rect'] is List && (j['recorte_rect'] as List).length == 4) {
+      final l = j['recorte_rect'] as List;
+      rect = [aNum(l[0]), aNum(l[1]), aNumONulo(l[2]) ?? 1.0, aNumONulo(l[3]) ?? 1.0];
+    }
+    List<Offset>? poly;
+    if (j['recorte_poligono'] is List && (j['recorte_poligono'] as List).length >= 3) {
+      poly = [
+        for (final pt in j['recorte_poligono'] as List)
+          if (pt is List && pt.length >= 2) Offset(aNum(pt[0]), aNum(pt[1])),
+      ];
+      if (poly.length < 3) poly = null;
+    }
+    return StickerGuardadoNotebook(
+      id: aInt(j['id']),
+      clienteUuid: aTexto(j['cliente_uuid']).isEmpty ? null : aTexto(j['cliente_uuid']),
+      titulo: aTexto(j['titulo']).isEmpty ? 'Sticker' : aTexto(j['titulo']),
+      archivo: aTexto(j['archivo']).isEmpty ? null : aTexto(j['archivo']),
+      url: aTexto(j['url']),
+      rutaLocal: aTexto(j['ruta_local']).isEmpty ? null : aTexto(j['ruta_local']),
+      stickerBorde: j['sticker_borde'] == null ? true : aBool(j['sticker_borde']),
+      aspecto: (aNumONulo(j['aspecto']) ?? 1.0).clamp(0.2, 4.0),
+      recorteRect: rect,
+      recortePoligono: poly,
+      pendienteSync: aBool(j['_pendiente_sync']),
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        if (clienteUuid != null) 'cliente_uuid': clienteUuid,
+        'titulo': titulo,
+        if (archivo != null) 'archivo': archivo,
+        'url': url,
+        if (rutaLocal != null) 'ruta_local': rutaLocal,
+        'sticker_borde': stickerBorde,
+        'aspecto': double.parse(aspecto.toStringAsFixed(4)),
+        'recorte_rect': recorteRect,
+        'recorte_poligono': recortePoligono == null
+            ? null
+            : [
+                for (final p in recortePoligono!)
+                  [double.parse(p.dx.toStringAsFixed(4)), double.parse(p.dy.toStringAsFixed(4))],
+              ],
+        if (pendienteSync) '_pendiente_sync': true,
+      };
+
+  ImagenNotebook aImagenEnHoja({double x = 0.30, double y = 0.22}) {
+    const w = 0.36;
+    final h = ((w * aspecto) / GeometriaNotebook.aspectoHoja).clamp(0.08, 0.68);
+    return ImagenNotebook(
+      id: 'im_${DateTime.now().microsecondsSinceEpoch}',
+      archivo: archivo,
+      url: url,
+      rutaLocal: rutaLocal,
+      x: x,
+      y: y,
+      w: w,
+      h: h,
+      rotacion: 0.0,
+      stickerBorde: stickerBorde,
+      recorteRect: recorteRect == null ? null : List<double>.from(recorteRect!),
+      recortePoligono: recortePoligono == null ? null : List<Offset>.from(recortePoligono!),
+    );
+  }
+}
+
 class LienzoNotebook {
   LienzoNotebook({
+    this.coordV = 2,
     List<TrazoNotebook>? trazos,
     List<FormaNotebook>? formas,
     List<TextoNotebook>? textos,
@@ -387,21 +528,71 @@ class LienzoNotebook {
         imagenes = imagenes ?? <ImagenNotebook>[],
         textoHoja = textoHoja ?? TextoHojaNotebook();
 
+  int coordV;
   List<TrazoNotebook> trazos;
   List<FormaNotebook> formas;
   List<TextoNotebook> textos;
   List<ImagenNotebook> imagenes;
   TextoHojaNotebook textoHoja;
 
-  factory LienzoNotebook.fromJson(Map<String, dynamic> j) => LienzoNotebook(
-        trazos: aListaDeMapas(j['trazos']).map(TrazoNotebook.fromJson).toList(),
-        formas: aListaDeMapas(j['formas']).map(FormaNotebook.fromJson).toList(),
-        textos: aListaDeMapas(j['textos']).map(TextoNotebook.fromJson).toList(),
-        imagenes: aListaDeMapas(j['imagenes']).map(ImagenNotebook.fromJson).toList(),
-        textoHoja: TextoHojaNotebook.fromJson(aMapa(j['texto_hoja'])),
-      );
+  factory LienzoNotebook.fromJson(Map<String, dynamic> j) {
+    final cv = aInt(j['coord_v']) <= 0 ? 1 : aInt(j['coord_v']);
+    var trs = aListaDeMapas(j['trazos']).map(TrazoNotebook.fromJson).toList();
+    var fms = aListaDeMapas(j['formas']).map(FormaNotebook.fromJson).toList();
+    final txs = aListaDeMapas(j['textos']).map(TextoNotebook.fromJson).toList();
+    final ims = aListaDeMapas(j['imagenes']).map(ImagenNotebook.fromJson).toList();
+
+    if (cv < 2) {
+      final tieneYWebAntiguo = trs.any((t) => t.puntos.any((p) => p.dy > 1.02)) ||
+          txs.any((tx) => tx.y > 1.02) ||
+          ims.any((im) => (im.y + im.h) > 1.04);
+      if (tieneYWebAntiguo) {
+        const fc = 1.42;
+        trs = [
+          for (final t in trs)
+            TrazoNotebook(
+              id: t.id,
+              tipo: t.tipo,
+              color: t.color,
+              grosor: t.grosor,
+              puntos: [for (final p in t.puntos) Offset(p.dx, p.dy / fc)],
+            ),
+        ];
+        fms = [
+          for (final f in fms)
+            FormaNotebook(
+              id: f.id,
+              tipo: f.tipo,
+              color: f.color,
+              grosor: f.grosor,
+              x1: f.x1,
+              y1: f.y1 / fc,
+              x2: f.x2,
+              y2: f.y2 / fc,
+            ),
+        ];
+        for (final tx in txs) {
+          tx.y = tx.y / fc;
+        }
+        for (final im in ims) {
+          im.y = im.y / fc;
+          im.h = im.h / fc;
+        }
+      }
+    }
+
+    return LienzoNotebook(
+      coordV: 2,
+      trazos: trs,
+      formas: fms,
+      textos: txs,
+      imagenes: ims,
+      textoHoja: TextoHojaNotebook.fromJson(aMapa(j['texto_hoja'])),
+    );
+  }
 
   Map<String, dynamic> toJson() => {
+        'coord_v': 2,
         'trazos': [for (final t in trazos) t.toJson()],
         'formas': [for (final f in formas) f.toJson()],
         'textos': [for (final tx in textos) tx.toJson()],
@@ -510,7 +701,7 @@ class CuadernoNotebook {
       };
 }
 
-/// Persistencia local y sincronización 100 % sin conexión para «Notebook Digital» dentro de `AgendaOffline`.
+/// Persistencia local y sincronización 100 % sin conexión para «Notebook Digital» + «Mis Stickers».
 class NotebookOffline {
   NotebookOffline._();
 
@@ -530,6 +721,148 @@ class NotebookOffline {
   Future<List<CuadernoNotebook>> listar(int uid) async {
     final pkg = await AgendaOffline.instancia.leerPaquete(uid);
     return aListaDeMapas(pkg['cuadernos']).map(CuadernoNotebook.fromJson).toList();
+  }
+
+  Future<List<StickerGuardadoNotebook>> listarStickers(int uid) async {
+    final pkg = await AgendaOffline.instancia.leerPaquete(uid);
+    return aListaDeMapas(pkg['stickers']).map(StickerGuardadoNotebook.fromJson).toList();
+  }
+
+  Future<StickerGuardadoNotebook> guardarSticker(
+    Api api,
+    int uid, {
+    File? archivoOrigen,
+    String? archivoServidor,
+    String? urlServidor,
+    String? rutaLocalExistente,
+    String titulo = 'Sticker',
+    bool stickerBorde = true,
+    double aspecto = 1.0,
+    List<double>? recorteRect,
+    List<Offset>? recortePoligono,
+    AlmacenLocal? local,
+  }) async {
+    final p = Map<String, dynamic>.from(await AgendaOffline.instancia.leerPaquete(uid));
+    final stickers = aListaDeMapas(p['stickers']);
+    final ahoraUs = DateTime.now().microsecondsSinceEpoch;
+    final uuid = 'nbs_${uid}_$ahoraUs';
+
+    var rutaLocalFinal = rutaLocalExistente;
+    if (archivoOrigen != null && archivoOrigen.existsSync()) {
+      final dirBase = await AgendaOffline.instancia.carpetaUsuario();
+      if (dirBase != null) {
+        final sub = Directory('${dirBase.path}/nb_img');
+        if (!sub.existsSync()) sub.createSync(recursive: true);
+        final ext = archivoOrigen.path.toLowerCase().endsWith('.png') ? 'png' : 'jpg';
+        final copia = File('${sub.path}/stk_$ahoraUs.$ext');
+        archivoOrigen.copySync(copia.path);
+        rutaLocalFinal = copia.path;
+      } else {
+        rutaLocalFinal = archivoOrigen.path;
+      }
+    }
+
+    var archivoRem = archivoServidor;
+    var urlRem = urlServidor ?? '';
+
+    try {
+      if ((archivoRem ?? '').isEmpty && (rutaLocalFinal ?? '').isNotEmpty) {
+        final f = File(rutaLocalFinal!);
+        if (f.existsSync()) {
+          final rUp = exigirExito(await api.formulario(
+            '/mi-panel/agenda/notebook/imagen',
+            campos: const {},
+            archivo: f,
+            campoArchivo: 'imagen',
+            nombre: f.path.split(Platform.pathSeparator).last,
+            tipo: f.path.endsWith('.png') ? 'image/png' : 'image/jpeg',
+          ));
+          archivoRem = aTexto(rUp['archivo']).isEmpty ? null : aTexto(rUp['archivo']);
+          urlRem = aTexto(rUp['url']);
+        }
+      }
+
+      if ((archivoRem ?? '').isNotEmpty) {
+        final payload = <String, dynamic>{
+          'cliente_uuid': uuid,
+          'titulo': titulo,
+          'archivo': archivoRem,
+          'sticker_borde': stickerBorde,
+          'aspecto': double.parse(aspecto.toStringAsFixed(4)),
+          'recorte_rect': recorteRect,
+          'recorte_poligono': recortePoligono == null
+              ? null
+              : [
+                  for (final pt in recortePoligono)
+                    [double.parse(pt.dx.toStringAsFixed(4)), double.parse(pt.dy.toStringAsFixed(4))],
+                ],
+        };
+        final r = exigirExito(await api.postJson('/mi-panel/agenda/notebook/sticker', payload));
+        final guardado = StickerGuardadoNotebook.fromJson(aMapa(r['sticker']))..rutaLocal = rutaLocalFinal;
+        stickers.insert(0, guardado.toJson());
+        p['stickers'] = stickers;
+        await AgendaOffline.instancia.guardarPaqueteExterno(uid, p);
+        return guardado;
+      }
+    } on ApiError catch (e) {
+      if (!e.sinRed) rethrow;
+    } catch (_) {}
+
+    // Guardado 100 % sin internet en el teléfono, encolado para cuando regrese la señal.
+    final idLocal = -(ahoraUs % 700000000) - 1;
+    final stkLocal = StickerGuardadoNotebook(
+      id: idLocal,
+      clienteUuid: uuid,
+      titulo: titulo,
+      archivo: archivoRem,
+      url: urlRem,
+      rutaLocal: rutaLocalFinal,
+      stickerBorde: stickerBorde,
+      aspecto: aspecto,
+      recorteRect: recorteRect,
+      recortePoligono: recortePoligono,
+      pendienteSync: true,
+    );
+    stickers.insert(0, stkLocal.toJson());
+    final cola = aListaDeMapas(p['cola'])
+      ..add({
+        'accion': 'nb_sticker',
+        'id_local': idLocal,
+        'cliente_uuid': uuid,
+        'sticker': stkLocal.toJson(),
+      });
+    p['stickers'] = stickers;
+    p['cola'] = cola;
+    await AgendaOffline.instancia.guardarPaqueteExterno(uid, p);
+    await local?.guardar('u_${uid}_hay_cola_agenda', '1');
+    return stkLocal;
+  }
+
+  Future<void> eliminarSticker(Api api, int uid, int stickerId, {AlmacenLocal? local}) async {
+    final p = Map<String, dynamic>.from(await AgendaOffline.instancia.leerPaquete(uid));
+    final stickers = aListaDeMapas(p['stickers'])..removeWhere((x) => aInt(x['id']) == stickerId);
+    final cola = aListaDeMapas(p['cola']);
+
+    if (stickerId < 0) {
+      cola.removeWhere((op) => aTexto(op['accion']) == 'nb_sticker' && aInt(op['id_local']) == stickerId);
+      p['stickers'] = stickers;
+      p['cola'] = cola;
+      await AgendaOffline.instancia.guardarPaqueteExterno(uid, p);
+      return;
+    }
+
+    p['stickers'] = stickers;
+    await AgendaOffline.instancia.guardarPaqueteExterno(uid, p);
+    try {
+      await api.postJson('/mi-panel/agenda/notebook/sticker/$stickerId/eliminar', const {});
+      return;
+    } on ApiError catch (e) {
+      if (!e.sinRed) rethrow;
+    }
+    cola.add({'accion': 'nb_eliminar_sticker', 'id': stickerId});
+    p['cola'] = cola;
+    await AgendaOffline.instancia.guardarPaqueteExterno(uid, p);
+    await local?.guardar('u_${uid}_hay_cola_agenda', '1');
   }
 
   Future<CuadernoNotebook> guardarCuaderno(
@@ -577,7 +910,6 @@ class NotebookOffline {
       if (!e.sinRed) rethrow;
     }
 
-    // Creación o edición 100 % sin internet.
     final idLocal = (id != null && id != 0) ? id : -(ahoraUs % 900000000);
     final idxExist = cuadernos.indexWhere((x) => aInt(x['id']) == idLocal || aTexto(x['cliente_uuid']) == uuid);
     CuadernoNotebook localCuad;
@@ -676,7 +1008,6 @@ class NotebookOffline {
       pagina.id = -(ahoraUs % 850000000);
     }
 
-    // 1. Actualización local instantánea (0 ms de espera visual al dibujar o cambiar color de hoja).
     if (cIdx >= 0) {
       final cuad = CuadernoNotebook.fromJson(cuadernos[cIdx]);
       final pIdx = cuad.paginas.indexWhere((x) => x.id == pagina.id || (x.clienteUuid != null && x.clienteUuid == pUuid));
@@ -702,7 +1033,6 @@ class NotebookOffline {
       await AgendaOffline.instancia.guardarPaqueteExterno(uid, p);
     }
 
-    // 2. Si el cuaderno ya existe en el servidor, intentamos subir imágenes locales pendientes y guardar la página.
     if (pagina.cuadernoId > 0) {
       try {
         await _subirImagenesPendientesDeLienzo(api, pagina.lienzo);
@@ -720,7 +1050,6 @@ class NotebookOffline {
         };
         final r = exigirExito(await api.postJson('/mi-panel/agenda/notebook/pagina', payload));
         final remota = PaginaNotebook.fromJson(aMapa(r['pagina']));
-        // Conserva `rutaLocal` de cada imagen para que siga viéndose incluso si luego cortan internet.
         for (final imRem in remota.lienzo.imagenes) {
           final imLoc = pagina.lienzo.imagenes.where((x) => x.id == imRem.id).firstOrNull;
           if (imLoc?.rutaLocal != null) imRem.rutaLocal = imLoc!.rutaLocal;
@@ -746,7 +1075,6 @@ class NotebookOffline {
       }
     }
 
-    // 3. Sin señal (o cuaderno aún pendiente de sync): encolar `nb_pagina`.
     final pCola = Map<String, dynamic>.from(await AgendaOffline.instancia.leerPaquete(uid));
     final cola = aListaDeMapas(pCola['cola']);
     cola.removeWhere((op) => aTexto(op['accion']) == 'nb_pagina' && aTexto(op['cliente_uuid']) == pUuid);
@@ -847,19 +1175,17 @@ class NotebookOffline {
       ));
       archivoRemoto = aTexto(r['archivo']).isEmpty ? null : aTexto(r['archivo']);
       urlRemota = aTexto(r['url']);
-    } catch (_) {
-      // Sin conexión queda con `rutaLocal` y sube automáticamente cuando vuelva la red.
-    }
+    } catch (_) {}
 
     return ImagenNotebook(
       id: 'im_${DateTime.now().microsecondsSinceEpoch}',
       archivo: archivoRemoto,
       url: urlRemota,
       rutaLocal: rutaFinal,
-      x: 0.24,
+      x: 0.28,
       y: 0.20,
-      w: 0.44,
-      h: 0.44,
+      w: 0.36,
+      h: 0.26,
       rotacion: 0,
       stickerBorde: true,
     );
@@ -884,12 +1210,13 @@ class NotebookOffline {
     }
   }
 
-  /// Ejecutado por `AgendaOffline.sincronizarColaPendiente` para subir operaciones de Notebook al reconectar.
+  /// Ejecutado por `AgendaOffline.sincronizarColaPendiente` para subir operaciones de Notebook y Stickers al reconectar.
   Future<bool> procesarOperacionCola(
     Api api,
     Map<String, dynamic> op,
-    List<Map<String, dynamic>> cuadernos,
-  ) async {
+    List<Map<String, dynamic>> cuadernos, {
+    List<Map<String, dynamic>>? stickers,
+  }) async {
     final acc = aTexto(op['accion']);
     if (acc == 'nb_cuaderno') {
       final pl = Map<String, dynamic>.from(aMapa(op['payload']))..remove('id');
@@ -940,6 +1267,53 @@ class NotebookOffline {
       }
       return true;
     }
+    if (acc == 'nb_sticker') {
+      final stk = StickerGuardadoNotebook.fromJson(aMapa(op['sticker']));
+      if ((stk.archivo ?? '').isEmpty && (stk.rutaLocal ?? '').isNotEmpty) {
+        final f = File(stk.rutaLocal!);
+        if (f.existsSync()) {
+          final rUp = exigirExito(await api.formulario(
+            '/mi-panel/agenda/notebook/imagen',
+            campos: const {},
+            archivo: f,
+            campoArchivo: 'imagen',
+            nombre: f.path.split(Platform.pathSeparator).last,
+            tipo: f.path.endsWith('.png') ? 'image/png' : 'image/jpeg',
+          ));
+          stk.archivo = aTexto(rUp['archivo']).isEmpty ? null : aTexto(rUp['archivo']);
+          stk.url = aTexto(rUp['url']);
+        }
+      }
+      if ((stk.archivo ?? '').isEmpty) return true;
+      final r = exigirExito(await api.postJson('/mi-panel/agenda/notebook/sticker', {
+        if (stk.clienteUuid != null) 'cliente_uuid': stk.clienteUuid,
+        'titulo': stk.titulo,
+        'archivo': stk.archivo,
+        'sticker_borde': stk.stickerBorde,
+        'aspecto': stk.aspecto,
+        'recorte_rect': stk.recorteRect,
+        'recorte_poligono': stk.recortePoligono == null
+            ? null
+            : [
+                for (final p in stk.recortePoligono!)
+                  [double.parse(p.dx.toStringAsFixed(4)), double.parse(p.dy.toStringAsFixed(4))],
+              ],
+      }));
+      final remStk = StickerGuardadoNotebook.fromJson(aMapa(r['sticker']))..rutaLocal = stk.rutaLocal;
+      if (stickers != null) {
+        final idx = stickers.indexWhere((x) => aInt(x['id']) == aInt(op['id_local']) || aTexto(x['cliente_uuid']) == stk.clienteUuid);
+        if (idx >= 0) {
+          stickers[idx] = remStk.toJson();
+        } else {
+          stickers.insert(0, remStk.toJson());
+        }
+      }
+      return true;
+    }
+    if (acc == 'nb_eliminar_sticker') {
+      await api.postJson('/mi-panel/agenda/notebook/sticker/${aInt(op['id'])}/eliminar', const {});
+      return true;
+    }
     if (acc == 'nb_eliminar_cuaderno') {
       await api.postJson('/mi-panel/agenda/notebook/cuaderno/${aInt(op['id'])}/eliminar', const {});
       return true;
@@ -949,6 +1323,139 @@ class NotebookOffline {
       return true;
     }
     return false;
+  }
+
+  /// Distancia isotrópica en unidades de ancho de hoja (`1 : 1.40`).
+  static double distIsotropica(Offset a, Offset b) {
+    final dx = a.dx - b.dx;
+    final dy = (a.dy - b.dy) * GeometriaNotebook.aspectoHoja;
+    return math.sqrt(dx * dx + dy * dy);
+  }
+
+  /// Borrador de precisión por partes: divide las polilíneas exactamente donde pasa el borrador,
+  /// sin eliminar toda la raya de un solo golpe (salvo que `modoTrazoEntero` sea true).
+  static bool borrarPorPartes(
+    LienzoNotebook lienzo,
+    Offset punto, {
+    double radio = 0.026,
+    bool modoTrazoEntero = false,
+    bool soloResaltador = false,
+  }) {
+    final rY = radio / GeometriaNotebook.aspectoHoja;
+    var cambio = false;
+
+    if (modoTrazoEntero) {
+      final antes = lienzo.trazos.length;
+      lienzo.trazos.removeWhere((tr) {
+        if (soloResaltador && tr.tipo != 'resaltador') return false;
+        return tr.puntos.any((pt) => distIsotropica(pt, punto) < radio);
+      });
+      if (lienzo.trazos.length != antes) cambio = true;
+    } else {
+      final nuevos = <TrazoNotebook>[];
+      final pasoMax = math.max(0.0035, radio * 0.28);
+
+      for (final tr in lienzo.trazos) {
+        if (soloResaltador && tr.tipo != 'resaltador') {
+          nuevos.add(tr);
+          continue;
+        }
+        final pts = tr.puntos;
+        if (pts.isEmpty) continue;
+
+        var minX = 2.0, maxX = -1.0, minY = 2.0, maxY = -1.0;
+        for (final pt in pts) {
+          if (pt.dx < minX) minX = pt.dx;
+          if (pt.dx > maxX) maxX = pt.dx;
+          if (pt.dy < minY) minY = pt.dy;
+          if (pt.dy > maxY) maxY = pt.dy;
+        }
+        if (punto.dx < minX - radio ||
+            punto.dx > maxX + radio ||
+            punto.dy < minY - rY ||
+            punto.dy > maxY + rY) {
+          nuevos.add(tr);
+          continue;
+        }
+
+        if (pts.length == 1) {
+          if (distIsotropica(pts.first, punto) >= radio) {
+            nuevos.add(tr);
+          } else {
+            cambio = true;
+          }
+          continue;
+        }
+
+        final muestras = <Offset>[];
+        for (var i = 0; i < pts.length - 1; i++) {
+          final a = pts[i];
+          final b = pts[i + 1];
+          if (i == 0) muestras.add(a);
+          final segMinX = math.min(a.dx, b.dx) - radio;
+          final segMaxX = math.max(a.dx, b.dx) + radio;
+          final segMinY = math.min(a.dy, b.dy) - rY;
+          final segMaxY = math.max(a.dy, b.dy) + rY;
+
+          if (punto.dx >= segMinX &&
+              punto.dx <= segMaxX &&
+              punto.dy >= segMinY &&
+              punto.dy <= segMaxY) {
+            final dSeg = distIsotropica(a, b);
+            final pasos = (dSeg / pasoMax).ceil().clamp(1, 48);
+            for (var s = 1; s <= pasos; s++) {
+              final u = s / pasos;
+              muestras.add(Offset(a.dx + (b.dx - a.dx) * u, a.dy + (b.dy - a.dy) * u));
+            }
+          } else {
+            muestras.add(b);
+          }
+        }
+
+        var tocado = false;
+        final fragmentos = <List<Offset>>[];
+        var actual = <Offset>[];
+        for (final pt in muestras) {
+          if (distIsotropica(pt, punto) < radio) {
+            tocado = true;
+            if (actual.length >= 2) fragmentos.add(actual);
+            actual = <Offset>[];
+          } else {
+            actual.add(pt);
+          }
+        }
+        if (actual.length >= 2) fragmentos.add(actual);
+
+        if (!tocado) {
+          nuevos.add(tr);
+        } else {
+          cambio = true;
+          for (var fIdx = 0; fIdx < fragmentos.length; fIdx++) {
+            nuevos.add(TrazoNotebook(
+              id: fIdx == 0 ? tr.id : '${tr.id}_p${fIdx}_${DateTime.now().microsecondsSinceEpoch % 1000}',
+              tipo: tr.tipo,
+              color: tr.color,
+              grosor: tr.grosor,
+              puntos: fragmentos[fIdx],
+            ));
+          }
+        }
+      }
+      if (cambio) lienzo.trazos = nuevos;
+    }
+
+    if (!soloResaltador) {
+      final antesF = lienzo.formas.length;
+      lienzo.formas.removeWhere((fm) {
+        final c = Offset((fm.x1 + fm.x2) / 2, (fm.y1 + fm.y2) / 2);
+        return distIsotropica(Offset(fm.x1, fm.y1), punto) < radio ||
+            distIsotropica(Offset(fm.x2, fm.y2), punto) < radio ||
+            distIsotropica(c, punto) < radio * 1.35;
+      });
+      if (lienzo.formas.length != antesF) cambio = true;
+    }
+
+    return cambio;
   }
 
   /// Suavizado caligráfico de curvas (Chaikin) para que escribir con dedo o pencil se vea limpio.
@@ -965,18 +1472,36 @@ class NotebookOffline {
     return out;
   }
 
-  /// Reconoce trazos manuscritos («hola» feo -> tipografía limpia + candidatos alternativos).
+  /// Reconoce trazos manuscritos enviando geometría canónica `600 × 840` + marcas de tiempo relativas `[xs, ys, ts]`.
   Future<({String texto, List<String> candidatos})?> reconocerTrazoManoAlzada(
     Api api,
-    List<TrazoNotebook> trazos,
-  ) async {
+    List<TrazoNotebook> trazos, {
+    Map<String, List<int>>? tiemposPorId,
+    String? contextoPrevio,
+  }) async {
     if (trazos.isEmpty) return null;
+    const ancho = 600;
+    const alto = 840;
+    final ink = <List<dynamic>>[];
+    for (final tr in trazos) {
+      if (tr.puntos.isEmpty) continue;
+      final xs = <int>[for (final p in tr.puntos) (p.dx * ancho).round()];
+      final ys = <int>[for (final p in tr.puntos) (p.dy * alto).round()];
+      final ts = tiemposPorId?[tr.id];
+      if (ts != null && ts.length == xs.length) {
+        ink.add([xs, ys, ts]);
+      } else {
+        ink.add([xs, ys]);
+      }
+    }
+    if (ink.isEmpty) return null;
     try {
       final r = exigirExito(await api.postJson('/mi-panel/agenda/notebook/reconocer-trazo', {
-        'trazos': [for (final t in trazos) t.toJson()],
-        'ancho': 600,
-        'alto': 850,
+        'ink': ink,
+        'ancho': ancho,
+        'alto': alto,
         'idioma': 'es',
+        if ((contextoPrevio ?? '').trim().isNotEmpty) 'contexto_previo': contextoPrevio!.trim(),
       }));
       final txt = aTexto(r['texto']).trim();
       if (txt.isEmpty) return null;

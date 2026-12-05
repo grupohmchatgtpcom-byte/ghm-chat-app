@@ -713,6 +713,7 @@ class _DetalleFacturaDevolucionPantallaState extends State<DetalleFacturaDevoluc
     'Empaque dañado',
     'Cambio de modelo',
     'Cliente desistió',
+    'Mala facturación',
   ];
 
   final _picker = ImagePicker();
@@ -724,7 +725,7 @@ class _DetalleFacturaDevolucionPantallaState extends State<DetalleFacturaDevoluc
   bool _enviando = false;
   double _progreso = 0;
 
-  bool _manejaAnticipo = true;
+  String _modo = 'anticipo'; // 'anticipo' | 'reembolso' | 'mala_factura'
   String _tipo = 'contado';
   String? _modalidadReembolso; // 'administracion' | 'tienda'
   final List<_RepartoLinea> _reparto = [];
@@ -766,6 +767,7 @@ class _DetalleFacturaDevolucionPantallaState extends State<DetalleFacturaDevoluc
       final metodos = aMapa(r['metodos_permitidos']);
       final primerMetodo = metodos.keys.isNotEmpty ? metodos.keys.first : 'transferencia';
       final generico = aBool(r['cliente_es_generico']);
+      final puedeReemb = aBool(r['puede_reembolso']);
 
       for (final rep in _reparto) {
         rep.dispose();
@@ -774,7 +776,7 @@ class _DetalleFacturaDevolucionPantallaState extends State<DetalleFacturaDevoluc
 
       setState(() {
         _datos = r;
-        _manejaAnticipo = !generico;
+        _modo = !generico ? 'anticipo' : (puedeReemb ? 'reembolso' : 'mala_factura');
         _tipo = txt(r, 'tipo_sugerido').isNotEmpty ? txt(r, 'tipo_sugerido') : 'contado';
         _modalidadReembolso = null;
         _verificarEnActo = aBool(r['puede_verificar_aqui']);
@@ -828,7 +830,7 @@ class _DetalleFacturaDevolucionPantallaState extends State<DetalleFacturaDevoluc
     return '';
   }
 
-  bool _esModoReembolsoConDinero() => !_manejaAnticipo && _reembolsableUsd() > 0;
+  bool _esModoReembolsoConDinero() => _modo == 'reembolso' && _reembolsableUsd() > 0;
 
   Future<void> _identificar() async {
     if (_enviando) return;
@@ -896,7 +898,7 @@ class _DetalleFacturaDevolucionPantallaState extends State<DetalleFacturaDevoluc
     }
 
     final reemb = _reembolsableUsd();
-    final esReembolso = !_manejaAnticipo && reemb > 0;
+    final esReembolso = _modo == 'reembolso' && reemb > 0;
     final puedeVerificar = aBool(d['puede_verificar_aqui']);
     final rostroOblig = aBool(d['rostro_obligatorio']);
     final verificaEnActo = !esReembolso && puedeVerificar && (rostroOblig || _verificarEnActo);
@@ -946,13 +948,19 @@ class _DetalleFacturaDevolucionPantallaState extends State<DetalleFacturaDevoluc
       if (_notaCtrl.text.trim().isNotEmpty) 'nota': _notaCtrl.text.trim(),
       'parcial': puedeParcial ? '1' : '0',
       'lines_json': jsonEncode(linesMap),
-      'maneja_anticipo': _manejaAnticipo ? '1' : '0',
-      if (esReembolso) ...{
-        'tipo': 'reembolso',
-        'modalidad_reembolso': _modalidadReembolso!,
-        if (_modalidadReembolso == 'administracion') 'reparto_json': jsonEncode([for (final r in _reparto) r.toJson()]),
-      } else
+      if (_modo == 'mala_factura') ...{
+        'maneja_anticipo': 'mala_factura',
+        'mala_facturacion': '1',
         'tipo': _tipo,
+      } else ...{
+        'maneja_anticipo': _modo == 'anticipo' ? '1' : '0',
+        if (esReembolso) ...{
+          'tipo': 'reembolso',
+          'modalidad_reembolso': _modalidadReembolso!,
+          if (_modalidadReembolso == 'administracion') 'reparto_json': jsonEncode([for (final r in _reparto) r.toJson()]),
+        } else
+          'tipo': _tipo,
+      },
       if (verificaEnActo) 'verificar_en_acto': '1',
       if (verificaEnActo && _rostro != null) 'autoriza_token': _rostro!.token,
     };
@@ -1032,7 +1040,7 @@ class _DetalleFacturaDevolucionPantallaState extends State<DetalleFacturaDevoluc
     final maxFotos = aInt(d['max_fotos']) > 0 ? aInt(d['max_fotos']) : 5;
     final maxFotosFac = aInt(d['max_fotos_factura']) > 0 ? aInt(d['max_fotos_factura']) : 3;
     final hayDisp = lineas.any((l) => aNum(l['disponible']) > 0);
-    final habilitado = !vencida && (!generico || puedeReembolso) && puedeSolicitar && hayDisp;
+    final habilitado = !vencida && puedeSolicitar && hayDisp;
     final esReembolsoConDinero = _esModoReembolsoConDinero();
     final verificaEnActo = !esReembolsoConDinero && puedeVerificar && (rostroOblig || _verificarEnActo);
 
@@ -1118,8 +1126,6 @@ class _DetalleFacturaDevolucionPantallaState extends State<DetalleFacturaDevoluc
           _avisoAlerta('Esta factura superó el límite de 30 días desde su vencimiento.')
         else if (!puedeSolicitar)
           _avisoAlerta('Tu usuario no tiene permiso para solicitar devoluciones.')
-        else if (generico && !puedeReembolso)
-          _avisoAlerta('Venta con cliente genérico: requiere permiso de reembolso porque no genera saldo a favor.')
         else if (!hayDisp)
           _avisoAlerta('No quedan unidades disponibles para devolver en esta factura.'),
         if (solicitudes.isNotEmpty)
@@ -1133,7 +1139,7 @@ class _DetalleFacturaDevolucionPantallaState extends State<DetalleFacturaDevoluc
                   Padding(
                     padding: const EdgeInsets.only(bottom: 6),
                     child: Text(
-                      '#${aInt(s['id'])} · ${txt(s, 'status_label')} (${txt(s, 'fecha')}) — ${txt(s, 'reason')}',
+                      '#${aInt(s['id'])} · ${txt(s, 'modalidad_reembolso') == 'mala_factura' ? 'Mala facturación · ' : ''}${txt(s, 'status_label')} (${txt(s, 'fecha')}) — ${txt(s, 'reason')}',
                       style: TextStyle(fontSize: 12.5, color: pal.tinta2),
                     ),
                   ),
@@ -1195,7 +1201,7 @@ class _DetalleFacturaDevolucionPantallaState extends State<DetalleFacturaDevoluc
                     ),
                     if (tasa > 0)
                       Text(
-                        'Bs ${_fmtBsNum((_manejaAnticipo ? devUsd : reembUsd) * tasa)}',
+                        'Bs ${_fmtBsNum((_modo == 'reembolso' ? reembUsd : devUsd) * tasa)}',
                         style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: pal.gris, fontFeatures: const [FontFeature.tabularFigures()]),
                       ),
                   ],
@@ -1205,41 +1211,78 @@ class _DetalleFacturaDevolucionPantallaState extends State<DetalleFacturaDevoluc
           ),
         ),
         if (habilitado) ...[
-          if (puedeReembolso)
-            _bloque(
-              titulo: '¿Qué solicita el cliente? *',
-              icono: Icons.account_balance_wallet_outlined,
-              child: Column(
-                children: [
-                  _opcionTarjeta(
-                    key: const ValueKey('opt_anticipo'),
-                    icono: Icons.savings_outlined,
-                    titulo: 'Saldo a favor (Anticipo)',
-                    descripcion: 'Queda abonado en la cuenta del cliente para próximas compras.',
-                    avisoDeshabilitada: generico ? 'No disponible para cliente genérico.' : null,
-                    seleccionada: _manejaAnticipo,
-                    habilitada: !generico,
-                    colorActivo: pal.azulPrimario,
-                    onTap: () => setState(() => _manejaAnticipo = true),
-                  ),
+          _bloque(
+            titulo: '¿Qué solicita el cliente? *',
+            icono: Icons.account_balance_wallet_outlined,
+            child: Column(
+              children: [
+                _opcionTarjeta(
+                  key: const ValueKey('opt_anticipo'),
+                  icono: Icons.savings_outlined,
+                  titulo: 'Saldo a favor (Anticipo)',
+                  descripcion: 'Queda abonado en la cuenta del cliente para próximas compras.',
+                  avisoDeshabilitada: generico ? 'No disponible para cliente genérico.' : null,
+                  seleccionada: _modo == 'anticipo',
+                  habilitada: !generico,
+                  colorActivo: pal.azulPrimario,
+                  onTap: () => setState(() => _modo = 'anticipo'),
+                ),
+                if (puedeReembolso) ...[
                   const SizedBox(height: 8),
                   _opcionTarjeta(
                     key: const ValueKey('opt_reembolso'),
                     icono: Icons.payments_outlined,
                     titulo: 'Reembolso de dinero',
                     descripcion: 'Retorna la mercancía y se devuelve el dinero por Administración o caja.',
-                    seleccionada: !_manejaAnticipo,
+                    seleccionada: _modo == 'reembolso',
                     habilitada: true,
                     colorActivo: const Color(0xFFBE123C),
                     onTap: () => setState(() {
-                      _manejaAnticipo = false;
+                      _modo = 'reembolso';
                       _sincronizarMontoRepartoAuto();
                     }),
                   ),
                 ],
-              ),
+                const SizedBox(height: 8),
+                _opcionTarjeta(
+                  key: const ValueKey('opt_mala_factura'),
+                  icono: Icons.warning_amber_rounded,
+                  titulo: 'Devolución por mala facturación',
+                  descripcion: 'Factura mal facturada, doble o con error. Sin datos bancarios ni saldo a favor ni reembolso.',
+                  seleccionada: _modo == 'mala_factura',
+                  habilitada: true,
+                  colorActivo: const Color(0xFFD97706),
+                  onTap: () => setState(() => _modo = 'mala_factura'),
+                ),
+              ],
             ),
-          if (_manejaAnticipo)
+          ),
+          if (_modo == 'reembolso')
+            _bloqueReembolso(d, reembUsd, tasa)
+          else ...[
+            if (_modo == 'mala_factura')
+              Container(
+                margin: const EdgeInsets.only(bottom: 12),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: pal.claro(const Color(0xFFFFFBEB)),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: pal.claro(const Color(0xFFFDE68A))),
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(Icons.warning_amber_rounded, size: 18, color: pal.oscuro(const Color(0xFFB45309))),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Devolución por mala facturación: no solicita datos bancarios ni genera saldo a favor ni reembolso. Seguirá el proceso normal de verificación y aprobación.',
+                        style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: pal.oscuro(const Color(0xFF92400E)), height: 1.35),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             _bloque(
               titulo: 'Tipo de solicitud *',
               icono: Icons.tune_rounded,
@@ -1252,9 +1295,8 @@ class _DetalleFacturaDevolucionPantallaState extends State<DetalleFacturaDevoluc
                 selected: {_tipo},
                 onSelectionChanged: (s) => setState(() => _tipo = s.first),
               ),
-            )
-          else
-            _bloqueReembolso(d, reembUsd, tasa),
+            ),
+          ],
           _bloque(
             titulo: 'Motivo y observación *',
             icono: Icons.edit_note_rounded,
@@ -1930,27 +1972,27 @@ class _DetalleFacturaDevolucionPantallaState extends State<DetalleFacturaDevoluc
 
   Widget _pie(Map<String, dynamic> d) {
     final vencida = aBool(d['vencida']);
-    final generico = aBool(d['cliente_es_generico']);
     final puedeSolicitar = aBool(d['puede_solicitar']);
-    final puedeReembolso = aBool(d['puede_reembolso']);
     final lineas = aListaDeMapas(d['lineas']);
     final hayDisp = lineas.any((l) => aNum(l['disponible']) > 0);
-    final habilitado = !vencida && (!generico || puedeReembolso) && puedeSolicitar && hayDisp;
+    final habilitado = !vencida && puedeSolicitar && hayDisp;
     if (!habilitado) return const SizedBox.shrink();
 
     final devUsd = _devueltoUsd();
     final reembUsd = _reembolsableUsd();
-    final esReembolso = !_manejaAnticipo && reembUsd > 0;
+    final esReembolso = _modo == 'reembolso' && reembUsd > 0;
     final verificaEnActo = !esReembolso && aBool(d['puede_verificar_aqui']) && (aBool(d['rostro_obligatorio']) || _verificarEnActo);
-    final montoMostrar = _manejaAnticipo ? devUsd : reembUsd;
+    final montoMostrar = _modo == 'reembolso' ? reembUsd : devUsd;
 
-    final subtitulo = _manejaAnticipo
+    final subtitulo = _modo == 'anticipo'
         ? 'Saldo a favor (${_tipo == 'credito' ? 'Crédito' : 'Contado'})'
-        : (reembUsd <= 0
-            ? 'Descuenta de deuda pendiente'
-            : (_modalidadReembolso == 'tienda'
-                ? 'Reembolso por tienda (Dirección)'
-                : (_modalidadReembolso == 'administracion' ? 'Reembolso por Administración' : 'Elige Administración o caja')));
+        : (_modo == 'mala_factura'
+            ? 'Devolución por mala facturación (verificación y aprobación)'
+            : (reembUsd <= 0
+                ? 'Descuenta de deuda pendiente'
+                : (_modalidadReembolso == 'tienda'
+                    ? 'Reembolso por tienda (Dirección)'
+                    : (_modalidadReembolso == 'administracion' ? 'Reembolso por Administración' : 'Elige Administración o caja'))));
 
     final btnLabel = _enviando
         ? 'Enviando…'

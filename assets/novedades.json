@@ -1,5 +1,27 @@
 [
   {
+    "version": "0.9.70",
+    "build": 96,
+    "fecha": "2026-12-05",
+    "novedades": [
+      {
+        "emoji": "🧽",
+        "titulo": "Notebook Pro: borrador por partes, zoom libre y deshacer rápido",
+        "texto": "Borra con precisión solo el tramo que tocas sin perder toda la línea, acerca la hoja con zoom o dos dedos, y deshaz o rehaz cambios al instante desde la barra superior."
+      },
+      {
+        "emoji": "⭐",
+        "titulo": "Palabras movibles, Mis Stickers y alineación al renglón",
+        "texto": "Mueve, agranda y rota cualquier palabra escrita, crea y guarda tus stickers recortados desde fotos del teléfono, y escribe perfectamente alineado sobre cada renglón."
+      },
+      {
+        "emoji": "⚠️",
+        "titulo": "Devolución por mala facturación y mejoras en barra flotante",
+        "texto": "Nueva 3.ª opción de Devolución por mala facturación sin pedir datos bancarios ni generar saldo a favor, y barra inferior de Mi agenda con nombres completos sin recortes."
+      }
+    ]
+  },
+  {
     "version": "0.9.69",
     "build": 95,
     "fecha": "2026-12-05",

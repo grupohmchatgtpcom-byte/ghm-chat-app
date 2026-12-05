@@ -37,47 +37,47 @@ class _PortadaNotebook {
     _PortadaNotebook(
       clave: 'lavanda',
       nombre: 'Lavanda',
-      fondo: Color(0xFF6D28D9),
-      lomo: Color(0xFF4C1D95),
+      fondo: Color(0xFF5B4BC4),
+      lomo: Color(0xFF3E3192),
       cinta: Color(0xFFF472B6),
       tinta: Colors.white,
     ),
     _PortadaNotebook(
-      clave: 'rosa',
-      nombre: 'Rosa',
-      fondo: Color(0xFFDB2777),
-      lomo: Color(0xFF9D174D),
+      clave: 'cuarzo',
+      nombre: 'Cuarzo',
+      fondo: Color(0xFFBE123C),
+      lomo: Color(0xFF881337),
       cinta: Color(0xFFFDE047),
       tinta: Colors.white,
     ),
     _PortadaNotebook(
-      clave: 'marino',
-      nombre: 'Marino',
-      fondo: Color(0xFF1D4ED8),
-      lomo: Color(0xFF1E3A8A),
+      clave: 'oceano',
+      nombre: 'Océano',
+      fondo: Color(0xFF1F5F8B),
+      lomo: Color(0xFF153E5C),
       cinta: Color(0xFF38BDF8),
       tinta: Colors.white,
     ),
     _PortadaNotebook(
       clave: 'salvia',
       nombre: 'Salvia',
-      fondo: Color(0xFF047857),
-      lomo: Color(0xFF064E3B),
+      fondo: Color(0xFF3B6E52),
+      lomo: Color(0xFF264A36),
       cinta: Color(0xFFA7F3D0),
       tinta: Colors.white,
     ),
     _PortadaNotebook(
-      clave: 'arena',
+      clave: 'terracota',
       nombre: 'Terracota',
-      fondo: Color(0xFFC2410C),
-      lomo: Color(0xFF7C2D12),
+      fondo: Color(0xFFC85A32),
+      lomo: Color(0xFF8C3B1E),
       cinta: Color(0xFFFDE68A),
       tinta: Colors.white,
     ),
     _PortadaNotebook(
       clave: 'grafito',
       nombre: 'Grafito',
-      fondo: Color(0xFF18181B),
+      fondo: Color(0xFF27272A),
       lomo: Color(0xFF09090B),
       cinta: Color(0xFFF472B6),
       tinta: Colors.white,
@@ -88,55 +88,59 @@ class _PortadaNotebook {
       todas.firstWhere((p) => p.clave == clave, orElse: () => todas.first);
 }
 
-const _plantillasPapel = <({String clave, String icono, String nombre})>[
-  (clave: 'rayado', icono: '☰', nombre: 'Rayado'),
-  (clave: 'cuadricula', icono: '▦', nombre: 'Cuadrícula'),
-  (clave: 'puntos', icono: '∷', nombre: 'Puntos'),
-  (clave: 'cornell', icono: '◫', nombre: 'Cornell'),
-  (clave: 'blanco', icono: '□', nombre: 'Liso'),
+const _plantillasPapel = <({String clave, String nombre})>[
+  (clave: 'rayado', nombre: 'Rayado'),
+  (clave: 'cuadricula', nombre: 'Cuadrícula'),
+  (clave: 'puntos', nombre: 'Puntos'),
+  (clave: 'cornell', nombre: 'Cornell'),
+  (clave: 'blanco', nombre: 'Liso'),
 ];
 
 const _coloresPluma = <String>[
   '#18181b',
   '#ffffff',
   '#ef4444',
-  '#38bdf8',
-  '#a78bfa',
-  '#34d399',
-  '#fbbf24',
-  '#f472b6',
+  '#2563eb',
+  '#7c3aed',
+  '#059669',
+  '#d97706',
+  '#db2777',
 ];
 
 const _coloresResaltador = <String>[
-  '#f9a8d4',
   '#fde047',
-  '#86efac',
-  '#93c5fd',
+  '#f9a8d4',
   '#c4b5fd',
+  '#93c5fd',
+  '#86efac',
   '#fdba74',
 ];
 
-const _iconosCuaderno = <String>['📓', '📔', '📒', '🧠', '✨', '📐', '🎨', '💼'];
+const _iconosCuaderno = <String>['📓', '📔', '📒', '🧠', '📐', '🎨', '💼', '📌'];
 
 class _ResultadoScribble {
   _ResultadoScribble({
     required this.itemId,
-    required this.texto,
+    required this.esContinuacion,
+    this.textoPrevioVecino,
+    required this.palabraNueva,
     required this.candidatos,
     required this.trazosRespaldo,
   });
 
   final String itemId;
-  String texto;
+  final bool esContinuacion;
+  final String? textoPrevioVecino;
+  String palabraNueva;
   final List<String> candidatos;
   final List<TrazoNotebook> trazosRespaldo;
 }
 
-/// Estudio completo de «Notebook Digital» v2 para Mi Agenda:
-/// - Hoja grande inmersiva estilo binder de iPad (@madetoplan) con zoom y modo pantalla completa
-/// - Escritura directa con ⌨️ Teclado sobre los renglones Y con ✏️ Pencil
-/// - ✨ Lápiz Mágico (Scribble): si escribes «hola» feo a mano alzada lo acomoda en tipografía limpia
-/// - 6 tipografías/fonts (Manuscrita, Marcador, Caligrafía, Editorial, Moderna, Máquina)
+/// Estudio completo de «Notebook Digital Studio» v3 para Mi Agenda:
+/// - Barra superior con Deshacer (↶) y Rehacer (↷) rápidos siempre visibles + Zoom (− / % / +) y pellizco a 2 dedos
+/// - Borrador de precisión por partes (divide la raya donde toca sin borrarla toda de golpe) + anillo guía
+/// - Biblioteca personal «Mis Stickers» sincronizada y 100 % offline para crear stickers desde fotos y reutilizarlos
+/// - Alineación matemática sobre los renglones (`StrutStyle` exacto + `GeometriaNotebook` 1:1.40 / 28 bandas)
 class NotebookVistaAgenda extends StatefulWidget {
   const NotebookVistaAgenda({
     super.key,
@@ -161,33 +165,48 @@ class _NotebookVistaAgendaState extends State<NotebookVistaAgenda> {
   final TransformationController _zoomCtrl = TransformationController();
 
   List<CuadernoNotebook> _cuadernos = const [];
+  List<StickerGuardadoNotebook> _stickers = const [];
   int? _cuadernoActivoId;
   String? _cuadernoActivoUuid;
   int _paginaIdx = 0;
 
-  // magico | pluma | teclado | resaltador | forma | mover | borrador
+  // Herramientas: magico | pluma | borrador | resaltador | teclado | forma | mover
   String _herramienta = 'magico';
+  String _modoBorrador = 'partes'; // 'partes' | 'trazo'
+  bool _soloBorrarResaltador = false;
+  double _radioBorrador = 0.026; // 0.016 fina | 0.026 media | 0.044 grande
+  Offset? _cursorBorrador;
+
   String _colorPluma = '#18181b';
-  double _grosorPluma = 3.2;
-  String _colorResaltador = '#f9a8d4';
-  double _grosorResaltador = 16.0;
+  double _grosorPluma = 3.0;
+  String _colorResaltador = '#fde047';
+  final double _grosorResaltador = 16.0;
   String _tipoForma = 'flecha';
   String _fuenteActiva = 'manuscrita';
-  double _nivelZoom = 1.0; // 1.0 | 1.45 | 1.9
+
+  double _nivelZoom = 1.0; // 0.85 .. 3.00
   bool _modoZen = false;
+  int _dedosActivos = 0;
 
   TrazoNotebook? _trazoEnCurso;
   FormaNotebook? _formaEnCurso;
+  LienzoNotebook? _snapAntesGesto;
+  bool _huboCambioBorrado = false;
   String? _seleccionTextoId;
   String? _seleccionImagenId;
 
-  // Agrupación de trazos para ✨ Lápiz Mágico («hola» feo -> letra bonita)
+  // Marcas de tiempo relativas y agrupación para ✨ Auto-letra
   final List<TrazoNotebook> _bufferMagico = <TrazoNotebook>[];
+  final Map<String, List<int>> _tiemposTrazos = <String, List<int>>{};
+  int _inicioPalabraMs = 0;
+  LienzoNotebook? _snapAntesPalabraMagica;
   Timer? _timerMagico;
   _ResultadoScribble? _ultimoScribble;
   Timer? _timerOcultarScribble;
 
   final List<LienzoNotebook> _historial = <LienzoNotebook>[];
+  final List<LienzoNotebook> _futuroRedo = <LienzoNotebook>[];
+  LienzoNotebook? _snapAntesTeclado;
   Timer? _debounceGuardar;
   bool _guardando = false;
   bool _exportandoPng = false;
@@ -216,6 +235,7 @@ class _NotebookVistaAgendaState extends State<NotebookVistaAgenda> {
     super.initState();
     AgendaOffline.instancia.cambios.addListener(_alCambiarPaqueteExterno);
     _ctrlTextoHoja.addListener(_alEscribirEnHoja);
+    _focoTextoHoja.addListener(_alCambiarFocoTeclado);
     _cargarLocal();
   }
 
@@ -223,6 +243,7 @@ class _NotebookVistaAgendaState extends State<NotebookVistaAgenda> {
   void dispose() {
     AgendaOffline.instancia.cambios.removeListener(_alCambiarPaqueteExterno);
     _ctrlTextoHoja.removeListener(_alEscribirEnHoja);
+    _focoTextoHoja.removeListener(_alCambiarFocoTeclado);
     _ctrlTextoHoja.dispose();
     _focoTextoHoja.dispose();
     _zoomCtrl.dispose();
@@ -232,11 +253,24 @@ class _NotebookVistaAgendaState extends State<NotebookVistaAgenda> {
     super.dispose();
   }
 
+  void _alCambiarFocoTeclado() {
+    if (_focoTextoHoja.hasFocus) {
+      final pag = _paginaActiva;
+      _snapAntesTeclado = pag?.lienzo.clonar();
+    } else {
+      _snapAntesTeclado = null;
+    }
+  }
+
   void _alEscribirEnHoja() {
     if (_sincronizandoCtrlHoja) return;
     final pag = _paginaActiva;
     if (pag == null) return;
     if (pag.lienzo.textoHoja.contenido != _ctrlTextoHoja.text) {
+      if (_snapAntesTeclado != null) {
+        _empujarHistorial(pag, previoExplicito: _snapAntesTeclado);
+        _snapAntesTeclado = null;
+      }
       pag.lienzo.textoHoja.contenido = _ctrlTextoHoja.text;
       _programarGuardado();
     }
@@ -261,9 +295,11 @@ class _NotebookVistaAgendaState extends State<NotebookVistaAgenda> {
 
   Future<void> _cargarLocal() async {
     final lista = await NotebookOffline.instancia.listar(widget.uid);
+    final stks = await NotebookOffline.instancia.listarStickers(widget.uid);
     if (!mounted) return;
     setState(() {
       _cuadernos = lista;
+      _stickers = stks;
       final activo = _cuadernoActivo;
       if (activo != null) {
         _cuadernoActivoId = activo.id;
@@ -276,17 +312,41 @@ class _NotebookVistaAgendaState extends State<NotebookVistaAgenda> {
     });
   }
 
-  void _empujarHistorial(PaginaNotebook pag) {
-    _historial.add(pag.lienzo.clonar());
-    if (_historial.length > 25) _historial.removeAt(0);
+  void _empujarHistorial(PaginaNotebook pag, {LienzoNotebook? previoExplicito}) {
+    final snap = previoExplicito ?? pag.lienzo.clonar();
+    _historial.add(snap);
+    if (_historial.length > 40) _historial.removeAt(0);
+    _futuroRedo.clear();
   }
 
   void _deshacer() {
     final pag = _paginaActiva;
     if (pag == null || _historial.isEmpty) return;
+    _timerMagico?.cancel();
+    _bufferMagico.clear();
     HapticFeedback.selectionClick();
     setState(() {
+      _futuroRedo.add(pag.lienzo.clonar());
+      if (_futuroRedo.length > 40) _futuroRedo.removeAt(0);
       pag.lienzo = _historial.removeLast();
+      _seleccionImagenId = null;
+      _seleccionTextoId = null;
+      _ultimoScribble = null;
+      _sincronizarTextoHojaConPagina();
+    });
+    _programarGuardado();
+  }
+
+  void _rehacer() {
+    final pag = _paginaActiva;
+    if (pag == null || _futuroRedo.isEmpty) return;
+    _timerMagico?.cancel();
+    _bufferMagico.clear();
+    HapticFeedback.selectionClick();
+    setState(() {
+      _historial.add(pag.lienzo.clonar());
+      if (_historial.length > 40) _historial.removeAt(0);
+      pag.lienzo = _futuroRedo.removeLast();
       _seleccionImagenId = null;
       _seleccionTextoId = null;
       _ultimoScribble = null;
@@ -364,6 +424,7 @@ class _NotebookVistaAgendaState extends State<NotebookVistaAgenda> {
       _nivelZoom = 1.0;
       _zoomCtrl.value = Matrix4.identity();
       _historial.clear();
+      _futuroRedo.clear();
       _seleccionImagenId = null;
       _seleccionTextoId = null;
       _ultimoScribble = null;
@@ -389,33 +450,41 @@ class _NotebookVistaAgendaState extends State<NotebookVistaAgenda> {
       _seleccionTextoId = null;
       _ultimoScribble = null;
       _historial.clear();
+      _futuroRedo.clear();
     });
     widget.alCambiarAbierto?.call(false);
     await _cargarLocal();
   }
 
-  void _alternarZoom() {
+  void _fijarZoom(double destino) {
     HapticFeedback.selectionClick();
+    final nuevo = (destino * 100).round() / 100.0;
+    final limpio = nuevo.clamp(0.85, 3.0);
     setState(() {
-      if (_nivelZoom == 1.0) {
-        _nivelZoom = 1.45;
-      } else if (_nivelZoom == 1.45) {
-        _nivelZoom = 1.9;
-      } else {
-        _nivelZoom = 1.0;
-      }
+      _nivelZoom = limpio;
       _zoomCtrl.value = Matrix4.diagonal3Values(_nivelZoom, _nivelZoom, 1.0);
     });
   }
 
-  // ── ✨ Lápiz Mágico: convierte trazos feos como «hola» en letra limpia ───────
+  // ── ✨ Auto-letra: convierte trazos manuscritos y los alinea matemáticamente al renglón ─
 
-  Future<void> _acomodarTrazosATexto(List<TrazoNotebook> lote) async {
+  double _estimarAnchoTextoNorm(String texto, String fuente, double tamanoBase) {
+    final tp = TextPainter(
+      text: TextSpan(
+        text: texto,
+        style: FuenteNotebook.estilo(clave: fuente, fontSize: tamanoBase, color: Colors.black),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    return tp.width / GeometriaNotebook.anchoBase;
+  }
+
+  Future<void> _acomodarTrazosATexto(List<TrazoNotebook> lote, {LienzoNotebook? snapPrevio}) async {
     final pag = _paginaActiva;
     if (pag == null || lote.isEmpty || !mounted) return;
     final app = context.read<AppEstado>();
 
-    double minX = 1.0, minY = 2.0, maxX = 0.0, maxY = 0.0;
+    double minX = 1.0, minY = 1.0, maxX = 0.0, maxY = 0.0;
     for (final tr in lote) {
       for (final pt in tr.puntos) {
         if (pt.dx < minX) minX = pt.dx;
@@ -425,7 +494,29 @@ class _NotebookVistaAgendaState extends State<NotebookVistaAgenda> {
       }
     }
 
-    final reconocido = await NotebookOffline.instancia.reconocerTrazoManoAlzada(app.api, lote);
+    final minK = (pag.plantilla == 'rayado' || pag.plantilla == 'cornell')
+        ? GeometriaNotebook.primeraLineaRayado
+        : 2;
+    const maxK = GeometriaNotebook.ultimaLineaRayado;
+    final baseEstimadaY = minY + (maxY - minY) * 0.74;
+    final lineaK = (baseEstimadaY * GeometriaNotebook.bandasY).round().clamp(minK, maxK);
+
+    // Continuación palabra por palabra sobre el mismo renglón k (estilo Freenotes)
+    final vecinoIzq = pag.lienzo.textos.where((tx) {
+      if (tx.estilo != 'texto' || tx.lineaK != lineaK || tx.rotacion != 0) return false;
+      final finX = tx.x + _estimarAnchoTextoNorm(tx.texto, tx.fuente, tx.tamano);
+      return minX >= tx.x - 0.01 && (minX - finX) <= 0.18;
+    }).firstOrNull;
+
+    final reconocido = await NotebookOffline.instancia.reconocerTrazoManoAlzada(
+      app.api,
+      lote,
+      tiemposPorId: _tiemposTrazos,
+      contextoPrevio: vecinoIzq?.texto,
+    );
+    for (final tr in lote) {
+      _tiemposTrazos.remove(tr.id);
+    }
     if (!mounted) return;
     if (reconocido == null || reconocido.texto.isEmpty) {
       if (_herramienta != 'magico') {
@@ -435,31 +526,66 @@ class _NotebookVistaAgendaState extends State<NotebookVistaAgenda> {
     }
 
     final idsQuitar = lote.map((x) => x.id).toSet();
-    final altoNorm = (maxY - minY).clamp(0.035, 0.45);
-    final tamCalc = (altoNorm * 260.0).clamp(16.0, 34.0);
-    final nuevoId = 'tx_${DateTime.now().microsecondsSinceEpoch}';
+    const tamUnificado = 18.0;
+    final padIzqNorm = pag.plantilla == 'cornell'
+        ? 0.30
+        : (pag.plantilla == 'rayado' ? 0.132 : 0.06);
+
+    _empujarHistorial(pag, previoExplicito: snapPrevio ?? pag.lienzo.clonar());
 
     setState(() {
       pag.lienzo.trazos.removeWhere((x) => idsQuitar.contains(x.id));
-      pag.lienzo.textos.add(TextoNotebook(
-        id: nuevoId,
-        estilo: 'texto',
-        fuente: _fuenteActiva,
-        x: minX.clamp(0.03, 0.84),
-        y: minY.clamp(0.02, 0.92),
-        w: ((maxX - minX) + 0.20).clamp(0.28, 0.90),
-        texto: reconocido.texto,
-        colorTexto: _colorPluma,
-        colorFondo: '#fde68a',
-        tamano: tamCalc,
-        rotacion: 0.0,
-      ));
-      _ultimoScribble = _ResultadoScribble(
-        itemId: nuevoId,
-        texto: reconocido.texto,
-        candidatos: reconocido.candidatos,
-        trazosRespaldo: lote,
-      );
+
+      if (vecinoIzq != null) {
+        final prevTxt = vecinoIzq.texto;
+        final sinEspacio = RegExp(r'[-(/¿¡]$').hasMatch(prevTxt) || RegExp(r'^[,.;:?!)]').hasMatch(reconocido.texto);
+        vecinoIzq.texto = '$prevTxt${sinEspacio ? '' : ' '}${reconocido.texto}';
+        final nuevoAncho = _estimarAnchoTextoNorm(vecinoIzq.texto, vecinoIzq.fuente, vecinoIzq.tamano);
+        vecinoIzq.w = math.max(vecinoIzq.w, nuevoAncho + 0.08).clamp(0.20, 0.96 - vecinoIzq.x);
+        vecinoIzq.y = GeometriaNotebook.calcularYEnRenglon(
+          lineaK: lineaK,
+          fuente: vecinoIzq.fuente,
+          tamanoBase: vecinoIzq.tamano,
+        );
+        _ultimoScribble = _ResultadoScribble(
+          itemId: vecinoIzq.id,
+          esContinuacion: true,
+          textoPrevioVecino: prevTxt,
+          palabraNueva: reconocido.texto,
+          candidatos: reconocido.candidatos,
+          trazosRespaldo: lote,
+        );
+      } else {
+        final xSnap = (minX - padIzqNorm).abs() < 0.065 ? padIzqNorm : minX.clamp(0.03, 0.86);
+        final yExacta = GeometriaNotebook.calcularYEnRenglon(
+          lineaK: lineaK,
+          fuente: _fuenteActiva,
+          tamanoBase: tamUnificado,
+        );
+        final anchoEst = _estimarAnchoTextoNorm(reconocido.texto, _fuenteActiva, tamUnificado);
+        final nuevoId = 'tx_${DateTime.now().microsecondsSinceEpoch}';
+        pag.lienzo.textos.add(TextoNotebook(
+          id: nuevoId,
+          estilo: 'texto',
+          fuente: _fuenteActiva,
+          x: xSnap,
+          y: yExacta,
+          w: math.max(0.24, anchoEst + 0.08).clamp(0.20, 0.96 - xSnap),
+          texto: reconocido.texto,
+          colorTexto: _colorPluma,
+          colorFondo: '#fde047',
+          tamano: tamUnificado,
+          rotacion: 0.0,
+          lineaK: lineaK,
+        ));
+        _ultimoScribble = _ResultadoScribble(
+          itemId: nuevoId,
+          esContinuacion: false,
+          palabraNueva: reconocido.texto,
+          candidatos: reconocido.candidatos,
+          trazosRespaldo: lote,
+        );
+      }
     });
 
     _timerOcultarScribble?.cancel();
@@ -548,6 +674,7 @@ class _NotebookVistaAgendaState extends State<NotebookVistaAgenda> {
       c.paginas.add(nueva);
       _paginaIdx = c.paginas.length - 1;
       _historial.clear();
+      _futuroRedo.clear();
       _seleccionImagenId = null;
       _seleccionTextoId = null;
       _ultimoScribble = null;
@@ -625,13 +752,14 @@ class _NotebookVistaAgendaState extends State<NotebookVistaAgenda> {
         setState(() {
           _paginaIdx = math.max(0, math.min(_paginaIdx, actualizado.paginas.length - 1));
           _historial.clear();
+          _futuroRedo.clear();
           _sincronizarTextoHojaConPagina();
         });
       }
     }
   }
 
-  Future<void> _abrirEditorTexto({TextoNotebook? existente}) async {
+  Future<void> _abrirEditorTexto({TextoNotebook? existente, String? estiloInicial}) async {
     final pag = _paginaActiva;
     if (pag == null) return;
     final res = await showModalBottomSheet<TextoNotebook>(
@@ -642,7 +770,9 @@ class _NotebookVistaAgendaState extends State<NotebookVistaAgenda> {
       builder: (_) => _HojaTextoNotebook(
         tema: widget.tema,
         hojaOscura: ColorHojaNotebook.esOscuro(pag.colorHoja),
+        plantilla: pag.plantilla,
         fuenteInicial: _fuenteActiva,
+        estiloInicial: estiloInicial,
         existente: existente,
       ),
     );
@@ -663,75 +793,134 @@ class _NotebookVistaAgendaState extends State<NotebookVistaAgenda> {
     _programarGuardado(inmediato: true);
   }
 
-  Future<void> _elegirEInsertarImagen() async {
+  // ── Biblioteca Personal «Mis Stickers» y Creación desde Galería / Cámara ─────
+
+  Future<void> _abrirColeccionStickers() async {
     final pag = _paginaActiva;
     if (pag == null) return;
-    final origen = await showModalBottomSheet<ImageSource>(
+    await _cargarLocal();
+    if (!mounted) return;
+
+    await showModalBottomSheet<void>(
       context: context,
-      backgroundColor: widget.tema.superficie,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
-      ),
-      builder: (ctx) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Insertar foto o sticker',
-                style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w900, color: widget.tema.tinta),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                'Luego podrás moverla, girarla o recortarla en rectángulo o silueta libre.',
-                style: TextStyle(fontSize: 12.5, color: widget.tema.tinta2),
-              ),
-              const SizedBox(height: 12),
-              ListTile(
-                leading: const Icon(Icons.photo_library_rounded),
-                title: const Text('Elegir de la galería', style: TextStyle(fontWeight: FontWeight.w700)),
-                onTap: () => Navigator.pop(ctx, ImageSource.gallery),
-              ),
-              ListTile(
-                leading: const Icon(Icons.photo_camera_rounded),
-                title: const Text('Tomar foto con cámara', style: TextStyle(fontWeight: FontWeight.w700)),
-                onTap: () => Navigator.pop(ctx, ImageSource.camera),
-              ),
-            ],
-          ),
-        ),
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Colors.transparent,
+      builder: (sheetCtx) => _HojaMisStickersNotebook(
+        tema: widget.tema,
+        uid: widget.uid,
+        stickersIniciales: _stickers,
+        alElegirStickerGuardado: (stk) {
+          Navigator.of(sheetCtx).pop();
+          final nuevaImg = stk.aImagenEnHoja();
+          _empujarHistorial(pag);
+          setState(() {
+            pag.lienzo.imagenes.add(nuevaImg);
+            _herramienta = 'mover';
+            _seleccionImagenId = nuevaImg.id;
+            _seleccionTextoId = null;
+          });
+          _programarGuardado(inmediato: true);
+          avisoCorto(context, 'Sticker colocado en la hoja.');
+        },
+        alCrearDesdeOrigen: (origen, recortarComoSticker) async {
+          Navigator.of(sheetCtx).pop();
+          await _capturarImagenYProcesar(origen, crearStickerRecortado: recortarComoSticker);
+        },
+        alEliminarSticker: (stk) async {
+          final app = context.read<AppEstado>();
+          await NotebookOffline.instancia.eliminarSticker(app.api, widget.uid, stk.id, local: app.local);
+          await _cargarLocal();
+        },
       ),
     );
-    if (origen == null || !mounted) return;
+  }
+
+  Future<void> _capturarImagenYProcesar(ImageSource origen, {required bool crearStickerRecortado}) async {
+    final pag = _paginaActiva;
+    if (pag == null || !mounted) return;
     try {
       final xfile = await _picker.pickImage(source: origen, maxWidth: 1600, maxHeight: 1600, imageQuality: 86);
       if (xfile == null || !mounted) return;
       final app = context.read<AppEstado>();
-      final sticker = await NotebookOffline.instancia.prepararImagenParaHoja(
+      final baseImg = await NotebookOffline.instancia.prepararImagenParaHoja(
         app.api,
         widget.uid,
         File(xfile.path),
       );
       if (!mounted) return;
+
+      if (crearStickerRecortado) {
+        final resultado = await showModalBottomSheet<_ResultadoRecorteModal>(
+          context: context,
+          isScrollControlled: true,
+          useSafeArea: true,
+          backgroundColor: Colors.transparent,
+          builder: (_) => _HojaRecorteStickerNotebook(
+            tema: widget.tema,
+            imagen: baseImg,
+            guardarEnColeccionPorDefecto: true,
+          ),
+        );
+        if (resultado == null || !mounted) return;
+        if (resultado.guardarEnColeccion) {
+          await NotebookOffline.instancia.guardarSticker(
+            app.api,
+            widget.uid,
+            archivoServidor: baseImg.archivo,
+            urlServidor: baseImg.url,
+            rutaLocalExistente: baseImg.rutaLocal,
+            stickerBorde: baseImg.stickerBorde,
+            aspecto: 1.0,
+            recorteRect: baseImg.recorteRect,
+            recortePoligono: baseImg.recortePoligono,
+            local: app.local,
+          );
+          await _cargarLocal();
+        }
+      }
+
+      if (!mounted) return;
       _empujarHistorial(pag);
       setState(() {
-        pag.lienzo.imagenes.add(sticker);
+        pag.lienzo.imagenes.add(baseImg);
         _herramienta = 'mover';
-        _seleccionImagenId = sticker.id;
+        _seleccionImagenId = baseImg.id;
         _seleccionTextoId = null;
       });
       _programarGuardado(inmediato: true);
+      if (crearStickerRecortado) {
+        avisoCorto(context, 'Sticker creado y listo para usar en tus cuadernos.');
+      }
     } catch (_) {
       if (mounted) avisoCorto(context, 'No se pudo cargar la imagen.', mal: true);
     }
   }
 
+  Future<void> _guardarImagenActualEnMisStickers(ImagenNotebook im) async {
+    final app = context.read<AppEstado>();
+    final aspecto = ((im.h * GeometriaNotebook.aspectoHoja) / math.max(0.08, im.w)).clamp(0.25, 3.5);
+    await NotebookOffline.instancia.guardarSticker(
+      app.api,
+      widget.uid,
+      archivoServidor: im.archivo,
+      urlServidor: im.url,
+      rutaLocalExistente: im.rutaLocal,
+      stickerBorde: im.stickerBorde,
+      aspecto: aspecto,
+      recorteRect: im.recorteRect,
+      recortePoligono: im.recortePoligono,
+      local: app.local,
+    );
+    await _cargarLocal();
+    if (mounted) avisoCorto(context, 'Guardado en Mis Stickers para usar en cualquier hoja.');
+  }
+
   Future<void> _abrirRecorteSticker(ImagenNotebook im) async {
     final pag = _paginaActiva;
     if (pag == null) return;
-    final cambio = await showModalBottomSheet<bool>(
+    final snap = pag.lienzo.clonar();
+    final res = await showModalBottomSheet<_ResultadoRecorteModal>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
@@ -739,11 +928,18 @@ class _NotebookVistaAgendaState extends State<NotebookVistaAgenda> {
       builder: (_) => _HojaRecorteStickerNotebook(
         tema: widget.tema,
         imagen: im,
+        guardarEnColeccionPorDefecto: false,
       ),
     );
-    if (cambio == true && mounted) {
-      setState(() {});
-      _programarGuardado(inmediato: true);
+    if (res != null && mounted) {
+      _empujarHistorial(pag, previoExplicito: snap);
+      if (res.guardarEnColeccion) {
+        await _guardarImagenActualEnMisStickers(im);
+      }
+      if (mounted) {
+        setState(() {});
+        _programarGuardado(inmediato: true);
+      }
     }
   }
 
@@ -784,26 +980,43 @@ class _NotebookVistaAgendaState extends State<NotebookVistaAgenda> {
   // ── Interacción táctil sobre la hoja ────────────────────────────────────────
 
   Offset _norm(Offset local, Size s) => Offset(
-        (local.dx / math.max(1.0, s.width)).clamp(0.005, 0.995),
-        (local.dy / math.max(1.0, s.height)).clamp(0.005, 0.995),
+        (local.dx / math.max(1.0, s.width)).clamp(0.0, 1.0),
+        (local.dy / math.max(1.0, s.height)).clamp(0.0, 1.0),
       );
 
   void _alIniciarTrazo(Offset local, Size s, PaginaNotebook pag) {
+    if (_dedosActivos >= 2) return;
     _timerMagico?.cancel();
     final p = _norm(local, s);
+    _snapAntesGesto = pag.lienzo.clonar();
+
     if (_herramienta == 'borrador') {
-      _empujarHistorial(pag);
-      _borrarCercaDe(p, pag);
+      _huboCambioBorrado = NotebookOffline.borrarPorPartes(
+        pag.lienzo,
+        p,
+        radio: _radioBorrador,
+        modoTrazoEntero: _modoBorrador == 'trazo',
+        soloResaltador: _soloBorrarResaltador,
+      );
+      setState(() => _cursorBorrador = p);
       return;
     }
+
     if (_herramienta == 'pluma' || _herramienta == 'magico' || _herramienta == 'resaltador') {
-      _empujarHistorial(pag);
+      if (_bufferMagico.isEmpty) {
+        _inicioPalabraMs = DateTime.now().millisecondsSinceEpoch;
+        _snapAntesPalabraMagica = _snapAntesGesto;
+      }
       final esRes = _herramienta == 'resaltador';
+      final nuevoId = 'tr_${DateTime.now().microsecondsSinceEpoch}';
+      _tiemposTrazos[nuevoId] = <int>[
+        math.max(0, DateTime.now().millisecondsSinceEpoch - _inicioPalabraMs),
+      ];
       setState(() {
         _seleccionImagenId = null;
         _seleccionTextoId = null;
         _trazoEnCurso = TrazoNotebook(
-          id: 'tr_${DateTime.now().microsecondsSinceEpoch}',
+          id: nuevoId,
           tipo: esRes ? 'resaltador' : 'pluma',
           color: esRes ? _colorResaltador : _colorPluma,
           grosor: esRes ? _grosorResaltador : _grosorPluma,
@@ -812,8 +1025,8 @@ class _NotebookVistaAgendaState extends State<NotebookVistaAgenda> {
       });
       return;
     }
+
     if (_herramienta == 'forma') {
-      _empujarHistorial(pag);
       setState(() {
         _seleccionImagenId = null;
         _seleccionTextoId = null;
@@ -832,14 +1045,26 @@ class _NotebookVistaAgendaState extends State<NotebookVistaAgenda> {
   }
 
   void _alMoverTrazo(Offset local, Size s, PaginaNotebook pag) {
+    if (_dedosActivos >= 2) return;
     final p = _norm(local, s);
     if (_herramienta == 'borrador') {
-      _borrarCercaDe(p, pag);
+      final cambio = NotebookOffline.borrarPorPartes(
+        pag.lienzo,
+        p,
+        radio: _radioBorrador,
+        modoTrazoEntero: _modoBorrador == 'trazo',
+        soloResaltador: _soloBorrarResaltador,
+      );
+      if (cambio) _huboCambioBorrado = true;
+      setState(() => _cursorBorrador = p);
       return;
     }
     if (_trazoEnCurso != null) {
       final pts = _trazoEnCurso!.puntos;
-      if (pts.isEmpty || (pts.last - p).distance > 0.0028) {
+      if (pts.isEmpty || NotebookOffline.distIsotropica(pts.last, p) > 0.0024) {
+        _tiemposTrazos[_trazoEnCurso!.id]?.add(
+          math.max(0, DateTime.now().millisecondsSinceEpoch - _inicioPalabraMs),
+        );
         setState(() => pts.add(p));
       }
       return;
@@ -863,12 +1088,19 @@ class _NotebookVistaAgendaState extends State<NotebookVistaAgenda> {
 
   void _alTerminarTrazo(PaginaNotebook pag) {
     if (_herramienta == 'borrador') {
-      _programarGuardado();
+      if (_cursorBorrador != null) setState(() => _cursorBorrador = null);
+      if (_huboCambioBorrado) {
+        _empujarHistorial(pag, previoExplicito: _snapAntesGesto);
+        _programarGuardado();
+      }
+      _huboCambioBorrado = false;
+      _snapAntesGesto = null;
       return;
     }
     if (_trazoEnCurso != null) {
       final raw = _trazoEnCurso!;
-      final suavizados = raw.puntos.length >= 4
+      final esMagico = _herramienta == 'magico';
+      final suavizados = (!esMagico && raw.puntos.length >= 4)
           ? NotebookOffline.suavizarChaikin(raw.puntos)
           : (raw.puntos.length == 1
               ? <Offset>[
@@ -886,49 +1118,45 @@ class _NotebookVistaAgendaState extends State<NotebookVistaAgenda> {
         grosor: raw.grosor,
         puntos: suavizados,
       );
+      if (!esMagico) {
+        _empujarHistorial(pag, previoExplicito: _snapAntesGesto);
+        _tiemposTrazos.remove(raw.id);
+      }
       setState(() {
         pag.lienzo.trazos.add(tr);
         _trazoEnCurso = null;
       });
+      _snapAntesGesto = null;
       _programarGuardado();
 
-      if (_herramienta == 'magico') {
+      if (esMagico) {
         _bufferMagico.add(tr);
         _timerMagico?.cancel();
-        _timerMagico = Timer(const Duration(milliseconds: 850), () {
+        final snapPalabra = _snapAntesPalabraMagica;
+        _timerMagico = Timer(const Duration(milliseconds: 980), () {
           if (!mounted) return;
           final lote = List<TrazoNotebook>.from(_bufferMagico);
           _bufferMagico.clear();
-          unawaited(_acomodarTrazosATexto(lote));
+          _snapAntesPalabraMagica = null;
+          unawaited(_acomodarTrazosATexto(lote, snapPrevio: snapPalabra));
         });
       }
       return;
     }
     if (_formaEnCurso != null) {
       final fm = _formaEnCurso!;
-      final dist = (Offset(fm.x1, fm.y1) - Offset(fm.x2, fm.y2)).distance;
-      setState(() {
-        if (dist > 0.015) pag.lienzo.formas.add(fm);
-        _formaEnCurso = null;
-      });
-      _programarGuardado();
-    }
-  }
-
-  void _borrarCercaDe(Offset p, PaginaNotebook pag) {
-    const umbral = 0.042;
-    final antesT = pag.lienzo.trazos.length;
-    final antesF = pag.lienzo.formas.length;
-    pag.lienzo.trazos.removeWhere((tr) => tr.puntos.any((pt) => (pt - p).distance < umbral));
-    pag.lienzo.formas.removeWhere((fm) {
-      final cx = (fm.x1 + fm.x2) / 2;
-      final cy = (fm.y1 + fm.y2) / 2;
-      return (Offset(fm.x1, fm.y1) - p).distance < umbral ||
-          (Offset(fm.x2, fm.y2) - p).distance < umbral ||
-          (Offset(cx, cy) - p).distance < umbral;
-    });
-    if (pag.lienzo.trazos.length != antesT || pag.lienzo.formas.length != antesF) {
-      setState(() {});
+      final dist = NotebookOffline.distIsotropica(Offset(fm.x1, fm.y1), Offset(fm.x2, fm.y2));
+      if (dist > 0.015) {
+        _empujarHistorial(pag, previoExplicito: _snapAntesGesto);
+        setState(() {
+          pag.lienzo.formas.add(fm);
+          _formaEnCurso = null;
+        });
+        _programarGuardado();
+      } else {
+        setState(() => _formaEnCurso = null);
+      }
+      _snapAntesGesto = null;
     }
   }
 
@@ -966,7 +1194,7 @@ class _NotebookVistaAgendaState extends State<NotebookVistaAgenda> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      '📓 Notebook Digital',
+                      'Notebook Digital',
                       style: TextStyle(
                         fontSize: 19,
                         fontWeight: FontWeight.w900,
@@ -976,7 +1204,7 @@ class _NotebookVistaAgendaState extends State<NotebookVistaAgenda> {
                     ),
                     const SizedBox(height: 3),
                     Text(
-                      'Hoja grande, escritura con teclado o pencil, acomodo mágico de letra y stickers.',
+                      'Zoom libre, borrador por partes, auto-letra sobre renglón y colección Mis Stickers.',
                       style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: t.tinta2),
                     ),
                   ],
@@ -1011,14 +1239,14 @@ class _NotebookVistaAgendaState extends State<NotebookVistaAgenda> {
             child: Column(
               children: [
                 Container(
-                  width: 58,
-                  height: 58,
+                  width: 56,
+                  height: 56,
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
                     color: t.acentoSuave,
                     borderRadius: BorderRadius.circular(18),
                   ),
-                  child: const Text('📓', style: TextStyle(fontSize: 28)),
+                  child: Icon(Icons.menu_book_rounded, size: 28, color: t.acento),
                 ),
                 const SizedBox(height: 12),
                 Text(
@@ -1028,7 +1256,7 @@ class _NotebookVistaAgendaState extends State<NotebookVistaAgenda> {
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  'Hoja a pantalla completa, 6 fuentes, teclado sobre los renglones, Lápiz Mágico que acomoda tu letra y stickers recortables.',
+                  'Hoja ampliable con zoom, borrador por partes, teclado y Auto-letra alineados a los renglones, y colección personal de stickers.',
                   textAlign: TextAlign.center,
                   style: TextStyle(fontSize: 13, height: 1.35, color: t.tinta2),
                 ),
@@ -1187,7 +1415,7 @@ class _NotebookVistaAgendaState extends State<NotebookVistaAgenda> {
     );
   }
 
-  // ── Vista 2: Estudio Inmersivo Hoja Grande (estilo Binder de iPad @madetoplan) ─
+  // ── Vista 2: Estudio Inmersivo Hoja Grande (GoodNotes / Freenotes / PencilKit) ─
 
   Widget _construirEstudioInmersivo(CuadernoNotebook c) {
     final pag = _paginaActiva!;
@@ -1200,7 +1428,7 @@ class _NotebookVistaAgendaState extends State<NotebookVistaAgenda> {
     final zoomPct = (_nivelZoom * 100).round();
 
     return Container(
-      color: const Color(0xFF12131A),
+      color: const Color(0xFF111319),
       padding: const EdgeInsets.fromLTRB(6, 4, 3, 5),
       child: Stack(
         children: [
@@ -1208,23 +1436,18 @@ class _NotebookVistaAgendaState extends State<NotebookVistaAgenda> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               if (!_modoZen) ...[
-                // 1. Barra superior compacta dentro del marco oscuro del binder
+                // 1. Barra superior compacta con Deshacer/Rehacer siempre a la vista + Zoom − % +
                 SizedBox(
-                  height: 36,
+                  height: 34,
                   child: Row(
                     children: [
-                      _PastillaTopeBinder(
+                      _BtnIconoTope(
                         llave: const ValueKey('nb_btn_volver_estante'),
+                        icono: Icons.chevron_left_rounded,
+                        tooltip: 'Volver a cuadernos',
                         alTocar: _volverAEstanteria,
-                        hijo: const Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(Icons.chevron_left_rounded, size: 18, color: Colors.white),
-                            Text('Cuadernos', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: Colors.white)),
-                          ],
-                        ),
                       ),
-                      const SizedBox(width: 6),
+                      const SizedBox(width: 4),
                       Expanded(
                         child: InkWell(
                           borderRadius: BorderRadius.circular(8),
@@ -1241,14 +1464,14 @@ class _NotebookVistaAgendaState extends State<NotebookVistaAgenda> {
                                     shape: BoxShape.circle,
                                   ),
                                 ),
-                                const SizedBox(width: 6),
+                                const SizedBox(width: 5),
                                 Expanded(
                                   child: Text(
                                     pag.titulo,
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: const TextStyle(
-                                      fontSize: 13,
+                                      fontSize: 12.5,
                                       fontWeight: FontWeight.w800,
                                       color: Colors.white,
                                     ),
@@ -1259,63 +1482,117 @@ class _NotebookVistaAgendaState extends State<NotebookVistaAgenda> {
                           ),
                         ),
                       ),
-                      _PastillaTopeBinder(
-                        llave: const ValueKey('nb_btn_hoja'),
-                        alTocar: _abrirEstiloHoja,
-                        hijo: Row(
+                      // Grupo rápido Deshacer (↶) / Rehacer (↷) siempre visible
+                      Container(
+                        height: 31,
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.08),
+                          borderRadius: BorderRadius.circular(9),
+                          border: Border.all(color: Colors.white.withValues(alpha: 0.13)),
+                        ),
+                        child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Container(
-                              width: 11,
-                              height: 11,
-                              decoration: BoxDecoration(
-                                color: ColorHojaNotebook.aColor(pag.colorHoja),
-                                shape: BoxShape.circle,
-                                border: Border.all(color: Colors.white54),
+                            _BtnIconoGrupo(
+                              llave: const ValueKey('nb_tool_deshacer'),
+                              icono: Icons.undo_rounded,
+                              habilitado: _historial.isNotEmpty,
+                              alTocar: _deshacer,
+                            ),
+                            Container(width: 1, height: 16, color: Colors.white12),
+                            _BtnIconoGrupo(
+                              llave: const ValueKey('nb_tool_rehacer'),
+                              icono: Icons.redo_rounded,
+                              habilitado: _futuroRedo.isNotEmpty,
+                              alTocar: _rehacer,
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      // Stepper de Zoom (− / 100% / +)
+                      Container(
+                        height: 31,
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.08),
+                          borderRadius: BorderRadius.circular(9),
+                          border: Border.all(color: Colors.white.withValues(alpha: 0.13)),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            _BtnTextoGrupo(
+                              llave: const ValueKey('nb_btn_zoom_menos'),
+                              texto: '−',
+                              alTocar: () => _fijarZoom(_nivelZoom - 0.25),
+                            ),
+                            InkWell(
+                              key: const ValueKey('nb_btn_zoom'),
+                              onTap: () => _fijarZoom((_nivelZoom - 1.0).abs() > 0.03 ? 1.0 : 1.5),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 5),
+                                alignment: Alignment.center,
+                                color: (_nivelZoom - 1.0).abs() > 0.03
+                                    ? const Color(0x3338BDF8)
+                                    : Colors.transparent,
+                                child: Text(
+                                  '$zoomPct%',
+                                  style: TextStyle(
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w900,
+                                    color: (_nivelZoom - 1.0).abs() > 0.03 ? const Color(0xFFBAE6FD) : Colors.white,
+                                    fontFeatures: const [FontFeature.tabularFigures()],
+                                  ),
+                                ),
                               ),
                             ),
-                            const SizedBox(width: 5),
-                            const Text('Hoja', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: Colors.white)),
+                            _BtnTextoGrupo(
+                              llave: const ValueKey('nb_btn_zoom_mas'),
+                              texto: '+',
+                              alTocar: () => _fijarZoom(_nivelZoom + 0.25),
+                            ),
                           ],
                         ),
                       ),
                       const SizedBox(width: 4),
                       _PastillaTopeBinder(
-                        llave: const ValueKey('nb_btn_zoom'),
-                        activo: _nivelZoom > 1.0,
-                        alTocar: _alternarZoom,
-                        hijo: Text(
-                          '$zoomPct%',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w900,
-                            color: _nivelZoom > 1.0 ? const Color(0xFF0F172A) : Colors.white,
+                        llave: const ValueKey('nb_btn_hoja'),
+                        alTocar: _abrirEstiloHoja,
+                        hijo: Container(
+                          width: 13,
+                          height: 13,
+                          decoration: BoxDecoration(
+                            color: ColorHojaNotebook.aColor(pag.colorHoja),
+                            shape: BoxShape.circle,
+                            border: Border.all(color: Colors.white70, width: 1.4),
                           ),
                         ),
                       ),
-                      const SizedBox(width: 4),
-                      _PastillaTopeBinder(
+                      const SizedBox(width: 3),
+                      _BtnIconoTope(
                         llave: const ValueKey('nb_btn_zen'),
+                        icono: Icons.open_in_full_rounded,
+                        tooltip: 'Pantalla completa',
                         alTocar: () => setState(() => _modoZen = true),
-                        hijo: const Icon(Icons.open_in_full_rounded, size: 15, color: Colors.white),
                       ),
-                      const SizedBox(width: 4),
-                      _PastillaTopeBinder(
+                      const SizedBox(width: 3),
+                      _BtnIconoTope(
                         llave: const ValueKey('nb_btn_png'),
+                        icono: Icons.ios_share_rounded,
+                        tooltip: 'Compartir PNG',
                         alTocar: _exportarHojaPng,
-                        hijo: const Icon(Icons.ios_share_rounded, size: 15.5, color: Colors.white),
                       ),
                     ],
                   ),
                 ),
                 const SizedBox(height: 4),
 
-                // 2. Barra de herramientas (✨ Lápiz Mágico, ✏️ Pencil, ⌨️ Teclado, 🖍️ Resaltar, 🏹 Esquema, 🏷️ Etiqueta, 🖼️ Sticker...)
+                // 2. Barra de herramientas limpia con iconos vectoriales (sin ruido visual)
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                  padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 4),
                   decoration: BoxDecoration(
-                    color: const Color(0xFF1D202B),
-                    borderRadius: BorderRadius.circular(14),
+                    color: const Color(0xFF1A1D27),
+                    borderRadius: BorderRadius.circular(13),
                     border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
                   ),
                   child: SingleChildScrollView(
@@ -1323,9 +1600,23 @@ class _NotebookVistaAgendaState extends State<NotebookVistaAgenda> {
                     child: Row(
                       children: [
                         _BotonHerramientaNotebook(
+                          llave: const ValueKey('nb_tool_pluma'),
+                          icono: Icons.edit_outlined,
+                          etiqueta: 'Pluma',
+                          activo: _herramienta == 'pluma',
+                          alTocar: () {
+                            _focoTextoHoja.unfocus();
+                            setState(() {
+                              _herramienta = 'pluma';
+                              _seleccionImagenId = null;
+                              _seleccionTextoId = null;
+                            });
+                          },
+                        ),
+                        _BotonHerramientaNotebook(
                           llave: const ValueKey('nb_tool_magico'),
                           icono: Icons.auto_fix_high_rounded,
-                          etiqueta: 'Lápiz Mágico',
+                          etiqueta: 'Auto-letra',
                           activo: _herramienta == 'magico',
                           esMagico: true,
                           alTocar: () {
@@ -1338,14 +1629,28 @@ class _NotebookVistaAgendaState extends State<NotebookVistaAgenda> {
                           },
                         ),
                         _BotonHerramientaNotebook(
-                          llave: const ValueKey('nb_tool_pluma'),
-                          icono: Icons.edit_rounded,
-                          etiqueta: 'Pencil',
-                          activo: _herramienta == 'pluma',
+                          llave: const ValueKey('nb_tool_borrador'),
+                          icono: Icons.auto_fix_normal_rounded,
+                          etiqueta: 'Borra',
+                          activo: _herramienta == 'borrador',
                           alTocar: () {
                             _focoTextoHoja.unfocus();
                             setState(() {
-                              _herramienta = 'pluma';
+                              _herramienta = 'borrador';
+                              _seleccionImagenId = null;
+                              _seleccionTextoId = null;
+                            });
+                          },
+                        ),
+                        _BotonHerramientaNotebook(
+                          llave: const ValueKey('nb_tool_resaltador'),
+                          icono: Icons.border_color_rounded,
+                          etiqueta: 'Resaltar',
+                          activo: _herramienta == 'resaltador',
+                          alTocar: () {
+                            _focoTextoHoja.unfocus();
+                            setState(() {
+                              _herramienta = 'resaltador';
                               _seleccionImagenId = null;
                               _seleccionTextoId = null;
                             });
@@ -1369,22 +1674,8 @@ class _NotebookVistaAgendaState extends State<NotebookVistaAgenda> {
                           },
                         ),
                         _BotonHerramientaNotebook(
-                          llave: const ValueKey('nb_tool_resaltador'),
-                          icono: Icons.border_color_rounded,
-                          etiqueta: 'Resaltar',
-                          activo: _herramienta == 'resaltador',
-                          alTocar: () {
-                            _focoTextoHoja.unfocus();
-                            setState(() {
-                              _herramienta = 'resaltador';
-                              _seleccionImagenId = null;
-                              _seleccionTextoId = null;
-                            });
-                          },
-                        ),
-                        _BotonHerramientaNotebook(
                           llave: const ValueKey('nb_tool_forma'),
-                          icono: Icons.north_east_rounded,
+                          icono: Icons.interests_outlined,
                           etiqueta: 'Esquema',
                           activo: _herramienta == 'forma',
                           alTocar: () {
@@ -1397,22 +1688,22 @@ class _NotebookVistaAgendaState extends State<NotebookVistaAgenda> {
                           },
                         ),
                         _BotonHerramientaNotebook(
+                          llave: const ValueKey('nb_tool_imagen'),
+                          icono: Icons.sticky_note_2_outlined,
+                          etiqueta: _stickers.isEmpty ? 'Stickers' : 'Stickers (${_stickers.length})',
+                          activo: false,
+                          alTocar: _abrirColeccionStickers,
+                        ),
+                        _BotonHerramientaNotebook(
                           llave: const ValueKey('nb_tool_texto'),
-                          icono: Icons.label_important_outline_rounded,
+                          icono: Icons.label_outline_rounded,
                           etiqueta: 'Etiqueta',
                           activo: false,
                           alTocar: () => _abrirEditorTexto(),
                         ),
                         _BotonHerramientaNotebook(
-                          llave: const ValueKey('nb_tool_imagen'),
-                          icono: Icons.add_photo_alternate_rounded,
-                          etiqueta: 'Sticker',
-                          activo: false,
-                          alTocar: _elegirEInsertarImagen,
-                        ),
-                        _BotonHerramientaNotebook(
                           llave: const ValueKey('nb_tool_mover'),
-                          icono: Icons.pan_tool_alt_rounded,
+                          icono: Icons.pan_tool_alt_outlined,
                           etiqueta: 'Mover',
                           activo: _herramienta == 'mover',
                           alTocar: () {
@@ -1420,54 +1711,30 @@ class _NotebookVistaAgendaState extends State<NotebookVistaAgenda> {
                             setState(() => _herramienta = 'mover');
                           },
                         ),
-                        _BotonHerramientaNotebook(
-                          llave: const ValueKey('nb_tool_borrador'),
-                          icono: Icons.cleaning_services_rounded,
-                          etiqueta: 'Borrar',
-                          activo: _herramienta == 'borrador',
-                          alTocar: () {
-                            _focoTextoHoja.unfocus();
-                            setState(() {
-                              _herramienta = 'borrador';
-                              _seleccionImagenId = null;
-                              _seleccionTextoId = null;
-                            });
-                          },
-                        ),
-                        _BotonHerramientaNotebook(
-                          llave: const ValueKey('nb_tool_deshacer'),
-                          icono: Icons.undo_rounded,
-                          etiqueta: '',
-                          activo: false,
-                          habilitado: _historial.isNotEmpty,
-                          alTocar: _deshacer,
-                        ),
                       ],
                     ),
                   ),
                 ),
 
-                // 3. Sub-barra contextual (Fuentes, Tamaño, Tinta, Formas o Sticker seleccionado)
-                if (selImg != null && _herramienta == 'mover') ...[
-                  const SizedBox(height: 4),
-                  _construirBarraImagenSeleccionada(pag, selImg),
-                ] else if (selTxt != null && _herramienta == 'mover') ...[
-                  const SizedBox(height: 4),
-                  _construirBarraTextoSeleccionado(pag, selTxt),
-                ] else if (_herramienta == 'teclado') ...[
-                  const SizedBox(height: 4),
-                  _construirSubBarraTeclado(pag),
-                ] else if (_herramienta == 'magico' ||
+                // 3. Sub-barra contextual
+                const SizedBox(height: 4),
+                if (selImg != null && _herramienta == 'mover')
+                  _construirBarraImagenSeleccionada(pag, selImg)
+                else if (selTxt != null && _herramienta == 'mover')
+                  _construirBarraTextoSeleccionado(pag, selTxt)
+                else if (_herramienta == 'borrador')
+                  _construirSubBarraBorrador()
+                else if (_herramienta == 'teclado')
+                  _construirSubBarraTeclado(pag)
+                else if (_herramienta == 'magico' ||
                     _herramienta == 'pluma' ||
                     _herramienta == 'resaltador' ||
-                    _herramienta == 'forma') ...[
-                  const SizedBox(height: 4),
+                    _herramienta == 'forma')
                   _construirSubBarraDibujo(pag),
-                ],
                 const SizedBox(height: 5),
               ],
 
-              // 4. Escenario Hoja Grande a toda pantalla + Pestañas laterales 1..N al ras
+              // 4. Escenario Hoja Canónica 1:1.40 con Zoom libre y Pestañas laterales
               Expanded(
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1480,194 +1747,284 @@ class _NotebookVistaAgendaState extends State<NotebookVistaAgenda> {
                           topRight: Radius.circular(6),
                           bottomRight: Radius.circular(12),
                         ),
-                        child: InteractiveViewer(
-                          transformationController: _zoomCtrl,
-                          panEnabled: _herramienta == 'mover' || _nivelZoom > 1.0,
-                          scaleEnabled: _herramienta == 'mover',
-                          minScale: 1.0,
-                          maxScale: 3.0,
-                          child: LayoutBuilder(
-                            builder: (ctx, box) {
-                              final sizeHoja = Size(box.maxWidth, box.maxHeight);
-                              final modoDibujo = _herramienta != 'mover' && _herramienta != 'teclado';
-                              final th = pag.lienzo.textoHoja;
-                              final oscura = ColorHojaNotebook.esOscuro(pag.colorHoja);
-                              final colorTh = th.color.isNotEmpty
-                                  ? ColorHojaNotebook.aColor(th.color)
-                                  : (oscura ? const Color(0xFFF8FAFC) : const Color(0xFF18181B));
-                              final pasoRenglon = sizeHoja.width / 19.0;
-                              final padIzq = pag.plantilla == 'cornell'
-                                  ? sizeHoja.width * 0.30
-                                  : (pag.plantilla == 'rayado' ? sizeHoja.width * 0.135 : sizeHoja.width * 0.055);
-                              final padSup = pasoRenglon * 1.95;
-                              final escalaTxt = (sizeHoja.width / 380.0).clamp(0.82, 1.45);
-                              final fsHoja = th.tamano * escalaTxt;
-                              final alturaRenglon = (pag.plantilla == 'rayado' || pag.plantilla == 'cornell')
-                                  ? (pasoRenglon / fsHoja).clamp(1.12, 2.2)
-                                  : 1.38;
+                        child: ColoredBox(
+                          color: const Color(0xFF0B0D12),
+                          child: Listener(
+                            onPointerDown: (_) {
+                              _dedosActivos++;
+                              if (_dedosActivos >= 2 && _trazoEnCurso != null && _trazoEnCurso!.puntos.length < 6) {
+                                setState(() => _trazoEnCurso = null);
+                              } else if (_dedosActivos == 2) {
+                                setState(() {});
+                              }
+                            },
+                            onPointerUp: (_) {
+                              final prev = _dedosActivos;
+                              _dedosActivos = math.max(0, _dedosActivos - 1);
+                              if (prev >= 2 && _dedosActivos < 2) setState(() {});
+                            },
+                            onPointerCancel: (_) {
+                              _dedosActivos = math.max(0, _dedosActivos - 1);
+                            },
+                            child: InteractiveViewer(
+                              transformationController: _zoomCtrl,
+                              panEnabled: _herramienta == 'mover' || _dedosActivos >= 2,
+                              scaleEnabled: _herramienta == 'mover' || _dedosActivos >= 2,
+                              minScale: 0.85,
+                              maxScale: 3.0,
+                              onInteractionEnd: (_) {
+                                final sc = _zoomCtrl.value.getMaxScaleOnAxis().clamp(0.85, 3.0);
+                                if ((sc - _nivelZoom).abs() > 0.01 && mounted) {
+                                  setState(() => _nivelZoom = sc);
+                                }
+                              },
+                              child: Align(
+                                alignment: Alignment.topCenter,
+                                child: AspectRatio(
+                                  aspectRatio: 1.0 / GeometriaNotebook.aspectoHoja,
+                                  child: LayoutBuilder(
+                                    builder: (ctx, box) {
+                                      final sizeHoja = Size(box.maxWidth, box.maxHeight);
+                                      final modoDibujo =
+                                          _herramienta != 'mover' && _herramienta != 'teclado' && _dedosActivos < 2;
+                                      final th = pag.lienzo.textoHoja;
+                                      final oscura = ColorHojaNotebook.esOscuro(pag.colorHoja);
+                                      final colorTh = th.color.isNotEmpty
+                                          ? ColorHojaNotebook.aColor(th.color)
+                                          : (oscura ? const Color(0xFFF8FAFC) : const Color(0xFF18181B));
 
-                              return RepaintBoundary(
-                                key: _llaveRepaintHoja,
-                                child: GestureDetector(
-                                  behavior: HitTestBehavior.opaque,
-                                  onTap: _herramienta == 'mover'
-                                      ? () => setState(() {
-                                            _seleccionImagenId = null;
-                                            _seleccionTextoId = null;
-                                          })
-                                      : null,
-                                  onPanStart: modoDibujo ? (d) => _alIniciarTrazo(d.localPosition, sizeHoja, pag) : null,
-                                  onPanUpdate: modoDibujo ? (d) => _alMoverTrazo(d.localPosition, sizeHoja, pag) : null,
-                                  onPanEnd: modoDibujo ? (_) => _alTerminarTrazo(pag) : null,
-                                  child: Stack(
-                                    clipBehavior: Clip.hardEdge,
-                                    children: [
-                                      // 1) Papel + pauta + resaltadores + formas + trazos suavizados
-                                      Positioned.fill(
-                                        child: CustomPaint(
-                                          key: ValueKey('nb_canvas_${pag.colorHoja}_${pag.plantilla}'),
-                                          painter: _PintorPapelYTrazos(
-                                            colorHojaHex: pag.colorHoja,
-                                            plantilla: pag.plantilla,
-                                            trazos: pag.lienzo.trazos,
-                                            formas: pag.lienzo.formas,
-                                            trazoEnCurso: _trazoEnCurso,
-                                            formaEnCurso: _formaEnCurso,
-                                          ),
-                                        ),
-                                      ),
+                                      // Geometría matemática idéntica a Web v5: 28 bandas verticales exactas
+                                      final pasoY = sizeHoja.height / GeometriaNotebook.bandasY;
+                                      final escala = sizeHoja.width / GeometriaNotebook.anchoBase;
+                                      final fsBase = th.tamano.clamp(12.0, 28.0) * escala;
+                                      final escalaExtra =
+                                          (th.fuente == 'manuscrita' || th.fuente == 'caligrafia') ? 1.10 : 1.0;
+                                      final fsReal = fsBase * escalaExtra;
 
-                                      // 2) Capa de escritura directa con ⌨️ Teclado sobre los renglones
-                                      Positioned.fill(
-                                        child: IgnorePointer(
-                                          ignoring: _herramienta != 'teclado',
-                                          child: Padding(
-                                            padding: EdgeInsets.fromLTRB(padIzq, padSup, sizeHoja.width * 0.05, 16),
-                                            child: TextField(
-                                              key: const ValueKey('nb_editor_teclado_hoja'),
-                                              controller: _ctrlTextoHoja,
-                                              focusNode: _focoTextoHoja,
-                                              maxLines: null,
-                                              expands: true,
-                                              textAlign: th.alineacion == 'center' ? TextAlign.center : TextAlign.left,
-                                              style: FuenteNotebook.estilo(
-                                                clave: th.fuente,
-                                                fontSize: fsHoja,
-                                                color: colorTh,
-                                                negrita: th.negrita,
-                                                cursiva: th.cursiva,
-                                                height: alturaRenglon,
-                                              ),
-                                              decoration: InputDecoration(
-                                                border: InputBorder.none,
-                                                isCollapsed: true,
-                                                hintText: _herramienta == 'teclado'
-                                                    ? 'Escribe aquí con tu teclado directamente sobre la hoja…'
-                                                    : null,
-                                                hintStyle: TextStyle(
-                                                  fontSize: 15,
-                                                  color: colorTh.withValues(alpha: 0.42),
+                                      final tienePauta = pag.plantilla != 'blanco';
+                                      final saltos = (tienePauta && fsReal > pasoY * 0.94) ? 2 : 1;
+                                      final lineH = tienePauta ? (pasoY * saltos) : (fsReal * 1.42);
+                                      final ratioAsc = GeometriaNotebook.ratioAscensoFuente(th.fuente);
+                                      final primeraLineaPx = GeometriaNotebook.primeraLineaRayado * pasoY;
+                                      final baseEnCaja = ((lineH - fsReal) / 2.0) + (ratioAsc * fsReal);
+                                      final padSup = math.max(4.0, primeraLineaPx - baseEnCaja - (1.2 * escala));
+                                      final padIzq = pag.plantilla == 'cornell'
+                                          ? sizeHoja.width * 0.30
+                                          : (pag.plantilla == 'rayado'
+                                              ? sizeHoja.width * 0.132
+                                              : sizeHoja.width * 0.06);
+
+                                      return RepaintBoundary(
+                                        key: _llaveRepaintHoja,
+                                        child: GestureDetector(
+                                          behavior: HitTestBehavior.opaque,
+                                          onTap: _herramienta == 'mover'
+                                              ? () => setState(() {
+                                                    _seleccionImagenId = null;
+                                                    _seleccionTextoId = null;
+                                                  })
+                                              : null,
+                                          onPanStart:
+                                              modoDibujo ? (d) => _alIniciarTrazo(d.localPosition, sizeHoja, pag) : null,
+                                          onPanUpdate:
+                                              modoDibujo ? (d) => _alMoverTrazo(d.localPosition, sizeHoja, pag) : null,
+                                          onPanEnd: modoDibujo ? (_) => _alTerminarTrazo(pag) : null,
+                                          child: Stack(
+                                            clipBehavior: Clip.hardEdge,
+                                            children: [
+                                              // 1) Papel + pauta canónica + resaltadores + formas + trazos
+                                              Positioned.fill(
+                                                child: CustomPaint(
+                                                  key: ValueKey('nb_canvas_${pag.colorHoja}_${pag.plantilla}'),
+                                                  painter: _PintorPapelYTrazos(
+                                                    colorHojaHex: pag.colorHoja,
+                                                    plantilla: pag.plantilla,
+                                                    trazos: pag.lienzo.trazos,
+                                                    formas: pag.lienzo.formas,
+                                                    trazoEnCurso: _trazoEnCurso,
+                                                    formaEnCurso: _formaEnCurso,
+                                                    cursorBorrador: _cursorBorrador,
+                                                    radioBorrador: _radioBorrador,
+                                                  ),
                                                 ),
                                               ),
-                                            ),
-                                          ),
-                                        ),
-                                      ),
 
-                                      // 3) Stickers e imágenes con recorte libre o rectangular
-                                      for (final im in pag.lienzo.imagenes)
-                                        _PosicionImagenSticker(
-                                          imagen: im,
-                                          sizeHoja: sizeHoja,
-                                          interactivo: _herramienta == 'mover',
-                                          seleccionado: _seleccionImagenId == im.id && !_exportandoPng,
-                                          alSeleccionar: () => setState(() {
-                                            _seleccionImagenId = im.id;
-                                            _seleccionTextoId = null;
-                                          }),
-                                          alDobleToque: () => _abrirRecorteSticker(im),
-                                          alMover: (dxNorm, dyNorm) {
-                                            setState(() {
-                                              im.x = (im.x + dxNorm).clamp(-0.05, 0.92);
-                                              im.y = (im.y + dyNorm).clamp(-0.05, 0.94);
-                                            });
-                                          },
-                                          alRedimensionar: (dwNorm, dhNorm) {
-                                            setState(() {
-                                              final delta = (dwNorm + dhNorm) / 2;
-                                              im.w = (im.w + delta).clamp(0.14, 0.92);
-                                              im.h = (im.h + delta).clamp(0.14, 0.92);
-                                            });
-                                          },
-                                          alSoltar: () => _programarGuardado(),
-                                        ),
-
-                                      // 4) Etiquetas pastel, Post-its y palabras acomodadas con ✨ Lápiz Mágico
-                                      for (final tx in pag.lienzo.textos)
-                                        _PosicionTextoNotebook(
-                                          item: tx,
-                                          sizeHoja: sizeHoja,
-                                          interactivo: _herramienta == 'mover',
-                                          seleccionado: _seleccionTextoId == tx.id && !_exportandoPng,
-                                          alSeleccionar: () => setState(() {
-                                            _seleccionTextoId = tx.id;
-                                            _seleccionImagenId = null;
-                                          }),
-                                          alEditar: () => _abrirEditorTexto(existente: tx),
-                                          alMover: (dxNorm, dyNorm) {
-                                            setState(() {
-                                              tx.x = (tx.x + dxNorm).clamp(0.01, 0.88);
-                                              tx.y = (tx.y + dyNorm).clamp(0.01, 0.94);
-                                            });
-                                          },
-                                          alCambiarAncho: (dwNorm) {
-                                            setState(() {
-                                              tx.w = (tx.w + dwNorm).clamp(0.18, 0.92);
-                                            });
-                                          },
-                                          alSoltar: () => _programarGuardado(),
-                                        ),
-
-                                      // 5) Cinta marcapáginas superior derecha (01, 02, 03...)
-                                      Positioned(
-                                        top: 0,
-                                        right: 14,
-                                        child: IgnorePointer(
-                                          child: ClipPath(
-                                            clipper: const _ClipperCintaMarcador(),
-                                            child: Container(
-                                              width: 30,
-                                              height: 42,
-                                              padding: const EdgeInsets.only(top: 6),
-                                              alignment: Alignment.topCenter,
-                                              color: ColorHojaNotebook.aColor(
-                                                pag.colorPestana,
-                                                const Color(0xFFEC4899),
-                                              ),
-                                              child: Text(
-                                                '${pag.numero}'.padLeft(2, '0'),
-                                                style: const TextStyle(
-                                                  color: Colors.white,
-                                                  fontSize: 11.5,
-                                                  fontWeight: FontWeight.w900,
-                                                  fontFeatures: [FontFeature.tabularFigures()],
+                                              // 2) Capa de escritura con Teclado bloqueada exactamente a los renglones
+                                              Positioned.fill(
+                                                child: IgnorePointer(
+                                                  ignoring: _herramienta != 'teclado',
+                                                  child: Padding(
+                                                    padding: EdgeInsets.fromLTRB(
+                                                      padIzq,
+                                                      padSup,
+                                                      sizeHoja.width * 0.05,
+                                                      16,
+                                                    ),
+                                                    child: TextField(
+                                                      key: const ValueKey('nb_editor_teclado_hoja'),
+                                                      controller: _ctrlTextoHoja,
+                                                      focusNode: _focoTextoHoja,
+                                                      maxLines: null,
+                                                      expands: true,
+                                                      textAlign:
+                                                          th.alineacion == 'center' ? TextAlign.center : TextAlign.left,
+                                                      strutStyle: StrutStyle(
+                                                        fontFamily: FuenteNotebook.familiaDe(th.fuente),
+                                                        fontSize: fsReal,
+                                                        height: lineH / math.max(1.0, fsReal),
+                                                        forceStrutHeight: true,
+                                                      ),
+                                                      style: FuenteNotebook.estilo(
+                                                        clave: th.fuente,
+                                                        fontSize: fsBase,
+                                                        color: colorTh,
+                                                        negrita: th.negrita,
+                                                        cursiva: th.cursiva,
+                                                        height: lineH / math.max(1.0, fsReal),
+                                                      ),
+                                                      decoration: InputDecoration(
+                                                        border: InputBorder.none,
+                                                        isCollapsed: true,
+                                                        hintText: _herramienta == 'teclado'
+                                                            ? 'Escribe directamente sobre los renglones…'
+                                                            : null,
+                                                        hintStyle: TextStyle(
+                                                          fontSize: 14,
+                                                          color: colorTh.withValues(alpha: 0.42),
+                                                        ),
+                                                      ),
+                                                    ),
+                                                  ),
                                                 ),
                                               ),
-                                            ),
+
+                                              // 3) Stickers e imágenes recortadas
+                                              for (final im in pag.lienzo.imagenes)
+                                                _PosicionImagenSticker(
+                                                  imagen: im,
+                                                  sizeHoja: sizeHoja,
+                                                  interactivo: _herramienta == 'mover',
+                                                  seleccionado: _seleccionImagenId == im.id && !_exportandoPng,
+                                                  alSeleccionar: () => setState(() {
+                                                    _seleccionImagenId = im.id;
+                                                    _seleccionTextoId = null;
+                                                  }),
+                                                  alActivarModoMover: () {
+                                                    HapticFeedback.mediumImpact();
+                                                    setState(() {
+                                                      _herramienta = 'mover';
+                                                      _seleccionImagenId = im.id;
+                                                      _seleccionTextoId = null;
+                                                    });
+                                                  },
+                                                  alDobleToque: () => _abrirRecorteSticker(im),
+                                                  alIniciarArrastre: () => _empujarHistorial(pag),
+                                                  alMover: (dxNorm, dyNorm) {
+                                                    setState(() {
+                                                      im.x = (im.x + dxNorm).clamp(-0.06, 0.94);
+                                                      im.y = (im.y + dyNorm).clamp(-0.04, 0.96);
+                                                    });
+                                                  },
+                                                  alRedimensionar: (dwNorm, dhNorm) {
+                                                    setState(() {
+                                                      final ratio = im.h / math.max(0.08, im.w);
+                                                      im.w = (im.w + dwNorm).clamp(0.10, 0.95);
+                                                      im.h = (im.w * ratio).clamp(0.06, 0.95);
+                                                    });
+                                                  },
+                                                  alSoltar: () => _programarGuardado(),
+                                                ),
+
+                                              // 4) Etiquetas, Post-its y palabras movibles / agrandables
+                                              for (final tx in pag.lienzo.textos)
+                                                _PosicionTextoNotebook(
+                                                  item: tx,
+                                                  sizeHoja: sizeHoja,
+                                                  interactivo: _herramienta == 'mover',
+                                                  seleccionado: _seleccionTextoId == tx.id && !_exportandoPng,
+                                                  alSeleccionar: () => setState(() {
+                                                    _seleccionTextoId = tx.id;
+                                                    _seleccionImagenId = null;
+                                                  }),
+                                                  alActivarModoMover: () {
+                                                    HapticFeedback.mediumImpact();
+                                                    setState(() {
+                                                      _herramienta = 'mover';
+                                                      _seleccionTextoId = tx.id;
+                                                      _seleccionImagenId = null;
+                                                      _ultimoScribble = null;
+                                                    });
+                                                  },
+                                                  alEditar: () => _abrirEditorTexto(existente: tx),
+                                                  alIniciarArrastre: () => _empujarHistorial(pag),
+                                                  alMover: (dxNorm, dyNorm) {
+                                                    setState(() {
+                                                      tx.x = (tx.x + dxNorm).clamp(-0.04, 0.92);
+                                                      tx.y = (tx.y + dyNorm).clamp(-0.02, 0.96);
+                                                      if (tx.estilo == 'texto' && tx.lineaK != null) {
+                                                        tx.lineaK = ((tx.y + 0.025) * GeometriaNotebook.bandasY)
+                                                            .round()
+                                                            .clamp(3, 26);
+                                                      }
+                                                    });
+                                                  },
+                                                  alEscalarTamano: (dxNorm, dyNorm) {
+                                                    setState(() {
+                                                      final prevTam = tx.tamano;
+                                                      final factor = (1.0 + dxNorm * 1.6 + dyNorm * 1.4).clamp(0.75, 1.35);
+                                                      tx.tamano = double.parse((prevTam * factor).clamp(10.0, 78.0).toStringAsFixed(1));
+                                                      final razon = tx.tamano / math.max(10.0, prevTam);
+                                                      tx.w = (tx.w * razon).clamp(0.14, (0.98 - math.max(0.0, tx.x)).clamp(0.20, 0.96));
+                                                      tx.lineaK = null;
+                                                    });
+                                                  },
+                                                  alSoltar: () => _programarGuardado(),
+                                                ),
+
+                                              // 5) Cinta marcapáginas superior derecha
+                                              Positioned(
+                                                top: 0,
+                                                right: 14,
+                                                child: IgnorePointer(
+                                                  child: ClipPath(
+                                                    clipper: const _ClipperCintaMarcador(),
+                                                    child: Container(
+                                                      width: 30,
+                                                      height: 42,
+                                                      padding: const EdgeInsets.only(top: 6),
+                                                      alignment: Alignment.topCenter,
+                                                      color: ColorHojaNotebook.aColor(
+                                                        pag.colorPestana,
+                                                        const Color(0xFFEC4899),
+                                                      ),
+                                                      child: Text(
+                                                        '${pag.numero}'.padLeft(2, '0'),
+                                                        style: const TextStyle(
+                                                          color: Colors.white,
+                                                          fontSize: 11.5,
+                                                          fontWeight: FontWeight.w900,
+                                                          fontFeatures: [FontFeature.tabularFigures()],
+                                                        ),
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
                                           ),
                                         ),
-                                      ),
-                                    ],
+                                      );
+                                    },
                                   ),
                                 ),
-                              );
-                            },
+                              ),
+                            ),
                           ),
                         ),
                       ),
                     ),
 
-                    // Pestañas laterales delgadas numeradas al ras (1..12 + «+») como la referencia @madetoplan
+                    // Pestañas laterales numeradas
                     SizedBox(
                       width: 24,
                       child: SingleChildScrollView(
@@ -1691,6 +2048,7 @@ class _NotebookVistaAgendaState extends State<NotebookVistaAgenda> {
                                     setState(() {
                                       _paginaIdx = i;
                                       _historial.clear();
+                                      _futuroRedo.clear();
                                       _seleccionImagenId = null;
                                       _seleccionTextoId = null;
                                       _ultimoScribble = null;
@@ -1748,34 +2106,47 @@ class _NotebookVistaAgendaState extends State<NotebookVistaAgenda> {
             ],
           ),
 
-          // Botón flotante para volver a mostrar herramientas cuando está en Modo Hoja Gigante (Zen)
+          // Píldora flotante en Modo Zen (con salida + Deshacer directo)
           if (_modoZen)
             Positioned(
               top: 8,
               left: 8,
-              child: Material(
-                color: const Color(0xDD12131A),
-                borderRadius: BorderRadius.circular(999),
-                child: InkWell(
-                  key: const ValueKey('nb_btn_salir_zen'),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                decoration: BoxDecoration(
+                  color: const Color(0xE6111319),
                   borderRadius: BorderRadius.circular(999),
-                  onTap: () => setState(() => _modoZen = false),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-                    decoration: BoxDecoration(
+                  border: Border.all(color: Colors.white24),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    InkWell(
+                      key: const ValueKey('nb_btn_salir_zen'),
                       borderRadius: BorderRadius.circular(999),
-                      border: Border.all(color: Colors.white24),
+                      onTap: () => setState(() => _modoZen = false),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                        child: Text(
+                          'Mostrar barra · $zoomPct%',
+                          style: const TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.w800),
+                        ),
+                      ),
                     ),
-                    child: Text(
-                      '✏️ Herramientas · $zoomPct%',
-                      style: const TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.w800),
-                    ),
-                  ),
+                    if (_historial.isNotEmpty)
+                      IconButton(
+                        visualDensity: VisualDensity.compact,
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                        onPressed: _deshacer,
+                        icon: const Icon(Icons.undo_rounded, size: 16, color: Colors.white),
+                      ),
+                  ],
                 ),
               ),
             ),
 
-          // Barra flotante inferior cuando ✨ Lápiz Mágico acomoda «hola»
+          // Chip flotante de alternativas de ✨ Auto-letra
           if (_ultimoScribble != null)
             Positioned(
               left: 10,
@@ -1796,8 +2167,8 @@ class _NotebookVistaAgendaState extends State<NotebookVistaAgenda> {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         const Text(
-                          '✨ Acomodado: ',
-                          style: TextStyle(color: Color(0xFFE9D5FF), fontSize: 11.5, fontWeight: FontWeight.w800),
+                          'Auto-letra: ',
+                          style: TextStyle(color: Color(0xFFDDD6FE), fontSize: 11.5, fontWeight: FontWeight.w800),
                         ),
                         for (final cand in _ultimoScribble!.candidatos.take(4))
                           Padding(
@@ -1805,11 +2176,16 @@ class _NotebookVistaAgendaState extends State<NotebookVistaAgenda> {
                             child: InkWell(
                               borderRadius: BorderRadius.circular(999),
                               onTap: () {
-                                final it = pag.lienzo.textos.where((x) => x.id == _ultimoScribble!.itemId).firstOrNull;
+                                final sc = _ultimoScribble!;
+                                final it = pag.lienzo.textos.where((x) => x.id == sc.itemId).firstOrNull;
                                 if (it != null) {
                                   setState(() {
-                                    it.texto = cand;
-                                    _ultimoScribble!.texto = cand;
+                                    if (sc.esContinuacion && sc.textoPrevioVecino != null) {
+                                      it.texto = '${sc.textoPrevioVecino} $cand';
+                                    } else {
+                                      it.texto = cand;
+                                    }
+                                    sc.palabraNueva = cand;
                                   });
                                   _programarGuardado();
                                 }
@@ -1817,7 +2193,9 @@ class _NotebookVistaAgendaState extends State<NotebookVistaAgenda> {
                               child: Container(
                                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                                 decoration: BoxDecoration(
-                                  color: cand == _ultimoScribble!.texto ? const Color(0xFFA78BFA) : Colors.white12,
+                                  color: cand == _ultimoScribble!.palabraNueva
+                                      ? const Color(0xFFC4B5FD)
+                                      : Colors.white12,
                                   borderRadius: BorderRadius.circular(999),
                                 ),
                                 child: Text(
@@ -1825,25 +2203,67 @@ class _NotebookVistaAgendaState extends State<NotebookVistaAgenda> {
                                   style: TextStyle(
                                     fontSize: 11.5,
                                     fontWeight: FontWeight.w800,
-                                    color: cand == _ultimoScribble!.texto ? const Color(0xFF0F172A) : Colors.white,
+                                    color: cand == _ultimoScribble!.palabraNueva
+                                        ? const Color(0xFF0F172A)
+                                        : Colors.white,
                                   ),
                                 ),
                               ),
                             ),
                           ),
+                        for (final deltaSz in const [(-3.0, 'A−'), (4.0, 'A+')])
+                          Padding(
+                            padding: const EdgeInsets.only(right: 4),
+                            child: InkWell(
+                              borderRadius: BorderRadius.circular(999),
+                              onTap: () {
+                                final sc = _ultimoScribble!;
+                                final it = pag.lienzo.textos.where((x) => x.id == sc.itemId).firstOrNull;
+                                if (it != null) {
+                                  _empujarHistorial(pag);
+                                  setState(() {
+                                    final prev = it.tamano;
+                                    it.tamano = (prev + deltaSz.$1).clamp(10.0, 78.0);
+                                    it.w = (it.w * (it.tamano / math.max(10.0, prev))).clamp(0.14, 0.95);
+                                    if (it.estilo == 'texto' && it.lineaK != null) {
+                                      it.y = GeometriaNotebook.calcularYEnRenglon(
+                                        lineaK: it.lineaK!,
+                                        fuente: it.fuente,
+                                        tamanoBase: it.tamano,
+                                      );
+                                    }
+                                  });
+                                  _programarGuardado();
+                                }
+                              },
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                                decoration: BoxDecoration(color: Colors.white12, borderRadius: BorderRadius.circular(999)),
+                                child: Text(
+                                  deltaSz.$2,
+                                  style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w800),
+                                ),
+                              ),
+                            ),
+                          ),
                         InkWell(
+                          key: const ValueKey('nb_scribble_mover'),
                           borderRadius: BorderRadius.circular(999),
                           onTap: () => setState(() {
                             _seleccionTextoId = _ultimoScribble!.itemId;
+                            _seleccionImagenId = null;
                             _herramienta = 'mover';
                             _ultimoScribble = null;
                           }),
                           child: Container(
                             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                            decoration: BoxDecoration(color: Colors.white12, borderRadius: BorderRadius.circular(999)),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF38BDF8),
+                              borderRadius: BorderRadius.circular(999),
+                            ),
                             child: const Text(
-                              'Aa Fuente',
-                              style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w800),
+                              '✥ Mover / Agrandar',
+                              style: TextStyle(color: Color(0xFF0F172A), fontSize: 11, fontWeight: FontWeight.w900),
                             ),
                           ),
                         ),
@@ -1853,7 +2273,12 @@ class _NotebookVistaAgendaState extends State<NotebookVistaAgenda> {
                           onTap: () {
                             final sc = _ultimoScribble!;
                             setState(() {
-                              pag.lienzo.textos.removeWhere((x) => x.id == sc.itemId);
+                              if (sc.esContinuacion && sc.textoPrevioVecino != null) {
+                                final it = pag.lienzo.textos.where((x) => x.id == sc.itemId).firstOrNull;
+                                if (it != null) it.texto = sc.textoPrevioVecino!;
+                              } else {
+                                pag.lienzo.textos.removeWhere((x) => x.id == sc.itemId);
+                              }
                               pag.lienzo.trazos.addAll(sc.trazosRespaldo);
                               _ultimoScribble = null;
                             });
@@ -1863,7 +2288,7 @@ class _NotebookVistaAgendaState extends State<NotebookVistaAgenda> {
                             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                             decoration: BoxDecoration(color: Colors.white12, borderRadius: BorderRadius.circular(999)),
                             child: const Text(
-                              '↶ Trazo',
+                              'Dejar trazo',
                               style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w800),
                             ),
                           ),
@@ -1875,6 +2300,53 @@ class _NotebookVistaAgendaState extends State<NotebookVistaAgenda> {
               ),
             ),
         ],
+      ),
+    );
+  }
+
+  Widget _construirSubBarraBorrador() {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+      decoration: BoxDecoration(
+        color: const Color(0xFF161922),
+        borderRadius: BorderRadius.circular(11),
+        border: Border.all(color: Colors.white10),
+      ),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          children: [
+            _MiniBtnOscuro(
+              llave: const ValueKey('nb_er_modo_partes'),
+              texto: 'Por partes',
+              activo: _modoBorrador == 'partes',
+              alTocar: () => setState(() => _modoBorrador = 'partes'),
+            ),
+            const SizedBox(width: 5),
+            _MiniBtnOscuro(
+              llave: const ValueKey('nb_er_modo_trazo'),
+              texto: 'Raya entera',
+              activo: _modoBorrador == 'trazo',
+              alTocar: () => setState(() => _modoBorrador = 'trazo'),
+            ),
+            const SizedBox(width: 8),
+            for (final sz in const [(0.015, 'Fina'), (0.026, 'Media'), (0.044, 'Grande')])
+              Padding(
+                padding: const EdgeInsets.only(right: 5),
+                child: _MiniBtnOscuro(
+                  texto: sz.$2,
+                  activo: (_radioBorrador - sz.$1).abs() < 0.003,
+                  alTocar: () => setState(() => _radioBorrador = sz.$1),
+                ),
+              ),
+            const SizedBox(width: 4),
+            _MiniBtnOscuro(
+              texto: 'Solo resaltador',
+              activo: _soloBorrarResaltador,
+              alTocar: () => setState(() => _soloBorrarResaltador = !_soloBorrarResaltador),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -1924,14 +2396,21 @@ class _NotebookVistaAgendaState extends State<NotebookVistaAgenda> {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
       decoration: BoxDecoration(
-        color: const Color(0xFF181B24),
-        borderRadius: BorderRadius.circular(12),
+        color: const Color(0xFF161922),
+        borderRadius: BorderRadius.circular(11),
         border: Border.all(color: Colors.white10),
       ),
       child: SingleChildScrollView(
         scrollDirection: Axis.horizontal,
         child: Row(
           children: [
+            _MiniBtnOscuro(
+              llave: const ValueKey('nb_btn_palabra_movible'),
+              texto: '+ Palabra movible',
+              activo: true,
+              alTocar: () => _abrirEditorTexto(estiloInicial: 'texto'),
+            ),
+            const SizedBox(width: 6),
             _construirTiraFuentes(
               fuenteActual: th.fuente,
               prefijoKey: 'nb_th_font',
@@ -1946,7 +2425,7 @@ class _NotebookVistaAgendaState extends State<NotebookVistaAgenda> {
             _MiniBtnOscuro(
               texto: 'A−',
               alTocar: () {
-                setState(() => th.tamano = (th.tamano - 2).clamp(13.0, 32.0));
+                setState(() => th.tamano = (th.tamano - 1.5).clamp(12.0, 28.0));
                 _programarGuardado();
               },
             ),
@@ -1960,7 +2439,7 @@ class _NotebookVistaAgendaState extends State<NotebookVistaAgenda> {
             _MiniBtnOscuro(
               texto: 'A+',
               alTocar: () {
-                setState(() => th.tamano = (th.tamano + 2).clamp(13.0, 32.0));
+                setState(() => th.tamano = (th.tamano + 1.5).clamp(12.0, 28.0));
                 _programarGuardado();
               },
             ),
@@ -2001,8 +2480,8 @@ class _NotebookVistaAgendaState extends State<NotebookVistaAgenda> {
                     _programarGuardado();
                   },
                   child: Container(
-                    width: 21,
-                    height: 21,
+                    width: 20,
+                    height: 20,
                     decoration: BoxDecoration(
                       color: ColorHojaNotebook.aColor(hex),
                       shape: BoxShape.circle,
@@ -2026,8 +2505,8 @@ class _NotebookVistaAgendaState extends State<NotebookVistaAgenda> {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
       decoration: BoxDecoration(
-        color: const Color(0xFF181B24),
-        borderRadius: BorderRadius.circular(12),
+        color: const Color(0xFF161922),
+        borderRadius: BorderRadius.circular(11),
         border: Border.all(color: Colors.white10),
       ),
       child: SingleChildScrollView(
@@ -2036,10 +2515,17 @@ class _NotebookVistaAgendaState extends State<NotebookVistaAgenda> {
           children: [
             if (_herramienta == 'magico') ...[
               const Text(
-                '✨ Letra destino: ',
-                style: TextStyle(color: Color(0xFFE9D5FF), fontSize: 11, fontWeight: FontWeight.w800),
+                'Auto-letra en renglón: ',
+                style: TextStyle(color: Color(0xFFDDD6FE), fontSize: 11, fontWeight: FontWeight.w800),
               ),
-              _construirTiraFuentes(
+              _MiniBtnOscuro(
+              llave: const ValueKey('nb_btn_palabra_movible'),
+              texto: '+ Palabra movible',
+              activo: true,
+              alTocar: () => _abrirEditorTexto(estiloInicial: 'texto'),
+            ),
+            const SizedBox(width: 6),
+            _construirTiraFuentes(
                 fuenteActual: _fuenteActiva,
                 prefijoKey: 'nb_mag_font',
                 alElegir: (clave) => setState(() => _fuenteActiva = clave),
@@ -2047,10 +2533,10 @@ class _NotebookVistaAgendaState extends State<NotebookVistaAgenda> {
             ],
             if (_herramienta == 'forma') ...[
               for (final fm in const [
-                ('flecha', '↗ Flecha'),
-                ('caja', '▭ Caja'),
-                ('caja_punteada', '⬚ Punteada'),
-                ('circulo', '◯ Óvalo'),
+                ('flecha', 'Flecha'),
+                ('caja', 'Recuadro'),
+                ('caja_punteada', 'Punteada'),
+                ('circulo', 'Óvalo'),
               ])
                 Padding(
                   padding: const EdgeInsets.only(right: 5),
@@ -2073,8 +2559,8 @@ class _NotebookVistaAgendaState extends State<NotebookVistaAgenda> {
                     }
                   }),
                   child: Container(
-                    width: 21,
-                    height: 21,
+                    width: 20,
+                    height: 20,
                     decoration: BoxDecoration(
                       color: ColorHojaNotebook.aColor(hex),
                       shape: BoxShape.circle,
@@ -2087,23 +2573,23 @@ class _NotebookVistaAgendaState extends State<NotebookVistaAgenda> {
                 ),
               ),
             if (_herramienta == 'pluma') ...[
-              for (final gr in const [(2.2, 'Fino'), (3.8, 'Medio'), (6.2, 'Grueso')])
+              for (final gr in const [(1.8, 'Fino'), (3.0, 'Medio'), (5.4, 'Grueso')])
                 Padding(
                   padding: const EdgeInsets.only(right: 4),
                   child: _MiniBtnOscuro(
                     texto: gr.$2,
-                    activo: _grosorPluma == gr.$1,
+                    activo: (_grosorPluma - gr.$1).abs() < 0.2,
                     alTocar: () => setState(() => _grosorPluma = gr.$1),
                   ),
                 ),
               _MiniBtnOscuro(
                 llave: const ValueKey('nb_btn_acomodar_letra'),
-                texto: '✨ Acomodar letra',
+                texto: 'Embellecer último',
                 activo: true,
                 alTocar: () {
                   final plumas = pag.lienzo.trazos.where((x) => x.tipo != 'resaltador').toList();
                   if (plumas.isEmpty) {
-                    avisoCorto(context, 'Escribe primero una palabra con el Pencil.');
+                    avisoCorto(context, 'Escribe primero una palabra con la pluma.');
                     return;
                   }
                   final ultimos = plumas.length > 6 ? plumas.sublist(plumas.length - 6) : plumas;
@@ -2121,8 +2607,8 @@ class _NotebookVistaAgendaState extends State<NotebookVistaAgenda> {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
       decoration: BoxDecoration(
-        color: const Color(0xFF181B24),
-        borderRadius: BorderRadius.circular(12),
+        color: const Color(0xFF161922),
+        borderRadius: BorderRadius.circular(11),
         border: Border.all(color: Colors.white10),
       ),
       child: SingleChildScrollView(
@@ -2131,38 +2617,47 @@ class _NotebookVistaAgendaState extends State<NotebookVistaAgenda> {
           children: [
             _MiniBtnOscuro(
               llave: const ValueKey('nb_btn_recortar_sticker'),
-              texto: '✂️ Recortar / Silueta',
+              texto: 'Recortar silueta',
               activo: true,
               alTocar: () => _abrirRecorteSticker(im),
             ),
-            const SizedBox(width: 6),
+            const SizedBox(width: 5),
             _MiniBtnOscuro(
-              texto: im.stickerBorde ? '⬜ Con borde' : '⬜ Sin borde',
+              llave: const ValueKey('nb_btn_guardar_en_stickers'),
+              texto: '★ Guardar sticker',
+              alTocar: () => _guardarImagenActualEnMisStickers(im),
+            ),
+            const SizedBox(width: 5),
+            _MiniBtnOscuro(
+              texto: im.stickerBorde ? 'Con borde' : 'Sin borde',
               activo: im.stickerBorde,
               alTocar: () {
+                _empujarHistorial(pag);
                 setState(() => im.stickerBorde = !im.stickerBorde);
                 _programarGuardado();
               },
             ),
             const SizedBox(width: 5),
             _MiniBtnOscuro(
-              texto: '↶',
+              texto: '↺',
               alTocar: () {
-                setState(() => im.rotacion -= 12);
+                _empujarHistorial(pag);
+                setState(() => im.rotacion -= 15);
                 _programarGuardado();
               },
             ),
             const SizedBox(width: 4),
             _MiniBtnOscuro(
-              texto: '↷',
+              texto: '↻',
               alTocar: () {
-                setState(() => im.rotacion += 12);
+                _empujarHistorial(pag);
+                setState(() => im.rotacion += 15);
                 _programarGuardado();
               },
             ),
             const SizedBox(width: 5),
             _MiniBtnOscuro(
-              texto: '🗑️',
+              texto: 'Eliminar',
               alTocar: () {
                 _empujarHistorial(pag);
                 setState(() {
@@ -2182,37 +2677,120 @@ class _NotebookVistaAgendaState extends State<NotebookVistaAgenda> {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
       decoration: BoxDecoration(
-        color: const Color(0xFF181B24),
-        borderRadius: BorderRadius.circular(12),
+        color: const Color(0xFF161922),
+        borderRadius: BorderRadius.circular(11),
         border: Border.all(color: Colors.white10),
       ),
       child: SingleChildScrollView(
         scrollDirection: Axis.horizontal,
         child: Row(
           children: [
-            _construirTiraFuentes(
-              fuenteActual: tx.fuente,
-              prefijoKey: 'nb_sel_font',
-              alElegir: (clave) {
+            _MiniBtnOscuro(
+              llave: const ValueKey('nb_sel_txt_achicar'),
+              texto: 'A−',
+              alTocar: () {
+                _empujarHistorial(pag);
                 setState(() {
-                  tx.fuente = clave;
-                  _fuenteActiva = clave;
+                  final prev = tx.tamano;
+                  tx.tamano = (prev - 3.0).clamp(10.0, 78.0);
+                  tx.w = (tx.w * (tx.tamano / math.max(10.0, prev))).clamp(0.14, 0.96);
+                  if (tx.estilo == 'texto' && tx.lineaK != null) {
+                    tx.y = GeometriaNotebook.calcularYEnRenglon(
+                      lineaK: tx.lineaK!,
+                      fuente: tx.fuente,
+                      tamanoBase: tx.tamano,
+                    );
+                  }
                 });
                 _programarGuardado();
               },
             ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              child: Text(
+                '${tx.tamano.round()}',
+                style: const TextStyle(color: Color(0xFFBAE6FD), fontSize: 11, fontWeight: FontWeight.w800),
+              ),
+            ),
             _MiniBtnOscuro(
-              texto: 'A−',
+              llave: const ValueKey('nb_sel_txt_agrandar'),
+              texto: 'A+',
               alTocar: () {
-                setState(() => tx.tamano = (tx.tamano - 2).clamp(12.0, 40.0));
+                _empujarHistorial(pag);
+                setState(() {
+                  final prev = tx.tamano;
+                  tx.tamano = (prev + 3.0).clamp(10.0, 78.0);
+                  tx.w = (tx.w * (tx.tamano / math.max(10.0, prev))).clamp(0.14, 0.96);
+                  if (tx.estilo == 'texto' && tx.lineaK != null) {
+                    tx.y = GeometriaNotebook.calcularYEnRenglon(
+                      lineaK: tx.lineaK!,
+                      fuente: tx.fuente,
+                      tamanoBase: tx.tamano,
+                    );
+                  }
+                });
                 _programarGuardado();
               },
             ),
             const SizedBox(width: 4),
             _MiniBtnOscuro(
-              texto: 'A+',
+              texto: '↺',
               alTocar: () {
-                setState(() => tx.tamano = (tx.tamano + 2).clamp(12.0, 40.0));
+                _empujarHistorial(pag);
+                setState(() {
+                  tx.rotacion -= 12.0;
+                  tx.lineaK = null;
+                });
+                _programarGuardado();
+              },
+            ),
+            const SizedBox(width: 4),
+            _MiniBtnOscuro(
+              texto: '↻',
+              alTocar: () {
+                _empujarHistorial(pag);
+                setState(() {
+                  tx.rotacion += 12.0;
+                  tx.lineaK = null;
+                });
+                _programarGuardado();
+              },
+            ),
+            const SizedBox(width: 6),
+            _construirTiraFuentes(
+              fuenteActual: tx.fuente,
+              prefijoKey: 'nb_sel_font',
+              alElegir: (clave) {
+                _empujarHistorial(pag);
+                setState(() {
+                  tx.fuente = clave;
+                  _fuenteActiva = clave;
+                  if (tx.estilo == 'texto' && tx.lineaK != null) {
+                    tx.y = GeometriaNotebook.calcularYEnRenglon(
+                      lineaK: tx.lineaK!,
+                      fuente: tx.fuente,
+                      tamanoBase: tx.tamano,
+                    );
+                  }
+                });
+                _programarGuardado();
+              },
+            ),
+            const SizedBox(width: 4),
+            _MiniBtnOscuro(
+              texto: 'Alinear renglón',
+              alTocar: () {
+                _empujarHistorial(pag);
+                setState(() {
+                  final k = ((tx.y + 0.022) * GeometriaNotebook.bandasY).round().clamp(3, 26);
+                  tx.lineaK = k;
+                  tx.rotacion = 0;
+                  tx.y = GeometriaNotebook.calcularYEnRenglon(
+                    lineaK: k,
+                    fuente: tx.fuente,
+                    tamanoBase: tx.tamano,
+                  );
+                });
                 _programarGuardado();
               },
             ),
@@ -2221,6 +2799,7 @@ class _NotebookVistaAgendaState extends State<NotebookVistaAgenda> {
               texto: 'B',
               activo: tx.negrita,
               alTocar: () {
+                _empujarHistorial(pag);
                 setState(() => tx.negrita = !tx.negrita);
                 _programarGuardado();
               },
@@ -2230,6 +2809,7 @@ class _NotebookVistaAgendaState extends State<NotebookVistaAgenda> {
               texto: 'I',
               activo: tx.cursiva,
               alTocar: () {
+                _empujarHistorial(pag);
                 setState(() => tx.cursiva = !tx.cursiva);
                 _programarGuardado();
               },
@@ -2240,6 +2820,7 @@ class _NotebookVistaAgendaState extends State<NotebookVistaAgenda> {
                 padding: const EdgeInsets.only(right: 5),
                 child: GestureDetector(
                   onTap: () {
+                    _empujarHistorial(pag);
                     setState(() => tx.colorTexto = hex);
                     _programarGuardado();
                   },
@@ -2258,12 +2839,12 @@ class _NotebookVistaAgendaState extends State<NotebookVistaAgenda> {
                 ),
               ),
             _MiniBtnOscuro(
-              texto: '✏️',
+              texto: 'Editar',
               alTocar: () => _abrirEditorTexto(existente: tx),
             ),
             const SizedBox(width: 4),
             _MiniBtnOscuro(
-              texto: '🗑️',
+              texto: 'Eliminar',
               alTocar: () {
                 _empujarHistorial(pag);
                 setState(() {
@@ -2280,35 +2861,131 @@ class _NotebookVistaAgendaState extends State<NotebookVistaAgenda> {
   }
 }
 
+class _BtnIconoTope extends StatelessWidget {
+  const _BtnIconoTope({
+    required this.llave,
+    required this.icono,
+    required this.tooltip,
+    required this.alTocar,
+  });
+
+  final Key llave;
+  final IconData icono;
+  final String tooltip;
+  final VoidCallback alTocar;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.white.withValues(alpha: 0.08),
+      borderRadius: BorderRadius.circular(9),
+      child: InkWell(
+        key: llave,
+        borderRadius: BorderRadius.circular(9),
+        onTap: alTocar,
+        child: Container(
+          width: 30,
+          height: 31,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(9),
+            border: Border.all(color: Colors.white.withValues(alpha: 0.13)),
+          ),
+          child: Icon(icono, size: 17, color: Colors.white),
+        ),
+      ),
+    );
+  }
+}
+
+class _BtnIconoGrupo extends StatelessWidget {
+  const _BtnIconoGrupo({
+    required this.llave,
+    required this.icono,
+    required this.habilitado,
+    required this.alTocar,
+  });
+
+  final Key llave;
+  final IconData icono;
+  final bool habilitado;
+  final VoidCallback alTocar;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      key: llave,
+      onTap: habilitado ? alTocar : null,
+      child: SizedBox(
+        width: 28,
+        height: 31,
+        child: Icon(
+          icono,
+          size: 16,
+          color: habilitado ? Colors.white : Colors.white30,
+        ),
+      ),
+    );
+  }
+}
+
+class _BtnTextoGrupo extends StatelessWidget {
+  const _BtnTextoGrupo({
+    required this.llave,
+    required this.texto,
+    required this.alTocar,
+  });
+
+  final Key llave;
+  final String texto;
+  final VoidCallback alTocar;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      key: llave,
+      onTap: alTocar,
+      child: SizedBox(
+        width: 22,
+        height: 31,
+        child: Center(
+          child: Text(
+            texto,
+            style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w900, color: Colors.white),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _PastillaTopeBinder extends StatelessWidget {
   const _PastillaTopeBinder({
     required this.llave,
     required this.alTocar,
     required this.hijo,
-    this.activo = false,
   });
 
   final Key llave;
   final VoidCallback alTocar;
   final Widget hijo;
-  final bool activo;
 
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: activo ? Colors.white : Colors.white.withValues(alpha: 0.09),
-      borderRadius: BorderRadius.circular(999),
+      color: Colors.white.withValues(alpha: 0.08),
+      borderRadius: BorderRadius.circular(9),
       child: InkWell(
         key: llave,
-        borderRadius: BorderRadius.circular(999),
+        borderRadius: BorderRadius.circular(9),
         onTap: alTocar,
         child: Container(
           height: 31,
-          padding: const EdgeInsets.symmetric(horizontal: 9),
+          padding: const EdgeInsets.symmetric(horizontal: 8),
           alignment: Alignment.center,
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(999),
-            border: Border.all(color: Colors.white.withValues(alpha: 0.14)),
+            borderRadius: BorderRadius.circular(9),
+            border: Border.all(color: Colors.white.withValues(alpha: 0.13)),
           ),
           child: hijo,
         ),
@@ -2341,7 +3018,7 @@ class _MiniBtnOscuro extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 8),
         alignment: Alignment.center,
         decoration: BoxDecoration(
-          color: activo ? Colors.white : Colors.white.withValues(alpha: 0.08),
+          color: activo ? Colors.white : Colors.white.withValues(alpha: 0.07),
           borderRadius: BorderRadius.circular(7),
           border: Border.all(color: Colors.white24),
         ),
@@ -2365,7 +3042,6 @@ class _BotonHerramientaNotebook extends StatelessWidget {
     required this.etiqueta,
     required this.activo,
     required this.alTocar,
-    this.habilitado = true,
     this.esMagico = false,
   });
 
@@ -2374,32 +3050,29 @@ class _BotonHerramientaNotebook extends StatelessWidget {
   final String etiqueta;
   final bool activo;
   final VoidCallback alTocar;
-  final bool habilitado;
   final bool esMagico;
 
   @override
   Widget build(BuildContext context) {
-    final fg = !habilitado
-        ? const Color(0xFF64748B)
-        : (activo
-            ? (esMagico ? const Color(0xFF4C1D95) : const Color(0xFF0F172A))
-            : const Color(0xFFE2E8F0));
+    final fg = activo
+        ? (esMagico ? const Color(0xFF3B0764) : const Color(0xFF0F172A))
+        : const Color(0xFFE2E8F0);
     return Padding(
       padding: const EdgeInsets.only(right: 3),
       child: InkWell(
         key: llave,
-        borderRadius: BorderRadius.circular(10),
-        onTap: habilitado ? alTocar : null,
+        borderRadius: BorderRadius.circular(9),
+        onTap: alTocar,
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 130),
           height: 31,
           padding: const EdgeInsets.symmetric(horizontal: 8),
           decoration: BoxDecoration(
             gradient: (activo && esMagico)
-                ? const LinearGradient(colors: [Color(0xFFEDE9FE), Color(0xFFFCE7F3)])
+                ? const LinearGradient(colors: [Color(0xFFDDD6FE), Color(0xFFFBCFE8)])
                 : null,
             color: (activo && !esMagico) ? Colors.white : Colors.transparent,
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BorderRadius.circular(9),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
@@ -2420,7 +3093,7 @@ class _BotonHerramientaNotebook extends StatelessWidget {
   }
 }
 
-// ── Pintor del papel personalizable + trazos + formas ─────────────────────────
+// ── Pintor canónico del papel (20×28 bandas cuadradas) + trazos + borrador ───
 
 class _PintorPapelYTrazos extends CustomPainter {
   _PintorPapelYTrazos({
@@ -2430,6 +3103,8 @@ class _PintorPapelYTrazos extends CustomPainter {
     required this.formas,
     this.trazoEnCurso,
     this.formaEnCurso,
+    this.cursorBorrador,
+    this.radioBorrador = 0.026,
   });
 
   final String colorHojaHex;
@@ -2438,6 +3113,8 @@ class _PintorPapelYTrazos extends CustomPainter {
   final List<FormaNotebook> formas;
   final TrazoNotebook? trazoEnCurso;
   final FormaNotebook? formaEnCurso;
+  final Offset? cursorBorrador;
+  final double radioBorrador;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -2446,57 +3123,61 @@ class _PintorPapelYTrazos extends CustomPainter {
     canvas.drawRect(Offset.zero & size, Paint()..color = papel);
 
     final colorLinea = esOscuro
-        ? Colors.white.withValues(alpha: 0.13)
-        : const Color(0xFF0F172A).withValues(alpha: 0.10);
+        ? Colors.white.withValues(alpha: 0.14)
+        : const Color(0xFF0F172A).withValues(alpha: 0.105);
     final colorMargen = esOscuro
         ? const Color(0xFFF472B6).withValues(alpha: 0.42)
-        : const Color(0xFFF43F5E).withValues(alpha: 0.34);
+        : const Color(0xFFE11D48).withValues(alpha: 0.28);
 
     final pLinea = Paint()
       ..color = colorLinea
       ..strokeWidth = 1.0;
 
-    final paso = size.width / 19.0;
+    final pasoY = size.height / GeometriaNotebook.bandasY;
+    final pasoX = size.width / GeometriaNotebook.columnasX;
 
-    if (plantilla == 'rayado') {
-      for (var y = paso * 2.95; y < size.height - 10; y += paso) {
+    if (plantilla == 'rayado' || plantilla == 'cornell') {
+      final maxK = plantilla == 'cornell' ? 22 : GeometriaNotebook.ultimaLineaRayado;
+      for (var k = GeometriaNotebook.primeraLineaRayado; k <= maxK; k++) {
+        final y = k * pasoY;
         canvas.drawLine(Offset(0, y), Offset(size.width, y), pLinea);
       }
+      final margenX = size.width * (plantilla == 'cornell' ? 0.28 : 0.115);
+      final pMargen = Paint()
+        ..color = colorMargen
+        ..strokeWidth = 1.3;
       canvas.drawLine(
-        Offset(size.width * 0.115, 0),
-        Offset(size.width * 0.115, size.height),
-        Paint()
-          ..color = colorMargen
-          ..strokeWidth = 1.3,
+        Offset(margenX, 0),
+        Offset(margenX, plantilla == 'cornell' ? (22 * pasoY) : size.height),
+        pMargen,
       );
+      if (plantilla == 'cornell') {
+        final sumY = 22 * pasoY;
+        canvas.drawLine(Offset(0, sumY), Offset(size.width, sumY), pMargen);
+        for (var k = 23; k <= GeometriaNotebook.ultimaLineaRayado; k++) {
+          final y = k * pasoY;
+          canvas.drawLine(Offset(0, y), Offset(size.width, y), pLinea);
+        }
+      }
     } else if (plantilla == 'cuadricula') {
-      for (var x = paso; x < size.width; x += paso) {
+      for (var c = 1; c < GeometriaNotebook.columnasX; c++) {
+        final x = c * pasoX;
         canvas.drawLine(Offset(x, 0), Offset(x, size.height), pLinea);
       }
-      for (var y = paso; y < size.height; y += paso) {
+      for (var k = 1; k < GeometriaNotebook.bandasY; k++) {
+        final y = k * pasoY;
         canvas.drawLine(Offset(0, y), Offset(size.width, y), pLinea);
       }
     } else if (plantilla == 'puntos') {
       final pPunto = Paint()
-        ..color = esOscuro ? Colors.white.withValues(alpha: 0.24) : const Color(0xFF0F172A).withValues(alpha: 0.20);
-      for (var x = paso; x < size.width - 4; x += paso) {
-        for (var y = paso; y < size.height - 4; y += paso) {
-          canvas.drawCircle(Offset(x, y), 1.3, pPunto);
+        ..color = esOscuro ? Colors.white.withValues(alpha: 0.25) : const Color(0xFF0F172A).withValues(alpha: 0.21);
+      final rPt = 1.3 * (size.width / GeometriaNotebook.anchoBase);
+      for (var c = 1; c < GeometriaNotebook.columnasX; c++) {
+        final x = c * pasoX;
+        for (var k = 1; k < GeometriaNotebook.bandasY; k++) {
+          canvas.drawCircle(Offset(x, k * pasoY), rPt, pPunto);
         }
       }
-    } else if (plantilla == 'cornell') {
-      final topY = paso * 1.95;
-      final sumY = size.height * 0.80;
-      final colX = size.width * 0.28;
-      for (var y = topY + paso; y < sumY; y += paso) {
-        canvas.drawLine(Offset(colX, y), Offset(size.width, y), pLinea);
-      }
-      final pDiv = Paint()
-        ..color = colorMargen
-        ..strokeWidth = 1.35;
-      canvas.drawLine(Offset(0, topY), Offset(size.width, topY), pDiv);
-      canvas.drawLine(Offset(colX, topY), Offset(colX, sumY), pDiv);
-      canvas.drawLine(Offset(0, sumY), Offset(size.width, sumY), pDiv);
     }
 
     for (final tr in trazos) {
@@ -2519,15 +3200,29 @@ class _PintorPapelYTrazos extends CustomPainter {
     if (trazoEnCurso != null && trazoEnCurso!.tipo != 'resaltador') {
       _pintarTrazo(canvas, size, trazoEnCurso!, esOscuro);
     }
+
+    if (cursorBorrador != null) {
+      final centro = Offset(cursorBorrador!.dx * size.width, cursorBorrador!.dy * size.height);
+      final rPx = math.max(7.0, radioBorrador * size.width);
+      canvas.drawCircle(centro, rPx, Paint()..color = const Color(0x28EF4444));
+      canvas.drawCircle(
+        centro,
+        rPx,
+        Paint()
+          ..color = const Color(0xFFEF4444)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.8,
+      );
+    }
   }
 
   void _pintarTrazo(Canvas canvas, Size size, TrazoNotebook tr, bool esOscuro) {
     if (tr.puntos.isEmpty) return;
     final baseColor = ColorHojaNotebook.aColor(tr.color, const Color(0xFF18181B));
     final esRes = tr.tipo == 'resaltador';
-    final escala = size.width / 380.0;
+    final escala = size.width / GeometriaNotebook.anchoBase;
     final paint = Paint()
-      ..color = esRes ? baseColor.withValues(alpha: esOscuro ? 0.42 : 0.48) : baseColor
+      ..color = esRes ? baseColor.withValues(alpha: esOscuro ? 0.38 : 0.42) : baseColor
       ..style = PaintingStyle.stroke
       ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round
@@ -2550,7 +3245,7 @@ class _PintorPapelYTrazos extends CustomPainter {
   void _pintarForma(Canvas canvas, Size size, FormaNotebook fm) {
     final p1 = Offset(fm.x1 * size.width, fm.y1 * size.height);
     final p2 = Offset(fm.x2 * size.width, fm.y2 * size.height);
-    final escala = size.width / 380.0;
+    final escala = size.width / GeometriaNotebook.anchoBase;
     final color = ColorHojaNotebook.aColor(fm.color, const Color(0xFF18181B));
     final paint = Paint()
       ..color = color
@@ -2633,8 +3328,7 @@ Path _construirPathRecorteSticker(Size size, ImagenNotebook im) {
     );
     return Path()..addRRect(RRect.fromRectAndRadius(rect, const Radius.circular(10)));
   }
-  return Path()
-    ..addRRect(RRect.fromRectAndRadius(Offset.zero & size, const Radius.circular(10)));
+  return Path()..addRRect(RRect.fromRectAndRadius(Offset.zero & size, const Radius.circular(10)));
 }
 
 class _ClipperStickerNotebook extends CustomClipper<Path> {
@@ -2674,6 +3368,36 @@ class _PintorBordeSticker extends CustomPainter {
   bool shouldRepaint(covariant _PintorBordeSticker oldDelegate) => true;
 }
 
+Widget _miniaturaImagenSticker(ImagenNotebook imagen) {
+  Widget foto;
+  if ((imagen.rutaLocal ?? '').isNotEmpty && File(imagen.rutaLocal!).existsSync()) {
+    foto = Image.file(File(imagen.rutaLocal!), fit: BoxFit.cover, width: double.infinity, height: double.infinity);
+  } else if (imagen.url.isNotEmpty) {
+    foto = Image.network(
+      imagen.url,
+      fit: BoxFit.cover,
+      width: double.infinity,
+      height: double.infinity,
+      errorBuilder: (_, __, ___) => const ColoredBox(
+        color: Color(0xFFE2E8F0),
+        child: Center(child: Icon(Icons.broken_image_outlined)),
+      ),
+    );
+  } else {
+    foto = const ColoredBox(
+      color: Color(0xFFE2E8F0),
+      child: Center(child: Icon(Icons.image_outlined)),
+    );
+  }
+  return CustomPaint(
+    painter: _PintorBordeSticker(imagen),
+    child: ClipPath(
+      clipper: _ClipperStickerNotebook(imagen),
+      child: foto,
+    ),
+  );
+}
+
 class _PosicionImagenSticker extends StatelessWidget {
   const _PosicionImagenSticker({
     required this.imagen,
@@ -2681,7 +3405,9 @@ class _PosicionImagenSticker extends StatelessWidget {
     required this.interactivo,
     required this.seleccionado,
     required this.alSeleccionar,
+    required this.alActivarModoMover,
     required this.alDobleToque,
+    required this.alIniciarArrastre,
     required this.alMover,
     required this.alRedimensionar,
     required this.alSoltar,
@@ -2692,104 +3418,82 @@ class _PosicionImagenSticker extends StatelessWidget {
   final bool interactivo;
   final bool seleccionado;
   final VoidCallback alSeleccionar;
+  final VoidCallback alActivarModoMover;
   final VoidCallback alDobleToque;
+  final VoidCallback alIniciarArrastre;
   final void Function(double dxNorm, double dyNorm) alMover;
   final void Function(double dwNorm, double dhNorm) alRedimensionar;
   final VoidCallback alSoltar;
 
-  Widget _construirFoto() {
-    if ((imagen.rutaLocal ?? '').isNotEmpty) {
-      final f = File(imagen.rutaLocal!);
-      if (f.existsSync()) {
-        return Image.file(f, fit: BoxFit.cover, width: double.infinity, height: double.infinity);
-      }
-    }
-    if (imagen.url.isNotEmpty) {
-      return Image.network(
-        imagen.url,
-        fit: BoxFit.cover,
-        width: double.infinity,
-        height: double.infinity,
-        errorBuilder: (_, __, ___) => const ColoredBox(
-          color: Color(0xFFE2E8F0),
-          child: Center(child: Icon(Icons.broken_image_outlined)),
-        ),
-      );
-    }
-    return const ColoredBox(
-      color: Color(0xFFE2E8F0),
-      child: Center(child: Icon(Icons.image_outlined)),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final wPx = imagen.w * sizeHoja.width;
-    final hPx = imagen.h * sizeHoja.width;
+    final hPx = imagen.h * sizeHoja.height;
     return Positioned(
       left: imagen.x * sizeHoja.width,
       top: imagen.y * sizeHoja.height,
       width: wPx,
       height: hPx,
-      child: IgnorePointer(
-        ignoring: !interactivo,
-        child: Transform.rotate(
-          angle: imagen.rotacion * math.pi / 180.0,
-          child: Stack(
-            clipBehavior: Clip.none,
-            children: [
-              Positioned.fill(
+      child: Transform.rotate(
+        angle: imagen.rotacion * math.pi / 180.0,
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: [
+            Positioned.fill(
+              child: GestureDetector(
+                behavior: interactivo ? HitTestBehavior.opaque : HitTestBehavior.translucent,
+                onTap: interactivo ? alSeleccionar : null,
+                onDoubleTap: interactivo ? alDobleToque : alActivarModoMover,
+                onLongPress: interactivo ? alDobleToque : alActivarModoMover,
+                onPanStart: interactivo
+                    ? (_) {
+                        alSeleccionar();
+                        alIniciarArrastre();
+                      }
+                    : null,
+                onPanUpdate: interactivo
+                    ? (d) => alMover(
+                          d.delta.dx / math.max(1.0, sizeHoja.width),
+                          d.delta.dy / math.max(1.0, sizeHoja.height),
+                        )
+                    : null,
+                onPanEnd: interactivo ? (_) => alSoltar() : null,
+                child: Container(
+                  padding: const EdgeInsets.all(4),
+                  decoration: seleccionado
+                      ? BoxDecoration(
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: const Color(0xFF38BDF8), width: 1.8),
+                        )
+                      : null,
+                  child: _miniaturaImagenSticker(imagen),
+                ),
+              ),
+            ),
+            if (seleccionado && interactivo)
+              Positioned(
+                right: -8,
+                bottom: -8,
                 child: GestureDetector(
-                  onTap: alSeleccionar,
-                  onDoubleTap: alDobleToque,
-                  onPanStart: (_) => alSeleccionar(),
-                  onPanUpdate: (d) => alMover(
+                  onPanStart: (_) => alIniciarArrastre(),
+                  onPanUpdate: (d) => alRedimensionar(
                     d.delta.dx / math.max(1.0, sizeHoja.width),
                     d.delta.dy / math.max(1.0, sizeHoja.height),
                   ),
                   onPanEnd: (_) => alSoltar(),
                   child: Container(
-                    padding: const EdgeInsets.all(4),
-                    decoration: seleccionado
-                        ? BoxDecoration(
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(color: const Color(0xFF38BDF8), width: 1.8),
-                          )
-                        : null,
-                    child: CustomPaint(
-                      painter: _PintorBordeSticker(imagen),
-                      child: ClipPath(
-                        clipper: _ClipperStickerNotebook(imagen),
-                        child: _construirFoto(),
-                      ),
+                    width: 24,
+                    height: 24,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF2563EB),
+                      shape: BoxShape.circle,
+                      border: Border.all(color: Colors.white, width: 2),
                     ),
+                    child: const Icon(Icons.open_in_full_rounded, size: 12, color: Colors.white),
                   ),
                 ),
               ),
-              if (seleccionado)
-                Positioned(
-                  right: -8,
-                  bottom: -8,
-                  child: GestureDetector(
-                    onPanUpdate: (d) => alRedimensionar(
-                      d.delta.dx / math.max(1.0, sizeHoja.width),
-                      d.delta.dy / math.max(1.0, sizeHoja.width),
-                    ),
-                    onPanEnd: (_) => alSoltar(),
-                    child: Container(
-                      width: 24,
-                      height: 24,
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF2563EB),
-                        shape: BoxShape.circle,
-                        border: Border.all(color: Colors.white, width: 2),
-                      ),
-                      child: const Icon(Icons.open_in_full_rounded, size: 12, color: Colors.white),
-                    ),
-                  ),
-                ),
-            ],
-          ),
+          ],
         ),
       ),
     );
@@ -2803,9 +3507,11 @@ class _PosicionTextoNotebook extends StatelessWidget {
     required this.interactivo,
     required this.seleccionado,
     required this.alSeleccionar,
+    required this.alActivarModoMover,
     required this.alEditar,
+    required this.alIniciarArrastre,
     required this.alMover,
-    required this.alCambiarAncho,
+    required this.alEscalarTamano,
     required this.alSoltar,
   });
 
@@ -2814,16 +3520,18 @@ class _PosicionTextoNotebook extends StatelessWidget {
   final bool interactivo;
   final bool seleccionado;
   final VoidCallback alSeleccionar;
+  final VoidCallback alActivarModoMover;
   final VoidCallback alEditar;
+  final VoidCallback alIniciarArrastre;
   final void Function(double dxNorm, double dyNorm) alMover;
-  final void Function(double dwNorm) alCambiarAncho;
+  final void Function(double dxNorm, double dyNorm) alEscalarTamano;
   final VoidCallback alSoltar;
 
   @override
   Widget build(BuildContext context) {
-    final escala = (sizeHoja.width / 380.0).clamp(0.76, 1.38);
+    final escala = sizeHoja.width / GeometriaNotebook.anchoBase;
     final cTexto = ColorHojaNotebook.aColor(item.colorTexto, const Color(0xFF18181B));
-    final cFondo = ColorHojaNotebook.aColor(item.colorFondo, const Color(0xFFF9A8D4));
+    final cFondo = ColorHojaNotebook.aColor(item.colorFondo, const Color(0xFFFDE047));
     final anchoMax = item.w * sizeHoja.width;
     final estiloTxt = FuenteNotebook.estilo(
       clave: item.fuente,
@@ -2831,7 +3539,7 @@ class _PosicionTextoNotebook extends StatelessWidget {
       color: cTexto,
       negrita: item.negrita || item.estilo == 'etiqueta' || item.estilo == 'titulo',
       cursiva: item.cursiva,
-      height: 1.22,
+      height: item.estilo == 'texto' ? 1.0 : 1.22,
     );
 
     Widget cuerpo;
@@ -2870,63 +3578,272 @@ class _PosicionTextoNotebook extends StatelessWidget {
     } else {
       cuerpo = ConstrainedBox(
         constraints: BoxConstraints(maxWidth: anchoMax),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-          child: Text(item.texto, style: estiloTxt),
-        ),
+        child: Text(item.texto, style: estiloTxt),
       );
     }
 
     return Positioned(
       left: item.x * sizeHoja.width,
       top: item.y * sizeHoja.height,
-      child: IgnorePointer(
-        ignoring: !interactivo,
-        child: Transform.rotate(
-          angle: item.rotacion * math.pi / 180.0,
-          child: Stack(
-            clipBehavior: Clip.none,
-            children: [
-              GestureDetector(
-                onTap: alSeleccionar,
-                onDoubleTap: alEditar,
-                onPanStart: (_) => alSeleccionar(),
-                onPanUpdate: (d) => alMover(
-                  d.delta.dx / math.max(1.0, sizeHoja.width),
-                  d.delta.dy / math.max(1.0, sizeHoja.height),
-                ),
-                onPanEnd: (_) => alSoltar(),
-                child: Container(
-                  decoration: seleccionado
-                      ? BoxDecoration(
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(color: const Color(0xFF38BDF8), width: 1.6),
-                        )
-                      : null,
-                  child: cuerpo,
-                ),
+      child: Transform.rotate(
+        angle: item.rotacion * math.pi / 180.0,
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: [
+            GestureDetector(
+              key: ValueKey('nb_txt_obj_${item.id}'),
+              behavior: interactivo ? HitTestBehavior.opaque : HitTestBehavior.translucent,
+              onTap: interactivo ? alSeleccionar : null,
+              onDoubleTap: interactivo ? alEditar : alActivarModoMover,
+              onLongPress: interactivo ? alEditar : alActivarModoMover,
+              onPanStart: interactivo
+                  ? (_) {
+                      alSeleccionar();
+                      alIniciarArrastre();
+                    }
+                  : null,
+              onPanUpdate: interactivo
+                  ? (d) => alMover(
+                        d.delta.dx / math.max(1.0, sizeHoja.width),
+                        d.delta.dy / math.max(1.0, sizeHoja.height),
+                      )
+                  : null,
+              onPanEnd: interactivo ? (_) => alSoltar() : null,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 2),
+                decoration: seleccionado
+                    ? BoxDecoration(
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: const Color(0xFF38BDF8), width: 1.6),
+                      )
+                    : null,
+                child: cuerpo,
               ),
-              if (seleccionado && item.estilo != 'etiqueta')
-                Positioned(
-                  right: -8,
-                  bottom: -8,
-                  child: GestureDetector(
-                    onPanUpdate: (d) => alCambiarAncho(d.delta.dx / math.max(1.0, sizeHoja.width)),
-                    onPanEnd: (_) => alSoltar(),
-                    child: Container(
-                      width: 22,
-                      height: 22,
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF2563EB),
-                        shape: BoxShape.circle,
-                        border: Border.all(color: Colors.white, width: 2),
-                      ),
-                      child: const Icon(Icons.swap_horiz_rounded, size: 12, color: Colors.white),
+            ),
+            if (seleccionado && interactivo)
+              Positioned(
+                right: -10,
+                bottom: -10,
+                child: GestureDetector(
+                  key: ValueKey('nb_resize_txt_${item.id}'),
+                  onPanStart: (_) => alIniciarArrastre(),
+                  onPanUpdate: (d) => alEscalarTamano(
+                    d.delta.dx / math.max(1.0, sizeHoja.width),
+                    d.delta.dy / math.max(1.0, sizeHoja.height),
+                  ),
+                  onPanEnd: (_) => alSoltar(),
+                  child: Container(
+                    width: 24,
+                    height: 24,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF2563EB),
+                      shape: BoxShape.circle,
+                      border: Border.all(color: Colors.white, width: 2),
                     ),
+                    child: const Icon(Icons.open_in_full_rounded, size: 12, color: Colors.white),
                   ),
                 ),
-            ],
-          ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ── Hoja modal: Colección Personal «Mis Stickers» ─────────────────────────────
+
+class _HojaMisStickersNotebook extends StatefulWidget {
+  const _HojaMisStickersNotebook({
+    required this.tema,
+    required this.uid,
+    required this.stickersIniciales,
+    required this.alElegirStickerGuardado,
+    required this.alCrearDesdeOrigen,
+    required this.alEliminarSticker,
+  });
+
+  final TemaAgenda tema;
+  final int uid;
+  final List<StickerGuardadoNotebook> stickersIniciales;
+  final ValueChanged<StickerGuardadoNotebook> alElegirStickerGuardado;
+  final void Function(ImageSource origen, bool recortarComoSticker) alCrearDesdeOrigen;
+  final Future<void> Function(StickerGuardadoNotebook) alEliminarSticker;
+
+  @override
+  State<_HojaMisStickersNotebook> createState() => _HojaMisStickersNotebookState();
+}
+
+class _HojaMisStickersNotebookState extends State<_HojaMisStickersNotebook> {
+  late List<StickerGuardadoNotebook> _lista = List<StickerGuardadoNotebook>.from(widget.stickersIniciales);
+
+  @override
+  Widget build(BuildContext context) {
+    final t = widget.tema;
+    return Container(
+      decoration: BoxDecoration(
+        color: t.superficie,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(26)),
+      ),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(18, 12, 18, 24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Center(
+              child: Container(
+                width: 38,
+                height: 4,
+                margin: const EdgeInsets.only(bottom: 12),
+                decoration: BoxDecoration(color: t.borde, borderRadius: BorderRadius.circular(99)),
+              ),
+            ),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Mis Stickers',
+                      style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: t.tinta),
+                    ),
+                    Text(
+                      'Crea stickers desde tus fotos y úsalos en cualquier cuaderno',
+                      style: TextStyle(fontSize: 12, color: t.tinta2, fontWeight: FontWeight.w600),
+                    ),
+                  ],
+                ),
+                TextButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  child: const Text('Cerrar', style: TextStyle(fontWeight: FontWeight.w800)),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  child: FilledButton.icon(
+                    key: const ValueKey('nb_btn_crear_sticker_foto'),
+                    onPressed: () => widget.alCrearDesdeOrigen(ImageSource.gallery, true),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: t.acento,
+                      foregroundColor: t.acentoTinta,
+                      padding: const EdgeInsets.symmetric(vertical: 11),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13)),
+                    ),
+                    icon: const Icon(Icons.content_cut_rounded, size: 17),
+                    label: const Text('Crear sticker (Galería)', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800)),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                OutlinedButton.icon(
+                  onPressed: () => widget.alCrearDesdeOrigen(ImageSource.camera, true),
+                  style: OutlinedButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13)),
+                  ),
+                  icon: const Icon(Icons.photo_camera_outlined, size: 17),
+                  label: const Text('Cámara', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800)),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: () => widget.alCrearDesdeOrigen(ImageSource.gallery, false),
+                icon: const Icon(Icons.image_outlined, size: 16),
+                label: const Text('Insertar foto completa sin recortar', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+              ),
+            ),
+            const SizedBox(height: 6),
+            if (_lista.isEmpty)
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+                decoration: BoxDecoration(
+                  color: t.fondo,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: t.borde),
+                ),
+                child: Column(
+                  children: [
+                    Icon(Icons.auto_awesome_mosaic_outlined, size: 30, color: t.tinta2),
+                    const SizedBox(height: 8),
+                    Text(
+                      'Tu colección de stickers está vacía',
+                      style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: t.tinta),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Elige una imagen de tu galería, recorta su silueta libre con el dedo y quedará guardada aquí para siempre.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(fontSize: 12, color: t.tinta2),
+                    ),
+                  ],
+                ),
+              )
+            else
+              GridView.builder(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                itemCount: _lista.length,
+                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: 3,
+                  mainAxisSpacing: 10,
+                  crossAxisSpacing: 10,
+                  childAspectRatio: 1,
+                ),
+                itemBuilder: (ctx, i) {
+                  final stk = _lista[i];
+                  final previewImg = stk.aImagenEnHoja();
+                  return Stack(
+                    children: [
+                      Positioned.fill(
+                        child: InkWell(
+                          key: ValueKey('nb_stk_item_${stk.id}'),
+                          borderRadius: BorderRadius.circular(14),
+                          onTap: () => widget.alElegirStickerGuardado(stk),
+                          child: Container(
+                            padding: const EdgeInsets.all(10),
+                            decoration: BoxDecoration(
+                              color: t.fondo,
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(color: t.borde),
+                            ),
+                            child: _miniaturaImagenSticker(previewImg),
+                          ),
+                        ),
+                      ),
+                      Positioned(
+                        top: 4,
+                        right: 4,
+                        child: GestureDetector(
+                          onTap: () async {
+                            await widget.alEliminarSticker(stk);
+                            if (mounted) {
+                              setState(() => _lista.removeWhere((x) => x.id == stk.id));
+                            }
+                          },
+                          child: Container(
+                            width: 22,
+                            height: 22,
+                            decoration: const BoxDecoration(
+                              color: Color(0xB80F172A),
+                              shape: BoxShape.circle,
+                            ),
+                            child: const Icon(Icons.close_rounded, size: 13, color: Colors.white),
+                          ),
+                        ),
+                      ),
+                    ],
+                  );
+                },
+              ),
+          ],
         ),
       ),
     );
@@ -3087,7 +4004,7 @@ class _HojaEditarCuadernoState extends State<_HojaEditarCuaderno> {
                 children: [
                   for (final pl in _plantillasPapel)
                     ChoiceChip(
-                      label: Text('${pl.icono} ${pl.nombre}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                      label: Text(pl.nombre, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
                       selected: _plantillaInicial == pl.clave,
                       onSelected: (_) => setState(() => _plantillaInicial = pl.clave),
                     ),
@@ -3157,7 +4074,7 @@ class _HojaEditarCuadernoState extends State<_HojaEditarCuaderno> {
   }
 }
 
-// ── Hoja modal: Estilo y Color de la Hoja (Presets + Color libre HSV) ─────────
+// ── Hoja modal: Estilo y Color de la Hoja ─────────────────────────────────────
 
 class _HojaEstiloPapelNotebook extends StatefulWidget {
   const _HojaEstiloPapelNotebook({
@@ -3246,7 +4163,7 @@ class _HojaEstiloPapelNotebookState extends State<_HojaEstiloPapelNotebook> {
                 for (final pl in _plantillasPapel)
                   ChoiceChip(
                     key: ValueKey('nb_plantilla_${pl.clave}'),
-                    label: Text('${pl.icono} ${pl.nombre}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
+                    label: Text(pl.nombre, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
                     selected: _plantilla == pl.clave,
                     onSelected: (_) {
                       setState(() => _plantilla = pl.clave);
@@ -3266,7 +4183,7 @@ class _HojaEstiloPapelNotebookState extends State<_HojaEstiloPapelNotebook> {
                   style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
                   icon: const Icon(Icons.tune_rounded, size: 16),
                   label: Text(
-                    _mostrarColorLibre ? 'Ocultar mezcla' : 'Color personalizado (${_colorHoja.toUpperCase()})',
+                    _mostrarColorLibre ? 'Ocultar mezcla' : 'Color libre (${_colorHoja.toUpperCase()})',
                     style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800),
                   ),
                 ),
@@ -3350,21 +4267,18 @@ class _HojaEstiloPapelNotebookState extends State<_HojaEstiloPapelNotebook> {
                       value: _hsv.hue,
                       min: 0,
                       max: 360,
-                      label: 'Matiz',
                       onChanged: (v) => _actualizarHsv(_hsv.withHue(v)),
                     ),
                     Slider(
                       value: _hsv.saturation,
                       min: 0,
                       max: 1,
-                      label: 'Saturación',
                       onChanged: (v) => _actualizarHsv(_hsv.withSaturation(v)),
                     ),
                     Slider(
                       value: _hsv.value,
                       min: 0.06,
                       max: 1,
-                      label: 'Brillo',
                       onChanged: (v) => _actualizarHsv(_hsv.withValue(v)),
                     ),
                   ],
@@ -3428,13 +4342,17 @@ class _HojaTextoNotebook extends StatefulWidget {
   const _HojaTextoNotebook({
     required this.tema,
     required this.hojaOscura,
+    required this.plantilla,
     required this.fuenteInicial,
+    this.estiloInicial,
     this.existente,
   });
 
   final TemaAgenda tema;
   final bool hojaOscura;
+  final String plantilla;
   final String fuenteInicial;
+  final String? estiloInicial;
   final TextoNotebook? existente;
 
   @override
@@ -3443,11 +4361,14 @@ class _HojaTextoNotebook extends StatefulWidget {
 
 class _HojaTextoNotebookState extends State<_HojaTextoNotebook> {
   late final TextEditingController _ctrl = TextEditingController(text: widget.existente?.texto ?? '');
-  late String _estilo = widget.existente?.estilo ?? 'etiqueta';
+  late String _estilo = widget.existente?.estilo ?? widget.estiloInicial ?? 'etiqueta';
   late String _fuente = widget.existente?.fuente ?? widget.fuenteInicial;
-  late String _colorFondo = widget.existente?.colorFondo ?? '#f9a8d4';
+  late String _colorFondo = widget.existente?.colorFondo ?? '#fde047';
   late String _colorTexto = widget.existente?.colorTexto ??
-      (widget.hojaOscura && (widget.existente?.estilo ?? 'etiqueta') == 'texto' ? '#ffffff' : '#18181b');
+      (widget.hojaOscura && ((widget.existente?.estilo ?? widget.estiloInicial ?? 'etiqueta') == 'texto' ||
+              (widget.existente?.estilo ?? widget.estiloInicial ?? 'etiqueta') == 'titulo')
+          ? '#ffffff'
+          : '#18181b');
   late double _tamano = widget.existente?.tamano ?? 18.0;
 
   @override
@@ -3470,20 +4391,26 @@ class _HojaTextoNotebookState extends State<_HojaTextoNotebook> {
   void _guardar() {
     final txt = _ctrl.text.trim();
     if (txt.isEmpty) return;
+    final esRenglon = _estilo == 'texto';
+    final lineaK = esRenglon ? (widget.existente?.lineaK ?? 5) : null;
+    final padIzq = widget.plantilla == 'cornell' ? 0.30 : (widget.plantilla == 'rayado' ? 0.132 : 0.06);
     final res = TextoNotebook(
       id: widget.existente?.id ?? 'tx_${DateTime.now().microsecondsSinceEpoch}',
       estilo: _estilo,
       fuente: _fuente,
       negrita: widget.existente?.negrita ?? false,
       cursiva: widget.existente?.cursiva ?? false,
-      x: widget.existente?.x ?? 0.16,
-      y: widget.existente?.y ?? 0.18,
-      w: widget.existente?.w ?? (_estilo == 'postit' ? 0.42 : 0.56),
+      x: widget.existente?.x ?? (esRenglon ? padIzq : 0.16),
+      y: esRenglon
+          ? GeometriaNotebook.calcularYEnRenglon(lineaK: lineaK!, fuente: _fuente, tamanoBase: _tamano)
+          : (widget.existente?.y ?? 0.18),
+      w: widget.existente?.w ?? (_estilo == 'postit' ? 0.44 : 0.56),
       texto: txt,
       colorTexto: _colorTexto,
       colorFondo: _colorFondo,
       tamano: _tamano,
       rotacion: widget.existente?.rotacion ?? (_estilo == 'postit' ? -2.0 : 0.0),
+      lineaK: lineaK,
     );
     Navigator.of(context).pop(res);
   }
@@ -3514,10 +4441,10 @@ class _HojaTextoNotebookState extends State<_HojaTextoNotebook> {
               runSpacing: 6,
               children: [
                 for (final est in const [
-                  ('etiqueta', '🏷️ Etiqueta pastel'),
-                  ('postit', '🟨 Post-it'),
-                  ('titulo', '✨ Título'),
-                  ('texto', '📝 Texto flotante'),
+                  ('etiqueta', 'Etiqueta pastel'),
+                  ('postit', 'Post-it'),
+                  ('titulo', 'Título cápsula'),
+                  ('texto', 'Texto en renglón'),
                 ])
                   ChoiceChip(
                     label: Text(est.$2, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
@@ -3527,7 +4454,7 @@ class _HojaTextoNotebookState extends State<_HojaTextoNotebook> {
               ],
             ),
             const SizedBox(height: 10),
-            Text('Tipo de letra (Font)', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: t.tinta2)),
+            Text('Tipografía', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: t.tinta2)),
             const SizedBox(height: 6),
             Wrap(
               spacing: 6,
@@ -3543,6 +4470,7 @@ class _HojaTextoNotebookState extends State<_HojaTextoNotebook> {
             ),
             const SizedBox(height: 12),
             TextField(
+              key: const ValueKey('nb_inp_texto_movible'),
               controller: _ctrl,
               autofocus: true,
               minLines: _estilo == 'postit' || _estilo == 'texto' ? 2 : 1,
@@ -3612,12 +4540,12 @@ class _HojaTextoNotebookState extends State<_HojaTextoNotebook> {
             const SizedBox(height: 10),
             Row(
               children: [
-                Text('Tamaño', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: t.tinta2)),
+                Text('Tamaño (${_tamano.round()})', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: t.tinta2)),
                 Expanded(
                   child: Slider(
-                    value: _tamano,
-                    min: 12,
-                    max: 32,
+                    value: _tamano.clamp(10.0, 78.0),
+                    min: 10,
+                    max: 78,
                     onChanged: (v) => setState(() => _tamano = v),
                   ),
                 ),
@@ -3629,6 +4557,7 @@ class _HojaTextoNotebookState extends State<_HojaTextoNotebook> {
                 TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancelar')),
                 const SizedBox(width: 8),
                 FilledButton(
+                  key: const ValueKey('nb_btn_colocar_texto_hoja'),
                   onPressed: _guardar,
                   style: FilledButton.styleFrom(
                     backgroundColor: t.acento,
@@ -3646,26 +4575,37 @@ class _HojaTextoNotebookState extends State<_HojaTextoNotebook> {
   }
 }
 
-// ── Hoja modal: Recorte de Sticker (Rectángulo o Silueta libre tipo GoodNotes) ─
+// ── Hoja modal: Recorte de Sticker (Silueta libre o Rectángulo + Guardar en Mis Stickers) ─
+
+class _ResultadoRecorteModal {
+  const _ResultadoRecorteModal({required this.guardarEnColeccion});
+
+  final bool guardarEnColeccion;
+}
 
 class _HojaRecorteStickerNotebook extends StatefulWidget {
   const _HojaRecorteStickerNotebook({
     required this.tema,
     required this.imagen,
+    this.guardarEnColeccionPorDefecto = false,
   });
 
   final TemaAgenda tema;
   final ImagenNotebook imagen;
+  final bool guardarEnColeccionPorDefecto;
 
   @override
   State<_HojaRecorteStickerNotebook> createState() => _HojaRecorteStickerNotebookState();
 }
 
 class _HojaRecorteStickerNotebookState extends State<_HojaRecorteStickerNotebook> {
-  late String _modo = widget.imagen.recortePoligono != null ? 'silueta' : 'rectangulo';
+  late String _modo = widget.imagen.recortePoligono != null || widget.guardarEnColeccionPorDefecto
+      ? 'silueta'
+      : 'rectangulo';
   late List<double> _rect = List<double>.from(widget.imagen.recorteRect ?? const [0.06, 0.06, 0.94, 0.94]);
   late List<Offset> _poligono = List<Offset>.from(widget.imagen.recortePoligono ?? const []);
   late bool _bordeSticker = widget.imagen.stickerBorde;
+  late bool _guardarEnColeccion = widget.guardarEnColeccionPorDefecto;
 
   Widget _construirBase() {
     if ((widget.imagen.rutaLocal ?? '').isNotEmpty) {
@@ -3683,14 +4623,15 @@ class _HojaRecorteStickerNotebookState extends State<_HojaRecorteStickerNotebook
       widget.imagen.recortePoligono = _poligono;
       widget.imagen.recorteRect = null;
     } else if (_modo == 'rectangulo') {
-      widget.imagen.recorteRect = _rect;
+      final esCompleto = _rect[0] <= 0.01 && _rect[1] <= 0.01 && _rect[2] >= 0.99 && _rect[3] >= 0.99;
+      widget.imagen.recorteRect = esCompleto ? null : _rect;
       widget.imagen.recortePoligono = null;
     } else {
       widget.imagen.recortePoligono = null;
       widget.imagen.recorteRect = null;
     }
     widget.imagen.stickerBorde = _bordeSticker;
-    Navigator.of(context).pop(true);
+    Navigator.of(context).pop(_ResultadoRecorteModal(guardarEnColeccion: _guardarEnColeccion));
   }
 
   @override
@@ -3708,7 +4649,7 @@ class _HojaRecorteStickerNotebookState extends State<_HojaRecorteStickerNotebook
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              '✂️ Recortar sticker',
+              widget.guardarEnColeccionPorDefecto ? 'Crear sticker personalizado' : 'Recortar sticker',
               style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: t.tinta),
             ),
             const SizedBox(height: 4),
@@ -3724,17 +4665,17 @@ class _HojaRecorteStickerNotebookState extends State<_HojaRecorteStickerNotebook
               runSpacing: 6,
               children: [
                 ChoiceChip(
-                  label: const Text('✂️ Silueta libre', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
+                  label: const Text('Silueta libre', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
                   selected: _modo == 'silueta',
                   onSelected: (_) => setState(() => _modo = 'silueta'),
                 ),
                 ChoiceChip(
-                  label: const Text('▭ Rectángulo', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
+                  label: const Text('Rectángulo', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
                   selected: _modo == 'rectangulo',
                   onSelected: (_) => setState(() => _modo = 'rectangulo'),
                 ),
                 ChoiceChip(
-                  label: const Text('↺ Completa', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
+                  label: const Text('Completa', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
                   selected: _modo == 'completa',
                   onSelected: (_) => setState(() {
                     _modo = 'completa';
@@ -3747,7 +4688,7 @@ class _HojaRecorteStickerNotebookState extends State<_HojaRecorteStickerNotebook
             const SizedBox(height: 12),
             Center(
               child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 300),
+                constraints: const BoxConstraints(maxWidth: 290),
                 child: AspectRatio(
                   aspectRatio: 1,
                   child: ClipRRect(
@@ -3821,20 +4762,32 @@ class _HojaRecorteStickerNotebookState extends State<_HojaRecorteStickerNotebook
                 ),
               ),
             ),
-            const SizedBox(height: 10),
+            const SizedBox(height: 8),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
+              dense: true,
               value: _bordeSticker,
               title: Text(
                 'Borde blanco estilo sticker',
-                style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: t.tinta),
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: t.tinta),
               ),
               onChanged: (v) => setState(() => _bordeSticker = v),
             ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              dense: true,
+              value: _guardarEnColeccion,
+              title: Text(
+                'Guardar en Mis Stickers para otros cuadernos',
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: t.acento),
+              ),
+              onChanged: (v) => setState(() => _guardarEnColeccion = v),
+            ),
+            const SizedBox(height: 6),
             Row(
               mainAxisAlignment: MainAxisAlignment.end,
               children: [
-                TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancelar')),
+                TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancelar')),
                 const SizedBox(width: 8),
                 FilledButton(
                   onPressed: _aplicar,
@@ -3843,7 +4796,10 @@ class _HojaRecorteStickerNotebookState extends State<_HojaRecorteStickerNotebook
                     foregroundColor: t.acentoTinta,
                     shape: const StadiumBorder(),
                   ),
-                  child: const Text('Aplicar recorte', style: TextStyle(fontWeight: FontWeight.w800)),
+                  child: Text(
+                    _guardarEnColeccion ? 'Guardar y colocar' : 'Aplicar recorte',
+                    style: const TextStyle(fontWeight: FontWeight.w800),
+                  ),
                 ),
               ],
             ),

@@ -675,6 +675,7 @@ class AgendaOffline {
         'preferencias': {'tema': 'arena', 'vista_inicial': 'inicio', 'alerta_defecto_min': 15},
         'entradas': <Map<String, dynamic>>[],
         'cuadernos': <Map<String, dynamic>>[],
+        'stickers': <Map<String, dynamic>>[],
         'companeros': <Map<String, dynamic>>[],
         'cola': <Map<String, dynamic>>[],
       };
@@ -758,6 +759,31 @@ class AgendaOffline {
       }
     }
 
+    final stickersPrevios = aListaDeMapas(previo['stickers']);
+    final stickersServidor = aListaDeMapas(r['stickers']);
+    for (final stRem in stickersServidor) {
+      final locMatch = stickersPrevios
+          .where((x) =>
+              aInt(x['id']) == aInt(stRem['id']) ||
+              (aTexto(stRem['cliente_uuid']).isNotEmpty && aTexto(x['cliente_uuid']) == aTexto(stRem['cliente_uuid'])))
+          .firstOrNull;
+      if (locMatch != null && aTexto(locMatch['ruta_local']).isNotEmpty) {
+        stRem['ruta_local'] = locMatch['ruta_local'];
+      }
+    }
+    final uuidsStkServidor = <String>{
+      for (final s in stickersServidor)
+        if (aTexto(s['cliente_uuid']).isNotEmpty) aTexto(s['cliente_uuid']),
+    };
+    for (final localStk in stickersPrevios) {
+      if (aBool(localStk['_pendiente_sync'])) {
+        final cu = aTexto(localStk['cliente_uuid']);
+        if (cu.isNotEmpty && !uuidsStkServidor.contains(cu)) {
+          stickersServidor.insert(0, localStk);
+        }
+      }
+    }
+
     final fusionado = <String, dynamic>{
       'guardado_en': DateTime.now().toIso8601String(),
       'hoy': aTexto(r['hoy']).isEmpty ? hoyIso() : aTexto(r['hoy']),
@@ -768,6 +794,9 @@ class AgendaOffline {
       'cuadernos': cuadernosServidor.isEmpty && !r.containsKey('cuadernos')
           ? aListaDeMapas(previo['cuadernos'])
           : cuadernosServidor,
+      'stickers': stickersServidor.isEmpty && !r.containsKey('stickers')
+          ? stickersPrevios
+          : stickersServidor,
       'companeros': aListaDeMapas(r['companeros']),
       'conteo_dias_anio': aMapa(r['conteo_dias_anio']),
       'cola': colaRestante,
@@ -1066,6 +1095,7 @@ class AgendaOffline {
     final restantes = <Map<String, dynamic>>[];
     final entradas = aListaDeMapas(p['entradas']);
     final cuadernos = aListaDeMapas(p['cuadernos']);
+    final stickers = aListaDeMapas(p['stickers']);
 
     try {
       for (var i = 0; i < cola.length; i++) {
@@ -1102,7 +1132,7 @@ class AgendaOffline {
             await api.postJson('/mi-panel/agenda/preferencias', aMapa(op['payload']));
             procesadas++;
           } else if (acc.startsWith('nb_')) {
-            final okNb = await NotebookOffline.instancia.procesarOperacionCola(api, op, cuadernos);
+            final okNb = await NotebookOffline.instancia.procesarOperacionCola(api, op, cuadernos, stickers: stickers);
             if (okNb) procesadas++;
           }
         } on ApiError catch (e) {
@@ -1115,6 +1145,7 @@ class AgendaOffline {
 
       p['entradas'] = entradas;
       p['cuadernos'] = cuadernos;
+      p['stickers'] = stickers;
       p['cola'] = restantes;
       await _guardarPaquete(uid, p);
       await local?.guardar('u_${uid}_hay_cola_agenda', restantes.isEmpty ? '' : '1');

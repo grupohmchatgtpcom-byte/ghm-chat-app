@@ -379,4 +379,115 @@ void main() {
     expect(rep.first['benef']['banco'], 'Banesco');
     expect(resultado, contains('Reembolso #401'));
   });
+
+  testWidgets('DetalleFacturaDevolucionPantalla permite Devolucion por mala facturacion incluso en cliente generico sin reembolso', (tester) async {
+    Map<String, String>? enviado;
+    final api = Api(
+      cliente: MockClient((req) async {
+        final path = req.url.path;
+        if (path.endsWith('/devolucion-factura/factura/777')) {
+          return http.Response(
+            jsonEncode({
+              'success': 1,
+              'factura': {
+                'transaction_id': 777,
+                'folio': 'FAC-00777',
+                'fecha': '05/12/2026 01:10 PM',
+                'tienda': 'TIENDA CENTRO',
+                'cliente': 'CLIENTE CONTADO',
+                'estado_label': 'Pagada',
+                'total': 30.0,
+              },
+              'lineas': [
+                {
+                  'sell_line_id': 701,
+                  'producto': 'Bujía Iridium',
+                  'sku': 'BUJ-01',
+                  'imagen': '',
+                  'vendido': 1,
+                  'devuelto': 0,
+                  'disponible': 1,
+                  'precio': 30.0,
+                  'subtotal': 30.0,
+                },
+              ],
+              'tipo_sugerido': 'contado',
+              'vencida': false,
+              'cliente_es_generico': true,
+              'puede_parcial': false,
+              'puede_solicitar': true,
+              'puede_reembolso': false,
+              'puede_verificar_aqui': false,
+              'rostro_obligatorio': false,
+              'pendiente': 0,
+              'fraccion_pagada': 1.0,
+              'tasa_dia': 50.0,
+              'max_fotos': 5,
+              'max_fotos_factura': 3,
+              'solicitudes': [],
+            }),
+            200,
+            headers: {'content-type': 'application/json; charset=utf-8'},
+          );
+        }
+        if (path.endsWith('/devolucion-factura/solicitar')) {
+          enviado = Map<String, String>.from(req.bodyFields);
+          return http.Response(
+            jsonEncode({
+              'success': 1,
+              'devolucion_id': 512,
+              'msg': 'Devolución por mala facturación #512 registrada.',
+            }),
+            200,
+            headers: {'content-type': 'application/json; charset=utf-8'},
+          );
+        }
+        return http.Response('{}', 404);
+      }),
+    );
+
+    String? resultado;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: Center(
+              child: ElevatedButton(
+                onPressed: () async {
+                  resultado = await abrirDevolucionFactura(context, api: api, facturaInicialId: 777);
+                },
+                child: const Text('AbrirMalaFactura'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('AbrirMalaFactura'));
+    await tester.pumpAndSettle();
+
+    await tester.scrollUntilVisible(
+      find.textContaining('no solicita datos bancarios ni genera saldo a favor'),
+      120,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.byKey(const ValueKey('opt_mala_factura')), findsOneWidget);
+    expect(find.textContaining('no solicita datos bancarios ni genera saldo a favor'), findsOneWidget);
+
+    await tester.scrollUntilVisible(find.byKey(const ValueKey('motivo_input')), 120, scrollable: find.byType(Scrollable).first);
+    await tester.ensureVisible(find.byKey(const ValueKey('motivo_input')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey('motivo_input')), 'Factura emitida doble por error');
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('enviar_devolucion')));
+    await tester.pumpAndSettle();
+
+    expect(enviado, isNotNull);
+    expect(enviado!['maneja_anticipo'], 'mala_factura');
+    expect(enviado!['mala_facturacion'], '1');
+    expect(enviado!['tipo'], 'contado');
+    expect(resultado, contains('Devolución por mala facturación #512'));
+  });
 }
