@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 
 import '../api/almacen_local.dart';
+import '../api/agenda_offline.dart';
 import '../api/api.dart';
 import '../api/archivos.dart';
 import '../api/avisos_push.dart';
@@ -267,6 +268,7 @@ class AppEstado extends ChangeNotifier {
       unawaited(CatalogoOffline.instancia.preparar());
       unawaited(PosOffline.preparar());
       unawaited(CobrosOffline.instancia.preparar());
+      unawaited(AgendaOffline.instancia.preparar());
       unawaited(ColaPedidosOffline.instancia.cargar(guardado.usuarioId, local: local));
       unawaited(ColaVisitasOffline.instancia.cargar(guardado.usuarioId, local: local));
       unawaited(ColaCobrosOffline.instancia.cargar(guardado.usuarioId, local: local));
@@ -341,6 +343,7 @@ class AppEstado extends ChangeNotifier {
       unawaited(CatalogoOffline.instancia.preparar());
       unawaited(PosOffline.preparar());
       unawaited(CobrosOffline.instancia.preparar());
+      unawaited(AgendaOffline.instancia.preparar());
       unawaited(ColaPedidosOffline.instancia.cargar(arranque!.usuarioId, local: local));
       unawaited(ColaVisitasOffline.instancia.cargar(arranque!.usuarioId, local: local));
       unawaited(ColaCobrosOffline.instancia.cargar(arranque!.usuarioId, local: local));
@@ -428,6 +431,7 @@ class AppEstado extends ChangeNotifier {
     await VisitasOffline.instancia.borrarTodo();
     await PosOffline.borrarTodo();
     await CobrosOffline.instancia.borrarTodo();
+    await AgendaOffline.instancia.borrarTodo();
     await ConteosOffline.borrarTodo();
     await ColaPedidosOffline.instancia.borrarTodo();
     await ColaVisitasOffline.instancia.borrarTodo();

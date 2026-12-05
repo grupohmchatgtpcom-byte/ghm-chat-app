@@ -4,7 +4,7 @@ publish_to: 'none'
 
 # versión visible + número de compilación. El número SIEMPRE sube: Android no
 # instala encima una compilación con un número menor o igual.
-version: 0.9.66+92
+version: 0.9.67+93
 
 environment:
   sdk: ^3.5.0
@@ -63,6 +63,7 @@ dependencies:
   # La caja de avisos como WhatsApp (24 oct 2026): los mensajes de cada chat juntos, todos en un paquete, «Responder» y
   # «Marcar como leído». La 21 pide Flutter 3.38.
   flutter_local_notifications: ^20.1.0
+  timezone: ^0.10.0
   url_launcher: ^6.3.2
   # Fase 6: la ubicación del teléfono para la visita a un cliente, que sin ella no se puede hacer (como en la web).
   # Desde la 14.0.3 trae package_info_plus 10, que pide Dart 3.10: la CI tiene el 3.9.

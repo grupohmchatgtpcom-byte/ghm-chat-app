@@ -49,6 +49,9 @@ class AvisosPush {
   /// La ruta cuya llamada hay que enseñar (lo escucha la pantalla de inicio).
   final ValueNotifier<int?> rutaPedida = ValueNotifier<int?>(null);
 
+  /// Alarma de «Mi agenda» tocada en el teléfono.
+  final ValueNotifier<int?> agendaPedida = ValueNotifier<int?>(null);
+
   /// Las rutas que se le pasaron a otro chofer (`ruta_retirada`, 12 nov 2026), con la app delante: la llamada y la ruta
   /// se cierran si son de esa, y las listas de rutas se ponen al día. Con la app en el fondo solo hay [BandejaAvisos],
   /// que calla la llamada y avisa; al volver, la llamada, la ruta y el proceso se vuelven a leer.
@@ -89,7 +92,11 @@ class AvisosPush {
           if (tipo == 'ruta_nueva') rutaPedida.value = aInt(m.data['ruta']);
           if (tipo == 'ruta_retirada') avisarRutaRetirada(m.data);
         });
-        await BandejaAvisos.preparar(alTocar: (conv) => conversacionPedida.value = conv, alRuta: (ruta) => rutaPedida.value = ruta);
+        await BandejaAvisos.preparar(
+          alTocar: (conv) => conversacionPedida.value = conv,
+          alRuta: (ruta) => rutaPedida.value = ruta,
+          alAgenda: (id) => agendaPedida.value = id == 0 ? 1 : id,
+        );
         final lanzada = await BandejaAvisos.lanzadaPor();
         if (lanzada > 0) conversacionPedida.value = lanzada;
         final ruta = await BandejaAvisos.rutaLanzada();

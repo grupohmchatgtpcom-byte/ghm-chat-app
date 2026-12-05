@@ -301,6 +301,7 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         crearCanalDeMensajes()
+        crearCanalDeAgenda()
         relojDelArranque(flutterEngine)
         permisoDeCamara(flutterEngine)
         accesosDirectos(flutterEngine)
@@ -701,6 +702,17 @@ class MainActivity : FlutterActivity() {
         if (avisos.getNotificationChannel("mensajes") != null) return
         val canal = NotificationChannel("mensajes", "Mensajes del chat", NotificationManager.IMPORTANCE_HIGH)
         canal.description = "Los mensajes nuevos de tus chats y grupos"
+        avisos.createNotificationChannel(canal)
+    }
+
+    /** Canal sonoro de alta prioridad para alertas y recordatorios programados en «Mi agenda» (incluso sin internet). */
+    private fun crearCanalDeAgenda() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        val avisos = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (avisos.getNotificationChannel("agenda_alertas") != null) return
+        val canal = NotificationChannel("agenda_alertas", "Alertas de Mi Agenda", NotificationManager.IMPORTANCE_HIGH)
+        canal.description = "Recordatorios, alarmas y reuniones programadas en tu agenda personal"
+        canal.enableVibration(true)
         avisos.createNotificationChannel(canal)
     }
 }

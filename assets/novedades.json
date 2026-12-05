@@ -1,5 +1,27 @@
 [
   {
+    "version": "0.9.67",
+    "build": 93,
+    "fecha": "2026-12-05",
+    "novedades": [
+      {
+        "emoji": "🗓️",
+        "titulo": "Nueva Agenda Digital personal en Mi panel",
+        "texto": "Organiza tu día desde la esquina superior derecha de Mi panel con vistas de Hoy, Semana, Año y Notas rápidas, listas de subtareas y privacidad estricta."
+      },
+      {
+        "emoji": "🔔",
+        "titulo": "Alarmas nativas y agenda 100 % sin conexión",
+        "texto": "Configura alertas con sonido y vibración que avisan puntualmente aunque el teléfono no tenga internet, y sincroniza todo automáticamente al volver la señal."
+      },
+      {
+        "emoji": "🎨",
+        "titulo": "6 temas de color e invitaciones a compañeros",
+        "texto": "Personaliza tu agenda con 6 paletas (Arena, Lavanda, Marino, Salvia, Cuarzo y Obsidiana) e invita compañeros a reuniones puntuales sin exponer tus notas privadas."
+      }
+    ]
+  },
+  {
     "version": "0.9.66",
     "build": 92,
     "fecha": "2026-12-04",

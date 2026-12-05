@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 
 import '../api/accesos_directos.dart';
 import '../api/actualizador.dart';
+import '../api/agenda_offline.dart';
 import '../api/avisos_push.dart';
 import '../api/compartir_entrante.dart';
 import '../api/novedades.dart';
@@ -24,6 +25,7 @@ import '../ui/tarjeta_version.dart';
 import '../ui/tema.dart';
 import '../ui/transiciones.dart';
 import 'chats.dart';
+import 'agenda.dart';
 import 'compartir_con.dart';
 import 'conversacion.dart';
 import 'llamada_ruta.dart';
@@ -74,9 +76,11 @@ class _InicioPantallaState extends State<InicioPantalla> with WidgetsBindingObse
     WidgetsBinding.instance.addObserver(this);
     AvisosPush.instancia.conversacionPedida.addListener(_abrirPedida);
     AvisosPush.instancia.rutaPedida.addListener(_abrirLlamadaDeRuta);
+    AvisosPush.instancia.agendaPedida.addListener(_abrirAgendaDesdeAlarma);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _abrirPedida();
       _abrirLlamadaDeRuta();
+      _abrirAgendaDesdeAlarma();
     });
     // El acceso directo de un chat que abrió la app (y los que se toquen con ella abierta) piden ese chat igual.
     AccesosDirectos.escuchar();
@@ -121,6 +125,9 @@ class _InicioPantallaState extends State<InicioPantalla> with WidgetsBindingObse
     } catch (_) {}
     try {
       await chats.vaciarCola();
+    } catch (_) {}
+    try {
+      await AgendaOffline.instancia.sincronizarColaPendiente(app.api, yo, local: app.local);
     } catch (_) {}
   }
 
@@ -180,6 +187,7 @@ class _InicioPantallaState extends State<InicioPantalla> with WidgetsBindingObse
     WidgetsBinding.instance.removeObserver(this);
     AvisosPush.instancia.conversacionPedida.removeListener(_abrirPedida);
     AvisosPush.instancia.rutaPedida.removeListener(_abrirLlamadaDeRuta);
+    AvisosPush.instancia.agendaPedida.removeListener(_abrirAgendaDesdeAlarma);
     CompartirEntrante.instancia.actual.removeListener(_alCompartir);
     RedTelefono.instancia.enWifiActual.removeListener(_alCambiarWifi);
     RedTelefono.instancia.conectadoActual.removeListener(_alCambiarConexion);
@@ -268,6 +276,13 @@ class _InicioPantallaState extends State<InicioPantalla> with WidgetsBindingObse
     if (LlamadaRutaPantalla.abierta) return;
     final api = context.read<AppEstado>().api;
     Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => LlamadaRutaPantalla(api: api, rutaId: id)));
+  }
+
+  void _abrirAgendaDesdeAlarma() {
+    final id = AvisosPush.instancia.agendaPedida.value;
+    if (id == null || !mounted) return;
+    AvisosPush.instancia.agendaPedida.value = null;
+    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const AgendaPantalla()));
   }
 
   /// Se tocó el aviso de un chat: se abre ese (si la lista todavía no lo tiene, se pide de nuevo).

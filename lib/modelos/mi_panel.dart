@@ -136,6 +136,7 @@ class MiPanel {
     this.observacionesResumen,
     this.marketingHoy = 0,
     this.egresosPorAprobar = 0,
+    this.agendaPendientesHoy,
     required this.porHacerPasos,
     required this.estados,
     required this.periodos,
@@ -186,6 +187,7 @@ class MiPanel {
       observacionesResumen: resumenObservacionesDe(j['observaciones_resumen']),
       marketingHoy: aInt(j['marketing_hoy']),
       egresosPorAprobar: aInt(j['egresos_por_aprobar']),
+      agendaPendientesHoy: j['agenda_resumen'] is Map ? aInt(aMapa(j['agenda_resumen'])['pendientes_hoy']) : null,
       porHacerPasos: etiquetas(j['por_hacer_pasos']),
       estados: etiquetas(j['estados_pedido']),
       periodos: etiquetas(j['periodos_pedido']),
@@ -272,6 +274,7 @@ class MiPanel {
   /// «Egresos por aprobar» (0.9.45): los que esperan en el negocio (`AprobacionEgresos::cuantosPorAprobar`), el número de su
   /// cuadro. Solo le sale a quien los aprueba.
   final int egresosPorAprobar;
+  final int? agendaPendientesHoy;
   final Map<String, String> porHacerPasos;
   final Map<String, String> estados;
   final Map<String, String> periodos;

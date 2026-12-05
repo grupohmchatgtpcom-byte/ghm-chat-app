@@ -178,13 +178,21 @@ class BandejaAvisos {
   /// Lo que hace la app al tocar la llamada de una ruta, o al saltar sola con la pantalla bloqueada.
   static void Function(int ruta)? _alRuta;
 
+  /// Lo que hace la app al tocar una alarma programada de «Mi agenda».
+  static void Function(int agendaId)? _alAgenda;
+
   static AndroidFlutterLocalNotificationsPlugin? get _android =>
       _plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
 
   /// Prepara el plugin. En la app, con lo que hace al tocar un aviso.
-  static Future<void> preparar({void Function(int conv)? alTocar, void Function(int ruta)? alRuta}) async {
+  static Future<void> preparar({
+    void Function(int conv)? alTocar,
+    void Function(int ruta)? alRuta,
+    void Function(int agendaId)? alAgenda,
+  }) async {
     if (alTocar != null) _alTocar = alTocar;
     if (alRuta != null) _alRuta = alRuta;
+    if (alAgenda != null) _alAgenda = alAgenda;
     if (_listo) return;
     await _plugin.initialize(
       settings: const InitializationSettings(android: AndroidInitializationSettings('ic_notificacion')),
@@ -464,6 +472,10 @@ class BandejaAvisos {
   /// Un aviso tocado o uno de sus botones, en la app o con ella cerrada.
   static Future<void> atender(NotificationResponse r) async {
     final carga = leerCarga(r.payload);
+    if (carga.containsKey('agenda_id')) {
+      _alAgenda?.call(aInt(carga['agenda_id']));
+      return;
+    }
     final ruta = aInt(carga['ruta']);
     if (ruta > 0) {
       _alRuta?.call(ruta);

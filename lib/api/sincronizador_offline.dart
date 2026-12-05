@@ -12,6 +12,7 @@ import '../modelos/mi_panel.dart';
 import '../modelos/util.dart';
 import '../ui/herramientas_chat.dart' show HerramientasDelChat;
 import 'almacen_local.dart';
+import 'agenda_offline.dart';
 import 'api.dart';
 import 'catalogo_offline.dart';
 import 'cobros_offline.dart';
@@ -230,6 +231,7 @@ class SincronizadorOffline extends ChangeNotifier {
       await CatalogoOffline.instancia.preparar();
       await PosOffline.preparar();
       await CobrosOffline.instancia.preparar();
+      await AgendaOffline.instancia.preparar();
       if (abortar()) return;
 
       // 1. Menús ⊞, últimos chats y fichas recientes visibles en la lista.
@@ -245,8 +247,17 @@ class SincronizadorOffline extends ChangeNotifier {
 
       // 2. Mi panel + todos los tableros, Pedidos, En el proceso, Conteos y Control diario de vehículo.
       if (rapidoVencido) {
-        _fijarEtapa('Guardando Mi panel, pedidos y proceso…', 0.16);
+        _fijarEtapa('Guardando Mi panel, agenda y pedidos…', 0.16);
         tablerosOk = await _precargarPanelYTableros(api, clavesHerr, arranque.admin, abortar);
+        if (abortar()) return;
+        try {
+          await AgendaOffline.instancia.sincronizarDesdeServidor(api, uid, local: local);
+        } on ApiError catch (e) {
+          if (e.sinRed) {
+            _cancelado = true;
+            return;
+          }
+        } catch (_) {}
         if (abortar()) return;
 
         // 3. Ruta del día, cartera completa de clientes (propia y de equipo) y plantillas de evaluación de visita.

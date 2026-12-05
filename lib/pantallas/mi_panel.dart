@@ -14,6 +14,7 @@ import '../modelos/util.dart';
 import '../ui/abrir_archivo.dart';
 import '../ui/ficha_comun.dart';
 import 'comentarios.dart';
+import 'agenda.dart';
 import 'ficha_pedido.dart';
 import 'asistencias.dart';
 import 'cashea.dart';
@@ -119,6 +120,12 @@ class _MiPanelPantallaState extends State<MiPanelPantalla> {
       appBar: AppBar(
         title: const Text('Mi panel'),
         backgroundColor: pal.pantalla(pal.superficie),
+        actions: [
+          BotonAgendaMiPanel(
+            pendientesRemoto: p?.agendaPendientesHoy,
+            alAbrir: () => _abrir(const AgendaPantalla()),
+          ),
+        ],
         bottom: _cargando && p != null ? const PreferredSize(preferredSize: Size.fromHeight(2), child: LinearProgressIndicator(minHeight: 2)) : null,
       ),
       body: RefreshIndicator(
