@@ -229,6 +229,7 @@ class _AgendaPantallaState extends State<AgendaPantalla> {
   List<EntradaAgenda> _entradas = const [];
   List<CuadernoNotebook> _cuadernos = const [];
   List<ParticipanteAgenda> _companeros = const [];
+  bool _notebookInmersivo = false;
   Map<String, dynamic> _conteoDiasAnio = const {};
   bool _cargando = false;
   bool _modoOffline = false;
@@ -332,6 +333,7 @@ class _AgendaPantallaState extends State<AgendaPantalla> {
     HapticFeedback.selectionClick();
     setState(() {
       _vista = nueva;
+      if (nueva != 'notebook') _notebookInmersivo = false;
       if (const ['hoy', 'semana', 'anio'].contains(nueva)) {
         _subVistaCal = nueva;
       }
@@ -533,123 +535,141 @@ class _AgendaPantallaState extends State<AgendaPantalla> {
     final t = TemaAgenda.deClave(_temaClave, brilloOscuroSistema: brilloOscuro);
     final dtHoy = _parseYmd(_hoy);
 
+    final enEstudioNb = _vista == 'notebook' && _notebookInmersivo;
+
     return Scaffold(
-      backgroundColor: t.fondo,
-      appBar: AppBar(
-        backgroundColor: t.fondo,
-        foregroundColor: t.tinta,
-        elevation: 0,
-        scrolledUnderElevation: 0,
-        titleSpacing: 4,
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              _saludo(),
-              style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800, color: t.tinta),
-            ),
-            Text(
-              'Hoy · ${dtHoy.day} de ${_mesesLargos[dtHoy.month - 1]}',
-              style: TextStyle(fontSize: 12, color: t.tinta2, fontWeight: FontWeight.w500),
-            ),
-          ],
-        ),
-        actions: [
-          IconButton(
-            key: const ValueKey('agenda_btn_buscar'),
-            tooltip: 'Buscar en la agenda',
-            onPressed: () => setState(() {
-              _buscando = !_buscando;
-              if (!_buscando) _buscarCtrl.clear();
-            }),
-            icon: Icon(_buscando ? Icons.close_rounded : Icons.search_rounded),
-          ),
-          IconButton(
-            key: const ValueKey('agenda_btn_tema'),
-            tooltip: 'Cambiar tema de colores',
-            onPressed: () => _abrirSelectorTemas(t),
-            icon: const Icon(Icons.palette_outlined),
-          ),
-          const SizedBox(width: 4),
-        ],
-        bottom: _cargando
-            ? PreferredSize(
-                preferredSize: const Size.fromHeight(2),
-                child: LinearProgressIndicator(minHeight: 2, color: t.acento),
-              )
-            : null,
-      ),
-      extendBody: true,
-      bottomNavigationBar: _DockInferiorAgenda(
-        tema: t,
-        vistaActual: _vista,
-        alElegirDock: (dock) {
-          if (dock == 'calendario') {
-            _cambiarVista(_subVistaCal);
-          } else {
-            _cambiarVista(dock);
-          }
-        },
-        alNuevo: () => _abrirEditor(),
-      ),
-      body: RefreshIndicator(
-        color: t.acento,
-        onRefresh: _refrescar,
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 6, 16, 108),
-          children: [
-            if (_modoOffline)
-              BannerDatosOffline(
-                guardadoEn: _guardadoOfflineEn,
-                alReintentar: _refrescar,
-              ),
-            if (_buscando)
-              Container(
-                margin: const EdgeInsets.only(bottom: 12),
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                decoration: BoxDecoration(
-                  color: t.superficie,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: t.borde),
-                ),
-                child: TextField(
-                  controller: _buscarCtrl,
-                  autofocus: true,
-                  style: TextStyle(color: t.tinta, fontSize: 15),
-                  onChanged: (_) => setState(() {}),
-                  decoration: InputDecoration(
-                    icon: Icon(Icons.search_rounded, color: t.tinta2, size: 20),
-                    hintText: 'Buscar tarea, alerta, nota o compañero…',
-                    hintStyle: TextStyle(color: t.tinta2),
-                    border: InputBorder.none,
+      backgroundColor: enEstudioNb ? const Color(0xFF12131A) : t.fondo,
+      appBar: enEstudioNb
+          ? null
+          : AppBar(
+              backgroundColor: t.fondo,
+              foregroundColor: t.tinta,
+              elevation: 0,
+              scrolledUnderElevation: 0,
+              titleSpacing: 4,
+              title: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    _saludo(),
+                    style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800, color: t.tinta),
                   ),
+                  Text(
+                    'Hoy · ${dtHoy.day} de ${_mesesLargos[dtHoy.month - 1]}',
+                    style: TextStyle(fontSize: 12, color: t.tinta2, fontWeight: FontWeight.w500),
+                  ),
+                ],
+              ),
+              actions: [
+                IconButton(
+                  key: const ValueKey('agenda_btn_buscar'),
+                  tooltip: 'Buscar en la agenda',
+                  onPressed: () => setState(() {
+                    _buscando = !_buscando;
+                    if (!_buscando) _buscarCtrl.clear();
+                  }),
+                  icon: Icon(_buscando ? Icons.close_rounded : Icons.search_rounded),
                 ),
-              ),
-            if (_vista == 'inicio')
-              _cuerpoInicio(t)
-            else if (_vista == 'notas')
-              _cuerpoNotas(t)
-            else if (_vista == 'notebook')
-              NotebookVistaAgenda(tema: t, uid: _uid)
-            else ...[
-              _BarraSubCalendario(
+                IconButton(
+                  key: const ValueKey('agenda_btn_tema'),
+                  tooltip: 'Cambiar tema de colores',
+                  onPressed: () => _abrirSelectorTemas(t),
+                  icon: const Icon(Icons.palette_outlined),
+                ),
+                const SizedBox(width: 4),
+              ],
+              bottom: _cargando
+                  ? PreferredSize(
+                      preferredSize: const Size.fromHeight(2),
+                      child: LinearProgressIndicator(minHeight: 2, color: t.acento),
+                    )
+                  : null,
+            ),
+      extendBody: !enEstudioNb,
+      bottomNavigationBar: enEstudioNb
+          ? null
+          : _DockInferiorAgenda(
+              tema: t,
+              vistaActual: _vista,
+              alElegirDock: (dock) {
+                if (dock == 'calendario') {
+                  _cambiarVista(_subVistaCal);
+                } else {
+                  _cambiarVista(dock);
+                }
+              },
+              alNuevo: () => _abrirEditor(),
+            ),
+      body: _vista == 'notebook'
+          ? SafeArea(
+              bottom: enEstudioNb,
+              top: enEstudioNb,
+              child: NotebookVistaAgenda(
                 tema: t,
-                vistaActual: _vista,
-                mostrarIrAHoy: _fechaActiva != _hoy,
-                alElegir: _cambiarVista,
-                alIrAHoy: () => setState(() => _fechaActiva = _hoy),
+                uid: _uid,
+                alCambiarAbierto: (abierto) {
+                  if (_notebookInmersivo != abierto && mounted) {
+                    setState(() => _notebookInmersivo = abierto);
+                  }
+                },
               ),
-              const SizedBox(height: 14),
-              if (_vista == 'hoy')
-                _cuerpoHoy(t)
-              else if (_vista == 'semana')
-                _cuerpoSemana(t)
-              else
-                _cuerpoAnio(t),
-            ],
-          ],
-        ),
-      ),
+            )
+          : RefreshIndicator(
+              color: t.acento,
+              onRefresh: _refrescar,
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(16, 6, 16, 108),
+                children: [
+                  if (_modoOffline)
+                    BannerDatosOffline(
+                      guardadoEn: _guardadoOfflineEn,
+                      alReintentar: _refrescar,
+                    ),
+                  if (_buscando)
+                    Container(
+                      margin: const EdgeInsets.only(bottom: 12),
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      decoration: BoxDecoration(
+                        color: t.superficie,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: t.borde),
+                      ),
+                      child: TextField(
+                        controller: _buscarCtrl,
+                        autofocus: true,
+                        style: TextStyle(color: t.tinta, fontSize: 15),
+                        onChanged: (_) => setState(() {}),
+                        decoration: InputDecoration(
+                          icon: Icon(Icons.search_rounded, color: t.tinta2, size: 20),
+                          hintText: 'Buscar tarea, alerta, nota o compañero…',
+                          hintStyle: TextStyle(color: t.tinta2),
+                          border: InputBorder.none,
+                        ),
+                      ),
+                    ),
+                  if (_vista == 'inicio')
+                    _cuerpoInicio(t)
+                  else if (_vista == 'notas')
+                    _cuerpoNotas(t)
+                  else ...[
+                    _BarraSubCalendario(
+                      tema: t,
+                      vistaActual: _vista,
+                      mostrarIrAHoy: _fechaActiva != _hoy,
+                      alElegir: _cambiarVista,
+                      alIrAHoy: () => setState(() => _fechaActiva = _hoy),
+                    ),
+                    const SizedBox(height: 14),
+                    if (_vista == 'hoy')
+                      _cuerpoHoy(t)
+                    else if (_vista == 'semana')
+                      _cuerpoSemana(t)
+                    else
+                      _cuerpoAnio(t),
+                  ],
+                ],
+              ),
+            ),
     );
   }
 

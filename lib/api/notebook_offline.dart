@@ -46,6 +46,96 @@ class ColorHojaNotebook {
   static bool esOscuro(String hex) => aColor(hex).computeLuminance() < 0.34;
 }
 
+/// Las 6 familias tipográficas curadas para escritura en hoja, etiquetas y Lápiz Mágico.
+class FuenteNotebook {
+  const FuenteNotebook({
+    required this.clave,
+    required this.nombre,
+    required this.familia,
+  });
+
+  final String clave;
+  final String nombre;
+  final String familia;
+
+  static const todas = <FuenteNotebook>[
+    FuenteNotebook(clave: 'manuscrita', nombre: 'Manuscrita', familia: 'Caveat'),
+    FuenteNotebook(clave: 'marcador', nombre: 'Marcador', familia: 'PatrickHand'),
+    FuenteNotebook(clave: 'caligrafia', nombre: 'Caligrafía', familia: 'DancingScript'),
+    FuenteNotebook(clave: 'serif', nombre: 'Editorial', familia: 'PlayfairDisplay'),
+    FuenteNotebook(clave: 'moderna', nombre: 'Moderna', familia: 'Inter'),
+    FuenteNotebook(clave: 'mono', nombre: 'Máquina', familia: 'monospace'),
+  ];
+
+  static String familiaDe(String clave) =>
+      todas.firstWhere((f) => f.clave == clave, orElse: () => todas.first).familia;
+
+  static TextStyle estilo({
+    required String clave,
+    required double fontSize,
+    required Color color,
+    bool negrita = false,
+    bool cursiva = false,
+    double? height,
+  }) {
+    final fam = familiaDe(clave);
+    final escalaExtra = clave == 'manuscrita' || clave == 'caligrafia' ? 1.14 : 1.0;
+    return TextStyle(
+      fontFamily: fam,
+      fontSize: fontSize * escalaExtra,
+      fontWeight: negrita ? FontWeight.w800 : FontWeight.w600,
+      fontStyle: cursiva ? FontStyle.italic : FontStyle.normal,
+      color: color,
+      height: height,
+    );
+  }
+}
+
+/// Texto escrito directamente con el teclado sobre los renglones de la hoja.
+class TextoHojaNotebook {
+  TextoHojaNotebook({
+    this.contenido = '',
+    this.fuente = 'manuscrita',
+    this.tamano = 19.0,
+    this.color = '',
+    this.negrita = false,
+    this.cursiva = false,
+    this.alineacion = 'left',
+  });
+
+  String contenido;
+  String fuente;
+  double tamano;
+  String color;
+  bool negrita;
+  bool cursiva;
+  String alineacion;
+
+  factory TextoHojaNotebook.fromJson(Map<String, dynamic> j) => TextoHojaNotebook(
+        contenido: aTexto(j['contenido']),
+        fuente: FuenteNotebook.todas.any((f) => f.clave == aTexto(j['fuente']))
+            ? aTexto(j['fuente'])
+            : 'manuscrita',
+        tamano: aNumONulo(j['tamano']) ?? 19.0,
+        color: aTexto(j['color']),
+        negrita: aBool(j['negrita']),
+        cursiva: aBool(j['cursiva']),
+        alineacion: const ['left', 'center', 'right'].contains(aTexto(j['alineacion']))
+            ? aTexto(j['alineacion'])
+            : 'left',
+      );
+
+  Map<String, dynamic> toJson() => {
+        'contenido': contenido,
+        'fuente': fuente,
+        'tamano': tamano,
+        'color': color,
+        'negrita': negrita,
+        'cursiva': cursiva,
+        'alineacion': alineacion,
+      };
+}
+
 class TrazoNotebook {
   TrazoNotebook({
     required this.id,
@@ -135,6 +225,9 @@ class TextoNotebook {
   TextoNotebook({
     required this.id,
     required this.estilo,
+    this.fuente = 'manuscrita',
+    this.negrita = false,
+    this.cursiva = false,
     required this.x,
     required this.y,
     required this.w,
@@ -147,6 +240,9 @@ class TextoNotebook {
 
   final String id;
   final String estilo; // 'texto' | 'etiqueta' | 'postit' | 'titulo'
+  String fuente;
+  bool negrita;
+  bool cursiva;
   double x;
   double y;
   double w;
@@ -161,19 +257,27 @@ class TextoNotebook {
         estilo: const ['texto', 'etiqueta', 'postit', 'titulo'].contains(aTexto(j['estilo']))
             ? aTexto(j['estilo'])
             : 'texto',
+        fuente: FuenteNotebook.todas.any((f) => f.clave == aTexto(j['fuente']))
+            ? aTexto(j['fuente'])
+            : 'manuscrita',
+        negrita: aBool(j['negrita']),
+        cursiva: aBool(j['cursiva']),
         x: aNumONulo(j['x']) ?? 0.12,
         y: aNumONulo(j['y']) ?? 0.14,
         w: aNumONulo(j['w']) ?? 0.44,
         texto: aTexto(j['texto']),
         colorTexto: aTexto(j['color_texto']).isEmpty ? '#18181b' : aTexto(j['color_texto']),
         colorFondo: aTexto(j['color_fondo']).isEmpty ? '#f9a8d4' : aTexto(j['color_fondo']),
-        tamano: aNumONulo(j['tamano']) ?? 15.0,
+        tamano: aNumONulo(j['tamano']) ?? 18.0,
         rotacion: aNumONulo(j['rotacion']) ?? 0.0,
       );
 
   Map<String, dynamic> toJson() => {
         'id': id,
         'estilo': estilo,
+        'fuente': fuente,
+        'negrita': negrita,
+        'cursiva': cursiva,
         'x': double.parse(x.toStringAsFixed(4)),
         'y': double.parse(y.toStringAsFixed(4)),
         'w': double.parse(w.toStringAsFixed(4)),
@@ -276,21 +380,25 @@ class LienzoNotebook {
     List<FormaNotebook>? formas,
     List<TextoNotebook>? textos,
     List<ImagenNotebook>? imagenes,
+    TextoHojaNotebook? textoHoja,
   })  : trazos = trazos ?? <TrazoNotebook>[],
         formas = formas ?? <FormaNotebook>[],
         textos = textos ?? <TextoNotebook>[],
-        imagenes = imagenes ?? <ImagenNotebook>[];
+        imagenes = imagenes ?? <ImagenNotebook>[],
+        textoHoja = textoHoja ?? TextoHojaNotebook();
 
   List<TrazoNotebook> trazos;
   List<FormaNotebook> formas;
   List<TextoNotebook> textos;
   List<ImagenNotebook> imagenes;
+  TextoHojaNotebook textoHoja;
 
   factory LienzoNotebook.fromJson(Map<String, dynamic> j) => LienzoNotebook(
         trazos: aListaDeMapas(j['trazos']).map(TrazoNotebook.fromJson).toList(),
         formas: aListaDeMapas(j['formas']).map(FormaNotebook.fromJson).toList(),
         textos: aListaDeMapas(j['textos']).map(TextoNotebook.fromJson).toList(),
         imagenes: aListaDeMapas(j['imagenes']).map(ImagenNotebook.fromJson).toList(),
+        textoHoja: TextoHojaNotebook.fromJson(aMapa(j['texto_hoja'])),
       );
 
   Map<String, dynamic> toJson() => {
@@ -298,6 +406,7 @@ class LienzoNotebook {
         'formas': [for (final f in formas) f.toJson()],
         'textos': [for (final tx in textos) tx.toJson()],
         'imagenes': [for (final im in imagenes) im.toJson()],
+        'texto_hoja': textoHoja.toJson(),
       };
 
   LienzoNotebook clonar() => LienzoNotebook.fromJson(toJson());
@@ -840,5 +949,45 @@ class NotebookOffline {
       return true;
     }
     return false;
+  }
+
+  /// Suavizado caligráfico de curvas (Chaikin) para que escribir con dedo o pencil se vea limpio.
+  static List<Offset> suavizarChaikin(List<Offset> pts) {
+    if (pts.length < 3) return pts;
+    final out = <Offset>[pts.first];
+    for (var i = 0; i < pts.length - 1; i++) {
+      final p0 = pts[i];
+      final p1 = pts[i + 1];
+      out.add(Offset(0.75 * p0.dx + 0.25 * p1.dx, 0.75 * p0.dy + 0.25 * p1.dy));
+      out.add(Offset(0.25 * p0.dx + 0.75 * p1.dx, 0.25 * p0.dy + 0.75 * p1.dy));
+    }
+    out.add(pts.last);
+    return out;
+  }
+
+  /// Reconoce trazos manuscritos («hola» feo -> tipografía limpia + candidatos alternativos).
+  Future<({String texto, List<String> candidatos})?> reconocerTrazoManoAlzada(
+    Api api,
+    List<TrazoNotebook> trazos,
+  ) async {
+    if (trazos.isEmpty) return null;
+    try {
+      final r = exigirExito(await api.postJson('/mi-panel/agenda/notebook/reconocer-trazo', {
+        'trazos': [for (final t in trazos) t.toJson()],
+        'ancho': 600,
+        'alto': 850,
+        'idioma': 'es',
+      }));
+      final txt = aTexto(r['texto']).trim();
+      if (txt.isEmpty) return null;
+      final cands = <String>[
+        if (r['candidatos'] is List)
+          for (final c in r['candidatos'] as List)
+            if (aTexto(c).trim().isNotEmpty) aTexto(c).trim(),
+      ];
+      return (texto: txt, candidatos: cands.isEmpty ? <String>[txt] : cands);
+    } catch (_) {
+      return null;
+    }
   }
 }

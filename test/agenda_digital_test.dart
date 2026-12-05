@@ -5,6 +5,7 @@ import 'package:chat_ghm/api/agenda_offline.dart';
 import 'package:chat_ghm/api/almacen_local.dart';
 import 'package:chat_ghm/api/api.dart';
 import 'package:chat_ghm/api/cache_offline.dart';
+import 'package:chat_ghm/api/notebook_offline.dart';
 import 'package:chat_ghm/api/red_telefono.dart';
 import 'package:chat_ghm/estado/app_estado.dart';
 import 'package:chat_ghm/modelos/arranque.dart';
@@ -304,11 +305,28 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('nb_btn_guardar_cuaderno')));
     await tester.pumpAndSettle();
 
-    // Se abre el estudio con la pestaña «01» y hoja crema rayada por defecto.
+    // Se abre el estudio en modo inmersivo de hoja grande (oculta el dock inferior) con pestaña «1» y hoja crema rayada.
+    expect(find.byKey(const ValueKey('agenda_dock_notebook')), findsNothing);
     expect(find.byKey(const ValueKey('nb_tab_1')), findsOneWidget);
     expect(find.byKey(const ValueKey('nb_canvas_#fbf8f1_rayado')), findsOneWidget);
 
-    // 3. Tocamos «Hoja» y cambiamos la pauta a Cuadrícula y el color de la hoja a Pizarra oscura (#18191e).
+    // Probamos modo Hoja Gigante (Zen) y volvemos a desplegar las herramientas.
+    await tester.tap(find.byKey(const ValueKey('nb_btn_zen')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('nb_btn_salir_zen')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('nb_btn_salir_zen')));
+    await tester.pumpAndSettle();
+
+    // 3. Escribimos directo sobre la hoja con ⌨️ Teclado cambiando la tipografía a Caligrafía.
+    await tester.tap(find.byKey(const ValueKey('nb_tool_teclado')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('nb_th_font_caligrafia')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey('nb_editor_teclado_hoja')), 'Apunte directo con teclado');
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pumpAndSettle();
+
+    // 4. Tocamos «Hoja» y cambiamos la pauta a Cuadrícula y el color de la hoja a Pizarra oscura (#18191e).
     await tester.tap(find.byKey(const ValueKey('nb_btn_hoja')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('nb_plantilla_cuadricula')));
@@ -322,7 +340,7 @@ void main() {
 
     expect(find.byKey(const ValueKey('nb_canvas_#18191e_cuadricula')), findsOneWidget);
 
-    // 4. Agregamos una segunda página con la pestaña «+» (hereda cuadrícula y color pizarra).
+    // 5. Agregamos una segunda página con la pestaña «+» (hereda cuadrícula, pizarra y fuente Caligrafía).
     await tester.tap(find.byKey(const ValueKey('nb_btn_nueva_pag')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('nb_tab_2')), findsOneWidget);
@@ -371,6 +389,13 @@ void main() {
             },
           });
         }
+        if (p.endsWith('/mi-panel/agenda/notebook/reconocer-trazo') && r.method == 'POST') {
+          return respuestaJson({
+            'ok': true,
+            'texto': 'hola',
+            'candidatos': ['hola', 'Hola', 'holas'],
+          });
+        }
         return respuestaJson({'ok': true});
       }),
     )
@@ -380,10 +405,28 @@ void main() {
     await tester.runAsync(() async {
       final n = await AgendaOffline.instancia.sincronizarColaPendiente(apiReconexion, 51, local: local);
       expect(n, greaterThanOrEqualTo(2));
+      final rec = await NotebookOffline.instancia.reconocerTrazoManoAlzada(apiReconexion, [
+        TrazoNotebook(
+          id: 'tr_hola',
+          tipo: 'pluma',
+          color: '#ffffff',
+          grosor: 3.2,
+          puntos: const [Offset(0.1, 0.2), Offset(0.12, 0.28), Offset(0.18, 0.25)],
+        ),
+      ]);
+      expect(rec?.texto, 'hola');
+      expect(rec?.candidatos, contains('Hola'));
     });
 
     expect(cuadernoSubido?['titulo'], 'Apuntes de Estrategia');
-    expect(paginasSubidas.any((pg) => pg['color_hoja'] == '#18191e' && pg['plantilla'] == 'cuadricula'), isTrue);
+    expect(
+      paginasSubidas.any((pg) =>
+          pg['color_hoja'] == '#18191e' &&
+          pg['plantilla'] == 'cuadricula' &&
+          (pg['lienzo'] as Map?)?['texto_hoja']?['contenido'] == 'Apunte directo con teclado' &&
+          (pg['lienzo'] as Map?)?['texto_hoja']?['fuente'] == 'caligrafia'),
+      isTrue,
+    );
     expect(paginasSubidas.any((pg) => pg['numero'] == 2), isTrue);
   });
 }

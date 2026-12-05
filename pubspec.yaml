@@ -130,3 +130,15 @@ flutter:
           weight: 700
         - asset: assets/fuentes/Inter-ExtraBold.ttf
           weight: 800
+    - family: Caveat
+      fonts:
+        - asset: assets/fuentes/Caveat-SemiBold.ttf
+    - family: PatrickHand
+      fonts:
+        - asset: assets/fuentes/PatrickHand-Regular.ttf
+    - family: DancingScript
+      fonts:
+        - asset: assets/fuentes/DancingScript-Bold.ttf
+    - family: PlayfairDisplay
+      fonts:
+        - asset: assets/fuentes/PlayfairDisplay-Bold.ttf
