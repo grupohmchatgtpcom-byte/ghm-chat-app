@@ -170,6 +170,8 @@ class FacturaCobro {
     required this.reservaDesc2,
     required this.ambigua,
     this.moneda,
+    this.cupoBcv,
+    this.cupoDivisa,
     this.contactId,
     this.clienteNombre = '',
   });
@@ -187,6 +189,8 @@ class FacturaCobro {
         reservaDesc2: aBool(j['reserva_desc2']),
         ambigua: aBool(j['ambigua']),
         moneda: _monedaDe(j['moneda']),
+        cupoBcv: aNumONulo(j['cupo_bcv']),
+        cupoDivisa: aNumONulo(j['cupo_divisa']),
         contactId: aInt(j['contact_id']) > 0 ? aInt(j['contact_id']) : null,
         clienteNombre: aTexto(j['cliente_nombre']).trim(),
       );
@@ -217,9 +221,11 @@ class FacturaCobro {
   /// El mismo número dos veces en este cliente: no se puede elegir.
   final bool ambigua;
 
-  /// La negociación del POS (27 oct 2026): `'divisa'`, `'bcv'` o null (las de antes y las migradas, o un servidor que
-  /// no la manda). Decide con qué se cobra: ver [CobroEstado.metodosPermitidos].
+  /// La negociación del POS (27 oct 2026): `'divisa'`, `'bcv'`, `'mixta'` o null (las de antes y las migradas, o un
+  /// servidor que no la manda). Decide con qué se cobra: ver [CobroEstado.metodosPermitidos].
   final String? moneda;
+  final double? cupoBcv;
+  final double? cupoDivisa;
   final int? contactId;
   final String clienteNombre;
 
@@ -533,7 +539,10 @@ class CobroEstado extends ChangeNotifier {
   /// marcada no cuenta (si un borrador trae las dos, se puede desmarcar).
   bool seCobraAparte(FacturaCobro f) {
     final m = monedaElegida;
-    return m != null && !elegidas.contains(f.numero) && negociacion.containsKey(f.moneda) && f.moneda != m;
+    if (elegidas.contains(f.numero)) return false;
+    if (m == 'mixta') return true;
+    if (f.moneda == 'mixta' && elegidas.isNotEmpty) return true;
+    return m != null && negociacion.containsKey(f.moneda) && f.moneda != m;
   }
 
   /// Si tocarla la marca o la desmarca: una marcada siempre se puede quitar.

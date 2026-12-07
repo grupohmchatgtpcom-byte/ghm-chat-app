@@ -776,6 +776,7 @@ class PosOffline {
   /// Estima localmente las líneas y totales del carrito usando los precios descargados cuando no hay red.
   static Map<String, dynamic> calcularCarritoEstimado({
     required List<LineaPos> lineas,
+    String moneda = 'divisa',
     required double descuentoPct,
     required String? modoDescuento,
     required double? desc1Pct,
@@ -783,9 +784,13 @@ class PosOffline {
     required List<Map<String, dynamic>> opcionesImpuesto,
     required bool puedeDescuento,
   }) {
-    final modoEfectivo = modoDescuento ?? 'ninguno';
+    final esMixta = moneda == 'mixta';
+    var modoEfectivo = modoDescuento ?? 'ninguno';
+    if (esMixta && modoEfectivo == 'general') modoEfectivo = 'producto';
     final lineasCalc = <Map<String, dynamic>>[];
     var subtotal = 0.0;
+    var tramoBcv = 0.0;
+    var tramoDivisa = 0.0;
     var unidades = 0.0;
 
     for (final l in lineas) {
@@ -814,6 +819,12 @@ class PosOffline {
       final descUnit = _redondear2(baseUnit - precioFinal);
       final totalLinea = _redondear2(precioFinal * l.cantidad);
       subtotal += totalLinea;
+      final monLinea = esMixta ? l.negociacionMoneda : moneda;
+      if (monLinea == 'bcv') {
+        tramoBcv += totalLinea;
+      } else {
+        tramoDivisa += totalLinea;
+      }
       unidades += l.cantidad;
 
       final tipoElegido = elegida != null ? aTexto(elegida['tipo']) : '';
@@ -833,6 +844,7 @@ class PosOffline {
         'precio': precioFinal,
         'precio_lista': baseUnit,
         'total': totalLinea,
+        'negociacion_moneda': monLinea,
         'opciones': opciones,
         'empaques': const <Map<String, dynamic>>[],
         'descuento': {'pct': pctLinea, 'monto': _redondear2(descUnit * l.cantidad)},
@@ -847,7 +859,7 @@ class PosOffline {
     }
 
     subtotal = _redondear2(subtotal);
-    final bloqueado = modoEfectivo == 'general' || modoEfectivo == 'producto' ? modoEfectivo : '';
+    final bloqueado = esMixta ? 'mixta' : (modoEfectivo == 'general' || modoEfectivo == 'producto' ? modoEfectivo : '');
     final pctCabecera = bloqueado.isEmpty && puedeDescuento ? descuentoPct.clamp(0.0, 100.0) : 0.0;
     final montoDesc = _redondear2(subtotal * (pctCabecera / 100));
     final trasDesc = _redondear2(subtotal - montoDesc);
@@ -863,12 +875,24 @@ class PosOffline {
     }
     final montoImpuesto = _redondear2(trasDesc * (taxPct / 100));
     final total = _redondear2(trasDesc + montoImpuesto);
+    Map<String, double>? tramos;
+    if (esMixta) {
+      var bcv = _redondear2(tramoBcv);
+      var div = _redondear2(tramoDivisa);
+      final suma = _redondear2(bcv + div);
+      if (total > 0 && suma > 0 && (total - suma).abs() > 0.01) {
+        bcv = _redondear2(total * (bcv / suma));
+        div = _redondear2(total - bcv);
+      }
+      tramos = {'bcv': bcv, 'divisa': div};
+    }
 
     return {
       '_estimado_offline': true,
       'lineas': lineasCalc,
       'unidades': unidades,
       'subtotal': subtotal,
+      'tramos': tramos,
       'descuento': {
         'pct': pctCabecera,
         'monto': montoDesc,
@@ -878,7 +902,7 @@ class PosOffline {
       'descuentos': {
         'visible': puedeDescuento,
         'modo': modoEfectivo,
-        'modos': const ['ninguno', 'producto', 'general'],
+        'modos': esMixta ? const ['ninguno', 'producto'] : const ['ninguno', 'producto', 'general'],
         'automatico': const {'puede': false, 'activo': false},
         'desc1': {
           'visible': puedeDescuento && modoEfectivo == 'general',

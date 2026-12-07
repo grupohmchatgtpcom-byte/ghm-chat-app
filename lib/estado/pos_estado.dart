@@ -130,6 +130,9 @@ class LineaPos {
   /// Que cambió la cantidad después de añadirla: en la web, solo entonces corre el paso solo a precio mayor.
   bool editada = false;
 
+  /// En Pago múltiple (`mixta`), la moneda de esta línea (`'divisa'` | `'bcv'`).
+  String negociacionMoneda = 'divisa';
+
   /// El «Dto %» escrito en la línea (descuento por producto; null = el automático) y su «Dto 2 %» (cliente especial).
   double? dtoPct;
   double? dto2Pct;
@@ -141,7 +144,7 @@ class LineaPos {
   int? soLineId;
   double? pendiente;
 
-  Map<String, dynamic> paraServidor() => {
+  Map<String, dynamic> paraServidor({bool incluirMoneda = false}) => {
         'variation_id': producto.variationId,
         if (soLineId != null) 'so_line_id': soLineId,
         'cantidad': cantidad,
@@ -149,6 +152,7 @@ class LineaPos {
         if (empaque != null) 'empaque': empaque,
         if (editada) 'editada': true,
         if (nota.trim().isNotEmpty) 'nota': nota.trim(),
+        if (incluirMoneda || negociacionMoneda == 'bcv') 'negociacion_moneda': negociacionMoneda,
         if (dtoPct != null) 'dto_pct': dtoPct,
         if (dto2Pct != null) 'dto2_pct': dto2Pct,
       };
@@ -161,6 +165,7 @@ class LineaPos {
         'tipo_precio': tipoPrecio,
         'empaque': empaque,
         'editada': editada,
+        'negociacion_moneda': negociacionMoneda,
         'dto_pct': dtoPct,
         'dto2_pct': dto2Pct,
       };
@@ -175,6 +180,7 @@ class LineaPos {
       ..tipoPrecio = aTexto(m['tipo_precio']).isEmpty ? null : aTexto(m['tipo_precio'])
       ..empaque = aInt(m['empaque']) > 0 ? aInt(m['empaque']) : null
       ..editada = aBool(m['editada'])
+      ..negociacionMoneda = aTexto(m['negociacion_moneda']) == 'bcv' ? 'bcv' : 'divisa'
       ..dtoPct = aNumONulo(m['dto_pct'])
       ..dto2Pct = aNumONulo(m['dto2_pct']);
   }
@@ -586,6 +592,24 @@ class PosEstado extends ChangeNotifier {
   /// La negociación como la rotula la web: la modalidad, o Contado / Crédito.
   String get etiquetaNegociacion => nombreModalidad.isNotEmpty ? nombreModalidad : (condicion == 'contado' ? 'Contado' : 'Crédito');
 
+  bool get esMixta => moneda == 'mixta';
+
+  double get tramoBcv {
+    final tr = carrito?['tramos'];
+    if (tr is Map) return aNum(aMapa(tr)['bcv']);
+    return lineas
+        .where((l) => l.negociacionMoneda == 'bcv' && aTexto(l.calculada?['error']).isEmpty)
+        .fold<double>(0, (a, l) => a + aNum(l.calculada?['total']));
+  }
+
+  double get tramoDivisa {
+    final tr = carrito?['tramos'];
+    if (tr is Map) return aNum(aMapa(tr)['divisa']);
+    return lineas
+        .where((l) => l.negociacionMoneda != 'bcv' && aTexto(l.calculada?['error']).isEmpty)
+        .fold<double>(0, (a, l) => a + aNum(l.calculada?['total']));
+  }
+
   /// Crédito oficina (7 nov 2026, `App\Pedidos\CreditoOficina`): el pedido no pasa por el gerente ni por la verificación
   /// de negociación, lo aprueba Dirección, y el cliente lo retira en la oficina.
   bool get creditoOficina => condicion == 'credito' && modalidad == 'credito_oficina';
@@ -699,7 +723,7 @@ class PosEstado extends ChangeNotifier {
     final cond = aTexto(b['condicion']);
     if (cond == 'contado' || cond == 'credito') condicion = cond;
     final mon = aTexto(b['moneda']);
-    if (mon == 'divisa' || mon == 'bcv') moneda = mon;
+    if (mon == 'divisa' || mon == 'bcv' || mon == 'mixta') moneda = mon;
     modalidad = _modalidadDe(condicion, aTexto(b['modalidad'])) ? aTexto(b['modalidad']) : '';
     if (aBool(b['negociacion_nueva'])) _negociacionesElegidas = _negociacionesVistas + 1;
     dias = b['dias'] == null ? null : aInt(b['dias']);
@@ -925,7 +949,8 @@ class PosEstado extends ChangeNotifier {
         for (final l in aListaDeMapas(p['lineas']))
           LineaPos(ProductoPos.desde(aMapa(l['producto'])), aNum(l['cantidad']))
             ..soLineId = aInt(l['so_line_id'])
-            ..pendiente = aNum(l['pendiente']),
+            ..pendiente = aNum(l['pendiente'])
+            ..negociacionMoneda = aTexto(l['negociacion_moneda']) == 'bcv' ? 'bcv' : 'divisa',
       ]);
   }
 
@@ -1206,6 +1231,8 @@ class PosEstado extends ChangeNotifier {
     _cambioDelCarrito();
   }
 
+  List<LineaPos> lineasDe(ProductoPos p) => lineas.where((l) => l.producto.variationId == p.variationId).toList();
+  double cantidadTotalDe(ProductoPos p) => lineasDe(p).fold<double>(0, (a, l) => a + l.cantidad);
   LineaPos? lineaDe(ProductoPos p) => lineas.where((l) => l.producto.variationId == p.variationId).firstOrNull;
 
   void agregar(ProductoPos p, [double cantidad = 1]) {
@@ -1254,9 +1281,41 @@ class PosEstado extends ChangeNotifier {
   void cambiarNegociacion({String? condicion, String? moneda}) {
     if (condicion != null) this.condicion = condicion;
     if (moneda != null) this.moneda = moneda;
+    if (this.moneda == 'mixta') {
+      descuentoPct = 0;
+      if (modoDescuento == 'general') {
+        modoDescuento = 'producto';
+        desc1Pct = null;
+      }
+    }
     // La modalidad es de una condición: la del contado no vale con Crédito, ni «Oficina» del crédito con Contado.
     if (!_modalidadDe(this.condicion, modalidad)) modalidad = '';
     _negociacionesElegidas++;
+    _cambioDelCarrito();
+  }
+
+  /// En Pago múltiple, cambia la moneda de una línea (`'divisa'` | `'bcv'`).
+  void cambiarMonedaLinea(LineaPos l, String mon) {
+    final norm = mon == 'bcv' ? 'bcv' : 'divisa';
+    if (l.negociacionMoneda == norm) return;
+    l.negociacionMoneda = norm;
+    _cambioDelCarrito();
+  }
+
+  /// Divide una línea en dos filas (una en BCV y otra en Divisa) pasando [pasar] unidades a la otra moneda.
+  void dividirLinea(LineaPos l, double pasar) {
+    if (pasar <= 0 || pasar >= l.cantidad) return;
+    final idx = lineas.indexOf(l);
+    if (idx < 0) return;
+    l.cantidad = ((l.cantidad - pasar) * 10000).round() / 10000;
+    l.editada = true;
+    final nueva = LineaPos(l.producto, pasar)
+      ..negociacionMoneda = l.negociacionMoneda == 'bcv' ? 'divisa' : 'bcv'
+      ..editada = true
+      ..tipoPrecio = l.tipoPrecio
+      ..empaque = l.empaque
+      ..nota = l.nota;
+    lineas.insert(idx + 1, nueva);
     _cambioDelCarrito();
   }
 
@@ -1399,7 +1458,7 @@ class PosEstado extends ChangeNotifier {
     errorCarrito = null;
     notifyListeners();
     try {
-      final r = exigirExito(await api.postJson('/pos/carrito', {..._cabecera(), 'lineas': [for (final l in enviadas) l.paraServidor()]}));
+      final r = exigirExito(await api.postJson('/pos/carrito', {..._cabecera(), 'lineas': [for (final l in enviadas) l.paraServidor(incluirMoneda: esMixta)]}));
       if (n != _calculo) return;
       _clientesVistos = clientes;
       _negociacionesVistas = negociaciones;
@@ -1415,6 +1474,7 @@ class PosEstado extends ChangeNotifier {
       if (e.sinRed && !esVenta && colaPedidos != null) {
         final est = PosOffline.calcularCarritoEstimado(
           lineas: enviadas,
+          moneda: moneda,
           descuentoPct: descuentoPct,
           modoDescuento: modoDescuento,
           desc1Pct: desc1Pct,
@@ -1477,7 +1537,7 @@ class PosEstado extends ChangeNotifier {
       final r = exigirExito(await api.postJson('/pos/guardar', {
         ..._cabecera(),
         'contact_id': aInt(cliente?['id']),
-        'lineas': [for (final l in enviadas) l.paraServidor()],
+        'lineas': [for (final l in enviadas) l.paraServidor(incluirMoneda: esMixta)],
         if (cobro['tasa'] != null) 'tasa': aNum(cobro['tasa']),
         if (confirmarStock) 'confirmar_stock': true,
         if (nota.trim().isNotEmpty) 'nota': nota.trim(),
@@ -1510,7 +1570,7 @@ class PosEstado extends ChangeNotifier {
     final payload = <String, dynamic>{
       ..._cabecera(),
       'contact_id': aInt(cliente?['id']),
-      'lineas': [for (final l in lineas) l.paraServidor()],
+      'lineas': [for (final l in lineas) l.paraServidor(incluirMoneda: esMixta)],
       if (nota.trim().isNotEmpty) 'nota': nota.trim(),
       if (conv > 0) 'conv': conv,
       'clave_envio': claveEnvio,

@@ -531,13 +531,17 @@ class _PosSolicitudPantallaState extends State<PosSolicitudPantalla> {
           return _e.hayMas ? TextButton(onPressed: () => _e.buscar(_e.termino, mas: true), child: const Text('Ver más')) : const SizedBox.shrink();
         }
         final p = _e.resultados[i];
-        final l = _e.lineaDe(p);
+        final delProd = _e.lineasDe(p);
+        final l = delProd.firstOrNull;
         // La promoción agotada no entra: el toque dice por qué, con el texto de la web.
         void agotada() => avisoCorto(context, 'La promoción «${p.nombre}» está agotada en esta tienda: no alcanzan sus productos.', mal: true);
         return _TarjetaProducto(
           api: _e.api,
           producto: p,
           linea: l,
+          lineasProducto: delProd.length,
+          cantidadTotal: _e.cantidadTotalDe(p),
+          alVerDivision: delProd.length > 1 ? _revisar : null,
           color: _color,
           alAgregar: p.agotado && l == null ? agotada : () => _e.agregar(p),
           alCambiar: (n) => l == null ? (p.agotado ? agotada() : _e.agregar(p, n)) : _e.cambiarCantidad(l, n),
@@ -921,7 +925,17 @@ class _PreciosTarjeta extends StatelessWidget {
 }
 
 class _TarjetaProducto extends StatelessWidget {
-  const _TarjetaProducto({required this.api, required this.producto, required this.linea, required this.color, required this.alAgregar, required this.alCambiar});
+  const _TarjetaProducto({
+    required this.api,
+    required this.producto,
+    required this.linea,
+    required this.color,
+    required this.alAgregar,
+    required this.alCambiar,
+    this.lineasProducto = 1,
+    this.cantidadTotal = 0,
+    this.alVerDivision,
+  });
 
   final Api api;
   final ProductoPos producto;
@@ -929,6 +943,9 @@ class _TarjetaProducto extends StatelessWidget {
   final Color color;
   final VoidCallback alAgregar;
   final ValueChanged<double> alCambiar;
+  final int lineasProducto;
+  final double cantidadTotal;
+  final VoidCallback? alVerDivision;
 
   @override
   Widget build(BuildContext context) {
@@ -959,9 +976,16 @@ class _TarjetaProducto extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 6),
-          linea == null
-              ? IconButton.filledTonal(tooltip: apagada ? 'Agotada' : 'Añadir', onPressed: alAgregar, icon: Icon(apagada ? Icons.block_rounded : Icons.add_rounded))
-              : _Cantidad(valor: linea!.cantidad, alCambiar: alCambiar),
+          if (lineasProducto > 1)
+            OutlinedButton(
+              onPressed: alVerDivision,
+              style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6)),
+              child: Text('${_cantidad(cantidadTotal)} ($lineasProducto lín.)', style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
+            )
+          else
+            linea == null
+                ? IconButton.filledTonal(tooltip: apagada ? 'Agotada' : 'Añadir', onPressed: alAgregar, icon: Icon(apagada ? Icons.block_rounded : Icons.add_rounded))
+                : _Cantidad(valor: linea!.cantidad, alCambiar: alCambiar),
         ],
       ),
     );
@@ -1673,16 +1697,18 @@ class _RevisarState extends State<_Revisar> {
       if (_e.errorCarrito != null)
         Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(_e.errorCarrito!, style: TextStyle(fontSize: 13, color: pal.oscuro(_rojo), fontWeight: FontWeight.w600))),
       // La negociación de la factura de un pedido es la suya: se enseña, no se elige.
-      if (_e.facturando && _e.materialPedido == null)
+      if (_e.facturando && _e.materialPedido == null) ...[
         Padding(
           padding: const EdgeInsets.only(top: 6),
           child: Text(
             'Negociación del pedido: ${_e.etiquetaNegociacion} · '
-            '${_e.moneda == 'bcv' ? 'pago en Bs a tasa BCV' : 'pago en divisas'}'
+            '${_e.esMixta ? 'Pago múltiple (BCV + Divisa por producto)' : (_e.moneda == 'bcv' ? 'pago en Bs a tasa BCV' : 'pago en divisas')}'
             '${(_e.dias ?? 0) > 0 ? ' · a ${_e.dias} días' : ''}',
             style: TextStyle(fontSize: 12.5, color: pal.gris),
           ),
         ),
+        if (_e.esMixta) _ResumenMixta(bcv: _e.tramoBcv, divisa: _e.tramoDivisa),
+      ],
       if (!_e.facturando && _e.negociacionVisible) ...[
         const SizedBox(height: 6),
         Text('Negociación', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: pal.tinta2)),
@@ -1690,17 +1716,36 @@ class _RevisarState extends State<_Revisar> {
         Row(
           children: [
             Expanded(
+              flex: 2,
               child: SegmentedButton<String>(
-                segments: const [ButtonSegment(value: 'contado', label: Text('Contado')), ButtonSegment(value: 'credito', label: Text('Crédito'))],
+                key: const ValueKey('pos_neg_condicion'),
+                style: const ButtonStyle(
+                  padding: WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 4)),
+                  textStyle: WidgetStatePropertyAll(TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                ),
+                segments: const [
+                  ButtonSegment(value: 'contado', label: Text('Contado', maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis)),
+                  ButtonSegment(value: 'credito', label: Text('Crédito', maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis)),
+                ],
                 selected: {_e.condicion},
                 showSelectedIcon: false,
                 onSelectionChanged: (s) => _e.cambiarNegociacion(condicion: s.first),
               ),
             ),
-            const SizedBox(width: 8),
+            const SizedBox(width: 6),
             Expanded(
+              flex: 3,
               child: SegmentedButton<String>(
-                segments: const [ButtonSegment(value: 'divisa', label: Text('Divisa')), ButtonSegment(value: 'bcv', label: Text('BCV'))],
+                key: const ValueKey('pos_neg_moneda'),
+                style: const ButtonStyle(
+                  padding: WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 4)),
+                  textStyle: WidgetStatePropertyAll(TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                ),
+                segments: const [
+                  ButtonSegment(value: 'divisa', label: Text('Divisa', maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis)),
+                  ButtonSegment(value: 'bcv', label: Text('BCV', maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis)),
+                  ButtonSegment(value: 'mixta', label: Text('Mixto', maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis)),
+                ],
                 selected: {_e.moneda},
                 showSelectedIcon: false,
                 onSelectionChanged: (s) => _e.cambiarNegociacion(moneda: s.first),
@@ -1731,11 +1776,12 @@ class _RevisarState extends State<_Revisar> {
         Padding(
           padding: const EdgeInsets.only(top: 4),
           child: Text(
-            '${_e.etiquetaNegociacion} · ${_e.moneda == 'bcv' ? 'pago en Bs a tasa BCV' : 'pago en divisas'}'
+            '${_e.etiquetaNegociacion} · ${_e.esMixta ? 'Pago múltiple (BCV + Divisa por producto)' : (_e.moneda == 'bcv' ? 'pago en Bs a tasa BCV' : 'pago en divisas')}'
             '${aNum(carrito?['negociacion_pct']) > 0 ? ' · descuento del día hasta ${_pct(aNum(carrito!['negociacion_pct']))}' : ''}',
             style: TextStyle(fontSize: 12.5, color: pal.gris),
           ),
         ),
+        if (_e.esMixta) _ResumenMixta(bcv: _e.tramoBcv, divisa: _e.tramoDivisa),
         // Prepagado y Contado oficina: al agendarlo, facturación recibe el aviso para registrar el cobro en CxC2.
         if (_e.condicion == 'contado' && _e.modalidadConCobro && _e.tipo == 'pedido')
           Padding(
@@ -1795,13 +1841,15 @@ class _RevisarState extends State<_Revisar> {
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 4),
                 child: Text(
-                  bloqueado == 'general'
-                      ? 'Descuento de la factura: en descuento general va por línea, así que queda en 0.'
-                      : (bloqueado == 'producto'
-                          ? 'Descuento de la factura: con «Por producto» el descuento va en cada línea, así que queda en 0.'
-                          : (bloqueado == 'propio'
-                              ? 'Descuento de la factura: hay productos con descuento propio o de marca; usa «General» o «Por producto» para respetar cada regla.'
-                              : 'Descuento de la factura: hay productos con descuento, así que queda en 0.')),
+                  bloqueado == 'mixta'
+                      ? 'En «Pago múltiple» no se permite descuento general: usa solo «Descuento por producto».'
+                      : (bloqueado == 'general'
+                          ? 'Descuento de la factura: en descuento general va por línea, así que queda en 0.'
+                          : (bloqueado == 'producto'
+                              ? 'Descuento de la factura: con «Por producto» el descuento va en cada línea, así que queda en 0.'
+                              : (bloqueado == 'propio'
+                                  ? 'Descuento de la factura: hay productos con descuento propio o de marca; usa «General» o «Por producto» para respetar cada regla.'
+                                  : 'Descuento de la factura: hay productos con descuento, así que queda en 0.'))),
                   style: TextStyle(fontSize: 12.5, color: pal.gris),
                 ),
               )
@@ -2039,6 +2087,11 @@ class _PanelDescuentos extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.only(top: 6),
               child: Text('Contado + BCV: pasó a descuento general, hasta ${_pct(aNum(d1['tope']))} (el descuento del vendedor del día). Puedes cambiar a «Por producto».', style: nota),
+            ),
+          if (estado.esMixta)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text('En Pago múltiple no se permite descuento general: usa solo descuento por producto.', style: nota),
             ),
           if (modo == 'producto')
             Padding(
@@ -2338,8 +2391,203 @@ class _LineaPedido extends StatelessWidget {
                 ],
               ),
             ),
+          if (estado.esMixta)
+            Padding(
+              padding: const EdgeInsets.only(top: 8, right: 8),
+              child: Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: estado.facturando
+                    ? [
+                        Pastilla(
+                          l.negociacionMoneda == 'bcv' ? 'BCV' : 'Divisa',
+                          fondo: pal.claro(l.negociacionMoneda == 'bcv' ? const Color(0xFFE3F2F5) : const Color(0xFFF1EBFE)),
+                          letra: pal.oscuro(l.negociacionMoneda == 'bcv' ? const Color(0xFF0B5D6E) : const Color(0xFF5B21B6)),
+                        ),
+                      ]
+                    : [
+                        _BotonMonedaLinea(
+                          etiqueta: 'Divisa',
+                          activo: l.negociacionMoneda != 'bcv',
+                          fondo: const Color(0xFFF1EBFE),
+                          letra: const Color(0xFF5B21B6),
+                          borde: const Color(0xFF8B5CF6),
+                          alTocar: () => estado.cambiarMonedaLinea(l, 'divisa'),
+                        ),
+                        _BotonMonedaLinea(
+                          etiqueta: 'BCV',
+                          activo: l.negociacionMoneda == 'bcv',
+                          fondo: const Color(0xFFE3F2F5),
+                          letra: const Color(0xFF0B5D6E),
+                          borde: const Color(0xFF0E7490),
+                          alTocar: () => estado.cambiarMonedaLinea(l, 'bcv'),
+                        ),
+                        if (l.cantidad > 1)
+                          OutlinedButton.icon(
+                            onPressed: () => _pedirDivision(context),
+                            style: OutlinedButton.styleFrom(
+                              visualDensity: VisualDensity.compact,
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                              minimumSize: Size.zero,
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            ),
+                            icon: const Icon(Icons.swap_horiz_rounded, size: 15),
+                            label: const Text('Dividir', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                          ),
+                      ],
+              ),
+            ),
           if (c != null && error.isEmpty) _DescuentoLinea(estado: estado, linea: l, calc: c),
         ],
+      ),
+    );
+  }
+
+  Future<void> _pedirDivision(BuildContext context) async {
+    final l = linea;
+    final otraLbl = l.negociacionMoneda == 'bcv' ? 'Divisa' : 'BCV';
+    final sug = (l.cantidad / 2).floor();
+    final pasar = await showDialog<double>(
+      context: context,
+      builder: (_) => _DialogoDividir(
+        nombre: l.producto.nombre,
+        actual: l.cantidad,
+        otraLbl: otraLbl,
+        sugerido: sug >= 1 ? sug : 1,
+      ),
+    );
+    if (pasar != null) estado.dividirLinea(l, pasar);
+  }
+}
+
+class _DialogoDividir extends StatefulWidget {
+  const _DialogoDividir({
+    required this.nombre,
+    required this.actual,
+    required this.otraLbl,
+    required this.sugerido,
+  });
+
+  final String nombre;
+  final double actual;
+  final String otraLbl;
+  final int sugerido;
+
+  @override
+  State<_DialogoDividir> createState() => _DialogoDividirState();
+}
+
+class _DialogoDividirState extends State<_DialogoDividir> {
+  late final TextEditingController _ctl = TextEditingController(text: '${widget.sugerido}');
+  String? _err;
+
+  @override
+  void dispose() {
+    _ctl.dispose();
+    super.dispose();
+  }
+
+  void _confirmar() {
+    final v = double.tryParse(_ctl.text.trim().replaceAll(',', '.'));
+    if (v == null || v <= 0 || v >= widget.actual) {
+      setState(() => _err = 'Escribe una cantidad mayor a 0 y menor a ${_cantidad(widget.actual)}.');
+      return;
+    }
+    Navigator.of(context).pop(v);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      scrollable: true,
+      title: Text('Pasar unidades a ${widget.otraLbl}'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('De ${_cantidad(widget.actual)} unidades actuales de ${widget.nombre}:', style: TextStyle(fontSize: 13, color: pal.gris)),
+          const SizedBox(height: 10),
+          TextField(
+            controller: _ctl,
+            autofocus: true,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            decoration: InputDecoration(labelText: 'Unidades a pasar a ${widget.otraLbl}', errorText: _err),
+            onSubmitted: (_) => _confirmar(),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cancelar')),
+        FilledButton(onPressed: _confirmar, child: const Text('Dividir')),
+      ],
+    );
+  }
+}
+
+class _ResumenMixta extends StatelessWidget {
+  const _ResumenMixta({required this.bcv, required this.divisa});
+
+  final double bcv;
+  final double divisa;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: const EdgeInsets.only(top: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+      decoration: BoxDecoration(
+        color: pal.claro(const Color(0xFFF5F3FF)),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: pal.claro(const Color(0xFFC4B5FD))),
+      ),
+      child: Wrap(
+        spacing: 10,
+        runSpacing: 4,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Text('BCV: ${usd(bcv)}', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: pal.oscuro(const Color(0xFF0B5D6E)))),
+          Text('|', style: TextStyle(color: pal.gris2)),
+          Text('Divisa: ${usd(divisa)}', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: pal.oscuro(const Color(0xFF5B21B6)))),
+        ],
+      ),
+    );
+  }
+}
+
+class _BotonMonedaLinea extends StatelessWidget {
+  const _BotonMonedaLinea({
+    required this.etiqueta,
+    required this.activo,
+    required this.fondo,
+    required this.letra,
+    required this.borde,
+    required this.alTocar,
+  });
+
+  final String etiqueta;
+  final bool activo;
+  final Color fondo;
+  final Color letra;
+  final Color borde;
+  final VoidCallback alTocar;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: alTocar,
+      borderRadius: BorderRadius.circular(8),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+        decoration: BoxDecoration(
+          color: activo ? pal.claro(fondo) : pal.superficie,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: activo ? borde : pal.borde, width: activo ? 1.5 : 1),
+        ),
+        child: Text(
+          etiqueta,
+          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: activo ? pal.oscuro(letra) : pal.gris),
+        ),
       ),
     );
   }

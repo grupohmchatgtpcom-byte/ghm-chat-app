@@ -1063,7 +1063,7 @@ class _CobroPantallaState extends State<CobroPantalla> {
     final aparte = e.seCobraAparte(f);
     final puede = e.sePuedeTocar(f);
     final vence = f.diasVencida > 0 ? 'vencida ${f.diasVencida} d' : (f.vence.isEmpty ? '' : 'vence ${cobDiaMes(f.vence)}');
-    final chipNeg = _chipNegociacion(f.moneda);
+    final chipNeg = _chipNegociacion(f);
     final chips = <Widget>[
       if (e.esMultiCliente && f.clienteNombre.isNotEmpty) Pastilla(f.clienteNombre, fondo: cobAzulT, letra: cobAzul),
       if (chipNeg != null) chipNeg,
@@ -1152,8 +1152,15 @@ class _CobroPantallaState extends State<CobroPantalla> {
   }
 
   /// La etiqueta de la negociación de la venta, o null si no trae (o el servidor no manda la tabla).
-  Widget? _chipNegociacion(String? moneda) {
+  Widget? _chipNegociacion(FacturaCobro f) {
+    final moneda = f.moneda;
     if (!_e.negociacion.containsKey(moneda)) return null;
+    if (moneda == 'mixta') {
+      final det = f.cupoBcv != null && f.cupoDivisa != null
+          ? ' · BCV ${cobUsd(f.cupoBcv!)} / Div ${cobUsd(f.cupoDivisa!)}'
+          : '';
+      return Pastilla('Pago múltiple$det', fondo: cobDivisaT, letra: cobDivisa);
+    }
     return switch (moneda) {
       'divisa' => const Pastilla('Divisa', fondo: cobDivisaT, letra: cobDivisa),
       'bcv' => const Pastilla('BCV', fondo: cobBcvT, letra: cobBcv),
@@ -1182,7 +1189,7 @@ class _CobroPantallaState extends State<CobroPantalla> {
       children: [
         const _TituloCob('Cómo pagó'),
         // El método lo manda la negociación de las facturas elegidas: solo salen los que deja.
-        if (neg == 'divisa' || neg == 'bcv') _AvisoNegociacion(moneda: neg!),
+        if (neg == 'divisa' || neg == 'bcv' || neg == 'mixta') _AvisoNegociacion(moneda: neg!),
         // «Usar remanente» (11 nov 2026): solo a quien lo tiene, de primero y a lo ancho, con cuánto hay.
         if (rem != null) ...[
           _TileRemanente(disponible: rem.disponible, activa: e.esRemanente, alTocar: _usarRemanente),
@@ -1875,7 +1882,7 @@ class _CobroPantallaState extends State<CobroPantalla> {
     final queda = r2(f.disponible - monto);
     final editando = _editando == f.numero;
     final vence = f.diasVencida > 0 ? 'vencida ${f.diasVencida} d' : (f.vence.isEmpty ? '' : 'vence ${cobDiaMes(f.vence)}');
-    final chipNeg = _chipNegociacion(f.moneda);
+    final chipNeg = _chipNegociacion(f);
     final chips = <Widget>[
       if (_e.esMultiCliente && f.clienteNombre.isNotEmpty) Pastilla(f.clienteNombre, fondo: cobAzulT, letra: cobAzul),
       if (chipNeg != null) chipNeg,
@@ -2652,12 +2659,13 @@ class _AlertaCob extends StatelessWidget {
 class _AvisoNegociacion extends StatelessWidget {
   const _AvisoNegociacion({required this.moneda});
 
-  /// `'divisa'` o `'bcv'`.
+  /// `'divisa'`, `'bcv'` o `'mixta'`.
   final String moneda;
 
   @override
   Widget build(BuildContext context) {
-    final divisa = moneda == 'divisa';
+    final divisa = moneda == 'divisa' || moneda == 'mixta';
+    final mixta = moneda == 'mixta';
     final letra = pal.oscuro(divisa ? cobDivisa : cobBcv);
     const negrita = TextStyle(fontWeight: FontWeight.w800);
     return Container(
@@ -2672,17 +2680,23 @@ class _AvisoNegociacion extends StatelessWidget {
           Expanded(
             child: Text.rich(
               TextSpan(
-                children: divisa
+                children: mixta
                     ? const [
-                        TextSpan(text: 'Se vendió '),
-                        TextSpan(text: 'en divisa', style: negrita),
-                        TextSpan(text: ': se cobra en divisa, o en bolívares a la tasa USDT.'),
+                        TextSpan(text: 'Se vendió con '),
+                        TextSpan(text: 'pago múltiple', style: negrita),
+                        TextSpan(text: ': el tramo BCV se cobra en bolívares a tasa BCV y el tramo Divisa en divisa o en bolívares a tasa USDT.'),
                       ]
-                    : const [
-                        TextSpan(text: 'Se vendió '),
-                        TextSpan(text: 'a BCV', style: negrita),
-                        TextSpan(text: ': se cobra en bolívares, por transferencia a un banco nacional o en efectivo.'),
-                      ],
+                    : (divisa
+                        ? const [
+                            TextSpan(text: 'Se vendió '),
+                            TextSpan(text: 'en divisa', style: negrita),
+                            TextSpan(text: ': se cobra en divisa, o en bolívares a la tasa USDT.'),
+                          ]
+                        : const [
+                            TextSpan(text: 'Se vendió '),
+                            TextSpan(text: 'a BCV', style: negrita),
+                            TextSpan(text: ': se cobra en bolívares, por transferencia a un banco nacional o en efectivo.'),
+                          ]),
               ),
               style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: letra, height: 1.35),
             ),

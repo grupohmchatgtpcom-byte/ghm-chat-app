@@ -1007,7 +1007,7 @@ class VisitaEstado extends ChangeNotifier {
         'negociacion': {
           'base': p.tipo == 'pop' || p.tipo == 'comodato'
               ? p.etiquetaTipo
-              : '${p.condicion == 'credito' ? 'Crédito' : 'Contado'} · ${p.moneda == 'bcv' ? 'BCV' : 'Divisa'}',
+              : '${p.condicion == 'credito' ? 'Crédito' : 'Contado'} · ${p.moneda == 'mixta' ? 'Pago múltiple' : (p.moneda == 'bcv' ? 'BCV' : 'Divisa')}',
         },
       });
       agrego = true;
