@@ -12,6 +12,19 @@ import '../modelos/util.dart';
 import '../ui/ficha_comun.dart' show BannerDatosOffline, avisoCorto;
 import 'notebook_agenda.dart';
 
+/// Convierte una hora canónica 24h (`HH:mm`) a formato legible 12h con AM/PM (`9:00 AM`, `2:30 PM`).
+String formatearHora12hAgenda(String hm) {
+  final limpio = hm.trim();
+  if (!limpio.contains(':')) return limpio;
+  final p = limpio.split(':');
+  final h = int.tryParse(p[0]);
+  final m = int.tryParse(p[1]);
+  if (h == null || m == null || h < 0 || h > 23 || m < 0 || m > 59) return limpio;
+  final sufijo = h >= 12 ? 'PM' : 'AM';
+  final h12 = h % 12 == 0 ? 12 : (h % 12);
+  return '$h12:${m.toString().padLeft(2, '0')} $sufijo';
+}
+
 const _mesesLargos = <String>[
   'enero',
   'febrero',
@@ -775,7 +788,7 @@ class _AgendaPantallaState extends State<AgendaPantalla> {
                         const SizedBox(height: 5),
                         Text(
                           prox != null
-                              ? 'Próximo: ${(prox.horaInicio ?? '').isNotEmpty ? '${prox.horaInicio} · ' : ''}${prox.titulo}'
+                              ? 'Próximo: ${(prox.horaInicio ?? '').isNotEmpty ? '${formatearHora12hAgenda(prox.horaInicio!)} · ' : ''}${prox.titulo}'
                               : 'Organiza tus tareas, alertas sonoras y notas personales.',
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
@@ -2002,7 +2015,9 @@ class _HojaDetalleAgendaState extends State<_HojaDetalleAgenda> {
     final e = _entrada;
     final hechasSt = e.subtareas.where((s) => s.hecho).length;
     final horaTxt = (e.horaInicio ?? '').isNotEmpty
-        ? ((e.horaFin ?? '').isNotEmpty ? '${e.horaInicio} – ${e.horaFin}' : e.horaInicio!)
+        ? ((e.horaFin ?? '').isNotEmpty
+            ? '${formatearHora12hAgenda(e.horaInicio!)} – ${formatearHora12hAgenda(e.horaFin!)}'
+            : formatearHora12hAgenda(e.horaInicio!))
         : '';
 
     return Container(
@@ -2374,7 +2389,9 @@ class _TarjetaEntradaAgenda extends StatelessWidget {
   Widget build(BuildContext context) {
     final tono = TonoTarjetaAgenda.deClave(entrada.color);
     final horaTxt = (entrada.horaInicio ?? '').isNotEmpty
-        ? ((entrada.horaFin ?? '').isNotEmpty ? '${entrada.horaInicio} – ${entrada.horaFin}' : entrada.horaInicio!)
+        ? ((entrada.horaFin ?? '').isNotEmpty
+            ? '${formatearHora12hAgenda(entrada.horaInicio!)} – ${formatearHora12hAgenda(entrada.horaFin!)}'
+            : formatearHora12hAgenda(entrada.horaInicio!))
         : (entrada.tipo == 'nota' ? 'Nota' : 'Todo el día');
 
     return Opacity(
@@ -2882,7 +2899,14 @@ class _HojaEditarAgendaState extends State<_HojaEditarAgenda> {
       final p = actual.split(':');
       ini = TimeOfDay(hour: int.tryParse(p[0]) ?? 9, minute: int.tryParse(p[1]) ?? 0);
     }
-    final res = await showTimePicker(context: context, initialTime: ini);
+    final res = await showTimePicker(
+      context: context,
+      initialTime: ini,
+      builder: (ctx, child) => MediaQuery(
+        data: MediaQuery.of(ctx).copyWith(alwaysUse24HourFormat: false),
+        child: child!,
+      ),
+    );
     if (res != null && mounted) {
       final hm = '${'${res.hour}'.padLeft(2, '0')}:${'${res.minute}'.padLeft(2, '0')}';
       setState(() {
@@ -2893,6 +2917,24 @@ class _HojaEditarAgendaState extends State<_HojaEditarAgenda> {
         }
       });
     }
+  }
+
+  bool _esPmDeHm(String hm) {
+    if (!hm.contains(':')) return false;
+    final h = int.tryParse(hm.split(':').first) ?? 9;
+    return h >= 12;
+  }
+
+  void _cambiarAmPmInicio(bool aPm) {
+    final actual = _horaInicio.contains(':') ? _horaInicio : '09:00';
+    final partes = actual.split(':');
+    final h = (int.tryParse(partes[0]) ?? 9).clamp(0, 23);
+    final m = (int.tryParse(partes[1]) ?? 0).clamp(0, 59);
+    final h12 = h % 12;
+    final nuevoH = aPm ? (h12 + 12) : h12;
+    setState(() {
+      _horaInicio = '${nuevoH.toString().padLeft(2, '0')}:${m.toString().padLeft(2, '0')}';
+    });
   }
 
   void _agregarSubtarea() {
@@ -3074,22 +3116,49 @@ class _HojaEditarAgendaState extends State<_HojaEditarAgenda> {
                   const SizedBox(width: 8),
                   Expanded(
                     child: OutlinedButton.icon(
+                      key: const ValueKey('agenda_btn_hora_inicio'),
                       onPressed: soloLecturaRaiz ? null : () => _elegirHora(true),
                       icon: const Icon(Icons.schedule_rounded, size: 18),
-                      label: Text(_horaInicio.isEmpty ? 'Hora' : _horaInicio),
+                      label: Text(_horaInicio.isEmpty ? 'Hora' : formatearHora12hAgenda(_horaInicio)),
                     ),
                   ),
                   if (_tipo == 'evento') ...[
                     const SizedBox(width: 8),
                     Expanded(
                       child: OutlinedButton(
+                        key: const ValueKey('agenda_btn_hora_fin'),
                         onPressed: soloLecturaRaiz ? null : () => _elegirHora(false),
-                        child: Text(_horaFin.isEmpty ? 'Fin' : _horaFin),
+                        child: Text(_horaFin.isEmpty ? 'Fin' : formatearHora12hAgenda(_horaFin)),
                       ),
                     ),
                   ],
                 ],
               ),
+              if (!soloLecturaRaiz && _tipo != 'nota' && _horaInicio.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Text(
+                      'Período del día:',
+                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: t.tinta2),
+                    ),
+                    const SizedBox(width: 8),
+                    ChoiceChip(
+                      key: const ValueKey('agenda_btn_am'),
+                      label: const Text('AM', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
+                      selected: !_esPmDeHm(_horaInicio),
+                      onSelected: (_) => _cambiarAmPmInicio(false),
+                    ),
+                    const SizedBox(width: 6),
+                    ChoiceChip(
+                      key: const ValueKey('agenda_btn_pm'),
+                      label: const Text('PM', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
+                      selected: _esPmDeHm(_horaInicio),
+                      onSelected: (_) => _cambiarAmPmInicio(true),
+                    ),
+                  ],
+                ),
+              ],
               const SizedBox(height: 12),
               Text('Color de tarjeta', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: t.tinta2)),
               const SizedBox(height: 6),

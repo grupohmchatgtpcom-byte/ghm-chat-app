@@ -1,5 +1,27 @@
 [
   {
+    "version": "0.9.72",
+    "build": 98,
+    "fecha": "2026-12-07",
+    "novedades": [
+      {
+        "emoji": "📌",
+        "titulo": "Hoja fija en Notebook y edición directa con doble toque",
+        "texto": "La hoja queda fija al ancho completo sin moverse sola de lado; toca dos veces cualquier palabra o etiqueta para editarla ahí mismo sin abrir modales."
+      },
+      {
+        "emoji": "🧩",
+        "titulo": "Stickers corregidos y más funciones de Freenotes",
+        "texto": "Los stickers guardados y paquetes ahora se pegan al instante sobre la hoja visible; además sumamos YouTube integrado en la hoja, subrayado horizontal bloqueable y capas renombrables."
+      },
+      {
+        "emoji": "🕐",
+        "titulo": "Selector de hora en formato AM / PM",
+        "texto": "En Mi Agenda ya puedes elegir explícitamente AM o PM directo al crear o editar tus recordatorios, incluso en teléfonos configurados en 24h."
+      }
+    ]
+  },
+  {
     "version": "0.9.71",
     "build": 97,
     "fecha": "2026-12-05",

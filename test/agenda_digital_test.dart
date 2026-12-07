@@ -317,10 +317,15 @@ void main() {
     expect(find.byKey(const ValueKey('nb_tool_pluma')), findsNothing);
     expect(find.byKey(const ValueKey('nb_canvas_#fbf8f1_rayado')), findsOneWidget);
 
-    // En modo exploración (sin activar Dibujar), deslizar la hoja solo mueve el lienzo y NO raya encima.
+    // Hoja fija al 100%: tocar «−» no baja de 100%, deslizar no raya; zoom + «✕ Quitar zoom» funciona.
+    await tester.tap(find.byKey(const ValueKey('nb_btn_zoom_menos')));
+    await tester.pumpAndSettle();
+    expect(find.text('100%'), findsOneWidget);
     await tester.drag(find.byKey(const ValueKey('nb_canvas_#fbf8f1_rayado')), const Offset(40, 25));
     await tester.pumpAndSettle();
     expect(find.text('100%'), findsOneWidget);
+
+    expect(find.byKey(const ValueKey('nb_btn_video')), findsOneWidget);
 
     // Zoom + chip explícito «✕ Quitar zoom» que aparece cuando el zoom > 100% y restaura al 100%.
     await tester.tap(find.byKey(const ValueKey('nb_btn_zoom_mas')));
@@ -338,6 +343,22 @@ void main() {
     expect(find.byKey(const ValueKey('nb_tool_pluma')), findsOneWidget);
     expect(find.byKey(const ValueKey('nb_tool_magico')), findsOneWidget);
     expect(find.byKey(const ValueKey('nb_tool_linea')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('nb_tool_linea')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('nb_line_horiz')), findsOneWidget);
+    // Por defecto viene activo (`Horizontal = true`); probamos alternarlo a libre y volverlo a fijar.
+    await tester.tap(find.byKey(const ValueKey('nb_line_horiz')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('nb_line_horiz')));
+    await tester.pumpAndSettle();
+    await tester.timedDrag(
+      find.byKey(const ValueKey('nb_canvas_#fbf8f1_rayado')),
+      const Offset(90, 24),
+      const Duration(milliseconds: 200),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('nb_tool_pluma')));
+    await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('nb_tool_resaltador')), findsOneWidget);
     expect(find.byKey(const ValueKey('nb_tool_borrador')), findsOneWidget);
     expect(find.byKey(const ValueKey('nb_tool_forma')), findsOneWidget);
@@ -395,6 +416,61 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('nb_kbd_done')));
       await tester.pumpAndSettle();
     }
+
+    // 3C. Doble tap sobre «Título libre» abre edición inline en la misma hoja (NO el modal nb_inp_texto_movible).
+    await tester.tap(find.text('Título libre'));
+    await tester.pump(const Duration(milliseconds: 60));
+    await tester.tap(find.text('Título libre'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('nb_inp_texto_movible')), findsNothing);
+    final inlineTxt = find.byWidgetPredicate((w) {
+      final k = w.key;
+      return k is ValueKey<String> && k.value.startsWith('nb_inline_txt_');
+    });
+    expect(inlineTxt, findsOneWidget);
+    await tester.enterText(inlineTxt, 'Título editado inline');
+    await tester.pumpAndSettle();
+    await tester.tapAt(const Offset(60, 560));
+    await tester.pumpAndSettle();
+    expect(find.text('Título editado inline'), findsOneWidget);
+    if (find.byKey(const ValueKey('nb_sel_done')).evaluate().isNotEmpty) {
+      await tester.tap(find.byKey(const ValueKey('nb_sel_done')));
+      await tester.pumpAndSettle();
+    }
+
+    // 3D. Pegatinas y Mis Stickers SÍ se colocan sobre la hoja activa (regresión pag desactualizada tras _cargarLocal).
+    final pngTest = File('${dirTmp.path}/stk_local.png')
+      ..writeAsBytesSync(base64Decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC'));
+    await tester.runAsync(() async {
+      await NotebookOffline.instancia.guardarSticker(
+        apiSinRed,
+        51,
+        rutaLocalExistente: pngTest.path,
+        titulo: 'Sticker Prueba',
+        local: local,
+      );
+    });
+    await tester.tap(find.byKey(const ValueKey('nb_nav_pegatina')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Estudio'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('★ Importante'));
+    await tester.pumpAndSettle();
+    expect(find.text('★ Importante'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('nb_sel_done')));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('nb_nav_pegatina')));
+    await tester.pumpAndSettle();
+    final stkSavedItem = find.byWidgetPredicate((w) {
+      final k = w.key;
+      return k is ValueKey<String> && k.value.startsWith('nb_stk_item_');
+    });
+    expect(stkSavedItem, findsOneWidget);
+    await tester.tap(stkSavedItem);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('nb_sel_done')));
+    await tester.pumpAndSettle();
 
     // 4. Tocamos «Plantillas» y cambiamos la pauta a Cuadrícula y el color de la hoja a Pizarra oscura (#18191e).
     await tester.tap(find.byKey(const ValueKey('nb_btn_hoja')));
@@ -505,17 +581,25 @@ void main() {
     });
 
     expect(cuadernoSubido?['titulo'], 'Apuntes de Estrategia');
+    expect(paginasSubidas, isNotEmpty);
+    final pg1Sub = paginasSubidas.firstWhere(
+      (pg) => (pg['numero'] ?? 1) == 1,
+      orElse: () => paginasSubidas.first,
+    );
+    final lzSub = pg1Sub['lienzo'] as Map?;
+    final textosSub = (lzSub?['textos'] as List?) ?? const [];
+    expect(pg1Sub['color_hoja'], '#18191e');
+    expect(pg1Sub['plantilla'], 'cuadricula');
+    expect((lzSub?['formas'] as List?)?.length ?? 0, 1);
+    final formaSub = (lzSub?['formas'] as List).first as Map;
+    expect(formaSub['y1'], formaSub['y2']);
+    expect((lzSub?['trazos'] as List?)?.length ?? 0, 1);
+    expect((lzSub?['imagenes'] as List?)?.length ?? 0, 1);
+    expect(lzSub?['texto_hoja']?['contenido'], 'Apunte directo con teclado');
+    expect(lzSub?['texto_hoja']?['fuente'], 'caligrafia');
+    expect(textosSub.any((t) => (t as Map)['texto'] == '★ Importante'), isTrue);
     expect(
-      paginasSubidas.any((pg) {
-        final lz = pg['lienzo'] as Map?;
-        final textos = (lz?['textos'] as List?) ?? const [];
-        return pg['color_hoja'] == '#18191e' &&
-            pg['plantilla'] == 'cuadricula' &&
-            ((lz?['trazos'] as List?)?.length ?? 0) == 1 &&
-            lz?['texto_hoja']?['contenido'] == 'Apunte directo con teclado' &&
-            lz?['texto_hoja']?['fuente'] == 'caligrafia' &&
-            textos.any((t) => (t as Map)['texto'] == 'Título libre' && ((t)['tamano'] as num) >= 24);
-      }),
+      textosSub.any((t) => (t as Map)['texto'] == 'Título editado inline' && ((t)['tamano'] as num) >= 24),
       isTrue,
     );
     expect(paginasSubidas.any((pg) => pg['numero'] == 2), isTrue);
@@ -667,5 +751,75 @@ void main() {
     expect(restaurado.formas.first.tipo, 'linea_ondulada');
     expect(restaurado.textos.first.subrayado, isTrue);
     expect(restaurado.videoUrl, 'https://www.youtube.com/watch?v=dQw4w9WgXcQ');
+  });
+
+  testWidgets('Agenda muestra hora 12h y selector AM / PM en formulario aunque el teléfono sea 24h', (tester) async {
+    final local = AlmacenEnMemoria();
+    final cache = CacheOffline(local, usuarioId: () => 51);
+    Map<String, dynamic>? guardado;
+    final api = Api(
+      cliente: MockClient((r) async {
+        final p = r.url.path;
+        if (p.endsWith('/mi-panel/agenda/datos')) {
+          return respuestaJson({
+            'ok': true,
+            'hoy': '2026-12-05',
+            'yo': {'id': 51, 'nombre': 'Jesús Administrador'},
+            'entradas': const [],
+            'companeros': const [],
+            'cuadernos': const [],
+            'stickers': const [],
+            'preferencias': {'tema': 'arena', 'vista_inicial': 'hoy', 'alerta_defecto_min': 15},
+          });
+        }
+        if (p.endsWith('/mi-panel/agenda/guardar') && r.method == 'POST') {
+          guardado = jsonDecode(utf8.decode(r.bodyBytes)) as Map<String, dynamic>;
+          return respuestaJson({
+            'ok': true,
+            'entrada': {
+              'id': 9001,
+              ...guardado!,
+              'es_mia': true,
+              'subtareas': const [],
+              'participantes': const [],
+            },
+          });
+        }
+        return respuestaJson({'ok': true});
+      }),
+    )
+      ..token = 'tok-51'
+      ..cacheOffline = cache;
+
+    final app = AppEstado(api: api, almacen: AlmacenFalso('tok-51'), local: local)
+      ..arranque = arranqueUsuario();
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider<AppEstado>.value(
+        value: app,
+        child: const MaterialApp(home: AgendaPantalla()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('agenda_btn_crear_hero')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('9:00 AM'), findsOneWidget);
+    expect(find.byKey(const ValueKey('agenda_btn_am')), findsOneWidget);
+    expect(find.byKey(const ValueKey('agenda_btn_pm')), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('agenda_btn_pm')));
+    await tester.pumpAndSettle();
+    expect(find.text('9:00 PM'), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField).first, 'Reunión nocturna');
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const ValueKey('agenda_btn_guardar')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('agenda_btn_guardar')));
+    await tester.pumpAndSettle();
+
+    expect(guardado?['hora_inicio'], '21:00');
   });
 }
