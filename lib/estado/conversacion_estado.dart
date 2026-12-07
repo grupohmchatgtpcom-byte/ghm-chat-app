@@ -47,6 +47,29 @@ class ConversacionEstado extends ChangeNotifier {
   /// En orden cronológico (el más viejo primero).
   final List<Mensaje> mensajes = [];
 
+  /// Índice local de la ficha de pedido vigente (mayor `id` y etiqueta de estado) por `pedido_id`.
+  /// Se actualiza al cargar, fusionar o aplicar ediciones en sitio para reflejar el estado en vivo y cachés.
+  final Map<int, ({int mensajeId, String estadoLabel})> _fichasPedidosVigentes = {};
+  final Set<int> _colaForzarFichas = {};
+
+  /// Devuelve el último mensaje cargado para [pedidoId], si existe.
+  ({int mensajeId, String estadoLabel})? ultimoMensajeDePedido(int pedidoId) =>
+      pedidoId > 0 ? _fichasPedidosVigentes[pedidoId] : null;
+
+  void _recalcularFichasVigentes() {
+    _fichasPedidosVigentes.clear();
+    for (final m in mensajes) {
+      final f = m.accion;
+      if (f == null || m.esEliminado || m.id <= 0 || tipoDeFicha(f) != TipoFicha.pedido) continue;
+      final pid = f.entidadId > 0 ? f.entidadId : aInt(f.snapshot['pedido_id']);
+      if (pid <= 0) continue;
+      final prev = _fichasPedidosVigentes[pid];
+      if (prev == null || m.id >= prev.mensajeId) {
+        _fichasPedidosVigentes[pid] = (mensajeId: m.id, estadoLabel: estadoDePedido(f.snapshot).texto);
+      }
+    }
+  }
+
   /// Los fijados de la conversación, el más reciente al final.
   List<MensajeFijado> fijados = [];
 
@@ -158,6 +181,7 @@ class ConversacionEstado extends ChangeNotifier {
     } else if (!mismoModoVista) {
       mensajes.removeWhere((m) => !m.esProvisional);
     }
+    _recalcularFichasVigentes();
     _sumarPendientes();
     _avisar();
     // Con muchos no leídos, hasta el primero de ellos (el servidor da 100 como mucho), como la web: así la banda cae
@@ -201,6 +225,9 @@ class ConversacionEstado extends ChangeNotifier {
             ..addAll(provisionales);
           hayMas = aBool(r['hay_mas']);
         }
+        final deltaEditados = aListaDeMapas(r['editados']);
+        if (deltaEditados.isNotEmpty) aplicarEdiciones(deltaEditados);
+        _recalcularFichasVigentes();
       }
       fijados = aListaDeMapas(r['mensajes_fijados']).map(MensajeFijado.fromJson).toList();
       if (r.containsKey('ediciones')) ediciones = aInt(r['ediciones']);
@@ -323,6 +350,7 @@ class ConversacionEstado extends ChangeNotifier {
       fijados = aListaDeMapas(r['mensajes_fijados']).map(MensajeFijado.fromJson).toList();
       if (r.containsKey('ediciones')) ediciones = aInt(r['ediciones']);
       _ponerLeidos(aInt(r['max_leido_id']));
+      _recalcularFichasVigentes();
       _guardar();
     } on ApiError {
       // El siguiente sondeo o apertura reintenta.
@@ -365,6 +393,7 @@ class ConversacionEstado extends ChangeNotifier {
       fijados = aListaDeMapas(r['mensajes_fijados']).map(MensajeFijado.fromJson).toList();
       if (r.containsKey('ediciones')) ediciones = aInt(r['ediciones']);
       _ponerLeidos(aInt(r['max_leido_id']));
+      _recalcularFichasVigentes();
       _guardar();
     } on ApiError {
       // El siguiente toque lo vuelve a intentar.
@@ -398,6 +427,7 @@ class ConversacionEstado extends ChangeNotifier {
       final viejos = aListaDeMapas(r['mensajes']).map(Mensaje.fromJson).where((m) => !mensajes.any((x) => x.id == m.id)).toList();
       mensajes.insertAll(0, viejos);
       hayMas = aBool(r['hay_mas']);
+      _recalcularFichasVigentes();
       _anterioresNoAntesDe = null;
     } on ApiError {
       // Se reintenta al volver a llegar arriba, pasada la espera.
@@ -460,6 +490,7 @@ class ConversacionEstado extends ChangeNotifier {
     } else {
       _terminarTrozo();
     }
+    _recalcularFichasVigentes();
     _avisar();
     return null;
   }
@@ -542,6 +573,7 @@ class ConversacionEstado extends ChangeNotifier {
         _ultimoReal = 0;
       }
     }
+    _recalcularFichasVigentes();
     _guardar();
     unawaited(marcarLeido());
     _avisar();
@@ -567,7 +599,13 @@ class ConversacionEstado extends ChangeNotifier {
     final editados = aListaDeMapas(r['editados']);
     if (editados.isNotEmpty) {
       aplicarEdiciones(editados);
-      _guardar();
+      final idsFichasEditadas = <int>{
+        for (final e in editados)
+          if (e['accion'] is Map && aInt(e['id']) > 0) aInt(e['id']),
+      };
+      if (idsFichasEditadas.isNotEmpty && precalentarFichas && api.cacheOffline != null && !_cerrada) {
+        unawaited(precalentarFichasRecientes(forzarIds: idsFichasEditadas));
+      }
     }
     final nuevos = aListaDeMapas(r['mensajes']).map(Mensaje.fromJson).toList();
     if (nuevos.isNotEmpty) {
@@ -591,39 +629,63 @@ class ConversacionEstado extends ChangeNotifier {
   /// Precarga silenciosamente las fichas recientes visibles en la conversación
   /// (`/ajax/pedido`, `/ajax/cotizacion`, `/ajax/visita`, `/ajax/ficha_info`)
   /// para que puedan abrirse completas incluso sin internet.
-  Future<void> precalentarFichasRecientes({int maxFichas = 8}) async {
-    if (_precalentandoFichas || _cerrada || api.cacheOffline == null) return;
+  /// Si se pasan [forzarIds], refresca su caché local aunque ya exista entrada previa.
+  Future<void> precalentarFichasRecientes({int maxFichas = 8, Set<int> forzarIds = const {}}) async {
+    if (_cerrada || api.cacheOffline == null) return;
+    if (_precalentandoFichas) {
+      _colaForzarFichas.addAll(forzarIds);
+      return;
+    }
     _precalentandoFichas = true;
+    final forzar = <int>{...forzarIds, ..._colaForzarFichas};
+    _colaForzarFichas.clear();
     try {
-      final objetivos = <({String ruta, Map<String, String> query})>[];
+      final objetivos = <({String ruta, Map<String, String> query, bool forzado})>[];
       final vistos = <String>{};
-      for (final m in mensajes.reversed) {
+
+      String? rutaDeFicha(Mensaje m) {
         final f = m.accion;
-        if (m.esEliminado || m.esProvisional || m.id <= 0 || f == null) continue;
-        final tipo = tipoDeFicha(f);
-        String? ruta;
-        switch (tipo) {
+        if (m.esEliminado || m.esProvisional || m.id <= 0 || f == null) return null;
+        switch (tipoDeFicha(f)) {
           case TipoFicha.pedido:
-            if (aBool(f.snapshot['inhabilitada'])) continue;
-            ruta = '/ajax/pedido';
+            return aBool(f.snapshot['inhabilitada']) ? null : '/ajax/pedido';
           case TipoFicha.cotizacion:
-            ruta = '/ajax/cotizacion';
+            return '/ajax/cotizacion';
           case TipoFicha.visita:
-            ruta = '/ajax/visita';
+            return '/ajax/visita';
           case TipoFicha.tramite:
-            ruta = '/ajax/ficha_info';
+            return '/ajax/ficha_info';
           default:
-            continue;
+            return null;
         }
+      }
+
+      if (forzar.isNotEmpty) {
+        for (final m in mensajes.reversed) {
+          if (!forzar.contains(m.id)) continue;
+          final ruta = rutaDeFicha(m);
+          if (ruta == null) continue;
+          final clave = '$ruta:${m.id}';
+          if (vistos.add(clave)) {
+            objetivos.add((ruta: ruta, query: {'mensaje_id': '${m.id}'}, forzado: true));
+          }
+        }
+      }
+
+      var recientesContadas = 0;
+      for (final m in mensajes.reversed) {
+        if (recientesContadas >= maxFichas) break;
+        final ruta = rutaDeFicha(m);
+        if (ruta == null) continue;
         final clave = '$ruta:${m.id}';
+        recientesContadas++;
         if (!vistos.add(clave)) continue;
-        objetivos.add((ruta: ruta, query: {'mensaje_id': '${m.id}'}));
-        if (objetivos.length >= maxFichas) break;
+        objetivos.add((ruta: ruta, query: {'mensaje_id': '${m.id}'}, forzado: false));
       }
 
       for (final obj in objetivos) {
         if (_cerrada) return;
-        if (await api.tieneCache(obj.ruta, query: obj.query)) continue;
+        if (!obj.forzado && await api.tieneCache(obj.ruta, query: obj.query)) continue;
         try {
           await api.get(obj.ruta, query: obj.query);
         } on ApiError catch (e) {
@@ -633,15 +695,26 @@ class ConversacionEstado extends ChangeNotifier {
       }
     } finally {
       _precalentandoFichas = false;
+      if (_colaForzarFichas.isNotEmpty && !_cerrada) {
+        unawaited(precalentarFichasRecientes());
+      }
     }
   }
 
   /// Reemplaza en la lista los mensajes que se editaron (`{id, contenido, editado, editado_en, editable,
-  /// editable_hasta}`), sin tocar sus reacciones ni si están leídos.
+  /// editable_hasta, accion?}`), refresca el índice local de fichas vigentes y guarda en caché offline.
   void aplicarEdiciones(List<Map<String, dynamic>> editados) {
+    var cambio = false;
     for (final e in editados) {
       final i = mensajes.indexWhere((m) => m.id == aInt(e['id']));
-      if (i >= 0) mensajes[i] = mensajes[i].conEdicion(e);
+      if (i >= 0) {
+        mensajes[i] = mensajes[i].conEdicion(e);
+        cambio = true;
+      }
+    }
+    if (cambio) {
+      _recalcularFichasVigentes();
+      _guardar();
     }
   }
 
@@ -1063,7 +1136,10 @@ class ConversacionEstado extends ChangeNotifier {
     try {
       await api.post('/ajax/eliminar_mensaje', {'mensaje_id': '${m.id}'});
       final i = mensajes.indexWhere((x) => x.id == m.id);
-      if (i >= 0) mensajes[i] = m.comoEliminado();
+      if (i >= 0) {
+        mensajes[i] = m.comoEliminado();
+        _recalcularFichasVigentes();
+      }
       fijados = fijados.where((f) => f.id != m.id).toList();
       _avisar();
       return null;
@@ -1309,6 +1385,7 @@ class ConversacionEstado extends ChangeNotifier {
       ..clear()
       ..addAll(confirmados)
       ..addAll(provisionales);
+    _recalcularFichasVigentes();
   }
 
   void _ponerLeidos(int max) {

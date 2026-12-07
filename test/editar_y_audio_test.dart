@@ -1,5 +1,9 @@
+import 'dart:io';
+
+import 'package:chat_ghm/api/almacen_local.dart';
 import 'package:chat_ghm/api/api.dart';
 import 'package:chat_ghm/api/archivos.dart';
+import 'package:chat_ghm/api/cache_offline.dart';
 import 'package:chat_ghm/estado/conversacion_estado.dart';
 import 'package:chat_ghm/estado/reproductor.dart';
 import 'package:chat_ghm/modelos/conversacion.dart';
@@ -297,6 +301,241 @@ void main() {
       expect(find.textContaining('15 %', findRichText: true), findsOneWidget);
       expect(find.textContaining('de la factura (\$800,00)', findRichText: true), findsOneWidget);
       await t.pumpWidget(const SizedBox());
+    });
+  });
+
+  group('Actualización en sitio de fichas de pedido por editados', () {
+    Map<String, dynamic> accionPedido({
+      required int pedidoId,
+      required String estado,
+      required String estadoLabel,
+      String factura = '',
+      bool devSolicitada = false,
+      String devEstadoLabel = '',
+      bool inhabilitada = false,
+    }) =>
+        {
+          'clave': 'pedido',
+          'entidad_tipo': 'pedido',
+          'entidad_id': pedidoId,
+          'snapshot': {
+            'pedido_id': pedidoId,
+            'folio': 'PV-$pedidoId',
+            'estado': estado,
+            'estado_label': estadoLabel,
+            'cliente': 'Ferretería Los Andes',
+            'ubicacion': 'Caracas',
+            'vendedor': 'Carlos',
+            'total': 450.5,
+            'items_count': 3,
+            if (factura.isNotEmpty) 'factura': factura,
+            'devolucion_solicitada': devSolicitada,
+            if (devSolicitada) 'devolucion': {'id': 91, 'estado': 'solicitada', 'estado_label': devEstadoLabel},
+            'inhabilitada': inhabilitada,
+          },
+        };
+
+    test('Mensaje.conEdicion actualiza accion si viene y conserva la anterior si se omite', () {
+      final original = Mensaje.fromJson(
+        mensajeJson(
+          id: 100,
+          tipo: 'accion',
+          contenido: '{"folio":"PV-50"}',
+          accion: accionPedido(pedidoId: 50, estado: 'pending_auth', estadoLabel: 'Por autorizar'),
+        ),
+      );
+
+      final textoSinAccion = original.conEdicion({'id': 100, 'contenido': 'Solo texto', 'editado': true});
+      expect(textoSinAccion.accion?.snapshot['estado'], 'pending_auth');
+      expect(textoSinAccion.editado, isTrue);
+
+      final fichaActualizada = original.conEdicion({
+        'id': 100,
+        'contenido': '{"folio":"PV-50","estado":"facturado"}',
+        'editado': false,
+        'accion': accionPedido(
+          pedidoId: 50,
+          estado: 'invoiced',
+          estadoLabel: 'Facturado',
+          factura: 'FAC-8821',
+          devSolicitada: true,
+          devEstadoLabel: 'Devolución en espera',
+        ),
+      });
+      expect(fichaActualizada.editado, isFalse);
+      expect(fichaActualizada.accion?.clave, 'pedido');
+      expect(fichaActualizada.accion?.entidadId, 50);
+      expect(fichaActualizada.accion?.snapshot['estado_label'], 'Facturado');
+      expect(fichaActualizada.accion?.snapshot['factura'], 'FAC-8821');
+      expect(fichaActualizada.accion?.snapshot['devolucion_solicitada'], isTrue);
+    });
+
+    test('alSondear / aplicarEdiciones repinta en sitio, actualiza índice vigente, caché SQLite y /ajax/pedido', () async {
+      final local = AlmacenEnMemoria();
+      final cache = CacheOffline(local, usuarioId: () => 3);
+      var versionServidorPedido = 1;
+      final api = Api(
+        cliente: MockClient((r) async {
+          if (r.url.path.endsWith('/ajax/mensajes')) {
+            return respuestaJson({
+              'ok': true,
+              'mensajes': [
+                mensajeJson(
+                  id: 210,
+                  tipo: 'accion',
+                  contenido: '{"folio":"PV-77"}',
+                  accion: accionPedido(pedidoId: 77, estado: 'pending_auth', estadoLabel: 'Por autorizar'),
+                ),
+              ],
+              'max_leido_id': 0,
+              'hay_mas': false,
+              'ediciones': 10,
+            });
+          }
+          if (r.url.path.endsWith('/ajax/pedido')) {
+            return respuestaJson({
+              'ok': true,
+              'puede_ver': true,
+              'pedido': {
+                'pedido_id': 77,
+                'folio': 'PV-77',
+                'estado_label': versionServidorPedido == 1 ? 'Por autorizar' : 'Facturado',
+                'factura': versionServidorPedido == 1 ? '' : 'F-900',
+              },
+            });
+          }
+          return respuestaJson({'ok': true});
+        }),
+      )..cacheOffline = cache;
+
+      final e = ConversacionEstado(api, conv, miId: 3, miNombre: 'Yo', local: local, precalentarFichas: true);
+      await e.cargar();
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+
+      expect(e.ultimoMensajeDePedido(77)?.mensajeId, 210);
+      expect(e.ultimoMensajeDePedido(77)?.estadoLabel, 'Por autorizar');
+      final detalleAntes = await cache.leer('/ajax/pedido', {'mensaje_id': '210'});
+      expect(detalleAntes?.datos['pedido']?['estado_label'], 'Por autorizar');
+
+      // Llega actualización en sitio de la misma ficha en editados con editado: false.
+      versionServidorPedido = 2;
+      e.alSondear({
+        'ediciones': 11,
+        'mensajes': <Map<String, dynamic>>[],
+        'editados': [
+          {
+            'id': 210,
+            'contenido': '{"folio":"PV-77","estado":"invoiced"}',
+            'editado': false,
+            'accion': accionPedido(
+              pedidoId: 77,
+              estado: 'invoiced',
+              estadoLabel: 'Facturado',
+              factura: 'F-900',
+              devSolicitada: true,
+              devEstadoLabel: 'Por revisar almacén',
+            ),
+          },
+        ],
+      });
+      await Future<void>.delayed(const Duration(milliseconds: 120));
+
+      expect(e.ediciones, 11);
+      expect(e.mensajes.single.editado, isFalse);
+      expect(e.mensajes.single.accion?.snapshot['estado_label'], 'Facturado');
+      expect(e.mensajes.single.accion?.snapshot['factura'], 'F-900');
+      expect(e.ultimoMensajeDePedido(77)?.estadoLabel, 'Facturado');
+
+      // El detalle cacheado en /ajax/pedido también se refrescó en segundo plano.
+      final detalleDespues = await cache.leer('/ajax/pedido', {'mensaje_id': '210'});
+      expect(detalleDespues?.datos['pedido']?['estado_label'], 'Facturado');
+      expect(detalleDespues?.datos['pedido']?['factura'], 'F-900');
+
+      // Reabrir la conversación sin red lee desde caché offline la ficha ya actualizada.
+      final apiOffline = Api(
+        cliente: MockClient((_) async => throw const SocketException('Sin red')),
+      );
+      final eReabierto = ConversacionEstado(apiOffline, conv, miId: 3, miNombre: 'Yo', local: local);
+      await eReabierto.cargar();
+      expect(eReabierto.mensajes.single.accion?.snapshot['estado_label'], 'Facturado');
+      expect(eReabierto.mensajes.single.accion?.snapshot['factura'], 'F-900');
+      expect(eReabierto.mensajes.single.accion?.snapshot['devolucion_solicitada'], isTrue);
+      expect(eReabierto.ultimoMensajeDePedido(77)?.estadoLabel, 'Facturado');
+
+      e.dispose();
+      eReabierto.dispose();
+    });
+
+    testWidgets('TarjetaFicha muestra pedido actualizado en sitio y conserva compatibilidad con fichas viejas inhabilitadas',
+        (t) async {
+      final api = Api(cliente: MockClient((_) async => respuestaJson({'ok': true})));
+      final e = ConversacionEstado(api, conv, miId: 3, miNombre: 'Yo');
+      e.mensajes.add(
+        Mensaje.fromJson(
+          mensajeJson(
+            id: 301,
+            tipo: 'accion',
+            contenido: '{"folio":"PV-88"}',
+            accion: accionPedido(pedidoId: 88, estado: 'pending_auth', estadoLabel: 'Por autorizar'),
+          ),
+        ),
+      );
+      e.aplicarEdiciones([
+        {
+          'id': 301,
+          'contenido': '{"folio":"PV-88","estado":"invoiced"}',
+          'editado': false,
+          'accion': accionPedido(
+            pedidoId: 88,
+            estado: 'invoiced',
+            estadoLabel: 'Facturado',
+            factura: 'FAC-777',
+            devSolicitada: true,
+            devEstadoLabel: 'Devolución en proceso',
+          ),
+        },
+      ]);
+
+      final fichaActualizada = e.mensajes.single.accion!;
+      await t.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: Column(
+                children: [
+                  TarjetaFicha(
+                    ficha: fichaActualizada,
+                    contexto: ContextoFicha(
+                      api: api,
+                      mensajeId: 301,
+                      miId: 3,
+                      ultimoMensajeDePedido: e.ultimoMensajeDePedido,
+                    ),
+                  ),
+                  TarjetaFicha(
+                    ficha: FichaAccion.fromJson(
+                      accionPedido(
+                        pedidoId: 89,
+                        estado: 'pending_auth',
+                        estadoLabel: 'Por autorizar',
+                        inhabilitada: true,
+                      ),
+                    ),
+                    contexto: ContextoFicha(api: api, mensajeId: 299, miId: 3),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      await t.pump();
+
+      expect(find.textContaining('ESTADO: FACTURADO'), findsOneWidget);
+      expect(find.textContaining('Factura #FAC-777'), findsOneWidget);
+      expect(find.textContaining('Devolución en proceso'), findsOneWidget);
+      expect(find.text('🔒 FICHA INHABILITADA'), findsOneWidget, reason: 'solo la ficha vieja inhabilitada');
+      e.dispose();
     });
   });
 }

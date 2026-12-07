@@ -438,32 +438,36 @@ class Mensaje {
   }
 
   /// El mismo mensaje con lo que trae una edición (`ajax/editar_mensaje` o los `editados` del sondeo).
-  Mensaje conEdicion(Map<String, dynamic> e) => Mensaje(
-        id: id,
-        usuarioId: usuarioId,
-        autorNombre: autorNombre,
-        autorCargo: autorCargo,
-        esMio: esMio,
-        leido: leido,
-        fijado: fijado,
-        reenviado: reenviado,
-        tipo: tipo,
-        contenido: e.containsKey('contenido') ? aTexto(e['contenido']) : contenido,
-        respondeA: respondeA,
-        respondeInfo: respondeInfo,
-        editado: e.containsKey('editado') ? aBool(e['editado']) : true,
-        fecha: fecha,
-        adjunto: adjunto,
-        accion: accion,
-        reacciones: reacciones,
-        clienteUuid: clienteUuid,
-        estado: estado,
-        error: error,
-        sinEscuchar: sinEscuchar,
-        editadoEn: e.containsKey('editado_en') ? aTexto(e['editado_en']) : editadoEn,
-        editable: e.containsKey('editable') ? aBool(e['editable']) : editable,
-        editableHasta: e.containsKey('editable') ? (e['editable_hasta'] == null ? null : aInt(e['editable_hasta'])) : editableHasta,
-      );
+  /// Si viene `accion`, reemplaza también la ficha en sitio sin marcar `(editado)` cuando `editado: false`.
+  Mensaje conEdicion(Map<String, dynamic> e) {
+    final acc = e['accion'];
+    return Mensaje(
+      id: id,
+      usuarioId: usuarioId,
+      autorNombre: autorNombre,
+      autorCargo: autorCargo,
+      esMio: esMio,
+      leido: leido,
+      fijado: fijado,
+      reenviado: reenviado,
+      tipo: tipo,
+      contenido: e.containsKey('contenido') ? aTexto(e['contenido']) : contenido,
+      respondeA: respondeA,
+      respondeInfo: respondeInfo,
+      editado: e.containsKey('editado') ? aBool(e['editado']) : true,
+      fecha: fecha,
+      adjunto: adjunto,
+      accion: acc is Map ? FichaAccion.fromJson(aMapa(acc)) : accion,
+      reacciones: reacciones,
+      clienteUuid: clienteUuid,
+      estado: estado,
+      error: error,
+      sinEscuchar: sinEscuchar,
+      editadoEn: e.containsKey('editado_en') ? aTexto(e['editado_en']) : editadoEn,
+      editable: e.containsKey('editable') ? aBool(e['editable']) : editable,
+      editableHasta: e.containsKey('editable') ? (e['editable_hasta'] == null ? null : aInt(e['editable_hasta'])) : editableHasta,
+    );
+  }
 
   bool get esProvisional => id < 0;
 

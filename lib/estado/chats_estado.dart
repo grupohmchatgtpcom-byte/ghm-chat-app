@@ -522,13 +522,14 @@ class ChatsEstado extends ChangeNotifier with WidgetsBindingObserver {
       if (a != null && identical(a, abierta) && aInt(r['conversacion_id']) == a.id) {
         a.alSondear(r);
         final trajo = aListaDeMapas(r['mensajes']);
+        final editados = aListaDeMapas(r['editados']);
         // Quien mandó el mensaje ya no está escribiendo.
         for (final m in trajo) {
           dejoDeEscribir(a.id, aInt(m['usuario_id']));
         }
-        // El timbre sonó y no hay mensajes nuevos: una reacción, un fijado o un borrado de otro. No por el eco de lo
+        // El timbre sonó y no hay mensajes nuevos ni ediciones: una reacción, un fijado o un borrado de otro. No por el eco de lo
         // que uno acaba de mandar.
-        if (porToque && trajo.isEmpty && !a.recienEnviado) {
+        if (porToque && trajo.isEmpty && editados.isEmpty && !a.recienEnviado) {
           _repaso?.cancel();
           _repaso = Timer(const Duration(milliseconds: 1200), () {
             if (identical(abierta, a)) a.refrescarRecientes();
