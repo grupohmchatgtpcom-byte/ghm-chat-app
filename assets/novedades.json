@@ -1,5 +1,22 @@
 [
   {
+    "version": "0.9.79",
+    "build": 105,
+    "fecha": "2026-12-08",
+    "novedades": [
+      {
+        "emoji": "🛡️",
+        "titulo": "Checkin de Supervisor de Tienda (Supervisión Master)",
+        "texto": "Nueva herramienta en el chat y Dashboard en Mi Panel con diseño estilo iOS (Liquid Glass): evaluación punto por punto con evidencias fotográficas por lotes, resumen con anillo de cumplimiento, historial con detalle y editor de preguntas."
+      },
+      {
+        "emoji": "🛍️",
+        "titulo": "Pedidos de clientes (Revisión gratis) en el POS de tiendas",
+        "texto": "Nuevo botón «Pedidos» con insignia de pendientes en el POS de cada tienda para ver los pedidos del portal de Revisión gratis, descargar su PDF, rechazarlos con motivo o montarlos directo al carrito."
+      }
+    ]
+  },
+  {
     "version": "0.9.78",
     "build": 104,
     "fecha": "2026-12-08",

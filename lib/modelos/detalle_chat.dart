@@ -43,6 +43,7 @@ const herramientasDeGrupo = <(String clave, String icono, String nombre)>[
   ('conteo_inventario', '🧮', 'Conteo de inventario'),
   ('codigos_barras', '🔖', 'Códigos de barras'),
   ('checkin_llaves', '🔑', 'Checkin de llaves'),
+  ('checkin_supervisor_tienda', '🛡️', 'Checkin Supervisor de Tienda'),
 ];
 
 /// El nombre de una herramienta por su clave (la clave cruda si no se conoce).

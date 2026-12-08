@@ -129,6 +129,7 @@ class MiPanel {
     this.salidasHoy,
     this.checkinEquiposPorHacer = 0,
     this.checkinLlavesPorHacer = 0,
+    this.checkinSupervisorResumen,
     this.vehiculosVencidas = 0,
     this.revisionPorContactar = 0,
     this.codigosBarrasSin = 0,
@@ -180,6 +181,7 @@ class MiPanel {
       salidasHoy: j.containsKey('salidas_hoy') ? aInt(j['salidas_hoy']) : null,
       checkinEquiposPorHacer: aInt(j['checkin_equipos_por_hacer']),
       checkinLlavesPorHacer: aInt(j['checkin_llaves_por_hacer']),
+      checkinSupervisorResumen: j['checkin_supervisor_resumen'] is Map<String, dynamic> ? j['checkin_supervisor_resumen'] as Map<String, dynamic> : null,
       vehiculosVencidas: aInt(j['vehiculos_vencidas']),
       revisionPorContactar: aInt(j['revision_por_contactar']),
       codigosBarrasSin: aInt(j['codigos_barras_sin']),
@@ -250,6 +252,9 @@ class MiPanel {
 
   /// «Checkin llaves» (0.9.35): lo que espera a quien mira, por confirmar si confirma más por verificar si verifica.
   final int checkinLlavesPorHacer;
+
+  /// «Supervisión Master» (0.9.74): {visitas_mes, promedio_mes, criticos_mes, tiendas_pendientes} o null.
+  final Map<String, dynamic>? checkinSupervisorResumen;
 
   /// «Vehículos» (0.9.18): los trabajos de taller vencidos.
   final int vehiculosVencidas;

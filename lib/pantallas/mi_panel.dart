@@ -29,6 +29,7 @@ import 'proceso.dart';
 import 'traslados_panel.dart';
 import 'checkin_equipos_panel.dart';
 import 'checkin_llaves_panel.dart';
+import 'checkin_supervisor_tienda_panel.dart';
 import 'bitacora_vehiculos.dart' show ControlDiarioEntrada;
 import 'colaboradores.dart' show BotonColaboradoresPanel, ColaboradoresPantalla;
 import 'prospectos.dart';
@@ -499,6 +500,29 @@ class _Botones extends StatelessWidget {
         numero: p.checkinLlavesPorHacer,
         debajo: 'por hacer',
         alTocar: () => abrir(CheckinLlavesPanelPantalla(api: api)),
+      ));
+    }
+    // «Supervisión Master» (Checkin de Supervisor de Tienda, app 0.9.74): visitas del mes, promedio y pendientes.
+    if (p.ve('checkin_supervisor_tienda')) {
+      final sr = p.checkinSupervisorResumen ?? const <String, dynamic>{};
+      final visitasMes = aInt(sr['visitas_mes']);
+      final promMes = aNum(sr['promedio_mes']);
+      final pendMes = aInt(sr['tiendas_pendientes']);
+      final critMes = aInt(sr['criticos_mes']);
+      final promTxt = promMes.toStringAsFixed(1).replaceAll('.', ',');
+      final lineas = <({String texto, Color color, bool fuerte})>[
+        if (visitasMes > 0) (texto: 'Prom. $promTxt%', color: promMes >= 85 ? const Color(0xFF15803D) : (promMes >= 65 ? const Color(0xFFB45309) : const Color(0xFFB91C1C)), fuerte: true),
+        if (pendMes > 0) (texto: '$pendMes ${pendMes == 1 ? 'tienda pendiente' : 'tiendas pendientes'}', color: const Color(0xFF0369A1), fuerte: false),
+      ];
+      cuadros.add(_Cuadro(
+        icono: '🛡️',
+        fondo: const Color(0xFFDBEAFE),
+        titulo: 'Supervisión Master',
+        numero: visitasMes,
+        debajo: visitasMes == 1 ? 'visita este mes' : 'visitas este mes',
+        alerta: critMes <= 0 ? null : (critMes == 1 ? '1 crítico este mes' : '$critMes críticos este mes'),
+        lineas: lineas,
+        alTocar: () => abrir(CheckinSupervisorTiendaPanelPantalla(api: api)),
       ));
     }
     // «Vehículos» (app 0.9.18, 4 nov 2026), como la web: a quien ve el módulo; el número son los trabajos vencidos. El servidor

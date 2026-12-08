@@ -52,6 +52,7 @@ import 'solicitud_traslado.dart';
 import 'checkin_diario.dart';
 import 'checkin_equipos.dart';
 import 'checkin_llaves.dart';
+import 'checkin_supervisor_tienda.dart';
 import 'checkin_vehiculos.dart';
 import 'lavado_vehiculo.dart';
 import 'salida_vehiculo.dart';
@@ -1424,6 +1425,10 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
         // «Checkin de llaves» (0.9.35): las fichas del checkin y del juego salen en este chat si tiene la herramienta.
         final llaves = await abrirCheckinLlaves(context, api: _estado.api, conv: widget.conversacion.id);
         if (llaves != null) _alGuardarHerramienta(llaves);
+      case 'checkin_supervisor_tienda':
+        // «Checkin de Supervisor de Tienda» (Supervisión Master, 0.9.74): resumen publicado en el chat si viene de uno.
+        final sup = await abrirCheckinSupervisorTienda(context, api: _estado.api, conv: widget.conversacion.id);
+        if (sup != null) _alGuardarHerramienta(sup);
       case 'checkin_vehiculos':
         // «Checkin de vehículos» (0.9.18): su ficha sale en este chat si tiene la herramienta.
         final inspeccion = await abrirCheckinVehiculos(context, api: _estado.api, conv: widget.conversacion.id);

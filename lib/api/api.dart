@@ -168,6 +168,11 @@ class Api {
     return _pedir(() => _cliente.post(_uri(ruta), headers: cabeceras, body: campos ?? const <String, String>{}));
   }
 
+  /// DELETE con el token de la sesión (ej. eliminar una visita de Supervisión Master).
+  Future<Map<String, dynamic>> delete(String ruta) {
+    return _pedir(() => _cliente.delete(_uri(ruta), headers: cabeceras));
+  }
+
   /// Un POST con el token con que empezó algo, aunque la sesión ya sea otra (14 nov 2026: los reintentos de una ubicación en
   /// tiempo real salen con el token con que se mandó la primera vez, no con el de la cuenta en que se esté). Como [getCon], su
   /// 401 solo saca si ese token sigue siendo el de la sesión.

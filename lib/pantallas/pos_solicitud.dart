@@ -17,6 +17,7 @@ import '../ui/filtros_vehiculo.dart';
 import '../ui/foto_producto.dart';
 import '../ui/tema.dart';
 import 'pos_cobro.dart';
+import 'pos_pedidos_clientes.dart';
 import '../ui/apariencia.dart';
 
 /// El POS de la app (fase 6): la Solicitud de POP y la de comodato (`pedido_pop`, `pedido_comodato`) y el Nuevo
@@ -334,6 +335,20 @@ class _PosSolicitudPantallaState extends State<PosSolicitudPantalla> {
               if (cargado) Text(_e.nombreUbicacion, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: pal.gris)),
             ],
           ),
+          actions: [
+            if (cargado && _e.esVenta && _e.cajaAbierta && !_e.facturando && _e.ubicacion > 0)
+              BotonPedidosClientesPos(
+                pendientes: _e.pedidosClientesPendientes,
+                alTocar: () async {
+                  final msg = await abrirPedidosClientesPos(context, estado: _e);
+                  if (msg != null && context.mounted) {
+                    ScaffoldMessenger.of(context)
+                      ..clearSnackBars()
+                      ..showSnackBar(SnackBar(content: Text(msg)));
+                  }
+                },
+              ),
+          ],
         ),
         body: !cargado
             ? (_preguntando ? const SizedBox.shrink() : CargandoFicha(error: _e.error, alReintentar: _e.error == null ? null : _e.cargar))

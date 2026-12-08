@@ -408,6 +408,82 @@ class PosEstado extends ChangeNotifier {
   /// El pedido y la cotización.
   bool get esPedido => tipo == 'pedido' || tipo == 'cotizacion';
   bool get esCotizacion => tipo == 'cotizacion';
+  /// Cantidad de pedidos de clientes (Revisión gratis) pendientes en la tienda activa del POS.
+  int pedidosClientesPendientes = 0;
+
+  /// Carga el conteo de pedidos de clientes (Revisión gratis) pendientes en la tienda activa.
+  Future<void> cargarConteoPedidosClientes() async {
+    if (!esVenta || facturando || ubicacion <= 0 || modoOffline) {
+      if (pedidosClientesPendientes != 0) {
+        pedidosClientesPendientes = 0;
+        notifyListeners();
+      }
+      return;
+    }
+    try {
+      final r = await api.get(
+        '/pos/pedidos-clientes',
+        query: {
+          'location_id': '$ubicacion',
+          'desde_pos': '1',
+          'solo_conteo': '1',
+        },
+      );
+      if (r['ok'] == true) {
+        pedidosClientesPendientes = aInt(r['pendientes']);
+        notifyListeners();
+      }
+    } catch (_) {
+      // Silencioso: no bloquear el POS si el servidor aún no expone esta ruta o sin señal.
+    }
+  }
+
+  void actualizarConteoPedidosClientes(int n) {
+    final limpio = n < 0 ? 0 : n;
+    if (pedidosClientesPendientes == limpio) return;
+    pedidosClientesPendientes = limpio;
+    notifyListeners();
+  }
+
+  /// Monta en el POS de la tienda un pedido de cliente venido del portal de Revisión gratis.
+  /// Devuelve la cantidad de productos agregados y si se pudo asignar la ficha del cliente.
+  ({int agregados, bool clienteAsignado}) montarPedidoCliente(Map<String, dynamic> datos) {
+    final cli = aMapa(datos['cliente']);
+    var clienteAsignado = false;
+    if (cli.isNotEmpty && aInt(cli['id']) > 0) {
+      cliente = cli;
+      clienteAsignado = true;
+    }
+    var agregados = 0;
+    for (final it in aListaDeMapas(datos['items'])) {
+      final prodMap = aMapa(it['producto']);
+      final vid = aInt(prodMap['variation_id'] ?? it['variation_id']);
+      if (vid <= 0) continue;
+      final cant = aNum(it['cantidad']);
+      final qty = cant > 0 ? cant : 1.0;
+      final existente = lineas.where((l) => l.producto.variationId == vid).firstOrNull;
+      if (existente != null) {
+        existente.cantidad += qty;
+      } else {
+        final prod = ProductoPos.desde(prodMap.isNotEmpty
+            ? prodMap
+            : {
+                'variation_id': vid,
+                'product_id': aInt(it['product_id']),
+                'nombre': aTexto(it['nombre']),
+                'sku': aTexto(it['sku']),
+              });
+        lineas.add(LineaPos(prod, qty)..negociacionMoneda = moneda == 'bcv' ? 'bcv' : 'divisa');
+      }
+      agregados++;
+    }
+    notifyListeners();
+    if (conCarrito && lineas.isNotEmpty) {
+      _cambioDelCarrito();
+    }
+    return (agregados: agregados, clienteAsignado: clienteAsignado);
+  }
+
   bool get esVenta => tipo == 'venta';
 
   /// Los tres con el carrito que calcula el servidor.
@@ -944,6 +1020,7 @@ class PosEstado extends ChangeNotifier {
       if (conCarrito && lineas.isNotEmpty) _cambioDelCarrito();
     }
     await buscar('');
+    unawaited(cargarConteoPedidosClientes());
   }
 
   /// El pedido que se factura, como lo carga el POS web con `?so_id=` (`auto_so_data` y sus líneas): su cliente, su
@@ -1154,9 +1231,11 @@ class PosEstado extends ChangeNotifier {
     carrito = null;
     // Los métodos de pago y los puntos de venta son de cada tienda.
     pagos.clear();
+    pedidosClientesPendientes = 0;
     notifyListeners();
     _guardarBorrador();
     await buscar(termino);
+    unawaited(cargarConteoPedidosClientes());
   }
 
   /// «Abrir caja» (`pos/caja`): la tienda y el efectivo con que arranca. Lanza [ApiError] con su motivo.
