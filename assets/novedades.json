@@ -1,5 +1,17 @@
 [
   {
+    "version": "0.9.78",
+    "build": 104,
+    "fecha": "2026-12-08",
+    "novedades": [
+      {
+        "emoji": "📅",
+        "titulo": "Ranking por rango de fechas y por meses",
+        "texto": "En Ranking de asistencia y Su asistencia ahora puedes consultar y descargar el PDF filtrando por Rango (fechas desde/hasta) y por Meses, además de Día, Semana y Mes."
+      }
+    ]
+  },
+  {
     "version": "0.9.77",
     "build": 103,
     "fecha": "2026-12-08",

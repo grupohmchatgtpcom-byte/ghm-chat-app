@@ -59,8 +59,14 @@ List<Map<String, dynamic>> filasDeExtras(List<Map<String, dynamic>> filas) {
 
 /// El PDF del ranking (7 nov 2026, `AsistenciasChatController::rankingPdf`): el período y la vista que se miran
 /// (`asistencia` u `extras`), cada persona en una fila con su cara, cargo y puesto.
-String urlPdfRanking(String periodo, String fecha, String orden) => Uri.parse('$apiBase/mi-panel/asistencias/ranking/pdf')
-    .replace(queryParameters: {'periodo': periodo, if (fecha.isNotEmpty) 'fecha': fecha, 'orden': orden}).toString();
+String urlPdfRanking(String periodo, String fecha, String orden, {String desde = '', String hasta = ''}) =>
+    Uri.parse('$apiBase/mi-panel/asistencias/ranking/pdf').replace(queryParameters: {
+      'periodo': periodo,
+      if (fecha.isNotEmpty) 'fecha': fecha,
+      if (desde.isNotEmpty) 'desde': desde,
+      if (hasta.isNotEmpty) 'hasta': hasta,
+      'orden': orden,
+    }).toString();
 
 /// El nombre con que lo manda el servidor (`ReporteRanking::nombreArchivo`).
 String archivoPdfRanking(String periodo, String fecha, String orden) => '${orden == 'extras' ? 'Horas-extras' : 'Ranking-asistencia'}-$periodo-$fecha.pdf';
@@ -81,8 +87,13 @@ String slugArchivoPdf(String nombre) {
 }
 
 /// El PDF de «Su asistencia» de un colaborador (`AsistenciasChatController::rankingPersonaPdf`): por día, semana o mes.
-String urlPdfRankingPersona(int colaborador, String periodo, String fecha) => Uri.parse('$apiBase/mi-panel/asistencias/ranking/persona/$colaborador/pdf')
-    .replace(queryParameters: {'periodo': periodo, if (fecha.isNotEmpty) 'fecha': fecha}).toString();
+String urlPdfRankingPersona(int colaborador, String periodo, String fecha, {String desde = '', String hasta = ''}) =>
+    Uri.parse('$apiBase/mi-panel/asistencias/ranking/persona/$colaborador/pdf').replace(queryParameters: {
+      'periodo': periodo,
+      if (fecha.isNotEmpty) 'fecha': fecha,
+      if (desde.isNotEmpty) 'desde': desde,
+      if (hasta.isNotEmpty) 'hasta': hasta,
+    }).toString();
 
 /// El nombre con que lo manda el servidor (`ReporteAsistenciaPersona::nombreArchivo`).
 String archivoPdfRankingPersona(String nombre, String periodo, String fecha) => 'Asistencia-${slugArchivoPdf(nombre)}-$periodo-$fecha.pdf';
@@ -299,13 +310,97 @@ Future<void> abrirRankingPersona(BuildContext context, AsistenciasEstado e, int 
 /// El ‹ título › del período, con «hasta hoy» cuando el período sigue abierto. [debajo]: lo que va bajo el período en la
 /// misma franja (el «Asistencia | Horas extras» del ranking).
 class _Periodo extends StatelessWidget {
-  const _Periodo({required this.periodo, required this.d, required this.alPeriodo, required this.alFecha, this.debajo});
+  const _Periodo({required this.periodo, required this.d, required this.alPeriodo, required this.alFecha, this.alRango, this.debajo});
 
   final String periodo;
   final Map<String, dynamic>? d;
   final ValueChanged<String> alPeriodo;
   final ValueChanged<String> alFecha;
+  final void Function(String desde, String hasta)? alRango;
   final Widget? debajo;
+
+  static String _ymd(DateTime dt) =>
+      '${dt.year.toString().padLeft(4, '0')}-${dt.month.toString().padLeft(2, '0')}-${dt.day.toString().padLeft(2, '0')}';
+
+  Future<void> _elegirFechas(BuildContext context) async {
+    final hoy = DateTime.now();
+    final dTxt = aTexto(d?['desde']);
+    final hTxt = aTexto(d?['hasta']);
+    final ini = DateTime.tryParse(dTxt) ?? hoy.subtract(const Duration(days: 14));
+    final finRaw = DateTime.tryParse(hTxt) ?? hoy;
+    final fin = finRaw.isAfter(hoy) ? hoy : finRaw;
+    final res = await showDateRangePicker(
+      context: context,
+      firstDate: DateTime(2024, 1, 1),
+      lastDate: hoy,
+      initialDateRange: DateTimeRange(start: ini.isAfter(fin) ? fin : ini, end: fin),
+      helpText: 'Elegir rango de fechas',
+      saveText: 'Aplicar',
+    );
+    if (res != null) {
+      alRango?.call(_ymd(res.start), _ymd(res.end));
+    }
+  }
+
+  Future<void> _elegirMeses(BuildContext context) async {
+    final hoy = DateTime.now();
+    final dTxt = aTexto(d?['desde']);
+    final hTxt = aTexto(d?['hasta']);
+    final iniDt = DateTime.tryParse(dTxt) ?? DateTime(hoy.year, hoy.month - 2, 1);
+    final finDt = DateTime.tryParse(hTxt) ?? hoy;
+    final meses = <DateTime>[];
+    for (var y = hoy.year; y >= 2024; y--) {
+      final maxM = y == hoy.year ? hoy.month : 12;
+      for (var m = maxM; m >= 1; m--) {
+        meses.add(DateTime(y, m, 1));
+      }
+    }
+    String ym(DateTime x) => '${x.year.toString().padLeft(4, '0')}-${x.month.toString().padLeft(2, '0')}';
+    String label(DateTime x) => '${_mesesPdf[x.month - 1][0].toUpperCase()}${_mesesPdf[x.month - 1].substring(1)} ${x.year}';
+
+    var selIni = ym(iniDt);
+    var selFin = ym(finDt);
+    if (!meses.any((m) => ym(m) == selIni)) selIni = ym(meses.first);
+    if (!meses.any((m) => ym(m) == selFin)) selFin = ym(meses.first);
+
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setS) => AlertDialog(
+          title: const Text('Elegir meses'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              DropdownButtonFormField<String>(
+                value: selIni,
+                decoration: const InputDecoration(labelText: 'Desde mes', isDense: true),
+                items: [for (final m in meses) DropdownMenuItem(value: ym(m), child: Text(label(m)))],
+                onChanged: (v) {
+                  if (v != null) setS(() => selIni = v);
+                },
+              ),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<String>(
+                value: selFin,
+                decoration: const InputDecoration(labelText: 'Hasta mes', isDense: true),
+                items: [for (final m in meses) DropdownMenuItem(value: ym(m), child: Text(label(m)))],
+                onChanged: (v) {
+                  if (v != null) setS(() => selFin = v);
+                },
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Aplicar')),
+          ],
+        ),
+      ),
+    );
+    if (ok == true) {
+      alRango?.call(selIni, selFin);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -315,25 +410,31 @@ class _Periodo extends StatelessWidget {
     final hasta = aTexto(d?['hasta']);
     final hoy = aTexto(d?['hoy']);
     final abierto = hasta.isNotEmpty && hoy.isNotEmpty && hasta.compareTo(hoy) > 0;
+    final esCustom = periodo == 'rango' || periodo == 'meses';
     return Container(
       color: pal.tarjeta,
       padding: const EdgeInsets.fromLTRB(12, 6, 12, 10),
       child: Column(
         children: [
-          SegmentedButton<String>(
-            segments: const [
-              ButtonSegment(value: 'dia', label: Text('Día')),
-              ButtonSegment(value: 'semana', label: Text('Semana')),
-              ButtonSegment(value: 'mes', label: Text('Mes')),
-            ],
-            selected: {periodo},
-            showSelectedIcon: false,
-            onSelectionChanged: (s) => alPeriodo(s.first),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: SegmentedButton<String>(
+              segments: const [
+                ButtonSegment(value: 'dia', label: Text('Día')),
+                ButtonSegment(value: 'semana', label: Text('Semana')),
+                ButtonSegment(value: 'mes', label: Text('Mes')),
+                ButtonSegment(value: 'rango', label: Text('Rango')),
+                ButtonSegment(value: 'meses', label: Text('Meses')),
+              ],
+              selected: {periodo},
+              showSelectedIcon: false,
+              onSelectionChanged: (s) => alPeriodo(s.first),
+            ),
           ),
           const SizedBox(height: 6),
           Row(
             children: [
-              IconButton(onPressed: anterior.isEmpty ? null : () => alFecha(anterior), icon: const Icon(Icons.chevron_left_rounded)),
+              if (!esCustom) IconButton(onPressed: anterior.isEmpty ? null : () => alFecha(anterior), icon: const Icon(Icons.chevron_left_rounded)),
               Expanded(
                 child: Column(
                   children: [
@@ -342,7 +443,13 @@ class _Periodo extends StatelessWidget {
                   ],
                 ),
               ),
-              IconButton(onPressed: siguiente.isEmpty ? null : () => alFecha(siguiente), icon: const Icon(Icons.chevron_right_rounded)),
+              if (esCustom && alRango != null)
+                TextButton.icon(
+                  onPressed: () => periodo == 'rango' ? _elegirFechas(context) : _elegirMeses(context),
+                  icon: const Icon(Icons.date_range_rounded, size: 18),
+                  label: Text(periodo == 'rango' ? 'Fechas' : 'Meses'),
+                ),
+              if (!esCustom) IconButton(onPressed: siguiente.isEmpty ? null : () => alFecha(siguiente), icon: const Icon(Icons.chevron_right_rounded)),
             ],
           ),
           if (debajo != null) ...[const SizedBox(height: 4), debajo!],
@@ -371,6 +478,8 @@ class _RankingPantallaState extends State<RankingPantalla> {
 
   /// El día «foco»: al cambiar de período se queda ese día, no el comienzo del período.
   late String _foco = widget.fecha;
+  String _desde = '';
+  String _hasta = '';
   Map<String, dynamic>? _d;
   String? _error;
   bool _cargando = false;
@@ -417,7 +526,12 @@ class _RankingPantallaState extends State<RankingPantalla> {
       _error = null;
     });
     try {
-      final d = exigirExito(await widget.e.api.get('/mi-panel/asistencias/ranking/datos', query: {'periodo': _periodo, if (_foco.isNotEmpty) 'fecha': _foco}));
+      final d = exigirExito(await widget.e.api.get('/mi-panel/asistencias/ranking/datos', query: {
+        'periodo': _periodo,
+        if (_foco.isNotEmpty) 'fecha': _foco,
+        if ((_periodo == 'rango' || _periodo == 'meses') && _desde.isNotEmpty) 'desde': _desde,
+        if ((_periodo == 'rango' || _periodo == 'meses') && _hasta.isNotEmpty) 'hasta': _hasta,
+      }));
       if (!mounted) return;
       setState(() {
         _d = d;
@@ -439,11 +553,13 @@ class _RankingPantallaState extends State<RankingPantalla> {
     if (_bajandoPdf || d == null) return;
     final periodo = aTexto(d['periodo']).isEmpty ? _periodo : aTexto(d['periodo']);
     final fecha = aTexto(d['fecha']);
+    final desde = aTexto(d['desde']);
+    final hasta = aTexto(d['hasta']);
     setState(() => _bajandoPdf = true);
     await enviarODescargarPdf(
       context,
       widget.e.api,
-      url: urlPdfRanking(periodo, fecha, _orden),
+      url: urlPdfRanking(periodo, fecha, _orden, desde: (periodo == 'rango' || periodo == 'meses') ? desde : '', hasta: (periodo == 'rango' || periodo == 'meses') ? hasta : ''),
       archivo: archivoPdfRanking(periodo, fecha, _orden),
       titulo: _orden == 'extras' ? 'PDF de las horas extras' : 'PDF del ranking',
       texto: textoPdfRanking(_orden, aTexto(d['titulo'])),
@@ -490,10 +606,17 @@ class _RankingPantallaState extends State<RankingPantalla> {
             d: d,
             alPeriodo: (p) {
               _periodo = p;
+              _desde = '';
+              _hasta = '';
               _cargar();
             },
             alFecha: (f) {
               _foco = f;
+              _cargar();
+            },
+            alRango: (desde, hasta) {
+              _desde = desde;
+              _hasta = hasta;
               _cargar();
             },
             debajo: SegmentedButton<String>(
@@ -969,6 +1092,8 @@ class RankingPersonaPantalla extends StatefulWidget {
 class _RankingPersonaPantallaState extends State<RankingPersonaPantalla> {
   late String _periodo = widget.periodo;
   late String _foco = widget.fecha;
+  String _desde = '';
+  String _hasta = '';
   Map<String, dynamic>? _d;
   String? _error;
   bool _cargando = false;
@@ -988,7 +1113,12 @@ class _RankingPersonaPantallaState extends State<RankingPersonaPantalla> {
       _diaTocado = null;
     });
     try {
-      final d = exigirExito(await widget.e.api.get('/mi-panel/asistencias/ranking/persona/${widget.colaborador}', query: {'periodo': _periodo, if (_foco.isNotEmpty) 'fecha': _foco}));
+      final d = exigirExito(await widget.e.api.get('/mi-panel/asistencias/ranking/persona/${widget.colaborador}', query: {
+        'periodo': _periodo,
+        if (_foco.isNotEmpty) 'fecha': _foco,
+        if ((_periodo == 'rango' || _periodo == 'meses') && _desde.isNotEmpty) 'desde': _desde,
+        if ((_periodo == 'rango' || _periodo == 'meses') && _hasta.isNotEmpty) 'hasta': _hasta,
+      }));
       if (!mounted) return;
       setState(() {
         _d = d;
@@ -1009,12 +1139,14 @@ class _RankingPersonaPantallaState extends State<RankingPersonaPantalla> {
     if (_bajandoPdf || d == null) return;
     final periodo = aTexto(d['periodo']).isEmpty ? _periodo : aTexto(d['periodo']);
     final fecha = aTexto(d['fecha']);
+    final desde = aTexto(d['desde']);
+    final hasta = aTexto(d['hasta']);
     final nombre = aTexto(aMapa(d['persona'])['nombre']).isNotEmpty ? aTexto(aMapa(d['persona'])['nombre']) : widget.nombre;
     setState(() => _bajandoPdf = true);
     await enviarODescargarPdf(
       context,
       widget.e.api,
-      url: urlPdfRankingPersona(widget.colaborador, periodo, fecha),
+      url: urlPdfRankingPersona(widget.colaborador, periodo, fecha, desde: (periodo == 'rango' || periodo == 'meses') ? desde : '', hasta: (periodo == 'rango' || periodo == 'meses') ? hasta : ''),
       archivo: archivoPdfRankingPersona(nombre, periodo, fecha),
       titulo: 'PDF de su asistencia',
       texto: textoPdfRankingPersona(nombre, aTexto(d['titulo'])),
@@ -1058,10 +1190,17 @@ class _RankingPersonaPantallaState extends State<RankingPersonaPantalla> {
             d: d,
             alPeriodo: (p) {
               _periodo = p;
+              _desde = '';
+              _hasta = '';
               _cargar();
             },
             alFecha: (f) {
               _foco = f;
+              _cargar();
+            },
+            alRango: (desde, hasta) {
+              _desde = desde;
+              _hasta = hasta;
               _cargar();
             },
           ),
