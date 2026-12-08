@@ -15,6 +15,7 @@ import '../modelos/ubicacion.dart';
 import '../modelos/util.dart';
 import '../ui/apariencia.dart';
 import '../ui/avatar.dart';
+import '../ui/buscador_chat.dart';
 import '../ui/cambio_de_tema.dart';
 import '../ui/cumpleanos.dart';
 import '../ui/fechas.dart';
@@ -87,6 +88,11 @@ class _ChatsPantallaState extends State<ChatsPantalla> {
   bool _buscandoFecha = false;
   Map<int, _ResumenFecha>? _chatsDeFecha;
   int _genFecha = 0;
+  Timer? _esperaGlobal;
+  int _genGlobal = 0;
+  bool _buscandoGlobal = false;
+  List<_ResultadoMsgGlobal> _msgsGlobales = const [];
+  List<_ContactoGlobal> _contactosGlobales = const [];
 
   /// Quién cumple años o celebra su aniversario hoy (29 oct 2026): la tarjeta de arriba de «Todos los chats».
   late final CelebracionesEstado _celebraciones;
@@ -131,6 +137,7 @@ class _ChatsPantallaState extends State<ChatsPantalla> {
     _celebraciones
       ..removeListener(_alCambiarCelebraciones)
       ..dispose();
+    _esperaGlobal?.cancel();
     _paginas.dispose();
     _buscador.dispose();
     super.dispose();
@@ -407,6 +414,8 @@ class _ChatsPantallaState extends State<ChatsPantalla> {
 
   void _cerrarBuscador() {
     _genFecha++;
+    _genGlobal++;
+    _esperaGlobal?.cancel();
     setState(() {
       _buscando = false;
       _busqueda = '';
@@ -414,7 +423,68 @@ class _ChatsPantallaState extends State<ChatsPantalla> {
       _fechaBusqueda = null;
       _chatsDeFecha = null;
       _buscandoFecha = false;
+      _buscandoGlobal = false;
+      _msgsGlobales = const [];
+      _contactosGlobales = const [];
     });
+  }
+
+  List<String> _terminos(String txt) => normalNombre(txt.trim()).split(RegExp(r'\s+')).where((t) => t.isNotEmpty).toList();
+
+  bool _coincideTerminos(String pajar, List<String> terminos) {
+    if (terminos.isEmpty) return true;
+    final norm = normalNombre(pajar);
+    return terminos.every(norm.contains);
+  }
+
+  void _alEscribirBusqueda(String v) {
+    _esperaGlobal?.cancel();
+    final limpio = v.trim();
+    if (_fechaBusqueda == null && limpio.runes.length >= 2) {
+      final gen = ++_genGlobal;
+      setState(() {
+        _busqueda = v;
+        _buscandoGlobal = true;
+      });
+      _esperaGlobal = Timer(const Duration(milliseconds: 300), () => _buscarGlobalEnServidor(limpio, gen));
+    } else {
+      _genGlobal++;
+      setState(() {
+        _busqueda = v;
+        _buscandoGlobal = false;
+        _msgsGlobales = const [];
+        _contactosGlobales = const [];
+      });
+    }
+  }
+
+  Future<void> _buscarGlobalEnServidor(String q, int gen) async {
+    try {
+      final r = await context.read<AppEstado>().api.get('/ajax/buscar_global', query: {'q': q});
+      if (!mounted || gen != _genGlobal || !_buscando) return;
+      final msgs = aListaDeMapas(r['mensajes']).map(_ResultadoMsgGlobal.fromJson).where((x) => x.id > 0 && x.conversacionId > 0).toList();
+      final cts = aListaDeMapas(r['contactos']).map(_ContactoGlobal.fromJson).where((x) => x.id > 0).toList();
+      setState(() {
+        _buscandoGlobal = false;
+        _msgsGlobales = msgs;
+        _contactosGlobales = cts;
+      });
+    } catch (_) {
+      if (!mounted || gen != _genGlobal) return;
+      setState(() => _buscandoGlobal = false);
+    }
+  }
+
+  Future<void> _abrirContactoGlobal(_ContactoGlobal ct) async {
+    final chats = context.read<ChatsEstado>();
+    final mensajero = ScaffoldMessenger.of(context);
+    final (conv, error) = await chats.iniciarCon(ct.id, ct.nombre);
+    if (!mounted) return;
+    if (conv == null) {
+      mensajero.showSnackBar(SnackBar(content: Text(error ?? 'No se pudo abrir la conversación.')));
+      return;
+    }
+    _abrir(conv);
   }
 
   /// El calendario del buscador de chats: elige un día y filtra con el servidor (`ajax/buscar_chats_fecha`) o en local.
@@ -603,7 +673,8 @@ class _ChatsPantallaState extends State<ChatsPantalla> {
       );
       Widget? encima;
       if (_buscando) {
-        final q = _busqueda.trim().toLowerCase();
+        final terminos = _terminos(_busqueda);
+        final qVacio = terminos.isEmpty;
         final fecha = _fechaBusqueda;
         final mapaFecha = _chatsDeFecha;
         if (fecha != null) {
@@ -614,18 +685,13 @@ class _ChatsPantallaState extends State<ChatsPantalla> {
               if (mapaFecha != null) {
                 final res = mapaFecha[c.id];
                 if (res == null) return false;
-                if (q.isEmpty) return true;
-                return c.titulo.toLowerCase().contains(q) ||
-                    c.subtitulo.toLowerCase().contains(q) ||
-                    c.ultimoMensajeTexto.toLowerCase().contains(q) ||
-                    res.texto.toLowerCase().contains(q);
+                if (qVacio) return true;
+                return _coincideTerminos('${c.titulo} ${c.subtitulo} ${c.ultimoMensajeTexto} ${res.texto}', terminos);
               }
               final f = c.fechaUltimoMensaje;
               if (f == null || !mismoDia(f, fecha)) return false;
-              if (q.isEmpty) return true;
-              return c.titulo.toLowerCase().contains(q) ||
-                  c.subtitulo.toLowerCase().contains(q) ||
-                  c.ultimoMensajeTexto.toLowerCase().contains(q);
+              if (qVacio) return true;
+              return _coincideTerminos('${c.titulo} ${c.subtitulo} ${c.ultimoMensajeTexto}', terminos);
             }).toList();
             if (mapaFecha != null) {
               halladas.sort((a, b) {
@@ -644,20 +710,49 @@ class _ChatsPantallaState extends State<ChatsPantalla> {
                     alTocar: () => _abrir(c, fechaInicial: fecha, mensajeInicialId: mapaFecha?[c.id]?.primerMensajeId),
                   ),
               ],
-              vacio: q.isEmpty
+              vacio: qVacio
                   ? 'No hay chats con mensajes del $diaTxt.'
                   : 'Ningún chat coincide con «${_busqueda.trim()}» el $diaTxt.',
             );
           }
         } else {
-          final halladas = q.isEmpty
+          final halladas = qVacio
               ? const <Conversacion>[]
-              : todas
-                  .where((c) => c.titulo.toLowerCase().contains(q) || c.subtitulo.toLowerCase().contains(q) || c.ultimoMensajeTexto.toLowerCase().contains(q))
-                  .toList();
+              : todas.where((c) => _coincideTerminos('${c.titulo} ${c.subtitulo} ${c.ultimoMensajeTexto}', terminos)).toList();
+          final privadosExistentes = {for (final c in todas) if (!c.esGrupo && c.otroUsuarioId > 0) c.otroUsuarioId};
+          final contactosNuevos = qVacio
+              ? const <_ContactoGlobal>[]
+              : _contactosGlobales.where((ct) => !privadosExistentes.contains(ct.id)).toList();
+          final porId = {for (final c in todas) c.id: c};
+          final qTexto = _busqueda.trim();
+          final filasBusqueda = <Widget>[
+            if (halladas.isNotEmpty) _SeccionBusqueda('Chats (${halladas.length})'),
+            for (final c in halladas) fila(c),
+            if (contactosNuevos.isNotEmpty) _SeccionBusqueda('Contactos (${contactosNuevos.length})'),
+            for (final ct in contactosNuevos)
+              _FilaContactoGlobal(
+                contacto: ct,
+                q: qTexto,
+                alTocar: () => _abrirContactoGlobal(ct),
+              ),
+            if (_buscandoGlobal)
+              const _SeccionBusqueda('Mensajes · Buscando…')
+            else if (_msgsGlobales.isNotEmpty) ...[
+              _SeccionBusqueda('Mensajes encontrados (${_msgsGlobales.length})'),
+              for (final m in _msgsGlobales)
+                _FilaMensajeGlobal(
+                  item: m,
+                  q: qTexto,
+                  alTocar: () {
+                    final conv = porId[m.conversacionId];
+                    if (conv != null) _abrir(conv, mensajeInicialId: m.id);
+                  },
+                ),
+            ],
+          ];
           encima = lista(
-            [for (final c in halladas) fila(c)],
-            vacio: q.isEmpty ? 'Escribe el nombre de un chat o elige una fecha en el calendario.' : 'Ningún chat coincide.',
+            filasBusqueda,
+            vacio: qVacio ? 'Escribe el nombre de un chat, mensaje o elige una fecha.' : 'No se encontraron resultados.',
           );
         }
       } else if (carpeta != null) {
@@ -711,7 +806,7 @@ class _ChatsPantallaState extends State<ChatsPantalla> {
                       controlador: _buscador,
                       fechaActiva: _fechaBusqueda != null,
                       alElegirFecha: _elegirFechaBusqueda,
-                      alEscribir: (v) => setState(() => _busqueda = v),
+                      alEscribir: _alEscribirBusqueda,
                       alCerrar: _cerrarBuscador,
                     ),
                     if (_fechaBusqueda case final fecha?)
@@ -1716,6 +1811,200 @@ class InsigniaComentarios extends StatelessWidget {
           const SizedBox(width: 3),
           Text(n > 99 ? '99+' : '$n', style: const TextStyle(color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.w800, height: 1)),
         ],
+      ),
+    );
+  }
+}
+
+class _ResultadoMsgGlobal {
+  const _ResultadoMsgGlobal({
+    required this.id,
+    required this.conversacionId,
+    required this.conversacionTitulo,
+    required this.conversacionTipo,
+    required this.conversacionFoto,
+    required this.archivado,
+    required this.autor,
+    required this.esMio,
+    required this.fecha,
+    required this.texto,
+  });
+
+  factory _ResultadoMsgGlobal.fromJson(Map<String, dynamic> j) => _ResultadoMsgGlobal(
+        id: aInt(j['id']),
+        conversacionId: aInt(j['conversacion_id']),
+        conversacionTitulo: aTexto(j['conversacion_titulo']).trim(),
+        conversacionTipo: aTexto(j['conversacion_tipo']).trim(),
+        conversacionFoto: aTexto(j['conversacion_foto']).trim().isEmpty ? null : aTexto(j['conversacion_foto']).trim(),
+        archivado: aBool(j['archivado']),
+        autor: aTexto(j['autor']).trim(),
+        esMio: aBool(j['es_mio']),
+        fecha: DateTime.tryParse(aTexto(j['fecha']).trim().replaceFirst(' ', 'T')),
+        texto: aTexto(j['texto']).trim(),
+      );
+
+  final int id;
+  final int conversacionId;
+  final String conversacionTitulo;
+  final String conversacionTipo;
+  final String? conversacionFoto;
+  final bool archivado;
+  final String autor;
+  final bool esMio;
+  final DateTime? fecha;
+  final String texto;
+}
+
+class _ContactoGlobal {
+  const _ContactoGlobal({
+    required this.id,
+    required this.nombre,
+    required this.cargo,
+    required this.enLinea,
+  });
+
+  factory _ContactoGlobal.fromJson(Map<String, dynamic> j) => _ContactoGlobal(
+        id: aInt(j['id']),
+        nombre: aTexto(j['nombre_display']).trim(),
+        cargo: aTexto(j['cargo']).trim(),
+        enLinea: aBool(j['en_linea']),
+      );
+
+  final int id;
+  final String nombre;
+  final String cargo;
+  final bool enLinea;
+}
+
+class _SeccionBusqueda extends StatelessWidget {
+  const _SeccionBusqueda(this.titulo);
+  final String titulo;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+      child: Text(
+        titulo.toUpperCase(),
+        style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, letterSpacing: 0.5, color: pal.tgMensaje),
+      ),
+    );
+  }
+}
+
+class _FilaContactoGlobal extends StatelessWidget {
+  const _FilaContactoGlobal({required this.contacto, required this.q, required this.alTocar});
+  final _ContactoGlobal contacto;
+  final String q;
+  final VoidCallback alTocar;
+
+  @override
+  Widget build(BuildContext context) {
+    final marca = TextStyle(color: pal.tgAzul, fontWeight: FontWeight.w700, backgroundColor: pal.tgAzul.withValues(alpha: 0.14));
+    return InkWell(
+      onTap: alTocar,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        child: Row(
+          children: [
+            Avatar(id: contacto.id, titulo: contacto.nombre, radio: 24, enLinea: contacto.enLinea, usuarioId: contacto.id),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  RichText(
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    text: TextSpan(
+                      style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w600, color: pal.tgNombre),
+                      children: [trozoResaltado(contacto.nombre, q, marca)],
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    contacto.cargo.isNotEmpty ? contacto.cargo : 'Iniciar chat privado',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 13, color: pal.tgMensaje),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _FilaMensajeGlobal extends StatelessWidget {
+  const _FilaMensajeGlobal({required this.item, required this.q, required this.alTocar});
+  final _ResultadoMsgGlobal item;
+  final String q;
+  final VoidCallback alTocar;
+
+  @override
+  Widget build(BuildContext context) {
+    final marca = TextStyle(color: pal.tgAzul, fontWeight: FontWeight.w700, backgroundColor: pal.tgAzul.withValues(alpha: 0.14));
+    final prefijo = item.esMio ? 'Tú: ' : (item.autor.isNotEmpty ? '${item.autor}: ' : '');
+    return InkWell(
+      onTap: alTocar,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        child: Row(
+          children: [
+            Avatar(
+              id: item.conversacionId,
+              titulo: item.conversacionTitulo,
+              foto: item.conversacionFoto,
+              icono: item.conversacionTipo == 'grupo' ? Icons.group_rounded : null,
+              radio: 24,
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          item.conversacionTitulo,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w600, color: pal.tgNombre),
+                        ),
+                      ),
+                      if (item.archivado)
+                        Container(
+                          margin: const EdgeInsets.only(left: 6),
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                          decoration: BoxDecoration(color: pal.tgMensaje.withValues(alpha: 0.16), borderRadius: BorderRadius.circular(8)),
+                          child: Text('Archivado', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600, color: pal.tgMensaje)),
+                        ),
+                      const SizedBox(width: 8),
+                      Text(fechaDeResultado(item.fecha), style: TextStyle(fontSize: 12, color: pal.tgHora)),
+                    ],
+                  ),
+                  const SizedBox(height: 3),
+                  RichText(
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    text: TextSpan(
+                      style: TextStyle(fontSize: 13.5, color: pal.tgMensaje),
+                      children: [
+                        if (prefijo.isNotEmpty) TextSpan(text: prefijo, style: const TextStyle(fontWeight: FontWeight.w600)),
+                        trozoResaltado(item.texto, q, marca),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

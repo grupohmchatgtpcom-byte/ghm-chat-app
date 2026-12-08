@@ -766,7 +766,8 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
     _nav++;
     _estado.cancelarSalto();
     final q = normalNombre(texto);
-    if (q.isEmpty && _filtroBusqueda.isEmpty) {
+    final terminos = q.split(RegExp(r'\s+')).where((t) => t.isNotEmpty).toList();
+    if (terminos.isEmpty && _filtroBusqueda.isEmpty) {
       setState(() {
         _coincidencias = const [];
         _indice = -1;
@@ -779,10 +780,11 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
         if (!m.esEliminado &&
             !m.esProvisional &&
             _coincideFiltroLocal(m) &&
-            (q.isEmpty ||
-                normalNombre(_textoBuscable(m)).contains(q) ||
-                normalNombre(m.adjunto?.nombre ?? '').contains(q) ||
-                normalNombre(m.autorNombre).contains(q)))
+            (terminos.isEmpty ||
+                (() {
+                  final pajar = normalNombre('${_textoBuscable(m)} ${m.adjunto?.nombre ?? ''} ${m.autorNombre}');
+                  return terminos.every(pajar.contains);
+                })()))
           m.id,
     ];
     setState(() {

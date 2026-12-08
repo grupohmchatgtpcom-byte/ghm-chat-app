@@ -1,5 +1,17 @@
 [
   {
+    "version": "0.9.75",
+    "build": 101,
+    "fecha": "2026-12-08",
+    "novedades": [
+      {
+        "emoji": "🔍",
+        "titulo": "Buscador global de chats, mensajes y contactos",
+        "texto": "Busca ignorando tildes y por palabras sueltas. Encuentra chats (incluidos archivados), contactos nuevos y mensajes históricos de cualquier conversación para saltar directo al mensaje."
+      }
+    ]
+  },
+  {
     "version": "0.9.74",
     "build": 100,
     "fecha": "2026-12-08",
