@@ -1,5 +1,27 @@
 [
   {
+    "version": "0.9.73",
+    "build": 99,
+    "fecha": "2026-12-08",
+    "novedades": [
+      {
+        "emoji": "💳",
+        "titulo": "Pedido mixto / Pago múltiple (BCV + Divisa por producto)",
+        "texto": "En POS y Cobros ahora puedes combinar productos en BCV y en Divisa dentro del mismo pedido con sus cupos de cobro y fichas de pedido actualizadas en sitio."
+      },
+      {
+        "emoji": "🖼️",
+        "titulo": "Fotos en el resumen de todas las fichas del chat",
+        "texto": "Las fichas de solicitudes de carga, conteos de inventario, visitas, cierre de flujo, trámites y asistencia muestran sus fotos y soportes en mosaico con visor y zoom."
+      },
+      {
+        "emoji": "✅",
+        "titulo": "Marcar todos o varios chats como leídos",
+        "texto": "Desde el menú principal (⋮) puedes marcar todos los chats como leídos de una vez, o seleccionar varios chats manteniéndolos pulsados y tocar el doble check."
+      }
+    ]
+  },
+  {
     "version": "0.9.72",
     "build": 98,
     "fecha": "2026-12-07",

@@ -11,9 +11,12 @@ import 'apariencia.dart';
 /// Un soporte del mosaico: una foto (su [imagen]) o un PDF. [alAbrirAparte]: un PDF o una foto que no cargó se abren
 /// fuera (el navegador o la app del teléfono).
 class Soporte {
-  const Soporte({this.imagen, this.pdf = false, this.cargando = false, this.alAbrirAparte});
+  const Soporte({this.imagen, this.miniatura, this.pdf = false, this.cargando = false, this.alAbrirAparte});
 
   final ImageProvider? imagen;
+
+  /// Versión ligera para la rejilla (p. ej. `?thumb=1` en conteo); al tocar abre [imagen].
+  final ImageProvider? miniatura;
   final bool pdf;
 
   /// Todavía se está pidiendo (los comprobantes del cobro).
@@ -64,7 +67,7 @@ class GaleriaSoportes extends StatelessWidget {
       dentro = _Caja(icono: s.pdf ? Icons.picture_as_pdf_rounded : Icons.attach_file_rounded, texto: '${s.pdf ? 'PDF · ' : ''}$titulo ${i + 1}');
     } else {
       dentro = Image(
-        image: s.imagen!,
+        image: s.miniatura ?? s.imagen!,
         fit: entera ? BoxFit.contain : BoxFit.cover,
         width: double.infinity,
         height: alto,

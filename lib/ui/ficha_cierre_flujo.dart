@@ -14,6 +14,7 @@ import 'abrir_archivo.dart';
 import 'apariencia.dart';
 import 'ficha_comun.dart';
 import 'ficha_tarjetas.dart' show ContextoFicha;
+import 'galeria_soportes.dart';
 
 // La ficha «Cierre del flujo de caja» en el chat (app 0.9.39, 14 nov 2026), la `renderizarTarjetaCierreFlujo` de la web: el
 // día del Flujo de Caja como quedó al cerrarlo (`App\Gastos\AvisoCierreFlujo::ficha`). Sale por las Reglas de notificación
@@ -94,6 +95,38 @@ class TarjetaCierreFlujo extends StatefulWidget {
 class _TarjetaCierreFlujoState extends State<TarjetaCierreFlujo> {
   bool _todos = false;
 
+  List<Soporte> _recogerSoportesFlujo(BuildContext context, Map<String, dynamic> s) {
+    final vistos = <String>{};
+    final out = <Soporte>[];
+    void agregar(String rawUrl, {bool pdf = false}) {
+      final url = urlDelSitio(rawUrl);
+      if (url.isEmpty || !vistos.add(url)) return;
+      final esDocPdf = pdf || esPdf(url);
+      out.add(Soporte(
+        imagen: esDocPdf ? null : NetworkImage(url),
+        pdf: esDocPdf,
+        alAbrirAparte: () => abrirEnlace(context, url),
+      ));
+    }
+
+    for (final sp in aListaDeMapas(s['soportes_reales'])) {
+      agregar(txt(sp, 'url'), pdf: aBool(sp['pdf']));
+    }
+    for (final clave in const ['soportes', 'fotos']) {
+      final lista = s[clave];
+      if (lista is! List) continue;
+      for (final item in lista) {
+        if (item is String) {
+          agregar(item);
+        } else if (item is Map) {
+          final m = Map<String, dynamic>.from(item);
+          agregar(txt(m, 'url').isNotEmpty ? txt(m, 'url') : txt(m, 'foto'), pdf: aBool(m['pdf']));
+        }
+      }
+    }
+    return out;
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = widget.ficha.snapshot;
@@ -114,6 +147,7 @@ class _TarjetaCierreFlujoState extends State<TarjetaCierreFlujo> {
     final posteriores = aListaDeMapas(s['posteriores']);
     final quieto = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
     final restantes = movs.length - movimientosALaVista;
+    final soportesGal = _recogerSoportesFlujo(context, s);
 
     return CajaFicha(
       key: const ValueKey('ficha_cierre_flujo'),
@@ -138,6 +172,12 @@ class _TarjetaCierreFlujoState extends State<TarjetaCierreFlujo> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                if (soportesGal.isNotEmpty)
+                  GaleriaSoportes(
+                    key: const ValueKey('ficha_cierre_flujo_fotos'),
+                    soportes: soportesGal,
+                    titulo: 'Soporte',
+                  ),
                 Text(
                   txt(s, 'subtitulo_dia').isNotEmpty
                       ? txt(s, 'subtitulo_dia')

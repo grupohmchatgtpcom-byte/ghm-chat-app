@@ -210,6 +210,19 @@ class _ChatsPantallaState extends State<ChatsPantalla> {
     final mensajero = ScaffoldMessenger.of(context);
     String? error;
     switch (accion) {
+      case 'marcar_leidos':
+        final res = await chats.marcarLeidos(convIds: [for (final c in elegidos) c.id]);
+        if (!mounted) return;
+        setState(_sel.clear);
+        if (res.error != null) {
+          mensajero.showSnackBar(SnackBar(content: Text(res.error!)));
+        } else {
+          final txt = res.marcadas == 0
+              ? 'Esos chats ya estaban leídos.'
+              : (res.marcadas == 1 ? '1 chat marcado como leído.' : '${res.marcadas} chats marcados como leídos.');
+          mensajero.showSnackBar(SnackBar(content: Text(txt)));
+        }
+        return;
       case 'silenciar':
         final todos = elegidos.every((c) => c.silenciado);
         for (final c in elegidos.where((c) => c.silenciado == todos)) {
@@ -322,6 +335,18 @@ class _ChatsPantallaState extends State<ChatsPantalla> {
         }
       case 'carpeta':
         editarCarpeta(context, chats: chats);
+      case 'leer_todos':
+        final mensajero = ScaffoldMessenger.of(context);
+        final res = await chats.marcarLeidos(todos: true);
+        if (!mounted) return;
+        if (res.error != null) {
+          mensajero.showSnackBar(SnackBar(content: Text(res.error!)));
+        } else {
+          final txt = res.marcadas == 0
+              ? 'No tenías chats pendientes por leer.'
+              : (res.marcadas == 1 ? '1 chat marcado como leído.' : 'Todos los chats marcados como leídos (${res.marcadas}).');
+          mensajero.showSnackBar(SnackBar(content: Text(txt)));
+        }
     }
   }
 
@@ -711,6 +736,7 @@ class _ChatsPantallaState extends State<ChatsPantalla> {
                       nombre: app.arranque?.nombre ?? '',
                       miId: app.arranque?.usuarioId ?? 0,
                       puedeCrearGrupo: app.arranque?.crearGrupo ?? false,
+                      hayNoLeidos: estado.totalNoLeidos > 0,
                       alCumpleanos: _celebraciones.miCumpleanos == null
                           ? null
                           : () => mostrarSaludoCumpleanos(context, _celebraciones.miCumpleanos!),
@@ -768,6 +794,7 @@ class _Cabecera extends StatelessWidget {
     required this.nombre,
     required this.miId,
     required this.puedeCrearGrupo,
+    this.hayNoLeidos = false,
     this.alCumpleanos,
     this.campana,
     required this.alCampana,
@@ -778,6 +805,7 @@ class _Cabecera extends StatelessWidget {
   final String nombre;
   final int miId;
   final bool puedeCrearGrupo;
+  final bool hayNoLeidos;
   final VoidCallback? alCumpleanos;
   final CampanaEstado? campana;
   final ValueChanged<CampanaEstado> alCampana;
@@ -823,6 +851,12 @@ class _Cabecera extends StatelessWidget {
               ),
               if (puedeCrearGrupo) const PopupMenuItem(value: 'grupo', child: _OpcionMenu(Icons.group_add_outlined, 'Nuevo grupo')),
               const PopupMenuItem(value: 'notas', child: _OpcionMenu(Icons.bookmark_border_rounded, 'Mensajes guardados')),
+              if (hayNoLeidos)
+                const PopupMenuItem(
+                  key: ValueKey('menu_marcar_todos_leidos'),
+                  value: 'leer_todos',
+                  child: _OpcionMenu(Icons.done_all_rounded, 'Marcar todos como leídos'),
+                ),
               const PopupMenuItem(value: 'carpeta', child: _OpcionMenu(Icons.create_new_folder_outlined, 'Nueva carpeta')),
             ],
           ),
@@ -1006,6 +1040,7 @@ class _CabeceraSeleccion extends StatelessWidget {
     final silenciados = n > 0 && elegidos.every((c) => c.silenciado);
     final fijados = n > 0 && elegidos.every((c) => c.favorito);
     final archivados = n > 0 && elegidos.every((c) => c.archivado);
+    final tieneNoLeidos = elegidos.any((c) => c.noLeidos > 0);
     return SizedBox(
       height: 56,
       child: Row(
@@ -1025,6 +1060,13 @@ class _CabeceraSeleccion extends StatelessWidget {
               child: Text('$n', key: ValueKey(n), style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: pal.tgNombre)),
             ),
           ),
+          if (tieneNoLeidos)
+            IconButton(
+              key: const ValueKey('btn_sel_marcar_leidos'),
+              tooltip: 'Marcar como leídos',
+              icon: Icon(Icons.done_all_rounded, color: pal.tgIconoGris),
+              onPressed: () => alAccion('marcar_leidos'),
+            ),
           IconButton(
             tooltip: fijados ? 'Desfijar' : 'Fijar arriba',
             icon: Icon(fijados ? Icons.push_pin : Icons.push_pin_outlined, color: pal.tgIconoGris),

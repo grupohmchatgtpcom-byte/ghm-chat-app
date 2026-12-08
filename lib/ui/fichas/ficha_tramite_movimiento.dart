@@ -88,6 +88,19 @@ class _Tramite extends StatelessWidget {
         pushSop(txt(s, 'soporte_factura'), 'Factura');
       }
     }
+    if (s['fotos'] is List) {
+      var idx = soportesLista.length;
+      for (final item in s['fotos'] as List) {
+        idx++;
+        if (item is String) {
+          pushSop(item, 'Foto $idx');
+        } else if (item is Map) {
+          final m = Map<String, dynamic>.from(item);
+          final u = txt(m, 'url').isNotEmpty ? txt(m, 'url') : txt(m, 'foto');
+          pushSop(u, txt(m, 'nombre').isNotEmpty ? txt(m, 'nombre') : 'Foto $idx', pdf: aBool(m['pdf']));
+        }
+      }
+    }
     final soporte = soportesLista.isNotEmpty;
     return CajaFicha(
       child: Column(

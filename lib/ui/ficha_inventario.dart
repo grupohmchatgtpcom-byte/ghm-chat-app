@@ -6,7 +6,7 @@ import '../api/api.dart';
 import '../modelos/fichas.dart';
 import '../modelos/mensaje.dart';
 import '../modelos/util.dart';
-import '../modelos/conteo.dart' show conteoDelEnlace;
+import '../modelos/conteo.dart' show conteoDelEnlace, urlFotoConteo;
 import '../pantallas/compra_telefono.dart';
 import '../pantallas/conteo_contar.dart';
 import '../pantallas/conteo_panel.dart';
@@ -15,6 +15,7 @@ import 'abrir_archivo.dart';
 import 'apariencia.dart';
 import 'ficha_comun.dart';
 import 'ficha_tarjetas.dart' show ContextoFicha;
+import 'galeria_soportes.dart';
 
 // La ficha de una solicitud de carga de compra (`solicitud_carga`) y la de una descarga de inventario (`descarga`),
 // 27 oct 2026: llegan a los grupos «Cargas de compra» y «Descargas de inventario» por las Reglas de notificación. Es
@@ -259,6 +260,61 @@ class _TarjetaInventarioState extends State<TarjetaInventario> {
     _volverAPedir(api, tipo, id);
   }
 
+  /// Fotos/soportes del documento (del refresco en vivo si ya llegó, o del snapshot), listos para [GaleriaSoportes].
+  List<Soporte> _construirSoportes(
+    BuildContext context, {
+    required bool conteo,
+    required Map<String, dynamic>? hoy,
+    required Map<String, dynamic> snap,
+  }) {
+    final fuente = (hoy != null && hoy['fotos'] is List && (hoy['fotos'] as List).isNotEmpty)
+        ? hoy['fotos'] as List
+        : (snap['fotos'] is List && (snap['fotos'] as List).isNotEmpty
+            ? snap['fotos'] as List
+            : (snap['soportes'] is List ? snap['soportes'] as List : const <Object>[]));
+    if (fuente.isEmpty) return const <Soporte>[];
+
+    final api = widget.c.api;
+    final vistos = <String>{};
+    final out = <Soporte>[];
+    for (final item in fuente) {
+      String path = '';
+      String rawUrl = '';
+      var pdf = false;
+      if (item is String) {
+        rawUrl = item.trim();
+      } else if (item is Map) {
+        final m = Map<String, dynamic>.from(item);
+        path = txt(m, 'path');
+        rawUrl = txt(m, 'url').isNotEmpty ? txt(m, 'url') : txt(m, 'foto');
+        pdf = aBool(m['pdf']);
+      }
+      if (conteo) {
+        if (path.isEmpty && rawUrl.isNotEmpty) {
+          path = Uri.tryParse(rawUrl)?.queryParameters['p'] ?? '';
+        }
+        if (path.isEmpty || !vistos.add(path)) continue;
+        final fullUrl = urlFotoConteo(path);
+        final thumbUrl = urlFotoConteo(path, miniatura: true);
+        out.add(Soporte(
+          imagen: NetworkImage(fullUrl, headers: api.cabeceras),
+          miniatura: NetworkImage(thumbUrl, headers: api.cabeceras),
+          alAbrirAparte: () => abrirEnlace(context, fullUrl),
+        ));
+      } else {
+        final url = urlDelSitio(rawUrl);
+        if (url.isEmpty || !vistos.add(url)) continue;
+        final esDocPdf = pdf || esPdf(url);
+        out.add(Soporte(
+          imagen: esDocPdf ? null : NetworkImage(url),
+          pdf: esDocPdf,
+          alAbrirAparte: () => abrirEnlace(context, url),
+        ));
+      }
+    }
+    return out;
+  }
+
   /// «Abrir»: el dashboard NATIVO de Mi panel (carga o descarga, 3 nov 2026: antes abría la pantalla web del
   /// sistema). «Ver el conteo» ya lo hacía (`abrirConteoDelPanel`). A quien no tiene permiso para Mi panel
   /// (`App\Inventario\EnMiPanel::puedeVer`) el detalle le ofrece el mismo error que la web; al volver, los
@@ -335,6 +391,7 @@ class _TarjetaInventarioState extends State<TarjetaInventario> {
     final quien = txt(s, 'quien');
     final cuando = txt(s, 'cuando');
     final link = txt(s, 'link');
+    final soportesGaleria = _construirSoportes(context, conteo: conteo, hoy: borrado ? null : hoy, snap: s);
 
     final estiloEt = TextStyle(fontSize: 12.5, color: pal.oscuro(_letra), height: 1.3);
     final estiloValor = TextStyle(
@@ -394,6 +451,12 @@ class _TarjetaInventarioState extends State<TarjetaInventario> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                if (soportesGaleria.isNotEmpty)
+                  GaleriaSoportes(
+                    key: const ValueKey('ficha_inventario_fotos'),
+                    soportes: soportesGaleria,
+                    titulo: conteo ? 'Foto del conteo' : 'Soporte',
+                  ),
                 Text(numero, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: pal.oscuro(_oscuro))),
                 if (sub.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 1), child: Text(sub, style: TextStyle(fontSize: 11.5, color: pal.oscuro(_gris)))),
                 // `.inv-estado`: el estado y, si ya le toca, la presidencia.

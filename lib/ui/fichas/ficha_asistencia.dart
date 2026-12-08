@@ -22,6 +22,14 @@ class _Asistencia extends StatelessWidget {
             const Color(0xFF0F766E));
     final nuevo = txt(a, 'resumen').isNotEmpty;
     final marcas = aListaDeMapas(a['marcas']);
+    final fotosMarcas = <Soporte>[
+      for (final x in marcas)
+        if (txt(x, 'foto').isNotEmpty)
+          Soporte(
+            imagen: NetworkImage(urlFotoRrhh(txt(x, 'foto')), headers: c.api.cabeceras),
+            alAbrirAparte: () => verImagenes(context, [NetworkImage(urlFotoRrhh(txt(x, 'foto')), headers: c.api.cabeceras)], titulo: txt(x, 'tipo')),
+          ),
+    ];
     final cambios = aListaDeMapas(a['cambios']);
     final esAutorizacion = ficha.entidadTipo == 'asistencia_autorizacion';
     final nota = [
@@ -48,6 +56,12 @@ class _Asistencia extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                if (fotosMarcas.isNotEmpty)
+                  GaleriaSoportes(
+                    key: const ValueKey('ficha_asistencia_fotos'),
+                    soportes: fotosMarcas,
+                    titulo: 'Foto de asistencia',
+                  ),
                 Text(txt(a, 'colaborador'), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: pal.tinta)),
                 if (sub.isNotEmpty) Text(sub, style: TextStyle(fontSize: 11.5, color: pal.gris)),
                 if (nuevo) ...[

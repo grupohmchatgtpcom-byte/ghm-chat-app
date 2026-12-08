@@ -204,6 +204,43 @@ class ChatsEstado extends ChangeNotifier with WidgetsBindingObserver {
     _avisar();
   }
 
+  /// Marca como leídos todos los chats pendientes (`todos: true`) o una selección (`convIds`) usando `POST /ajax/leidos`.
+  Future<({int marcadas, String? error})> marcarLeidos({bool todos = false, List<int>? convIds}) async {
+    final ids = [for (final id in convIds ?? const <int>[]) if (id > 0) id].toSet().toList();
+    if (!todos && ids.isEmpty) return (marcadas: 0, error: null);
+    try {
+      final cuerpo = todos ? {'todos': '1'} : {'conversacion_ids': ids.join(',')};
+      final r = exigirExito(await api.post('/ajax/leidos', cuerpo));
+      final actualizadas = aListaDeMapas(r['actualizadas']);
+      final idsMarcados = <int>{
+        for (final a in actualizadas)
+          if (aInt(a['id']) > 0) aInt(a['id']),
+      };
+      if (todos || idsMarcados.isNotEmpty || ids.isNotEmpty) {
+        final objetivo = todos ? null : (idsMarcados.isNotEmpty ? idsMarcados : ids.toSet());
+        var cambio = false;
+        final nuevas = <Conversacion>[];
+        for (final c in conversaciones) {
+          if (c.noLeidos > 0 && (objetivo == null || objetivo.contains(c.id))) {
+            nuevas.add(Conversacion.fromJson({...c.toJson(), 'no_leidos': 0}));
+            cambio = true;
+          } else {
+            nuevas.add(c);
+          }
+        }
+        if (cambio) {
+          conversaciones = nuevas;
+          totalNoLeidos = conversaciones.fold(0, (a, c) => a + c.noLeidos);
+          _guardarLista();
+          _avisar();
+        }
+      }
+      return (marcadas: aInt(r['marcadas']), error: null);
+    } on ApiError catch (e) {
+      return (marcadas: 0, error: e.sinRed ? e.avisoCorto : e.mensaje);
+    }
+  }
+
   Future<void> cargar() async {
     // Lo guardado, al instante; la red lo pone al día enseguida.
     if (conversaciones.isEmpty) {

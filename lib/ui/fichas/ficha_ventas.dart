@@ -245,26 +245,18 @@ class _Visita extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           if (fotos.isNotEmpty)
-            GestureDetector(
-              onTap: () => _abrir(context),
-              child: AspectRatio(
-                aspectRatio: 4 / 3,
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    FotoDeRed(urlDelSitio(fotos.first)),
-                    if (fotos.length > 1)
-                      Positioned(
-                        right: 8,
-                        bottom: 8,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                          decoration: BoxDecoration(color: const Color(0xB80F172A), borderRadius: BorderRadius.circular(999)),
-                          child: Text('📸 ${fotos.length} fotos', style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w800)),
-                        ),
-                      ),
-                  ],
-                ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+              child: GaleriaSoportes(
+                key: const ValueKey('ficha_visita_fotos'),
+                titulo: txt(s, 'cliente').isEmpty ? 'Visita' : txt(s, 'cliente'),
+                soportes: [
+                  for (final f in fotos)
+                    Soporte(
+                      imagen: NetworkImage(urlDelSitio(f)),
+                      alAbrirAparte: () => _abrir(context),
+                    ),
+                ],
               ),
             ),
           Padding(

@@ -33,6 +33,17 @@ Future<void> mostrarMenuChat(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
               child: Text(c.titulo, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
             ),
+            if (c.noLeidos > 0)
+              ListTile(
+                key: const ValueKey('menu_chat_marcar_leido'),
+                leading: const Icon(Icons.done_all_rounded),
+                title: const Text('Marcar como leído'),
+                onTap: () async {
+                  Navigator.pop(hoja);
+                  final res = await chats.marcarLeidos(convIds: [c.id]);
+                  _avisar(mensajero, res.error);
+                },
+              ),
             ListTile(
               leading: Icon(c.favorito ? Icons.push_pin_outlined : Icons.push_pin),
               title: Text(c.favorito ? 'Desfijar' : 'Fijar arriba'),
