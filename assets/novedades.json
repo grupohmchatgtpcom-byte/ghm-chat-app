@@ -1,5 +1,22 @@
 [
   {
+    "version": "0.9.76",
+    "build": 102,
+    "fecha": "2026-12-08",
+    "novedades": [
+      {
+        "emoji": "🔍",
+        "titulo": "Buscador global de chats, mensajes y contactos",
+        "texto": "Busca ignorando tildes y por palabras sueltas. Encuentra chats (incluidos archivados), contactos nuevos y mensajes históricos de cualquier conversación para saltar directo al mensaje."
+      },
+      {
+        "emoji": "📄",
+        "titulo": "Cotizaciones en el Proceso de facturación",
+        "texto": "Nuevo peldaño «Cotizaciones» en el Proceso de facturación con pestañas Vigentes y Convertidas, detalle completo con impresión/WhatsApp y botón «Pasar a pedido» directo desde el POS de la app."
+      }
+    ]
+  },
+  {
     "version": "0.9.75",
     "build": 101,
     "fecha": "2026-12-08",
