@@ -587,7 +587,7 @@ class _ChatsPantallaState extends State<ChatsPantalla> {
           onRefresh: () => _refrescar(estado),
           child: ListView(
             physics: const AlwaysScrollableScrollPhysics(),
-            padding: EdgeInsets.only(top: 4, bottom: abajo + 96),
+            padding: EdgeInsets.only(top: 4, bottom: _buscando ? 16 : abajo + 96),
             children: filas.isEmpty
                 ? [
                     Padding(
@@ -786,6 +786,7 @@ class _ChatsPantallaState extends State<ChatsPantalla> {
       },
       child: Scaffold(
         backgroundColor: pal.fondo,
+        resizeToAvoidBottomInset: false,
         body: Stack(
           fit: StackFit.expand,
           children: [
