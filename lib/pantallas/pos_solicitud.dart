@@ -64,6 +64,14 @@ Future<String?> abrirFacturarPedido(BuildContext context, {required Api api, req
   );
 }
 
+/// «Pasar a pedido» desde una cotización vigente (`App\Pedidos\DesdeCotizacion`): abre el POS de pedidos precargado
+/// con su cliente, negociación y productos. Al guardar, queda vinculada como convertida.
+Future<String?> abrirPedidoDesdeCotizacion(BuildContext context, {required Api api, required int cotizacionId, int conv = 0}) {
+  return Navigator.of(context).push(
+    MaterialPageRoute<String>(builder: (_) => PosSolicitudPantalla(api: api, tipo: 'pedido', conv: conv, desdeCotizacionId: cotizacionId)),
+  );
+}
+
 const _violeta = Color(0xFF7C3AED);
 const _ambar = Color(0xFFB45309);
 const _verdeAzul = Color(0xFF0F766E);
@@ -86,6 +94,7 @@ class PosSolicitudPantalla extends StatefulWidget {
     required this.tipo,
     this.conv = 0,
     this.pedidoId = 0,
+    this.desdeCotizacionId = 0,
     this.ubicacionInicial = 0,
     this.productosIniciales = const [],
     this.clienteInicial,
@@ -98,6 +107,9 @@ class PosSolicitudPantalla extends StatefulWidget {
 
   /// La venta que factura este pedido (`abrirFacturarPedido`), o 0.
   final int pedidoId;
+
+  /// La cotización desde la que se crea este pedido (`abrirPedidoDesdeCotizacion`), o 0.
+  final int desdeCotizacionId;
 
   /// Tienda y productos opcionales al abrir desde el catálogo del chat.
   final int ubicacionInicial;
@@ -118,6 +130,7 @@ class _PosSolicitudPantallaState extends State<PosSolicitudPantalla> {
 
   /// Mientras sale «Tienes … a medias», detrás no gira nada.
   bool _preguntando = false;
+  bool _abrioRevisionInicial = false;
 
   Color get _color => switch (widget.tipo) { 'comodato' => _verdeAzul, 'pedido' || 'cotizacion' => azulGhm, 'venta' => _ambar, _ => _violeta };
 
@@ -152,6 +165,7 @@ class _PosSolicitudPantallaState extends State<PosSolicitudPantalla> {
       tipo: widget.tipo,
       conv: widget.conv,
       pedidoId: widget.pedidoId,
+      desdeCotizacionId: widget.desdeCotizacionId,
       ubicacionInicial: widget.ubicacionInicial,
       productosIniciales: widget.productosIniciales,
       clienteInicial: widget.clienteInicial,
@@ -181,6 +195,13 @@ class _PosSolicitudPantallaState extends State<PosSolicitudPantalla> {
       setState(() => _preguntando = false);
     }
     await _e.cargar();
+    if (!mounted) return;
+    if (_e.desdeCotizacion && !_abrioRevisionInicial && _e.inicio != null) {
+      _abrioRevisionInicial = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _revisar();
+      });
+    }
   }
 
   @override
@@ -342,7 +363,7 @@ class _PosSolicitudPantallaState extends State<PosSolicitudPantalla> {
                           ),
                         _Fila(
                           icono: Icons.person_outline_rounded,
-                          alTocar: _elegirCliente,
+                          alTocar: _e.desdeCotizacion ? null : _elegirCliente,
                           child: Padding(
                             padding: const EdgeInsets.symmetric(vertical: 8),
                             child: _ClienteElegido(
@@ -1507,14 +1528,23 @@ class _RevisarState extends State<_Revisar> {
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: BorderSide(color: pal.borde)),
             child: InkWell(
               borderRadius: BorderRadius.circular(14),
-              // El cliente de la factura de un pedido es el del pedido.
-              onTap: _e.facturando ? null : widget.elegirCliente,
+              // El cliente de la factura de un pedido (o de un pedido desde cotización) es fijo.
+              onTap: _e.facturando || _e.desdeCotizacion ? null : widget.elegirCliente,
               child: Padding(
                 padding: const EdgeInsets.all(12),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(_e.nombre, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: pal.oscuro(widget.color))),
+                    if (_e.desdeCotizacion)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 6),
+                        child: Pastilla(
+                          '📄 Desde cotización ${_e.folioCotizacion}',
+                          fondo: const Color(0xFFE0F2FE),
+                          letra: const Color(0xFF0369A1),
+                        ),
+                      ),
                     const SizedBox(height: 6),
                     _ClienteElegido(
                       cliente: _e.cliente,

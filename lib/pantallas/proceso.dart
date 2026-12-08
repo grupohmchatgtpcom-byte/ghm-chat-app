@@ -21,6 +21,7 @@ import 'llamada_ruta.dart';
 import 'mi_ruta.dart';
 import 'paso_pedido.dart';
 import 'pos_solicitud.dart';
+import 'proceso_cotizacion.dart';
 import 'proceso_devoluciones.dart';
 import 'proceso_traslado.dart';
 import 'rutas_panel.dart';
@@ -192,7 +193,7 @@ class _ProcesoPantallaState extends State<ProcesoPantalla> with WidgetsBindingOb
                     child: Text(
                       sinPasos
                           ? 'Las devoluciones de los clientes: entra para ver lo que espera y hacer lo tuyo.'
-                          : 'El pedido paso a paso: elige un paso para ver lo que espera y hacer lo tuyo.',
+                          : 'De la cotización a la entrega: elige un paso para ver lo que espera y hacer lo tuyo.',
                       style: TextStyle(fontSize: 13, color: pal.gris),
                     ),
                   ),
@@ -476,6 +477,7 @@ class _ProcesoPasoPantallaState extends State<ProcesoPasoPantalla> {
   int _rutasAbiertas = 0;
 
   String get _clave => txt(widget.paso, 'clave');
+  bool get _esCot => _clave == 'cotizaciones';
   int get _conv => aInt(widget.inicio['conv_propia']);
 
   /// Sin nada por revisar, quien verifica entra a lo que le falta por asignar; sin nada por facturar o preparar pero
@@ -536,7 +538,7 @@ class _ProcesoPasoPantallaState extends State<ProcesoPasoPantalla> {
       'vista': _vista,
       'desde': '${mas ? _pedidos.length : 0}',
       'periodo': _periodo,
-      if (_traslados) 'clase': _clase,
+      if (_traslados && !_esCot) 'clase': _clase,
       if (_buscar.text.trim().isNotEmpty) 'buscar': _buscar.text.trim(),
       if (_periodo == 'rango' && _rango != null) ...{'fecha_desde': _iso(_rango!.start), 'fecha_hasta': _iso(_rango!.end)},
     };
@@ -697,11 +699,13 @@ class _ProcesoPasoPantallaState extends State<ProcesoPasoPantalla> {
     if (hecho == true) _cargar();
   }
 
-  /// Lo que dice una lista vacía, con lo que hay en ella: pedidos, transferencias o las dos (`cosa` de la web).
+  /// Lo que dice una lista vacía, con lo que hay en ella: cotizaciones, pedidos, transferencias o las dos.
   String _vacio(Map<String, dynamic> vista) {
-    final cosa = !_traslados || _clase == 'pedidos'
-        ? (ninguno: 'Ningún pedido', hay: 'pedidos', las: 'los')
-        : (_clase == 'traslados' ? (ninguno: 'Ninguna transferencia', hay: 'transferencias', las: 'las') : (ninguno: 'Nada', hay: 'pedidos ni transferencias', las: 'los'));
+    final cosa = _esCot
+        ? (ninguno: 'Ninguna cotización', hay: 'cotizaciones', las: 'las')
+        : (!_traslados || _clase == 'pedidos'
+            ? (ninguno: 'Ningún pedido', hay: 'pedidos', las: 'los')
+            : (_clase == 'traslados' ? (ninguno: 'Ninguna transferencia', hay: 'transferencias', las: 'las') : (ninguno: 'Nada', hay: 'pedidos ni transferencias', las: 'los')));
     final nombre = txt(vista, 'nombre');
     if (_buscar.text.trim().isNotEmpty) return '${cosa.ninguno} de «$nombre» con «${_buscar.text.trim()}».';
     if (_periodo != 'todo') return 'No hay ${cosa.hay} de esa fecha en «$nombre».';
@@ -792,7 +796,7 @@ class _ProcesoPasoPantallaState extends State<ProcesoPasoPantalla> {
                   ],
                 ),
               ),
-            if (!enRutas && _traslados) _filtroClase(),
+            if (!enRutas && _traslados && !_esCot) _filtroClase(),
             if (!enRutas) TextField(
               controller: _buscar,
               textInputAction: TextInputAction.search,
@@ -803,9 +807,11 @@ class _ProcesoPasoPantallaState extends State<ProcesoPasoPantalla> {
               decoration: InputDecoration(
                 // Desde el 9 nov 2026 el servidor busca también por el número de la factura (`ProcesoFacturacion::lista`), desde
                 // el 19 nov las transferencias por su número y por sus tiendas (`EnElProceso::lista`), y desde el 27 nov por producto.
-                hintText: !_traslados
-                    ? 'Buscar por pedido, factura, cliente o producto'
-                    : (_clase == 'traslados' ? 'Buscar por número, tienda o producto' : 'Pedido, factura, cliente, tienda o producto'),
+                hintText: _esCot
+                    ? 'Buscar por cotización, cliente o producto'
+                    : (!_traslados
+                        ? 'Buscar por pedido, factura, cliente o producto'
+                        : (_clase == 'traslados' ? 'Buscar por número, tienda o producto' : 'Pedido, factura, cliente, tienda o producto')),
                 prefixIcon: const Icon(Icons.search_rounded),
                 isDense: true,
                 filled: true,
@@ -851,7 +857,39 @@ class _ProcesoPasoPantallaState extends State<ProcesoPasoPantalla> {
               )
             else ...[
               for (final p in _pedidos)
-                if (txt(p, 'clase') == 'traslado')
+                if (txt(p, 'clase') == 'cotizacion')
+                  _CotizacionDelProceso(
+                    p: p,
+                    alVer: () async {
+                      final refrescar = await abrirDetalleCotizacionProceso(
+                        context,
+                        widget.api,
+                        cotizacionId: aInt(p['id']),
+                        folio: txt(p, 'folio'),
+                        fila: p,
+                        conv: _conv,
+                      );
+                      if (refrescar && mounted) _cargar();
+                    },
+                    alPasar: () async {
+                      final msg = await abrirPedidoDesdeCotizacion(
+                        context,
+                        api: widget.api,
+                        cotizacionId: aInt(p['id']),
+                        conv: _conv,
+                      );
+                      if (!mounted) return;
+                      if (msg != null) {
+                        avisoCorto(context, msg);
+                        _cargar();
+                      }
+                    },
+                    alVerPedido: (pid) async {
+                      await abrirFichaPedido(context, widget.api, pedidoId: pid, conv: _conv);
+                      if (mounted) _cargar();
+                    },
+                  )
+                else if (txt(p, 'clase') == 'traslado')
                   _TrasladoDelProceso(p: p, hayRutasAbiertas: _rutasAbiertas > 0, alAccion: (a) => _accion(a, p))
                 else
                   _PedidoDelProceso(
@@ -866,7 +904,10 @@ class _ProcesoPasoPantallaState extends State<ProcesoPasoPantalla> {
                     alComentar: () => abrirComentarios(context, widget.api, tipo: 'pedido', id: aInt(p['id']), titulo: 'Pedido ${txt(p, 'folio')}'),
                   ),
               if (_hayMas)
-                OutlinedButton(onPressed: _cargando ? null : () => _cargar(mas: true), child: Text(_traslados ? 'Ver más' : 'Ver más pedidos')),
+                OutlinedButton(
+                  onPressed: _cargando ? null : () => _cargar(mas: true),
+                  child: Text(_esCot ? 'Ver más cotizaciones' : (_traslados ? 'Ver más' : 'Ver más pedidos')),
+                ),
             ],
           ],
         ),
@@ -1470,6 +1511,119 @@ class _TrasladoDelProceso extends StatelessWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// Tarjeta de una cotización en el peldaño «Cotizaciones» (`tarjetaCotizacion` de `proceso.blade.php`).
+class _CotizacionDelProceso extends StatelessWidget {
+  const _CotizacionDelProceso({
+    required this.p,
+    required this.alVer,
+    required this.alPasar,
+    required this.alVerPedido,
+  });
+
+  final Map<String, dynamic> p;
+  final VoidCallback alVer;
+  final VoidCallback alPasar;
+  final ValueChanged<int> alVerPedido;
+
+  @override
+  Widget build(BuildContext context) {
+    final id = aInt(p['id']);
+    final vigente = aBool(p['vigente']);
+    final pedidoConv = aMapa(p['pedido_convertido']);
+    final lineas = aInt(p['lineas_count']);
+    final tienda = txt(p, 'tienda');
+    final cotUrl = urlDelSitio(txt(p, 'cotizacion_url'));
+    final sub = [
+      txt(p, 'vendedor'),
+      txt(p, 'hace'),
+      if (lineas > 0) '$lineas producto${lineas == 1 ? '' : 's'}',
+    ].where((x) => x.isNotEmpty).join(' · ');
+    final estiloBoton = FilledButton.styleFrom(
+      minimumSize: const Size(0, 40),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+    );
+    return Container(
+      key: ValueKey('proceso_cotizacion_$id'),
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+      decoration: BoxDecoration(
+        color: pal.tarjeta,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: !vigente
+              ? (pal.nocturno ? const Color(0xFF166534) : const Color(0xFFBBF7D0))
+              : pal.claro(const Color(0xFFE7E9EC)),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(child: Text(txt(p, 'folio'), style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: pal.tinta))),
+              Text(usd(p['total']), style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: pal.tinta, fontFeatures: const [FontFeature.tabularFigures()])),
+            ],
+          ),
+          Padding(padding: const EdgeInsets.only(top: 2), child: Text(txt(p, 'cliente'), style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: pal.tinta2))),
+          if (sub.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 2), child: Text(sub, style: TextStyle(fontSize: 12, color: pal.gris))),
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                if (vigente)
+                  const Pastilla('📄 Cotización vigente', fondo: Color(0xFFE0F2FE), letra: Color(0xFF0369A1))
+                else
+                  Pastilla(
+                    '✅ ${pedidoConv.isNotEmpty ? 'Pasó a pedido ${txt(pedidoConv, 'folio')}' : 'Convertida'}',
+                    fondo: const Color(0xFFDCFCE7),
+                    letra: const Color(0xFF15803D),
+                  ),
+                if (tienda.isNotEmpty)
+                  Pastilla('🏬 $tienda', fondo: const Color(0xFFF1F5F9), letra: const Color(0xFF475569)),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.only(top: 10),
+            child: Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                FilledButton(
+                  key: ValueKey('proceso_cot_ver_$id'),
+                  onPressed: alVer,
+                  style: estiloBoton,
+                  child: const Text('📄 Ver cotización'),
+                ),
+                if (cotUrl.isNotEmpty)
+                  OutlinedButton(
+                    key: ValueKey('proceso_cot_imprimir_$id'),
+                    onPressed: () => abrirEnlace(context, cotUrl),
+                    child: const Text('🖨️ Imprimir'),
+                  ),
+                if (aBool(p['puede_pasar']))
+                  OutlinedButton(
+                    key: ValueKey('proceso_cot_pasar_$id'),
+                    onPressed: alPasar,
+                    child: const Text('📝 Pasar a pedido'),
+                  ),
+                if (aInt(pedidoConv['id']) > 0)
+                  OutlinedButton(
+                    key: ValueKey('proceso_cot_pedido_$id'),
+                    onPressed: () => alVerPedido(aInt(pedidoConv['id'])),
+                    child: Text('Ver pedido ${txt(pedidoConv, 'folio')}'),
+                  ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }

@@ -703,7 +703,7 @@ class SincronizadorOffline extends ChangeNotifier {
                 'vista': vClave,
                 'desde': '0',
                 'periodo': 'todo',
-                if (traslados) 'clase': 'todos',
+                if (traslados && clavePaso != 'cotizaciones') 'clase': 'todos',
               }));
               for (final p in aListaDeMapas(rd['pedidos'])) {
                 if (aTexto(p['clase']) != 'traslado' && aInt(p['id']) > 0 && idsDetalleProc.length < 14) {

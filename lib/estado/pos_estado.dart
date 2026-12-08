@@ -223,6 +223,7 @@ class PosEstado extends ChangeNotifier {
     required this.tipo,
     this.conv = 0,
     this.pedidoId = 0,
+    this.desdeCotizacionId = 0,
     this.ubicacionInicial = 0,
     this.productosIniciales = const [],
     this.espera = const Duration(milliseconds: 400),
@@ -231,7 +232,7 @@ class PosEstado extends ChangeNotifier {
     this.colaPedidos,
     this.clienteInicial,
   })  : _local = local,
-        borrador = local != null && miId > 0 && tiposConBorrador.contains(tipo) ? Borrador(local, clave: claveBorrador(miId, tipo, conv)) : null {
+        borrador = local != null && miId > 0 && desdeCotizacionId <= 0 && tiposConBorrador.contains(tipo) ? Borrador(local, clave: claveBorrador(miId, tipo, conv)) : null {
     if (clienteInicial != null && clienteInicial!.isNotEmpty) {
       cliente = PosOffline.normalizarClienteParaPos(clienteInicial!);
     }
@@ -252,6 +253,9 @@ class PosEstado extends ChangeNotifier {
 
   /// El pedido que se factura (una venta con `pedidoId`), o 0.
   final int pedidoId;
+
+  /// La cotización desde la que se arma este pedido («Pasar a pedido»), o 0.
+  final int desdeCotizacionId;
 
   /// Opcional: tienda y productos precargados desde el catálogo de chat.
   final int ubicacionInicial;
@@ -411,6 +415,9 @@ class PosEstado extends ChangeNotifier {
 
   /// Facturar un pedido: lo que trajo `pos/inicio` de él (`folio`, `bloqueado`, `material`, `puede_credito`…).
   bool get facturando => esVenta && pedidoId > 0;
+  bool get desdeCotizacion => tipo == 'pedido' && desdeCotizacionId > 0;
+  Map<String, dynamic> get cotizacionOrigen => aMapa(inicio?['cotizacion']);
+  String get folioCotizacion => aTexto(cotizacionOrigen['folio']);
   Map<String, dynamic> get pedido => aMapa(inicio?['pedido']);
   String get folio => aTexto(pedido['folio']);
 
@@ -789,7 +796,11 @@ class PosEstado extends ChangeNotifier {
 
   Future<void> cargar() async {
     try {
-      final r = exigirExito(await api.get('/pos/inicio', query: {'tipo': tipo, if (facturando) 'pedido': '$pedidoId'}));
+      final r = exigirExito(await api.get('/pos/inicio', query: {
+        'tipo': tipo,
+        if (facturando) 'pedido': '$pedidoId',
+        if (desdeCotizacion) 'desde_cotizacion': '$desdeCotizacionId',
+      }));
       await _aplicarInicio(r);
       return;
     } on ApiError catch (e) {
@@ -921,6 +932,10 @@ class PosEstado extends ChangeNotifier {
       notifyListeners();
       return;
     }
+    if (desdeCotizacion && r['cotizacion'] is Map) {
+      _cargarCotizacion(aMapa(r['cotizacion']));
+      _calcularAlCargar = true;
+    }
     error = null;
     notifyListeners();
     if (_calcularAlCargar) {
@@ -952,6 +967,34 @@ class PosEstado extends ChangeNotifier {
             ..pendiente = aNum(l['pendiente'])
             ..negociacionMoneda = aTexto(l['negociacion_moneda']) == 'bcv' ? 'bcv' : 'divisa',
       ]);
+  }
+
+  /// Carga una cotización vigente para convertirla en pedido (`DesdeCotizacion::paraElPos`).
+  void _cargarCotizacion(Map<String, dynamic> c) {
+    final cli = aMapa(c['cliente']);
+    if (cli.isNotEmpty) cliente = cli;
+    final cond = aTexto(c['condicion']);
+    if (cond == 'contado' || cond == 'credito') condicion = cond;
+    final mon = aTexto(c['moneda']);
+    if (mon == 'divisa' || mon == 'bcv' || mon == 'mixta') moneda = mon;
+    final d = aInt(c['dias']);
+    if (d > 0) dias = d;
+    nota = aTexto(c['nota']);
+    lineas
+      ..clear()
+      ..addAll([
+        for (final l in aListaDeMapas(c['lineas']))
+          LineaPos(ProductoPos.desde(aMapa(l['producto'])), aNum(l['cantidad']))
+            ..editada = true
+            ..empaque = aInt(l['sub_unit_id']) > 0 ? aInt(l['sub_unit_id']) : null
+            ..tipoPrecio = aTexto(l['price_type']).isEmpty ? null : aTexto(l['price_type'])
+            ..dtoPct = aTexto(l['descuento_tipo']) == 'percentage' && aNum(l['descuento']) > 0 ? aNum(l['descuento']) : null
+            ..negociacionMoneda = aTexto(l['negociacion_moneda']) == 'bcv' ? 'bcv' : 'divisa',
+      ]);
+    final hasDescLinea = lineas.any((l) => (l.dtoPct ?? 0) > 0);
+    if (hasDescLinea || mon == 'mixta') {
+      modoDescuento = 'producto';
+    }
   }
 
   /// Lo que ofrecen los filtros (`pos/inicio`); una solicitud de material o un servidor de antes no los trae.
@@ -1433,6 +1476,7 @@ class PosEstado extends ChangeNotifier {
         if (descuentoPct > 0 || facturando) 'descuento_pct': descuentoPct,
         if (impuestoHabilitado || taxRateId != null) 'tax_rate_id': taxRateId,
         if (facturando) 'pedido_id': pedidoId,
+        if (desdeCotizacion) 'desde_cotizacion': desdeCotizacionId,
         if (modoDescuento != null) 'descuento_modo': modoDescuento,
         if (_clientesElegidos != _clientesVistos) 'cliente_nuevo': true,
         if (automatico) 'automatico': true,

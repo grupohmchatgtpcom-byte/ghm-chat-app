@@ -9,6 +9,7 @@ import '../modelos/util.dart';
 import '../ui/abrir_archivo.dart';
 import '../ui/ficha_comun.dart';
 import 'ficha_pedido.dart';
+import 'pos_solicitud.dart';
 import '../ui/apariencia.dart';
 
 /// Abre una cotización del chat, con datos frescos.
@@ -209,7 +210,21 @@ class _FichaCotizacionPantallaState extends State<FichaCotizacionPantalla> {
                       _Accion(
                         texto: '🛒 Pasar a pedido',
                         color: const Color(0xFF1D4ED8),
-                        alTocar: () => avisoCorto(context, 'Pasarla a pedido abre el POS: por ahora se hace desde el chat web.'),
+                        alTocar: () async {
+                          final cotId = aInt(c['id']) > 0 ? aInt(c['id']) : aInt(c['pedido_id']);
+                          if (cotId <= 0) return;
+                          final msg = await abrirPedidoDesdeCotizacion(
+                            context,
+                            api: widget.api,
+                            cotizacionId: cotId,
+                            conv: conv,
+                          );
+                          if (!mounted) return;
+                          if (msg != null) {
+                            avisoCorto(context, msg);
+                            await _cargar();
+                          }
+                        },
                       ),
                   ],
                 ),
