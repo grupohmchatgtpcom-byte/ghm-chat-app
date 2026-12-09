@@ -1,5 +1,17 @@
 [
   {
+    "version": "0.9.80",
+    "build": 106,
+    "fecha": "2026-12-09",
+    "novedades": [
+      {
+        "emoji": "📝",
+        "titulo": "Observaciones más simples y rápidas",
+        "texto": "Se eliminó el campo Origen en el formulario, tarjetas, detalle y fichas del chat para agilizar el registro, y se renombró el selector a «Departamento / Área»."
+      }
+    ]
+  },
+  {
     "version": "0.9.79",
     "build": 105,
     "fecha": "2026-12-08",
