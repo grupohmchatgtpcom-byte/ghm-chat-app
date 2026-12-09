@@ -552,7 +552,7 @@ class _ObservacionNuevaPantallaState extends State<ObservacionNuevaPantalla> {
           _Caja(
             children: [
               if (secs.isNotEmpty) ...[
-                const _Etiqueta('Sección / Área *'),
+                const _Etiqueta('Departamento / Área *'),
                 _Lista<int>(
                   llave: const ValueKey('obs_sec_sel'),
                   valor: sec?.id,
