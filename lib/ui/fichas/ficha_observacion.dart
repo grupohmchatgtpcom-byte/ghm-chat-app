@@ -153,7 +153,6 @@ class _Observacion extends StatelessWidget {
                   style: TextStyle(fontSize: 11.5, color: pal.gris),
                   children: [
                     TextSpan(text: txt(o, 'autor'), style: const TextStyle(fontWeight: FontWeight.w700)),
-                    if (txt(o, 'origen').isNotEmpty) TextSpan(text: ' · ${txt(o, 'origen')}'),
                     TextSpan(text: ' · ${txt(o, 'fecha')}'),
                   ],
                 )),

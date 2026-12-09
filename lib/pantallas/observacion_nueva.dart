@@ -115,7 +115,6 @@ class _ObservacionNuevaPantallaState extends State<ObservacionNuevaPantalla> {
   int? _seccionId;
   int? _tipo;
   int? _categoria;
-  int? _origen;
   int? _asignadoA;
   String _prioridad = 'media';
   List<SeccionObs> _seccionesServidor = const [];
@@ -254,32 +253,16 @@ class _ObservacionNuevaPantallaState extends State<ObservacionNuevaPantalla> {
     if (!tipos.any((t) => aInt(t['id']) == _tipo)) {
       _tipo = _tipoPorDefecto;
       _categoria = null;
-      _origen = null;
     }
     if (_categoria != null && !_categoriasDisponibles.any((c) => aInt(c['id']) == _categoria)) _categoria = null;
-    final ubicaciones = _ubicacionesDisponibles;
-    if (_origen != null && (!ubicaciones.any((u) => aInt(u['id']) == _origen) || !_mostrarOrigen)) _origen = null;
     if (_fotos.length > _maxFotos) _fotos.removeRange(_maxFotos, _fotos.length);
   }
 
   List<Map<String, dynamic>> get _tipos => aListaDeMapas(_datos?['tipos']);
   Map<String, dynamic> get _tipoActual => _tipos.where((t) => aInt(t['id']) == _tipo).firstOrNull ?? const {};
-  List<Map<String, dynamic>> get _origenesDelTipo => aListaDeMapas(_tipoActual['origenes']);
   List<Map<String, dynamic>> get _categoriasDisponibles {
     final delTipo = aListaDeMapas(_tipoActual['categorias']);
     return delTipo.isNotEmpty ? delTipo : aListaDeMapas(_datos?['categorias']);
-  }
-
-  Map<String, dynamic>? get _categoriaActual =>
-      _categoria == null ? null : _categoriasDisponibles.where((c) => aInt(c['id']) == _categoria).firstOrNull;
-  List<Map<String, dynamic>> get _ubicacionesDisponibles =>
-      _origenesDelTipo.isNotEmpty ? _origenesDelTipo : aListaDeMapas(_datos?['ubicaciones']);
-  bool get _usaReglaCategoriaOrigen => _categoriasDisponibles.isNotEmpty;
-  bool get _origenRequeridoPorCategoria => _categoriaActual != null && aBool(_categoriaActual!['requiere_origen']);
-  bool get _mostrarOrigen {
-    if (_ubicacionesDisponibles.isEmpty) return false;
-    if (_usaReglaCategoriaOrigen) return _origenRequeridoPorCategoria;
-    return true;
   }
 
   int get _maxFotos => aInt(_datos?['max_fotos']) > 0 ? aInt(_datos?['max_fotos']) : 4;
@@ -308,7 +291,6 @@ class _ObservacionNuevaPantallaState extends State<ObservacionNuevaPantalla> {
     if (b['seccion_id'] is num) _seccionId = aInt(b['seccion_id']);
     _tipo = b['tipo'] is num ? aInt(b['tipo']) : null;
     _categoria = b['categoria'] is num ? aInt(b['categoria']) : null;
-    _origen = b['origen'] is num ? aInt(b['origen']) : null;
     if (aTexto(b['prioridad']).isNotEmpty) _prioridad = aTexto(b['prioridad']);
     _desc.text = aTexto(b['descripcion']);
     final rutas = b['fotos'] is List ? (b['fotos'] as List).map(aTexto) : const <String>[];
@@ -323,7 +305,6 @@ class _ObservacionNuevaPantallaState extends State<ObservacionNuevaPantalla> {
       _desc.text.trim().isNotEmpty ||
       _fotos.isNotEmpty ||
       _categoria != null ||
-      _origen != null ||
       _prioridad != 'media' ||
       (_tipo != null && _tipo != _tipoPorDefecto);
 
@@ -340,7 +321,6 @@ class _ObservacionNuevaPantallaState extends State<ObservacionNuevaPantalla> {
         'seccion_id': _seccionId,
         'tipo': _tipo,
         'categoria': _categoria,
-        'origen': _origen,
         'prioridad': _prioridad,
         'descripcion': _desc.text,
         'fotos': [for (final f in _fotos) f.path],
@@ -415,10 +395,6 @@ class _ObservacionNuevaPantallaState extends State<ObservacionNuevaPantalla> {
       error = 'Elige de qué tipo es.';
     } else if (desc.isEmpty) {
       error = 'Escribe la observación antes de enviarla.';
-    } else if (_usaReglaCategoriaOrigen && _mostrarOrigen && _origen == null) {
-      error = 'Elige el origen / ubicación para esta categoría.';
-    } else if (!_usaReglaCategoriaOrigen && !widget.directa && !esGeneral && _origenesDelTipo.isNotEmpty && _origen == null) {
-      error = 'Elige el origen: este tipo lo pide.';
     }
     if (error != null) {
       setState(() => _error = error);
@@ -438,7 +414,6 @@ class _ObservacionNuevaPantallaState extends State<ObservacionNuevaPantalla> {
         if (sec != null) 'seccion_id': '${sec.id}',
         if (_tipo != null) 'tipo_id': '$_tipo',
         'categoria_id': _categoria?.toString() ?? '',
-        'location_id': _mostrarOrigen ? (_origen?.toString() ?? '') : '',
         'prioridad': _prioridad,
         'descripcion': desc,
         if (_puedeAsignar && _asignadoA != null && _asignadoA! > 0) 'asignado_a': '$_asignadoA',
@@ -518,10 +493,6 @@ class _ObservacionNuevaPantallaState extends State<ObservacionNuevaPantalla> {
   Widget _formulario() {
     final tipo = _tipoActual;
     final categorias = _categoriasDisponibles;
-    final origenes = _origenesDelTipo;
-    final ubicaciones = _ubicacionesDisponibles;
-    final mostrarOrigen = _mostrarOrigen;
-    final origenObligatorio = _usaReglaCategoriaOrigen ? _origenRequeridoPorCategoria : (origenes.isNotEmpty && !widget.directa);
     final prioridades = aMapa(_datos?['prioridades']);
     final descTipo = aTexto(tipo['descripcion']).trim();
     final sec = _seccionActual;
@@ -529,7 +500,7 @@ class _ObservacionNuevaPantallaState extends State<ObservacionNuevaPantalla> {
     final entraDirecto = _entraDirecto;
     final puedeAsignar = _puedeAsignar;
     final responsables = _responsablesActuales;
-    final tieneCajaMeta = secs.isNotEmpty || _tipos.isNotEmpty || categorias.isNotEmpty || mostrarOrigen || (puedeAsignar && responsables.isNotEmpty);
+    final tieneCajaMeta = secs.isNotEmpty || _tipos.isNotEmpty || categorias.isNotEmpty || (puedeAsignar && responsables.isNotEmpty);
     return ListView(
       padding: const EdgeInsets.fromLTRB(14, 14, 14, 24),
       children: [
@@ -595,7 +566,7 @@ class _ObservacionNuevaPantallaState extends State<ObservacionNuevaPantalla> {
                     }
                   }),
                 ),
-                if (_tipos.isNotEmpty || categorias.isNotEmpty || mostrarOrigen || (puedeAsignar && responsables.isNotEmpty))
+                if (_tipos.isNotEmpty || categorias.isNotEmpty || (puedeAsignar && responsables.isNotEmpty))
                   const SizedBox(height: 14),
               ],
               if (_tipos.isNotEmpty) ...[
@@ -610,7 +581,6 @@ class _ObservacionNuevaPantallaState extends State<ObservacionNuevaPantalla> {
                     alElegir: (v) => _cambiar(() {
                       _tipo = v;
                       _categoria = null;
-                      _origen = null;
                     }),
                   )
                 else
@@ -620,7 +590,6 @@ class _ObservacionNuevaPantallaState extends State<ObservacionNuevaPantalla> {
                     alElegir: (v) => _cambiar(() {
                       _tipo = v;
                       _categoria = null;
-                      _origen = null;
                     }),
                   ),
                 if (descTipo.isNotEmpty)
@@ -633,27 +602,11 @@ class _ObservacionNuevaPantallaState extends State<ObservacionNuevaPantalla> {
                   llave: const ValueKey('obs_cat_sel'),
                   valor: _categoria,
                   opciones: [(null, 'Sin categoría'), for (final c in categorias) (aInt(c['id']), aTexto(c['nombre']))],
-                  alElegir: (v) => _cambiar(() {
-                    _categoria = v;
-                    if (!_mostrarOrigen) _origen = null;
-                  }),
-                ),
-              ],
-              if (mostrarOrigen) ...[
-                if (_tipos.isNotEmpty || categorias.isNotEmpty) const SizedBox(height: 14),
-                _Etiqueta(origenObligatorio ? 'Origen *' : 'Origen'),
-                _Lista<int?>(
-                  llave: const ValueKey('obs_ori_sel'),
-                  valor: _origen,
-                  opciones: [
-                    if (!origenObligatorio) (null, 'Sin origen'),
-                    for (final u in ubicaciones) (aInt(u['id']), aTexto(u['nombre'])),
-                  ],
-                  alElegir: (v) => _cambiar(() => _origen = v),
+                  alElegir: (v) => _cambiar(() => _categoria = v),
                 ),
               ],
               if (puedeAsignar && responsables.isNotEmpty) ...[
-                if (_tipos.isNotEmpty || categorias.isNotEmpty || mostrarOrigen) const SizedBox(height: 14),
+                if (_tipos.isNotEmpty || categorias.isNotEmpty) const SizedBox(height: 14),
                 const _Etiqueta('Asignar responsable (opcional)'),
                 _Lista<int?>(
                   valor: responsables.any((p) => p.id == _asignadoA) ? _asignadoA : null,

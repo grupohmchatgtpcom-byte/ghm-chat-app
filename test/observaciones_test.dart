@@ -129,15 +129,15 @@ void main() {
       final r = d.deLaVista('resueltas').single;
       expect(r.resuelta!.nota, 'Se cambió la bombilla y quedó probada');
       expect(r.resuelta!.por, 6);
-      expect(d.observaciones.first.meta, 'Mantenimiento · GHM Maturín');
+      expect(d.observaciones.first.meta, 'Mantenimiento');
     });
 
-    test('los filtros: prioridad, tipo y cada palabra, sin acentos, en el texto, el tipo, el origen o quién', () {
+    test('los filtros: prioridad, tipo y cada palabra, sin acentos, en el texto, el tipo o quién', () {
       final todas = d.deLaVista('pendientes');
       expect(filtrarObservaciones(d, todas, prioridad: 'alta').map((o) => o.id), [7]);
       expect(filtrarObservaciones(d, todas, tipo: 6).map((o) => o.id), [8]);
       expect(filtrarObservaciones(d, todas, q: 'SANTAMARIA').map((o) => o.id), [7]);
-      expect(filtrarObservaciones(d, todas, q: 'maturín').map((o) => o.id), [7, 9]);
+      expect(filtrarObservaciones(d, todas, q: 'mantenimiento').map((o) => o.id), [7, 9]);
       expect(filtrarObservaciones(d, todas, q: 'luis pintar').map((o) => o.id), [9], reason: 'quién la escribió también cuenta');
       expect(filtrarObservaciones(d, todas, prioridad: 'alta', q: 'luis', sinPrioridad: true).map((o) => o.id), [9]);
       expect(filtrarObservaciones(d, d.deLaVista('resueltas'), q: 'bombilla probada').length, 1, reason: 'y la nota de la resolución');
@@ -238,7 +238,7 @@ void main() {
       expect(find.byKey(const ValueKey('obs_hoja_7')), findsOneWidget);
       expect(find.text('Pendiente'), findsOneWidget);
       expect(find.text('Comentarios (2)'), findsOneWidget);
-      expect(find.text('GHM Maturín'), findsOneWidget, reason: 'el origen');
+      expect(find.text('GHM Maturín'), findsNothing, reason: 'origen eliminado');
 
       await tester.tap(find.byKey(const ValueKey('obs_marcar_resuelta')));
       await tester.pumpAndSettle();
