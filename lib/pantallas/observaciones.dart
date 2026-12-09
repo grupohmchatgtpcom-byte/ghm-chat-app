@@ -235,7 +235,7 @@ class _ObservacionesPantallaState extends State<ObservacionesPantalla> {
       onChanged: _e.buscar,
       textInputAction: TextInputAction.search,
       style: TextStyle(fontSize: 16, color: tTinta),
-      decoration: campoTarea(pista: 'Texto, tipo, origen o quién', prefijo: Icon(Icons.search_rounded, color: tGris2)).copyWith(
+      decoration: campoTarea(pista: 'Texto, tipo o quién', prefijo: Icon(Icons.search_rounded, color: tGris2)).copyWith(
         suffixIcon: _e.q.isEmpty
             ? null
             : IconButton(
@@ -914,7 +914,6 @@ class _HojaObservacionState extends State<_HojaObservacion> {
                 ),
               ),
               _Dato(rotulo: 'Cuándo', valor: Text(fechaLargaObs(o.creadaEn), style: _Dato.estilo.copyWith(fontFeatures: tTabular))),
-              if (o.origen.isNotEmpty) _Dato(rotulo: 'Origen', valor: Text(o.origen, style: _Dato.estilo)),
               if (o.categoria.isNotEmpty) _Dato(rotulo: 'Categoría', valor: Text(o.categoria, style: _Dato.estilo)),
             ],
           ),

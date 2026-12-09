@@ -253,19 +253,13 @@ class Observaciones {
       });
 }
 
-/// El origen que enseña el formulario (el único desplegable que admite «ninguno» en este tipo).
-int? origenElegido(WidgetTester tester) => tester.widget<DropdownButton<int?>>(find.byType(DropdownButton<int?>).first).value;
-
-/// Una observación con su texto, la prioridad alta, el origen y una foto; y se sale con «atrás». Devuelve la copia.
+/// Una observación con su texto, la prioridad alta y una foto; y se sale con «atrás». Devuelve la copia.
 Future<String> observacionAMedias(WidgetTester tester, Observaciones m) async {
   await tester.tap(find.text('abrir'));
   await tester.pumpAndSettle();
   expect(find.text('Tienes una observación a medias'), findsNothing);
   await tester.enterText(find.byType(TextField), 'La santamaría no baja');
   await tocar(tester, find.text('Alta'));
-  await tocar(tester, find.byType(DropdownButton<int?>).first);
-  await tester.tap(find.text('GHM Maturín').last);
-  await tester.pumpAndSettle();
   await tocar(tester, find.text('Cámara'));
   await darVueltas(tester, () => find.byType(Image).evaluate().isNotEmpty);
   await tester.pumpAndSettle();
@@ -521,7 +515,6 @@ void main() {
       await tester.tap(find.text('Seguir'));
       await tester.pumpAndSettle();
       expect(find.text('La santamaría no baja'), findsOneWidget);
-      expect(origenElegido(tester), 8, reason: 'el origen sigue elegido');
       expect(imagenDe(copia), findsOneWidget);
 
       await tocar(tester, find.text('Enviar observación'));
@@ -534,7 +527,6 @@ void main() {
       expect(campo(cuerpo, 'tipo_id'), '4');
       expect(campo(cuerpo, 'descripcion'), 'La santamaría no baja');
       expect(campo(cuerpo, 'prioridad'), 'alta');
-      expect(campo(cuerpo, 'location_id'), '8');
       expect(campo(cuerpo, 'conversacion_id'), '77');
       expect(cuerpo, contains('filename="observacion-1.jpg"'));
       expect(m.local.datos[m.clave], '', reason: 'enviada: fuera el borrador');
@@ -554,7 +546,6 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('La santamaría no baja'), findsNothing);
       expect(find.byType(Image), findsNothing);
-      expect(origenElegido(tester), isNull, reason: 'sin origen elegido');
       expect(m.local.datos[m.clave], '', reason: 'lo guardado se borra');
       // Windows no deja borrar un archivo abierto, y al tocar «Empezar otro» la foto todavía se está pintando: en
       // la PC de trabajo (`tools/probar.py`) la copia se queda. Android y el CI (Linux) sí la borran, y aquí se comprueba.

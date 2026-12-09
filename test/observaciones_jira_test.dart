@@ -522,7 +522,7 @@ void main() {
       expect(dropRect.width, greaterThan(220));
     });
 
-    testWidgets('botón único por permiso directa, sin título separado, origen condicional y fotos en tarjeta', (tester) async {
+    testWidgets('botón único por permiso directa, sin título separado, sin origen y fotos en tarjeta', (tester) async {
       pantallaMovil(tester);
       final llamadas = <http.Request>[];
       final datos = datosJiraJson(
@@ -548,15 +548,12 @@ void main() {
               'ok': true,
               'tipos': const [],
               'categorias': [
-                {'id': 1, 'nombre': 'Sistemas', 'requiere_origen': false},
-                {'id': 2, 'nombre': 'Mantenimiento tienda', 'requiere_origen': true},
+                {'id': 1, 'nombre': 'Sistemas'},
+                {'id': 2, 'nombre': 'Mantenimiento tienda'},
               ],
               'puede_sugerir_general': true,
               'prioridades': {'alta': 'Alta', 'media': 'Media', 'baja': 'Baja'},
               'max_fotos': 4,
-              'ubicaciones': [
-                {'id': 8, 'nombre': 'GHM Maturín'},
-              ],
             });
           }
           if (r.method == 'POST') return respuestaJson({'ok': true, 'msg': 'Creada directa', 'datos': datos});
@@ -579,32 +576,21 @@ void main() {
       expect(find.byKey(const ValueKey('obs_desc')), findsOneWidget);
       expect(find.text('Crear observación → Hacer'), findsOneWidget);
 
-      // 3) Sin categoría con requiere_origen, el selector de Origen NO aparece
+      // 3) Nunca aparece selector de Origen aunque se cambie de categoría
       expect(find.byKey(const ValueKey('obs_ori_sel')), findsNothing);
-
-      // Al elegir categoría que requiere origen, aparece Origen *
       await tester.tap(find.byKey(const ValueKey('obs_cat_sel')));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Mantenimiento tienda').last);
       await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('obs_ori_sel')), findsOneWidget);
+      expect(find.byKey(const ValueKey('obs_ori_sel')), findsNothing);
 
       // Observación obligatoria: enviar vacío muestra error
       await tester.tap(find.text('Crear observación → Hacer'));
       await tester.pumpAndSettle();
       expect(find.text('Escribe la observación antes de enviarla.'), findsOneWidget);
 
-      // Con observación pero sin origen elegido -> pide origen
+      // Con observación -> envía directo a /mi-panel/observaciones/directa sin pedir origen
       await tester.enterText(find.byKey(const ValueKey('obs_desc')), 'Revisar aire acondicionado');
-      await tester.tap(find.text('Crear observación → Hacer'));
-      await tester.pumpAndSettle();
-      expect(find.text('Elige el origen / ubicación para esta categoría.'), findsOneWidget);
-
-      // Elegir origen y enviar -> va a /mi-panel/observaciones/directa
-      await tester.tap(find.byKey(const ValueKey('obs_ori_sel')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('GHM Maturín').last);
-      await tester.pumpAndSettle();
       await tester.tap(find.text('Crear observación → Hacer'));
       for (var i = 0; i < 50 && !llamadas.any((r) => r.method == 'POST' && r.url.path.endsWith('/mi-panel/observaciones/directa')); i++) {
         await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));

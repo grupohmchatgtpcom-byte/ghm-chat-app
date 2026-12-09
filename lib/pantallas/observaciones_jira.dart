@@ -1031,7 +1031,6 @@ class _TarjetaJira extends StatelessWidget {
                     Row(mainAxisSize: MainAxisSize.min, children: [Text('→ ', style: TextStyle(color: tGris2)), CaraTarea(dev, lado: 20), const SizedBox(width: 5), Text(dev.nombre, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: tTinta2))])
                   else if (o.flujoEstado != 'pendiente_aprobacion' && o.flujoEstado != 'rechazada')
                     Text('Sin asignar', style: TextStyle(fontSize: 12, color: tGris2)),
-                  if (o.origen.isNotEmpty) Text('📍 ${o.origen}', style: TextStyle(fontSize: 12, color: tGris)),
                 ],
               ),
               const SizedBox(height: 10),
@@ -1289,7 +1288,6 @@ class _HojaJiraState extends State<_HojaJira> {
                     runSpacing: 4,
                     children: [
                       Text('Solicitante: ${aut.nombre}', style: TextStyle(fontSize: 12.5, color: tGris, fontWeight: FontWeight.w600)),
-                      if (o.origen.isNotEmpty) Text('📍 ${o.origen}', style: TextStyle(fontSize: 12.5, color: tGris)),
                     ],
                   ),
                 ],

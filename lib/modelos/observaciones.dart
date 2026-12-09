@@ -204,7 +204,6 @@ class Observacion {
     this.puedeAprobar,
     this.puedeTrabajar,
     this.categoria = '',
-    this.origen = '',
     required this.prioridad,
     this.titulo = '',
     required this.descripcion,
@@ -255,7 +254,6 @@ class Observacion {
       puedeAprobar: j.containsKey('puede_aprobar') ? aBool(j['puede_aprobar']) : null,
       puedeTrabajar: j.containsKey('puede_trabajar') ? aBool(j['puede_trabajar']) : null,
       categoria: aTexto(j['categoria']).trim(),
-      origen: aTexto(j['origen']).trim(),
       prioridad: prioridadesObs.contains(p) ? p : 'media',
       titulo: titRaw.isNotEmpty ? titRaw : desc,
       descripcion: desc,
@@ -294,7 +292,6 @@ class Observacion {
   final bool? puedeAprobar;
   final bool? puedeTrabajar;
   final String categoria;
-  final String origen;
   final String prioridad;
   final String titulo;
   final String descripcion;
@@ -336,12 +333,12 @@ class Observacion {
     return duracionProcesoSeg;
   }
 
-  /// «Mantenimiento · Electricidad · Tienda Centro»: el tipo, la categoría y el origen que tenga.
-  String get meta => [tipo, categoria, origen].where((s) => s.isNotEmpty).join(' · ');
+  /// «Mantenimiento · Electricidad»: el tipo y la categoría que tenga.
+  String get meta => [tipo, categoria].where((s) => s.isNotEmpty).join(' · ');
 
-  /// Lo que se busca: el ID, título, texto, sección, tipo, categoría, origen, solicitante, responsable y nota.
+  /// Lo que se busca: el ID, título, texto, sección, tipo, categoría, solicitante, responsable y nota.
   String busqueda(String autorNombre, {String devNombre = ''}) =>
-      ['#$id', titulo, descripcion, seccion, tipo, categoria, origen, autorNombre, devNombre, resuelta?.nota ?? '', motivoRechazo].join(' ');
+      ['#$id', titulo, descripcion, seccion, tipo, categoria, autorNombre, devNombre, resuelta?.nota ?? '', motivoRechazo].join(' ');
 }
 
 class DatosObservaciones {
