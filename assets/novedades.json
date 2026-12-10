@@ -18,6 +18,11 @@
         "emoji": "⚡",
         "titulo": "Exportación de PDF y Excel del Catálogo más rápida",
         "texto": "Optimización de generación y caché para exportar y compartir el catálogo filtrado o los productos seleccionados mucho más rápido."
+      },
+      {
+        "emoji": "✏️",
+        "titulo": "Botón de Nuevo mensaje visible sobre la barra inferior",
+        "texto": "Corregida la posición del botón flotante de nuevo mensaje en Chats para que siempre quede despejado encima de la barra de navegación."
       }
     ]
   },

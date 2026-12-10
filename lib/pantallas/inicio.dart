@@ -348,10 +348,12 @@ class _InicioPantallaState extends State<InicioPantalla> with WidgetsBindingObse
     final sinLeer = chats.conversaciones.where((c) => !c.archivado && !c.silenciado).fold(0, (a, c) => a + c.noLeidos);
     // Lo que ocupa la barra flotante: las demás pestañas se quedan encima de ella; la de Chats pasa por debajo.
     final altoBarra = _BarraPestanas.alto + MediaQuery.paddingOf(context).bottom;
-    Widget sobreLaBarra(Widget hijo) => MediaQuery.removePadding(
-          context: context,
-          removeBottom: true,
-          child: Padding(padding: EdgeInsets.only(bottom: altoBarra), child: hijo),
+    Widget sobreLaBarra(Widget hijo) => Builder(
+          builder: (innerCtx) => MediaQuery.removePadding(
+            context: innerCtx,
+            removeBottom: true,
+            child: Padding(padding: EdgeInsets.only(bottom: altoBarra), child: hijo),
+          ),
         );
     return PopScope(
       canPop: _actual == 0,
@@ -373,29 +375,42 @@ class _InicioPantallaState extends State<InicioPantalla> with WidgetsBindingObse
           children: [
             const _BarraDescargaOffline(),
             Expanded(
-              child: MediaQuery.removePadding(
-                context: context,
-                removeTop: false,
-                child: IndexedStack(
-                  index: _actual,
-                  children: [
-                    ChatsPantalla(campana: _campana),
-                    sobreLaBarra(NuevoMensajePantalla(
-                      chats: chats,
-                      miId: app.arranque?.usuarioId ?? 0,
-                      puedeCrearPrivado: app.arranque?.crearPrivado ?? false,
-                      alAbrir: _abrir,
-                      comoPestana: true,
-                    )),
-                    if (_visitadas.contains(2))
-                      sobreLaBarra(MiPanelPantalla(vez: _vecesPanel))
-                    else
-                      const SizedBox.shrink(),
-                    // «Sistema» abre el navegador: su sitio en la pila no se ve nunca.
-                    const SizedBox.shrink(),
-                    sobreLaBarra(const PerfilPantalla()),
-                  ],
-                ),
+              child: ListenableBuilder(
+                listenable: SincronizadorOffline.instancia,
+                builder: (bodyContext, _) {
+                  final mq = MediaQuery.of(bodyContext);
+                  final padAbajo = mq.viewInsets.bottom > 0
+                      ? mq.padding.bottom
+                      : (mq.padding.bottom < altoBarra ? altoBarra : mq.padding.bottom);
+                  return MediaQuery(
+                    data: mq.copyWith(
+                      padding: mq.padding.copyWith(
+                        top: SincronizadorOffline.instancia.descargando ? 0 : mq.padding.top,
+                        bottom: padAbajo,
+                      ),
+                    ),
+                    child: IndexedStack(
+                      index: _actual,
+                      children: [
+                        ChatsPantalla(campana: _campana),
+                        sobreLaBarra(NuevoMensajePantalla(
+                          chats: chats,
+                          miId: app.arranque?.usuarioId ?? 0,
+                          puedeCrearPrivado: app.arranque?.crearPrivado ?? false,
+                          alAbrir: _abrir,
+                          comoPestana: true,
+                        )),
+                        if (_visitadas.contains(2))
+                          sobreLaBarra(MiPanelPantalla(vez: _vecesPanel))
+                        else
+                          const SizedBox.shrink(),
+                        // «Sistema» abre el navegador: su sitio en la pila no se ve nunca.
+                        const SizedBox.shrink(),
+                        sobreLaBarra(const PerfilPantalla()),
+                      ],
+                    ),
+                  );
+                },
               ),
             ),
           ],
