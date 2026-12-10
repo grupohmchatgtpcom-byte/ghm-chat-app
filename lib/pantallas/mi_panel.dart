@@ -21,6 +21,7 @@ import 'cashea.dart';
 import 'conteo_panel.dart';
 import 'inventario_panel.dart';
 import 'egresos.dart';
+import 'flujo_caja.dart';
 import 'marketing.dart';
 import 'metas.dart';
 import 'mi_aviso.dart';
@@ -39,7 +40,9 @@ import 'codigos_barras_panel.dart';
 import 'vehiculos_panel.dart';
 import 'meta_tienda.dart';
 import 'ventas.dart';
+import 'visitas_panel.dart';
 import '../ui/apariencia.dart';
+import '../ui/flujo_caja_ui.dart';
 
 /// Pide Mi panel (`mi-panel/datos`, los mismos datos de la página de la web), con los filtros de los pedidos.
 Future<MiPanel> pedirMiPanel(Api api, [Map<String, String> filtros = const {}]) async {
@@ -292,6 +295,15 @@ class _Botones extends StatelessWidget {
         pastillaAmbar: true,
         alTocar: () => abrir(EgresosPantalla(api: api)),
       ));
+    }
+    // «Flujo de caja» nativo en Mi panel (app 0.9.83): saldos por canal, movimientos, registro y cierres diarios.
+    // El servidor solo lo enciende para la app que lo abre (`MiPanelAppController::APP_CON_FLUJO_CAJA`).
+    if (p.ve('flujo_caja')) {
+      cuadros.add(BotonFlujoCajaPanel(api: api, vez: p, alTocar: () => abrir(FlujoCajaPantalla(api: api))));
+    }
+    // «Visitas y rutas» nativo en Mi panel (app 0.9.83): visitas de vendedores y gerentes, equipo, rutas y cartera.
+    if (p.ve('visitas')) {
+      cuadros.add(BotonVisitasPanel(api: api, vez: p, alTocar: () => abrir(VisitasPanelPantalla(api: api))));
     }
     // «Material de marketing» (app 0.9.45, 20 nov 2026), como la web: 📣 sobre cian y lo que toca publicar hoy. Solo ver y
     // descargar; publicar sigue en la web. Lo enciende el servidor (`APP_CON_MARKETING`) si el módulo de David está arriba.

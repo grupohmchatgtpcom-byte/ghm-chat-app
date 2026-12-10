@@ -224,6 +224,7 @@ class PosEstado extends ChangeNotifier {
     this.conv = 0,
     this.pedidoId = 0,
     this.desdeCotizacionId = 0,
+    this.pedidoClientePortalId = 0,
     this.ubicacionInicial = 0,
     this.productosIniciales = const [],
     this.espera = const Duration(milliseconds: 400),
@@ -256,6 +257,9 @@ class PosEstado extends ChangeNotifier {
 
   /// La cotización desde la que se arma este pedido («Pasar a pedido»), o 0.
   final int desdeCotizacionId;
+
+  /// Pedido del portal de Revisión gratis que se monta al abrir el POS de tienda (`Montar en POS`), o 0.
+  final int pedidoClientePortalId;
 
   /// Opcional: tienda y productos precargados desde el catálogo de chat.
   final int ubicacionInicial;
@@ -454,6 +458,10 @@ class PosEstado extends ChangeNotifier {
       cliente = cli;
       clienteAsignado = true;
     }
+    final pedInfo = aMapa(datos['pedido']);
+    if (nota.trim().isEmpty && aTexto(pedInfo['nota']).trim().isNotEmpty) {
+      nota = aTexto(pedInfo['nota']).trim();
+    }
     var agregados = 0;
     for (final it in aListaDeMapas(datos['items'])) {
       final prodMap = aMapa(it['producto']);
@@ -484,6 +492,52 @@ class PosEstado extends ChangeNotifier {
     return (agregados: agregados, clienteAsignado: clienteAsignado);
   }
 
+  /// Pide al servidor los datos enriquecidos del pedido del portal (`montar-datos`), lo monta en el carrito
+  /// y lo marca como atendido (`marcar-montado`, lo cual refresca en vivo la ficha en el chat).
+  Future<void> _cargarPedidoClientePortal() async {
+    if (_yaMontoPedidoPortal || pedidoClientePortalId <= 0 || ubicacion <= 0) return;
+    _yaMontoPedidoPortal = true;
+    cargandoPedidoPortal = true;
+    notifyListeners();
+    try {
+      final r = exigirExito(await api.get(
+        '/pos/pedidos-clientes/$pedidoClientePortalId/montar-datos',
+        query: {'location_id': '$ubicacion'},
+      ));
+      final datos = aMapa(r['datos']);
+      final pedInfo = aMapa(datos['pedido']);
+      final codigo = aTexto(pedInfo['codigo']).trim().isEmpty ? '#$pedidoClientePortalId' : aTexto(pedInfo['codigo']).trim();
+      final cliNom = aTexto(pedInfo['cliente_nombre']).trim().isEmpty
+          ? aTexto(aMapa(datos['contact'])['name']).trim()
+          : aTexto(pedInfo['cliente_nombre']).trim();
+      final res = montarPedidoCliente(datos);
+      if (res.agregados == 0) {
+        avisoBorrador = 'Este pedido no tiene productos disponibles para montar.';
+        return;
+      }
+      try {
+        final mr = await api.post(
+          '/pos/pedidos-clientes/$pedidoClientePortalId/marcar-montado',
+          {'location_id': '$ubicacion'},
+        );
+        if (mr['ok'] == true) {
+          actualizarConteoPedidosClientes(aInt(mr['pendientes']));
+        }
+      } catch (_) {}
+      final avisoCliente = res.clienteAsignado
+          ? ''
+          : (cliNom.isEmpty ? ' (selecciona al cliente por C.I.)' : ' (cliente $cliNom sin ficha enlazada: búscalo por C.I.)');
+      avisoBorrador = 'Pedido $codigo montado en el POS (${res.agregados} producto${res.agregados == 1 ? '' : 's'})$avisoCliente.';
+    } on ApiError catch (e) {
+      avisoBorrador = e.sinRed ? '${e.avisoCorto}: no se pudo cargar el pedido del cliente.' : e.mensaje;
+    } catch (e) {
+      avisoBorrador = e.toString();
+    } finally {
+      cargandoPedidoPortal = false;
+      notifyListeners();
+    }
+  }
+
   bool get esVenta => tipo == 'venta';
 
   /// Los tres con el carrito que calcula el servidor.
@@ -492,6 +546,9 @@ class PosEstado extends ChangeNotifier {
   /// Facturar un pedido: lo que trajo `pos/inicio` de él (`folio`, `bloqueado`, `material`, `puede_credito`…).
   bool get facturando => esVenta && pedidoId > 0;
   bool get desdeCotizacion => tipo == 'pedido' && desdeCotizacionId > 0;
+  bool get montandoPedidoPortal => esVenta && pedidoClientePortalId > 0;
+  bool cargandoPedidoPortal = false;
+  bool _yaMontoPedidoPortal = false;
   Map<String, dynamic> get cotizacionOrigen => aMapa(inicio?['cotizacion']);
   String get folioCotizacion => aTexto(cotizacionOrigen['folio']);
   Map<String, dynamic> get pedido => aMapa(inicio?['pedido']);
@@ -1012,12 +1069,23 @@ class PosEstado extends ChangeNotifier {
       _cargarCotizacion(aMapa(r['cotizacion']));
       _calcularAlCargar = true;
     }
+    if (montandoPedidoPortal && !_yaMontoPedidoPortal && ubicacionInicial > 0 && ubicacionInicial != ubicacion) {
+      final cajaLoc = aInt(caja['ubicacion']);
+      if ((!cajaAbierta || cajaLoc <= 0 || cajaLoc == ubicacionInicial) &&
+          (cambiaUbicacion || !cajaAbierta) &&
+          ubicaciones.any((u) => aInt(u['id']) == ubicacionInicial)) {
+        ubicacion = ubicacionInicial;
+      }
+    }
     error = null;
     notifyListeners();
     if (_calcularAlCargar) {
       _calcularAlCargar = false;
       // Lo restaurado: el carrito se vuelve a pedir al servidor, como al cambiar algo.
       if (conCarrito && lineas.isNotEmpty) _cambioDelCarrito();
+    }
+    if (montandoPedidoPortal && !_yaMontoPedidoPortal && cajaAbierta) {
+      await _cargarPedidoClientePortal();
     }
     await buscar('');
     unawaited(cargarConteoPedidosClientes());
@@ -1247,6 +1315,9 @@ class PosEstado extends ChangeNotifier {
       inicio = {...?inicio, 'caja': aMapa(r['caja'])};
       if (tienda != ubicacion) {
         await cambiarUbicacion(tienda);
+      }
+      if (montandoPedidoPortal && !_yaMontoPedidoPortal && cajaAbierta) {
+        await _cargarPedidoClientePortal();
       }
     } finally {
       abriendoCaja = false;

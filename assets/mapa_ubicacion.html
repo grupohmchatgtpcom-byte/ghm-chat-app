@@ -12,6 +12,24 @@
   .yo { width: 18px; height: 18px; box-sizing: border-box; border-radius: 50%; background: #2f8cf4; border: 3px solid #fff;
         box-shadow: 0 1px 5px rgba(0, 0, 0, .35); }
   .pin svg { display: block; filter: drop-shadow(0 2px 3px rgba(0, 0, 0, .35)); }
+  .vis-wrap { position: relative; width: 30px; height: 30px; pointer-events: none; display: grid; place-items: center; }
+  .vis-wrap.es-cli { width: 26px; height: 26px; }
+  .vis-lbl {
+    position: absolute; bottom: calc(100% + 5px); left: 50%; transform: translateX(-50%);
+    padding: 2px 7px; border-radius: 999px; background: #fff; color: #0f172a;
+    font: 800 11px/1.2 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    white-space: nowrap; box-shadow: 0 2px 6px rgba(15, 23, 42, .2), inset 0 0 0 1px rgba(15, 23, 42, .08);
+  }
+  .noche .vis-lbl { background: #1e293b; color: #f8fafc; box-shadow: 0 2px 8px rgba(0, 0, 0, .45), inset 0 0 0 1px rgba(255, 255, 255, .14); }
+  .vis-pin {
+    width: 100%; height: 100%; box-sizing: border-box; border-radius: 50%; background: #1d4ed8; color: #fff;
+    border: 2.5px solid #fff; box-shadow: 0 4px 12px rgba(15, 23, 42, .35);
+    display: grid; place-items: center;
+  }
+  .vis-pin.ok { background: #15803d; }
+  .vis-pin.mal { background: #b91c1c; }
+  .vis-pin.cli { background: #0f172a; }
+  .vis-dot { width: 8px; height: 8px; border-radius: 50%; background: #fff; }
   .maplibregl-ctrl-attrib { font: 10px/1.35 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
   /* De noche el crédito va oscuro, como el del mapa de las rutas. */
   .noche .maplibregl-ctrl-attrib { background: rgba(30, 42, 60, .82) !important; color: #a7b3c6; }
@@ -92,6 +110,7 @@
   }
 
   var mapa = null, noche = false, quieto = false, yo = null, marcaYo = null, marcaPunto = null;
+  var marcaVisita = null, marcaCliente = null, lineaVisitaData = null, lineaVisitaColor = '#1d4ed8';
   var VACIO = { type: 'FeatureCollection', features: [] };
 
   // El círculo de la precisión del GPS, en metros.
@@ -107,13 +126,25 @@
     if (!mapa || !mapa.getSource('precision')) { return; }
     mapa.getSource('precision').setData(yo && yo.precision > 0 ? circulo(yo.lat, yo.lng, yo.precision) : VACIO);
   }
+  function ponerLineaVisita() {
+    if (!mapa || !mapa.getSource('linea-visita')) { return; }
+    mapa.getSource('linea-visita').setData(lineaVisitaData || VACIO);
+    if (mapa.getLayer('linea-visita-trazo')) {
+      mapa.setPaintProperty('linea-visita-trazo', 'line-color', lineaVisitaColor);
+    }
+  }
   function capasPropias() {
     if (!mapa.getSource('precision')) {
       mapa.addSource('precision', { type: 'geojson', data: VACIO });
       mapa.addLayer({ id: 'precision', type: 'fill', source: 'precision', paint: { 'fill-color': '#2f8cf4', 'fill-opacity': .14 } });
       mapa.addLayer({ id: 'precision-borde', type: 'line', source: 'precision', paint: { 'line-color': '#2f8cf4', 'line-opacity': .4, 'line-width': 1 } });
     }
+    if (!mapa.getSource('linea-visita')) {
+      mapa.addSource('linea-visita', { type: 'geojson', data: VACIO });
+      mapa.addLayer({ id: 'linea-visita-trazo', type: 'line', source: 'linea-visita', paint: { 'line-color': lineaVisitaColor, 'line-width': 2.5, 'line-dasharray': [2, 2] } });
+    }
     ponerPrecision();
+    ponerLineaVisita();
   }
 
   // { lat, lng, zoom, noche, quieto, modo: 'elegir' | 'ver', punto: {lat, lng}, margenArriba }
@@ -197,6 +228,56 @@
     } else {
       marcaPunto.setLngLat([lng, lat]);
     }
+  };
+
+  function crearPinVisita(etiqueta, variante) {
+    var wrap = document.createElement('div');
+    wrap.className = 'vis-wrap' + (variante === 'cli' ? ' es-cli' : '');
+    if (etiqueta) {
+      var lbl = document.createElement('span');
+      lbl.className = 'vis-lbl';
+      lbl.textContent = etiqueta;
+      wrap.appendChild(lbl);
+    }
+    var pin = document.createElement('span');
+    pin.className = 'vis-pin' + (variante ? (' ' + variante) : '');
+    var dot = document.createElement('span');
+    dot.className = 'vis-dot';
+    pin.appendChild(dot);
+    wrap.appendChild(pin);
+    return wrap;
+  }
+
+  window.ponerVisita = function (lat, lng, estado, etiqueta) {
+    if (!mapa) { return; }
+    if (marcaVisita) { try { marcaVisita.remove(); } catch (e) {} }
+    marcaVisita = new maplibregl.Marker({ element: crearPinVisita(etiqueta || '', estado || ''), anchor: 'center' })
+      .setLngLat([lng, lat]).addTo(mapa);
+  };
+
+  window.ponerClienteVisita = function (lat, lng, etiqueta) {
+    if (!mapa) { return; }
+    if (marcaCliente) { try { marcaCliente.remove(); } catch (e) {} }
+    marcaCliente = new maplibregl.Marker({ element: crearPinVisita(etiqueta || 'Cliente', 'cli'), anchor: 'center' })
+      .setLngLat([lng, lat]).addTo(mapa);
+  };
+
+  window.trazarLineaVisita = function (lat1, lng1, lat2, lng2, color) {
+    lineaVisitaColor = color || '#1d4ed8';
+    lineaVisitaData = {
+      type: 'Feature',
+      properties: {},
+      geometry: { type: 'LineString', coordinates: [[lng1, lat1], [lng2, lat2]] }
+    };
+    ponerLineaVisita();
+  };
+
+  window.encuadrarPuntos = function (lat1, lng1, lat2, lng2, dur) {
+    if (!mapa) { return; }
+    var b = new maplibregl.LngLatBounds();
+    b.extend([lng1, lat1]);
+    b.extend([lng2, lat2]);
+    mapa.fitBounds(b, { padding: 44, maxZoom: 16, duration: quieto ? 0 : (dur || 0) });
   };
 
   window.ponerNoche = function (n) {

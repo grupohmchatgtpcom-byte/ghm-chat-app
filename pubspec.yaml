@@ -4,7 +4,7 @@ publish_to: 'none'
 
 # versión visible + número de compilación. El número SIEMPRE sube: Android no
 # instala encima una compilación con un número menor o igual.
-version: 0.9.82+108
+version: 0.9.83+109
 
 environment:
   sdk: ^3.5.0

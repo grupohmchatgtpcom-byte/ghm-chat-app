@@ -73,6 +73,26 @@ Future<String?> abrirPedidoDesdeCotizacion(BuildContext context, {required Api a
   );
 }
 
+/// «🛒 Montar en POS» desde una ficha de Pedido de cliente del portal de Revisión gratis (`revision_pedido`):
+/// abre el POS de venta en la tienda del pedido y carga sus productos y cliente directamente en el carrito.
+Future<String?> abrirMontarPedidoClientePos(
+  BuildContext context, {
+  required Api api,
+  required int pedidoClienteId,
+  int ubicacionInicial = 0,
+}) {
+  return Navigator.of(context).push(
+    MaterialPageRoute<String>(
+      builder: (_) => PosSolicitudPantalla(
+        api: api,
+        tipo: 'venta',
+        ubicacionInicial: ubicacionInicial,
+        pedidoClientePortalId: pedidoClienteId,
+      ),
+    ),
+  );
+}
+
 const _violeta = Color(0xFF7C3AED);
 const _ambar = Color(0xFFB45309);
 const _verdeAzul = Color(0xFF0F766E);
@@ -96,6 +116,7 @@ class PosSolicitudPantalla extends StatefulWidget {
     this.conv = 0,
     this.pedidoId = 0,
     this.desdeCotizacionId = 0,
+    this.pedidoClientePortalId = 0,
     this.ubicacionInicial = 0,
     this.productosIniciales = const [],
     this.clienteInicial,
@@ -111,6 +132,9 @@ class PosSolicitudPantalla extends StatefulWidget {
 
   /// La cotización desde la que se crea este pedido (`abrirPedidoDesdeCotizacion`), o 0.
   final int desdeCotizacionId;
+
+  /// El pedido del portal de Revisión gratis que se monta al abrir el POS (`abrirMontarPedidoClientePos`), o 0.
+  final int pedidoClientePortalId;
 
   /// Tienda y productos opcionales al abrir desde el catálogo del chat.
   final int ubicacionInicial;
@@ -167,6 +191,7 @@ class _PosSolicitudPantallaState extends State<PosSolicitudPantalla> {
       conv: widget.conv,
       pedidoId: widget.pedidoId,
       desdeCotizacionId: widget.desdeCotizacionId,
+      pedidoClientePortalId: widget.pedidoClientePortalId,
       ubicacionInicial: widget.ubicacionInicial,
       productosIniciales: widget.productosIniciales,
       clienteInicial: widget.clienteInicial,
@@ -182,7 +207,7 @@ class _PosSolicitudPantallaState extends State<PosSolicitudPantalla> {
   /// Si hay uno a medias, «¿lo sigues o empiezas otro?» antes de cargar: con «Seguir», lo guardado se ve aunque no haya
   /// red, y el servidor completa lo demás al llegar.
   Future<void> _abrir() async {
-    final b = widget.productosIniciales.isNotEmpty ? null : await _e.leerBorrador();
+    final b = (widget.productosIniciales.isNotEmpty || widget.pedidoClientePortalId > 0) ? null : await _e.leerBorrador();
     if (!mounted) return;
     if (b != null) {
       setState(() => _preguntando = true);

@@ -51,6 +51,7 @@ import 'ficha_inventario.dart';
 import 'ficha_lavado_salida.dart';
 import 'ficha_marketing.dart';
 import 'ficha_precio_producto.dart';
+import 'ficha_revision_pedido.dart';
 import 'ficha_sugerencia.dart';
 import 'ficha_traslado.dart';
 import 'ficha_venta_pos.dart';
@@ -156,6 +157,7 @@ class TarjetaFicha extends StatelessWidget {
       TipoFicha.llavesJuego => TarjetaJuegoLlaves(ficha: ficha, c: contexto, comentar: _Comentar(ficha: ficha, c: contexto)),
       TipoFicha.codigoBarras => TarjetaCodigoBarras(ficha: ficha, c: contexto, comentar: _Comentar(ficha: ficha, c: contexto)),
       TipoFicha.sugerencia => TarjetaSugerencia(ficha: ficha, c: contexto, comentar: _Comentar(ficha: ficha, c: contexto)),
+      TipoFicha.revisionPedido => TarjetaRevisionPedido(ficha: ficha, c: contexto, comentar: _Comentar(ficha: ficha, c: contexto)),
       TipoFicha.traslado => TarjetaTraslado(ficha: ficha, c: contexto, comentar: _Comentar(ficha: ficha, c: contexto)),
       TipoFicha.ventaPos => TarjetaVentaPos(ficha: ficha, c: contexto, comentar: _Comentar(ficha: ficha, c: contexto)),
       TipoFicha.precioProducto => TarjetaPrecioProducto(ficha: ficha, c: contexto, comentar: _Comentar(ficha: ficha, c: contexto)),

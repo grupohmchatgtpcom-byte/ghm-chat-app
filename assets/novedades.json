@@ -1,5 +1,27 @@
 [
   {
+    "version": "0.9.83",
+    "build": 109,
+    "fecha": "2026-12-10",
+    "novedades": [
+      {
+        "emoji": "📍",
+        "titulo": "Dashboard nativo de Visitas y rutas en Mi panel",
+        "texto": "Supervisa visitas de vendedores y gerentes, desempeño del equipo, rutas asignadas, cartera con deuda por visitar, facturas pendientes con descarga de PDF y mapa OpenFreeMap con zoom al punto exacto."
+      },
+      {
+        "emoji": "💰",
+        "titulo": "Nuevo módulo nativo de Flujo de caja en Mi panel",
+        "texto": "Consulta saldos por canal en USD y Bs, filtra movimientos y top categorías con vista previa de soportes, registra ingresos y egresos con gastos fijos y comisión automática, y realiza o revierte cierres diarios de Flujo de caja y Pagos físicos."
+      },
+      {
+        "emoji": "🛍️",
+        "titulo": "Nuevas fichas operativas de Pedidos de clientes (Revisión gratis)",
+        "texto": "Diseño más práctico en el chat con acceso directo a WhatsApp y llamada, copia rápida de cédula, montaje directo en POS y rechazo rápido en un toque."
+      }
+    ]
+  },
+  {
     "version": "0.9.82",
     "build": 108,
     "fecha": "2026-12-10",

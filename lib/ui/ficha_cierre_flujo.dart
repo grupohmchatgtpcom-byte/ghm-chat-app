@@ -9,11 +9,13 @@ import '../config.dart';
 import '../modelos/fichas.dart';
 import '../modelos/mensaje.dart';
 import '../modelos/util.dart';
+import '../pantallas/flujo_caja.dart';
 import '../pantallas/visor_imagenes.dart';
 import 'abrir_archivo.dart';
 import 'apariencia.dart';
 import 'ficha_comun.dart';
 import 'ficha_tarjetas.dart' show ContextoFicha;
+import 'flujo_caja_ui.dart' show fcAbrirPdfOSoporte;
 import 'galeria_soportes.dart';
 
 // La ficha «Cierre del flujo de caja» en el chat (app 0.9.39, 14 nov 2026), la `renderizarTarjetaCierreFlujo` de la web: el
@@ -222,7 +224,7 @@ class _TarjetaCierreFlujoState extends State<TarjetaCierreFlujo> {
                           color: _teal,
                           claro: true,
                           alto: 40,
-                          alTocar: () => abrirEnlace(context, urlDelSitio(txt(sp, 'url'))),
+                          alTocar: () => fcAbrirPdfOSoporte(context, widget.c.api, txt(sp, 'url'), nombreSugerido: 'soporte_cierre_$id.pdf'),
                         ),
                       ),
                 ],
@@ -270,7 +272,7 @@ class _TarjetaCierreFlujoState extends State<TarjetaCierreFlujo> {
                     etiqueta: 'Abrir el soporte PDF del cierre',
                     color: _teal,
                     alto: 44,
-                    alTocar: () => abrirEnlace(context, urlDelSitio(txt(s, 'soporte'))),
+                    alTocar: () => fcAbrirPdfOSoporte(context, widget.c.api, txt(s, 'soporte'), nombreSugerido: 'cierre_flujo_$id.pdf'),
                   ),
                 if (txt(s, 'link').isNotEmpty)
                   BotonFicha(
@@ -280,7 +282,14 @@ class _TarjetaCierreFlujoState extends State<TarjetaCierreFlujo> {
                     color: _teal,
                     claro: true,
                     alto: 44,
-                    alTocar: () => abrirEnlace(context, urlDelSitio(txt(s, 'link'))),
+                    alTocar: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => FlujoCajaPantalla(
+                          api: widget.c.api,
+                          fechaInicial: txt(s, 'fecha').isNotEmpty ? txt(s, 'fecha') : null,
+                        ),
+                      ),
+                    ),
                   ),
                 // `.ccj-pie`: quién (en negrita) y cuándo.
                 if (txt(s, 'quien').isNotEmpty || txt(s, 'cuando').isNotEmpty)

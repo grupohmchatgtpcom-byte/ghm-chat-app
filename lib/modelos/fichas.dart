@@ -66,6 +66,7 @@ enum TipoFicha {
   llavesJuego,
   codigoBarras,
   sugerencia,
+  revisionPedido,
   traslado,
   ventaPos,
   precioProducto,
@@ -122,6 +123,8 @@ TipoFicha tipoDeFicha(FichaAccion f) {
   // Lo que un cliente escribió en el buzón de su ficha, en el portal de «Revisión gratis» (10 nov 2026, `AvisoSugerencia`):
   // sale por las Reglas y su clave es la de la regla, así que solo la dice el tipo. Su número es el de la sugerencia.
   if (t == 'revision_sugerencia') return TipoFicha.sugerencia;
+  // Un pedido enviado por un cliente desde el portal de «Revisión gratis» (`AvisoPedidoPortal`, `ChatRevisionPedido`).
+  if (t == 'revision_pedido' || c == 'revision_pedido') return TipoFicha.revisionPedido;
   // Una transferencia de stock (19 nov 2026, `AvisoTraslado::ficha`, `renderizarTarjetaTraslado`): sale por las Reglas, una
   // por cada paso, y se pinta del snapshot. Sin esto caía en trámite, y su «Ver Ficha Completa» abriría el egreso de ese
   // número (`ajax/ficha_info` solo sirve trámites).
@@ -131,6 +134,7 @@ TipoFicha tipoDeFicha(FichaAccion f) {
   if (t == 'carga_combustible' || c == 'carga_combustible' || fmt == 'carga_combustible') return TipoFicha.cargaCombustible;
   if (t == 'descarga_combustible' || c == 'descarga_combustible' || fmt == 'descarga_combustible') return TipoFicha.descargaCombustible;
   if (t == 'venta_pos' || c == 'venta_pos' || fmt == 'venta_pos') return TipoFicha.ventaPos;
+  if (t == 'revision_pedido' || c == 'revision_pedido' || fmt == 'revision_pedido') return TipoFicha.revisionPedido;
   if (t == 'precio_producto' || c == 'precio_producto' || fmt == 'precio_producto') return TipoFicha.precioProducto;
   return TipoFicha.tramite;
 }
@@ -153,6 +157,7 @@ TipoFicha tipoDeFicha(FichaAccion f) {
     TipoFicha.checkinLlave => f.entidadId > 0 ? f.entidadId : aInt(s['checkin_id']),
     TipoFicha.llavesJuego => f.entidadId > 0 ? f.entidadId : aInt(s['juego_id']),
     TipoFicha.sugerencia => f.entidadId > 0 ? f.entidadId : aInt(s['sugerencia_id']),
+    TipoFicha.revisionPedido => f.entidadId > 0 ? f.entidadId : aInt(s['pedido_id']),
     TipoFicha.ventaPos => f.entidadId > 0 ? f.entidadId : aInt(s['transaction_id']),
     TipoFicha.precioProducto => f.entidadId > 0 ? f.entidadId : aInt(s['lote_id']),
     _ => aInt(s['id']) > 0 ? aInt(s['id']) : f.entidadId,
@@ -197,6 +202,11 @@ TipoFicha tipoDeFicha(FichaAccion f) {
     TipoFicha.codigoBarras => (tipo: 'codigo_barras', id: id, titulo: 'Código de barras${t('producto').isEmpty ? '' : ' · ${t('producto')}'}'),
     // «Sugerencia · María Pérez», el `data-coment-titulo` de la web.
     TipoFicha.sugerencia => (tipo: 'revision_sugerencia', id: id, titulo: t('cliente').isEmpty ? 'Sugerencia de un cliente' : 'Sugerencia · ${t('cliente')}'),
+    TipoFicha.revisionPedido => (
+        tipo: 'revision_pedido',
+        id: id,
+        titulo: 'Pedido ${t('codigo').isEmpty ? '#$id' : t('codigo')}${t('cliente').isEmpty ? '' : ' · ${t('cliente')}'}',
+      ),
     // «Transferencia TR-0012 · Galpón → El Mayor», el `data-coment-titulo` de la web.
     TipoFicha.traslado => (tipo: 'traslado', id: id, titulo: 'Transferencia ${t('folio')} · ${t('origen')} → ${t('destino')}'),
     TipoFicha.cargaCombustible => (tipo: 'carga_combustible', id: id, titulo: t('numero').isEmpty ? 'Carga #$id' : t('numero')),
