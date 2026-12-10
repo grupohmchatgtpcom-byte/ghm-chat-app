@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../modelos/util.dart';
 import 'apariencia.dart';
@@ -26,6 +27,285 @@ String nombreDeFiltro(List<OpcionDeFiltro> opciones, String id) {
     if (o.id == id) return o.nombre;
   }
   return '';
+}
+
+/// Texto corto para resumir una o varias opciones marcadas en un checklist (p. ej. «Voltex», «Voltex, Venoco» o «Voltex +2»).
+String resumenDeFiltro(List<OpcionDeFiltro> opciones, List<String> elegidas) {
+  if (elegidas.isEmpty) return '';
+  final nombres = <String>[
+    for (final id in elegidas)
+      if (nombreDeFiltro(opciones, id).isNotEmpty) nombreDeFiltro(opciones, id),
+  ];
+  if (nombres.isEmpty) return '${elegidas.length}';
+  if (nombres.length == 1) return nombres.first;
+  if (nombres.length == 2) return '${nombres[0]}, ${nombres[1]}';
+  return '${nombres.first} +${nombres.length - 1}';
+}
+
+/// Checklist para marcar varias opciones a la vez (categorías, marcas…), con buscador, «Limpiar» y botón de confirmación.
+/// Devuelve la lista de ids marcados (vacía = [todas]), o `null` si se cerró deslizando sin aplicar.
+Future<List<String>?> elegirVariasDeLista(
+  BuildContext context, {
+  required String titulo,
+  required String todas,
+  required List<OpcionDeFiltro> opciones,
+  required List<String> elegidas,
+}) {
+  return showModalBottomSheet<List<String>>(
+    context: context,
+    isScrollControlled: true,
+    showDragHandle: true,
+    backgroundColor: pal.tarjeta,
+    builder: (_) => _HojaChecklistDeLista(titulo: titulo, todas: todas, opciones: opciones, elegidas: elegidas),
+  );
+}
+
+class _HojaChecklistDeLista extends StatefulWidget {
+  const _HojaChecklistDeLista({
+    required this.titulo,
+    required this.todas,
+    required this.opciones,
+    required this.elegidas,
+  });
+
+  final String titulo;
+  final String todas;
+  final List<OpcionDeFiltro> opciones;
+  final List<String> elegidas;
+
+  @override
+  State<_HojaChecklistDeLista> createState() => _HojaChecklistDeListaState();
+}
+
+class _HojaChecklistDeListaState extends State<_HojaChecklistDeLista> {
+  late final List<String> _sel = [
+    for (final id in widget.elegidas)
+      if (id.isNotEmpty && widget.opciones.any((o) => o.id == id)) id,
+  ];
+  final _q = TextEditingController();
+
+  @override
+  void dispose() {
+    _q.dispose();
+    super.dispose();
+  }
+
+  void _alternar(String id) {
+    HapticFeedback.selectionClick();
+    setState(() {
+      if (_sel.contains(id)) {
+        _sel.remove(id);
+      } else {
+        _sel.add(id);
+      }
+    });
+  }
+
+  void _limpiarSeleccion() {
+    HapticFeedback.selectionClick();
+    setState(_sel.clear);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final q = normalNombre(_q.text.trim());
+    final visibles = <OpcionDeFiltro>[
+      for (final o in widget.opciones)
+        if (q.isEmpty || normalNombre('${o.nombre} ${o.detalle}').contains(q)) o,
+    ];
+    final todasVisiblesMarcadas = visibles.isNotEmpty && visibles.every((o) => _sel.contains(o.id));
+    final n = _sel.length;
+
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.85),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 8, 4),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      n == 0 ? widget.titulo : '${widget.titulo} · $n',
+                      style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: pal.tinta),
+                    ),
+                  ),
+                  if (visibles.length > 1)
+                    TextButton(
+                      key: const ValueKey('filtro_checklist_todas'),
+                      onPressed: todasVisiblesMarcadas
+                          ? null
+                          : () {
+                              HapticFeedback.selectionClick();
+                              setState(() {
+                                for (final o in visibles) {
+                                  if (!_sel.contains(o.id)) _sel.add(o.id);
+                                }
+                              });
+                            },
+                      child: Text(q.isEmpty ? 'Todas' : 'Marcar visibles'),
+                    ),
+                  TextButton(
+                    key: const ValueKey('filtro_checklist_limpiar'),
+                    onPressed: n == 0 ? null : _limpiarSeleccion,
+                    child: const Text('Limpiar'),
+                  ),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+              child: TextField(
+                key: const ValueKey('filtro_checklist_buscar'),
+                controller: _q,
+                onChanged: (_) => setState(() {}),
+                decoration: InputDecoration(
+                  hintText: 'Buscar ${widget.titulo.toLowerCase()}',
+                  prefixIcon: const Icon(Icons.search_rounded),
+                  suffixIcon: _q.text.isEmpty
+                      ? null
+                      : IconButton(
+                          tooltip: 'Limpiar búsqueda',
+                          onPressed: () {
+                            _q.clear();
+                            setState(() {});
+                          },
+                          icon: const Icon(Icons.close_rounded, size: 18),
+                        ),
+                  isDense: true,
+                  filled: true,
+                  fillColor: pal.superficie,
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
+                ),
+              ),
+            ),
+            if (visibles.isEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
+                child: Text('Ninguna coincide.', style: TextStyle(fontSize: 14, color: pal.gris)),
+              )
+            else
+              Flexible(
+                child: ListView.builder(
+                  shrinkWrap: true,
+                  padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+                  itemCount: visibles.length + (q.isEmpty ? 1 : 0),
+                  itemBuilder: (context, idx) {
+                    if (q.isEmpty && idx == 0) {
+                      final sinFiltro = _sel.isEmpty;
+                      return Material(
+                        color: sinFiltro ? pal.claro(const Color(0xFFEFF6FF)) : Colors.transparent,
+                        borderRadius: BorderRadius.circular(12),
+                        child: InkWell(
+                          key: const ValueKey('filtro_checklist_sin_filtro'),
+                          borderRadius: BorderRadius.circular(12),
+                          onTap: _limpiarSeleccion,
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(minHeight: 48),
+                            child: Padding(
+                              padding: const EdgeInsets.fromLTRB(4, 2, 12, 2),
+                              child: Row(
+                                children: [
+                                  Checkbox(
+                                    value: sinFiltro,
+                                    activeColor: pal.azulPrimario,
+                                    onChanged: (_) => _limpiarSeleccion(),
+                                  ),
+                                  Expanded(
+                                    child: Text(
+                                      widget.todas,
+                                      style: TextStyle(
+                                        fontSize: 15,
+                                        fontWeight: sinFiltro ? FontWeight.w700 : FontWeight.w500,
+                                        color: pal.tinta,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      );
+                    }
+                    final o = visibles[q.isEmpty ? idx - 1 : idx];
+                    final marcado = _sel.contains(o.id);
+                    return Semantics(
+                      checked: marcado,
+                      button: true,
+                      label: o.nombre,
+                      excludeSemantics: true,
+                      child: Material(
+                        color: marcado ? pal.claro(const Color(0xFFEFF6FF)) : Colors.transparent,
+                        borderRadius: BorderRadius.circular(12),
+                        child: InkWell(
+                          key: ValueKey('filtro_chk_${o.id}'),
+                          borderRadius: BorderRadius.circular(12),
+                          onTap: () => _alternar(o.id),
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(minHeight: 48),
+                            child: Padding(
+                              padding: const EdgeInsets.fromLTRB(4, 2, 12, 2),
+                              child: Row(
+                                children: [
+                                  Checkbox(
+                                    value: marcado,
+                                    activeColor: pal.azulPrimario,
+                                    onChanged: (_) => _alternar(o.id),
+                                  ),
+                                  Expanded(
+                                    child: Column(
+                                      mainAxisAlignment: MainAxisAlignment.center,
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          o.nombre,
+                                          style: TextStyle(
+                                            fontSize: 15,
+                                            fontWeight: marcado ? FontWeight.w700 : FontWeight.w500,
+                                            color: pal.tinta,
+                                          ),
+                                        ),
+                                        if (o.detalle.isNotEmpty)
+                                          Text(o.detalle, style: TextStyle(fontSize: 12.5, color: pal.gris)),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            SafeArea(
+              top: false,
+              child: Container(
+                padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+                decoration: BoxDecoration(border: Border(top: BorderSide(color: pal.borde))),
+                child: FilledButton(
+                  key: const ValueKey('filtro_checklist_aplicar'),
+                  onPressed: () => Navigator.of(context).pop(List<String>.of(_sel)),
+                  style: FilledButton.styleFrom(minimumSize: const Size(0, 48), backgroundColor: pal.azulPrimario),
+                  child: Text(
+                    n == 0 ? widget.todas : (n == 1 ? 'Aplicar (1 seleccionada)' : 'Aplicar ($n seleccionadas)'),
+                    style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 /// La lista de un filtro, con su buscador, como los cajones del POS web. Devuelve el id elegido; vacío es [todas], y null

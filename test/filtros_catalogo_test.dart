@@ -1,9 +1,12 @@
+import 'dart:io';
+
 import 'package:chat_ghm/api/api.dart';
 import 'package:chat_ghm/estado/pos_estado.dart';
 import 'package:chat_ghm/pantallas/catalogo_chat.dart';
 import 'package:chat_ghm/pantallas/pos_solicitud.dart';
 import 'package:chat_ghm/ui/filtro_de_lista.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -146,7 +149,7 @@ void main() {
     expect(r, '', reason: 'vacío es sin filtro');
   });
 
-  testWidgets('el catálogo del chat: marca y referencia viajan en el listado y en la ficha', (tester) async {
+  testWidgets('el catálogo del chat: checklist para varias categorías y varias marcas, referencia y exportación puntual', (tester) async {
     tester.view.physicalSize = const Size(1170, 2532);
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.reset);
@@ -173,9 +176,13 @@ void main() {
           'price_mayor_type': 'pm1',
           'categorias': [
             {'id': 1, 'nombre': 'Aceites'},
+            {'id': 2, 'nombre': 'Filtros'},
+            {'id': 3, 'nombre': 'Baterías'},
           ],
           'marcas': [
             {'id': 12, 'nombre': 'Voltex'},
+            {'id': 15, 'nombre': 'Venoco'},
+            {'id': 18, 'nombre': 'Ferca'},
           ],
           'referencias': [
             {'id': 9, 'nombre': 'ML-13', 'detalle': 'Filtros'},
@@ -184,7 +191,46 @@ void main() {
           'label_mayor': 'Precio mayor',
         });
       }
-      return respuestaJson({'data': [], 'current_page': 1, 'last_page': 1, 'total': 0, 'label_detal': 'Precio detal', 'label_mayor': 'Precio mayor'});
+      if (r.url.path.endsWith('/catalogo/pdf') || r.url.path.endsWith('/catalogo/excel')) {
+        return http.Response('%PDF-1.4 prueba', 200, headers: {'content-type': 'application/pdf'});
+      }
+      return respuestaJson({
+        'data': [
+          {
+            'id': 501,
+            'product_id': 50,
+            'sub_sku': 'VX-2050',
+            'product_name': 'Aceite Voltex 20W50',
+            'brand_name': 'Voltex',
+            'category_name': 'Aceites',
+            'empaque': '1x6',
+            'descripcion': 'Lubricante mineral multigrado de alta protección térmica.',
+            'type': 'single',
+            'es_promocion': 0,
+            'stock': '10',
+            'image_url': '/uploads/img/voltex_2050.jpg',
+            'price_detal': 8.5,
+            'price_mayor': 6.8,
+          },
+          {
+            'id': 502,
+            'product_id': 51,
+            'sub_sku': 'VN-1540',
+            'product_name': 'Aceite Venoco 15W40',
+            'type': 'single',
+            'es_promocion': 0,
+            'stock': '6',
+            'image_url': '',
+            'price_detal': 9.0,
+            'price_mayor': 7.2,
+          },
+        ],
+        'current_page': 1,
+        'last_page': 1,
+        'total': 2,
+        'label_detal': 'Precio detal',
+        'label_mayor': 'Precio mayor',
+      });
     }));
     await tester.pumpWidget(MaterialApp(
       home: Builder(
@@ -197,12 +243,48 @@ void main() {
     await tester.pumpAndSettle();
     Map<String, String> listado() => pedidos.lastWhere((r) => r.url.path.endsWith('/catalogo/productos')).url.queryParameters;
 
-    await tester.tap(find.text('Filtros'));
+    // 1. Checklist directo de Categorías desde la barra superior: seleccionar varias categorías (1 y 2)
+    await tester.tap(find.byKey(const ValueKey('cc_chip_categorias')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Marca'));
+    await tester.tap(find.byKey(const ValueKey('filtro_chk_1')));
+    await tester.tap(find.byKey(const ValueKey('filtro_chk_2')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Voltex'));
+    expect(find.text('Aplicar (2 seleccionadas)'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('filtro_checklist_aplicar')));
     await tester.pumpAndSettle();
+
+    expect(listado()['category_ids'], '1,2');
+    expect(find.byKey(const ValueKey('cc_cat_activa_1')), findsOneWidget);
+    expect(find.byKey(const ValueKey('cc_cat_activa_2')), findsOneWidget);
+    await tester.ensureVisible(find.byKey(const ValueKey('cc_chip_categorias')));
+    expect(find.text('Categorías · 2'), findsOneWidget);
+
+    // 2. Checklist directo de Marcas desde la barra superior: seleccionar varias marcas (12 y 15)
+    await tester.ensureVisible(find.byKey(const ValueKey('cc_chip_marcas')));
+    await tester.tap(find.byKey(const ValueKey('cc_chip_marcas')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('filtro_chk_12')));
+    await tester.tap(find.byKey(const ValueKey('filtro_chk_15')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('filtro_checklist_aplicar')));
+    await tester.pumpAndSettle();
+
+    expect(listado()['category_ids'], '1,2');
+    expect(listado()['brand_ids'], '12,15');
+    await tester.ensureVisible(find.text('Filtros · 2'));
+    expect(find.text('Filtros · 2'), findsOneWidget);
+
+    // Quitar una sola categoría con su ✕ conserva la otra
+    await tester.ensureVisible(find.byKey(const ValueKey('cc_cat_activa_1')));
+    await tester.tap(find.byKey(const ValueKey('cc_cat_activa_1')));
+    await tester.pumpAndSettle();
+    expect(listado()['category_ids'], '2');
+
+    // 3. Desde la hoja «Filtros»: elegir Referencia limpia las categorías pero conserva las marcas múltiples
+    await tester.ensureVisible(find.text('Filtros · 2'));
+    await tester.tap(find.text('Filtros · 2'));
+    await tester.pumpAndSettle();
+    expect(find.text('Voltex, Venoco'), findsOneWidget);
     await tester.tap(find.text('Referencia'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('ML-13'));
@@ -210,14 +292,68 @@ void main() {
     await tester.tap(find.text('Ver productos'));
     await tester.pumpAndSettle();
 
-    expect(listado()['brand_ids'], '12');
-    expect(listado()['category_ids'], '9', reason: 'la referencia viaja por el mismo campo que la categoría');
-    expect(find.text('Filtros · 2'), findsOneWidget);
+    expect(listado()['brand_ids'], '12,15');
+    expect(listado()['category_ids'], '9', reason: 'la referencia viaja por el mismo campo que las categorías');
     expect(find.text('ML-13'), findsOneWidget, reason: 'su chip, para quitarla sin abrir la hoja');
 
     await tester.tap(find.text('ML-13'));
     await tester.pumpAndSettle();
     expect(listado().containsKey('category_ids'), isFalse);
-    expect(listado()['brand_ids'], '12');
+    expect(listado()['brand_ids'], '12,15');
+
+    // 4. Tap en un producto abre su ficha con descripción, presentación e imagen en grande (y la casilla selecciona)
+    await tester.tap(find.text('Aceite Voltex 20W50'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('cc_detalle_imagen')), findsOneWidget);
+    expect(find.byKey(const ValueKey('cc_detalle_presentacion')), findsOneWidget);
+    expect(find.text('Presentación: 1x6'), findsWidgets);
+    expect(find.byKey(const ValueKey('cc_detalle_descripcion')), findsOneWidget);
+    expect(find.text('Lubricante mineral multigrado de alta protección térmica.'), findsOneWidget);
+
+    // Tocar la imagen la abre en pantalla completa con zoom (VisorImagenes)
+    await tester.tap(find.byKey(const ValueKey('cc_detalle_imagen')));
+    await tester.pumpAndSettle();
+    expect(find.byType(InteractiveViewer), findsOneWidget);
+    await tester.tap(find.byTooltip('Back'));
+    await tester.pumpAndSettle();
+
+    // Desde la ficha o desde la casilla se puede seleccionar para exportar solo ese producto
+    final tmp = Directory.systemTemp.createTempSync('catalogo_exp_test_');
+    addTearDown(() {
+      try {
+        if (tmp.existsSync()) tmp.deleteSync(recursive: true);
+      } catch (_) {}
+    });
+    const canal = MethodChannel('plugins.flutter.io/path_provider');
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(canal, (_) async => tmp.path);
+    addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(canal, null));
+    Future<void> esperar(bool Function() listo) async {
+      for (var i = 0; i < 100 && !listo(); i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+    }
+
+    bool libre() => find.byIcon(Icons.ios_share_rounded).evaluate().isNotEmpty;
+
+    await tester.tap(find.byKey(const ValueKey('cc_detalle_alternar')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.close_rounded).last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('cc_exportar')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('cc_exportar_pdf')));
+    await esperar(() => pedidos.any((r) => r.url.path.endsWith('/catalogo/pdf')) && libre());
+    final pdfsAntes = pedidos.where((r) => r.url.path.endsWith('/catalogo/pdf')).toList();
+    expect(pdfsAntes.length, 1);
+    expect(pdfsAntes.single.url.queryParameters['variation_ids'], '501');
+
+    // Segunda exportación del mismo filtro/selección reutiliza el archivo local en caché sin volver a pedir al servidor
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('cc_exportar')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('cc_exportar_pdf')));
+    await esperar(libre);
+    expect(pedidos.where((r) => r.url.path.endsWith('/catalogo/pdf')).length, 1);
   });
 }

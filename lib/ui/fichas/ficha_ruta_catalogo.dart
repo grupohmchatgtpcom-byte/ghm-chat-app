@@ -406,16 +406,46 @@ Future<void> mostrarCompartir(
   );
 }
 
+/// Caché temporal en memoria (5 minutos) de archivos PDF/Excel ya descargados en la sesión, para que reenviar o volver
+/// a compartir el mismo catálogo filtrado sea instantáneo sin volver a generarlo ni descargarlo.
+final Map<String, ({String path, DateTime en})> _cacheArchivosCatalogo = {};
+
+int _hashCortoUrl(String s) {
+  var h = 0x811c9dc5;
+  for (final c in s.codeUnits) {
+    h ^= c;
+    h = (h * 0x01000193) & 0x7FFFFFFF;
+  }
+  return h;
+}
+
 /// Baja el PDF (o el Excel, con [excel]) de [url] y lo manda como archivo con la hoja de compartir de Android.
 /// Devuelve el motivo si no se pudo (el 422 de «más de 1500 productos» trae el suyo).
 Future<String?> compartirPdf(Api api, String url, String nombre, String texto, {bool excel = false}) async {
   final tipo = excel ? 'el Excel' : 'el PDF';
+  final mime = excel ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' : 'application/pdf';
   try {
+    final claveCache = '${api.token ?? ''}|$url';
+    final previo = _cacheArchivosCatalogo[claveCache];
+    if (previo != null && DateTime.now().difference(previo.en) < const Duration(minutes: 5)) {
+      final fPrevio = File(previo.path);
+      if (await fPrevio.exists() && await fPrevio.length() > 0) {
+        await SharePlus.instance.share(ShareParams(files: [XFile(fPrevio.path, mimeType: mime)], text: texto, subject: texto));
+        return null;
+      }
+    }
+
     final carpeta = await getTemporaryDirectory();
     final limpio = nombre.replaceAll(RegExp(r'[\\/:*?"<>|]'), ' ').replaceAll(RegExp(r'\s+'), ' ').trim();
-    final f = File('${carpeta.path}/$limpio');
-    await api.descargar(url, f);
-    await SharePlus.instance.share(ShareParams(files: [XFile(f.path, mimeType: excel ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' : 'application/pdf')], text: texto, subject: texto));
+    final subDir = Directory('${carpeta.path}/cat_exp_${_hashCortoUrl(claveCache).toRadixString(16)}');
+    if (!await subDir.exists()) await subDir.create(recursive: true);
+    final f = File('${subDir.path}/$limpio');
+    await api.descargar(url, f, esperaRespuesta: const Duration(seconds: 90));
+    _cacheArchivosCatalogo[claveCache] = (path: f.path, en: DateTime.now());
+    if (_cacheArchivosCatalogo.length > 24) {
+      _cacheArchivosCatalogo.remove(_cacheArchivosCatalogo.keys.first);
+    }
+    await SharePlus.instance.share(ShareParams(files: [XFile(f.path, mimeType: mime)], text: texto, subject: texto));
     return null;
   } on ApiError catch (e) {
     return e.sinRed ? '${e.avisoCorto}: no se pudo bajar $tipo.' : e.mensaje;

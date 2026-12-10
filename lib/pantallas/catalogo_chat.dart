@@ -23,6 +23,7 @@ import '../ui/foto_producto.dart';
 import '../ui/tema.dart';
 import '../ui/texto_con_formato.dart' show normalNombre;
 import 'pos_solicitud.dart';
+import 'visor_imagenes.dart';
 
 /// Lo que devuelve: el texto para el aviso al publicar, o null si se cerró sin publicar.
 Future<String?> abrirCatalogoChat(
@@ -78,10 +79,10 @@ class _CatalogoChatPantallaState extends State<CatalogoChatPantalla> {
   String? _pdt;
   String? _pmt;
   String _vista = 'ambos';
-  int? _categoria;
-  String _marca = '';
+  List<int> _categorias = [];
+  List<String> _marcasElegidas = [];
 
-  /// Una subcategoría: viaja por `category_ids`, y elegirla quita la categoría.
+  /// Una subcategoría: viaja por `category_ids`, y elegirla quita las categorías.
   String _referencia = '';
   bool _conStock = true;
   bool _promo = false;
@@ -108,6 +109,7 @@ class _CatalogoChatPantallaState extends State<CatalogoChatPantalla> {
   bool _todos = false;
   bool _publicando = false;
   bool _exportando = false;
+  String _exportandoTipo = '';
 
   String _modo = 'productos'; // 'productos' | 'ficha' | 'filtros'
   bool _vistaLista = false;
@@ -187,8 +189,8 @@ class _CatalogoChatPantallaState extends State<CatalogoChatPantalla> {
       _loc = aInt(d['location_id']);
       _pdt = aTexto(d['price_detal_type']).isEmpty ? null : aTexto(d['price_detal_type']);
       _pmt = aTexto(d['price_mayor_type']).isEmpty ? null : aTexto(d['price_mayor_type']);
-      _categoria = null;
-      _marca = '';
+      _categorias = [];
+      _marcasElegidas = [];
       _referencia = '';
       _vehiculos = parsearVehiculos(d['vehiculos']);
       if (aInt(anios['desde']) > 0) _anioDesde = aInt(anios['desde']);
@@ -247,15 +249,24 @@ class _CatalogoChatPantallaState extends State<CatalogoChatPantalla> {
 
   /// Cuántos filtros se apartan de lo de siempre (detal y mayor, con existencia, sin promo, todas las categorías).
   int get _filtrosActivos =>
-      (_vista != 'ambos' ? 1 : 0) + (_conStock ? 0 : 1) + (_promo ? 1 : 0) + (_categoria != null ? 1 : 0) + (_marca.isNotEmpty ? 1 : 0) + (_referencia.isNotEmpty ? 1 : 0);
+      (_vista != 'ambos' ? 1 : 0) +
+      (_conStock ? 0 : 1) +
+      (_promo ? 1 : 0) +
+      (_categorias.isNotEmpty ? 1 : 0) +
+      (_marcasElegidas.isNotEmpty ? 1 : 0) +
+      (_referencia.isNotEmpty ? 1 : 0);
 
+  List<OpcionDeFiltro> get _opcionesCategorias => opcionesDeFiltro(_inicio?['categorias']);
   List<OpcionDeFiltro> get _marcas => opcionesDeFiltro(_inicio?['marcas']);
   List<OpcionDeFiltro> get _referencias => opcionesDeFiltro(_inicio?['referencias']);
 
   /// Lo que acota la lista, igual en el listado, el PDF, el Excel y la ficha.
   Map<String, String> get _acota => {
-        if (_referencia.isNotEmpty) 'category_ids': _referencia else if (_categoria != null) 'category_ids': '$_categoria',
-        if (_marca.isNotEmpty) 'brand_ids': _marca,
+        if (_referencia.isNotEmpty)
+          'category_ids': _referencia
+        else if (_categorias.isNotEmpty)
+          'category_ids': _categorias.join(','),
+        if (_marcasElegidas.isNotEmpty) 'brand_ids': _marcasElegidas.join(','),
       };
 
   /// Los parámetros propios del modo actual (`productos`, `ficha` o `filtros`).
@@ -279,8 +290,8 @@ class _CatalogoChatPantallaState extends State<CatalogoChatPantalla> {
     _sugTimer?.cancel();
     setState(() {
       if (nuevo == 'filtros') {
-        _categoria = null;
-        _marca = '';
+        _categorias = [];
+        _marcasElegidas = [];
         _referencia = '';
         _promo = false;
       } else if (_modo == 'filtros') {
@@ -296,9 +307,50 @@ class _CatalogoChatPantallaState extends State<CatalogoChatPantalla> {
     _reiniciar();
   }
 
-  /// La hoja de los filtros (27 oct 2026, el usuario: «le doy a la derecha infinitamente por tantos botones»): las
-  /// categorías, en bloque y con buscador, en vez de una fila sin fin. Lo elegido se aplica al cerrarla con una
-  /// categoría o con «Ver productos»; deslizarla hacia abajo no cambia nada.
+  Future<void> _elegirCategoriasChecklist() async {
+    final opciones = _opcionesCategorias;
+    if (opciones.isEmpty) return;
+    final r = await elegirVariasDeLista(
+      context,
+      titulo: 'Categorías',
+      todas: 'Todas las categorías',
+      opciones: opciones,
+      elegidas: [for (final id in _categorias) '$id'],
+    );
+    if (r == null || !mounted) return;
+    final nuevas = <int>[
+      for (final s in r)
+        if (aInt(s) > 0) aInt(s),
+    ];
+    if (nuevas.join(',') == _categorias.join(',') && (nuevas.isEmpty || _referencia.isEmpty)) return;
+    setState(() {
+      _categorias = nuevas;
+      if (nuevas.isNotEmpty) _referencia = '';
+      _todos = false;
+    });
+    _reiniciar();
+  }
+
+  Future<void> _elegirMarcasChecklist() async {
+    final opciones = _marcas;
+    if (opciones.isEmpty) return;
+    final r = await elegirVariasDeLista(
+      context,
+      titulo: 'Marcas',
+      todas: 'Todas las marcas',
+      opciones: opciones,
+      elegidas: _marcasElegidas,
+    );
+    if (r == null || !mounted) return;
+    if (r.join(',') == _marcasElegidas.join(',')) return;
+    setState(() {
+      _marcasElegidas = r;
+      _todos = false;
+    });
+    _reiniciar();
+  }
+
+  /// La hoja de los filtros: vista de precios, existencia, promociones, marcas y categorías en checklist con buscador.
   Future<void> _abrirFiltros() async {
     final r = await showModalBottomSheet<_Filtros>(
       context: context,
@@ -306,7 +358,14 @@ class _CatalogoChatPantallaState extends State<CatalogoChatPantalla> {
       showDragHandle: true,
       backgroundColor: pal.tarjeta,
       builder: (_) => _HojaFiltros(
-        inicial: _Filtros(vista: _vista, conStock: _conStock, promo: _promo, categoria: _categoria, marca: _marca, referencia: _referencia),
+        inicial: _Filtros(
+          vista: _vista,
+          conStock: _conStock,
+          promo: _promo,
+          categorias: _categorias,
+          marcas: _marcasElegidas,
+          referencia: _referencia,
+        ),
         categorias: aListaDeMapas(_inicio?['categorias']),
         marcas: _marcas,
         referencias: _referencias,
@@ -318,33 +377,40 @@ class _CatalogoChatPantallaState extends State<CatalogoChatPantalla> {
       _vista = r.vista;
       _conStock = r.conStock;
       _promo = r.promo;
-      _categoria = r.categoria;
-      _marca = r.marca;
+      _categorias = r.categorias;
+      _marcasElegidas = r.marcas;
       _referencia = r.referencia;
+      _todos = false;
     });
     _reiniciar();
   }
 
-  /// PDF y Excel del catálogo (3 nov 2026), con los MISMOS filtros que se están mirando (la búsqueda, la categoría,
-  /// existencia, promo y la vista de precios): las rutas con el token de `catalogo/index` (`CatalogoController`).
-  /// El 422 de «más de N productos» llega como texto; igual que el Excel de la ficha, se reconoce porque no empieza
-  /// ni por `<` ni por `{`.
+  /// PDF y Excel del catálogo (3 nov 2026), con los MISMOS filtros que se están mirando (o solo los productos marcados
+  /// si el usuario eligió productos específicos sin «Seleccionar todos»).
   Future<void> _exportar(bool excel) async {
     if (_exportando || _loc == null) return;
     if (excel && _usandoOffline) {
       avisoCorto(context, 'Sin conexión: el Excel requiere red, pero puedes exportar y compartir en PDF.', mal: true);
       return;
     }
-    setState(() => _exportando = true);
+    setState(() {
+      _exportando = true;
+      _exportandoTipo = excel ? 'Excel' : 'PDF';
+    });
     if (!excel && (_usandoOffline || widget.api.sinRedReciente)) {
       await _exportarPdfLocal();
       return;
     }
+    final soloElegidos = !_todos && _elegidos.isNotEmpty;
     final q = {
       ..._filtros,
-      'search': _buscar.text.trim(),
-      ..._paramsModo,
-      'stock_filter': _conStock ? 'con' : '',
+      if (soloElegidos)
+        'variation_ids': _elegidos.keys.join(',')
+      else ...{
+        'search': _buscar.text.trim(),
+        ..._paramsModo,
+        'stock_filter': _conStock ? 'con' : '',
+      },
     };
     final url = Uri.parse('$apiBase/catalogo/${excel ? 'excel' : 'pdf'}').replace(queryParameters: q).toString();
     final donde = _lugar;
@@ -357,14 +423,22 @@ class _CatalogoChatPantallaState extends State<CatalogoChatPantalla> {
       await _exportarPdfLocal();
       return;
     }
-    setState(() => _exportando = false);
+    setState(() {
+      _exportando = false;
+      _exportandoTipo = '';
+    });
     if (error != null) avisoCorto(context, error, mal: true);
   }
 
   Future<void> _exportarPdfLocal() async {
     final loc = _loc;
     if (loc == null) {
-      if (mounted) setState(() => _exportando = false);
+      if (mounted) {
+        setState(() {
+          _exportando = false;
+          _exportandoTipo = '';
+        });
+      }
       return;
     }
     try {
@@ -390,16 +464,19 @@ class _CatalogoChatPantallaState extends State<CatalogoChatPantalla> {
         search: _buscar.text.trim(),
         conStock: _conStock,
         promo: _promo,
-        categoria: _categoria,
+        categorias: _categorias,
         referencia: _referencia,
-        marca: _marca,
+        marcas: _marcasElegidas,
         fv: _fv,
         maxItems: topePdfCatalogo,
       );
       if (localRes != null) {
         if (localRes.total > topePdfCatalogo) {
           if (!mounted) return;
-          setState(() => _exportando = false);
+          setState(() {
+            _exportando = false;
+            _exportandoTipo = '';
+          });
           avisoCorto(context, 'Hay ${formatoEntero(localRes.total)} productos: filtra hasta $topePdfCatalogo para generar el PDF sin conexión.', mal: true);
           return;
         }
@@ -414,12 +491,15 @@ class _CatalogoChatPantallaState extends State<CatalogoChatPantalla> {
 
     if (items.isEmpty) {
       if (!mounted) return;
-      setState(() => _exportando = false);
+      setState(() {
+        _exportando = false;
+        _exportandoTipo = '';
+      });
       avisoCorto(context, 'No hay productos cargados para generar el PDF.', mal: true);
       return;
     }
 
-    final bytes = PdfCatalogoOffline.generar(
+    final bytes = await PdfCatalogoOffline.generarAsync(
       titulo: donde.isEmpty ? 'GHM · Catálogo' : 'GHM · $donde',
       ubicacion: donde,
       vista: _vista,
@@ -435,7 +515,10 @@ class _CatalogoChatPantallaState extends State<CatalogoChatPantalla> {
       texto: 'Catálogo de productos${donde.isEmpty ? '' : ' de $donde'}',
     );
     if (!mounted) return;
-    setState(() => _exportando = false);
+    setState(() {
+      _exportando = false;
+      _exportandoTipo = '';
+    });
     if (error != null) avisoCorto(context, error, mal: true);
   }
 
@@ -534,9 +617,9 @@ class _CatalogoChatPantallaState extends State<CatalogoChatPantalla> {
         search: _buscar.text.trim(),
         conStock: _conStock,
         promo: _promo,
-        categoria: _categoria,
+        categorias: _categorias,
         referencia: _referencia,
-        marca: _marca,
+        marcas: _marcasElegidas,
         fv: _fv,
         page: paginaPedida ?? (_pagina + 1),
       );
@@ -1087,6 +1170,29 @@ class _CatalogoChatPantallaState extends State<CatalogoChatPantalla> {
           : Column(
               children: [
                 _filtrosArriba(),
+                if (_exportando)
+                  Container(
+                    key: const ValueKey('cc_banner_exportando'),
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+                    color: pal.claro(const Color(0xFFEFF6FF)),
+                    child: Row(
+                      children: [
+                        SizedBox(
+                          width: 15,
+                          height: 15,
+                          child: CircularProgressIndicator(strokeWidth: 2, color: pal.oscuro(azulGhm)),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            'Preparando $_exportandoTipo del catálogo…',
+                            style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: pal.oscuro(azulGhm)),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 _barraTodos(),
                 if (_usandoOffline)
                   BannerDatosOffline(
@@ -1271,7 +1377,9 @@ class _CatalogoChatPantallaState extends State<CatalogoChatPantalla> {
   Widget _filtrosArriba() {
     final ubicaciones = aListaDeMapas(_inicio?['ubicaciones']);
     final categorias = aListaDeMapas(_inicio?['categorias']);
-    final elegida = categorias.where((c) => aInt(c['id']) == _categoria).firstOrNull;
+    final nombresCat = <int, String>{
+      for (final c in categorias) aInt(c['id']): aTexto(c['nombre']),
+    };
     final activos = _filtrosActivos;
     final esFiltros = _modo == 'filtros';
     final vehResumen = [_fv.marca, _fv.modelo, _fv.motor, _fv.anio].where((s) => s.isNotEmpty).join(' · ');
@@ -1510,71 +1618,100 @@ class _CatalogoChatPantallaState extends State<CatalogoChatPantalla> {
                       ],
                     ),
                   )
-                : ListView(
+                : SingleChildScrollView(
                     scrollDirection: Axis.horizontal,
-                    children: [
-                      // Lo de todos los días a un toque; la vista de precios y las categorías, en la hoja.
-                      _Chip(
-                        texto: activos > 0 ? 'Filtros · $activos' : 'Filtros',
-                        activa: activos > 0,
-                        icono: Icons.tune_rounded,
-                        alTocar: _abrirFiltros,
-                      ),
-                      // La categoría elegida, justo al lado de «Filtros» (al final de la fila quedaba fuera de la vista), con su ✕ para
-                      // quitarla sin abrir la hoja.
-                      if (elegida != null)
+                    child: Row(
+                      children: [
+                        // Lo de todos los días a un toque; lo activo va justo al lado de «Filtros» para verlo y quitarlo sin desplazar.
                         _Chip(
-                          texto: aTexto(elegida['nombre']),
-                          activa: true,
-                          icono: Icons.close_rounded,
-                          etiqueta: 'Quitar la categoría ${aTexto(elegida['nombre'])}',
+                          texto: activos > 0 ? 'Filtros · $activos' : 'Filtros',
+                          activa: activos > 0,
+                          icono: Icons.tune_rounded,
+                          alTocar: _abrirFiltros,
+                        ),
+                        for (final catId in _categorias)
+                          if ((nombresCat[catId] ?? '').isNotEmpty)
+                            _Chip(
+                              key: ValueKey('cc_cat_activa_$catId'),
+                              texto: nombresCat[catId]!,
+                              activa: true,
+                              icono: Icons.close_rounded,
+                              etiqueta: 'Quitar la categoría ${nombresCat[catId]}',
+                              alTocar: () {
+                                setState(() {
+                                  _categorias = [for (final x in _categorias) if (x != catId) x];
+                                  _todos = false;
+                                });
+                                _reiniciar();
+                              },
+                            ),
+                        if (_referencia.isNotEmpty)
+                          _Chip(
+                            texto: nombreDeFiltro(_referencias, _referencia),
+                            activa: true,
+                            icono: Icons.close_rounded,
+                            etiqueta: 'Quitar la referencia ${nombreDeFiltro(_referencias, _referencia)}',
+                            alTocar: () {
+                              setState(() {
+                                _referencia = '';
+                                _todos = false;
+                              });
+                              _reiniciar();
+                            },
+                          ),
+                        for (final marcaId in _marcasElegidas)
+                          if (nombreDeFiltro(_marcas, marcaId).isNotEmpty)
+                            _Chip(
+                              key: ValueKey('cc_marca_activa_$marcaId'),
+                              texto: nombreDeFiltro(_marcas, marcaId),
+                              activa: true,
+                              icono: Icons.close_rounded,
+                              etiqueta: 'Quitar la marca ${nombreDeFiltro(_marcas, marcaId)}',
+                              alTocar: () {
+                                setState(() {
+                                  _marcasElegidas = [for (final x in _marcasElegidas) if (x != marcaId) x];
+                                  _todos = false;
+                                });
+                                _reiniciar();
+                              },
+                            ),
+                        if (categorias.isNotEmpty)
+                          _Chip(
+                            key: const ValueKey('cc_chip_categorias'),
+                            texto: _categorias.isEmpty ? 'Categorías' : 'Categorías · ${_categorias.length}',
+                            activa: _categorias.isNotEmpty,
+                            icono: Icons.checklist_rounded,
+                            alTocar: _elegirCategoriasChecklist,
+                          ),
+                        if (_marcas.isNotEmpty)
+                          _Chip(
+                            key: const ValueKey('cc_chip_marcas'),
+                            texto: _marcasElegidas.isEmpty ? 'Marcas' : 'Marcas · ${_marcasElegidas.length}',
+                            activa: _marcasElegidas.isNotEmpty,
+                            icono: Icons.checklist_rounded,
+                            alTocar: _elegirMarcasChecklist,
+                          ),
+                        const _Separador(),
+                        _Chip(
+                          texto: 'Con existencia',
+                          activa: _conStock,
+                          icono: Icons.inventory_2_outlined,
                           alTocar: () {
-                            setState(() => _categoria = null);
+                            setState(() => _conStock = !_conStock);
                             _reiniciar();
                           },
                         ),
-                      if (_referencia.isNotEmpty)
                         _Chip(
-                          texto: nombreDeFiltro(_referencias, _referencia),
-                          activa: true,
-                          icono: Icons.close_rounded,
-                          etiqueta: 'Quitar la referencia ${nombreDeFiltro(_referencias, _referencia)}',
+                          texto: 'Promociones',
+                          activa: _promo,
+                          icono: Icons.local_offer_outlined,
                           alTocar: () {
-                            setState(() => _referencia = '');
+                            setState(() => _promo = !_promo);
                             _reiniciar();
                           },
                         ),
-                      if (_marca.isNotEmpty)
-                        _Chip(
-                          texto: nombreDeFiltro(_marcas, _marca),
-                          activa: true,
-                          icono: Icons.close_rounded,
-                          etiqueta: 'Quitar la marca ${nombreDeFiltro(_marcas, _marca)}',
-                          alTocar: () {
-                            setState(() => _marca = '');
-                            _reiniciar();
-                          },
-                        ),
-                      const _Separador(),
-                      _Chip(
-                        texto: 'Con existencia',
-                        activa: _conStock,
-                        icono: Icons.inventory_2_outlined,
-                        alTocar: () {
-                          setState(() => _conStock = !_conStock);
-                          _reiniciar();
-                        },
-                      ),
-                      _Chip(
-                        texto: 'Promociones',
-                        activa: _promo,
-                        icono: Icons.local_offer_outlined,
-                        alTocar: () {
-                          setState(() => _promo = !_promo);
-                          _reiniciar();
-                        },
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
           ),
           if (esFiltros && _fv.tieneVehiculo)
@@ -1808,7 +1945,7 @@ class _TarjetaProducto extends StatelessWidget {
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: BorderSide(color: elegido ? azulGhm : pal.borde, width: elegido ? 2.2 : 1)),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
-        onTap: alTocar,
+        onTap: alDetalle ?? alTocar,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -1876,18 +2013,34 @@ class _TarjetaProducto extends StatelessWidget {
                       ),
                     ),
                   Positioned(
-                    right: 6,
-                    top: 6,
-                    child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 150),
-                      width: 26,
-                      height: 26,
-                      decoration: BoxDecoration(
-                        color: elegido ? azulGhm : pal.tarjeta.withValues(alpha: 0.9),
-                        shape: BoxShape.circle,
-                        border: Border.all(color: elegido ? azulGhm : grisClaro, width: 1.5),
+                    right: 2,
+                    top: 2,
+                    child: Semantics(
+                      button: true,
+                      selected: elegido,
+                      label: elegido ? 'Quitar $nombre de la selección' : 'Seleccionar $nombre',
+                      child: GestureDetector(
+                        key: ValueKey('cc_sel_$id'),
+                        behavior: HitTestBehavior.opaque,
+                        onTap: alTocar,
+                        child: SizedBox(
+                          width: 38,
+                          height: 38,
+                          child: Center(
+                            child: AnimatedContainer(
+                              duration: const Duration(milliseconds: 150),
+                              width: 26,
+                              height: 26,
+                              decoration: BoxDecoration(
+                                color: elegido ? azulGhm : pal.tarjeta.withValues(alpha: 0.9),
+                                shape: BoxShape.circle,
+                                border: Border.all(color: elegido ? azulGhm : grisClaro, width: 1.5),
+                              ),
+                              child: elegido ? const Icon(Icons.check_rounded, size: 17, color: Colors.white) : null,
+                            ),
+                          ),
+                        ),
                       ),
-                      child: elegido ? const Icon(Icons.check_rounded, size: 17, color: Colors.white) : null,
                     ),
                   ),
                 ],
@@ -1948,15 +2101,12 @@ class _Precio extends StatelessWidget {
 }
 
 class _Chip extends StatelessWidget {
-  const _Chip({super.key, required this.texto, required this.activa, required this.alTocar, this.icono, this.margen = 6, this.etiqueta});
+  const _Chip({super.key, required this.texto, required this.activa, required this.alTocar, this.icono, this.etiqueta});
 
   final String texto;
   final bool activa;
   final VoidCallback alTocar;
   final IconData? icono;
-
-  /// El hueco a la derecha: en la fila lo pone el chip; en el bloque de la hoja, el `Wrap`.
-  final double margen;
 
   /// Lo que dice el lector de pantalla, si no basta con el texto (el ✕ de la categoría).
   final String? etiqueta;
@@ -1964,7 +2114,7 @@ class _Chip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: EdgeInsets.only(right: margen),
+      padding: const EdgeInsets.only(right: 6),
       child: Semantics(
         button: true,
         selected: activa,
@@ -2005,19 +2155,25 @@ class _Chip extends StatelessWidget {
 
 /// Lo que se elige en la hoja de los filtros.
 class _Filtros {
-  const _Filtros({required this.vista, required this.conStock, required this.promo, required this.categoria, required this.marca, required this.referencia});
+  const _Filtros({
+    required this.vista,
+    required this.conStock,
+    required this.promo,
+    required this.categorias,
+    required this.marcas,
+    required this.referencia,
+  });
 
   final String vista;
   final bool conStock;
   final bool promo;
-  final int? categoria;
-  final String marca;
+  final List<int> categorias;
+  final List<String> marcas;
   final String referencia;
 }
 
-/// La hoja de los filtros del catálogo: la vista de precios, existencia y promociones, y las categorías en bloque con
-/// buscador. Tocar una categoría la elige y cierra (lo más común); «Ver productos» aplica lo demás; «Limpiar» vuelve a
-/// lo de siempre.
+/// La hoja de los filtros del catálogo: la vista de precios, existencia y promociones, marcas en checklist y las
+/// categorías en checklist con buscador. «Ver productos» aplica lo marcado; «Limpiar» vuelve a lo de siempre.
 class _HojaFiltros extends StatefulWidget {
   const _HojaFiltros({required this.inicial, required this.categorias, required this.marcas, required this.referencias, required this.conVista});
 
@@ -2037,8 +2193,8 @@ class _HojaFiltrosState extends State<_HojaFiltros> {
   late String _vista = widget.inicial.vista;
   late bool _conStock = widget.inicial.conStock;
   late bool _promo = widget.inicial.promo;
-  late int? _categoria = widget.inicial.categoria;
-  late String _marca = widget.inicial.marca;
+  late final List<int> _categorias = List<int>.of(widget.inicial.categorias);
+  late List<String> _marcas = List<String>.of(widget.inicial.marcas);
   late String _referencia = widget.inicial.referencia;
   final _q = TextEditingController();
 
@@ -2048,18 +2204,40 @@ class _HojaFiltrosState extends State<_HojaFiltros> {
     super.dispose();
   }
 
-  _Filtros get _actual => _Filtros(vista: _vista, conStock: _conStock, promo: _promo, categoria: _categoria, marca: _marca, referencia: _referencia);
+  _Filtros get _actual => _Filtros(
+        vista: _vista,
+        conStock: _conStock,
+        promo: _promo,
+        categorias: List<int>.of(_categorias),
+        marcas: List<String>.of(_marcas),
+        referencia: _referencia,
+      );
 
-  void _elegir(int? categoria) {
+  void _alternarCategoria(int? categoria) {
     HapticFeedback.selectionClick();
-    _categoria = categoria;
-    if (categoria != null) _referencia = '';
-    Navigator.of(context).pop(_actual);
+    setState(() {
+      if (categoria == null) {
+        _categorias.clear();
+      } else {
+        if (_categorias.contains(categoria)) {
+          _categorias.remove(categoria);
+        } else {
+          _categorias.add(categoria);
+          _referencia = '';
+        }
+      }
+    });
   }
 
   Future<void> _elegirMarca() async {
-    final r = await elegirDeLista(context, titulo: 'Marca', todas: 'Todas las marcas', opciones: widget.marcas, elegida: _marca);
-    if (r != null && mounted) setState(() => _marca = r);
+    final r = await elegirVariasDeLista(
+      context,
+      titulo: 'Marca',
+      todas: 'Todas las marcas',
+      opciones: widget.marcas,
+      elegidas: _marcas,
+    );
+    if (r != null && mounted) setState(() => _marcas = r);
   }
 
   Future<void> _elegirReferencia() async {
@@ -2067,7 +2245,7 @@ class _HojaFiltrosState extends State<_HojaFiltros> {
     if (r == null || !mounted) return;
     setState(() {
       _referencia = r;
-      if (r.isNotEmpty) _categoria = null;
+      if (r.isNotEmpty) _categorias.clear();
     });
   }
 
@@ -2075,8 +2253,8 @@ class _HojaFiltrosState extends State<_HojaFiltros> {
         _vista = 'ambos';
         _conStock = true;
         _promo = false;
-        _categoria = null;
-        _marca = '';
+        _categorias.clear();
+        _marcas.clear();
         _referencia = '';
         _q.clear();
       });
@@ -2151,9 +2329,9 @@ class _HojaFiltrosState extends State<_HojaFiltros> {
                           Expanded(
                             child: BotonDeFiltro(
                               titulo: 'Marca',
-                              valor: nombreDeFiltro(widget.marcas, _marca),
+                              valor: resumenDeFiltro(widget.marcas, _marcas),
                               alTocar: _elegirMarca,
-                              alQuitar: () => setState(() => _marca = ''),
+                              alQuitar: () => setState(() => _marcas = []),
                             ),
                           ),
                         if (widget.marcas.isNotEmpty && widget.referencias.isNotEmpty) const SizedBox(width: 8),
@@ -2170,10 +2348,30 @@ class _HojaFiltrosState extends State<_HojaFiltros> {
                     ),
                   ],
                   if (widget.categorias.isNotEmpty) ...[
-                    _titulo('Categoría · ${widget.categorias.length}'),
-                    if (widget.categorias.length > 8)
+                    Row(
+                      children: [
+                        Expanded(
+                          child: _titulo(
+                            _categorias.isEmpty
+                                ? 'Categoría · ${widget.categorias.length}'
+                                : 'Categoría · ${widget.categorias.length} (${_categorias.length} marcadas)',
+                          ),
+                        ),
+                        if (_categorias.isNotEmpty)
+                          TextButton(
+                            onPressed: () => _alternarCategoria(null),
+                            style: TextButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(horizontal: 8),
+                              minimumSize: const Size(0, 32),
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            ),
+                            child: const Text('Quitar categorías', style: TextStyle(fontSize: 12.5)),
+                          ),
+                      ],
+                    ),
+                    if (widget.categorias.length > 6)
                       Padding(
-                        padding: const EdgeInsets.only(bottom: 10),
+                        padding: const EdgeInsets.only(bottom: 8),
                         child: TextField(
                           controller: _q,
                           onChanged: (_) => setState(() {}),
@@ -2187,14 +2385,32 @@ class _HojaFiltrosState extends State<_HojaFiltros> {
                           ),
                         ),
                       ),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        if (q.isEmpty) _Chip(texto: 'Todas', activa: _categoria == null && _referencia.isEmpty, margen: 0, alTocar: () => _elegir(null)),
-                        for (final c in categorias)
-                          _Chip(texto: aTexto(c['nombre']), activa: _categoria == aInt(c['id']), margen: 0, alTocar: () => _elegir(aInt(c['id']))),
-                      ],
+                    Container(
+                      decoration: BoxDecoration(
+                        color: pal.superficie,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: pal.borde),
+                      ),
+                      child: Column(
+                        children: [
+                          if (q.isEmpty)
+                            _FilaChecklistCategoria(
+                              key: const ValueKey('cc_cat_chk_todas'),
+                              texto: 'Todas las categorías',
+                              marcada: _categorias.isEmpty && _referencia.isEmpty,
+                              alTocar: () => _alternarCategoria(null),
+                            ),
+                          for (final c in categorias) ...[
+                            if (q.isEmpty || c != categorias.first) Divider(height: 1, color: pal.rayaSuave),
+                            _FilaChecklistCategoria(
+                              key: ValueKey('cc_cat_chk_${aInt(c['id'])}'),
+                              texto: aTexto(c['nombre']),
+                              marcada: _categorias.contains(aInt(c['id'])),
+                              alTocar: () => _alternarCategoria(aInt(c['id'])),
+                            ),
+                          ],
+                        ],
+                      ),
                     ),
                     if (categorias.isEmpty)
                       Padding(
@@ -2210,6 +2426,7 @@ class _HojaFiltrosState extends State<_HojaFiltros> {
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
                 child: FilledButton(
+                  key: const ValueKey('cc_filtros_aplicar'),
                   onPressed: () => Navigator.of(context).pop(_actual),
                   style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
                   child: const Text('Ver productos'),
@@ -2217,6 +2434,60 @@ class _HojaFiltrosState extends State<_HojaFiltros> {
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _FilaChecklistCategoria extends StatelessWidget {
+  const _FilaChecklistCategoria({
+    super.key,
+    required this.texto,
+    required this.marcada,
+    required this.alTocar,
+  });
+
+  final String texto;
+  final bool marcada;
+  final VoidCallback alTocar;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      checked: marcada,
+      button: true,
+      label: texto,
+      excludeSemantics: true,
+      child: Material(
+        color: marcada ? pal.claro(const Color(0xFFEFF6FF)) : Colors.transparent,
+        child: InkWell(
+          onTap: alTocar,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 46),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(4, 2, 12, 2),
+              child: Row(
+                children: [
+                  Checkbox(
+                    value: marcada,
+                    activeColor: azulGhm,
+                    onChanged: (_) => alTocar(),
+                  ),
+                  Expanded(
+                    child: Text(
+                      texto,
+                      style: TextStyle(
+                        fontSize: 14.5,
+                        fontWeight: marcada ? FontWeight.w700 : FontWeight.w500,
+                        color: pal.tinta,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
         ),
       ),
     );
@@ -2456,7 +2727,7 @@ class _FilaProducto extends StatelessWidget {
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: BorderSide(color: elegido ? azulGhm : pal.borde, width: elegido ? 2 : 1)),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
-        onTap: alTocar,
+        onTap: alDetalle,
         child: Padding(
           padding: const EdgeInsets.all(10),
           child: Row(
@@ -2536,16 +2807,29 @@ class _FilaProducto extends StatelessWidget {
               Column(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  AnimatedContainer(
-                    duration: const Duration(milliseconds: 150),
-                    width: 26,
-                    height: 26,
-                    decoration: BoxDecoration(
-                      color: elegido ? azulGhm : pal.tarjeta,
-                      shape: BoxShape.circle,
-                      border: Border.all(color: elegido ? azulGhm : grisClaro, width: 1.5),
+                  Semantics(
+                    button: true,
+                    selected: elegido,
+                    label: elegido ? 'Quitar $nombre de la selección' : 'Seleccionar $nombre',
+                    child: GestureDetector(
+                      key: ValueKey('cc_sel_$id'),
+                      behavior: HitTestBehavior.opaque,
+                      onTap: alTocar,
+                      child: Padding(
+                        padding: const EdgeInsets.all(6),
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 150),
+                          width: 26,
+                          height: 26,
+                          decoration: BoxDecoration(
+                            color: elegido ? azulGhm : pal.tarjeta,
+                            shape: BoxShape.circle,
+                            border: Border.all(color: elegido ? azulGhm : grisClaro, width: 1.5),
+                          ),
+                          child: elegido ? const Icon(Icons.check_rounded, size: 17, color: Colors.white) : null,
+                        ),
+                      ),
                     ),
-                    child: elegido ? const Icon(Icons.check_rounded, size: 17, color: Colors.white) : null,
                   ),
                   const SizedBox(height: 6),
                   IconButton(
@@ -2766,18 +3050,53 @@ class _HojaDetalleProductoState extends State<_HojaDetalleProducto> {
 
   List<String> _listaTexto(dynamic v) => v is List ? [for (final x in v) if (aTexto(x).trim().isNotEmpty) aTexto(x).trim()] : const <String>[];
 
+  String _limpiarDescripcion(String raw) {
+    var t = raw.replaceAll(RegExp(r'<br\s*/?>|</p>|</li>', caseSensitive: false), '\n');
+    t = t.replaceAll(RegExp(r'<[^>]+>'), ' ');
+    t = t
+        .replaceAll('&nbsp;', ' ')
+        .replaceAll('&amp;', '&')
+        .replaceAll('&lt;', '<')
+        .replaceAll('&gt;', '>')
+        .replaceAll('&quot;', '"')
+        .replaceAll('&#39;', "'");
+    t = t.replaceAll(RegExp(r'[ \t]+'), ' ');
+    t = t.replaceAll(RegExp(r'\n{3,}'), '\n\n').trim();
+    return t;
+  }
+
+  void _abrirImagenGrande(BuildContext context, String url, String titulo) {
+    final limpio = url.trim();
+    if (!CatalogoOffline.esUrlFotoValida(limpio)) return;
+    final archivo = CatalogoOffline.instancia.archivoFotoEnDisco(limpio);
+    final ImageProvider img = archivo != null
+        ? FileImage(archivo)
+        : NetworkImage(limpio.startsWith('http') ? limpio : urlDelSitio(limpio));
+    verImagenes(context, [img], titulo: titulo);
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = widget.p;
     final nombre = [aTexto(p['product_name']), if (aTexto(p['type']) == 'variable' && aTexto(p['variation_name']).isNotEmpty) aTexto(p['variation_name'])].join(' - ');
     final sku = aTexto(p['sub_sku']);
+    final marca = aTexto(p['brand_name']);
+    final categoria = aTexto(p['category_name']);
+    final empaque = aTexto(p['empaque']).isNotEmpty ? aTexto(p['empaque']) : aTexto(p['presentacion']);
+    final enCajas = aTexto(p['presentacion']).isNotEmpty;
+    final stock = aNum(p['stock']);
+    final stockDetalle = aTexto(p['stock_detalle']);
+    final rawDesc = aTexto(p['descripcion']).isNotEmpty ? aTexto(p['descripcion']) : aTexto(p['product_description']);
+    final descripcion = _limpiarDescripcion(rawDesc);
+    final imgUrl = aTexto(p['image_url']);
+    final tieneFoto = CatalogoOffline.esUrlFotoValida(imgUrl);
     final brochure = aTexto(p['brochure_url']);
     final detal = aNumONulo(p['price_detal']);
     final mayor = aNumONulo(p['price_mayor']);
     final sirvePara = _listaTexto(p['sirve_para']);
     final equivaleA = _listaTexto(p['equivale_a']);
     final ficha = _ficha;
-    final maxH = MediaQuery.sizeOf(context).height * 0.88;
+    final maxH = MediaQuery.sizeOf(context).height * 0.9;
 
     return ConstrainedBox(
       constraints: BoxConstraints(maxHeight: maxH),
@@ -2790,30 +3109,18 @@ class _HojaDetalleProductoState extends State<_HojaDetalleProducto> {
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                if (CatalogoOffline.esUrlFotoValida(aTexto(p['image_url']))) ...[
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(10),
-                    child: Container(
-                      width: 52,
-                      height: 52,
-                      color: pal.superficie,
-                      child: FotoProductoCatalogo(
-                        api: widget.api,
-                        url: aTexto(p['image_url']),
-                        fit: BoxFit.contain,
-                        ancho: 52,
-                        alto: 52,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                ],
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(nombre, style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800, color: pal.tinta)),
-                      if (sku.isNotEmpty) Text('SKU: $sku', style: TextStyle(fontSize: 12.5, color: pal.gris)),
+                      Text(nombre, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: pal.tinta, height: 1.25)),
+                      if (sku.isNotEmpty || marca.isNotEmpty) ...[
+                        const SizedBox(height: 2),
+                        Text(
+                          [if (sku.isNotEmpty) 'SKU: $sku', if (marca.isNotEmpty) marca, if (categoria.isNotEmpty) categoria].join(' · '),
+                          style: TextStyle(fontSize: 12.5, color: pal.gris),
+                        ),
+                      ],
                     ],
                   ),
                 ),
@@ -2828,16 +3135,100 @@ class _HojaDetalleProductoState extends State<_HojaDetalleProducto> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  if (tieneFoto) ...[
+                    Semantics(
+                      button: true,
+                      label: 'Ver imagen en grande de $nombre',
+                      child: InkWell(
+                        key: const ValueKey('cc_detalle_imagen'),
+                        borderRadius: BorderRadius.circular(14),
+                        onTap: () => _abrirImagenGrande(context, imgUrl, nombre),
+                        child: Container(
+                          height: 220,
+                          width: double.infinity,
+                          decoration: BoxDecoration(
+                            color: pal.claro(const Color(0xFFF8FAFC)),
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(color: pal.borde),
+                          ),
+                          clipBehavior: Clip.antiAlias,
+                          child: Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              Padding(
+                                padding: const EdgeInsets.all(10),
+                                child: FotoProductoCatalogo(
+                                  api: widget.api,
+                                  url: imgUrl,
+                                  fit: BoxFit.contain,
+                                ),
+                              ),
+                              Positioned(
+                                right: 10,
+                                bottom: 10,
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                                  decoration: BoxDecoration(
+                                    color: Colors.black.withValues(alpha: 0.65),
+                                    borderRadius: BorderRadius.circular(20),
+                                  ),
+                                  child: const Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(Icons.zoom_in_rounded, size: 15, color: Colors.white),
+                                      SizedBox(width: 4),
+                                      Text('Ampliar', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: Colors.white)),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                  ],
                   Wrap(
-                    spacing: 12,
+                    spacing: 10,
                     runSpacing: 8,
                     children: [
                       if (detal != null)
                         Pastilla('${widget.labelDetal.isEmpty ? 'Detal' : widget.labelDetal}: ${usd(detal)}', fondo: pal.claro(const Color(0xFFDBEAFE)), letra: pal.oscuro(azulGhm)),
                       if (mayor != null)
                         Pastilla('${widget.labelMayor.isEmpty ? 'Mayor' : widget.labelMayor}: ${usd(mayor)}', fondo: pal.claro(const Color(0xFFDCFCE7)), letra: pal.oscuro(const Color(0xFF15803D))),
+                      if (empaque.isNotEmpty)
+                        Pastilla('Presentación: $empaque', key: const ValueKey('cc_detalle_presentacion'), fondo: pal.superficie, letra: pal.tinta),
+                      Pastilla(
+                        stock > 0 ? 'Existencia: ${cantidad(stock)}${enCajas ? (stock == 1 ? ' caja' : ' cajas') : ''}' : 'Sin existencia',
+                        fondo: stock > 0 ? pal.claro(const Color(0xFFDCFCE7)) : pal.claro(const Color(0xFFFEE2E2)),
+                        letra: stock > 0 ? pal.oscuro(const Color(0xFF13753C)) : pal.oscuro(const Color(0xFFB42318)),
+                      ),
                     ],
                   ),
+                  if (stockDetalle.isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    Text(stockDetalle, style: TextStyle(fontSize: 12, color: pal.gris)),
+                  ],
+                  if (descripcion.isNotEmpty) ...[
+                    const SizedBox(height: 16),
+                    Text('Descripción', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: pal.gris)),
+                    const SizedBox(height: 6),
+                    Container(
+                      key: const ValueKey('cc_detalle_descripcion'),
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: pal.superficie,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: pal.borde),
+                      ),
+                      child: SelectableText(
+                        descripcion,
+                        style: TextStyle(fontSize: 13.5, height: 1.4, color: pal.tinta),
+                      ),
+                    ),
+                  ],
                   if (brochure.isNotEmpty) ...[
                     const SizedBox(height: 12),
                     OutlinedButton.icon(

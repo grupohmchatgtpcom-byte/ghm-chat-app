@@ -1,5 +1,27 @@
 [
   {
+    "version": "0.9.82",
+    "build": 108,
+    "fecha": "2026-12-10",
+    "novedades": [
+      {
+        "emoji": "✅",
+        "titulo": "Checklist de varias categorías y marcas en el Catálogo",
+        "texto": "Ahora puedes marcar varias categorías y varias marcas a la vez desde los botones rápidos o desde Filtros, con chips individuales para quitar cualquiera en un toque."
+      },
+      {
+        "emoji": "🔍",
+        "titulo": "Ficha completa al tocar un producto del Catálogo",
+        "texto": "Toca cualquier producto para abrir su ficha con imagen en grande ampliable con zoom, presentación, precios, existencia y descripción completa."
+      },
+      {
+        "emoji": "⚡",
+        "titulo": "Exportación de PDF y Excel del Catálogo más rápida",
+        "texto": "Optimización de generación y caché para exportar y compartir el catálogo filtrado o los productos seleccionados mucho más rápido."
+      }
+    ]
+  },
+  {
     "version": "0.9.81",
     "build": 107,
     "fecha": "2026-12-10",

@@ -387,8 +387,8 @@ void main() {
       final listado = pedidos.lastWhere((r) => r.url.path.endsWith('/catalogo/productos'));
       expect(listado.url.queryParameters['stock_filter'], 'con', reason: 'como la web: por defecto, lo que tiene existencia');
 
-      await tester.tap(find.text('Aceite 20W50'));
-      await tester.tap(find.text('Filtro de aire'));
+      await tester.tap(find.byKey(const ValueKey('cc_sel_101')));
+      await tester.tap(find.byKey(const ValueKey('cc_sel_102')));
       await tester.pumpAndSettle();
       await tocar(tester, find.text('Enviar 2 al chat'));
       await tocar(tester, find.text('Publicar en el chat'));
@@ -470,7 +470,7 @@ void main() {
       expect(find.text('GHM Maturín: 11 · Galpón: 2'), findsOneWidget);
 
       // La ficha del chat es de un almacén: lo dice antes de publicar.
-      await tester.tap(find.text('Aceite 20W50'));
+      await tester.tap(find.byKey(const ValueKey('cc_sel_101')));
       await tester.pumpAndSettle();
       await tocar(tester, find.text('Enviar 1 al chat'));
       expect(find.byKey(const ValueKey('cc_varios_aviso')), findsOneWidget);
@@ -545,7 +545,7 @@ void main() {
       expect(find.text('Enviar 2 al chat'), findsOneWidget);
 
       // Caben en una ficha: quitar uno se puede.
-      await tocar(tester, find.text('Filtro de aire'));
+      await tocar(tester, find.byKey(const ValueKey('cc_sel_102')));
       expect(cuenta(tester), '1 de 2');
       expect(tester.widget<Checkbox>(find.byType(Checkbox)).value, isNull, reason: 'a medias');
       await tocar(tester, find.byKey(const ValueKey('cc_todos')));
@@ -563,7 +563,7 @@ void main() {
       expect(cuenta(tester), '120 productos');
 
       // Uno marcado aparte no viaja con «todos»: se dice.
-      await tocar(tester, find.text('Aceite 20W50'));
+      await tocar(tester, find.byKey(const ValueKey('cc_sel_101')));
       await tocar(tester, find.byKey(const ValueKey('cc_todos')));
       expect(find.textContaining('lo que marcaste aparte se quitó'), findsOneWidget);
       expect(cuenta(tester), '120 de 120');
@@ -571,7 +571,7 @@ void main() {
       expect(find.text('Enviar los 120 al chat'), findsOneWidget);
 
       // Quitar uno solo no se puede: no caben en una ficha.
-      await tocar(tester, find.text('Filtro de aire'));
+      await tocar(tester, find.byKey(const ValueKey('cc_sel_102')));
       expect(find.textContaining('Para elegir uno por uno, quítalo'), findsOneWidget);
       expect(find.text('Enviar los 120 al chat'), findsOneWidget);
 
@@ -733,7 +733,7 @@ void main() {
       expect(find.text('LIGA DE FRENO'), findsNothing, reason: 'las categorías ya no van en la fila');
       expect(find.text('Detal y mayor'), findsNothing, reason: 'la vista de precios, tampoco');
 
-      // La hoja: el buscador de categorías encuentra la que se busca.
+      // La hoja: el buscador de categorías encuentra la que se busca y el checklist permite marcar una o varias.
       await tester.tap(find.text('Filtros'));
       await tester.pumpAndSettle();
       expect(find.text('CATEGORÍA · 31'), findsOneWidget, reason: 'los títulos de la hoja van en mayúsculas');
@@ -741,6 +741,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('CATEGORIA 1'), findsNothing);
       await tester.tap(find.text('LIGA DE FRENO'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Ver productos'));
       await tester.pumpAndSettle();
 
       expect(pedidos.where((r) => r.url.path.endsWith('/catalogo/productos')).last.url.queryParameters['category_ids'], '99');

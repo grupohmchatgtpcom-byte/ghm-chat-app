@@ -982,12 +982,22 @@ class CatalogoOffline {
     bool conStock = true,
     bool promo = false,
     int? categoria,
+    List<int> categorias = const [],
     String referencia = '',
     String marca = '',
+    List<String> marcas = const [],
     FiltroVehiculo fv = FiltroVehiculo.vacio,
     int page = 1,
     int perPage = _tamPagina,
   }) async {
+    final cats = <int>[
+      ...categorias,
+      if (categoria != null && !categorias.contains(categoria)) categoria,
+    ];
+    final mrs = <String>[
+      ...marcas,
+      if (marca.isNotEmpty && !marcas.contains(marca)) marca,
+    ];
     final res = await _ejecutarConsultaLocal(
       usuarioId: usuarioId,
       locationId: locationId,
@@ -999,9 +1009,9 @@ class CatalogoOffline {
       search: search,
       conStock: conStock,
       promo: promo,
-      categoria: categoria,
+      categorias: cats,
       referencia: referencia,
-      marca: marca,
+      marcas: mrs,
       fv: fv,
       page: page,
       perPage: perPage,
@@ -1023,11 +1033,21 @@ class CatalogoOffline {
     bool conStock = true,
     bool promo = false,
     int? categoria,
+    List<int> categorias = const [],
     String referencia = '',
     String marca = '',
+    List<String> marcas = const [],
     FiltroVehiculo fv = FiltroVehiculo.vacio,
     int maxItems = 500,
   }) async {
+    final cats = <int>[
+      ...categorias,
+      if (categoria != null && !categorias.contains(categoria)) categoria,
+    ];
+    final mrs = <String>[
+      ...marcas,
+      if (marca.isNotEmpty && !marcas.contains(marca)) marca,
+    ];
     final r = await _ejecutarConsultaLocal(
       usuarioId: usuarioId,
       locationId: locationId,
@@ -1039,9 +1059,9 @@ class CatalogoOffline {
       search: search,
       conStock: conStock,
       promo: promo,
-      categoria: categoria,
+      categorias: cats,
       referencia: referencia,
-      marca: marca,
+      marcas: mrs,
       fv: fv,
       page: 1,
       perPage: maxItems,
@@ -1068,9 +1088,9 @@ class CatalogoOffline {
     required String search,
     required bool conStock,
     required bool promo,
-    required int? categoria,
+    required List<int> categorias,
     required String referencia,
-    required String marca,
+    required List<String> marcas,
     required FiltroVehiculo fv,
     required int page,
     required int perPage,
@@ -1105,21 +1125,25 @@ class CatalogoOffline {
             ? almacenes.map((a) => a.locationName).join(' + ')
             : '${almacenes.first.locationName} + ${almacenes.length - 1} más');
 
-    // Resolver nombres de categoría, referencia y marca desde /catalogo/inicio.
-    final nombreCategoria = categoria == null
-        ? ''
-        : aTexto(aListaDeMapas(principal.inicio['categorias']).where((c) => aInt(c['id']) == categoria).firstOrNull?['nombre']);
+    // Resolver nombres de categorías, referencia y marcas desde /catalogo/inicio.
+    final catInicio = aListaDeMapas(principal.inicio['categorias']);
+    final nombresCategorias = <int, String>{
+      for (final cid in categorias)
+        cid: aTexto(catInicio.where((c) => aInt(c['id']) == cid).firstOrNull?['nombre']),
+    };
     final refObj = referencia.isEmpty
         ? null
         : aListaDeMapas(principal.inicio['referencias']).where((r) => aTexto(r['id']) == referencia).firstOrNull;
-    final nombreMarca = (marca.isEmpty || marca == 'sin_marca')
-        ? ''
-        : aTexto(aListaDeMapas(principal.inicio['marcas']).where((m) => aTexto(m['id']) == marca).firstOrNull?['nombre']);
+    final marcasInicio = aListaDeMapas(principal.inicio['marcas']);
+    final nombresMarcas = <String, String>{
+      for (final mid in marcas)
+        mid: mid == 'sin_marca' ? '' : aTexto(marcasInicio.where((m) => aTexto(m['id']) == mid).firstOrNull?['nombre']),
+    };
 
     // Preparar parámetros de búsqueda textual.
     final parsedBusq = _parsearBusqueda(search);
 
-    // Filtrar por modo, categoría, marca, existencia, vehículo (sin tipo aún si modo=='filtros') y búsqueda.
+    // Filtrar por modo, categorías, marcas, existencia, vehículo (sin tipo aún si modo=='filtros') y búsqueda.
     final candidatos = <({Map<String, dynamic> p, int rango, int boostAnio})>[];
     for (final p in baseLista) {
       if (modo == 'ficha') {
@@ -1136,11 +1160,11 @@ class CatalogoOffline {
         if (promo && aInt(p['es_promocion']) != 1 && !aBool(p['es_promocion'])) continue;
         if (referencia.isNotEmpty) {
           if (!_casaReferencia(p, referencia, refObj)) continue;
-        } else if (categoria != null) {
-          if (!_casaCategoria(p, categoria, nombreCategoria)) continue;
+        } else if (categorias.isNotEmpty) {
+          if (!categorias.any((cid) => _casaCategoria(p, cid, nombresCategorias[cid] ?? ''))) continue;
         }
-        if (marca.isNotEmpty) {
-          if (!_casaMarca(p, marca, nombreMarca)) continue;
+        if (marcas.isNotEmpty) {
+          if (!marcas.any((mid) => _casaMarca(p, mid, nombresMarcas[mid] ?? ''))) continue;
         }
       }
 

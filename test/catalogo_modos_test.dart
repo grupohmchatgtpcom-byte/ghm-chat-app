@@ -443,7 +443,7 @@ void main() {
       await tester.pumpWidget(MaterialApp(home: CatalogoChatPantalla(api: api, conv: 77)));
       await tester.pumpAndSettle();
 
-      await _tocar(tester, find.text('Aceite 20W50'));
+      await _tocar(tester, find.byKey(const ValueKey('cc_sel_101')));
       expect(find.byKey(const ValueKey('cc_crear_pedido')), findsOneWidget);
       await _tocar(tester, find.byKey(const ValueKey('cc_crear_pedido')));
 

@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:math';
 import 'dart:typed_data';
 
@@ -24,6 +25,61 @@ class PdfCatalogoOffline {
   static const double _margen = 28.0;
   static const int _maxImagenesEmbebidas = 200;
 
+  /// Versión asíncrona que resuelve las rutas de fotos en caché y ensambla el PDF (incluyendo compresión/lectura de
+  /// imágenes) en un `Isolate` secundario cuando hay varios productos, evitando bloquear la interfaz.
+  static Future<Uint8List> generarAsync({
+    required String titulo,
+    required String ubicacion,
+    required String vista,
+    required String labelDetal,
+    required String labelMayor,
+    required List<Map<String, dynamic>> items,
+    String nota = '',
+    DateTime? fecha,
+    bool esOffline = true,
+  }) async {
+    final rutasFotos = <int, String>{};
+    var unicas = 0;
+    final vistas = <String>{};
+    for (var i = 0; i < items.length; i++) {
+      if (unicas >= _maxImagenesEmbebidas) break;
+      final url = _imagenDe(items[i]);
+      if (url.isEmpty) continue;
+      final archivo = CatalogoOffline.instancia.archivoFotoEnDisco(url);
+      if (archivo == null) continue;
+      rutasFotos[i] = archivo.path;
+      if (vistas.add(archivo.path)) unicas++;
+    }
+    if (items.length <= 8) {
+      return _generarConRutas(
+        titulo: titulo,
+        ubicacion: ubicacion,
+        vista: vista,
+        labelDetal: labelDetal,
+        labelMayor: labelMayor,
+        items: items,
+        rutasFotos: rutasFotos,
+        nota: nota,
+        fecha: fecha,
+        esOffline: esOffline,
+      );
+    }
+    return Isolate.run(
+      () => _generarConRutas(
+        titulo: titulo,
+        ubicacion: ubicacion,
+        vista: vista,
+        labelDetal: labelDetal,
+        labelMayor: labelMayor,
+        items: items,
+        rutasFotos: rutasFotos,
+        nota: nota,
+        fecha: fecha,
+        esOffline: esOffline,
+      ),
+    );
+  }
+
   /// Genera los bytes de un documento PDF A4 válido con los [items] dados.
   static Uint8List generar({
     required String titulo,
@@ -36,6 +92,44 @@ class PdfCatalogoOffline {
     DateTime? fecha,
     bool esOffline = true,
   }) {
+    final rutasFotos = <int, String>{};
+    var unicas = 0;
+    final vistas = <String>{};
+    for (var i = 0; i < items.length; i++) {
+      if (unicas >= _maxImagenesEmbebidas) break;
+      final url = _imagenDe(items[i]);
+      if (url.isEmpty) continue;
+      final archivo = CatalogoOffline.instancia.archivoFotoEnDisco(url);
+      if (archivo == null) continue;
+      rutasFotos[i] = archivo.path;
+      if (vistas.add(archivo.path)) unicas++;
+    }
+    return _generarConRutas(
+      titulo: titulo,
+      ubicacion: ubicacion,
+      vista: vista,
+      labelDetal: labelDetal,
+      labelMayor: labelMayor,
+      items: items,
+      rutasFotos: rutasFotos,
+      nota: nota,
+      fecha: fecha,
+      esOffline: esOffline,
+    );
+  }
+
+  static Uint8List _generarConRutas({
+    required String titulo,
+    required String ubicacion,
+    required String vista,
+    required String labelDetal,
+    required String labelMayor,
+    required List<Map<String, dynamic>> items,
+    required Map<int, String> rutasFotos,
+    String nota = '',
+    DateTime? fecha,
+    bool esOffline = true,
+  }) {
     final ahora = fecha ?? DateTime.now();
     final fechaTxt = '${ahora.day.toString().padLeft(2, '0')}/${ahora.month.toString().padLeft(2, '0')}/${ahora.year} '
         '${ahora.hour.toString().padLeft(2, '0')}:${ahora.minute.toString().padLeft(2, '0')}';
@@ -43,18 +137,15 @@ class PdfCatalogoOffline {
     // Preparar miniaturas JPEG únicas en caché local (opcional).
     final imagenesPorClave = <String, _JpegEmbebida>{};
     final claveDeItem = <int, String>{};
-    for (var i = 0; i < items.length; i++) {
-      if (imagenesPorClave.length >= _maxImagenesEmbebidas) break;
-      final url = _imagenDe(items[i]);
-      if (url.isEmpty) continue;
-      final archivo = CatalogoOffline.instancia.archivoFotoEnDisco(url);
-      if (archivo == null) continue;
-      final clave = archivo.path;
+    for (final e in rutasFotos.entries) {
+      final i = e.key;
+      final clave = e.value;
       if (imagenesPorClave.containsKey(clave)) {
         claveDeItem[i] = clave;
         continue;
       }
-      final embebida = _cargarMiniaturaJpeg(archivo);
+      if (imagenesPorClave.length >= _maxImagenesEmbebidas) continue;
+      final embebida = _cargarMiniaturaJpeg(File(clave));
       if (embebida != null) {
         imagenesPorClave[clave] = embebida;
         claveDeItem[i] = clave;
@@ -399,9 +490,48 @@ class PdfCatalogoOffline {
     return out.toString();
   }
 
+  /// Si el archivo ya es una miniatura JPEG RGB compacta (<= 45 KB, lado <= 320 px y sin rotación EXIF),
+  /// extrae sus dimensiones de la cabecera SOF sin decodificar píxeles (ahorra ~99 % de CPU).
+  static _JpegEmbebida? _intentarJpegDirecto(Uint8List raw) {
+    if (raw.length < 24 || raw.length > 46080 || raw[0] != 0xFF || raw[1] != 0xD8) return null;
+    var pos = 2;
+    while (pos + 4 < raw.length) {
+      if (raw[pos] != 0xFF) return null;
+      while (pos < raw.length && raw[pos] == 0xFF) {
+        pos++;
+      }
+      if (pos >= raw.length) return null;
+      final marker = raw[pos++];
+      if (marker == 0xD9 || marker == 0xDA) break;
+      if (marker == 0x01 || (marker >= 0xD0 && marker <= 0xD7)) continue;
+      if (pos + 2 > raw.length) return null;
+      final segLen = (raw[pos] << 8) | raw[pos + 1];
+      if (segLen < 2 || pos + segLen > raw.length) return null;
+      // Si trae bloque EXIF APP1, preferimos pasar por bakeOrientation por si requiere giro.
+      if (marker == 0xE1 && segLen >= 8 && raw[pos + 2] == 0x45 && raw[pos + 3] == 0x78 && raw[pos + 4] == 0x69 && raw[pos + 5] == 0x66) {
+        return null;
+      }
+      // SOF0 (Baseline) o SOF2 (Progressive)
+      if ((marker == 0xC0 || marker == 0xC2) && segLen >= 8) {
+        final precision = raw[pos + 2];
+        final alto = (raw[pos + 3] << 8) | raw[pos + 4];
+        final ancho = (raw[pos + 5] << 8) | raw[pos + 6];
+        final comps = raw[pos + 7];
+        if (precision == 8 && comps == 3 && ancho > 0 && alto > 0 && max(ancho, alto) <= 320) {
+          return _JpegEmbebida(ancho: ancho, alto: alto, bytes: raw);
+        }
+        return null;
+      }
+      pos += segLen;
+    }
+    return null;
+  }
+
   static _JpegEmbebida? _cargarMiniaturaJpeg(File archivo) {
     try {
       final raw = archivo.readAsBytesSync();
+      final directo = _intentarJpegDirecto(raw);
+      if (directo != null) return directo;
       final decoded = img.decodeImage(raw);
       if (decoded == null) return null;
       var foto = img.bakeOrientation(decoded);

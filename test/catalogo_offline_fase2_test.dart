@@ -427,8 +427,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.textContaining('Aceite Mineral 20W50'), findsOneWidget);
 
-      // Seleccionar un producto y enviarlo al chat sin red -> queda en cola
-      await tester.tap(find.textContaining('Aceite Mineral 20W50').first);
+      // Seleccionar un producto (tocando su casilla) y enviarlo al chat sin red -> queda en cola
+      await tester.tap(find.byKey(const ValueKey('cc_sel_101')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('cc_enviar')));
       await tester.pumpAndSettle();

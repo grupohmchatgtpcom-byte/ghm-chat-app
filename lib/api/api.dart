@@ -356,14 +356,21 @@ class Api {
   /// Con [continuar], lo ya bajado en el `.parcial` se conserva si se corta, y la siguiente vez se pide solo lo que
   /// falta (`Range`); si el servidor no sabe dar trozos (contesta 200), empieza de cero. Lo usa la actualización
   /// de la app: 77 MB por datos se cortan, y empezar de nuevo cada vez no acababa nunca.
-  Future<File> descargar(String url, File destino, {void Function(double progreso)? alProgreso, int tamanio = 0, bool continuar = false}) async {
+  Future<File> descargar(
+    String url,
+    File destino, {
+    void Function(double progreso)? alProgreso,
+    int tamanio = 0,
+    bool continuar = false,
+    Duration esperaRespuesta = const Duration(seconds: 30),
+  }) async {
     final parcial = File('${destino.path}.parcial');
     final yaBajado = continuar && await parcial.exists() ? await parcial.length() : 0;
     final pedido = http.Request('GET', Uri.parse(url))..headers.addAll(cabeceras);
     if (yaBajado > 0) pedido.headers['Range'] = 'bytes=$yaBajado-';
     final http.StreamedResponse r;
     try {
-      r = await _cliente.send(pedido).timeout(const Duration(seconds: 30));
+      r = await _cliente.send(pedido).timeout(esperaRespuesta);
     } on SocketException {
       throw ApiError(0, 'Sin conexión. Revisa tu internet.', 'red');
     } on IOException {
