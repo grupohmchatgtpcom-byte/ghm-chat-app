@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../ui/compartir_contenido.dart';
+
 /// Abre [imagenes] a pantalla completa, empezando por [inicial]. Con [titulos], cada una dice el suyo (el check-in
 /// diario: «Pregunta: respuesta»).
 Future<void> verImagenes(BuildContext context, List<ImageProvider> imagenes, {int inicial = 0, String titulo = '', List<String>? titulos}) {
@@ -55,6 +57,18 @@ class _VisorImagenesState extends State<VisorImagenes> {
             if (n > 1) Text('${_actual + 1} de $n', style: const TextStyle(fontSize: 12, color: Colors.white70)),
           ],
         ),
+        actions: [
+          IconButton(
+            key: const ValueKey('visor_img_compartir'),
+            tooltip: 'Compartir imagen',
+            icon: const Icon(Icons.share_rounded),
+            onPressed: () => CompartirContenido.compartirImagenProvider(
+              context,
+              widget.imagenes[_actual],
+              nombre: titulo.isEmpty ? 'imagen_${_actual + 1}.png' : '$titulo.png',
+            ),
+          ),
+        ],
       ),
       body: PageView.builder(
         controller: _paginas,

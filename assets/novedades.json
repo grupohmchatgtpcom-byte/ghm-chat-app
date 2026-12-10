@@ -1,5 +1,17 @@
 [
   {
+    "version": "0.9.81",
+    "build": 107,
+    "fecha": "2026-12-10",
+    "novedades": [
+      {
+        "emoji": "📤",
+        "titulo": "Compartir fichas, documentos e imágenes hacia WhatsApp u otras apps",
+        "texto": "Todas las fichas (como imagen PNG nítida), documentos (PDF, Excel, Word) e imágenes del chat y los visores ahora tienen botón de Compartir para enviarlos directo por WhatsApp, Telegram, correo o cualquier app instalada."
+      }
+    ]
+  },
+  {
     "version": "0.9.80",
     "build": 106,
     "fecha": "2026-12-09",

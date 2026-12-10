@@ -3,12 +3,14 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../api/archivos.dart';
 import '../estado/conversacion_estado.dart';
 import '../modelos/conversacion.dart';
 import '../modelos/mensaje.dart';
 import '../modelos/ubicacion.dart';
 import '../pantallas/info_mensaje.dart';
 import '../pantallas/reenviar.dart';
+import 'compartir_contenido.dart';
 import 'panel_emojis.dart';
 import 'tema.dart';
 import 'texto_con_formato.dart';
@@ -26,6 +28,7 @@ Future<void> mostrarMenuMensaje(
   required ConversacionEstado estado,
   required bool puedeBorrar,
   required List<Conversacion> destinos,
+  Archivos? archivos,
   Rect? ancla,
 }) async {
   final m = mensaje;
@@ -73,6 +76,10 @@ Future<void> mostrarMenuMensaje(
           navegador.push(MaterialPageRoute<void>(
             builder: (_) => ReenviarPantalla(conversaciones: destinos, alReenviar: (ids) => estado.reenviar(m, ids)),
           ));
+        }),
+        _Opcion('📤', 'Compartir', () {
+          cerrar();
+          CompartirContenido.compartirMensaje(context, m, archivos: archivos);
         }),
         if (!estado.miVistaRestringida)
           _Opcion('📌', m.fijado ? 'Desfijar' : 'Fijar', () async {

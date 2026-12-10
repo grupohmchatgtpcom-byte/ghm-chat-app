@@ -522,12 +522,14 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
 
   Future<void> _menu(Mensaje m, Rect ancla) async {
     HapticFeedback.mediumImpact();
+    final app = context.read<AppEstado>();
     await mostrarMenuMensaje(
       context,
       mensaje: m,
       estado: _estado,
-      puedeBorrar: context.read<AppEstado>().arranque?.administrar ?? false,
+      puedeBorrar: app.arranque?.administrar ?? false,
       destinos: widget.chats.conversaciones,
+      archivos: app.archivos,
       ancla: ancla,
     );
     if (_estado.respondiendo != null && mounted) {

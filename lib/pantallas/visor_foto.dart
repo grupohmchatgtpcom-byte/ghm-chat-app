@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../api/api.dart';
 import '../api/archivos.dart';
 import '../modelos/mensaje.dart';
+import '../ui/compartir_contenido.dart';
 import '../ui/imagen_chat.dart';
 
 /// Las fotos del chat a pantalla completa, con zoom de dos dedos. Se pasa de una a otra deslizando, empezando por la
@@ -48,6 +49,14 @@ class _VisorFotoState extends State<VisorFoto> {
               Text('${_actual + 1} de ${widget.fotos.length}', style: const TextStyle(fontSize: 12, color: Colors.white70)),
           ],
         ),
+        actions: [
+          IconButton(
+            key: const ValueKey('visor_foto_compartir'),
+            tooltip: 'Compartir imagen',
+            icon: const Icon(Icons.share_rounded),
+            onPressed: () => CompartirContenido.compartirAdjunto(context, widget.archivos, f.adjunto, texto: f.pie),
+          ),
+        ],
       ),
       body: Stack(
         children: [

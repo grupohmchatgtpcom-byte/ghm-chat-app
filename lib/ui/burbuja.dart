@@ -16,6 +16,7 @@ import 'apariencia.dart';
 import 'avatar.dart';
 import 'abrir_archivo.dart';
 import 'burbuja_ubicacion.dart';
+import 'compartir_contenido.dart';
 import 'emoji_grande.dart';
 import 'emojis.dart';
 import 'ficha_tarjetas.dart';
@@ -487,23 +488,25 @@ class _Contenido extends StatelessWidget {
   Widget _ficha(Mensaje m) {
     final f = m.accion;
     final b = fichas;
-    if (f == null || b == null) return _Ficha(mensaje: m);
-    return TarjetaFicha(
-      ficha: f,
-      contexto: ContextoFicha(
-        api: b.api,
-        mensajeId: m.id,
-        conv: b.conv,
-        fecha: m.fecha,
-        contenido: m.contenido,
-        comentarios: b.comentarios,
-        alCambiar: b.alCambiar,
-        miId: b.miId,
-        chats: b.chats,
-        gestionaAsistencia: b.gestionaAsistencia,
-        local: b.local,
-      ),
-    );
+    final Widget tarjeta = (f == null || b == null)
+        ? _Ficha(mensaje: m)
+        : TarjetaFicha(
+            ficha: f,
+            contexto: ContextoFicha(
+              api: b.api,
+              mensajeId: m.id,
+              conv: b.conv,
+              fecha: m.fecha,
+              contenido: m.contenido,
+              comentarios: b.comentarios,
+              alCambiar: b.alCambiar,
+              miId: b.miId,
+              chats: b.chats,
+              gestionaAsistencia: b.gestionaAsistencia,
+              local: b.local,
+            ),
+          );
+    return _FichaCompartible(mensaje: m, child: tarjeta);
   }
 
   @override
@@ -1050,6 +1053,15 @@ class _ArchivoState extends State<_Archivo> {
                   ],
                 ),
               ),
+              IconButton(
+                key: ValueKey('doc_compartir_${widget.mensaje.id}'),
+                tooltip: 'Compartir archivo',
+                visualDensity: VisualDensity.compact,
+                constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
+                padding: const EdgeInsets.all(4),
+                icon: Icon(Icons.share_rounded, size: 19, color: pal.gris),
+                onPressed: () => CompartirContenido.compartirAdjunto(context, widget.archivos, adj, texto: widget.pie),
+              ),
             ],
           ),
         ),
@@ -1104,6 +1116,71 @@ class _Contacto extends StatelessWidget {
 /// Las fichas (pedido, cobro, cotización, aviso de asistencia, observación…). En la fase 5 cada tipo tendrá su
 /// tarjeta con sus botones; mientras, su cabecera y lo que dice: el texto del servidor o, si su `contenido` es el
 /// JSON del snapshot (las fichas nuevas), un resumen de una o dos líneas.
+class _FichaCompartible extends StatefulWidget {
+  const _FichaCompartible({required this.mensaje, required this.child});
+
+  final Mensaje mensaje;
+  final Widget child;
+
+  @override
+  State<_FichaCompartible> createState() => _FichaCompartibleState();
+}
+
+class _FichaCompartibleState extends State<_FichaCompartible> {
+  final _clave = GlobalKey();
+
+  @override
+  void initState() {
+    super.initState();
+    CompartirContenido.registrarFicha(widget.mensaje.id, _clave);
+  }
+
+  @override
+  void didUpdateWidget(covariant _FichaCompartible oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.mensaje.id != widget.mensaje.id) {
+      CompartirContenido.olvidarFicha(oldWidget.mensaje.id, _clave);
+      CompartirContenido.registrarFicha(widget.mensaje.id, _clave);
+    }
+  }
+
+  @override
+  void dispose() {
+    CompartirContenido.olvidarFicha(widget.mensaje.id, _clave);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        RepaintBoundary(key: _clave, child: widget.child),
+        Padding(
+          padding: const EdgeInsets.only(top: 4),
+          child: InkWell(
+            key: ValueKey('ficha_compartir_${widget.mensaje.id}'),
+            borderRadius: BorderRadius.circular(999),
+            onTap: () => CompartirContenido.compartirFicha(context, boundaryKey: _clave, mensaje: widget.mensaje),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.share_rounded, size: 14, color: pal.gris),
+                  const SizedBox(width: 4),
+                  Text('Compartir', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: pal.gris)),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 class _Ficha extends StatelessWidget {
   const _Ficha({required this.mensaje});
 
