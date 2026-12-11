@@ -48,6 +48,7 @@ import '../ui/transiciones.dart';
 import 'cambio_negociacion.dart';
 import 'cambio_retiro_entrega.dart';
 import 'carga_compra.dart';
+import 'solicitud_ajuste.dart';
 import 'solicitud_traslado.dart';
 import 'checkin_diario.dart';
 import 'checkin_equipos.dart';
@@ -1460,6 +1461,10 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
         // compra» por las Reglas (no a este chat): aquí solo el aviso.
         final cargada = await abrirCargaCompra(context, api: _estado.api);
         if (cargada != null) _alGuardarHerramienta(cargada);
+      case 'solicitud_ajuste':
+        // «Solicitud de ajuste» (0.9.85): ajustes de inventario y traslados rápidos con conteo aplicado opcional.
+        final ajMsg = await abrirSolicitudAjuste(context, api: _estado.api);
+        if (ajMsg != null) _alGuardarHerramienta(ajMsg);
       case 'solicitud_traslado':
         final trfMsg = await abrirSolicitudTraslado(context, api: _estado.api, convId: widget.conversacion.id);
         if (trfMsg != null) _alGuardarHerramienta(trfMsg);

@@ -1,5 +1,17 @@
 [
   {
+    "version": "0.9.85",
+    "build": 111,
+    "fecha": "2026-12-11",
+    "novedades": [
+      {
+        "emoji": "🔧",
+        "titulo": "Nueva herramienta «Solicitud de ajuste» desde el chat",
+        "texto": "Ahora puedes crear solicitudes de ajuste de inventario (sacar/añadir de sistema o restar/sumar entre sedes, con conteo aplicado opcional) directo desde el menú ⊞ del grupo o tu chat personal."
+      }
+    ]
+  },
+  {
     "version": "0.9.84",
     "build": 110,
     "fecha": "2026-12-11",
