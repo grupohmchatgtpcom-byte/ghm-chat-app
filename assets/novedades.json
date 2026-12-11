@@ -8,6 +8,26 @@
         "emoji": "🔧",
         "titulo": "Nueva herramienta «Solicitud de ajuste» desde el chat",
         "texto": "Ahora puedes crear solicitudes de ajuste de inventario (sacar/añadir de sistema o restar/sumar entre sedes, con conteo aplicado opcional) directo desde el menú ⊞ del grupo o tu chat personal."
+      },
+      {
+        "emoji": "🏢",
+        "titulo": "Nuevo módulo nativo de Ubicaciones en Mi panel",
+        "texto": "Consulta todas las sedes activas con sus logos, líderes y personal asignado, busca por ciudad o colaborador, asigna o retira usuarios de cada ubicación, edita las sedes de cualquier usuario y actualiza el logo de cada tienda."
+      },
+      {
+        "emoji": "📷",
+        "titulo": "Soportes fotográficos por etapa en fichas de pedido y Proceso",
+        "texto": "Visualiza en una sola tira compacta las fotos de factura de almacén, predespacho, carga del chofer, entrega y factura firmada, con filtros rápidos por etapa, autor y fecha."
+      },
+      {
+        "emoji": "🧾",
+        "titulo": "Retiro por oficina (1 a 3 facturas y hasta 20 productos) y galería HEIC/AVIF",
+        "texto": "Los retiros en oficina permiten adjuntar hasta 3 fotos de factura firmada y hasta 20 fotos de productos, con carga segura desde galería para múltiples fotos incluyendo formatos HEIC, HEIF y AVIF."
+      },
+      {
+        "emoji": "🔎",
+        "titulo": "Buscador instantáneo y filtros rápidos en Conteo de inventario",
+        "texto": "Encuentra al instante cualquier producto contado o de las cajas por SKU, nombre, marca, observación o usuario, con filtros rápidos de Diferencias, Exactos, Faltantes, Sobrantes y Con foto."
       }
     ]
   },

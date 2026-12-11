@@ -436,6 +436,9 @@ DateTime fcParseFecha(String ymd, [DateTime? fallback]) {
     if (path.startsWith('/gastos/cierre-dia/') || path.startsWith('/gastos/cierre-cobros-efectivo/')) {
       return (url: '$apiBase$path', requiereToken: true);
     }
+    if (path.startsWith('/chat/mi-panel/ubicaciones-usuarios/foto/')) {
+      return (url: '$apiBase${path.substring(5)}', requiereToken: true);
+    }
   }
 
   final resuelta = r.startsWith('http://') || r.startsWith('https://') ? r : urlDelSitio(r);

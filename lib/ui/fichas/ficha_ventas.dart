@@ -141,6 +141,17 @@ class _Pedido extends StatelessWidget {
                     alTocar: vigenteMid > 0 && c.irAMensaje != null ? () => c.irAMensaje!(vigenteMid) : null,
                   )
                 else ...[
+                  SoportesDelPedido(
+                    soportes: aListaDeMapas(s['soportes']),
+                    fotos: aMapa(s['fotos']),
+                    fotosMini: aMapa(s['fotos_mini']),
+                    entregado: (c.enHilo || s.containsKey('soportes')) &&
+                        const {'entregado', 'despachado', 'completed'}.contains(txt(s, 'estado')),
+                    esComodato: aBool(s['comodato']),
+                    esPop: aBool(s['pop']),
+                    compacto: true,
+                    margen: const EdgeInsets.only(top: 10),
+                  ),
                   BotonFicha(
                     texto: '📦 Ver pedido y gestionar ↗',
                     alTocar: () => abrirFichaPedido(context, c.api, mensajeId: c.enHilo ? 0 : c.mensajeId, pedidoId: id, conv: c.conv, alCambiar: c.alCambiar, snapshotInicial: s),

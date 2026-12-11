@@ -111,11 +111,13 @@ void main() {
     expect(find.byKey(const ValueKey('proceso_entregado_501')), findsOneWidget);
     expect(find.textContaining('✅ Entregado hoy 10:15 AM · Carlos Chofer'), findsOneWidget);
     expect(find.text('🚚 Ruta'), findsOneWidget);
-    expect(find.text('📄 Factura firmada'), findsOneWidget);
-    expect(find.text('1 foto'), findsOneWidget);
-    expect(find.text('📦 Entrega'), findsOneWidget);
-    expect(find.text('2 fotos'), findsOneWidget);
-    expect(find.text('Predespacho'), findsNothing);
+    expect(find.byKey(const ValueKey('soportes_del_pedido')), findsOneWidget);
+    expect(find.text('5 fotos · 4 etapas'), findsOneWidget);
+    expect(find.byKey(const ValueKey('sop_pill_todas')), findsOneWidget);
+    expect(find.byKey(const ValueKey('sop_pill_factura')), findsOneWidget);
+    expect(find.byKey(const ValueKey('sop_pill_apartado')), findsOneWidget);
+    expect(find.byKey(const ValueKey('sop_pill_entregado')), findsOneWidget);
+    expect(find.byKey(const ValueKey('sop_pill_firmada')), findsOneWidget);
     expect(find.byKey(const ValueKey('ver-entrega-501')), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('ver-entrega-501')));
@@ -131,17 +133,13 @@ void main() {
     expect(find.text('Av. Bolívar 123'), findsOneWidget);
     expect(find.text('Nota de entrega: Recibió el encargado'), findsOneWidget);
     expect(find.text('📍 Ver ubicación en el mapa'), findsOneWidget);
-    expect(find.text('📄 Factura firmada por el cliente'), findsOneWidget);
-    expect(find.text('📦 Fotos de la entrega'), findsOneWidget);
-    expect(find.text('🏭 Evidencia de predespacho y carga (2 fotos)'), findsOneWidget);
+    expect(find.text('📷 Soportes de todos los procesos'), findsOneWidget);
+    expect(find.text('5 fotos · 4 etapas'), findsOneWidget);
 
-    final scroller = find.byType(Scrollable).last;
-    await tester.scrollUntilVisible(find.text('🏭 Evidencia de predespacho y carga (2 fotos)'), 200, scrollable: scroller);
-    await tester.tap(find.text('🏭 Evidencia de predespacho y carga (2 fotos)'));
+    await tester.tap(find.byKey(const ValueKey('sop_pill_factura')));
     await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(find.text('FACTURA DE PREDESPACHO (ALMACÉN)'), 200, scrollable: scroller);
-    expect(find.text('FACTURA DE PREDESPACHO (ALMACÉN)'), findsOneWidget);
-    expect(find.text('PREDESPACHO (ALMACÉN)'), findsOneWidget);
+    expect(find.byKey(const ValueKey('sop_foto_factura_0')), findsOneWidget);
+    expect(find.byKey(const ValueKey('sop_foto_apartado_1')), findsNothing);
   });
 
   testWidgets('transferencia entregada usa fotos_mini en tarjeta y abre PasoTraslado.verEntrega', (tester) async {
@@ -237,6 +235,7 @@ void main() {
     expect(find.byKey(const ValueKey('proceso_traslado_entregado_602')), findsOneWidget);
     expect(find.text('🔁 Transferencia'), findsNWidgets(2));
     expect(find.text('✅ Entregado hoy 02:15 PM · Pedro Chofer'), findsOneWidget);
+    expect(find.text('3 fotos · 3 etapas'), findsOneWidget);
     expect(find.byKey(const ValueKey('ver-entrega-traslado-602')), findsOneWidget);
 
     // Verifica que la miniatura en la tarjeta usa la URL de fotos_mini.
@@ -251,9 +250,16 @@ void main() {
     expect(pedidas.any((p) => p.endsWith('/mi-panel/proceso/602')), isTrue);
     expect(find.text('Detalle de entrega · TR-0602'), findsOneWidget);
     expect(find.text('✅ Transferencia entregada'), findsOneWidget);
-    expect(find.text('📄 Factura del traslado firmada'), findsOneWidget);
-    expect(find.text('📦 Fotos de la entrega'), findsOneWidget);
-    expect(find.text('🏭 Evidencia de predespacho y carga (1 foto)'), findsOneWidget);
+    expect(find.text('📷 Soportes de todos los procesos'), findsOneWidget);
+    expect(find.text('3 fotos · 3 etapas'), findsOneWidget);
+    expect(find.byKey(const ValueKey('sop_pill_apartado')), findsOneWidget);
+    expect(find.byKey(const ValueKey('sop_pill_entregado')), findsOneWidget);
+    expect(find.byKey(const ValueKey('sop_pill_firmada')), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('sop_pill_apartado')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('sop_foto_apartado_0')), findsOneWidget);
+    expect(find.byKey(const ValueKey('sop_foto_firmada_2')), findsNothing);
   });
 
   testWidgets('comodato muestra boton contrato y exige foto de contrato firmado al entregar', (tester) async {

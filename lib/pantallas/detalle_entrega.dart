@@ -6,9 +6,9 @@ import '../modelos/util.dart';
 import '../ui/abrir_archivo.dart';
 import '../ui/apariencia.dart';
 import '../ui/ficha_comun.dart';
+import '../ui/soportes_pedido.dart';
 import 'comentarios.dart';
 import 'ficha_pedido.dart';
-import 'visor_imagenes.dart';
 
 /// Hoja detallada de un pedido ya entregado (`ver_entrega` de la web): pone por delante la factura firmada por el
 /// cliente y las fotos de entrega, y deja colapsada la evidencia previa de predespacho/carga para no confundirla.
@@ -58,24 +58,14 @@ class _DetalleEntregaPantallaState extends State<DetalleEntregaPantalla> {
     }
   }
 
-  List<String> _urls(Map<String, dynamic> fotos, String clave) {
-    final v = fotos[clave];
-    return (v is List ? v : const []).map(aTexto).where((u) => u.isNotEmpty).toList();
-  }
-
   @override
   Widget build(BuildContext context) {
     final d = _d ?? widget.pedido;
     final ent = aMapa(d['entregado']).isNotEmpty ? aMapa(d['entregado']) : aMapa(widget.pedido['entregado']);
     final fotos = aMapa(d['fotos']).isNotEmpty ? aMapa(d['fotos']) : aMapa(widget.pedido['fotos']);
-
-    final firmadas = _urls(fotos, 'firmada');
-    final entregaFotos = _urls(fotos, 'entregado');
-    final facPre = _urls(fotos, 'factura');
-    final apartFotos = _urls(fotos, 'apartado');
-    final cargaFotos = _urls(fotos, 'carga');
-    final probFotos = _urls(fotos, 'problema_almacen');
-    final totalPrevias = facPre.length + apartFotos.length + cargaFotos.length + probFotos.length;
+    final fotosMini = aMapa(d['fotos_mini']).isNotEmpty ? aMapa(d['fotos_mini']) : aMapa(widget.pedido['fotos_mini']);
+    final soportes = aListaDeMapas(d['soportes']).isNotEmpty ? aListaDeMapas(d['soportes']) : aListaDeMapas(widget.pedido['soportes']);
+    final tipo = txt(d, 'tipo').isNotEmpty ? txt(d, 'tipo') : txt(widget.pedido, 'tipo');
 
     final oficina = aBool(d['oficina']) || aBool(widget.pedido['oficina']);
     final quienEnt = [txt(ent, 'quien'), txt(d, 'chofer'), txt(widget.pedido, 'chofer')].firstWhere((s) => s.isNotEmpty, orElse: () => '—');
@@ -113,49 +103,16 @@ class _DetalleEntregaPantallaState extends State<DetalleEntregaPantalla> {
                     mapaEnt: oficina ? '' : mapaEnt,
                     contratoComodatoUrl: contratoUrl,
                   ),
-                  const SizedBox(height: 12),
-                  SeccionFotosEntrega(
-                    titulo: '📄 Factura firmada por el cliente',
-                    subtitulo: 'Copia firmada recibida al entregar el pedido',
-                    etiquetaVisor: 'Factura firmada por el cliente',
-                    vacioTexto: 'No se cargó foto de la factura firmada en esta entrega.',
-                    urls: firmadas,
-                    destacada: true,
+                  SoportesDelPedido(
+                    soportes: soportes,
+                    fotos: fotos,
+                    fotosMini: fotosMini,
+                    entregado: true,
+                    esComodato: tipo == 'comodato',
+                    esPop: tipo == 'pop',
+                    enHoja: true,
+                    margen: const EdgeInsets.only(top: 12),
                   ),
-                  const SizedBox(height: 12),
-                  SeccionFotosEntrega(
-                    titulo: '📦 Fotos de la entrega',
-                    subtitulo: 'Evidencia fotográfica tomada al entregar la mercancía',
-                    etiquetaVisor: 'Fotos de la entrega',
-                    vacioTexto: 'No hay fotos adicionales de la entrega registradas.',
-                    urls: entregaFotos,
-                    destacada: false,
-                  ),
-                  if (totalPrevias > 0) ...[
-                    const SizedBox(height: 12),
-                    Container(
-                      decoration: BoxDecoration(
-                        color: pal.tarjeta,
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(color: pal.claro(const Color(0xFFE2E8F0))),
-                      ),
-                      child: ExpansionTile(
-                        shape: const Border(),
-                        collapsedShape: const Border(),
-                        title: Text(
-                          '🏭 Evidencia de predespacho y carga ($totalPrevias ${totalPrevias == 1 ? 'foto' : 'fotos'})',
-                          style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: pal.tinta2),
-                        ),
-                        childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-                        children: [
-                          if (facPre.isNotEmpty) FilaFotosPrevia(titulo: 'Factura de predespacho (almacén)', urls: facPre),
-                          if (apartFotos.isNotEmpty) FilaFotosPrevia(titulo: 'Predespacho (almacén)', urls: apartFotos),
-                          if (cargaFotos.isNotEmpty) FilaFotosPrevia(titulo: 'Carga del chofer', urls: cargaFotos),
-                          if (probFotos.isNotEmpty) FilaFotosPrevia(titulo: 'Fotos de problema reportado', urls: probFotos),
-                        ],
-                      ),
-                    ),
-                  ],
                   if (lineas.isNotEmpty) ...[
                     const SizedBox(height: 12),
                     _BloqueLineas(lineas: lineas, total: d['total'] ?? widget.pedido['total'], tipo: txt(d, 'tipo')),
@@ -330,138 +287,6 @@ class _DatoHero extends StatelessWidget {
           Text(etiqueta, style: TextStyle(fontSize: 11, color: pal.gris, fontWeight: FontWeight.w600)),
           const SizedBox(height: 2),
           Text(valor, style: TextStyle(fontSize: 13, color: pal.tinta, fontWeight: FontWeight.w700)),
-        ],
-      ),
-    );
-  }
-}
-
-class SeccionFotosEntrega extends StatelessWidget {
-  const SeccionFotosEntrega({
-    super.key,
-    required this.titulo,
-    required this.subtitulo,
-    required this.etiquetaVisor,
-    required this.vacioTexto,
-    required this.urls,
-    required this.destacada,
-  });
-
-  final String titulo;
-  final String subtitulo;
-  final String etiquetaVisor;
-  final String vacioTexto;
-  final List<String> urls;
-  final bool destacada;
-
-  @override
-  Widget build(BuildContext context) {
-    final badgeFondo = urls.isEmpty
-        ? pal.claro(const Color(0xFFF1F5F9))
-        : (destacada ? const Color(0xFFDCFCE7) : const Color(0xFFDBEAFE));
-    final badgeLetra = urls.isEmpty
-        ? pal.gris
-        : (destacada ? const Color(0xFF166534) : const Color(0xFF1D4ED8));
-    final badgeTxt = urls.isEmpty ? (destacada ? 'Sin foto' : '0 fotos') : '${urls.length} ${urls.length == 1 ? 'foto' : 'fotos'}';
-
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: pal.tarjeta,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: pal.claro(const Color(0xFFE7E9EC))),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(titulo, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: pal.tinta)),
-                    const SizedBox(height: 2),
-                    Text(subtitulo, style: TextStyle(fontSize: 12, color: pal.gris)),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 8),
-              Pastilla(badgeTxt, fondo: badgeFondo, letra: badgeLetra),
-            ],
-          ),
-          const SizedBox(height: 10),
-          if (urls.isEmpty)
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
-              decoration: BoxDecoration(
-                color: pal.pantalla(pal.superficie),
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: pal.claro(const Color(0xFFE2E8F0))),
-              ),
-              child: Text(vacioTexto, textAlign: TextAlign.center, style: TextStyle(fontSize: 12.5, color: pal.gris)),
-            )
-          else if (destacada && urls.length == 1)
-            GestureDetector(
-              onTap: () => verImagenes(context, [NetworkImage(urls.first)], inicial: 0, titulo: etiquetaVisor),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(12),
-                child: FotoDeRed(urls.first, ancho: double.infinity, alto: 220),
-              ),
-            )
-          else
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                for (var i = 0; i < urls.length; i++)
-                  GestureDetector(
-                    onTap: () => verImagenes(context, [for (final u in urls) NetworkImage(u)], inicial: i, titulo: etiquetaVisor),
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(10),
-                      child: FotoDeRed(urls[i], ancho: destacada ? 150 : 96, alto: destacada ? 130 : 96),
-                    ),
-                  ),
-              ],
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-class FilaFotosPrevia extends StatelessWidget {
-  const FilaFotosPrevia({super.key, required this.titulo, required this.urls});
-
-  final String titulo;
-  final List<String> urls;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(top: 8),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          MiniEtiqueta(titulo),
-          const SizedBox(height: 4),
-          SizedBox(
-            height: 64,
-            child: ListView(
-              scrollDirection: Axis.horizontal,
-              children: [
-                for (var i = 0; i < urls.length; i++)
-                  Padding(
-                    padding: const EdgeInsets.only(right: 6),
-                    child: GestureDetector(
-                      onTap: () => verImagenes(context, [for (final u in urls) NetworkImage(u)], inicial: i, titulo: titulo),
-                      child: ClipRRect(borderRadius: BorderRadius.circular(8), child: FotoDeRed(urls[i], ancho: 64, alto: 64)),
-                    ),
-                  ),
-              ],
-            ),
-          ),
         ],
       ),
     );

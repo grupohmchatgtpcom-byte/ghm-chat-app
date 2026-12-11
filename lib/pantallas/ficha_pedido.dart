@@ -7,6 +7,7 @@ import '../modelos/fichas.dart';
 import '../modelos/util.dart';
 import '../ui/abrir_archivo.dart';
 import '../ui/ficha_comun.dart';
+import '../ui/soportes_pedido.dart';
 import 'asistencias_ranking.dart' show abrirPdfDeAsistencias;
 import 'comentarios.dart';
 import 'paso_pedido.dart';
@@ -498,6 +499,15 @@ class _FichaPedidoPantallaState extends State<FichaPedidoPantalla> {
             color: pal.azulPrimario,
             alTocar: () => abrirComentarios(context, widget.api, tipo: 'pedido', id: _id, titulo: 'Pedido ${txt(p, 'folio')}'),
           ),
+        SoportesDelPedido(
+          soportes: aListaDeMapas(p['soportes']),
+          fotos: aMapa(p['fotos']),
+          fotosMini: aMapa(p['fotos_mini']),
+          entregado: (!esSoloResumenOffline(_datos) || p.containsKey('soportes')) &&
+              const {'entregado', 'despachado', 'completed'}.contains(txt(p, 'estado')),
+          esComodato: aBool(p['comodato']),
+          esPop: aBool(p['pop']),
+        ),
         SeccionFicha('🛍️ Productos (${lineas.length})'),
         LineasPedido(lineas: lineas, material: mat),
         if (esSoloResumenOffline(_datos) && aInt(p['items_count']) > lineas.length)

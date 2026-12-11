@@ -57,6 +57,7 @@ import 'ficha_traslado.dart';
 import 'ficha_venta_pos.dart';
 import 'foto_producto.dart';
 import 'galeria_soportes.dart';
+import 'soportes_pedido.dart';
 import 'tema.dart';
 import 'apariencia.dart';
 

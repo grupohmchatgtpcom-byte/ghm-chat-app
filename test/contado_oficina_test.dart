@@ -92,6 +92,8 @@ void main() {
     var armarRuta = false;
     await abrir(tester, PasoPedido.verificar, status: 'apartado', oficina: true, alAprobarSalida: () => armarRuta = true);
     expect(find.text('✓ Aprobar salida'), findsNothing);
+    expect(find.text('📷 Fotos de los productos'), findsOneWidget);
+    expect(find.text('obligatoria · de 1 a 20'), findsOneWidget);
 
     await tester.tap(find.text('✓ Aprobar y entregar'));
     await tester.pump();
@@ -139,7 +141,9 @@ void main() {
   testWidgets('lo de oficina ya facturado se entrega en Predespacho con la factura firmada', (tester) async {
     await abrir(tester, PasoPedido.entregar, status: 'processed', oficina: true);
     expect(find.text('🏢 El cliente lo retira en la oficina: se entrega aquí, sin Verificación ni ruta'), findsOneWidget);
-    expect(find.text('obligatoria · de 1 a 10'), findsOneWidget, reason: 'las 10 del servidor');
+    expect(find.text('obligatoria · de 1 a 3'), findsOneWidget, reason: 'hasta 3 fotos de factura firmada');
+    expect(find.text('obligatoria · de 1 a 20'), findsOneWidget, reason: 'hasta 20 fotos de productos en oficina');
+    expect(find.text('📷 Fotos de los productos'), findsOneWidget);
 
     await tomarFoto(tester);
     await tester.tap(find.text('🏢 Entregar al cliente'));
@@ -155,6 +159,22 @@ void main() {
     final cuerpo = utf8.decode(enviados.single.bodyBytes, allowMalformed: true);
     expect('name="foto_firmada"'.allMatches(cuerpo), hasLength(1));
     expect('name="fotos[]"'.allMatches(cuerpo), hasLength(1));
+  });
+
+  testWidgets('retiro por oficina envía múltiples fotos de factura (foto_firmada[]) y productos (fotos[])', (tester) async {
+    await abrir(tester, PasoPedido.entregar, status: 'processed', oficina: true);
+
+    await tomarFoto(tester, 'firmada');
+    await tomarFoto(tester, 'firmada');
+    await tomarFoto(tester, 'entrega');
+    await tomarFoto(tester, 'entrega');
+    await tester.tap(find.text('🏢 Entregar al cliente'));
+    await esperarEnvio(tester);
+
+    expect(enviados.single.url.path, endsWith('/mi-panel/proceso/77/entregar-oficina'));
+    final cuerpo = utf8.decode(enviados.single.bodyBytes, allowMalformed: true);
+    expect('name="foto_firmada[]"'.allMatches(cuerpo), hasLength(2));
+    expect('name="fotos[]"'.allMatches(cuerpo), hasLength(2));
   });
 
   testWidgets('uno que ya iba en una ruta sigue con ella aunque sea de oficina', (tester) async {

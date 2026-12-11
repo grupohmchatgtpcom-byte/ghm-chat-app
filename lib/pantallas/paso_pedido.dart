@@ -383,7 +383,13 @@ class _PasoPedidoPantallaState extends State<PasoPedidoPantalla> {
             '/mi-panel/proceso/${widget.pedidoId}/${_entregaEnOficina ? 'entregar-oficina' : 'entregar'}',
             campos: {'notas': _notas.text.trim()},
             archivos: [
-              (campo: 'foto_firmada', archivo: _firmada.first, nombre: 'firmada.jpg', tipo: null),
+              for (var i = 0; i < _firmada.length; i++)
+                (
+                  campo: _firmada.length > 1 ? 'foto_firmada[]' : 'foto_firmada',
+                  archivo: _firmada[i],
+                  nombre: _firmada.length > 1 ? 'firmada${i + 1}.jpg' : 'firmada.jpg',
+                  tipo: null,
+                ),
               for (var i = 0; i < _fotos.length; i++) (campo: 'fotos[]', archivo: _fotos[i], nombre: 'foto${i + 1}.jpg', tipo: null),
             ],
             alProgreso: (p) => setState(() => _progreso = p),
@@ -447,7 +453,7 @@ class _PasoPedidoPantallaState extends State<PasoPedidoPantalla> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              if (_ocupado && _fotos.isNotEmpty && _progreso > 0 && _progreso < 1)
+              if (_ocupado && (_fotos.isNotEmpty || _factura.isNotEmpty || _firmada.isNotEmpty) && _progreso > 0 && _progreso < 1)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 8),
                   child: LinearProgressIndicator(value: _progreso, color: pal.azulPrimario, backgroundColor: pal.borde),
@@ -523,7 +529,13 @@ class _PasoPedidoPantallaState extends State<PasoPedidoPantalla> {
         if (_oficina) {
           hijos
             ..add(PasoBloque(child: Text('🏢 El cliente lo retira en la oficina: al aprobar queda entregado, sin ruta.', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: pal.tinta))))
-            ..add(_zonaFotos(clave: 'entrega', titulo: '📷 Foto de la entrega', derecha: 'obligatoria · hasta $_maxEntrega', lista: _fotos, max: _maxEntrega));
+            ..add(_zonaFotos(
+              clave: 'entrega',
+              titulo: '📷 Fotos de los productos',
+              derecha: 'obligatoria · de 1 a ${widget.maxPredespacho}',
+              lista: _fotos,
+              max: widget.maxPredespacho,
+            ));
         }
         hijos.add(_historial(d));
         }
@@ -682,17 +694,24 @@ class _PasoPedidoPantallaState extends State<PasoPedidoPantalla> {
           if (factura.isNotEmpty) hijos.add(PasoBloque(titulo: 'Factura', child: PasoMiniaturas(urls: factura)));
         }
         if (_conFirmada) {
+          final maxFirm = _entregaEnOficina ? widget.maxFactura : 1;
           hijos.add(_zonaFotos(
             clave: 'firmada',
             titulo: _esComodato ? '📷 Foto del Contrato de Comodato firmado por el cliente' : '🧾 Foto de la factura firmada por el cliente',
-            derecha: 'obligatoria · solo una',
+            derecha: maxFirm > 1 ? 'obligatoria · de 1 a $maxFirm' : 'obligatoria · solo una',
             lista: _firmada,
-            max: 1,
+            max: maxFirm,
           ));
         }
-        final max = enPredespacho ? _maxEntregaPredespacho : _maxEntrega;
+        final max = _entregaEnOficina ? widget.maxPredespacho : (enPredespacho ? _maxEntregaPredespacho : _maxEntrega);
         hijos
-          ..add(_zonaFotos(clave: 'entrega', titulo: '📷 Foto de la entrega', derecha: enPredespacho ? 'obligatoria · de 1 a $max' : 'obligatoria · hasta $max', lista: _fotos, max: max))
+          ..add(_zonaFotos(
+            clave: 'entrega',
+            titulo: _entregaEnOficina ? '📷 Fotos de los productos' : '📷 Foto de la entrega',
+            derecha: _entregaEnOficina || enPredespacho ? 'obligatoria · de 1 a $max' : 'obligatoria · hasta $max',
+            lista: _fotos,
+            max: max,
+          ))
           ..add(PasoBloque(child: _campoNotas('Nota de la entrega (opcional)', _notas)));
         if (esProcessed && aBool(d['puede_reportar_problema'])) {
           hijos.add(_bloqueReportarProblema());

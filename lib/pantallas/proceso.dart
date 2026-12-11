@@ -11,6 +11,7 @@ import '../modelos/util.dart';
 import '../ui/abrir_archivo.dart';
 import '../ui/apariencia.dart';
 import '../ui/ficha_comun.dart';
+import '../ui/soportes_pedido.dart';
 import '../ui/reportar_problema_predespacho.dart';
 import '../ui/traslado_comun.dart';
 import 'armar_ruta.dart';
@@ -25,7 +26,6 @@ import 'proceso_cotizacion.dart';
 import 'proceso_devoluciones.dart';
 import 'proceso_traslado.dart';
 import 'rutas_panel.dart';
-import 'visor_imagenes.dart';
 
 /// Lo que hace el botón principal de cada pedido o transferencia, según su paso (`ACCION` de la web). Las de una
 /// transferencia tienen claves propias (19 nov 2026): las de un pedido irían a `sales-order`, que no la conoce.
@@ -1036,15 +1036,16 @@ class _PedidoDelProceso extends StatelessWidget {
                 ],
               ),
             ),
-          if (esEntregado)
-            _EvidenciaEntrega(fotos: fotos, fotosMini: fotosMini)
-          else ...[
-            _Fotos(urls: _listaFotos(fotos, 'problema_almacen'), miniaturas: _listaFotos(fotosMini, 'problema_almacen'), etiqueta: 'Fotos del problema'),
-            _Fotos(urls: _listaFotos(fotos, 'firmada'), miniaturas: _listaFotos(fotosMini, 'firmada'), etiqueta: 'Factura firmada por el cliente'),
-            _Fotos(urls: _listaFotos(fotos, 'factura'), miniaturas: _listaFotos(fotosMini, 'factura'), etiqueta: 'Factura'),
-            _Fotos(urls: _listaFotos(fotos, 'apartado'), miniaturas: _listaFotos(fotosMini, 'apartado'), etiqueta: 'Predespacho'),
-            _Fotos(urls: _listaFotos(fotos, 'entregado'), miniaturas: _listaFotos(fotosMini, 'entregado'), etiqueta: 'Entrega'),
-          ],
+          SoportesDelPedido(
+            soportes: aListaDeMapas(p['soportes']),
+            fotos: fotos,
+            fotosMini: fotosMini,
+            entregado: esEntregado,
+            esComodato: tipo == 'comodato',
+            esPop: tipo == 'pop',
+            compacto: true,
+            margen: const EdgeInsets.only(top: 8),
+          ),
           if (principal == null && ruta == null && !esEntregado && quienHace != null)
             Padding(
               padding: const EdgeInsets.only(top: 6),
@@ -1108,11 +1109,6 @@ class _PedidoDelProceso extends StatelessWidget {
   }
 }
 
-List<String> _listaFotos(Map<String, dynamic> m, String clave) {
-  final v = m[clave];
-  return (v is List ? v : const []).map(aTexto).where((u) => u.isNotEmpty).toList();
-}
-
 class _SelloEntregado extends StatelessWidget {
   const _SelloEntregado({super.key, required this.entregado, required this.chofer, required this.oficina, this.badgeDerecha});
 
@@ -1152,194 +1148,6 @@ class _SelloEntregado extends StatelessWidget {
   }
 }
 
-class _EvidenciaEntrega extends StatelessWidget {
-  const _EvidenciaEntrega({required this.fotos, this.fotosMini = const {}, this.etiquetaFirmada = 'Factura firmada por el cliente'});
-
-  final Map<String, dynamic> fotos;
-  final Map<String, dynamic> fotosMini;
-  final String etiquetaFirmada;
-
-  @override
-  Widget build(BuildContext context) {
-    final firmadas = _listaFotos(fotos, 'firmada');
-    final firmadasMini = _listaFotos(fotosMini, 'firmada');
-    final entrega = _listaFotos(fotos, 'entregado');
-    final entregaMini = _listaFotos(fotosMini, 'entregado');
-    return Padding(
-      padding: const EdgeInsets.only(top: 8),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(
-            child: _CajaEvidencia(
-              titulo: '📄 Factura firmada',
-              badge: firmadas.isEmpty ? 'Pendiente' : '${firmadas.length} ${firmadas.length == 1 ? 'foto' : 'fotos'}',
-              destacada: firmadas.isNotEmpty,
-              urls: firmadas,
-              miniaturas: firmadasMini,
-              vacio: 'Sin foto de factura firmada',
-              etiquetaVisor: etiquetaFirmada,
-              unaGrande: true,
-            ),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: _CajaEvidencia(
-              titulo: '📦 Entrega',
-              badge: '${entrega.length} ${entrega.length == 1 ? 'foto' : 'fotos'}',
-              destacada: false,
-              urls: entrega,
-              miniaturas: entregaMini,
-              vacio: 'Sin fotos de entrega',
-              etiquetaVisor: 'Fotos de la entrega',
-              unaGrande: false,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _CajaEvidencia extends StatelessWidget {
-  const _CajaEvidencia({
-    required this.titulo,
-    required this.badge,
-    required this.destacada,
-    required this.urls,
-    this.miniaturas = const [],
-    required this.vacio,
-    required this.etiquetaVisor,
-    required this.unaGrande,
-  });
-
-  final String titulo;
-  final String badge;
-  final bool destacada;
-  final List<String> urls;
-  final List<String> miniaturas;
-  final String vacio;
-  final String etiquetaVisor;
-  final bool unaGrande;
-
-  String _mini(int i) => i < miniaturas.length && miniaturas[i].isNotEmpty ? miniaturas[i] : urls[i];
-
-  @override
-  Widget build(BuildContext context) {
-    final fondo = destacada ? (pal.nocturno ? const Color(0xFF052E16) : const Color(0xFFF0FDF4)) : pal.pantalla(pal.superficie);
-    final borde = destacada ? (pal.nocturno ? const Color(0xFF166534) : const Color(0xFFBBF7D0)) : pal.claro(const Color(0xFFE2E8F0));
-    final verde = pal.oscuro(const Color(0xFF166534));
-    final imgs = [for (final u in urls) NetworkImage(u)];
-
-    return Container(
-      padding: const EdgeInsets.all(8),
-      decoration: BoxDecoration(color: fondo, borderRadius: BorderRadius.circular(12), border: Border.all(color: borde)),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  titulo,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: destacada ? verde : pal.tinta),
-                ),
-              ),
-              const SizedBox(width: 4),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                decoration: BoxDecoration(
-                  color: destacada ? (pal.nocturno ? const Color(0xFF14532D) : const Color(0xFFDCFCE7)) : pal.claro(const Color(0xFFE2E8F0)),
-                  borderRadius: BorderRadius.circular(999),
-                ),
-                child: Text(
-                  badge,
-                  style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: destacada ? verde : pal.gris),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 6),
-          if (urls.isEmpty)
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 10),
-              decoration: BoxDecoration(
-                color: pal.tarjeta,
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: pal.claro(const Color(0xFFCBD5E1))),
-              ),
-              child: Text(vacio, textAlign: TextAlign.center, style: TextStyle(fontSize: 11, color: pal.gris)),
-            )
-          else if (unaGrande)
-            GestureDetector(
-              onTap: () => verImagenes(context, imgs, inicial: 0, titulo: etiquetaVisor),
-              child: Stack(
-                children: [
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(8),
-                    child: FotoDeRed(_mini(0), ancho: double.infinity, alto: 82),
-                  ),
-                  if (urls.length > 1)
-                    Positioned(
-                      right: 6,
-                      bottom: 6,
-                      child: _BadgeMas(texto: '+${urls.length - 1}'),
-                    ),
-                ],
-              ),
-            )
-          else
-            Row(
-              children: [
-                for (var i = 0; i < (urls.length > 3 ? 3 : urls.length); i++)
-                  Expanded(
-                    child: Padding(
-                      padding: EdgeInsets.only(right: i == 2 || i == urls.length - 1 ? 0 : 4),
-                      child: GestureDetector(
-                        onTap: () => verImagenes(context, imgs, inicial: i, titulo: etiquetaVisor),
-                        child: Stack(
-                          children: [
-                            ClipRRect(
-                              borderRadius: BorderRadius.circular(7),
-                              child: FotoDeRed(_mini(i), ancho: double.infinity, alto: 48),
-                            ),
-                            if (i == 2 && urls.length > 3)
-                              Positioned(
-                                right: 3,
-                                bottom: 3,
-                                child: _BadgeMas(texto: '+${urls.length - 3}'),
-                              ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-class _BadgeMas extends StatelessWidget {
-  const _BadgeMas({required this.texto});
-
-  final String texto;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-      decoration: BoxDecoration(color: const Color(0xCC0F172A), borderRadius: BorderRadius.circular(999)),
-      child: Text(texto, style: const TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w800)),
-    );
-  }
-}
-
 /// Una transferencia en la lista (`tarjetaTraslado` de la web, 19 nov 2026): su número con la etiqueta cian, de dónde sale y
 /// a dónde llega, quién la pidió, lo que se torció (rechazada o devuelta), sus fotos y el botón de su paso. «Detalle» abre su
 /// hoja sin nada que hacer (en la web, «Ver en Transferencias», que con el token no se abre). Nunca lleva el `tipo` de un
@@ -1350,9 +1158,6 @@ class _TrasladoDelProceso extends StatelessWidget {
   final Map<String, dynamic> p;
   final bool hayRutasAbiertas;
   final void Function(String accion) alAccion;
-
-  List<String> _fotos(String etapa) => _listaFotos(aMapa(p['fotos']), etapa);
-  List<String> _fotosMini(String etapa) => _listaFotos(aMapa(p['fotos_mini']), etapa);
 
   @override
   Widget build(BuildContext context) {
@@ -1454,19 +1259,15 @@ class _TrasladoDelProceso extends StatelessWidget {
                 texto: txt(devuelto, 'notas'),
                 pie: txt(devuelto, 'diferencias').isEmpty ? '' : 'No cuadra: ${txt(devuelto, 'diferencias')}',
               ),
-            if (esEntregado)
-              _EvidenciaEntrega(
-                fotos: aMapa(p['fotos']),
-                fotosMini: aMapa(p['fotos_mini']),
-                etiquetaFirmada: 'Factura del traslado firmada',
-              )
-            else ...[
-              _Fotos(urls: _fotos('problema_almacen'), miniaturas: _fotosMini('problema_almacen'), etiqueta: 'Fotos del problema'),
-              _Fotos(urls: _fotos('firmada'), miniaturas: _fotosMini('firmada'), etiqueta: 'Factura del traslado firmada'),
-              _Fotos(urls: _fotos('factura'), miniaturas: _fotosMini('factura'), etiqueta: 'Factura del traslado'),
-              _Fotos(urls: _fotos('apartado'), miniaturas: _fotosMini('apartado'), etiqueta: 'Predespacho'),
-              _Fotos(urls: _fotos('entregado'), miniaturas: _fotosMini('entregado'), etiqueta: 'Entrega'),
-            ],
+            SoportesDelPedido(
+              soportes: aListaDeMapas(p['soportes']),
+              fotos: aMapa(p['fotos']),
+              fotosMini: aMapa(p['fotos_mini']),
+              entregado: esEntregado,
+              esTraslado: true,
+              compacto: true,
+              margen: const EdgeInsets.only(top: 8),
+            ),
             if (quien != null)
               Padding(
                 padding: const EdgeInsets.only(top: 6),
@@ -1619,48 +1420,6 @@ class _CotizacionDelProceso extends StatelessWidget {
                     key: ValueKey('proceso_cot_pedido_$id'),
                     onPressed: () => alVerPedido(aInt(pedidoConv['id'])),
                     child: Text('Ver pedido ${txt(pedidoConv, 'folio')}'),
-                  ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _Fotos extends StatelessWidget {
-  const _Fotos({required this.urls, this.miniaturas = const [], required this.etiqueta});
-
-  final List<String> urls;
-  final List<String> miniaturas;
-  final String etiqueta;
-
-  @override
-  Widget build(BuildContext context) {
-    if (urls.isEmpty) return const SizedBox.shrink();
-    return Padding(
-      padding: const EdgeInsets.only(top: 8),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          MiniEtiqueta(etiqueta),
-          const SizedBox(height: 4),
-          SizedBox(
-            height: 64,
-            child: ListView(
-              scrollDirection: Axis.horizontal,
-              children: [
-                for (var i = 0; i < urls.length; i++)
-                  Padding(
-                    padding: const EdgeInsets.only(right: 6),
-                    child: GestureDetector(
-                      onTap: () => verImagenes(context, [for (final u in urls) NetworkImage(u)], inicial: i, titulo: etiqueta),
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(8),
-                        child: FotoDeRed(i < miniaturas.length && miniaturas[i].isNotEmpty ? miniaturas[i] : urls[i], ancho: 64, alto: 64),
-                      ),
-                    ),
                   ),
               ],
             ),

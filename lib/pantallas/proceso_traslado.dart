@@ -9,6 +9,7 @@ import '../modelos/util.dart';
 import '../ui/apariencia.dart';
 import '../ui/ficha_comun.dart';
 import '../ui/reportar_problema_predespacho.dart';
+import '../ui/soportes_pedido.dart';
 import '../ui/traslado_comun.dart';
 import '../ui/zona_fotos.dart';
 import 'detalle_entrega.dart';
@@ -487,13 +488,9 @@ class _TrasladoPasoPantallaState extends State<TrasladoPasoPantalla> {
           ..add(_historial(d));
       case PasoTraslado.verEntrega:
         final ent = aMapa(d['entregado']).isNotEmpty ? aMapa(d['entregado']) : aMapa(widget.fila['entregado']);
-        final firmadas = _fotosDe(d, 'firmada');
-        final entregaFotos = _fotosDe(d, 'entregado');
-        final facPre = _fotosDe(d, 'factura');
-        final apartFotos = _fotosDe(d, 'apartado');
-        final cargaFotos = _fotosDe(d, 'carga');
-        final probFotos = _fotosDe(d, 'problema_almacen');
-        final totalPrevias = facPre.length + apartFotos.length + cargaFotos.length + probFotos.length;
+        final fotos = aMapa(d['fotos']).isNotEmpty ? aMapa(d['fotos']) : aMapa(widget.fila['fotos']);
+        final fotosMini = aMapa(d['fotos_mini']).isNotEmpty ? aMapa(d['fotos_mini']) : aMapa(widget.fila['fotos_mini']);
+        final soportes = aListaDeMapas(d['soportes']).isNotEmpty ? aListaDeMapas(d['soportes']) : aListaDeMapas(widget.fila['soportes']);
         final quienEnt = [txt(ent, 'quien'), txt(d, 'chofer'), txt(widget.fila, 'chofer')].firstWhere((s) => s.isNotEmpty, orElse: () => '—');
         final fechaEnt = txt(ent, 'fecha_completa').isNotEmpty ? txt(ent, 'fecha_completa') : txt(ent, 'cuando');
         final dirEnt = txt(d, 'direccion').isNotEmpty ? txt(d, 'direccion') : txt(widget.fila, 'direccion');
@@ -513,50 +510,15 @@ class _TrasladoPasoPantallaState extends State<TrasladoPasoPantalla> {
             notasEnt: txt(ent, 'notas'),
             mapaEnt: mapaEnt,
           ))
-          ..add(SeccionFotosEntrega(
-            titulo: '📄 Factura del traslado firmada',
-            subtitulo: 'Copia firmada recibida al entregar la transferencia',
-            etiquetaVisor: 'Factura del traslado firmada',
-            vacioTexto: 'No se cargó foto de la factura firmada en esta entrega.',
-            urls: firmadas,
-            destacada: true,
+          ..add(SoportesDelPedido(
+            soportes: soportes,
+            fotos: fotos,
+            fotosMini: fotosMini,
+            entregado: true,
+            esTraslado: true,
+            enHoja: true,
+            margen: const EdgeInsets.only(top: 12, bottom: 12),
           ))
-          ..add(SeccionFotosEntrega(
-            titulo: '📦 Fotos de la entrega',
-            subtitulo: 'Evidencia fotográfica tomada al entregar la mercancía',
-            etiquetaVisor: 'Fotos de la entrega',
-            vacioTexto: 'No hay fotos adicionales de la entrega registradas.',
-            urls: entregaFotos,
-            destacada: false,
-          ));
-        if (totalPrevias > 0) {
-          hijos.add(Padding(
-            padding: const EdgeInsets.only(bottom: 12),
-            child: Container(
-              decoration: BoxDecoration(
-                color: pal.tarjeta,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: pal.claro(const Color(0xFFE2E8F0))),
-              ),
-              child: ExpansionTile(
-                shape: const Border(),
-                collapsedShape: const Border(),
-                title: Text(
-                  '🏭 Evidencia de predespacho y carga ($totalPrevias ${totalPrevias == 1 ? 'foto' : 'fotos'})',
-                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: pal.tinta2),
-                ),
-                childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-                children: [
-                  if (facPre.isNotEmpty) FilaFotosPrevia(titulo: 'Factura de predespacho (almacén)', urls: facPre),
-                  if (apartFotos.isNotEmpty) FilaFotosPrevia(titulo: 'Predespacho (almacén)', urls: apartFotos),
-                  if (cargaFotos.isNotEmpty) FilaFotosPrevia(titulo: 'Carga del chofer', urls: cargaFotos),
-                  if (probFotos.isNotEmpty) FilaFotosPrevia(titulo: 'Fotos de problema reportado', urls: probFotos),
-                ],
-              ),
-            ),
-          ));
-        }
-        hijos
           ..add(_bloqueLineas(marcar: false, conPrecio: true))
           ..add(_historial(d));
       case PasoTraslado.ver || PasoTraslado.autorizar || PasoTraslado.reenviar || PasoTraslado.facturar:

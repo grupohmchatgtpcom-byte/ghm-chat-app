@@ -659,7 +659,7 @@ class _ConteoPantallaState extends State<ConteoPantalla> {
 
 /// Una píldora que se elige: los filtros de las cajas, en la hoja.
 class _Chip extends StatelessWidget {
-  const _Chip({required this.texto, required this.activo, required this.alTocar, this.chico = false});
+  const _Chip({super.key, required this.texto, required this.activo, required this.alTocar, this.chico = false});
 
   final String texto;
   final bool activo;
@@ -1318,6 +1318,10 @@ class _ConteoDetallePantallaState extends State<ConteoDetallePantalla> {
   final _ver = <String, int>{'faltante': 30, 'sobrante': 30, 'contados': 40};
   String _contFiltro = 'todos';
   final _contBusca = TextEditingController();
+  final _cajaBusca = <String, TextEditingController>{
+    'faltante': TextEditingController(),
+    'sobrante': TextEditingController(),
+  };
   int _vez = 0;
 
   List<Map<String, dynamic>> get _fases => (widget.fases == null || widget.fases!.isEmpty) ? _fasesDeReserva : widget.fases!;
@@ -1331,6 +1335,9 @@ class _ConteoDetallePantallaState extends State<ConteoDetallePantalla> {
   @override
   void dispose() {
     _contBusca.dispose();
+    for (final c in _cajaBusca.values) {
+      c.dispose();
+    }
     super.dispose();
   }
 
@@ -1952,17 +1959,52 @@ class _ConteoDetallePantallaState extends State<ConteoDetallePantalla> {
 
   Widget _caja(Map<String, dynamic> d, String tipo, List<Map<String, dynamic>> lineas, double total) {
     final titulo = tipo == 'faltante' ? 'Faltantes' : 'Sobrantes';
+    final ctrl = _cajaBusca[tipo]!;
+    final qRaw = ctrl.text.trim();
+    final tokens = _tokensConteo(qRaw);
+    final sup = txt(d, 'supervisor');
+    final filtradas = tokens.isEmpty
+        ? lineas
+        : [for (final l in lineas) if (_coincideLineaConteo(l, tokens, supervisor: sup)) l];
     final tope = _ver[tipo] ?? 30;
-    final vis = lineas.take(tope).toList();
+    final vis = filtradas.take(tope).toList();
     final puede = aBool(d['puede_editar_cantidad']);
     final libres = puede ? _libresDe(tipo) : const <Map<String, dynamic>>[];
     return _Bloque(
       titulo: '$titulo · ${lineas.length}',
-      derecha: dineroConteo(total),
+      derecha: qRaw.isNotEmpty ? '${filtradas.length} de ${lineas.length}' : dineroConteo(total),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (lineas.isEmpty) Text('Sin ${titulo.toLowerCase()}.', style: TextStyle(fontSize: 13, color: pal.gris)),
+          if (lineas.length >= 4 || qRaw.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: TextField(
+                key: ValueKey('cn_buscar_caja_$tipo'),
+                controller: ctrl,
+                onChanged: (_) => setState(() {}),
+                decoration: InputDecoration(
+                  hintText: 'Buscar en ${titulo.toLowerCase()} (SKU, producto, marca, nota)…',
+                  prefixIcon: const Icon(Icons.search_rounded),
+                  suffixIcon: qRaw.isEmpty
+                      ? null
+                      : IconButton(
+                          tooltip: 'Limpiar búsqueda',
+                          onPressed: () {
+                            ctrl.clear();
+                            setState(() {});
+                          },
+                          icon: const Icon(Icons.close_rounded, size: 18),
+                        ),
+                  isDense: true,
+                  border: const OutlineInputBorder(),
+                ),
+              ),
+            ),
+          if (lineas.isEmpty)
+            Text('Sin ${titulo.toLowerCase()}.', style: TextStyle(fontSize: 13, color: pal.gris))
+          else if (filtradas.isEmpty)
+            Text('Ningún producto en ${titulo.toLowerCase()} coincide con «$qRaw».', style: TextStyle(fontSize: 13, color: pal.gris)),
           for (var i = 0; i < vis.length; i++)
             _LineaCaja(
               l: vis[i],
@@ -1972,8 +2014,8 @@ class _ConteoDetallePantallaState extends State<ConteoDetallePantalla> {
               alCorregir: () => _editarLinea(vis[i], 'corregir'),
               alQuitar: () => _editarLinea(vis[i], 'quitar'),
             ),
-          if (lineas.length > vis.length)
-            TextButton(onPressed: () => setState(() => _ver[tipo] = lineas.length), child: Text('Ver los ${lineas.length}')),
+          if (filtradas.length > vis.length)
+            TextButton(onPressed: () => setState(() => _ver[tipo] = filtradas.length), child: Text('Ver los ${filtradas.length}')),
           if (lineas.isNotEmpty) _Total('Total ${tipo == 'faltante' ? 'faltante' : 'sobrante'}', dineroConteo(total), grande: true),
           if (libres.isNotEmpty)
             Padding(
@@ -2046,46 +2088,101 @@ class _ConteoDetallePantallaState extends State<ConteoDetallePantalla> {
 
   Widget _bloqueContados(Map<String, dynamic> d) {
     final todas = _lineas;
-    final q = _contBusca.text.trim().toLowerCase();
-    final conDif = todas.where((l) => aNum(l['diferencia_supervisor']) != 0).length;
+    final qRaw = _contBusca.text.trim();
+    final tokens = _tokensConteo(qRaw);
+    final sup = txt(d, 'supervisor');
+    bool esSinContar(Map<String, dynamic> l) => l.containsKey('sin_contar') ? aBool(l['sin_contar']) : aNumONulo(l['contado']) == null;
+    final conDif = todas.where((l) => !esSinContar(l) && aNum(l['diferencia_supervisor']) != 0).length;
+    final exactos = todas.where((l) => !esSinContar(l) && aNum(l['diferencia_supervisor']) == 0).length;
+    final faltantes = todas.where((l) => !esSinContar(l) && aNum(l['diferencia_supervisor']) < 0).length;
+    final sobrantes = todas.where((l) => !esSinContar(l) && aNum(l['diferencia_supervisor']) > 0).length;
     final conFoto = todas.where((l) => aListaDeMapas(l['fotos']).isNotEmpty).length;
     final lista = todas.where((l) {
-      if (_contFiltro == 'dif' && aNum(l['diferencia_supervisor']) == 0) return false;
+      final sc = esSinContar(l);
+      final dif = aNum(l['diferencia_supervisor']);
+      if (_contFiltro == 'dif' && (sc || dif == 0)) return false;
+      if (_contFiltro == 'exacto' && (sc || dif != 0)) return false;
+      if (_contFiltro == 'faltante' && (sc || dif >= 0)) return false;
+      if (_contFiltro == 'sobrante' && (sc || dif <= 0)) return false;
       if (_contFiltro == 'foto' && aListaDeMapas(l['fotos']).isEmpty) return false;
-      return q.isEmpty || '${txt(l, 'producto')} ${txt(l, 'sku')}'.toLowerCase().contains(q);
+      return tokens.isEmpty || _coincideLineaConteo(l, tokens, supervisor: sup);
     }).toList();
+    final hayFiltro = qRaw.isNotEmpty || _contFiltro != 'todos';
     final tope = _ver['contados'] ?? 40;
     final vis = lista.take(tope).toList();
     final quedan = lista.length - vis.length;
     return _Bloque(
       titulo: 'Productos contados',
-      derecha: 'lo que contó el analista',
+      derecha: hayFiltro ? 'Mostrando ${lista.length} de ${todas.length}' : 'lo que contó el analista',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (todas.length >= 6)
+          if (todas.isNotEmpty) ...[
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: TextField(
+                key: const ValueKey('cn_buscar_contados'),
+                controller: _contBusca,
+                onChanged: (_) => setState(() {}),
+                decoration: InputDecoration(
+                  hintText: 'Buscar por SKU, producto, marca, nota o usuario…',
+                  prefixIcon: const Icon(Icons.search_rounded),
+                  suffixIcon: qRaw.isEmpty
+                      ? null
+                      : IconButton(
+                          key: const ValueKey('cn_limpiar_contados'),
+                          tooltip: 'Limpiar búsqueda',
+                          onPressed: () {
+                            _contBusca.clear();
+                            setState(() {});
+                          },
+                          icon: const Icon(Icons.close_rounded, size: 18),
+                        ),
+                  isDense: true,
+                  border: const OutlineInputBorder(),
+                ),
+              ),
+            ),
             Padding(
               padding: const EdgeInsets.only(bottom: 8),
               child: Wrap(
                 spacing: 6,
                 runSpacing: 6,
                 children: [
-                  for (final o in [('todos', 'Todos', todas.length), ('dif', 'Con diferencia', conDif), ('foto', 'Con foto', conFoto)])
-                    _Chip(texto: '${o.$2} ${o.$3}', activo: _contFiltro == o.$1, chico: true, alTocar: () => setState(() => _contFiltro = o.$1)),
+                  for (final o in [
+                    ('todos', 'Todos', todas.length),
+                    ('dif', 'Diferencias', conDif),
+                    ('exacto', 'Exactos', exactos),
+                    ('faltante', 'Faltantes', faltantes),
+                    ('sobrante', 'Sobrantes', sobrantes),
+                    ('foto', 'Con foto', conFoto),
+                  ])
+                    _Chip(
+                      key: ValueKey('cn_filtro_${o.$1}'),
+                      texto: '${o.$2} ${o.$3}',
+                      activo: _contFiltro == o.$1,
+                      chico: true,
+                      alTocar: () => setState(() => _contFiltro = o.$1),
+                    ),
                 ],
               ),
             ),
-          if (todas.length > 20)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: TextField(
-                controller: _contBusca,
-                onChanged: (_) => setState(() {}),
-                decoration: const InputDecoration(hintText: 'Producto o código', prefixIcon: Icon(Icons.search_rounded), isDense: true, border: OutlineInputBorder()),
+          ],
+          if (vis.isEmpty) ...[
+            Text(qRaw.isNotEmpty ? 'Ningún producto coincide con «$qRaw».' : 'Ningún producto con este filtro.', style: TextStyle(fontSize: 13, color: pal.gris)),
+            if (todas.isNotEmpty && hayFiltro)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton(
+                  key: const ValueKey('cn_reset_contados'),
+                  onPressed: () {
+                    _contBusca.clear();
+                    setState(() => _contFiltro = 'todos');
+                  },
+                  child: const Text('Restablecer filtros'),
+                ),
               ),
-            ),
-          if (vis.isEmpty)
-            Text(q.isNotEmpty ? 'Ningún producto con «${_contBusca.text.trim()}».' : 'Ninguno aquí.', style: TextStyle(fontSize: 13, color: pal.gris)),
+          ],
           for (var i = 0; i < vis.length; i++)
             _LineaContada(
               l: vis[i],
@@ -2682,8 +2779,8 @@ class _ElegirExactoState extends State<_ElegirExacto> {
 
   @override
   Widget build(BuildContext context) {
-    final q = _q.text.trim().toLowerCase();
-    final l = widget.libres.where((x) => q.isEmpty || '${txt(x, 'producto')} ${txt(x, 'sku')}'.toLowerCase().contains(q)).toList();
+    final tokens = _tokensConteo(_q.text.trim());
+    final l = tokens.isEmpty ? widget.libres : [for (final x in widget.libres) if (_coincideLineaConteo(x, tokens)) x];
     return Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
       child: SafeArea(
@@ -2831,4 +2928,34 @@ class _Bloque extends StatelessWidget {
       ),
     );
   }
+}
+
+String _normConteo(String s) {
+  const de = 'áàäâéèëêíìïîóòöôúùüûñ';
+  const a = 'aaaaeeeeiiiioooouuuun';
+  final b = StringBuffer();
+  for (final ch in s.toLowerCase().runes) {
+    final c = String.fromCharCode(ch);
+    final idx = de.indexOf(c);
+    b.write(idx >= 0 ? a[idx] : c);
+  }
+  return b.toString();
+}
+
+List<String> _tokensConteo(String q) => _normConteo(q).split(RegExp(r'\s+')).where((t) => t.isNotEmpty).toList();
+
+bool _coincideLineaConteo(Map<String, dynamic> l, List<String> tokens, {String supervisor = ''}) {
+  if (tokens.isEmpty) return true;
+  final hay = _normConteo([
+    txt(l, 'producto'),
+    txt(l, 'sku'),
+    txt(l, 'marca'),
+    txt(l, 'unidad'),
+    txt(l, 'observacion'),
+    txt(l, 'obs_operaciones'),
+    txt(l, 'editado_por'),
+    txt(l, 'contado_por'),
+    supervisor,
+  ].where((s) => s.isNotEmpty).join(' '));
+  return tokens.every(hay.contains);
 }

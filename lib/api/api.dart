@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 import 'package:http_parser/http_parser.dart';
@@ -257,8 +258,54 @@ class Api {
     return _pedir(() async => http.Response.fromStream(await _cliente.send(pedido)), espera: const Duration(minutes: 5));
   }
 
+  /// Detecta MIME y extensión real mirando la firma binaria (magic bytes), igual que `App\Sigeh\Imagen`.
+  static ({String mime, String ext})? _detectarImagenMimeYExt(Uint8List bytes) {
+    if (bytes.length < 12) return null;
+    if (bytes[0] == 0xFF && bytes[1] == 0xD8 && bytes[2] == 0xFF) return (mime: 'image/jpeg', ext: 'jpg');
+    if (bytes[0] == 0x89 && bytes[1] == 0x50 && bytes[2] == 0x4E && bytes[3] == 0x47 && bytes[4] == 0x0D && bytes[5] == 0x0A && bytes[6] == 0x1A && bytes[7] == 0x0A) {
+      return (mime: 'image/png', ext: 'png');
+    }
+    if (bytes[0] == 0x52 && bytes[1] == 0x49 && bytes[2] == 0x46 && bytes[3] == 0x46 && bytes[8] == 0x57 && bytes[9] == 0x45 && bytes[10] == 0x42 && bytes[11] == 0x50) {
+      return (mime: 'image/webp', ext: 'webp');
+    }
+    if (bytes[0] == 0x47 && bytes[1] == 0x49 && bytes[2] == 0x46 && bytes[3] == 0x38 && (bytes[4] == 0x37 || bytes[4] == 0x39) && bytes[5] == 0x61) {
+      return (mime: 'image/gif', ext: 'gif');
+    }
+    if (bytes[0] == 0x42 && bytes[1] == 0x4D) return (mime: 'image/bmp', ext: 'bmp');
+    if (bytes[4] == 0x66 && bytes[5] == 0x74 && bytes[6] == 0x79 && bytes[7] == 0x70) {
+      final marca = String.fromCharCodes(bytes.sublist(8, 12)).toLowerCase();
+      if (const {'heic', 'heix', 'hevc', 'hevx', 'mif1', 'msf1'}.contains(marca)) return (mime: 'image/heic', ext: 'heic');
+      if (marca == 'heif') return (mime: 'image/heif', ext: 'heif');
+      if (const {'avif', 'avis'}.contains(marca)) return (mime: 'image/avif', ext: 'avif');
+    }
+    if ((bytes[0] == 0x49 && bytes[1] == 0x49 && bytes[2] == 0x2A && bytes[3] == 0x00) ||
+        (bytes[0] == 0x4D && bytes[1] == 0x4D && bytes[2] == 0x00 && bytes[3] == 0x2A)) {
+      return (mime: 'image/tiff', ext: 'tiff');
+    }
+    return null;
+  }
+
+  static String _ajustarExtensionImagen(String nombre, String extReal) {
+    final m = RegExp(r'\.(jpe?g|png|webp|gif|bmp|heic|heif|avif|tiff?)$', caseSensitive: false).firstMatch(nombre);
+    if (m != null) {
+      return '${nombre.substring(0, m.start)}.$extReal';
+    }
+    return nombre.contains('.') ? nombre : '$nombre.$extReal';
+  }
+
+  static Stream<List<int>> _streamEnTrozos(Uint8List bytes, void Function(int n) alEnviar) async* {
+    const paso = 65536;
+    for (var i = 0; i < bytes.length; i += paso) {
+      final fin = (i + paso < bytes.length) ? i + paso : bytes.length;
+      final trozo = Uint8List.sublistView(bytes, i, fin);
+      alEnviar(trozo.length);
+      yield trozo;
+    }
+  }
+
   /// Manda un formulario con fotos, como el `FormData` de la web (`fotos[]` repetido): el predespacho, la entrega y los
-  /// comentarios de una ficha. Va diciendo cuánto lleva de todo, de 0 a 1.
+  /// comentarios de una ficha. Materializa los bytes antes del POST para que un caché temporal de Android no rompa el
+  /// envío ni se confunda con «sin conexión». Va diciendo cuánto lleva de todo, de 0 a 1.
   Future<Map<String, dynamic>> enviarConFotos(
     String ruta, {
     required Map<String, String> campos,
@@ -270,33 +317,44 @@ class Api {
     final pedido = http.MultipartRequest('POST', _uri(ruta))
       ..headers.addAll(cabeceras)
       ..fields.addAll(campos);
-    final tamanios = <int>[];
+    final datos = <Uint8List>[];
     try {
       for (final f in fotos) {
-        tamanios.add(await f.length());
+        final b = await f.readAsBytes();
+        if (b.isEmpty) {
+          throw ApiError(0, 'Una de las fotos llegó vacía: quítala y vuelve a elegirla.');
+        }
+        datos.add(b);
       }
     } on FileSystemException {
       throw ApiError(0, 'Una de las fotos ya no está en el teléfono.');
     }
-    final total = tamanios.fold<int>(0, (a, b) => a + b);
+    final total = datos.fold<int>(0, (a, b) => a + b.length);
     var enviados = 0;
-    for (var i = 0; i < fotos.length; i++) {
-      final contado = fotos[i].openRead().transform(StreamTransformer<List<int>, List<int>>.fromHandlers(
-        handleData: (trozo, salida) {
-          enviados += trozo.length;
-          if (total > 0) alProgreso?.call((enviados / total).clamp(0.0, 1.0));
-          salida.add(trozo);
-        },
+    for (var i = 0; i < datos.length; i++) {
+      final bytes = datos[i];
+      final det = _detectarImagenMimeYExt(bytes);
+      var nombre = nombres != null && i < nombres.length && nombres[i].isNotEmpty ? nombres[i] : 'foto${i + 1}.jpg';
+      if (det != null) nombre = _ajustarExtensionImagen(nombre, det.ext);
+      final contado = _streamEnTrozos(bytes, (n) {
+        enviados += n;
+        if (total > 0) alProgreso?.call((enviados / total).clamp(0.0, 1.0));
+      });
+      pedido.files.add(http.MultipartFile(
+        campo,
+        contado,
+        bytes.length,
+        filename: nombre,
+        contentType: det == null ? null : MediaType.parse(det.mime),
       ));
-      final nombre = nombres != null && i < nombres.length && nombres[i].isNotEmpty ? nombres[i] : 'foto${i + 1}.jpg';
-      pedido.files.add(http.MultipartFile(campo, contado, tamanios[i], filename: nombre));
     }
     return _pedir(() async => http.Response.fromStream(await _cliente.send(pedido)), espera: const Duration(minutes: 5));
   }
 
   /// Un formulario con archivos en VARIOS campos (28 oct 2026, «cargar como compra»: la factura en `documentos[]` y la
   /// mercancía en `fotos[]`), como el `FormData` de la web: cada archivo con su campo, su nombre y su tipo (el servidor
-  /// mira la extensión del nombre). Va diciendo cuánto lleva de todo, de 0 a 1.
+  /// mira el contenido y la extensión). Materializa los bytes antes del POST para que archivos de galería/Photo Picker
+  /// (incluyendo HEIC/HEIF/AVIF) no fallen a mitad de subida. Va diciendo cuánto lleva de todo, de 0 a 1.
   Future<Map<String, dynamic>> enviarConArchivos(
     String ruta, {
     required Map<String, String> campos,
@@ -306,27 +364,37 @@ class Api {
     final pedido = http.MultipartRequest('POST', _uri(ruta))
       ..headers.addAll(cabeceras)
       ..fields.addAll(campos);
-    final tamanios = <int>[];
+    final datos = <Uint8List>[];
     try {
       for (final a in archivos) {
-        tamanios.add(await a.archivo.length());
+        final b = await a.archivo.readAsBytes();
+        if (b.isEmpty) {
+          throw ApiError(0, 'Uno de los archivos llegó vacío: quítalo y vuelve a elegirlo.');
+        }
+        datos.add(b);
       }
     } on FileSystemException {
       throw ApiError(0, 'Uno de los archivos ya no está en el teléfono: quítalo y vuelve a elegirlo.');
     }
-    final total = tamanios.fold<int>(0, (a, b) => a + b);
+    final total = datos.fold<int>(0, (a, b) => a + b.length);
     var enviados = 0;
     for (var i = 0; i < archivos.length; i++) {
       final a = archivos[i];
-      final contado = a.archivo.openRead().transform(StreamTransformer<List<int>, List<int>>.fromHandlers(
-        handleData: (trozo, salida) {
-          enviados += trozo.length;
-          if (total > 0) alProgreso?.call((enviados / total).clamp(0.0, 1.0));
-          salida.add(trozo);
-        },
+      final bytes = datos[i];
+      final det = a.tipo == null ? _detectarImagenMimeYExt(bytes) : null;
+      final nombre = det == null ? a.nombre : _ajustarExtensionImagen(a.nombre, det.ext);
+      final tipoStr = a.tipo ?? det?.mime;
+      final contado = _streamEnTrozos(bytes, (n) {
+        enviados += n;
+        if (total > 0) alProgreso?.call((enviados / total).clamp(0.0, 1.0));
+      });
+      pedido.files.add(http.MultipartFile(
+        a.campo,
+        contado,
+        bytes.length,
+        filename: nombre,
+        contentType: tipoStr == null ? null : MediaType.parse(tipoStr),
       ));
-      final tipo = a.tipo;
-      pedido.files.add(http.MultipartFile(a.campo, contado, tamanios[i], filename: a.nombre, contentType: tipo == null ? null : MediaType.parse(tipo)));
     }
     return _pedir(() async => http.Response.fromStream(await _cliente.send(pedido)), espera: const Duration(minutes: 5));
   }

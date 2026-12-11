@@ -494,6 +494,70 @@ void main() {
     await tester.pumpAndSettle();
   });
 
+  testWidgets('detalle del conteo tiene buscador instantáneo (SKU, marca, nota, usuario), filtros rápidos y buscador en cajas', (tester) async {
+    telefono(tester);
+    final lineas = <Map<String, dynamic>>[
+      {...lineaJson(id: 1, producto: 'Aceite 20W50 Mineral', sistema: 10, contado: 8, caja: 'faltante', foto: true), 'sku': 'AC-2050', 'marca': 'Voltex', 'observacion': 'Falta envase roto'},
+      {...lineaJson(id: 2, producto: 'Filtro de Aceite', sistema: 5, contado: 5, caja: 'exacto', foto: false), 'sku': 'FL-100', 'marca': 'Ferca', 'observacion': ''},
+      {...lineaJson(id: 3, producto: 'Bujía Iridium', sistema: 4, contado: 6, caja: 'sobrante', foto: true), 'sku': 'BJ-300', 'marca': 'NGK', 'observacion': 'Caja adicional'},
+      {...lineaJson(id: 4, producto: 'Correa Tiempo', sistema: 6, contado: 4, caja: 'faltante', foto: false), 'sku': 'CR-400', 'marca': 'Gates', 'observacion': ''},
+      {...lineaJson(id: 5, producto: 'Pastilla de Freno', sistema: 8, contado: 7, caja: 'faltante', foto: false), 'sku': 'PF-500', 'marca': 'Brembo', 'observacion': ''},
+      {...lineaJson(id: 6, producto: 'Liga de Freno DOT4', sistema: 9, contado: 8, caja: 'faltante', foto: false), 'sku': 'LF-600', 'marca': 'ACDelco', 'observacion': 'Revisó José'},
+    ];
+    final api = Api(cliente: MockClient((_) async => respuestaJson(detalleJson(lineas: lineas))));
+    await tester.pumpWidget(MaterialApp(home: ConteoDetallePantalla(api: api, id: 53)));
+    await tester.pumpAndSettle();
+
+    final hoja = find.byType(Scrollable).first;
+    // Caja Faltantes con 4+ productos muestra su propio buscador instantáneo.
+    await tester.scrollUntilVisible(find.byKey(const ValueKey('cn_buscar_caja_faltante')), 250, scrollable: hoja);
+    await tester.enterText(find.byKey(const ValueKey('cn_buscar_caja_faltante')), 'brembo');
+    await tester.pumpAndSettle();
+    expect(find.text('1 de 4'), findsOneWidget);
+    expect(find.text('Pastilla de Freno'), findsOneWidget);
+    await tester.enterText(find.byKey(const ValueKey('cn_buscar_caja_faltante')), '');
+    await tester.pumpAndSettle();
+
+    // Productos contados: buscador + 6 filtros rápidos.
+    await tester.scrollUntilVisible(find.byKey(const ValueKey('cn_buscar_contados')), 250, scrollable: hoja);
+    expect(find.byKey(const ValueKey('cn_filtro_todos')), findsOneWidget);
+    expect(find.byKey(const ValueKey('cn_filtro_dif')), findsOneWidget);
+    expect(find.byKey(const ValueKey('cn_filtro_exacto')), findsOneWidget);
+    expect(find.byKey(const ValueKey('cn_filtro_faltante')), findsOneWidget);
+    expect(find.byKey(const ValueKey('cn_filtro_sobrante')), findsOneWidget);
+    expect(find.byKey(const ValueKey('cn_filtro_foto')), findsOneWidget);
+
+    // Filtrar por Sobrantes -> solo Bujía Iridium (1 de 6).
+    final chipSobrante = find.byKey(const ValueKey('cn_filtro_sobrante'));
+    await tester.ensureVisible(chipSobrante);
+    await tester.pumpAndSettle();
+    await tester.tap(chipSobrante);
+    await tester.pumpAndSettle();
+    expect(find.text('Mostrando 1 de 6'), findsOneWidget);
+    expect(find.text('Bujía Iridium'), findsWidgets);
+
+    // Buscar por observación sin tilde ("reviso jose") tras volver a Todos.
+    final chipTodos = find.byKey(const ValueKey('cn_filtro_todos'));
+    await tester.ensureVisible(chipTodos);
+    await tester.pumpAndSettle();
+    await tester.tap(chipTodos);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey('cn_buscar_contados')), 'reviso jose');
+    await tester.pumpAndSettle();
+    expect(find.text('Mostrando 1 de 6'), findsOneWidget);
+    expect(find.text('Liga de Freno DOT4'), findsWidgets);
+
+    // Búsqueda sin coincidencias muestra «Restablecer filtros».
+    await tester.enterText(find.byKey(const ValueKey('cn_buscar_contados')), 'inexistente-xyz');
+    await tester.pumpAndSettle();
+    final btnReset = find.byKey(const ValueKey('cn_reset_contados'));
+    await tester.ensureVisible(btnReset);
+    await tester.pumpAndSettle();
+    await tester.tap(btnReset);
+    await tester.pumpAndSettle();
+    expect(find.text('lo que contó el analista'), findsOneWidget);
+  });
+
   group('contar en el teléfono', () {
     Map<String, dynamic> contarJson({Map<String, dynamic>? conteo, String? bloqueo}) => {
           'success': true,

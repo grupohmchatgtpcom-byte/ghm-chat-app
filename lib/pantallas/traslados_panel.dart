@@ -7,15 +7,14 @@ import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart' show ImageSource;
 
 import '../api/api.dart';
-import '../modelos/fichas.dart';
 import '../modelos/util.dart';
 import '../ui/apariencia.dart';
 import '../ui/camara.dart';
 import '../ui/ficha_comun.dart';
 import '../ui/foto_producto.dart';
+import '../ui/soportes_pedido.dart';
 import '../ui/traslado_comun.dart';
 import 'solicitud_traslado.dart';
-import 'visor_imagenes.dart';
 
 const _tabular = [FontFeature.tabularFigures()];
 const _pasosLbl = ['Solicitada', 'Autorizada', 'Preparada', 'Verificada', 'En camino', 'Entregada'];
@@ -555,12 +554,6 @@ class _TrasladoDetallePanelPantallaState extends State<TrasladoDetallePanelPanta
     final lineas = aListaDeMapas(d?['lineas']);
     final hist = aListaDeMapas(d?['historial']);
     final fotosMapa = aMapa(d?['fotos']);
-    final todasFotos = <String>[
-      for (final v in fotosMapa.values)
-        if (v is List)
-          for (final u in v)
-            if (aTexto(u).isNotEmpty) aTexto(u),
-    ];
 
     return Scaffold(
       backgroundColor: pal.pantalla(pal.superficie),
@@ -833,25 +826,15 @@ class _TrasladoDetallePanelPantallaState extends State<TrasladoDetallePanelPanta
                   ),
                   const SizedBox(height: 12),
                 ],
-                if (todasFotos.isNotEmpty) ...[
-                  Text('FOTOS DE EVIDENCIA', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: pal.gris)),
-                  const SizedBox(height: 6),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      for (final u in todasFotos)
-                        GestureDetector(
-                          onTap: () => verImagenes(context, [for (final x in todasFotos) NetworkImage(urlDelSitio(x))], titulo: txt(d, 'folio')),
-                          child: ClipRRect(
-                            borderRadius: BorderRadius.circular(10),
-                            child: FotoDeRed(urlDelSitio(u), alto: 74, ancho: 74, fit: BoxFit.cover),
-                          ),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 14),
-                ],
+                SoportesDelPedido(
+                  soportes: aListaDeMapas(d['soportes']),
+                  fotos: fotosMapa,
+                  fotosMini: aMapa(d['fotos_mini']),
+                  entregado: txt(d, 'estado') == 'entregado' || aMapa(d['entregado']).isNotEmpty,
+                  esTraslado: true,
+                  enHoja: true,
+                  margen: const EdgeInsets.only(bottom: 14),
+                ),
                 Container(
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(color: pal.tarjeta, borderRadius: BorderRadius.circular(14), border: Border.all(color: pal.borde)),
