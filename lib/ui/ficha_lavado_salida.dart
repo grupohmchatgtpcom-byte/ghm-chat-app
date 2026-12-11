@@ -88,7 +88,8 @@ class _Datos extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final gris = pal.oscuro(const Color(0xFF64748B));
+    final estiloEt = TextStyle(fontSize: 12, height: 1.35, fontWeight: FontWeight.w600, color: pal.oscuro(const Color(0xFF64748B)));
+    final estiloVal = TextStyle(fontSize: 12, height: 1.35, fontWeight: FontWeight.w700, color: pal.tinta);
     return Container(
       margin: const EdgeInsets.only(top: 10),
       padding: const EdgeInsets.only(top: 4),
@@ -97,16 +98,17 @@ class _Datos extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           for (final (etiqueta, valor) in datos)
-            Padding(
+            FilaDatoFicha(
+              etiqueta: etiqueta,
+              valorTexto: valor,
+              estiloEtiqueta: estiloEt,
+              estiloValor: estiloVal,
+              bordeSuperior: false,
               padding: const EdgeInsets.only(top: 4),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  SizedBox(width: 84, child: Text(etiqueta, style: TextStyle(fontSize: 12, height: 1.35, fontWeight: FontWeight.w600, color: gris))),
-                  const SizedBox(width: 10),
-                  Expanded(child: Text(valor, style: TextStyle(fontSize: 12, height: 1.35, fontWeight: FontWeight.w700, color: pal.tinta))),
-                ],
-              ),
+              alinearValorIzquierdaEnFila: true,
+              anchoFijoEtiqueta: 84,
+              limiteValor: 42,
+              limiteTotal: 58,
             ),
         ],
       ),

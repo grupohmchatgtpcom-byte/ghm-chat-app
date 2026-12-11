@@ -798,6 +798,118 @@ class BannerDatosOffline extends StatelessWidget {
   }
 }
 
+/// Decide si una fila clave-valor dentro de una ficha conviene apilarla en bloque
+/// (etiqueta arriba, valor abajo a todo el ancho) en vez de 2 columnas, para evitar
+/// etiquetas comprimidas en vertical o textos largos en una columna estrecha.
+bool esDatoLargoFicha(String etiqueta, String valor, {int limiteValor = 34, int limiteTotal = 48}) {
+  final e = etiqueta.trim();
+  final v = valor.trim();
+  return v.contains('\n') || v.length > limiteValor || (e.length + v.length) > limiteTotal;
+}
+
+/// Fila clave-valor adaptativa para fichas del chat (`.ccj-fila.ccj-dato` / `.ccj-bloque` de la web):
+/// - Si el valor es corto: etiqueta protegida a la izquierda (máx. 44% del ancho) y valor a la derecha.
+/// - Si el valor es largo o multilínea: etiqueta discreta arriba y valor abajo a todo el ancho.
+class FilaDatoFicha extends StatelessWidget {
+  const FilaDatoFicha({
+    super.key,
+    required this.etiqueta,
+    required this.valorTexto,
+    this.valorWidget,
+    this.estiloEtiqueta,
+    this.estiloValor,
+    this.bordeSuperior = true,
+    this.colorBorde,
+    this.padding = const EdgeInsets.symmetric(vertical: 4),
+    this.alinearValorIzquierdaEnFila = false,
+    this.anchoFijoEtiqueta,
+    this.limiteValor = 34,
+    this.limiteTotal = 48,
+  });
+
+  final String etiqueta;
+  final String valorTexto;
+
+  /// Si el valor necesita formato compuesto (p. ej. `antes → después` tachado), se pasa ya armado.
+  /// Cuando se apila en bloque, se alinea a la izquierda con `DefaultTextStyle.merge`.
+  final Widget? valorWidget;
+  final TextStyle? estiloEtiqueta;
+  final TextStyle? estiloValor;
+  final bool bordeSuperior;
+  final Color? colorBorde;
+  final EdgeInsets padding;
+  final bool alinearValorIzquierdaEnFila;
+  final double? anchoFijoEtiqueta;
+  final int limiteValor;
+  final int limiteTotal;
+
+  @override
+  Widget build(BuildContext context) {
+    final esBloque = esDatoLargoFicha(etiqueta, valorTexto, limiteValor: limiteValor, limiteTotal: limiteTotal);
+    final estiloEt = estiloEtiqueta ?? TextStyle(fontSize: 12.5, color: pal.oscuro(const Color(0xFF64748B)), fontWeight: FontWeight.w600, height: 1.3);
+    final estiloVal = estiloValor ??
+        TextStyle(
+          fontSize: 12.5,
+          fontWeight: FontWeight.w700,
+          color: pal.oscuro(const Color(0xFF1E293B)),
+          height: 1.35,
+          fontFeatures: const [FontFeature.tabularFigures()],
+        );
+    final borde = bordeSuperior ? BoxDecoration(border: Border(top: BorderSide(color: colorBorde ?? pal.claro(const Color(0xFFEEF2F7))))) : null;
+
+    if (esBloque) {
+      return Container(
+        padding: padding.add(const EdgeInsets.symmetric(vertical: 1)),
+        decoration: borde,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (etiqueta.isNotEmpty)
+              Text(
+                etiqueta,
+                style: estiloEt.copyWith(
+                  fontSize: (estiloEt.fontSize ?? 12) - 1,
+                  fontWeight: FontWeight.w700,
+                  color: pal.oscuro(const Color(0xFF64748B)),
+                  height: 1.25,
+                ),
+              ),
+            if (etiqueta.isNotEmpty) const SizedBox(height: 2),
+            valorWidget ?? Text(valorTexto, textAlign: TextAlign.left, style: estiloVal),
+          ],
+        ),
+      );
+    }
+
+    return Container(
+      padding: padding,
+      decoration: borde,
+      child: LayoutBuilder(
+        builder: (context, caja) {
+          final maxEt = (caja.maxWidth.isFinite ? caja.maxWidth * 0.44 : 130.0).clamp(60.0, 140.0);
+          final Widget izq = anchoFijoEtiqueta != null
+              ? SizedBox(width: anchoFijoEtiqueta!.clamp(56.0, maxEt), child: Text(etiqueta, style: estiloEt))
+              : ConstrainedBox(constraints: BoxConstraints(maxWidth: maxEt), child: Text(etiqueta, style: estiloEt));
+          final Widget der = valorWidget != null
+              ? Align(
+                  alignment: alinearValorIzquierdaEnFila ? Alignment.centerLeft : Alignment.centerRight,
+                  child: valorWidget,
+                )
+              : Text(valorTexto, textAlign: alinearValorIzquierdaEnFila ? TextAlign.left : TextAlign.right, style: estiloVal);
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              izq,
+              const SizedBox(width: 10),
+              Expanded(child: der),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
 /// Un aviso corto abajo, como los del chat.
 void avisoCorto(BuildContext context, String texto, {bool mal = false}) {
   ScaffoldMessenger.maybeOf(context)

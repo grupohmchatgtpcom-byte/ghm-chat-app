@@ -764,10 +764,14 @@ class _TarjetaCierreCajaState extends State<TarjetaCierreCaja> {
             padding: const EdgeInsets.symmetric(vertical: 3),
             decoration: BoxDecoration(border: Border(top: BorderSide(color: pal.claro(const Color(0xFFEEF2F7))))),
             child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Expanded(child: Text(txt(f, 'e'), style: TextStyle(fontSize: 12, color: pal.tinta2))),
                 const SizedBox(width: 6),
-                Text(txt(f, 'v'), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, fontFeatures: [FontFeature.tabularFigures()])),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 135),
+                  child: Text(txt(f, 'v'), textAlign: TextAlign.right, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, fontFeatures: [FontFeature.tabularFigures()])),
+                ),
               ],
             ),
           ));
@@ -802,31 +806,42 @@ class _TarjetaCierreCajaState extends State<TarjetaCierreCaja> {
             ),
             if (valor.isNotEmpty) ...[
               const SizedBox(width: 6),
-              Text(valor, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, fontFeatures: [FontFeature.tabularFigures()])),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 130),
+                child: Text(valor, textAlign: TextAlign.right, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, fontFeatures: [FontFeature.tabularFigures()])),
+              ),
             ],
           ],
         ),
       );
 
-  Widget _filaCambio(Map<String, dynamic> x) => Container(
-        padding: const EdgeInsets.symmetric(vertical: 3),
-        decoration: BoxDecoration(border: Border(top: BorderSide(color: pal.claro(const Color(0xFFEEF2F7))))),
-        child: Row(
+  Widget _filaCambio(Map<String, dynamic> x) {
+    final et = txt(x, 'que');
+    final antes = txt(x, 'antes').isEmpty ? '—' : txt(x, 'antes');
+    final despues = txt(x, 'despues').isEmpty ? '—' : txt(x, 'despues');
+    final plano = '$antes → $despues';
+    final bloque = esDatoLargoFicha(et, plano);
+    return FilaDatoFicha(
+      etiqueta: et,
+      valorTexto: plano,
+      estiloEtiqueta: TextStyle(fontSize: 12, color: pal.tinta2, height: 1.3),
+      estiloValor: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, height: 1.35, fontFeatures: [FontFeature.tabularFigures()]),
+      padding: const EdgeInsets.symmetric(vertical: 3.5),
+      valorWidget: Text.rich(
+        TextSpan(
+          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: pal.tinta),
           children: [
-            Expanded(child: Text(txt(x, 'que'), style: TextStyle(fontSize: 12, color: pal.tinta2))),
-            Text.rich(TextSpan(
-              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
-              children: [
-                TextSpan(
-                  text: txt(x, 'antes').isEmpty ? '—' : txt(x, 'antes'),
-                  style: TextStyle(color: pal.gris2, fontWeight: FontWeight.w600, decoration: TextDecoration.lineThrough),
-                ),
-                TextSpan(text: ' → ${txt(x, 'despues').isEmpty ? '—' : txt(x, 'despues')}'),
-              ],
-            )),
+            TextSpan(
+              text: antes,
+              style: TextStyle(color: pal.gris2, fontWeight: FontWeight.w600, decoration: TextDecoration.lineThrough),
+            ),
+            TextSpan(text: ' → $despues'),
           ],
         ),
-      );
+        textAlign: bloque ? TextAlign.left : TextAlign.right,
+      ),
+    );
+  }
 }
 
 class _Cifra extends StatelessWidget {

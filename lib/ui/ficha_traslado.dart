@@ -74,10 +74,13 @@ class TarjetaTraslado extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 6,
+            runSpacing: 4,
             children: [
               const ChipTraslado(),
-              const Spacer(),
               Text(folio, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, letterSpacing: 0.2, fontFamily: 'monospace', color: pal.oscuro(const Color(0xFF475569)))),
             ],
           ),
@@ -117,18 +120,15 @@ class TarjetaTraslado extends StatelessWidget {
           ),
           Padding(
             padding: const EdgeInsets.only(top: 5),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 8,
+              runSpacing: 2,
               children: [
-                Expanded(
-                  child: Text(estadoLabel, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: pal.tinta)),
-                ),
-                const SizedBox(width: 8),
-                ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 170),
-                  child: Text('${paso + 1} de ${pasos.length}${chofer.isEmpty ? '' : ' · Chofer: $chofer'}',
-                      textAlign: TextAlign.right, style: TextStyle(fontSize: 11.5, color: pal.oscuro(const Color(0xFF475569)))),
-                ),
+                Text(estadoLabel, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: pal.tinta)),
+                Text('${paso + 1} de ${pasos.length}${chofer.isEmpty ? '' : ' · Chofer: $chofer'}',
+                    style: TextStyle(fontSize: 11.5, color: pal.oscuro(const Color(0xFF475569)))),
               ],
             ),
           ),

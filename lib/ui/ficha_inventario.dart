@@ -408,24 +408,27 @@ class _TarjetaInventarioState extends State<TarjetaInventario> {
       height: 1.3,
       fontFeatures: const [FontFeature.tabularFigures()],
     );
-    // `.ccj-fila`: una raya fina arriba, la etiqueta y el valor en negrita a la derecha.
+    // `.ccj-fila`: una raya fina arriba, la etiqueta y el valor en negrita a la derecha (o en bloque si es largo).
     Widget fila(List<Widget> hijos) => Container(
           padding: const EdgeInsets.symmetric(vertical: 3.5),
           decoration: BoxDecoration(border: Border(top: BorderSide(color: pal.claro(_raya)))),
           child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: hijos),
         );
-    Widget dato(String et, String valor) => fila([
-          ConstrainedBox(constraints: const BoxConstraints(maxWidth: 130), child: Text(et, style: estiloEt)),
-          const SizedBox(width: 10),
-          Expanded(child: Text(valor, textAlign: TextAlign.right, style: estiloValor)),
-        ]);
+    Widget dato(String et, String valor) => FilaDatoFicha(
+          etiqueta: et,
+          valorTexto: valor,
+          estiloEtiqueta: TextStyle(fontSize: 12.5, color: pal.oscuro(_gris), fontWeight: FontWeight.w600, height: 1.3),
+          estiloValor: estiloValor,
+          colorBorde: pal.claro(_raya),
+          padding: const EdgeInsets.symmetric(vertical: 4),
+        );
     // [color]: el de la cantidad (del conteo, rojo lo que falta y verde lo que sobra).
     Widget linea(String producto, String cantidad, {Color? color}) => fila([
           Expanded(child: Text(producto, style: estiloEt)),
           if (cantidad.isNotEmpty) ...[
             const SizedBox(width: 10),
             ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 140),
+              constraints: const BoxConstraints(maxWidth: 125),
               child: Text(cantidad, textAlign: TextAlign.right, style: color == null ? estiloValor : estiloValor.copyWith(color: pal.oscuro(color))),
             ),
           ],

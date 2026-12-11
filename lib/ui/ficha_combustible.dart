@@ -816,23 +816,16 @@ class _FilaDatoComb extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 3),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            width: 118,
-            child: Text(etiqueta, style: TextStyle(fontSize: 12.5, color: _suave)),
-          ),
-          Expanded(
-            child: Text(
-              valor,
-              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: _tinta),
-            ),
-          ),
-        ],
-      ),
+    return FilaDatoFicha(
+      etiqueta: etiqueta,
+      valorTexto: valor,
+      estiloEtiqueta: TextStyle(fontSize: 12.5, color: _suave, fontWeight: FontWeight.w600, height: 1.3),
+      estiloValor: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: _tinta, height: 1.35),
+      bordeSuperior: false,
+      padding: const EdgeInsets.only(bottom: 4),
+      alinearValorIzquierdaEnFila: true,
+      limiteValor: 32,
+      limiteTotal: 46,
     );
   }
 }

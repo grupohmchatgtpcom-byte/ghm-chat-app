@@ -125,26 +125,43 @@ class TarjetaCheckinDiario extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.only(top: 6),
               child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   for (var i = 0; i < sinFoto.length; i++)
-                    Container(
-                      padding: const EdgeInsets.symmetric(vertical: 7),
-                      decoration: BoxDecoration(border: i == 0 ? null : Border(top: BorderSide(color: pal.rayaSuave))),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(child: Text(txt(sinFoto[i], 'p'), style: TextStyle(fontSize: 12.5, color: pal.oscuro(const Color(0xFF475569))))),
-                          const SizedBox(width: 10),
-                          Flexible(
-                            child: Text(
-                              '${aBool(sinFoto[i]['mal']) ? '⚠️ ' : ''}${textoDe(sinFoto[i])}',
-                              textAlign: TextAlign.right,
-                              style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: aBool(sinFoto[i]['mal']) ? pal.oscuro(const Color(0xFFB91C1C)) : pal.tinta),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
+                    () {
+                      final r = sinFoto[i];
+                      final mal = aBool(r['mal']);
+                      final respTxt = '${mal ? '⚠️ ' : ''}${textoDe(r)}';
+                      final esLarga = respTxt.length > 26 || respTxt.contains('\n');
+                      return Container(
+                        padding: const EdgeInsets.symmetric(vertical: 7),
+                        decoration: BoxDecoration(border: i == 0 ? null : Border(top: BorderSide(color: pal.rayaSuave))),
+                        child: esLarga
+                            ? Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  Text(txt(r, 'p'), style: TextStyle(fontSize: 11.5, color: pal.oscuro(const Color(0xFF64748B)))),
+                                  const SizedBox(height: 2),
+                                  Text(respTxt, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: mal ? pal.oscuro(const Color(0xFFB91C1C)) : pal.tinta)),
+                                ],
+                              )
+                            : Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Expanded(child: Text(txt(r, 'p'), style: TextStyle(fontSize: 12.5, color: pal.oscuro(const Color(0xFF475569))))),
+                                  const SizedBox(width: 10),
+                                  ConstrainedBox(
+                                    constraints: const BoxConstraints(maxWidth: 135),
+                                    child: Text(
+                                      respTxt,
+                                      textAlign: TextAlign.right,
+                                      style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: mal ? pal.oscuro(const Color(0xFFB91C1C)) : pal.tinta),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                      );
+                    }(),
                 ],
               ),
             ),
@@ -306,16 +323,18 @@ class _Descripcion extends StatelessWidget {
     final rojo = pal.oscuro(const Color(0xFFB91C1C));
     final gris = pal.oscuro(const Color(0xFF64748B));
     final n = respuestas.length;
-    Widget dato(String etiqueta, Widget valor) => Padding(
+    Widget dato(String etiqueta, String plano, {Widget? widget}) => FilaDatoFicha(
+          etiqueta: etiqueta,
+          valorTexto: plano,
+          valorWidget: widget,
+          estiloEtiqueta: TextStyle(fontSize: 12, height: 1.35, fontWeight: FontWeight.w600, color: gris),
+          estiloValor: TextStyle(fontSize: 12, height: 1.35, fontWeight: FontWeight.w700, color: pal.tinta),
+          bordeSuperior: false,
           padding: const EdgeInsets.only(top: 4),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              SizedBox(width: 84, child: Text(etiqueta, style: TextStyle(fontSize: 12, height: 1.35, fontWeight: FontWeight.w600, color: gris))),
-              const SizedBox(width: 10),
-              Expanded(child: valor),
-            ],
-          ),
+          alinearValorIzquierdaEnFila: true,
+          anchoFijoEtiqueta: 84,
+          limiteValor: 42,
+          limiteTotal: 58,
         );
     final fuerte = TextStyle(fontSize: 12, height: 1.35, fontWeight: FontWeight.w700, color: pal.tinta);
     return Column(
@@ -365,19 +384,32 @@ class _Descripcion extends StatelessWidget {
                         style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: pal.oscuro(const Color(0xFF991B1B)))),
                     const SizedBox(height: 6),
                     for (final r in malas)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 3),
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Expanded(child: Text(txt(r, 'p'), style: TextStyle(fontSize: 12, color: pal.oscuro(const Color(0xFF7F1D1D))))),
-                            const SizedBox(width: 10),
-                            Flexible(
-                              child: Text(TarjetaCheckinDiario.textoDe(r), textAlign: TextAlign.right, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: rojo)),
-                            ),
-                          ],
-                        ),
-                      ),
+                      () {
+                        final rt = TarjetaCheckinDiario.textoDe(r);
+                        final esLarga = rt.length > 24 || rt.contains('\n');
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: 3),
+                          child: esLarga
+                              ? Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(txt(r, 'p'), style: TextStyle(fontSize: 11.5, color: pal.oscuro(const Color(0xFF7F1D1D)))),
+                                    Text(rt, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: rojo)),
+                                  ],
+                                )
+                              : Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Expanded(child: Text(txt(r, 'p'), style: TextStyle(fontSize: 12, color: pal.oscuro(const Color(0xFF7F1D1D))))),
+                                    const SizedBox(width: 10),
+                                    ConstrainedBox(
+                                      constraints: const BoxConstraints(maxWidth: 125),
+                                      child: Text(rt, textAlign: TextAlign.right, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: rojo)),
+                                    ),
+                                  ],
+                                ),
+                        );
+                      }(),
                   ],
                 ),
         ),
@@ -407,11 +439,12 @@ class _Descripcion extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (nombre.isNotEmpty) dato('Revisado por', Text(nombre, style: fuerte)),
-              if (cuando.isNotEmpty) dato('Fecha', Text(cuando, style: fuerte)),
+              if (nombre.isNotEmpty) dato('Revisado por', nombre),
+              if (cuando.isNotEmpty) dato('Fecha', cuando),
               dato(
                 'Revisión',
-                Text.rich(
+                '$n ${n == 1 ? 'respuesta' : 'respuestas'} · $bien bien${malas.isNotEmpty ? ' · ${malas.length} por revisar' : ''}',
+                widget: Text.rich(
                   TextSpan(children: [
                     TextSpan(text: '$n ${n == 1 ? 'respuesta' : 'respuestas'} · $bien bien'),
                     if (malas.isNotEmpty) TextSpan(text: ' · ${malas.length} por revisar', style: TextStyle(color: rojo)),
@@ -419,7 +452,7 @@ class _Descripcion extends StatelessWidget {
                   style: fuerte,
                 ),
               ),
-              if (fotos > 0) dato('Fotos', Text('$fotos ${fotos == 1 ? 'foto' : 'fotos'} · toca una para verla en grande', style: fuerte)),
+              if (fotos > 0) dato('Fotos', '$fotos ${fotos == 1 ? 'foto' : 'fotos'} · toca una para verla en grande'),
             ],
           ),
         ),

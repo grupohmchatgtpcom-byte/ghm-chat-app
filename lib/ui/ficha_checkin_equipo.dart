@@ -306,35 +306,40 @@ class _Estado extends StatelessWidget {
   }
 }
 
-/// Rótulo y valor, bajo una raya.
+/// Rótulo y valor, bajo una raya. Si un valor es largo se apila en bloque a todo el ancho.
 class DatosDeFicha extends StatelessWidget {
   const DatosDeFicha(this.datos, {super.key});
 
   final List<(String, String)> datos;
 
   @override
-  Widget build(BuildContext context) => Container(
-        margin: const EdgeInsets.only(top: 10),
-        padding: const EdgeInsets.only(top: 4),
-        decoration: BoxDecoration(border: Border(top: BorderSide(color: pal.rayaSuave))),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            for (final d in datos)
-              Padding(
-                padding: const EdgeInsets.only(top: 4),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    SizedBox(width: 84, child: Text(d.$1, style: TextStyle(fontSize: 12, height: 1.35, fontWeight: FontWeight.w600, color: pal.oscuro(const Color(0xFF64748B))))),
-                    const SizedBox(width: 10),
-                    Expanded(child: Text(d.$2, style: TextStyle(fontSize: 12, height: 1.35, fontWeight: FontWeight.w700, color: pal.tinta))),
-                  ],
-                ),
-              ),
-          ],
-        ),
-      );
+  Widget build(BuildContext context) {
+    final estiloEt = TextStyle(fontSize: 12, height: 1.35, fontWeight: FontWeight.w600, color: pal.oscuro(const Color(0xFF64748B)));
+    final estiloVal = TextStyle(fontSize: 12, height: 1.35, fontWeight: FontWeight.w700, color: pal.tinta);
+    return Container(
+      margin: const EdgeInsets.only(top: 10),
+      padding: const EdgeInsets.only(top: 4),
+      decoration: BoxDecoration(border: Border(top: BorderSide(color: pal.rayaSuave))),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final d in datos)
+            FilaDatoFicha(
+              etiqueta: d.$1,
+              valorTexto: d.$2,
+              estiloEtiqueta: estiloEt,
+              estiloValor: estiloVal,
+              bordeSuperior: false,
+              padding: const EdgeInsets.only(top: 4),
+              alinearValorIzquierdaEnFila: true,
+              anchoFijoEtiqueta: 84,
+              limiteValor: 42,
+              limiteTotal: 58,
+            ),
+        ],
+      ),
+    );
+  }
 }
 
 /// Una foto de la cuadrícula, con su pregunta encima.

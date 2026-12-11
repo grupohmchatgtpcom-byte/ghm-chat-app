@@ -431,20 +431,43 @@ class _Movimiento extends StatelessWidget {
     ].where((d) => d.$2.isNotEmpty).toList();
     final sub = [txt(s, 'tipo'), txt(s, 'fecha'), if (id > 0) '#$id', txt(s, 'origen')].where((x) => x.isNotEmpty).join(' · ');
 
-    // `.ccj-fila`: una raya fina arriba, la etiqueta que se estira y el valor en negrita a la derecha.
-    Widget fila(String et, Widget valor) => Container(
-          padding: const EdgeInsets.symmetric(vertical: 3.5),
-          decoration: BoxDecoration(border: Border(top: BorderSide(color: pal.claro(_raya)))),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(child: Text(et, style: TextStyle(fontSize: 12.5, color: pal.oscuro(_letra)))),
-              const SizedBox(width: 8),
-              Flexible(child: Align(alignment: Alignment.centerRight, child: valor)),
-            ],
-          ),
+    final estiloEt = TextStyle(fontSize: 12.5, color: pal.oscuro(_gris), fontWeight: FontWeight.w600, height: 1.3);
+    final estiloValor = TextStyle(fontSize: 12.5, color: pal.oscuro(_letra), fontWeight: FontWeight.w700, height: 1.35, fontFeatures: const [FontFeature.tabularFigures()]);
+    // `.ccj-fila`: fila adaptativa (en bloque si el valor es largo, en 2 columnas si cabe holgado).
+    Widget filaTexto(String et, String valor) => FilaDatoFicha(
+          etiqueta: et,
+          valorTexto: valor,
+          estiloEtiqueta: estiloEt,
+          estiloValor: estiloValor,
+          colorBorde: pal.claro(_raya),
+          padding: const EdgeInsets.symmetric(vertical: 4),
         );
-    final estiloValor = TextStyle(fontSize: 12.5, color: pal.oscuro(_letra), fontWeight: FontWeight.w700, fontFeatures: [FontFeature.tabularFigures()]);
+    Widget filaCambio(Map<String, dynamic> x) {
+      final et = txt(x, 'que');
+      final antes = txt(x, 'antes').isEmpty ? '—' : txt(x, 'antes');
+      final despues = txt(x, 'despues').isEmpty ? '—' : txt(x, 'despues');
+      final plano = '$antes → $despues';
+      final bloque = esDatoLargoFicha(et, plano);
+      return FilaDatoFicha(
+        etiqueta: et,
+        valorTexto: plano,
+        estiloEtiqueta: estiloEt,
+        estiloValor: estiloValor,
+        colorBorde: pal.claro(_raya),
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        valorWidget: Text.rich(
+          TextSpan(children: [
+            TextSpan(
+              text: antes,
+              style: const TextStyle(decoration: TextDecoration.lineThrough, color: Color(0xFF94A3B8), fontWeight: FontWeight.w600),
+            ),
+            TextSpan(text: ' → $despues'),
+          ]),
+          textAlign: bloque ? TextAlign.left : TextAlign.right,
+          style: estiloValor,
+        ),
+      );
+    }
     // `.ccj-sec`.
     Widget seccion(String t) => Padding(
           padding: const EdgeInsets.only(top: 10, bottom: 3),
@@ -514,25 +537,11 @@ class _Movimiento extends StatelessWidget {
                     ),
                   if (cambios.isNotEmpty) ...[
                     seccion('Lo que cambió'),
-                    for (final x in cambios)
-                      fila(
-                        txt(x, 'que'),
-                        Text.rich(
-                          TextSpan(children: [
-                            TextSpan(
-                              text: txt(x, 'antes').isEmpty ? '—' : txt(x, 'antes'),
-                              style: const TextStyle(decoration: TextDecoration.lineThrough, color: Color(0xFF94A3B8), fontWeight: FontWeight.w600),
-                            ),
-                            TextSpan(text: ' → ${txt(x, 'despues').isEmpty ? '—' : txt(x, 'despues')}'),
-                          ]),
-                          textAlign: TextAlign.right,
-                          style: estiloValor,
-                        ),
-                      ),
+                    for (final x in cambios) filaCambio(x),
                   ],
                   if (detalle.isNotEmpty) ...[
                     seccion('Detalle'),
-                    for (final d in detalle) fila(d.$1, Text(d.$2, textAlign: TextAlign.right, style: estiloValor)),
+                    for (final d in detalle) filaTexto(d.$1, d.$2),
                   ],
                   if (txt(s, 'observacion').isNotEmpty)
                     Container(
