@@ -516,7 +516,13 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
     _alFinal();
   }
 
+  bool get _soloLecturaAvisos {
+    final c = widget.chats.conversaciones.where((x) => x.id == widget.conversacion.id).firstOrNull ?? widget.conversacion;
+    return c.soloAdminsEscriben && !c.puedeEscribir;
+  }
+
   void _responder(Mensaje m) {
+    if (_soloLecturaAvisos) return;
     _estado.responderA(m);
     _foco.requestFocus();
   }
@@ -1755,7 +1761,36 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
                             ],
                           ),
                         ),
-                        if (!_buscando)
+                        if (!_buscando && _soloLecturaAvisos)
+                          SafeArea(
+                            top: false,
+                            child: Container(
+                              key: const ValueKey('chat_solo_admins_banner'),
+                              width: double.infinity,
+                              margin: const EdgeInsets.fromLTRB(10, 6, 10, 8),
+                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                              decoration: BoxDecoration(
+                                color: pal.tarjeta.withValues(alpha: 0.94),
+                                borderRadius: BorderRadius.circular(18),
+                                border: Border.all(color: pal.borde),
+                              ),
+                              child: Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  const Text('📢', style: TextStyle(fontSize: 16)),
+                                  const SizedBox(width: 8),
+                                  Flexible(
+                                    child: Text(
+                                      'Solo los administradores pueden enviar mensajes en los avisos de esta comunidad.',
+                                      textAlign: TextAlign.center,
+                                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: pal.gris, height: 1.3),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          )
+                        else if (!_buscando)
                           CajaMensaje(
                             controlador: _texto,
                             foco: _foco,

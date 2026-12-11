@@ -17,6 +17,7 @@ import '../api/tiempo_real.dart';
 import '../api/ubicacion_en_vivo.dart';
 import '../api/visitas_offline.dart';
 import '../modelos/carpeta.dart';
+import '../modelos/comunidad.dart';
 import '../modelos/conversacion.dart';
 import '../modelos/detalle_chat.dart';
 import '../modelos/util.dart';
@@ -79,6 +80,12 @@ class ChatsEstado extends ChangeNotifier with WidgetsBindingObserver {
 
   /// Las carpetas del usuario, en su orden. Sus chats no salen sueltos.
   List<Carpeta> carpetas = [];
+
+  /// Las comunidades compartidas del chat (`ajax/comunidades` y `ajax/poll`).
+  List<Comunidad> comunidades = [];
+
+  /// Si el usuario puede crear/editar/eliminar comunidades (`Admin` o `chat.manage_group`).
+  bool puedeGestionarComunidades = false;
   int totalNoLeidos = 0;
   Set<int> enLinea = {};
   bool cargando = true;
@@ -254,6 +261,9 @@ class ChatsEstado extends ChangeNotifier with WidgetsBindingObserver {
       if (carpetas.isEmpty) {
         carpetas = _carpetas(await _leerGuardado('carpetas'));
       }
+      if (comunidades.isEmpty) {
+        comunidades = _comunidades(await _leerGuardado('comunidades'));
+      }
     }
     // El tiempo real arranca a la vez que la lista, no después: el primer aviso no espera a que llegue.
     _tr?.arrancar();
@@ -277,6 +287,10 @@ class ChatsEstado extends ChangeNotifier with WidgetsBindingObserver {
     if (!_carpetasPedidas) {
       _carpetasPedidas = true;
       cargarCarpetas();
+    }
+    if (!_comunidadesPedidas) {
+      _comunidadesPedidas = true;
+      cargarComunidades();
     }
     if (!sinRed && observarCicloDeVida && local != null && !_herramientasPrecalentadas) {
       _herramientasPrecalentadas = true;
@@ -344,6 +358,7 @@ class ChatsEstado extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   bool _carpetasPedidas = false;
+  bool _comunidadesPedidas = false;
 
   Future<void> cargarCarpetas() async {
     try {
@@ -353,6 +368,72 @@ class ChatsEstado extends ChangeNotifier with WidgetsBindingObserver {
       _avisar();
     } on ApiError {
       // Sin carpetas la lista sigue sirviendo: salen todos sueltos.
+    }
+  }
+
+  /// Carga las comunidades compartidas y si el usuario puede administrarlas (`GET /ajax/comunidades`).
+  Future<void> cargarComunidades() async {
+    try {
+      final r = await api.get('/ajax/comunidades');
+      comunidades = _comunidades(r['comunidades']);
+      puedeGestionarComunidades = aBool(r['puede_gestionar']);
+      _guardar('comunidades', r['comunidades']);
+      _avisar();
+    } on ApiError {
+      // En un servidor anterior o sin red, la lista de chats sigue funcionando igual.
+    }
+  }
+
+  /// Lista los grupos corporativos disponibles para asignar a una comunidad (solo gestores).
+  Future<List<GrupoDisponibleComunidad>> gruposParaComunidad({int? comunidadId}) async {
+    final r = exigirExito(await api.get('/ajax/comunidades', query: {
+      'accion': 'grupos_disponibles',
+      if (comunidadId != null && comunidadId > 0) 'comunidad_id': '$comunidadId',
+    }));
+    return aListaDeMapas(r['grupos']).map(GrupoDisponibleComunidad.fromJson).toList();
+  }
+
+  /// Ejecuta una acción sobre comunidades (`crear`, `editar`, `asignar_grupos`, `eliminar`).
+  /// Devuelve `null` si salió bien, o el mensaje de error.
+  Future<String?> accionComunidad(
+    String accion, {
+    int comunidadId = 0,
+    String? nombre,
+    String? icono,
+    String? descripcion,
+    List<int>? grupoIds,
+  }) async {
+    final campos = <String, String>{
+      'accion': accion,
+      if (comunidadId > 0) 'comunidad_id': '$comunidadId',
+      if (nombre != null) 'nombre': nombre,
+      if (icono != null) 'icono': icono,
+      if (descripcion != null) 'descripcion': descripcion,
+      if (grupoIds != null) 'actualizar_grupos': '1',
+    };
+    if (grupoIds != null) {
+      for (var i = 0; i < grupoIds.length; i++) {
+        campos['grupo_ids[$i]'] = '${grupoIds[i]}';
+      }
+    }
+    try {
+      final r = exigirExito(await api.post('/ajax/comunidades', campos));
+      if (r['comunidades'] is List) {
+        comunidades = _comunidades(r['comunidades']);
+        _guardar('comunidades', r['comunidades']);
+      }
+      if (r.containsKey('puede_gestionar')) {
+        puedeGestionarComunidades = aBool(r['puede_gestionar']);
+      }
+      if (r['conversaciones'] is List) {
+        conversaciones = _lista(r['conversaciones']);
+        totalNoLeidos = conversaciones.fold(0, (a, c) => a + c.noLeidos);
+        _guardarLista();
+      }
+      _avisar();
+      return null;
+    } on ApiError catch (e) {
+      return e.sinRed ? e.avisoCorto : e.mensaje;
     }
   }
 
@@ -577,6 +658,10 @@ class ChatsEstado extends ChangeNotifier with WidgetsBindingObserver {
         conversaciones = _lista(r['conversaciones']);
         totalNoLeidos = aInt(r['total_no_leidos']);
         _guardarLista();
+        if (r['comunidades'] is List) {
+          comunidades = _comunidades(r['comunidades']);
+          _guardar('comunidades', r['comunidades']);
+        }
         // Una mención en un comentario no trae mensaje: si la lista dice más de las que tiene el botón «@», se piden.
         if (a != null && identical(a, abierta)) {
           final c = conversaciones.where((x) => x.id == a.id).firstOrNull;
@@ -823,6 +908,13 @@ class ChatsEstado extends ChangeNotifier with WidgetsBindingObserver {
   List<Conversacion> _lista(dynamic v) => aListaDeMapas(v).map(Conversacion.fromJson).toList();
 
   List<Carpeta> _carpetas(dynamic v) => aListaDeMapas(v).map(Carpeta.fromJson).toList()..sort((a, b) => a.orden.compareTo(b.orden));
+
+  List<Comunidad> _comunidades(dynamic v) => aListaDeMapas(v).map(Comunidad.fromJson).toList()
+    ..sort((a, b) {
+      final o = a.orden.compareTo(b.orden);
+      if (o != 0) return o;
+      return a.nombre.toLowerCase().compareTo(b.nombre.toLowerCase());
+    });
 
   void _avisar() {
     if (!_cerrado) notifyListeners();

@@ -37,6 +37,7 @@ class CacheOffline {
     '/ajax/conversaciones',
     '/ajax/mensajes',
     '/ajax/carpetas',
+    '/ajax/comunidades',
     '/ajax/menciones',
     '/ajax/integraciones',
     '/mi-panel/conteos/reconocer',

@@ -22,9 +22,15 @@ class Conversacion {
     required this.fechaUltimoMensaje,
     this.foto = '',
     this.miVistaRestringida = false,
+    this.soloAdminsEscriben = false,
+    this.puedeEscribir = true,
+    this.comunidadId,
+    this.esAvisosComunidad = false,
   });
 
   factory Conversacion.fromJson(Map<String, dynamic> j) {
+    final soloAdmins = aBool(j['solo_admins_escriben']);
+    final comId = aInt(j['comunidad_id']);
     return Conversacion(
       id: aInt(j['id']),
       tipo: aTexto(j['tipo']),
@@ -45,6 +51,10 @@ class Conversacion {
       fechaUltimoMensaje: aFecha(j['fecha_ultimo_mensaje'] ?? j['ultimo_mensaje_fecha']),
       foto: aTexto(j['foto']),
       miVistaRestringida: aBool(j['mi_vista_restringida']),
+      soloAdminsEscriben: soloAdmins,
+      puedeEscribir: j.containsKey('puede_escribir') ? aBool(j['puede_escribir']) : !soloAdmins,
+      comunidadId: comId > 0 ? comId : null,
+      esAvisosComunidad: aBool(j['es_avisos_comunidad']),
     );
   }
 
@@ -80,6 +90,18 @@ class Conversacion {
   /// En un grupo, si quien consulta solo puede ver sus propios mensajes, respuestas, menciones y fijados.
   final bool miVistaRestringida;
 
+  /// En un canal de Avisos de comunidad, si solo los administradores pueden escribir.
+  final bool soloAdminsEscriben;
+
+  /// Si quien consulta puede enviar mensajes/archivos en esta conversación.
+  final bool puedeEscribir;
+
+  /// ID de la comunidad a la que pertenece este grupo o canal de Avisos, o null.
+  final int? comunidadId;
+
+  /// Si esta conversación es el canal de Avisos de una comunidad.
+  final bool esAvisosComunidad;
+
   bool get esGrupo => tipo == 'grupo';
 
   /// Para guardarla en el teléfono: las mismas claves que manda el servidor.
@@ -103,5 +125,9 @@ class Conversacion {
         'fecha_ultimo_mensaje': fechaUltimoMensaje?.toIso8601String(),
         'foto': foto,
         'mi_vista_restringida': miVistaRestringida,
+        'solo_admins_escriben': soloAdminsEscriben,
+        'puede_escribir': puedeEscribir,
+        'comunidad_id': comunidadId,
+        'es_avisos_comunidad': esAvisosComunidad,
       };
 }

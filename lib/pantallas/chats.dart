@@ -10,6 +10,7 @@ import '../estado/campana_estado.dart';
 import '../estado/celebraciones_estado.dart';
 import '../estado/chats_estado.dart';
 import '../modelos/carpeta.dart';
+import '../modelos/comunidad.dart';
 import '../modelos/conversacion.dart';
 import '../modelos/ubicacion.dart';
 import '../modelos/util.dart';
@@ -20,6 +21,7 @@ import '../ui/cambio_de_tema.dart';
 import '../ui/cumpleanos.dart';
 import '../ui/fechas.dart';
 import '../ui/hojas_chats.dart';
+import '../ui/hojas_comunidades.dart';
 import '../ui/navidad.dart';
 import '../ui/tarjeta_celebraciones.dart';
 import '../ui/tema.dart';
@@ -38,11 +40,12 @@ class _Pestana {
   final String texto;
   final String icono;
 
-  /// Los chats de la pestaña: sin los archivados, y en «Todos» sin los que están en una carpeta porque salen DENTRO
-  /// de ella (como en la web).
-  bool incluye(Conversacion c, Set<int> enCarpetas) {
+  /// Los chats de la pestaña: sin los archivados, y sin los que van agrupados dentro de una carpeta o comunidad
+  /// (como en la web).
+  bool incluye(Conversacion c, Set<int> enCarpetas, Set<int> enComunidades) {
     if (c.archivado) return false;
     if (clave == 'todos' && enCarpetas.contains(c.id)) return false;
+    if ((clave == 'todos' || clave == 'grupos' || clave == 'no_leidas') && enComunidades.contains(c.id)) return false;
     return switch (clave) {
       'no_leidas' => c.noLeidos > 0 || c.menciones > 0 || c.comentarios > 0,
       'grupos' => c.esGrupo,
@@ -81,6 +84,7 @@ class _ChatsPantallaState extends State<ChatsPantalla> {
   int _actual = 0;
   bool _verArchivados = false;
   int? _carpetaAbierta;
+  int? _comunidadAbierta;
   bool _buscando = false;
   String _busqueda = '';
   final _buscador = TextEditingController();
@@ -342,6 +346,8 @@ class _ChatsPantallaState extends State<ChatsPantalla> {
         }
       case 'carpeta':
         editarCarpeta(context, chats: chats);
+      case 'comunidad':
+        editarComunidad(context, chats: chats);
       case 'leer_todos':
         final mensajero = ScaffoldMessenger.of(context);
         final res = await chats.marcarLeidos(todos: true);
@@ -395,6 +401,17 @@ class _ChatsPantallaState extends State<ChatsPantalla> {
     if (error != null) mensajero.showSnackBar(SnackBar(content: Text(error)));
   }
 
+  Future<void> _menuComunidad(ChatsEstado chats, Comunidad cm) async {
+    await mostrarMenuComunidad(
+      context,
+      chats: chats,
+      comunidad: cm,
+      alEliminar: () {
+        if (mounted && _comunidadAbierta == cm.id) setState(() => _comunidadAbierta = null);
+      },
+    );
+  }
+
   /// La campana: la lista de avisos, encima de los chats.
   void _abrirCampana(CampanaEstado campana) {
     final chats = context.read<ChatsEstado>();
@@ -405,11 +422,13 @@ class _ChatsPantallaState extends State<ChatsPantalla> {
         _buscando = true;
         _verArchivados = false;
         _carpetaAbierta = null;
+        _comunidadAbierta = null;
       });
 
   void _volver() => setState(() {
         _verArchivados = false;
         _carpetaAbierta = null;
+        _comunidadAbierta = null;
       });
 
   void _cerrarBuscador() {
@@ -558,6 +577,7 @@ class _ChatsPantallaState extends State<ChatsPantalla> {
     unawaited(_celebraciones.cargar());
     await e.cargar();
     await e.cargarCarpetas();
+    await e.cargarComunidades();
   }
 
   @override
@@ -569,8 +589,10 @@ class _ChatsPantallaState extends State<ChatsPantalla> {
     if (_actual >= pestanas.length) _actual = pestanas.length - 1;
     final abajo = MediaQuery.paddingOf(context).bottom;
     final enCarpetas = {for (final f in estado.carpetas) ...f.convs};
+    final enComunidades = {for (final cm in estado.comunidades) ...cm.todosLosIds};
     final carpeta = _carpetaAbierta == null ? null : estado.carpetas.where((f) => f.id == _carpetaAbierta).firstOrNull;
-    final enSub = _verArchivados || carpeta != null;
+    final comunidad = _comunidadAbierta == null ? null : estado.comunidades.where((cm) => cm.id == _comunidadAbierta).firstOrNull;
+    final enSub = _verArchivados || carpeta != null || comunidad != null;
 
     Widget fila(Conversacion c, {_ResumenFecha? resumenFecha, VoidCallback? alTocar}) => _FilaChat(
           conversacion: c,
@@ -611,9 +633,28 @@ class _ChatsPantallaState extends State<ChatsPantalla> {
         onPageChanged: (i) => setState(() => _actual = i),
         itemBuilder: (context, i) {
           final p = pestanas[i];
-          final chats = todas.where((c) => p.incluye(c, enCarpetas)).toList();
+          final chats = todas.where((c) => p.incluye(c, enCarpetas, enComunidades)).toList();
           final todos = p.clave == 'todos';
+          final mostrarComunidades = (todos || p.clave == 'grupos' || p.clave == 'no_leidas') && estado.comunidades.isNotEmpty;
           final celebran = _celebraciones.visibles;
+          final comunidadesVisibles = <Widget>[];
+          if (mostrarComunidades) {
+            for (final cm in estado.comunidades) {
+              final chatsCom = todas.where((c) => cm.todosLosIds.contains(c.id) && !c.archivado).toList();
+              if (p.clave == 'no_leidas' && !chatsCom.any((c) => c.noLeidos > 0 || c.menciones > 0 || c.comentarios > 0)) {
+                continue;
+              }
+              comunidadesVisibles.add(
+                _FilaComunidad(
+                  key: ValueKey('com_fila_${cm.id}'),
+                  comunidad: cm,
+                  chats: chatsCom,
+                  alTocar: () => setState(() => _comunidadAbierta = cm.id),
+                  alMantener: estado.puedeGestionarComunidades ? () => _menuComunidad(estado, cm) : null,
+                ),
+              );
+            }
+          }
           return lista([
             if (todos && estado.cola.pendientes.isNotEmpty)
               Container(
@@ -656,7 +697,8 @@ class _ChatsPantallaState extends State<ChatsPantalla> {
                 alVer: () => verCelebraciones(context, celebran, _felicitar),
                 alCerrar: _celebraciones.cerrar,
               ),
-            // Arriba de todo, como en la web: las carpetas (con lo suyo dentro) y los archivados.
+            // Arriba de todo, como en la web: las comunidades (compartidas), las carpetas (personales) y los archivados.
+            ...comunidadesVisibles,
             if (todos)
               for (final f in estado.carpetas)
                 _FilaCarpeta(
@@ -755,6 +797,75 @@ class _ChatsPantallaState extends State<ChatsPantalla> {
             vacio: qVacio ? 'Escribe el nombre de un chat, mensaje o elige una fecha.' : 'No se encontraron resultados.',
           );
         }
+      } else if (comunidad != null) {
+        final avisosConv = comunidad.avisosConvId == null
+            ? null
+            : todas.where((c) => c.id == comunidad.avisosConvId && !c.archivado).firstOrNull;
+        final subgrupos = todas
+            .where((c) =>
+                !c.archivado &&
+                c.id != comunidad.avisosConvId &&
+                (comunidad.grupos.contains(c.id) || comunidad.misGrupos.contains(c.id)))
+            .toList();
+        encima = lista(
+          [
+            if (comunidad.descripcion.isNotEmpty)
+              Container(
+                margin: const EdgeInsets.fromLTRB(14, 6, 14, 6),
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                decoration: BoxDecoration(
+                  color: pal.claro(const Color(0xFFF1F5F9)),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Text(comunidad.descripcion, style: TextStyle(fontSize: 13.5, color: pal.tgMensaje, height: 1.35)),
+              ),
+            if (avisosConv != null)
+              _FilaAvisosComunidad(
+                key: ValueKey('com_avisos_${comunidad.id}'),
+                conversacion: avisosConv,
+                alTocar: () => _abrir(avisosConv),
+              ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 12, 4),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Grupos de la comunidad (${subgrupos.length})',
+                      style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: pal.tgMensaje, letterSpacing: 0.2),
+                    ),
+                  ),
+                  if (estado.puedeGestionarComunidades)
+                    TextButton.icon(
+                      key: ValueKey('com_gestionar_${comunidad.id}'),
+                      onPressed: () => editarComunidad(context, chats: estado, comunidad: comunidad),
+                      icon: Icon(Icons.edit_outlined, size: 16, color: pal.tgAzulTexto),
+                      label: Text('Gestionar', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: pal.tgAzulTexto)),
+                      style: TextButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                        minimumSize: Size.zero,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            if (subgrupos.isEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(24, 24, 24, 16),
+                child: Text(
+                  estado.puedeGestionarComunidades
+                      ? 'Esta comunidad todavía no tiene subgrupos asignados. Toca «Gestionar» para agregar grupos.'
+                      : 'Todavía no participas en subgrupos de esta comunidad.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: pal.tgMensaje, fontSize: 14),
+                ),
+              )
+            else
+              for (final c in subgrupos) fila(c),
+          ],
+          vacio: 'Esta comunidad aún no tiene chats visibles.',
+        );
       } else if (carpeta != null) {
         encima = lista(
           [for (final c in todas.where((c) => carpeta.convs.contains(c.id) && !c.archivado)) fila(c)],
@@ -819,6 +930,12 @@ class _ChatsPantallaState extends State<ChatsPantalla> {
                         alQuitar: _quitarFechaBusqueda,
                       ),
                   ]
+                  else if (comunidad != null)
+                    _CabeceraSub(
+                      titulo: '${comunidad.icono} ${comunidad.nombre}'.trim(),
+                      alVolver: _volver,
+                      alOpciones: estado.puedeGestionarComunidades ? () => _menuComunidad(estado, comunidad) : null,
+                    )
                   else if (carpeta != null)
                     _CabeceraSub(
                       titulo: '${carpeta.icono} ${carpeta.nombre}'.trim(),
@@ -832,6 +949,7 @@ class _ChatsPantallaState extends State<ChatsPantalla> {
                       nombre: app.arranque?.nombre ?? '',
                       miId: app.arranque?.usuarioId ?? 0,
                       puedeCrearGrupo: app.arranque?.crearGrupo ?? false,
+                      puedeGestionarComunidades: estado.puedeGestionarComunidades,
                       hayNoLeidos: estado.totalNoLeidos > 0,
                       alCumpleanos: _celebraciones.miCumpleanos == null
                           ? null
@@ -845,12 +963,18 @@ class _ChatsPantallaState extends State<ChatsPantalla> {
                   if (!_buscando && !enSub)
                     _BarraPestanas(
                       pestanas: pestanas,
-                      // Cuántos mensajes sin leer; en «Todos», también los de dentro de las carpetas.
+                      // Cuántos mensajes sin leer; incluye los que van dentro de carpetas y comunidades.
                       contadores: [
                         for (final p in pestanas)
                           todas
                               .where((c) =>
-                                  p.incluye(c, enCarpetas) || (p.clave == 'todos' && enCarpetas.contains(c.id) && !c.archivado))
+                                  p.incluye(c, enCarpetas, enComunidades) ||
+                                  (p.clave == 'todos' && (enCarpetas.contains(c.id) || enComunidades.contains(c.id)) && !c.archivado) ||
+                                  (p.clave == 'grupos' && enComunidades.contains(c.id) && c.esGrupo && !c.archivado) ||
+                                  (p.clave == 'no_leidas' &&
+                                      enComunidades.contains(c.id) &&
+                                      !c.archivado &&
+                                      (c.noLeidos > 0 || c.menciones > 0 || c.comentarios > 0)))
                               .fold(0, (a, c) => a + c.noLeidos),
                       ],
                       actual: _actual,
@@ -890,6 +1014,7 @@ class _Cabecera extends StatelessWidget {
     required this.nombre,
     required this.miId,
     required this.puedeCrearGrupo,
+    this.puedeGestionarComunidades = false,
     this.hayNoLeidos = false,
     this.alCumpleanos,
     this.campana,
@@ -901,6 +1026,7 @@ class _Cabecera extends StatelessWidget {
   final String nombre;
   final int miId;
   final bool puedeCrearGrupo;
+  final bool puedeGestionarComunidades;
   final bool hayNoLeidos;
   final VoidCallback? alCumpleanos;
   final CampanaEstado? campana;
@@ -946,6 +1072,12 @@ class _Cabecera extends StatelessWidget {
                 child: _OpcionMenu(pal.nocturno ? Icons.light_mode_outlined : Icons.dark_mode_outlined, pal.nocturno ? 'Modo diurno' : 'Modo nocturno'),
               ),
               if (puedeCrearGrupo) const PopupMenuItem(value: 'grupo', child: _OpcionMenu(Icons.group_add_outlined, 'Nuevo grupo')),
+              if (puedeGestionarComunidades)
+                const PopupMenuItem(
+                  key: ValueKey('menu_nueva_comunidad'),
+                  value: 'comunidad',
+                  child: _OpcionMenu(Icons.groups_outlined, 'Nueva comunidad'),
+                ),
               const PopupMenuItem(value: 'notas', child: _OpcionMenu(Icons.bookmark_border_rounded, 'Mensajes guardados')),
               if (hayNoLeidos)
                 const PopupMenuItem(
@@ -974,8 +1106,15 @@ class _OpcionMenu extends StatelessWidget {
     return Row(
       children: [
         Icon(icono, color: pal.tgIconoGris, size: 22),
-        const SizedBox(width: 16),
-        Text(texto, style: TextStyle(fontSize: 15, color: pal.tgNombre)),
+        const SizedBox(width: 14),
+        Flexible(
+          child: Text(
+            texto,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 15, color: pal.tgNombre),
+          ),
+        ),
       ],
     );
   }
@@ -1458,6 +1597,154 @@ class _FilaArchivados extends StatelessWidget {
 
 /// Una carpeta en la lista, como en la web: su emoji, dos nombres +N, la suma de lo no leído, la «@» si hay menciones
 /// y la hora del último mensaje.
+/// Una comunidad en la lista de chats (estilo WhatsApp Communities): agrupa su canal de Avisos y subgrupos.
+class _FilaComunidad extends StatelessWidget {
+  const _FilaComunidad({
+    super.key,
+    required this.comunidad,
+    required this.chats,
+    required this.alTocar,
+    this.alMantener,
+  });
+
+  final Comunidad comunidad;
+  final List<Conversacion> chats;
+  final VoidCallback alTocar;
+  final VoidCallback? alMantener;
+
+  @override
+  Widget build(BuildContext context) {
+    final noLeidos = chats.fold(0, (a, c) => a + c.noLeidos);
+    final menciones = chats.fold(0, (a, c) => a + c.menciones);
+    final comentarios = chats.fold(0, (a, c) => a + c.comentarios);
+    final ordenados = [...chats]
+      ..sort((a, b) => (b.fechaUltimoMensaje ?? DateTime(2000)).compareTo(a.fechaUltimoMensaje ?? DateTime(2000)));
+    final ultima = ordenados.isEmpty ? null : ordenados.first.fechaUltimoMensaje;
+    final subgruposN = comunidad.totalGrupos > 0 ? comunidad.totalGrupos : comunidad.grupos.length;
+    final resumen = ordenados.isNotEmpty && ordenados.first.ultimoMensajeTexto.isNotEmpty
+        ? '${ordenados.first.titulo}: ${vistaPrevia(ordenados.first).texto}'
+        : (subgruposN == 0 ? 'Comunidad · Avisos' : 'Comunidad · $subgruposN ${subgruposN == 1 ? 'grupo' : 'grupos'}');
+
+    return _Fila(
+      alTocar: alTocar,
+      alMantener: alMantener,
+      avatar: Container(
+        width: 54,
+        height: 54,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: pal.claro(const Color(0xFFCCFBF1)),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: pal.claro(const Color(0xFF5EEAD4)), width: 1.2),
+        ),
+        child: Text(comunidad.icono, style: const TextStyle(fontSize: 25)),
+      ),
+      titulo: comunidad.nombre,
+      hora: ultima == null ? null : fechaDeLista(ultima),
+      linea: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+            margin: const EdgeInsets.only(right: 6),
+            decoration: BoxDecoration(
+              color: pal.claro(const Color(0xFFCCFBF1)),
+              borderRadius: BorderRadius.circular(6),
+            ),
+            child: Text(
+              'Comunidad',
+              style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, color: pal.oscuro(const Color(0xFF0F766E))),
+            ),
+          ),
+          Expanded(
+            child: Text(resumen, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14.5, color: pal.tgMensaje)),
+          ),
+        ],
+      ),
+      derecha: noLeidos > 0 || menciones > 0 || comentarios > 0
+          ? Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (comentarios > 0) InsigniaComentarios(n: comentarios, conMargen: menciones > 0 || noLeidos > 0),
+                if (menciones > 0)
+                  Container(
+                    width: 22,
+                    height: 22,
+                    margin: EdgeInsets.only(right: noLeidos > 0 ? 5 : 0),
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(color: pal.tgAzul, shape: BoxShape.circle),
+                    child: const Text('@', style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w700, height: 1)),
+                  ),
+                if (noLeidos > 0) _Contador(n: noLeidos, silenciado: false),
+              ],
+            )
+          : null,
+    );
+  }
+}
+
+/// El canal destacado de «Avisos» arriba dentro de una comunidad.
+class _FilaAvisosComunidad extends StatelessWidget {
+  const _FilaAvisosComunidad({super.key, required this.conversacion, required this.alTocar});
+
+  final Conversacion conversacion;
+  final VoidCallback alTocar;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = conversacion;
+    final v = vistaPrevia(c);
+    final horaMostrada = c.fechaUltimoMensaje == null ? null : fechaDeLista(c.fechaUltimoMensaje!);
+    return Container(
+      margin: const EdgeInsets.fromLTRB(10, 4, 10, 2),
+      decoration: BoxDecoration(
+        color: pal.claro(const Color(0xFFF0FDFA)),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: pal.claro(const Color(0xFF99F6E4))),
+      ),
+      child: _Fila(
+        alTocar: alTocar,
+        avatar: Container(
+          width: 50,
+          height: 50,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: pal.oscuro(const Color(0xFF0F766E)),
+            borderRadius: BorderRadius.circular(14),
+          ),
+          child: const Text('📢', style: TextStyle(fontSize: 23)),
+        ),
+        titulo: 'Avisos',
+        hora: horaMostrada,
+        linea: Text(
+          v.texto.isNotEmpty ? (v.autor != null ? '${v.autor}: ${v.texto}' : v.texto) : 'Anuncios oficiales de la comunidad',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(fontSize: 14.5, color: pal.oscuro(const Color(0xFF115E59))),
+        ),
+        derecha: c.noLeidos > 0 || c.menciones > 0
+            ? Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (c.menciones > 0)
+                    Container(
+                      width: 22,
+                      height: 22,
+                      margin: EdgeInsets.only(right: c.noLeidos > 0 ? 5 : 0),
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(color: pal.tgAzul, shape: BoxShape.circle),
+                      child: const Text('@', style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w700, height: 1)),
+                    ),
+                  if (c.noLeidos > 0) _Contador(n: c.noLeidos, silenciado: c.silenciado),
+                ],
+              )
+            : (!c.puedeEscribir
+                ? Icon(Icons.lock_outline_rounded, size: 16, color: pal.oscuro(const Color(0xFF0F766E)))
+                : null),
+      ),
+    );
+  }
+}
+
 class _FilaCarpeta extends StatelessWidget {
   const _FilaCarpeta({required this.carpeta, required this.chats, required this.alTocar, required this.alMantener});
 

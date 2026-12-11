@@ -1,6 +1,7 @@
 import 'package:chat_ghm/api/api.dart';
 import 'package:chat_ghm/modelos/mi_panel.dart';
 import 'package:chat_ghm/pantallas/meta_tienda.dart';
+import 'package:chat_ghm/pantallas/meta_tienda_gestion.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/testing.dart';
@@ -432,6 +433,185 @@ void main() {
     expect(find.text('1 vendido en septiembre'), findsOneWidget);
     expect(find.text('\$0,00'), findsOneWidget);
     expect(find.text('ninguno en septiembre'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  test('metaLeerMonto, metaEscribirMonto y metaPayloadGuardar respetan separadores y num_uf', () {
+    expect(metaLeerMonto(''), (valido: true, monto: null));
+    expect(metaLeerMonto('25.000,50'), (valido: true, monto: 25000.5));
+    expect(metaLeerMonto('14126.89'), (valido: true, monto: 14126.89));
+    expect(metaLeerMonto('\$ 20.000'), (valido: true, monto: 20000.0));
+    expect(metaLeerMonto('abc').valido, isFalse);
+    expect(metaEscribirMonto(null), '');
+    expect(metaEscribirMonto(20000), '20.000');
+    expect(metaPayloadGuardar('2026-09', {3: 25000.5, 4: null, 5: 0}), {
+      'mes': '2026-09',
+      'metas[3]': '25000.50',
+      'metas[4]': '',
+      'metas[5]': '',
+    });
+  });
+
+  testWidgets('vista Todas las tiendas y edición rápida / masiva de metas para gestores', (tester) async {
+    telefono(tester);
+    final pedidas = <Uri>[];
+    final posts = <Map<String, String>>[];
+
+    Map<String, dynamic> datosTodas() {
+      final base = datosJson(ranking: rankingJson(filas: 2));
+      final tb = Map<String, dynamic>.from(base['tablero'] as Map);
+      tb['total_tiendas'] = 2;
+      tb['lograron'] = 1;
+      return {
+        ...base,
+        'todas': true,
+        'tienda': {'id': 'todas', 'nombre': 'Todas las tiendas'},
+        'tablero': tb,
+        'detalle_tiendas': [
+          {
+            'posicion': 1,
+            'id': 4,
+            'nombre': 'EL REY AUTO MOTORS',
+            'meta': 14000,
+            'meta_anterior': 13000,
+            'vendido': 14513,
+            'devuelto': 0,
+            'neto': 14513,
+            'pct': 103.7,
+            'falta': 0,
+            'superado': 513,
+            'llego': true,
+            'estado': 'en_curso',
+            'por_dia': 0,
+            'ritmo_meta': 466.67,
+            'proyeccion': {'monto': 21000, 'llega': true, 'diferencia': 7000},
+            'hoy': {'fecha': '2026-09-20', 'neto': 210, 'facturas': 5},
+            'facturas': 320,
+            'ticket': 45.35,
+            'cmcx': {'CM': {'unidades': 40, 'monto': 500}, 'CX': {'unidades': 2, 'monto': 20}},
+            'comparacion': {'texto': 'En agosto', 'neto': 12000, 'pct': 20.9},
+          },
+          {
+            'posicion': 2,
+            'id': 3,
+            'nombre': 'KIN-KIN MOTORS C.A.',
+            'meta': 20000,
+            'meta_anterior': 18000,
+            'vendido': 15008.04,
+            'devuelto': 23.64,
+            'neto': 14984.4,
+            'pct': 74.9,
+            'falta': 5015.6,
+            'superado': 0,
+            'llego': false,
+            'estado': 'en_curso',
+            'por_dia': 455.96,
+            'ritmo_meta': 666.67,
+            'proyeccion': {'monto': 19817.45, 'llega': false, 'diferencia': -182.55},
+            'hoy': {'fecha': '2026-09-20', 'neto': 120, 'facturas': 3},
+            'facturas': 678,
+            'ticket': 22.14,
+            'cmcx': null,
+            'comparacion': {'texto': 'En agosto', 'neto': 11597.8, 'pct': 29.2},
+          },
+        ],
+        'sin_meta': [
+          {'id': 7, 'nombre': 'TIENDA NUEVA', 'meta_anterior': 9500, 'vendido': 1200, 'devuelto': 0, 'neto': 1200, 'facturas': 14},
+        ],
+      };
+    }
+
+    final api = Api(cliente: MockClient((r) async {
+      pedidas.add(r.url);
+      final p = r.url.path;
+      if (p.endsWith('/mi-panel/meta-tienda/inicio')) {
+        return respuestaJson({
+          'ok': true,
+          'hoy': '2026-09-20',
+          'mes': '2026-09',
+          'facturas': true,
+          'parcial': false,
+          'gestionar': true,
+          'separadores': {'miles': '.', 'decimal': ','},
+        });
+      }
+      if (p.endsWith('/mi-panel/meta-tienda/datos')) {
+        if (r.url.queryParameters['ubicacion'] == 'todas') {
+          return respuestaJson(datosTodas());
+        }
+        return respuestaJson(datosJson(ranking: rankingJson(filas: 2)));
+      }
+      if (p.endsWith('/mi-panel/meta-tienda/facturas')) return respuestaJson(facturasJson(r.url.queryParameters['dia'] ?? ''));
+      if (p.endsWith('/mi-panel/meta-tienda/gestion')) {
+        return respuestaJson({
+          'mes': '2026-09',
+          'titulo': 'septiembre 2026',
+          'anterior': '2026-08',
+          'nombre_anterior': 'agosto',
+          'siguiente': '2026-10',
+          'estado': 'en_curso',
+          'dias': {'mes': 30, 'hoy': 20, 'quedan': 11},
+          'filas': [
+            {'id': 3, 'nombre': 'KIN-KIN MOTORS C.A.', 'activa': true, 'meta': 20000, 'meta_anterior': 18000, 'neto': 14984.4, 'facturas': 678},
+            {'id': 7, 'nombre': 'TIENDA NUEVA', 'activa': true, 'meta': null, 'meta_anterior': 9500, 'neto': 1200, 'facturas': 14},
+          ],
+          'totales': {'meta': 20000, 'neto': 14984.4, 'con_meta': 1, 'lograron': 0, 'pct': 74.9},
+        });
+      }
+      if (p.endsWith('/mi-panel/meta-tienda/guardar')) {
+        posts.add(Uri.splitQueryString(r.body));
+        return respuestaJson({'ok': true, 'msg': '1 meta guardada en septiembre 2026.'});
+      }
+      return respuestaJson({'ok': false, 'msg': 'no'}, 404);
+    }));
+
+    await tester.pumpWidget(MaterialApp(home: MetaTiendaPantalla(api: api)));
+    await tester.pumpAndSettle();
+
+    // Con gestionar=true sale el botón de cabecera y el botón «Cambiar» junto a la tienda.
+    expect(find.byKey(const ValueKey('mt_editar')), findsOneWidget);
+    expect(find.byKey(const ValueKey('mt_edit_uno')), findsOneWidget);
+
+    // 1. Edición rápida de una tienda.
+    await tester.tap(find.byKey(const ValueKey('mt_edit_uno')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey('mt_ed1_inp')), '25000');
+    await tester.pump();
+    expect(find.byKey(const ValueKey('mt_ed1_prev')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('mt_ed1_guardar')));
+    await tester.pumpAndSettle();
+    expect(posts.last, {'mes': '2026-09', 'metas[3]': '25000.00'});
+
+    // 2. Cambiar a «Todas las tiendas» desde el selector y verificar detalle por tienda + sin meta.
+    await tester.tap(find.byKey(const ValueKey('mt_tienda')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('mt_tienda_todas')));
+    await tester.pumpAndSettle();
+    expect(pedidas.where((u) => u.path.endsWith('/meta-tienda/datos')).last.queryParameters['ubicacion'], 'todas');
+    expect(pedidas.where((u) => u.path.endsWith('/meta-tienda/facturas')).last.queryParameters['ubicacion'], 'todas');
+    expect(find.text('Todas las tiendas (2)'), findsOneWidget);
+    expect(find.text('Tiendas en meta'), findsOneWidget);
+    expect(find.text('1 de 2'), findsOneWidget);
+
+    await tester.scrollUntilVisible(find.byKey(const ValueKey('mt_sin_meta_toggle')), 250, scrollable: find.byType(Scrollable).first);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('mt_td_card_4')), findsOneWidget);
+    expect(find.byKey(const ValueKey('mt_td_card_3')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('mt_sin_meta_toggle')));
+    await tester.pumpAndSettle();
+    expect(find.text('TIENDA NUEVA'), findsOneWidget);
+    expect(find.byKey(const ValueKey('mt_poner_meta_7')), findsOneWidget);
+
+    // 3. Edición masiva desde la cabecera: copiar mes anterior para tienda sin meta y guardar.
+    await tester.tap(find.byKey(const ValueKey('mt_editar')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('mt_ed_copiar')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('mt_ed_copiar')));
+    await tester.pump();
+    expect(find.text('1 meta copiada'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('mt_ed_guardar')));
+    await tester.pumpAndSettle();
+    expect(posts.last, {'mes': '2026-09', 'metas[7]': '9500.00'});
     expect(tester.takeException(), isNull);
   });
 }

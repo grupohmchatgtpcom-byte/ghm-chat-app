@@ -10,6 +10,7 @@ import '../ui/apariencia.dart';
 import '../ui/ficha_comun.dart';
 import '../ui/foto_producto.dart';
 import 'cashea.dart' show MontoCz;
+import 'meta_tienda_gestion.dart';
 import 'ventas.dart' show FilaFacturaVentas, abrirHojaFactura;
 
 // «Meta de la tienda» de Mi panel (app 0.9.31, 9 nov 2026). El usuario: «un dashboard de metas para las tiendas, que puedan
@@ -378,14 +379,16 @@ class _MetaTiendaPantallaState extends State<MetaTiendaPantalla> {
   bool _verFacturas = false;
   bool _parcial = false;
   bool _gestiona = false;
+  String _sepMiles = '.';
+  String _sepDecimal = ',';
 
-  /// El mes, la tienda y el día que de verdad están en pantalla: si falla un cambio, se vuelve a ellos (si no, al tocar un
-  /// día se pedían las facturas de la tienda nueva bajo el tablero de la vieja).
-  ({String mes, int? tienda, String dia})? _vigente;
+  /// El mes, la ubicación ('todas' o id numérico) y el día que de verdad están en pantalla: si falla un cambio, se vuelve
+  /// a ellos (si no, al tocar un día se pedían las facturas de la tienda nueva bajo el tablero de la vieja).
+  ({String mes, String? ubicacion, String dia})? _vigente;
 
-  /// El mes, la tienda y el día que se miran.
+  /// El mes, la ubicación ('todas' o id de tienda) y el día que se miran.
   String _mes = '';
-  int? _tienda;
+  String? _ubicacion;
   String _dia = '';
 
   Map<String, dynamic>? _d;
@@ -437,6 +440,9 @@ class _MetaTiendaPantallaState extends State<MetaTiendaPantalla> {
       _verFacturas = aBool(r['facturas']);
       _parcial = aBool(r['parcial']);
       _gestiona = aBool(r['gestionar']);
+      final sep = aMapa(r['separadores']);
+      if (txt(sep, 'miles').isNotEmpty) _sepMiles = txt(sep, 'miles');
+      if (txt(sep, 'decimal').isNotEmpty) _sepDecimal = txt(sep, 'decimal');
       _iniciado = true;
       await _cargar();
     } on ApiError catch (e) {
@@ -451,7 +457,7 @@ class _MetaTiendaPantallaState extends State<MetaTiendaPantalla> {
     try {
       final r = exigirExito(await widget.api.get('/mi-panel/meta-tienda/datos', query: {
         if (_mes.isNotEmpty) 'mes': _mes,
-        if (_tienda != null) 'ubicacion': '$_tienda',
+        if (_ubicacion != null && _ubicacion!.isNotEmpty) 'ubicacion': _ubicacion!,
       }));
       if (!mounted || mia != _peticion) return;
       final t = aMapa(r['tablero']);
@@ -460,9 +466,10 @@ class _MetaTiendaPantallaState extends State<MetaTiendaPantalla> {
         _error = null;
         _mes = txt(r, 'mes').isEmpty ? _mes : txt(r, 'mes');
         final tienda = aMapa(r['tienda']);
-        _tienda = tienda.isEmpty ? null : aInt(tienda['id']);
+        final todas = aBool(r['todas']);
+        _ubicacion = todas ? 'todas' : (tienda.isEmpty ? null : txt(tienda, 'id'));
         _dia = r['tablero'] == null ? '' : metaDiaInicial(aListaDeMapas(t['tira']), _dia);
-        _vigente = (mes: _mes, tienda: _tienda, dia: _dia);
+        _vigente = (mes: _mes, ubicacion: _ubicacion, dia: _dia);
       });
       _centrarTira();
       if (_verFacturas) unawaited(_cargarFacturas(primera: true));
@@ -475,7 +482,7 @@ class _MetaTiendaPantallaState extends State<MetaTiendaPantalla> {
         if (v != null) {
           setState(() {
             _mes = v.mes;
-            _tienda = v.tienda;
+            _ubicacion = v.ubicacion;
             _dia = v.dia;
           });
         }
@@ -486,7 +493,7 @@ class _MetaTiendaPantallaState extends State<MetaTiendaPantalla> {
   }
 
   Future<void> _cargarFacturas({bool primera = false}) async {
-    if (_dia.isEmpty || _tienda == null) {
+    if (_dia.isEmpty || _ubicacion == null || _ubicacion!.isEmpty) {
       setState(() {
         _fac.clear();
         _facTotal = 0;
@@ -508,7 +515,7 @@ class _MetaTiendaPantallaState extends State<MetaTiendaPantalla> {
     try {
       final q = _q.text.trim();
       final r = exigirExito(await widget.api.get('/mi-panel/meta-tienda/facturas', query: {
-        'ubicacion': '$_tienda',
+        'ubicacion': _ubicacion!,
         'dia': _dia,
         'pagina': '$pagina',
         if (q.isNotEmpty) 'q': q,
@@ -539,7 +546,7 @@ class _MetaTiendaPantallaState extends State<MetaTiendaPantalla> {
     setState(() {
       _dia = dia;
       final v = _vigente;
-      if (v != null) _vigente = (mes: v.mes, tienda: v.tienda, dia: dia);
+      if (v != null) _vigente = (mes: v.mes, ubicacion: v.ubicacion, dia: dia);
       _q.clear();
     });
     _centrarTira();
@@ -584,10 +591,24 @@ class _MetaTiendaPantallaState extends State<MetaTiendaPantalla> {
     });
   }
 
-  /// Con varias tiendas, la hoja para elegir otra (con el % de cada una).
+  void _seleccionarUbicacion(String id) {
+    if (id == _ubicacion || !mounted) return;
+    setState(() {
+      _ubicacion = id;
+      _dia = '';
+      _tiraPrimera = true;
+    });
+    _arriba();
+    _cargar();
+  }
+
+  /// Con varias tiendas, la hoja para elegir «Todas las tiendas» o una individual (con el % de cada una).
   Future<void> _elegirTienda() async {
     final tiendas = aListaDeMapas(_d?['tiendas']);
-    final id = await showModalBottomSheet<int>(
+    final totMeta = tiendas.fold<double>(0, (a, t) => a + aNum(t['meta']));
+    final totNeto = tiendas.fold<double>(0, (a, t) => a + aNum(t['neto']));
+    final totPct = totMeta > 0 ? totNeto / totMeta * 100 : null;
+    final elegida = await showModalBottomSheet<String>(
       context: context,
       backgroundColor: _mPapel,
       showDragHandle: true,
@@ -604,26 +625,98 @@ class _MetaTiendaPantallaState extends State<MetaTiendaPantalla> {
                 padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
                 child: Text('Ver la meta de', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: _mTinta)),
               ),
+              if (tiendas.length > 1) ...[
+                _OpcionTienda(
+                  key: const ValueKey('mt_tienda_todas'),
+                  t: {'id': 'todas', 'nombre': 'Todas las tiendas (${tiendas.length})', 'pct': totPct},
+                  elegida: _ubicacion == 'todas',
+                  alTocar: () => Navigator.of(c).pop('todas'),
+                ),
+                Padding(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4), child: Divider(height: 1, color: _mLinea)),
+              ],
               for (final t in tiendas)
                 _OpcionTienda(
                   key: ValueKey('mt_tienda_${aInt(t['id'])}'),
                   t: t,
-                  elegida: aInt(t['id']) == _tienda,
-                  alTocar: () => Navigator.of(c).pop(aInt(t['id'])),
+                  elegida: _ubicacion == '${aInt(t['id'])}',
+                  alTocar: () => Navigator.of(c).pop('${aInt(t['id'])}'),
                 ),
             ],
           ),
         ),
       ),
     );
-    if (id == null || id == _tienda || !mounted) return;
-    setState(() {
-      _tienda = id;
-      _dia = '';
-      _tiraPrimera = true;
-    });
-    _arriba();
-    _cargar();
+    if (elegida == null) return;
+    _seleccionarUbicacion(elegida);
+  }
+
+  Future<void> _abrirEditarTodas() async {
+    if (!_gestiona || !mounted) return;
+    final d = _d;
+    final mes = d != null && txt(d, 'mes').isNotEmpty ? txt(d, 'mes') : _mes;
+    final titulo = d != null ? txt(d, 'titulo') : metaNombreMes(mes);
+    final guardo = await abrirHojaEditarTodasMetas(
+      context,
+      api: widget.api,
+      mes: mes,
+      tituloMes: titulo,
+      sepMiles: _sepMiles,
+      sepDecimal: _sepDecimal,
+    );
+    if (guardo && mounted) {
+      avisoCorto(context, 'Metas actualizadas');
+      await _cargar();
+    }
+  }
+
+  Future<void> _abrirEditarUna(int locId) async {
+    final d = _d;
+    if (!_gestiona || d == null || !mounted) return;
+    Map<String, dynamic>? fila;
+    for (final x in aListaDeMapas(d['detalle_tiendas'])) {
+      if (aInt(x['id']) == locId) {
+        fila = x;
+        break;
+      }
+    }
+    if (fila == null) {
+      for (final x in aListaDeMapas(d['sin_meta'])) {
+        if (aInt(x['id']) == locId) {
+          fila = x;
+          break;
+        }
+      }
+    }
+    final tienda = aMapa(d['tienda']);
+    final tb = aMapa(d['tablero']);
+    if (fila == null && aInt(tienda['id']) == locId && d['tablero'] != null) {
+      fila = {'id': locId, 'nombre': txt(tienda, 'nombre'), 'meta': tb['meta'], 'neto': tb['neto'], 'meta_anterior': null};
+    }
+    if (fila == null) {
+      await _abrirEditarTodas();
+      return;
+    }
+    final guardo = await abrirHojaEditarUnaMeta(
+      context,
+      api: widget.api,
+      mes: txt(d, 'mes').isEmpty ? _mes : txt(d, 'mes'),
+      tituloMes: txt(d, 'titulo'),
+      nombreMes: txt(d, 'nombre_mes'),
+      locId: locId,
+      nombreTienda: txt(fila, 'nombre'),
+      neto: aNum(fila['neto']),
+      metaActual: aNumONulo(fila['meta']),
+      metaAnterior: aNumONulo(fila['meta_anterior']),
+      estado: txt(tb, 'estado'),
+      diasQuedan: aInt(aMapa(tb['dias'])['quedan']),
+      sepMiles: _sepMiles,
+      sepDecimal: _sepDecimal,
+      alAbrirTodas: () => unawaited(_abrirEditarTodas()),
+    );
+    if (guardo && mounted) {
+      avisoCorto(context, 'Meta actualizada');
+      await _cargar();
+    }
   }
 
   /// «Ranking de tiendas» en la hoja de abajo, como la de elegir tienda.
@@ -667,6 +760,11 @@ class _MetaTiendaPantallaState extends State<MetaTiendaPantalla> {
               onPressed: () => _irAMes(_mesHoy),
               child: Text('Este mes', style: TextStyle(fontWeight: FontWeight.w800, color: _mAzul)),
             ),
+          if (d != null && _gestiona)
+            Padding(
+              padding: EdgeInsets.only(left: 4, right: rk != null ? 2 : 10),
+              child: BotonEditarMetasCabecera(soloIcono: MediaQuery.sizeOf(context).width <= 420, alTocar: _abrirEditarTodas),
+            ),
           // A la derecha y siempre en su sitio (aparezca o no «Este mes»). En un teléfono angosto, solo la copa, como la web.
           if (d != null && rk != null)
             Padding(
@@ -697,6 +795,14 @@ class _MetaTiendaPantallaState extends State<MetaTiendaPantalla> {
                 children: hay
                     ? [
                         _panelMeta(d, t),
+                        if (aBool(d['todas']) && aListaDeMapas(d['detalle_tiendas']).isNotEmpty)
+                          PanelDetalleTiendas(
+                            datos: d,
+                            gestiona: _gestiona,
+                            alVerTienda: (id) => _seleccionarUbicacion('$id'),
+                            alEditarUna: _abrirEditarUna,
+                            alEditarTodas: _abrirEditarTodas,
+                          ),
                         if (aListaDeMapas(aMapa(t['recomendados'])['lista']).isNotEmpty || aListaDeMapas(t['top']).isNotEmpty) _panelTop(d, t),
                         _panelDias(t),
                         Padding(
@@ -767,7 +873,10 @@ class _MetaTiendaPantallaState extends State<MetaTiendaPantalla> {
 
   Widget _panelMeta(Map<String, dynamic> d, Map<String, dynamic> t) {
     final tienda = aMapa(d['tienda']);
-    final varias = aListaDeMapas(d['tiendas']).length > 1;
+    final todas = aBool(d['todas']);
+    final tiendasLista = aListaDeMapas(d['tiendas']);
+    final varias = tiendasLista.length > 1;
+    final nombreSel = todas ? 'Todas las tiendas (${tiendasLista.length})' : txt(tienda, 'nombre');
     final estado = txt(t, 'estado');
     final pct = aNum(t['pct']);
     final llego = aBool(t['llego']);
@@ -812,6 +921,16 @@ class _MetaTiendaPantallaState extends State<MetaTiendaPantalla> {
       cifras.add(_Cifra('Hoy', czUsd(hoy['neto']),
           sub: '${czPlural(aInt(hoy['facturas']), 'factura', 'facturas')}${aNum(t['por_dia']) > 0 ? ' · tocan ${metaUsd0(aNum(t['por_dia']))} al día' : ''}'));
     }
+    if (todas && aInt(t['total_tiendas']) > 0) {
+      final lograron = aInt(t['lograron']);
+      final totT = aInt(t['total_tiendas']);
+      final sinMetaN = _gestiona ? aListaDeMapas(d['sin_meta']).length : 0;
+      cifras.add(_Cifra(
+        'Tiendas en meta',
+        '$lograron de $totT',
+        sub: '${lograron == 1 ? '1 tienda ya llegó' : '$lograron tiendas ya llegaron'}${sinMetaN > 0 ? ' · $sinMetaN sin meta' : ''}',
+      ));
+    }
     // Cuánto vendió la tienda en productos CM y CX en el mes (monto en $ principal y unidades debajo).
     final cmcx = t['cmcx'] is Map ? aMapa(t['cmcx']) : null;
     if (cmcx != null) {
@@ -841,43 +960,74 @@ class _MetaTiendaPantallaState extends State<MetaTiendaPantalla> {
       relleno: const EdgeInsets.fromLTRB(18, 16, 18, 16),
       hijos: [
         if (tienda.isNotEmpty)
-          Align(
-            alignment: Alignment.centerLeft,
-            child: varias
-                ? Material(
-                    color: _mHueco,
-                    borderRadius: BorderRadius.circular(12),
-                    child: InkWell(
-                      key: const ValueKey('mt_tienda'),
-                      borderRadius: BorderRadius.circular(12),
-                      onTap: _elegirTienda,
-                      child: Container(
-                        constraints: const BoxConstraints(minHeight: 40),
-                        padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
-                        decoration: BoxDecoration(borderRadius: BorderRadius.circular(12), border: Border.all(color: _mLinea)),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
+          Row(
+            children: [
+              Expanded(
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: varias
+                      ? Material(
+                          color: _mHueco,
+                          borderRadius: BorderRadius.circular(12),
+                          child: InkWell(
+                            key: const ValueKey('mt_tienda'),
+                            borderRadius: BorderRadius.circular(12),
+                            onTap: _elegirTienda,
+                            child: Container(
+                              constraints: const BoxConstraints(minHeight: 40),
+                              padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
+                              decoration: BoxDecoration(borderRadius: BorderRadius.circular(12), border: Border.all(color: _mLinea)),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(Icons.storefront_outlined, size: 18, color: _mGris),
+                                  const SizedBox(width: 7),
+                                  Flexible(child: Text(nombreSel, style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: _mTinta))),
+                                  const SizedBox(width: 4),
+                                  Icon(Icons.expand_more_rounded, size: 18, color: _mGris),
+                                ],
+                              ),
+                            ),
+                          ),
+                        )
+                      : Row(
                           children: [
                             Icon(Icons.storefront_outlined, size: 18, color: _mGris),
                             const SizedBox(width: 7),
-                            Flexible(child: Text(txt(tienda, 'nombre'), style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: _mTinta))),
-                            const SizedBox(width: 4),
-                            Icon(Icons.expand_more_rounded, size: 18, color: _mGris),
+                            Flexible(child: Text(nombreSel, style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: _mTinta))),
                           ],
                         ),
+                ),
+              ),
+              if (_gestiona && !todas) ...[
+                const SizedBox(width: 8),
+                Material(
+                  color: _mHueco,
+                  borderRadius: BorderRadius.circular(12),
+                  child: InkWell(
+                    key: const ValueKey('mt_edit_uno'),
+                    borderRadius: BorderRadius.circular(12),
+                    onTap: () => _abrirEditarUna(aInt(tienda['id'])),
+                    child: Container(
+                      constraints: const BoxConstraints(minHeight: 40),
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                      decoration: BoxDecoration(borderRadius: BorderRadius.circular(12), border: Border.all(color: _mLinea)),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.edit_outlined, size: 16, color: _mAzul),
+                          const SizedBox(width: 5),
+                          Text('Cambiar', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: _mAzul)),
+                        ],
                       ),
                     ),
-                  )
-                : Row(
-                    children: [
-                      Icon(Icons.storefront_outlined, size: 18, color: _mGris),
-                      const SizedBox(width: 7),
-                      Flexible(child: Text(txt(tienda, 'nombre'), style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: _mTinta))),
-                    ],
                   ),
+                ),
+              ],
+            ],
           ),
         const SizedBox(height: 14),
-        Center(child: _Anillo(pct: pct, llego: llego, clave: '${txt(d, 'mes')}#${aInt(tienda['id'])}')),
+        Center(child: _Anillo(pct: pct, llego: llego, clave: '${txt(d, 'mes')}#${txt(tienda, 'id')}')),
         const SizedBox(height: 14),
         Center(child: _LlevaRodante(valor: aNum(t['neto']))),
         const SizedBox(height: 2),
@@ -1134,20 +1284,35 @@ class _MetaTiendaPantallaState extends State<MetaTiendaPantalla> {
             textAlign: TextAlign.center, style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: _mTinta)),
         const SizedBox(height: 6),
         Text(
-          _gestiona ? 'Las metas se ponen en el sistema, en «Metas de tiendas».' : 'La meta de cada tienda la pone la oficina. Cuando la pongan, sale aquí.',
+          _gestiona ? 'Ninguna tienda tiene meta en ${txt(d, 'titulo')}. Ponlas aquí para activar su tablero.' : 'La meta de cada tienda la pone la oficina. Cuando la pongan, sale aquí.',
           textAlign: TextAlign.center,
           style: TextStyle(fontSize: 14, color: _mGris, height: 1.4),
         ),
-        if (ant.isNotEmpty) ...[
+        if (_gestiona || ant.isNotEmpty) ...[
           const SizedBox(height: 16),
-          Center(
-            child: FilledButton(
-              key: const ValueKey('mt_sin_ant'),
-              onPressed: () => _irAMes(ant),
-              style: FilledButton.styleFrom(
-                  backgroundColor: _mTinta, foregroundColor: pal.fondo, minimumSize: const Size(0, 46), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
-              child: Text('Ver ${metaNombreMes(ant)}'),
-            ),
+          Wrap(
+            alignment: WrapAlignment.center,
+            spacing: 10,
+            runSpacing: 10,
+            children: [
+              if (_gestiona)
+                FilledButton.icon(
+                  key: const ValueKey('mt_sin_poner'),
+                  onPressed: _abrirEditarTodas,
+                  icon: const Icon(Icons.edit_outlined, size: 18),
+                  label: Text('Poner metas de ${txt(d, 'nombre_mes')}'),
+                  style: FilledButton.styleFrom(
+                      backgroundColor: _mAzul, foregroundColor: Colors.white, minimumSize: const Size(0, 46), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
+                ),
+              if (ant.isNotEmpty)
+                FilledButton(
+                  key: const ValueKey('mt_sin_ant'),
+                  onPressed: () => _irAMes(ant),
+                  style: FilledButton.styleFrom(
+                      backgroundColor: _mTinta, foregroundColor: pal.fondo, minimumSize: const Size(0, 46), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
+                  child: Text('Ver ${metaNombreMes(ant)}'),
+                ),
+            ],
           ),
         ],
       ],
