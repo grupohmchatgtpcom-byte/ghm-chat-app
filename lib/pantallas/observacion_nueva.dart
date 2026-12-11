@@ -112,6 +112,7 @@ class _ObservacionNuevaPantallaState extends State<ObservacionNuevaPantalla> {
   String? _errorCarga;
   String? _error;
   bool _enviando = false;
+  final String _claveEnvio = 'app-${DateTime.now().microsecondsSinceEpoch}';
   int? _seccionId;
   int? _tipo;
   int? _categoria;
@@ -416,6 +417,7 @@ class _ObservacionNuevaPantallaState extends State<ObservacionNuevaPantalla> {
         'categoria_id': _categoria?.toString() ?? '',
         'prioridad': _prioridad,
         'descripcion': desc,
+        'clave_envio': _claveEnvio,
         if (_puedeAsignar && _asignadoA != null && _asignadoA! > 0) 'asignado_a': '$_asignadoA',
         if (!usaDirecta && widget.desdeChat) 'desde_chat': '1',
         if (!usaDirecta && widget.desdeChat) 'conversacion_id': '${widget.conv}',
