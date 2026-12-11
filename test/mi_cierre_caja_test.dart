@@ -407,4 +407,22 @@ void main() {
     expect(cuerpoCerrar, contains('viejo_borroso.jpg'));
     expect(cuerpoCerrar, contains('name="cajas[91][soporte_transferencia][]"; filename="nuevo_sop.jpg"'));
   });
+
+  testWidgets('DetalleMiCierrePantalla muestra el apartado propio de Vuelto por API Banesco', (tester) async {
+    final det = _detalleCierreSinGuardar();
+    final caja = ((det['cierre'] as Map)['cajas'] as List).first as Map;
+    final campos = ((caja['formulario'] as Map)['campos_envio'] as Map);
+    campos['vueltos_bs'] = {'pago_movil_banesco_bs': 500.0};
+
+    final api = Api(
+      cliente: MockClient((r) async => respuestaJson(det)),
+    );
+    await tester.pumpWidget(MaterialApp(home: DetalleMiCierrePantalla(api: api, cierreId: 901)));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('mi_cierre_vuelto_api_banesco')), findsOneWidget);
+    expect(find.text('🏦 Vuelto por API Banesco (Pago Móvil)'), findsOneWidget);
+    expect(find.text('-Bs 500,00'), findsOneWidget);
+    expect(find.text(r'≈ -$ 10,00 (BCV)'), findsOneWidget);
+  });
 }

@@ -365,4 +365,46 @@ void main() {
     await tester.pumpAndSettle();
     expect(rutasPedidas.any((p) => p.endsWith('/caja-tienda/mi-cierre/cierre/802')), isTrue);
   });
+
+  testWidgets('destaca el apartado propio de Vuelto por API Banesco sin duplicarlo en el desglose', (tester) async {
+    final api = Api(
+      cliente: MockClient((r) async => respuestaJson({
+            'ok': true,
+            'estados': {
+              '803': {
+                ...estadoVivo576(),
+                'cajas': [
+                  {
+                    'tienda': 'DALE MOTORS',
+                    'numero': 1,
+                    'cobrado': '84,01',
+                    'campos': [
+                      {'c': 'dolares', 'e': r'$ Efectivo', 'v': r'$ 50,00', 'g': 'dolares'},
+                      {'c': 'vuelto_bs:pago_movil_banesco_bs', 'e': 'Vuelto en Pago Móvil Banesco', 'v': '-Bs 1.250,00', 'g': 'bolivares'},
+                      {'c': 'bs_efectivo', 'e': 'Bs Efectivo', 'v': 'Bs 500,00', 'g': 'bolivares'},
+                    ],
+                  },
+                ],
+              },
+            },
+          })),
+    );
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: SingleChildScrollView(
+          child: TarjetaFicha(
+            ficha: fichaCierre(803),
+            contexto: ContextoFicha(api: api, mensajeId: 50, conv: 10),
+          ),
+        ),
+      ),
+    ));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('cierre_vuelto_api_banesco')), findsOneWidget);
+    expect(find.text('🏦 Vuelto por API Banesco (Pago Móvil)'), findsOneWidget);
+    expect(find.text('-Bs 1.250,00'), findsOneWidget);
+    expect(find.text('Vuelto en Pago Móvil Banesco'), findsNothing);
+    expect(find.text('Bs Efectivo'), findsOneWidget);
+  });
 }

@@ -453,4 +453,98 @@ void main() {
     expect(find.text('📋 Verificar y cargar como compra'), findsNothing);
     await tester.pumpWidget(const SizedBox());
   });
+
+  testWidgets('solicitud de ajuste de inventario: se pinta como ficha propia (no Solicitud de Pago) con cifras, líder y botones', (tester) async {
+    final snap = <String, dynamic>{
+      'formato': 'evento',
+      'evento': 'solicitada',
+      'titulo': 'Solicitud de ajuste creada',
+      'emoji': '🆕',
+      'color_cab': '#2563eb',
+      'id': 7,
+      'numero': 'Ajuste #7',
+      'tienda': 'GHM OIL GTO',
+      'lider': 'Isaac Daniel González Rivas',
+      'contraparte_et': 'Motivo',
+      'contraparte': 'SALIDA PARA LLENADO 0233',
+      'documento_et': '',
+      'documento': '',
+      'compra': '',
+      'solicitante': 'DIOFELIX RIVAS',
+      'estado': 'Solicitada',
+      'estado_color': 'info',
+      'estado_detalle': 'Deuda estimada al líder: \$0.30',
+      'presidencia': '',
+      'presidencia_hecho': false,
+      'mostrar_cifras': true,
+      'monto_faltante': 0.30,
+      'monto_sobrante': 0,
+      'neta': -0.30,
+      'productos': 1,
+      'unidades': '30 uds',
+      'lineas': [
+        {'producto': 'PAILA 20W50 VENEMAX', 'cantidad': 'Falta -30'},
+      ],
+      'mas_lineas': 0,
+      'detalle': 'REALIZADO POR DIOFELIX RIVAS',
+      'quien': 'DIOFELIX RIVAS',
+      'cuando': '11/12/2026 9:33 am',
+      'link': '/solicitudes-ajuste/7',
+    };
+    final ficha = fichaDe('ajuste_solicitud', snap);
+    expect(tipoDeFicha(ficha), TipoFicha.ajusteSolicitud);
+    expect(FichaAccion.tituloDe('ajuste_solicitud'), 'Solicitud de ajuste');
+    expect(comentariosDe(ficha), (tipo: 'ajuste_solicitud', id: 7, titulo: 'Ajuste #7 · GHM OIL GTO'));
+
+    final pedidas = <http.Request>[];
+    final api = apiCon(pedidas, porTipo: {
+      'ajuste_solicitud': {
+        '7': {
+          'existe': true,
+          'estado': 'Solicitada',
+          'estado_color': 'info',
+          'acciones': [
+            {
+              'clave': 'aprobar',
+              'etiqueta': '👍 Aprobar solicitud',
+              'estilo': 'principal',
+              'pide_texto': false,
+              'obligatoria': false,
+            },
+          ],
+        },
+      },
+    });
+
+    await pintar(tester, api, [ficha]);
+    await tester.pumpAndSettle();
+
+    expect(find.text('🆕 SOLICITUD DE AJUSTE CREADA'), findsOneWidget);
+    expect(find.text('Solicitud de Pago'), findsNothing);
+    expect(find.text('Ajuste #7'), findsOneWidget);
+    expect(find.text('Líder de tienda'), findsOneWidget);
+    expect(find.text('Isaac Daniel González Rivas'), findsOneWidget);
+    expect(find.text('FALTANTE'), findsOneWidget);
+    expect(find.text('SOBRANTE'), findsOneWidget);
+    expect(find.text('DIFERENCIA NETA'), findsOneWidget);
+    expect(find.text('PAILA 20W50 VENEMAX'), findsOneWidget);
+    expect(find.text('Falta -30'), findsOneWidget);
+    expect(find.text('👍 Aprobar solicitud'), findsOneWidget);
+
+    final getInv = pedidas.where((r) => r.method == 'GET' && r.url.path.endsWith('/ajax/ficha_inventario')).toList();
+    expect(getInv, hasLength(1));
+    expect(getInv.single.url.queryParameters['tipo'], 'ajuste_solicitud');
+    expect(getInv.single.url.queryParameters['ids'], '7');
+
+    await tester.tap(find.text('👍 Aprobar solicitud'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Confirmar'));
+    await tester.pumpAndSettle();
+    final postInv = pedidas.where((r) => r.method == 'POST' && r.url.path.endsWith('/ajax/ficha_inventario')).toList();
+    expect(postInv, hasLength(1));
+    expect(postInv.single.bodyFields['tipo'], 'ajuste_solicitud');
+    expect(postInv.single.bodyFields['id'], '7');
+    expect(postInv.single.bodyFields['accion'], 'aprobar');
+    await tester.pumpWidget(const SizedBox());
+  });
 }

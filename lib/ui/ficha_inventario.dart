@@ -64,10 +64,11 @@ class _TarjetaInventarioState extends State<TarjetaInventario> {
   StreamSubscription<String>? _escucha;
   bool _haciendo = false;
 
-  /// Lo que no es una carga ni un conteo se pinta como descarga, como en la web.
+  /// Lo que no es una carga, un conteo ni un ajuste se pinta como descarga, como en la web.
   static String _tipoDe(FichaAccion f) => switch (f.entidadTipo) {
         'solicitud_carga' => 'solicitud_carga',
         'conteo' => 'conteo',
+        'ajuste_solicitud' => 'ajuste_solicitud',
         _ => 'descarga',
       };
 
@@ -349,6 +350,8 @@ class _TarjetaInventarioState extends State<TarjetaInventario> {
     final s = widget.ficha.snapshot;
     final descarga = _tipo == 'descarga';
     final conteo = _tipo == 'conteo';
+    final ajuste = _tipo == 'ajuste_solicitud';
+    final mostrarCifras = conteo || aBool(s['mostrar_cifras']);
     final hoy = _conBotones ? _deHoy(widget.c.api, _tipo, _id) : null;
     final borrado = hoy != null && hoy['existe'] == false;
     // El estado de HOY si ya llegó; si no, el de la ficha.
@@ -370,18 +373,22 @@ class _TarjetaInventarioState extends State<TarjetaInventario> {
 
     final titulo = (txt(s, 'titulo').isNotEmpty
             ? txt(s, 'titulo')
-            : (conteo ? 'Conteo de inventario' : (descarga ? 'Solicitud de descarga' : 'Solicitud de carga')))
+            : (conteo
+                ? 'Conteo de inventario'
+                : (ajuste ? 'Solicitud de ajuste de inventario' : (descarga ? 'Solicitud de descarga' : 'Solicitud de carga'))))
         .toUpperCase();
-    final emoji = txt(s, 'emoji').isNotEmpty ? txt(s, 'emoji') : (conteo ? '📋' : '🚚');
-    final numero = txt(s, 'numero').isNotEmpty ? txt(s, 'numero') : '${conteo ? 'Conteo' : (descarga ? 'Descarga' : 'Carga')} #$_id';
+    final emoji = txt(s, 'emoji').isNotEmpty ? txt(s, 'emoji') : (conteo ? '📋' : (ajuste ? '🔧' : '🚚'));
+    final numero = txt(s, 'numero').isNotEmpty
+        ? txt(s, 'numero')
+        : '${conteo ? 'Conteo' : (ajuste ? 'Ajuste' : (descarga ? 'Descarga' : 'Carga'))} #$_id';
     final sub = [
       txt(s, 'tienda'),
       if (txt(s, 'solicitante').isNotEmpty) 'Pidió ${txt(s, 'solicitante')}',
     ].where((x) => x.isNotEmpty).join(' · ');
     final datos = <(String, String)>[
-      (txt(s, 'contraparte_et').isNotEmpty ? txt(s, 'contraparte_et') : (conteo ? 'Analista' : (descarga ? 'Motivo' : 'Proveedor')), txt(s, 'contraparte')),
-      // Del conteo, a quién se le carga lo que falta al aplicarlo.
-      if (conteo) ('Líder de tienda', txt(s, 'lider')),
+      (txt(s, 'contraparte_et').isNotEmpty ? txt(s, 'contraparte_et') : (conteo ? 'Analista' : ((descarga || ajuste) ? 'Motivo' : 'Proveedor')), txt(s, 'contraparte')),
+      // Del conteo y del ajuste, a quién se le carga lo que falta al aplicarlo.
+      if (conteo || ajuste) ('Líder de tienda', txt(s, 'lider')),
       (txt(s, 'documento_et').isEmpty ? (descarga ? 'Ajuste de stock' : 'Factura') : txt(s, 'documento_et'), txt(s, 'documento')),
       ('Compra', txt(s, 'compra')),
     ].where((d) => d.$2.isNotEmpty).toList();
@@ -477,16 +484,23 @@ class _TarjetaInventarioState extends State<TarjetaInventario> {
                   Padding(padding: const EdgeInsets.only(top: 4), child: Text(detalleEstado, style: TextStyle(fontSize: 11.5, color: pal.oscuro(_gris)))),
                 if (datos.isNotEmpty) const SizedBox(height: 6),
                 for (final d in datos) dato(d.$1, d.$2),
-                // Del conteo, cuántos se contaron, el dinero que falta y el que sobra, la neta y los productos con
-                // diferencia («Falta 2 · $10,00» o «Sobra 1»), los de más dinero primero.
-                if (conteo) ...[
+                // Del conteo y del ajuste con faltante/sobrante, cuánto falta y cuánto sobra en dinero, la neta y los
+                // productos con su sentido («Falta», «Sacar», «Sobra», «Añadir»).
+                if (mostrarCifras) ...[
                   seccion('${aInt(s['productos'])} producto${aInt(s['productos']) == 1 ? '' : 's'}${unidades.isEmpty ? '' : ' · $unidades'}'),
                   CifrasDelConteo(faltante: aNum(s['monto_faltante']), sobrante: aNum(s['monto_sobrante']), neta: aNum(s['neta'])),
                   const SizedBox(height: 4),
                   for (final l in lineas)
-                    linea(txt(l, 'producto'), txt(l, 'cantidad'),
-                        color: txt(l, 'cantidad').startsWith('Falta') ? const Color(0xFFDC2626) : const Color(0xFF15803D)),
-                  if (mas > 0) linea('y $mas producto${mas == 1 ? '' : 's'} más con diferencia', ''),
+                    linea(
+                      txt(l, 'producto'),
+                      txt(l, 'cantidad'),
+                      color: (txt(l, 'cantidad').startsWith('Falta') || txt(l, 'cantidad').startsWith('Sacar'))
+                          ? const Color(0xFFDC2626)
+                          : ((txt(l, 'cantidad').startsWith('Sobra') || txt(l, 'cantidad').startsWith('Añadir'))
+                              ? const Color(0xFF15803D)
+                              : null),
+                    ),
+                  if (mas > 0) linea('y $mas producto${mas == 1 ? '' : 's'} más${conteo ? ' con diferencia' : ''}', ''),
                 ] else if (lineas.isNotEmpty || mas > 0) ...[
                   seccion('Productos · ${aInt(s['productos'])}${unidades.isEmpty ? '' : ' ($unidades)'}'),
                   for (final l in lineas) linea(txt(l, 'producto'), txt(l, 'cantidad')),

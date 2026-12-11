@@ -272,6 +272,7 @@ class _TarjetaCierreCajaState extends State<TarjetaCierreCaja> {
 
     // Soportes en galería desde vivo o snapshot.
     final soportesRaw = _recogerSoportes(e, a, cajasDesglose);
+    final vueltosApiBanesco = _extraerVueltosApiBanesco(esRevisionClasica ? const [] : cajasDesglose);
 
     // Botones de acción en vivo.
     final conBotones = !widget.c.enHilo && _id > 0 && e != null && !eliminado;
@@ -359,6 +360,7 @@ class _TarjetaCierreCajaState extends State<TarjetaCierreCaja> {
                       ),
                     ),
                   if (devActiva != null && !eliminado) _cajaDevolucionActiva(devActiva),
+                  if (vueltosApiBanesco.isNotEmpty) _cajaVueltoApiBanesco(vueltosApiBanesco),
                   if (esRevisionClasica) ...[
                     Padding(padding: const EdgeInsets.only(top: 8), child: Text(resumen, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: pal.oscuro(const Color(0xFF334155))))),
                     if (devuelto && malos.isNotEmpty) ...[_tituloSeccion('Por corregir', color: const Color(0xFFDC2626)), ...malos],
@@ -567,6 +569,97 @@ class _TarjetaCierreCajaState extends State<TarjetaCierreCaja> {
     );
   }
 
+  List<({String tienda, String valor})> _extraerVueltosApiBanesco(List<Map<String, dynamic>> cajas) {
+    final out = <({String tienda, String valor})>[];
+    for (final k in cajas) {
+      final tienda = txt(k, 'tienda');
+      for (final f in aListaDeMapas(k['campos'])) {
+        if (txt(f, 'c') == 'vuelto_bs:pago_movil_banesco_bs' && txt(f, 'v').isNotEmpty) {
+          out.add((tienda: tienda, valor: txt(f, 'v')));
+        }
+      }
+    }
+    return out;
+  }
+
+  Widget _cajaVueltoApiBanesco(List<({String tienda, String valor})> items) {
+    final varias = items.length > 1;
+    return Container(
+      key: const ValueKey('cierre_vuelto_api_banesco'),
+      width: double.infinity,
+      margin: const EdgeInsets.only(top: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: pal.claro(const Color(0xFFF0F9FF)),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: pal.claro(const Color(0xFF7DD3FC))),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '🏦 Vuelto por API Banesco (Pago Móvil)',
+                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: pal.oscuro(const Color(0xFF0369A1))),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      'Enviado desde el POS · se descuenta del total',
+                      style: TextStyle(fontSize: 11, color: pal.oscuro(const Color(0xFF0C4A6E))),
+                    ),
+                  ],
+                ),
+              ),
+              if (!varias) ...[
+                const SizedBox(width: 8),
+                Text(
+                  items.first.valor,
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w800,
+                    color: pal.oscuro(const Color(0xFF0C4A6E)),
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ],
+            ],
+          ),
+          if (varias) ...[
+            const SizedBox(height: 5),
+            for (final it in items)
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        it.tienda.isEmpty ? 'Caja' : it.tienda,
+                        style: TextStyle(fontSize: 11.5, color: pal.oscuro(const Color(0xFF0C4A6E))),
+                      ),
+                    ),
+                    Text(
+                      it.valor,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w800,
+                        color: pal.oscuro(const Color(0xFF0C4A6E)),
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        ],
+      ),
+    );
+  }
+
   Widget _desgloseCajas(List<Map<String, dynamic>> cajas) {
     final conCampos = cajas.any((k) => aListaDeMapas(k['campos']).isNotEmpty);
     if (!conCampos) {
@@ -639,6 +732,7 @@ class _TarjetaCierreCajaState extends State<TarjetaCierreCaja> {
       }
       final porGrupo = <String, List<Map<String, dynamic>>>{};
       for (final f in campos) {
+        if (txt(f, 'c') == 'vuelto_bs:pago_movil_banesco_bs') continue;
         porGrupo.putIfAbsent(txt(f, 'g'), () => []).add(f);
       }
       final ops = porGrupo['operaciones'] ?? const [];

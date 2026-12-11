@@ -1,5 +1,22 @@
 [
   {
+    "version": "0.9.84",
+    "build": 110,
+    "fecha": "2026-12-11",
+    "novedades": [
+      {
+        "emoji": "🔧",
+        "titulo": "Fichas interactivas de Solicitudes de ajuste de inventario en el chat",
+        "texto": "Las solicitudes de ajuste ahora muestran su propia tarjeta con Faltante, Sobrante, Diferencia neta, líder de tienda asignado y botones para aprobar, procesar o rechazar directo desde el grupo."
+      },
+      {
+        "emoji": "🏦",
+        "titulo": "Apartado propio de Vuelto por API Banesco en Cierre de caja",
+        "texto": "Los vueltos enviados por API Pago Móvil Banesco ahora se destacan en un recuadro propio tanto en la ficha del cierre en el chat como en Mi cierre de caja."
+      }
+    ]
+  },
+  {
     "version": "0.9.83",
     "build": 109,
     "fecha": "2026-12-10",

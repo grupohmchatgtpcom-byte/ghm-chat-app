@@ -766,8 +766,10 @@ class _DetalleMiCierrePantallaState extends State<DetalleMiCierrePantalla> {
       total = aNum(p['total']);
       comBs = aNum(p['comision_bs']);
     } else {
+      final vueltosBsTotal = aMapa(f['vueltos_bs']).values.fold<double>(0.0, (acc, v) => acc + aNum(v));
       total = aNum(f['dolares']) -
           aNum(f['vuelto_entregado']) -
+          vueltosBsTotal / tasa -
           aNum(f['reembolsos_usd']) -
           aNum(f['reembolsos_bs']) / tasa -
           aNum(f['faltante_devolucion']) +
@@ -1254,6 +1256,9 @@ class _DetalleMiCierrePantallaState extends State<DetalleMiCierrePantalla> {
   ) {
     final fact = aMapa(form['facturado']);
     final bancos = aMapa(form['bancos_propios']);
+    final vueltosBs = aMapa(f['vueltos_bs']);
+    final vueltoApiBs = aNum(vueltosBs['pago_movil_banesco_bs']);
+    final tasaVal = aNum(f['tasa']);
     final colorDif = switch (prev.color) { 'mal' => _rojo, 'aviso' => _ambar, _ => _verde };
 
     final metodos = <({String et, double val, String mon, double? raw})>[
@@ -1273,6 +1278,9 @@ class _DetalleMiCierrePantallaState extends State<DetalleMiCierrePantalla> {
       (et: 'Banesco El Rey Bs', val: aNum(f['banesco_rey_bs']), mon: 'Bs', raw: null),
       (et: 'Banca Amiga Bs', val: aNum(f['banca_amiga_bs']), mon: 'Bs', raw: null),
       (et: r'Vuelto entregado $', val: -aNum(f['vuelto_entregado']).abs(), mon: r'$', raw: aNum(f['vuelto_entregado'])),
+      for (final vb in vueltosBs.entries)
+        if (vb.key != 'pago_movil_banesco_bs' && aNum(vb.value) > 0.005)
+          (et: 'Vuelto en ${aTexto(bancos[vb.key]).isNotEmpty ? aTexto(bancos[vb.key]) : vb.key} Bs', val: -aNum(vb.value).abs(), mon: 'Bs', raw: aNum(vb.value)),
       (et: r'Anticipo / Saldo aplicado $', val: aNum(f['anticipo']), mon: r'$', raw: null),
       (et: r'Reembolso caja $', val: -aNum(f['reembolsos_usd']).abs(), mon: r'$', raw: aNum(f['reembolsos_usd'])),
       (et: 'Reembolso caja Bs', val: -aNum(f['reembolsos_bs']).abs(), mon: 'Bs', raw: aNum(f['reembolsos_bs'])),
@@ -1316,6 +1324,63 @@ class _DetalleMiCierrePantallaState extends State<DetalleMiCierrePantalla> {
                 _kpi('Diferencia', prev.etiquetaDif, color: colorDif),
               ],
             ),
+            if (vueltoApiBs > 0.005) ...[
+              const SizedBox(height: 10),
+              Container(
+                key: const ValueKey('mi_cierre_vuelto_api_banesco'),
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                decoration: BoxDecoration(
+                  color: pal.claro(const Color(0xFFF0F9FF)),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: pal.claro(const Color(0xFF7DD3FC))),
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '🏦 Vuelto por API Banesco (Pago Móvil)',
+                            style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: pal.oscuro(const Color(0xFF0369A1))),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            'Enviado desde el POS · se descuenta del total',
+                            style: TextStyle(fontSize: 11, color: pal.oscuro(const Color(0xFF0C4A6E))),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Text(
+                          '-Bs ${formatoMonto(vueltoApiBs)}',
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w800,
+                            color: pal.oscuro(const Color(0xFF0C4A6E)),
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                        if (tasaVal > 0)
+                          Text(
+                            '≈ -\$ ${formatoMonto(vueltoApiBs / tasaVal)} (BCV)',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              color: pal.oscuro(const Color(0xFF0369A1)),
+                              fontFeatures: const [FontFeature.tabularFigures()],
+                            ),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
             if (aInt(fact['facturado_n']) > 0) ...[
               const SizedBox(height: 9),
               Container(
@@ -1376,23 +1441,26 @@ class _DetalleMiCierrePantallaState extends State<DetalleMiCierrePantalla> {
                   ),
                 ),
             if (ceros.isNotEmpty)
-              Theme(
-                data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
-                child: ExpansionTile(
-                  tilePadding: EdgeInsets.zero,
-                  title: Text('Ver métodos en 0,00 (${ceros.length})', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: pal.oscuro(_teal))),
-                  children: [
-                    for (final m in ceros)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 3),
-                        child: Row(
-                          children: [
-                            Expanded(child: Text(m.et, style: TextStyle(fontSize: 12.5, color: pal.gris))),
-                            Text('${m.mon} 0,00', style: TextStyle(fontSize: 12.5, color: pal.gris2, fontFeatures: const [FontFeature.tabularFigures()])),
-                          ],
+              Material(
+                type: MaterialType.transparency,
+                child: Theme(
+                  data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+                  child: ExpansionTile(
+                    tilePadding: EdgeInsets.zero,
+                    title: Text('Ver métodos en 0,00 (${ceros.length})', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: pal.oscuro(_teal))),
+                    children: [
+                      for (final m in ceros)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 3),
+                          child: Row(
+                            children: [
+                              Expanded(child: Text(m.et, style: TextStyle(fontSize: 12.5, color: pal.gris))),
+                              Text('${m.mon} 0,00', style: TextStyle(fontSize: 12.5, color: pal.gris2, fontFeatures: const [FontFeature.tabularFigures()])),
+                            ],
+                          ),
                         ),
-                      ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             if (prev.baseCom > 0) ...[

@@ -50,6 +50,7 @@ enum TipoFicha {
   solicitudCarga,
   descarga,
   conteo,
+  ajusteSolicitud,
   cambioNegociacion,
   cobro,
   ruta,
@@ -94,6 +95,9 @@ TipoFicha tipoDeFicha(FichaAccion f) {
   // Un conteo de inventario (29 oct 2026, `App\Inventario\AvisoConteo::ficha`): la misma tarjeta, con lo que falta y lo
   // que sobra. Sin esto caía en trámite, y su «Ver Ficha Completa» da 404 (`ajax/ficha_info` solo sirve trámites).
   if (t == 'conteo') return TipoFicha.conteo;
+  // Una solicitud de ajuste de inventario (11 dic 2026, `App\Inventario\AvisoAjuste::ficha`): la misma tarjeta de
+  // inventario, con Faltante/Sobrante/Diferencia neta, líder y botones. Sin esto caía en trámite («Solicitud de Pago»).
+  if (t == 'ajuste_solicitud') return TipoFicha.ajusteSolicitud;
   // Una solicitud de cambio de negociación (4 nov 2026, `App\Negociacion\AvisoCambio::ficha`), con sus botones: antes que
   // el cobro, como en la web (`ChatNegociacion.tarjeta`). Sin esto caía en trámite.
   if (t == 'cambio_negociacion') return TipoFicha.cambioNegociacion;
@@ -186,11 +190,21 @@ TipoFicha tipoDeFicha(FichaAccion f) {
         id: id,
         titulo: '${t('tipo').isEmpty ? 'Movimiento' : t('tipo')} #$id${t('descripcion').isEmpty ? '' : ' · ${t('descripcion')}'}',
       ),
-    // Una carga, una descarga (27 oct 2026) o un conteo (29 oct 2026): su número y su tienda, como el «Comentar» de la web.
-    TipoFicha.solicitudCarga || TipoFicha.descarga || TipoFicha.conteo => (
-        tipo: switch (tipo) { TipoFicha.descarga => 'descarga', TipoFicha.conteo => 'conteo', _ => 'solicitud_carga' },
+    // Una carga, una descarga (27 oct 2026), un conteo (29 oct 2026) o una solicitud de ajuste (11 dic 2026).
+    TipoFicha.solicitudCarga || TipoFicha.descarga || TipoFicha.conteo || TipoFicha.ajusteSolicitud => (
+        tipo: switch (tipo) {
+          TipoFicha.descarga => 'descarga',
+          TipoFicha.conteo => 'conteo',
+          TipoFicha.ajusteSolicitud => 'ajuste_solicitud',
+          _ => 'solicitud_carga',
+        },
         id: id,
-        titulo: '${t('numero').isEmpty ? '${switch (tipo) { TipoFicha.descarga => 'Descarga', TipoFicha.conteo => 'Conteo', _ => 'Carga' }} #$id' : t('numero')}'
+        titulo: '${t('numero').isEmpty ? '${switch (tipo) {
+          TipoFicha.descarga => 'Descarga',
+          TipoFicha.conteo => 'Conteo',
+          TipoFicha.ajusteSolicitud => 'Ajuste',
+          _ => 'Carga',
+        }} #$id' : t('numero')}'
             '${t('tienda').isEmpty ? '' : ' · ${t('tienda')}'}',
       ),
     // Dos numeraciones: el id de la primera es una auditoría y el de la segunda, un equipo.
