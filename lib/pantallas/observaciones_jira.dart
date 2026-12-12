@@ -966,7 +966,7 @@ class _TarjetaJira extends StatelessWidget {
             children: [
               Row(
                 children: [
-                  Expanded(child: Text('#${o.id} · ${o.tipo}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: tGris2))),
+                  Expanded(child: Text('#${o.id} · ${o.tipo}${o.categoria.isEmpty ? '' : ' · ${o.categoria}'}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: tGris2))),
                   Wrap(
                     spacing: 5,
                     runSpacing: 4,
@@ -1288,6 +1288,8 @@ class _HojaJiraState extends State<_HojaJira> {
                     runSpacing: 4,
                     children: [
                       Text('Solicitante: ${aut.nombre}', style: TextStyle(fontSize: 12.5, color: tGris, fontWeight: FontWeight.w600)),
+                      if (o.tipo.isNotEmpty) Text('📁 ${o.tipo}', style: TextStyle(fontSize: 12.5, color: tGris, fontWeight: FontWeight.w600)),
+                      if (o.categoria.isNotEmpty) Text('🏷 ${o.categoria}', style: TextStyle(fontSize: 12.5, color: tGris, fontWeight: FontWeight.w600)),
                     ],
                   ),
                 ],

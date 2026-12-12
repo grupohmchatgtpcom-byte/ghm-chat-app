@@ -19,6 +19,8 @@ Map<String, dynamic> tareaJiraJson({
   required int id,
   String titulo = 'Mejorar reporte POS',
   String descripcion = 'Detalle completo de la solicitud',
+  String tipo = 'Sugerencia',
+  String categoria = '',
   String prioridad = 'alta',
   String flujoEstado = 'pendiente_aprobacion',
   bool esDirecta = false,
@@ -32,8 +34,8 @@ Map<String, dynamic> tareaJiraJson({
     {
       'id': id,
       'tipo_id': 4,
-      'tipo': 'Sugerencia',
-      'categoria': '',
+      'tipo': tipo,
+      'categoria': categoria,
       'origen': 'Tienda Centro',
       'prioridad': prioridad,
       'titulo': titulo,
@@ -933,6 +935,51 @@ void main() {
       expect(devueltas, hasLength(1));
       expect(devueltas.first['destino'], 'por_hacer');
       expect(devueltas.first['nota'], 'Faltó incluir total en bolívares');
+    });
+
+    testWidgets('La tarjeta y el detalle del tablero Jira muestran el tipo y la categoría', (tester) async {
+      pantallaMovil(tester);
+      final datos = datosJiraJson(
+        alcance: 'todas',
+        puedeAprobar: true,
+        puedeVerTablero: true,
+        obs: [
+          tareaJiraJson(
+            id: 303,
+            tipo: 'OBSERVACIONES AUTOMATIZACIONES',
+            categoria: 'error del sistema',
+            titulo: 'No está funcionando el tipo ni la categoría',
+            flujoEstado: 'por_hacer',
+          ),
+        ],
+      );
+
+      final api = Api(
+        cliente: MockClient((r) async {
+          if (r.url.path.endsWith('/observaciones/escribir')) {
+            return respuestaJson({'ok': true, 'tipos': const [], 'prioridades': const {}, 'max_fotos': 4});
+          }
+          return respuestaJson(datos);
+        }),
+      );
+
+      final e = ObservacionesEstado(api);
+      addTearDown(e.dispose);
+
+      await tester.pumpWidget(MaterialApp(home: ObservacionesPantalla(api: api, estado: e)));
+      await tester.pumpAndSettle();
+
+      await tester.ensureVisible(find.byKey(const ValueKey('jr_tab_tablero')));
+      await tester.tap(find.byKey(const ValueKey('jr_tab_tablero')));
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('#303 · OBSERVACIONES AUTOMATIZACIONES · error del sistema'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('jr_card_303')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('📁 OBSERVACIONES AUTOMATIZACIONES'), findsOneWidget);
+      expect(find.text('🏷 error del sistema'), findsOneWidget);
     });
   });
 }
