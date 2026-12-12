@@ -62,6 +62,7 @@ class ProcesoCotizacionDetallePantalla extends StatefulWidget {
 class _ProcesoCotizacionDetallePantallaState extends State<ProcesoCotizacionDetallePantalla> {
   Map<String, dynamic>? _d;
   String? _error;
+  bool _huboCambio = false;
 
   static const _oro = Color(0xFFA16207);
   static const _azulCot = Color(0xFF0369A1);
@@ -95,6 +96,21 @@ class _ProcesoCotizacionDetallePantallaState extends State<ProcesoCotizacionDeta
     }
   }
 
+  Future<void> _editarCotizacion() async {
+    final msg = await abrirEditarCotizacionPos(
+      context,
+      api: widget.api,
+      cotizacionId: widget.cotizacionId,
+      conv: widget.conv,
+    );
+    if (!mounted) return;
+    if (msg != null) {
+      _huboCambio = true;
+      avisoCorto(context, msg);
+      await _cargar();
+    }
+  }
+
   Future<void> _pasarAPedido() async {
     final msg = await abrirPedidoDesdeCotizacion(
       context,
@@ -112,12 +128,18 @@ class _ProcesoCotizacionDetallePantallaState extends State<ProcesoCotizacionDeta
   @override
   Widget build(BuildContext context) {
     final titulo = _d != null && txt(_d!, 'folio').isNotEmpty ? 'Cotización ${txt(_d!, 'folio')}' : 'Cotización ${widget.folio}';
-    return Scaffold(
-      backgroundColor: pal.pantalla(pal.superficie),
-      appBar: AppBar(title: Text(titulo), backgroundColor: pal.pantalla(pal.superficie)),
-      body: _d == null
-          ? CargandoFicha(error: _error, alReintentar: _error == null ? null : _cargar)
-          : RefreshIndicator(onRefresh: _cargar, child: _cuerpo(_d!)),
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) Navigator.of(context).pop(_huboCambio);
+      },
+      child: Scaffold(
+        backgroundColor: pal.pantalla(pal.superficie),
+        appBar: AppBar(title: Text(titulo), backgroundColor: pal.pantalla(pal.superficie)),
+        body: _d == null
+            ? CargandoFicha(error: _error, alReintentar: _error == null ? null : _cargar)
+            : RefreshIndicator(onRefresh: _cargar, child: _cuerpo(_d!)),
+      ),
     );
   }
 
@@ -136,6 +158,7 @@ class _ProcesoCotizacionDetallePantallaState extends State<ProcesoCotizacionDeta
     final enlace = urlDelSitio(txt(d, 'enlace'));
     final whatsapp = txt(d, 'whatsapp');
     final puedePasar = aBool(d['puede_pasar']);
+    final puedeEditar = aBool(d['puede_editar']);
     final subtitulo = [vendedor, fecha].where((x) => x.isNotEmpty).join(' · ');
     final textoShare = 'Hola${cliente.isEmpty ? '' : ', $cliente'}. Le envío la cotización $folio por ${usd(resumen['total'])}:\n$enlace';
     final conMedidas = aNum(resumen['litros_total']) > 0 || aNum(resumen['peso_total']) > 0;
@@ -230,7 +253,7 @@ class _ProcesoCotizacionDetallePantallaState extends State<ProcesoCotizacionDeta
             ),
           ),
         ],
-        if (vigente && (enlace.isNotEmpty || puedePasar)) ...[
+        if (vigente && (enlace.isNotEmpty || puedePasar || puedeEditar)) ...[
           const SizedBox(height: 12),
           Container(
             padding: const EdgeInsets.all(12),
@@ -242,6 +265,20 @@ class _ProcesoCotizacionDetallePantallaState extends State<ProcesoCotizacionDeta
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                if (puedeEditar) ...[
+                  FilledButton.icon(
+                    key: ValueKey('detalle_cot_editar_${widget.cotizacionId}'),
+                    onPressed: _editarCotizacion,
+                    style: FilledButton.styleFrom(
+                      backgroundColor: const Color(0xFF0F766E),
+                      minimumSize: const Size(0, 44),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                    ),
+                    icon: const Icon(Icons.edit_outlined, size: 18),
+                    label: const Text('✏️ Editar cotización', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
+                  ),
+                  if (puedePasar || enlace.isNotEmpty) const SizedBox(height: 8),
+                ],
                 if (puedePasar) ...[
                   FilledButton.icon(
                     key: ValueKey('detalle_cot_pasar_${widget.cotizacionId}'),

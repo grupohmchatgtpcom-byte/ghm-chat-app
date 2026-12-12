@@ -414,12 +414,15 @@ class _FichaTramitePantallaState extends State<FichaTramitePantalla> {
             final cuenta = de(const ['cuenta_nombre']);
             final referencia = de(const ['referencia']);
             final observacion = de(const ['observacion']);
+            final esEgreso = tipo != 'solicitud_pago' && tipo != 'presupuesto';
+            final tipoRetiroLabel = de(const ['tipo_retiro_label', 'tipo_retiro']);
             return Wrap(
               spacing: 12,
               runSpacing: 12,
               children: [
-                SizedBox(width: medio, child: dato('Categoría', de(const ['categoria_nombre']).isEmpty ? 'General' : de(const ['categoria_nombre']))),
+                SizedBox(width: medio, child: dato(esEgreso ? 'Origen' : 'Categoría', de(const ['categoria_nombre']).isEmpty ? 'General' : de(const ['categoria_nombre']))),
                 SizedBox(width: medio, child: dato('Forma de pago', forma.isEmpty ? '—' : forma)),
+                if (esEgreso && tipoRetiroLabel.isNotEmpty) SizedBox(width: medio, child: dato('Tipo de retiro', tipoRetiroLabel)),
                 if (proveedor.isNotEmpty) SizedBox(width: medio, child: dato('Proveedor', proveedor)),
                 if (cuenta.isNotEmpty) SizedBox(width: proveedor.isEmpty ? cajaAncho.maxWidth : medio, child: dato('Banco / Cuenta', cuenta, color: const Color(0xFF0369A1))),
                 if (referencia.isNotEmpty) SizedBox(width: cajaAncho.maxWidth, child: dato('Referencia / N° operación', referencia, color: const Color(0xFFB45309), mono: true)),

@@ -859,6 +859,8 @@ class _HojaAgregarAUbicacionState extends State<_HojaAgregarAUbicacion> {
   String _filtro = 'todos'; // 'todos' | 'sin' | 'otras'
   final Set<int> _seleccionados = {};
   bool _guardando = false;
+  String _confirmarSacarKey = '';
+  String _sacandoKey = '';
 
   bool get _sedeFija => widget.locationIdInicial != null && widget.locationIdInicial! > 0;
 
@@ -905,290 +907,479 @@ class _HojaAgregarAUbicacionState extends State<_HojaAgregarAUbicacion> {
     }
   }
 
+  Future<void> _sacarDeOtraSede(int uid, int sid) async {
+    if (_guardando || uid <= 0 || sid <= 0) return;
+    final key = '$uid:$sid';
+    setState(() {
+      _guardando = true;
+      _sacandoKey = key;
+    });
+    try {
+      final res = exigirExito(await widget.api.postJson('/mi-panel/ubicaciones-usuarios/sacar', {
+        'location_id': sid,
+        'user_id': uid,
+      }));
+      widget.datosNotifier.value = res;
+      if (mounted) {
+        _avisar(context, txt(res, 'msg').isEmpty ? 'Ubicación retirada.' : txt(res, 'msg'));
+      }
+    } on ApiError catch (e) {
+      if (mounted) _avisar(context, e.sinRed ? e.avisoCorto : e.mensaje, error: true);
+    } finally {
+      if (mounted) {
+        setState(() {
+          _guardando = false;
+          _sacandoKey = '';
+          _confirmarSacarKey = '';
+        });
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = FcPaleta.of(context);
-    final ubics = _ubicaciones();
-    final uAct = ubics.cast<Map<String, dynamic>?>().firstWhere((x) => aInt(x?['id']) == _locId, orElse: () => null);
-    final titulo = uAct != null ? 'Agregar a ${txt(uAct, 'nombre')}' : 'Agregar colaborador';
+    return ValueListenableBuilder<Map<String, dynamic>>(
+      valueListenable: widget.datosNotifier,
+      builder: (context, datos, _) {
+        final ubics = _ubicaciones();
+        final puedeGestionar = !datos.containsKey('puede_gestionar') || aBool(datos['puede_gestionar']);
+        final uAct = ubics.cast<Map<String, dynamic>?>().firstWhere((x) => aInt(x?['id']) == _locId, orElse: () => null);
+        final titulo = uAct != null ? 'Agregar a ${txt(uAct, 'nombre')}' : 'Agregar colaborador';
 
-    final qn = ubicNormalizar(_buscCtrl.text);
-    final filtrados = _usuarios().where((u) {
-      final locs = (u['location_ids'] is List ? u['location_ids'] as List : const []).map(aInt).toList();
-      final todas = aBool(u['acceso_todas']);
-      final tieneEsta = todas || locs.contains(_locId);
-      if (_filtro == 'sin' && (todas || locs.isNotEmpty)) return false;
-      if (_filtro == 'otras' && (tieneEsta || locs.isEmpty)) return false;
-      if (qn.isNotEmpty) {
-        final hay = ubicNormalizar(
-          '${txt(u, 'nombre_completo')} ${txt(u, 'username')} ${txt(u, 'cedula')} ${txt(u, 'cargo')} ${txt(u, 'rol')}',
-        );
-        if (!hay.contains(qn)) return false;
-      }
-      return true;
-    }).toList();
+        final qn = ubicNormalizar(_buscCtrl.text);
+        final filtrados = _usuarios().where((u) {
+          final locs = (u['location_ids'] is List ? u['location_ids'] as List : const []).map(aInt).toList();
+          final todas = aBool(u['acceso_todas']);
+          final tieneEsta = todas || locs.contains(_locId);
+          if (_filtro == 'sin' && (todas || locs.isNotEmpty)) return false;
+          if (_filtro == 'otras' && (tieneEsta || locs.isEmpty)) return false;
+          if (qn.isNotEmpty) {
+            final hay = ubicNormalizar(
+              '${txt(u, 'nombre_completo')} ${txt(u, 'username')} ${txt(u, 'cedula')} ${txt(u, 'cargo')} ${txt(u, 'rol')}',
+            );
+            if (!hay.contains(qn)) return false;
+          }
+          return true;
+        }).toList();
 
-    return Column(
-      children: [
-        _CabeceraHojaUbic(titulo: titulo, alCerrar: () => Navigator.of(context).pop()),
-        Divider(height: 1, thickness: 0.75, color: p.sep.withValues(alpha: 0.4)),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (!_sedeFija && ubics.isNotEmpty) ...[
-                Text('Ubicación', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: p.label2)),
-                const SizedBox(height: 6),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  decoration: BoxDecoration(
-                    color: p.card,
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: p.sep.withValues(alpha: 0.4)),
+        return Column(
+          children: [
+            _CabeceraHojaUbic(titulo: titulo, alCerrar: () => Navigator.of(context).pop()),
+            Divider(height: 1, thickness: 0.75, color: p.sep.withValues(alpha: 0.4)),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (!_sedeFija && ubics.isNotEmpty) ...[
+                    Text('Ubicación', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: p.label2)),
+                    const SizedBox(height: 6),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      decoration: BoxDecoration(
+                        color: p.card,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: p.sep.withValues(alpha: 0.4)),
+                      ),
+                      child: DropdownButtonHideUnderline(
+                        child: DropdownButton<int>(
+                          value: ubics.any((x) => aInt(x['id']) == _locId) ? _locId : aInt(ubics.first['id']),
+                          isExpanded: true,
+                          dropdownColor: p.card,
+                          style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: p.label),
+                          items: [
+                            for (final loc in ubics)
+                              DropdownMenuItem<int>(
+                                value: aInt(loc['id']),
+                                child: Text(
+                                  '${txt(loc, 'nombre')}${txt(loc, 'ciudad').isNotEmpty ? ' (${txt(loc, 'ciudad')})' : ''}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                          ],
+                          onChanged: (v) {
+                            if (v == null) return;
+                            setState(() {
+                              _locId = v;
+                              _seleccionados.clear();
+                              _confirmarSacarKey = '';
+                            });
+                          },
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                  ],
+                  TextField(
+                    controller: _buscCtrl,
+                    onChanged: (_) => setState(() {}),
+                    style: TextStyle(fontSize: 14.5, color: p.label),
+                    decoration: InputDecoration(
+                      hintText: 'Buscar por nombre, usuario, cédula o rol...',
+                      hintStyle: TextStyle(fontSize: 13.5, color: p.label3),
+                      prefixIcon: Icon(Icons.search_rounded, size: 19, color: p.label2),
+                      suffixIcon: _buscCtrl.text.isNotEmpty
+                          ? IconButton(
+                              icon: Icon(Icons.close_rounded, size: 18, color: p.label2),
+                              onPressed: () {
+                                _buscCtrl.clear();
+                                setState(() {});
+                              },
+                            )
+                          : null,
+                      isDense: true,
+                      filled: true,
+                      fillColor: p.card,
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: p.sep.withValues(alpha: 0.4))),
+                      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: p.sep.withValues(alpha: 0.4))),
+                    ),
                   ),
-                  child: DropdownButtonHideUnderline(
-                    child: DropdownButton<int>(
-                      value: ubics.any((x) => aInt(x['id']) == _locId) ? _locId : aInt(ubics.first['id']),
-                      isExpanded: true,
-                      dropdownColor: p.card,
-                      style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: p.label),
-                      items: [
-                        for (final loc in ubics)
-                          DropdownMenuItem<int>(
-                            value: aInt(loc['id']),
-                            child: Text(
-                              '${txt(loc, 'nombre')}${txt(loc, 'ciudad').isNotEmpty ? ' (${txt(loc, 'ciudad')})' : ''}',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
+                  const SizedBox(height: 10),
+                  SizedBox(
+                    height: 36,
+                    child: ListView(
+                      scrollDirection: Axis.horizontal,
+                      children: [
+                        for (final op in const [
+                          (k: 'todos', l: 'Todos'),
+                          (k: 'sin', l: 'Sin ubicación'),
+                          (k: 'otras', l: 'Con otras sedes'),
+                        ])
+                          Padding(
+                            padding: const EdgeInsets.only(right: 6),
+                            child: FcToque(
+                              alTocar: () {
+                                HapticFeedback.selectionClick();
+                                setState(() => _filtro = op.k);
+                              },
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 12),
+                                alignment: Alignment.center,
+                                decoration: BoxDecoration(
+                                  color: _filtro == op.k ? p.label : p.card,
+                                  borderRadius: BorderRadius.circular(999),
+                                  border: _filtro == op.k ? null : Border.all(color: p.sep.withValues(alpha: 0.35)),
+                                ),
+                                child: Text(
+                                  op.l,
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: _filtro == op.k ? p.bg : p.label2,
+                                  ),
+                                ),
+                              ),
                             ),
                           ),
                       ],
-                      onChanged: (v) {
-                        if (v == null) return;
-                        setState(() {
-                          _locId = v;
-                          _seleccionados.clear();
-                        });
-                      },
                     ),
                   ),
-                ),
-                const SizedBox(height: 10),
-              ],
-              TextField(
-                controller: _buscCtrl,
-                onChanged: (_) => setState(() {}),
-                style: TextStyle(fontSize: 14.5, color: p.label),
-                decoration: InputDecoration(
-                  hintText: 'Buscar por nombre, usuario, cédula o rol...',
-                  hintStyle: TextStyle(fontSize: 13.5, color: p.label3),
-                  prefixIcon: Icon(Icons.search_rounded, size: 19, color: p.label2),
-                  suffixIcon: _buscCtrl.text.isNotEmpty
-                      ? IconButton(
-                          icon: Icon(Icons.close_rounded, size: 18, color: p.label2),
-                          onPressed: () {
-                            _buscCtrl.clear();
-                            setState(() {});
-                          },
-                        )
-                      : null,
-                  isDense: true,
-                  filled: true,
-                  fillColor: p.card,
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: p.sep.withValues(alpha: 0.4))),
-                  enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: p.sep.withValues(alpha: 0.4))),
-                ),
+                ],
               ),
-              const SizedBox(height: 10),
-              SizedBox(
-                height: 36,
-                child: ListView(
-                  scrollDirection: Axis.horizontal,
-                  children: [
-                    for (final op in const [
-                      (k: 'todos', l: 'Todos'),
-                      (k: 'sin', l: 'Sin ubicación'),
-                      (k: 'otras', l: 'Con otras sedes'),
-                    ])
-                      Padding(
-                        padding: const EdgeInsets.only(right: 6),
-                        child: FcToque(
-                          alTocar: () {
-                            HapticFeedback.selectionClick();
-                            setState(() => _filtro = op.k);
-                          },
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 12),
-                            alignment: Alignment.center,
-                            decoration: BoxDecoration(
-                              color: _filtro == op.k ? p.label : p.card,
-                              borderRadius: BorderRadius.circular(999),
-                              border: _filtro == op.k ? null : Border.all(color: p.sep.withValues(alpha: 0.35)),
-                            ),
-                            child: Text(
-                              op.l,
-                              style: TextStyle(
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w700,
-                                color: _filtro == op.k ? p.bg : p.label2,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-        Expanded(
-          child: filtrados.isEmpty
-              ? Center(child: Text('Sin usuarios que coincidan.', style: TextStyle(color: p.label2, fontSize: 14)))
-              : ListView.separated(
-                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
-                  itemCount: filtrados.length,
-                  separatorBuilder: (_, __) => const SizedBox(height: 8),
-                  itemBuilder: (_, i) {
-                    final u = filtrados[i];
-                    final uid = aInt(u['user_id']);
-                    final locs = (u['location_ids'] is List ? u['location_ids'] as List : const []).map(aInt).toList();
-                    final todas = aBool(u['acceso_todas']);
-                    final enEsta = todas || locs.contains(_locId);
-                    final on = _seleccionados.contains(uid);
-                    final sedes = (u['ubicaciones'] is List ? u['ubicaciones'] as List : const []).map((e) => aMapa(e)).toList();
-                    final meta = [
-                      if (txt(u, 'username').isNotEmpty) '@${txt(u, 'username')}',
-                      txt(u, 'cargo').isNotEmpty ? txt(u, 'cargo') : txt(u, 'rol'),
-                    ].where((s) => s.isNotEmpty).join(' · ');
+            ),
+            Expanded(
+              child: filtrados.isEmpty
+                  ? Center(child: Text('Sin usuarios que coincidan.', style: TextStyle(color: p.label2, fontSize: 14)))
+                  : ListView.separated(
+                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
+                      itemCount: filtrados.length,
+                      separatorBuilder: (_, __) => const SizedBox(height: 8),
+                      itemBuilder: (_, i) {
+                        final u = filtrados[i];
+                        final uid = aInt(u['user_id']);
+                        final locs = (u['location_ids'] is List ? u['location_ids'] as List : const []).map(aInt).toList();
+                        final todas = aBool(u['acceso_todas']);
+                        final enEsta = todas || locs.contains(_locId);
+                        final on = _seleccionados.contains(uid);
+                        final sedes = (u['ubicaciones'] is List ? u['ubicaciones'] as List : const []).map((e) => aMapa(e)).toList();
+                        final otrasSedes = todas ? const <Map<String, dynamic>>[] : sedes.where((s) => aInt(s['id']) != _locId).toList();
+                        final meta = [
+                          if (txt(u, 'username').isNotEmpty) '@${txt(u, 'username')}',
+                          txt(u, 'cargo').isNotEmpty ? txt(u, 'cargo') : txt(u, 'rol'),
+                        ].where((s) => s.isNotEmpty).join(' · ');
 
-                    Widget? badge;
-                    if (todas) {
-                      badge = UbicSello('Todas', fondo: ubicPurpuraSoft(p), color: ubicPurpuraInk(p));
-                    } else if (enEsta) {
-                      badge = UbicSello('Ya aquí', fondo: p.greenSoft, color: p.greenInk);
-                    } else if (sedes.isNotEmpty) {
-                      final extra = sedes.length > 1 ? ' +${sedes.length - 1}' : '';
-                      badge = ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 112),
-                        child: UbicSello('${txt(sedes.first, 'nombre')}$extra', fondo: p.orangeSoft, color: p.orangeInk),
-                      );
-                    }
+                        Widget? badge;
+                        if (todas) {
+                          badge = UbicSello('Todas', fondo: ubicPurpuraSoft(p), color: ubicPurpuraInk(p));
+                        } else if (enEsta) {
+                          badge = UbicSello('Ya aquí', fondo: p.greenSoft, color: p.greenInk);
+                        } else if (otrasSedes.isEmpty) {
+                          badge = UbicSello('Sin sede', fondo: p.fill, color: p.label2);
+                        }
 
-                    return Opacity(
-                      opacity: enEsta ? 0.62 : 1.0,
-                      child: FcToque(
-                        habilitado: !enEsta,
-                        alTocar: enEsta
-                            ? null
-                            : () {
-                                HapticFeedback.selectionClick();
-                                setState(() {
-                                  if (on) {
-                                    _seleccionados.remove(uid);
-                                  } else {
-                                    _seleccionados.add(uid);
-                                  }
-                                });
-                              },
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                        return Container(
                           decoration: BoxDecoration(
-                            color: on ? p.tintSoft : p.card,
+                            color: (on && !enEsta) ? p.tintSoft : p.card,
                             borderRadius: BorderRadius.circular(16),
                             border: Border.all(
-                              color: on ? p.tint : p.sep.withValues(alpha: 0.35),
-                              width: on ? 1.25 : 0.75,
+                              color: (on && !enEsta) ? p.tint : p.sep.withValues(alpha: 0.35),
+                              width: (on && !enEsta) ? 1.25 : 0.75,
                             ),
                           ),
-                          child: Row(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Container(
-                                width: 24,
-                                height: 24,
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  color: (on || enEsta) ? (enEsta ? p.green : p.tint) : Colors.transparent,
-                                  border: (on || enEsta) ? null : Border.all(color: p.label3, width: 1.5),
-                                ),
-                                child: (on || enEsta) ? const Icon(Icons.check_rounded, size: 15, color: Colors.white) : null,
-                              ),
-                              const SizedBox(width: 10),
-                              UbicAvatarUsuario(
-                                api: widget.api,
-                                fotoUrl: txt(u, 'foto_url'),
-                                iniciales: txt(u, 'iniciales'),
-                                size: 38,
-                                esAdmin: aBool(u['es_admin']),
-                              ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      txt(u, 'nombre_completo'),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: p.label),
+                              Opacity(
+                                opacity: enEsta ? 0.68 : 1.0,
+                                child: FcToque(
+                                  habilitado: !enEsta,
+                                  alTocar: enEsta
+                                      ? null
+                                      : () {
+                                          HapticFeedback.selectionClick();
+                                          setState(() {
+                                            if (on) {
+                                              _seleccionados.remove(uid);
+                                            } else {
+                                              _seleccionados.add(uid);
+                                            }
+                                          });
+                                        },
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                                    child: Row(
+                                      children: [
+                                        Container(
+                                          width: 24,
+                                          height: 24,
+                                          decoration: BoxDecoration(
+                                            shape: BoxShape.circle,
+                                            color: (on || enEsta) ? (enEsta ? p.green : p.tint) : Colors.transparent,
+                                            border: (on || enEsta) ? null : Border.all(color: p.label3, width: 1.5),
+                                          ),
+                                          child: (on || enEsta) ? const Icon(Icons.check_rounded, size: 15, color: Colors.white) : null,
+                                        ),
+                                        const SizedBox(width: 10),
+                                        UbicAvatarUsuario(
+                                          api: widget.api,
+                                          fotoUrl: txt(u, 'foto_url'),
+                                          iniciales: txt(u, 'iniciales'),
+                                          size: 38,
+                                          esAdmin: aBool(u['es_admin']),
+                                        ),
+                                        const SizedBox(width: 10),
+                                        Expanded(
+                                          child: Column(
+                                            crossAxisAlignment: CrossAxisAlignment.start,
+                                            children: [
+                                              Text(
+                                                txt(u, 'nombre_completo'),
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: p.label),
+                                              ),
+                                              if (meta.isNotEmpty)
+                                                Text(
+                                                  meta,
+                                                  maxLines: 1,
+                                                  overflow: TextOverflow.ellipsis,
+                                                  style: TextStyle(fontSize: 12, color: p.label2),
+                                                ),
+                                            ],
+                                          ),
+                                        ),
+                                        if (badge != null) ...[
+                                          const SizedBox(width: 8),
+                                          badge,
+                                        ],
+                                      ],
                                     ),
-                                    if (meta.isNotEmpty)
-                                      Text(
-                                        meta,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(fontSize: 12, color: p.label2),
-                                      ),
-                                  ],
+                                  ),
                                 ),
                               ),
-                              if (badge != null) ...[
-                                const SizedBox(width: 8),
-                                badge,
-                              ],
+                              if (otrasSedes.isNotEmpty)
+                                Padding(
+                                  padding: const EdgeInsets.fromLTRB(44, 0, 12, 10),
+                                  child: Wrap(
+                                    spacing: 6,
+                                    runSpacing: 6,
+                                    children: [
+                                      for (final s in otrasSedes)
+                                        _chipOtraSede(
+                                          p: p,
+                                          uid: uid,
+                                          sede: s,
+                                          seleccionado: on && !enEsta,
+                                          puedeGestionar: puedeGestionar,
+                                        ),
+                                    ],
+                                  ),
+                                ),
                             ],
                           ),
-                        ),
-                      ),
-                    );
-                  },
-                ),
+                        );
+                      },
+                    ),
+            ),
+            Container(
+              padding: EdgeInsets.fromLTRB(16, 10, 16, MediaQuery.paddingOf(context).bottom + 12),
+              decoration: BoxDecoration(
+                color: p.card,
+                border: Border(top: BorderSide(color: p.sep.withValues(alpha: 0.4))),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: _BotonPieUbic(
+                      icono: Icons.close_rounded,
+                      etiqueta: 'Cancelar',
+                      primario: false,
+                      onTap: () => Navigator.of(context).pop(),
+                      p: p,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: _BotonPieUbic(
+                      icono: Icons.check_rounded,
+                      etiqueta: (_guardando && _sacandoKey.isEmpty)
+                          ? 'Guardando...'
+                          : (_seleccionados.isEmpty ? 'Selecciona usuarios' : 'Agregar (${_seleccionados.length})'),
+                      primario: true,
+                      onTap: (_guardando || _seleccionados.isEmpty) ? null : _confirmar,
+                      p: p,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _chipOtraSede({
+    required FcPaleta p,
+    required int uid,
+    required Map<String, dynamic> sede,
+    required bool seleccionado,
+    required bool puedeGestionar,
+  }) {
+    final sid = aInt(sede['id']);
+    final nombre = txt(sede, 'nombre');
+    final viaRol = aBool(sede['via_rol']);
+    final key = '$uid:$sid';
+
+    if (_sacandoKey == key) {
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+        decoration: BoxDecoration(
+          color: p.redSoft,
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(color: p.red.withValues(alpha: 0.25)),
         ),
-        Container(
-          padding: EdgeInsets.fromLTRB(16, 10, 16, MediaQuery.paddingOf(context).bottom + 12),
-          decoration: BoxDecoration(
-            color: p.card,
-            border: Border(top: BorderSide(color: p.sep.withValues(alpha: 0.4))),
+        child: Text(
+          'Quitando de $nombre…',
+          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: p.redInk),
+        ),
+      );
+    }
+
+    if (_confirmarSacarKey == key) {
+      return Container(
+        padding: const EdgeInsets.fromLTRB(10, 3, 5, 3),
+        decoration: BoxDecoration(
+          color: p.redSoft,
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(color: p.red.withValues(alpha: 0.28)),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Flexible(
+              child: Text(
+                '¿Quitar $nombre?',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: p.redInk),
+              ),
+            ),
+            const SizedBox(width: 6),
+            FcToque(
+              alTocar: _guardando ? null : () => _sacarDeOtraSede(uid, sid),
+              child: Container(
+                key: Key('ubic_agr_sacar_ok_${uid}_$sid'),
+                height: 26,
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                alignment: Alignment.center,
+                decoration: BoxDecoration(color: p.red, borderRadius: BorderRadius.circular(999)),
+                child: const Text('Quitar', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: Colors.white)),
+              ),
+            ),
+            const SizedBox(width: 4),
+            FcToque(
+              alTocar: () => setState(() => _confirmarSacarKey = ''),
+              child: Container(
+                key: Key('ubic_agr_sacar_no_${uid}_$sid'),
+                width: 26,
+                height: 26,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(color: p.card, shape: BoxShape.circle),
+                child: Icon(Icons.close_rounded, size: 14, color: p.label2),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return Container(
+      padding: EdgeInsets.fromLTRB(5, 3, (!viaRol && puedeGestionar) ? 4 : 10, 3),
+      decoration: BoxDecoration(
+        color: seleccionado ? p.card : p.orangeSoft,
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: p.orange.withValues(alpha: 0.24)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          UbicLogoCaja(
+            api: widget.api,
+            logoUrl: txt(sede, 'logo_url'),
+            iniciales: txt(sede, 'iniciales'),
+            size: 20,
+            radio: 999,
+            conPersonal: true,
           ),
-          child: Row(
-            children: [
-              Expanded(
-                child: _BotonPieUbic(
-                  icono: Icons.close_rounded,
-                  etiqueta: 'Cancelar',
-                  primario: false,
-                  onTap: () => Navigator.of(context).pop(),
-                  p: p,
+          const SizedBox(width: 5),
+          Flexible(
+            child: Text(
+              '$nombre${viaRol ? ' (rol)' : ''}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: p.orangeInk),
+            ),
+          ),
+          if (!viaRol && puedeGestionar) ...[
+            const SizedBox(width: 5),
+            Semantics(
+              button: true,
+              label: 'Quitar de $nombre',
+              child: FcToque(
+                alTocar: () {
+                  HapticFeedback.selectionClick();
+                  setState(() => _confirmarSacarKey = key);
+                },
+                child: Container(
+                  key: Key('ubic_agr_sacar_${uid}_$sid'),
+                  width: 24,
+                  height: 24,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: p.orange.withValues(alpha: 0.16),
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(Icons.close_rounded, size: 14, color: p.orangeInk),
                 ),
               ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: _BotonPieUbic(
-                  icono: Icons.check_rounded,
-                  etiqueta: _guardando
-                      ? 'Guardando...'
-                      : (_seleccionados.isEmpty ? 'Selecciona usuarios' : 'Agregar (${_seleccionados.length})'),
-                  primario: true,
-                  onTap: (_guardando || _seleccionados.isEmpty) ? null : _confirmar,
-                  p: p,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ],
+            ),
+          ],
+        ],
+      ),
     );
   }
 }

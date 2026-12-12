@@ -50,6 +50,7 @@ import 'ficha_egreso.dart';
 import 'ficha_inventario.dart';
 import 'ficha_lavado_salida.dart';
 import 'ficha_marketing.dart';
+import 'ficha_planificacion_diaria.dart';
 import 'ficha_precio_producto.dart';
 import 'ficha_revision_pedido.dart';
 import 'ficha_sugerencia.dart';
@@ -162,6 +163,7 @@ class TarjetaFicha extends StatelessWidget {
       TipoFicha.traslado => TarjetaTraslado(ficha: ficha, c: contexto, comentar: _Comentar(ficha: ficha, c: contexto)),
       TipoFicha.ventaPos => TarjetaVentaPos(ficha: ficha, c: contexto, comentar: _Comentar(ficha: ficha, c: contexto)),
       TipoFicha.precioProducto => TarjetaPrecioProducto(ficha: ficha, c: contexto, comentar: _Comentar(ficha: ficha, c: contexto)),
+      TipoFicha.planificacionDiaria => TarjetaPlanificacionDiaria(ficha: ficha, c: contexto, comentar: _Comentar(ficha: ficha, c: contexto)),
       TipoFicha.tramite => _Tramite(ficha: ficha, c: contexto),
     };
   }

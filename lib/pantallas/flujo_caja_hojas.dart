@@ -343,7 +343,9 @@ class _HojaDetalleMovimiento extends StatelessWidget {
         copiable: false,
       ),
       if (txt(mov, 'banco').isNotEmpty) (k: 'Banco', v: txt(mov, 'banco'), copiable: false),
-      if (txt(mov, 'categoria').isNotEmpty) (k: 'Categoría', v: txt(mov, 'categoria'), copiable: false),
+      if (txt(mov, 'categoria').isNotEmpty) (k: 'Origen', v: txt(mov, 'categoria'), copiable: false),
+      if (tipo != 'credito' && mov['cuenta_gasto_final'] == false)
+        (k: 'Gasto final', v: 'No suma como egreso al gasto final', copiable: false),
       if (txt(mov, 'referencia').isNotEmpty) (k: 'Referencia', v: txt(mov, 'referencia'), copiable: true),
       if (comision > 0) (k: 'Comisión bancaria', v: fcBs(comision), copiable: false),
       if (txt(mov, 'usuario').isNotEmpty) (k: 'Registrado por', v: txt(mov, 'usuario'), copiable: false),
@@ -716,6 +718,14 @@ class _InsigniaSemantica extends StatelessWidget {
 // 2. HOJA REGISTRO DIFERENCIADO (EGRESO VS INGRESO)
 // ============================================================================
 
+const _tiposRetiroDefault = <Map<String, dynamic>>[
+  {'clave': 'egreso', 'label': 'Egreso', 'cuenta_gasto_final': true},
+  {'clave': 'retiro', 'label': 'Retiro', 'cuenta_gasto_final': false},
+  {'clave': 'reembolso', 'label': 'Reembolso', 'cuenta_gasto_final': false},
+  {'clave': 'pago_atrasado', 'label': 'Pago atrasado', 'cuenta_gasto_final': true},
+  {'clave': 'deposito_bancario_hm', 'label': 'Depósito bancario HM', 'cuenta_gasto_final': false},
+];
+
 Future<({bool guardado, Map<String, dynamic>? nuevaCategoria, String? msg})?> abrirRegistroMovimientoFlujo(
   BuildContext context, {
   required Api api,
@@ -724,6 +734,7 @@ Future<({bool guardado, Map<String, dynamic>? nuevaCategoria, String? msg})?> ab
   required double tasaVigente,
   required double? tasaGastosHoy,
   required List<Map<String, dynamic>> categorias,
+  List<Map<String, dynamic>> tiposRetiro = const [],
   required List<Map<String, dynamic>> cuentas,
   required List<Map<String, dynamic>> formas,
   required List<Map<String, dynamic>> gastosFijos,
@@ -740,6 +751,7 @@ Future<({bool guardado, Map<String, dynamic>? nuevaCategoria, String? msg})?> ab
       tasaVigente: tasaVigente,
       tasaGastosHoy: tasaGastosHoy,
       categorias: categorias,
+      tiposRetiro: tiposRetiro,
       cuentas: cuentas,
       formas: formas,
       gastosFijos: gastosFijos,
@@ -755,6 +767,7 @@ class _HojaRegistrarMovimiento extends StatefulWidget {
     required this.tasaVigente,
     required this.tasaGastosHoy,
     required this.categorias,
+    required this.tiposRetiro,
     required this.cuentas,
     required this.formas,
     required this.gastosFijos,
@@ -766,6 +779,7 @@ class _HojaRegistrarMovimiento extends StatefulWidget {
   final double tasaVigente;
   final double? tasaGastosHoy;
   final List<Map<String, dynamic>> categorias;
+  final List<Map<String, dynamic>> tiposRetiro;
   final List<Map<String, dynamic>> cuentas;
   final List<Map<String, dynamic>> formas;
   final List<Map<String, dynamic>> gastosFijos;
@@ -779,6 +793,7 @@ class _HojaRegistrarMovimientoState extends State<_HojaRegistrarMovimiento> {
   late String _fecha = widget.hoy;
   int? _gastoFijoId;
   String _categoriaVal = '';
+  String _tipoRetiro = 'egreso';
   String _formaClave = '';
   String _bancoId = '';
   String _origenMonto = 'bs';
@@ -800,6 +815,18 @@ class _HojaRegistrarMovimientoState extends State<_HojaRegistrarMovimiento> {
 
   bool get _esEgreso => _tipo == 'debito';
   bool get _tasaBloqueada => (widget.tasaGastosHoy ?? 0) > 0;
+
+  List<Map<String, dynamic>> get _listaTiposRetiro =>
+      widget.tiposRetiro.isNotEmpty ? widget.tiposRetiro : _tiposRetiroDefault;
+
+  bool get _tipoRetiroNoSumaGasto {
+    for (final tr in _listaTiposRetiro) {
+      if (txt(tr, 'clave') == _tipoRetiro) {
+        return tr['cuenta_gasto_final'] == false;
+      }
+    }
+    return const {'retiro', 'reembolso', 'deposito_bancario_hm'}.contains(_tipoRetiro);
+  }
 
   List<Map<String, dynamic>> get _formasFiltradas => [
         for (final f in widget.formas)
@@ -928,12 +955,8 @@ class _HojaRegistrarMovimientoState extends State<_HojaRegistrarMovimiento> {
     final f = _formaActual;
     final desc = _descCtrl.text.trim();
     if (_esEgreso) {
-      if (_categoriaVal.isEmpty) {
-        setState(() => _error = 'Selecciona la categoría del egreso.');
-        return;
-      }
-      if (_categoriaVal == 'otro' && _catOtroCtrl.text.trim().isEmpty) {
-        setState(() => _error = 'Escribe el nombre de la nueva categoría.');
+      if (_categoriaVal.isEmpty || _categoriaVal == 'otro') {
+        setState(() => _error = 'Selecciona el origen del movimiento.');
         return;
       }
     }
@@ -986,7 +1009,7 @@ class _HojaRegistrarMovimientoState extends State<_HojaRegistrarMovimiento> {
       if (!esUsd) 'tasa': tasa.toStringAsFixed(2),
       if (!ocultarRef && _refCtrl.text.trim().isNotEmpty) 'referencia': _refCtrl.text.trim(),
       if (_esEgreso) 'categoria_id': _categoriaVal,
-      if (_esEgreso && _categoriaVal == 'otro') 'categoria_otro_nombre': _catOtroCtrl.text.trim(),
+      if (_esEgreso) 'tipo_retiro': _tipoRetiro,
       if (!_esEgreso && _obsCtrl.text.trim().isNotEmpty) 'observacion': _obsCtrl.text.trim(),
     };
 
@@ -1187,36 +1210,64 @@ class _HojaRegistrarMovimientoState extends State<_HojaRegistrarMovimiento> {
                         ),
                       ),
 
-                      // Categoría (solo Egreso)
+                      // Orígenes y Tipo de retiro (solo Egreso)
                       if (_esEgreso) ...[
                         const SizedBox(height: 12),
-                        _EtiquetaCampo('Categoría *', p),
+                        _EtiquetaCampo('Orígenes *', p),
                         DropdownButtonFormField<String>(
                           key: const ValueKey('reg_categoria'),
-                          value: _categoriaVal.isEmpty ? null : _categoriaVal,
+                          value: _categoriaVal.isEmpty || _categoriaVal == 'otro' ? null : _categoriaVal,
                           isExpanded: true,
-                          decoration: _decoCampo(p, hint: '— Seleccionar categoría —'),
+                          decoration: _decoCampo(p, hint: '— Seleccionar origen —'),
                           items: [
                             for (final c in widget.categorias)
                               DropdownMenuItem<String>(
                                 value: '${aInt(c['id'])}',
                                 child: Text(txt(c, 'nombre'), maxLines: 1, overflow: TextOverflow.ellipsis),
                               ),
-                            const DropdownMenuItem<String>(
-                              value: 'otro',
-                              child: Text('— Otro (crear nueva) —', style: TextStyle(fontWeight: FontWeight.w700)),
-                            ),
                           ],
                           onChanged: (v) => setState(() => _categoriaVal = v ?? ''),
                         ),
-                        if (_categoriaVal == 'otro') ...[
-                          const SizedBox(height: 10),
-                          _EtiquetaCampo('Nombre de nueva categoría *', p),
-                          TextField(
-                            key: const ValueKey('reg_categoria_otro'),
-                            controller: _catOtroCtrl,
-                            maxLength: 100,
-                            decoration: _decoCampo(p, hint: 'Escribir nueva categoría...').copyWith(counterText: ''),
+                        const SizedBox(height: 12),
+                        _EtiquetaCampo('Tipo de retiro *', p),
+                        DropdownButtonFormField<String>(
+                          key: const ValueKey('reg_tipo_retiro'),
+                          value: _listaTiposRetiro.any((t) => txt(t, 'clave') == _tipoRetiro) ? _tipoRetiro : 'egreso',
+                          isExpanded: true,
+                          decoration: _decoCampo(p, hint: '— Seleccionar tipo —'),
+                          items: [
+                            for (final tr in _listaTiposRetiro)
+                              DropdownMenuItem<String>(
+                                value: txt(tr, 'clave'),
+                                child: Text(txt(tr, 'label'), maxLines: 1, overflow: TextOverflow.ellipsis),
+                              ),
+                          ],
+                          onChanged: (v) => setState(() => _tipoRetiro = v ?? 'egreso'),
+                        ),
+                        if (_tipoRetiroNoSumaGasto) ...[
+                          const SizedBox(height: 8),
+                          Container(
+                            key: const ValueKey('reg_tipo_retiro_info'),
+                            width: double.infinity,
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                            decoration: BoxDecoration(
+                              color: p.tintSoft,
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(color: p.tint.withValues(alpha: 0.25)),
+                            ),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Icon(Icons.info_outline_rounded, size: 17, color: p.tint),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    'Descuenta del saldo de la cuenta/canal, pero no cuenta como egreso para el gasto final.',
+                                    style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: p.tint, height: 1.35),
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
                         ],
                       ],

@@ -42,6 +42,7 @@ import 'meta_tienda.dart';
 import 'ventas.dart';
 import 'visitas_panel.dart';
 import 'ubicaciones_panel.dart';
+import 'planificacion_diaria_panel.dart';
 import '../ui/apariencia.dart';
 import '../ui/flujo_caja_ui.dart';
 
@@ -306,9 +307,13 @@ class _Botones extends StatelessWidget {
     if (p.ve('visitas')) {
       cuadros.add(BotonVisitasPanel(api: api, vez: p, alTocar: () => abrir(VisitasPanelPantalla(api: api))));
     }
-    // «Ubicaciones» nativo en Mi panel (app 0.9.84): sedes con logos y colaboradores/usuarios asignados.
+    // «Ubicaciones de colaboradores» nativo en Mi panel (app 0.9.85): sedes con logos y colaboradores/usuarios asignados.
     if (p.ve('ubicaciones_usuarios')) {
       cuadros.add(BotonUbicacionesPanel(api: api, vez: p, alTocar: () => abrir(UbicacionesPanelPantalla(api: api))));
+    }
+    // «Planificación diaria» nativo en Mi panel (app 0.9.86): cumplimiento diario, rachas y equipo asignado.
+    if (p.ve('planificacion_diaria')) {
+      cuadros.add(BotonPlanificacionDiariaPanel(api: api, vez: p, alTocar: () => abrir(PlanificacionDiariaPanelPantalla(api: api))));
     }
     // «Material de marketing» (app 0.9.45, 20 nov 2026), como la web: 📣 sobre cian y lo que toca publicar hoy. Solo ver y
     // descargar; publicar sigue en la web. Lo enciende el servidor (`APP_CON_MARKETING`) si el módulo de David está arriba.

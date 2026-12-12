@@ -343,7 +343,11 @@ if not _pp:
     _f = os.path.join(os.path.dirname(APP), '_clave_ssh.txt')
     if os.path.isfile(_f):
         _pp = open(_f, encoding='utf-8').read().strip()
-ssh.connect(HOST, username=USER, key_filename=KEY, passphrase=_pp or None, timeout=30)
+try:
+    _pkey = paramiko.RSAKey.from_private_key_file(KEY, password=_pp or None)
+    ssh.connect(HOST, username=USER, pkey=_pkey, timeout=30)
+except paramiko.SSHException:
+    ssh.connect(HOST, username=USER, key_filename=KEY, passphrase=_pp or None, timeout=30)
 sftp = ssh.open_sftp()
 try:
     try:

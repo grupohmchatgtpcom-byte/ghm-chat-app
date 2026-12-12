@@ -112,10 +112,10 @@ class _BotonUbicacionesPanelState extends State<BotonUbicacionesPanel> {
               ),
               const SizedBox(height: 10),
               Text(
-                'Ubicaciones',
-                maxLines: 1,
+                'Ubicaciones de colaboradores',
+                maxLines: 2,
                 overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: pal.tinta),
+                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: pal.tinta, height: 1.18),
               ),
               const SizedBox(height: 2),
               Text(
@@ -298,10 +298,10 @@ class _UbicacionesPanelPantallaState extends State<UbicacionesPanelPantalla> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                'Ubicaciones',
+                                'Ubicaciones de colaboradores',
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: p.label, letterSpacing: -0.3),
+                                style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: p.label, letterSpacing: -0.3),
                               ),
                               Text(
                                 subtitulo,

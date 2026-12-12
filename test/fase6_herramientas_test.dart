@@ -205,13 +205,24 @@ void main() {
       await escribir(tester, 'Monto en Bs *', '1.500,00');
       await tester.pumpAndSettle();
       await tocar(tester, find.widgetWithText(FilledButton, 'Registrar egreso'));
-      expect(find.text('Selecciona una categoría de gasto.'), findsOneWidget);
+      expect(find.text('Selecciona un origen.'), findsOneWidget);
 
-      // La categoría está arriba: al escribir el monto la lista bajó y ya no está construida.
-      await tester.scrollUntilVisible(find.text('Categoría *'), -200, scrollable: find.byType(Scrollable).first);
+      // El origen está arriba: al escribir el monto la lista bajó y ya no está construida.
+      await tester.scrollUntilVisible(find.text('Orígenes *'), -200, scrollable: find.byType(Scrollable).first);
       await tocar(tester, find.byType(DropdownButton<String>).first);
       await tester.tap(find.text('Servicios').last);
       await tester.pumpAndSettle();
+      // Tipo de retiro: elegir Retiro muestra aviso, luego volvemos a Egreso
+      expect(find.text('Tipo de retiro *'), findsOneWidget);
+      expect(find.byKey(const ValueKey('aviso_no_gasto_egreso')), findsNothing);
+      await tocar(tester, find.byType(DropdownButton<String>).at(1));
+      await tester.tap(find.text('Retiro').last);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('aviso_no_gasto_egreso')), findsOneWidget);
+      await tocar(tester, find.byType(DropdownButton<String>).at(1));
+      await tester.tap(find.text('Egreso').last);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('aviso_no_gasto_egreso')), findsNothing);
       await tocar(tester, find.widgetWithText(FilledButton, 'Registrar egreso'));
       expect(find.text('Selecciona el banco: sin él, el movimiento no entra en el saldo de ninguna cuenta.'), findsOneWidget);
 
@@ -246,6 +257,7 @@ void main() {
       expect(campo(cuerpo, 'clave_integracion'), 'egreso');
       expect(campo(cuerpo, 'payload[fecha]'), '2026-10-22');
       expect(campo(cuerpo, 'payload[categoria_id]'), '3');
+      expect(campo(cuerpo, 'payload[tipo_retiro]'), 'egreso');
       expect(campo(cuerpo, 'payload[forma_pago]'), 'transferencia');
       expect(campo(cuerpo, 'payload[cuenta_bancaria_id]'), '2');
       expect(campo(cuerpo, 'payload[total_bs_tr]'), '1500');

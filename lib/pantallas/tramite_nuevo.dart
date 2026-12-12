@@ -53,6 +53,15 @@ Future<String?> abrirTramiteNuevo(
   ));
 }
 
+/// Los 5 tipos de retiro permitidos en el formulario de egreso (`GastosUtil::TIPOS_RETIRO`).
+const tiposRetiroEgreso = <({String clave, String texto, bool cuentaGastoFinal})>[
+  (clave: 'egreso', texto: 'Egreso', cuentaGastoFinal: true),
+  (clave: 'retiro', texto: 'Retiro', cuentaGastoFinal: false),
+  (clave: 'reembolso', texto: 'Reembolso', cuentaGastoFinal: false),
+  (clave: 'pago_atrasado', texto: 'Pago atrasado', cuentaGastoFinal: true),
+  (clave: 'deposito_bancario_hm', texto: 'Depósito bancario HM', cuentaGastoFinal: false),
+];
+
 /// Las formas de pago de un egreso (`sel_forma_pago_egreso`): qué campo lleva la cuenta, el monto y la tasa de
 /// cada una. La comisión del pago móvil y de otros bancos la suma el servidor: nunca se manda.
 typedef FormaEgreso = ({
@@ -325,6 +334,7 @@ class _TramiteNuevoPantallaState extends State<TramiteNuevoPantalla> {
   // ── Egreso ──
   String _fecha = '';
   String _categoria = '';
+  String _tipoRetiro = 'egreso';
   final _catOtro = TextEditingController();
   final _desc = TextEditingController();
   final _ref = TextEditingController();
@@ -512,7 +522,8 @@ class _TramiteNuevoPantallaState extends State<TramiteNuevoPantalla> {
       // la del servidor aunque se escriba otra.
       if (!_tasaDelBorrador || (_esIngreso && aBool(d['tiene_tasa_hoy']))) _tasa.text = delDia;
     }
-    if (_categoria.isNotEmpty && _categoria != 'otro' && !_lista('categorias').any((c) => '${aInt(c['id'])}' == _categoria)) _categoria = '';
+    if (_categoria.isNotEmpty && (_categoria == 'otro' || !_lista('categorias').any((c) => '${aInt(c['id'])}' == _categoria))) _categoria = '';
+    if (!tiposRetiroEgreso.any((t) => t.clave == _tipoRetiro)) _tipoRetiro = 'egreso';
     if (_cuenta != null && !_lista('cuentas_propias').any((c) => aInt(c['id']) == _cuenta)) _cuenta = null;
     if (!_formas.any((f) => f.clave == _forma)) _forma = _formas.first.clave;
   }
@@ -528,6 +539,7 @@ class _TramiteNuevoPantallaState extends State<TramiteNuevoPantalla> {
       _items.length > 1 ||
       _items.any((i) => i.tieneAlgo) ||
       _categoria.isNotEmpty ||
+      _tipoRetiro != 'egreso' ||
       _cuenta != null ||
       _forma != 'transferencia' ||
       _soporte != null ||
@@ -566,6 +578,7 @@ class _TramiteNuevoPantallaState extends State<TramiteNuevoPantalla> {
       // Egreso e ingreso.
       'fecha': _fecha,
       'categoria': _categoria,
+      'tipo_retiro': _tipoRetiro,
       'cat_otro': _catOtro.text,
       'desc': _desc.text,
       'ref': _ref.text,
@@ -617,6 +630,8 @@ class _TramiteNuevoPantallaState extends State<TramiteNuevoPantalla> {
     _obs.text = t('obs');
     _fecha = t('fecha');
     _categoria = t('categoria');
+    final tr = t('tipo_retiro');
+    if (tiposRetiroEgreso.any((x) => x.clave == tr)) _tipoRetiro = tr;
     _catOtro.text = t('cat_otro');
     _desc.text = t('desc');
     _ref.text = t('ref');
@@ -1087,7 +1102,8 @@ class _TramiteNuevoPantallaState extends State<TramiteNuevoPantalla> {
       'clave_integracion': 'egreso',
       'payload[fecha]': _fecha,
       'payload[categoria_id]': _categoria,
-      'payload[categoria_otro_nombre]': _categoria == 'otro' ? _catOtro.text.trim() : '',
+      'payload[categoria_otro_nombre]': '',
+      'payload[tipo_retiro]': _tipoRetiro,
       'payload[descripcion]': _desc.text.trim(),
       'payload[referencia]': _efectivo ? '' : _ref.text.trim(),
       'payload[forma_pago]': f.clave,
@@ -1114,12 +1130,10 @@ class _TramiteNuevoPantallaState extends State<TramiteNuevoPantalla> {
       final f = _formaActual;
       if (_fecha.isEmpty) {
         error = 'La fecha es obligatoria.';
-      } else if (_categoria.isEmpty) {
-        error = 'Selecciona una categoría de gasto.';
-      } else if (_categoria == 'otro' && _catOtro.text.trim().isEmpty) {
-        error = 'Ingresa el nombre de la nueva categoría.';
+      } else if (_categoria.isEmpty || _categoria == 'otro') {
+        error = 'Selecciona un origen.';
       } else if (_desc.text.trim().isEmpty) {
-        error = 'La descripción del gasto es obligatoria.';
+        error = 'La descripción es obligatoria.';
       } else if (leerMonto(_monto.text) <= 0) {
         error = f.faltaMonto;
       } else if (f.cuenta != null && _cuenta == null) {
@@ -1588,15 +1602,36 @@ class _TramiteNuevoPantallaState extends State<TramiteNuevoPantalla> {
         children: [
           _campoFecha(hoy),
           _Desplegable<String>(
-            etiqueta: 'Categoría *',
-            valor: _categoria.isEmpty ? null : _categoria,
+            etiqueta: 'Orígenes *',
+            valor: _categoria.isEmpty || _categoria == 'otro' ? null : _categoria,
             opciones: [
               for (final c in categorias) ('${aInt(c['id'])}', aTexto(c['nombre'])),
-              ('otro', '➕ Crear nueva categoría…'),
             ],
             alElegir: (v) => setState(() => _categoria = v),
           ),
-          if (_categoria == 'otro') _Campo(etiqueta: 'Nombre de la nueva categoría *', ctrl: _catOtro, max: 100),
+          _Desplegable<String>(
+            etiqueta: 'Tipo de retiro *',
+            valor: tiposRetiroEgreso.any((t) => t.clave == _tipoRetiro) ? _tipoRetiro : 'egreso',
+            opciones: [
+              for (final t in tiposRetiroEgreso) (t.clave, t.texto),
+            ],
+            alElegir: (v) => setState(() => _tipoRetiro = v),
+          ),
+          if (!tiposRetiroEgreso.firstWhere((t) => t.clave == _tipoRetiro, orElse: () => tiposRetiroEgreso.first).cuentaGastoFinal)
+            Container(
+              key: const ValueKey('aviso_no_gasto_egreso'),
+              margin: const EdgeInsets.only(top: 10),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+              decoration: BoxDecoration(
+                color: pal.claro(const Color(0xFFEFF6FF)),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: pal.claro(const Color(0xFFBFDBFE))),
+              ),
+              child: Text(
+                'ℹ️ Este tipo de retiro descuenta del saldo de la cuenta/canal, pero no cuenta como un egreso para el gasto final.',
+                style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: pal.oscuro(const Color(0xFF1E40AF)), height: 1.35),
+              ),
+            ),
           _Campo(etiqueta: 'Descripción *', ctrl: _desc, lineas: 2, mayusculas: TextCapitalization.sentences),
           if (!_efectivo) _Campo(etiqueta: 'Referencia / comprobante', ctrl: _ref, max: 120),
         ],

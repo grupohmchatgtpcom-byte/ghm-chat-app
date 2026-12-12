@@ -217,7 +217,7 @@ class _Cotizacion extends StatelessWidget {
           ),
           if (txt(s, 'primer_item').isNotEmpty) PrimerProducto(icono: '🛍️', nombre: txt(s, 'primer_item'), total: items),
           BotonFicha(
-            texto: s['vigente'] == false ? '📄 Ver la cotización ↗' : '📄 Ver y enviar al cliente ↗',
+            texto: s['vigente'] == false ? '📄 Ver la cotización ↗' : '📄 Ver, editar o enviar ↗',
             color: _oro,
             alTocar: c.mensajeId > 0 ? () => abrirCotizacion(context, c.api, mensajeId: c.mensajeId, conv: c.conv, alCambiar: c.alCambiar, snapshotInicial: s) : null,
           ),

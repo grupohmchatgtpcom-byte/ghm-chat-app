@@ -224,6 +224,7 @@ class PosEstado extends ChangeNotifier {
     this.conv = 0,
     this.pedidoId = 0,
     this.desdeCotizacionId = 0,
+    this.editarCotizacionId = 0,
     this.pedidoClientePortalId = 0,
     this.ubicacionInicial = 0,
     this.productosIniciales = const [],
@@ -233,7 +234,9 @@ class PosEstado extends ChangeNotifier {
     this.colaPedidos,
     this.clienteInicial,
   })  : _local = local,
-        borrador = local != null && miId > 0 && desdeCotizacionId <= 0 && tiposConBorrador.contains(tipo) ? Borrador(local, clave: claveBorrador(miId, tipo, conv)) : null {
+        borrador = local != null && miId > 0 && desdeCotizacionId <= 0 && editarCotizacionId <= 0 && tiposConBorrador.contains(tipo)
+            ? Borrador(local, clave: claveBorrador(miId, tipo, conv))
+            : null {
     if (clienteInicial != null && clienteInicial!.isNotEmpty) {
       cliente = PosOffline.normalizarClienteParaPos(clienteInicial!);
     }
@@ -257,6 +260,9 @@ class PosEstado extends ChangeNotifier {
 
   /// La cotización desde la que se arma este pedido («Pasar a pedido»), o 0.
   final int desdeCotizacionId;
+
+  /// La cotización vigente que se está editando («Editar cotización»), o 0.
+  final int editarCotizacionId;
 
   /// Pedido del portal de Revisión gratis que se monta al abrir el POS de tienda (`Montar en POS`), o 0.
   final int pedidoClientePortalId;
@@ -546,6 +552,7 @@ class PosEstado extends ChangeNotifier {
   /// Facturar un pedido: lo que trajo `pos/inicio` de él (`folio`, `bloqueado`, `material`, `puede_credito`…).
   bool get facturando => esVenta && pedidoId > 0;
   bool get desdeCotizacion => tipo == 'pedido' && desdeCotizacionId > 0;
+  bool get editandoCotizacion => tipo == 'cotizacion' && editarCotizacionId > 0;
   bool get montandoPedidoPortal => esVenta && pedidoClientePortalId > 0;
   bool cargandoPedidoPortal = false;
   bool _yaMontoPedidoPortal = false;
@@ -933,6 +940,7 @@ class PosEstado extends ChangeNotifier {
         'tipo': tipo,
         if (facturando) 'pedido': '$pedidoId',
         if (desdeCotizacion) 'desde_cotizacion': '$desdeCotizacionId',
+        if (editandoCotizacion) 'editar_cotizacion': '$editarCotizacionId',
       }));
       await _aplicarInicio(r);
       return;
@@ -969,7 +977,7 @@ class PosEstado extends ChangeNotifier {
         }
         // Sin red, con el `inicio` del borrador y sin catálogo local: se ve lo guardado, y el catálogo dice que no hay conexión.
         errorBusqueda = 'Sin conexión: no se pudo buscar.';
-      } else if (e.sinRed && !esVenta && colaPedidos != null && miId > 0) {
+      } else if (e.sinRed && !esVenta && !desdeCotizacion && !editandoCotizacion && colaPedidos != null && miId > 0) {
         final sint = await PosOffline.leerInicioCache(miId, tipo) ??
             await PosOffline.sintetizarInicio(
               usuarioId: miId,
@@ -1065,7 +1073,7 @@ class PosEstado extends ChangeNotifier {
       notifyListeners();
       return;
     }
-    if (desdeCotizacion && r['cotizacion'] is Map) {
+    if ((desdeCotizacion || editandoCotizacion) && r['cotizacion'] is Map) {
       _cargarCotizacion(aMapa(r['cotizacion']));
       _calcularAlCargar = true;
     }
@@ -1114,7 +1122,7 @@ class PosEstado extends ChangeNotifier {
       ]);
   }
 
-  /// Carga una cotización vigente para convertirla en pedido (`DesdeCotizacion::paraElPos`).
+  /// Carga una cotización vigente para convertirla en pedido o editarla (`DesdeCotizacion`).
   void _cargarCotizacion(Map<String, dynamic> c) {
     final cli = aMapa(c['cliente']);
     if (cli.isNotEmpty) cliente = cli;
@@ -1122,8 +1130,14 @@ class PosEstado extends ChangeNotifier {
     if (cond == 'contado' || cond == 'credito') condicion = cond;
     final mon = aTexto(c['moneda']);
     if (mon == 'divisa' || mon == 'bcv' || mon == 'mixta') moneda = mon;
+    final mod = aTexto(c['modalidad']);
+    if (mod.isNotEmpty) modalidad = mod;
     final d = aInt(c['dias']);
     if (d > 0) dias = d;
+    final dpct = aNum(c['descuento_pct']);
+    if (dpct > 0) descuentoPct = dpct;
+    final taxCot = aInt(c['tax_rate_id']);
+    if (taxCot > 0) taxRateId = taxCot;
     nota = aTexto(c['nota']);
     lineas
       ..clear()
@@ -1627,6 +1641,7 @@ class PosEstado extends ChangeNotifier {
         if (impuestoHabilitado || taxRateId != null) 'tax_rate_id': taxRateId,
         if (facturando) 'pedido_id': pedidoId,
         if (desdeCotizacion) 'desde_cotizacion': desdeCotizacionId,
+        if (editandoCotizacion) 'editar_cotizacion': editarCotizacionId,
         if (modoDescuento != null) 'descuento_modo': modoDescuento,
         if (_clientesElegidos != _clientesVistos) 'cliente_nuevo': true,
         if (automatico) 'automatico': true,
@@ -1775,9 +1790,11 @@ class PosEstado extends ChangeNotifier {
       _envioHecho(r);
       // Enviado: el borrador sobra. Si falló (sin señal), se queda para la próxima.
       _olvidarBorrador();
-      return aTexto(r['msg']).isEmpty ? (esCotizacion ? 'Cotización guardada.' : (esPedido ? 'Pedido registrado.' : 'Solicitud registrada.')) : aTexto(r['msg']);
+      return aTexto(r['msg']).isEmpty
+          ? (editandoCotizacion ? 'Cotización actualizada.' : (esCotizacion ? 'Cotización guardada.' : (esPedido ? 'Pedido registrado.' : 'Solicitud registrada.')))
+          : aTexto(r['msg']);
     } on ApiError catch (e) {
-      if (e.sinRed && !esVenta && colaPedidos != null && miId > 0) {
+      if (e.sinRed && !esVenta && !editandoCotizacion && colaPedidos != null && miId > 0) {
         final ahoraSql = HoraServidor.formatoSql();
         final nombreCli = aTexto(cliente?['customer_name']).isNotEmpty ? aTexto(cliente?['customer_name']) : aTexto(cliente?['text']);
         final pendiente = PedidoPendiente(

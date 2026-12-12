@@ -53,6 +53,7 @@ class _FlujoCajaPantallaState extends State<FlujoCajaPantalla> {
   double? _tasaGastosHoy;
   Map<String, dynamic> _permisos = const {};
   List<Map<String, dynamic>> _categorias = const [];
+  List<Map<String, dynamic>> _tiposRetiro = const [];
   List<Map<String, dynamic>> _cuentas = const [];
   List<Map<String, dynamic>> _formas = const [];
   List<Map<String, dynamic>> _gastosFijos = const [];
@@ -61,7 +62,6 @@ class _FlujoCajaPantallaState extends State<FlujoCajaPantalla> {
   String _periodo = 'hoy'; // hoy | ayer | semana | mes | mes_ant | rango
   String _desde = '';
   String _hasta = '';
-  String _modoSaldos = 'actual'; // actual | periodo
   String _grupoCanal = 'usd'; // usd | bs | referencia
   String _canal = '';
   String _tipo = 'todos'; // todos | credito | debito | retiro | reembolso
@@ -106,7 +106,6 @@ class _FlujoCajaPantallaState extends State<FlujoCajaPantalla> {
         'periodo': _periodo,
         if (_periodo == 'rango' && _desde.isNotEmpty) 'desde': _desde,
         if (_periodo == 'rango' && _hasta.isNotEmpty) 'hasta': _hasta,
-        'modo_saldos': _modoSaldos,
         if (_canal.isNotEmpty) 'canal': _canal,
         if (_tipo != 'todos') 'tipo': _tipo,
         if (_categoriaId > 0) 'categoria_id': '$_categoriaId',
@@ -139,6 +138,7 @@ class _FlujoCajaPantallaState extends State<FlujoCajaPantalla> {
         _tasaGastosHoy = aNumONulo(r['tasa_gastos_hoy']);
         _permisos = aMapa(r['permisos']);
         _categorias = List<Map<String, dynamic>>.from(aListaDeMapas(r['categorias']));
+        _tiposRetiro = aListaDeMapas(r['tipos_retiro']);
         _cuentas = aListaDeMapas(r['cuentas']);
         _formas = aListaDeMapas(r['formas']);
         _gastosFijos = aListaDeMapas(r['gastos_fijos']);
@@ -329,6 +329,7 @@ class _FlujoCajaPantallaState extends State<FlujoCajaPantalla> {
       tasaVigente: _tasa,
       tasaGastosHoy: _tasaGastosHoy,
       categorias: _categorias,
+      tiposRetiro: _tiposRetiro,
       cuentas: _cuentas,
       formas: _formas,
       gastosFijos: _gastosFijos,
@@ -634,8 +635,6 @@ class _FlujoCajaPantallaState extends State<FlujoCajaPantalla> {
 
   Widget _seccionHero(FcPaleta p, Map<String, dynamic> d) {
     final r = aMapa(d['resumen']);
-    final netoUsd = aNum(r['neto_usd']);
-    final netoBs = aNum(r['neto_bs']);
     final movs = aInt(r['movimientos']);
     final porAprobar = d['por_aprobar'] == null ? 0 : aInt(d['por_aprobar']);
 
@@ -649,53 +648,21 @@ class _FlujoCajaPantallaState extends State<FlujoCajaPantalla> {
       }
     }
 
-    final colorNeto = netoUsd > 0.004 ? p.greenInk : (netoUsd < -0.004 ? p.redInk : p.label);
-    final iconoNeto = netoUsd > 0.004
-        ? Icons.trending_up_rounded
-        : (netoUsd < -0.004 ? Icons.trending_down_rounded : Icons.horizontal_rule_rounded);
+    final gastosUsd = r['egresos_usd'] != null ? aNum(r['egresos_usd']) : aNum(r['salidas_usd']);
+    final gastosBs = r['egresos_bs'] != null ? aNum(r['egresos_bs']) : aNum(r['salidas_bs']);
 
     return FcGrupo(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Icon(iconoNeto, size: 16, color: colorNeto),
-                        const SizedBox(width: 4),
-                        Flexible(
-                          child: Text(
-                            'Flujo neto$canalTxt',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: p.label2),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      fcUsd(netoUsd, conSigno: true),
-                      style: TextStyle(
-                        fontSize: 30,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: -0.8,
-                        color: colorNeto,
-                        fontFeatures: fcTabular,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      '${fcBs(netoBs, conSigno: true)} en movimientos Bs',
-                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: p.label2, fontFeatures: fcTabular),
-                    ),
-                  ],
+                child: Text(
+                  'Resumen$canalTxt',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800, color: p.label),
                 ),
               ),
               const SizedBox(width: 8),
@@ -713,14 +680,14 @@ class _FlujoCajaPantallaState extends State<FlujoCajaPantalla> {
               ),
             ],
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 10),
           LayoutBuilder(
             builder: (ctx, box) {
               final escala = MediaQuery.textScalerOf(ctx).scale(14);
               final apilar = box.maxWidth < 300 || escala > 16.5;
               final kpiIng = _KpiHeroTile(
                 key: const ValueKey('kpi_ingresos'),
-                titulo: 'Ingresos',
+                titulo: 'Total ingresos',
                 icono: Icons.south_west_rounded,
                 fondoIcono: p.greenSoft,
                 colorIcono: p.greenInk,
@@ -737,12 +704,12 @@ class _FlujoCajaPantallaState extends State<FlujoCajaPantalla> {
               );
               final kpiEgr = _KpiHeroTile(
                 key: const ValueKey('kpi_salidas'),
-                titulo: 'Salidas',
+                titulo: 'Total gastos',
                 icono: Icons.north_east_rounded,
                 fondoIcono: p.redSoft,
                 colorIcono: p.redInk,
-                usd: fcUsd(aNum(r['salidas_usd'])),
-                bs: fcBs(aNum(r['salidas_bs'])),
+                usd: fcUsd(gastosUsd),
+                bs: fcBs(gastosBs),
                 activo: _tipo == 'debito',
                 alTocar: () {
                   setState(() {
@@ -932,6 +899,7 @@ class _FlujoCajaPantallaState extends State<FlujoCajaPantalla> {
     final r = aMapa(d['resumen']);
     final canales = aListaDeMapas(d['canales']);
     final visibles = [for (final c in canales) if (txt(c, 'grupo') == _grupoCanal) c];
+    final cantRef = canales.where((c) => txt(c, 'grupo') == 'referencia').length;
 
     return FcGrupo(
       child: Column(
@@ -942,49 +910,37 @@ class _FlujoCajaPantallaState extends State<FlujoCajaPantalla> {
               Expanded(
                 child: Text('Cuentas y canales', style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800, color: p.label)),
               ),
-              SizedBox(
-                width: 156,
-                child: FcControlSegmentado<String>(
-                  opciones: const [
-                    (valor: 'actual', etiqueta: 'Actual', badge: 0),
-                    (valor: 'periodo', etiqueta: 'Período', badge: 0),
-                  ],
-                  valor: _modoSaldos,
-                  alCambiar: (m) {
-                    if (m == _modoSaldos) return;
-                    setState(() => _modoSaldos = m);
-                    _cargarDatos(apendizar: false);
-                  },
-                  alto: 32,
-                  tamanoLetra: 12,
-                ),
+              const SizedBox(width: 8),
+              Text(
+                'Bancos: saldo hoy',
+                style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: p.label2, fontFeatures: fcTabular),
               ),
             ],
           ),
           const SizedBox(height: 12),
 
-          // Tabs de grupo: USD | Bolívares | Referencia
+          // Tabs de grupo: Bancos / Efec. ($) | Bancos / Efec. (Bs) | Del período
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             child: Row(
               children: [
                 _TabGrupoCanal(
-                  titulo: 'USD',
+                  titulo: 'Bancos / Efec. (\$)',
                   valor: fcUsd(aNum(r['total_disponible_usd'])),
                   activo: _grupoCanal == 'usd',
                   alTocar: () => setState(() => _grupoCanal = 'usd'),
                 ),
                 const SizedBox(width: 8),
                 _TabGrupoCanal(
-                  titulo: 'Bolívares',
+                  titulo: 'Bancos / Efec. (Bs)',
                   valor: fcBs(aNum(r['total_disponible_bs'])),
                   activo: _grupoCanal == 'bs',
                   alTocar: () => setState(() => _grupoCanal = 'bs'),
                 ),
                 const SizedBox(width: 8),
                 _TabGrupoCanal(
-                  titulo: 'Referencia',
-                  valor: 'Crédito / Reemb.',
+                  titulo: 'Del período',
+                  valor: '${cantRef > 0 ? cantRef : 5} canales',
                   activo: _grupoCanal == 'referencia',
                   alTocar: () => setState(() => _grupoCanal = 'referencia'),
                 ),
@@ -1037,7 +993,7 @@ class _FlujoCajaPantallaState extends State<FlujoCajaPantalla> {
           Row(
             children: [
               Expanded(
-                child: Text('Top categorías de egresos', style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800, color: p.label)),
+                child: Text('Gastos por origen', style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800, color: p.label)),
               ),
               Text(
                 '${fcUsd(totalUsd)} · top ${cats.length}',
@@ -1200,7 +1156,7 @@ class _FlujoCajaPantallaState extends State<FlujoCajaPantalla> {
                     key: const ValueKey('fc_buscar_movs'),
                     controller: _buscarCtrl,
                     decoration: InputDecoration(
-                      hintText: 'Descripción, ref. o categoría…',
+                      hintText: 'Descripción, ref. u origen…',
                       hintStyle: TextStyle(color: p.label3, fontSize: 14.5),
                       border: InputBorder.none,
                       isDense: true,
@@ -1297,7 +1253,7 @@ class _FlujoCajaPantallaState extends State<FlujoCajaPantalla> {
                   ),
                 if (_categoriaId > 0)
                   _ChipFiltroActivo(
-                    etiqueta: 'Categoría: ${_categoriaNombre.isNotEmpty ? _categoriaNombre : '#$_categoriaId'}',
+                    etiqueta: 'Origen: ${_categoriaNombre.isNotEmpty ? _categoriaNombre : '#$_categoriaId'}',
                     alQuitar: () {
                       setState(() {
                         _categoriaId = 0;
@@ -1597,6 +1553,7 @@ class _TarjetaCanal extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = FcPaleta.of(context);
     final esUsd = txt(canal, 'moneda') == 'usd';
+    final porPeriodo = aBool(canal['por_periodo']);
     final saldo = aNum(canal['saldo']);
     final ing = aNum(canal['ing_rango']);
     final egr = aNum(canal['egr_rango']);
@@ -1651,10 +1608,23 @@ class _TarjetaCanal extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 4),
-            if (ing > 0 || egr > 0)
+            if (porPeriodo)
+              Text(
+                (ing > 0 || egr > 0) ? 'Acumulado del período' : 'Sin movs en período',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: activo ? p.bg.withValues(alpha: 0.65) : p.label3),
+              )
+            else if (ing > 0 || egr > 0)
               Wrap(
-                spacing: 6,
+                spacing: 4,
+                runSpacing: 2,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
+                  Text(
+                    'Saldo hoy ·',
+                    style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: activo ? p.bg.withValues(alpha: 0.7) : p.label3),
+                  ),
                   if (ing > 0)
                     Text(
                       '+${esUsd ? '\$${fcNumero(ing, 0)}' : fcNumero(ing, 0)}',
@@ -1679,7 +1649,7 @@ class _TarjetaCanal extends StatelessWidget {
               )
             else
               Text(
-                'Sin movs en rango',
+                'Saldo disponible hoy',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: activo ? p.bg.withValues(alpha: 0.65) : p.label3),
@@ -1752,6 +1722,7 @@ class _FilaMovimiento extends StatelessWidget {
 
     final soportes = aListaDeMapas(mov['soportes']);
     final aprobacion = txt(mov, 'aprobacion');
+    final tipoRetiro = txt(mov, 'tipo_retiro');
     final catColor = aColor(mov['categoria_color']) ?? p.label3;
 
     return InkWell(
@@ -1784,6 +1755,8 @@ class _FilaMovimiento extends StatelessWidget {
                     runSpacing: 4,
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
+                      if (tipoRetiro.isNotEmpty && tipoRetiro != 'egreso')
+                        _EtiquetaMini(txt(mov, 'tipo_label'), p.fill, p.label2),
                       Text(
                         txt(mov, 'canal_nombre'),
                         style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: p.label2),

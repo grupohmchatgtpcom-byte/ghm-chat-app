@@ -73,6 +73,14 @@ Future<String?> abrirPedidoDesdeCotizacion(BuildContext context, {required Api a
   );
 }
 
+/// «Editar cotización» desde su ficha del chat o desde Proceso de facturación: abre el POS de cotización
+/// precargado con sus productos, cliente y negociación, y al guardar actualiza la misma cotización.
+Future<String?> abrirEditarCotizacionPos(BuildContext context, {required Api api, required int cotizacionId, int conv = 0}) {
+  return Navigator.of(context).push(
+    MaterialPageRoute<String>(builder: (_) => PosSolicitudPantalla(api: api, tipo: 'cotizacion', conv: conv, editarCotizacionId: cotizacionId)),
+  );
+}
+
 /// «🛒 Montar en POS» desde una ficha de Pedido de cliente del portal de Revisión gratis (`revision_pedido`):
 /// abre el POS de venta en la tienda del pedido y carga sus productos y cliente directamente en el carrito.
 Future<String?> abrirMontarPedidoClientePos(
@@ -116,6 +124,7 @@ class PosSolicitudPantalla extends StatefulWidget {
     this.conv = 0,
     this.pedidoId = 0,
     this.desdeCotizacionId = 0,
+    this.editarCotizacionId = 0,
     this.pedidoClientePortalId = 0,
     this.ubicacionInicial = 0,
     this.productosIniciales = const [],
@@ -132,6 +141,9 @@ class PosSolicitudPantalla extends StatefulWidget {
 
   /// La cotización desde la que se crea este pedido (`abrirPedidoDesdeCotizacion`), o 0.
   final int desdeCotizacionId;
+
+  /// La cotización vigente que se edita (`abrirEditarCotizacionPos`), o 0.
+  final int editarCotizacionId;
 
   /// El pedido del portal de Revisión gratis que se monta al abrir el POS (`abrirMontarPedidoClientePos`), o 0.
   final int pedidoClientePortalId;
@@ -162,7 +174,7 @@ class _PosSolicitudPantallaState extends State<PosSolicitudPantalla> {
   String get _titulo => switch (widget.tipo) {
         'comodato' => 'Solicitud de comodato',
         'pedido' => 'Nuevo pedido',
-        'cotizacion' => 'Cotización',
+        'cotizacion' => widget.editarCotizacionId > 0 ? 'Editar cotización' : 'Cotización',
         'venta' => widget.pedidoId > 0 ? 'Facturar pedido' : 'Vender',
         _ => 'Solicitud de POP',
       };
@@ -191,6 +203,7 @@ class _PosSolicitudPantallaState extends State<PosSolicitudPantalla> {
       conv: widget.conv,
       pedidoId: widget.pedidoId,
       desdeCotizacionId: widget.desdeCotizacionId,
+      editarCotizacionId: widget.editarCotizacionId,
       pedidoClientePortalId: widget.pedidoClientePortalId,
       ubicacionInicial: widget.ubicacionInicial,
       productosIniciales: widget.productosIniciales,
@@ -207,7 +220,7 @@ class _PosSolicitudPantallaState extends State<PosSolicitudPantalla> {
   /// Si hay uno a medias, «¿lo sigues o empiezas otro?» antes de cargar: con «Seguir», lo guardado se ve aunque no haya
   /// red, y el servidor completa lo demás al llegar.
   Future<void> _abrir() async {
-    final b = (widget.productosIniciales.isNotEmpty || widget.pedidoClientePortalId > 0) ? null : await _e.leerBorrador();
+    final b = (widget.productosIniciales.isNotEmpty || widget.pedidoClientePortalId > 0 || widget.editarCotizacionId > 0) ? null : await _e.leerBorrador();
     if (!mounted) return;
     if (b != null) {
       setState(() => _preguntando = true);
@@ -222,7 +235,7 @@ class _PosSolicitudPantallaState extends State<PosSolicitudPantalla> {
     }
     await _e.cargar();
     if (!mounted) return;
-    if (_e.desdeCotizacion && !_abrioRevisionInicial && _e.inicio != null) {
+    if ((_e.desdeCotizacion || _e.editandoCotizacion) && !_abrioRevisionInicial && _e.inicio != null) {
       _abrioRevisionInicial = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _revisar();
@@ -1576,13 +1589,15 @@ class _RevisarState extends State<_Revisar> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(_e.nombre, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: pal.oscuro(widget.color))),
-                    if (_e.desdeCotizacion)
+                    if (_e.desdeCotizacion || _e.editandoCotizacion)
                       Padding(
                         padding: const EdgeInsets.only(top: 6),
                         child: Pastilla(
-                          '📄 Desde cotización ${_e.folioCotizacion}',
-                          fondo: const Color(0xFFE0F2FE),
-                          letra: const Color(0xFF0369A1),
+                          _e.editandoCotizacion
+                              ? '✏️ Editando ${_e.folioCotizacion}'
+                              : '📄 Desde cotización ${_e.folioCotizacion}',
+                          fondo: _e.editandoCotizacion ? const Color(0xFFCCFBF1) : const Color(0xFFE0F2FE),
+                          letra: _e.editandoCotizacion ? const Color(0xFF0F766E) : const Color(0xFF0369A1),
                         ),
                       ),
                     const SizedBox(height: 6),
@@ -1649,7 +1664,7 @@ class _RevisarState extends State<_Revisar> {
                       ? '⏳ Enviando…'
                       : (_e.esVenta
                           ? (_e.total == null ? 'Cobrar' : 'Cobrar ${usd(_e.total)}')
-                          : (_e.esCotizacion ? 'Guardar cotización' : (_e.esPedido ? 'Agendar pedido' : 'Enviar solicitud')))),
+                          : (_e.editandoCotizacion ? 'Guardar cambios' : (_e.esCotizacion ? 'Guardar cotización' : (_e.esPedido ? 'Agendar pedido' : 'Enviar solicitud'))))),
                 ),
         ),
       ),

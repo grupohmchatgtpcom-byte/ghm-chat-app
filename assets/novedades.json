@@ -1,5 +1,32 @@
 [
   {
+    "version": "0.9.86",
+    "build": 112,
+    "fecha": "2026-12-12",
+    "novedades": [
+      {
+        "emoji": "📋",
+        "titulo": "Planificación diaria nativa: herramienta del chat, ficha y tablero en Mi panel",
+        "texto": "Crea y actualiza tu planificación diaria con tus compañeros frecuentes y formato de tienda directo desde el menú ⊞, marca el avance en la ficha del grupo o en Mi agenda, y supervisa cumplimiento, rachas y colaboradores asignados desde Mi panel."
+      },
+      {
+        "emoji": "🏢",
+        "titulo": "Ubicaciones de colaboradores mejorado",
+        "texto": "Renombrado a «Ubicaciones de colaboradores». Ahora al agregar personal a una sede puedes ver todas las demás sedes del usuario y retirarlo de cualquiera de ellas al instante sin cerrar la hoja."
+      },
+      {
+        "emoji": "💰",
+        "titulo": "Flujo de caja y formularios de Egresos actualizados",
+        "texto": "Resumen superior más limpio con Total ingresos y Total gastos (sin bloque de flujo neto), saldos bancarios fijados al disponible de hoy y selector de Orígenes + Tipo de retiro en todos los formularios de egreso."
+      },
+      {
+        "emoji": "✏️",
+        "titulo": "Editar cotizaciones desde las fichas del chat",
+        "texto": "Ahora las vendedoras pueden modificar productos, cantidades, cliente o descuentos de una cotización vigente directo desde su ficha en el chat o desde Proceso de facturación, actualizando la ficha al instante."
+      }
+    ]
+  },
+  {
     "version": "0.9.85",
     "build": 111,
     "fecha": "2026-12-11",

@@ -120,6 +120,7 @@ class _FichaCotizacionPantallaState extends State<FichaCotizacionPantalla> {
       'enlace': txt(s, 'enlace'),
       'whatsapp': txt(s, 'whatsapp'),
       'puede_pasar': false,
+      'puede_editar': false,
       'cotizacion': {
         ...s,
         'lineas': lineas,
@@ -206,6 +207,29 @@ class _FichaCotizacionPantallaState extends State<FichaCotizacionPantalla> {
                         if (mounted) avisoCorto(context, 'Enlace copiado.');
                       },
                     ),
+                    if (aBool(d['puede_editar']))
+                      _Accion(
+                        key: const ValueKey('ficha_cot_editar'),
+                        texto: '✏️ Editar cotización',
+                        color: const Color(0xFF0F766E),
+                        alTocar: () async {
+                          final cotId = aInt(c['cotizacion_id']) > 0
+                              ? aInt(c['cotizacion_id'])
+                              : (aInt(c['id']) > 0 ? aInt(c['id']) : aInt(c['pedido_id']));
+                          if (cotId <= 0) return;
+                          final msg = await abrirEditarCotizacionPos(
+                            context,
+                            api: widget.api,
+                            cotizacionId: cotId,
+                            conv: conv,
+                          );
+                          if (!mounted) return;
+                          if (msg != null) {
+                            avisoCorto(context, msg);
+                            await _cargar();
+                          }
+                        },
+                      ),
                     if (aBool(d['puede_pasar']))
                       _Accion(
                         texto: '🛒 Pasar a pedido',
@@ -284,7 +308,7 @@ class _FichaCotizacionPantallaState extends State<FichaCotizacionPantalla> {
 }
 
 class _Accion extends StatelessWidget {
-  const _Accion({required this.texto, required this.color, required this.alTocar});
+  const _Accion({super.key, required this.texto, required this.color, required this.alTocar});
 
   final String texto;
   final Color color;

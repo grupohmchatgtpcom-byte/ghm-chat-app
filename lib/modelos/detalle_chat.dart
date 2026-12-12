@@ -7,6 +7,7 @@ import 'util.dart';
 const herramientasDeGrupo = <(String clave, String icono, String nombre)>[
   ('mi_aviso', '⏰', 'Avisar a RRHH'),
   ('mi_planificacion', '📅', 'Mi planificación'),
+  ('planificacion_diaria', '📋', 'Planificación diaria'),
   ('panel_equipo', '👥', 'Panel del equipo'),
   ('pedido', '🛒', 'Nuevo pedido'),
   ('pedido_pop', '📦', 'Solicitud de POP'),

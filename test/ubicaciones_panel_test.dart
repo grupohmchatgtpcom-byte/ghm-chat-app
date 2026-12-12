@@ -167,7 +167,7 @@ void main() {
     await tester.pumpWidget(MaterialApp(home: Scaffold(body: BotonUbicacionesPanel(api: api, alTocar: () {}))));
     await tester.pumpAndSettle();
 
-    expect(find.text('Ubicaciones'), findsOneWidget);
+    expect(find.text('Ubicaciones de colaboradores'), findsOneWidget);
     expect(find.text('20'), findsOneWidget);
     expect(find.text('65 con sede · 59 sin sede'), findsOneWidget);
   });
@@ -212,6 +212,7 @@ void main() {
     await tester.pumpWidget(MaterialApp(home: UbicacionesPanelPantalla(api: api)));
     await tester.pumpAndSettle();
 
+    expect(find.text('Ubicaciones de colaboradores'), findsOneWidget);
     expect(find.text('GHM OIL GTO'), findsOneWidget);
     expect(find.text('ANZOATEGUI AUTOMOTRIZ'), findsOneWidget);
     expect(find.text('1 con sede fija'), findsOneWidget);
@@ -315,5 +316,61 @@ void main() {
 
     expect(tester.takeException(), isNull);
     expect(find.text('GHM OIL GTO'), findsOneWidget);
+  });
+
+  testWidgets('Hoja Agregar muestra todas las otras sedes del usuario y permite quitarlas inline', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    var pedroEnGto = true;
+    Map<String, dynamic>? payloadSacar;
+
+    final api = Api(
+      cliente: MockClient((req) async {
+        final p = req.url.path;
+        if (p.endsWith('/mi-panel/ubicaciones-usuarios/inicio')) {
+          return _jsonOk({
+            'ok': true,
+            'config': {'hoy': '2026-12-11', 'puede_gestionar': true},
+            'datos_iniciales': _payloadBase(pedroEnGto: pedroEnGto),
+          });
+        }
+        if (p.endsWith('/mi-panel/ubicaciones-usuarios/sacar')) {
+          payloadSacar = jsonDecode(req.body) as Map<String, dynamic>;
+          pedroEnGto = false;
+          return _jsonOk({
+            'msg': 'Ubicación GHM OIL GTO retirada.',
+            ..._payloadBase(pedroEnGto: false),
+          });
+        }
+        return _jsonOk(_payloadBase(pedroEnGto: pedroEnGto));
+      }),
+    );
+
+    await tester.pumpWidget(MaterialApp(home: UbicacionesPanelPantalla(api: api)));
+    await tester.pumpAndSettle();
+
+    // Abrir detalle de ANZOATEGUI AUTOMOTRIZ (id=2) y pulsar Agregar colaborador
+    await tester.tap(find.text('ANZOATEGUI AUTOMOTRIZ'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Agregar colaborador'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Agregar a ANZOATEGUI AUTOMOTRIZ'), findsOneWidget);
+    // Pedro López (101) está en GHM OIL GTO (1): aparece su chip ámbar con botón ×
+    expect(find.byKey(const Key('ubic_agr_sacar_101_1')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('ubic_agr_sacar_101_1')));
+    await tester.pumpAndSettle();
+    expect(find.text('¿Quitar GHM OIL GTO?'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('ubic_agr_sacar_ok_101_1')));
+    await tester.pumpAndSettle();
+
+    expect(payloadSacar, {'location_id': 1, 'user_id': 101});
+    // La hoja sigue abierta y el chip ya desapareció
+    expect(find.text('Agregar a ANZOATEGUI AUTOMOTRIZ'), findsOneWidget);
+    expect(find.byKey(const Key('ubic_agr_sacar_101_1')), findsNothing);
   });
 }

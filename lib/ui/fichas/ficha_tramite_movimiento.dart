@@ -162,13 +162,25 @@ class _Tramite extends StatelessWidget {
               child: Text(desc, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: pal.tinta, height: 1.35)),
             ),
           ],
-          if (prov.isNotEmpty || forma.isNotEmpty || (primer.isEmpty && items > 0))
+          if (prov.isNotEmpty ||
+              forma.isNotEmpty ||
+              (primer.isEmpty && items > 0) ||
+              (fichaDeEgreso && (txt(s, 'categoria_nombre').isNotEmpty || (txt(s, 'tipo_retiro').isNotEmpty && txt(s, 'tipo_retiro') != 'egreso'))))
             Padding(
               padding: const EdgeInsets.only(bottom: 6),
               child: Wrap(
                 spacing: 6,
                 runSpacing: 6,
                 children: [
+                  if (fichaDeEgreso && txt(s, 'tipo_retiro').isNotEmpty && txt(s, 'tipo_retiro') != 'egreso')
+                    _Chip(
+                      '🏷️ ${txt(s, 'tipo_retiro_label').isNotEmpty ? txt(s, 'tipo_retiro_label') : txt(s, 'tipo_retiro')}',
+                      const Color(0xFFE0F2FE),
+                      const Color(0xFF0369A1),
+                      const Color(0xFFBAE6FD),
+                    ),
+                  if (fichaDeEgreso && txt(s, 'categoria_nombre').isNotEmpty)
+                    _Chip('📍 ${txt(s, 'categoria_nombre')}', pal.superficie, pal.tinta2, pal.borde),
                   if (prov.isNotEmpty) _Chip('🏢 $prov', pal.superficie, pal.tinta2, pal.borde),
                   if (forma.isNotEmpty) _Chip('💳 $forma', const Color(0xFFEFF6FF), azulPedido, const Color(0xFFBFDBFE)),
                   if (primer.isEmpty && items > 0) _Chip('📦 $items ítem(s)', const Color(0xFFFAF5FF), const Color(0xFF7E22CE), const Color(0xFFE9D5FF)),

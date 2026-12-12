@@ -24,6 +24,8 @@ Map<String, dynamic> _datosBase({
       'resumen': {
         'ingresos_usd': 1450.00,
         'ingresos_bs': 24250.00,
+        'egresos_usd': 320.00,
+        'egresos_bs': 9700.00,
         'salidas_usd': 320.00,
         'salidas_bs': 9700.00,
         'neto_usd': 1130.00,
@@ -53,10 +55,10 @@ Map<String, dynamic> _datosBase({
         },
       },
       'canales': [
-        {'slug': 'dolarEfectivo', 'nombre': '\$ efectivo', 'moneda': 'usd', 'grupo': 'usd', 'saldo': 1250.0, 'ing_rango': 800.0, 'egr_rango': 100.0},
-        {'slug': 'zelle', 'nombre': 'Zelle', 'moneda': 'usd', 'grupo': 'usd', 'saldo': 4170.5, 'ing_rango': 650.0, 'egr_rango': 220.0},
-        {'slug': 'bdv', 'nombre': 'BDV', 'moneda': 'bs', 'grupo': 'bs', 'saldo': 128400.0, 'ing_rango': 24250.0, 'egr_rango': 9700.0},
-        {'slug': 'facturadoCredito', 'nombre': 'Facturado a crédito', 'moneda': 'usd', 'grupo': 'referencia', 'saldo': 900.0, 'ing_rango': 0.0, 'egr_rango': 0.0},
+        {'slug': 'dolarEfectivo', 'nombre': '\$ efectivo', 'moneda': 'usd', 'grupo': 'usd', 'por_periodo': false, 'saldo': 1250.0, 'ing_rango': 800.0, 'egr_rango': 100.0},
+        {'slug': 'zelle', 'nombre': 'Zelle', 'moneda': 'usd', 'grupo': 'usd', 'por_periodo': false, 'saldo': 4170.5, 'ing_rango': 650.0, 'egr_rango': 220.0},
+        {'slug': 'bdv', 'nombre': 'BDV', 'moneda': 'bs', 'grupo': 'bs', 'por_periodo': false, 'saldo': 128400.0, 'ing_rango': 24250.0, 'egr_rango': 9700.0},
+        {'slug': 'facturadoCredito', 'nombre': 'Facturado a crédito', 'moneda': 'usd', 'grupo': 'referencia', 'por_periodo': true, 'saldo': 900.0, 'ing_rango': 0.0, 'egr_rango': 0.0},
       ],
       'top_categorias': [
         {'id': 10, 'nombre': 'Servicios públicos', 'color': '#0ea5e9', 'total_usd': 220.0, 'pct': 68.8},
@@ -132,8 +134,15 @@ Map<String, dynamic> _inicioBase({bool flujoCerrado = false}) => {
         'cerrar_cobros_efectivo': true,
       },
       'categorias': [
-        {'id': 10, 'nombre': 'Servicios públicos', 'color': '#0ea5e9'},
-        {'id': 11, 'nombre': 'Fletes', 'color': '#f97316'},
+        {'id': 10, 'nombre': 'Tiendas GHM', 'color': '#0ea5e9'},
+        {'id': 11, 'nombre': 'Vehículos', 'color': '#f97316'},
+      ],
+      'tipos_retiro': [
+        {'clave': 'egreso', 'label': 'Egreso', 'cuenta_gasto_final': true},
+        {'clave': 'retiro', 'label': 'Retiro', 'cuenta_gasto_final': false},
+        {'clave': 'reembolso', 'label': 'Reembolso', 'cuenta_gasto_final': false},
+        {'clave': 'pago_atrasado', 'label': 'Pago atrasado', 'cuenta_gasto_final': true},
+        {'clave': 'deposito_bancario_hm', 'label': 'Depósito bancario HM', 'cuenta_gasto_final': false},
       ],
       'cuentas': [
         {'id': 1, 'nombre': 'BDV Corriente', 'numero': '010200001234'},
@@ -284,7 +293,12 @@ void main() {
 
     final mainScroll = find.byType(Scrollable).first;
     expect(find.text('Flujo de caja'), findsWidgets);
-    expect(find.text('+\$1.130,00'), findsOneWidget);
+    expect(find.text('Flujo neto'), findsNothing);
+    expect(find.text('+\$1.130,00'), findsNothing);
+    expect(find.text('Resumen'), findsOneWidget);
+    expect(find.text('Total ingresos'), findsOneWidget);
+    expect(find.text('Total gastos'), findsOneWidget);
+    expect(find.text('Bancos: saldo hoy'), findsOneWidget);
     expect(find.text('2 egresos por aprobar'), findsOneWidget);
 
     // Tocar canal Zelle filtra `/datos?canal=zelle`
@@ -295,9 +309,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(queriesDatos.any((q) => q['canal'] == 'zelle'), isTrue);
 
-    // Verificar top categorías y tocar movimiento #501 para abrir detalle
+    // Verificar gastos por origen y tocar movimiento #501 para abrir detalle
     final catTop = find.byKey(const ValueKey('cat_top_10'));
     await tester.scrollUntilVisible(catTop, 200, scrollable: mainScroll);
+    expect(find.text('Gastos por origen'), findsOneWidget);
     expect(find.text('Servicios públicos'), findsWidgets);
 
     final filaMov = find.byKey(const ValueKey('mov_501'));
@@ -308,6 +323,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Egreso #501'), findsOneWidget);
+    expect(find.text('Origen'), findsOneWidget);
     expect(find.text('REF-889912'), findsOneWidget);
     expect(find.text('Abrir soporte PDF'), findsOneWidget);
   });
@@ -330,11 +346,23 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Nuevo egreso'), findsOneWidget);
+    expect(find.text('Orígenes *'), findsOneWidget);
+    expect(find.text('Tipo de retiro *'), findsOneWidget);
     expect(find.byKey(const ValueKey('reg_categoria')), findsOneWidget);
+    expect(find.byKey(const ValueKey('reg_tipo_retiro')), findsOneWidget);
+    expect(find.byKey(const ValueKey('reg_tipo_retiro_info')), findsNothing);
     expect(find.byKey(const ValueKey('reg_gasto_fijo')), findsOneWidget);
 
-    // Ingresar Bs 1000 en Pago Móvil -> debe mostrar comisión 0.3% (Bs 3,00)
+    // Elegir Tipo de retiro = Retiro muestra aviso de que no cuenta como gasto final
     final sheetScroll = find.descendant(of: find.byType(BottomSheet), matching: find.byType(Scrollable)).first;
+    await tester.scrollUntilVisible(find.byKey(const ValueKey('reg_tipo_retiro')), 150, scrollable: sheetScroll);
+    await tester.tap(find.byKey(const ValueKey('reg_tipo_retiro')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Retiro').last);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('reg_tipo_retiro_info')), findsOneWidget);
+
+    // Ingresar Bs 1000 en Pago Móvil -> debe mostrar comisión 0.3% (Bs 3,00)
     final campoBs = find.byKey(const ValueKey('reg_monto_bs'));
     await tester.scrollUntilVisible(campoBs, 180, scrollable: sheetScroll);
     await tester.enterText(campoBs, '1000');
@@ -350,6 +378,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Nuevo ingreso'), findsOneWidget);
     expect(find.byKey(const ValueKey('reg_categoria')), findsNothing);
+    expect(find.byKey(const ValueKey('reg_tipo_retiro')), findsNothing);
+    expect(find.byKey(const ValueKey('reg_tipo_retiro_info')), findsNothing);
     await tester.scrollUntilVisible(find.byKey(const ValueKey('reg_observacion')), 180, scrollable: sheetScroll);
     expect(find.byKey(const ValueKey('reg_observacion')), findsOneWidget);
   });

@@ -78,6 +78,7 @@ import 'mi_aviso.dart';
 import 'mis_clientes.dart';
 import 'observacion_nueva.dart';
 import 'planificacion.dart';
+import 'planificacion_diaria.dart';
 import 'planificar_rutas.dart';
 import 'pos_solicitud.dart';
 import 'terminal_asistencia.dart';
@@ -1368,6 +1369,10 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
       case 'mi_planificacion' || 'panel_equipo':
         // Lo que se asigna o se cumple llega a los chats «Tú» por el servidor: aquí no hay ficha que traer.
         await abrirPlanificacion(context, _estado.api, equipo: elegida == 'panel_equipo');
+      case 'planificacion_diaria':
+        // «Planificación diaria» (0.9.86): actividades del día, compañeros frecuentes y enlace con Mi agenda.
+        final plan = await abrirPlanificacionDiaria(context, api: _estado.api, conv: widget.conversacion.id);
+        if (plan != null) _alGuardarHerramienta(plan);
       case 'mi_ruta':
         // La ficha de cada visita queda en este chat (`chat_conv`), o en «Tú» si aquí no cabe.
         await abrirMisClientes(context, _estado.api, conv: widget.conversacion.id);
