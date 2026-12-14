@@ -422,7 +422,16 @@ class _VehiculosPanelPantallaState extends State<VehiculosPanelPantalla> {
                     PlacaVehiculo(aTexto(v['placa'])),
                     const SizedBox(height: 3),
                     Text(aTexto(v['nombre']), style: TextStyle(fontSize: 15.5, height: 1.25, fontWeight: FontWeight.w800, color: _tinta)),
-                    Text(linea, style: TextStyle(fontSize: 13, color: _gris, fontFeatures: _cifras)),
+                    const SizedBox(height: 2),
+                    Row(
+                      children: [
+                        if (aTexto(v['responsable']).isNotEmpty) ...[
+                          CaraColaborador(api: widget.api, foto: aTexto(v['cara']), nombre: aTexto(v['responsable']), lado: 18),
+                          const SizedBox(width: 6),
+                        ],
+                        Expanded(child: Text(linea, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: _gris, fontFeatures: _cifras))),
+                      ],
+                    ),
                   ],
                 ),
               ),

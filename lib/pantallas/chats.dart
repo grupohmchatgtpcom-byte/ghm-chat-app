@@ -2113,6 +2113,7 @@ class _ResultadoMsgGlobal {
     required this.conversacionFoto,
     required this.archivado,
     required this.autor,
+    this.autorFoto,
     required this.esMio,
     required this.fecha,
     required this.texto,
@@ -2126,6 +2127,7 @@ class _ResultadoMsgGlobal {
         conversacionFoto: aTexto(j['conversacion_foto']).trim().isEmpty ? null : aTexto(j['conversacion_foto']).trim(),
         archivado: aBool(j['archivado']),
         autor: aTexto(j['autor']).trim(),
+        autorFoto: aTexto(j['autor_foto']).trim().isEmpty ? null : aTexto(j['autor_foto']).trim(),
         esMio: aBool(j['es_mio']),
         fecha: DateTime.tryParse(aTexto(j['fecha']).trim().replaceFirst(' ', 'T')),
         texto: aTexto(j['texto']).trim(),
@@ -2138,6 +2140,7 @@ class _ResultadoMsgGlobal {
   final String? conversacionFoto;
   final bool archivado;
   final String autor;
+  final String? autorFoto;
   final bool esMio;
   final DateTime? fecha;
   final String texto;
@@ -2246,7 +2249,7 @@ class _FilaMensajeGlobal extends StatelessWidget {
             Avatar(
               id: item.conversacionId,
               titulo: item.conversacionTitulo,
-              foto: item.conversacionFoto,
+              foto: item.conversacionFoto ?? (!item.esMio && item.conversacionTipo != 'grupo' ? item.autorFoto : null),
               icono: item.conversacionTipo == 'grupo' ? Icons.group_rounded : null,
               radio: 24,
             ),
@@ -2283,6 +2286,14 @@ class _FilaMensajeGlobal extends StatelessWidget {
                     text: TextSpan(
                       style: TextStyle(fontSize: 13.5, color: pal.tgMensaje),
                       children: [
+                        if (!item.esMio && item.conversacionTipo == 'grupo' && item.autorFoto != null)
+                          WidgetSpan(
+                            alignment: PlaceholderAlignment.middle,
+                            child: Padding(
+                              padding: const EdgeInsets.only(right: 4),
+                              child: Avatar(id: item.id, titulo: item.autor, foto: item.autorFoto, radio: 8),
+                            ),
+                          ),
                         if (prefijo.isNotEmpty) TextSpan(text: prefijo, style: const TextStyle(fontWeight: FontWeight.w600)),
                         trozoResaltado(item.texto, q, marca),
                       ],

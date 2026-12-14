@@ -1,12 +1,13 @@
 import 'package:flutter/material.dart';
 
 import '../api/api.dart';
-import '../modelos/fichas.dart';
+import '../api/fotos.dart';
 import '../modelos/util.dart';
 import '../ui/abrir_archivo.dart';
 import '../ui/apariencia.dart';
 import '../ui/checkin_piezas.dart';
 import '../ui/ficha_comun.dart';
+import '../ui/ficha_tarjetas.dart' show urlFotoRrhh;
 
 const _verde = Color(0xFF15803D);
 
@@ -466,6 +467,6 @@ class FotoPersona extends StatelessWidget {
       color: pal.claro(const Color(0xFFE0E7FF)),
       child: Text(_iniciales, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: pal.oscuro(const Color(0xFF3730A3)))),
     );
-    return ClipOval(child: foto.isEmpty ? iniciales : FotoDeRed(urlDelSitio(foto), ancho: 46, alto: 46, respaldo: iniciales));
+    return ClipOval(child: foto.isEmpty ? iniciales : FotoDeRed(urlFotoRrhh(foto), ancho: 46, alto: 46, cabeceras: CacheFotos.api?.cabeceras, respaldo: iniciales));
   }
 }

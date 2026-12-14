@@ -62,8 +62,21 @@ class _Asistencia extends StatelessWidget {
                     soportes: fotosMarcas,
                     titulo: 'Foto de asistencia',
                   ),
-                Text(txt(a, 'colaborador'), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: pal.tinta)),
-                if (sub.isNotEmpty) Text(sub, style: TextStyle(fontSize: 11.5, color: pal.gris)),
+                Row(
+                  children: [
+                    CaraColaborador(api: c.api, foto: txt(a, 'colaborador_foto'), nombre: txt(a, 'colaborador'), lado: 32),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(txt(a, 'colaborador'), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: pal.tinta)),
+                          if (sub.isNotEmpty) Text(sub, style: TextStyle(fontSize: 11.5, color: pal.gris)),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
                 if (nuevo) ...[
                   const SizedBox(height: 8),
                   _ConNegritas(texto: txt(a, 'resumen'), negritas: [txt(a, 'quien'), txt(a, 'colaborador'), txt(a, 'dia')]),
@@ -354,7 +367,16 @@ class _AvisoAsistencia extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text.rich(TextSpan(style: TextStyle(fontSize: 14, height: 1.4, fontWeight: FontWeight.w500, color: pal.tinta), children: partes)),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    CaraColaborador(api: c.api, foto: txt(a, 'colaborador_foto'), nombre: txt(a, 'colaborador'), lado: 30),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text.rich(TextSpan(style: TextStyle(fontSize: 14, height: 1.4, fontWeight: FontWeight.w500, color: pal.tinta), children: partes)),
+                    ),
+                  ],
+                ),
                 if (sub.isNotEmpty)
                   Padding(padding: const EdgeInsets.only(top: 4), child: Text(sub, style: TextStyle(fontSize: 12, height: 1.4, color: pal.gris))),
                 if (relato.isNotEmpty)

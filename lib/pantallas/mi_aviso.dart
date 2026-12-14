@@ -5,6 +5,7 @@ import '../estado/app_estado.dart';
 import '../estado/mi_aviso_estado.dart';
 import '../modelos/util.dart';
 import '../ui/apariencia.dart';
+import '../ui/avatar.dart';
 
 /// «Avisar a RRHH» (la herramienta del chat, marcada a todos, 22 oct 2026) y la tarjeta «Tu aviso de hoy» de Mi panel:
 /// «Voy tarde» o «Hoy no voy» con el porqué, como en la web. La tarjeta y lo que se puede hacer los decide el
@@ -449,22 +450,31 @@ class _FormularioAvisoState extends State<_FormularioAviso> {
         children: [
           _Caja(
             child: _casa
-                ? Column(
+                ? Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text.rich(TextSpan(children: [
-                        const TextSpan(text: 'Avisas como '),
-                        TextSpan(text: nombre, style: const TextStyle(fontWeight: FontWeight.w800)),
-                      ]), style: TextStyle(fontSize: 15, color: pal.tinta)),
-                      if (sub.isNotEmpty) Text(sub, style: TextStyle(fontSize: 13, color: pal.gris)),
-                      Theme(
-                        data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
-                        child: ExpansionTile(
-                          tilePadding: EdgeInsets.zero,
-                          title: Text('¿No eres tú?', style: TextStyle(fontSize: 13, color: pal.azulPrimario)),
+                      Avatar(id: aInt(p['colaborador_id']), titulo: nombre, foto: aTexto(p['foto']), radio: 21),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text('Tu usuario está enlazado a la ficha de $nombre. Si no eres tú, no envíes nada y pídele a RRHH que corrija el enlace.',
-                                style: TextStyle(fontSize: 13, color: pal.tinta2)),
+                            Text.rich(TextSpan(children: [
+                              const TextSpan(text: 'Avisas como '),
+                              TextSpan(text: nombre, style: const TextStyle(fontWeight: FontWeight.w800)),
+                            ]), style: TextStyle(fontSize: 15, color: pal.tinta)),
+                            if (sub.isNotEmpty) Text(sub, style: TextStyle(fontSize: 13, color: pal.gris)),
+                            Theme(
+                              data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+                              child: ExpansionTile(
+                                tilePadding: EdgeInsets.zero,
+                                title: Text('¿No eres tú?', style: TextStyle(fontSize: 13, color: pal.azulPrimario)),
+                                children: [
+                                  Text('Tu usuario está enlazado a la ficha de $nombre. Si no eres tú, no envíes nada y pídele a RRHH que corrija el enlace.',
+                                      style: TextStyle(fontSize: 13, color: pal.tinta2)),
+                                ],
+                              ),
+                            ),
                           ],
                         ),
                       ),
@@ -473,7 +483,15 @@ class _FormularioAvisoState extends State<_FormularioAviso> {
                 : Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('Esta cuenta (${aTexto(t['cuenta'])}) está enlazada a la ficha de $nombre.', style: TextStyle(fontSize: 14, color: pal.tinta)),
+                      Row(
+                        children: [
+                          Avatar(id: aInt(p['colaborador_id']), titulo: nombre, foto: aTexto(p['foto']), radio: 19),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text('Esta cuenta (${aTexto(t['cuenta'])}) está enlazada a la ficha de $nombre.', style: TextStyle(fontSize: 14, color: pal.tinta)),
+                          ),
+                        ],
+                      ),
                       const SizedBox(height: 8),
                       FilterChip(
                         avatar: Icon(_confirmado ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded, size: 18, color: pal.azulPrimario),
