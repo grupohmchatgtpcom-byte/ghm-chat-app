@@ -39,6 +39,7 @@ import 'eliminacion_cobro.dart';
 import 'ficha_cambio_negociacion.dart';
 import 'ficha_checkin_diario.dart';
 import 'ficha_checkin_equipo.dart';
+import 'checkin_equipos_comun.dart' show CaraColaborador;
 import 'ficha_checkin_llaves.dart';
 import 'ficha_checkin_vehiculo.dart';
 import 'ficha_cierre_caja.dart';
@@ -201,8 +202,11 @@ class _Comentar extends StatelessWidget {
 /// La dirección de una foto de asistencia (`/uploads/sigeh/asistencia/…`): por la puerta de la app, con el token y con
 /// su permiso, como la web (`rrhh/uploads/{ruta}`).
 String urlFotoRrhh(String foto) {
-  final m = RegExp(r'uploads/((?:sigeh/)?(?:asistencia|autorizaciones|biometria_facial)/.+)$').firstMatch(foto);
-  return m == null ? urlDelSitio(foto) : '$apiBase/rrhh/uploads/${m.group(1)}';
+  final limpio = foto.trim();
+  final mCol = RegExp(r'^/?colaboradores/(\d+/avatar.*)$').firstMatch(limpio);
+  if (mCol != null) return '$apiBase/colaboradores/${mCol.group(1)}';
+  final m = RegExp(r'uploads/((?:sigeh/)?(?:asistencia|autorizaciones|biometria_facial)/.+)$').firstMatch(limpio);
+  return m == null ? urlDelSitio(limpio) : '$apiBase/rrhh/uploads/${m.group(1)}';
 }
 
 /// El comprobante de un cobro (`ajax/cobro?accion=foto`, que pregunta `puedeVer`): las fotos en el visor; un PDF, al

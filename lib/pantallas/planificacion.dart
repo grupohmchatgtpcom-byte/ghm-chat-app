@@ -8,6 +8,7 @@ import '../api/api.dart';
 import '../estado/planificacion_estado.dart';
 import '../modelos/util.dart';
 import '../ui/ficha_comun.dart';
+import '../ui/avatar.dart';
 import '../ui/apariencia.dart';
 
 Future<void> abrirPlanificacion(BuildContext context, Api api, {bool equipo = false}) {
@@ -173,10 +174,12 @@ class _PlanificacionPantallaState extends State<PlanificacionPantalla> {
               Row(
                 children: [
                   IconButton(onPressed: () => Navigator.of(context).maybePop(), icon: const Icon(Icons.arrow_back_rounded, color: Colors.white)),
-                  CircleAvatar(
-                    radius: 19,
-                    backgroundColor: pal.tarjeta.withValues(alpha: 0.22),
-                    child: Text(inicialesDe(nombre), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
+                  Avatar(
+                    id: aInt(usuario['id']) > 0 ? aInt(usuario['id']) : aInt(e.yo['id']),
+                    titulo: nombre,
+                    foto: aTexto(usuario['foto']).isNotEmpty ? aTexto(usuario['foto']) : aTexto(e.yo['foto']),
+                    radio: 19,
+                    color: pal.tarjeta.withValues(alpha: 0.22),
                   ),
                   const SizedBox(width: 10),
                   Expanded(
@@ -958,7 +961,7 @@ class _PlanificacionPantallaState extends State<PlanificacionPantalla> {
             padding: const EdgeInsets.all(12),
             child: Row(
               children: [
-                CircleAvatar(radius: 20, backgroundColor: color, child: Text(inicialesDe(aTexto(m['nombre'])), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800))),
+                Avatar(id: id, titulo: aTexto(m['nombre']), foto: aTexto(m['foto']), radio: 20, color: color),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Column(

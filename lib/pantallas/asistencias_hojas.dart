@@ -1342,7 +1342,7 @@ class _HojaRegistrarAvisoState extends State<_HojaRegistrarAviso> {
                   final p = lista[i];
                   final sellos = aListaDeMapas(p['sellos']);
                   return ListTile(
-                    leading: CircleAvatar(backgroundColor: pal.claro(Color(0xFFE9EFF9)), child: Text(aTexto(p['iniciales']), style: TextStyle(color: pal.oscuro(azulGhm), fontWeight: FontWeight.w700))),
+                    leading: FotoColaborador(e: widget.e, foto: aTexto(p['foto']), iniciales: aTexto(p['iniciales']), radio: 20),
                     title: Text(aTexto(p['nombre']), maxLines: 1, overflow: TextOverflow.ellipsis),
                     subtitle: Text(sellos.isNotEmpty ? aTexto(sellos.first['texto']) : (aTexto(p['entrada']).isEmpty ? 'Sin marcar' : 'Entró ${aTexto(p['entrada_txt'])}'),
                         maxLines: 1, overflow: TextOverflow.ellipsis),
@@ -1484,11 +1484,7 @@ class _FichaPersonaState extends State<_FichaPersona> {
                 if (_recibo != null) _LineaRecibo(r: _recibo!, alDeshacer: _recibo!.puedeDeshacer && _enCurso == null ? _deshacer : null),
                 Row(
                   children: [
-                    CircleAvatar(
-                      radius: 26,
-                      backgroundColor: pal.claro(Color(0xFFE9EFF9)),
-                      child: Text(aTexto(p['iniciales']), style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: pal.oscuro(azulGhm))),
-                    ),
+                    FotoColaborador(e: e, foto: aTexto(p['foto']), iniciales: aTexto(p['iniciales']), radio: 26),
                     const SizedBox(width: 12),
                     Expanded(
                       child: Column(

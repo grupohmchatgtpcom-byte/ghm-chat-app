@@ -708,10 +708,18 @@ class _RankingPantallaState extends State<RankingPantalla> {
                           if (_verSin)
                             for (final s in sin)
                               Padding(
-                                padding: const EdgeInsets.fromLTRB(34, 2, 4, 6),
-                                child: Text(
-                                  '${aTexto(s['nombre'])} · ${[if (aInt(s['justificadas']) > 0) '${aInt(s['justificadas'])} justificadas', if (aInt(s['pendientes']) > 0) '${aInt(s['pendientes'])} pendientes'].join(' · ')}',
-                                  style: TextStyle(fontSize: 13, color: pal.tinta2),
+                                padding: const EdgeInsets.fromLTRB(34, 4, 4, 6),
+                                child: Row(
+                                  children: [
+                                    FotoColaborador(e: widget.e, foto: aTexto(s['foto']), iniciales: aTexto(s['iniciales']), radio: 15),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: Text(
+                                        '${aTexto(s['nombre'])} · ${[if (aInt(s['justificadas']) > 0) '${aInt(s['justificadas'])} justificadas', if (aInt(s['pendientes']) > 0) '${aInt(s['pendientes'])} pendientes'].join(' · ')}',
+                                        style: TextStyle(fontSize: 13, color: pal.tinta2),
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ),
                         ],

@@ -422,6 +422,13 @@ class _TarjetaState extends State<_Tarjeta> {
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    FotoColaborador(
+                      e: e,
+                      foto: aTexto(it['foto']).isNotEmpty ? aTexto(it['foto']) : aTexto(p['foto']),
+                      iniciales: aTexto(it['iniciales']).isNotEmpty ? aTexto(it['iniciales']) : aTexto(p['iniciales']),
+                      radio: 17,
+                    ),
+                    const SizedBox(width: 10),
                     Expanded(
                       child: Text(aTexto(it['nombre']), maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800, color: pal.tinta)),
                     ),
@@ -842,7 +849,8 @@ class _FilaDia extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final sellos = aListaDeMapas(p['sellos']);
-    final foto = aTexto(p['foto_fila']);
+    final fotoFila = aTexto(p['foto_fila']);
+    final foto = fotoFila.isNotEmpty ? fotoFila : aTexto(p['foto']);
     final comoAyer = aMapa(p['como_ayer']);
     final acciones = (p['acciones'] is List ? p['acciones'] as List : const []).map(aTexto).toList();
     final ofrecerComoAyer = comoAyer.isNotEmpty && aTexto(p['entrada']).isEmpty && acciones.contains('poner_entrada') && aTexto(comoAyer['tipo']) == 'entrada';
@@ -854,7 +862,7 @@ class _FilaDia extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             GestureDetector(
-              onTap: foto.isEmpty
+              onTap: fotoFila.isEmpty
                   ? null
                   : () {
                       final conFoto = aListaDeMapas(p['marcas']).where((m) => aTexto(m['foto']).isNotEmpty).toList();

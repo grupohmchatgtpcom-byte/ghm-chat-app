@@ -8,6 +8,7 @@ import '../modelos/fichas.dart';
 import '../modelos/mensaje.dart';
 import '../modelos/util.dart';
 import '../ui/ficha_comun.dart';
+import '../ui/avatar.dart';
 import '../ui/apariencia.dart';
 
 const _indigo = Color(0xFF4F46E5);
@@ -439,7 +440,7 @@ class _MetasPantallaState extends State<MetasPantalla> {
                               child: Text(medalla ?? '$pos', textAlign: TextAlign.center, style: TextStyle(fontSize: medalla == null ? 14 : 20, fontWeight: FontWeight.w800, color: pal.gris)),
                             ),
                             const SizedBox(width: 6),
-                            _Iniciales(nombre: txt(r, 'nombre'), color: _tonos[id.abs() % _tonos.length]),
+                            _Iniciales(id: id, nombre: txt(r, 'nombre'), foto: txt(r, 'foto'), color: _tonos[id.abs() % _tonos.length]),
                             const SizedBox(width: 10),
                             Expanded(
                               child: Column(
@@ -607,13 +608,7 @@ class _HeroState extends State<_Hero> with SingleTickerProviderStateMixin {
           children: [
             Row(
               children: [
-                Container(
-                  width: 44,
-                  height: 44,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(shape: BoxShape.circle, color: pal.claro(Color(0x33FFFFFF))),
-                  child: Text(inicialesDe(nombre), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
-                ),
+                Avatar(id: aInt(v['id']), titulo: nombre, foto: txt(v, 'foto'), radio: 22, color: pal.claro(Color(0x33FFFFFF))),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Column(
@@ -868,19 +863,21 @@ class _Barra extends StatelessWidget {
 }
 
 class _Iniciales extends StatelessWidget {
-  const _Iniciales({required this.nombre, required this.color});
+  const _Iniciales({this.id = 0, required this.nombre, this.foto = '', required this.color});
 
+  final int id;
   final String nombre;
+  final String foto;
   final Color color;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: 34,
-      height: 34,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(shape: BoxShape.circle, color: color),
-      child: Text(inicialesDe(nombre), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: Colors.white)),
+    return Avatar(
+      id: id,
+      titulo: nombre,
+      foto: foto.isEmpty ? null : foto,
+      radio: 17,
+      color: color,
     );
   }
 }
@@ -1343,7 +1340,7 @@ class _VentaFiltrosPantallaState extends State<VentaFiltrosPantalla> {
                   child: Text(medalla ?? '$pos', textAlign: TextAlign.center, style: TextStyle(fontSize: medalla == null ? 14 : 20, fontWeight: FontWeight.w800, color: pal.gris)),
                 ),
                 const SizedBox(width: 6),
-                _Iniciales(nombre: txt(r, 'nombre'), color: _tonos[id.abs() % _tonos.length]),
+                _Iniciales(id: id, nombre: txt(r, 'nombre'), foto: txt(r, 'foto'), color: _tonos[id.abs() % _tonos.length]),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Column(

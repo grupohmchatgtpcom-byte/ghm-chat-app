@@ -7,6 +7,7 @@ import '../api/api.dart';
 import '../modelos/util.dart';
 import '../ui/abrir_archivo.dart';
 import '../ui/apariencia.dart';
+import '../ui/avatar.dart';
 import '../ui/ficha_comun.dart';
 import '../ui/flujo_caja_ui.dart';
 import 'mis_clientes.dart';
@@ -888,21 +889,20 @@ class _VisitasPanelPantallaState extends State<VisitasPanelPantalla> {
                               clipBehavior: Clip.none,
                               children: [
                                 Container(
-                                  width: 44,
-                                  height: 44,
-                                  alignment: Alignment.center,
+                                  width: 48,
+                                  height: 48,
+                                  padding: EdgeInsets.all(on ? 2 : 0),
                                   decoration: BoxDecoration(
-                                    color: on ? p.tint : visRolFondo(p, esGer),
                                     shape: BoxShape.circle,
                                     border: on ? Border.all(color: p.tint, width: 2) : null,
                                   ),
-                                  child: Text(
-                                    txt(per, 'iniciales'),
-                                    style: TextStyle(
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.w800,
-                                      color: on ? Colors.white : visRolColor(p, esGer),
-                                    ),
+                                  child: Avatar(
+                                    id: pid > 0 ? pid : aInt(per['user_id']),
+                                    titulo: txt(per, 'nombre'),
+                                    foto: txt(per, 'foto').isNotEmpty ? txt(per, 'foto') : null,
+                                    usuarioId: aInt(per['user_id']),
+                                    radio: 22,
+                                    color: on ? p.tint : visRolColor(p, esGer),
                                   ),
                                 ),
                                 Positioned(
@@ -2002,12 +2002,13 @@ class _FilaEquipo extends StatelessWidget {
       children: [
         Row(
           children: [
-            Container(
-              width: 42,
-              height: 42,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(color: visRolFondo(p, esGerente), shape: BoxShape.circle),
-              child: Text(txt(persona, 'iniciales'), style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: visRolColor(p, esGerente))),
+            Avatar(
+              id: aInt(persona['sigeh_id']) > 0 ? aInt(persona['sigeh_id']) : aInt(persona['user_id']),
+              titulo: txt(persona, 'nombre'),
+              foto: txt(persona, 'foto').isNotEmpty ? txt(persona, 'foto') : null,
+              usuarioId: aInt(persona['user_id']),
+              radio: 21,
+              color: visRolColor(p, esGerente),
             ),
             const SizedBox(width: 10),
             Expanded(

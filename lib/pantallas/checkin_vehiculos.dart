@@ -16,6 +16,7 @@ import '../modelos/util.dart';
 import '../ui/apariencia.dart';
 import '../ui/camara.dart';
 import '../ui/checkin_piezas.dart';
+import '../ui/checkin_equipos_comun.dart' show CaraColaborador;
 import '../ui/ficha_cambio_negociacion.dart' show colorDeHex;
 import '../ui/ficha_comun.dart';
 import '../ui/vehiculos_comun.dart';
@@ -508,7 +509,16 @@ class _CheckinVehiculosPantallaState extends State<CheckinVehiculosPantalla> {
                 PlacaVehiculo(aTexto(v['placa'])),
                 const SizedBox(height: 3),
                 Text(aTexto(v['nombre']), style: TextStyle(fontSize: 15.5, height: 1.25, fontWeight: FontWeight.w800, color: _tinta)),
-                if (linea.isNotEmpty) Text(linea, style: TextStyle(fontSize: 13, color: _gris)),
+                if (linea.isNotEmpty)
+                  Row(
+                    children: [
+                      if (aTexto(v['responsable']).isNotEmpty && aTexto(v['cara']).isNotEmpty) ...[
+                        CaraColaborador(api: _e.api, foto: aTexto(v['cara']), nombre: aTexto(v['responsable']), lado: 18),
+                        const SizedBox(width: 6),
+                      ],
+                      Expanded(child: Text(linea, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: _gris))),
+                    ],
+                  ),
               ],
             ),
           ),

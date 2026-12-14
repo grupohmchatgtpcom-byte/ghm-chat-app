@@ -6,6 +6,7 @@ import '../modelos/util.dart';
 import '../pantallas/checkin_equipos_panel.dart';
 import '../pantallas/visor_imagenes.dart';
 import 'apariencia.dart';
+import 'checkin_equipos_comun.dart' show CaraColaborador;
 import 'ficha_cambio_negociacion.dart' show colorDeHex;
 import 'ficha_comun.dart';
 import 'ficha_tarjetas.dart' show ContextoFicha;
@@ -68,7 +69,24 @@ class TarjetaCheckinEquipo extends StatelessWidget {
             sello: Sello('${aInt(s['pct'])} % · ${txt(s, 'estado')}', Tono(const Color(0xFFF8FAFC), color, const Color(0xFFE2E8F0))),
           ),
           _NombreDelEquipo(nombre: txt(s, 'equipo'), tipo: txt(s, 'tipo_nombre')),
-          if (persona.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 3, bottom: 6), child: Text(persona, style: TextStyle(fontSize: 13, color: pal.oscuro(const Color(0xFF475569))))),
+          if (persona.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 5, bottom: 6),
+              child: Row(
+                children: [
+                  CaraColaborador(
+                    api: c.api,
+                    foto: txt(s, 'colaborador_foto').isNotEmpty ? txt(s, 'colaborador_foto') : txt(s, 'cara'),
+                    nombre: txt(s, 'colaborador'),
+                    lado: 26,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(persona, style: TextStyle(fontSize: 13, color: pal.oscuro(const Color(0xFF475569)))),
+                  ),
+                ],
+              ),
+            ),
           if (fotos.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(top: 2, bottom: 2),
