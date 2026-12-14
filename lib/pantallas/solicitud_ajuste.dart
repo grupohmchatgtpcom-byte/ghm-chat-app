@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -9,6 +11,7 @@ import '../modelos/util.dart';
 import '../ui/apariencia.dart';
 import '../ui/ficha_comun.dart';
 import '../ui/foto_producto.dart';
+import '../ui/zona_fotos.dart';
 
 const _azulAjuste = Color(0xFF2563EB);
 
@@ -233,9 +236,9 @@ class _SolicitudAjustePantallaState extends State<SolicitudAjustePantalla> {
 
   Widget _barraInferior() {
     final resumen = switch (_e.paso) {
-      1 => _e.locationId > 0 ? _e.nombreUbicacion(_e.locationId) : 'Elige ubicación y motivo',
+      1 => _e.ubicacionesSeleccionadas.isNotEmpty ? _e.ubicacionesSeleccionadas.map(_e.nombreUbicacion).join(', ') : 'Elige ubicación y motivo',
       2 => _e.lineas.isEmpty ? 'Agrega productos' : '${_e.lineas.length} producto${_e.lineas.length == 1 ? '' : 's'}',
-      _ => '${_e.lineas.length} producto${_e.lineas.length == 1 ? '' : 's'} · ${_e.nombreUbicacion(_e.locationId)}',
+      _ => '${_e.lineas.length} producto${_e.lineas.length == 1 ? '' : 's'} · ${_e.resumenUbicaciones()}',
     };
     final etiquetaBtn = switch (_e.paso) {
       1 => 'Siguiente',
@@ -299,8 +302,8 @@ class _SolicitudAjustePantallaState extends State<SolicitudAjustePantalla> {
       padding: const EdgeInsets.fromLTRB(14, 14, 14, 24),
       children: [
         _bloque(
-          titulo: 'Ubicación principal',
-          subtitulo: 'Sede donde se aplicará el ajuste.',
+          titulo: 'Ubicación(es) principal(es)',
+          subtitulo: 'Elige una o varias sedes donde se aplicarán los ajustes.',
           child: _e.ubicaciones.isEmpty
               ? Text('No tienes ubicaciones activas asignadas.', style: TextStyle(color: pal.gris))
               : Column(
@@ -308,17 +311,18 @@ class _SolicitudAjustePantallaState extends State<SolicitudAjustePantalla> {
                     for (final u in _e.ubicaciones) ...[
                       _opcionRadio(
                         key: ValueKey('aj_loc_${aInt(u['id'])}'),
-                        seleccionada: _e.locationId == aInt(u['id']),
+                        seleccionada: _e.ubicacionesSeleccionadas.contains(aInt(u['id'])),
+                        multiple: _e.ubicaciones.length > 1,
                         titulo: aTexto(u['nombre']),
                         ayuda: aBool(u['cuenta_por_empaque']) ? 'Cuenta por bultos / empaque' : '',
-                        alTocar: () => _e.elegirUbicacion(aInt(u['id'])),
+                        alTocar: () => _e.alternarUbicacion(aInt(u['id'])),
                       ),
                       const SizedBox(height: 6),
                     ],
                   ],
                 ),
         ),
-        if (_e.conteosHabilitados && _e.locationId > 0)
+        if (_e.conteosHabilitados && _e.ubicacionesSeleccionadas.length == 1 && _e.locationId > 0)
           _bloque(
             titulo: 'Conteo aplicado de referencia (opcional)',
             subtitulo: 'Solo lectura: sirve para corregir diferencias sin modificar el conteo original.',
@@ -394,7 +398,7 @@ class _SolicitudAjustePantallaState extends State<SolicitudAjustePantalla> {
     );
   }
 
-  Widget _opcionRadio({Key? key, required bool seleccionada, required String titulo, String ayuda = '', required VoidCallback alTocar}) {
+  Widget _opcionRadio({Key? key, required bool seleccionada, bool multiple = false, required String titulo, String ayuda = '', required VoidCallback alTocar}) {
     return InkWell(
       key: key,
       onTap: alTocar,
@@ -408,8 +412,13 @@ class _SolicitudAjustePantallaState extends State<SolicitudAjustePantalla> {
         ),
         child: Row(
           children: [
-            Icon(seleccionada ? Icons.radio_button_checked_rounded : Icons.radio_button_off_rounded,
-                size: 20, color: seleccionada ? _azulAjuste : pal.gris),
+            Icon(
+              multiple
+                  ? (seleccionada ? Icons.check_box_rounded : Icons.check_box_outline_blank_rounded)
+                  : (seleccionada ? Icons.radio_button_checked_rounded : Icons.radio_button_off_rounded),
+              size: 20,
+              color: seleccionada ? _azulAjuste : pal.gris,
+            ),
             const SizedBox(width: 10),
             Expanded(
               child: Column(
@@ -436,6 +445,33 @@ class _SolicitudAjustePantallaState extends State<SolicitudAjustePantalla> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              if (_e.ubicacionesParaPaso2.length > 1) ...[
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (final sid in _e.ubicacionesParaPaso2)
+                      ChoiceChip(
+                        key: ValueKey('aj_activa_$sid'),
+                        selected: _e.locationId == sid,
+                        selectedColor: _azulAjuste,
+                        label: Text(
+                          _e.nombreUbicacion(sid),
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: _e.locationId == sid ? Colors.white : pal.tinta,
+                          ),
+                        ),
+                        onSelected: (_) {
+                          _buscarCtrl.clear();
+                          _e.activarUbicacion(sid);
+                        },
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+              ],
               TextField(
                 key: const ValueKey('aj_inp_buscar'),
                 controller: _buscarCtrl,
@@ -535,9 +571,11 @@ class _SolicitudAjustePantallaState extends State<SolicitudAjustePantalla> {
   }
 
   Widget _tarjetaLinea(int idx, LineaSolicitudAjuste l) {
-    final otras = _e.otrasUbicaciones;
+    final locA = l.locationId > 0 ? l.locationId : _e.locationId;
+    final locANombre = l.locationNombre.isNotEmpty ? l.locationNombre : _e.nombreUbicacion(locA);
+    final otras = _e.otrasUbicacionesDe(locA);
     return Container(
-      key: ValueKey('aj_linea_${l.variationId}'),
+      key: ValueKey('aj_linea_${locA}_${l.variationId}'),
       margin: const EdgeInsets.only(bottom: 10),
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(color: pal.tarjeta, borderRadius: BorderRadius.circular(14), border: Border.all(color: pal.borde)),
@@ -553,6 +591,10 @@ class _SolicitudAjustePantallaState extends State<SolicitudAjustePantalla> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    if (locANombre.isNotEmpty) ...[
+                      Pastilla('📍 $locANombre', fondo: pal.claro(const Color(0xFFEEF2FF)), letra: const Color(0xFF1E40AF)),
+                      const SizedBox(height: 3),
+                    ],
                     Text(l.nombre, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: pal.tinta)),
                     Text(
                       '${l.sku.isNotEmpty ? 'SKU: ${l.sku} · ' : ''}Stock: ${l.stockTexto}${l.conteoDiff != null ? ' · Ref. conteo: ${l.conteoDiff! > 0 ? '+' : ''}${l.conteoDiff}' : ''}',
@@ -701,6 +743,24 @@ class _SolicitudAjustePantallaState extends State<SolicitudAjustePantalla> {
               contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
             ),
           ),
+          const SizedBox(height: 8),
+          Text('Foto soporte (opcional)', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: pal.gris)),
+          const SizedBox(height: 2),
+          Builder(
+            builder: (context) {
+              final fotosSoporte = <File>[
+                if (l.fotoSoportePath != null && l.fotoSoportePath!.isNotEmpty) File(l.fotoSoportePath!),
+              ];
+              return ZonaFotos(
+                clave: 'aj_soporte_$idx',
+                titulo: 'Soporte · ${l.nombre}',
+                lista: fotosSoporte,
+                max: 1,
+                ocupado: _e.enviando,
+                alCambiar: () => _e.ponerFotoSoporte(idx, fotosSoporte.isEmpty ? null : fotosSoporte.first.path),
+              );
+            },
+          ),
         ],
       ),
     );
@@ -727,7 +787,7 @@ class _SolicitudAjustePantallaState extends State<SolicitudAjustePantalla> {
           subtitulo: 'Al enviar quedará en estado Solicitada y llegará la ficha al grupo Solicitudes de ajuste.',
           child: Column(
             children: [
-              filaRes('Ubicación principal', _e.nombreUbicacion(_e.locationId)),
+              filaRes('Ubicación(es) principal(es)', _e.resumenUbicaciones()),
               filaRes('Conteo de referencia', _e.inventoryCountId > 0 ? 'Conteo #${_e.inventoryCountId}' : 'Sin conteo vinculado'),
               filaRes('Motivo', _e.motivo.trim()),
               if (_e.observacion.trim().isNotEmpty) filaRes('Observación', _e.observacion.trim()),
@@ -761,10 +821,21 @@ class _SolicitudAjustePantallaState extends State<SolicitudAjustePantalla> {
                         crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
                           Pastilla(
+                            '📍 ${l.locationNombre.isNotEmpty ? l.locationNombre : _e.nombreUbicacion(l.locationId)}',
+                            fondo: pal.claro(const Color(0xFFEEF2FF)),
+                            letra: const Color(0xFF1E40AF),
+                          ),
+                          Pastilla(
                             '${_etiquetaAccionCorta(l.accion)}${l.requiereDestino ? ' · ${_e.nombreUbicacion(l.ubicacionDestinoId)}' : ''}',
                             fondo: _colorAccion(l.accion),
                             letra: Colors.white,
                           ),
+                          if (l.fotoSoportePath != null && l.fotoSoportePath!.isNotEmpty)
+                            Pastilla(
+                              '📷 Con foto soporte',
+                              fondo: pal.claro(const Color(0xFFDCFCE7)),
+                              letra: const Color(0xFF166534),
+                            ),
                           if (l.observacion.trim().isNotEmpty)
                             Text(l.observacion.trim(), style: TextStyle(fontSize: 12, color: pal.gris)),
                         ],

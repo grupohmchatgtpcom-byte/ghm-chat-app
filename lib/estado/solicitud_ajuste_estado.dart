@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
@@ -14,6 +15,8 @@ class LineaSolicitudAjuste {
   LineaSolicitudAjuste({
     required this.variationId,
     required this.nombre,
+    this.locationId = 0,
+    this.locationNombre = '',
     this.sku = '',
     this.foto = '',
     this.stockTexto = '0',
@@ -25,11 +28,14 @@ class LineaSolicitudAjuste {
     this.stockDestinoTexto = '',
     this.afectaDiferencial = false,
     this.observacion = '',
+    this.fotoSoportePath,
   });
 
   factory LineaSolicitudAjuste.fromJson(Map<String, dynamic> j) => LineaSolicitudAjuste(
         variationId: aInt(j['variation_id']),
         nombre: aTexto(j['nombre']),
+        locationId: aInt(j['location_id']),
+        locationNombre: aTexto(j['location_nombre']),
         sku: aTexto(j['sku']),
         foto: aTexto(j['foto']),
         stockTexto: aTexto(j['stock_texto']).isEmpty ? '0' : aTexto(j['stock_texto']),
@@ -41,10 +47,13 @@ class LineaSolicitudAjuste {
         stockDestinoTexto: aTexto(j['stock_destino_texto']),
         afectaDiferencial: aBool(j['afecta_diferencial']),
         observacion: aTexto(j['observacion']),
+        fotoSoportePath: aTexto(j['foto_soporte_path']).isEmpty ? null : aTexto(j['foto_soporte_path']),
       );
 
   final int variationId;
   final String nombre;
+  final int locationId;
+  final String locationNombre;
   final String sku;
   final String foto;
   final String stockTexto;
@@ -56,12 +65,15 @@ class LineaSolicitudAjuste {
   String stockDestinoTexto;
   bool afectaDiferencial;
   String observacion;
+  String? fotoSoportePath;
 
   bool get requiereDestino => accion == 'restar' || accion == 'sumar';
 
   Map<String, dynamic> toJson() => {
         'variation_id': variationId,
         'nombre': nombre,
+        if (locationId > 0) 'location_id': locationId,
+        if (locationNombre.isNotEmpty) 'location_nombre': locationNombre,
         'sku': sku,
         'foto': foto,
         'stock_texto': stockTexto,
@@ -73,6 +85,7 @@ class LineaSolicitudAjuste {
         'stock_destino_texto': stockDestinoTexto,
         'afecta_diferencial': afectaDiferencial,
         'observacion': observacion,
+        if (fotoSoportePath != null && fotoSoportePath!.isNotEmpty) 'foto_soporte_path': fotoSoportePath,
       };
 }
 
@@ -93,6 +106,7 @@ class SolicitudAjusteEstado extends ChangeNotifier {
   String? errorCarga;
 
   int paso = 1; // 1..3
+  final List<int> ubicacionesSeleccionadas = [];
   int locationId = 0;
   int inventoryCountId = 0;
   String motivo = '';
@@ -123,7 +137,10 @@ class SolicitudAjusteEstado extends ChangeNotifier {
   Future<Map<String, dynamic>?> leerBorrador() async {
     final b = await _borrador?.leer();
     if (b == null) return null;
-    final hasData = aInt(b['location_id']) > 0 || aTexto(b['motivo']).isNotEmpty || aListaDeMapas(b['lineas']).isNotEmpty;
+    final hasData = aInt(b['location_id']) > 0 ||
+        (b['ubicaciones_seleccionadas'] is List && (b['ubicaciones_seleccionadas'] as List).isNotEmpty) ||
+        aTexto(b['motivo']).isNotEmpty ||
+        aListaDeMapas(b['lineas']).isNotEmpty;
     return hasData ? b : null;
   }
 
@@ -133,17 +150,36 @@ class SolicitudAjusteEstado extends ChangeNotifier {
 
   void restaurar(Map<String, dynamic> b) {
     locationId = aInt(b['location_id']);
-    inventoryCountId = aInt(b['inventory_count_id']);
+    ubicacionesSeleccionadas.clear();
+    final sel = b['ubicaciones_seleccionadas'];
+    if (sel is List) {
+      for (final x in sel) {
+        final id = aInt(x);
+        if (id > 0 && !ubicacionesSeleccionadas.contains(id)) ubicacionesSeleccionadas.add(id);
+      }
+    } else if (locationId > 0) {
+      ubicacionesSeleccionadas.add(locationId);
+    }
+    if (locationId <= 0 && ubicacionesSeleccionadas.isNotEmpty) {
+      locationId = ubicacionesSeleccionadas.first;
+    }
+    inventoryCountId = ubicacionesSeleccionadas.length == 1 ? aInt(b['inventory_count_id']) : 0;
     motivo = aTexto(b['motivo']);
     observacion = aTexto(b['observacion']);
     lineas
       ..clear()
       ..addAll(aListaDeMapas(b['lineas']).map(LineaSolicitudAjuste.fromJson).where((l) => l.variationId > 0));
+    for (final l in lineas) {
+      if (l.fotoSoportePath != null && !File(l.fotoSoportePath!).existsSync()) {
+        l.fotoSoportePath = null;
+      }
+    }
     _notificar();
   }
 
   void _guardarBorrador() {
     _borrador?.guardar({
+      'ubicaciones_seleccionadas': ubicacionesSeleccionadas,
       'location_id': locationId,
       'inventory_count_id': inventoryCountId,
       'motivo': motivo,
@@ -162,9 +198,28 @@ class SolicitudAjusteEstado extends ChangeNotifier {
     return id > 0 ? 'Sede #$id' : '';
   }
 
-  List<Map<String, dynamic>> get otrasUbicaciones => [
+  List<int> get ubicacionesParaPaso2 {
+    final ids = List<int>.of(ubicacionesSeleccionadas);
+    for (final l in lineas) {
+      if (l.locationId > 0 && !ids.contains(l.locationId)) {
+        ids.add(l.locationId);
+      }
+    }
+    if (ids.isEmpty && locationId > 0) ids.add(locationId);
+    return ids;
+  }
+
+  String resumenUbicaciones() {
+    final ids = ubicacionesParaPaso2;
+    if (ids.isEmpty) return '';
+    return ids.map(nombreUbicacion).join(', ');
+  }
+
+  List<Map<String, dynamic>> get otrasUbicaciones => otrasUbicacionesDe(locationId);
+
+  List<Map<String, dynamic>> otrasUbicacionesDe(int locA) => [
         for (final u in todasUbicaciones)
-          if (aInt(u['id']) != locationId) u,
+          if (aInt(u['id']) != locA) u,
       ];
 
   Future<void> abrir() async {
@@ -179,17 +234,23 @@ class SolicitudAjusteEstado extends ChangeNotifier {
       motivos = aListaDeMapas(r['motivos']);
       conteosHabilitados = aBool(r['conteos_habilitados']);
 
-      if (locationId > 0 && !ubicaciones.any((u) => aInt(u['id']) == locationId)) {
+      final permitidas = {for (final u in ubicaciones) aInt(u['id'])};
+      ubicacionesSeleccionadas.removeWhere((id) => !permitidas.contains(id));
+      if (locationId > 0 && !permitidas.contains(locationId)) {
         locationId = 0;
         inventoryCountId = 0;
         lineas.clear();
       }
-      if (locationId == 0 && ubicaciones.length == 1) {
-        locationId = aInt(ubicaciones.first['id']);
+      if (ubicacionesSeleccionadas.isEmpty && ubicaciones.length == 1) {
+        final unico = aInt(ubicaciones.first['id']);
+        ubicacionesSeleccionadas.add(unico);
+        locationId = unico;
+      } else if (locationId <= 0 && ubicacionesSeleccionadas.isNotEmpty) {
+        locationId = ubicacionesSeleccionadas.first;
       }
       cargando = false;
       _notificar();
-      if (locationId > 0 && conteosHabilitados) {
+      if (ubicacionesSeleccionadas.length == 1 && locationId > 0 && conteosHabilitados) {
         await cargarConteos();
       }
     } on ApiError catch (e) {
@@ -199,19 +260,41 @@ class SolicitudAjusteEstado extends ChangeNotifier {
     }
   }
 
-  Future<void> elegirUbicacion(int id) async {
-    if (id == locationId) return;
-    locationId = id;
-    inventoryCountId = 0;
-    conteos = const [];
+  Future<void> elegirUbicacion(int id) => alternarUbicacion(id);
+
+  Future<void> alternarUbicacion(int id) async {
+    if (id <= 0) return;
+    if (ubicacionesSeleccionadas.contains(id)) {
+      if (ubicaciones.length <= 1) {
+        locationId = id;
+        return;
+      }
+      ubicacionesSeleccionadas.remove(id);
+      if (locationId == id) {
+        locationId = ubicacionesSeleccionadas.isNotEmpty ? ubicacionesSeleccionadas.first : 0;
+      }
+    } else {
+      ubicacionesSeleccionadas.add(id);
+      locationId = id;
+    }
     resultados = const [];
-    lineas.clear();
-    _stockBCache.clear();
+    if (ubicacionesSeleccionadas.length != 1) {
+      inventoryCountId = 0;
+      conteos = const [];
+    }
     _guardarBorrador();
     _notificar();
-    if (conteosHabilitados && locationId > 0) {
+    if (conteosHabilitados && ubicacionesSeleccionadas.length == 1 && locationId > 0) {
       await cargarConteos();
     }
+  }
+
+  void activarUbicacion(int id) {
+    if (id <= 0 || id == locationId) return;
+    locationId = id;
+    resultados = const [];
+    _guardarBorrador();
+    _notificar();
   }
 
   Future<void> cargarConteos() async {
@@ -311,13 +394,16 @@ class SolicitudAjusteEstado extends ChangeNotifier {
   void agregarProducto(Map<String, dynamic> p, {bool notificar = true}) {
     final vid = aInt(p['variation_id']);
     if (vid <= 0) return;
-    final idx = lineas.indexWhere((l) => l.variationId == vid);
+    final locA = aInt(p['location_id']) > 0 ? aInt(p['location_id']) : locationId;
+    final idx = lineas.indexWhere((l) => l.variationId == vid && (l.locationId > 0 ? l.locationId : locationId) == locA);
     if (idx >= 0) {
       lineas[idx].cantidad = ((lineas[idx].cantidad + 1) * 10000).round() / 10000;
     } else {
       lineas.add(LineaSolicitudAjuste(
         variationId: vid,
         nombre: aTexto(p['nombre']),
+        locationId: locA,
+        locationNombre: nombreUbicacion(locA),
         sku: aTexto(p['sku']),
         foto: aTexto(p['foto']),
         stockTexto: aTexto(p['stock_texto']).isEmpty ? '${p['stock'] ?? 0}' : aTexto(p['stock_texto']),
@@ -354,12 +440,13 @@ class SolicitudAjusteEstado extends ChangeNotifier {
   Future<void> cambiarDestino(int idx, int locB) async {
     if (idx < 0 || idx >= lineas.length) return;
     final l = lineas[idx];
+    final locA = l.locationId > 0 ? l.locationId : locationId;
     l.ubicacionDestinoId = locB;
     l.stockDestinoTexto = '';
     _guardarBorrador();
     _notificar();
     if (locB <= 0) return;
-    final k = '$locB:${l.variationId}:$locationId';
+    final k = '$locB:${l.variationId}:$locA';
     if (_stockBCache.containsKey(k)) {
       l.stockDestinoTexto = _stockBCache[k]!;
       _notificar();
@@ -369,7 +456,7 @@ class SolicitudAjusteEstado extends ChangeNotifier {
       final r = exigirExito(await api.get('/solicitud-ajuste/stock-contraparte', query: {
         'location_id': '$locB',
         'variation_id': '${l.variationId}',
-        'location_a': '$locationId',
+        'location_a': '$locA',
       }));
       final txt = aTexto(r['stock_texto']).isEmpty ? '${r['stock'] ?? 0}' : aTexto(r['stock_texto']);
       _stockBCache[k] = txt;
@@ -400,9 +487,17 @@ class SolicitudAjusteEstado extends ChangeNotifier {
     _guardarBorrador();
   }
 
+  void ponerFotoSoporte(int idx, String? ruta) {
+    if (idx < 0 || idx >= lineas.length) return;
+    final limpio = (ruta ?? '').trim();
+    lineas[idx].fotoSoportePath = limpio.isEmpty ? null : limpio;
+    _guardarBorrador();
+    _notificar();
+  }
+
   String? validarPaso(int p) {
     if (p == 1) {
-      if (locationId <= 0) return 'Elige la ubicación principal.';
+      if (ubicacionesSeleccionadas.isEmpty && locationId <= 0) return 'Elige al menos una ubicación principal.';
       if (motivo.trim().isEmpty) return 'Indica el motivo del ajuste.';
       return null;
     }
@@ -410,11 +505,12 @@ class SolicitudAjusteEstado extends ChangeNotifier {
       if (lineas.isEmpty) return 'Agrega al menos un producto.';
       for (var i = 0; i < lineas.length; i++) {
         final l = lineas[i];
+        final locA = l.locationId > 0 ? l.locationId : locationId;
         if (l.cantidad <= 0) return 'Producto #${i + 1}: la cantidad debe ser mayor que cero.';
         if (l.requiereDestino && l.ubicacionDestinoId <= 0) {
           return 'Producto #${i + 1}: selecciona la otra ubicación para Restar o Sumar.';
         }
-        if (l.requiereDestino && l.ubicacionDestinoId == locationId) {
+        if (l.requiereDestino && l.ubicacionDestinoId == locA) {
           return 'Producto #${i + 1}: la otra ubicación debe ser distinta a la sede principal.';
         }
       }
@@ -428,6 +524,9 @@ class SolicitudAjusteEstado extends ChangeNotifier {
     if (err != null) return err;
     if (paso < 3) {
       paso++;
+      if (paso == 2 && locationId <= 0 && ubicacionesSeleccionadas.isNotEmpty) {
+        locationId = ubicacionesSeleccionadas.first;
+      }
       _notificar();
     }
     return null;
@@ -457,8 +556,9 @@ class SolicitudAjusteEstado extends ChangeNotifier {
     enviando = true;
     _notificar();
     try {
+      final locCab = (lineas.isNotEmpty && lineas.first.locationId > 0) ? lineas.first.locationId : locationId;
       final payload = {
-        'location_id': locationId,
+        'location_id': locCab,
         'inventory_count_id': inventoryCountId > 0 ? inventoryCountId : null,
         'motivo': motivo.trim(),
         'observacion': observacion.trim(),
@@ -466,6 +566,7 @@ class SolicitudAjusteEstado extends ChangeNotifier {
           for (final l in lineas)
             {
               'variation_id': l.variationId,
+              'location_id': l.locationId > 0 ? l.locationId : locCab,
               'accion': l.accion,
               'cantidad': l.cantidad,
               'ubicacion_destino_id': l.requiereDestino ? l.ubicacionDestinoId : null,
@@ -474,13 +575,35 @@ class SolicitudAjusteEstado extends ChangeNotifier {
             },
         ],
       };
-      final r = exigirExito(await api.post('/solicitud-ajuste', {'datos': jsonEncode(payload)}));
+      final archivos = <({String campo, File archivo, String nombre, String? tipo})>[];
+      for (var i = 0; i < lineas.length; i++) {
+        final ruta = lineas[i].fotoSoportePath;
+        if (ruta == null || ruta.isEmpty) continue;
+        final f = File(ruta);
+        if (!f.existsSync()) continue;
+        final nombre = f.uri.pathSegments.isNotEmpty && f.uri.pathSegments.last.isNotEmpty
+            ? f.uri.pathSegments.last
+            : 'soporte_$i.jpg';
+        archivos.add((campo: 'fotos_lineas[$i]', archivo: f, nombre: nombre, tipo: null));
+      }
+      final r = exigirExito(
+        archivos.isEmpty
+            ? await api.post('/solicitud-ajuste', {'datos': jsonEncode(payload)})
+            : await api.enviarConArchivos(
+                '/solicitud-ajuste',
+                campos: {'datos': jsonEncode(payload)},
+                archivos: archivos,
+              ),
+      );
       await _borrador?.descartar();
       final sol = aMapa(r['solicitud']);
       final num = aTexto(sol['numero']).isEmpty ? 'Solicitud de ajuste' : aTexto(sol['numero']);
       final msg = aTexto(r['msg']).isEmpty ? '$num enviada.' : aTexto(r['msg']);
       return (error: null, msg: msg, numero: num);
     } on ApiError catch (e) {
+      if (e.status == 413) {
+        return (error: 'Las fotos pesan demasiado juntas: quita o reemplaza alguna y vuelve a intentar.', msg: null, numero: null);
+      }
       return (error: e.sinRed ? 'Sin conexión: vuelve a intentarlo.' : e.mensaje, msg: null, numero: null);
     } finally {
       enviando = false;

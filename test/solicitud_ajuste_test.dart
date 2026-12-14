@@ -1,13 +1,17 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:chat_ghm/api/api.dart';
 import 'package:chat_ghm/estado/solicitud_ajuste_estado.dart';
 import 'package:chat_ghm/modelos/detalle_chat.dart';
 import 'package:chat_ghm/pantallas/solicitud_ajuste.dart';
 import 'package:chat_ghm/ui/herramientas_chat.dart';
+import 'package:chat_ghm/ui/zona_fotos.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:image_picker/image_picker.dart';
 
 import 'apoyo.dart';
 
@@ -150,5 +154,238 @@ void main() {
     expect((payloadEnviado!['lineas'] as List).length, 1);
     expect(((payloadEnviado!['lineas'] as List).first as Map)['accion'], 'sacar_sistema');
     expect(resultadoPop, contains('#88'));
+  });
+
+  testWidgets('permite adjuntar foto de soporte por ítem y enviarla como multipart en fotos_lineas[0]', (tester) async {
+    final tmpDir = Directory.systemTemp.createTempSync('aj_foto_test_');
+    final pngMinimo = base64Decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC');
+    final imgFile = File('${tmpDir.path}${Platform.pathSeparator}soporte.png')..writeAsBytesSync(pngMinimo, flush: true);
+
+    addTearDown(() {
+      galeriaDePrueba = null;
+      if (tmpDir.existsSync()) tmpDir.deleteSync(recursive: true);
+    });
+    galeriaDePrueba = (_) async => [XFile(imgFile.path)];
+
+    String? contentTypeEnviado;
+    String? cuerpoMultipart;
+
+    final api = Api(
+      cliente: MockClient((req) async {
+        final path = req.url.path;
+        if (path.endsWith('/solicitud-ajuste/inicio')) {
+          return respuestaJson({
+            'ok': true,
+            'ubicaciones': [
+              {'id': 1, 'nombre': 'GHM OIL GTO', 'cuenta_por_empaque': false},
+            ],
+            'todas_ubicaciones': [
+              {'id': 1, 'nombre': 'GHM OIL GTO', 'cuenta_por_empaque': false},
+            ],
+            'acciones': [
+              {'clave': 'sacar_sistema', 'etiqueta': 'Sacar de sistema (Faltante)', 'corta': 'Sacar de sistema'},
+            ],
+            'motivos': [
+              {'texto': 'Producto dañado o avería', 'ayuda': ''},
+            ],
+            'conteos_habilitados': false,
+          });
+        }
+        if (path.endsWith('/solicitud-ajuste/productos')) {
+          return respuestaJson({
+            'ok': true,
+            'productos': [
+              {
+                'variation_id': 901,
+                'product_id': 301,
+                'nombre': 'PAILA 20W50 VENEMAX',
+                'sku': '4825',
+                'stock': 30,
+                'unidad': 'uds',
+                'stock_texto': '30 uds',
+                'foto': '',
+              },
+            ],
+          });
+        }
+        if (req.method == 'POST' && path.endsWith('/solicitud-ajuste')) {
+          contentTypeEnviado = req.headers['content-type'];
+          cuerpoMultipart = utf8.decode(req.bodyBytes, allowMalformed: true);
+          return respuestaJson({
+            'ok': true,
+            'msg': 'Solicitud de ajuste #99 enviada.',
+            'solicitud': {'id': 99, 'numero': 'Ajuste #99'},
+          });
+        }
+        return respuestaJson({'ok': true});
+      }),
+    );
+
+    final estado = SolicitudAjusteEstado(api);
+
+    await tester.pumpWidget(MaterialApp(
+      home: Builder(
+        builder: (ctx) => Scaffold(
+          body: ElevatedButton(
+            onPressed: () {
+              Navigator.of(ctx).push<String>(
+                MaterialPageRoute<String>(builder: (_) => SolicitudAjustePantalla(estado: estado)),
+              );
+            },
+            child: const Text('Abrir'),
+          ),
+        ),
+      ),
+    ));
+
+    await tester.tap(find.text('Abrir'));
+    await tester.pumpAndSettle();
+
+    // Paso 1
+    await tester.tap(find.byKey(const ValueKey('aj_loc_1')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Producto dañado o avería'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('btn_ajuste_siguiente')));
+    await tester.pumpAndSettle();
+
+    // Paso 2: agregar producto y foto soporte
+    await tester.enterText(find.byKey(const ValueKey('aj_inp_buscar')), 'PAILA');
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('aj_res_901')));
+    await tester.pumpAndSettle();
+
+    final btnGaleria = find.byKey(const ValueKey('galeria-aj_soporte_0'));
+    await tester.drag(find.byType(ListView), const Offset(0, -300));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(btnGaleria);
+    await tester.pumpAndSettle();
+    await tester.tap(btnGaleria);
+    for (var i = 0; i < 100 && estado.lineas.first.fotoSoportePath == null; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+      await tester.pump();
+    }
+    await tester.pumpAndSettle();
+    expect(estado.lineas.first.fotoSoportePath, isNotNull);
+
+    // Paso 3: confirmar resumen y enviar
+    await tester.tap(find.byKey(const ValueKey('btn_ajuste_siguiente')));
+    await tester.pumpAndSettle();
+    expect(find.text('📷 Con foto soporte'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('btn_ajuste_siguiente')));
+    for (var i = 0; i < 100 && cuerpoMultipart == null; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+      await tester.pump();
+    }
+    await tester.pumpAndSettle();
+
+    expect(contentTypeEnviado, contains('multipart/form-data'));
+    expect(cuerpoMultipart, contains('name="datos"'));
+    expect(cuerpoMultipart, contains('name="fotos_lineas[0]"'));
+  });
+
+  testWidgets('permite seleccionar varias ubicaciones A y agregar productos de distintas sedes en una sola solicitud', (tester) async {
+    Map<String, dynamic>? payloadEnviado;
+
+    final api = Api(
+      cliente: MockClient((r) async {
+        final path = r.url.path;
+        if (path.endsWith('/solicitud-ajuste/inicio')) {
+          return respuestaJson({
+            'ok': true,
+            'ubicaciones': [
+              {'id': 1, 'nombre': 'GHM OIL', 'cuenta_por_empaque': false},
+              {'id': 2, 'nombre': 'ABANICO', 'cuenta_por_empaque': false},
+            ],
+            'todas_ubicaciones': [
+              {'id': 1, 'nombre': 'GHM OIL', 'cuenta_por_empaque': false},
+              {'id': 2, 'nombre': 'ABANICO', 'cuenta_por_empaque': false},
+            ],
+            'acciones': [
+              {'clave': 'sacar_sistema', 'etiqueta': 'Sacar de sistema (Faltante)', 'corta': 'Sacar de sistema'},
+              {'clave': 'agregar_sistema', 'etiqueta': 'Añadir a sistema (Sobrante)', 'corta': 'Añadir a sistema'},
+            ],
+            'motivos': [
+              {'texto': 'Diferencia de inventario', 'ayuda': ''},
+            ],
+            'conteos_habilitados': false,
+          });
+        }
+        if (path.endsWith('/solicitud-ajuste/productos')) {
+          final loc = r.url.queryParameters['location_id'];
+          return respuestaJson({
+            'ok': true,
+            'productos': [
+              {
+                'variation_id': loc == '1' ? 901 : 902,
+                'product_id': loc == '1' ? 301 : 302,
+                'nombre': loc == '1' ? 'ACEITE GHM 1' : 'FILTRO ABANICO 2',
+                'sku': loc == '1' ? 'SKU1' : 'SKU2',
+                'stock': 10,
+                'unidad': 'uds',
+                'stock_texto': '10 uds',
+                'foto': '',
+              },
+            ],
+          });
+        }
+        if (r.method == 'POST' && path.endsWith('/solicitud-ajuste')) {
+          payloadEnviado = jsonDecode(r.bodyFields['datos'] ?? '{}') as Map<String, dynamic>;
+          return respuestaJson({
+            'ok': true,
+            'msg': 'Solicitud de ajuste #105 enviada.',
+            'solicitud': {'id': 105, 'numero': 'Ajuste #105'},
+          });
+        }
+        return respuestaJson({'ok': true});
+      }),
+    );
+
+    final estado = SolicitudAjusteEstado(api);
+    await tester.pumpWidget(MaterialApp(home: SolicitudAjustePantalla(estado: estado)));
+    await tester.pumpAndSettle();
+
+    // Paso 1: marcar ambas ubicaciones A y motivo
+    await tester.tap(find.byKey(const ValueKey('aj_loc_1')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('aj_loc_2')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Diferencia de inventario'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('btn_ajuste_siguiente')));
+    await tester.pumpAndSettle();
+
+    // Paso 2: cambiar a sede 1, agregar producto de sede 1; luego cambiar a sede 2 y agregar producto de sede 2
+    await tester.tap(find.byKey(const ValueKey('aj_activa_1')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey('aj_inp_buscar')), 'ACEITE');
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('aj_res_901')));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('aj_activa_2')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey('aj_inp_buscar')), 'FILTRO');
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('aj_res_902')));
+    await tester.pumpAndSettle();
+
+    // Paso 3: revisar y enviar
+    await tester.tap(find.byKey(const ValueKey('btn_ajuste_siguiente')));
+    await tester.pumpAndSettle();
+    expect(find.text('GHM OIL, ABANICO'), findsWidgets);
+
+    await tester.tap(find.byKey(const ValueKey('btn_ajuste_siguiente')));
+    await tester.pumpAndSettle();
+
+    expect(payloadEnviado, isNotNull);
+    final lineas = payloadEnviado!['lineas'] as List;
+    expect(lineas.length, 2);
+    expect((lineas[0] as Map)['location_id'], 1);
+    expect((lineas[1] as Map)['location_id'], 2);
   });
 }
