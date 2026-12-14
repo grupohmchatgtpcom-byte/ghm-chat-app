@@ -106,7 +106,8 @@ class _FichaPedidoPantallaState extends State<FichaPedidoPantalla> {
     final s = widget.snapshotInicial;
     if (s == null || s.isEmpty) return null;
     final itemsCount = aInt(s['items_count']);
-    final primerItem = txt(s, 'primer_item');
+    final primerRaw = s['primer_item'];
+    final primerItem = primerRaw is Map ? txt(aMapa(primerRaw), 'descripcion') : txt(s, 'primer_item');
     final lineas = s['lineas'] is List && (s['lineas'] as List).isNotEmpty
         ? s['lineas']
         : (primerItem.isNotEmpty
@@ -344,7 +345,7 @@ class _FichaPedidoPantallaState extends State<FichaPedidoPantalla> {
       child: Scaffold(
         backgroundColor: pal.fondo,
         appBar: AppBar(
-          title: Text(materialDePedido(p)?.nombre ?? 'Pedido'),
+          title: Text(materialDePedido(p)?.nombre ?? (aBool(p['es_traslado']) ? 'Traslado' : 'Pedido')),
           actions: [IconButton(tooltip: 'Actualizar', onPressed: _cargar, icon: const Icon(Icons.refresh_rounded))],
         ),
         body: _datos == null
@@ -443,8 +444,8 @@ class _FichaPedidoPantallaState extends State<FichaPedidoPantalla> {
           ),
         Padding(padding: const EdgeInsets.only(top: 10, bottom: 14), child: LineaDePasos(paso: pasoPedidoV2(p), denegado: aBool(p['denegado']))),
         RejillaDatos(datos: [
-          ('Cliente', txt(p, 'cliente').isEmpty ? '—' : txt(p, 'cliente'), null),
-          ('Vendedor', txt(p, 'vendedor').isEmpty ? '—' : txt(p, 'vendedor'), null),
+          (aBool(p['es_traslado']) ? 'Destino' : 'Cliente', txt(p, 'cliente').isEmpty ? '—' : txt(p, 'cliente'), null),
+          (aBool(p['es_traslado']) ? 'Solicitó' : 'Vendedor', txt(p, 'vendedor').isEmpty ? '—' : txt(p, 'vendedor'), null),
           ('Total', usd(p['total']), const Color(0xFF15803D)),
           if (mat != null) ('${mat.icono} Costo interno (${mat.material})', usd(p['costo_pop']), mat.color),
           if (txt(p, 'factura').isNotEmpty) ('Factura', txt(p, 'factura'), null),
@@ -494,10 +495,16 @@ class _FichaPedidoPantallaState extends State<FichaPedidoPantalla> {
           ),
         if (_id > 0)
           BotonFicha(
-            texto: '💬 Comentarios del pedido',
+            texto: aBool(p['es_traslado']) ? '💬 Comentarios del traslado' : '💬 Comentarios del pedido',
             claro: true,
             color: pal.azulPrimario,
-            alTocar: () => abrirComentarios(context, widget.api, tipo: 'pedido', id: _id, titulo: 'Pedido ${txt(p, 'folio')}'),
+            alTocar: () => abrirComentarios(
+              context,
+              widget.api,
+              tipo: aBool(p['es_traslado']) ? 'traslado' : 'pedido',
+              id: _id,
+              titulo: '${aBool(p['es_traslado']) ? 'Traslado' : 'Pedido'} ${txt(p, 'folio')}',
+            ),
           ),
         SoportesDelPedido(
           soportes: aListaDeMapas(p['soportes']),
@@ -507,6 +514,7 @@ class _FichaPedidoPantallaState extends State<FichaPedidoPantalla> {
               const {'entregado', 'despachado', 'completed'}.contains(txt(p, 'estado')),
           esComodato: aBool(p['comodato']),
           esPop: aBool(p['pop']),
+          esTraslado: aBool(p['es_traslado']),
         ),
         SeccionFicha('🛍️ Productos (${lineas.length})'),
         LineasPedido(lineas: lineas, material: mat),

@@ -1,5 +1,37 @@
 [
   {
+    "version": "0.9.90",
+    "build": 116,
+    "fecha": "2026-12-14",
+    "novedades": [
+      {
+        "emoji": "🚚",
+        "titulo": "Nuevas fichas nativas de «Ruta de despacho»",
+        "texto": "Tarjetas visuales en vivo cuando un pedido o traslado sale en ruta, se reporta cerrado/no contesta o se entrega: fotos de carga en alta resolución, destino con Maps en 1 toque, quién cargó verificado por rostro y acceso directo a la ficha."
+      },
+      {
+        "emoji": "🪪",
+        "titulo": "Reconocimiento facial al cargar mercancía en ruta",
+        "texto": "Al recibir los pedidos en almacén ahora se registra con cámara en vivo quién está cargando la mercancía (válido por 30 min para toda la ruta) y queda visible en el detalle de cada parada."
+      },
+      {
+        "emoji": "🔒",
+        "titulo": "Cerrado / No contesta y estado «Cargado · próx. salida»",
+        "texto": "Si el local está cerrado o el cliente no contesta, envía de 1 a 3 fotos directo al grupo del vendedor y el pedido queda cargado contigo para ponerlo en ruta en tu próxima salida."
+      },
+      {
+        "emoji": "↩️",
+        "titulo": "Devolver a predespacho desde Verificación › Por asignar",
+        "texto": "Coordinación ahora puede devolver al almacén pedidos o traslados que estén en Por asignar ruta (por ejemplo, devueltos por el chofer) indicando la observación."
+      },
+      {
+        "emoji": "👁️",
+        "titulo": "Asistencias en modo solo lectura",
+        "texto": "Supervisión y gerentes con acceso de consulta ven Asistencias con etiqueta de Solo lectura, marcas, fotos y ranking sin botones de edición."
+      }
+    ]
+  },
+  {
     "version": "0.9.89",
     "build": 115,
     "fecha": "2026-12-14",

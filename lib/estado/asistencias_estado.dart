@@ -83,9 +83,12 @@ class ReciboAsistencia {
 }
 
 class AsistenciasEstado extends ChangeNotifier {
-  AsistenciasEstado(this.api);
+  AsistenciasEstado(this.api, {this.inicio});
 
   final Api api;
+
+  /// Resumen inicial de Mi panel (`/mi-panel/inicio` -> `asistencias`), si se abrió desde allí.
+  final Map<String, dynamic>? inicio;
 
   /// `datos` del día que se mira; `deHoy`, los de hoy («Registrar aviso» es siempre de hoy). La cola de «Por
   /// revisar» viene en cualquier `datos`: no depende del día.
@@ -117,6 +120,18 @@ class AsistenciasEstado extends ChangeNotifier {
   Map<String, dynamic> get cola => aMapa(datos?['cola']);
   int get porRevisar => aInt(cola['total']);
 
+  /// Modo solo lectura (`solo_lectura: true` o `puede_gestionar: false` en `datos` o en el resumen de inicio).
+  bool get soloLectura {
+    final m = datos ?? inicio;
+    if (m == null) return false;
+    if (aBool(m['solo_lectura'])) return true;
+    if (m.containsKey('puede_gestionar') && !aBool(m['puede_gestionar'])) return true;
+    return false;
+  }
+
+  /// `'general'` (auditoría/supervisión) o `'equipo'` (gerente con `ver_equipo`).
+  String get soloLecturaAlcance => aTexto((datos ?? inicio)?['solo_lectura_alcance']);
+
   /// La hora del servidor, en minutos del día (nunca la del teléfono): la de la última respuesta más lo que pasó.
   int get minutosAhora => _ahoraMin < 0 ? -1 : _ahoraMin + DateTime.now().difference(_recibido).inMinutes;
 
@@ -145,7 +160,7 @@ class AsistenciasEstado extends ChangeNotifier {
       _ahoraMin = _minutos(aTexto(r['ahora']));
       _recibido = DateTime.now();
       if (aBool(r['es_hoy'])) deHoy = r;
-      if (catalogo.isEmpty) unawaitedSeguro(cargarCatalogo());
+      if (!soloLectura && catalogo.isEmpty) unawaitedSeguro(cargarCatalogo());
     } on ApiError catch (e) {
       if (mia != _generacion) return;
       sinPermiso = e.status == 403;

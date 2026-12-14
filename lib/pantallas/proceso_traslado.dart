@@ -19,7 +19,7 @@ import 'visor_imagenes.dart';
 /// Lo que se hace con una transferencia en su hoja (`pintarHojaTraslado` de `chat/proceso.blade.php`). [ver] es la hoja sin
 /// nada que hacer: el boleto, lo que lleva y lo que le ha pasado. En la web eso es «Ver en Transferencias», una pantalla con
 /// sesión que con el token no se abre.
-enum PasoTraslado { ver, verEntrega, autorizar, reenviar, facturar, apartar, verificar, entregar }
+enum PasoTraslado { ver, verEntrega, autorizar, reenviar, facturar, apartar, verificar, devolverPredespacho, entregar }
 
 /// La hoja de cada acción de la fila (`ACCION` de la web). `armar_ruta` no está: es la hoja de un pedido, que ya sabe de
 /// traslados (`RutasEntregaController::armar`).
@@ -29,6 +29,7 @@ PasoTraslado? pasoDeTraslado(String accion) => switch (accion) {
       'facturar_traslado' => PasoTraslado.facturar,
       'apartar_traslado' => PasoTraslado.apartar,
       'verificar_traslado' => PasoTraslado.verificar,
+      'devolver_traslado' || 'devolver_predespacho' => PasoTraslado.devolverPredespacho,
       'entregar' => PasoTraslado.entregar,
       'ver_entrega' => PasoTraslado.verEntrega,
       'ver' => PasoTraslado.ver,
@@ -149,6 +150,7 @@ class _TrasladoPasoPantallaState extends State<TrasladoPasoPantalla> {
       PasoTraslado.facturar when aBool(pu['facturar']) => PasoTraslado.facturar,
       PasoTraslado.apartar when aBool(pu['apartar']) => PasoTraslado.apartar,
       PasoTraslado.verificar when aBool(pu['verificar']) => PasoTraslado.verificar,
+      PasoTraslado.devolverPredespacho when aBool(pu['devolver_predespacho']) || aBool(pu['verificar']) => PasoTraslado.devolverPredespacho,
       PasoTraslado.entregar => PasoTraslado.entregar,
       PasoTraslado.verEntrega => PasoTraslado.verEntrega,
       _ => PasoTraslado.ver,
@@ -163,6 +165,7 @@ class _TrasladoPasoPantallaState extends State<TrasladoPasoPantalla> {
         PasoTraslado.facturar => 'Facturar',
         PasoTraslado.apartar => 'Predespacho',
         PasoTraslado.verificar => 'Verificación',
+        PasoTraslado.devolverPredespacho => 'Devolver a predespacho',
         PasoTraslado.entregar => 'Entrega',
       };
 
@@ -321,6 +324,9 @@ class _TrasladoPasoPantallaState extends State<TrasladoPasoPantalla> {
           PasoBoton(texto: '↩ Devolver al almacén', color: _rojo, claro: true, alTocar: _devolver),
           PasoBoton(texto: '✓ Aprobar salida', color: _verde, alTocar: _aprobarSalida),
         ],
+      PasoTraslado.devolverPredespacho => [
+          PasoBoton(texto: '↩ Devolver al almacén (predespacho)', color: _rojo, alTocar: _devolver),
+        ],
       PasoTraslado.entregar => [PasoBoton(texto: '✓ Marcar entregado', color: _verde, alTocar: _entregar)],
       PasoTraslado.ver || PasoTraslado.verEntrega => [
           if (facturaUrl.isNotEmpty)
@@ -456,14 +462,27 @@ class _TrasladoPasoPantallaState extends State<TrasladoPasoPantalla> {
           ));
         }
         hijos.add(_historial(d));
-      case PasoTraslado.verificar:
+      case PasoTraslado.verificar || PasoTraslado.devolverPredespacho:
+        final noEnt = aMapa(d['no_entregado']).isNotEmpty ? aMapa(d['no_entregado']) : aMapa(widget.fila['no_entregado']);
+        if (noEnt.isNotEmpty) {
+          hijos.add(Recuadro(
+            tono: Recuadro.ambar,
+            titulo: '⚠ Devuelto por el chofer${txt(noEnt, 'quien').isEmpty ? '' : ' · ${txt(noEnt, 'quien')}'}${txt(noEnt, 'cuando').isEmpty ? '' : ' · ${txt(noEnt, 'cuando')}'}',
+            texto: txt(noEnt, 'notas'),
+          ));
+        }
         final factura = _fotosDe(d, 'factura');
         final apartado = _fotosDe(d, 'apartado');
         if (factura.isNotEmpty) hijos.add(PasoBloque(titulo: 'Factura del traslado', child: PasoMiniaturas(urls: factura)));
         if (apartado.isNotEmpty) hijos.add(PasoBloque(titulo: 'Así lo dejó el almacén', child: PasoMiniaturas(urls: apartado)));
         hijos
           ..add(_bloqueLineas(marcar: true, conNota: true))
-          ..add(PasoBloque(child: _campoNotas('Observación (obligatoria para devolver)', _notas)))
+          ..add(PasoBloque(
+              child: _campoNotas(
+                  modo == PasoTraslado.devolverPredespacho
+                      ? 'Observación para el almacén (obligatoria)'
+                      : 'Observación (obligatoria para devolver)',
+                  _notas)))
           ..add(_historial(d));
       case PasoTraslado.entregar:
         final chofer = txt(widget.fila, 'chofer');

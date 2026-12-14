@@ -19,7 +19,7 @@ import 'visor_imagenes.dart';
 
 /// Los pasos del pedido que se hacen con su pantalla. «Facturar» abre el POS: no está aquí. [verificarNegociacion] es la
 /// «Verificación de negociación» (7 nov 2026), entre el gerente y facturación; [verificar] es la de logística.
-enum PasoPedido { autorizar, verificarNegociacion, reenviarPredespacho, apartar, verificar, ruta, entregar }
+enum PasoPedido { autorizar, verificarNegociacion, reenviarPredespacho, apartar, verificar, devolverPredespacho, ruta, entregar }
 
 /// Un paso del pedido, como la hoja de «Proceso de facturación» de la web (`chat/proceso.blade.php`): los datos salen de
 /// `mi-panel/proceso/{id}` (los únicos que traen el número de cada línea, los choferes y la carta de mora) y cada botón
@@ -181,6 +181,7 @@ class _PasoPedidoPantallaState extends State<PasoPedidoPantalla> {
         PasoPedido.reenviarPredespacho => 'Problema de almacén',
         PasoPedido.apartar => 'Predespacho',
         PasoPedido.verificar => 'Verificación',
+        PasoPedido.devolverPredespacho => 'Devolver a predespacho',
         PasoPedido.ruta => _esPop ? 'Entregar al vendedor' : 'Asignar chofer',
         PasoPedido.entregar => _entregaEnOficina ? 'Entrega en oficina' : 'Entrega',
       };
@@ -437,6 +438,9 @@ class _PasoPedidoPantallaState extends State<PasoPedidoPantalla> {
           PasoBoton(texto: _oficina ? '↩ Devolver' : '↩ Devolver al almacén', color: const Color(0xFFDC2626), claro: true, alTocar: _devolver),
           PasoBoton(texto: _oficina ? '✓ Aprobar y entregar' : '✓ Aprobar salida', color: const Color(0xFF16A34A), alTocar: _aprobarSalida),
         ],
+      PasoPedido.devolverPredespacho => [
+          PasoBoton(texto: '↩ Devolver al almacén (predespacho)', color: const Color(0xFFDC2626), alTocar: _devolver),
+        ],
       PasoPedido.ruta => [PasoBoton(texto: _esPop ? '🎁 Entregar al vendedor' : '🚚 Poner en ruta', color: const Color(0xFF16A34A), alTocar: _ponerEnRuta)],
       PasoPedido.entregar => [
           PasoBoton(texto: _entregaEnPredespacho ? '🏢 Entregar al cliente' : (_entregaEnOficina ? '🏢 Entregar a cliente por oficina' : '✓ Marcar entregado'), color: const Color(0xFF16A34A), alTocar: _entregado),
@@ -517,16 +521,27 @@ class _PasoPedidoPantallaState extends State<PasoPedidoPantalla> {
         }
         hijos.add(_historial(d));
         }
-      case PasoPedido.verificar:
+      case PasoPedido.verificar || PasoPedido.devolverPredespacho:
         {
+        final noEnt = aMapa(d['no_entregado']).isNotEmpty ? aMapa(d['no_entregado']) : aMapa(widget.pedido['no_entregado']);
+        if (noEnt.isNotEmpty) {
+          hijos.add(Recuadro(
+            tono: Recuadro.ambar,
+            titulo: '⚠ Devuelto por el chofer${txt(noEnt, 'quien').isEmpty ? '' : ' · ${txt(noEnt, 'quien')}'}${txt(noEnt, 'cuando').isEmpty ? '' : ' · ${txt(noEnt, 'cuando')}'}',
+            texto: txt(noEnt, 'notas'),
+          ));
+        }
         final fotos = _fotosDe(d, 'apartado');
         final factura = _fotosDe(d, 'factura');
         if (factura.isNotEmpty) hijos.add(PasoBloque(titulo: 'Factura', child: PasoMiniaturas(urls: factura)));
         if (fotos.isNotEmpty) hijos.add(PasoBloque(titulo: 'Así lo dejó el almacén', child: PasoMiniaturas(urls: fotos)));
         hijos
           ..add(_bloqueLineas(marcar: true, conNota: true))
-          ..add(PasoBloque(child: _campoNotas('Observación (obligatoria para devolver)', _notas)));
-        if (_oficina) {
+          ..add(PasoBloque(
+              child: _campoNotas(
+                  widget.paso == PasoPedido.devolverPredespacho ? 'Observación para el almacén (obligatoria)' : 'Observación (obligatoria para devolver)',
+                  _notas)));
+        if (_oficina && widget.paso == PasoPedido.verificar) {
           hijos
             ..add(PasoBloque(child: Text('🏢 El cliente lo retira en la oficina: al aprobar queda entregado, sin ruta.', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: pal.tinta))))
             ..add(_zonaFotos(

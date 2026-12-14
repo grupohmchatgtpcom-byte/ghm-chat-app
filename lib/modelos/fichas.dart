@@ -72,6 +72,7 @@ enum TipoFicha {
   ventaPos,
   precioProducto,
   planificacionDiaria,
+  despachoRuta,
   tramite,
 }
 
@@ -142,6 +143,7 @@ TipoFicha tipoDeFicha(FichaAccion f) {
   if (t == 'revision_pedido' || c == 'revision_pedido' || fmt == 'revision_pedido') return TipoFicha.revisionPedido;
   if (t == 'precio_producto' || c == 'precio_producto' || fmt == 'precio_producto') return TipoFicha.precioProducto;
   if (t == 'planificacion_diaria' || c == 'planificacion_diaria') return TipoFicha.planificacionDiaria;
+  if (t == 'despacho_ruta' || c == 'despacho_ruta' || fmt == 'despacho_ruta') return TipoFicha.despachoRuta;
   return TipoFicha.tramite;
 }
 

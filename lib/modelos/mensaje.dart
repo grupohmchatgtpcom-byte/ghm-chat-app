@@ -220,6 +220,7 @@ class FichaAccion {
         'ajuste_solicitud': 'Solicitud de ajuste',
         'revision_sugerencia': 'Sugerencia de un cliente',
         'revision_pedido': 'Pedido de cliente',
+        'despacho_ruta': 'Ruta de despacho',
       }[entidadTipo] ??
       'Ficha';
 

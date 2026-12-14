@@ -255,7 +255,7 @@ class _Botones extends StatelessWidget {
         numero: a == null ? null : aInt(a['por_revisar']),
         pastilla: a == null ? null : txt(a, 'llegadas_txt'),
         debajo: a == null ? 'Abrir para ver el día' : txt(a, 'linea'),
-        alTocar: () => abrirAsistencias(context, api),
+        alTocar: () => abrirAsistencias(context, api, inicio: a),
       ));
     }
     // «Tareas» (app 0.9.38, 13 nov 2026), como la web: después de Asistencias. El número, las mías por hacer; la píldora

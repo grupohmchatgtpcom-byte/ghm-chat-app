@@ -265,6 +265,7 @@ Future<ResultadoGestion?> ejecutarAccion(
   String? key,
   bool desdeHoja = false,
 }) async {
+  if (e.soloLectura && accion != 'llamar') return null;
   final cid = aInt(p['colaborador_id']);
   final fecha = aTexto(p['fecha']);
   final aviso = aMapa(p['aviso']);
@@ -1449,7 +1450,10 @@ class _FichaPersonaState extends State<_FichaPersona> {
   Widget build(BuildContext context) {
     final e = widget.e;
     final p = _p;
-    final acciones = (p['acciones'] is List ? p['acciones'] as List : const []).map(aTexto).toList();
+    final acciones = (p['acciones'] is List ? p['acciones'] as List : const [])
+        .map(aTexto)
+        .where((a) => !e.soloLectura || a == 'llamar')
+        .toList();
     final sellos = aListaDeMapas(p['sellos']);
     final marcas = aListaDeMapas(p['marcas']);
     final aviso = aMapa(p['aviso']);
@@ -1481,7 +1485,7 @@ class _FichaPersonaState extends State<_FichaPersona> {
               controller: scroll,
               padding: const EdgeInsets.fromLTRB(18, 0, 18, 18),
               children: [
-                if (_recibo != null) _LineaRecibo(r: _recibo!, alDeshacer: _recibo!.puedeDeshacer && _enCurso == null ? _deshacer : null),
+                if (_recibo != null) _LineaRecibo(r: _recibo!, alDeshacer: !e.soloLectura && _recibo!.puedeDeshacer && _enCurso == null ? _deshacer : null),
                 Row(
                   children: [
                     FotoColaborador(e: e, foto: aTexto(p['foto']), iniciales: aTexto(p['iniciales']), radio: 26),
@@ -1506,7 +1510,20 @@ class _FichaPersonaState extends State<_FichaPersona> {
                 if (fechas.length > 1)
                   _Nota('Esta tarjeta junta ${fechas.length} faltas seguidas (${diaCorto(fechas.first)} – ${diaCorto(fechas.last)}). Lo que decidas aquí vale para todas.', tono: 'azul'),
                 const SizedBox(height: 12),
-                Wrap(spacing: 6, runSpacing: 6, children: [for (final s in sellos) _SelloAsistencia(s)]),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    if (e.soloLectura)
+                      const Pastilla(
+                        'Solo lectura',
+                        key: ValueKey('asist_hoja_solo_lectura'),
+                        fondo: Color(0xFFE9EFF9),
+                        letra: Color(0xFF1D4ED8),
+                      ),
+                    for (final s in sellos) _SelloAsistencia(s),
+                  ],
+                ),
                 if (aTexto(p['frase']).isNotEmpty)
                   Padding(padding: const EdgeInsets.only(top: 8), child: Text(aTexto(p['frase']), style: TextStyle(fontSize: 14.5, color: pal.tinta2, height: 1.4))),
                 if (p['activo'] == false) const _Nota('Ya no está activo.'),
@@ -1539,7 +1556,12 @@ class _FichaPersonaState extends State<_FichaPersona> {
                         style: TextStyle(fontSize: 13.5, color: pal.tinta2),
                       ),
                     ),
-                  TiraDeIntentos(e: e, it: it, nombre: aTexto(p['nombre']), alElegir: (id) => setState(() => e.elegidas[_key] = id)),
+                  TiraDeIntentos(
+                    e: e,
+                    it: it,
+                    nombre: aTexto(p['nombre']),
+                    alElegir: e.soloLectura ? null : (id) => setState(() => e.elegidas[_key] = id),
+                  ),
                   if (aTexto(p['entrada']).isEmpty && acciones.contains('rechazar_entrada'))
                     _Nota('Para ponerle la entrada a mano, primero aprueba o rechaza la de las ${aTexto(intentoPorId(it, it.elegida)?['hora_txt'])}.'),
                 ],

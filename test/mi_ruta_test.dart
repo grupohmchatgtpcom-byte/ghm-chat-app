@@ -6,6 +6,7 @@ import 'package:chat_ghm/api/rastreo_ruta.dart';
 import 'package:chat_ghm/pantallas/llamada_ruta.dart';
 import 'package:chat_ghm/pantallas/mi_ruta.dart';
 import 'package:chat_ghm/pantallas/proceso.dart';
+import 'package:chat_ghm/pantallas/rostro_autoriza.dart';
 import 'package:chat_ghm/ui/camara.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -135,7 +136,25 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  Future<void> abrirRuta(WidgetTester tester) => abrir(tester, () => MiRutaPantalla(api: api(), rutaId: 55));
+  Future<void> abrirRuta(
+    WidgetTester tester, {
+    Future<QuienAutoriza?> Function(BuildContext context, int rutaId)? identificarCargador,
+  }) =>
+      abrir(
+        tester,
+        () => MiRutaPantalla(
+          api: api(),
+          rutaId: 55,
+          identificarCargador: identificarCargador ??
+              (_, __) async => QuienAutoriza(
+                    token: 'tok-carga-55',
+                    nombre: 'Carlos Pérez',
+                    cargo: 'Almacenista',
+                    fotoUrl: 'https://x.test/rostro.jpg',
+                    foto: _png,
+                  ),
+        ),
+      );
 
   Future<void> tocar(WidgetTester tester, String clave) async {
     final b = find.byKey(ValueKey(clave));
@@ -241,12 +260,34 @@ void main() {
       expect(find.text('Recibir: Guillermo Motors'), findsOneWidget);
     });
 
-    testWidgets('es como el predespacho: marcar todo y foto de la mercancía, sin pedir la factura', (tester) async {
-      await abrirRuta(tester);
+    testWidgets('exige reconocimiento facial, marcar todo y foto de la mercancía, y reutiliza el rostro en la misma ruta', (tester) async {
+      var escaneos = 0;
+      await abrirRuta(
+        tester,
+        identificarCargador: (_, rid) async {
+          escaneos++;
+          return QuienAutoriza(
+            token: 'tok-ruta-$rid-$escaneos',
+            nombre: 'Carlos Pérez',
+            cargo: 'Almacenista',
+            fotoUrl: 'https://x.test/rostro.jpg',
+            foto: _png,
+          );
+        },
+      );
       await tocar(tester, 'mr_recibir');
       expect(find.text('Recibir · Guillermo Motors'), findsOneWidget);
       expect(find.text('24 Und'), findsOneWidget);
       expect(find.text('2,5 Caja'), findsOneWidget);
+
+      await tocar(tester, 'mr_recibido');
+      expect(find.text('Falta identificar con el rostro a quien está cargando la mercancía.'), findsOneWidget);
+
+      await tocar(tester, 'mr_rostro_carga');
+      expect(escaneos, 1);
+      expect(find.text('Carlos Pérez'), findsOneWidget);
+      expect(find.text('Almacenista'), findsOneWidget);
+      expect(find.text('✓ Reconocido por su rostro'), findsOneWidget);
 
       await tocar(tester, 'mr_recibido');
       expect(find.text('Faltan 2 producto(s) por marcar como recibidos.'), findsOneWidget);
@@ -269,18 +310,28 @@ void main() {
       expect(enviados.single.url.path, endsWith('/rutas/paradas/21/cargada'));
       final cuerpo = utf8.decode(enviados.single.bodyBytes, allowMalformed: true);
       expect(cuerpo, isNot(contains('name="foto_factura"')));
+      expect(cuerpo, contains('name="rostro_token"'));
+      expect(cuerpo, contains('tok-ruta-55-1'));
       expect('name="fotos[]"'.allMatches(cuerpo).length, 1);
       expect(cuerpo, contains('"211":{"ok":1}'));
       expect(cuerpo, contains('"212":{"ok":1}'));
       expect(find.text('Recibido'), findsOneWidget, reason: 'vuelve a la lista con ese marcado');
       expect(find.text('Recibir: El Tornillo'), findsOneWidget);
       expect(find.text('Ve por la mercancía'), findsOneWidget, reason: 'la ruta no sale hasta recibir todos');
+
+      // Al abrir el segundo pedido de la misma ruta, el rostro sigue guardado en memoria sin volver a escanear.
+      await tocar(tester, 'mr_recibir');
+      expect(find.text('Recibir · El Tornillo'), findsOneWidget);
+      expect(find.text('Carlos Pérez'), findsOneWidget);
+      expect(find.byKey(const ValueKey('mr_rostro_cambiar')), findsOneWidget);
+      expect(escaneos, 1);
     });
 
     testWidgets('con el último pedido la ruta se carga sola', (tester) async {
       (ruta['lista'] as List).first['cargada'] = true;
       await abrirRuta(tester);
       await tocar(tester, 'mr_recibir');
+      await tocar(tester, 'mr_rostro_carga');
       await tocar(tester, 'mr_todo');
       await tocar(tester, 'camara-carga');
       await tester.tap(find.byKey(const ValueKey('mr_recibido')));

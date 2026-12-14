@@ -51,6 +51,7 @@ const _metaEtapas = <({String etapa, String label, String corto, String icono, S
   (etapa: 'apartado', label: 'Fotos de predespacho (almacén)', corto: 'Predespacho', icono: '📦', tono: 'azul'),
   (etapa: 'problema_almacen', label: 'Problema reportado en almacén', corto: 'Problema alm.', icono: '⚠️', tono: 'rojo'),
   (etapa: 'carga', label: 'Carga del chofer', corto: 'Carga chofer', icono: '🚚', tono: 'cian'),
+  (etapa: 'cliente_ausente', label: 'Lugar cerrado / Cliente no contestó', corto: 'Cerrado/Ausente', icono: '🔒', tono: 'ambar'),
   (etapa: 'no_entrega', label: 'Evidencia de no entrega', corto: 'No entrega', icono: '🚫', tono: 'rojo'),
   (etapa: 'entregado', label: 'Fotos de la entrega', corto: 'Entrega', icono: '🏁', tono: 'verde'),
   (etapa: 'firmada', label: 'Factura firmada por el cliente', corto: 'Firmada', icono: '✍️', tono: 'verde'),

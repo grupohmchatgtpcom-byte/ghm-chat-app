@@ -1305,6 +1305,7 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
     switch (elegida) {
       case 'mi_aviso':
         await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const MiAvisoPantalla()));
+        unawaited(_estado.refrescarRecientes());
       case 'cobro':
         final app = context.read<AppEstado>();
         final c = widget.conversacion;

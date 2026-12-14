@@ -78,6 +78,19 @@ const tocaDeRutas = <String, TocaRuta>{
     chip: Color(0xFFDBEAFE),
     chipLetra: Color(0xFF1D4ED8),
   ),
+  'cargada': TocaRuta(
+    icono: '⏳',
+    nombre: 'Cargado · próx. salida',
+    grupo: 'Cargado · próx. salida',
+    tuyas: 'Ya tienes la mercancía cargada: ponlo en ruta cuando salgas.',
+    suyas: 'Mercancía cargada con el chofer esperando próxima salida.',
+    velo: Color(0xFFFFEDD5),
+    tono: Color(0xFF7C2D12),
+    tono2: Color(0xFF9A3412),
+    lleno: Color(0xFFC2410C),
+    chip: Color(0xFFFFEDD5),
+    chipLetra: Color(0xFF9A3412),
+  ),
   'en_curso': TocaRuta(
     icono: '🚚',
     nombre: 'Por entregar',
@@ -120,7 +133,7 @@ const tocaDeRutas = <String, TocaRuta>{
 };
 
 /// Los grupos en el orden en que le tocan a quien la lleva. Las terminadas van aparte, en gris.
-const ordenDeRutas = ['cerrada', 'aceptada', 'en_curso', 'abierta'];
+const ordenDeRutas = ['cerrada', 'aceptada', 'cargada', 'en_curso', 'abierta'];
 
 /// Un estado que no se conoce se trata como una ruta por aceptar, como la web.
 TocaRuta tocaDe(String estado) => tocaDeRutas[estado] ?? tocaDeRutas['cerrada']!;
@@ -165,6 +178,7 @@ String asignoDeRuta(Map<String, dynamic> r) =>
   final n = aInt(r['paradas']);
   return switch (txt(r, 'estado')) {
     'aceptada' => ('${aInt(r['cargadas'])}/$n', n == 1 ? 'cargado' : 'cargados'),
+    'cargada' => ('$n', n == 1 ? 'cargado' : 'cargados'),
     'en_curso' || 'terminada' => ('${aInt(r['entregadas'])}/$n', n == 1 ? 'entregada' : 'entregadas'),
     _ => ('$n', n == 1 ? 'entrega' : 'entregas'),
   };
@@ -389,8 +403,9 @@ class TarjetaDeRuta extends StatelessWidget {
     final estado = txt(r, 'estado');
     final t = tocaDe(estado);
     final clientes = textosDe(r['clientes']);
-    final doc = [documentosDeRuta(r), if (salida && _salida.isNotEmpty && estado != 'en_curso') 'sale de $_salida'].where((x) => x.isNotEmpty).join(' · ');
+    final doc = [documentosDeRuta(r), if (salida && _salida.isNotEmpty && estado != 'en_curso' && estado != 'cargada') 'sale de $_salida'].where((x) => x.isNotEmpty).join(' · ');
     final pie = estado == 'terminada' ? (txt(r, 'fecha').isEmpty ? '' : 'Terminó el ${txt(r, 'fecha')}') : asignoDeRuta(r);
+    final pospuestas = aInt(r['pospuestas']);
     final sinEntregar = aInt(r['no_entregadas']);
     final devueltas = aInt(r['devueltas']);
     final (numero, que) = avanceDeRuta(r);
@@ -422,13 +437,14 @@ class TarjetaDeRuta extends StatelessWidget {
                       padding: const EdgeInsets.only(top: 2),
                       child: Text(pie, style: TextStyle(fontSize: 12.5, height: 1.35, color: pal.gris)),
                     ),
-                  if (sinEntregar > 0 || devueltas > 0)
+                  if (pospuestas > 0 || sinEntregar > 0 || devueltas > 0)
                     Padding(
                       padding: const EdgeInsets.only(top: 6),
                       child: Wrap(
                         spacing: 6,
                         runSpacing: 4,
                         children: [
+                          if (pospuestas > 0) Pastilla('🔒 $pospuestas próx. salida', fondo: const Color(0xFFFFEDD5), letra: const Color(0xFF9A3412)),
                           if (sinEntregar > 0) Pastilla('$sinEntregar sin entregar', fondo: const Color(0xFFFEF3C7), letra: const Color(0xFF92400E)),
                           if (devueltas > 0) Pastilla('↩ ${pluralDe(devueltas, 'devuelta', 'devueltas')}', fondo: const Color(0xFFFEE2E2), letra: const Color(0xFF991B1B)),
                         ],

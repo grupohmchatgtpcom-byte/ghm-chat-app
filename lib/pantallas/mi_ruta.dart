@@ -21,14 +21,18 @@ import '../ui/rutas_comun.dart';
 import '../ui/traslado_comun.dart';
 import '../ui/zona_fotos.dart';
 import 'cambiar_chofer.dart';
+import 'rostro_autoriza.dart';
 import 'visor_imagenes.dart';
 
 const _verde = Color(0xFF15803D);
 const _rojo = Color(0xFFB91C1C);
 const _ambar = Color(0xFFB45309);
 
+const subtituloRostroCarga =
+    'Mira de frente a la cámara, sin gorra ni lentes oscuros, y quédate quieto unos segundos para registrar quién está cargando.';
+
 /// Lo que se puede decir de una entrega que no se pudo hacer. «Otro motivo» pide contarlo.
-const motivosDeNoEntrega = ['Estaba cerrado', 'No estaba quien recibe', 'Dirección equivocada', 'No quiso recibirlo', 'Otro motivo'];
+const motivosDeNoEntrega = ['Dirección equivocada', 'No quiso recibirlo', 'Producto no coincide con factura', 'Otro motivo'];
 
 bool paradaPendiente(Map<String, dynamic> p) => txt(p, 'estado') == 'pendiente';
 bool paradaConDevolucion(Map<String, dynamic> p) => aMapa(p['devolucion']).isNotEmpty;
@@ -168,10 +172,12 @@ Map<String, dynamic> _marcaDelMapa(List<Map<String, dynamic>> lista, Map<String,
     'clase': switch (estado) {
       'entregada' => 'hecha',
       'devuelta' => 'dev',
-      'no_entregada' => 'fallo',
+      'no_entregada' || 'pospuesta' => 'fallo',
       _ => dev ? 'dev' : (on ? 'sigue' : ''),
     },
-    'etiqueta': estado == 'entregada' ? '✓' : (estado == 'no_entregada' ? '!' : (dev || estado == 'devuelta' ? '↩' : '${turnoDeParada(lista, p)}')),
+    'etiqueta': estado == 'entregada'
+        ? '✓'
+        : ((estado == 'no_entregada' || estado == 'pospuesta') ? '!' : (dev || estado == 'devuelta' ? '↩' : '${turnoDeParada(lista, p)}')),
   };
 }
 
@@ -186,6 +192,9 @@ class BorradorDeParada {
   String nota = '';
   String motivo = '';
   String otro = '';
+  String motivoPosponer = 'cerrado';
+  final fotosPosponer = <File>[];
+  String notaPosponer = '';
 }
 
 /// Una línea de texto de un error de la API, con la señal como lo más probable en la calle.
@@ -194,10 +203,13 @@ String _textoDelError(ApiError e) => e.sinRed ? '${e.avisoCorto}: lo que tienes 
 /// La ruta de quien la lleva (`App\Entregas\Recorrido`), como `chat/partials/pf_ruta_js.blade.php`: una cosa a la vez y el
 /// botón abajo. La ruta llega de una vez con todo lo que hace falta, porque en la calle la señal es mala.
 class MiRutaPantalla extends StatefulWidget {
-  const MiRutaPantalla({super.key, required this.api, required this.rutaId});
+  const MiRutaPantalla({super.key, required this.api, required this.rutaId, this.identificarCargador});
 
   final Api api;
   final int rutaId;
+
+  /// Reconocimiento facial al cargar mercancía; las pruebas pueden inyectar un doble.
+  final Future<QuienAutoriza?> Function(BuildContext context, int rutaId)? identificarCargador;
 
   @override
   State<MiRutaPantalla> createState() => _MiRutaPantallaState();
@@ -209,6 +221,9 @@ class _MiRutaPantallaState extends State<MiRutaPantalla> with WidgetsBindingObse
   Timer? _reloj;
   Timer? _vigia;
   final _borradores = <int, BorradorDeParada>{};
+  final _rostrosCarga = <int, QuienAutoriza>{};
+  final _seleccionSalida = <int, bool>{};
+  bool _poniendoEnRuta = false;
   final _mapa = ControlDelMapa();
   final _hoja = DraggableScrollableController();
   Map<String, dynamic>? _carroAjeno;
@@ -317,7 +332,7 @@ class _MiRutaPantallaState extends State<MiRutaPantalla> with WidgetsBindingObse
     if (estado != AppLifecycleState.resumed) return;
     _alDia();
     // Con la app en el fondo, el aviso de que la pasaron a otro chofer no llega aquí: la que aún no sale se vuelve a leer.
-    if (mounted && _mia && !_cerrando && const ['cerrada', 'aceptada'].contains(_estado)) _cargar(quieto: true);
+    if (mounted && _mia && !_cerrando && const ['cerrada', 'aceptada', 'cargada'].contains(_estado)) _cargar(quieto: true);
   }
 
   void _alDia() {
@@ -375,9 +390,24 @@ class _MiRutaPantallaState extends State<MiRutaPantalla> with WidgetsBindingObse
     final id = aInt(p['id']);
     final borrador = _borradores.putIfAbsent(id, BorradorDeParada.new);
     final enAlmacen = _estado == 'aceptada' && _mia;
+    final enCargada = _estado == 'cargada';
     final hecho = await Navigator.of(context).push<bool>(MaterialPageRoute(
       builder: (_) => enAlmacen && paradaPendiente(p) && !aBool(p['cargada']) && !paradaConDevolucion(p)
-          ? RecibirPedidoPantalla(api: widget.api, parada: p, borrador: borrador)
+          ? RecibirPedidoPantalla(
+              api: widget.api,
+              parada: p,
+              borrador: borrador,
+              rutaId: widget.rutaId,
+              quienCargoInicial: _rostrosCarga[widget.rutaId],
+              alCambiarQuienCargo: (q) {
+                if (q == null) {
+                  _rostrosCarga.remove(widget.rutaId);
+                } else {
+                  _rostrosCarga[widget.rutaId] = q;
+                }
+              },
+              identificarCargador: widget.identificarCargador,
+            )
           : ParadaPantalla(
               api: widget.api,
               ruta: _r!,
@@ -387,6 +417,7 @@ class _MiRutaPantallaState extends State<MiRutaPantalla> with WidgetsBindingObse
               salida: _salida,
               puedeActuar: _estado == 'en_curso' && _mia,
               enAlmacen: enAlmacen,
+              enCargada: enCargada,
               mia: _mia,
               carro: _carro,
               borrador: borrador,
@@ -402,9 +433,10 @@ class _MiRutaPantallaState extends State<MiRutaPantalla> with WidgetsBindingObse
 
   String get _titulo {
     final r = _r;
-    if (r != null && !_mia) return 'Ruta de ${txt(r, 'chofer')}';
+    if (r != null && !_mia) return _estado == 'cargada' ? 'Cargado · ${txt(r, 'chofer')}' : 'Ruta de ${txt(r, 'chofer')}';
     return switch (_estado) {
       'aceptada' => 'Ve por la mercancía',
+      'cargada' => 'Cargado · próxima salida',
       'terminada' => 'Ruta terminada',
       _ => 'Tu ruta',
     };
@@ -426,11 +458,13 @@ class _MiRutaPantallaState extends State<MiRutaPantalla> with WidgetsBindingObse
   Widget build(BuildContext context) {
     final r = _r;
     final enAlmacen = _estado == 'aceptada' && _mia;
-    final conMapa = r != null && !enAlmacen && rutaConMapa(r);
+    final enCargada = _estado == 'cargada';
+    final conMapa = r != null && !enAlmacen && !enCargada && rutaConMapa(r);
     final hijos = r == null
         ? const <Widget>[]
         : switch (_estado) {
             'aceptada' when _mia => _almacen(),
+            'cargada' => _cargada(),
             'terminada' => _fin(),
             _ => _recorrido(),
           };
@@ -591,10 +625,89 @@ class _MiRutaPantallaState extends State<MiRutaPantalla> with WidgetsBindingObse
     ];
   }
 
+  void _sincronizarSeleccionSalida() {
+    for (final p in _lista.where((p) => paradaPendiente(p) && !paradaConDevolucion(p))) {
+      _seleccionSalida.putIfAbsent(aInt(p['id']), () => true);
+    }
+  }
+
+  List<int> _idsSeleccionadosSalida() {
+    _sincronizarSeleccionSalida();
+    return [
+      for (final p in _lista)
+        if (paradaPendiente(p) && !paradaConDevolucion(p) && (_seleccionSalida[aInt(p['id'])] ?? true)) aInt(p['id']),
+    ];
+  }
+
+  Future<void> _ponerEnRutaAhora() async {
+    final ids = _idsSeleccionadosSalida();
+    if (ids.isEmpty) {
+      avisoCorto(context, 'Selecciona al menos un pedido para poner en ruta.', mal: true);
+      return;
+    }
+    setState(() => _poniendoEnRuta = true);
+    try {
+      final r = exigirExito(await widget.api.post(
+        '/mi-panel/rutas/${widget.rutaId}/poner-en-ruta',
+        {'paradas': jsonEncode(ids)},
+      ));
+      if (!mounted) return;
+      _seleccionSalida.clear();
+      avisoCorto(context, txt(r, 'msg').isEmpty ? '¡En ruta! Ya puedes ir a entregar.' : txt(r, 'msg'));
+      await _cargar();
+    } on ApiError catch (e) {
+      if (mounted) avisoCorto(context, _textoDelError(e), mal: true);
+    } finally {
+      if (mounted) setState(() => _poniendoEnRuta = false);
+    }
+  }
+
+  List<Widget> _cargada() {
+    _sincronizarSeleccionSalida();
+    final pendientes = _lista.where(paradaPendiente).toList();
+    final lleva = _lleva();
+    final asigno = _mia ? _asigno() : null;
+    final chofer = txt(_r ?? const {}, 'chofer');
+    return [
+      if (lleva != null) lleva,
+      Text('⏳ Pendiente para próxima salida', style: TextStyle(fontSize: 21, fontWeight: FontWeight.w800, height: 1.2, color: pal.tinta)),
+      Padding(
+        padding: const EdgeInsets.only(top: 4, bottom: 14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              _mia
+                  ? 'Estos pedidos quedaron pendientes (cerrado o cliente no contestó) y ya tienes la mercancía cargada. Elige los que vas a sacar ahora y ponlos en ruta.'
+                  : 'Pedidos ya cargados con $chofer esperando que los ponga en ruta para su próxima salida.',
+              style: TextStyle(fontSize: 14.5, height: 1.35, color: pal.gris),
+            ),
+            if (asigno != null) asigno,
+          ],
+        ),
+      ),
+      for (final p in pendientes)
+        _FilaCargadaSalida(
+          parada: p,
+          mia: _mia,
+          salida: _nombreSalida,
+          seleccionada: _seleccionSalida[aInt(p['id'])] ?? true,
+          alAlternar: _poniendoEnRuta
+              ? null
+              : () => setState(() {
+                    final id = aInt(p['id']);
+                    _seleccionSalida[id] = !(_seleccionSalida[id] ?? true);
+                  }),
+          alAbrir: () => _abrirParada(p),
+        ),
+    ];
+  }
+
   List<Widget> _fin() {
     int cuenta(String e) => _lista.where((p) => txt(p, 'estado') == e).length;
     final partes = [
       if (cuenta('entregada') > 0) '${cuenta('entregada')} ${cuenta('entregada') == 1 ? 'entregada' : 'entregadas'}',
+      if (cuenta('pospuesta') > 0) '${cuenta('pospuesta')} próx. salida',
       if (cuenta('no_entregada') > 0) '${cuenta('no_entregada')} sin entregar',
       if (cuenta('devuelta') > 0) '${cuenta('devuelta')} ${cuenta('devuelta') == 1 ? 'devuelta' : 'devueltas'}',
     ];
@@ -629,6 +742,16 @@ class _MiRutaPantallaState extends State<MiRutaPantalla> with WidgetsBindingObse
         final sig = _lista.where((p) => paradaPendiente(p) && !aBool(p['cargada']) && !paradaConDevolucion(p)).firstOrNull;
         if (sig == null) return null;
         hijo = _BotonGrande(clave: 'mr_recibir', texto: 'Recibir: ${txt(sig, 'cliente')}', color: pal.tinta, letra: pal.tarjeta, alTocar: () => _abrirParada(sig));
+      case 'cargada':
+        final disponibles = _lista.where((p) => paradaPendiente(p) && !paradaConDevolucion(p)).toList();
+        if (disponibles.isEmpty) return null;
+        final elegidas = _idsSeleccionadosSalida();
+        hijo = _BotonGrande(
+          clave: 'mr_poner_en_ruta',
+          texto: _poniendoEnRuta ? 'Poniendo en ruta…' : '🚚 Poner en ruta ahora (${elegidas.length})',
+          color: _verde,
+          alTocar: _poniendoEnRuta || elegidas.isEmpty ? null : _ponerEnRutaAhora,
+        );
       case 'terminada':
         hijo = _BotonGrande(clave: 'mr_listo', texto: 'Listo', color: pal.tinta, letra: pal.tarjeta, alTocar: () => Navigator.of(context).maybePop());
       case 'cerrada':
@@ -699,6 +822,7 @@ class _Avance extends StatelessWidget {
 
   Color _tono(Map<String, dynamic> p) => switch (txt(p, 'estado')) {
         'entregada' => _verde,
+        'pospuesta' => const Color(0xFFEA580C),
         'no_entregada' => const Color(0xFFD97706),
         'devuelta' => _rojo,
         _ => paradaConDevolucion(p) ? _rojo : pal.borde,
@@ -766,6 +890,13 @@ class _Hilo extends StatelessWidget {
     final estado = txt(p, 'estado');
     Widget icono(IconData i, Color c) => Icon(i, size: 16, color: c);
     if (estado == 'entregada') return _Marca(fondo: _verde, borde: _verde, child: icono(Icons.check_rounded, Colors.white));
+    if (estado == 'pospuesta') {
+      return _Marca(
+        fondo: pal.claro(const Color(0xFFFFEDD5)),
+        borde: const Color(0xFFEA580C),
+        child: icono(Icons.lock_rounded, pal.oscuro(const Color(0xFF9A3412))),
+      );
+    }
     if (estado == 'no_entregada') return _Marca(fondo: pal.claro(const Color(0xFFFEF3C7)), borde: const Color(0xFFD97706), child: icono(Icons.priority_high_rounded, pal.oscuro(_ambar)));
     if (estado == 'devuelta' || paradaConDevolucion(p)) return _Marca(fondo: _rojo, borde: _rojo, child: icono(Icons.undo_rounded, Colors.white));
     final n = Text(
@@ -909,6 +1040,7 @@ class _SelloDeParada extends StatelessWidget {
     final cuando = hora.isEmpty ? '' : ' · $hora';
     return switch (estado) {
       'entregada' => Pastilla('Entregada$cuando', fondo: pal.claro(const Color(0xFFDCFCE7)), letra: pal.oscuro(const Color(0xFF166534))),
+      'pospuesta' => Pastilla('🔒 Pendiente próx. salida$cuando', fondo: pal.claro(const Color(0xFFFFEDD5)), letra: pal.oscuro(const Color(0xFF9A3412))),
       'devuelta' => Pastilla('Devuelta$cuando', fondo: pal.claro(const Color(0xFFFEE2E2)), letra: pal.oscuro(const Color(0xFF991B1B))),
       _ => Pastilla('No se pudo entregar$cuando', fondo: pal.claro(const Color(0xFFFEF3C7)), letra: pal.oscuro(const Color(0xFF92400E))),
     };
@@ -923,6 +1055,188 @@ String cantidadDeRuta(dynamic n) {
 
 /// Un monto con sus dos decimales y coma: 321,50.
 String _dinero(dynamic n) => (num.tryParse('$n') ?? 0).toStringAsFixed(2).replaceAll('.', ',');
+
+class _FilaCargadaSalida extends StatelessWidget {
+  const _FilaCargadaSalida({
+    required this.parada,
+    required this.mia,
+    required this.salida,
+    required this.seleccionada,
+    required this.alAlternar,
+    required this.alAbrir,
+  });
+
+  final Map<String, dynamic> parada;
+  final bool mia;
+  final String salida;
+  final bool seleccionada;
+  final VoidCallback? alAlternar;
+  final VoidCallback alAbrir;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = parada;
+    final id = aInt(p['id']);
+    final dev = paradaConDevolucion(p);
+    final lineas = aListaDeMapas(p['lineas']).length;
+    final factura = numeroDeParada(p);
+    final direccion = txt(p, 'direccion');
+    if (!mia || dev) {
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: Material(
+          color: dev ? pal.claro(const Color(0xFFFEF2F2)) : pal.tarjeta,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: BorderSide(color: dev ? const Color(0xFFFCA5A5) : pal.borde)),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            key: ValueKey('mr_parada_$id'),
+            onTap: alAbrir,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(txt(p, 'cliente'), style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: pal.tinta)),
+                        Text('$factura · $lineas ${lineas == 1 ? 'producto' : 'productos'}', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: pal.gris)),
+                        if (direccion.isNotEmpty)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 2),
+                            child: Text(direccion, style: TextStyle(fontSize: 12.5, color: pal.gris)),
+                          ),
+                        Padding(
+                          padding: const EdgeInsets.only(top: 6),
+                          child: dev
+                              ? Pastilla('↩ Devolución pedida: regrésalo a $salida', fondo: pal.claro(const Color(0xFFFEE2E2)), letra: pal.oscuro(const Color(0xFF991B1B)))
+                              : Pastilla('📦 Ya cargado', fondo: pal.claro(const Color(0xFFFFEDD5)), letra: pal.oscuro(const Color(0xFF9A3412))),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Icon(Icons.chevron_right_rounded, color: pal.gris),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Material(
+        color: pal.tarjeta,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: BorderSide(color: seleccionada ? _verde : pal.borde, width: seleccionada ? 1.5 : 1),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Row(
+          children: [
+            Checkbox(
+              key: ValueKey('mr_chk_salida_$id'),
+              value: seleccionada,
+              activeColor: _verde,
+              onChanged: alAlternar == null ? null : (_) => alAlternar!(),
+            ),
+            Expanded(
+              child: InkWell(
+                key: ValueKey('mr_parada_$id'),
+                onTap: alAbrir,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(4, 12, 12, 12),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(txt(p, 'cliente'), style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: pal.tinta)),
+                            Text('$factura · $lineas ${lineas == 1 ? 'producto' : 'productos'}', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: pal.gris)),
+                            if (direccion.isNotEmpty)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 2),
+                                child: Text(direccion, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: pal.gris)),
+                              ),
+                          ],
+                        ),
+                      ),
+                      Icon(Icons.chevron_right_rounded, color: pal.gris),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _TarjetaQuienCargo extends StatelessWidget {
+  const _TarjetaQuienCargo({required this.nombre, required this.cargo, this.fotoUrl = '', this.fotoBytes});
+
+  final String nombre;
+  final String cargo;
+  final String fotoUrl;
+  final Uint8List? fotoBytes;
+
+  @override
+  Widget build(BuildContext context) {
+    final url = fotoUrl.isEmpty ? '' : urlDelSitio(fotoUrl);
+    final tieneFoto = fotoBytes != null || url.isNotEmpty;
+    final avatar = Container(
+      width: 54,
+      height: 54,
+      decoration: BoxDecoration(
+        color: pal.claro(const Color(0xFFDCFCE7)),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: pal.claro(const Color(0xFF86EFAC))),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: fotoBytes != null
+          ? Image.memory(fotoBytes!, fit: BoxFit.cover, width: 54, height: 54)
+          : (url.isNotEmpty
+              ? FotoDeRed(url, ancho: 54, alto: 54, respaldo: Icon(Icons.person_rounded, size: 28, color: pal.oscuro(_verde)))
+              : Icon(Icons.person_rounded, size: 28, color: pal.oscuro(_verde))),
+    );
+    return Row(
+      children: [
+        GestureDetector(
+          key: const ValueKey('mr_quien_cargo_foto'),
+          onTap: !tieneFoto
+              ? null
+              : () => verImagenes(
+                    context,
+                    [fotoBytes != null ? MemoryImage(fotoBytes!) : NetworkImage(url)],
+                    titulo: nombre,
+                  ),
+          child: avatar,
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(nombre, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: pal.tinta)),
+              if (cargo.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 1),
+                  child: Text(cargo, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: pal.gris)),
+                ),
+              Padding(
+                padding: const EdgeInsets.only(top: 3),
+                child: Text('✓ Reconocido por su rostro', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: pal.oscuro(_verde))),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
 
 /// Un pedido por recibir en el almacén.
 class _FilaCarga extends StatelessWidget {
@@ -1039,6 +1353,7 @@ class ParadaPantalla extends StatefulWidget {
     required this.salida,
     required this.puedeActuar,
     required this.enAlmacen,
+    this.enCargada = false,
     required this.mia,
     required this.carro,
     required this.borrador,
@@ -1054,6 +1369,9 @@ class ParadaPantalla extends StatefulWidget {
 
   /// Todavía se está recibiendo la mercancía: lo que tiene una devolución ni se carga.
   final bool enAlmacen;
+
+  /// Mercancía ya cargada esperando próxima salida (`estado == 'cargada'`).
+  final bool enCargada;
 
   /// La lleva quien mira: solo él navega.
   final bool mia;
@@ -1078,7 +1396,7 @@ class _ParadaPantallaState extends State<ParadaPantalla> {
   final _dicho = <int, int>{};
 
   Map<String, dynamic>? get _carro => widget.mia ? (RastreoDeRuta.instancia.posicion.value ?? widget.carro) : widget.carro;
-  bool get _conMapa => !widget.enAlmacen && _p['punto'] != null;
+  bool get _conMapa => !widget.enAlmacen && !widget.enCargada && _p['punto'] != null;
 
   @override
   void initState() {
@@ -1274,14 +1592,31 @@ class _ParadaPantallaState extends State<ParadaPantalla> {
             lado: Text('${lineas.length} ${lineas.length == 1 ? 'producto' : 'productos'}', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: pal.gris)),
             child: _Productos(lineas: lineas),
           ),
+          if (txt(aMapa(p['quien_cargo']), 'nombre').isNotEmpty)
+            BloqueCheckin(
+              titulo: '👤 Quién cargó la mercancía',
+              child: _TarjetaQuienCargo(
+                nombre: txt(aMapa(p['quien_cargo']), 'nombre'),
+                cargo: txt(aMapa(p['quien_cargo']), 'cargo'),
+                fotoUrl: txt(aMapa(p['quien_cargo']), 'foto'),
+              ),
+            ),
           if (_hecha && txt(p, 'motivo').isNotEmpty) BloqueCheckin(titulo: 'Qué pasó', child: Text(txt(p, 'motivo'), style: TextStyle(color: pal.tinta))),
           if (_hecha)
-            for (final (etapa, titulo) in const [('entregado', 'La entrega'), ('firmada', 'Factura firmada'), ('no_entrega', 'Lo que pasó')])
+            for (final (etapa, titulo) in const [
+              ('entregado', 'La entrega'),
+              ('firmada', 'Factura firmada'),
+              ('cliente_ausente', 'Cerrado / No contestó'),
+              ('no_entrega', 'Lo que pasó'),
+            ])
               if (_fotos(etapa).isNotEmpty) BloqueCheckin(titulo: titulo, child: _FotosHechas(urls: _fotos(etapa), titulo: titulo)),
-          if (aBool(p['cargada']))
+          if (aBool(p['cargada'])) ...[
             if (_fotos('carga').isNotEmpty) BloqueCheckin(titulo: 'La mercancía', child: _FotosHechas(urls: _fotos('carga'), titulo: 'La mercancía')),
+            if (!_hecha && _fotos('cliente_ausente').isNotEmpty)
+              BloqueCheckin(titulo: 'Cerrado / No contestó', child: _FotosHechas(urls: _fotos('cliente_ausente'), titulo: 'Cerrado / No contestó')),
+          ],
     ];
-    final pie = _hecha || _navegando ? null : (widget.puedeActuar || (widget.enAlmacen && _dev) ? _pie() : null);
+    final pie = _hecha || _navegando ? null : (widget.puedeActuar || ((widget.enAlmacen || widget.enCargada) && widget.mia && _dev) ? _pie() : null);
     final titulo = 'Parada ${widget.turno} de ${widget.total}';
     return Scaffold(
       backgroundColor: pal.pantalla(pal.superficie),
@@ -1333,26 +1668,52 @@ class _ParadaPantallaState extends State<ParadaPantalla> {
       return _Pie(child: _BotonGrande(clave: 'mr_devuelto', texto: _ocupado ? 'Enviando…' : texto, color: _rojo, alTocar: _ocupado ? null : _devuelto));
     }
     return _Pie(
-      child: Row(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Expanded(
-            flex: 2,
-            child: OutlinedButton(
-              key: const ValueKey('mr_no'),
-              onPressed: () => _ir(NoEntregadaPantalla(api: widget.api, parada: _p, borrador: widget.borrador)),
-              style: OutlinedButton.styleFrom(
-                foregroundColor: pal.oscuro(_rojo),
-                side: const BorderSide(color: Color(0xFFFCA5A5)),
-                minimumSize: const Size(0, 56),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-              ),
-              child: const Text('No se pudo', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
-            ),
+          _BotonGrande(
+            clave: 'mr_llegue',
+            texto: '✓ Llegué, entregar',
+            color: _verde,
+            alTocar: () => _ir(EntregaParadaPantalla(api: widget.api, parada: _p, borrador: widget.borrador)),
           ),
-          const SizedBox(width: 8),
-          Expanded(
-            flex: 3,
-            child: _BotonGrande(clave: 'mr_llegue', texto: 'Llegué, entregar', color: _verde, alTocar: () => _ir(EntregaParadaPantalla(api: widget.api, parada: _p, borrador: widget.borrador))),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                flex: 3,
+                child: OutlinedButton(
+                  key: const ValueKey('mr_posponer'),
+                  onPressed: () => _ir(PosponerParadaPantalla(api: widget.api, parada: _p, borrador: widget.borrador)),
+                  style: OutlinedButton.styleFrom(
+                    backgroundColor: pal.claro(const Color(0xFFFFFBEB)),
+                    foregroundColor: pal.oscuro(_ambar),
+                    side: BorderSide(color: pal.claro(const Color(0xFFFCD34D))),
+                    minimumSize: const Size(0, 50),
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                  ),
+                  child: const Text('🔒 Cerrado / No contesta', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800)),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                flex: 2,
+                child: OutlinedButton(
+                  key: const ValueKey('mr_no'),
+                  onPressed: () => _ir(NoEntregadaPantalla(api: widget.api, parada: _p, borrador: widget.borrador)),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: pal.oscuro(_rojo),
+                    side: const BorderSide(color: Color(0xFFFCA5A5)),
+                    minimumSize: const Size(0, 50),
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                  ),
+                  child: const Text('Otro problema', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800)),
+                ),
+              ),
+            ],
           ),
         ],
       ),
@@ -1593,11 +1954,25 @@ class _FotosHechas extends StatelessWidget {
 /// Recibir la mercancía de un pedido, como el predespacho: marcar lo que se lleva y foto de la mercancía. La factura ya la
 /// fotografió el almacén. Con el último pedido la ruta sale sola.
 class RecibirPedidoPantalla extends StatefulWidget {
-  const RecibirPedidoPantalla({super.key, required this.api, required this.parada, required this.borrador, this.maxFotos = 10});
+  const RecibirPedidoPantalla({
+    super.key,
+    required this.api,
+    required this.parada,
+    required this.borrador,
+    this.rutaId = 0,
+    this.quienCargoInicial,
+    this.alCambiarQuienCargo,
+    this.identificarCargador,
+    this.maxFotos = 10,
+  });
 
   final Api api;
   final Map<String, dynamic> parada;
   final BorradorDeParada borrador;
+  final int rutaId;
+  final QuienAutoriza? quienCargoInicial;
+  final ValueChanged<QuienAutoriza?>? alCambiarQuienCargo;
+  final Future<QuienAutoriza?> Function(BuildContext context, int rutaId)? identificarCargador;
   final int maxFotos;
 
   @override
@@ -1606,11 +1981,13 @@ class RecibirPedidoPantalla extends StatefulWidget {
 
 class _RecibirPedidoPantallaState extends State<RecibirPedidoPantalla> {
   late final _nota = TextEditingController(text: widget.borrador.notaCarga);
+  late QuienAutoriza? _quienCargo = widget.quienCargoInicial;
   bool _ocupado = false;
   double? _progreso;
 
   BorradorDeParada get _b => widget.borrador;
   List<Map<String, dynamic>> get _lineas => aListaDeMapas(widget.parada['lineas']);
+  int get _rutaId => widget.rutaId > 0 ? widget.rutaId : aInt(widget.parada['ruta_id']);
 
   @override
   void dispose() {
@@ -1632,7 +2009,33 @@ class _RecibirPedidoPantallaState extends State<RecibirPedidoPantalla> {
     });
   }
 
+  Future<void> _escanearRostro() async {
+    if (_ocupado) return;
+    final propio = widget.identificarCargador;
+    final q = propio != null
+        ? await propio(context, _rutaId)
+        : await identificarQuienAutoriza(
+            context,
+            api: widget.api,
+            rutaRostro: '/mi-panel/rutas/$_rutaId/rostro-carga',
+            titulo: 'Quién carga la mercancía',
+            subtitulo: subtituloRostroCarga,
+          );
+    if (q == null || !mounted) return;
+    setState(() => _quienCargo = q);
+    widget.alCambiarQuienCargo?.call(q);
+    avisoCorto(context, 'Cargando: ${q.nombre}${q.cargo.isEmpty ? '' : ' (${q.cargo})'}.');
+  }
+
+  static bool _esErrorDeRostro(String mensaje) =>
+      RegExp(r'rostro|facial|identificaci[oó]n|venci[oó]', caseSensitive: false).hasMatch(mensaje);
+
   Future<void> _recibir() async {
+    final quien = _quienCargo;
+    if (quien == null || quien.token.trim().isEmpty) {
+      avisoCorto(context, 'Falta identificar con el rostro a quien está cargando la mercancía.', mal: true);
+      return;
+    }
     final faltan = _lineas.where((l) => !_b.marcadas.contains(aInt(l['id']))).length;
     if (faltan > 0) {
       avisoCorto(context, 'Faltan $faltan producto(s) por marcar como recibidos.', mal: true);
@@ -1649,6 +2052,7 @@ class _RecibirPedidoPantallaState extends State<RecibirPedidoPantalla> {
         campos: {
           'lineas': jsonEncode({for (final l in _lineas) '${aInt(l['id'])}': {'ok': 1}}),
           'notas': _nota.text.trim(),
+          'rostro_token': quien.token,
         },
         archivos: [
           for (var i = 0; i < _b.fotosCarga.length; i++) (campo: 'fotos[]', archivo: _b.fotosCarga[i], nombre: 'foto${i + 1}.jpg', tipo: null),
@@ -1662,7 +2066,12 @@ class _RecibirPedidoPantallaState extends State<RecibirPedidoPantalla> {
       Navigator.of(context).pop(true);
     } on ApiError catch (e) {
       if (!mounted) return;
+      final limpiarRostro = !e.sinRed && _esErrorDeRostro(e.mensaje);
+      if (limpiarRostro) {
+        widget.alCambiarQuienCargo?.call(null);
+      }
       setState(() {
+        if (limpiarRostro) _quienCargo = null;
         _ocupado = false;
         _progreso = null;
       });
@@ -1675,12 +2084,60 @@ class _RecibirPedidoPantallaState extends State<RecibirPedidoPantalla> {
     final lineas = _lineas;
     final todas = lineas.isNotEmpty && lineas.every((l) => _b.marcadas.contains(aInt(l['id'])));
     final marcadas = lineas.where((l) => _b.marcadas.contains(aInt(l['id']))).length;
+    final quien = _quienCargo;
     return Scaffold(
       backgroundColor: pal.pantalla(pal.superficie),
       appBar: AppBar(title: Text('Recibir · ${txt(widget.parada, 'cliente')}'), backgroundColor: pal.pantalla(pal.superficie)),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(14, 8, 14, 20),
         children: [
+          BloqueCheckin(
+            titulo: '👤 Quién carga la mercancía',
+            lado: Text('obligatorio', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: pal.gris)),
+            child: quien == null
+                ? Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(
+                        'Identifica frente a la cámara a quien está cargando la mercancía (debe estar registrado en Biometría de RRHH).',
+                        style: TextStyle(fontSize: 13.5, height: 1.35, color: pal.gris),
+                      ),
+                      const SizedBox(height: 10),
+                      FilledButton.icon(
+                        key: const ValueKey('mr_rostro_carga'),
+                        onPressed: _ocupado ? null : _escanearRostro,
+                        style: FilledButton.styleFrom(
+                          minimumSize: const Size.fromHeight(48),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                        ),
+                        icon: const Icon(Icons.photo_camera_front_rounded),
+                        label: const Text('Identificar con el rostro', style: TextStyle(fontWeight: FontWeight.w800)),
+                      ),
+                    ],
+                  )
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _TarjetaQuienCargo(
+                        nombre: quien.nombre,
+                        cargo: quien.cargo,
+                        fotoUrl: quien.fotoUrl,
+                        fotoBytes: quien.foto,
+                      ),
+                      const SizedBox(height: 10),
+                      OutlinedButton.icon(
+                        key: const ValueKey('mr_rostro_cambiar'),
+                        onPressed: _ocupado ? null : _escanearRostro,
+                        style: OutlinedButton.styleFrom(
+                          minimumSize: const Size.fromHeight(44),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                        ),
+                        icon: const Icon(Icons.cameraswitch_rounded, size: 18),
+                        label: const Text('Cambiar persona / Tomar otra vez', style: TextStyle(fontWeight: FontWeight.w800)),
+                      ),
+                    ],
+                  ),
+          ),
           BloqueCheckin(
             titulo: 'Productos',
             lado: Text('$marcadas de ${lineas.length}', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: pal.gris)),
@@ -1861,6 +2318,195 @@ class _EntregaParadaPantallaState extends State<EntregaParadaPantalla> {
   }
 }
 
+const motivosPosponer = <(String, String, String)>[
+  ('cerrado', '🔒 El lugar estaba cerrado', 'Local cerrado o santamaría abajo al llegar'),
+  ('no_contesta', '📵 El cliente no contestó', 'No atendió llamadas ni salió a recibir'),
+];
+
+/// Lugar cerrado o cliente no contesta: envía soporte fotográfico directo al grupo del vendedor y queda cargado con el
+/// chofer para una próxima salida, sin volver a Verificación.
+class PosponerParadaPantalla extends StatefulWidget {
+  const PosponerParadaPantalla({super.key, required this.api, required this.parada, required this.borrador, this.maxFotos = 3});
+
+  final Api api;
+  final Map<String, dynamic> parada;
+  final BorradorDeParada borrador;
+  final int maxFotos;
+
+  @override
+  State<PosponerParadaPantalla> createState() => _PosponerParadaPantallaState();
+}
+
+class _PosponerParadaPantallaState extends State<PosponerParadaPantalla> {
+  late final _nota = TextEditingController(text: widget.borrador.notaPosponer);
+  bool _ocupado = false;
+  double? _progreso;
+
+  BorradorDeParada get _b => widget.borrador;
+
+  @override
+  void initState() {
+    super.initState();
+    if (_b.motivoPosponer != 'cerrado' && _b.motivoPosponer != 'no_contesta') {
+      _b.motivoPosponer = 'cerrado';
+    }
+  }
+
+  @override
+  void dispose() {
+    _b.notaPosponer = _nota.text;
+    _nota.dispose();
+    super.dispose();
+  }
+
+  Future<void> _posponer() async {
+    final tipo = _b.motivoPosponer;
+    if (tipo != 'cerrado' && tipo != 'no_contesta') {
+      avisoCorto(context, 'Selecciona si el lugar estaba cerrado o el cliente no contestó.', mal: true);
+      return;
+    }
+    if (_b.fotosPosponer.isEmpty) {
+      avisoCorto(context, 'Falta la foto de soporte: mínimo 1.', mal: true);
+      return;
+    }
+    setState(() => _ocupado = true);
+    try {
+      final r = exigirExito(await widget.api.enviarConArchivos(
+        '/mi-panel/rutas/paradas/${aInt(widget.parada['id'])}/posponer',
+        campos: {
+          'motivo_tipo': tipo,
+          'notas': _nota.text.trim(),
+        },
+        archivos: [
+          for (var i = 0; i < _b.fotosPosponer.length; i++)
+            (campo: 'fotos[]', archivo: _b.fotosPosponer[i], nombre: 'soporte${i + 1}.jpg', tipo: null),
+        ],
+        alProgreso: (p) {
+          if (mounted) setState(() => _progreso = p);
+        },
+      ));
+      if (!mounted) return;
+      avisoCorto(
+        context,
+        txt(r, 'msg').isEmpty ? 'Quedó cargado para tu próxima salida y se envió el soporte al grupo del vendedor.' : txt(r, 'msg'),
+      );
+      Navigator.of(context).pop(true);
+    } on ApiError catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _ocupado = false;
+        _progreso = null;
+      });
+      avisoCorto(context, _textoDelError(e), mal: true);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: pal.pantalla(pal.superficie),
+      appBar: AppBar(title: const Text('Cerrado / No contesta'), backgroundColor: pal.pantalla(pal.superficie)),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(14, 8, 14, 20),
+        children: [
+          Container(
+            margin: const EdgeInsets.only(bottom: 12),
+            padding: const EdgeInsets.all(13),
+            decoration: BoxDecoration(
+              color: pal.claro(const Color(0xFFFFFBEB)),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: pal.claro(const Color(0xFFFDE68A))),
+            ),
+            child: Text(
+              '📦 Queda cargado contigo para una próxima salida. No vuelve a Verificación y se enviará el soporte fotográfico directo al grupo del vendedor.',
+              style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, height: 1.35, color: pal.oscuro(const Color(0xFF92400E))),
+            ),
+          ),
+          BloqueCheckin(
+            titulo: '¿Qué ocurrió en el lugar?',
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final (clave, titulo, sub) in motivosPosponer)
+                  InkWell(
+                    key: ValueKey('mr_posponer_$clave'),
+                    borderRadius: BorderRadius.circular(10),
+                    onTap: _ocupado ? null : () => setState(() => _b.motivoPosponer = clave),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 10),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Padding(
+                            padding: const EdgeInsets.only(top: 2),
+                            child: Icon(
+                              _b.motivoPosponer == clave ? Icons.radio_button_checked_rounded : Icons.radio_button_unchecked_rounded,
+                              color: _b.motivoPosponer == clave ? const Color(0xFFD97706) : pal.gris2,
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(titulo, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: pal.tinta)),
+                                const SizedBox(height: 2),
+                                Text(sub, style: TextStyle(fontSize: 12.5, color: pal.gris)),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          BloqueCheckin(
+            titulo: 'Fotos de soporte',
+            lado: Text('mínimo 1 · máximo ${widget.maxFotos}', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: pal.gris)),
+            child: ZonaFotos(
+              clave: 'posponer',
+              titulo: 'Cerrado / No contesta',
+              lista: _b.fotosPosponer,
+              max: widget.maxFotos,
+              ocupado: _ocupado,
+              alCambiar: () => setState(() {}),
+            ),
+          ),
+          BloqueCheckin(
+            titulo: 'Observación para el vendedor (opcional)',
+            child: TextField(
+              key: const ValueKey('mr_nota_posponer'),
+              controller: _nota,
+              enabled: !_ocupado,
+              minLines: 2,
+              maxLines: 4,
+              maxLength: 500,
+              textCapitalization: TextCapitalization.sentences,
+              decoration: decoracionCheckin('Lo que el vendedor deba saber'),
+            ),
+          ),
+        ],
+      ),
+      bottomNavigationBar: _Pie(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (_ocupado) Padding(padding: const EdgeInsets.only(bottom: 8), child: LinearProgressIndicator(value: _progreso)),
+            _BotonGrande(
+              clave: 'mr_posponer_enviar',
+              texto: _ocupado ? 'Enviando…' : '📨 Enviar soporte al vendedor y guardar',
+              color: const Color(0xFFD97706),
+              alTocar: _ocupado ? null : _posponer,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 /// No se pudo entregar: qué pasó y una foto. El pedido vuelve a coordinación para otra ruta.
 class NoEntregadaPantalla extends StatefulWidget {
   const NoEntregadaPantalla({super.key, required this.api, required this.parada, required this.borrador});
@@ -1879,6 +2525,14 @@ class _NoEntregadaPantallaState extends State<NoEntregadaPantalla> {
 
   BorradorDeParada get _b => widget.borrador;
   bool get _esOtro => _b.motivo == motivosDeNoEntrega.last;
+
+  @override
+  void initState() {
+    super.initState();
+    if (!motivosDeNoEntrega.contains(_b.motivo)) {
+      _b.motivo = '';
+    }
+  }
 
   @override
   void dispose() {
@@ -1922,6 +2576,53 @@ class _NoEntregadaPantallaState extends State<NoEntregadaPantalla> {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(14, 8, 14, 20),
         children: [
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Material(
+              color: pal.claro(const Color(0xFFFFFBEB)),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+                side: BorderSide(color: pal.claro(const Color(0xFFFCD34D))),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                key: const ValueKey('mr_atajo_posponer'),
+                onTap: _ocupado
+                    ? null
+                    : () async {
+                        final nav = Navigator.of(context);
+                        final hecho = await nav.push<bool>(
+                          MaterialPageRoute<bool>(
+                            builder: (_) => PosponerParadaPantalla(api: widget.api, parada: widget.parada, borrador: widget.borrador),
+                          ),
+                        );
+                        if (mounted && (hecho ?? false)) nav.pop(true);
+                      },
+                child: Padding(
+                  padding: const EdgeInsets.all(13),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '🔒 ¿El lugar estaba cerrado o el cliente no contestó?',
+                        style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: pal.oscuro(const Color(0xFF92400E))),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        'Toca aquí para dejarlo cargado para tu próxima salida y avisar al vendedor →',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          decoration: TextDecoration.underline,
+                          color: pal.oscuro(_ambar),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
           BloqueCheckin(
             titulo: '¿Qué pasó?',
             child: Column(

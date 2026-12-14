@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -53,6 +54,7 @@ Future<QuienAutoriza?> identificarQuienAutoriza(
   int devolucionId = 0,
   String? rutaRostro,
   String? titulo,
+  String? subtitulo,
   Map<String, dynamic>? motor,
 }) {
   return Navigator.of(context).push<QuienAutoriza>(MaterialPageRoute(
@@ -62,6 +64,7 @@ Future<QuienAutoriza?> identificarQuienAutoriza(
       devolucionId: devolucionId,
       rutaRostro: rutaRostro,
       titulo: titulo,
+      subtitulo: subtitulo,
       motor: motor,
     ),
   ));
@@ -79,6 +82,7 @@ class RostroAutorizaPantalla extends StatefulWidget {
     this.devolucionId = 0,
     this.rutaRostro,
     this.titulo,
+    this.subtitulo,
     this.motor,
     this.tomarFoto,
   });
@@ -87,6 +91,7 @@ class RostroAutorizaPantalla extends StatefulWidget {
   final int devolucionId;
   final String? rutaRostro;
   final String? titulo;
+  final String? subtitulo;
 
   /// face-api del servidor, si lo manda; si no, el de la app ([motorFaceApiDelSistema]).
   final Map<String, dynamic>? motor;
@@ -327,7 +332,9 @@ class _RostroAutorizaPantallaState extends State<RostroAutorizaPantalla> with Wi
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
               child: Text(
-                'La persona de almacén que autoriza la devolución: de frente a la cámara, sin gorra ni lentes oscuros, y quieta hasta que termine.',
+                (widget.subtitulo != null && widget.subtitulo!.trim().isNotEmpty)
+                    ? widget.subtitulo!.trim()
+                    : 'La persona de almacén que autoriza la devolución: de frente a la cámara, sin gorra ni lentes oscuros, y quieta hasta que termine.',
                 style: TextStyle(fontSize: 13.5, color: pal.gris, height: 1.35),
               ),
             ),

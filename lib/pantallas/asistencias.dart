@@ -16,25 +16,26 @@ import '../ui/apariencia.dart';
 
 /// Abre «Asistencias» de RRHH. Con [persona] (y su [fecha]), como el enlace de la ficha de un aviso
 /// (`/chat/mi-panel/asistencias?fecha=…&persona=…`): ese día, con su hoja abierta.
-Future<void> abrirAsistencias(BuildContext context, Api api, {String fecha = '', int persona = 0}) {
-  return Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => AsistenciasPantalla(api: api, fecha: fecha, persona: persona)));
+Future<void> abrirAsistencias(BuildContext context, Api api, {String fecha = '', int persona = 0, Map<String, dynamic>? inicio}) {
+  return Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => AsistenciasPantalla(api: api, fecha: fecha, persona: persona, inicio: inicio)));
 }
 
 /// «Asistencias» (fase 7, 22 oct 2026): las dos pestañas de la web, «Por revisar» (lo que espera una decisión de
 /// RRHH, de cualquier día) y «El día» (todos, con sus marcas y sus fotos), la hoja de cada persona y el ranking.
 class AsistenciasPantalla extends StatefulWidget {
-  const AsistenciasPantalla({super.key, required this.api, this.fecha = '', this.persona = 0});
+  const AsistenciasPantalla({super.key, required this.api, this.fecha = '', this.persona = 0, this.inicio});
 
   final Api api;
   final String fecha;
   final int persona;
+  final Map<String, dynamic>? inicio;
 
   @override
   State<AsistenciasPantalla> createState() => _AsistenciasPantallaState();
 }
 
 class _AsistenciasPantallaState extends State<AsistenciasPantalla> with WidgetsBindingObserver, SingleTickerProviderStateMixin {
-  late final AsistenciasEstado _e = AsistenciasEstado(widget.api);
+  late final AsistenciasEstado _e = AsistenciasEstado(widget.api, inicio: widget.inicio);
   late final TabController _tabs = TabController(length: 2, vsync: this);
   Timer? _sondeo;
   DateTime _ultima = DateTime.now();
@@ -81,7 +82,7 @@ class _AsistenciasPantallaState extends State<AsistenciasPantalla> with WidgetsB
     if (!mounted || !_primera) return;
     _primera = false;
     // Qué pestaña abre: «El día» si se pidió una persona o un día; si no, «Por revisar» si hay algo.
-    if (widget.persona > 0 || widget.fecha.isNotEmpty || _e.porRevisar == 0) _tabs.index = 1;
+    if (widget.persona > 0 || widget.fecha.isNotEmpty || _e.porRevisar == 0 || _e.soloLectura) _tabs.index = 1;
     if (widget.persona > 0) {
       final p = aListaDeMapas(_e.datos?['personas']).where((x) => aInt(x['colaborador_id']) == widget.persona).firstOrNull;
       if (p != null) await abrirPersona(context, _e, p);
@@ -92,7 +93,8 @@ class _AsistenciasPantallaState extends State<AsistenciasPantalla> with WidgetsB
   Widget build(BuildContext context) {
     final d = _e.datos;
     final n = _e.porRevisar;
-    final puedeAvisar = aBool(_e.permisos['ausencias']) && d != null && !aBool(d['domingo']) && !aBool(aMapa(d['feriado'])['marcado']);
+    final soloLectura = _e.soloLectura;
+    final puedeAvisar = !soloLectura && aBool(_e.permisos['ausencias']) && d != null && !aBool(d['domingo']) && !aBool(aMapa(d['feriado'])['marcado']);
     return Scaffold(
       backgroundColor: pal.pantalla(pal.superficie),
       appBar: AppBar(
@@ -103,7 +105,22 @@ class _AsistenciasPantallaState extends State<AsistenciasPantalla> with WidgetsB
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('Asistencias', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+            Row(
+              children: [
+                const Flexible(
+                  child: Text('Asistencias', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+                ),
+                if (soloLectura) ...[
+                  const SizedBox(width: 8),
+                  const Pastilla(
+                    'Solo lectura',
+                    key: ValueKey('asist_chip_solo_lectura'),
+                    fondo: Color(0xFFE9EFF9),
+                    letra: Color(0xFF1D4ED8),
+                  ),
+                ],
+              ],
+            ),
             if (d != null)
               Text(
                 '${aTexto(d['hoy']) == aTexto(d['fecha']) ? 'Hoy · ' : ''}${aTexto(d['dia_largo'])}${_e.horaAhora.isEmpty ? '' : ' · ${horaTxt(_e.horaAhora)}'}',
@@ -147,6 +164,11 @@ class _AsistenciasPantallaState extends State<AsistenciasPantalla> with WidgetsB
           ? CargandoFicha(error: _e.error, alReintentar: _e.error == null ? null : () => _e.cargar(fecha: widget.fecha))
           : Column(
               children: [
+                if (soloLectura)
+                  _Banda(
+                    texto: _e.soloLecturaAlcance == 'equipo' ? 'Mi equipo · vista de solo lectura.' : 'Vista de solo lectura.',
+                    tono: 'azul',
+                  ),
                 if (_e.error != null) _Banda(texto: _e.error!, tono: 'ambar'),
                 if (_e.cargando) const LinearProgressIndicator(minHeight: 2),
                 Expanded(
@@ -295,7 +317,9 @@ class _PorRevisarState extends State<_PorRevisar> with AutomaticKeepAliveClientM
                   Text('Nada por revisar.', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: pal.tinta)),
                   SizedBox(height: 6),
                   Text(
-                    'Aquí salen las llegadas tarde con aviso, las entradas después de las 9:00 y, de días anteriores, las faltas y las salidas que no se marcaron.',
+                    e.soloLectura
+                        ? 'Consulta en «El día» o en «Ranking» las marcas y fotos de asistencia.'
+                        : 'Aquí salen las llegadas tarde con aviso, las entradas después de las 9:00 y, de días anteriores, las faltas y las salidas que no se marcaron.',
                     textAlign: TextAlign.center,
                     style: TextStyle(fontSize: 13.5, color: pal.gris, height: 1.4),
                   ),
@@ -401,7 +425,7 @@ class _TarjetaState extends State<_Tarjeta> {
     final cita = aTexto(it['cita']);
     final corte = cita.indexOf(' · «');
     final intentos = intentosDe(e, p, item: it, key: _key);
-    final botones = aListaDeMapas(it['botones']);
+    final botones = aListaDeMapas(it['botones']).where((b) => !e.soloLectura || aTexto(b['accion']) == 'llamar').toList();
     final secundarios = botones.where((b) => b['principal'] != true).toList();
     final principales = botones.where((b) => b['principal'] == true).toList();
     final esquina = aTexto(it['esquina']);
@@ -468,7 +492,12 @@ class _TarjetaState extends State<_Tarjeta> {
                   Padding(padding: const EdgeInsets.only(top: 4), child: Text(aTexto(it['cita_origen']), style: TextStyle(fontSize: 12, color: pal.gris))),
                 if (intentos.lista.isNotEmpty && it['intentos'] is List) ...[
                   const SizedBox(height: 8),
-                  TiraDeIntentos(e: e, it: intentos, nombre: aTexto(it['nombre']), alElegir: (id) => setState(() => e.elegidas[_key] = id)),
+                  TiraDeIntentos(
+                    e: e,
+                    it: intentos,
+                    nombre: aTexto(it['nombre']),
+                    alElegir: e.soloLectura ? null : (id) => setState(() => e.elegidas[_key] = id),
+                  ),
                 ],
                 if (aTexto(it['nota']).isNotEmpty)
                   Padding(padding: const EdgeInsets.only(top: 6), child: Text(aTexto(it['nota']), style: TextStyle(fontSize: 12.5, fontStyle: FontStyle.italic, color: pal.gris))),
@@ -788,11 +817,11 @@ class _ElDiaState extends State<_ElDia> with AutomaticKeepAliveClientMixin {
               ),
             ),
           for (final g in grupos.entries) ..._seccion(e, g.key, aTexto(g.value), personas.where((p) => aTexto(p['grupo']) == g.key).toList(), esHoy),
-          if (aTexto(pie['texto_automaticos']).isNotEmpty || (aBool(e.permisos['ausencias']) && aTexto(pie['texto_avisar']).isNotEmpty))
+          if (aTexto(pie['texto_automaticos']).isNotEmpty || ((aBool(e.permisos['ausencias']) || e.soloLectura) && aTexto(pie['texto_avisar']).isNotEmpty))
             Padding(
               padding: const EdgeInsets.fromLTRB(4, 16, 4, 0),
               child: Text(
-                [aTexto(pie['texto_automaticos']), if (aBool(e.permisos['ausencias'])) aTexto(pie['texto_avisar'])].where((x) => x.isNotEmpty).join(' '),
+                [aTexto(pie['texto_automaticos']), if (aBool(e.permisos['ausencias']) || e.soloLectura) aTexto(pie['texto_avisar'])].where((x) => x.isNotEmpty).join(' '),
                 style: TextStyle(fontSize: 12.5, color: pal.gris, height: 1.4),
               ),
             ),
@@ -803,7 +832,7 @@ class _ElDiaState extends State<_ElDia> with AutomaticKeepAliveClientMixin {
 
   List<Widget> _seccion(AsistenciasEstado e, String clave, String titulo, List<Map<String, dynamic>> lista, bool esHoy) {
     if (lista.isEmpty) return const [];
-    final tarde = esHoy && clave == 'sin_marcar' && e.minutosAhora >= 540;
+    final tarde = !e.soloLectura && esHoy && clave == 'sin_marcar' && e.minutosAhora >= 540;
     return [
       _TituloGrupo(texto: titulo, n: lista.length, nota: tarde ? '· su entrada ya necesita autorización' : ''),
       Container(
@@ -853,7 +882,7 @@ class _FilaDia extends StatelessWidget {
     final foto = fotoFila.isNotEmpty ? fotoFila : aTexto(p['foto']);
     final comoAyer = aMapa(p['como_ayer']);
     final acciones = (p['acciones'] is List ? p['acciones'] as List : const []).map(aTexto).toList();
-    final ofrecerComoAyer = comoAyer.isNotEmpty && aTexto(p['entrada']).isEmpty && acciones.contains('poner_entrada') && aTexto(comoAyer['tipo']) == 'entrada';
+    final ofrecerComoAyer = !e.soloLectura && comoAyer.isNotEmpty && aTexto(p['entrada']).isEmpty && acciones.contains('poner_entrada') && aTexto(comoAyer['tipo']) == 'entrada';
     return InkWell(
       onTap: () => abrirPersona(context, e, p),
       child: Padding(

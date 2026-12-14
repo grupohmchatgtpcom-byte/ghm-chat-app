@@ -366,6 +366,7 @@ class _TarjetaTrasladoPanel extends StatelessWidget {
       'autorizar_traslado' => 'Autorizar / Revisar',
       'apartar_traslado' => 'Predespachar',
       'verificar_traslado' => 'Verificar salida',
+      'devolver_traslado' => 'Devolver a predespacho',
       'reenviar_traslado' => 'Reenviar',
       _ => 'Ver detalle',
     };
@@ -597,6 +598,16 @@ class _TrasladoDetallePanelPantallaState extends State<TrasladoDetallePanelPanta
                     decoration: BoxDecoration(color: pal.claro(const Color(0xFFFEF3C7)), borderRadius: BorderRadius.circular(12)),
                     child: Text('↩️ Devuelto al almacén: ${txt(aMapa(d['devuelto']), 'notas')}', style: TextStyle(color: pal.oscuro(const Color(0xFF92400E)), fontWeight: FontWeight.w700)),
                   ),
+                if (d['no_entregado'] is Map)
+                  Container(
+                    margin: const EdgeInsets.only(bottom: 12),
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(color: pal.claro(const Color(0xFFFEF3C7)), borderRadius: BorderRadius.circular(12)),
+                    child: Text(
+                      '⚠️ Devuelto por el chofer${txt(aMapa(d['no_entregado']), 'quien').isEmpty ? '' : ' · ${txt(aMapa(d['no_entregado']), 'quien')}'}: ${txt(aMapa(d['no_entregado']), 'notas')}',
+                      style: TextStyle(color: pal.oscuro(const Color(0xFF92400E)), fontWeight: FontWeight.w700),
+                    ),
+                  ),
                 Container(
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(color: pal.tarjeta, borderRadius: BorderRadius.circular(14), border: Border.all(color: pal.borde)),
@@ -791,39 +802,65 @@ class _TrasladoDetallePanelPantallaState extends State<TrasladoDetallePanelPanta
                   const SizedBox(height: 12),
                 ],
                 if (aBool(puede['verificar'])) ...[
-                  TextField(controller: _notasCtrl, decoration: InputDecoration(labelText: 'Observación (obligatoria si devuelves)', border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)))),
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: FilledButton(
-                          style: FilledButton.styleFrom(backgroundColor: const Color(0xFF15803D), minimumSize: const Size.fromHeight(46)),
-                          onPressed: _ocupado
-                              ? null
-                              : () => _enviarAccion('verificar', cuerpo: {
-                                    'decision': 'aprobar',
-                                    'notas': _notasCtrl.text.trim(),
-                                    'lineas': jsonEncode({for (final e in _verificado.entries) '${e.key}': {'ok': e.value ? 1 : 0}}),
-                                  }),
-                          child: const Text('Aprobar salida'),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: FilledButton(
-                          style: FilledButton.styleFrom(backgroundColor: const Color(0xFFB45309), minimumSize: const Size.fromHeight(46)),
-                          onPressed: _ocupado
-                              ? null
-                              : () => _enviarAccion('verificar', cuerpo: {
-                                    'decision': 'rechazar',
-                                    'notas': _notasCtrl.text.trim(),
-                                    'lineas': '{}',
-                                  }),
-                          child: const Text('Devolver'),
-                        ),
-                      ),
-                    ],
+                  TextField(
+                    controller: _notasCtrl,
+                    decoration: InputDecoration(
+                      labelText: aBool(puede['devolver_predespacho']) ? 'Observación para el almacén (obligatoria)' : 'Observación (obligatoria si devuelves)',
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                    ),
                   ),
+                  const SizedBox(height: 8),
+                  if (aBool(puede['devolver_predespacho']))
+                    FilledButton(
+                      key: const ValueKey('tp_devolver_predespacho'),
+                      style: FilledButton.styleFrom(backgroundColor: const Color(0xFFB45309), minimumSize: const Size.fromHeight(46)),
+                      onPressed: _ocupado
+                          ? null
+                          : () {
+                              if (_notasCtrl.text.trim().isEmpty) {
+                                _aviso('Escribe la observación para el almacén.', mal: true);
+                                return;
+                              }
+                              _enviarAccion('verificar', cuerpo: {
+                                'decision': 'rechazar',
+                                'notas': _notasCtrl.text.trim(),
+                                'lineas': jsonEncode({for (final e in _verificado.entries) '${e.key}': {'ok': e.value ? 1 : 0}}),
+                              });
+                            },
+                      child: const Text('↩️ Devolver al almacén (predespacho)', style: TextStyle(fontWeight: FontWeight.w800)),
+                    )
+                  else
+                    Row(
+                      children: [
+                        Expanded(
+                          child: FilledButton(
+                            style: FilledButton.styleFrom(backgroundColor: const Color(0xFF15803D), minimumSize: const Size.fromHeight(46)),
+                            onPressed: _ocupado
+                                ? null
+                                : () => _enviarAccion('verificar', cuerpo: {
+                                      'decision': 'aprobar',
+                                      'notas': _notasCtrl.text.trim(),
+                                      'lineas': jsonEncode({for (final e in _verificado.entries) '${e.key}': {'ok': e.value ? 1 : 0}}),
+                                    }),
+                            child: const Text('Aprobar salida'),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: FilledButton(
+                            style: FilledButton.styleFrom(backgroundColor: const Color(0xFFB45309), minimumSize: const Size.fromHeight(46)),
+                            onPressed: _ocupado
+                                ? null
+                                : () => _enviarAccion('verificar', cuerpo: {
+                                      'decision': 'rechazar',
+                                      'notas': _notasCtrl.text.trim(),
+                                      'lineas': '{}',
+                                    }),
+                            child: const Text('Devolver'),
+                          ),
+                        ),
+                      ],
+                    ),
                   const SizedBox(height: 12),
                 ],
                 SoportesDelPedido(
