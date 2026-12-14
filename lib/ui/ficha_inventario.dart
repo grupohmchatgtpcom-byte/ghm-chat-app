@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
 
@@ -235,8 +236,8 @@ class _TarjetaInventarioState extends State<TarjetaInventario> {
       await abrirEnlace(context, urlDelSitio(enlace));
       return;
     }
-    final nota = await pedirNotaDelPaso(context, a);
-    if (nota == null || !mounted) return;
+    final resp = await pedirPasoConOpciones(context, a);
+    if (resp == null || !mounted) return;
     final mensajero = ScaffoldMessenger.maybeOf(context);
     final api = widget.c.api;
     final alCambiar = widget.c.alCambiar;
@@ -246,7 +247,11 @@ class _TarjetaInventarioState extends State<TarjetaInventario> {
     var texto = '';
     var mal = false;
     try {
-      final r = exigirExito(await api.post('/ajax/ficha_inventario', {'tipo': tipo, 'id': '$id', 'accion': txt(a, 'clave'), 'nota': nota}));
+      final campos = <String, String>{'tipo': tipo, 'id': '$id', 'accion': txt(a, 'clave'), 'nota': resp.nota};
+      if (resp.afectaDeuda != null) {
+        campos['afecta_deuda'] = jsonEncode(resp.afectaDeuda);
+      }
+      final r = exigirExito(await api.post('/ajax/ficha_inventario', campos));
       texto = '✅ ${txt(r, 'msg').isEmpty ? 'Listo.' : txt(r, 'msg')}';
       // El paso manda su ficha nueva al grupo: que el chat repase sus mensajes.
       alCambiar?.call();
@@ -725,11 +730,23 @@ class BotonDelPaso extends StatelessWidget {
 
 /// Pide lo que necesita un paso ([accion] de `AccionesDelChat::paraLaPantalla`) en su cuadro: la nota (vacía si no pide
 /// ninguna) o null si se canceló. Lo usan la ficha del chat y la hoja de Mi panel (27 oct 2026), con el mismo cuadro.
-Future<String?> pedirNotaDelPaso(BuildContext context, Map<String, dynamic> accion) =>
-    showDialog<String>(context: context, builder: (_) => _CuadroDelPaso(accion: accion));
+Future<String?> pedirNotaDelPaso(BuildContext context, Map<String, dynamic> accion) async {
+  final r = await pedirPasoConOpciones(context, accion);
+  return r?.nota;
+}
 
-/// El cuadro de un paso (`.inv-form` de la web): lo que pide —obligatorio u opcional—, su ayuda y «Confirmar». Devuelve
-/// la nota (vacía si no pide ninguna) o null si se canceló. Si es obligatoria, no se confirma vacía.
+/// Igual que [pedirNotaDelPaso], pero además devuelve el mapa `afecta_deuda` por ítem si la acción trae `items_deuda`.
+Future<({String nota, Map<String, int>? afectaDeuda})?> pedirPasoConOpciones(
+  BuildContext context,
+  Map<String, dynamic> accion,
+) =>
+    showDialog<({String nota, Map<String, int>? afectaDeuda})>(
+      context: context,
+      builder: (_) => _CuadroDelPaso(accion: accion),
+    );
+
+/// El cuadro de un paso (`.inv-form` de la web): lo que pide —obligatorio u opcional—, checks de deuda si aplica, su
+/// ayuda y «Confirmar».
 class _CuadroDelPaso extends StatefulWidget {
   const _CuadroDelPaso({required this.accion});
 
@@ -741,12 +758,21 @@ class _CuadroDelPaso extends StatefulWidget {
 
 class _CuadroDelPasoState extends State<_CuadroDelPaso> {
   final _nota = TextEditingController();
+  late final List<Map<String, dynamic>> _itemsDeuda;
+  final Map<String, bool> _afectaDeuda = {};
 
   @override
   void initState() {
     super.initState();
     // Lo que trae escrito el paso (`borrador`): del conteo, el análisis de Operaciones que administración le devolvió.
     _nota.text = txt(widget.accion, 'borrador');
+    _itemsDeuda = aListaDeMapas(widget.accion['items_deuda']);
+    for (final it in _itemsDeuda) {
+      final id = aInt(it['id']);
+      if (id > 0) {
+        _afectaDeuda['$id'] = it['afecta_deuda'] == null ? true : aBool(it['afecta_deuda']);
+      }
+    }
   }
 
   @override
@@ -755,13 +781,42 @@ class _CuadroDelPasoState extends State<_CuadroDelPaso> {
     super.dispose();
   }
 
+  double _calcularDeuda() {
+    final porLoc = <int, ({double falt, double sobr})>{};
+    for (final it in _itemsDeuda) {
+      final id = aInt(it['id']);
+      if (id <= 0 || _afectaDeuda['$id'] == false) continue;
+      final loc = aInt(it['location_id']);
+      final prev = porLoc[loc] ?? (falt: 0.0, sobr: 0.0);
+      final monto = aNum(it['monto_usd']);
+      final acc = txt(it, 'accion');
+      if (acc == 'sacar_sistema') {
+        porLoc[loc] = (falt: prev.falt + monto, sobr: prev.sobr);
+      } else if (acc == 'agregar_sistema') {
+        porLoc[loc] = (falt: prev.falt, sobr: prev.sobr + monto);
+      }
+    }
+    var total = 0.0;
+    for (final v in porLoc.values) {
+      final neta = ((v.falt - v.sobr) * 100).round() / 100.0;
+      if (neta > 0) total += neta;
+    }
+    return (total * 100).round() / 100.0;
+  }
+
   @override
   Widget build(BuildContext context) {
     final a = widget.accion;
     final pide = aBool(a['pide_texto']);
     final obligatoria = pide && aBool(a['obligatoria']);
     final pregunta = txt(a, 'pregunta');
-    final ayuda = txt(a, 'ayuda');
+    final tieneDeudaItems = _itemsDeuda.isNotEmpty;
+    final deudaCalc = tieneDeudaItems ? _calcularDeuda() : 0.0;
+    final ayuda = tieneDeudaItems
+        ? (deudaCalc > 0
+            ? 'Se aplicarán los movimientos de stock/traslados sobre el inventario. Además se cargará \$${deudaCalc.toStringAsFixed(2)} como deuda al líder.'
+            : 'Se aplicarán los movimientos de stock/traslados sobre el inventario. No se cargará deuda al líder.')
+        : txt(a, 'ayuda');
     final falta = obligatoria && _nota.text.trim().isEmpty;
     final peligro = txt(a, 'estilo') == 'peligro';
     // El tope es el de su método (`max`; sin él, 2000): el análisis de un conteo admite 5000.
@@ -773,6 +828,53 @@ class _CuadroDelPasoState extends State<_CuadroDelPaso> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            if (tieneDeudaItems) ...[
+              Text('Ítems que afectan la deuda del líder', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: pal.tinta2)),
+              const SizedBox(height: 6),
+              Material(
+                color: pal.superficie,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                  side: BorderSide(color: pal.borde),
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    for (var i = 0; i < _itemsDeuda.length; i++) ...[
+                      if (i > 0) Divider(height: 1, color: pal.rayaSuave),
+                      Builder(
+                        builder: (_) {
+                          final it = _itemsDeuda[i];
+                          final id = aInt(it['id']);
+                          final esFalta = txt(it, 'accion') == 'sacar_sistema';
+                          final sede = txt(it, 'location_nombre');
+                          final sku = txt(it, 'sku');
+                          final titulo = '${sede.isNotEmpty ? '[$sede] ' : ''}${sku.isNotEmpty ? '$sku · ' : ''}${txt(it, 'producto')}';
+                          final monto = aNum(it['monto_usd']).toStringAsFixed(2);
+                          final cant = aNum(it['cantidad']);
+                          final cantTxt = cant == cant.roundToDouble() ? '${cant.toInt()}' : '$cant';
+                          return CheckboxListTile(
+                            key: ValueKey('inv_deuda_$id'),
+                            dense: true,
+                            controlAffinity: ListTileControlAffinity.leading,
+                            contentPadding: const EdgeInsets.symmetric(horizontal: 6, vertical: 0),
+                            value: _afectaDeuda['$id'] ?? true,
+                            onChanged: (v) => setState(() => _afectaDeuda['$id'] = v ?? false),
+                            title: Text(titulo, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: pal.tinta)),
+                            subtitle: Text(
+                              '${esFalta ? 'Falta' : 'Sobra'} · $cantTxt · \$$monto',
+                              style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: esFalta ? const Color(0xFFB91C1C) : const Color(0xFF15803D)),
+                            ),
+                          );
+                        },
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(height: 10),
+            ],
             if (pide) ...[
               if (pregunta.isNotEmpty)
                 Padding(
@@ -781,7 +883,7 @@ class _CuadroDelPasoState extends State<_CuadroDelPaso> {
                 ),
               TextField(
                 controller: _nota,
-                autofocus: true,
+                autofocus: !tieneDeudaItems,
                 minLines: 2,
                 maxLines: tope > 2000 ? 8 : 5,
                 maxLength: tope,
@@ -806,7 +908,14 @@ class _CuadroDelPasoState extends State<_CuadroDelPaso> {
       actions: [
         TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cancelar')),
         FilledButton(
-          onPressed: falta ? null : () => Navigator.of(context).pop(_nota.text.trim()),
+          onPressed: falta
+              ? null
+              : () => Navigator.of(context).pop((
+                    nota: _nota.text.trim(),
+                    afectaDeuda: tieneDeudaItems
+                        ? {for (final e in _afectaDeuda.entries) e.key: e.value ? 1 : 0}
+                        : null,
+                  )),
           style: peligro ? FilledButton.styleFrom(backgroundColor: const Color(0xFFB91C1C), foregroundColor: Colors.white) : null,
           child: const Text('Confirmar'),
         ),

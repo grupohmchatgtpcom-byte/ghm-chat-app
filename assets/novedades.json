@@ -1,5 +1,17 @@
 [
   {
+    "version": "0.9.89",
+    "build": 115,
+    "fecha": "2026-12-14",
+    "novedades": [
+      {
+        "emoji": "✅",
+        "titulo": "Elegir qué ítems afectan deuda al procesar desde el chat",
+        "texto": "En la tarjeta de Solicitud de ajuste ahora puedes marcar o desmarcar por ítem si afecta la deuda del líder directamente al pulsar Procesar, con el monto recalculado al instante."
+      }
+    ]
+  },
+  {
     "version": "0.9.88",
     "build": 114,
     "fecha": "2026-12-14",

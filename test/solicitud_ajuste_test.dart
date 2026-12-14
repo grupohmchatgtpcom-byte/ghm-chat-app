@@ -5,6 +5,7 @@ import 'package:chat_ghm/api/api.dart';
 import 'package:chat_ghm/estado/solicitud_ajuste_estado.dart';
 import 'package:chat_ghm/modelos/detalle_chat.dart';
 import 'package:chat_ghm/pantallas/solicitud_ajuste.dart';
+import 'package:chat_ghm/ui/ficha_inventario.dart';
 import 'package:chat_ghm/ui/herramientas_chat.dart';
 import 'package:chat_ghm/ui/zona_fotos.dart';
 import 'package:flutter/material.dart';
@@ -387,5 +388,71 @@ void main() {
     expect(lineas.length, 2);
     expect((lineas[0] as Map)['location_id'], 1);
     expect((lineas[1] as Map)['location_id'], 2);
+  });
+
+  testWidgets('pedirPasoConOpciones muestra checks de afecta deuda, recalcula en vivo y devuelve mapa seleccionado', (tester) async {
+    ({String nota, Map<String, int>? afectaDeuda})? resultado;
+
+    final accion = <String, dynamic>{
+      'clave': 'procesar',
+      'etiqueta': '✅ Procesar ajuste al stock',
+      'estilo': 'principal',
+      'pide_texto': true,
+      'pregunta': 'Observación del procesamiento (opcional)',
+      'obligatoria': false,
+      'ayuda': 'Se aplicarán los movimientos de stock/traslados sobre el inventario.',
+      'items_deuda': [
+        {
+          'id': 101,
+          'sku': 'SKU-F',
+          'producto': 'ACEITE FALTANTE',
+          'accion': 'sacar_sistema',
+          'cantidad': 2,
+          'location_id': 1,
+          'location_nombre': 'GHM OIL',
+          'monto_usd': 20.0,
+          'afecta_deuda': true,
+        },
+        {
+          'id': 102,
+          'sku': 'SKU-S',
+          'producto': 'FILTRO SOBRANTE',
+          'accion': 'agregar_sistema',
+          'cantidad': 1,
+          'location_id': 1,
+          'location_nombre': 'GHM OIL',
+          'monto_usd': 5.0,
+          'afecta_deuda': true,
+        },
+      ],
+    };
+
+    await tester.pumpWidget(MaterialApp(
+      home: Builder(
+        builder: (ctx) => Scaffold(
+          body: ElevatedButton(
+            onPressed: () async {
+              resultado = await pedirPasoConOpciones(ctx, accion);
+            },
+            child: const Text('Abrir diálogo'),
+          ),
+        ),
+      ),
+    ));
+
+    await tester.tap(find.text('Abrir diálogo'));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining(r'$15.00'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('inv_deuda_101')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('No se cargará deuda al líder'), findsOneWidget);
+
+    await tester.tap(find.text('Confirmar'));
+    await tester.pumpAndSettle();
+
+    expect(resultado, isNotNull);
+    expect(resultado!.afectaDeuda, {'101': 0, '102': 1});
   });
 }
