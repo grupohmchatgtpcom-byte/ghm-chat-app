@@ -1,5 +1,22 @@
 [
   {
+    "version": "0.9.88",
+    "build": 114,
+    "fecha": "2026-12-14",
+    "novedades": [
+      {
+        "emoji": "📷",
+        "titulo": "Foto de soporte por ítem en Solicitud de ajuste",
+        "texto": "Ahora puedes tomar o adjuntar una foto de soporte por cada producto al crear una solicitud de ajuste; se muestra en el detalle y en la ficha del grupo."
+      },
+      {
+        "emoji": "🏢",
+        "titulo": "Varias ubicaciones (A) en una misma Solicitud de ajuste",
+        "texto": "Selecciona una o varias sedes en el paso 1 y alterna entre ellas al agregar productos para combinar descargas, cargas y traslados en una sola solicitud."
+      }
+    ]
+  },
+  {
     "version": "0.9.87",
     "build": 113,
     "fecha": "2026-12-14",
