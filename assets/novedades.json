@@ -1,5 +1,22 @@
 [
   {
+    "version": "0.9.87",
+    "build": 113,
+    "fecha": "2026-12-14",
+    "novedades": [
+      {
+        "emoji": "🪪",
+        "titulo": "Fotos de colaboradores en búsquedas, chat y módulos",
+        "texto": "Ahora aparecen los avatares de colaboradores en los resultados de búsqueda del chat, asistencias, ranking, metas, planificación, vehículos, visitas, rutas y fichas."
+      },
+      {
+        "emoji": "🏷️",
+        "titulo": "Tipo y categoría visibles en el tablero de Observaciones",
+        "texto": "Las tarjetas y la hoja de detalle del tablero de Observaciones ahora muestran tanto el tipo como la categoría seleccionada."
+      }
+    ]
+  },
+  {
     "version": "0.9.86",
     "build": 112,
     "fecha": "2026-12-12",
