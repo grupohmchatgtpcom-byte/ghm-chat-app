@@ -1,10 +1,16 @@
+import 'dart:typed_data';
+
 import 'package:chat_ghm/api/api.dart';
 import 'package:chat_ghm/api/fotos.dart';
 import 'package:chat_ghm/modelos/conversacion.dart';
 import 'package:chat_ghm/estado/asistencias_estado.dart';
 import 'package:chat_ghm/modelos/detalle_chat.dart';
+import 'package:chat_ghm/modelos/mensaje.dart';
 import 'package:chat_ghm/pantallas/asistencias_ranking.dart';
+import 'package:chat_ghm/pantallas/visor_imagenes.dart';
 import 'package:chat_ghm/ui/avatar.dart';
+import 'package:chat_ghm/ui/burbuja.dart';
+import 'package:chat_ghm/ui/foto_de_perfil.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/testing.dart';
@@ -115,5 +121,91 @@ void main() {
     FotosDeGente.instancia.poner(7, '/uploads/media/1_ana.jpg');
     await t.pump();
     expect(find.byType(FotoDeAvatar), findsOneWidget);
+  });
+
+  testWidgets('verFotosDePerfil abre VisorImagenes usando fallback del mapa cuando el historial está vacío', (t) async {
+    CacheFotos.api = null;
+    final api = Api(cliente: MockClient((_) async => respuestaJson({'ok': true, 'fotos': const []})));
+    FotosDeGente.instancia.poner(15, '/colaboradores/9/avatar?v=1');
+
+    await t.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (ctx) => Scaffold(
+            body: TextButton(
+              onPressed: () => verFotosDePerfil(ctx, api, 15, 'Carlos Ruiz'),
+              child: const Text('Ver'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await t.tap(find.text('Ver'));
+    await t.pumpAndSettle();
+
+    expect(find.byType(VisorImagenes), findsOneWidget);
+    expect(find.text('Carlos Ruiz'), findsOneWidget);
+  });
+
+  testWidgets('Burbuja en grupo dispara alTocarAvatar al tocar la foto del colaborador', (t) async {
+    CacheFotos.api = null;
+    final api = Api(cliente: MockClient((_) async => respuestaJson({'ok': true})));
+    final m = Mensaje.fromJson(
+      mensajeJson(id: 77, usuarioId: 18, esMio: false, contenido: 'Hola')..['autor_nombre'] = 'Luis Gómez',
+    );
+    int? tocadoId;
+    String? tocadoNombre;
+
+    await t.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Burbuja(
+            mensaje: m,
+            api: api,
+            esGrupo: true,
+            conAvatar: true,
+            ultimo: true,
+            alTocarAvatar: (id, nombre) {
+              tocadoId = id;
+              tocadoNombre = nombre;
+            },
+          ),
+        ),
+      ),
+    );
+    await t.tap(find.byKey(const ValueKey('avatar_msg_77')));
+    await t.pump();
+
+    expect(tocadoId, 18);
+    expect(tocadoNombre, 'Luis Gómez');
+  });
+
+  testWidgets('VisorImagenes aplica zoom 2.5x al hacer doble toque y vuelve a 1x al repetir', (t) async {
+    final png = Uint8List.fromList([
+      0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52,
+      0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4,
+      0x89, 0x00, 0x00, 0x00, 0x0A, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0x00, 0x01, 0x00, 0x00,
+      0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE,
+      0x42, 0x60, 0x82,
+    ]);
+    await t.pumpWidget(MaterialApp(home: VisorImagenes(imagenes: [MemoryImage(png)], titulo: 'Foto Zoom')));
+    await t.pumpAndSettle();
+
+    final viewerFinder = find.byType(InteractiveViewer);
+    final ctrl = t.widget<InteractiveViewer>(viewerFinder).transformationController!;
+    expect(ctrl.value.getMaxScaleOnAxis(), closeTo(1.0, 0.01));
+
+    final center = t.getCenter(viewerFinder);
+    await t.tapAt(center);
+    await t.pump(const Duration(milliseconds: 50));
+    await t.tapAt(center);
+    await t.pumpAndSettle();
+    expect(ctrl.value.getMaxScaleOnAxis(), closeTo(2.5, 0.05));
+
+    await t.tapAt(center);
+    await t.pump(const Duration(milliseconds: 50));
+    await t.tapAt(center);
+    await t.pumpAndSettle();
+    expect(ctrl.value.getMaxScaleOnAxis(), closeTo(1.0, 0.05));
   });
 }

@@ -31,9 +31,32 @@ class VisorImagenes extends StatefulWidget {
 class _VisorImagenesState extends State<VisorImagenes> {
   late final PageController _paginas = PageController(initialPage: widget.inicial);
   late int _actual = widget.inicial;
+  final Map<int, TransformationController> _zooms = {};
+  Offset? _dobleToquePos;
+
+  TransformationController _ctrlDe(int i) => _zooms.putIfAbsent(i, TransformationController.new);
+
+  void _alternarZoom(int i, Size tamano) {
+    final ctrl = _ctrlDe(i);
+    final escala = ctrl.value.getMaxScaleOnAxis();
+    if (escala > 1.05) {
+      ctrl.value = Matrix4.identity();
+      return;
+    }
+    const factor = 2.5;
+    final p = _dobleToquePos ?? Offset(tamano.width / 2, tamano.height / 2);
+    final dx = (p.dx - p.dx * factor).clamp(-tamano.width * (factor - 1), 0.0);
+    final dy = (p.dy - p.dy * factor).clamp(-tamano.height * (factor - 1), 0.0);
+    ctrl.value = Matrix4.identity()
+      ..translateByDouble(dx, dy, 0, 1)
+      ..scaleByDouble(factor, factor, 1, 1);
+  }
 
   @override
   void dispose() {
+    for (final c in _zooms.values) {
+      c.dispose();
+    }
     _paginas.dispose();
     super.dispose();
   }
@@ -70,21 +93,35 @@ class _VisorImagenesState extends State<VisorImagenes> {
           ),
         ],
       ),
-      body: PageView.builder(
-        controller: _paginas,
-        itemCount: n,
-        onPageChanged: (i) => setState(() => _actual = i),
-        itemBuilder: (context, i) => InteractiveViewer(
-          maxScale: 5,
-          child: Center(
-            child: Image(
-              image: widget.imagenes[i],
-              fit: BoxFit.contain,
-              loadingBuilder: (context, child, progreso) =>
-                  progreso == null ? child : const Center(child: CircularProgressIndicator(color: Colors.white)),
-              errorBuilder: (context, error, pila) => const Padding(
-                padding: EdgeInsets.all(30),
-                child: Text('No se pudo cargar la foto.', textAlign: TextAlign.center, style: TextStyle(color: Colors.white70, fontSize: 15)),
+      body: LayoutBuilder(
+        builder: (context, limites) => PageView.builder(
+          controller: _paginas,
+          itemCount: n,
+          onPageChanged: (i) {
+            final prev = _zooms[_actual];
+            if (prev != null && prev.value.getMaxScaleOnAxis() > 1.05) {
+              prev.value = Matrix4.identity();
+            }
+            setState(() => _actual = i);
+          },
+          itemBuilder: (context, i) => GestureDetector(
+            onDoubleTapDown: (d) => _dobleToquePos = d.localPosition,
+            onDoubleTap: () => _alternarZoom(i, limites.biggest),
+            child: InteractiveViewer(
+              transformationController: _ctrlDe(i),
+              minScale: 1,
+              maxScale: 5,
+              child: Center(
+                child: Image(
+                  image: widget.imagenes[i],
+                  fit: BoxFit.contain,
+                  loadingBuilder: (context, child, progreso) =>
+                      progreso == null ? child : const Center(child: CircularProgressIndicator(color: Colors.white)),
+                  errorBuilder: (context, error, pila) => const Padding(
+                    padding: EdgeInsets.all(30),
+                    child: Text('No se pudo cargar la foto.', textAlign: TextAlign.center, style: TextStyle(color: Colors.white70, fontSize: 15)),
+                  ),
+                ),
               ),
             ),
           ),

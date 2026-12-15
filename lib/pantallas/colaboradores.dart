@@ -1362,9 +1362,20 @@ class _ColaboradorFichaPantallaState extends State<ColaboradorFichaPantalla> {
       'egreso' => _cRojo,
       _ => _cGris2,
     };
+    final fotoUrl = _urlFoto(txt(p, 'foto'));
     return Column(
       children: [
-        Hero(tag: 'colab-$_id', child: _Cara(p: p, lado: 112, cabeceras: widget.api.cabeceras)),
+        GestureDetector(
+          key: const ValueKey('colab_foto_heroe'),
+          onTap: fotoUrl.isEmpty
+              ? null
+              : () => verImagenes(
+                    context,
+                    [NetworkImage(fotoUrl, headers: widget.api.cabeceras)],
+                    titulo: nombre.isEmpty ? 'Colaborador' : nombre,
+                  ),
+          child: Hero(tag: 'colab-$_id', child: _Cara(p: p, lado: 112, cabeceras: widget.api.cabeceras)),
+        ),
         const SizedBox(height: 14),
         Semantics(
           header: true,

@@ -59,6 +59,7 @@ class Burbuja extends StatelessWidget {
     this.idDeAutor,
     this.alTocarCita,
     this.alTocarPedido,
+    this.alTocarAvatar,
   });
 
   final Mensaje mensaje;
@@ -122,6 +123,9 @@ class Burbuja extends StatelessWidget {
 
   /// Tocar el número de un pedido en un aviso («autorizó el pedido `X`») lleva a su ficha.
   final void Function(String folio)? alTocarPedido;
+
+  /// Tocar el avatar de un colaborador en un grupo abre su perfil.
+  final void Function(int usuarioId, String nombre)? alTocarAvatar;
 
   static const _tiposConArchivo = ['imagen', 'video', 'documento'];
 
@@ -289,7 +293,19 @@ class Burbuja extends StatelessWidget {
         children: [
           SizedBox(
             width: 36,
-            child: ultimo ? Avatar(id: delSistema ? 0 : m.usuarioId, titulo: delSistema ? 'Sistema ERP' : m.autorNombre, radio: 18, usuarioId: delSistema ? null : m.usuarioId) : null,
+            child: ultimo
+                ? (delSistema || m.usuarioId <= 0 || alTocarAvatar == null
+                    ? Avatar(id: delSistema ? 0 : m.usuarioId, titulo: delSistema ? 'Sistema ERP' : m.autorNombre, radio: 18, usuarioId: delSistema ? null : m.usuarioId)
+                    : Semantics(
+                        button: true,
+                        label: 'Ver perfil de ${m.autorNombre}',
+                        child: GestureDetector(
+                          key: ValueKey('avatar_msg_${m.id}'),
+                          onTap: () => alTocarAvatar!(m.usuarioId, m.autorNombre),
+                          child: Avatar(id: m.usuarioId, titulo: m.autorNombre, radio: 18, usuarioId: m.usuarioId),
+                        ),
+                      ))
+                : null,
           ),
           const SizedBox(width: 8),
           Flexible(child: fila),
@@ -869,24 +885,19 @@ class _NotaDeVoz extends StatelessWidget {
                 GestureDetector(
                   behavior: HitTestBehavior.opaque,
                   onTapDown: (d) => tocar(desde: (d.localPosition.dx / 150).clamp(0.0, 1.0)),
+                  onHorizontalDragUpdate: (d) => tocar(desde: (d.localPosition.dx / 150).clamp(0.0, 1.0)),
                   child: SizedBox(
                     width: 150,
                     height: 28,
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.center,
-                      children: [
-                        for (var i = 0; i < barras.length; i++)
-                          Expanded(
-                            child: Container(
-                              margin: const EdgeInsets.symmetric(horizontal: 0.6),
-                              height: 28 * barras[i],
-                              decoration: BoxDecoration(
-                                color: i < (fraccion * barras.length).round() ? colorLlena : colorVacia,
-                                borderRadius: BorderRadius.circular(2),
-                              ),
-                            ),
-                          ),
-                      ],
+                    child: CustomPaint(
+                      size: const Size(150, 28),
+                      painter: _OndaAudioPainter(
+                        barras: barras,
+                        fraccion: fraccion,
+                        activa: actual,
+                        colorLlena: colorLlena,
+                        colorVacia: colorVacia,
+                      ),
                     ),
                   ),
                 ),
@@ -905,11 +916,12 @@ class _NotaDeVoz extends StatelessWidget {
                     const SizedBox(width: 8),
                     if (r != null)
                       GestureDetector(
-                        onTap: r.cambiarVelocidad,
+                        key: ValueKey('vn_vel_${m.id}'),
+                        onTap: () => r.cambiarVelocidadDe(m),
                         child: Container(
                           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
                           decoration: BoxDecoration(color: const Color(0x140F172A), borderRadius: BorderRadius.circular(8)),
-                          child: Text(textoVelocidad(r.velocidad), style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: pal.tinta2)),
+                          child: Text(textoVelocidad(r.velocidadDe(m)), style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: pal.tinta2)),
                         ),
                       ),
                   ],
@@ -929,6 +941,65 @@ class _NotaDeVoz extends StatelessWidget {
   }
 
   static String _hora(Duration d) => '${d.inMinutes}:${(d.inSeconds % 60).toString().padLeft(2, '0')}';
+}
+
+/// Dibuja las 48 barras de la onda y las llena sub-píxel mediante recorte horizontal según [fraccion].
+class _OndaAudioPainter extends CustomPainter {
+  const _OndaAudioPainter({
+    required this.barras,
+    required this.fraccion,
+    required this.activa,
+    required this.colorLlena,
+    required this.colorVacia,
+  });
+
+  final List<double> barras;
+  final double fraccion;
+  final bool activa;
+  final Color colorLlena;
+  final Color colorVacia;
+
+  void _dibujarBarras(Canvas canvas, Size size, Paint paint) {
+    final n = barras.length;
+    if (n == 0) return;
+    final paso = size.width / n;
+    final ancho = (paso - 1.2).clamp(1.2, paso);
+    for (var i = 0; i < n; i++) {
+      final h = (size.height * barras[i]).clamp(3.0, size.height);
+      final x = i * paso + (paso - ancho) / 2;
+      final y = (size.height - h) / 2;
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(Rect.fromLTWH(x, y, ancho, h), const Radius.circular(2)),
+        paint,
+      );
+    }
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final pVacia = Paint()..color = colorVacia;
+    final pLlena = Paint()..color = colorLlena;
+    _dibujarBarras(canvas, size, pVacia);
+    final f = fraccion.clamp(0.0, 1.0);
+    if (f > 0) {
+      canvas.save();
+      canvas.clipRect(Rect.fromLTWH(0, 0, size.width * f, size.height));
+      _dibujarBarras(canvas, size, pLlena);
+      canvas.restore();
+    }
+    if (activa) {
+      final cx = (size.width * f).clamp(4.5, size.width - 4.5);
+      canvas.drawCircle(Offset(cx, size.height / 2), 4.5, pLlena);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _OndaAudioPainter old) =>
+      old.fraccion != fraccion ||
+      old.activa != activa ||
+      old.colorLlena != colorLlena ||
+      old.colorVacia != colorVacia ||
+      old.barras != barras;
 }
 
 /// Las alturas (0,14 a 1) de las 48 barras: de la onda guardada o, si el audio no la trae, inventadas a partir del id

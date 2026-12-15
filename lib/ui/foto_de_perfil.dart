@@ -53,32 +53,42 @@ Future<({AccionFoto accion, File? archivo})?> elegirFotoRedonda(BuildContext con
 }
 
 /// Las fotos de perfil de alguien, de la más nueva a la más vieja, en el visor (deslizar para ver las anteriores,
-/// como Telegram).
-Future<void> verFotosDePerfil(BuildContext context, Api api, int usuarioId, String nombre) async {
-  List<FotoDePerfil> fotos;
+/// como Telegram). Si el usuario no tiene historial en `media`/`usuario_fotos_perfil` (p. ej. usa foto biométrica de
+/// colaborador), abre [fotoFallback] o la del mapa [FotosDeGente].
+Future<void> verFotosDePerfil(BuildContext context, Api api, int usuarioId, String nombre, {String? fotoFallback}) async {
+  List<FotoDePerfil> fotos = const [];
+  ApiError? error;
   try {
     fotos = await ServicioFotos(api).historial(usuarioId);
   } on ApiError catch (e) {
-    if (context.mounted) avisoDeFoto(context, e.mensaje);
+    error = e;
+  }
+  if (!context.mounted) return;
+  if (fotos.isEmpty) {
+    final fb = (fotoFallback != null && fotoFallback.isNotEmpty) ? fotoFallback : (FotosDeGente.instancia.de(usuarioId) ?? '');
+    if (fb.isNotEmpty) {
+      await verImagenes(context, [_imagenDe(fb, api: api)], titulo: nombre);
+    } else if (error != null) {
+      avisoDeFoto(context, error.mensaje);
+    }
     return;
   }
-  if (fotos.isEmpty || !context.mounted) return;
   await verImagenes(
     context,
-    [for (final f in fotos) _imagenDe(f.foto)],
+    [for (final f in fotos) _imagenDe(f.foto, api: api)],
     titulo: nombre,
   );
 }
 
-/// Una foto de perfil o de grupo para el visor: la del teléfono si ya se bajó, si no de la red.
-ImageProvider _imagenDe(String ruta) {
+/// Una foto de perfil o de grupo para el visor: la del teléfono si ya se bajó, si no de la red (con cabeceras si requiere token).
+ImageProvider _imagenDe(String ruta, {Api? api}) {
   final f = CacheFotos.yaBajada(ruta);
-  return f != null ? FileImage(f) : NetworkImage(urlDelSitio(ruta));
+  return f != null ? FileImage(f) : NetworkImage(urlDelSitio(ruta), headers: api?.cabeceras);
 }
 
 /// La foto de un grupo, en grande.
-Future<void> verFotoDeGrupo(BuildContext context, String ruta, String titulo) =>
-    verImagenes(context, [_imagenDe(ruta)], titulo: titulo);
+Future<void> verFotoDeGrupo(BuildContext context, String ruta, String titulo, {Api? api}) =>
+    verImagenes(context, [_imagenDe(ruta, api: api)], titulo: titulo);
 
 void avisoDeFoto(BuildContext context, String texto) {
   ScaffoldMessenger.of(context)

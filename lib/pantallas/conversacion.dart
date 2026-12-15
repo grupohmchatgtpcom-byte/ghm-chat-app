@@ -608,6 +608,40 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
     ));
   }
 
+  /// Abre el perfil (`InfoChatPantalla` privada) al tocar la foto de un colaborador en un grupo.
+  Future<void> _abrirPerfilDeUsuario(int usuarioId, String nombre) async {
+    if (usuarioId <= 0) return;
+    Conversacion? conv;
+    for (final x in widget.chats.conversaciones) {
+      if (!x.esGrupo && !x.esPropia && x.otroUsuarioId == usuarioId) {
+        conv = x;
+        break;
+      }
+    }
+    if (conv == null) {
+      final (creada, err) = await widget.chats.iniciarCon(usuarioId, nombre);
+      if (!mounted) return;
+      if (creada == null) {
+        _aviso(err ?? 'No se pudo abrir el perfil.');
+        return;
+      }
+      conv = creada;
+    }
+    if (!mounted) return;
+    final nav = Navigator.of(context);
+    final destino = conv;
+    nav.push(RutaChat<void>(
+      builder: (_) => InfoChatPantalla(
+        conversacion: destino,
+        chats: widget.chats,
+        alAbrirChat: (c) {
+          nav.popUntil((r) => r.isFirst);
+          nav.push(RutaChat<void>(builder: (_) => ConversacionPantalla(conversacion: c, chats: widget.chats)));
+        },
+      ),
+    ));
+  }
+
   // ── Ir a un mensaje (buscador, menciones, fijados) ─────────────────────
 
   /// Lleva al mensaje [id] y lo ilumina. Si está poco más arriba de lo cargado (2 tandas), trae lo de en medio; si está más
@@ -2192,6 +2226,7 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
           idDeAutor: _idDeAutor,
           alTocarCita: (id) => _irAMensaje(id),
           alTocarPedido: _irAFichaPedido,
+          alTocarAvatar: _abrirPerfilDeUsuario,
         );
         Widget hijo = m.esProvisional || m.esSistema || m.esEliminado
             ? burbuja

@@ -9,6 +9,7 @@ import 'package:chat_ghm/estado/reproductor.dart';
 import 'package:chat_ghm/modelos/conversacion.dart';
 import 'package:chat_ghm/modelos/mensaje.dart';
 import 'package:chat_ghm/ui/apariencia.dart';
+import 'package:chat_ghm/ui/burbuja.dart';
 import 'package:chat_ghm/ui/caja_mensaje.dart';
 import 'package:chat_ghm/ui/ficha_tarjetas.dart';
 import 'package:flutter/material.dart';
@@ -230,6 +231,62 @@ void main() {
       expect(r.fraccionDe(m), closeTo(0.5, 0.001));
       r.duracion = const Duration(milliseconds: 20);
       expect(r.fraccionDe(m), 0, reason: 'mejor vacía que llena: no se sabe cuánto dura');
+      r.dispose();
+    });
+
+    test('velocidad independiente por nota y duracion real confiable llega al 100%', () async {
+      final api = Api(cliente: MockClient((_) async => respuestaJson({'ok': true})));
+      final r = ReproductorNotas(Archivos(api));
+      final m1 = nota();
+      final m2 = Mensaje.fromJson(mensajeJson(id: 51, tipo: 'audio', contenido: '', adjunto: {
+        'id': 10, 'nombre': 'voz2.webm', 'mime': 'audio/webm', 'tamanio': 18000, 'ext': 'webm', 'duracion_ms': 12000,
+      }));
+      await r.cambiarVelocidadDe(m1);
+      expect(r.velocidadDe(m1), 1.5);
+      expect(r.velocidadDe(m2), 1.0, reason: 'cambiar la velocidad de m1 no altera m2');
+      await r.cambiarVelocidadDe(m1);
+      expect(r.velocidadDe(m1), 2.0);
+      await r.cambiarVelocidadDe(m1);
+      expect(r.velocidadDe(m1), 1.0);
+
+      // Si el audio real dura 10s y duracionMs decía 12s, usa 10s y llega a fraccionDe == 1.0 al terminar.
+      r.actual = m2;
+      r.duracion = const Duration(seconds: 10);
+      r.posicion = const Duration(seconds: 10);
+      expect(r.totalDe(m2), const Duration(seconds: 10));
+      expect(r.fraccionDe(m2), 1.0);
+      r.dispose();
+    });
+
+    testWidgets('tocar x1 en una ficha de audio cambia solo esa ficha y no las demás', (t) async {
+      final api = Api(cliente: MockClient((_) async => respuestaJson({'ok': true})));
+      final r = ReproductorNotas(Archivos(api));
+      final m50 = Mensaje.fromJson(mensajeJson(id: 50, tipo: 'audio', contenido: '', adjunto: {
+        'id': 9, 'nombre': 'a1.webm', 'mime': 'audio/webm', 'tamanio': 1000, 'ext': 'webm', 'duracion_ms': 8000,
+      }));
+      final m51 = Mensaje.fromJson(mensajeJson(id: 51, tipo: 'audio', contenido: '', adjunto: {
+        'id': 10, 'nombre': 'a2.webm', 'mime': 'audio/webm', 'tamanio': 1000, 'ext': 'webm', 'duracion_ms': 9000,
+      }));
+      await t.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Column(
+              children: [
+                Burbuja(mensaje: m50, api: api, esGrupo: false, reproductor: r),
+                Burbuja(mensaje: m51, api: api, esGrupo: false, reproductor: r),
+              ],
+            ),
+          ),
+        ),
+      );
+      expect(find.descendant(of: find.byKey(const ValueKey('vn_vel_50')), matching: find.text('1x')), findsOneWidget);
+      expect(find.descendant(of: find.byKey(const ValueKey('vn_vel_51')), matching: find.text('1x')), findsOneWidget);
+
+      await t.tap(find.byKey(const ValueKey('vn_vel_50')));
+      await t.pump();
+
+      expect(find.descendant(of: find.byKey(const ValueKey('vn_vel_50')), matching: find.text('1,5x')), findsOneWidget);
+      expect(find.descendant(of: find.byKey(const ValueKey('vn_vel_51')), matching: find.text('1x')), findsOneWidget);
       r.dispose();
     });
   });

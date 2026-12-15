@@ -34,6 +34,10 @@ class ReproductorNotas extends ChangeNotifier {
   /// La nota cargada (la que suena o la que se pausó).
   Mensaje? actual;
 
+  /// Velocidad elegida por cada nota (por su ID de mensaje), para no alterar todas las fichas del chat.
+  final Map<int, double> _velocidadesPorNota = {};
+  Timer? _pulso;
+
   /// La que se está bajando antes de sonar.
   int? bajando;
   double progresoBajada = 0;
@@ -48,6 +52,8 @@ class ReproductorNotas extends ChangeNotifier {
   bool _velocidadElegida = false;
 
   static const _velocidades = [1.0, 1.5, 2.0];
+
+  double velocidadDe(Mensaje m) => m.id > 0 ? (_velocidadesPorNota[m.id] ?? 1.0) : 1.0;
 
   Future<void> _leerVelocidad() async {
     final v = double.tryParse(await local?.leer('vn_velocidad') ?? '') ?? 1;
@@ -64,7 +70,7 @@ class ReproductorNotas extends ChangeNotifier {
     final p = _crear();
     _jugador = p;
     _escuchas
-      ..add(p.positionStream.listen((d) {
+      ..add(p.createPositionStream(steps: 1000, minPeriod: const Duration(milliseconds: 45), maxPeriod: const Duration(milliseconds: 60)).listen((d) {
         posicion = d;
         _avisar();
       }))
@@ -75,9 +81,29 @@ class ReproductorNotas extends ChangeNotifier {
     return p;
   }
 
+  void _iniciarPulso() {
+    _pulso ??= Timer.periodic(const Duration(milliseconds: 50), (_) {
+      final pos = _jugador?.position;
+      if (pos != null && pos != posicion) {
+        posicion = pos;
+        _avisar();
+      }
+    });
+  }
+
+  void _detenerPulso() {
+    _pulso?.cancel();
+    _pulso = null;
+  }
+
   void _alCambiarEstado(PlayerState s) {
     final terminado = s.processingState == ProcessingState.completed;
     sonando = s.playing && !terminado;
+    if (sonando) {
+      _iniciarPulso();
+    } else {
+      _detenerPulso();
+    }
     if (terminado) {
       final hecha = actual;
       posicion = Duration.zero;
@@ -96,15 +122,16 @@ class ReproductorNotas extends ChangeNotifier {
   /// ¿Es esta la nota cargada?
   bool esLaActual(Mensaje m) => actual != null && actual!.id == m.id && m.id != 0;
 
-  /// Lo que dura la nota. Manda la que midió quien la grabó (`duracion_ms`): las notas de la web son WebM sin la
-  /// duración en la cabecera y Android la lee de unos milisegundos, así que con ella la onda se llenaba entera al
-  /// primer instante y no se veía por dónde iba (27 oct 2026). La del reproductor solo vale para un audio sin
-  /// `duracion_ms` (una canción adjunta) y si no es más corta de lo que ya sonó.
+  /// Lo que dura la nota. Usa la duración real decodificada cuando es confiable (evita desfase con el cronómetro),
+  /// pero si Android reporta unos milisegundos falsos en un WebM sin cabecera, manda `duracion_ms`.
   Duration totalDe(Mensaje m) {
     final ms = m.adjunto?.duracionMs ?? 0;
-    if (ms > 0) return Duration(milliseconds: ms);
     final d = esLaActual(m) ? duracion : null;
-    if (d == null || d <= posicion) return Duration.zero;
+    if (d != null && d >= const Duration(milliseconds: 500)) {
+      if (ms <= 0 || d.inMilliseconds >= (ms * 0.4).round()) return d;
+    }
+    if (ms > 0) return Duration(milliseconds: ms);
+    if (d == null || (d < posicion && d < const Duration(milliseconds: 500))) return Duration.zero;
     return d;
   }
 
@@ -125,10 +152,14 @@ class ReproductorNotas extends ChangeNotifier {
       if (desde != null) {
         final total = totalDe(m);
         await _p.seek(Duration(milliseconds: (total.inMilliseconds * desde).round()));
-        if (!sonando) unawaited(_p.play());
+        if (!sonando) {
+          await _p.setSpeed(velocidadDe(m));
+          unawaited(_p.play());
+        }
       } else if (sonando) {
         await _p.pause();
       } else {
+        await _p.setSpeed(velocidadDe(m));
         unawaited(_p.play());
       }
       alEscuchar?.call(m);
@@ -155,7 +186,7 @@ class ReproductorNotas extends ChangeNotifier {
       if (desde != null && total > Duration.zero) {
         await _p.seek(Duration(milliseconds: (total.inMilliseconds * desde).round()));
       }
-      await _p.setSpeed(velocidad);
+      await _p.setSpeed(velocidadDe(m));
       bajando = null;
       unawaited(_p.play());
       alEscuchar?.call(m);
@@ -169,7 +200,18 @@ class ReproductorNotas extends ChangeNotifier {
     _avisar();
   }
 
-  /// 1x → 1,5x → 2x → 1x, para todas las notas.
+  /// 1x → 1,5x → 2x → 1x independiente para una nota de voz concreta.
+  Future<void> cambiarVelocidadDe(Mensaje m) async {
+    if (m.id <= 0) return;
+    final actualVel = velocidadDe(m);
+    final i = _velocidades.indexOf(actualVel);
+    final nueva = _velocidades[(i + 1) % _velocidades.length];
+    _velocidadesPorNota[m.id] = nueva;
+    _avisar();
+    if (esLaActual(m) && _jugador != null) await _p.setSpeed(nueva);
+  }
+
+  /// 1x → 1,5x → 2x → 1x global (conservado por compatibilidad).
   Future<void> cambiarVelocidad() async {
     _velocidadElegida = true;
     final i = _velocidades.indexOf(velocidad);
@@ -181,6 +223,7 @@ class ReproductorNotas extends ChangeNotifier {
 
   /// Al salir del chat: lo que sonaba se calla.
   Future<void> parar() async {
+    _detenerPulso();
     if (_jugador != null) await _p.stop();
     sonando = false;
     _avisar();
@@ -193,6 +236,7 @@ class ReproductorNotas extends ChangeNotifier {
   @override
   void dispose() {
     _cerrado = true;
+    _detenerPulso();
     for (final e in _escuchas) {
       e.cancel();
     }

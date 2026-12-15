@@ -112,8 +112,9 @@ class _PerfilPantallaState extends State<PerfilPantalla> with SingleTickerProvid
 
   void _verFotos(AppEstado app) {
     final a = app.arranque;
-    if (a == null || _foto(app).isEmpty) return;
-    verFotosDePerfil(context, app.api, a.usuarioId, a.nombre);
+    final foto = _foto(app);
+    if (a == null || foto.isEmpty) return;
+    verFotosDePerfil(context, app.api, a.usuarioId, a.nombre, fotoFallback: foto);
   }
 
   void _abrirAjustes() =>

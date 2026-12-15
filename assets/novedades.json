@@ -1,5 +1,22 @@
 [
   {
+    "version": "0.9.92",
+    "build": 118,
+    "fecha": "2026-12-15",
+    "novedades": [
+      {
+        "emoji": "🎙️",
+        "titulo": "Onda de audio sincronizada y velocidad independiente por mensaje",
+        "texto": "La animación de la onda ahora avanza suavemente al ritmo real del audio (con arrastre para adelantar) y el botón 1x / 1,5x / 2x cambia solo la nota que tocas."
+      },
+      {
+        "emoji": "🔍",
+        "titulo": "Perfil al tocar avatares y zoom en fotos de perfil",
+        "texto": "Toca el avatar de un colaborador en un grupo para abrir su perfil y toca su foto (o la ficha de Colaboradores) para verla en grande con zoom de pellizco o doble toque."
+      }
+    ]
+  },
+  {
     "version": "0.9.91",
     "build": 117,
     "fecha": "2026-12-15",

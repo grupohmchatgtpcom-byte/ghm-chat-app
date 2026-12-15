@@ -106,10 +106,17 @@ class _InfoChatPantallaState extends State<InfoChatPantalla> {
   /// Tocar la foto: la del grupo en grande, o las de la persona (deslizar para ver las anteriores).
   void _verFoto(Conversacion c, String foto) {
     if (c.esGrupo) {
-      verFotoDeGrupo(context, foto, _titulo);
+      verFotoDeGrupo(context, foto, _titulo, api: widget.chats.api);
     } else if (c.otroUsuarioId > 0) {
-      verFotosDePerfil(context, widget.chats.api, c.otroUsuarioId, _titulo);
+      verFotosDePerfil(context, widget.chats.api, c.otroUsuarioId, _titulo, fotoFallback: foto);
     }
+  }
+
+  /// Abre la foto de un miembro en grande (si tiene foto en su ficha o en [FotosDeGente]).
+  void _verFotoDeMiembro(MiembroGrupo m) {
+    final foto = m.foto.isNotEmpty ? m.foto : (FotosDeGente.instancia.de(m.id) ?? '');
+    if (foto.isEmpty) return;
+    verFotosDePerfil(context, widget.chats.api, m.id, m.nombre, fotoFallback: foto);
   }
 
   Future<void> _editar(DetalleChat d) async {
@@ -206,11 +213,18 @@ class _InfoChatPantallaState extends State<InfoChatPantalla> {
           mainAxisSize: MainAxisSize.min,
           children: [
             ListTile(
-              leading: Avatar(id: m.id, titulo: m.nombre, radio: 18, foto: m.foto, usuarioId: m.id),
+              leading: GestureDetector(
+                onTap: () {
+                  Navigator.pop(hoja);
+                  _verFotoDeMiembro(m);
+                },
+                child: Avatar(id: m.id, titulo: m.nombre, radio: 18, foto: m.foto, usuarioId: m.id),
+              ),
               title: Text(m.nombre, style: const TextStyle(fontWeight: FontWeight.w700)),
               subtitle: m.cargo.isEmpty ? null : Text(m.cargo),
             ),
             const Divider(height: 1),
+            ListTile(leading: const Icon(Icons.person_outline_rounded), title: const Text('Ver perfil'), onTap: () => Navigator.pop(hoja, 'perfil')),
             ListTile(leading: const Icon(Icons.chat_bubble_outline_rounded), title: const Text('Enviar mensaje'), onTap: () => Navigator.pop(hoja, 'chat')),
             if (d.puedeConfigurarVista && !m.esDueno)
               ListTile(
@@ -229,6 +243,18 @@ class _InfoChatPantallaState extends State<InfoChatPantalla> {
       ),
     );
     if (!mounted || que == null) return;
+    if (que == 'perfil') {
+      final (c, error) = await widget.chats.iniciarCon(m.id, m.nombre);
+      if (!mounted) return;
+      if (c == null) {
+        _aviso(error ?? 'No se pudo abrir el perfil.');
+        return;
+      }
+      await Navigator.of(context).push<void>(MaterialPageRoute(
+        builder: (_) => InfoChatPantalla(conversacion: c, chats: widget.chats, alAbrirChat: widget.alAbrirChat),
+      ));
+      return;
+    }
     if (que == 'chat') {
       final (c, error) = await widget.chats.iniciarCon(m.id, m.nombre);
       if (!mounted) return;
@@ -433,39 +459,49 @@ class _InfoChatPantallaState extends State<InfoChatPantalla> {
 
   /// El avatar grande: con foto se toca para verla; en un grupo, el dueño tiene la cámara sobre el borde.
   Widget _avatarGrande(Conversacion c, DetalleChat? d) {
-    final foto = c.esPropia ? '' : (_foto ?? c.foto);
-    final avatar = Avatar(
-      id: c.esGrupo ? c.id : (c.otroUsuarioId > 0 ? c.otroUsuarioId : c.id),
-      titulo: _titulo,
-      radio: 50,
-      icono: c.esPropia ? Icons.bookmark_rounded : null,
-      foto: foto.isEmpty ? null : foto,
-      usuarioId: c.esGrupo || c.esPropia || _foto != null ? null : c.otroUsuarioId,
-    );
     final grupo = d != null && d.esGrupo && d.puedeFoto ? d : null;
-    return SizedBox(
-      width: 108,
-      height: 104,
-      child: Stack(
-        alignment: Alignment.topCenter,
-        children: [
-          GestureDetector(onTap: foto.isEmpty ? null : () => _verFoto(c, foto), child: avatar),
-          if (_subiendoFoto)
-            const Positioned(
-              top: 0,
-              child: SizedBox(
-                width: 100,
-                height: 100,
-                child: DecoratedBox(
-                  decoration: BoxDecoration(shape: BoxShape.circle, color: Color(0x73020617)),
-                  child: Center(child: SizedBox(width: 30, height: 30, child: CircularProgressIndicator(strokeWidth: 3, color: Colors.white))),
-                ),
+    return ListenableBuilder(
+      listenable: FotosDeGente.instancia,
+      builder: (context, _) {
+        final fotoMapa = !c.esGrupo && !c.esPropia && c.otroUsuarioId > 0 ? (FotosDeGente.instancia.de(c.otroUsuarioId) ?? '') : '';
+        final foto = c.esPropia ? '' : ((_foto != null && _foto!.isNotEmpty) ? _foto! : (c.foto.isNotEmpty ? c.foto : fotoMapa));
+        final avatar = Avatar(
+          id: c.esGrupo ? c.id : (c.otroUsuarioId > 0 ? c.otroUsuarioId : c.id),
+          titulo: _titulo,
+          radio: 50,
+          icono: c.esPropia ? Icons.bookmark_rounded : null,
+          foto: foto.isEmpty ? null : foto,
+          usuarioId: c.esGrupo || c.esPropia || _foto != null ? null : c.otroUsuarioId,
+        );
+        return SizedBox(
+          width: 108,
+          height: 104,
+          child: Stack(
+            alignment: Alignment.topCenter,
+            children: [
+              GestureDetector(
+                key: const ValueKey('info_chat_avatar'),
+                onTap: foto.isEmpty ? null : () => _verFoto(c, foto),
+                child: avatar,
               ),
-            ),
-          if (grupo != null)
-            Positioned(right: 0, bottom: 0, child: BotonCamara(alTocar: _subiendoFoto ? () {} : () => _cambiarFotoGrupo(grupo))),
-        ],
-      ),
+              if (_subiendoFoto)
+                const Positioned(
+                  top: 0,
+                  child: SizedBox(
+                    width: 100,
+                    height: 100,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(shape: BoxShape.circle, color: Color(0x73020617)),
+                      child: Center(child: SizedBox(width: 30, height: 30, child: CircularProgressIndicator(strokeWidth: 3, color: Colors.white))),
+                    ),
+                  ),
+                ),
+              if (grupo != null)
+                Positioned(right: 0, bottom: 0, child: BotonCamara(alTocar: _subiendoFoto ? () {} : () => _cambiarFotoGrupo(grupo))),
+            ],
+          ),
+        );
+      },
     );
   }
 
@@ -650,7 +686,10 @@ class _InfoChatPantallaState extends State<InfoChatPantalla> {
             for (final m in d.miembros)
               ListTile(
                 onTap: m.esYo ? null : () => _tocarMiembro(d, m),
-                leading: Avatar(id: m.id, titulo: m.nombre, radio: 20, enLinea: m.enLinea, foto: m.foto, usuarioId: m.id),
+                leading: GestureDetector(
+                  onTap: () => _verFotoDeMiembro(m),
+                  child: Avatar(id: m.id, titulo: m.nombre, radio: 20, enLinea: m.enLinea, foto: m.foto, usuarioId: m.id),
+                ),
                 title: Text(m.esYo ? 'Tú' : m.nombre, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w600, color: pal.tinta)),
                 subtitle: m.cargo.isEmpty ? null : Text(m.cargo, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: pal.gris)),
                 trailing: m.esDueno
