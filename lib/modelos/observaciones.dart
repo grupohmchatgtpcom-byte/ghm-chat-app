@@ -664,13 +664,28 @@ String normalObs(String t) {
   return b.toString();
 }
 
-/// Las de [lista] que pasan los filtros: sección, prioridad, tipo, responsable y búsqueda sin acentos.
+final Expando<String> _cacheBusqBaseObs = Expando<String>('busqBaseObs');
+final Expando<Map<int, String>> _cacheNombresNorm = Expando<Map<int, String>>('nombresNormObs');
+
+String _busqBaseNorm(Observacion o) =>
+    _cacheBusqBaseObs[o] ??= normalObs('#${o.id} ${o.titulo} ${o.descripcion} ${o.seccion} ${o.tipo} ${o.categoria} ${o.resuelta?.nota ?? ''} ${o.motivoRechazo}');
+
+String _nombrePersonaNorm(DatosObservaciones d, int? id) {
+  if (id == null || id <= 0) return '';
+  final mapa = _cacheNombresNorm[d] ??= {
+    for (final e in d.personas.entries) e.key: normalObs(e.value.nombre),
+  };
+  return mapa[id] ?? '';
+}
+
+/// Las de [lista] que pasan los filtros: sección, prioridad, tipo/categoría, responsable y búsqueda sin acentos.
 List<Observacion> filtrarObservaciones(
   DatosObservaciones d,
   List<Observacion> lista, {
   int seccionId = 0,
   String prioridad = '',
   int tipo = 0,
+  int categoriaId = 0,
   String dev = '',
   String q = '',
   bool sinPrioridad = false,
@@ -688,13 +703,14 @@ List<Observacion> filtrarObservaciones(
       if ((seccionId <= 0 || o.seccionId == seccionId) &&
           (sinPrioridad || prioridad.isEmpty || o.prioridad == prioridad) &&
           (tipo == 0 || o.tipoId == tipo) &&
+          (categoriaId == 0 || o.categoriaId == categoriaId) &&
           pasaDev(o) &&
           (palabras.isEmpty ||
-              palabras.every(normalObs(o.busqueda(
-                d.persona(o.autor).nombre,
-                devNombre: o.asignadoA != null ? d.persona(o.asignadoA!).nombre : '',
-                destNombre: o.destinatarioUserId != null ? d.persona(o.destinatarioUserId!).nombre : '',
-              )).contains)))
+              palabras.every((pal) =>
+                  _busqBaseNorm(o).contains(pal) ||
+                  _nombrePersonaNorm(d, o.autor).contains(pal) ||
+                  _nombrePersonaNorm(d, o.asignadoA).contains(pal) ||
+                  _nombrePersonaNorm(d, o.destinatarioUserId).contains(pal))))
         o,
   ];
 }

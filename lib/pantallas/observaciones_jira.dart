@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 
@@ -15,6 +16,7 @@ import '../modelos/observaciones.dart';
 import '../ui/apariencia.dart';
 import '../ui/camara.dart';
 import '../ui/ficha_comun.dart' show FotoDeRed, LineaDePasos, avisoCorto;
+import '../ui/selector_buscable.dart';
 import '../ui/tareas_comun.dart';
 import 'comentarios.dart';
 import 'observacion_nueva.dart';
@@ -88,6 +90,7 @@ class ObservacionesJiraVista extends StatefulWidget {
 
 class _ObservacionesJiraVistaState extends State<ObservacionesJiraVista> {
   final _buscar = TextEditingController();
+  Timer? _esperaBuscar;
   String? _exportando;
 
   ObservacionesEstado get _e => widget.estado;
@@ -101,9 +104,21 @@ class _ObservacionesJiraVistaState extends State<ObservacionesJiraVista> {
 
   @override
   void dispose() {
+    _esperaBuscar?.cancel();
     _e.removeListener(_alCambiar);
     _buscar.dispose();
     super.dispose();
+  }
+
+  void _buscarConDebounce(String v) {
+    _esperaBuscar?.cancel();
+    if (v.trim().isEmpty) {
+      _e.buscar('');
+      return;
+    }
+    _esperaBuscar = Timer(const Duration(milliseconds: 120), () {
+      if (mounted) _e.buscar(v);
+    });
   }
 
   void _alCambiar() {
@@ -279,44 +294,63 @@ class _ObservacionesJiraVistaState extends State<ObservacionesJiraVista> {
           await _e.cargar(silencio: true);
           if (_e.tabJira == 'historial') await _e.cargarHistorial();
         },
-        child: ListView(
+        child: CustomScrollView(
           physics: const AlwaysScrollableScrollPhysics(),
-          padding: EdgeInsets.fromLTRB(lado, 10, lado, 100 + MediaQuery.paddingOf(context).bottom),
-          children: [
-            if (d.secciones.isNotEmpty) ...[
-              _BarraSeccionesJira(d: d, e: _e),
-              const SizedBox(height: 10),
-            ],
+          slivers: [
+            if (d.secciones.isNotEmpty)
+              SliverPadding(
+                padding: EdgeInsets.fromLTRB(lado, 10, lado, 10),
+                sliver: SliverToBoxAdapter(child: _BarraSeccionesJira(d: d, e: _e)),
+              )
+            else
+              const SliverToBoxAdapter(child: SizedBox(height: 10)),
             ...switch (_e.tabJira) {
-              'observaciones' => _vistaObservaciones(d),
-              'aprobacion' => _vistaAprobacion(d),
-              'tablero' => _vistaTablero(d),
-              'historial' => _vistaHistorial(d),
-              _ => _vistaUsuarios(d),
+              'observaciones' => _vistaObservaciones(d, lado),
+              'aprobacion' => _vistaAprobacion(d, lado),
+              'tablero' => _vistaTablero(d, lado),
+              'historial' => _vistaHistorial(d, lado),
+              _ => _vistaUsuarios(d, lado),
             },
+            SliverToBoxAdapter(child: SizedBox(height: 100 + MediaQuery.paddingOf(context).bottom)),
           ],
         ),
       ),
     );
   }
 
+  List<TipoObs> _tiposParaFiltro(DatosObservaciones d) {
+    if (_e.seccionId > 0) {
+      return d.seccionPorId(_e.seccionId)?.tipos ?? const <TipoObs>[];
+    }
+    final vistos = <int, TipoObs>{};
+    for (final s in d.secciones) {
+      for (final t in s.tipos) {
+        vistos.putIfAbsent(t.id, () => t);
+      }
+    }
+    final lista = vistos.values.toList()..sort((a, b) => normalObs(a.nombre).compareTo(normalObs(b.nombre)));
+    return lista;
+  }
+
   Widget _filtros(DatosObservaciones d, {bool conDev = false}) {
     final resps = d.responsablesDeSeccion(_e.seccionId > 0 ? _e.seccionId : null);
+    final tiposFiltro = _tiposParaFiltro(d);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         TextField(
           key: const ValueKey('jr_buscar'),
           controller: _buscar,
-          onChanged: _e.buscar,
+          onChanged: _buscarConDebounce,
           textInputAction: TextInputAction.search,
           style: TextStyle(fontSize: 15, color: tTinta),
           decoration: campoTarea(pista: 'Buscar por #ID, título, sección, texto o persona…', prefijo: Icon(Icons.search_rounded, color: tGris2)).copyWith(
-            suffixIcon: _e.q.isEmpty
+            suffixIcon: (_buscar.text.isEmpty && _e.q.isEmpty)
                 ? null
                 : IconButton(
                     icon: Icon(Icons.close_rounded, color: tGris2),
                     onPressed: () {
+                      _esperaBuscar?.cancel();
                       _buscar.clear();
                       _e.buscar('');
                     },
@@ -345,34 +379,41 @@ class _ObservacionesJiraVistaState extends State<ObservacionesJiraVista> {
                     alTocar: () => _e.filtrarPrioridad(p),
                   ),
                 ),
+              if (tiposFiltro.isNotEmpty) ...[
+                const SizedBox(width: 8),
+                SelectorBuscable<int>(
+                  llave: const ValueKey('jr_filtro_tipo'),
+                  compacto: true,
+                  tituloHoja: 'Filtrar por tipo',
+                  placeholderBusqueda: 'Buscar tipo…',
+                  valor: tiposFiltro.any((t) => t.id == _e.filtroCatId) ? _e.filtroCatId : 0,
+                  opciones: [
+                    const (0, 'Todos los tipos'),
+                    for (final tp in tiposFiltro) (tp.id, tp.nombre),
+                  ],
+                  alElegir: _e.filtrarCategoria,
+                ),
+              ],
               if (conDev) ...[
                 const SizedBox(width: 8),
-                Container(
-                  height: 34,
-                  padding: const EdgeInsets.symmetric(horizontal: 10),
-                  decoration: BoxDecoration(color: tPapel, borderRadius: BorderRadius.circular(18), border: Border.all(color: tLinea)),
-                  child: DropdownButtonHideUnderline(
-                    child: DropdownButton<String>(
-                      key: const ValueKey('jr_filtro_dev'),
-                      value: (_e.filtroDev == '' ||
-                              _e.filtroDev == 'mias' ||
-                              _e.filtroDev == 'sin' ||
-                              resps.any((dv) => '${dv.id}' == _e.filtroDev))
-                          ? _e.filtroDev
-                          : '',
-                      isDense: true,
-                      dropdownColor: tPapel,
-                      style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: tTinta),
-                      items: [
-                        const DropdownMenuItem(value: '', child: Text('Todos los responsables', maxLines: 1, overflow: TextOverflow.ellipsis)),
-                        const DropdownMenuItem(value: 'mias', child: Text('Asignadas a mí', maxLines: 1, overflow: TextOverflow.ellipsis)),
-                        const DropdownMenuItem(value: 'sin', child: Text('Sin asignar', maxLines: 1, overflow: TextOverflow.ellipsis)),
-                        for (final dv in resps)
-                          DropdownMenuItem(value: '${dv.id}', child: Text(dv.nombre, maxLines: 1, overflow: TextOverflow.ellipsis)),
-                      ],
-                      onChanged: (v) => _e.filtrarDev(v ?? ''),
-                    ),
-                  ),
+                SelectorBuscable<String>(
+                  llave: const ValueKey('jr_filtro_dev'),
+                  compacto: true,
+                  tituloHoja: 'Filtrar por responsable',
+                  placeholderBusqueda: 'Buscar responsable…',
+                  valor: (_e.filtroDev == '' ||
+                          _e.filtroDev == 'mias' ||
+                          _e.filtroDev == 'sin' ||
+                          resps.any((dv) => '${dv.id}' == _e.filtroDev))
+                      ? _e.filtroDev
+                      : '',
+                  opciones: [
+                    const ('', 'Todos los responsables'),
+                    const ('mias', 'Asignadas a mí'),
+                    const ('sin', 'Sin asignar'),
+                    for (final dv in resps) ('${dv.id}', dv.nombre),
+                  ],
+                  alElegir: _e.filtrarDev,
                 ),
               ],
             ],
@@ -382,7 +423,7 @@ class _ObservacionesJiraVistaState extends State<ObservacionesJiraVista> {
     );
   }
 
-  List<Widget> _vistaObservaciones(DatosObservaciones d) {
+  List<Widget> _vistaObservaciones(DatosObservaciones d, double lado) {
     final todasObs = filtrarObservaciones(
       d,
       [
@@ -391,6 +432,7 @@ class _ObservacionesJiraVistaState extends State<ObservacionesJiraVista> {
       ],
       seccionId: 0,
       prioridad: _e.prioridad,
+      categoriaId: _e.filtroCatId,
       q: _e.q,
     );
     final trasSub = todasObs.where((o) {
@@ -406,90 +448,163 @@ class _ObservacionesJiraVistaState extends State<ObservacionesJiraVista> {
     }).toList();
 
     return [
-      _filtros(d),
-      const SizedBox(height: 10),
-      SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: Row(
-          children: [
-            for (final (k, lbl) in const [('todas', 'Todas'), ('para_mi', '👤 Para mí'), ('depto', '🗂 Departamentos'), ('enviadas', 'Enviadas')])
-              Padding(
-                padding: const EdgeInsets.only(right: 6),
-                child: _ChipFiltro(
-                  llave: ValueKey('jr_obs_sub_$k'),
-                  texto: lbl,
-                  activo: _e.filtroObsSub == k,
-                  alTocar: () => _e.filtrarObsSub(k),
+      SliverPadding(
+        padding: EdgeInsets.symmetric(horizontal: lado),
+        sliver: SliverToBoxAdapter(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _filtros(d),
+              const SizedBox(height: 10),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    for (final (k, lbl) in const [('todas', 'Todas'), ('para_mi', '👤 Para mí'), ('depto', '🗂 Departamentos'), ('enviadas', 'Enviadas')])
+                      Padding(
+                        padding: const EdgeInsets.only(right: 6),
+                        child: _ChipFiltro(
+                          llave: ValueKey('jr_obs_sub_$k'),
+                          texto: lbl,
+                          conteo: switch (k) {
+                            'para_mi' => todasObs.where((o) => o.destinatarioUserId == d.yo).length,
+                            'depto' => todasObs.where((o) => o.destinatarioUserId == null && o.seccionId != null).length,
+                            'enviadas' => todasObs.where((o) => o.autor == d.yo).length,
+                            _ => todasObs.length,
+                          },
+                          activo: _e.filtroObsSub == k,
+                          alTocar: () => _e.filtrarObsSub(k),
+                        ),
+                      ),
+                  ],
                 ),
               ),
-          ],
-        ),
-      ),
-      const SizedBox(height: 8),
-      SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: Row(
-          children: [
-            for (final (k, lbl) in const [('abiertas', 'Abiertas'), ('obs_pendiente', 'Pendientes'), ('obs_vista', 'Vistas'), ('obs_atendida', 'Atendidas'), ('todas', 'Todo')])
-              Padding(
-                padding: const EdgeInsets.only(right: 6),
-                child: _ChipFiltro(
-                  llave: ValueKey('jr_obs_est_$k'),
-                  texto: lbl,
-                  activo: _e.filtroObsEst == k,
-                  alTocar: () => _e.filtrarObsEst(k),
+              const SizedBox(height: 8),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    for (final (k, lbl) in const [('abiertas', 'Abiertas'), ('obs_pendiente', 'Pendientes'), ('obs_vista', 'Vistas'), ('obs_atendida', 'Atendidas'), ('todas', 'Todo')])
+                      Padding(
+                        padding: const EdgeInsets.only(right: 6),
+                        child: _ChipFiltro(
+                          llave: ValueKey('jr_obs_est_$k'),
+                          texto: lbl,
+                          activo: _e.filtroObsEst == k,
+                          alTocar: () => _e.filtrarObsEst(k),
+                        ),
+                      ),
+                  ],
                 ),
               ),
-          ],
-        ),
-      ),
-      const SizedBox(height: 12),
-      if (lista.isEmpty)
-        const _CajaVacia('Sin observaciones en esta bandeja', 'Toca «Nueva observación» para enviar una sugerencia o detalle directo.')
-      else
-        for (final o in lista)
-          _TarjetaObservacionLigera(
-            o: o,
-            d: d,
-            alVer: () => _abrirDetalle(o),
-            alAccion: (a) => _accionRapida(o, a),
+              const SizedBox(height: 12),
+            ],
           ),
+        ),
+      ),
+      if (lista.isEmpty)
+        SliverPadding(
+          padding: EdgeInsets.symmetric(horizontal: lado),
+          sliver: const SliverToBoxAdapter(
+            child: _CajaVacia('Sin observaciones en esta bandeja', 'Toca «Nueva observación» para enviar una sugerencia o detalle directo.'),
+          ),
+        )
+      else
+        SliverPadding(
+          padding: EdgeInsets.symmetric(horizontal: lado),
+          sliver: SliverList.builder(
+            itemCount: lista.length,
+            itemBuilder: (_, idx) {
+              final o = lista[idx];
+              return _TarjetaObservacionLigera(
+                o: o,
+                d: d,
+                alVer: () => _abrirDetalle(o),
+                alAccion: (a) => _accionRapida(o, a),
+              );
+            },
+          ),
+        ),
     ];
   }
 
-  List<Widget> _vistaAprobacion(DatosObservaciones d) {
+  List<Widget> _vistaAprobacion(DatosObservaciones d, double lado) {
     final todas = filtrarObservaciones(
       d,
       [for (final o in d.observaciones) if (!o.esObservacion) o],
       seccionId: _e.seccionId,
       prioridad: _e.prioridad,
+      categoriaId: _e.filtroCatId,
       q: _e.q,
     );
     final porAprobar = todas.where((o) => o.flujoEstado == 'pendiente_aprobacion' && (o.puedeAprobar ?? d.puedeAprobar)).toList();
     final enRev = todas.where((o) => o.flujoEstado == 'en_revision' && (o.puedeAprobar ?? d.puedeAprobar)).toList();
     return [
-      _filtros(d),
-      const SizedBox(height: 14),
-      _EncabezadoSeccion('⏳ Pendientes de aprobación (${porAprobar.length})'),
+      SliverPadding(
+        padding: EdgeInsets.symmetric(horizontal: lado),
+        sliver: SliverToBoxAdapter(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _filtros(d),
+              const SizedBox(height: 14),
+              _EncabezadoSeccion('⏳ Pendientes de aprobación (${porAprobar.length})'),
+            ],
+          ),
+        ),
+      ),
       if (porAprobar.isEmpty)
-        const _CajaVacia('Sin observaciones por aprobar', 'Todas las solicitudes de esta vista ya fueron revisadas.')
+        SliverPadding(
+          padding: EdgeInsets.symmetric(horizontal: lado),
+          sliver: const SliverToBoxAdapter(
+            child: _CajaVacia('Sin observaciones por aprobar', 'Todas las solicitudes de esta vista ya fueron revisadas.'),
+          ),
+        )
       else
-        for (final o in porAprobar) _TarjetaJira(o: o, d: d, ahora: _e.ahora, modo: 'aprobacion', mostrarSeccion: _e.seccionId == 0, alVer: () => _abrirDetalle(o), alAccion: (a) => _accionRapida(o, a)),
-      const SizedBox(height: 16),
-      _EncabezadoSeccion('🔍 En revisión — listas para finalizar (${enRev.length})'),
+        SliverPadding(
+          padding: EdgeInsets.symmetric(horizontal: lado),
+          sliver: SliverList.builder(
+            itemCount: porAprobar.length,
+            itemBuilder: (_, idx) {
+              final o = porAprobar[idx];
+              return _TarjetaJira(o: o, d: d, ahora: _e.ahora, modo: 'aprobacion', mostrarSeccion: _e.seccionId == 0, alVer: () => _abrirDetalle(o), alAccion: (a) => _accionRapida(o, a));
+            },
+          ),
+        ),
+      SliverPadding(
+        padding: EdgeInsets.fromLTRB(lado, 16, lado, 0),
+        sliver: SliverToBoxAdapter(
+          child: _EncabezadoSeccion('🔍 En revisión — listas para finalizar (${enRev.length})'),
+        ),
+      ),
       if (enRev.isEmpty)
-        const _CajaVacia('Nada en revisión ahora', 'Cuando un responsable envíe una tarea a revisión, aparecerá aquí.')
+        SliverPadding(
+          padding: EdgeInsets.symmetric(horizontal: lado),
+          sliver: const SliverToBoxAdapter(
+            child: _CajaVacia('Nada en revisión ahora', 'Cuando un responsable envíe una tarea a revisión, aparecerá aquí.'),
+          ),
+        )
       else
-        for (final o in enRev) _TarjetaJira(o: o, d: d, ahora: _e.ahora, modo: 'aprobacion', mostrarSeccion: _e.seccionId == 0, alVer: () => _abrirDetalle(o), alAccion: (a) => _accionRapida(o, a)),
+        SliverPadding(
+          padding: EdgeInsets.symmetric(horizontal: lado),
+          sliver: SliverList.builder(
+            itemCount: enRev.length,
+            itemBuilder: (_, idx) {
+              final o = enRev[idx];
+              return _TarjetaJira(o: o, d: d, ahora: _e.ahora, modo: 'aprobacion', mostrarSeccion: _e.seccionId == 0, alVer: () => _abrirDetalle(o), alAccion: (a) => _accionRapida(o, a));
+            },
+          ),
+        ),
     ];
   }
 
-  List<Widget> _vistaTablero(DatosObservaciones d) {
+  List<Widget> _vistaTablero(DatosObservaciones d, double lado) {
     final todas = filtrarObservaciones(
       d,
       [for (final o in d.observaciones) if (!o.esObservacion) o],
       seccionId: _e.seccionId,
       prioridad: _e.prioridad,
+      categoriaId: _e.filtroCatId,
       dev: _e.filtroDev,
       q: _e.q,
     );
@@ -509,35 +624,59 @@ class _ObservacionesJiraVistaState extends State<ObservacionesJiraVista> {
     }
     final items = porCol[_e.colTablero] ?? const [];
     return [
-      _filtros(d, conDev: true),
-      const SizedBox(height: 12),
-      SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: Row(
-          children: [
-            for (final col in fasesTableroObs)
-              Padding(
-                padding: const EdgeInsets.only(right: 6),
-                child: _ChipFiltro(
-                  llave: ValueKey('jr_col_$col'),
-                  texto: etiquetasFaseObs[col] ?? col,
-                  conteo: porCol[col]!.length,
-                  activo: _e.colTablero == col,
-                  alTocar: () => _e.verColumnaTablero(col),
+      SliverPadding(
+        padding: EdgeInsets.symmetric(horizontal: lado),
+        sliver: SliverToBoxAdapter(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _filtros(d, conDev: true),
+              const SizedBox(height: 12),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    for (final col in fasesTableroObs)
+                      Padding(
+                        padding: const EdgeInsets.only(right: 6),
+                        child: _ChipFiltro(
+                          llave: ValueKey('jr_col_$col'),
+                          texto: etiquetasFaseObs[col] ?? col,
+                          conteo: porCol[col]!.length,
+                          activo: _e.colTablero == col,
+                          alTocar: () => _e.verColumnaTablero(col),
+                        ),
+                      ),
+                  ],
                 ),
               ),
-          ],
+              const SizedBox(height: 12),
+            ],
+          ),
         ),
       ),
-      const SizedBox(height: 12),
       if (items.isEmpty)
-        _CajaVacia('Sin tareas en ${etiquetasFaseObs[_e.colTablero] ?? _e.colTablero}', 'No hay tareas en esta columna con los filtros actuales.')
+        SliverPadding(
+          padding: EdgeInsets.symmetric(horizontal: lado),
+          sliver: SliverToBoxAdapter(
+            child: _CajaVacia('Sin tareas en ${etiquetasFaseObs[_e.colTablero] ?? _e.colTablero}', 'No hay tareas en esta columna con los filtros actuales.'),
+          ),
+        )
       else
-        for (final o in items) _TarjetaJira(o: o, d: d, ahora: _e.ahora, modo: 'kanban', mostrarSeccion: _e.seccionId == 0, alVer: () => _abrirDetalle(o), alAccion: (a) => _accionRapida(o, a)),
+        SliverPadding(
+          padding: EdgeInsets.symmetric(horizontal: lado),
+          sliver: SliverList.builder(
+            itemCount: items.length,
+            itemBuilder: (_, idx) {
+              final o = items[idx];
+              return _TarjetaJira(o: o, d: d, ahora: _e.ahora, modo: 'kanban', mostrarSeccion: _e.seccionId == 0, alVer: () => _abrirDetalle(o), alAccion: (a) => _accionRapida(o, a));
+            },
+          ),
+        ),
     ];
   }
 
-  List<Widget> _vistaUsuarios(DatosObservaciones d) {
+  List<Widget> _vistaUsuarios(DatosObservaciones d, double lado) {
     final ops = const [
       ('activas', 'Activas'),
       ('pendiente_aprobacion', 'Por aprobar'),
@@ -554,6 +693,7 @@ class _ObservacionesJiraVistaState extends State<ObservacionesJiraVista> {
       [for (final o in d.observaciones) if (!o.esObservacion) o],
       seccionId: _e.seccionId,
       prioridad: _e.prioridad,
+      categoriaId: _e.filtroCatId,
       q: _e.q,
     ).where((o) {
       if (_e.faseUsr == 'todas') return true;
@@ -561,36 +701,66 @@ class _ObservacionesJiraVistaState extends State<ObservacionesJiraVista> {
       return o.flujoEstado == _e.faseUsr;
     }).toList();
     return [
-      _filtros(d),
-      const SizedBox(height: 10),
-      SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: Row(
-          children: [
-            for (final (k, lbl) in ops)
-              Padding(
-                padding: const EdgeInsets.only(right: 6),
-                child: _ChipFiltro(
-                  llave: ValueKey('jr_fase_$k'),
-                  texto: lbl,
-                  activo: _e.faseUsr == k,
-                  alTocar: () => _e.filtrarFaseUsr(k),
+      SliverPadding(
+        padding: EdgeInsets.symmetric(horizontal: lado),
+        sliver: SliverToBoxAdapter(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _filtros(d),
+              const SizedBox(height: 10),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    for (final (k, lbl) in ops)
+                      Padding(
+                        padding: const EdgeInsets.only(right: 6),
+                        child: _ChipFiltro(
+                          llave: ValueKey('jr_fase_$k'),
+                          texto: lbl,
+                          activo: _e.faseUsr == k,
+                          alTocar: () => _e.filtrarFaseUsr(k),
+                        ),
+                      ),
+                  ],
                 ),
               ),
-          ],
+              const SizedBox(height: 12),
+            ],
+          ),
         ),
       ),
-      const SizedBox(height: 12),
       if (lista.isEmpty)
-        const _CajaVacia('No hay observaciones en esta vista', 'Usa «+ Nueva observación» para enviar una nueva o cambia los filtros.')
+        SliverPadding(
+          padding: EdgeInsets.symmetric(horizontal: lado),
+          sliver: const SliverToBoxAdapter(
+            child: _CajaVacia('No hay observaciones en esta vista', 'Usa «+ Nueva observación» para enviar una nueva o cambia los filtros.'),
+          ),
+        )
       else
-        for (final o in lista) _TarjetaJira(o: o, d: d, ahora: _e.ahora, modo: 'usuarios', mostrarSeccion: true, alVer: () => _abrirDetalle(o), alAccion: (a) => _accionRapida(o, a)),
+        SliverPadding(
+          padding: EdgeInsets.symmetric(horizontal: lado),
+          sliver: SliverList.builder(
+            itemCount: lista.length,
+            itemBuilder: (_, idx) {
+              final o = lista[idx];
+              return _TarjetaJira(o: o, d: d, ahora: _e.ahora, modo: 'usuarios', mostrarSeccion: true, alVer: () => _abrirDetalle(o), alAccion: (a) => _accionRapida(o, a));
+            },
+          ),
+        ),
     ];
   }
 
-  List<Widget> _vistaHistorial(DatosObservaciones d) {
+  List<Widget> _vistaHistorial(DatosObservaciones d, double lado) {
     final h = _e.historial;
     return [
+      SliverPadding(
+        padding: EdgeInsets.symmetric(horizontal: lado),
+        sliver: SliverToBoxAdapter(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
       // Selector Diario | Semanal | Mensual
       Container(
         padding: const EdgeInsets.all(4),
@@ -780,6 +950,10 @@ class _ObservacionesJiraVistaState extends State<ObservacionesJiraVista> {
               ),
             ),
       ],
+            ],
+          ),
+        ),
+      ),
     ];
   }
 }
@@ -1791,13 +1965,13 @@ class _HojaJiraState extends State<_HojaJira> {
                 children: [
                   Text('Departamento destino *', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: tGris)),
                   const SizedBox(height: 4),
-                  DropdownButtonFormField<int>(
-                    key: const ValueKey('jr_conv_sec'),
-                    initialValue: secVal,
-                    isExpanded: true,
-                    decoration: InputDecoration(filled: true, fillColor: tPapel, border: OutlineInputBorder(borderRadius: BorderRadius.circular(10))),
-                    items: [for (final s in secs) DropdownMenuItem<int>(value: s.id, child: Text(s.nombre))],
-                    onChanged: (v) => setState(() {
+                  SelectorBuscable<int>(
+                    llave: const ValueKey('jr_conv_sec'),
+                    tituloHoja: 'Departamento destino',
+                    placeholderBusqueda: 'Buscar departamento…',
+                    valor: secVal,
+                    opciones: [for (final s in secs) (s.id, s.nombre)],
+                    alElegir: (v) => setState(() {
                       _convSecId = v;
                       final sObj = secs.where((s) => s.id == v).firstOrNull;
                       if (sObj != null && !sObj.tipos.any((t) => t.id == _convCatId)) {
@@ -1808,14 +1982,15 @@ class _HojaJiraState extends State<_HojaJira> {
                   const SizedBox(height: 10),
                   Text('Tipo *', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: tGris)),
                   const SizedBox(height: 4),
-                  DropdownButtonFormField<int>(
-                    key: const ValueKey('jr_conv_cat'),
-                    initialValue: catVal,
-                    isExpanded: true,
-                    hint: const Text('Selecciona el tipo…'),
-                    decoration: InputDecoration(filled: true, fillColor: tPapel, border: OutlineInputBorder(borderRadius: BorderRadius.circular(10))),
-                    items: [for (final c in tiposSec) DropdownMenuItem<int>(value: c.id, child: Text(c.nombre))],
-                    onChanged: (v) => setState(() => _convCatId = v),
+                  SelectorBuscable<int>(
+                    llave: const ValueKey('jr_conv_cat'),
+                    tituloHoja: 'Elegir tipo',
+                    placeholderBusqueda: 'Buscar tipo…',
+                    valor: catVal,
+                    hintTexto: tiposSec.isEmpty ? 'Sin tipos en este departamento' : 'Selecciona el tipo…',
+                    habilitado: tiposSec.isNotEmpty,
+                    opciones: [for (final c in tiposSec) (c.id, c.nombre)],
+                    alElegir: (v) => setState(() => _convCatId = v),
                   ),
                   const SizedBox(height: 10),
                 ],

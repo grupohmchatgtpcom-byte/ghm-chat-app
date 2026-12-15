@@ -1,5 +1,27 @@
 [
   {
+    "version": "0.9.93",
+    "build": 119,
+    "fecha": "2026-12-15",
+    "novedades": [
+      {
+        "emoji": "📌",
+        "titulo": "Observaciones directas vs Solicitudes y nueva bandeja",
+        "texto": "Elige al crear si envías una Observación directa (a un colaborador o departamento, con seguimiento Pendiente → Vista → Atendida y opción de convertir en Solicitud) o una Solicitud / Tarea al tablero Kanban, junto a tipos propios por departamento."
+      },
+      {
+        "emoji": "🔍",
+        "titulo": "Selectores buscables y filtros más rápidos",
+        "texto": "Los selectores de colaborador, departamento y tipo ahora cuentan con buscador sin acentos, filtro por tipo en el tablero y caché instantánea en la búsqueda global del chat."
+      },
+      {
+        "emoji": "⚡",
+        "titulo": "Listas más ágiles y corrección de cierre en caché offline",
+        "texto": "Se optimizó la carga de listas largas de chats y observaciones y se corrigió la condición de carrera que cerraba la app al guardar varias pantallas en caché offline a la vez."
+      }
+    ]
+  },
+  {
     "version": "0.9.92",
     "build": 118,
     "fecha": "2026-12-15",

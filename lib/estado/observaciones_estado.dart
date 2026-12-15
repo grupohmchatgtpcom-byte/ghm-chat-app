@@ -43,6 +43,7 @@ class ObservacionesEstado extends ChangeNotifier {
   String filtroObsSub = 'todas'; // 'todas' | 'para_mi' | 'depto' | 'enviadas'
   String filtroObsEst = 'abiertas'; // 'abiertas' | 'obs_pendiente' | 'obs_vista' | 'obs_atendida' | 'todas'
   String filtroDev = '';
+  int filtroCatId = 0;
 
   // Historial Diario / Semanal / Mensual
   String histPeriodo = 'semanal';
@@ -195,6 +196,12 @@ class ObservacionesEstado extends ChangeNotifier {
     _avisar();
   }
 
+  void filtrarCategoria(int catId) {
+    if (filtroCatId == catId) return;
+    filtroCatId = catId;
+    _avisar();
+  }
+
   void filtrarPrioridad(String p) {
     prioridad = prioridad == p ? '' : p;
     _avisar();
@@ -213,6 +220,7 @@ class ObservacionesEstado extends ChangeNotifier {
   void limpiarFiltros() {
     prioridad = '';
     tipo = 0;
+    filtroCatId = 0;
     filtroDev = '';
     q = '';
     _avisar();

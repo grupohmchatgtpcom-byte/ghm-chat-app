@@ -7,6 +7,7 @@ import 'package:chat_ghm/modelos/mensaje.dart';
 import 'package:chat_ghm/modelos/observaciones.dart';
 import 'package:chat_ghm/pantallas/observacion_nueva.dart';
 import 'package:chat_ghm/pantallas/observaciones.dart';
+import 'package:chat_ghm/pantallas/observaciones_jira.dart';
 import 'package:chat_ghm/ui/ficha_tarjetas.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -263,7 +264,7 @@ void main() {
       final cuerpoRev = utf8.decode(reqRev.bodyBytes, allowMalformed: true);
       expect(cuerpoRev, contains('Probado con capturas'));
       expect(cuerpoRev, contains('name="fotos[]"'));
-      expect(cuerpoRev, contains('filename="evidencia-1.jpg"'));
+      expect(cuerpoRev, contains('filename="evidencia-1.png"'));
     });
 
     testWidgets('Dirección ve Aprobación, botón Directa, aprueba sugerencia y consulta Historial Diario/Mensual', (tester) async {
@@ -1345,6 +1346,147 @@ void main() {
       final reqConv = llamadas.singleWhere((l) => l.path.endsWith('/mi-panel/observaciones/901/convertir'));
       expect(reqConv.body['seccion_id'], '1');
       expect(reqConv.body['categoria_id'], '11');
+    });
+
+    testWidgets('SelectorBuscable y filtro por tipo filtran sin acentos en el tablero', (tester) async {
+      pantallaMovil(tester);
+      final api = Api(
+        cliente: MockClient((r) async {
+          if (r.url.path.endsWith('/mi-panel/observaciones')) {
+            return http.Response(
+              jsonEncode({
+                'ok': true,
+                'ahora': '2026-12-15T15:00:00-04:00',
+                'yo': 1,
+                'alcance': 'todas',
+                'puede_ver_tablero': true,
+                'puede_aprobar': true,
+                'puede_crear_directa': true,
+                'flujo_jira': true,
+                'jira_listo': true,
+                'secciones_listo': true,
+                've_todas_secciones': true,
+                'tipo_obligatorio': true,
+                'secciones': [
+                  {
+                    'id': 1,
+                    'nombre': 'Desarrollo de Software',
+                    'color': '#2563eb',
+                    'requiere_aprobacion': true,
+                    'puede_aprobar': true,
+                    'puede_trabajar': true,
+                    'responsables': [
+                      {'id': 20, 'nombre': 'Ángel Méndez'},
+                    ],
+                    'tipos': [
+                      {'id': 11, 'nombre': 'Error de sistema', 'descripcion': 'Falla'},
+                      {'id': 12, 'nombre': 'Implementación rápida', 'descripcion': 'Mejora'},
+                    ],
+                  },
+                ],
+                'secciones_crear': [
+                  {
+                    'id': 1,
+                    'nombre': 'Desarrollo de Software',
+                    'color': '#2563eb',
+                    'requiere_aprobacion': true,
+                    'puede_crear_directa': true,
+                    'puede_asignar_al_crear': true,
+                    'responsables': [
+                      {'id': 20, 'nombre': 'Ángel Méndez'},
+                    ],
+                    'tipos': [
+                      {'id': 11, 'nombre': 'Error de sistema', 'descripcion': 'Falla'},
+                      {'id': 12, 'nombre': 'Implementación rápida', 'descripcion': 'Mejora'},
+                    ],
+                  },
+                ],
+                'usuarios_destino': [
+                  {'id': 20, 'nombre': 'Ángel Méndez'},
+                  {'id': 21, 'nombre': 'María Pérez'},
+                ],
+                'personas': {
+                  '1': {'id': 1, 'nombre': 'Ana Directora'},
+                  '20': {'id': 20, 'nombre': 'Ángel Méndez'},
+                },
+                'observaciones': [
+                  {
+                    'id': 911,
+                    'clase': 'solicitud',
+                    'seccion_id': 1,
+                    'seccion': 'Desarrollo de Software',
+                    'tipo_id': 1,
+                    'categoria_id': 11,
+                    'tipo': 'Error de sistema',
+                    'categoria': 'Error de sistema',
+                    'prioridad': 'alta',
+                    'titulo': 'Caída al imprimir factura',
+                    'descripcion': 'Caída al imprimir factura',
+                    'autor': 1,
+                    'flujo_estado': 'por_hacer',
+                    'flujo_label': 'Hacer',
+                  },
+                  {
+                    'id': 912,
+                    'clase': 'solicitud',
+                    'seccion_id': 1,
+                    'seccion': 'Desarrollo de Software',
+                    'tipo_id': 1,
+                    'categoria_id': 12,
+                    'tipo': 'Implementación rápida',
+                    'categoria': 'Implementación rápida',
+                    'prioridad': 'media',
+                    'titulo': 'Botón nuevo en menú',
+                    'descripcion': 'Botón nuevo en menú',
+                    'autor': 1,
+                    'flujo_estado': 'por_hacer',
+                    'flujo_label': 'Hacer',
+                  },
+                ],
+              }),
+              200,
+              headers: {'content-type': 'application/json'},
+            );
+          }
+          return http.Response('{"ok":true}', 200);
+        }),
+      );
+
+      final estado = ObservacionesEstado(api);
+      await estado.cargar();
+      await tester.pumpWidget(MaterialApp(home: ObservacionesJiraVista(api: api, estado: estado)));
+      await tester.pumpAndSettle();
+
+      // Abre filtro buscable de Tipo, busca sin tilde ("implementacion") y filtra la lista
+      final filtroTipo = find.byKey(const ValueKey('jr_filtro_tipo'));
+      expect(filtroTipo, findsOneWidget);
+      await tester.ensureVisible(filtroTipo);
+      await tester.pumpAndSettle();
+      await tester.tap(filtroTipo);
+      await tester.pumpAndSettle();
+
+      await tester.enterText(find.byKey(const ValueKey('selector_buscable_q')), 'implementacion');
+      await tester.pumpAndSettle();
+      expect(find.text('Error de sistema'), findsNothing);
+      await tester.tap(find.text('Implementación rápida').last);
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey('jr_card_912')), findsOneWidget);
+      expect(find.byKey(const ValueKey('jr_card_911')), findsNothing);
+
+      // Limpia tipo y prueba búsqueda por texto con debounce (120 ms)
+      await tester.ensureVisible(filtroTipo);
+      await tester.pumpAndSettle();
+      await tester.tap(filtroTipo);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Todos los tipos').last);
+      await tester.pumpAndSettle();
+
+      await tester.enterText(find.byKey(const ValueKey('jr_buscar')), 'caida');
+      await tester.pump(const Duration(milliseconds: 160));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('jr_card_911')), findsOneWidget);
+      expect(find.byKey(const ValueKey('jr_card_912')), findsNothing);
     });
   });
 }

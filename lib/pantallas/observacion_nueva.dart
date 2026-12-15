@@ -15,6 +15,7 @@ import '../modelos/tareas.dart' show PersonaTarea;
 import '../modelos/util.dart';
 import '../ui/camara.dart';
 import '../ui/ficha_comun.dart';
+import '../ui/selector_buscable.dart';
 import '../ui/tema.dart';
 import '../ui/apariencia.dart';
 
@@ -666,8 +667,10 @@ class _ObservacionNuevaPantallaState extends State<ObservacionNuevaPantalla> {
                 if (_destinoTipo == 'usuario') ...[
                   const _Etiqueta('Colaborador destinatario *'),
                   if (usuariosDest.isNotEmpty)
-                    _Lista<int?>(
+                    SelectorBuscable<int?>(
                       llave: const ValueKey('obs_dest_user_sel'),
+                      tituloHoja: 'Elegir colaborador',
+                      placeholderBusqueda: 'Buscar colaborador…',
                       valor: usuariosDest.any((p) => p.id == _destinatarioUserId) ? _destinatarioUserId : null,
                       opciones: [for (final u in usuariosDest) (u.id, u.nombre)],
                       hintTexto: 'Selecciona un colaborador…',
@@ -680,8 +683,10 @@ class _ObservacionNuevaPantallaState extends State<ObservacionNuevaPantalla> {
               if (!esObs || _destinoTipo == 'departamento') ...[
                 if (secs.isNotEmpty) ...[
                   const _Etiqueta('Departamento / Área *'),
-                  _Lista<int>(
+                  SelectorBuscable<int>(
                     llave: const ValueKey('obs_sec_sel'),
+                    tituloHoja: 'Elegir departamento',
+                    placeholderBusqueda: 'Buscar departamento…',
                     valor: sec?.id,
                     opciones: [
                       for (final s in secs) (s.id, '${s.nombre}${(!esObs && !s.requiereAprobacion) ? ' (directo)' : ''}'),
@@ -703,8 +708,10 @@ class _ObservacionNuevaPantallaState extends State<ObservacionNuevaPantalla> {
               if (usaDepto && (!esObs || _destinoTipo == 'departamento')) ...[
                 _Etiqueta(esObs ? 'Tipo (opcional)' : 'Tipo *'),
                 if (tiposSec.isNotEmpty || esObs) ...[
-                  _Lista<int?>(
+                  SelectorBuscable<int?>(
                     llave: const ValueKey('obs_cat_sel'),
+                    tituloHoja: 'Elegir tipo',
+                    placeholderBusqueda: 'Buscar tipo…',
                     valor: _categoria,
                     opciones: [
                       if (esObs) (null, 'Sin tipo específico (opcional)'),
@@ -728,7 +735,8 @@ class _ObservacionNuevaPantallaState extends State<ObservacionNuevaPantalla> {
                 if (_tipos.isNotEmpty) ...[
                   _Etiqueta(widget.directa ? 'Tipo (opcional)' : '¿De qué tipo? *'),
                   if (widget.directa)
-                    _Lista<int?>(
+                    SelectorBuscable<int?>(
+                      tituloHoja: 'Elegir tipo',
                       valor: _tipo,
                       opciones: [
                         (null, 'General'),
@@ -740,7 +748,8 @@ class _ObservacionNuevaPantallaState extends State<ObservacionNuevaPantalla> {
                       }),
                     )
                   else
-                    _Lista<int>(
+                    SelectorBuscable<int>(
+                      tituloHoja: 'Elegir tipo',
                       valor: _tipo,
                       opciones: [for (final t in _tipos) (aInt(t['id']), aTexto(t['nombre']))],
                       alElegir: (v) => _cambiar(() {
@@ -754,8 +763,9 @@ class _ObservacionNuevaPantallaState extends State<ObservacionNuevaPantalla> {
                 if (categorias.isNotEmpty) ...[
                   if (_tipos.isNotEmpty) const SizedBox(height: 14),
                   const _Etiqueta('Tipo / Categoría'),
-                  _Lista<int?>(
+                  SelectorBuscable<int?>(
                     llave: const ValueKey('obs_cat_sel'),
+                    tituloHoja: 'Elegir tipo / categoría',
                     valor: _categoria,
                     opciones: [(null, 'Sin tipo'), for (final c in categorias) (aInt(c['id']), aTexto(c['nombre']))],
                     alElegir: (v) => _cambiar(() => _categoria = v),
@@ -765,7 +775,9 @@ class _ObservacionNuevaPantallaState extends State<ObservacionNuevaPantalla> {
               if (puedeAsignar && responsables.isNotEmpty) ...[
                 if (usaDepto || _tipos.isNotEmpty || categorias.isNotEmpty) const SizedBox(height: 14),
                 const _Etiqueta('Asignar responsable (opcional)'),
-                _Lista<int?>(
+                SelectorBuscable<int?>(
+                  tituloHoja: 'Asignar responsable',
+                  placeholderBusqueda: 'Buscar responsable…',
                   valor: responsables.any((p) => p.id == _asignadoA) ? _asignadoA : null,
                   opciones: [(null, 'Sin asignar (libre en Hacer)'), for (final dev in responsables) (dev.id, dev.nombre)],
                   alElegir: (v) => _cambiar(() => _asignadoA = v),
@@ -974,37 +986,6 @@ class _Etiqueta extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(bottom: 6, left: 2),
       child: Text(texto, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: pal.gris, letterSpacing: 0.2)),
-    );
-  }
-}
-
-class _Lista<T> extends StatelessWidget {
-  const _Lista({this.llave, required this.valor, required this.opciones, this.hintTexto, required this.alElegir});
-
-  final Key? llave;
-  final T? valor;
-  final List<(T, String)> opciones;
-  final String? hintTexto;
-  final ValueChanged<T> alElegir;
-
-  @override
-  Widget build(BuildContext context) {
-    final hay = opciones.any((o) => o.$1 == valor);
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12),
-      decoration: BoxDecoration(color: pal.tarjeta, borderRadius: BorderRadius.circular(12), border: Border.all(color: pal.borde)),
-      child: DropdownButtonHideUnderline(
-        child: DropdownButton<T>(
-          key: llave,
-          value: hay ? valor : null,
-          isExpanded: true,
-          dropdownColor: pal.tarjeta,
-          // Sin elegir sale la opción vacía («Sin categoría», «Sin origen») si la hay.
-          hint: Text(hintTexto ?? opciones.where((o) => o.$1 == null).firstOrNull?.$2 ?? 'Elige…'),
-          items: [for (final o in opciones) DropdownMenuItem<T>(value: o.$1, child: Text(o.$2, maxLines: 1, overflow: TextOverflow.ellipsis))],
-          onChanged: (v) => alElegir(v as T),
-        ),
-      ),
     );
   }
 }

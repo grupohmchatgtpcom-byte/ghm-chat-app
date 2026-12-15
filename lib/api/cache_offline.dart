@@ -95,6 +95,7 @@ class CacheOffline {
   /// Índice MRU en memoria por usuario: los elementos más recientes al final.
   final Map<int, List<String>> _indices = {};
   final Map<int, bool> _indicesCargados = {};
+  final Map<int, Future<void>> _colaIndice = {};
 
   /// Decide si una petición `GET` puede guardarse/servirse offline sin efectos colaterales.
   bool esCacheable(String ruta, Map<String, String>? query) {
@@ -238,6 +239,7 @@ class CacheOffline {
   void limpiarMemoria() {
     _indices.clear();
     _indicesCargados.clear();
+    _colaIndice.clear();
   }
 
   static String _normalizarRuta(String ruta) {
@@ -302,10 +304,16 @@ class CacheOffline {
     return '${h1.toRadixString(16).padLeft(8, '0')}${h2.toRadixString(16).padLeft(8, '0')}';
   }
 
-  Future<void> _tocarIndice(int uid, String clave) async {
+  Future<void> _tocarIndice(int uid, String clave) {
+    final previa = _colaIndice[uid] ?? Future<void>.value();
+    final siguiente = previa.catchError((_) {}).then((_) => _tocarIndiceInterno(uid, clave));
+    _colaIndice[uid] = siguiente;
+    return siguiente;
+  }
+
+  Future<void> _tocarIndiceInterno(int uid, String clave) async {
     final claveIndice = 'u${uid}_off_idx';
     if (_indicesCargados[uid] != true) {
-      _indicesCargados[uid] = true;
       try {
         final crudo = await local.leer(claveIndice);
         if (crudo != null && crudo.isNotEmpty) {
@@ -315,9 +323,10 @@ class CacheOffline {
           }
         }
       } catch (_) {}
-      _indices[uid] ??= [];
+      _indices.putIfAbsent(uid, () => <String>[]);
+      _indicesCargados[uid] = true;
     }
-    final lista = _indices[uid]!;
+    final lista = _indices.putIfAbsent(uid, () => <String>[]);
     lista.remove(clave);
     lista.add(clave);
     while (lista.length > maxEntradas) {

@@ -402,7 +402,7 @@ class MediosDelTelefono implements FuenteDeMedios {
         format: conAlfa ? ThumbnailFormat.png : ThumbnailFormat.jpeg,
         quality: 80,
       );
-      if (bytes == null || bytes.isEmpty) return original(m);
+      if (bytes == null || bytes.isEmpty) return await original(m);
       final dir = Directory('${(await getTemporaryDirectory()).path}/adjuntar');
       if (!await dir.exists()) await dir.create(recursive: true);
       final base = m.titulo.isNotEmpty ? m.titulo : 'foto_${m.id}';

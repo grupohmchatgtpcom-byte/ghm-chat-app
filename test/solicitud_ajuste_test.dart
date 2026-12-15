@@ -10,7 +10,6 @@ import 'package:chat_ghm/ui/herramientas_chat.dart';
 import 'package:chat_ghm/ui/zona_fotos.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:image_picker/image_picker.dart';
 

@@ -149,7 +149,8 @@ class BitacoraEstado extends ChangeNotifier {
       if (mia != _vez) return;
       if (_cambioDeDia(aTexto(r['hoy_es']), volviendo: f == null) && !_cerrado) {
         // Se volvía a mirar el hoy de antes y ya no es hoy: lo que llegó es de ese día. Se pasa al nuevo.
-        return cargar(hoy);
+        await cargar(hoy);
+        return;
       }
       datos = r;
       if (aTexto(r['fecha']).isNotEmpty) fecha = aTexto(r['fecha']);

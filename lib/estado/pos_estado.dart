@@ -1677,7 +1677,10 @@ class PosEstado extends ChangeNotifier {
       // El modo que dejó el servidor (y lo que olvidó con él) también va al borrador.
       _guardarBorrador();
       // Cambió el total con una fila Cashea: volvió a lo propuesto del total nuevo, y el cobro se pide otra vez con ella.
-      if (_casheaAlTotal()) return recalcular();
+      if (_casheaAlTotal()) {
+        await recalcular();
+        return;
+      }
     } on ApiError catch (e) {
       if (n != _calculo) return;
       if (e.sinRed && !esVenta && colaPedidos != null) {

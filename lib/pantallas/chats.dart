@@ -97,6 +97,7 @@ class _ChatsPantallaState extends State<ChatsPantalla> {
   bool _buscandoGlobal = false;
   List<_ResultadoMsgGlobal> _msgsGlobales = const [];
   List<_ContactoGlobal> _contactosGlobales = const [];
+  final Map<String, ({List<_ResultadoMsgGlobal> msgs, List<_ContactoGlobal> cts})> _cacheGlobal = {};
 
   /// Quién cumple años o celebra su aniversario hoy (29 oct 2026): la tarjeta de arriba de «Todos los chats».
   late final CelebracionesEstado _celebraciones;
@@ -460,6 +461,17 @@ class _ChatsPantallaState extends State<ChatsPantalla> {
     _esperaGlobal?.cancel();
     final limpio = v.trim();
     if (_fechaBusqueda == null && limpio.runes.length >= 2) {
+      final enCache = _cacheGlobal[limpio.toLowerCase()];
+      if (enCache != null) {
+        _genGlobal++;
+        setState(() {
+          _busqueda = v;
+          _buscandoGlobal = false;
+          _msgsGlobales = enCache.msgs;
+          _contactosGlobales = enCache.cts;
+        });
+        return;
+      }
       final gen = ++_genGlobal;
       setState(() {
         _busqueda = v;
@@ -483,6 +495,11 @@ class _ChatsPantallaState extends State<ChatsPantalla> {
       if (!mounted || gen != _genGlobal || !_buscando) return;
       final msgs = aListaDeMapas(r['mensajes']).map(_ResultadoMsgGlobal.fromJson).where((x) => x.id > 0 && x.conversacionId > 0).toList();
       final cts = aListaDeMapas(r['contactos']).map(_ContactoGlobal.fromJson).where((x) => x.id > 0).toList();
+      final claveCache = q.trim().toLowerCase();
+      if (_cacheGlobal.length >= 20) {
+        _cacheGlobal.remove(_cacheGlobal.keys.first);
+      }
+      _cacheGlobal[claveCache] = (msgs: msgs, cts: cts);
       setState(() {
         _buscandoGlobal = false;
         _msgsGlobales = msgs;
@@ -607,18 +624,24 @@ class _ChatsPantallaState extends State<ChatsPantalla> {
     Widget lista(List<Widget> filas, {String vacio = 'No hay chats aquí.'}) => RefreshIndicator(
           color: pal.tgAzul,
           onRefresh: () => _refrescar(estado),
-          child: ListView(
-            physics: const AlwaysScrollableScrollPhysics(),
-            padding: EdgeInsets.only(top: 4, bottom: _buscando ? 16 : abajo + 96),
-            children: filas.isEmpty
-                ? [
+          child: filas.isEmpty
+              ? ListView(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  padding: EdgeInsets.only(top: 4, bottom: _buscando ? 16 : abajo + 96),
+                  children: [
                     Padding(
                       padding: const EdgeInsets.fromLTRB(32, 64, 32, 32),
                       child: Text(vacio, textAlign: TextAlign.center, style: TextStyle(color: pal.tgMensaje, fontSize: 14.5)),
                     ),
-                  ]
-                : filas,
-          ),
+                  ],
+                )
+              : ListView.builder(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  padding: EdgeInsets.only(top: 4, bottom: _buscando ? 16 : abajo + 96),
+                  cacheExtent: 600,
+                  itemCount: filas.length,
+                  itemBuilder: (_, index) => filas[index],
+                ),
         );
 
     final Widget cuerpo;
