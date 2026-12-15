@@ -863,7 +863,7 @@ void main() {
       await tester.tap(find.text('Mantenimiento (directo)').last);
       await tester.pumpAndSettle();
 
-      expect(find.textContaining('Directo a Hacer: la sección Mantenimiento no requiere aprobación previa.'), findsOneWidget);
+      expect(find.textContaining('Directo a Hacer: el departamento Mantenimiento no requiere aprobación previa.'), findsOneWidget);
 
       await tester.enterText(find.byKey(const ValueKey('obs_desc')), 'Cambiar bombillo almacén');
       await tester.tap(find.text('Crear observación → Hacer'));
@@ -1039,6 +1039,312 @@ void main() {
 
       expect(find.text('📁 OBSERVACIONES AUTOMATIZACIONES'), findsOneWidget);
       expect(find.text('🏷 error del sistema'), findsOneWidget);
+    });
+
+    testWidgets('Flujo unificado exige Tipo obligatorio ligado al Departamento seleccionado', (tester) async {
+      pantallaMovil(tester);
+      String? cuerpoEnviado;
+      String? rutaEnviada;
+      int envios = 0;
+
+      final api = Api(
+        cliente: MockClient.streaming((req, bodyStream) async {
+          final bytes = await bodyStream.toBytes();
+          final bodyText = utf8.decode(bytes, allowMalformed: true);
+          if (req.url.path.endsWith('/observaciones/escribir')) {
+            final res = jsonEncode({
+              'success': true,
+              'tipo_obligatorio': true,
+              'puede_sugerir_general': true,
+              'tipos': const [],
+              'secciones_crear': [
+                {
+                  'id': 1,
+                  'nombre': 'Desarrollo de Software',
+                  'color': '#2563eb',
+                  'requiere_aprobacion': true,
+                  'puede_crear_directa': false,
+                  'puede_asignar_al_crear': false,
+                  'tipos': [
+                    {'id': 11, 'nombre': 'Error de sistema', 'descripcion': 'Falla en sistema'},
+                    {'id': 12, 'nombre': 'Idea de desarrollo', 'descripcion': 'Nueva función'},
+                  ],
+                },
+                {
+                  'id': 2,
+                  'nombre': 'Mantenimiento',
+                  'color': '#d97706',
+                  'requiere_aprobacion': false,
+                  'puede_crear_directa': true,
+                  'puede_asignar_al_crear': false,
+                  'tipos': [
+                    {'id': 21, 'nombre': 'Iluminación', 'descripcion': 'Luminarias y tomas'},
+                  ],
+                },
+              ],
+              'prioridades': {'alta': 'Alta', 'media': 'Media', 'baja': 'Baja'},
+              'max_fotos': 4,
+              'ubicaciones': const [],
+            });
+            return http.StreamedResponse(Stream.value(utf8.encode(res)), 200, headers: {'content-type': 'application/json'});
+          }
+          envios++;
+          rutaEnviada = req.url.path;
+          cuerpoEnviado = bodyText;
+          final ok = jsonEncode({'success': true, 'id': 501, 'es_directa': true, 'msg': 'Creada.'});
+          return http.StreamedResponse(Stream.value(utf8.encode(ok)), 200, headers: {'content-type': 'application/json'});
+        }),
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ObservacionNuevaPantalla(api: api, conv: 0, desdeChat: false),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Aparece selector de Departamento y selector de Tipo * con opciones de Desarrollo
+      expect(find.byKey(const ValueKey('obs_sec_sel')), findsOneWidget);
+      expect(find.byKey(const ValueKey('obs_cat_sel')), findsOneWidget);
+      await tester.enterText(find.byKey(const ValueKey('obs_desc')), 'Bombillo dañado en oficina');
+
+      // Intentar enviar sin elegir tipo -> bloquea y no llama al servidor
+      await tester.tap(find.text('Enviar solicitud'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Selecciona el tipo de observación: es obligatorio.'), findsOneWidget);
+      expect(envios, 0);
+
+      // Cambiar departamento a Mantenimiento -> muestra Iluminación y limpia error tras elegir
+      await tester.tap(find.byKey(const ValueKey('obs_sec_sel')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Mantenimiento (directo)').last);
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('obs_cat_sel')));
+      await tester.pumpAndSettle();
+      expect(find.text('Iluminación'), findsWidgets);
+      await tester.tap(find.text('Iluminación').last);
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Crear observación → Hacer'));
+      await tester.pumpAndSettle();
+
+      expect(envios, 1);
+      expect(rutaEnviada, endsWith('/mi-panel/observaciones/sugerencia'));
+      expect(cuerpoEnviado, contains('name="seccion_id"'));
+      expect(cuerpoEnviado, contains('\r\n2\r\n'));
+      expect(cuerpoEnviado, contains('name="categoria_id"'));
+      expect(cuerpoEnviado, contains('\r\n21\r\n'));
+      expect(cuerpoEnviado, isNot(contains('name="tipo_id"')));
+    });
+
+    testWidgets('Crear Observación directa a un colaborador o a un departamento (con tipo opcional)', (tester) async {
+      pantallaMovil(tester);
+      String? cuerpoEnviado;
+      String? rutaEnviada;
+      int envios = 0;
+
+      final api = Api(
+        cliente: MockClient.streaming((req, bodyStream) async {
+          final bytes = await bodyStream.toBytes();
+          final bodyText = utf8.decode(bytes, allowMalformed: true);
+          if (req.url.path.endsWith('/observaciones/escribir')) {
+            final res = jsonEncode({
+              'success': true,
+              'tipo_obligatorio': true,
+              'puede_sugerir_general': true,
+              'tipos': const [],
+              'usuarios_destino': [
+                {'id': 44, 'nombre': 'Ana Cajera'},
+                {'id': 55, 'nombre': 'Luis Técnico'},
+              ],
+              'secciones_crear': [
+                {
+                  'id': 1,
+                  'nombre': 'Desarrollo de Software',
+                  'color': '#2563eb',
+                  'requiere_aprobacion': true,
+                  'puede_crear_directa': false,
+                  'puede_asignar_al_crear': false,
+                  'tipos': [
+                    {'id': 11, 'nombre': 'Idea de desarrollo'},
+                  ],
+                },
+              ],
+              'prioridades': {'alta': 'Alta', 'media': 'Media', 'baja': 'Baja'},
+              'max_fotos': 4,
+              'ubicaciones': const [],
+            });
+            return http.StreamedResponse(Stream.value(utf8.encode(res)), 200, headers: {'content-type': 'application/json'});
+          }
+          envios++;
+          rutaEnviada = req.url.path;
+          cuerpoEnviado = bodyText;
+          return http.StreamedResponse(
+            Stream.value(utf8.encode(jsonEncode({'success': true, 'id': 701, 'clase': 'observacion', 'msg': 'Observación enviada.'}))),
+            200,
+            headers: {'content-type': 'application/json'},
+          );
+        }),
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ObservacionNuevaPantalla(api: api, conv: 0, desdeChat: false),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Cambiar de Solicitud a Observación
+      await tester.tap(find.byKey(const ValueKey('obs_clase_observacion')));
+      await tester.pumpAndSettle();
+
+      // En modo Colaborador aparece el selector de usuarios y se ocultan Departamento/Tipo
+      expect(find.byKey(const ValueKey('obs_dest_user_sel')), findsOneWidget);
+      expect(find.byKey(const ValueKey('obs_sec_sel')), findsNothing);
+      await tester.enterText(find.byKey(const ValueKey('obs_desc')), 'Revisar exhibición de pasillo');
+
+      // Sin elegir colaborador -> bloquea envío
+      await tester.tap(find.text('Enviar observación'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Selecciona el colaborador'), findsOneWidget);
+      expect(envios, 0);
+
+      // Elegir colaborador y enviar
+      await tester.tap(find.byKey(const ValueKey('obs_dest_user_sel')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Ana Cajera').last);
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Enviar observación'));
+      await tester.pumpAndSettle();
+
+      expect(envios, 1);
+      expect(rutaEnviada, endsWith('/mi-panel/observaciones/observacion'));
+      expect(cuerpoEnviado, contains('name="clase"'));
+      expect(cuerpoEnviado, contains('\r\nobservacion\r\n'));
+      expect(cuerpoEnviado, contains('name="destino_tipo"'));
+      expect(cuerpoEnviado, contains('\r\nusuario\r\n'));
+      expect(cuerpoEnviado, contains('name="destinatario_user_id"'));
+      expect(cuerpoEnviado, contains('\r\n44\r\n'));
+    });
+
+    testWidgets('Pestaña Observaciones muestra bandeja separada del Tablero y permite marcar vista, atendida y convertir en Solicitud', (tester) async {
+      pantallaMovil(tester);
+      final llamadas = <({String path, Map<String, String> body})>[];
+
+      Map<String, dynamic> datosMix({String estadoObs = 'obs_pendiente', String claseObs = 'observacion'}) => {
+            ...datosJiraJson(
+              alcance: 'todas',
+              puedeAprobar: true,
+              puedeCrearDirecta: true,
+              puedeVerTablero: true,
+              obs: [
+                {
+                  ...tareaJiraJson(id: 901, titulo: 'Detalle mostrador', descripcion: 'Detalle mostrador', flujoEstado: estadoObs),
+                  'clase': claseObs,
+                  'destinatario_user_id': claseObs == 'observacion' ? 5 : null,
+                  'puede_gestionar_obs': claseObs == 'observacion',
+                  if (claseObs == 'solicitud') 'seccion_id': 1,
+                },
+                {
+                  ...tareaJiraJson(id: 902, titulo: 'Solicitud Kanban real', descripcion: 'Solicitud Kanban real', flujoEstado: 'por_hacer'),
+                  'clase': 'solicitud',
+                  'seccion_id': 1,
+                },
+              ],
+            ),
+            've_todas_secciones': true,
+            'secciones': [
+              {
+                'id': 1,
+                'nombre': 'Desarrollo de Software',
+                'color': '#2563eb',
+                'requiere_aprobacion': false,
+                'puede_crear_directa': true,
+                'puede_asignar_al_crear': true,
+                'tipos': [
+                  {'id': 11, 'nombre': 'Error de sistema'},
+                ],
+              },
+            ],
+            'secciones_crear': [
+              {
+                'id': 1,
+                'nombre': 'Desarrollo de Software',
+                'color': '#2563eb',
+                'requiere_aprobacion': false,
+                'puede_crear_directa': true,
+                'puede_asignar_al_crear': true,
+                'tipos': [
+                  {'id': 11, 'nombre': 'Error de sistema'},
+                ],
+              },
+            ],
+          };
+
+      var estadoActual = 'obs_pendiente';
+      var claseActual = 'observacion';
+
+      final api = Api(
+        cliente: MockClient((r) async {
+          if (r.url.path.endsWith('/observaciones/escribir')) {
+            return respuestaJson({'ok': true, 'tipos': const [], 'prioridades': const {}, 'max_fotos': 4});
+          }
+          if (r.method == 'POST') {
+            final bodyMap = Uri.splitQueryString(r.body);
+            llamadas.add((path: r.url.path, body: bodyMap));
+            if (r.url.path.endsWith('/vista')) estadoActual = 'obs_vista';
+            if (r.url.path.endsWith('/atender')) estadoActual = 'obs_atendida';
+            if (r.url.path.endsWith('/convertir')) {
+              claseActual = 'solicitud';
+              estadoActual = 'por_hacer';
+            }
+            return respuestaJson({'ok': true, 'msg': 'Hecho.', 'datos': datosMix(estadoObs: estadoActual, claseObs: claseActual)});
+          }
+          return respuestaJson(datosMix(estadoObs: estadoActual, claseObs: claseActual));
+        }),
+      );
+
+      final e = ObservacionesEstado(api);
+      addTearDown(e.dispose);
+
+      await tester.pumpWidget(MaterialApp(home: ObservacionesPantalla(api: api, estado: e)));
+      await tester.pumpAndSettle();
+
+      // Pestaña Tablero solo muestra #902 (Solicitud) y NO #901 (Observación)
+      expect(find.byKey(const ValueKey('jr_tab_observaciones')), findsOneWidget);
+      expect(find.byKey(const ValueKey('jr_card_902')), findsOneWidget);
+      expect(find.byKey(const ValueKey('jr_card_901')), findsNothing);
+
+      // Cambiar a pestaña Observaciones -> muestra #901 y NO #902
+      await tester.tap(find.byKey(const ValueKey('jr_tab_observaciones')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('jr_card_901')), findsOneWidget);
+      expect(find.byKey(const ValueKey('jr_card_902')), findsNothing);
+
+      // Marcar vista directo desde tarjeta
+      await tester.tap(find.byKey(const ValueKey('jr_acc_obs_vista_901')));
+      await tester.pumpAndSettle();
+      expect(llamadas.any((l) => l.path.endsWith('/mi-panel/observaciones/901/vista')), isTrue);
+
+      // Abrir conversión a Solicitud
+      await tester.tap(find.byKey(const ValueKey('jr_acc_obs_convertir_901')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('jr_conv_sec')), findsOneWidget);
+      expect(find.byKey(const ValueKey('jr_conv_cat')), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('jr_conv_cat')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Error de sistema').last);
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('jr_subform_ok')));
+      await tester.pumpAndSettle();
+
+      final reqConv = llamadas.singleWhere((l) => l.path.endsWith('/mi-panel/observaciones/901/convertir'));
+      expect(reqConv.body['seccion_id'], '1');
+      expect(reqConv.body['categoria_id'], '11');
     });
   });
 }

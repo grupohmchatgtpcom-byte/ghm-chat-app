@@ -17,9 +17,13 @@ class _Observacion extends StatelessWidget {
     final fotos = (o['fotos'] is List ? o['fotos'] as List : const []).map(aTexto).where((f) => f.isNotEmpty).map(urlDelSitio).toList();
     void ver(int i) => verImagenes(context, [for (final f in fotos) NetworkImage(f)], inicial: i, titulo: txt(o, 'tipo'));
     final etiqueta = txt(o, 'prioridad_label').isEmpty ? 'Media' : txt(o, 'prioridad_label');
-    final tipo = '${txt(o, 'tipo').isEmpty ? 'Observación' : txt(o, 'tipo')}${txt(o, 'categoria').isEmpty ? '' : ' · ${txt(o, 'categoria')}'}';
+    final tipoTxt = txt(o, 'tipo').isEmpty ? 'Observación' : txt(o, 'tipo');
+    final catTxt = txt(o, 'categoria');
+    final tipo = '$tipoTxt${(catTxt.isEmpty || catTxt == tipoTxt) ? '' : ' · $catTxt'}';
     final flujoEstado = txt(o, 'flujo_estado');
+    final esObsLig = txt(o, 'clase') == 'observacion' || flujoEstado.startsWith('obs_');
     final esDirecta = aBool(o['es_directa']);
+    final destNombre = txt(o, 'destinatario_nombre').trim();
     final titulo = txt(o, 'titulo').trim();
     final desc = txt(o, 'descripcion').trim();
     final devNombre = txt(o, 'asignado_a_nombre').trim();
@@ -28,7 +32,7 @@ class _Observacion extends StatelessWidget {
     final resolucion = txt(o, 'resolucion').trim();
     final fotosRev = (o['fotos_revision'] is List ? o['fotos_revision'] as List : const []).map(aTexto).where((f) => f.isNotEmpty).map(urlDelSitio).toList();
     void verRev(int i) => verImagenes(context, [for (final f in fotosRev) NetworkImage(f)], inicial: i, titulo: 'Evidencia de revisión');
-    final progreso = flujoEstado.isEmpty ? null : progresoFaseObs(flujoEstado, esDirecta: esDirecta);
+    final progreso = flujoEstado.isEmpty ? null : progresoFaseObs(flujoEstado, esDirecta: esDirecta, esObservacion: esObsLig);
 
     return CajaFicha(
       recortar: true,
@@ -87,16 +91,19 @@ class _Observacion extends StatelessWidget {
                       compacta: true,
                       etiquetas: progreso.etiquetas,
                       textoDenegado: '⛔ Rechazada por Dirección',
-                      textoFin: '✓ Finalizado',
+                      textoFin: esObsLig ? '✓ Atendida' : '✓ Finalizado',
                     ),
                   ),
-                  if (txt(o, 'seccion').isNotEmpty || esDirecta || devNombre.isNotEmpty || durTexto.isNotEmpty || aBool(o['en_pausa']))
+                  if (esObsLig || txt(o, 'seccion').isNotEmpty || destNombre.isNotEmpty || esDirecta || devNombre.isNotEmpty || durTexto.isNotEmpty || aBool(o['en_pausa']))
                     Padding(
                       padding: const EdgeInsets.only(bottom: 7),
                       child: Wrap(
                         spacing: 8,
                         runSpacing: 4,
                         children: [
+                          if (esObsLig) Text('📌 Observación', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: pal.oscuro(const Color(0xFF0F766E)))),
+                          if (destNombre.isNotEmpty)
+                            Text('👤 Para: $destNombre', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: pal.oscuro(const Color(0xFF0F766E)))),
                           if (txt(o, 'seccion').isNotEmpty)
                             Text('🗂 ${txt(o, 'seccion')}', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: pal.oscuro(const Color(0xFF1D4ED8)))),
                           if (esDirecta) Text('📌 Directa', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: pal.oscuro(const Color(0xFF0F766E)))),

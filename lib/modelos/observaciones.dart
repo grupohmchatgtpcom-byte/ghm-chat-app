@@ -23,14 +23,23 @@ const etiquetasFaseObs = {
   'en_proceso': 'En proceso',
   'en_revision': 'En revisión',
   'finalizado': 'Finalizado',
+  'obs_pendiente': 'Pendiente',
+  'obs_vista': 'Vista',
+  'obs_atendida': 'Atendida',
 };
 
-/// Etiquetas de la línea de circulitos (5 para sugerencia de usuario, 4 para tarea directa de Dirección).
+/// Etiquetas de la línea de circulitos (5 para sugerencia, 4 para directa, 3 para observación ligera).
 const pasosSugerenciaObs = ['Aprobar', 'Hacer', 'En proceso', 'En revisión', 'Finalizado'];
 const pasosDirectaObs = ['Hacer', 'En proceso', 'En revisión', 'Finalizado'];
+const pasosObservacionObs = ['Pendiente', 'Vista', 'Atendida'];
 
 /// Paso (1..N) para pintar `LineaDePasos` con circulitos en fichas del chat y en el tablero.
-({int paso, bool rechazada, List<String> etiquetas}) progresoFaseObs(String fase, {bool esDirecta = false}) {
+({int paso, bool rechazada, List<String> etiquetas}) progresoFaseObs(String fase, {bool esDirecta = false, bool esObservacion = false}) {
+  if (esObservacion || fase.startsWith('obs_')) {
+    const ordenObs = ['obs_pendiente', 'obs_vista', 'obs_atendida'];
+    final idx = ordenObs.indexOf(fase);
+    return (paso: idx >= 0 ? idx + 1 : 1, rechazada: false, etiquetas: pasosObservacionObs);
+  }
   final etiquetas = esDirecta ? pasosDirectaObs : pasosSugerenciaObs;
   if (fase == 'rechazada') return (paso: 1, rechazada: true, etiquetas: etiquetas);
   final orden = esDirecta ? const ['por_hacer', 'en_proceso', 'en_revision', 'finalizado'] : const ['pendiente_aprobacion', 'por_hacer', 'en_proceso', 'en_revision', 'finalizado'];
@@ -151,6 +160,27 @@ class EventoFlujoObs {
   final DateTime? en;
 }
 
+class TipoObs {
+  const TipoObs({
+    required this.id,
+    required this.nombre,
+    this.descripcion = '',
+    this.seccionId,
+  });
+
+  factory TipoObs.fromJson(Map<String, dynamic> j) => TipoObs(
+        id: aInt(j['id']),
+        nombre: aTexto(j['nombre']).trim(),
+        descripcion: aTexto(j['descripcion']).trim(),
+        seccionId: aInt(j['seccion_id']) > 0 ? aInt(j['seccion_id']) : null,
+      );
+
+  final int id;
+  final String nombre;
+  final String descripcion;
+  final int? seccionId;
+}
+
 class SeccionObs {
   const SeccionObs({
     required this.id,
@@ -164,6 +194,7 @@ class SeccionObs {
     this.puedeAsignarAlCrear = false,
     this.puedeTrabajar = false,
     this.responsables = const [],
+    this.tipos = const [],
   });
 
   factory SeccionObs.fromJson(Map<String, dynamic> j) => SeccionObs(
@@ -178,6 +209,7 @@ class SeccionObs {
         puedeAsignarAlCrear: aBool(j['puede_asignar_al_crear']),
         puedeTrabajar: aBool(j['puede_trabajar']),
         responsables: aListaDeMapas(j['responsables']).map(PersonaTarea.fromJson).where((p) => p.id > 0).toList(),
+        tipos: aListaDeMapas(j['tipos']).map(TipoObs.fromJson).where((t) => t.id > 0).toList(),
       );
 
   final int id;
@@ -191,16 +223,25 @@ class SeccionObs {
   final bool puedeAsignarAlCrear;
   final bool puedeTrabajar;
   final List<PersonaTarea> responsables;
+  final List<TipoObs> tipos;
 }
 
 class Observacion {
   const Observacion({
     required this.id,
+    this.clase = 'solicitud',
     required this.tipoId,
     required this.tipo,
+    this.categoriaId,
     this.seccionId,
     this.seccion = '',
     this.seccionColor = '#2563eb',
+    this.destinatarioUserId,
+    this.vistaPor,
+    this.vistaEn,
+    this.convertidaPor,
+    this.convertidaEn,
+    this.puedeGestionarObs = false,
     this.puedeAprobar,
     this.puedeTrabajar,
     this.categoria = '',
@@ -244,13 +285,24 @@ class Observacion {
     final evsRaw = j['historial'] is List ? j['historial'] : (j['eventos'] is List ? j['eventos'] : const []);
     final durSeg = aInt(j['duracion_proceso_seg']);
     final secIdRaw = aInt(j['seccion_id']);
+    final catIdRaw = aInt(j['categoria_id']);
+    final destUserRaw = aInt(j['destinatario_user_id']);
+    final claseRaw = aTexto(j['clase']).trim();
     return Observacion(
       id: aInt(j['id']),
+      clase: claseRaw == 'observacion' ? 'observacion' : 'solicitud',
       tipoId: aInt(j['tipo_id']),
       tipo: aTexto(j['tipo']).trim().isEmpty ? 'Observación' : aTexto(j['tipo']).trim(),
+      categoriaId: catIdRaw > 0 ? catIdRaw : null,
       seccionId: secIdRaw > 0 ? secIdRaw : null,
       seccion: aTexto(j['seccion']).trim(),
       seccionColor: aTexto(j['seccion_color']).trim().isEmpty ? '#2563eb' : aTexto(j['seccion_color']).trim(),
+      destinatarioUserId: destUserRaw > 0 ? destUserRaw : null,
+      vistaPor: aInt(j['vista_por']) > 0 ? aInt(j['vista_por']) : null,
+      vistaEn: DateTime.tryParse(aTexto(j['vista_en'])),
+      convertidaPor: aInt(j['convertida_por']) > 0 ? aInt(j['convertida_por']) : null,
+      convertidaEn: DateTime.tryParse(aTexto(j['convertida_en'])),
+      puedeGestionarObs: aBool(j['puede_gestionar_obs']),
       puedeAprobar: j.containsKey('puede_aprobar') ? aBool(j['puede_aprobar']) : null,
       puedeTrabajar: j.containsKey('puede_trabajar') ? aBool(j['puede_trabajar']) : null,
       categoria: aTexto(j['categoria']).trim(),
@@ -284,11 +336,19 @@ class Observacion {
   }
 
   final int id;
+  final String clase;
   final int tipoId;
   final String tipo;
+  final int? categoriaId;
   final int? seccionId;
   final String seccion;
   final String seccionColor;
+  final int? destinatarioUserId;
+  final int? vistaPor;
+  final DateTime? vistaEn;
+  final int? convertidaPor;
+  final DateTime? convertidaEn;
+  final bool puedeGestionarObs;
   final bool? puedeAprobar;
   final bool? puedeTrabajar;
   final String categoria;
@@ -321,8 +381,9 @@ class Observacion {
   final String? duracionTotalTexto;
   final List<EventoFlujoObs> historial;
 
-  bool get pendiente => resuelta == null && flujoEstado != 'finalizado';
-  bool get activa => flujoEstado != 'finalizado' && flujoEstado != 'rechazada';
+  bool get esObservacion => clase == 'observacion';
+  bool get pendiente => resuelta == null && flujoEstado != 'finalizado' && flujoEstado != 'obs_atendida';
+  bool get activa => flujoEstado != 'finalizado' && flujoEstado != 'rechazada' && flujoEstado != 'obs_atendida';
 
   /// Segundos reales en proceso (sumando el tramo vivo si actualmente está `en_proceso` y sin pausa).
   int duracionEnVivoSeg(DateTime ahora) {
@@ -336,9 +397,9 @@ class Observacion {
   /// «Mantenimiento · Electricidad»: el tipo y la categoría que tenga.
   String get meta => [tipo, categoria].where((s) => s.isNotEmpty).join(' · ');
 
-  /// Lo que se busca: el ID, título, texto, sección, tipo, categoría, solicitante, responsable y nota.
-  String busqueda(String autorNombre, {String devNombre = ''}) =>
-      ['#$id', titulo, descripcion, seccion, tipo, categoria, autorNombre, devNombre, resuelta?.nota ?? '', motivoRechazo].join(' ');
+  /// Lo que se busca: el ID, título, texto, sección, tipo, categoría, solicitante, destinatario, responsable y nota.
+  String busqueda(String autorNombre, {String devNombre = '', String destNombre = ''}) =>
+      ['#$id', titulo, descripcion, seccion, tipo, categoria, autorNombre, devNombre, destNombre, resuelta?.nota ?? '', motivoRechazo].join(' ');
 }
 
 class DatosObservaciones {
@@ -360,7 +421,9 @@ class DatosObservaciones {
     this.puedeCrearDirecta = false,
     this.puedeVerTablero = false,
     this.conteosFlujo = const {},
+    this.conteosObservaciones = const {},
     this.desarrolladores = const [],
+    this.usuariosDestino = const [],
     this.secciones = const [],
     this.seccionesCrear = const [],
     this.veTodasSecciones = false,
@@ -370,6 +433,7 @@ class DatosObservaciones {
     final l = aMapa(j['limites']);
     final t = aMapa(j['totales']);
     final cf = aMapa(j['conteos_flujo']);
+    final co = aMapa(j['conteos_observaciones']);
     final alcanceRaw = aTexto(j['alcance']);
     final alcance = alcanceRaw == 'propias' || alcanceRaw == 'desarrollo' ? alcanceRaw : 'todas';
     final respsRaw = j['responsables'] is List ? j['responsables'] : j['desarrolladores'];
@@ -391,7 +455,9 @@ class DatosObservaciones {
       puedeCrearDirecta: aBool(j['puede_crear_directa']),
       puedeVerTablero: aBool(j['puede_ver_tablero']),
       conteosFlujo: {for (final e in cf.entries) e.key: aInt(e.value)},
+      conteosObservaciones: {for (final e in co.entries) e.key: aInt(e.value)},
       desarrolladores: aListaDeMapas(respsRaw).map(PersonaTarea.fromJson).where((p) => p.id > 0).toList(),
+      usuariosDestino: aListaDeMapas(j['usuarios_destino']).map(PersonaTarea.fromJson).where((p) => p.id > 0).toList(),
       secciones: aListaDeMapas(j['secciones']).map(SeccionObs.fromJson).where((s) => s.id > 0).toList(),
       seccionesCrear: aListaDeMapas(j['secciones_crear']).map(SeccionObs.fromJson).where((s) => s.id > 0).toList(),
       veTodasSecciones: aBool(j['ve_todas_secciones']),
@@ -422,7 +488,9 @@ class DatosObservaciones {
   final bool puedeCrearDirecta;
   final bool puedeVerTablero;
   final Map<String, int> conteosFlujo;
+  final Map<String, int> conteosObservaciones;
   final List<PersonaTarea> desarrolladores;
+  final List<PersonaTarea> usuariosDestino;
   final List<SeccionObs> secciones;
   final List<SeccionObs> seccionesCrear;
   final bool veTodasSecciones;
@@ -450,9 +518,9 @@ class DatosObservaciones {
 
   int conteoFase(String fase, {int seccionId = 0}) {
     if (seccionId > 0) {
-      return observaciones.where((o) => o.seccionId == seccionId && o.flujoEstado == fase).length;
+      return observaciones.where((o) => !o.esObservacion && o.seccionId == seccionId && o.flujoEstado == fase).length;
     }
-    return conteosFlujo[fase] ?? observaciones.where((o) => o.flujoEstado == fase).length;
+    return conteosFlujo[fase] ?? observaciones.where((o) => !o.esObservacion && o.flujoEstado == fase).length;
   }
 
   PersonaTarea persona(int id) => personas[id] ?? PersonaTarea(id: id, nombre: 'Usuario retirado');
@@ -622,7 +690,11 @@ List<Observacion> filtrarObservaciones(
           (tipo == 0 || o.tipoId == tipo) &&
           pasaDev(o) &&
           (palabras.isEmpty ||
-              palabras.every(normalObs(o.busqueda(d.persona(o.autor).nombre, devNombre: o.asignadoA != null ? d.persona(o.asignadoA!).nombre : '')).contains)))
+              palabras.every(normalObs(o.busqueda(
+                d.persona(o.autor).nombre,
+                devNombre: o.asignadoA != null ? d.persona(o.asignadoA!).nombre : '',
+                destNombre: o.destinatarioUserId != null ? d.persona(o.destinatarioUserId!).nombre : '',
+              )).contains)))
         o,
   ];
 }

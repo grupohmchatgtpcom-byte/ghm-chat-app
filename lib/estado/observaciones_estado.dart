@@ -36,10 +36,12 @@ class ObservacionesEstado extends ChangeNotifier {
   String q = '';
 
   // Estado del flujo Jira
-  String tabJira = ''; // 'aprobacion' | 'tablero' | 'usuarios' | 'historial'
+  String tabJira = ''; // 'observaciones' | 'aprobacion' | 'tablero' | 'usuarios' | 'historial'
   int seccionId = 0; // 0 = Todas las secciones visibles
   String colTablero = 'por_hacer';
   String faseUsr = 'activas';
+  String filtroObsSub = 'todas'; // 'todas' | 'para_mi' | 'depto' | 'enviadas'
+  String filtroObsEst = 'abiertas'; // 'abiertas' | 'obs_pendiente' | 'obs_vista' | 'obs_atendida' | 'todas'
   String filtroDev = '';
 
   // Historial Diario / Semanal / Mensual
@@ -97,6 +99,8 @@ class ObservacionesEstado extends ChangeNotifier {
         tabJira = 'aprobacion';
       } else if (d.puedeVerTablero) {
         tabJira = 'tablero';
+      } else if ((d.conteosObservaciones['para_mi_abiertas'] ?? 0) > 0) {
+        tabJira = 'observaciones';
       } else {
         tabJira = 'usuarios';
       }
@@ -170,6 +174,18 @@ class ObservacionesEstado extends ChangeNotifier {
   void filtrarFaseUsr(String fase) {
     if (faseUsr == fase) return;
     faseUsr = fase;
+    _avisar();
+  }
+
+  void filtrarObsSub(String sub) {
+    if (filtroObsSub == sub) return;
+    filtroObsSub = sub;
+    _avisar();
+  }
+
+  void filtrarObsEst(String est) {
+    if (filtroObsEst == est) return;
+    filtroObsEst = est;
     _avisar();
   }
 
@@ -370,6 +386,29 @@ class ObservacionesEstado extends ChangeNotifier {
       'asignado_a': devId != null && devId > 0 ? '$devId' : '',
     }));
     return _trasAccion(r, devId != null && devId > 0 ? 'Responsable asignado.' : 'Asignación quitada.');
+  }
+
+  Future<String> marcarVista(int id) async {
+    final r = exigirExito(await api.post('/mi-panel/observaciones/$id/vista', {'con_datos': '1'}));
+    return _trasAccion(r, 'Observación marcada como vista.');
+  }
+
+  Future<String> atenderObservacion(int id, {String nota = ''}) async {
+    final r = exigirExito(await api.post('/mi-panel/observaciones/$id/atender', {
+      'con_datos': '1',
+      if (nota.trim().isNotEmpty) 'nota': nota.trim(),
+    }));
+    return _trasAccion(r, 'Observación marcada como atendida.');
+  }
+
+  Future<String> convertirASolicitud(int id, {required int seccionId, required int categoriaId, String nota = ''}) async {
+    final r = exigirExito(await api.post('/mi-panel/observaciones/$id/convertir', {
+      'con_datos': '1',
+      'seccion_id': '$seccionId',
+      'categoria_id': '$categoriaId',
+      if (nota.trim().isNotEmpty) 'nota': nota.trim(),
+    }));
+    return _trasAccion(r, 'Convertida en Solicitud.');
   }
 
   Observacion? porId(int id) =>

@@ -44,6 +44,9 @@ Color get _indigoVelo => pal.claro(const Color(0xFFE0E7FF));
       'en_revision' => (tono: _morado, velo: _moradoVelo),
       'finalizado' => (tono: tVerde, velo: tVerdeVelo),
       'rechazada' => (tono: tRojo, velo: tRojoVelo),
+      'obs_pendiente' => (tono: tAmbar, velo: tAmbarVelo),
+      'obs_vista' => (tono: tAzul, velo: tAzulVelo),
+      'obs_atendida' => (tono: tVerde, velo: tVerdeVelo),
       _ => (tono: tGris, velo: tLinea),
     };
 
@@ -171,6 +174,7 @@ class _ObservacionesJiraVistaState extends State<ObservacionesJiraVista> {
       desarrolladores: d?.responsablesDeSeccion(_e.seccionId > 0 ? _e.seccionId : null) ?? const [],
       secciones: d?.seccionesCrear ?? const [],
       seccionInicial: _e.seccionId > 0 ? _e.seccionId : null,
+      claseInicial: _e.tabJira == 'observaciones' ? 'observacion' : 'solicitud',
       tomarFotos: widget.tomarFotos,
     );
     if (msg == null || !mounted) return;
@@ -191,9 +195,16 @@ class _ObservacionesJiraVistaState extends State<ObservacionesJiraVista> {
   }
 
   Future<void> _accionRapida(Observacion o, String acc) async {
-    if (acc == 'iniciar' || acc == 'reanudar') {
+    if (acc == 'iniciar' || acc == 'reanudar' || acc == 'obs_vista') {
       try {
-        final msg = acc == 'reanudar' ? await _e.reanudar(o.id) : await _e.iniciar(o.id);
+        final String msg;
+        if (acc == 'obs_vista') {
+          msg = await _e.marcarVista(o.id);
+        } else if (acc == 'reanudar') {
+          msg = await _e.reanudar(o.id);
+        } else {
+          msg = await _e.iniciar(o.id);
+        }
         if (mounted) avisoCorto(context, msg);
       } on ApiError catch (err) {
         if (mounted) avisoCorto(context, err.mensaje, mal: true);
@@ -277,6 +288,7 @@ class _ObservacionesJiraVistaState extends State<ObservacionesJiraVista> {
               const SizedBox(height: 10),
             ],
             ...switch (_e.tabJira) {
+              'observaciones' => _vistaObservaciones(d),
               'aprobacion' => _vistaAprobacion(d),
               'tablero' => _vistaTablero(d),
               'historial' => _vistaHistorial(d),
@@ -370,8 +382,89 @@ class _ObservacionesJiraVistaState extends State<ObservacionesJiraVista> {
     );
   }
 
+  List<Widget> _vistaObservaciones(DatosObservaciones d) {
+    final todasObs = filtrarObservaciones(
+      d,
+      [
+        for (final o in d.observaciones)
+          if (o.esObservacion && (_e.seccionId <= 0 || o.seccionId == _e.seccionId || (!d.veTodasSecciones && o.seccionId == null))) o,
+      ],
+      seccionId: 0,
+      prioridad: _e.prioridad,
+      q: _e.q,
+    );
+    final trasSub = todasObs.where((o) {
+      if (_e.filtroObsSub == 'para_mi') return o.destinatarioUserId == d.yo;
+      if (_e.filtroObsSub == 'depto') return o.destinatarioUserId == null && o.seccionId != null;
+      if (_e.filtroObsSub == 'enviadas') return o.autor == d.yo;
+      return true;
+    }).toList();
+    final lista = trasSub.where((o) {
+      if (_e.filtroObsEst == 'todas') return true;
+      if (_e.filtroObsEst == 'abiertas') return o.flujoEstado != 'obs_atendida';
+      return o.flujoEstado == _e.filtroObsEst;
+    }).toList();
+
+    return [
+      _filtros(d),
+      const SizedBox(height: 10),
+      SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          children: [
+            for (final (k, lbl) in const [('todas', 'Todas'), ('para_mi', '👤 Para mí'), ('depto', '🗂 Departamentos'), ('enviadas', 'Enviadas')])
+              Padding(
+                padding: const EdgeInsets.only(right: 6),
+                child: _ChipFiltro(
+                  llave: ValueKey('jr_obs_sub_$k'),
+                  texto: lbl,
+                  activo: _e.filtroObsSub == k,
+                  alTocar: () => _e.filtrarObsSub(k),
+                ),
+              ),
+          ],
+        ),
+      ),
+      const SizedBox(height: 8),
+      SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          children: [
+            for (final (k, lbl) in const [('abiertas', 'Abiertas'), ('obs_pendiente', 'Pendientes'), ('obs_vista', 'Vistas'), ('obs_atendida', 'Atendidas'), ('todas', 'Todo')])
+              Padding(
+                padding: const EdgeInsets.only(right: 6),
+                child: _ChipFiltro(
+                  llave: ValueKey('jr_obs_est_$k'),
+                  texto: lbl,
+                  activo: _e.filtroObsEst == k,
+                  alTocar: () => _e.filtrarObsEst(k),
+                ),
+              ),
+          ],
+        ),
+      ),
+      const SizedBox(height: 12),
+      if (lista.isEmpty)
+        const _CajaVacia('Sin observaciones en esta bandeja', 'Toca «Nueva observación» para enviar una sugerencia o detalle directo.')
+      else
+        for (final o in lista)
+          _TarjetaObservacionLigera(
+            o: o,
+            d: d,
+            alVer: () => _abrirDetalle(o),
+            alAccion: (a) => _accionRapida(o, a),
+          ),
+    ];
+  }
+
   List<Widget> _vistaAprobacion(DatosObservaciones d) {
-    final todas = filtrarObservaciones(d, d.observaciones, seccionId: _e.seccionId, prioridad: _e.prioridad, q: _e.q);
+    final todas = filtrarObservaciones(
+      d,
+      [for (final o in d.observaciones) if (!o.esObservacion) o],
+      seccionId: _e.seccionId,
+      prioridad: _e.prioridad,
+      q: _e.q,
+    );
     final porAprobar = todas.where((o) => o.flujoEstado == 'pendiente_aprobacion' && (o.puedeAprobar ?? d.puedeAprobar)).toList();
     final enRev = todas.where((o) => o.flujoEstado == 'en_revision' && (o.puedeAprobar ?? d.puedeAprobar)).toList();
     return [
@@ -392,7 +485,14 @@ class _ObservacionesJiraVistaState extends State<ObservacionesJiraVista> {
   }
 
   List<Widget> _vistaTablero(DatosObservaciones d) {
-    final todas = filtrarObservaciones(d, d.observaciones, seccionId: _e.seccionId, prioridad: _e.prioridad, dev: _e.filtroDev, q: _e.q);
+    final todas = filtrarObservaciones(
+      d,
+      [for (final o in d.observaciones) if (!o.esObservacion) o],
+      seccionId: _e.seccionId,
+      prioridad: _e.prioridad,
+      dev: _e.filtroDev,
+      q: _e.q,
+    );
     final peso = {'alta': 0, 'media': 1, 'baja': 2};
     final porCol = <String, List<Observacion>>{for (final f in fasesTableroObs) f: []};
     for (final o in todas) {
@@ -449,7 +549,13 @@ class _ObservacionesJiraVistaState extends State<ObservacionesJiraVista> {
       ('rechazada', 'Rechazadas'),
       ('todas', 'Todas'),
     ];
-    final lista = filtrarObservaciones(d, d.observaciones, seccionId: _e.seccionId, prioridad: _e.prioridad, q: _e.q).where((o) {
+    final lista = filtrarObservaciones(
+      d,
+      [for (final o in d.observaciones) if (!o.esObservacion) o],
+      seccionId: _e.seccionId,
+      prioridad: _e.prioridad,
+      q: _e.q,
+    ).where((o) {
       if (_e.faseUsr == 'todas') return true;
       if (_e.faseUsr == 'activas') return o.activa;
       return o.flujoEstado == _e.faseUsr;
@@ -686,7 +792,12 @@ class _BarraSeccionesJira extends StatelessWidget {
 
   int _contar(int sid) {
     return d.observaciones.where((o) {
+      if (e.tabJira == 'observaciones') {
+        if (!o.esObservacion || o.flujoEstado == 'obs_atendida') return false;
+        return sid <= 0 || o.seccionId == sid || (!d.veTodasSecciones && o.seccionId == null);
+      }
       if (sid > 0 && o.seccionId != sid) return false;
+      if (o.esObservacion) return false;
       if (e.tabJira == 'aprobacion') {
         return o.flujoEstado == 'pendiente_aprobacion' || o.flujoEstado == 'en_revision';
       }
@@ -824,15 +935,26 @@ class _BarraTabsJira extends StatelessWidget {
   Widget build(BuildContext context) {
     final sid = e.seccionId;
     final obsSec = sid > 0 ? d.observaciones.where((o) => o.seccionId == sid).toList() : d.observaciones;
-    final porAprobar = obsSec.where((o) => o.flujoEstado == 'pendiente_aprobacion' && (o.puedeAprobar ?? d.puedeAprobar)).length;
-    final enRevAprob = obsSec.where((o) => o.flujoEstado == 'en_revision' && (o.puedeAprobar ?? d.puedeAprobar)).length;
-    final enTablero = obsSec.where((o) => o.flujoEstado == 'por_hacer' || o.flujoEstado == 'en_discusion' || o.flujoEstado == 'en_proceso' || o.flujoEstado == 'en_revision').length;
-    final activas = obsSec.where((o) => o.activa).length;
+    final solicitudesSec = [for (final o in obsSec) if (!o.esObservacion) o];
+    final obsLigerasAbiertas = d.observaciones.where((o) =>
+        o.esObservacion &&
+        o.flujoEstado != 'obs_atendida' &&
+        (sid <= 0 || o.seccionId == sid || (!d.veTodasSecciones && o.seccionId == null))).length;
+    final paraMiAbiertas = d.observaciones.where((o) =>
+        o.esObservacion &&
+        o.flujoEstado != 'obs_atendida' &&
+        o.destinatarioUserId == d.yo &&
+        (sid <= 0 || o.seccionId == sid || (!d.veTodasSecciones && o.seccionId == null))).length;
+    final porAprobar = solicitudesSec.where((o) => o.flujoEstado == 'pendiente_aprobacion' && (o.puedeAprobar ?? d.puedeAprobar)).length;
+    final enRevAprob = solicitudesSec.where((o) => o.flujoEstado == 'en_revision' && (o.puedeAprobar ?? d.puedeAprobar)).length;
+    final enTablero = solicitudesSec.where((o) => o.flujoEstado == 'por_hacer' || o.flujoEstado == 'en_discusion' || o.flujoEstado == 'en_proceso' || o.flujoEstado == 'en_revision').length;
+    final activas = solicitudesSec.where((o) => o.activa).length;
 
     final tabs = <(String, String, int?, bool)>[
+      ('observaciones', 'Observaciones', obsLigerasAbiertas, paraMiAbiertas > 0),
       if (d.puedeAprobar) ('aprobacion', 'Aprobación', porAprobar + enRevAprob, (porAprobar + enRevAprob) > 0),
       if (d.puedeVerTablero) ('tablero', 'Tablero', enTablero, false),
-      ('usuarios', d.propias ? 'Mis observaciones' : 'Observaciones', activas, false),
+      ('usuarios', d.propias ? 'Mis solicitudes' : 'Solicitudes', activas, false),
       ('historial', 'Historial', null, false),
     ];
 
@@ -966,7 +1088,7 @@ class _TarjetaJira extends StatelessWidget {
             children: [
               Row(
                 children: [
-                  Expanded(child: Text('#${o.id} · ${o.tipo}${o.categoria.isEmpty ? '' : ' · ${o.categoria}'}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: tGris2))),
+                  Expanded(child: Text('#${o.id} · ${o.tipo}${(o.categoria.isNotEmpty && o.categoria != o.tipo) ? ' · ${o.categoria}' : ''}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: tGris2))),
                   Wrap(
                     spacing: 5,
                     runSpacing: 4,
@@ -1107,6 +1229,8 @@ class _HojaJiraState extends State<_HojaJira> {
   int? _devSel;
   String _prioSel = 'media';
   String _destinoDevolver = 'en_proceso';
+  int? _convSecId;
+  int? _convCatId;
   final _fotosRev = <File>[];
   bool _enviando = false;
   String? _error;
@@ -1119,6 +1243,10 @@ class _HojaJiraState extends State<_HojaJira> {
     if (o != null) {
       _devSel = o.asignadoA;
       _prioSel = o.prioridad;
+      final d = widget.e.datos;
+      final secs = d?.seccionesCrear ?? const <SeccionObs>[];
+      _convSecId = o.seccionId ?? (secs.isNotEmpty ? secs.first.id : null);
+      _convCatId = o.categoriaId;
     }
     widget.e.addListener(_alCambiar);
   }
@@ -1191,6 +1319,14 @@ class _HojaJiraState extends State<_HojaJira> {
           msg = await widget.e.devolverProceso(o.id, texto, destino: _destinoDevolver);
         case 'finalizar':
           msg = await widget.e.finalizar(o.id, nota: texto);
+        case 'obs_atender':
+          msg = await widget.e.atenderObservacion(o.id, nota: texto);
+        case 'obs_convertir':
+          if (_convSecId == null || _convSecId! <= 0 || _convCatId == null || _convCatId! <= 0) {
+            setState(() => _error = 'Selecciona el departamento destino y el tipo de solicitud.');
+            return;
+          }
+          msg = await widget.e.convertirASolicitud(o.id, seccionId: _convSecId!, categoriaId: _convCatId!, nota: texto);
         default:
           return;
       }
@@ -1230,7 +1366,8 @@ class _HojaJiraState extends State<_HojaJira> {
     }
     final aut = d.persona(o.autor);
     final dev = o.asignadoA != null ? d.persona(o.asignadoA!) : null;
-    final progreso = progresoFaseObs(o.flujoEstado, esDirecta: o.esDirecta);
+    final destUsr = o.destinatarioUserId != null ? d.persona(o.destinatarioUserId!) : null;
+    final progreso = progresoFaseObs(o.flujoEstado, esDirecta: o.esDirecta, esObservacion: o.esObservacion);
     final dur = formatearDuracionObs(o.duracionEnVivoSeg(widget.e.ahora));
 
     return Padding(
@@ -1241,7 +1378,7 @@ class _HojaJiraState extends State<_HojaJira> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text('Observación #${o.id}', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: tGris2)),
+            Text('${o.esObservacion ? 'Observación' : 'Solicitud'} #${o.id}', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: tGris2)),
             if (o.titulo.isNotEmpty && o.titulo != o.descripcion) ...[
               const SizedBox(height: 2),
               Text(o.titulo, style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: tTinta, height: 1.2)),
@@ -1251,12 +1388,14 @@ class _HojaJiraState extends State<_HojaJira> {
               spacing: 6,
               runSpacing: 6,
               children: [
+                if (o.esObservacion) _Badge('📌 Observación', (tono: _teal, velo: _tealVelo)),
+                if (destUsr != null) _Badge('👤 Para: ${destUsr.nombre}', (tono: _teal, velo: _tealVelo)),
                 if (o.seccion.isNotEmpty) _ChipSeccionBadge(nombre: o.seccion, colorHex: o.seccionColor),
                 _Badge(o.flujoLabel, _tonoFase(o.flujoEstado)),
                 _Badge(nombrePrioridadObs[o.prioridad] ?? 'Media', _tonoPrio(o.prioridad)),
-                if (o.esDirecta) _Badge('Tarea directa', (tono: _teal, velo: _tealVelo)),
-                _Badge('⏱ En proceso: $dur', (tono: _indigo, velo: _indigoVelo)),
-                if (o.duracionTotalTexto != null) _Badge('Ciclo: ${o.duracionTotalTexto}', (tono: tGris, velo: tHueco)),
+                if (!o.esObservacion && o.esDirecta) _Badge('Tarea directa', (tono: _teal, velo: _tealVelo)),
+                if (!o.esObservacion) _Badge('⏱ En proceso: $dur', (tono: _indigo, velo: _indigoVelo)),
+                if (!o.esObservacion && o.duracionTotalTexto != null) _Badge('Ciclo: ${o.duracionTotalTexto}', (tono: tGris, velo: tHueco)),
               ],
             ),
             if (_error != null) ...[const SizedBox(height: 12), ErrorTarea(_error!)],
@@ -1271,7 +1410,7 @@ class _HojaJiraState extends State<_HojaJira> {
                 compacta: false,
                 etiquetas: progreso.etiquetas,
                 textoDenegado: '⛔ Rechazada por Dirección',
-                textoFin: '✓ Finalizado',
+                textoFin: o.esObservacion ? '✓ Atendida' : '✓ Finalizado',
               ),
             ),
             const SizedBox(height: 12),
@@ -1288,8 +1427,10 @@ class _HojaJiraState extends State<_HojaJira> {
                     runSpacing: 4,
                     children: [
                       Text('Solicitante: ${aut.nombre}', style: TextStyle(fontSize: 12.5, color: tGris, fontWeight: FontWeight.w600)),
-                      if (o.tipo.isNotEmpty) Text('📁 ${o.tipo}', style: TextStyle(fontSize: 12.5, color: tGris, fontWeight: FontWeight.w600)),
-                      if (o.categoria.isNotEmpty) Text('🏷 ${o.categoria}', style: TextStyle(fontSize: 12.5, color: tGris, fontWeight: FontWeight.w600)),
+                      if (o.categoria.isNotEmpty || o.tipo.isNotEmpty)
+                        Text('🏷 ${o.categoria.isNotEmpty ? o.categoria : o.tipo}', style: TextStyle(fontSize: 12.5, color: tGris, fontWeight: FontWeight.w600)),
+                      if (o.tipo.isNotEmpty && o.categoria.isNotEmpty && o.tipo != o.categoria)
+                        Text('📁 ${o.tipo}', style: TextStyle(fontSize: 12.5, color: tGris, fontWeight: FontWeight.w600)),
                     ],
                   ),
                 ],
@@ -1323,7 +1464,7 @@ class _HojaJiraState extends State<_HojaJira> {
                 child: Text('Motivo de rechazo: ${o.motivoRechazo}', style: TextStyle(fontSize: 13.5, color: tRojo, fontWeight: FontWeight.w600)),
               ),
             ],
-            if (o.flujoEstado != 'pendiente_aprobacion' && o.flujoEstado != 'rechazada') ...[
+            if (!o.esObservacion && o.flujoEstado != 'pendiente_aprobacion' && o.flujoEstado != 'rechazada') ...[
               const SizedBox(height: 12),
               Builder(builder: (_) {
                 final respsSec = d.responsablesDeSeccion(o.seccionId);
@@ -1404,17 +1545,23 @@ class _HojaJiraState extends State<_HojaJira> {
               }),
             ],
             const SizedBox(height: 14),
-            const _EncabezadoSeccion('Fechas de inicio de fases'),
+            _EncabezadoSeccion(o.esObservacion ? 'Seguimiento' : 'Fechas de inicio de fases'),
             Wrap(
               spacing: 8,
               runSpacing: 8,
-              children: [
-                _CajaFase('Creada', fechaCortaObs(o.fases.creadaEn)),
-                _CajaFase('Hacer', fechaCortaObs(o.fases.toDoEn)),
-                _CajaFase('En proceso', fechaCortaObs(o.fases.enProcesoEn)),
-                _CajaFase('En revisión', fechaCortaObs(o.fases.enRevisionEn)),
-                _CajaFase('Finalizado', fechaCortaObs(o.fases.finalizadaEn)),
-              ],
+              children: o.esObservacion
+                  ? [
+                      _CajaFase('Recibida', fechaCortaObs(o.fases.creadaEn)),
+                      _CajaFase('Vista', fechaCortaObs(o.vistaEn)),
+                      _CajaFase('Atendida', fechaCortaObs(o.resuelta?.en)),
+                    ]
+                  : [
+                      _CajaFase('Creada', fechaCortaObs(o.fases.creadaEn)),
+                      _CajaFase('Hacer', fechaCortaObs(o.fases.toDoEn)),
+                      _CajaFase('En proceso', fechaCortaObs(o.fases.enProcesoEn)),
+                      _CajaFase('En revisión', fechaCortaObs(o.fases.enRevisionEn)),
+                      _CajaFase('Finalizado', fechaCortaObs(o.fases.finalizadaEn)),
+                    ],
             ),
             if (_subAccion == null) ...[
               const SizedBox(height: 14),
@@ -1463,6 +1610,37 @@ class _HojaJiraState extends State<_HojaJira> {
   }
 
   Widget _botonesAccion(Observacion o, DatosObservaciones d) {
+    if (o.esObservacion) {
+      final puedeGest = o.puedeGestionarObs;
+      final esAutor = o.autor == d.yo;
+      final btnsObs = <Widget>[];
+      if (o.flujoEstado == 'obs_pendiente' && puedeGest) {
+        btnsObs.add(OutlinedButton.icon(
+          key: const ValueKey('jr_hoja_obs_vista'),
+          onPressed: _enviando ? null : () => _ejecutarDirecta(() => widget.e.marcarVista(o.id)),
+          icon: const Icon(Icons.visibility_outlined, size: 18),
+          label: const Text('Marcar vista'),
+        ));
+      }
+      if (o.flujoEstado != 'obs_atendida' && (puedeGest || esAutor)) {
+        btnsObs.add(FilledButton.icon(
+          key: const ValueKey('jr_hoja_obs_atender'),
+          style: FilledButton.styleFrom(backgroundColor: tVerde, foregroundColor: Colors.white),
+          onPressed: _enviando ? null : () => setState(() => _subAccion = 'obs_atender'),
+          icon: const Icon(Icons.check_rounded, size: 18),
+          label: const Text('Marcar atendida'),
+        ));
+        btnsObs.add(FilledButton.icon(
+          key: const ValueKey('jr_hoja_obs_convertir'),
+          style: FilledButton.styleFrom(backgroundColor: tAzul, foregroundColor: Colors.white),
+          onPressed: _enviando ? null : () => setState(() => _subAccion = 'obs_convertir'),
+          icon: const Icon(Icons.assignment_turned_in_outlined, size: 18),
+          label: const Text('Convertir en Solicitud'),
+        ));
+      }
+      return Wrap(spacing: 8, runSpacing: 8, children: btnsObs);
+    }
+
     final puedeAprob = o.puedeAprobar ?? d.puedeAprobar;
     final puedeTrab = o.puedeTrabajar ?? d.puedeVerTablero;
     final btns = <Widget>[];
@@ -1587,6 +1765,8 @@ class _HojaJiraState extends State<_HojaJira> {
       'pausar' => ('Pausar proceso', 'Pausar ahora', tAmbar, 'Motivo (Almuerzo, Reunión, etc.)…'),
       'revision' => ('Enviar a En revisión', 'Confirmar envío a revisión', _teal, 'Qué se hizo o cómo probarlo (opcional)…'),
       'devolver' => ('Devolver tarea', 'Confirmar devolución', tAmbar, 'Indica qué hace falta corregir…'),
+      'obs_atender' => ('Marcar observación como atendida', 'Confirmar atendida', tVerde, 'Nota breve de cierre (opcional)…'),
+      'obs_convertir' => ('Convertir en Solicitud del tablero', 'Convertir a Solicitud', tAzul, 'Contexto adicional (opcional)…'),
       _ => ('Aprobar y finalizar tarea', 'Confirmar finalización', tVerde, 'Comentario de cierre (opcional)…'),
     };
 
@@ -1599,6 +1779,49 @@ class _HojaJiraState extends State<_HojaJira> {
         children: [
           Text(titulo, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: color)),
           const SizedBox(height: 10),
+          if (acc == 'obs_convertir') ...[
+            Builder(builder: (_) {
+              final secs = d.seccionesCrear.isNotEmpty ? d.seccionesCrear : d.secciones;
+              final secAct = secs.where((s) => s.id == _convSecId).firstOrNull ?? (secs.isNotEmpty ? secs.first : null);
+              final secVal = secAct?.id;
+              final tiposSec = secAct?.tipos ?? const <TipoObs>[];
+              final catVal = tiposSec.any((c) => c.id == _convCatId) ? _convCatId : null;
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text('Departamento destino *', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: tGris)),
+                  const SizedBox(height: 4),
+                  DropdownButtonFormField<int>(
+                    key: const ValueKey('jr_conv_sec'),
+                    initialValue: secVal,
+                    isExpanded: true,
+                    decoration: InputDecoration(filled: true, fillColor: tPapel, border: OutlineInputBorder(borderRadius: BorderRadius.circular(10))),
+                    items: [for (final s in secs) DropdownMenuItem<int>(value: s.id, child: Text(s.nombre))],
+                    onChanged: (v) => setState(() {
+                      _convSecId = v;
+                      final sObj = secs.where((s) => s.id == v).firstOrNull;
+                      if (sObj != null && !sObj.tipos.any((t) => t.id == _convCatId)) {
+                        _convCatId = null;
+                      }
+                    }),
+                  ),
+                  const SizedBox(height: 10),
+                  Text('Tipo *', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: tGris)),
+                  const SizedBox(height: 4),
+                  DropdownButtonFormField<int>(
+                    key: const ValueKey('jr_conv_cat'),
+                    initialValue: catVal,
+                    isExpanded: true,
+                    hint: const Text('Selecciona el tipo…'),
+                    decoration: InputDecoration(filled: true, fillColor: tPapel, border: OutlineInputBorder(borderRadius: BorderRadius.circular(10))),
+                    items: [for (final c in tiposSec) DropdownMenuItem<int>(value: c.id, child: Text(c.nombre))],
+                    onChanged: (v) => setState(() => _convCatId = v),
+                  ),
+                  const SizedBox(height: 10),
+                ],
+              );
+            }),
+          ],
           if (acc == 'devolver') ...[
             Builder(builder: (_) {
               final opciones = <(String, String)>[
@@ -1762,6 +1985,84 @@ class _HojaJiraState extends State<_HojaJira> {
 }
 
 // ── Pequeños widgets auxiliares limpios ──
+
+class _TarjetaObservacionLigera extends StatelessWidget {
+  const _TarjetaObservacionLigera({
+    required this.o,
+    required this.d,
+    required this.alVer,
+    required this.alAccion,
+  });
+
+  final Observacion o;
+  final DatosObservaciones d;
+  final VoidCallback alVer;
+  final ValueChanged<String> alAccion;
+
+  @override
+  Widget build(BuildContext context) {
+    final aut = d.persona(o.autor);
+    final destUsr = o.destinatarioUserId != null ? d.persona(o.destinatarioUserId!) : null;
+    final abierta = o.flujoEstado != 'obs_atendida';
+    final puedeGest = o.puedeGestionarObs;
+    final esAutor = o.autor == d.yo;
+
+    return Container(
+      key: ValueKey('jr_card_${o.id}'),
+      margin: const EdgeInsets.only(bottom: 10),
+      decoration: BoxDecoration(color: tPapel, borderRadius: BorderRadius.circular(15), border: Border.all(color: tLinea), boxShadow: tSombra),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(15),
+        onTap: alVer,
+        child: Padding(
+          padding: const EdgeInsets.all(13),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Wrap(
+                spacing: 5,
+                runSpacing: 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text('#${o.id}${o.categoria.isNotEmpty ? ' · ${o.categoria}' : ''}', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: tGris2)),
+                  _Badge('📌 Observación', (tono: _teal, velo: _tealVelo)),
+                  if (destUsr != null) _Badge('👤 ${destUsr.nombre}', (tono: _teal, velo: _tealVelo)),
+                  if (o.seccion.isNotEmpty) _ChipSeccionBadge(nombre: o.seccion, colorHex: o.seccionColor),
+                  _Badge(nombrePrioridadObs[o.prioridad] ?? 'Media', _tonoPrio(o.prioridad)),
+                  _Badge(o.flujoLabel, _tonoFase(o.flujoEstado)),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Text(o.descripcion, maxLines: 3, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: tTinta, height: 1.3)),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 10,
+                runSpacing: 4,
+                children: [
+                  Text('De ${aut.nombre}', style: TextStyle(fontSize: 12, color: tGris, fontWeight: FontWeight.w600)),
+                  if (destUsr != null) Text('→ Para ${destUsr.nombre}', style: TextStyle(fontSize: 12, color: tTinta2, fontWeight: FontWeight.w700)),
+                ],
+              ),
+              if (abierta && (puedeGest || esAutor)) ...[
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    if (o.flujoEstado == 'obs_pendiente' && puedeGest)
+                      _BtnMini(llave: ValueKey('jr_acc_obs_vista_${o.id}'), texto: '👁 Vista', color: tAzul, claro: true, alTocar: () => alAccion('obs_vista')),
+                    _BtnMini(llave: ValueKey('jr_acc_obs_atender_${o.id}'), texto: '✓ Atendida', color: tVerde, alTocar: () => alAccion('obs_atender')),
+                    _BtnMini(llave: ValueKey('jr_acc_obs_convertir_${o.id}'), texto: '📋 A Solicitud', color: tAzul, alTocar: () => alAccion('obs_convertir')),
+                  ],
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
 
 class _EncabezadoSeccion extends StatelessWidget {
   const _EncabezadoSeccion(this.texto);
