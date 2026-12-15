@@ -1,5 +1,17 @@
 [
   {
+    "version": "0.9.91",
+    "build": 117,
+    "fecha": "2026-12-15",
+    "novedades": [
+      {
+        "emoji": "📌",
+        "titulo": "Observaciones directas a Hacer también desde el chat",
+        "texto": "Cuando tienes permiso para crear observaciones directas, al enviarlas desde un chat ahora entran de inmediato en Hacer sin pasar por aprobación y mantienen su ficha en la conversación."
+      }
+    ]
+  },
+  {
     "version": "0.9.90",
     "build": 116,
     "fecha": "2026-12-14",

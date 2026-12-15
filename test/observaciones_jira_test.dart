@@ -877,6 +877,65 @@ void main() {
       expect(cuerpoEnviado, contains('42'));
     });
 
+    testWidgets('Crear desde el chat con permiso directa entra directo a Hacer aunque la sección requiera aprobación', (tester) async {
+      pantallaMovil(tester);
+      String? cuerpoEnviado;
+      String? rutaEnviada;
+      final api = Api(
+        cliente: MockClient.streaming((req, bodyStream) async {
+          final bytes = await bodyStream.toBytes();
+          final bodyText = utf8.decode(bytes, allowMalformed: true);
+          if (req.url.path.endsWith('/observaciones/escribir')) {
+            final res = jsonEncode({
+              'success': true,
+              'tipos': [
+                {'id': 7, 'nombre': 'General', 'descripcion': '', 'origenes': const [], 'categorias': const []},
+              ],
+              'secciones_crear': [
+                {
+                  'id': 2,
+                  'nombre': 'Desarrollo de Software',
+                  'color': '#2563eb',
+                  'requiere_aprobacion': true,
+                  'puede_crear_directa': true,
+                  'puede_asignar_al_crear': true,
+                },
+              ],
+              'prioridades': {'alta': 'Alta', 'media': 'Media', 'baja': 'Baja'},
+              'max_fotos': 4,
+              'ubicaciones': const [],
+            });
+            return http.StreamedResponse(Stream.value(utf8.encode(res)), 200, headers: {'content-type': 'application/json'});
+          }
+          rutaEnviada = req.url.path;
+          cuerpoEnviado = bodyText;
+          final ok = jsonEncode({'success': true, 'id': 120, 'ficha_en': 'Grupo Sistema', 'es_directa': true});
+          return http.StreamedResponse(Stream.value(utf8.encode(ok)), 200, headers: {'content-type': 'application/json'});
+        }),
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ObservacionNuevaPantalla(api: api, conv: 42, desdeChat: true),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.textContaining('Directo al tablero: por tus permisos, esta observación pasa de inmediato a Hacer sin aprobación previa.'),
+        findsOneWidget,
+      );
+
+      await tester.enterText(find.byKey(const ValueKey('obs_desc')), 'Directa de Henry desde chat');
+      await tester.tap(find.text('Crear observación → Hacer'));
+      await tester.pumpAndSettle();
+
+      expect(rutaEnviada, endsWith('/observaciones/crear'));
+      expect(cuerpoEnviado, contains('name="desde_chat"'));
+      expect(cuerpoEnviado, contains('name="conversacion_id"'));
+      expect(cuerpoEnviado, contains('42'));
+    });
+
     testWidgets('Devolver desde Finalizado permite elegir fase destino y la envía al servidor', (tester) async {
       pantallaMovil(tester);
       final devueltas = <Map<String, String>>[];

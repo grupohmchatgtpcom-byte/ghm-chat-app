@@ -140,10 +140,7 @@ class _ObservacionNuevaPantallaState extends State<ObservacionNuevaPantalla> {
 
   bool get _entraDirecto {
     final s = _seccionActual;
-    if (s != null) {
-      if (!s.requiereAprobacion) return true;
-      return !widget.desdeChat && s.puedeCrearDirecta;
-    }
+    if (s != null) return !s.requiereAprobacion || s.puedeCrearDirecta;
     return widget.directa;
   }
 
@@ -446,6 +443,10 @@ class _ObservacionNuevaPantallaState extends State<ObservacionNuevaPantalla> {
         return;
       }
       final en = aTexto(r['ficha_en']);
+      if (aBool(r['es_directa']) || _entraDirecto) {
+        Navigator.of(context).pop('Observación creada directamente en Hacer.${en.isEmpty ? '' : ' Su ficha quedó en $en.'}');
+        return;
+      }
       Navigator.of(context).pop('Observación enviada. Ya les llegó a quienes corresponde.${en.isEmpty ? '' : ' Su ficha quedó en $en.'}');
     } on ApiError catch (e) {
       if (!mounted) return;
