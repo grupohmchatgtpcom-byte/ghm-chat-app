@@ -744,20 +744,21 @@ class _SolicitudAjustePantallaState extends State<SolicitudAjustePantalla> {
             ),
           ),
           const SizedBox(height: 8),
-          Text('Foto soporte (opcional)', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: pal.gris)),
+          Text('Fotos soporte (opcional, hasta ${_e.maxFotosPorItem})', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: pal.gris)),
           const SizedBox(height: 2),
           Builder(
             builder: (context) {
               final fotosSoporte = <File>[
-                if (l.fotoSoportePath != null && l.fotoSoportePath!.isNotEmpty) File(l.fotoSoportePath!),
+                for (final p in l.fotosSoportePaths)
+                  if (p.isNotEmpty) File(p),
               ];
               return ZonaFotos(
                 clave: 'aj_soporte_$idx',
                 titulo: 'Soporte · ${l.nombre}',
                 lista: fotosSoporte,
-                max: 1,
+                max: _e.maxFotosPorItem,
                 ocupado: _e.enviando,
-                alCambiar: () => _e.ponerFotoSoporte(idx, fotosSoporte.isEmpty ? null : fotosSoporte.first.path),
+                alCambiar: () => _e.ponerFotosSoporte(idx, [for (final f in fotosSoporte) f.path]),
               );
             },
           ),
@@ -830,9 +831,11 @@ class _SolicitudAjustePantallaState extends State<SolicitudAjustePantalla> {
                             fondo: _colorAccion(l.accion),
                             letra: Colors.white,
                           ),
-                          if (l.fotoSoportePath != null && l.fotoSoportePath!.isNotEmpty)
+                          if (l.fotosSoportePaths.isNotEmpty)
                             Pastilla(
-                              '📷 Con foto soporte',
+                              l.fotosSoportePaths.length == 1
+                                  ? '📷 1 foto soporte'
+                                  : '📷 ${l.fotosSoportePaths.length} fotos soporte',
                               fondo: pal.claro(const Color(0xFFDCFCE7)),
                               letra: const Color(0xFF166534),
                             ),

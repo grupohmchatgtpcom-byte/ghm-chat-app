@@ -10,6 +10,7 @@ import '../api/borradores.dart';
 import '../modelos/util.dart';
 
 const pasosSolicitudAjuste = ['Sede y motivo', 'Productos', 'Enviar'];
+const maxFotosSoporteAjuste = 5;
 
 class LineaSolicitudAjuste {
   LineaSolicitudAjuste({
@@ -28,27 +29,41 @@ class LineaSolicitudAjuste {
     this.stockDestinoTexto = '',
     this.afectaDiferencial = false,
     this.observacion = '',
-    this.fotoSoportePath,
-  });
+    List<String>? fotosSoportePaths,
+  }) : fotosSoportePaths = List<String>.from(fotosSoportePaths ?? const []);
 
-  factory LineaSolicitudAjuste.fromJson(Map<String, dynamic> j) => LineaSolicitudAjuste(
-        variationId: aInt(j['variation_id']),
-        nombre: aTexto(j['nombre']),
-        locationId: aInt(j['location_id']),
-        locationNombre: aTexto(j['location_nombre']),
-        sku: aTexto(j['sku']),
-        foto: aTexto(j['foto']),
-        stockTexto: aTexto(j['stock_texto']).isEmpty ? '0' : aTexto(j['stock_texto']),
-        unidad: aTexto(j['unidad']).isEmpty ? 'uds' : aTexto(j['unidad']),
-        conteoDiff: j['conteo_diff'] == null ? null : aNum(j['conteo_diff']),
-        accion: aTexto(j['accion']).isEmpty ? 'sacar_sistema' : aTexto(j['accion']),
-        cantidad: aNum(j['cantidad']) > 0 ? aNum(j['cantidad']) : 1,
-        ubicacionDestinoId: aInt(j['ubicacion_destino_id']),
-        stockDestinoTexto: aTexto(j['stock_destino_texto']),
-        afectaDiferencial: aBool(j['afecta_diferencial']),
-        observacion: aTexto(j['observacion']),
-        fotoSoportePath: aTexto(j['foto_soporte_path']).isEmpty ? null : aTexto(j['foto_soporte_path']),
-      );
+  factory LineaSolicitudAjuste.fromJson(Map<String, dynamic> j) {
+    final rawLista = j['fotos_soporte_paths'];
+    final rutas = <String>[];
+    if (rawLista is List) {
+      for (final x in rawLista) {
+        final s = aTexto(x).trim();
+        if (s.isNotEmpty && !rutas.contains(s)) rutas.add(s);
+      }
+    } else {
+      final unica = aTexto(j['foto_soporte_path']).trim();
+      if (unica.isNotEmpty) rutas.add(unica);
+    }
+
+    return LineaSolicitudAjuste(
+      variationId: aInt(j['variation_id']),
+      nombre: aTexto(j['nombre']),
+      locationId: aInt(j['location_id']),
+      locationNombre: aTexto(j['location_nombre']),
+      sku: aTexto(j['sku']),
+      foto: aTexto(j['foto']),
+      stockTexto: aTexto(j['stock_texto']).isEmpty ? '0' : aTexto(j['stock_texto']),
+      unidad: aTexto(j['unidad']).isEmpty ? 'uds' : aTexto(j['unidad']),
+      conteoDiff: j['conteo_diff'] == null ? null : aNum(j['conteo_diff']),
+      accion: aTexto(j['accion']).isEmpty ? 'sacar_sistema' : aTexto(j['accion']),
+      cantidad: aNum(j['cantidad']) > 0 ? aNum(j['cantidad']) : 1,
+      ubicacionDestinoId: aInt(j['ubicacion_destino_id']),
+      stockDestinoTexto: aTexto(j['stock_destino_texto']),
+      afectaDiferencial: aBool(j['afecta_diferencial']),
+      observacion: aTexto(j['observacion']),
+      fotosSoportePaths: rutas,
+    );
+  }
 
   final int variationId;
   final String nombre;
@@ -65,7 +80,9 @@ class LineaSolicitudAjuste {
   String stockDestinoTexto;
   bool afectaDiferencial;
   String observacion;
-  String? fotoSoportePath;
+  final List<String> fotosSoportePaths;
+
+  String? get fotoSoportePath => fotosSoportePaths.isEmpty ? null : fotosSoportePaths.first;
 
   bool get requiereDestino => accion == 'restar' || accion == 'sumar';
 
@@ -85,7 +102,7 @@ class LineaSolicitudAjuste {
         'stock_destino_texto': stockDestinoTexto,
         'afecta_diferencial': afectaDiferencial,
         'observacion': observacion,
-        if (fotoSoportePath != null && fotoSoportePath!.isNotEmpty) 'foto_soporte_path': fotoSoportePath,
+        if (fotosSoportePaths.isNotEmpty) 'fotos_soporte_paths': fotosSoportePaths,
       };
 }
 
@@ -113,6 +130,7 @@ class SolicitudAjusteEstado extends ChangeNotifier {
   String observacion = '';
 
   bool conteosHabilitados = true;
+  int maxFotosPorItem = maxFotosSoporteAjuste;
   List<Map<String, dynamic>> ubicaciones = const [];
   List<Map<String, dynamic>> todasUbicaciones = const [];
   List<Map<String, dynamic>> acciones = const [];
@@ -170,9 +188,7 @@ class SolicitudAjusteEstado extends ChangeNotifier {
       ..clear()
       ..addAll(aListaDeMapas(b['lineas']).map(LineaSolicitudAjuste.fromJson).where((l) => l.variationId > 0));
     for (final l in lineas) {
-      if (l.fotoSoportePath != null && !File(l.fotoSoportePath!).existsSync()) {
-        l.fotoSoportePath = null;
-      }
+      l.fotosSoportePaths.removeWhere((p) => p.isEmpty || !File(p).existsSync());
     }
     _notificar();
   }
@@ -233,6 +249,10 @@ class SolicitudAjusteEstado extends ChangeNotifier {
       acciones = aListaDeMapas(r['acciones']);
       motivos = aListaDeMapas(r['motivos']);
       conteosHabilitados = aBool(r['conteos_habilitados']);
+      final maxCfg = aInt(aMapa(r['max'])['fotos_por_item']);
+      if (maxCfg > 0) {
+        maxFotosPorItem = maxCfg;
+      }
 
       final permitidas = {for (final u in ubicaciones) aInt(u['id'])};
       ubicacionesSeleccionadas.removeWhere((id) => !permitidas.contains(id));
@@ -487,12 +507,26 @@ class SolicitudAjusteEstado extends ChangeNotifier {
     _guardarBorrador();
   }
 
-  void ponerFotoSoporte(int idx, String? ruta) {
+  void ponerFotosSoporte(int idx, List<String> rutas) {
     if (idx < 0 || idx >= lineas.length) return;
-    final limpio = (ruta ?? '').trim();
-    lineas[idx].fotoSoportePath = limpio.isEmpty ? null : limpio;
+    final limpias = <String>[];
+    for (final r in rutas) {
+      final limpio = r.trim();
+      if (limpio.isNotEmpty && !limpias.contains(limpio)) {
+        limpias.add(limpio);
+        if (limpias.length >= maxFotosPorItem) break;
+      }
+    }
+    lineas[idx].fotosSoportePaths
+      ..clear()
+      ..addAll(limpias);
     _guardarBorrador();
     _notificar();
+  }
+
+  void ponerFotoSoporte(int idx, String? ruta) {
+    final limpio = (ruta ?? '').trim();
+    ponerFotosSoporte(idx, limpio.isEmpty ? const [] : [limpio]);
   }
 
   String? validarPaso(int p) {
@@ -577,14 +611,17 @@ class SolicitudAjusteEstado extends ChangeNotifier {
       };
       final archivos = <({String campo, File archivo, String nombre, String? tipo})>[];
       for (var i = 0; i < lineas.length; i++) {
-        final ruta = lineas[i].fotoSoportePath;
-        if (ruta == null || ruta.isEmpty) continue;
-        final f = File(ruta);
-        if (!f.existsSync()) continue;
-        final nombre = f.uri.pathSegments.isNotEmpty && f.uri.pathSegments.last.isNotEmpty
-            ? f.uri.pathSegments.last
-            : 'soporte_$i.jpg';
-        archivos.add((campo: 'fotos_lineas[$i]', archivo: f, nombre: nombre, tipo: null));
+        final rutas = lineas[i].fotosSoportePaths;
+        for (var j = 0; j < rutas.length; j++) {
+          final ruta = rutas[j];
+          if (ruta.isEmpty) continue;
+          final f = File(ruta);
+          if (!f.existsSync()) continue;
+          final nombre = f.uri.pathSegments.isNotEmpty && f.uri.pathSegments.last.isNotEmpty
+              ? f.uri.pathSegments.last
+              : 'soporte_${i}_${j + 1}.jpg';
+          archivos.add((campo: 'fotos_lineas[$i][]', archivo: f, nombre: nombre, tipo: null));
+        }
       }
       final r = exigirExito(
         archivos.isEmpty

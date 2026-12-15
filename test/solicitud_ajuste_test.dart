@@ -157,16 +157,18 @@ void main() {
     expect(resultadoPop, contains('#88'));
   });
 
-  testWidgets('permite adjuntar foto de soporte por ítem y enviarla como multipart en fotos_lineas[0]', (tester) async {
+  testWidgets('permite adjuntar de 1 a 5 fotos de soporte por ítem y enviarlas como multipart en fotos_lineas[0][]', (tester) async {
     final tmpDir = Directory.systemTemp.createTempSync('aj_foto_test_');
     final pngMinimo = base64Decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC');
-    final imgFile = File('${tmpDir.path}${Platform.pathSeparator}soporte.png')..writeAsBytesSync(pngMinimo, flush: true);
+    final img1 = File('${tmpDir.path}${Platform.pathSeparator}soporte_1.png')..writeAsBytesSync(pngMinimo, flush: true);
+    final img2 = File('${tmpDir.path}${Platform.pathSeparator}soporte_2.png')..writeAsBytesSync(pngMinimo, flush: true);
+    final img3 = File('${tmpDir.path}${Platform.pathSeparator}soporte_3.png')..writeAsBytesSync(pngMinimo, flush: true);
 
     addTearDown(() {
       galeriaDePrueba = null;
       if (tmpDir.existsSync()) tmpDir.deleteSync(recursive: true);
     });
-    galeriaDePrueba = (_) async => [XFile(imgFile.path)];
+    galeriaDePrueba = (_) async => [XFile(img1.path), XFile(img2.path), XFile(img3.path)];
 
     String? contentTypeEnviado;
     String? cuerpoMultipart;
@@ -190,6 +192,7 @@ void main() {
               {'texto': 'Producto dañado o avería', 'ayuda': ''},
             ],
             'conteos_habilitados': false,
+            'max': {'fotos_por_item': 5},
           });
         }
         if (path.endsWith('/solicitud-ajuste/productos')) {
@@ -250,7 +253,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('btn_ajuste_siguiente')));
     await tester.pumpAndSettle();
 
-    // Paso 2: agregar producto y foto soporte
+    // Paso 2: agregar producto y 3 fotos de soporte
     await tester.enterText(find.byKey(const ValueKey('aj_inp_buscar')), 'PAILA');
     await tester.pump(const Duration(milliseconds: 300));
     await tester.pumpAndSettle();
@@ -263,17 +266,17 @@ void main() {
     await tester.ensureVisible(btnGaleria);
     await tester.pumpAndSettle();
     await tester.tap(btnGaleria);
-    for (var i = 0; i < 100 && estado.lineas.first.fotoSoportePath == null; i++) {
+    for (var i = 0; i < 100 && estado.lineas.first.fotosSoportePaths.length < 3; i++) {
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
       await tester.pump();
     }
     await tester.pumpAndSettle();
-    expect(estado.lineas.first.fotoSoportePath, isNotNull);
+    expect(estado.lineas.first.fotosSoportePaths.length, 3);
 
     // Paso 3: confirmar resumen y enviar
     await tester.tap(find.byKey(const ValueKey('btn_ajuste_siguiente')));
     await tester.pumpAndSettle();
-    expect(find.text('📷 Con foto soporte'), findsOneWidget);
+    expect(find.text('📷 3 fotos soporte'), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('btn_ajuste_siguiente')));
     for (var i = 0; i < 100 && cuerpoMultipart == null; i++) {
@@ -284,7 +287,7 @@ void main() {
 
     expect(contentTypeEnviado, contains('multipart/form-data'));
     expect(cuerpoMultipart, contains('name="datos"'));
-    expect(cuerpoMultipart, contains('name="fotos_lineas[0]"'));
+    expect(RegExp(r'name="fotos_lineas\[0\]\[\]"').allMatches(cuerpoMultipart!).length, 3);
   });
 
   testWidgets('permite seleccionar varias ubicaciones A y agregar productos de distintas sedes en una sola solicitud', (tester) async {
