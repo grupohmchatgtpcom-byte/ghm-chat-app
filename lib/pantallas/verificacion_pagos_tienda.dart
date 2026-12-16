@@ -2025,25 +2025,63 @@ class _FilaProductoFacturaVpt extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final nombre = aTexto(producto['nombre']);
     final variacion = aTexto(producto['variacion']).trim();
     final sku = aTexto(producto['sku']).trim();
+    final imagen = aTexto(producto['imagen']).trim();
     final cant = aNum(producto['cantidad']);
     final unidad = aTexto(producto['unidad']).trim();
     final pUnit = aNum(producto['precio_inc_tax_usd']) > 0 ? aNum(producto['precio_inc_tax_usd']) : aNum(producto['precio_unit_usd']);
     final desc = aNum(producto['descuento_usd']);
     final imp = aNum(producto['impuesto_usd']);
 
+    final imgResuelta = imagen.isNotEmpty ? urlDelSitio(imagen) : '';
+
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 10),
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
+          GestureDetector(
+            onTap: imgResuelta.isEmpty
+                ? null
+                : () {
+                    Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => VisorImagenes(
+                          imagenes: [NetworkImage(imgResuelta)],
+                          titulo: nombre.isNotEmpty ? nombre : 'Producto',
+                        ),
+                      ),
+                    );
+                  },
+            child: Container(
+              width: 44,
+              height: 44,
+              decoration: BoxDecoration(
+                color: pal.superficie,
+                borderRadius: BorderRadius.circular(9),
+                border: Border.all(color: pal.borde),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: imgResuelta.isNotEmpty
+                  ? Image.network(
+                      imgResuelta,
+                      width: 44,
+                      height: 44,
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, __, ___) => Icon(Icons.inventory_2_outlined, size: 20, color: pal.gris),
+                    )
+                  : Icon(Icons.inventory_2_outlined, size: 20, color: pal.gris),
+            ),
+          ),
+          const SizedBox(width: 10),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  '${aTexto(producto['nombre'])}${variacion.isNotEmpty ? ' · $variacion' : ''}',
+                  '$nombre${variacion.isNotEmpty ? ' · $variacion' : ''}',
                   style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: pal.tinta),
                 ),
                 const SizedBox(height: 4),
