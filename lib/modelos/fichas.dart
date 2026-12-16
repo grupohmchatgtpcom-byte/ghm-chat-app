@@ -181,7 +181,12 @@ TipoFicha tipoDeFicha(FichaAccion f) {
   ];
   final cliente = cliLista.length > 1 ? '${cliLista.first} (+${cliLista.length - 1} más)' : aTexto(aMapa(s['cliente'])['nombre']).trim();
   return switch (tipo) {
-    TipoFicha.observacion => (tipo: 'observacion', id: id, titulo: t('tipo').isEmpty ? 'Observación' : t('tipo')),
+    TipoFicha.observacion => () {
+        final depto = t('departamento').isNotEmpty ? t('departamento') : t('seccion');
+        final tipoTxt = t('tipo');
+        final partes = [if (tipoTxt.isNotEmpty) tipoTxt, if (depto.isNotEmpty) depto];
+        return (tipo: 'observacion', id: id, titulo: partes.isEmpty ? 'Observación' : partes.join(' · '));
+      }(),
     TipoFicha.asistencia => (
         tipo: f.entidadTipo.isEmpty ? 'asistencia' : f.entidadTipo,
         id: id,

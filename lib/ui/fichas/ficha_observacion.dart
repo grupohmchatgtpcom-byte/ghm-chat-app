@@ -6,6 +6,12 @@ class _Observacion extends StatelessWidget {
   final FichaAccion ficha;
   final ContextoFicha c;
 
+  Color _colorDepto(String hex) {
+    final limpio = hex.replaceAll('#', '').trim();
+    final val = int.tryParse(limpio.length == 6 ? 'FF$limpio' : limpio, radix: 16);
+    return val != null ? Color(val) : const Color(0xFF1D4ED8);
+  }
+
   @override
   Widget build(BuildContext context) {
     final o = ficha.snapshot;
@@ -17,12 +23,24 @@ class _Observacion extends StatelessWidget {
     final fotos = (o['fotos'] is List ? o['fotos'] as List : const []).map(aTexto).where((f) => f.isNotEmpty).map(urlDelSitio).toList();
     void ver(int i) => verImagenes(context, [for (final f in fotos) NetworkImage(f)], inicial: i, titulo: txt(o, 'tipo'));
     final etiqueta = txt(o, 'prioridad_label').isEmpty ? 'Media' : txt(o, 'prioridad_label');
-    final tipoTxt = txt(o, 'tipo').isEmpty ? 'Observación' : txt(o, 'tipo');
-    final catTxt = txt(o, 'categoria');
-    final tipo = '$tipoTxt${(catTxt.isEmpty || catTxt == tipoTxt) ? '' : ' · $catTxt'}';
+    final tipoTxt = txt(o, 'tipo').trim();
+    final catTxt = txt(o, 'categoria').trim();
+    final tipoMostrar = (catTxt.isNotEmpty && tipoTxt.isNotEmpty && catTxt != tipoTxt)
+        ? '$tipoTxt · $catTxt'
+        : (catTxt.isNotEmpty ? catTxt : (tipoTxt.isNotEmpty ? tipoTxt : 'Observación'));
     final flujoEstado = txt(o, 'flujo_estado');
     final esObsLig = txt(o, 'clase') == 'observacion' || flujoEstado.startsWith('obs_');
     final esDirecta = aBool(o['es_directa']);
+    final claseLabel = txt(o, 'clase_label').trim().isNotEmpty
+        ? txt(o, 'clase_label').trim()
+        : (esObsLig ? 'Observación' : (esDirecta ? 'Directa' : 'Solicitud / Tarea'));
+    final (claseFondo, claseLetra, claseIcono) = esObsLig
+        ? (const Color(0xFFCCFBF1), const Color(0xFF0F766E), '📌')
+        : (esDirecta
+            ? (const Color(0xFFDBEAFE), const Color(0xFF1D4ED8), '📌')
+            : (const Color(0xFFE0E7FF), const Color(0xFF3730A3), '📋'));
+    final depto = (txt(o, 'departamento').trim().isNotEmpty ? txt(o, 'departamento') : txt(o, 'seccion')).trim();
+    final colorDepto = pal.oscuro(_colorDepto(txt(o, 'seccion_color')));
     final destNombre = txt(o, 'destinatario_nombre').trim();
     final titulo = txt(o, 'titulo').trim();
     final desc = txt(o, 'descripcion').trim();
@@ -48,7 +66,7 @@ class _Observacion extends StatelessWidget {
                 Text('$icono ${etiqueta.toUpperCase()}', style: const TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.w800, letterSpacing: 0.3)),
                 const SizedBox(width: 8),
                 Expanded(
-                  child: Text(tipo,
+                  child: Text(claseLabel,
                       textAlign: TextAlign.right,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
@@ -94,28 +112,61 @@ class _Observacion extends StatelessWidget {
                       textoFin: esObsLig ? '✓ Atendida' : '✓ Finalizado',
                     ),
                   ),
-                  if (esObsLig || txt(o, 'seccion').isNotEmpty || destNombre.isNotEmpty || esDirecta || devNombre.isNotEmpty || durTexto.isNotEmpty || aBool(o['en_pausa']))
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 7),
-                      child: Wrap(
-                        spacing: 8,
-                        runSpacing: 4,
-                        children: [
-                          if (esObsLig) Text('📌 Observación', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: pal.oscuro(const Color(0xFF0F766E)))),
-                          if (destNombre.isNotEmpty)
-                            Text('👤 Para: $destNombre', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: pal.oscuro(const Color(0xFF0F766E)))),
-                          if (txt(o, 'seccion').isNotEmpty)
-                            Text('🗂 ${txt(o, 'seccion')}', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: pal.oscuro(const Color(0xFF1D4ED8)))),
-                          if (esDirecta) Text('📌 Directa', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: pal.oscuro(const Color(0xFF0F766E)))),
-                          if (aBool(o['en_pausa']))
-                            Text('⏸ En pausa${txt(o, 'motivo_pausa').isEmpty ? '' : ' · ${txt(o, 'motivo_pausa')}'}',
-                                style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: pal.oscuro(const Color(0xFFB45309)))),
-                          if (devNombre.isNotEmpty) Text('👤 $devNombre', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: pal.gris)),
-                          if (durTexto.isNotEmpty) Text('⏱ $durTexto', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: pal.gris)),
-                        ],
-                      ),
-                    ),
                 ],
+                Container(
+                  key: const ValueKey('obs_ficha_clasif'),
+                  width: double.infinity,
+                  margin: const EdgeInsets.only(bottom: 8),
+                  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
+                  decoration: BoxDecoration(
+                    color: pal.superficie,
+                    borderRadius: BorderRadius.circular(9),
+                    border: Border.all(color: pal.borde),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Pastilla('$claseIcono $claseLabel', fondo: claseFondo, letra: claseLetra),
+                      if (depto.isNotEmpty) ...[
+                        const SizedBox(height: 5),
+                        Text.rich(TextSpan(
+                          style: const TextStyle(fontSize: 12, height: 1.35),
+                          children: [
+                            TextSpan(text: 'DEPARTAMENTO: ', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, letterSpacing: 0.3, color: pal.gris)),
+                            TextSpan(text: '🗂 $depto', style: TextStyle(fontWeight: FontWeight.w800, color: colorDepto)),
+                          ],
+                        )),
+                      ],
+                      if (tipoMostrar.isNotEmpty) ...[
+                        const SizedBox(height: 4),
+                        Text.rich(TextSpan(
+                          style: const TextStyle(fontSize: 12, height: 1.35),
+                          children: [
+                            TextSpan(text: 'TIPO: ', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, letterSpacing: 0.3, color: pal.gris)),
+                            TextSpan(text: '🏷 $tipoMostrar', style: TextStyle(fontWeight: FontWeight.w800, color: pal.tinta)),
+                          ],
+                        )),
+                      ],
+                    ],
+                  ),
+                ),
+                if (destNombre.isNotEmpty || devNombre.isNotEmpty || durTexto.isNotEmpty || aBool(o['en_pausa']))
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 7),
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 4,
+                      children: [
+                        if (destNombre.isNotEmpty)
+                          Text('👤 Para: $destNombre', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: pal.oscuro(const Color(0xFF0F766E)))),
+                        if (aBool(o['en_pausa']))
+                          Text('⏸ En pausa${txt(o, 'motivo_pausa').isEmpty ? '' : ' · ${txt(o, 'motivo_pausa')}'}',
+                              style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: pal.oscuro(const Color(0xFFB45309)))),
+                        if (devNombre.isNotEmpty) Text('👤 $devNombre', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: pal.gris)),
+                        if (durTexto.isNotEmpty) Text('⏱ $durTexto', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: pal.gris)),
+                      ],
+                    ),
+                  ),
                 if (titulo.isNotEmpty && titulo != desc)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 4),
