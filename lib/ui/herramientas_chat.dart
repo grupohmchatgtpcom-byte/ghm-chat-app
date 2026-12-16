@@ -6,11 +6,18 @@ import 'apariencia.dart';
 
 /// Las herramientas que la app ya hace por sí misma (fase 6, una por una). Las demás se ofrecen igual y dicen que
 /// por ahora se usan desde el chat web.
-const herramientasNativas = {'revision_gratis', 'mi_aviso', 'cobro', 'descuento', 'solicitud_pago', 'presupuesto', 'egreso', 'ingreso', 'observacion', 'catalogo', 'mi_planificacion', 'planificacion_diaria', 'panel_equipo', 'cierre_cajas', 'cierre_tienda', 'devolucion_factura', 'mi_ruta', 'planificar_rutas', 'pedido_pop', 'pedido_comodato', 'pedido', 'cotizacion', 'pos', 'asistencia', 'carga_compra', 'solicitud_ajuste', 'solicitud_traslado', 'descuentos_dia', 'checkin_diario', 'lavado_vehiculo', 'salida_vehiculo', 'carga_combustible', 'descarga_combustible', 'checkin_equipos', 'checkin_llaves', 'checkin_supervisor_tienda', 'checkin_vehiculos', 'cambio_negociacion', 'cambio_retiro_entrega', 'conteo_inventario', 'codigos_barras'};
+const herramientasNativas = {'revision_gratis', 'mi_aviso', 'cobro', 'descuento', 'solicitud_pago', 'presupuesto', 'egreso', 'ingreso', 'observacion', 'catalogo', 'mi_planificacion', 'planificacion_diaria', 'panel_equipo', 'cierre_cajas', 'cierre_tienda', 'devolucion_factura', 'mi_ruta', 'planificar_rutas', 'pedido_pop', 'pedido_comodato', 'pedido', 'cotizacion', 'pos', 'asistencia', 'carga_compra', 'solicitud_ajuste', 'solicitud_traslado', 'descuentos_dia', 'checkin_diario', 'lavado_vehiculo', 'salida_vehiculo', 'carga_combustible', 'descarga_combustible', 'checkin_equipos', 'checkin_llaves', 'checkin_supervisor_tienda', 'checkin_vehiculos', 'cambio_negociacion', 'cambio_retiro_entrega', 'conteo_inventario', 'codigos_barras', 'deuda_colaborador'};
 
 /// Si el chat tiene el ⊞: los grupos y «Tú»; al admin (`permisos.admin`, el rol `Admin#<negocio>`), también los chats
 /// 1 a 1 (11 nov 2026, `App\Chat\HerramientasDelAdmin`). A quien no es admin, un 1 a 1 no le da herramientas.
 bool chatConHerramientas(Conversacion c, {required bool admin}) => c.esGrupo || c.esPropia || (admin && c.tipo == 'privada');
+
+/// Herramientas retiradas del menú `+` (`⊞`) del chat porque ahora se disparan automáticamente desde el ERP/POS
+/// (p. ej. `verificacion_pago_tienda`, que entra sola desde el POS al cobrar con Transferencia Banesco El Rey).
+const herramientasRetiradasDelMenu = {'verificacion_pago_tienda'};
+
+List<Map<String, dynamic>> filtrarHerramientasActivas(List<Map<String, dynamic>> lista) =>
+    lista.where((h) => !herramientasRetiradasDelMenu.contains(aTexto(h['clave']).trim())).toList();
 
 /// Lo que da `ajax/integraciones` (o lo guardado en el teléfono): las herramientas del chat y, al admin, que vienen TODAS
 /// (`admin_todas`, 11 nov 2026): primero las de este chat y después las demás, cada una con `en_chat = false` y su
@@ -21,9 +28,13 @@ class HerramientasDelChat {
   /// La respuesta del servidor, lo guardado desde la 0.9.36 (con las claves del admin) o una lista suelta, que es lo que
   /// se guardaba antes (y lo que se sigue guardando a quien no es admin).
   factory HerramientasDelChat.fromJson(dynamic j) {
-    if (j is List) return HerramientasDelChat(lista: aListaDeMapas(j));
+    if (j is List) return HerramientasDelChat(lista: filtrarHerramientasActivas(aListaDeMapas(j)));
     final m = aMapa(j);
-    return HerramientasDelChat(lista: aListaDeMapas(m['extensiones']), adminTodas: aBool(m['admin_todas']), avisoFuera: aTexto(m['aviso_fuera']).trim());
+    return HerramientasDelChat(
+      lista: filtrarHerramientasActivas(aListaDeMapas(m['extensiones'])),
+      adminTodas: aBool(m['admin_todas']),
+      avisoFuera: aTexto(m['aviso_fuera']).trim(),
+    );
   }
 
   final List<Map<String, dynamic>> lista;
@@ -52,7 +63,7 @@ int herramientaUsos(Map<String, dynamic> h) => aInt(h['usos']);
 ///  3. Mayor cantidad de usos frecuentes (`usos` descendente).
 ///  4. Orden original.
 List<Map<String, dynamic>> ordenarHerramientas(List<Map<String, dynamic>> lista) {
-  final indexadas = lista.asMap().entries.toList();
+  final indexadas = filtrarHerramientasActivas(lista).asMap().entries.toList();
   indexadas.sort((a, b) {
     final ha = a.value;
     final hb = b.value;

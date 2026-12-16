@@ -68,6 +68,7 @@ import 'mi_cierre_caja.dart';
 import 'devolucion_factura.dart';
 import 'cobro.dart';
 import 'descuentos_dia.dart';
+import 'deudas_colaboradores_form.dart';
 import 'comentarios.dart';
 import 'compartir_con.dart';
 import 'descuento.dart';
@@ -1478,6 +1479,10 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
         // «Checkin de Supervisor de Tienda» (Supervisión Master, 0.9.74): resumen publicado en el chat si viene de uno.
         final sup = await abrirCheckinSupervisorTienda(context, api: _estado.api, conv: widget.conversacion.id);
         if (sup != null) _alGuardarHerramienta(sup);
+      case 'deuda_colaborador':
+        // «Deuda de colaborador» (CxP de colaboradores, 0.9.91): al guardar publica ficha en el grupo CxP de colaboradores.
+        final movDeuda = await abrirNuevoMovimientoDeuda(context, api: _estado.api);
+        if (movDeuda != null) _alGuardarHerramienta(movDeuda);
       case 'checkin_vehiculos':
         // «Checkin de vehículos» (0.9.18): su ficha sale en este chat si tiene la herramienta.
         final inspeccion = await abrirCheckinVehiculos(context, api: _estado.api, conv: widget.conversacion.id);

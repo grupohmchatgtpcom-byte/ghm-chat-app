@@ -130,6 +130,8 @@ class MiPanel {
     this.checkinEquiposPorHacer = 0,
     this.checkinLlavesPorHacer = 0,
     this.checkinSupervisorResumen,
+    this.deudasColaboradoresResumen,
+    this.verificacionPagosTiendaResumen,
     this.vehiculosVencidas = 0,
     this.revisionPorContactar = 0,
     this.codigosBarrasSin = 0,
@@ -182,6 +184,8 @@ class MiPanel {
       checkinEquiposPorHacer: aInt(j['checkin_equipos_por_hacer']),
       checkinLlavesPorHacer: aInt(j['checkin_llaves_por_hacer']),
       checkinSupervisorResumen: j['checkin_supervisor_resumen'] is Map<String, dynamic> ? j['checkin_supervisor_resumen'] as Map<String, dynamic> : null,
+      deudasColaboradoresResumen: j['deudas_colaboradores_resumen'] is Map<String, dynamic> ? j['deudas_colaboradores_resumen'] as Map<String, dynamic> : null,
+      verificacionPagosTiendaResumen: j['verificacion_pagos_tienda_resumen'] is Map<String, dynamic> ? j['verificacion_pagos_tienda_resumen'] as Map<String, dynamic> : null,
       vehiculosVencidas: aInt(j['vehiculos_vencidas']),
       revisionPorContactar: aInt(j['revision_por_contactar']),
       codigosBarrasSin: aInt(j['codigos_barras_sin']),
@@ -255,6 +259,12 @@ class MiPanel {
 
   /// «Supervisión Master» (0.9.74): {visitas_mes, promedio_mes, criticos_mes, tiendas_pendientes} o null.
   final Map<String, dynamic>? checkinSupervisorResumen;
+
+  /// «Deudas de colaboradores» (0.9.94): {con_deuda, total_colaboradores, saldo_pendiente, saldo_pendiente_txt} o null.
+  final Map<String, dynamic>? deudasColaboradoresResumen;
+
+  /// «Verificación de pagos de tienda» (0.9.94): {pendientes, pendientes_usd, pendientes_txt, verificados, procesados, total} o null.
+  final Map<String, dynamic>? verificacionPagosTiendaResumen;
 
   /// «Vehículos» (0.9.18): los trabajos de taller vencidos.
   final int vehiculosVencidas;

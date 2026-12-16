@@ -1,5 +1,22 @@
 [
   {
+    "version": "0.9.94",
+    "build": 120,
+    "fecha": "2026-12-16",
+    "novedades": [
+      {
+        "emoji": "🏦",
+        "titulo": "Verificación de pagos de tienda (Banesco El Rey)",
+        "texto": "Al cobrar de contado en el POS con Transferencia Banesco El Rey ahora adjuntas de 1 a 3 comprobantes (foto y/o PDF) directo junto a la referencia, generando automáticamente su ficha interactiva de 3 pasos (Enviado → Verificado → Procesado) y su nuevo Dashboard en Mi panel con desglose completo de factura, productos e impuestos."
+      },
+      {
+        "emoji": "🧾",
+        "titulo": "Deudas de colaboradores (CxP)",
+        "texto": "Nuevo módulo nativo en Mi panel y herramienta rápida en el chat para consultar saldos pendientes en USD/Bs, ver estados de cuenta cronológicos y registrar cargos o abonos con tarjeta en vivo."
+      }
+    ]
+  },
+  {
     "version": "0.9.93",
     "build": 119,
     "fecha": "2026-12-15",

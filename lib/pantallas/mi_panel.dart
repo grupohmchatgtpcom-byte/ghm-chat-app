@@ -43,6 +43,8 @@ import 'ventas.dart';
 import 'visitas_panel.dart';
 import 'ubicaciones_panel.dart';
 import 'planificacion_diaria_panel.dart';
+import 'deudas_colaboradores.dart';
+import 'verificacion_pagos_tienda.dart';
 import '../ui/apariencia.dart';
 import '../ui/flujo_caja_ui.dart';
 
@@ -314,6 +316,24 @@ class _Botones extends StatelessWidget {
     // «Planificación diaria» nativo en Mi panel (app 0.9.86): cumplimiento diario, rachas y equipo asignado.
     if (p.ve('planificacion_diaria')) {
       cuadros.add(BotonPlanificacionDiariaPanel(api: api, vez: p, alTocar: () => abrir(PlanificacionDiariaPanelPantalla(api: api))));
+    }
+    // «Deudas de colaboradores» (CxP de colaboradores) nativo en Mi panel (app 0.9.94).
+    if (p.ve('deudas_colaboradores')) {
+      cuadros.add(BotonDeudasColaboradoresPanel(
+        api: api,
+        vez: p,
+        resumenInicial: p.deudasColaboradoresResumen,
+        alTocar: () => abrir(DeudasColaboradoresPantalla(api: api)),
+      ));
+    }
+    // «Verificación de pagos de tienda» (Transferencia Banesco El Rey) nativo en Mi panel (app 0.9.94).
+    if (p.ve('verificacion_pagos_tienda')) {
+      cuadros.add(BotonVerificacionPagosTiendaPanel(
+        api: api,
+        vez: p,
+        resumenInicial: p.verificacionPagosTiendaResumen,
+        alTocar: () => abrir(VerificacionPagosTiendaPantalla(api: api)),
+      ));
     }
     // «Material de marketing» (app 0.9.45, 20 nov 2026), como la web: 📣 sobre cian y lo que toca publicar hoy. Solo ver y
     // descargar; publicar sigue en la web. Lo enciende el servidor (`APP_CON_MARKETING`) si el módulo de David está arriba.

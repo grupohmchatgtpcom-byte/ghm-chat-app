@@ -1,5 +1,9 @@
+import 'dart:io';
+
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:image_picker/image_picker.dart';
 
 import '../api/api.dart';
 import '../estado/pos_estado.dart';
@@ -8,8 +12,13 @@ import '../modelos/mensaje.dart';
 import '../modelos/util.dart';
 import '../ui/abrir_archivo.dart';
 import '../ui/apariencia.dart';
+import '../ui/camara.dart';
 import '../ui/ficha_comun.dart' show avisoCorto;
 import 'cashea.dart' show LogoCashea, czAmarillo, czTintaFija;
+import 'visor_imagenes.dart';
+
+/// Hook opcional para pruebas de selección de comprobantes Banesco El Rey (`custom_pay_8`) en POS.
+Future<List<File>> Function(int libres)? selectorArchivosVptDePrueba;
 
 /// El cobro de la venta (fase 6), el modal «Finalizar venta» del POS en una pantalla. El servidor calcula todo
 /// (`App\PosApp\Cobro`): la app manda qué métodos y cuánto escribió el cajero —en Bs si el método es en Bs— y enseña lo
@@ -155,9 +164,20 @@ class _PosCobroPantallaState extends State<PosCobroPantalla> {
     if (clave != null) _e.agregarPago(clave);
   }
 
+  List<String> _todosLosBloqueos(Map<String, dynamic> c) {
+    final vistos = <String>{};
+    final salida = <String>[];
+    for (final b in [..._textos(c['bloqueos']), ..._e.bloqueosComprobantesVpt()]) {
+      final t = b.trim();
+      if (t.isNotEmpty && vistos.add(t)) salida.add(t);
+    }
+    return salida;
+  }
+
   Future<void> _finalizar({bool confirmarStock = false}) async {
+    if (_e.subiendoComprobantesVpt) return;
     if (_e.calculando) await _e.recalcular();
-    if (_textos(_e.cobro['bloqueos']).isNotEmpty) return;
+    if (_todosLosBloqueos(_e.cobro).isNotEmpty) return;
     setState(() => _error = null);
     try {
       final venta = await _e.finalizarVenta(confirmarStock: confirmarStock);
@@ -195,11 +215,11 @@ class _PosCobroPantallaState extends State<PosCobroPantalla> {
   @override
   Widget build(BuildContext context) {
     final c = _e.cobro;
-    final bloqueos = _textos(c['bloqueos']);
+    final bloqueos = _todosLosBloqueos(c);
     final avisos = _textos(c['avisos']);
     final puede = aMapa(c['puede']);
     final verBs = aBool(puede['ver_bs']);
-    final listo = c.isNotEmpty && !_e.calculando;
+    final listo = c.isNotEmpty && !_e.calculando && !_e.subiendoComprobantesVpt;
     return Scaffold(
       backgroundColor: pal.pantalla(pal.superficie),
       appBar: AppBar(backgroundColor: pal.fondo, surfaceTintColor: Colors.white, foregroundColor: pal.tinta, title: const Text('Cobrar')),
@@ -259,7 +279,7 @@ class _PosCobroPantallaState extends State<PosCobroPantalla> {
           child: FilledButton(
             onPressed: _e.guardando || !listo || bloqueos.isNotEmpty ? null : _finalizar,
             style: FilledButton.styleFrom(backgroundColor: widget.color, minimumSize: const Size.fromHeight(48)),
-            child: Text(_e.guardando ? '⏳ Registrando la venta…' : (_e.calculando ? 'Calculando…' : 'Finalizar venta')),
+            child: Text(_e.guardando ? '⏳ Registrando la venta…' : (_e.subiendoComprobantesVpt ? '⏳ Subiendo comprobante…' : (_e.calculando ? 'Calculando…' : 'Finalizar venta'))),
           ),
         ),
       ),
@@ -544,7 +564,21 @@ class _FilaPago extends StatelessWidget {
               ),
             ),
           ],
-          if (campo.isNotEmpty) ...[
+          if (estado.pideComprobantesBanescoRey(pago)) ...[
+            const SizedBox(height: 8),
+            Padding(
+              padding: const EdgeInsets.only(right: 6),
+              child: _FilaReferenciaYComprobantesBanescoRey(
+                key: ValueKey('vpt_banesco_rey_${pago.hashCode}'),
+                estado: estado,
+                pago: pago,
+                referencia: referencia,
+                campoNombre: campo.isNotEmpty ? aTexto(m['campo_nombre']) : 'Referencia del banco',
+                obligatoria: obligatoria,
+                ayuda: ayuda,
+              ),
+            ),
+          ] else if (campo.isNotEmpty) ...[
             const SizedBox(height: 8),
             Padding(
               padding: const EdgeInsets.only(right: 6),
@@ -709,4 +743,388 @@ Future<void> avisarEnvioRepetido(BuildContext context, String? aviso) async {
       actions: [FilledButton(onPressed: () => Navigator.of(d).pop(), child: const Text('Entendido'))],
     ),
   );
+}
+
+/// Exclusivo para «Transferencia Banesco El Rey» (`custom_pay_8`) en venta final de contado:
+/// coloca el selector de comprobantes (1 a 3 fotos JPG/PNG/WEBP y/o PDF) al lado de la referencia.
+class _FilaReferenciaYComprobantesBanescoRey extends StatelessWidget {
+  const _FilaReferenciaYComprobantesBanescoRey({
+    super.key,
+    required this.estado,
+    required this.pago,
+    required this.referencia,
+    required this.campoNombre,
+    required this.obligatoria,
+    required this.ayuda,
+  });
+
+  final PosEstado estado;
+  final PagoPos pago;
+  final TextEditingController referencia;
+  final String campoNombre;
+  final bool obligatoria;
+  final String ayuda;
+
+  int get _libres => kMaxComprobantesBanescoRey - pago.comprobantesVpt.length - pago.subiendoComprobantesVpt;
+
+  Future<void> _elegirOrigen(BuildContext context) async {
+    if (_libres <= 0) {
+      avisoCorto(context, 'Máximo $kMaxComprobantesBanescoRey comprobantes por pago.');
+      return;
+    }
+    if (selectorArchivosVptDePrueba != null) {
+      final archivos = await selectorArchivosVptDePrueba!(_libres);
+      for (final f in archivos.take(_libres)) {
+        await estado.subirComprobanteBanescoRey(pago, f);
+      }
+      return;
+    }
+    final opcion = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      backgroundColor: pal.tarjeta,
+      builder: (hoja) => SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(8, 0, 8, 4),
+                child: Text('Adjuntar comprobante Banesco El Rey', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: pal.tinta)),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(8, 0, 8, 10),
+                child: Text(
+                  'Obligatorio: mínimo 1 y máximo 3 archivos (foto JPG, PNG, WEBP o documento PDF).',
+                  style: TextStyle(fontSize: 12.5, color: pal.tinta2),
+                ),
+              ),
+              ListTile(
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                leading: CircleAvatar(backgroundColor: pal.claro(const Color(0xFFE0F2FE)), child: const Icon(Icons.photo_camera_rounded, color: Color(0xFF0284C7))),
+                title: Text('Tomar foto con cámara', style: TextStyle(fontWeight: FontWeight.w700, color: pal.tinta)),
+                subtitle: Text('Fotografía directa del comprobante', style: TextStyle(fontSize: 12.5, color: pal.gris)),
+                onTap: () => Navigator.of(hoja).pop('camara'),
+              ),
+              ListTile(
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                leading: CircleAvatar(backgroundColor: pal.claro(const Color(0xFFDCFCE7)), child: const Icon(Icons.photo_library_rounded, color: Color(0xFF15803D))),
+                title: Text('Elegir foto de galería', style: TextStyle(fontWeight: FontWeight.w700, color: pal.tinta)),
+                subtitle: Text('JPG, JPEG, PNG o WEBP', style: TextStyle(fontSize: 12.5, color: pal.gris)),
+                onTap: () => Navigator.of(hoja).pop('galeria'),
+              ),
+              ListTile(
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                leading: CircleAvatar(backgroundColor: pal.claro(const Color(0xFFFEE2E2)), child: const Icon(Icons.picture_as_pdf_rounded, color: Color(0xFFDC2626))),
+                title: Text('Elegir archivo PDF o imagen', style: TextStyle(fontWeight: FontWeight.w700, color: pal.tinta)),
+                subtitle: Text('Recibo PDF del banco o imagen (máx. 15 MB)', style: TextStyle(fontSize: 12.5, color: pal.gris)),
+                onTap: () => Navigator.of(hoja).pop('archivo'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (opcion == null || !context.mounted) return;
+    try {
+      if (opcion == 'camara') {
+        final x = await tomarFotoEnLaApp(context, lado: 1600, calidad: 80);
+        if (x == null) return;
+        await estado.subirComprobanteBanescoRey(pago, File(x.path), nombreOriginal: x.name.isNotEmpty ? x.name : 'comprobante.jpg');
+      } else if (opcion == 'galeria') {
+        final picker = ImagePicker();
+        final libres = _libres;
+        final List<XFile> fotos = libres > 1 ? await picker.pickMultiImage(limit: libres) : [if (await picker.pickImage(source: ImageSource.gallery) case final x?) x];
+        for (final x in fotos.take(libres)) {
+          final bytes = await x.readAsBytes();
+          if (bytes.isEmpty) continue;
+          final extOrig = x.name.split('.').last.toLowerCase();
+          final ext = const {'jpg', 'jpeg', 'png', 'webp'}.contains(extOrig) ? extOrig : 'jpg';
+          final dir = Directory('${Directory.systemTemp.path}${Platform.pathSeparator}vpt_pos_stage');
+          if (!await dir.exists()) await dir.create(recursive: true);
+          final tmp = File('${dir.path}${Platform.pathSeparator}vpt_${DateTime.now().microsecondsSinceEpoch}.$ext');
+          await tmp.writeAsBytes(bytes, flush: true);
+          await estado.subirComprobanteBanescoRey(pago, tmp, nombreOriginal: x.name.isNotEmpty ? x.name : 'comprobante.$ext');
+        }
+      } else if (opcion == 'archivo') {
+        final libres = _libres;
+        final res = await FilePicker.pickFiles(
+          type: FileType.custom,
+          allowedExtensions: const ['pdf', 'jpg', 'jpeg', 'png', 'webp'],
+          allowMultiple: libres > 1,
+        );
+        if (res == null || res.files.isEmpty) return;
+        for (final pf in res.files.take(libres)) {
+          final ruta = pf.path;
+          if (ruta == null || ruta.isEmpty) continue;
+          await estado.subirComprobanteBanescoRey(pago, File(ruta), nombreOriginal: pf.name);
+        }
+      }
+    } on PlatformException {
+      if (context.mounted) avisoCorto(context, 'No se pudo abrir el selector de archivos.', mal: true);
+    }
+  }
+
+  void _abrirComprobante(BuildContext context, ComprobanteVptPos item) {
+    final imgUrl = (item.previewUrl ?? (!item.esPdf ? item.url : null));
+    if (imgUrl != null && imgUrl.trim().isNotEmpty) {
+      final resuelta = urlDelSitio(imgUrl);
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => VisorImagenes(
+            imagenes: [NetworkImage(resuelta)],
+            titulo: item.nombre,
+          ),
+        ),
+      );
+      return;
+    }
+    if (item.url.trim().isNotEmpty) {
+      abrirEnlace(context, urlDelSitio(item.url));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final lista = pago.comprobantesVpt;
+    final subiendo = pago.subiendoComprobantesVpt > 0;
+    final n = lista.length;
+    final ok = n >= kMinComprobantesBanescoRey && n <= kMaxComprobantesBanescoRey;
+    final lleno = n >= kMaxComprobantesBanescoRey;
+    final montoActivo = (pago.monto ?? 0) > 0;
+    final faltaObligatorio = montoActivo && !ok && !subiendo;
+
+    final Color colorBorde = ok
+        ? pal.claro(const Color(0xFF86EFAC))
+        : (faltaObligatorio ? pal.oscuro(_rojo) : pal.borde);
+    final Color colorFondo = ok
+        ? pal.claro(const Color(0xFFF0FDF4))
+        : (faltaObligatorio ? pal.claro(const Color(0xFFFEF2F2)) : pal.superficie);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              flex: 11,
+              child: TextField(
+                key: const ValueKey('cobro_banesco_rey_referencia'),
+                controller: referencia,
+                keyboardType: obligatoria ? TextInputType.number : TextInputType.text,
+                maxLength: 80,
+                decoration: _decoracion(ayuda).copyWith(labelText: '$campoNombre${obligatoria ? ' *' : ''}'),
+                onChanged: (t) => estado.cambiarPago(pago, referencia: t),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              flex: 12,
+              child: Material(
+                color: colorFondo,
+                borderRadius: BorderRadius.circular(10),
+                child: InkWell(
+                  key: const ValueKey('cobro_banesco_rey_adjuntar'),
+                  borderRadius: BorderRadius.circular(10),
+                  onTap: lleno || subiendo ? null : () => _elegirOrigen(context),
+                  child: Container(
+                    constraints: const BoxConstraints(minHeight: 48),
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: colorBorde, width: faltaObligatorio ? 1.4 : 1),
+                    ),
+                    child: Row(
+                      children: [
+                        if (subiendo)
+                          const SizedBox(width: 17, height: 17, child: CircularProgressIndicator(strokeWidth: 2.2))
+                        else
+                          Icon(
+                            lleno ? Icons.check_circle_rounded : Icons.attach_file_rounded,
+                            size: 18,
+                            color: ok ? pal.oscuro(_verde) : (faltaObligatorio ? pal.oscuro(_rojo) : pal.azulPrimario),
+                          ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                subiendo
+                                    ? 'Subiendo…'
+                                    : (lleno
+                                        ? 'Listo (3/3)'
+                                        : (n == 0 ? 'Comprobante *' : 'Agregar otro')),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: ok ? pal.oscuro(_verde) : (faltaObligatorio ? pal.oscuro(_rojo) : pal.tinta),
+                                ),
+                              ),
+                              Text(
+                                '$n/$kMaxComprobantesBanescoRey · Foto o PDF',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                  color: ok ? pal.oscuro(_verde) : (faltaObligatorio ? pal.oscuro(_rojo) : pal.gris),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+        if (pago.errorComprobanteVpt != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 5),
+            child: Text(
+              pago.errorComprobanteVpt!,
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: pal.oscuro(_rojo)),
+            ),
+          ),
+        if (lista.isNotEmpty) ...[
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (var i = 0; i < lista.length; i++)
+                _ChipComprobanteBanescoRey(
+                  item: lista[i],
+                  alVer: () => _abrirComprobante(context, lista[i]),
+                  alQuitar: () => estado.quitarComprobanteBanescoRey(pago, i),
+                ),
+            ],
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _ChipComprobanteBanescoRey extends StatelessWidget {
+  const _ChipComprobanteBanescoRey({
+    required this.item,
+    required this.alVer,
+    required this.alQuitar,
+  });
+
+  final ComprobanteVptPos item;
+  final VoidCallback alVer;
+  final VoidCallback alQuitar;
+
+  @override
+  Widget build(BuildContext context) {
+    final thumbUrl = item.previewUrl ?? (!item.esPdf && item.url.isNotEmpty ? item.url : null);
+    return Container(
+      constraints: const BoxConstraints(maxWidth: 215, minHeight: 36),
+      decoration: BoxDecoration(
+        color: pal.tarjeta,
+        borderRadius: BorderRadius.circular(9),
+        border: Border.all(color: pal.claro(const Color(0xFF86EFAC))),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          InkWell(
+            borderRadius: const BorderRadius.horizontal(left: Radius.circular(8)),
+            onTap: alVer,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(5, 4, 6, 4),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (thumbUrl != null && thumbUrl.isNotEmpty)
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(5),
+                      child: Stack(
+                        alignment: Alignment.bottomRight,
+                        children: [
+                          Image.network(
+                            urlDelSitio(thumbUrl),
+                            width: 28,
+                            height: 28,
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, __, ___) => Container(
+                              width: 28,
+                              height: 28,
+                              alignment: Alignment.center,
+                              color: item.esPdf ? const Color(0xFFFEE2E2) : const Color(0xFFE0F2FE),
+                              child: Text(
+                                item.esPdf ? 'PDF' : 'IMG',
+                                style: TextStyle(fontSize: 8.5, fontWeight: FontWeight.w900, color: item.esPdf ? const Color(0xFFB91C1C) : const Color(0xFF0369A1)),
+                              ),
+                            ),
+                          ),
+                          if (item.esPdf)
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 2.5, vertical: 0.5),
+                              decoration: BoxDecoration(color: const Color(0xFFDC2626), borderRadius: BorderRadius.circular(3)),
+                              child: const Text('PDF', style: TextStyle(fontSize: 6.5, fontWeight: FontWeight.w900, color: Colors.white)),
+                            ),
+                        ],
+                      ),
+                    )
+                  else
+                    Container(
+                      width: 28,
+                      height: 28,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: item.esPdf ? const Color(0xFFFEE2E2) : const Color(0xFFE0F2FE),
+                        borderRadius: BorderRadius.circular(5),
+                      ),
+                      child: Text(
+                        item.esPdf ? 'PDF' : 'IMG',
+                        style: TextStyle(fontSize: 9, fontWeight: FontWeight.w900, color: item.esPdf ? const Color(0xFFB91C1C) : const Color(0xFF0369A1)),
+                      ),
+                    ),
+                  const SizedBox(width: 6),
+                  Flexible(
+                    child: Text(
+                      item.nombre,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: pal.tinta),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          if (item.esPdf && item.url.isNotEmpty)
+            InkWell(
+              onTap: () => abrirEnlace(context, urlDelSitio(item.url)),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+                child: Icon(Icons.open_in_new_rounded, size: 15, color: pal.oscuro(const Color(0xFFB91C1C))),
+              ),
+            ),
+          InkWell(
+            borderRadius: const BorderRadius.horizontal(right: Radius.circular(8)),
+            onTap: alQuitar,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(4, 6, 7, 6),
+              child: Icon(Icons.close_rounded, size: 16, color: pal.gris),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }

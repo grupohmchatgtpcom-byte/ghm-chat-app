@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
@@ -186,6 +187,52 @@ class LineaPos {
   }
 }
 
+/// Método exclusivo que exige de 1 a 3 comprobantes (foto y/o PDF) en ventas finales de contado:
+/// «Transferencia Banesco El Rey» (`custom_pay_8`).
+const kMetodoBanescoElRey = 'custom_pay_8';
+const kMinComprobantesBanescoRey = 1;
+const kMaxComprobantesBanescoRey = 3;
+
+/// Un comprobante pre-subido al servidor (`POST /pos/verificacion-pagos-tienda/subir-comprobante`) para `custom_pay_8`.
+class ComprobanteVptPos {
+  ComprobanteVptPos({
+    required this.ruta,
+    required this.nombre,
+    required this.mime,
+    required this.esPdf,
+    this.url = '',
+    this.previewUrl,
+  });
+
+  factory ComprobanteVptPos.fromJson(Map<String, dynamic> j, {String? nombreFallback}) {
+    final ruta = aTexto(j['ruta']).trim();
+    final nom = aTexto(j['nombre']).trim();
+    final prev = aTexto(j['preview_url']).trim();
+    return ComprobanteVptPos(
+      ruta: ruta,
+      nombre: nom.isNotEmpty ? nom : (nombreFallback?.trim().isNotEmpty == true ? nombreFallback!.trim() : 'Comprobante'),
+      mime: aTexto(j['mime']).trim(),
+      esPdf: aBool(j['es_pdf']) || ruta.toLowerCase().endsWith('.pdf'),
+      url: aTexto(j['url']).trim(),
+      previewUrl: prev.isEmpty ? null : prev,
+    );
+  }
+
+  final String ruta;
+  final String nombre;
+  final String mime;
+  final bool esPdf;
+  final String url;
+  final String? previewUrl;
+
+  Map<String, dynamic> paraServidor() => {
+        'ruta': ruta,
+        'nombre': nombre,
+        'mime': mime.isNotEmpty ? mime : (esPdf ? 'application/pdf' : 'image/jpeg'),
+        'es_pdf': esPdf,
+      };
+}
+
 /// Un pago de la venta, como lo escribe el cajero: el monto en Bs si el método es en Bs, en $ si no.
 class PagoPos {
   PagoPos(this.metodo, {this.monto, this.auto = false});
@@ -194,6 +241,11 @@ class PagoPos {
   double? monto;
   String referencia = '';
   int? puntoVentaId;
+
+  /// Comprobantes (1 a 3 fotos y/o PDFs) exclusivos de `custom_pay_8` (Transferencia Banesco El Rey).
+  final List<ComprobanteVptPos> comprobantesVpt = [];
+  int subiendoComprobantesVpt = 0;
+  String? errorComprobanteVpt;
 
   /// El monto lo puso la app (lo que faltaba), no el cajero: la fila «sin tocar» del POS web. En una venta Cashea, la
   /// fila de la inicial que sigue así se rehace sola con lo que no financia Cashea.
@@ -212,6 +264,8 @@ class PagoPos {
         'monto': monto ?? 0,
         if (referencia.trim().isNotEmpty) 'referencia': referencia.trim(),
         if (puntoVentaId != null) 'punto_venta_id': puntoVentaId,
+        if (metodo == kMetodoBanescoElRey && comprobantesVpt.isNotEmpty)
+          'comprobantes_vpt': [for (final c in comprobantesVpt) c.paraServidor()],
       };
 }
 
@@ -1380,6 +1434,9 @@ class PosEstado extends ChangeNotifier {
     p.metodo = metodo;
     p.referencia = '';
     p.puntoVentaId = metodoDe(metodo)?['pide_punto'] == true && puntos.isNotEmpty ? aInt(puntos.first['id']) : null;
+    p.comprobantesVpt.clear();
+    p.subiendoComprobantesVpt = 0;
+    p.errorComprobanteVpt = null;
     p.casheaTotal = null;
     p.auto = false;
     if (aCashea) {
@@ -1422,6 +1479,116 @@ class PosEstado extends ChangeNotifier {
 
   void cambiarAnticipo(bool v) {
     anticipo = v;
+    _cambioDelCarrito();
+  }
+
+  /// Exclusivo para `custom_pay_8` (Transferencia Banesco El Rey) en venta final de contado (no crédito, no cotización, no pedido).
+  bool pideComprobantesBanescoRey(PagoPos p) => esVenta && condicion != 'credito' && p.metodo == kMetodoBanescoElRey;
+
+  bool get subiendoComprobantesVpt => pagos.any((p) => pideComprobantesBanescoRey(p) && p.subiendoComprobantesVpt > 0);
+
+  List<String> bloqueosComprobantesVpt() {
+    if (!esVenta || condicion == 'credito') return const [];
+    final out = <String>[];
+    for (final p in pagos) {
+      if (p.metodo != kMetodoBanescoElRey || (p.monto ?? 0) <= 0) continue;
+      final etiqueta = aTexto(metodoDe(p.metodo)?['nombre']).trim().isNotEmpty
+          ? aTexto(metodoDe(p.metodo)?['nombre']).trim()
+          : 'Transferencia Banesco El Rey';
+      if (p.subiendoComprobantesVpt > 0) {
+        out.add('Espera un segundo mientras termina de subir el comprobante de $etiqueta.');
+      } else if (p.comprobantesVpt.length < kMinComprobantesBanescoRey) {
+        out.add('Para cobrar con «$etiqueta» debes adjuntar al menos $kMinComprobantesBanescoRey comprobante (foto o PDF, máximo $kMaxComprobantesBanescoRey) al lado de la referencia.');
+      } else if (p.comprobantesVpt.length > kMaxComprobantesBanescoRey) {
+        out.add('En «$etiqueta» puedes adjuntar como máximo $kMaxComprobantesBanescoRey comprobantes por pago.');
+      }
+    }
+    return out;
+  }
+
+  static String? _mimeComprobanteVpt(String nombre) {
+    final ext = nombre.split('.').last.toLowerCase();
+    return switch (ext) {
+      'pdf' => 'application/pdf',
+      'png' => 'image/png',
+      'webp' => 'image/webp',
+      'jpg' || 'jpeg' => 'image/jpeg',
+      _ => null,
+    };
+  }
+
+  /// Sube una foto (`jpg`, `jpeg`, `png`, `webp`) o `pdf` (máx. 15 MB) para una fila `custom_pay_8`.
+  Future<bool> subirComprobanteBanescoRey(PagoPos p, File archivo, {String? nombreOriginal}) async {
+    if (p.metodo != kMetodoBanescoElRey) return false;
+    if (p.comprobantesVpt.length + p.subiendoComprobantesVpt >= kMaxComprobantesBanescoRey) {
+      p.errorComprobanteVpt = 'Máximo $kMaxComprobantesBanescoRey comprobantes por pago.';
+      notifyListeners();
+      return false;
+    }
+    final nombre = (nombreOriginal ?? archivo.uri.pathSegments.last).trim();
+    final mime = _mimeComprobanteVpt(nombre);
+    if (mime == null) {
+      p.errorComprobanteVpt = 'Formato no permitido. Usa JPG, PNG, WEBP o PDF.';
+      notifyListeners();
+      return false;
+    }
+    try {
+      final tam = await archivo.length();
+      if (tam <= 0) {
+        p.errorComprobanteVpt = 'El archivo seleccionado está vacío.';
+        notifyListeners();
+        return false;
+      }
+      if (tam > 15 * 1024 * 1024) {
+        p.errorComprobanteVpt = 'El archivo supera el límite de 15 MB.';
+        notifyListeners();
+        return false;
+      }
+    } on FileSystemException {
+      p.errorComprobanteVpt = 'No se pudo leer el archivo del teléfono.';
+      notifyListeners();
+      return false;
+    }
+
+    p.subiendoComprobantesVpt++;
+    p.errorComprobanteVpt = null;
+    notifyListeners();
+    try {
+      final r = await api.formulario(
+        '/pos/verificacion-pagos-tienda/subir-comprobante',
+        campos: const {},
+        archivo: archivo,
+        campoArchivo: 'archivo',
+        nombre: nombre,
+        tipo: mime,
+      );
+      if (!aBool(r['ok']) || aTexto(r['ruta']).trim().isEmpty) {
+        final msg = aTexto(r['error']).isNotEmpty ? aTexto(r['error']) : (aTexto(r['message']).isNotEmpty ? aTexto(r['message']) : 'No se pudo subir el comprobante.');
+        throw ApiError(422, msg, null, r);
+      }
+      if (p.metodo == kMetodoBanescoElRey && p.comprobantesVpt.length < kMaxComprobantesBanescoRey) {
+        p.comprobantesVpt.add(ComprobanteVptPos.fromJson(r, nombreFallback: nombre));
+      }
+      p.subiendoComprobantesVpt = (p.subiendoComprobantesVpt - 1).clamp(0, 99);
+      _cambioDelCarrito();
+      return true;
+    } on ApiError catch (e) {
+      p.subiendoComprobantesVpt = (p.subiendoComprobantesVpt - 1).clamp(0, 99);
+      p.errorComprobanteVpt = e.sinRed ? 'Sin conexión al subir el comprobante.' : e.mensaje;
+      notifyListeners();
+      return false;
+    } catch (_) {
+      p.subiendoComprobantesVpt = (p.subiendoComprobantesVpt - 1).clamp(0, 99);
+      p.errorComprobanteVpt = 'Error al subir el comprobante.';
+      notifyListeners();
+      return false;
+    }
+  }
+
+  void quitarComprobanteBanescoRey(PagoPos p, int indice) {
+    if (indice < 0 || indice >= p.comprobantesVpt.length) return;
+    p.comprobantesVpt.removeAt(indice);
+    p.errorComprobanteVpt = null;
     _cambioDelCarrito();
   }
 
@@ -1742,6 +1909,10 @@ class PosEstado extends ChangeNotifier {
   /// Al facturar un pedido, [aCredito] es «Totalizar Pedido» (la factura queda por cobrar, sin pagos) y la
   /// conversación de donde se abrió va con ella: ahí la ficha del pedido pasa a Facturado, como en la web.
   Future<Map<String, dynamic>> finalizarVenta({bool confirmarStock = false, bool aCredito = false}) async {
+    if (!aCredito) {
+      final blVpt = bloqueosComprobantesVpt();
+      if (blVpt.isNotEmpty) throw ApiError(422, blVpt.first);
+    }
     guardando = true;
     notifyListeners();
     final enviadas = List<LineaPos>.of(lineas);

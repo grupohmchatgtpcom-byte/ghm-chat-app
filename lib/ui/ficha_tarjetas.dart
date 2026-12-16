@@ -48,6 +48,7 @@ import 'ficha_codigo_barras.dart';
 import 'ficha_combustible.dart';
 import 'ficha_comun.dart';
 import 'ficha_despacho_ruta.dart';
+import 'ficha_deuda_colaborador.dart';
 import 'ficha_egreso.dart';
 import 'ficha_inventario.dart';
 import 'ficha_lavado_salida.dart';
@@ -58,6 +59,7 @@ import 'ficha_revision_pedido.dart';
 import 'ficha_sugerencia.dart';
 import 'ficha_traslado.dart';
 import 'ficha_venta_pos.dart';
+import 'ficha_verificacion_pago_tienda.dart';
 import 'foto_producto.dart';
 import 'galeria_soportes.dart';
 import 'soportes_pedido.dart';
@@ -167,6 +169,8 @@ class TarjetaFicha extends StatelessWidget {
       TipoFicha.precioProducto => TarjetaPrecioProducto(ficha: ficha, c: contexto, comentar: _Comentar(ficha: ficha, c: contexto)),
       TipoFicha.planificacionDiaria => TarjetaPlanificacionDiaria(ficha: ficha, c: contexto, comentar: _Comentar(ficha: ficha, c: contexto)),
       TipoFicha.despachoRuta => TarjetaDespachoRuta(ficha: ficha, c: contexto),
+      TipoFicha.deudaColaborador => TarjetaDeudaColaborador(ficha: ficha, c: contexto),
+      TipoFicha.verificacionPagoTienda => TarjetaVerificacionPagoTienda(ficha: ficha, c: contexto),
       TipoFicha.tramite => _Tramite(ficha: ficha, c: contexto),
     };
   }
@@ -205,7 +209,7 @@ class _Comentar extends StatelessWidget {
 /// su permiso, como la web (`rrhh/uploads/{ruta}`).
 String urlFotoRrhh(String foto) {
   final limpio = foto.trim();
-  final mCol = RegExp(r'^/?colaboradores/(\d+/avatar.*)$').firstMatch(limpio);
+  final mCol = RegExp(r'^(?:https?://[^/]+)?/?colaboradores/(\d+/avatar.*)$').firstMatch(limpio);
   if (mCol != null) return '$apiBase/colaboradores/${mCol.group(1)}';
   final m = RegExp(r'uploads/((?:sigeh/)?(?:asistencia|autorizaciones|biometria_facial)/.+)$').firstMatch(limpio);
   return m == null ? urlDelSitio(limpio) : '$apiBase/rrhh/uploads/${m.group(1)}';

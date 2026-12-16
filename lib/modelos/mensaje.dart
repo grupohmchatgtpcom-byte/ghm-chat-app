@@ -221,13 +221,15 @@ class FichaAccion {
         'revision_sugerencia': 'Sugerencia de un cliente',
         'revision_pedido': 'Pedido de cliente',
         'despacho_ruta': 'Ruta de despacho',
+        'deuda_colaborador': 'Deuda de colaborador',
+        'verificacion_pago_tienda': 'Verificación de pago',
       }[entidadTipo] ??
       'Ficha';
 
   /// De quién o de qué es, en una línea, mientras la ficha no tenga su tarjeta (fase 5). Sale del snapshot: el
   /// `contenido` de las fichas nuevas (cobro, cotización, aviso de asistencia) es su JSON y no se enseña tal cual.
   String get lineaPrincipal {
-    for (final k in const ['linea', 'cliente', 'colaborador', 'descripcion', 'titulo']) {
+    for (final k in const ['linea', 'cliente', 'cliente_nombre', 'tienda_nombre', 'colaborador', 'descripcion', 'titulo']) {
       final v = _textoDe(snapshot[k]);
       if (v.isNotEmpty) return v;
     }
@@ -239,7 +241,7 @@ class FichaAccion {
     final partes = <String>[];
     final folio = _textoDe(snapshot['folio']).isNotEmpty ? _textoDe(snapshot['folio']) : _textoDe(snapshot['numero']);
     if (folio.isNotEmpty) partes.add(folio);
-    final total = snapshot['total_usd'] ?? snapshot['total'];
+    final total = snapshot['total_usd'] ?? snapshot['monto_usd'] ?? snapshot['total'];
     if (total is num && total > 0) partes.add('\$${formatoMonto(total)}');
     final estado = _textoDe(snapshot['estado_label']).isNotEmpty ? _textoDe(snapshot['estado_label']) : _textoDe(snapshot['resultado_label']);
     if (estado.isNotEmpty) partes.add(estado);

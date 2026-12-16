@@ -685,10 +685,35 @@ class MotorFaceApi extends MotorDeRostros {
     estado('preparando', 'Abriendo la cámara…', 6);
     try {
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('sin getUserMedia');
-      flujo = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: frontal ? 'user' : 'environment', width: { ideal: 640 }, height: { ideal: 480 } } });
+      var cara = frontal ? 'user' : 'environment';
+      var intentos = [
+        { audio: false, video: { facingMode: { ideal: cara }, width: { ideal: 640 }, height: { ideal: 480 } } },
+        { audio: false, video: { facingMode: { ideal: cara } } },
+        { audio: false, video: true },
+      ];
+      var errUlt = null, reintentoOcupada = false;
+      for (var i = 0; i < intentos.length; i++) {
+        try {
+          flujo = await navigator.mediaDevices.getUserMedia(intentos[i]);
+          break;
+        } catch (err) {
+          errUlt = err;
+          var n = (err && err.name) || '';
+          if (/NotAllowed|PermissionDenied|Security/i.test(n)) throw err;
+          if (!reintentoOcupada && /NotReadable|TrackStart|Abort/i.test(n)) {
+            reintentoOcupada = true;
+            await dormir(350);
+            i--;
+          }
+        }
+      }
+      if (!flujo) throw (errUlt || new Error('sin flujo'));
       video.srcObject = flujo;
       await video.play();
-      video.className = lienzo.className = frontal ? 'espejo' : '';
+      var pista = flujo.getVideoTracks && flujo.getVideoTracks()[0];
+      var cfg = (pista && typeof pista.getSettings === 'function') ? pista.getSettings() : {};
+      var espejoReal = cfg.facingMode ? cfg.facingMode !== 'environment' : frontal;
+      video.className = lienzo.className = espejoReal ? 'espejo' : '';
       if (!video.paused) video.classList.add('vivo');
       estable = 0; pausado = false;
       estado('buscando', 'Mira a la cámara', 0);

@@ -73,6 +73,8 @@ enum TipoFicha {
   precioProducto,
   planificacionDiaria,
   despachoRuta,
+  deudaColaborador,
+  verificacionPagoTienda,
   tramite,
 }
 
@@ -144,6 +146,8 @@ TipoFicha tipoDeFicha(FichaAccion f) {
   if (t == 'precio_producto' || c == 'precio_producto' || fmt == 'precio_producto') return TipoFicha.precioProducto;
   if (t == 'planificacion_diaria' || c == 'planificacion_diaria') return TipoFicha.planificacionDiaria;
   if (t == 'despacho_ruta' || c == 'despacho_ruta' || fmt == 'despacho_ruta') return TipoFicha.despachoRuta;
+  if (t == 'deuda_colaborador' || c == 'deuda_colaborador' || fmt == 'deuda_colaborador') return TipoFicha.deudaColaborador;
+  if (t == 'verificacion_pago_tienda' || c == 'verificacion_pago_tienda' || fmt == 'verificacion_pago_tienda') return TipoFicha.verificacionPagoTienda;
   return TipoFicha.tramite;
 }
 
