@@ -1,5 +1,17 @@
 [
   {
+    "version": "0.9.95",
+    "build": 121,
+    "fecha": "2026-12-16",
+    "novedades": [
+      {
+        "emoji": "📦",
+        "titulo": "Entregas GHM y herramienta «Hacer entrega»",
+        "texto": "Registra entregas internas con soporte fotográfico (1 a 6 fotos) eligiendo destinatario desde el menú + del chat, visualiza la tarjeta en vivo en el grupo Entregas GHM, confirma la recepción en un toque y consulta tu historial en Mi panel."
+      }
+    ]
+  },
+  {
     "version": "0.9.94",
     "build": 120,
     "fecha": "2026-12-16",

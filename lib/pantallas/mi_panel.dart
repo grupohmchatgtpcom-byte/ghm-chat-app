@@ -44,6 +44,7 @@ import 'visitas_panel.dart';
 import 'ubicaciones_panel.dart';
 import 'planificacion_diaria_panel.dart';
 import 'deudas_colaboradores.dart';
+import 'entregas_ghm.dart';
 import 'verificacion_pagos_tienda.dart';
 import '../ui/apariencia.dart';
 import '../ui/flujo_caja_ui.dart';
@@ -333,6 +334,15 @@ class _Botones extends StatelessWidget {
         vez: p,
         resumenInicial: p.verificacionPagosTiendaResumen,
         alTocar: () => abrir(VerificacionPagosTiendaPantalla(api: api)),
+      ));
+    }
+    // «Entregas GHM» (soporte fotográfico interno de entregas y confirmación de recepción) nativo en Mi panel (app 0.9.94).
+    if (p.ve('entregas_ghm')) {
+      cuadros.add(BotonEntregasGhmPanel(
+        api: api,
+        vez: p,
+        resumenInicial: p.entregasGhmResumen,
+        alTocar: () => abrir(EntregasGhmPantalla(api: api)),
       ));
     }
     // «Material de marketing» (app 0.9.45, 20 nov 2026), como la web: 📣 sobre cian y lo que toca publicar hoy. Solo ver y

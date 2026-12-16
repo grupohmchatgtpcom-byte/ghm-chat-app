@@ -69,6 +69,7 @@ import 'devolucion_factura.dart';
 import 'cobro.dart';
 import 'descuentos_dia.dart';
 import 'deudas_colaboradores_form.dart';
+import 'entregas_ghm_hacer.dart';
 import 'comentarios.dart';
 import 'compartir_con.dart';
 import 'descuento.dart';
@@ -1483,6 +1484,10 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
         // «Deuda de colaborador» (CxP de colaboradores, 0.9.91): al guardar publica ficha en el grupo CxP de colaboradores.
         final movDeuda = await abrirNuevoMovimientoDeuda(context, api: _estado.api);
         if (movDeuda != null) _alGuardarHerramienta(movDeuda);
+      case 'hacer_entrega':
+        // «Hacer entrega» (Entregas GHM, 0.9.94): registra entrega con foto(s) y publica la ficha en el grupo Entregas GHM.
+        final entGhm = await abrirHacerEntrega(context, api: _estado.api, conv: widget.conversacion.id);
+        if (entGhm != null) _alGuardarHerramienta(entGhm);
       case 'checkin_vehiculos':
         // «Checkin de vehículos» (0.9.18): su ficha sale en este chat si tiene la herramienta.
         final inspeccion = await abrirCheckinVehiculos(context, api: _estado.api, conv: widget.conversacion.id);

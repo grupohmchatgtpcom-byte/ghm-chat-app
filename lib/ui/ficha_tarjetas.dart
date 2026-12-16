@@ -50,6 +50,7 @@ import 'ficha_comun.dart';
 import 'ficha_despacho_ruta.dart';
 import 'ficha_deuda_colaborador.dart';
 import 'ficha_egreso.dart';
+import 'ficha_entrega_ghm.dart';
 import 'ficha_inventario.dart';
 import 'ficha_lavado_salida.dart';
 import 'ficha_marketing.dart';
@@ -171,6 +172,7 @@ class TarjetaFicha extends StatelessWidget {
       TipoFicha.despachoRuta => TarjetaDespachoRuta(ficha: ficha, c: contexto),
       TipoFicha.deudaColaborador => TarjetaDeudaColaborador(ficha: ficha, c: contexto),
       TipoFicha.verificacionPagoTienda => TarjetaVerificacionPagoTienda(ficha: ficha, c: contexto),
+      TipoFicha.entregaGhm => TarjetaEntregaGhm(ficha: ficha, c: contexto),
       TipoFicha.tramite => _Tramite(ficha: ficha, c: contexto),
     };
   }

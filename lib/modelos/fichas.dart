@@ -75,6 +75,7 @@ enum TipoFicha {
   despachoRuta,
   deudaColaborador,
   verificacionPagoTienda,
+  entregaGhm,
   tramite,
 }
 
@@ -148,6 +149,7 @@ TipoFicha tipoDeFicha(FichaAccion f) {
   if (t == 'despacho_ruta' || c == 'despacho_ruta' || fmt == 'despacho_ruta') return TipoFicha.despachoRuta;
   if (t == 'deuda_colaborador' || c == 'deuda_colaborador' || fmt == 'deuda_colaborador') return TipoFicha.deudaColaborador;
   if (t == 'verificacion_pago_tienda' || c == 'verificacion_pago_tienda' || fmt == 'verificacion_pago_tienda') return TipoFicha.verificacionPagoTienda;
+  if (t == 'entrega_ghm' || c == 'hacer_entrega' || fmt == 'entrega_ghm' || aTexto(f.snapshot['tipo_tarjeta']) == 'entrega_ghm') return TipoFicha.entregaGhm;
   return TipoFicha.tramite;
 }
 
