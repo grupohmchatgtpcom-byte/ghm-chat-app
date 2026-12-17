@@ -149,13 +149,22 @@ class _PanelDetalleTiendasState extends State<PanelDetalleTiendas> {
   bool _verSinMeta = false;
 
   List<Map<String, dynamic>> _ordenadas(List<Map<String, dynamic>> src) {
+    double cmDe(Map<String, dynamic> x) => aNum(aMapa(aMapa(x['cmcx'])['CM'])['monto']);
+    double cxDe(Map<String, dynamic> x) => aNum(aMapa(aMapa(x['cmcx'])['CX'])['monto']);
     final copia = List<Map<String, dynamic>>.from(src);
     copia.sort((a, b) {
       switch (_orden) {
         case 'nombre':
           return txt(a, 'nombre').toLowerCase().compareTo(txt(b, 'nombre').toLowerCase());
         case 'neto':
-          return aNum(b['neto']).compareTo(aNum(a['neto']));
+          final c = aNum(b['neto']).compareTo(aNum(a['neto']));
+          return c != 0 ? c : aInt(a['posicion']).compareTo(aInt(b['posicion']));
+        case 'cm':
+          final c = cmDe(b).compareTo(cmDe(a));
+          return c != 0 ? c : aInt(a['posicion']).compareTo(aInt(b['posicion']));
+        case 'cx':
+          final c = cxDe(b).compareTo(cxDe(a));
+          return c != 0 ? c : aInt(a['posicion']).compareTo(aInt(b['posicion']));
         case 'falta':
           return aNum(b['falta']).compareTo(aNum(a['falta']));
         default:
@@ -217,7 +226,14 @@ class _PanelDetalleTiendasState extends State<PanelDetalleTiendas> {
             scrollDirection: Axis.horizontal,
             child: Row(
               children: [
-                for (final op in const [('pct', '% Meta'), ('neto', 'Vendido'), ('falta', 'Falta'), ('nombre', 'A–Z')]) ...[
+                for (final op in const [
+                  ('pct', '% Meta'),
+                  ('neto', 'Vendido'),
+                  ('cm', 'CM \$'),
+                  ('cx', 'CX \$'),
+                  ('falta', 'Falta'),
+                  ('nombre', 'A–Z'),
+                ]) ...[
                   _ChipOrden(
                     key: ValueKey('mt_td_ord_${op.$1}'),
                     texto: op.$2,

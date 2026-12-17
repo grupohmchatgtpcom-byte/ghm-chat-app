@@ -614,4 +614,264 @@ void main() {
     expect(posts.last, {'mes': '2026-09', 'metas[7]': '9500.00'});
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('catálogo CM/CX, facturas por producto con línea Seleccionado y nuevo Ranking en USD', (tester) async {
+    telefono(tester);
+    final pedidas = <Uri>[];
+
+    Map<String, dynamic> datosConCatalogoYRankingUsd() {
+      final base = datosJson();
+      final tb = Map<String, dynamic>.from(base['tablero'] as Map);
+      tb['catalogo_mes'] = {
+        'mas_vendidos': [
+          {
+            'variation_id': 901,
+            'producto_id': 1240,
+            'nombre': 'PAILA 20W50 MINERAL DROP OIL 20LT',
+            'imagen': null,
+            'unidades': 23,
+            'monto': 1265.0,
+            'precio': 55.0,
+            'tipo': 'CM',
+          },
+          {
+            'variation_id': 902,
+            'producto_id': 1305,
+            'nombre': 'FILTRO DE ACEITE PH-8A',
+            'imagen': null,
+            'unidades': 40,
+            'monto': 280.0,
+            'precio': 7.0,
+            'tipo': 'CX',
+          },
+        ],
+        'cm': [
+          {
+            'variation_id': 901,
+            'producto_id': 1240,
+            'nombre': 'PAILA 20W50 MINERAL DROP OIL 20LT',
+            'imagen': null,
+            'unidades': 23,
+            'monto': 1265.0,
+            'precio': 55.0,
+            'tipo': 'CM',
+          },
+        ],
+        'cx': [
+          {
+            'variation_id': 902,
+            'producto_id': 1305,
+            'nombre': 'FILTRO DE ACEITE PH-8A',
+            'imagen': null,
+            'unidades': 40,
+            'monto': 280.0,
+            'precio': 7.0,
+            'tipo': 'CX',
+          },
+        ],
+        'totales': {
+          'mas_vendidos': {'productos': 2, 'unidades': 63, 'monto': 1545.0},
+          'cm': {'productos': 1, 'unidades': 23, 'monto': 1265.0},
+          'cx': {'productos': 1, 'unidades': 40, 'monto': 280.0},
+        },
+      };
+      return {
+        ...base,
+        'tablero': tb,
+        'ranking': {
+          'estado': 'en_curso',
+          'esperado': 66,
+          'totales': {
+            'tiendas': 2,
+            'lograron': 1,
+            'neto': 29497.4,
+            'meta': 34000.0,
+            'pct': 86.7,
+            'cm_monto': 4100.0,
+            'cm_unidades': 300,
+            'cx_monto': 520.0,
+            'cx_unidades': 49,
+          },
+          'filas': [
+            {
+              'posicion': 1,
+              'id': 4,
+              'nombre': 'EL REY AUTO MOTORS',
+              'pct': 103.7,
+              'llego': true,
+              'ritmo_pct': 155.0,
+              'neto': 14513.0,
+              'meta': 14000.0,
+              'falta': 0.0,
+              'superado': 513.0,
+              'facturas': 320,
+              'hoy_neto': 210.0,
+              'cm_monto': 1766.27,
+              'cm_unidades': 40,
+              'cx_monto': 489.0,
+              'cx_unidades': 42,
+              'tuya': false,
+            },
+            {
+              'posicion': 2,
+              'id': 3,
+              'nombre': 'KIN-KIN MOTORS C.A.',
+              'pct': 74.9,
+              'llego': false,
+              'ritmo_pct': 99.1,
+              'neto': 14984.4,
+              'meta': 20000.0,
+              'falta': 5015.6,
+              'superado': 0.0,
+              'facturas': 678,
+              'hoy_neto': 120.0,
+              'cm_monto': 2333.73,
+              'cm_unidades': 260,
+              'cx_monto': 31.0,
+              'cx_unidades': 7,
+              'tuya': true,
+            },
+          ],
+        },
+      };
+    }
+
+    final api = Api(cliente: MockClient((r) async {
+      pedidas.add(r.url);
+      final p = r.url.path;
+      if (p.endsWith('/mi-panel/meta-tienda/inicio')) {
+        return respuestaJson({'ok': true, 'hoy': '2026-09-20', 'mes': '2026-09', 'facturas': true, 'parcial': false, 'gestionar': false});
+      }
+      if (p.endsWith('/mi-panel/meta-tienda/datos')) return respuestaJson(datosConCatalogoYRankingUsd());
+      if (p.endsWith('/mi-panel/meta-tienda/facturas')) {
+        if (r.url.queryParameters['variation_id'] == '901') {
+          return respuestaJson({
+            'producto': {'variation_id': 901, 'producto_id': 1240, 'nombre': 'PAILA 20W50 MINERAL DROP OIL 20LT', 'imagen': null},
+            'total': 1,
+            'unidades': 2,
+            'monto': 110.0,
+            'parcial': false,
+            'facturas': [
+              {
+                'id': 777,
+                'numero': '133999',
+                'fecha': '2026-09-18 14:20:00',
+                'cliente': 'TRANSPORTE MONAGAS C.A.',
+                'tienda': 'KIN-KIN MOTORS C.A.',
+                'vendedor': 'Miguel',
+                'total': 145.0,
+                'estado': 'paid',
+                'pagos': 'Pago móvil',
+                'negociacion': 'Contado BCV',
+                'unidades_producto': 2,
+                'monto_producto': 110.0,
+                'precio_producto': 55.0,
+                'devuelto_producto': 0,
+              },
+            ],
+          });
+        }
+        return respuestaJson(facturasJson(r.url.queryParameters['dia'] ?? ''));
+      }
+      if (p.endsWith('/mi-panel/meta-tienda/factura/777')) {
+        return respuestaJson({
+          'id': 777,
+          'numero': '133999',
+          'fecha': '2026-09-18 14:20:00',
+          'cliente': 'TRANSPORTE MONAGAS C.A.',
+          'total': 145.0,
+          'subtotal': 145.0,
+          'pagos': [
+            {'metodo': 'Pago móvil', 'monto': 145.0},
+          ],
+          'lineas': [
+            {
+              'producto': 'PAILA 20W50 MINERAL DROP OIL 20LT',
+              'variante': '',
+              'sku': '1240',
+              'cantidad': 2,
+              'unidad': 'Und',
+              'precio': 55.0,
+              'importe': 110.0,
+              'imagen': null,
+            },
+            {
+              'producto': 'REFRIGERANTE ROJO GALON',
+              'variante': '',
+              'sku': '889',
+              'cantidad': 1,
+              'unidad': 'Und',
+              'precio': 35.0,
+              'importe': 35.0,
+              'imagen': null,
+            },
+          ],
+        });
+      }
+      return respuestaJson({'ok': false, 'msg': 'no'}, 404);
+    }));
+
+    await tester.pumpWidget(MaterialApp(home: MetaTiendaPantalla(api: api)));
+    await tester.pumpAndSettle();
+
+    // 1. Filas CM/CX interactivas abren la hoja de catálogo filtrable.
+    await tester.scrollUntilVisible(find.byKey(const ValueKey('mt_cifra_cm')), 200, scrollable: find.byType(Scrollable).first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('mt_cifra_cm')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('mt_cat_buscar')), findsOneWidget);
+    expect(find.text('Productos CM vendidos'), findsWidgets);
+    Navigator.of(tester.element(find.byKey(const ValueKey('mt_cat_buscar')))).pop();
+    await tester.pumpAndSettle();
+
+    // 2. Pestañas del catálogo en el tablero + abrir facturas de un producto + abrir factura con línea «Seleccionado».
+    await tester.scrollUntilVisible(find.byKey(const ValueKey('mt_panel_catalogo')), 250, scrollable: find.byType(Scrollable).first);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('mt_top_tab_mas_vendidos')), findsOneWidget);
+    expect(find.byKey(const ValueKey('mt_top_tab_cm')), findsOneWidget);
+    expect(find.byKey(const ValueKey('mt_top_tab_cx')), findsOneWidget);
+    expect(find.byKey(const ValueKey('mt_top_tab_recomendados')), findsOneWidget);
+
+    // Ordenar por unidades coloca primero el filtro de 40 unidades.
+    await tester.tap(find.byKey(const ValueKey('mt_top_ord_unidades')));
+    await tester.pumpAndSettle();
+    expect(find.text('40'), findsWidgets);
+
+    // Tocar un producto abre sus facturas del mes y tocar la factura resalta el producto con «Seleccionado».
+    await tester.ensureVisible(find.byKey(const ValueKey('mt_prod_ver_901')));
+    await tester.tap(find.byKey(const ValueKey('mt_prod_ver_901')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Facturas del producto'), findsOneWidget);
+    expect(find.text('TRANSPORTE MONAGAS C.A.'), findsOneWidget);
+    expect(find.textContaining('2 uds. × \$55,00'), findsOneWidget);
+    expect(find.text('Fact. \$145,00'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('mt_pf_fac_777')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Factura N° 133999'), findsOneWidget);
+    expect(find.byKey(const ValueKey('v_fac_linea_seleccionada')), findsOneWidget);
+    expect(find.text('Seleccionado'), findsOneWidget);
+
+    Navigator.of(tester.element(find.text('Factura N° 133999'))).pop();
+    await tester.pumpAndSettle();
+    Navigator.of(tester.element(find.text('Facturas del producto'))).pop();
+    await tester.pumpAndSettle();
+
+    // 3. Nuevo Ranking en USD con consolidado global y orden por Vendido $, CM $ y CX $.
+    await tester.tap(find.byKey(const ValueKey('mt_ranking')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('mt_rk_resumen')), findsOneWidget);
+    expect(find.text('1 de 2 en meta'), findsOneWidget);
+    expect(find.text('Total CM'), findsOneWidget);
+    expect(find.text('Total CX'), findsOneWidget);
+
+    // Al ordenar por Vendido $, KIN-KIN ($14.984,40) pasa arriba de EL REY ($14.513,00) mostrando su puesto en % meta.
+    await tester.tap(find.byKey(const ValueKey('mt_rk_ord_neto')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Puesto #2 en % meta'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 }

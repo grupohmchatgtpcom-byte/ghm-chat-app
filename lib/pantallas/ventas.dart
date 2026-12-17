@@ -1770,7 +1770,14 @@ class _FilaFactura extends StatelessWidget {
 
 /// La hoja de una factura con cada producto y su foto, para «Ventas» y para otras pantallas de Mi panel: la meta de la
 /// tienda (0.9.31) la pide por su [ruta] (`mi-panel/meta-tienda/factura`), que no exige los totales del tablero.
-Future<void> abrirHojaFactura(BuildContext context, Api api, {required int id, required String numero, String ruta = '/mi-panel/ventas/factura'}) {
+Future<void> abrirHojaFactura(
+  BuildContext context,
+  Api api, {
+  required int id,
+  required String numero,
+  String ruta = '/mi-panel/ventas/factura',
+  String destacarProducto = '',
+}) {
   return showModalBottomSheet<void>(
     context: context,
     backgroundColor: _vPapel,
@@ -1783,7 +1790,14 @@ Future<void> abrirHojaFactura(BuildContext context, Api api, {required int id, r
       initialChildSize: 0.86,
       minChildSize: 0.4,
       maxChildSize: 0.95,
-      builder: (_, scroll) => _HojaFactura(api: api, id: id, numero: numero, ruta: ruta, scroll: scroll),
+      builder: (_, scroll) => _HojaFactura(
+        api: api,
+        id: id,
+        numero: numero,
+        ruta: ruta,
+        scroll: scroll,
+        destacarProducto: destacarProducto,
+      ),
     ),
   );
 }
@@ -1802,13 +1816,21 @@ class FilaFacturaVentas extends StatelessWidget {
 /// Una factura entera (`mi-panel/ventas/factura/{id}`, o la [ruta] que se le dé): quién, dónde, la negociación y cada
 /// producto con su foto.
 class _HojaFactura extends StatefulWidget {
-  const _HojaFactura({required this.api, required this.id, required this.numero, required this.scroll, this.ruta = '/mi-panel/ventas/factura'});
+  const _HojaFactura({
+    required this.api,
+    required this.id,
+    required this.numero,
+    required this.scroll,
+    this.ruta = '/mi-panel/ventas/factura',
+    this.destacarProducto = '',
+  });
 
   final Api api;
   final int id;
   final String numero;
   final ScrollController scroll;
   final String ruta;
+  final String destacarProducto;
 
   @override
   State<_HojaFactura> createState() => _HojaFacturaState();
@@ -2006,7 +2028,7 @@ class _HojaFacturaState extends State<_HojaFactura> {
         padding: const EdgeInsets.only(top: 14, bottom: 4),
         child: Text(czPlural(lineas.length, 'producto', 'productos'), style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800, color: _vTinta)),
       ),
-      for (final l in lineas) _LineaFactura(l),
+      for (final l in lineas) _LineaFactura(l, destacarProducto: widget.destacarProducto),
       const SizedBox(height: 8),
       Divider(height: 1, color: _vLinea),
       const SizedBox(height: 10),
@@ -2028,18 +2050,31 @@ class _HojaFacturaState extends State<_HojaFactura> {
 }
 
 class _LineaFactura extends StatelessWidget {
-  const _LineaFactura(this.l);
+  const _LineaFactura(this.l, {this.destacarProducto = ''});
 
   final Map<String, dynamic> l;
+  final String destacarProducto;
 
   @override
   Widget build(BuildContext context) {
     final nombre = txt(l, 'producto') + (txt(l, 'variante').isEmpty ? '' : ' · ${txt(l, 'variante')}');
+    final buscado = destacarProducto.trim().toLowerCase();
+    final esDestacada = buscado.isNotEmpty &&
+        (nombre.trim().toLowerCase() == buscado || txt(l, 'producto').trim().toLowerCase() == buscado);
     final cant = aNum(l['cantidad']);
     final desc = aNumONulo(l['descuento_pct']);
     final devuelto = aNum(l['devuelto']);
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8),
+    return Container(
+      key: esDestacada ? const ValueKey('v_fac_linea_seleccionada') : null,
+      margin: esDestacada ? const EdgeInsets.symmetric(vertical: 4) : EdgeInsets.zero,
+      padding: esDestacada ? const EdgeInsets.symmetric(horizontal: 10, vertical: 10) : const EdgeInsets.symmetric(vertical: 8),
+      decoration: esDestacada
+          ? BoxDecoration(
+              color: pal.claro(const Color(0xFFEFF6FF)),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: pal.claro(const Color(0xFFBFDBFE))),
+            )
+          : null,
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -2049,7 +2084,30 @@ class _LineaFactura extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(nombre, maxLines: 3, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: _vTinta, height: 1.25)),
+                Text.rich(
+                  TextSpan(
+                    children: [
+                      TextSpan(text: nombre),
+                      if (esDestacada) ...[
+                        const TextSpan(text: ' '),
+                        WidgetSpan(
+                          alignment: PlaceholderAlignment.middle,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+                            decoration: BoxDecoration(color: _vAzul, borderRadius: BorderRadius.circular(999)),
+                            child: const Text(
+                              'Seleccionado',
+                              style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, color: Colors.white),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: _vTinta, height: 1.25),
+                ),
                 if (txt(l, 'sku').isNotEmpty) Text('Cód. ${txt(l, 'sku')}', style: TextStyle(fontSize: 12, color: _vGris)),
                 const SizedBox(height: 2),
                 Text('${_cantidad(cant)} ${txt(l, 'unidad')} × ${czUsd(l['precio'])}'.replaceAll('  ', ' '),

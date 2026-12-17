@@ -11,6 +11,7 @@ import '../ui/ficha_comun.dart';
 import '../ui/foto_producto.dart';
 import 'cashea.dart' show MontoCz;
 import 'meta_tienda_gestion.dart';
+import 'meta_tienda_productos.dart';
 import 'ventas.dart' show FilaFacturaVentas, abrirHojaFactura;
 
 // «Meta de la tienda» de Mi panel (app 0.9.31, 9 nov 2026). El usuario: «un dashboard de metas para las tiendas, que puedan
@@ -40,16 +41,8 @@ Color get _mRojo => pal.oscuro(const Color(0xFFB91C1C));
 Color get _mRojoVelo => pal.claro(const Color(0xFFFEE2E2));
 Color get _mAzul => pal.oscuro(const Color(0xFF1D4ED8));
 Color get _mAmbarVelo => pal.claro(const Color(0xFFFEF3C7));
-Color get _mAzulVelo => pal.claro(const Color(0xFFDBEAFE));
-// El ranking (18 nov 2026): la fila de la tienda propia, la copa del botón y las medallas de los tres primeros.
-Color get _mTuyaFondo => pal.claro(const Color(0xFFEFF6FF));
-Color get _mTuyaBorde => pal.claro(const Color(0xFFBFDBFE));
+// El botón de ranking en cabecera.
 Color get _mCopa => pal.oscuro(const Color(0xFFB45309));
-List<(Color, Color)> get _mMedallas => [
-      (pal.claro(const Color(0xFFFDE68A)), pal.oscuro(const Color(0xFF78350F))),
-      (pal.claro(const Color(0xFFE2E8F0)), pal.oscuro(const Color(0xFF334155))),
-      (pal.claro(const Color(0xFFFED7AA)), pal.oscuro(const Color(0xFF7C2D12))),
-    ];
 
 const _tabular = [FontFeature.tabularFigures()];
 
@@ -411,6 +404,11 @@ class _MetaTiendaPantallaState extends State<MetaTiendaPantalla> {
   final _q = TextEditingController();
   Timer? _qEspera;
 
+  // Pestaña activa y orden del catálogo de productos del mes + caché de facturas por producto.
+  String _tabTop = 'mas_vendidos';
+  String _ordTop = 'monto';
+  final _cacheFacturasProd = <String, Map<String, dynamic>>{};
+
   static const _anchoCelda = 50.0;
 
   @override
@@ -463,6 +461,7 @@ class _MetaTiendaPantallaState extends State<MetaTiendaPantalla> {
       final t = aMapa(r['tablero']);
       setState(() {
         _d = r;
+        _cacheFacturasProd.clear();
         _error = null;
         _mes = txt(r, 'mes').isEmpty ? _mes : txt(r, 'mes');
         final tienda = aMapa(r['tienda']);
@@ -628,7 +627,12 @@ class _MetaTiendaPantallaState extends State<MetaTiendaPantalla> {
               if (tiendas.length > 1) ...[
                 _OpcionTienda(
                   key: const ValueKey('mt_tienda_todas'),
-                  t: {'id': 'todas', 'nombre': 'Todas las tiendas (${tiendas.length})', 'pct': totPct},
+                  t: {
+                    'id': 'todas',
+                    'nombre': 'Todas las tiendas (${tiendas.length})',
+                    'pct': totPct,
+                    'subtitulo': totMeta > 0 ? '${czUsd(totNeto)} de ${metaUsd0(totMeta)}' : '',
+                  },
                   elegida: _ubicacion == 'todas',
                   alTocar: () => Navigator.of(c).pop('todas'),
                 ),
@@ -729,8 +733,8 @@ class _MetaTiendaPantallaState extends State<MetaTiendaPantalla> {
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
       builder: (c) => SafeArea(
         child: ConstrainedBox(
-          constraints: BoxConstraints(maxHeight: MediaQuery.of(c).size.height * 0.85),
-          child: _HojaRanking(intro: metaRankingIntro(d, rk), rk: rk),
+          constraints: BoxConstraints(maxHeight: MediaQuery.of(c).size.height * 0.88),
+          child: HojaRankingTiendasMeta(intro: metaRankingIntro(d, rk), rk: rk),
         ),
       ),
     );
@@ -803,7 +807,8 @@ class _MetaTiendaPantallaState extends State<MetaTiendaPantalla> {
                             alEditarUna: _abrirEditarUna,
                             alEditarTodas: _abrirEditarTodas,
                           ),
-                        if (aListaDeMapas(aMapa(t['recomendados'])['lista']).isNotEmpty || aListaDeMapas(t['top']).isNotEmpty) _panelTop(d, t),
+                        if (t['catalogo_mes'] is Map || aListaDeMapas(aMapa(t['recomendados'])['lista']).isNotEmpty || aListaDeMapas(t['top']).isNotEmpty)
+                          _panelTop(d, t),
                         _panelDias(t),
                         Padding(
                           padding: const EdgeInsets.fromLTRB(6, 6, 6, 0),
@@ -931,15 +936,30 @@ class _MetaTiendaPantallaState extends State<MetaTiendaPantalla> {
         sub: '${lograron == 1 ? '1 tienda ya llegó' : '$lograron tiendas ya llegaron'}${sinMetaN > 0 ? ' · $sinMetaN sin meta' : ''}',
       ));
     }
-    // Cuánto vendió la tienda en productos CM y CX en el mes (monto en $ principal y unidades debajo).
+    // Cuánto vendió la tienda en productos CM y CX en el mes (monto en $ principal y unidades debajo, tocable con catalogo_mes).
     final cmcx = t['cmcx'] is Map ? aMapa(t['cmcx']) : null;
+    final hayCatalogoMes = t['catalogo_mes'] is Map;
     if (cmcx != null) {
       for (final k in const ['CM', 'CX']) {
         final c = aMapa(cmcx[k]);
         final u = aNum(c['unidades']);
         final cuando = estado == 'cerrado' ? 'en $nombreMes' : 'este mes';
-        cifras.add(_Cifra('Productos $k vendidos', czUsd(c['monto']),
-            sub: u > 0.0005 ? '${metaCantidad(u)} ${(u - 1).abs() < 0.0005 ? 'vendido' : 'vendidos'} $cuando' : 'ninguno $cuando'));
+        if (hayCatalogoMes) {
+          final kl = k.toLowerCase();
+          cifras.add(
+            CifraCmcxInteractiva(
+              key: ValueKey('mt_cifra_$kl'),
+              tipo: k,
+              monto: aNum(c['monto']),
+              unidades: u,
+              cuando: cuando,
+              alTocar: () => _abrirCatalogoCompleto(d, t, kl),
+            ),
+          );
+        } else {
+          cifras.add(_Cifra('Productos $k vendidos', czUsd(c['monto']),
+              sub: u > 0.0005 ? '${metaCantidad(u)} ${(u - 1).abs() < 0.0005 ? 'vendido' : 'vendidos'} $cuando' : 'ninguno $cuando'));
+        }
       }
     }
     final comp = t['comparacion'] is Map ? aMapa(t['comparacion']) : null;
@@ -1218,36 +1238,82 @@ class _MetaTiendaPantallaState extends State<MetaTiendaPantalla> {
     ];
   }
 
-  // ── «Te recomendamos vender» (10 nov 2026); lograda o cerrada, lo que más se vendió ──
+  Future<void> _abrirCatalogoCompleto(Map<String, dynamic> d, Map<String, dynamic> t, String tipo) {
+    return abrirHojaProductosMeta(
+      context,
+      api: widget.api,
+      datos: d,
+      tablero: t,
+      tipoInicial: tipo,
+      ordenInicial: _ordTop,
+      verFacturas: _verFacturas,
+      cacheFacturasProd: _cacheFacturasProd,
+      alCambiarOrdenGlobal: (nuevo) {
+        if (mounted && _ordTop != nuevo) setState(() => _ordTop = nuevo);
+      },
+    );
+  }
+
+  Future<void> _abrirFacturasDeProducto(Map<String, dynamic> d, Map<String, dynamic> prod) {
+    if (!_verFacturas) return Future.value();
+    return abrirHojaFacturasProductoMeta(
+      context,
+      api: widget.api,
+      datos: d,
+      producto: prod,
+      cache: _cacheFacturasProd,
+    );
+  }
+
+  List<Widget> _hijosRecomendados(Map<String, dynamic> t, Map<String, dynamic> rec) {
+    final recomendados = aListaDeMapas(rec['lista']);
+    final cubre = aNum(rec['cubre']);
+    final falta = aNum(t['falta']);
+    return [
+      for (var i = 0; i < recomendados.length; i++) ...[
+        if (i > 0) Divider(height: 1, color: _mLinea),
+        _FilaRecomendado(x: recomendados[i]),
+      ],
+      Container(
+        key: const ValueKey('mt_rec_pie'),
+        margin: const EdgeInsets.only(top: 6),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        decoration: BoxDecoration(color: _mHueco, borderRadius: BorderRadius.circular(14)),
+        child: Text(
+          cubre + 0.5 >= falta
+              ? 'Vendiendo esto suman ${metaUsd0(cubre)}: con eso llegas a la meta.'
+              : 'Vendiendo esto suman ${metaUsd0(cubre)} de los ${metaUsd0(falta)} que faltan: es lo que hay en existencia de lo que más vendes. '
+                  'Lo demás, con el resto de la tienda.',
+          style: TextStyle(fontSize: 13, color: _mGris, height: 1.4, fontFeatures: _tabular),
+        ),
+      ),
+    ];
+  }
+
+  // ── Productos del mes (Más vendidos, CM, CX y Recomendados) o respaldo clásico ──
 
   Widget _panelTop(Map<String, dynamic> d, Map<String, dynamic> t) {
+    if (t['catalogo_mes'] is Map) {
+      return PanelCatalogoProductosMeta(
+        datos: d,
+        tablero: t,
+        tabActiva: _tabTop,
+        orden: _ordTop,
+        verFacturas: _verFacturas,
+        alCambiarTab: (nueva) => setState(() => _tabTop = nueva),
+        alCambiarOrden: (nuevo) => setState(() => _ordTop = nuevo),
+        alAbrirCatalogoCompleto: (tipo) => _abrirCatalogoCompleto(d, t, tipo),
+        alAbrirFacturasProducto: (prod) => _abrirFacturasDeProducto(d, prod),
+        constructorRecomendados: (rec) => _hijosRecomendados(t, rec),
+      );
+    }
     final rec = aMapa(t['recomendados']);
     final recomendados = aListaDeMapas(rec['lista']);
     if (recomendados.isNotEmpty) {
-      final cubre = aNum(rec['cubre']);
-      final falta = aNum(t['falta']);
       return _Panel(
         titulo: 'Te recomendamos vender',
         sub: 'Lo que más vende la tienda y tienes en existencia, con cuántos vender de cada uno para llegar a la meta',
-        hijos: [
-          for (var i = 0; i < recomendados.length; i++) ...[
-            if (i > 0) Divider(height: 1, color: _mLinea),
-            _FilaRecomendado(x: recomendados[i]),
-          ],
-          Container(
-            key: const ValueKey('mt_rec_pie'),
-            margin: const EdgeInsets.only(top: 6),
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-            decoration: BoxDecoration(color: _mHueco, borderRadius: BorderRadius.circular(14)),
-            child: Text(
-              cubre + 0.5 >= falta
-                  ? 'Vendiendo esto suman ${metaUsd0(cubre)}: con eso llegas a la meta.'
-                  : 'Vendiendo esto suman ${metaUsd0(cubre)} de los ${metaUsd0(falta)} que faltan: es lo que hay en existencia de lo que más vendes. '
-                      'Lo demás, con el resto de la tienda.',
-              style: TextStyle(fontSize: 13, color: _mGris, height: 1.4, fontFeatures: _tabular),
-            ),
-          ),
-        ],
+        hijos: _hijosRecomendados(t, rec),
       );
     }
     final lista = aListaDeMapas(t['top']);
@@ -1674,6 +1740,15 @@ class _OpcionTienda extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final pct = aNumONulo(t['pct']);
+    final meta = aNumONulo(t['meta']);
+    final neto = aNum(t['neto']);
+    final ok = pct != null && pct >= 100;
+    final subDirecto = txt(t, 'subtitulo');
+    final sub = subDirecto.isNotEmpty
+        ? subDirecto
+        : (meta != null && meta > 0
+            ? '${czUsd(neto)} de ${metaUsd0(meta)}${ok ? ' · Meta lograda' : ' · faltan ${metaFaltaTxt(math.max(0, meta - neto))}'}'
+            : '');
     return Material(
       color: elegida ? _mHueco : Colors.transparent,
       borderRadius: BorderRadius.circular(14),
@@ -1685,7 +1760,19 @@ class _OpcionTienda extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           child: Row(
             children: [
-              Expanded(child: Text(txt(t, 'nombre'), style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700, color: _mTinta))),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(txt(t, 'nombre'), style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700, color: _mTinta)),
+                    if (sub.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 2),
+                        child: Text(sub, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: _mGris, fontFeatures: _tabular)),
+                      ),
+                  ],
+                ),
+              ),
               if (pct != null)
                 Text('${metaPct(pct)} %',
                     style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: pct >= 100 ? _mVerde : _mGris, fontFeatures: _tabular)),
@@ -1746,199 +1833,6 @@ class _BotonRanking extends StatelessWidget {
               ),
             ),
           ),
-        ),
-      ),
-    );
-  }
-}
-
-/// La hoja del ranking: el título, lo que significa la raya y las tiendas, 1, 2, 3… Si la tienda propia queda abajo, la
-/// hoja baja hasta ella al abrirse.
-class _HojaRanking extends StatefulWidget {
-  const _HojaRanking({required this.intro, required this.rk});
-
-  final String intro;
-  final Map<String, dynamic> rk;
-
-  @override
-  State<_HojaRanking> createState() => _HojaRankingState();
-}
-
-class _HojaRankingState extends State<_HojaRanking> {
-  final _lista = ScrollController();
-  final _tuya = GlobalKey();
-
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      final c = _tuya.currentContext;
-      if (!mounted || c == null || !_lista.hasClients) return;
-      final antes = _lista.offset;
-      Scrollable.ensureVisible(c, alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd);
-      // Un poco de aire debajo, como la web, solo si de verdad bajó.
-      if (_lista.offset > antes) _lista.jumpTo(math.min(_lista.offset + 16, _lista.position.maxScrollExtent));
-    });
-  }
-
-  @override
-  void dispose() {
-    _lista.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final rk = widget.rk;
-    final estado = txt(rk, 'estado');
-    final esperado = estado == 'en_curso' ? aNumONulo(rk['esperado']) : null;
-    final filas = aListaDeMapas(rk['filas']);
-    final iTuya = filas.indexWhere((f) => aBool(f['tuya']));
-    // El título se queda arriba (como la cabecera de la hoja de la web); lo demás se desliza. Son pocas tiendas: todas
-    // construidas, para poder bajar hasta la propia.
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-          child: Semantics(header: true, child: Text('Ranking de tiendas', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: _mTinta))),
-        ),
-        Flexible(
-          child: SingleChildScrollView(
-            controller: _lista,
-            padding: const EdgeInsets.fromLTRB(12, 0, 12, 18),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(8, 0, 8, 12),
-                  child: Text(widget.intro, key: const ValueKey('mt_rk_intro'), style: TextStyle(fontSize: 13.5, color: _mGris, height: 1.45, fontFeatures: _tabular)),
-                ),
-                for (var i = 0; i < filas.length; i++)
-                  Padding(
-                    key: i == iTuya ? _tuya : null,
-                    padding: const EdgeInsets.only(bottom: 2),
-                    child: _FilaRanking(f: filas[i], estado: estado, esperado: esperado),
-                  ),
-              ],
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-/// Una tienda del ranking: su puesto (oro, plata y bronce los tres primeros), su nombre, «Tu tienda» si es de quien
-/// mira, su % de la meta y la barra con la raya de lo que toca a hoy. En verde si llegó.
-class _FilaRanking extends StatelessWidget {
-  const _FilaRanking({required this.f, required this.estado, required this.esperado});
-
-  final Map<String, dynamic> f;
-  final String estado;
-  final double? esperado;
-
-  @override
-  Widget build(BuildContext context) {
-    final puesto = aInt(f['posicion']);
-    final pct = math.max(0.0, aNumONulo(f['pct']) ?? 0).toDouble();
-    final llego = aBool(f['llego']);
-    final tuya = aBool(f['tuya']);
-    final sub = metaRankingSub(f, estado);
-    final medalla = puesto >= 1 && puesto <= 3 ? _mMedallas[puesto - 1] : null;
-    final quieto = MediaQuery.of(context).disableAnimations;
-    final e = esperado;
-    return Semantics(
-      label: 'Puesto $puesto: ${txt(f, 'nombre')}${tuya ? ', tu tienda' : ''}, ${metaPct(pct)} por ciento de su meta${sub.isEmpty ? '' : '. $sub'}',
-      excludeSemantics: true,
-      child: Container(
-        key: ValueKey('mt_rk_${aInt(f['id'])}'),
-        padding: const EdgeInsets.fromLTRB(10, 11, 10, 11),
-        decoration: BoxDecoration(
-          color: tuya ? _mTuyaFondo : null,
-          borderRadius: BorderRadius.circular(16),
-          border: tuya ? Border.all(color: _mTuyaBorde) : null,
-        ),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Container(
-              width: 30,
-              height: 30,
-              alignment: Alignment.center,
-              decoration: medalla == null ? null : BoxDecoration(color: medalla.$1, shape: BoxShape.circle),
-              child: Text('$puesto', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: medalla?.$2 ?? _mRaya, fontFeatures: _tabular)),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.only(top: 3),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.center,
-                      children: [
-                        Expanded(child: Text(txt(f, 'nombre'), style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: _mTinta, height: 1.25))),
-                        if (tuya) ...[
-                          const SizedBox(width: 8),
-                          Container(
-                            key: const ValueKey('mt_rk_tuya'),
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 1),
-                            decoration: BoxDecoration(color: _mAzulVelo, borderRadius: BorderRadius.circular(999)),
-                            child: Text('Tu tienda', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: _mAzul)),
-                          ),
-                        ],
-                        const SizedBox(width: 8),
-                        Text.rich(
-                          TextSpan(children: [
-                            TextSpan(text: metaPct(pct), style: const TextStyle(fontSize: 17, letterSpacing: -0.2)),
-                            const TextSpan(text: '%', style: TextStyle(fontSize: 12)),
-                          ]),
-                          style: TextStyle(fontWeight: FontWeight.w800, color: llego ? _mVerde : _mTinta, fontFeatures: _tabular),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  SizedBox(
-                    height: 8,
-                    child: LayoutBuilder(
-                      builder: (_, caja) => Stack(
-                        clipBehavior: Clip.none,
-                        children: [
-                          Positioned.fill(child: DecoratedBox(decoration: BoxDecoration(color: _mLinea, borderRadius: BorderRadius.circular(4)))),
-                          TweenAnimationBuilder<double>(
-                            tween: Tween<double>(begin: quieto ? pct : 0, end: pct),
-                            duration: quieto ? Duration.zero : const Duration(milliseconds: 600),
-                            curve: Curves.easeOutCubic,
-                            builder: (_, v, __) => Container(
-                              width: caja.maxWidth * math.min(100, v) / 100,
-                              decoration: BoxDecoration(color: llego ? _mVerdeVivo : _mTinta, borderRadius: BorderRadius.circular(4)),
-                            ),
-                          ),
-                          if (e != null)
-                            Positioned(
-                              left: caja.maxWidth * math.min(100, math.max(0, e)) / 100 - 1,
-                              top: -3,
-                              bottom: -3,
-                              child: Container(width: 2, decoration: BoxDecoration(color: _mRaya, borderRadius: BorderRadius.circular(1))),
-                            ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  if (sub.isNotEmpty)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 6),
-                      child: Text(sub,
-                          style: TextStyle(fontSize: 12.5, height: 1.35, color: llego ? _mVerde : _mGris, fontWeight: llego ? FontWeight.w700 : FontWeight.w400, fontFeatures: _tabular)),
-                    ),
-                ],
-              ),
-            ),
-          ],
         ),
       ),
     );
