@@ -361,17 +361,20 @@ class PanelCatalogoProductosMeta extends StatelessWidget {
 
     final tab = tabs.any((t) => t.id == tabActiva) ? tabActiva : 'mas_vendidos';
     final todas = aBool(datos['todas']);
-    final nombreMes = txt(datos, 'nombre_mes');
+    final esMes = datos['es_mes'] != false;
+    final etiquetaPeriodo = esMes
+        ? txt(datos, 'nombre_mes')
+        : (txt(datos, 'nombre_corto').isNotEmpty ? txt(datos, 'nombre_corto') : txt(datos, 'titulo'));
     final ambito = todas ? 'todas las tiendas' : 'la tienda';
 
     final (titulo, subtitulo) = switch (tab) {
-      'cm' => ('Productos CM vendidos', 'Detalle de productos tipo CM vendidos en $nombreMes'),
-      'cx' => ('Productos CX vendidos', 'Detalle de productos tipo CX vendidos en $nombreMes'),
+      'cm' => ('Productos CM vendidos', 'Detalle de productos tipo CM vendidos en $etiquetaPeriodo'),
+      'cx' => ('Productos CX vendidos', 'Detalle de productos tipo CX vendidos en $etiquetaPeriodo'),
       'recomendados' => (
         'Te recomendamos vender',
         'Lo que más vende la tienda y tienes en existencia, con cuántos vender de cada uno para llegar a la meta',
       ),
-      _ => ('Productos más vendidos', 'Lo que más ha vendido $ambito en $nombreMes'),
+      _ => ('Productos más vendidos', 'Lo que más ha vendido $ambito en $etiquetaPeriodo'),
     };
 
     return Container(
@@ -450,7 +453,7 @@ class PanelCatalogoProductosMeta extends StatelessWidget {
               totTop: totTop,
               totCm: totCm,
               totCx: totCx,
-              nombreMes: nombreMes,
+              nombreMes: etiquetaPeriodo,
             ),
         ],
       ),
@@ -909,7 +912,9 @@ class _HojaProductosMetaState extends State<_HojaProductosMeta> {
                         Text(
                           _q.trim().isNotEmpty
                               ? 'Ningún producto coincide con «${_q.trim()}».'
-                              : 'No hay ventas en esta categoría este mes.',
+                              : (widget.datos['es_mes'] != false
+                                  ? 'No hay ventas en esta categoría este mes.'
+                                  : 'No hay ventas en esta categoría en este período.'),
                           textAlign: TextAlign.center,
                           style: TextStyle(fontSize: 13.5, color: _pGris),
                         ),
@@ -997,9 +1002,12 @@ class _HojaFacturasProductoMetaState extends State<_HojaFacturasProductoMeta> {
   String _q = '';
 
   String get _ubicacion => aBool(widget.datos['todas']) ? 'todas' : txt(aMapa(widget.datos['tienda']), 'id');
+  String get _periodo => txt(widget.datos, 'periodo');
   String get _mes => txt(widget.datos, 'mes');
+  String get _desde => txt(widget.datos, 'desde');
+  String get _hasta => txt(widget.datos, 'hasta');
   int get _vid => aInt(widget.producto['variation_id']);
-  String get _claveCache => '$_mes|$_ubicacion|$_vid';
+  String get _claveCache => '$_periodo|$_desde|$_hasta|$_mes|$_ubicacion|$_vid';
 
   @override
   void initState() {
@@ -1024,11 +1032,17 @@ class _HojaFacturasProductoMetaState extends State<_HojaFacturasProductoMeta> {
       _error = null;
     });
     try {
-      final r = exigirExito(await widget.api.get('/mi-panel/meta-tienda/facturas', query: {
+      final query = <String, String>{
         'ubicacion': _ubicacion,
         'mes': _mes,
         'variation_id': '$_vid',
-      }));
+      };
+      if (_periodo.isNotEmpty && _periodo != 'mes') {
+        query['periodo'] = _periodo;
+        if (_desde.isNotEmpty) query['desde'] = _desde;
+        if (_hasta.isNotEmpty) query['hasta'] = _hasta;
+      }
+      final r = exigirExito(await widget.api.get('/mi-panel/meta-tienda/facturas', query: query));
       if (!mounted) return;
       widget.cache[_claveCache] = r;
       setState(() {

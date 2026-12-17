@@ -253,6 +253,7 @@ class _PanelDetalleTiendasState extends State<PanelDetalleTiendas> {
               esperado: esp,
               mostrarMedalla: _orden == 'pct',
               diasQuedan: diasQuedan,
+              esDia: txt(d, 'periodo') == 'dia',
               gestiona: widget.gestiona,
               alVer: () => widget.alVerTienda(aInt(lista[i]['id'])),
               alEditar: () => widget.alEditarUna(aInt(lista[i]['id'])),
@@ -372,6 +373,7 @@ class _TarjetaDetalleTienda extends StatelessWidget {
     required this.esperado,
     required this.mostrarMedalla,
     required this.diasQuedan,
+    this.esDia = false,
     required this.gestiona,
     required this.alVer,
     required this.alEditar,
@@ -381,6 +383,7 @@ class _TarjetaDetalleTienda extends StatelessWidget {
   final double? esperado;
   final bool mostrarMedalla;
   final int diasQuedan;
+  final bool esDia;
   final bool gestiona;
   final VoidCallback alVer;
   final VoidCallback alEditar;
@@ -423,7 +426,7 @@ class _TarjetaDetalleTienda extends StatelessWidget {
     final metaSubColor = llego ? _gVerde : (estado == 'cerrado' ? _gRojo : _gGris);
 
     final hoy = aMapa(t['hoy']);
-    final hoySub = estado == 'en_curso'
+    final hoySub = estado == 'en_curso' && !esDia
         ? 'Hoy: ${czUsd(hoy['neto'])} (${aInt(hoy['facturas'])} fact.)'
         : czPlural(aInt(t['facturas']), 'factura', 'facturas');
 

@@ -617,7 +617,6 @@ void main() {
 
   testWidgets('catálogo CM/CX, facturas por producto con línea Seleccionado y nuevo Ranking en USD', (tester) async {
     telefono(tester);
-    final pedidas = <Uri>[];
 
     Map<String, dynamic> datosConCatalogoYRankingUsd() {
       final base = datosJson();
@@ -737,7 +736,6 @@ void main() {
     }
 
     final api = Api(cliente: MockClient((r) async {
-      pedidas.add(r.url);
       final p = r.url.path;
       if (p.endsWith('/mi-panel/meta-tienda/inicio')) {
         return respuestaJson({'ok': true, 'hoy': '2026-09-20', 'mes': '2026-09', 'facturas': true, 'parcial': false, 'gestionar': false});
@@ -872,6 +870,185 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('mt_rk_ord_neto')));
     await tester.pumpAndSettle();
     expect(find.textContaining('Puesto #2 en % meta'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('selector de fechas: presets rápidos, rango personalizado, flechas y drill-down de mes', (tester) async {
+    telefono(tester);
+    final pedidas = <Uri>[];
+
+    Map<String, dynamic> datosPeriodo(Uri u) {
+      final per = u.queryParameters['periodo'] ?? 'mes';
+      if (per == 'dia') {
+        final d = u.queryParameters['desde'] ?? '2026-09-20';
+        return {
+          'periodo': 'dia',
+          'mes': '2026-09',
+          'desde': d,
+          'hasta': d,
+          'es_mes': false,
+          'es_actual': d == '2026-09-20',
+          'titulo': d == '2026-09-20' ? 'hoy · 20 sep' : 'sáb 19 sep',
+          'nombre_mes': 'septiembre',
+          'nombre_corto': d == '2026-09-20' ? 'hoy' : 'ayer',
+          'hoy': '2026-09-20',
+          'anterior': null,
+          'siguiente': null,
+          'anterior_nav': {'periodo': 'dia', 'mes': '2026-09', 'desde': '2026-09-19', 'hasta': '2026-09-19'},
+          'siguiente_nav': {'periodo': 'dia', 'mes': '2026-09', 'desde': '2026-09-21', 'hasta': '2026-09-21'},
+          'tiendas': [
+            {'id': 3, 'nombre': 'KIN-KIN MOTORS C.A.', 'meta': 666.67, 'neto': 120, 'pct': 18.0},
+          ],
+          'tienda': {'id': 3, 'nombre': 'KIN-KIN MOTORS C.A.'},
+          'tablero': {
+            'estado': 'en_curso',
+            'meta': 666.67,
+            'pct': 18.0,
+            'falta': 546.67,
+            'superado': 0,
+            'llego': false,
+            'dias': {'mes': 1, 'hoy': 1, 'quedan': 1},
+            'por_dia': 546.67,
+            'ritmo_meta': 666.67,
+            'proyeccion': null,
+            'vendido': 120.0,
+            'devuelto': 0.0,
+            'neto': 120.0,
+            'facturas': 3,
+            'ticket': 40.0,
+            'hoy': {'fecha': '2026-09-20', 'neto': 120, 'facturas': 3},
+            'productos': null,
+            'recomendados': null,
+            'cmcx': null,
+            'top': [],
+            'top_de': null,
+            'tira_tipo': 'dia',
+            'tira': [tiraJson().firstWhere((x) => x['dia'] == '2026-09-20')],
+            'comparacion': {'texto': 'El domingo pasado a esta hora', 'neto': 100, 'pct': 20.0},
+          },
+        };
+      }
+      if (per == 'anio') {
+        return {
+          'periodo': 'anio',
+          'mes': '2026-09',
+          'desde': '2026-01-01',
+          'hasta': '2026-12-31',
+          'es_mes': false,
+          'es_actual': true,
+          'titulo': 'año 2026',
+          'nombre_mes': 'septiembre',
+          'nombre_corto': '2026',
+          'hoy': '2026-09-20',
+          'anterior': null,
+          'siguiente': null,
+          'anterior_nav': {'periodo': 'anio', 'mes': '2025-12', 'desde': '2025-01-01', 'hasta': '2025-12-31'},
+          'siguiente_nav': {'periodo': 'anio', 'mes': '2027-12', 'desde': '2027-01-01', 'hasta': '2027-12-31'},
+          'tiendas': [
+            {'id': 3, 'nombre': 'KIN-KIN MOTORS C.A.', 'meta': 100000, 'neto': 75000, 'pct': 75.0},
+          ],
+          'tienda': {'id': 3, 'nombre': 'KIN-KIN MOTORS C.A.'},
+          'tablero': {
+            'estado': 'en_curso',
+            'meta': 100000,
+            'pct': 75.0,
+            'falta': 25000,
+            'superado': 0,
+            'llego': false,
+            'dias': {'mes': 365, 'hoy': 263, 'quedan': 103},
+            'por_dia': 242.72,
+            'ritmo_meta': 273.97,
+            'proyeccion': null,
+            'vendido': 75000,
+            'devuelto': 0,
+            'neto': 75000,
+            'facturas': 1200,
+            'ticket': 62.5,
+            'hoy': {'fecha': '2026-09-20', 'neto': 120, 'facturas': 3},
+            'productos': null,
+            'recomendados': null,
+            'cmcx': null,
+            'top': [],
+            'top_de': null,
+            'tira_tipo': 'mes',
+            'tira': [
+              {'mes': '2026-08', 'titulo': 'agosto 2026', 'dia': '', 'd': 'ago', 'sem': '', 'neto': 18000, 'meta': 20000, 'facturas': 400, 'hoy': false, 'futuro': false, 'cumplio': false},
+              {'mes': '2026-09', 'titulo': 'septiembre 2026', 'dia': '', 'd': 'sep', 'sem': '', 'neto': 14984.4, 'meta': 20000, 'facturas': 678, 'hoy': true, 'futuro': false, 'cumplio': false},
+            ],
+            'comparacion': null,
+          },
+        };
+      }
+      return datosJson();
+    }
+
+    final api = Api(cliente: MockClient((r) async {
+      pedidas.add(r.url);
+      final p = r.url.path;
+      if (p.endsWith('/mi-panel/meta-tienda/inicio')) {
+        return respuestaJson({'ok': true, 'hoy': '2026-09-20', 'mes': '2026-09', 'facturas': true, 'parcial': false, 'gestionar': false});
+      }
+      if (p.endsWith('/mi-panel/meta-tienda/datos')) return respuestaJson(datosPeriodo(r.url));
+      if (p.endsWith('/mi-panel/meta-tienda/facturas')) return respuestaJson(facturasJson(r.url.queryParameters['dia'] ?? ''));
+      return respuestaJson({'ok': false, 'msg': 'no'}, 404);
+    }));
+
+    await tester.pumpWidget(MaterialApp(home: MetaTiendaPantalla(api: api)));
+    await tester.pumpAndSettle();
+
+    // 1. Abrir el selector de fechas y elegir "Hoy".
+    await tester.tap(find.byKey(const ValueKey('mt_selector_fecha')));
+    await tester.pumpAndSettle();
+    expect(find.text('Elegir fechas'), findsOneWidget);
+    expect(find.text('Rango personalizado'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('mt_fp_hoy')));
+    await tester.pumpAndSettle();
+
+    var ult = pedidas.where((u) => u.path.endsWith('/meta-tienda/datos')).last;
+    expect(ult.queryParameters['periodo'], 'dia');
+    expect(ult.queryParameters['desde'], '2026-09-20');
+    expect(ult.queryParameters['hasta'], '2026-09-20');
+    expect(find.text('de \$667 de meta diaria'), findsOneWidget);
+    expect(find.text('El día'), findsOneWidget);
+
+    // 2. Navegar hacia atrás con la flecha < usando anterior_nav.
+    await tester.tap(find.byKey(const ValueKey('mt_mes_ant')));
+    await tester.pumpAndSettle();
+    ult = pedidas.where((u) => u.path.endsWith('/meta-tienda/datos')).last;
+    expect(ult.queryParameters['periodo'], 'dia');
+    expect(ult.queryParameters['desde'], '2026-09-19');
+    expect(find.byKey(const ValueKey('mt_este_mes')), findsOneWidget);
+
+    // 3. Elegir "Este año", ver barra mensual ("Los meses") y hacer drill-down a agosto 2026.
+    await tester.tap(find.byKey(const ValueKey('mt_selector_fecha')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('mt_fp_anio')));
+    await tester.pumpAndSettle();
+
+    ult = pedidas.where((u) => u.path.endsWith('/meta-tienda/datos')).last;
+    expect(ult.queryParameters['periodo'], 'anio');
+    expect(find.text('de \$100.000 de meta anual'), findsOneWidget);
+
+    await tester.scrollUntilVisible(find.byKey(const ValueKey('mt_mes_tira_2026-08')), 300, scrollable: find.byType(Scrollable).first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('mt_mes_tira_2026-08')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('mt_ir_mes_2026-08')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('mt_ir_mes_2026-08')));
+    await tester.pumpAndSettle();
+
+    ult = pedidas.where((u) => u.path.endsWith('/meta-tienda/datos')).last;
+    expect(ult.queryParameters['mes'], '2026-08');
+    expect(ult.queryParameters.containsKey('periodo'), isFalse);
+
+    // 4. Aplicar rango personalizado desde la hoja.
+    await tester.tap(find.byKey(const ValueKey('mt_selector_fecha')));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.byKey(const ValueKey('mt_fp_aplicar')), 300, scrollable: find.byType(Scrollable).last);
+    await tester.tap(find.byKey(const ValueKey('mt_fp_aplicar')));
+    await tester.pumpAndSettle();
+    ult = pedidas.where((u) => u.path.endsWith('/meta-tienda/datos')).last;
+    expect(ult.queryParameters['periodo'], 'rango');
     expect(tester.takeException(), isNull);
   });
 }
