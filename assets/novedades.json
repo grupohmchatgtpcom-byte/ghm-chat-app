@@ -1,5 +1,27 @@
 [
   {
+    "version": "0.9.96",
+    "build": 122,
+    "fecha": "2026-12-17",
+    "novedades": [
+      {
+        "emoji": "🛒",
+        "titulo": "POS con filtros de catálogo, cotizar sin existencia y descuento por ubicación",
+        "texto": "El catálogo del POS incorpora el selector de 5 modos (Todos, Sin stock, Sin precios, Sin stock y sin precios, y No en esta ubicación), permite agregar sin existencia al cotizar y aplica descuentos por ubicación opt-in al cobrar de contado."
+      },
+      {
+        "emoji": "🏦",
+        "titulo": "Verificación bancaria unificada en POS (Banesco API y Bancamiga El Rey)",
+        "texto": "Al cobrar con Banesco API o Bancamiga El Rey ahora puedes alternar entre Transferencia y Pago Móvil desde la misma fila e ingresar el teléfono emisor, banco de origen o cédula/RIF que exige el verificador."
+      },
+      {
+        "emoji": "📝",
+        "titulo": "Botón de Observación rápido en check-ins, vehículos y equipos",
+        "texto": "Todas las herramientas y check-ins operativos incluyen un acceso directo para registrar observaciones o tareas sin perder tu progreso."
+      }
+    ]
+  },
+  {
     "version": "0.9.95",
     "build": 121,
     "fecha": "2026-12-16",

@@ -57,7 +57,10 @@ class ProductoPos {
         comboAlcanza = j['combo_alcanza'] == null ? null : aNum(j['combo_alcanza']),
         agotado = aBool(j['agotado']),
         precioFicha = j['precio_ficha'] == null ? null : aNum(j['precio_ficha']),
-        costo = j['costo'] == null ? null : aNum(j['costo']);
+        costo = j['costo'] == null ? null : aNum(j['costo']),
+        enUbicacion = j.containsKey('en_ubicacion') ? aBool(j['en_ubicacion']) : true,
+        soloCotizar = aBool(j['solo_cotizar']),
+        sinPrecio = aBool(j['sin_precio']);
 
   final int variationId;
   final int productId;
@@ -88,6 +91,9 @@ class ProductoPos {
 
   /// POP y comodato: su costo interno (el PD1). Para el cliente vale 0.
   final double? costo;
+  final bool enUbicacion;
+  final bool soloCotizar;
+  final bool sinPrecio;
 
   /// Se puede vender: ni agotada ni «Sin precio» (la etiqueta roja de la tarjeta). Lo que cuenta el botón
   /// «Promociones», como `pintar_boton_promociones` de la web.
@@ -113,6 +119,9 @@ class ProductoPos {
         'agotado': agotado,
         'precio_ficha': precioFicha,
         'costo': costo,
+        'en_ubicacion': enUbicacion,
+        'solo_cotizar': soloCotizar,
+        'sin_precio': sinPrecio,
       };
 }
 
@@ -247,6 +256,15 @@ class PagoPos {
   int subiendoComprobantesVpt = 0;
   String? errorComprobanteVpt;
 
+  /// Campos extra para Banesco API (`custom_pay_11` / `custom_pay_12`) y Bancamiga El Rey (`custom_pay_10`).
+  String banescoOrigenTipo = 'banesco';
+  String banescoBancoOrigen = '';
+  String banescoTelefono = '';
+  String banescoClienteTipo = 'V';
+  String banescoClienteNum = '';
+  String bancamigaTelefono = '';
+  String bancamigaBancoOrigen = '';
+
   /// El monto lo puso la app (lo que faltaba), no el cajero: la fila «sin tocar» del POS web. En una venta Cashea, la
   /// fila de la inicial que sigue así se rehace sola con lo que no financia Cashea.
   bool auto;
@@ -266,6 +284,17 @@ class PagoPos {
         if (puntoVentaId != null) 'punto_venta_id': puntoVentaId,
         if (metodo == kMetodoBanescoElRey && comprobantesVpt.isNotEmpty)
           'comprobantes_vpt': [for (final c in comprobantesVpt) c.paraServidor()],
+        if (metodo == 'custom_pay_11' || metodo == 'custom_pay_12') ...{
+          'banesco_origen_tipo': banescoOrigenTipo,
+          if (banescoOrigenTipo == 'otro' && banescoBancoOrigen.isNotEmpty) 'banesco_banco_origen': banescoBancoOrigen,
+          if (metodo == 'custom_pay_12') 'banesco_telefono': banescoTelefono.trim(),
+          if (metodo == 'custom_pay_11')
+            'banesco_cliente_id': banescoClienteNum.trim().isEmpty ? '' : '$banescoClienteTipo${banescoClienteNum.trim()}',
+        },
+        if (metodo == 'custom_pay_10') ...{
+          if (bancamigaTelefono.trim().isNotEmpty) 'bancamiga_telefono': bancamigaTelefono.trim(),
+          if (bancamigaBancoOrigen.isNotEmpty) 'bancamiga_banco_origen': bancamigaBancoOrigen,
+        },
       };
 }
 
@@ -353,15 +382,19 @@ class PosEstado extends ChangeNotifier {
   String? errorBusqueda;
   int _busqueda = 0;
 
-  // Los filtros del catálogo, como los tres del POS web (vacío = sin filtro). Categoría y referencia viajan por `category_id`:
-  // elegir una quita la otra.
+  // Los filtros del catálogo, como los del POS web (vacío = sin filtro). Categoría y referencia viajan por `category_id`:
+  // elegir una quita la otra. `filtroProductos` selecciona existencia/precios/ubicación (`todos`, `sin_stock`, ...).
   String filtroCategoria = '';
   String filtroMarca = '';
   String filtroReferencia = '';
+  String filtroProductos = 'todos';
   FiltroVehiculo filtroVehiculo = FiltroVehiculo.vacio;
 
   /// El botón «Promociones» encendido: el catálogo va con `promociones=1` (`App\Ventas\PromocionesDelPos`).
   bool soloPromociones = false;
+
+  /// Descuento por ubicación (`App\Ventas\DescuentoUbicacion`), opt-in en ventas al contado.
+  bool aplicarDescuentoUbicacion = false;
 
   final lineas = <LineaPos>[];
   String nota = '';
@@ -757,6 +790,20 @@ class PosEstado extends ChangeNotifier {
     p.casheaTotal = total;
     p.version++;
     _seguirInicial();
+    return true;
+  }
+
+  /// Si la venta tiene una única fila de pago automática (`auto`) y no coincide con el nuevo total, la ajusta en su moneda.
+  bool _autoPagoAlTotal() {
+    if (!esVenta || pagoCashea != null || pagos.length != 1 || cobro.isEmpty) return false;
+    final p = pagos.first;
+    if (!p.auto || metodoDe(p.metodo) == null) return false;
+    final totalCobro = aNum(cobro['total']);
+    if (totalCobro <= 0) return false;
+    final esperado = _enMoneda(p.metodo, totalCobro);
+    if ((esperado - (p.monto ?? 0)).abs() < 0.01) return false;
+    p.monto = esperado;
+    p.version++;
     return true;
   }
 
@@ -1224,7 +1271,58 @@ class PosEstado extends ChangeNotifier {
   }
 
   bool get ofreceFiltrosVehiculo => vehiculosFiltro.isNotEmpty;
-  bool get conFiltros => filtroCategoria.isNotEmpty || filtroMarca.isNotEmpty || filtroReferencia.isNotEmpty || filtroVehiculo.tieneAlgo;
+  bool get conFiltros =>
+      filtroCategoria.isNotEmpty || filtroMarca.isNotEmpty || filtroReferencia.isNotEmpty || filtroVehiculo.tieneAlgo || filtroProductos != 'todos';
+
+  bool get puedeCotizarSinExistencia => aBool(inicio?['puede_cotizar_sin_existencia']);
+
+  List<Map<String, dynamic>> get filtrosProductos {
+    if (esMaterial) return const [];
+    final delSrv = aListaDeMapas(inicio?['filtros_productos']);
+    if (delSrv.isNotEmpty) return delSrv;
+    return const [
+      {'id': 'todos', 'nombre': 'Todos los productos'},
+      {'id': 'sin_stock', 'nombre': 'Sin stock'},
+      {'id': 'sin_precios', 'nombre': 'Sin precios'},
+      {'id': 'sin_stock_sin_precios', 'nombre': 'Sin stock y sin precios'},
+      {'id': 'no_en_ubicacion', 'nombre': 'No en esta ubicación'},
+    ];
+  }
+
+  Map<String, dynamic> get descuentoUbicacion {
+    final c = aMapa(cobro['descuento_ubicacion']);
+    if (c.isNotEmpty) return c;
+    final ca = aMapa(carrito?['descuento_ubicacion']);
+    if (ca.isNotEmpty) return ca;
+    final u = ubicaciones.where((x) => aInt(x['id']) == ubicacion).firstOrNull;
+    final cfg = aMapa(u?['descuento_ubicacion']);
+    final modo = aTexto(cfg['modo']);
+    if (!esVenta || modo.isEmpty || modo == 'ninguno') {
+      return const {'disponible': false};
+    }
+    return {
+      'disponible': true,
+      'aplicado': aplicarDescuentoUbicacion,
+      'modo': modo,
+      'pct': modo == 'general' ? aNum(cfg['general_pct']) : 0.0,
+      'general_pct': aNum(cfg['general_pct']),
+      'metodos': aMapa(cfg['metodos']),
+      'motivo': null,
+    };
+  }
+
+  void ponerFiltroProductos(String v) {
+    final limpio = v.trim().isEmpty ? 'todos' : v.trim();
+    if (limpio == filtroProductos) return;
+    filtroProductos = limpio;
+    buscar(termino);
+  }
+
+  void cambiarDescuentoUbicacion(bool v) {
+    if (v == aplicarDescuentoUbicacion) return;
+    aplicarDescuentoUbicacion = v;
+    _cambioDelCarrito();
+  }
 
   /// El botón «Promociones» (9 nov 2026 en la web): en el pedido, la cotización y la venta, no en la solicitud de POP o
   /// de comodato. El catálogo de producción ya entiende `promociones=1` (8019be82): sale salvo que `pos/inicio` diga
@@ -1314,6 +1412,8 @@ class PosEstado extends ChangeNotifier {
         if (soloPromociones) 'promociones': '1',
         // Un pedido enseña también lo que no tiene stock; una venta, lo que se puede vender.
         if (!esVenta) 'is_sales_order': '1',
+        if (!esMaterial) 'filtro_productos': filtroProductos,
+        if (esCotizacion && puedeCotizarSinExistencia) 'cotizar_sin_existencia': '1',
         if (aTexto(inicio?['parametro']).isNotEmpty) aTexto(inicio?['parametro']): '1',
         'page': '${mas ? pagina + 1 : 1}',
       }));
@@ -1367,6 +1467,8 @@ class PosEstado extends ChangeNotifier {
     carrito = null;
     // Los métodos de pago y los puntos de venta son de cada tienda.
     pagos.clear();
+    aplicarDescuentoUbicacion = false;
+    filtroProductos = 'todos';
     pedidosClientesPendientes = 0;
     notifyListeners();
     _guardarBorrador();
@@ -1437,6 +1539,13 @@ class PosEstado extends ChangeNotifier {
     p.comprobantesVpt.clear();
     p.subiendoComprobantesVpt = 0;
     p.errorComprobanteVpt = null;
+    p.banescoOrigenTipo = 'banesco';
+    p.banescoBancoOrigen = '';
+    p.banescoTelefono = '';
+    p.banescoClienteTipo = 'V';
+    p.banescoClienteNum = '';
+    p.bancamigaTelefono = '';
+    p.bancamigaBancoOrigen = '';
     p.casheaTotal = null;
     p.auto = false;
     if (aCashea) {
@@ -1466,6 +1575,29 @@ class PosEstado extends ChangeNotifier {
     }
     if (referencia != null) p.referencia = referencia;
     if (punto != null) p.puntoVentaId = punto;
+    _cambioDelCarrito();
+  }
+
+  void cambiarPagoBanco(
+    PagoPos p, {
+    String? banescoOrigenTipo,
+    String? banescoBancoOrigen,
+    String? banescoTelefono,
+    String? banescoClienteTipo,
+    String? banescoClienteNum,
+    String? bancamigaTelefono,
+    String? bancamigaBancoOrigen,
+  }) {
+    if (banescoOrigenTipo != null) {
+      p.banescoOrigenTipo = banescoOrigenTipo;
+      if (banescoOrigenTipo != 'otro') p.banescoBancoOrigen = '';
+    }
+    if (banescoBancoOrigen != null) p.banescoBancoOrigen = banescoBancoOrigen;
+    if (banescoTelefono != null) p.banescoTelefono = banescoTelefono;
+    if (banescoClienteTipo != null) p.banescoClienteTipo = banescoClienteTipo;
+    if (banescoClienteNum != null) p.banescoClienteNum = banescoClienteNum;
+    if (bancamigaTelefono != null) p.bancamigaTelefono = bancamigaTelefono;
+    if (bancamigaBancoOrigen != null) p.bancamigaBancoOrigen = bancamigaBancoOrigen;
     _cambioDelCarrito();
   }
 
@@ -1816,6 +1948,7 @@ class PosEstado extends ChangeNotifier {
         if (desc2Pct != null) 'desc2_pct': desc2Pct,
         if (esVenta) 'pagos': [for (final p in pagos) p.paraServidor()],
         if (esVenta && anticipo) 'anticipo': true,
+        if (esVenta && aplicarDescuentoUbicacion) 'descuento_ubicacion_aplicado': true,
         if (tipo == 'comodato') ...{
           'comodato_plazo': comodatoPlazo,
           if (comodatoPlazo == 'fecha' && comodatoRetorno != null) 'comodato_retorno': _isoFecha(comodatoRetorno!),
@@ -1823,7 +1956,7 @@ class PosEstado extends ChangeNotifier {
       };
 
   /// El carrito del pedido o de la venta, calculado por el servidor (`pos/carrito`); en la venta, con su cobro.
-  Future<void> recalcular() async {
+  Future<void> recalcular({bool permitirReajusteAuto = true}) async {
     if (!conCarrito || lineas.isEmpty) return;
     _temporizador?.cancel();
     final n = ++_calculo;
@@ -1845,7 +1978,12 @@ class PosEstado extends ChangeNotifier {
       _guardarBorrador();
       // Cambió el total con una fila Cashea: volvió a lo propuesto del total nuevo, y el cobro se pide otra vez con ella.
       if (_casheaAlTotal()) {
-        await recalcular();
+        await recalcular(permitirReajusteAuto: false);
+        return;
+      }
+      // Si hay una sola fila de pago «sin tocar» (auto) y cambió el total (p. ej. por descuento de ubicación), se reajusta 1 vez.
+      if (permitirReajusteAuto && _autoPagoAlTotal()) {
+        await recalcular(permitirReajusteAuto: false);
         return;
       }
     } on ApiError catch (e) {

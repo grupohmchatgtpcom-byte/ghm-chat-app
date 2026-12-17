@@ -444,7 +444,7 @@ class _PosSolicitudPantallaState extends State<PosSolicitudPantalla> {
                             _espera = Timer(const Duration(milliseconds: 350), () => _e.buscar(t));
                           },
                         ),
-                        if (_e.filtros.isNotEmpty || _e.ofrecePromociones) ...[
+                        if (_e.filtros.isNotEmpty || _e.ofrecePromociones || (!_e.esMaterial && _e.filtrosProductos.isNotEmpty)) ...[
                           const SizedBox(height: 8),
                           _FilaDeFiltros(
                             botones: [
@@ -464,6 +464,8 @@ class _PosSolicitudPantallaState extends State<PosSolicitudPantalla> {
                                 _botonFiltro('Marca', 'Todas las marcas', _e.filtros['marcas'], _e.filtroMarca, (v) => _e.ponerFiltro(marca: v)),
                                 _botonFiltro('Referencia', 'Todas las referencias', _e.filtros['referencias'], _e.filtroReferencia, (v) => _e.ponerFiltro(referencia: v)),
                               ],
+                              if (!_e.esMaterial && _e.filtrosProductos.isNotEmpty)
+                                _botonFiltroProductos(),
                               if (_e.ofreceFiltrosVehiculo)
                                 BotonDeFiltro(
                                   key: const ValueKey('pos_boton_filtros_vehiculo'),
@@ -571,6 +573,47 @@ class _PosSolicitudPantallaState extends State<PosSolicitudPantalla> {
     );
   }
 
+  /// Selector de 5 opciones (`btn_cotizar_sin_existencia` / `filtro_productos`).
+  Widget _botonFiltroProductos() {
+    final lista = _e.filtrosProductos;
+    final actual = lista.where((x) => aTexto(x['id']) == _e.filtroProductos).firstOrNull;
+    final etiqueta = _e.filtroProductos == 'todos' ? '' : aTexto(actual?['nombre']);
+    return BotonDeFiltro(
+      key: const ValueKey('pos_filtro_productos'),
+      titulo: 'Productos',
+      valor: etiqueta,
+      alTocar: () async {
+        final elegido = await showModalBottomSheet<String>(
+          context: context,
+          showDragHandle: true,
+          backgroundColor: pal.tarjeta,
+          builder: (c) => SafeArea(
+            child: ListView(
+              shrinkWrap: true,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                  child: Text('Mostrar en catálogo', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: pal.tinta)),
+                ),
+                for (final op in lista)
+                  ListTile(
+                    leading: Icon(
+                      aTexto(op['id']) == _e.filtroProductos ? Icons.radio_button_checked_rounded : Icons.radio_button_unchecked_rounded,
+                      color: aTexto(op['id']) == _e.filtroProductos ? _color : pal.gris,
+                    ),
+                    title: Text(aTexto(op['nombre']), style: TextStyle(fontWeight: aTexto(op['id']) == _e.filtroProductos ? FontWeight.w700 : FontWeight.w500)),
+                    onTap: () => Navigator.of(c).pop(aTexto(op['id'])),
+                  ),
+              ],
+            ),
+          ),
+        );
+        if (elegido != null && mounted) _e.ponerFiltroProductos(elegido);
+      },
+      alQuitar: () => _e.ponerFiltroProductos('todos'),
+    );
+  }
+
   Widget _resultados() {
     if (_e.errorBusqueda != null && _e.resultados.isEmpty) {
       return CargandoFicha(error: _e.errorBusqueda, alReintentar: _e.reintentar);
@@ -607,8 +650,11 @@ class _PosSolicitudPantallaState extends State<PosSolicitudPantalla> {
         final p = _e.resultados[i];
         final delProd = _e.lineasDe(p);
         final l = delProd.firstOrNull;
+        final soloCotizable = p.soloCotizar || !p.enUbicacion;
+        final bloqueadoSinStock = !p.agotado && soloCotizable && !(_e.esCotizacion && _e.puedeCotizarSinExistencia);
         // La promoción agotada no entra: el toque dice por qué, con el texto de la web.
         void agotada() => avisoCorto(context, 'La promoción «${p.nombre}» está agotada en esta tienda: no alcanzan sus productos.', mal: true);
+        void sinStockAqui() => avisoCorto(context, '«${p.nombre}» no tiene existencia aquí (solo disponible en Cotización).', mal: true);
         return _TarjetaProducto(
           api: _e.api,
           producto: p,
@@ -617,8 +663,10 @@ class _PosSolicitudPantallaState extends State<PosSolicitudPantalla> {
           cantidadTotal: _e.cantidadTotalDe(p),
           alVerDivision: delProd.length > 1 ? _revisar : null,
           color: _color,
-          alAgregar: p.agotado && l == null ? agotada : () => _e.agregar(p),
-          alCambiar: (n) => l == null ? (p.agotado ? agotada() : _e.agregar(p, n)) : _e.cambiarCantidad(l, n),
+          bloqueadoSinStock: bloqueadoSinStock,
+          puedeCotizarSinStock: soloCotizable && _e.esCotizacion && _e.puedeCotizarSinExistencia,
+          alAgregar: p.agotado && l == null ? agotada : (bloqueadoSinStock ? sinStockAqui : () => _e.agregar(p)),
+          alCambiar: (n) => l == null ? (p.agotado ? agotada() : (bloqueadoSinStock ? sinStockAqui() : _e.agregar(p, n))) : _e.cambiarCantidad(l, n),
         );
       },
     );
@@ -1009,6 +1057,8 @@ class _TarjetaProducto extends StatelessWidget {
     this.lineasProducto = 1,
     this.cantidadTotal = 0,
     this.alVerDivision,
+    this.bloqueadoSinStock = false,
+    this.puedeCotizarSinStock = false,
   });
 
   final Api api;
@@ -1020,12 +1070,14 @@ class _TarjetaProducto extends StatelessWidget {
   final int lineasProducto;
   final double cantidadTotal;
   final VoidCallback? alVerDivision;
+  final bool bloqueadoSinStock;
+  final bool puedeCotizarSinStock;
 
   @override
   Widget build(BuildContext context) {
     final p = producto;
     // Una promoción agotada no se vende ni se pide (`App\Ventas\ComboAgotado`): la tarjeta se apaga, como en la web.
-    final apagada = p.agotado && linea == null;
+    final apagada = (p.agotado || bloqueadoSinStock) && linea == null;
     final tarjeta = Container(
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.all(10),
@@ -1041,6 +1093,22 @@ class _TarjetaProducto extends StatelessWidget {
                 Text(p.nombre, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: pal.tinta)),
                 Text([p.sku, if (p.stockTexto.isNotEmpty) 'Stock: ${p.stockTexto}'].join(' · '), maxLines: 1, overflow: TextOverflow.ellipsis,
                     style: TextStyle(fontSize: 12, color: pal.gris)),
+                if (!p.enUbicacion || p.soloCotizar)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 3),
+                    child: Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      children: [
+                        if (!p.enUbicacion)
+                          Pastilla('No en tu ubicación', fondo: pal.claro(const Color(0xFFFEF3C7)), letra: pal.oscuro(const Color(0xFF92400E)))
+                        else if (p.soloCotizar && !p.combo)
+                          Pastilla('Sin stock', fondo: pal.claro(const Color(0xFFFEE2E2)), letra: pal.oscuro(const Color(0xFF991B1B))),
+                        if (puedeCotizarSinStock)
+                          Pastilla('Solo cotización', fondo: pal.claro(const Color(0xFFE0F2FE)), letra: pal.oscuro(const Color(0xFF0369A1))),
+                      ],
+                    ),
+                  ),
                 const SizedBox(height: 3),
                 if (p.costo != null)
                   Text('Costo ${usd(p.costo)}', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: pal.oscuro(color)))

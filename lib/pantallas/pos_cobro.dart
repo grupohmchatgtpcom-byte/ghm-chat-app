@@ -251,6 +251,10 @@ class _PosCobroPantallaState extends State<PosCobroPantalla> {
               child: TextButton.icon(onPressed: _agregar, icon: const Icon(Icons.add_rounded), label: const Text('Agregar otro pago')),
             ),
           const SizedBox(height: 6),
+          if (aBool(_e.descuentoUbicacion['disponible'])) ...[
+            _DescuentoUbicacionCard(estado: _e),
+            const SizedBox(height: 8),
+          ],
           if (c.isNotEmpty) _Resumen(cobro: c, calculando: _e.calculando),
           if (aBool(puede['anticipo']) && aNum(c['sobrante']) > 0)
             Padding(
@@ -463,11 +467,24 @@ class _FilaPago extends StatelessWidget {
     final campo = aTexto(m['campo']);
     final obligatoria = aBool(m['referencia_obligatoria']);
     final esCashea = estado.esCashea(pago.metodo);
+    final bancoApi = aTexto(m['banco_api']);
+    final bancoTipo = aTexto(m['banco_tipo']);
+    final minDigitos = aInt(m['min_digitos']);
+    final tieneUnifBanesco = (pago.metodo == 'custom_pay_11' || pago.metodo == 'custom_pay_12') &&
+        estado.metodoDe('custom_pay_11') != null &&
+        estado.metodoDe('custom_pay_12') != null;
+    final tieneUnifBancamiga = (pago.metodo == 'custom_pay_10' || pago.metodo == 'custom_pay_13') &&
+        estado.metodoDe('custom_pay_10') != null &&
+        estado.metodoDe('custom_pay_13') != null;
     final motivos = esCashea && !estado.casheaDisponible ? estado.motivosCashea : const <String>[];
     // La pista del campo: la del servidor (`ayuda`) y, sin ella, la de siempre (o la de la orden Cashea).
     final ayuda = aTexto(m['ayuda']).isNotEmpty
         ? aTexto(m['ayuda'])
-        : (esCashea ? 'Solo números, mínimo 9 dígitos (varias: con «/»)' : (obligatoria ? '6 a 12 dígitos (varias: con «/»)' : 'Opcional'));
+        : (esCashea
+            ? 'Solo números, mínimo 9 dígitos (varias: con «/»)'
+            : (bancoApi == 'bancamiga'
+                ? 'Referencia * (${minDigitos > 0 ? minDigitos : 10} a 12 dígitos)'
+                : (obligatoria ? '6 a 12 dígitos (varias: con «/»)' : 'Opcional')));
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.fromLTRB(12, 6, 6, 12),
@@ -564,6 +581,17 @@ class _FilaPago extends StatelessWidget {
               ),
             ),
           ],
+          if (tieneUnifBanesco || tieneUnifBancamiga) ...[
+            const SizedBox(height: 8),
+            Padding(
+              padding: const EdgeInsets.only(right: 6),
+              child: _SwitchTipoBancoApi(
+                esBanesco: tieneUnifBanesco,
+                metodoActual: pago.metodo,
+                alCambiar: alCambiarMetodo,
+              ),
+            ),
+          ],
           if (estado.pideComprobantesBanescoRey(pago)) ...[
             const SizedBox(height: 8),
             Padding(
@@ -582,18 +610,43 @@ class _FilaPago extends StatelessWidget {
             const SizedBox(height: 8),
             Padding(
               padding: const EdgeInsets.only(right: 6),
-              child: TextField(
-                key: esCashea ? const ValueKey('cobro_cashea_orden') : null,
-                controller: referencia,
-                // La orden Cashea: solo números, y «/» entre varias (`VentaCashea::ORDEN`); el teclado de fechas trae los
-                // dos. Lo demás lo valida el servidor.
-                keyboardType: esCashea ? TextInputType.datetime : (obligatoria ? TextInputType.number : TextInputType.text),
-                inputFormatters: esCashea ? [FilteringTextInputFormatter.allow(RegExp(r'[0-9/]'))] : null,
-                maxLength: 80,
-                decoration: _decoracion(ayuda).copyWith(labelText: '${aTexto(m['campo_nombre'])}${obligatoria ? ' *' : ''}'),
-                onChanged: (t) => estado.cambiarPago(pago, referencia: t),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  TextField(
+                    key: esCashea ? const ValueKey('cobro_cashea_orden') : null,
+                    controller: referencia,
+                    // La orden Cashea: solo números, y «/» entre varias (`VentaCashea::ORDEN`); el teclado de fechas trae los
+                    // dos. Lo demás lo valida el servidor.
+                    keyboardType: esCashea ? TextInputType.datetime : (obligatoria ? TextInputType.number : TextInputType.text),
+                    inputFormatters: esCashea ? [FilteringTextInputFormatter.allow(RegExp(r'[0-9/]'))] : null,
+                    maxLength: 80,
+                    decoration: _decoracion(ayuda).copyWith(labelText: '${aTexto(m['campo_nombre'])}${obligatoria ? ' *' : ''}'),
+                    onChanged: (t) => estado.cambiarPago(pago, referencia: t),
+                  ),
+                  if (bancoApi == 'bancamiga' && bancoTipo == 'transferencia')
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Text(
+                        'Verificación inmediata en Bancamiga. Si el comprobante tiene 8 dígitos, completa con 00 al inicio.',
+                        style: TextStyle(fontSize: 11.5, color: pal.gris),
+                      ),
+                    ),
+                ],
               ),
             ),
+            if (bancoApi == 'banesco' || pago.metodo == 'custom_pay_10') ...[
+              const SizedBox(height: 8),
+              Padding(
+                padding: const EdgeInsets.only(right: 6),
+                child: _CamposBancoApi(
+                  key: ValueKey('banco_api_${pago.hashCode}_${pago.metodo}'),
+                  estado: estado,
+                  pago: pago,
+                  metodoMeta: m,
+                ),
+              ),
+            ],
           ],
         ],
       ),
@@ -1125,6 +1178,249 @@ class _ChipComprobanteBanescoRey extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _DescuentoUbicacionCard extends StatelessWidget {
+  const _DescuentoUbicacionCard({required this.estado});
+
+  final PosEstado estado;
+
+  @override
+  Widget build(BuildContext context) {
+    final cfg = estado.descuentoUbicacion;
+    final pct = aNum(cfg['pct']);
+    final motivo = aTexto(cfg['motivo']);
+    final modo = aTexto(cfg['modo']);
+    final habilitado = pct > 0 || motivo.isEmpty;
+    return Material(
+      color: pal.tarjeta,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: BorderSide(color: pal.borde)),
+      child: SwitchListTile(
+        key: const ValueKey('cobro_switch_desc_ubicacion'),
+        value: estado.aplicarDescuentoUbicacion && pct > 0,
+        onChanged: habilitado ? estado.cambiarDescuentoUbicacion : null,
+        title: Text(
+          pct > 0 ? 'Aplicar descuento de esta ubicación (${formatoMonto(pct)} %)' : 'Descuento de esta ubicación',
+          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+        ),
+        subtitle: Text(
+          motivo.isNotEmpty
+              ? motivo
+              : (modo == 'metodo_pago'
+                  ? 'Aplica al contado pagando únicamente con este método.'
+                  : 'Descuento general de la ubicación en ventas al contado.'),
+          style: TextStyle(fontSize: 12.5, color: motivo.isNotEmpty ? pal.oscuro(_ambarTexto) : pal.gris),
+        ),
+      ),
+    );
+  }
+}
+
+class _SwitchTipoBancoApi extends StatelessWidget {
+  const _SwitchTipoBancoApi({required this.esBanesco, required this.metodoActual, required this.alCambiar});
+
+  final bool esBanesco;
+  final String metodoActual;
+  final ValueChanged<String> alCambiar;
+
+  @override
+  Widget build(BuildContext context) {
+    final trx = esBanesco ? 'custom_pay_11' : 'custom_pay_13';
+    final pm = esBanesco ? 'custom_pay_12' : 'custom_pay_10';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('Tipo de operación', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: pal.tinta2)),
+        const SizedBox(height: 4),
+        SegmentedButton<String>(
+          key: ValueKey('cobro_switch_${esBanesco ? 'banesco' : 'bancamiga'}'),
+          showSelectedIcon: false,
+          segments: [
+            ButtonSegment<String>(value: trx, label: const Text('Transferencia'), icon: const Icon(Icons.account_balance_outlined, size: 16)),
+            ButtonSegment<String>(value: pm, label: const Text('Pago Móvil'), icon: const Icon(Icons.smartphone_rounded, size: 16)),
+          ],
+          selected: {metodoActual == pm ? pm : trx},
+          onSelectionChanged: (s) {
+            if (s.isNotEmpty) alCambiar(s.first);
+          },
+        ),
+      ],
+    );
+  }
+}
+
+class _CamposBancoApi extends StatefulWidget {
+  const _CamposBancoApi({super.key, required this.estado, required this.pago, required this.metodoMeta});
+
+  final PosEstado estado;
+  final PagoPos pago;
+  final Map<String, dynamic> metodoMeta;
+
+  @override
+  State<_CamposBancoApi> createState() => _CamposBancoApiState();
+}
+
+class _CamposBancoApiState extends State<_CamposBancoApi> {
+  late final TextEditingController _telBanesco;
+  late final TextEditingController _cidBanesco;
+  late final TextEditingController _telBancamiga;
+
+  @override
+  void initState() {
+    super.initState();
+    _telBanesco = TextEditingController(text: widget.pago.banescoTelefono);
+    _cidBanesco = TextEditingController(text: widget.pago.banescoClienteNum);
+    _telBancamiga = TextEditingController(text: widget.pago.bancamigaTelefono);
+  }
+
+  @override
+  void didUpdateWidget(covariant _CamposBancoApi oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (_telBanesco.text != widget.pago.banescoTelefono) _telBanesco.text = widget.pago.banescoTelefono;
+    if (_cidBanesco.text != widget.pago.banescoClienteNum) _cidBanesco.text = widget.pago.banescoClienteNum;
+    if (_telBancamiga.text != widget.pago.bancamigaTelefono) _telBancamiga.text = widget.pago.bancamigaTelefono;
+  }
+
+  @override
+  void dispose() {
+    _telBanesco.dispose();
+    _cidBanesco.dispose();
+    _telBancamiga.dispose();
+    super.dispose();
+  }
+
+  List<MapEntry<String, String>> _bancos() {
+    final raw = widget.metodoMeta['bancos_origen'];
+    if (raw is! Map) return const [];
+    return [for (final e in raw.entries) MapEntry(aTexto(e.key), aTexto(e.value))];
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = widget.pago;
+    final e = widget.estado;
+    final bancos = _bancos();
+
+    if (p.metodo == 'custom_pay_11' || p.metodo == 'custom_pay_12') {
+      final esPm = p.metodo == 'custom_pay_12';
+      final bancoSeleccionado = bancos.any((b) => b.key == p.banescoBancoOrigen) ? p.banescoBancoOrigen : null;
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (esPm)
+            TextField(
+              key: const ValueKey('cobro_banesco_telefono'),
+              controller: _telBanesco,
+              keyboardType: TextInputType.number,
+              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+              maxLength: 11,
+              decoration: _decoracion('Ej. 04141234567').copyWith(labelText: 'N° Pago Móvil emisor *'),
+              onChanged: (t) => e.cambiarPagoBanco(p, banescoTelefono: t),
+            )
+          else
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SizedBox(
+                  width: 82,
+                  child: DropdownButtonFormField<String>(
+                    key: const ValueKey('cobro_banesco_cliente_tipo'),
+                    value: p.banescoClienteTipo,
+                    decoration: _decoracion('').copyWith(labelText: 'Tipo'),
+                    items: const [
+                      DropdownMenuItem(value: 'V', child: Text('V')),
+                      DropdownMenuItem(value: 'J', child: Text('J')),
+                      DropdownMenuItem(value: 'E', child: Text('E')),
+                      DropdownMenuItem(value: 'G', child: Text('G')),
+                      DropdownMenuItem(value: 'P', child: Text('P')),
+                    ],
+                    onChanged: (v) {
+                      if (v != null) e.cambiarPagoBanco(p, banescoClienteTipo: v);
+                    },
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: TextField(
+                    key: const ValueKey('cobro_banesco_cliente_num'),
+                    controller: _cidBanesco,
+                    keyboardType: TextInputType.number,
+                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                    maxLength: 10,
+                    decoration: _decoracion('Ej. 12345678').copyWith(labelText: 'ID de cliente emisor *'),
+                    onChanged: (t) => e.cambiarPagoBanco(p, banescoClienteNum: t),
+                  ),
+                ),
+              ],
+            ),
+          const SizedBox(height: 8),
+          DropdownButtonFormField<String>(
+            key: const ValueKey('cobro_banesco_origen_tipo'),
+            value: p.banescoOrigenTipo == 'otro' ? 'otro' : 'banesco',
+            isExpanded: true,
+            decoration: _decoracion('').copyWith(labelText: 'Banco emisor'),
+            items: const [
+              DropdownMenuItem(value: 'banesco', child: Text('Desde Banesco')),
+              DropdownMenuItem(value: 'otro', child: Text('Desde otro banco')),
+            ],
+            onChanged: (v) {
+              if (v != null) e.cambiarPagoBanco(p, banescoOrigenTipo: v);
+            },
+          ),
+          if (p.banescoOrigenTipo == 'otro') ...[
+            const SizedBox(height: 8),
+            DropdownButtonFormField<String>(
+              key: const ValueKey('cobro_banesco_banco_origen'),
+              value: bancoSeleccionado,
+              isExpanded: true,
+              hint: const Text('Seleccione el banco emisor…'),
+              decoration: _decoracion('').copyWith(labelText: 'Código de banco emisor *'),
+              items: [for (final b in bancos) DropdownMenuItem(value: b.key, child: Text('${b.key} - ${b.value}', overflow: TextOverflow.ellipsis))],
+              onChanged: (v) {
+                if (v != null) e.cambiarPagoBanco(p, banescoBancoOrigen: v);
+              },
+            ),
+          ],
+        ],
+      );
+    }
+
+    // custom_pay_10 (Pago Móvil Bancamiga)
+    final bancoBca = p.bancamigaBancoOrigen.isEmpty || !bancos.any((b) => b.key == p.bancamigaBancoOrigen) ? '' : p.bancamigaBancoOrigen;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        TextField(
+          key: const ValueKey('cobro_bancamiga_telefono'),
+          controller: _telBancamiga,
+          keyboardType: TextInputType.number,
+          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+          maxLength: 11,
+          decoration: _decoracion('Ej. 04141234567').copyWith(labelText: 'N° Pago Móvil emisor (opcional)'),
+          onChanged: (t) => e.cambiarPagoBanco(p, bancamigaTelefono: t),
+        ),
+        const SizedBox(height: 8),
+        DropdownButtonFormField<String>(
+          key: const ValueKey('cobro_bancamiga_banco_origen'),
+          value: bancoBca,
+          isExpanded: true,
+          decoration: _decoracion('').copyWith(labelText: 'Banco emisor (opcional)'),
+          items: [
+            const DropdownMenuItem(value: '', child: Text('Sin especificar')),
+            for (final b in bancos) DropdownMenuItem(value: b.key, child: Text('${b.key} - ${b.value}', overflow: TextOverflow.ellipsis)),
+          ],
+          onChanged: (v) {
+            if (v != null) e.cambiarPagoBanco(p, bancamigaBancoOrigen: v);
+          },
+        ),
+        const SizedBox(height: 4),
+        Text(
+          'Si indicas teléfono y banco emisor, se verifica al instante y valida al pagador.',
+          style: TextStyle(fontSize: 11.5, color: pal.gris),
+        ),
+      ],
     );
   }
 }
