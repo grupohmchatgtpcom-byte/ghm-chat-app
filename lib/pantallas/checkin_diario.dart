@@ -15,6 +15,7 @@ import '../modelos/util.dart';
 import '../ui/apariencia.dart';
 import '../ui/averias_del_chequeo.dart';
 import '../ui/camara.dart';
+import '../ui/checkin_piezas.dart' show BotonObservacionCheckin;
 import '../ui/ficha_comun.dart';
 import 'control_diario.dart';
 import 'visor_imagenes.dart';
@@ -311,6 +312,8 @@ class _CheckinDiarioPantallaState extends State<CheckinDiarioPantalla> {
                   ],
                 ),
               ),
+              const SizedBox(width: 6),
+              BotonObservacionCheckin(api: _e.api, conv: _e.conv),
             ],
           ),
           if (_e.paso > 0)

@@ -318,7 +318,8 @@ class SupGlassNavBar extends StatelessWidget {
                 height: 44,
                 child: Row(
                   children: [
-                    Expanded(
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(minWidth: 72, maxWidth: 112),
                       child: Align(
                         alignment: Alignment.centerLeft,
                         child: alVolver == null
@@ -351,8 +352,9 @@ class SupGlassNavBar extends StatelessWidget {
                       ),
                     ),
                     Expanded(
-                      flex: 2,
-                      child: AnimatedOpacity(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 6),
+                        child: AnimatedOpacity(
                         opacity: mostrarTitulo ? 1 : 0,
                         duration: const Duration(milliseconds: 160),
                         child: Column(
@@ -376,13 +378,15 @@ class SupGlassNavBar extends StatelessWidget {
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 textAlign: TextAlign.center,
-                                style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w500, color: p.label2),
-                              ),
-                          ],
+                                  style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w500, color: p.label2),
+                                ),
+                            ],
+                          ),
                         ),
                       ),
                     ),
-                    Expanded(
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(minWidth: 72),
                       child: Align(
                         alignment: Alignment.centerRight,
                         child: derecha ?? const SizedBox.shrink(),

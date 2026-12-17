@@ -290,6 +290,7 @@ class _CheckinLlavesHerramientaState extends State<CheckinLlavesHerramienta> {
                   ],
                 ),
               ),
+              if (!listo) ...[const SizedBox(width: 6), BotonObservacionCheckin(api: _e.api, conv: _e.conv, soloIcono: _e.enCheckin)],
               if (_e.enCheckin) ...[const SizedBox(width: 8), _botonCuenta()],
             ],
           ),

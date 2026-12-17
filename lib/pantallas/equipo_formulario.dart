@@ -14,6 +14,7 @@ import '../modelos/util.dart';
 import '../ui/apariencia.dart';
 import '../ui/camara.dart';
 import '../ui/checkin_equipos_comun.dart';
+import '../ui/checkin_piezas.dart' show BotonObservacionCheckin;
 import '../ui/ficha_comun.dart';
 
 // Registrar y editar un equipo (app 0.9.18, 4 nov 2026), como el formulario del chat web
@@ -175,6 +176,8 @@ class _EquipoFormularioPantallaState extends State<EquipoFormularioPantalla> {
                           ],
                         ),
                       ),
+                      const SizedBox(width: 6),
+                      BotonObservacionCheckin(api: _e.api),
                     ],
                   ),
                 ),

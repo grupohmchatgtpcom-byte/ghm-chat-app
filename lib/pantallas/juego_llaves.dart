@@ -261,6 +261,7 @@ class _JuegoLlavesFormularioState extends State<JuegoLlavesFormulario> {
                   ],
                 ),
               ),
+              if (!listo) ...[const SizedBox(width: 6), BotonObservacionCheckin(api: _e.api)],
             ],
           ),
           if (!listo && !_e.editando)

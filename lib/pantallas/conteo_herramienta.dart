@@ -7,6 +7,7 @@ import '../api/cache_offline.dart';
 import '../api/conteos_offline.dart';
 import '../modelos/util.dart';
 import '../ui/apariencia.dart';
+import '../ui/checkin_piezas.dart' show BotonObservacionCheckin;
 import '../ui/ficha_comun.dart';
 import 'conteo_contar.dart';
 import 'conteo_panel.dart' show TarjetaDeOtroConteo;
@@ -154,7 +155,15 @@ class _ConteoInventarioPantallaState extends State<ConteoInventarioPantalla> {
     final d = _d;
     return Scaffold(
       backgroundColor: pal.pantalla(pal.superficie),
-      appBar: AppBar(title: const Text('🧮 Conteo de inventario')),
+      appBar: AppBar(
+        title: const Text('🧮 Conteo de inventario'),
+        actions: [
+          Padding(
+            padding: const EdgeInsets.only(right: 10),
+            child: Center(child: BotonObservacionCheckin(api: widget.api)),
+          ),
+        ],
+      ),
       body: d == null
           ? CargandoFicha(error: _error, alReintentar: _error == null ? null : _cargar)
           : RefreshIndicator(

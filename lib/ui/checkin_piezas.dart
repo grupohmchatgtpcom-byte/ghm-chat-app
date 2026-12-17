@@ -1,5 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
+import '../api/api.dart';
+import '../estado/app_estado.dart';
+import '../pantallas/observacion_nueva.dart';
 import 'apariencia.dart';
 
 // Las piezas que comparten las herramientas de inspección («Checkin de equipos», «Checkin de vehículos») y sus pantallas de
@@ -30,8 +34,91 @@ InputDecoration decoracionCheckin(String pista, {IconData? icono}) => InputDecor
       enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: _linea)),
     );
 
+/// Botón compacto para registrar una observación o tarea sin salir ni perder el avance del check-in.
+class BotonObservacionCheckin extends StatelessWidget {
+  const BotonObservacionCheckin({
+    super.key,
+    this.api,
+    this.conv = 0,
+    this.soloIcono = false,
+  });
+
+  final Api? api;
+  final int conv;
+  final bool soloIcono;
+
+  Api? _apiDeContexto(BuildContext context) {
+    if (api != null) return api;
+    try {
+      return Provider.of<AppEstado?>(context, listen: false)?.api;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _abrir(BuildContext context) async {
+    final resolvedApi = _apiDeContexto(context);
+    if (resolvedApi == null) return;
+    final msg = await abrirObservacionNueva(
+      context,
+      api: resolvedApi,
+      conv: conv,
+      desdeChat: false,
+      claseInicial: 'observacion',
+    );
+    if (!context.mounted || msg == null || msg.isEmpty) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(msg), behavior: SnackBarBehavior.floating));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      label: 'Crear observación o tarea',
+      child: Tooltip(
+        message: 'Crear observación o tarea',
+        child: Material(
+          color: const Color(0xFF0F766E),
+          borderRadius: BorderRadius.circular(999),
+          child: InkWell(
+            key: key == null ? const ValueKey('btn_obs_checkin') : null,
+            onTap: () => _abrir(context),
+            borderRadius: BorderRadius.circular(999),
+            child: Container(
+              constraints: const BoxConstraints(minHeight: 32, minWidth: 32),
+              padding: EdgeInsets.symmetric(horizontal: soloIcono ? 9 : 11, vertical: 6),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.edit_outlined, size: 15, color: Colors.white),
+                  if (!soloIcono) ...[
+                    const SizedBox(width: 5),
+                    const Text(
+                      'Observación',
+                      style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: Colors.white),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// La barra de arriba de una pantalla de Mi panel.
-Widget cabeceraCheckin(BuildContext context, {required String titulo, String subtitulo = ''}) => Container(
+Widget cabeceraCheckin(
+  BuildContext context, {
+  required String titulo,
+  String subtitulo = '',
+  Api? api,
+  bool mostrarObservacion = true,
+}) =>
+    Container(
       color: _papel,
       padding: const EdgeInsets.fromLTRB(4, 4, 14, 8),
       child: Row(
@@ -46,6 +133,7 @@ Widget cabeceraCheckin(BuildContext context, {required String titulo, String sub
               ],
             ),
           ),
+          if (mostrarObservacion) ...[const SizedBox(width: 6), BotonObservacionCheckin(api: api)],
         ],
       ),
     );

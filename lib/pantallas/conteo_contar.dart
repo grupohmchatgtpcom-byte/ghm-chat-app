@@ -15,6 +15,7 @@ import '../modelos/util.dart';
 import '../ui/abrir_archivo.dart' show abrirEnlace;
 import '../ui/apariencia.dart';
 import '../ui/camara.dart';
+import '../ui/checkin_piezas.dart' show BotonObservacionCheckin;
 import '../ui/ficha_comun.dart';
 import '../ui/foto_producto.dart';
 import 'conteo_panel.dart';
@@ -458,6 +459,10 @@ class _ContarConteoPantallaState extends State<ContarConteoPantalla> with Widget
             ],
           ),
           actions: [
+            Padding(
+              padding: EdgeInsets.only(right: estado != null ? 6 : 10),
+              child: Center(child: BotonObservacionCheckin(api: widget.api, soloIcono: estado != null)),
+            ),
             if (estado != null)
               Padding(
                 padding: const EdgeInsets.only(right: 12),

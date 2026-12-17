@@ -6,6 +6,7 @@ import '../estado/checkin_panel_estado.dart';
 import '../modelos/fichas.dart' show urlDelSitio;
 import '../modelos/util.dart';
 import '../ui/apariencia.dart';
+import '../ui/checkin_piezas.dart' show BotonObservacionCheckin;
 import '../ui/ficha_comun.dart';
 import 'averias_panel.dart' show abrirAveria;
 import 'control_diario.dart';
@@ -183,6 +184,8 @@ class _CheckinPanelPantallaState extends State<CheckinPanelPantalla> {
                 ],
               ),
             ),
+            const SizedBox(width: 6),
+            BotonObservacionCheckin(api: _e.api),
           ],
         ),
       );

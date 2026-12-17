@@ -9,6 +9,7 @@ import 'package:image_picker/image_picker.dart' show ImageSource;
 import '../api/api.dart';
 import '../modelos/util.dart';
 import '../ui/camara.dart';
+import '../ui/checkin_piezas.dart' show BotonObservacionCheckin;
 import '../ui/checkin_supervisor_ui.dart';
 import 'checkin_supervisor_tienda_panel.dart';
 import 'visor_imagenes.dart';
@@ -553,33 +554,42 @@ class _CheckinSupervisorTiendaPantallaState extends State<CheckinSupervisorTiend
                   subtitulo: navSub,
                   textoAtras: textoAtras,
                   alVolver: alVolver,
-                  derecha: mostrarProgreso
-                      ? GestureDetector(
-                          key: const ValueKey('sup_btn_puntos'),
-                          onTap: _abrirHojaPuntos,
-                          child: Container(
-                            constraints: const BoxConstraints(minHeight: 34),
-                            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
-                            decoration: BoxDecoration(color: p.fill, borderRadius: BorderRadius.circular(999)),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(Icons.format_list_bulleted_rounded, size: 16, color: p.label),
-                                const SizedBox(width: 4),
-                                Text(
-                                  '${_respondidas()}/${_preguntas.length}',
-                                  style: TextStyle(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w700,
-                                    color: p.label,
-                                    fontFeatures: const [FontFeature.tabularFigures()],
+                  derecha: _vista == _VistaSupervisor.listo
+                      ? null
+                      : Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            BotonObservacionCheckin(api: widget.api, conv: widget.conv, soloIcono: true),
+                            if (mostrarProgreso) ...[
+                              const SizedBox(width: 6),
+                              GestureDetector(
+                                key: const ValueKey('sup_btn_puntos'),
+                                onTap: _abrirHojaPuntos,
+                                child: Container(
+                                  constraints: const BoxConstraints(minHeight: 34),
+                                  padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+                                  decoration: BoxDecoration(color: p.fill, borderRadius: BorderRadius.circular(999)),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(Icons.format_list_bulleted_rounded, size: 16, color: p.label),
+                                      const SizedBox(width: 4),
+                                      Text(
+                                        '${_respondidas()}/${_preguntas.length}',
+                                        style: TextStyle(
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w700,
+                                          color: p.label,
+                                          fontFeatures: const [FontFeature.tabularFigures()],
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 ),
-                              ],
-                            ),
-                          ),
-                        )
-                      : null,
+                              ),
+                            ],
+                          ],
+                        ),
                   inferior: mostrarProgreso ? _barraProgreso(p) : null,
                 ),
                 Expanded(

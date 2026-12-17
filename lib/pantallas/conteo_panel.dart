@@ -13,6 +13,7 @@ import '../modelos/fichas.dart';
 import '../modelos/util.dart';
 import '../ui/abrir_archivo.dart';
 import '../ui/apariencia.dart';
+import '../ui/checkin_piezas.dart' show BotonObservacionCheckin;
 import '../ui/ficha_comun.dart';
 import '../ui/ficha_inventario.dart';
 import '../ui/foto_producto.dart';
@@ -364,6 +365,10 @@ class _ConteoPantallaState extends State<ConteoPantalla> {
         title: Text(_titulo),
         backgroundColor: pal.pantalla(pal.superficie),
         actions: [
+          Padding(
+            padding: EdgeInsets.only(right: _puedeCrear ? 4 : 10),
+            child: Center(child: BotonObservacionCheckin(api: widget.api, soloIcono: _puedeCrear)),
+          ),
           if (_puedeCrear)
             Padding(
               padding: const EdgeInsets.only(right: 6),

@@ -2,12 +2,14 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../api/api.dart';
 import '../api/ritmo.dart' show Ritmo;
 import '../estado/bitacora_estado.dart' show TonoControl;
 import '../modelos/fichas.dart' show urlDelSitio;
 import '../modelos/util.dart';
 import '../pantallas/control_diario.dart' show fechaCorta, fechaLarga;
 import 'apariencia.dart';
+import 'checkin_piezas.dart' show BotonObservacionCheckin;
 import 'ficha_comun.dart' show FotoDeRed;
 
 // Las piezas del «Control diario de vehículo» desde que es la bitácora del día (app 0.9.43, 18 nov 2026): la cabecera,
@@ -135,11 +137,20 @@ String conMayuscula(String s) => s.isEmpty ? s : s[0].toUpperCase() + s.substrin
 
 /// La cabecera de las pantallas del panel: «atrás», el título y lo que dice debajo (la de `CheckinPanelPantalla`).
 class CabeceraControl extends StatelessWidget {
-  const CabeceraControl({super.key, required this.titulo, this.sub = '', this.alVolver});
+  const CabeceraControl({
+    super.key,
+    required this.titulo,
+    this.sub = '',
+    this.alVolver,
+    this.api,
+    this.mostrarObservacion = true,
+  });
 
   final String titulo;
   final String sub;
   final VoidCallback? alVolver;
+  final Api? api;
+  final bool mostrarObservacion;
 
   @override
   Widget build(BuildContext context) => Container(
@@ -161,6 +172,7 @@ class CabeceraControl extends StatelessWidget {
                 ],
               ),
             ),
+            if (mostrarObservacion) ...[const SizedBox(width: 6), BotonObservacionCheckin(api: api)],
           ],
         ),
       );

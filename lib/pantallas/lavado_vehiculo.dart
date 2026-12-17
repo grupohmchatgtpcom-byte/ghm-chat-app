@@ -9,7 +9,7 @@ import '../estado/lavado_vehiculo_estado.dart';
 import '../modelos/fichas.dart' show Tono, tonoAmbar, tonoAzul, tonoGris, tonoRojo, tonoVerde, urlDelSitio;
 import '../ui/apariencia.dart';
 import '../ui/camara.dart';
-import '../ui/checkin_piezas.dart' show CampoObsCheckin, EntraCheckin, VentanaEnvioCheckin, decoracionCheckin, vacioCheckin;
+import '../ui/checkin_piezas.dart' show BotonObservacionCheckin, CampoObsCheckin, EntraCheckin, VentanaEnvioCheckin, decoracionCheckin, vacioCheckin;
 import '../ui/cuatro_fotos.dart';
 import '../ui/ficha_comun.dart' show CargandoFicha, FotoDeRed;
 import '../ui/vehiculos_comun.dart' show PlacaVehiculo;
@@ -226,6 +226,7 @@ class _LavadoVehiculoPantallaState extends State<LavadoVehiculoPantalla> {
               ],
             ),
           ),
+          if (_e.fase != FaseLavado.listo) ...[const SizedBox(width: 6), BotonObservacionCheckin(api: _e.api, conv: _e.conv)],
         ],
       ),
     );

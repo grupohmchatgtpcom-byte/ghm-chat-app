@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import '../api/api.dart';
 import '../modelos/fichas.dart' show urlDelSitio;
 import '../modelos/util.dart';
+import '../ui/checkin_piezas.dart' show BotonObservacionCheckin;
 import '../ui/checkin_supervisor_ui.dart';
 import 'checkin_supervisor_tienda.dart';
 import 'visor_imagenes.dart';
@@ -526,8 +527,16 @@ class _CheckinSupervisorTiendaPanelPantallaState extends State<CheckinSupervisor
                   mostrarTitulo: _verId > 0 || _tituloCompacto,
                   textoAtras: _verId > 0 ? 'Atrás' : 'Panel',
                   alVolver: _volver,
-                  derecha: (_puedeCrear && _verId == 0 && !_cargandoInicio)
-                      ? Semantics(
+                  derecha: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      BotonObservacionCheckin(
+                        api: widget.api,
+                        soloIcono: true,
+                      ),
+                      if (_puedeCrear && _verId == 0 && !_cargandoInicio) ...[
+                        const SizedBox(width: 6),
+                        Semantics(
                           button: true,
                           label: 'Nuevo check-in',
                           child: GestureDetector(
@@ -544,8 +553,10 @@ class _CheckinSupervisorTiendaPanelPantallaState extends State<CheckinSupervisor
                               child: const Icon(Icons.add_rounded, color: Colors.white, size: 22),
                             ),
                           ),
-                        )
-                      : null,
+                        ),
+                      ],
+                    ],
+                  ),
                 ),
                 Expanded(
                   child: _cargandoInicio

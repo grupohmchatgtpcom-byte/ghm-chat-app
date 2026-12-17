@@ -342,6 +342,7 @@ class _CheckinVehiculosPantallaState extends State<CheckinVehiculosPantalla> {
                   ],
                 ),
               ),
+              if (!listo) ...[const SizedBox(width: 6), BotonObservacionCheckin(api: _e.api, conv: _e.conv, soloIcono: enPregunta)],
               if (enPregunta) ...[const SizedBox(width: 8), _botonCuenta()],
             ],
           ),

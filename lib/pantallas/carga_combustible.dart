@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../api/api.dart';
 import '../modelos/util.dart';
 import '../ui/apariencia.dart';
+import '../ui/checkin_piezas.dart' show BotonObservacionCheckin;
 import '../ui/ficha_combustible.dart';
 import '../ui/ficha_comun.dart' show CargandoFicha;
 
@@ -270,6 +271,10 @@ class _CargaCombustiblePantallaState extends State<CargaCombustiblePantalla> {
           leading: IconButton(tooltip: 'Cerrar', onPressed: _enviando ? null : _cerrar, icon: const Icon(Icons.close_rounded)),
           title: const Text('Carga de combustible', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
           actions: [
+            Padding(
+              padding: const EdgeInsets.only(right: 6),
+              child: Center(child: BotonObservacionCheckin(api: widget.api, conv: widget.conv)),
+            ),
             if (!_cargando && _errorInicio == null)
               IconButton(
                 tooltip: 'Actualizar saldos y solicitudes',

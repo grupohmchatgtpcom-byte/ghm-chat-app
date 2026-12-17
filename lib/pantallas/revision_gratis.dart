@@ -408,7 +408,15 @@ class _RevisionInicioPantallaState extends State<RevisionInicioPantalla> {
     final b = _borrador;
     return Scaffold(
       backgroundColor: pal.pantalla(pal.superficie),
-      appBar: AppBar(title: const Text('🔧 Revisión gratis')),
+      appBar: AppBar(
+        title: const Text('🔧 Revisión gratis'),
+        actions: [
+          Padding(
+            padding: const EdgeInsets.only(right: 10),
+            child: Center(child: BotonObservacionCheckin(api: widget.api)),
+          ),
+        ],
+      ),
       body: s == null
           ? CargandoFicha(error: _error, alReintentar: _error == null ? null : _cargar)
           : ListView(
@@ -1951,6 +1959,12 @@ class _RevisionNuevaPantallaState extends State<RevisionNuevaPantalla> {
         backgroundColor: pal.pantalla(pal.superficie),
         appBar: AppBar(
           title: Text('${txt(widget.carro, 'titulo')} · ${_subtitulos[_paso]}'),
+          actions: [
+            Padding(
+              padding: const EdgeInsets.only(right: 10),
+              child: Center(child: BotonObservacionCheckin(api: widget.sesion.api)),
+            ),
+          ],
           bottom: PreferredSize(preferredSize: const Size.fromHeight(3), child: LinearProgressIndicator(minHeight: 3, value: (_i + 1) / _r.pasos.length)),
         ),
         body: ListView(

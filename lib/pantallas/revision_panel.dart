@@ -125,7 +125,15 @@ class _RevisionPanelPantallaState extends State<RevisionPanelPantalla> {
     if (_sinAcceso) {
       return Scaffold(
         backgroundColor: pal.pantalla(pal.superficie),
-        appBar: AppBar(title: const Text('🔧 Revisión gratis')),
+        appBar: AppBar(
+          title: const Text('🔧 Revisión gratis'),
+          actions: [
+            Padding(
+              padding: const EdgeInsets.only(right: 10),
+              child: Center(child: BotonObservacionCheckin(api: widget.api)),
+            ),
+          ],
+        ),
         body: Center(
           child: Padding(
             padding: const EdgeInsets.all(28),
@@ -146,7 +154,15 @@ class _RevisionPanelPantallaState extends State<RevisionPanelPantalla> {
     if (i == null) {
       return Scaffold(
         backgroundColor: pal.pantalla(pal.superficie),
-        appBar: AppBar(title: const Text('🔧 Revisión gratis')),
+        appBar: AppBar(
+          title: const Text('🔧 Revisión gratis'),
+          actions: [
+            Padding(
+              padding: const EdgeInsets.only(right: 10),
+              child: Center(child: BotonObservacionCheckin(api: widget.api)),
+            ),
+          ],
+        ),
         body: CargandoFicha(error: _error, alReintentar: _error == null ? null : _cargar),
       );
     }
@@ -229,7 +245,15 @@ class _RevisionPanelPantallaState extends State<RevisionPanelPantalla> {
     if (pestanas.isEmpty) {
       return Scaffold(
         backgroundColor: pal.pantalla(pal.superficie),
-        appBar: AppBar(title: const Text('🔧 Revisión gratis')),
+        appBar: AppBar(
+          title: const Text('🔧 Revisión gratis'),
+          actions: [
+            Padding(
+              padding: const EdgeInsets.only(right: 10),
+              child: Center(child: BotonObservacionCheckin(api: widget.api)),
+            ),
+          ],
+        ),
         body: Center(
           child: Padding(
             padding: const EdgeInsets.all(24),
@@ -248,7 +272,13 @@ class _RevisionPanelPantallaState extends State<RevisionPanelPantalla> {
         backgroundColor: pal.pantalla(pal.superficie),
         appBar: AppBar(
           title: const Text('🔧 Revisión gratis'),
-          actions: [if (preguntas != null) preguntas],
+          actions: [
+            Padding(
+              padding: EdgeInsets.only(right: preguntas != null ? 4 : 10),
+              child: Center(child: BotonObservacionCheckin(api: api, soloIcono: preguntas != null)),
+            ),
+            if (preguntas != null) preguntas,
+          ],
           bottom: TabBar(isScrollable: true, tabAlignment: TabAlignment.start, tabs: [for (final p in pestanas) _pestana(p.$1, p.$2)]),
         ),
         body: Column(

@@ -275,6 +275,7 @@ class _CheckinEquiposPantallaState extends State<CheckinEquiposPantalla> {
                   ],
                 ),
               ),
+              if (!listo) ...[const SizedBox(width: 6), BotonObservacionCheckin(api: _e.api, conv: _e.conv, soloIcono: _e.enAuditoria)],
               if (_e.enAuditoria) ...[const SizedBox(width: 8), _botonCuenta()],
             ],
           ),

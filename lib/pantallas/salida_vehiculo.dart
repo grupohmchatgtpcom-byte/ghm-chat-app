@@ -9,7 +9,7 @@ import '../estado/salida_vehiculo_estado.dart';
 import '../modelos/fichas.dart' show tonoAzul, tonoGris;
 import '../ui/apariencia.dart';
 import '../ui/camara.dart';
-import '../ui/checkin_piezas.dart' show CampoObsCheckin, EntraCheckin, VentanaEnvioCheckin, decoracionCheckin, vacioCheckin;
+import '../ui/checkin_piezas.dart' show BotonObservacionCheckin, CampoObsCheckin, EntraCheckin, VentanaEnvioCheckin, decoracionCheckin, vacioCheckin;
 import '../ui/cuatro_fotos.dart';
 import '../ui/ficha_comun.dart' show CargandoFicha;
 import '../ui/vehiculos_comun.dart' show PlacaVehiculo;
@@ -198,6 +198,7 @@ class _SalidaVehiculoPantallaState extends State<SalidaVehiculoPantalla> {
               ],
             ),
           ),
+          if (_e.fase != FaseSalida.listo) ...[const SizedBox(width: 6), BotonObservacionCheckin(api: _e.api, conv: _e.conv)],
         ],
       ),
     );
