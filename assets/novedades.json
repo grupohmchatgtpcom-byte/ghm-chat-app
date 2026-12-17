@@ -1,5 +1,27 @@
 [
   {
+    "version": "0.9.97",
+    "build": 123,
+    "fecha": "2026-12-17",
+    "novedades": [
+      {
+        "emoji": "📅",
+        "titulo": "Selector de fechas en Metas de tiendas",
+        "texto": "Alterna entre Día, Semana, Mes, Año o Rango personalizado desde la cabecera con metas prorrateadas automáticamente y navegación directa mes a mes."
+      },
+      {
+        "emoji": "📦",
+        "titulo": "Productos más vendidos, detalle CM/CX y facturas por producto",
+        "texto": "Explora las pestañas Más vendidos, CM, CX y Recomendados con orden por monto o unidades, buscador completo y apertura directa de las facturas de cada producto con su línea resaltada."
+      },
+      {
+        "emoji": "🏆",
+        "titulo": "Ranking de tiendas en USD",
+        "texto": "Consulta el resumen consolidado en dólares con totales CM/CX y ordena las tiendas por % Meta, Vendido $, CM $ o CX $."
+      }
+    ]
+  },
+  {
     "version": "0.9.96",
     "build": 122,
     "fecha": "2026-12-17",
