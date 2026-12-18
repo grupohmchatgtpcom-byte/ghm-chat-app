@@ -25,6 +25,7 @@ class Arranque {
     this.puedeCambiarCuenta = false,
     this.suplantadaPor,
     this.capacidades = const [],
+    this.tecno = const InfoTecno(),
   });
 
   factory Arranque.fromJson(Map<String, dynamic> j) {
@@ -58,6 +59,7 @@ class Arranque {
       capacidades: servidor['capacidades'] is List
           ? (servidor['capacidades'] as List).map(aTexto).where((s) => s.isNotEmpty).toList()
           : const <String>[],
+      tecno: InfoTecno.fromJson(aMapa(j['tecno'])),
     );
   }
 
@@ -99,8 +101,12 @@ class Arranque {
   /// Lo que el servidor ya sabe atender y la app no puede adivinar (`servidor.capacidades`, 14 nov 2026), p. ej.
   /// `ubicacion`: los mensajes `tipo: ubicacion` y la ubicación en tiempo real. Un servidor de antes no la manda: vacía.
   final List<String> capacidades;
+  final InfoTecno tecno;
 
   bool puede(String capacidad) => capacidades.contains(capacidad);
+  bool get esVendedorTecno => tecno.esVendedor;
+  bool get puedePanelTecno => tecno.puedePanel;
+  bool get ocultarSistema => tecno.ocultarSistema;
 
   String get iniciales {
     final i = aTexto(perfil['iniciales']);
@@ -116,5 +122,38 @@ class Arranque {
     final c = aTexto(perfil['cargo']);
     return c.isNotEmpty ? c : aTexto(perfil['rol']);
   }
+}
 
+/// Estado de acceso al Portal Exclusivo de Vendedores TECNOGHM devuelto en `arranque`.
+class InfoTecno {
+  const InfoTecno({
+    this.esVendedor = false,
+    this.puedePanel = false,
+    this.ocultarSistema = false,
+    this.ventas = false,
+    this.comisiones = false,
+    this.catalogo = false,
+    this.estadisticas = false,
+  });
+
+  factory InfoTecno.fromJson(Map<String, dynamic> j) {
+    final sec = aMapa(j['secciones']);
+    return InfoTecno(
+      esVendedor: aBool(j['es_vendedor']),
+      puedePanel: aBool(j['puede_panel']),
+      ocultarSistema: aBool(j['ocultar_sistema']),
+      ventas: aBool(sec['ventas']),
+      comisiones: aBool(sec['comisiones']),
+      catalogo: aBool(sec['catalogo']),
+      estadisticas: aBool(sec['estadisticas']),
+    );
+  }
+
+  final bool esVendedor;
+  final bool puedePanel;
+  final bool ocultarSistema;
+  final bool ventas;
+  final bool comisiones;
+  final bool catalogo;
+  final bool estadisticas;
 }

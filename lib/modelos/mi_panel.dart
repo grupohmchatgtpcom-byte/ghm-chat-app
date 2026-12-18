@@ -148,6 +148,8 @@ class MiPanel {
     required this.puedePresupuestar,
     required this.puedeMetas,
     this.metaTiendaFranja = false,
+    this.tecnoSolo = false,
+    this.tecnoResumen,
     this.esOffline = false,
     this.offlineEn = '',
   });
@@ -203,6 +205,8 @@ class MiPanel {
       puedePresupuestar: aBool(j['puede_presupuestar']),
       puedeMetas: aBool(j['puede_metas']),
       metaTiendaFranja: aBool(j['meta_tienda_franja']),
+      tecnoSolo: aBool(j['tecno_solo']),
+      tecnoResumen: j['tecno_resumen'] is Map<String, dynamic> ? j['tecno_resumen'] as Map<String, dynamic> : null,
       esOffline: esRespuestaOffline(j),
       offlineEn: fechaRespuestaOffline(j),
     );
@@ -306,6 +310,8 @@ class MiPanel {
 
   /// «Meta de la tienda» como franja a lo ancho (la gente de la tienda) o como botón (los demás). 0.9.32, 10 nov 2026.
   final bool metaTiendaFranja;
+  final bool tecnoSolo;
+  final Map<String, dynamic>? tecnoResumen;
 
   /// Si este panel vino de la caché offline del teléfono.
   final bool esOffline;

@@ -63,6 +63,7 @@ import 'revision_gratis.dart';
 import 'conteo_herramienta.dart';
 import 'codigos_barras.dart';
 import 'catalogo_chat.dart';
+import 'tecno_catalogo.dart';
 import 'cierre_cajas.dart';
 import 'mi_cierre_caja.dart';
 import 'devolucion_factura.dart';
@@ -1391,6 +1392,18 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
           miId: _estado.miId > 0 ? _estado.miId : (app.arranque?.usuarioId ?? 0),
         );
         if (publicado != null) _alGuardarHerramienta(publicado);
+      case 'catalogo_tecno':
+        final publicadoTecno = await Navigator.of(context).push<bool>(
+          MaterialPageRoute<bool>(
+            builder: (_) => TecnoCatalogoPantalla(
+              api: _estado.api,
+              conversacionId: widget.conversacion.id,
+            ),
+          ),
+        );
+        if (publicadoTecno == true && mounted) {
+          unawaited(_estado.refrescarRecientes());
+        }
       case 'cierre_cajas':
         // La ficha de lo recibido o devuelto queda en este chat si tiene la herramienta, y en el «Tú» del cajero.
         final revisado = await abrirCierreCajas(context, api: _estado.api, conv: widget.conversacion.id);

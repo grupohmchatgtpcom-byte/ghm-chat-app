@@ -1,5 +1,27 @@
 [
   {
+    "version": "0.9.98",
+    "build": 124,
+    "fecha": "2026-12-18",
+    "novedades": [
+      {
+        "emoji": "⚡",
+        "titulo": "Portal exclusivo TECNOGHM en Mi panel",
+        "texto": "Los vendedores TECNOGHM acceden desde el login normal a sus tarjetas privadas en Mi panel (Mis Ventas, Mis Comisiones 21–20, Catálogo TECNOGHM con Modo Cliente sin comisiones y Estadísticas Personalizadas) con aislamiento estricto de datos y la paleta oficial negro, amarillo y dorado."
+      },
+      {
+        "emoji": "📊",
+        "titulo": "Informe consolidado y ranking TECNOGHM para Admin",
+        "texto": "Los administradores ahora consultan desde TECNOGHM los totales agrupados por vendedor, subpestaña de comisiones por vendedor, filtro individual, metas y ranking comparativo."
+      },
+      {
+        "emoji": "📦",
+        "titulo": "Herramienta Catálogo TECNOGHM en el chat",
+        "texto": "Comparte productos de TECNOGHM directamente en conversaciones desde la herramienta rápida o envíalos en PDF y WhatsApp sin exponer comisiones."
+      }
+    ]
+  },
+  {
     "version": "0.9.97",
     "build": 123,
     "fecha": "2026-12-17",

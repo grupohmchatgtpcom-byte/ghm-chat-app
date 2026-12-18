@@ -103,6 +103,9 @@ class AppEstado extends ChangeNotifier {
   bool _volviendo = false;
 
   bool get enOtraCuenta => suplantada != null;
+  bool get esVendedorTecno => arranque?.esVendedorTecno ?? false;
+  bool get puedePanelTecno => arranque?.puedePanelTecno ?? false;
+  bool get ocultarSistema => arranque?.ocultarSistema ?? false;
 
   /// Dentro de otra cuenta, un 401 es de ESA cuenta: se vuelve a la propia. Si la propia tampoco vale, el siguiente
   /// 401 ya llega con su token y saca del todo, como siempre.

@@ -310,21 +310,24 @@ class _InicioPantallaState extends State<InicioPantalla> with WidgetsBindingObse
     _abrir(c);
   }
 
-  static const _pestanas = [
-    _Pestana(Icons.chat_bubble_outline_rounded, Icons.chat_bubble_rounded, 'Chats'),
-    _Pestana(Icons.people_alt_outlined, Icons.people_alt_rounded, 'Contactos'),
-    _Pestana(Icons.settings_outlined, Icons.settings_rounded, 'Dashboard'),
-    _Pestana(Icons.grid_view_outlined, Icons.grid_view_rounded, 'Sistema', enlace: '$servidor/home'),
-    _Pestana(Icons.account_circle_outlined, Icons.account_circle_rounded, 'Perfil', perfil: true),
-  ];
+  List<_Pestana> _pestanasDe(AppEstado app) {
+    final ocultarSistema = app.esVendedorTecno || app.ocultarSistema;
+    return [
+      const _Pestana(Icons.chat_bubble_outline_rounded, Icons.chat_bubble_rounded, 'Chats'),
+      const _Pestana(Icons.people_alt_outlined, Icons.people_alt_rounded, 'Contactos'),
+      const _Pestana(Icons.settings_outlined, Icons.settings_rounded, 'Dashboard'),
+      if (!ocultarSistema) _Pestana(Icons.grid_view_outlined, Icons.grid_view_rounded, 'Sistema', enlace: '$servidor/home'),
+      const _Pestana(Icons.account_circle_outlined, Icons.account_circle_rounded, 'Perfil', perfil: true),
+    ];
+  }
 
   /// Mi panel se pide al abrir su pestaña por primera vez, no al arrancar, y se pone al día cada vez que se vuelve a
   /// ella ([_vecesPanel]).
   final _visitadas = <int>{0};
   int _vecesPanel = 0;
 
-  void _elegir(int i) {
-    final enlace = _pestanas[i].enlace;
+  void _elegir(int i, List<_Pestana> pestanas) {
+    final enlace = pestanas[i].enlace;
     if (enlace != null) {
       abrirEnlace(context, enlace);
       return;
@@ -345,6 +348,9 @@ class _InicioPantallaState extends State<InicioPantalla> with WidgetsBindingObse
   Widget build(BuildContext context) {
     final app = context.watch<AppEstado>();
     final chats = context.watch<ChatsEstado>();
+    final ocultarSistema = app.esVendedorTecno || app.ocultarSistema;
+    final pestanas = _pestanasDe(app);
+    final actualSeguro = _actual.clamp(0, pestanas.length - 1);
     final sinLeer = chats.conversaciones.where((c) => !c.archivado && !c.silenciado).fold(0, (a, c) => a + c.noLeidos);
     // Lo que ocupa la barra flotante: las demás pestañas se quedan encima de ella; la de Chats pasa por debajo.
     final altoBarra = _BarraPestanas.alto + MediaQuery.paddingOf(context).bottom;
@@ -356,9 +362,9 @@ class _InicioPantallaState extends State<InicioPantalla> with WidgetsBindingObse
           ),
         );
     return PopScope(
-      canPop: _actual == 0,
+      canPop: actualSeguro == 0,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop && _actual != 0) setState(() => _actual = 0);
+        if (!didPop && actualSeguro != 0) setState(() => _actual = 0);
       },
       // Iconos oscuros arriba y abajo: la entrada negra los deja blancos y, sin esto, se quedan así sobre el blanco.
       child: AnnotatedRegion<SystemUiOverlayStyle>(
@@ -390,7 +396,7 @@ class _InicioPantallaState extends State<InicioPantalla> with WidgetsBindingObse
                       ),
                     ),
                     child: IndexedStack(
-                      index: _actual,
+                      index: actualSeguro,
                       children: [
                         ChatsPantalla(campana: _campana),
                         sobreLaBarra(NuevoMensajePantalla(
@@ -405,7 +411,7 @@ class _InicioPantallaState extends State<InicioPantalla> with WidgetsBindingObse
                         else
                           const SizedBox.shrink(),
                         // «Sistema» abre el navegador: su sitio en la pila no se ve nunca.
-                        const SizedBox.shrink(),
+                        if (!ocultarSistema) const SizedBox.shrink(),
                         sobreLaBarra(const PerfilPantalla()),
                       ],
                     ),
@@ -416,10 +422,10 @@ class _InicioPantallaState extends State<InicioPantalla> with WidgetsBindingObse
           ],
         ),
         bottomNavigationBar: _BarraPestanas(
-          pestanas: _pestanas,
-          actual: _actual,
+          pestanas: pestanas,
+          actual: actualSeguro,
           sinLeer: sinLeer,
-          alElegir: _elegir,
+          alElegir: (i) => _elegir(i, pestanas),
           miId: app.arranque?.usuarioId ?? 0,
           fotoPropia: app.arranque?.foto ?? '',
         ),

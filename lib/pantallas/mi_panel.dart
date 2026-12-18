@@ -8,6 +8,7 @@ import '../estado/comentarios_estado.dart';
 import '../modelos/fichas.dart';
 import '../modelos/mensaje.dart';
 import '../modelos/mi_panel.dart';
+import '../modelos/tecno_panel.dart';
 import '../modelos/observaciones.dart' show pildoraDeObservaciones;
 import '../modelos/tareas.dart' show pildoraDeTareas;
 import '../modelos/util.dart';
@@ -43,6 +44,11 @@ import 'ventas.dart';
 import 'visitas_panel.dart';
 import 'ubicaciones_panel.dart';
 import 'planificacion_diaria_panel.dart';
+import 'tecno_catalogo.dart';
+import 'tecno_comisiones.dart';
+import 'tecno_estadisticas.dart';
+import 'tecno_panel.dart';
+import 'tecno_ventas.dart';
 import 'deudas_colaboradores.dart';
 import 'entregas_ghm.dart';
 import 'verificacion_pagos_tienda.dart';
@@ -158,7 +164,7 @@ class _MiPanelPantallaState extends State<MiPanelPantalla> {
               if (p.esOffline) BannerDatosOffline(guardadoEn: p.offlineEn, alReintentar: _cargar),
               if (p.miAviso != null) _TarjetaAviso(aviso: p.miAviso!, alTocar: () => _abrir(const MiAvisoPantalla())),
               _Botones(panel: p, abrir: _abrir),
-              if (!p.puedeMetas && !p.secciones.values.any((v) => v) && p.miAviso == null)
+              if (!p.puedeMetas && !p.tecnoSolo && !p.secciones.values.any((v) => v) && p.miAviso == null)
                 Padding(
                   padding: EdgeInsets.all(24),
                   child: Text('Tu rol todavía no tiene nada que mostrar aquí.', textAlign: TextAlign.center, style: TextStyle(color: pal.gris, fontSize: 14)),
@@ -248,7 +254,65 @@ class _Botones extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = panel;
     final api = context.read<AppEstado>().api;
+    final appEstado = context.watch<AppEstado>();
     final cuadros = <Widget>[];
+    final tk = aMapa(p.tecnoResumen?['kpis']);
+    if (p.tecnoSolo) {
+      if (p.ve('tecno_ventas')) {
+        final factPend = aInt(tk['facturas_pendientes']);
+        cuadros.add(_Cuadro(
+          icono: '🧾',
+          fondo: const Color(0xFFFEF9C3),
+          titulo: 'Mis Ventas',
+          numero: aInt(tk['facturas_total']),
+          pastilla: factPend > 0 ? '$factPend por cobrar' : '${tecnoUsd(aNum(tk['ventas_netas']))} vendido',
+          pastillaAmbar: factPend > 0,
+          alTocar: () => abrir(TecnoVentasPantalla(api: api)),
+        ));
+      }
+      if (p.ve('tecno_comisiones')) {
+        cuadros.add(_Cuadro(
+          icono: '💎',
+          fondo: const Color(0xFF0B0D12),
+          titulo: 'Mis Comisiones',
+          cifra: tecnoUsd(aNum(tk['comision_ganada'])),
+          pastilla: 'A pagar ${tecnoUsd(aNum(tk['pagar']))}',
+          alTocar: () => abrir(TecnoComisionesPantalla(api: api)),
+        ));
+      }
+      if (p.ve('tecno_catalogo')) {
+        cuadros.add(_Cuadro(
+          icono: '📦',
+          fondo: const Color(0xFFFEF9C3),
+          titulo: 'Catálogo TECNOGHM',
+          numero: aInt(tk['productos_con_stock']),
+          pastilla: 'Modo cliente',
+          alTocar: () => abrir(TecnoCatalogoPantalla(api: api)),
+        ));
+      }
+      if (p.ve('tecno_estadisticas')) {
+        cuadros.add(_Cuadro(
+          icono: '📊',
+          fondo: const Color(0xFFFEF3C7),
+          titulo: 'Mis Estadísticas',
+          cifra: '${tecnoNum(aNum(tk['tasa_cobro']))}%',
+          pastilla: 'Corte 21–20',
+          alTocar: () => abrir(TecnoEstadisticasPantalla(api: api)),
+        ));
+      }
+    } else if (appEstado.puedePanelTecno) {
+      cuadros.add(_Cuadro(
+        icono: '⚡',
+        fondo: const Color(0xFF0B0D12),
+        titulo: 'TECNOGHM',
+        numero: p.tecnoResumen != null ? aInt(tk['facturas_total']) : null,
+        pastilla: p.tecnoResumen != null
+            ? 'Ventas ${tecnoUsd(aNum(tk['ventas_netas']))} · Com ${tecnoUsd(aNum(tk['comision_ganada']))}'
+            : null,
+        debajo: 'Informe consolidado',
+        alTocar: () => abrir(TecnoPanelPantalla(api: api)),
+      ));
+    }
     if (p.ve('asistencias')) {
       final a = p.asistencias;
       cuadros.add(_Cuadro(
@@ -624,6 +688,14 @@ class _Botones extends StatelessWidget {
             padding: const EdgeInsets.only(bottom: 10),
             child: FranjaMetaTiendaPanel(api: api, vez: p, alTocar: () => abrir(MetaTiendaPantalla(api: api))),
           ),
+        if (p.tecnoSolo)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: _FranjaTecno(
+              resumen: p.tecnoResumen,
+              alTocar: () => abrir(TecnoComisionesPantalla(api: api)),
+            ),
+          ),
         if (p.puedeMetas)
           Padding(
             padding: const EdgeInsets.only(bottom: 10),
@@ -640,6 +712,65 @@ class _Botones extends StatelessWidget {
           },
         ),
       ],
+    );
+  }
+}
+
+class _FranjaTecno extends StatelessWidget {
+  const _FranjaTecno({required this.resumen, required this.alTocar});
+
+  final Map<String, dynamic>? resumen;
+  final VoidCallback alTocar;
+
+  @override
+  Widget build(BuildContext context) {
+    final k = aMapa(resumen?['kpis']);
+    final ventas = tecnoUsd(aNum(k['ventas_netas']));
+    final com = tecnoUsd(aNum(k['comision_ganada']));
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(18),
+        gradient: const LinearGradient(
+          colors: [Color(0xFF0B0D12), Color(0xFF1C1917), Color(0xFF854D0E)],
+          stops: [0, 0.58, 1],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        border: Border.all(color: const Color(0x59FACC15)),
+        boxShadow: const [BoxShadow(color: Color(0x42CA8A04), blurRadius: 22, offset: Offset(0, 10))],
+      ),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(18),
+          onTap: alTocar,
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Row(
+              children: [
+                Container(
+                  width: 50,
+                  height: 50,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(color: pal.claro(const Color(0x29FACC15)), borderRadius: BorderRadius.circular(13)),
+                  child: const Text('⚡', style: TextStyle(fontSize: 24)),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text('TECNOGHM · Corte 21–20', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: Color(0xFFFACC15))),
+                      Text('Ventas $ventas · Comisión ganada $com', style: const TextStyle(fontSize: 12.5, color: Color(0xE8FFFFFF))),
+                    ],
+                  ),
+                ),
+                const Text('›', style: TextStyle(fontSize: 26, color: Color(0xFFFACC15))),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
