@@ -146,8 +146,9 @@ class MiPanel {
     required this.periodos,
     required this.puedeSolicitar,
     required this.puedePresupuestar,
-    required this.puedeMetas,
+    this.puedeMetas = false,
     this.metaTiendaFranja = false,
+    this.favoritos = const [],
     this.tecnoSolo = false,
     this.tecnoResumen,
     this.esOffline = false,
@@ -205,6 +206,7 @@ class MiPanel {
       puedePresupuestar: aBool(j['puede_presupuestar']),
       puedeMetas: aBool(j['puede_metas']),
       metaTiendaFranja: aBool(j['meta_tienda_franja']),
+      favoritos: normalizarFavoritosMiPanel(j['favoritos']),
       tecnoSolo: aBool(j['tecno_solo']),
       tecnoResumen: j['tecno_resumen'] is Map<String, dynamic> ? j['tecno_resumen'] as Map<String, dynamic> : null,
       esOffline: esRespuestaOffline(j),
@@ -310,6 +312,9 @@ class MiPanel {
 
   /// «Meta de la tienda» como franja a lo ancho (la gente de la tienda) o como botón (los demás). 0.9.32, 10 nov 2026.
   final bool metaTiendaFranja;
+
+  /// Claves canónicas de tarjetas fijadas en «Favoritos» de Mi panel (sincronizadas 1:1 con la web).
+  final List<String> favoritos;
   final bool tecnoSolo;
   final Map<String, dynamic>? tecnoResumen;
 
@@ -334,4 +339,39 @@ class MiPanel {
 
   /// Los vendedores de su equipo, para el filtro (id → nombre).
   Map<int, String> get vendedores => {for (final e in aMapa(filtros['vendedores']).entries) aInt(e.key): aTexto(e.value)};
+}
+
+/// Normaliza y deduplica las claves de favoritos de Mi panel conservando su orden
+/// (mismas reglas y alias que `App\Chat\FavoritosMiPanel::limpiar`).
+List<String> normalizarFavoritosMiPanel(dynamic entrada, {int tope = 40}) {
+  Iterable<dynamic> crudos;
+  if (entrada is Iterable) {
+    crudos = entrada;
+  } else if (entrada is String) {
+    final trim = entrada.trim();
+    if (trim.isEmpty) return const [];
+    crudos = trim.split(',');
+  } else {
+    return const [];
+  }
+
+  final limpias = <String>[];
+  final vistas = <String>{};
+  final formato = RegExp(r'^[a-z0-9_-]{1,50}$');
+  for (final raw in crudos) {
+    var clave = aTexto(raw).trim().toLowerCase();
+    if (clave.isEmpty || !formato.hasMatch(clave)) continue;
+    if (clave == 'asis') {
+      clave = 'asistencias';
+    } else if (clave == 'revision') {
+      clave = 'revision_gratis';
+    } else if (clave == 'metas_card') {
+      clave = 'metas';
+    }
+    if (vistas.add(clave)) {
+      limpias.add(clave);
+      if (limpias.length >= tope) break;
+    }
+  }
+  return limpias;
 }

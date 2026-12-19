@@ -1,6 +1,9 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../api/almacen_local.dart';
 import '../api/api.dart';
 import '../config.dart';
 import '../estado/app_estado.dart';
@@ -77,11 +80,126 @@ class _MiPanelPantallaState extends State<MiPanelPantalla> {
   MiPanel? _panel;
   String? _error;
   bool _cargando = false;
+  final TextEditingController _buscadorCtrl = TextEditingController();
+  String _busqueda = '';
+  bool _soloFavoritos = false;
+  List<String> _favoritos = [];
+  bool _favsInicializados = false;
+  int _uidFavs = -1;
 
   @override
   void initState() {
     super.initState();
+    _cargarFavoritosLocales();
     _cargar();
+  }
+
+  @override
+  void dispose() {
+    _buscadorCtrl.dispose();
+    super.dispose();
+  }
+
+  String _claveStorageFavs() {
+    final uid = context.read<AppEstado>().arranque?.usuarioId ?? 0;
+    return 'u${uid}_mipanel_favoritos';
+  }
+
+  Future<List<String>?> _leerFavsLocal(AlmacenLocal? local, String clave) async {
+    if (local == null) return null;
+    try {
+      final raw = await local.leer(clave);
+      if (raw == null || raw.isEmpty) return null;
+      final dec = jsonDecode(raw);
+      if (dec is List) {
+        return normalizarFavoritosMiPanel(dec);
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  Future<void> _guardarFavsLocal(AlmacenLocal? local, String clave, List<String> favs) async {
+    if (local == null) return;
+    try {
+      await local.guardar(clave, jsonEncode(favs));
+    } catch (_) {}
+  }
+
+  Future<void> _cargarFavoritosLocales() async {
+    final app = context.read<AppEstado>();
+    _uidFavs = app.arranque?.usuarioId ?? 0;
+    final guardados = await _leerFavsLocal(app.local, _claveStorageFavs());
+    if (guardados != null && mounted && !_favsInicializados) {
+      setState(() => _favoritos = guardados);
+    }
+  }
+
+  Future<void> _sincronizarFavoritosDePanel(MiPanel p) async {
+    final app = context.read<AppEstado>();
+    final uidActual = app.arranque?.usuarioId ?? 0;
+    if (_uidFavs != uidActual) {
+      _uidFavs = uidActual;
+      _favsInicializados = false;
+    }
+    final local = app.local;
+    final api = app.api;
+    final clave = _claveStorageFavs();
+    final guardados = await _leerFavsLocal(local, clave);
+
+    if (p.esOffline) {
+      _favoritos = guardados ?? normalizarFavoritosMiPanel(p.favoritos);
+      _favsInicializados = true;
+      return;
+    }
+
+    if (p.favoritos.isNotEmpty || _favsInicializados) {
+      _favoritos = normalizarFavoritosMiPanel(p.favoritos);
+      _favsInicializados = true;
+      await _guardarFavsLocal(local, clave, _favoritos);
+      return;
+    }
+
+    if (guardados != null && guardados.isNotEmpty) {
+      _favoritos = guardados;
+      _favsInicializados = true;
+      try {
+        final r = await api.postJson('/mi-panel/favoritos', {'favoritos': guardados});
+        if (r['favoritos'] is List) {
+          _favoritos = normalizarFavoritosMiPanel(r['favoritos']);
+          await _guardarFavsLocal(local, clave, _favoritos);
+        }
+      } catch (_) {}
+    } else {
+      _favsInicializados = true;
+    }
+  }
+
+  Future<void> _alternarFavorito(String clave) async {
+    final limpios = normalizarFavoritosMiPanel([clave]);
+    if (limpios.isEmpty) return;
+    final k = limpios.first;
+    final nuevos = List<String>.from(_favoritos);
+    if (nuevos.contains(k)) {
+      nuevos.remove(k);
+    } else {
+      nuevos.add(k);
+    }
+    setState(() => _favoritos = nuevos);
+    final app = context.read<AppEstado>();
+    final local = app.local;
+    final api = app.api;
+    final storageKey = _claveStorageFavs();
+    await _guardarFavsLocal(local, storageKey, nuevos);
+    try {
+      final r = await api.postJson('/mi-panel/favoritos', {'favoritos': nuevos});
+      if (r['favoritos'] is List && mounted) {
+        final remotos = normalizarFavoritosMiPanel(r['favoritos']);
+        setState(() => _favoritos = remotos);
+        await _guardarFavsLocal(local, storageKey, remotos);
+      }
+    } catch (_) {
+      // Se conserva localmente en el dispositivo aunque falle la red.
+    }
   }
 
   @override
@@ -92,11 +210,21 @@ class _MiPanelPantallaState extends State<MiPanelPantalla> {
 
   Future<void> _cargar() async {
     if (_cargando) return;
-    final api = context.read<AppEstado>().api;
+    final app = context.read<AppEstado>();
+    final api = app.api;
     if (_panel == null) {
       final cache = await api.leerCache('/mi-panel/datos');
       if (cache != null && mounted && _panel == null) {
-        setState(() => _panel = MiPanel.fromJson(cache));
+        final cachePanel = MiPanel.fromJson(cache);
+        final guardados = await _leerFavsLocal(app.local, _claveStorageFavs());
+        if (mounted && _panel == null) {
+          setState(() {
+            _panel = cachePanel;
+            if (!_favsInicializados) {
+              _favoritos = guardados ?? cachePanel.favoritos;
+            }
+          });
+        }
       }
     }
     if (!mounted) return;
@@ -106,6 +234,7 @@ class _MiPanelPantallaState extends State<MiPanelPantalla> {
     });
     try {
       final p = await pedirMiPanel(api);
+      await _sincronizarFavoritosDePanel(p);
       if (mounted) setState(() => _panel = p);
     } on ApiError catch (e) {
       if (mounted) {
@@ -163,8 +292,18 @@ class _MiPanelPantallaState extends State<MiPanelPantalla> {
             else ...[
               if (p.esOffline) BannerDatosOffline(guardadoEn: p.offlineEn, alReintentar: _cargar),
               if (p.miAviso != null) _TarjetaAviso(aviso: p.miAviso!, alTocar: () => _abrir(const MiAvisoPantalla())),
-              _Botones(panel: p, abrir: _abrir),
-              if (!p.puedeMetas && !p.tecnoSolo && !p.secciones.values.any((v) => v) && p.miAviso == null)
+              _Botones(
+                panel: p,
+                abrir: _abrir,
+                buscadorCtrl: _buscadorCtrl,
+                busqueda: _busqueda,
+                soloFavoritos: _soloFavoritos,
+                favoritos: _favoritos,
+                alBuscar: (v) => setState(() => _busqueda = v),
+                alCambiarSoloFavoritos: (v) => setState(() => _soloFavoritos = v),
+                alAlternarFavorito: _alternarFavorito,
+              ),
+              if (!p.puedeMetas && !p.tecnoSolo && !app.puedePanelTecno && !p.secciones.values.any((v) => v) && p.miAviso == null)
                 Padding(
                   padding: EdgeInsets.all(24),
                   child: Text('Tu rol todavía no tiene nada que mostrar aquí.', textAlign: TextAlign.center, style: TextStyle(color: pal.gris, fontSize: 14)),
@@ -243,325 +382,540 @@ class _TarjetaAviso extends StatelessWidget {
   }
 }
 
-/// Los botones del inicio, de dos en dos: Metas y logros a lo ancho, con su color.
+class _ItemPanel {
+  const _ItemPanel({
+    required this.clave,
+    required this.titulo,
+    required this.busqueda,
+    required this.widget,
+    this.anchoCompleto = false,
+    this.estrellaClara = false,
+  });
+
+  final String clave;
+  final String titulo;
+  final String busqueda;
+  final Widget widget;
+  final bool anchoCompleto;
+  final bool estrellaClara;
+}
+
+/// Normaliza texto para búsqueda instantánea en Mi panel sin acentos ni mayúsculas.
+String normalizarBusquedaMiPanel(String s) {
+  const conAcento = 'áàäâãéèëêíìïîóòöôõúùüûñçÁÀÄÂÃÉÈËÊÍÌÏÎÓÒÖÔÕÚÙÜÛÑÇ';
+  const sinAcento = 'aaaaaeeeeiiiiooooouuuuncaaaaaeeeeiiiiooooouuuunc';
+  final sb = StringBuffer();
+  for (var i = 0; i < s.length; i++) {
+    final ch = s[i];
+    final idx = conAcento.indexOf(ch);
+    sb.write(idx >= 0 ? sinAcento[idx] : ch.toLowerCase());
+  }
+  return sb.toString().replaceAll(RegExp(r'\s+'), ' ').trim();
+}
+
+/// Los botones del inicio, con buscador instantáneo y sección fijada de Favoritos sincronizada con la web.
 class _Botones extends StatelessWidget {
-  const _Botones({required this.panel, required this.abrir});
+  const _Botones({
+    required this.panel,
+    required this.abrir,
+    required this.buscadorCtrl,
+    required this.busqueda,
+    required this.soloFavoritos,
+    required this.favoritos,
+    required this.alBuscar,
+    required this.alCambiarSoloFavoritos,
+    required this.alAlternarFavorito,
+  });
 
   final MiPanel panel;
   final Future<void> Function(Widget) abrir;
+  final TextEditingController buscadorCtrl;
+  final String busqueda;
+  final bool soloFavoritos;
+  final List<String> favoritos;
+  final ValueChanged<String> alBuscar;
+  final ValueChanged<bool> alCambiarSoloFavoritos;
+  final ValueChanged<String> alAlternarFavorito;
 
   @override
   Widget build(BuildContext context) {
     final p = panel;
-    final api = context.read<AppEstado>().api;
     final appEstado = context.watch<AppEstado>();
-    final cuadros = <Widget>[];
+    final api = appEstado.api;
+    final items = <_ItemPanel>[];
+
+    void agregar(
+      String clave,
+      String titulo,
+      String sinonimos,
+      Widget w, {
+      bool anchoCompleto = false,
+      bool estrellaClara = false,
+    }) {
+      items.add(_ItemPanel(
+        clave: clave,
+        titulo: titulo,
+        busqueda: normalizarBusquedaMiPanel('$titulo $sinonimos ${clave.replaceAll('_', ' ')}'),
+        widget: w,
+        anchoCompleto: anchoCompleto,
+        estrellaClara: estrellaClara,
+      ));
+    }
+
+    // Franjas de ancho completo arriba del tablero (cuando no están fijadas en otro orden).
+    if (p.ve('meta_tienda') && p.metaTiendaFranja) {
+      agregar(
+        'meta_tienda',
+        'Meta de la tienda',
+        'meta tienda objetivo mensual cx cm ventas sucursal',
+        FranjaMetaTiendaPanel(
+          api: api,
+          vez: p,
+          espacioDerecha: 36,
+          alTocar: () => abrir(MetaTiendaPantalla(api: api)),
+        ),
+        anchoCompleto: true,
+        estrellaClara: true,
+      );
+    }
+    if (p.tecnoSolo) {
+      agregar(
+        'tecno_resumen',
+        'TECNOGHM · Corte 21–20',
+        'tecnoghm tecno camaras ezviz corte comisiones resumen seguridad',
+        _FranjaTecno(
+          resumen: p.tecnoResumen,
+          alTocar: () => abrir(TecnoComisionesPantalla(api: api)),
+        ),
+        anchoCompleto: true,
+        estrellaClara: true,
+      );
+    }
+    if (p.puedeMetas) {
+      agregar(
+        'metas',
+        'Metas y logros',
+        'metas logros ranking kpis clientes nuevos incentivos bonos ventas',
+        _Metas(alTocar: () => abrir(MetasPantalla(api: api))),
+        anchoCompleto: true,
+        estrellaClara: true,
+      );
+    }
+
+    // Tarjetas TECNOGHM (vendedor explícito vs cuadro consolidado Admin/supervisor).
     final tk = aMapa(p.tecnoResumen?['kpis']);
     if (p.tecnoSolo) {
       if (p.ve('tecno_ventas')) {
         final factPend = aInt(tk['facturas_pendientes']);
-        cuadros.add(_Cuadro(
-          icono: '🧾',
-          fondo: const Color(0xFFFEF9C3),
-          titulo: 'Mis Ventas',
-          numero: aInt(tk['facturas_total']),
-          pastilla: factPend > 0 ? '$factPend por cobrar' : '${tecnoUsd(aNum(tk['ventas_netas']))} vendido',
-          pastillaAmbar: factPend > 0,
-          alTocar: () => abrir(TecnoVentasPantalla(api: api)),
-        ));
+        agregar(
+          'tecno_ventas',
+          'Mis Ventas',
+          'mis ventas tecnoghm tecno facturas camaras ezviz',
+          _Cuadro(
+            icono: '🧾',
+            fondo: const Color(0xFFFEF9C3),
+            titulo: 'Mis Ventas',
+            numero: aInt(tk['facturas_total']),
+            pastilla: factPend > 0 ? '$factPend por cobrar' : '${tecnoUsd(aNum(tk['ventas_netas']))} vendido',
+            pastillaAmbar: factPend > 0,
+            alTocar: () => abrir(TecnoVentasPantalla(api: api)),
+          ),
+        );
       }
       if (p.ve('tecno_comisiones')) {
-        cuadros.add(_Cuadro(
-          icono: '💎',
-          fondo: const Color(0xFF0B0D12),
-          titulo: 'Mis Comisiones',
-          cifra: tecnoUsd(aNum(tk['comision_ganada'])),
-          pastilla: 'A pagar ${tecnoUsd(aNum(tk['pagar']))}',
-          alTocar: () => abrir(TecnoComisionesPantalla(api: api)),
-        ));
+        agregar(
+          'tecno_comisiones',
+          'Mis Comisiones',
+          'mis comisiones tecnoghm tecno pago ganancias camaras ezviz',
+          _Cuadro(
+            icono: '💎',
+            fondo: const Color(0xFF0B0D12),
+            titulo: 'Mis Comisiones',
+            cifra: tecnoUsd(aNum(tk['comision_ganada'])),
+            pastilla: 'A pagar ${tecnoUsd(aNum(tk['pagar']))}',
+            alTocar: () => abrir(TecnoComisionesPantalla(api: api)),
+          ),
+        );
       }
       if (p.ve('tecno_catalogo')) {
-        cuadros.add(_Cuadro(
-          icono: '📦',
-          fondo: const Color(0xFFFEF9C3),
-          titulo: 'Catálogo TECNOGHM',
-          numero: aInt(tk['productos_con_stock']),
-          pastilla: 'Modo cliente',
-          alTocar: () => abrir(TecnoCatalogoPantalla(api: api)),
-        ));
+        agregar(
+          'tecno_catalogo',
+          'Catálogo TECNOGHM',
+          'catalogo tecnoghm tecno precios productos stock camaras ezviz modo cliente',
+          _Cuadro(
+            icono: '📦',
+            fondo: const Color(0xFFFEF9C3),
+            titulo: 'Catálogo TECNOGHM',
+            numero: aInt(tk['productos_con_stock']),
+            pastilla: 'Modo cliente',
+            alTocar: () => abrir(TecnoCatalogoPantalla(api: api)),
+          ),
+        );
       }
       if (p.ve('tecno_estadisticas')) {
-        cuadros.add(_Cuadro(
-          icono: '📊',
-          fondo: const Color(0xFFFEF3C7),
-          titulo: 'Mis Estadísticas',
-          cifra: '${tecnoNum(aNum(tk['tasa_cobro']))}%',
-          pastilla: 'Corte 21–20',
-          alTocar: () => abrir(TecnoEstadisticasPantalla(api: api)),
-        ));
+        agregar(
+          'tecno_estadisticas',
+          'Mis Estadísticas',
+          'mis estadisticas tecnoghm tecno cobro corte indicadores camaras ezviz',
+          _Cuadro(
+            icono: '📊',
+            fondo: const Color(0xFFFEF3C7),
+            titulo: 'Mis Estadísticas',
+            cifra: '${tecnoNum(aNum(tk['tasa_cobro']))}%',
+            pastilla: 'Corte 21–20',
+            alTocar: () => abrir(TecnoEstadisticasPantalla(api: api)),
+          ),
+        );
       }
     } else if (appEstado.puedePanelTecno) {
-      cuadros.add(_Cuadro(
-        icono: '⚡',
-        fondo: const Color(0xFF0B0D12),
-        titulo: 'TECNOGHM',
-        numero: p.tecnoResumen != null ? aInt(tk['facturas_total']) : null,
-        pastilla: p.tecnoResumen != null
-            ? 'Ventas ${tecnoUsd(aNum(tk['ventas_netas']))} · Com ${tecnoUsd(aNum(tk['comision_ganada']))}'
-            : null,
-        debajo: 'Informe consolidado',
-        alTocar: () => abrir(TecnoPanelPantalla(api: api)),
-      ));
+      agregar(
+        'tecno_admin',
+        'TECNOGHM',
+        'tecnoghm tecno informe consolidado camaras ezviz comisiones vendedores',
+        _Cuadro(
+          icono: '⚡',
+          fondo: const Color(0xFF0B0D12),
+          titulo: 'TECNOGHM',
+          numero: p.tecnoResumen != null ? aInt(tk['facturas_total']) : null,
+          pastilla: p.tecnoResumen != null
+              ? 'Ventas ${tecnoUsd(aNum(tk['ventas_netas']))} · Com ${tecnoUsd(aNum(tk['comision_ganada']))}'
+              : null,
+          debajo: 'Informe consolidado',
+          alTocar: () => abrir(TecnoPanelPantalla(api: api)),
+        ),
+      );
     }
+
     if (p.ve('asistencias')) {
       final a = p.asistencias;
-      cuadros.add(_Cuadro(
-        icono: '🕒',
-        fondo: const Color(0xFFCCFBF1),
-        titulo: 'Asistencias',
-        numero: a == null ? null : aInt(a['por_revisar']),
-        pastilla: a == null ? null : txt(a, 'llegadas_txt'),
-        debajo: a == null ? 'Abrir para ver el día' : txt(a, 'linea'),
-        alTocar: () => abrirAsistencias(context, api, inicio: a),
-      ));
+      agregar(
+        'asistencias',
+        'Asistencias',
+        'asistencias rrhh retardos llegadas marcaje horario personal recursos humanos',
+        _Cuadro(
+          icono: '🕒',
+          fondo: const Color(0xFFCCFBF1),
+          titulo: 'Asistencias',
+          numero: a == null ? null : aInt(a['por_revisar']),
+          pastilla: a == null ? null : txt(a, 'llegadas_txt'),
+          debajo: a == null ? 'Abrir para ver el día' : txt(a, 'linea'),
+          alTocar: () => abrirAsistencias(context, api, inicio: a),
+        ),
+      );
     }
-    // «Tareas» (app 0.9.38, 13 nov 2026), como la web: después de Asistencias. El número, las mías por hacer; la píldora
-    // roja, lo que urge (mis vencidas, las que piden tiempo, las del equipo vencidas: la primera que aplique). El servidor
-    // solo lo enciende para la app que lo abre (`MiPanelAppController::APP_CON_TAREAS`).
     if (p.ve('tareas')) {
       final r = p.tareasResumen;
-      cuadros.add(_Cuadro(
-        icono: '✅',
-        fondo: const Color(0xFFDCFCE7),
-        titulo: 'Tareas',
-        numero: r?.pendientes,
-        urgente: pildoraDeTareas(r),
-        alTocar: () => abrir(TareasPantalla(api: api)),
-      ));
+      agregar(
+        'tareas',
+        'Tareas',
+        'tareas pendientes asignadas equipo actividades',
+        _Cuadro(
+          icono: '✅',
+          fondo: const Color(0xFFDCFCE7),
+          titulo: 'Tareas',
+          numero: r?.pendientes,
+          urgente: pildoraDeTareas(r),
+          alTocar: () => abrir(TareasPantalla(api: api)),
+        ),
+      );
     }
-    // «Observaciones» (app 0.9.45, 20 nov 2026), como la web: después de Tareas. El número, las pendientes que ve; la píldora
-    // roja, las de prioridad alta. El servidor solo lo enciende para la app que lo abre (`APP_CON_OBSERVACIONES`).
     if (p.ve('observaciones')) {
       final r = p.observacionesResumen;
-      cuadros.add(_Cuadro(
-        icono: '📝',
-        fondo: const Color(0xFFFEF3C7),
-        titulo: 'Observaciones',
-        numero: r?.pendientes,
-        urgente: pildoraDeObservaciones(r),
-        alTocar: () => abrir(ObservacionesPantalla(api: api)),
-      ));
+      agregar(
+        'observaciones',
+        'Observaciones',
+        'observaciones sugerencias jira mejoras desarrollo soporte tickets',
+        _Cuadro(
+          icono: '📝',
+          fondo: const Color(0xFFFEF3C7),
+          titulo: 'Observaciones',
+          numero: r?.pendientes,
+          urgente: pildoraDeObservaciones(r),
+          alTocar: () => abrir(ObservacionesPantalla(api: api)),
+        ),
+      );
     }
-    // «Egresos por aprobar» (app 0.9.45, 20 nov 2026, `App\Gastos\AprobacionEgresos`), como la web: después de Observaciones,
-    // 💸 sobre naranja, el número de los que esperan y la píldora ámbar. Solo a quien los aprueba (`APP_CON_EGRESOS`).
     if (p.ve('egresos')) {
-      cuadros.add(_Cuadro(
-        icono: '💸',
-        fondo: const Color(0xFFFFEDD5),
-        titulo: 'Egresos por aprobar',
-        numero: p.egresosPorAprobar,
-        pastilla: p.egresosPorAprobar > 0 ? 'por aprobar' : null,
-        pastillaAmbar: true,
-        alTocar: () => abrir(EgresosPantalla(api: api)),
-      ));
+      agregar(
+        'egresos',
+        'Egresos por aprobar',
+        'egresos aprobar gastos pagos salidas dinero',
+        _Cuadro(
+          icono: '💸',
+          fondo: const Color(0xFFFFEDD5),
+          titulo: 'Egresos por aprobar',
+          numero: p.egresosPorAprobar,
+          pastilla: p.egresosPorAprobar > 0 ? 'por aprobar' : null,
+          pastillaAmbar: true,
+          alTocar: () => abrir(EgresosPantalla(api: api)),
+        ),
+      );
     }
-    // «Flujo de caja» nativo en Mi panel (app 0.9.83): saldos por canal, movimientos, registro y cierres diarios.
-    // El servidor solo lo enciende para la app que lo abre (`MiPanelAppController::APP_CON_FLUJO_CAJA`).
     if (p.ve('flujo_caja')) {
-      cuadros.add(BotonFlujoCajaPanel(api: api, vez: p, alTocar: () => abrir(FlujoCajaPantalla(api: api))));
+      agregar(
+        'flujo_caja',
+        'Flujo de caja',
+        'flujo caja saldos bancos efectivo movimientos cierres tesoreria',
+        BotonFlujoCajaPanel(api: api, vez: p, alTocar: () => abrir(FlujoCajaPantalla(api: api))),
+      );
     }
-    // «Visitas y rutas» nativo en Mi panel (app 0.9.83): visitas de vendedores y gerentes, equipo, rutas y cartera.
     if (p.ve('visitas')) {
-      cuadros.add(BotonVisitasPanel(api: api, vez: p, alTocar: () => abrir(VisitasPanelPantalla(api: api))));
+      agregar(
+        'visitas',
+        'Visitas',
+        'visitas rutas vendedores gerentes clientes calle cobranza',
+        BotonVisitasPanel(api: api, vez: p, alTocar: () => abrir(VisitasPanelPantalla(api: api))),
+      );
     }
-    // «Ubicaciones de colaboradores» nativo en Mi panel (app 0.9.85): sedes con logos y colaboradores/usuarios asignados.
     if (p.ve('ubicaciones_usuarios')) {
-      cuadros.add(BotonUbicacionesPanel(api: api, vez: p, alTocar: () => abrir(UbicacionesPanelPantalla(api: api))));
+      agregar(
+        'ubicaciones_usuarios',
+        'Ubicaciones de colaboradores',
+        'ubicaciones colaboradores sedes tiendas sucursales personal rrhh',
+        BotonUbicacionesPanel(api: api, vez: p, alTocar: () => abrir(UbicacionesPanelPantalla(api: api))),
+      );
     }
-    // «Planificación diaria» nativo en Mi panel (app 0.9.86): cumplimiento diario, rachas y equipo asignado.
     if (p.ve('planificacion_diaria')) {
-      cuadros.add(BotonPlanificacionDiariaPanel(api: api, vez: p, alTocar: () => abrir(PlanificacionDiariaPanelPantalla(api: api))));
+      agregar(
+        'planificacion_diaria',
+        'Planificación diaria',
+        'planificacion diaria agenda cumplimiento actividades',
+        BotonPlanificacionDiariaPanel(api: api, vez: p, alTocar: () => abrir(PlanificacionDiariaPanelPantalla(api: api))),
+      );
     }
-    // «Deudas de colaboradores» (CxP de colaboradores) nativo en Mi panel (app 0.9.94).
     if (p.ve('deudas_colaboradores')) {
-      cuadros.add(BotonDeudasColaboradoresPanel(
-        api: api,
-        vez: p,
-        resumenInicial: p.deudasColaboradoresResumen,
-        alTocar: () => abrir(DeudasColaboradoresPantalla(api: api)),
-      ));
+      agregar(
+        'deudas_colaboradores',
+        'Deudas de colaboradores',
+        'deudas colaboradores cxp prestamos descuentos nomina saldos rrhh',
+        BotonDeudasColaboradoresPanel(
+          api: api,
+          vez: p,
+          resumenInicial: p.deudasColaboradoresResumen,
+          alTocar: () => abrir(DeudasColaboradoresPantalla(api: api)),
+        ),
+      );
     }
-    // «Verificación de pagos de tienda» (Transferencia Banesco El Rey) nativo en Mi panel (app 0.9.94).
     if (p.ve('verificacion_pagos_tienda')) {
-      cuadros.add(BotonVerificacionPagosTiendaPanel(
-        api: api,
-        vez: p,
-        resumenInicial: p.verificacionPagosTiendaResumen,
-        alTocar: () => abrir(VerificacionPagosTiendaPantalla(api: api)),
-      ));
+      agregar(
+        'verificacion_pagos_tienda',
+        'Verificación de pagos',
+        'verificacion pagos tienda pos banesco el rey transferencias cxc comprobantes cuentas por cobrar',
+        BotonVerificacionPagosTiendaPanel(
+          api: api,
+          vez: p,
+          resumenInicial: p.verificacionPagosTiendaResumen,
+          alTocar: () => abrir(VerificacionPagosTiendaPantalla(api: api)),
+        ),
+      );
     }
-    // «Entregas GHM» (soporte fotográfico interno de entregas y confirmación de recepción) nativo en Mi panel (app 0.9.94).
     if (p.ve('entregas_ghm')) {
-      cuadros.add(BotonEntregasGhmPanel(
-        api: api,
-        vez: p,
-        resumenInicial: p.entregasGhmResumen,
-        alTocar: () => abrir(EntregasGhmPantalla(api: api)),
-      ));
+      agregar(
+        'entregas_ghm',
+        'Entregas GHM',
+        'entregas ghm soportes fotos recepcion paquetes',
+        BotonEntregasGhmPanel(
+          api: api,
+          vez: p,
+          resumenInicial: p.entregasGhmResumen,
+          alTocar: () => abrir(EntregasGhmPantalla(api: api)),
+        ),
+      );
     }
-    // «Material de marketing» (app 0.9.45, 20 nov 2026), como la web: 📣 sobre cian y lo que toca publicar hoy. Solo ver y
-    // descargar; publicar sigue en la web. Lo enciende el servidor (`APP_CON_MARKETING`) si el módulo de David está arriba.
     if (p.ve('marketing')) {
-      cuadros.add(_Cuadro(
-        icono: '📣',
-        fondo: const Color(0xFFCFFAFE),
-        titulo: 'Material de marketing',
-        numero: p.marketingHoy,
-        pastilla: p.marketingHoy > 0 ? 'para hoy' : null,
-        alTocar: () => abrir(MarketingPantalla(api: api)),
-      ));
+      agregar(
+        'marketing',
+        'Material de marketing',
+        'material marketing flyers videos redes publicidad drive',
+        _Cuadro(
+          icono: '📣',
+          fondo: const Color(0xFFCFFAFE),
+          titulo: 'Material de marketing',
+          numero: p.marketingHoy,
+          pastilla: p.marketingHoy > 0 ? 'para hoy' : null,
+          alTocar: () => abrir(MarketingPantalla(api: api)),
+        ),
+      );
     }
     if (p.ve('pedidos')) {
-      cuadros.add(_Cuadro(
-        icono: '📦',
-        fondo: const Color(0xFFDBEAFE),
-        titulo: p.conFiltros ? 'Pedidos' : 'Mis pedidos',
-        numero: p.pedidos.length,
-        pastilla: p.porAutorizar > 0 ? '${p.porAutorizar} por autorizar' : (p.porHacer > 0 ? '${p.porHacer} por hacer' : null),
-        alTocar: () => abrir(PedidosDelPanelPantalla(api: api, inicial: p)),
-      ));
+      final tit = p.conFiltros ? 'Pedidos' : 'Mis pedidos';
+      agregar(
+        'pedidos',
+        tit,
+        'pedidos mis pedidos ordenes venta autorizar despacho ruta',
+        _Cuadro(
+          icono: '📦',
+          fondo: const Color(0xFFDBEAFE),
+          titulo: tit,
+          numero: p.pedidos.length,
+          pastilla: p.porAutorizar > 0 ? '${p.porAutorizar} por autorizar' : (p.porHacer > 0 ? '${p.porHacer} por hacer' : null),
+          alTocar: () => abrir(PedidosDelPanelPantalla(api: api, inicial: p)),
+        ),
+      );
     }
     if (p.ve('solicitudes')) {
-      cuadros.add(_Cuadro(
-        icono: '💰',
-        fondo: const Color(0xFFDCFCE7),
-        titulo: 'Solicitudes de pago',
-        numero: p.solicitudes.length,
-        alTocar: () => abrir(DocumentosDelPanelPantalla(
+      agregar(
+        'solicitudes',
+        'Solicitudes de pago',
+        'solicitudes pago gastos proveedores cxp',
+        _Cuadro(
+          icono: '💰',
+          fondo: const Color(0xFFDCFCE7),
           titulo: 'Solicitudes de pago',
-          documentos: p.solicitudes,
-          vacio: 'No has pedido ningún pago todavía.',
-          enlace: p.puedeSolicitar ? ('💰 Ir a Solicitudes de pago', '/gastos/solicitudes-pago') : null,
-        )),
-      ));
+          numero: p.solicitudes.length,
+          alTocar: () => abrir(DocumentosDelPanelPantalla(
+            titulo: 'Solicitudes de pago',
+            documentos: p.solicitudes,
+            vacio: 'No has pedido ningún pago todavía.',
+            enlace: p.puedeSolicitar ? ('💰 Ir a Solicitudes de pago', '/gastos/solicitudes-pago') : null,
+          )),
+        ),
+      );
     }
     if (p.ve('presupuestos')) {
-      cuadros.add(_Cuadro(
-        icono: '📋',
-        fondo: const Color(0xFFFEF3C7),
-        titulo: 'Presupuestos',
-        numero: p.presupuestos.length,
-        alTocar: () => abrir(DocumentosDelPanelPantalla(
+      agregar(
+        'presupuestos',
+        'Presupuestos',
+        'presupuestos compras cotizaciones gastos',
+        _Cuadro(
+          icono: '📋',
+          fondo: const Color(0xFFFEF3C7),
           titulo: 'Presupuestos',
-          documentos: p.presupuestos,
-          vacio: 'No tienes presupuestos sin enviar.',
-          enlace: p.puedePresupuestar ? ('📋 Ir a Presupuestos de compra', '/gastos/presupuestos') : null,
-        )),
-      ));
+          numero: p.presupuestos.length,
+          alTocar: () => abrir(DocumentosDelPanelPantalla(
+            titulo: 'Presupuestos',
+            documentos: p.presupuestos,
+            vacio: 'No tienes presupuestos sin enviar.',
+            enlace: p.puedePresupuestar ? ('📋 Ir a Presupuestos de compra', '/gastos/presupuestos') : null,
+          )),
+        ),
+      );
     }
     if (p.ve('descuentos')) {
-      cuadros.add(_Cuadro(
-        icono: '🏷️',
-        fondo: const Color(0xFFFCE7F3),
-        titulo: 'Solicitudes de descuento',
-        numero: p.descuentos.length,
-        alTocar: () => abrir(DescuentosPantalla(descuentos: p.descuentos)),
-      ));
+      agregar(
+        'descuentos',
+        'Solicitudes de descuento',
+        'solicitudes descuento autorizaciones rebajas',
+        _Cuadro(
+          icono: '🏷️',
+          fondo: const Color(0xFFFCE7F3),
+          titulo: 'Solicitudes de descuento',
+          numero: p.descuentos.length,
+          alTocar: () => abrir(DescuentosPantalla(descuentos: p.descuentos)),
+        ),
+      );
     }
     if (p.ve('proceso')) {
-      cuadros.add(_Cuadro(
-        icono: '🧭',
-        fondo: const Color(0xFFE0E7FF),
-        titulo: 'Proceso de facturación',
-        numero: p.procesoPorHacer,
-        alTocar: () => abrir(ProcesoPantalla(api: api)),
-      ));
+      agregar(
+        'proceso',
+        'Proceso de facturación',
+        'proceso facturacion pedidos despacho predespacho entrega devoluciones',
+        _Cuadro(
+          icono: '🧭',
+          fondo: const Color(0xFFE0E7FF),
+          titulo: 'Proceso de facturación',
+          numero: p.procesoPorHacer,
+          alTocar: () => abrir(ProcesoPantalla(api: api)),
+        ),
+      );
     }
     if (p.ve('traslados')) {
       final tr = p.trasladosResumen;
       final n = aInt(tr?['por_hacer']);
       final alertas = aInt(tr?['alertas']);
       final porAut = aInt(tr?['por_autorizar']);
-      cuadros.add(_Cuadro(
-        icono: '🚚',
-        fondo: const Color(0xFFCFFAFE),
-        titulo: 'Traslados',
-        numero: n,
-        pastilla: alertas > 0 ? '$alertas con alerta' : (porAut > 0 ? '$porAut por autorizar' : null),
-        pastillaAmbar: alertas > 0,
-        alTocar: () => abrir(TrasladosPanelPantalla(api: api)),
-      ));
+      agregar(
+        'traslados',
+        'Traslados',
+        'traslados transferencias mercancia tiendas almacen inventario',
+        _Cuadro(
+          icono: '🚚',
+          fondo: const Color(0xFFCFFAFE),
+          titulo: 'Traslados',
+          numero: n,
+          pastilla: alertas > 0 ? '$alertas con alerta' : (porAut > 0 ? '$porAut por autorizar' : null),
+          pastillaAmbar: alertas > 0,
+          alTocar: () => abrir(TrasladosPanelPantalla(api: api)),
+        ),
+      );
     }
-    // «Carga de compra» y «Descarga de inventario» (27 oct 2026), como la web: el número es lo que espera un paso de
-    // QUIEN MIRA. El servidor solo los enciende para la app que los abre (`APP_CON_INVENTARIO`).
-    // La compra a medio cargar se guarda en el teléfono (28 oct 2026, `CompraTelefonoPantalla`), a nombre de quien mira.
-    final app = context.read<AppEstado>();
     for (final (tipo, icono, fondo) in const [('carga', '🚚', Color(0xFFFFEDD5)), ('descarga', '📤', Color(0xFFFCE7F3))]) {
       if (!p.ve(tipo)) continue;
-      cuadros.add(_Cuadro(
-        icono: icono,
-        fondo: fondo,
-        titulo: tituloDeInventario[tipo]!,
-        numero: p.inventarioPorHacer[tipo] ?? 0,
-        alTocar: () => abrir(InventarioPantalla(api: api, tipo: tipo, local: app.local, miId: app.arranque?.usuarioId ?? 0)),
-      ));
+      agregar(
+        tipo,
+        tituloDeInventario[tipo]!,
+        tipo == 'carga'
+            ? 'carga compra inventario recepcion facturas proveedor'
+            : 'descarga inventario solicitud facturacion hm salida',
+        _Cuadro(
+          icono: icono,
+          fondo: fondo,
+          titulo: tituloDeInventario[tipo]!,
+          numero: p.inventarioPorHacer[tipo] ?? 0,
+          alTocar: () => abrir(InventarioPantalla(api: api, tipo: tipo, local: appEstado.local, miId: appEstado.arranque?.usuarioId ?? 0)),
+        ),
+      );
     }
-    // «Conteo de inventario» (app 0.9.8, 29 oct 2026), como la web: el número es lo que espera un paso de QUIEN MIRA
-    // (aceptarlo en la tienda, revisarlo y enviarlo, aprobarlo, aplicarlo, o seguir y terminar el suyo). El servidor solo
-    // lo enciende para la app que lo abre (`MiPanelAppController::APP_CON_CONTEO`).
     if (p.ve('conteo')) {
-      cuadros.add(_Cuadro(
-        icono: '🧮',
-        fondo: const Color(0xFFCFFAFE),
-        titulo: tituloDeConteo,
-        numero: p.inventarioPorHacer['conteo'] ?? 0,
-        alTocar: () => abrir(ConteoPantalla(api: api, local: app.local, miId: app.arranque?.usuarioId ?? 0)),
-      ));
+      agregar(
+        'conteo',
+        tituloDeConteo,
+        'conteo inventario auditoria stock fisico ajuste',
+        _Cuadro(
+          icono: '🧮',
+          fondo: const Color(0xFFCFFAFE),
+          titulo: tituloDeConteo,
+          numero: p.inventarioPorHacer['conteo'] ?? 0,
+          alTocar: () => abrir(ConteoPantalla(api: api, local: appEstado.local, miId: appEstado.arranque?.usuarioId ?? 0)),
+        ),
+      );
     }
-    // «Cashea» (app 0.9.8, 29 oct 2026), como la web: amarillo con la C negra y lo que debe Cashea hoy; en rojo, lo
-    // vencido. Lo enciende el servidor a quien tiene `cashea.view` (`MiPanelAppController::APP_CON_CASHEA`), y el número
-    // lo pide el propio botón después de pintarse el panel (`mi-panel/cashea/resumen`), cada vez que el panel se pone al día.
     if (p.ve('cashea')) {
-      cuadros.add(BotonCasheaPanel(api: api, vez: p, alTocar: () => abrir(CasheaPantalla(api: api))));
+      agregar(
+        'cashea',
+        'Cashea',
+        'cashea cuotas financiamiento deuda amarillo cxc',
+        BotonCasheaPanel(api: api, vez: p, alTocar: () => abrir(CasheaPantalla(api: api))),
+      );
     }
-    // «Ventas» (app 0.9.15, 3 nov 2026), como el botón verde de la web: lo vendido hoy en el grupo y cómo va contra el
-    // mismo día de la semana pasada, que el propio botón pide después de pintarse el panel (`mi-panel/ventas/resumen`).
-    // Lo enciende el servidor a quien tiene `dashboard.data` (`MiPanelAppController::APP_CON_VENTAS`).
     if (p.ve('ventas')) {
-      cuadros.add(BotonVentasPanel(api: api, vez: p, alTocar: () => abrir(VentasPantalla(api: api))));
+      agregar(
+        'ventas',
+        'Ventas',
+        'ventas facturacion ingresos hoy grupo',
+        BotonVentasPanel(api: api, vez: p, alTocar: () => abrir(VentasPantalla(api: api))),
+      );
     }
-    // «Meta de la tienda» (app 0.9.31, 9 nov 2026), como el botón de la web: el % del mes de su tienda y lo que falta, que el
-    // propio botón pide después de pintarse el panel (`mi-panel/meta-tienda/resumen`). Lo enciende el servidor a quien tiene
-    // entre sus ubicaciones una tienda con meta este mes (`MiPanelAppController::APP_CON_META_TIENDA`).
     if (p.ve('meta_tienda') && !p.metaTiendaFranja) {
-      cuadros.add(BotonMetaTiendaPanel(api: api, vez: p, alTocar: () => abrir(MetaTiendaPantalla(api: api))));
+      agregar(
+        'meta_tienda',
+        'Meta de la tienda',
+        'meta tienda objetivo mensual cx cm ventas sucursal',
+        BotonMetaTiendaPanel(api: api, vez: p, alTocar: () => abrir(MetaTiendaPantalla(api: api))),
+      );
     }
-    // «Colaboradores» (app 0.9.15, 3 nov 2026), como la web: la cuadrícula de caras y la ficha de cada uno con su resumen
-    // por temas. El número, los activos y cuántos piden atención, lo pide el propio botón (`mi-panel/colaboradores/resumen`).
-    // Lo enciende el servidor a quien ve colaboradores (`MiPanelAppController::APP_CON_COLABORADORES`).
     if (p.ve('colaboradores')) {
-      cuadros.add(BotonColaboradoresPanel(api: api, vez: p, alTocar: () => abrir(ColaboradoresPantalla(api: api))));
+      agregar(
+        'colaboradores',
+        'Colaboradores',
+        'colaboradores empleados personal rrhh contratos fichas recursos humanos',
+        BotonColaboradoresPanel(api: api, vez: p, alTocar: () => abrir(ColaboradoresPantalla(api: api))),
+      );
     }
-    // «Prospectos» (app 0.9.11, 30 oct 2026), como la web: a quien ve el módulo (`sigeh.prospectos.ver`), y el número son
-    // los activos, los que esperan su primera revisión. El servidor solo lo enciende para la app que lo abre
-    // (`MiPanelAppController::APP_CON_PROSPECTOS`).
     if (p.ve('prospectos')) {
-      cuadros.add(_Cuadro(
-        icono: '👥',
-        fondo: const Color(0xFFEDE9FE),
-        titulo: 'Prospectos',
-        numero: p.prospectosPorRevisar,
-        alTocar: () => abrir(ProspectosPantalla(api: api)),
-      ));
+      agregar(
+        'prospectos',
+        'Prospectos',
+        'prospectos candidatos reclutamiento entrevistas empleos rrhh',
+        _Cuadro(
+          icono: '👥',
+          fondo: const Color(0xFFEDE9FE),
+          titulo: 'Prospectos',
+          numero: p.prospectosPorRevisar,
+          alTocar: () => abrir(ProspectosPantalla(api: api)),
+        ),
+      );
     }
-    // «Check-in de vehículos» (app 0.9.15, 31 oct 2026), como la web: a quien ve todos los check-ins
-    // (`vehiculos.ver_checkin`); el número son los vehículos revisados hoy (la web dice «N hoy»). El servidor solo lo
-    // enciende para la app que lo abre (`MiPanelAppController::APP_CON_CHECKIN_PANEL`).
-    // Desde la 0.9.31 (9 nov 2026) es el «Control diario de vehículo», como la web: «hechos/total» de hoy y, en ámbar, los
-    // avisos por aprobar (`control_diario`). Con un servidor anterior, lo de antes.
-    // Desde la 0.9.43 (18 nov 2026), como el botón de la web (`chat/dashboard.blade.php`): debajo, «🧽 N por lavar»,
-    // «🔧 N averías abiertas» y «🚗 N salidas hoy», cada línea solo si llega su clave y tiene algo que decir (N > 0). Y abre
-    // la entrada del panel, que elige entre la bitácora del día y las pestañas de antes según el servidor.
     if (p.ve('checkin_diario')) {
       final c = p.controlDiario;
       final avisos = aInt(c?['avisos']);
@@ -573,52 +927,63 @@ class _Botones extends StatelessWidget {
         if (averias > 0) (texto: '🔧 $averias ${averias == 1 ? 'avería abierta' : 'averías abiertas'}', color: const Color(0xFFB91C1C), fuerte: true),
         if (salidas > 0) (texto: '🚗 $salidas ${salidas == 1 ? 'salida' : 'salidas'} hoy', color: const Color(0xFF64748B), fuerte: false),
       ];
-      cuadros.add(c == null
-          ? _Cuadro(
-              icono: '🚐',
-              fondo: const Color(0xFFDBEAFE),
-              titulo: 'Check-in de vehículos',
-              numero: p.checkinHoy,
-              debajo: p.checkinVehiculos > 0 ? 'de ${p.checkinVehiculos} revisados hoy' : 'revisados hoy',
-              lineas: lineas,
-              alTocar: () => abrir(ControlDiarioEntrada(api: api, titulo: 'Check-in de vehículos')),
-            )
-          : _Cuadro(
-              icono: '🚐',
-              fondo: const Color(0xFFDBEAFE),
-              titulo: 'Control diario de vehículo',
-              cifra: '${aInt(c['hechos'])}/${aInt(c['total'])}',
-              debajo: 'hechos hoy',
-              alerta: avisos <= 0 ? null : (avisos == 1 ? '1 aviso por aprobar' : '$avisos avisos por aprobar'),
-              lineas: lineas,
-              alTocar: () => abrir(ControlDiarioEntrada(api: api)),
-            ));
+      final tit = c == null ? 'Check-in de vehículos' : 'Control diario de vehículo';
+      agregar(
+        'checkin_diario',
+        tit,
+        'control diario vehiculo checkin carros lavado averias salidas',
+        c == null
+            ? _Cuadro(
+                icono: '🚐',
+                fondo: const Color(0xFFDBEAFE),
+                titulo: 'Check-in de vehículos',
+                numero: p.checkinHoy,
+                debajo: p.checkinVehiculos > 0 ? 'de ${p.checkinVehiculos} revisados hoy' : 'revisados hoy',
+                lineas: lineas,
+                alTocar: () => abrir(ControlDiarioEntrada(api: api, titulo: 'Check-in de vehículos')),
+              )
+            : _Cuadro(
+                icono: '🚐',
+                fondo: const Color(0xFFDBEAFE),
+                titulo: 'Control diario de vehículo',
+                cifra: '${aInt(c['hechos'])}/${aInt(c['total'])}',
+                debajo: 'hechos hoy',
+                alerta: avisos <= 0 ? null : (avisos == 1 ? '1 aviso por aprobar' : '$avisos avisos por aprobar'),
+                lineas: lineas,
+                alTocar: () => abrir(ControlDiarioEntrada(api: api)),
+              ),
+      );
     }
-    // «Checkin equipos» (app 0.9.18, 4 nov 2026), como la web: a quien ve el módulo; el número es lo que le toca confirmar o
-    // verificar. El servidor solo lo enciende para la app que lo abre (`MiPanelAppController::APP_CON_CHECKIN_EQUIPOS`).
     if (p.ve('checkin_equipos')) {
-      cuadros.add(_Cuadro(
-        icono: '💻',
-        fondo: const Color(0xFFDBEAFE),
-        titulo: 'Checkin equipos',
-        numero: p.checkinEquiposPorHacer,
-        debajo: 'por hacer',
-        alTocar: () => abrir(CheckinEquiposPanelPantalla(api: api)),
-      ));
+      agregar(
+        'checkin_equipos',
+        'Checkin equipos',
+        'checkin equipos telefonos computadoras pc auditoria inventario',
+        _Cuadro(
+          icono: '💻',
+          fondo: const Color(0xFFDBEAFE),
+          titulo: 'Checkin equipos',
+          numero: p.checkinEquiposPorHacer,
+          debajo: 'por hacer',
+          alTocar: () => abrir(CheckinEquiposPanelPantalla(api: api)),
+        ),
+      );
     }
-    // «Checkin llaves» (app 0.9.35, 11 nov 2026): a quien ve el módulo; el número es lo que le toca confirmar o verificar.
-    // El servidor solo lo enciende para la app que lo abre (`MiPanelAppController::APP_CON_CHECKIN_LLAVES`).
     if (p.ve('checkin_llaves')) {
-      cuadros.add(_Cuadro(
-        icono: '🔑',
-        fondo: const Color(0xFFFEF3C7),
-        titulo: 'Checkin llaves',
-        numero: p.checkinLlavesPorHacer,
-        debajo: 'por hacer',
-        alTocar: () => abrir(CheckinLlavesPanelPantalla(api: api)),
-      ));
+      agregar(
+        'checkin_llaves',
+        'Checkin llaves',
+        'checkin llaves puertas cerraduras tiendas',
+        _Cuadro(
+          icono: '🔑',
+          fondo: const Color(0xFFFEF3C7),
+          titulo: 'Checkin llaves',
+          numero: p.checkinLlavesPorHacer,
+          debajo: 'por hacer',
+          alTocar: () => abrir(CheckinLlavesPanelPantalla(api: api)),
+        ),
+      );
     }
-    // «Supervisión Master» (Checkin de Supervisor de Tienda, app 0.9.74): visitas del mes, promedio y pendientes.
     if (p.ve('checkin_supervisor_tienda')) {
       final sr = p.checkinSupervisorResumen ?? const <String, dynamic>{};
       final visitasMes = aInt(sr['visitas_mes']);
@@ -630,87 +995,417 @@ class _Botones extends StatelessWidget {
         if (visitasMes > 0) (texto: 'Prom. $promTxt%', color: promMes >= 85 ? const Color(0xFF15803D) : (promMes >= 65 ? const Color(0xFFB45309) : const Color(0xFFB91C1C)), fuerte: true),
         if (pendMes > 0) (texto: '$pendMes ${pendMes == 1 ? 'tienda pendiente' : 'tiendas pendientes'}', color: const Color(0xFF0369A1), fuerte: false),
       ];
-      cuadros.add(_Cuadro(
-        icono: '🛡️',
-        fondo: const Color(0xFFDBEAFE),
-        titulo: 'Supervisión Master',
-        numero: visitasMes,
-        debajo: visitasMes == 1 ? 'visita este mes' : 'visitas este mes',
-        alerta: critMes <= 0 ? null : (critMes == 1 ? '1 crítico este mes' : '$critMes críticos este mes'),
-        lineas: lineas,
-        alTocar: () => abrir(CheckinSupervisorTiendaPanelPantalla(api: api)),
-      ));
+      agregar(
+        'checkin_supervisor_tienda',
+        'Supervisión Master',
+        'supervision master checkin supervisor tienda auditoria',
+        _Cuadro(
+          icono: '🛡️',
+          fondo: const Color(0xFFDBEAFE),
+          titulo: 'Supervisión Master',
+          numero: visitasMes,
+          debajo: visitasMes == 1 ? 'visita este mes' : 'visitas este mes',
+          alerta: critMes <= 0 ? null : (critMes == 1 ? '1 crítico este mes' : '$critMes críticos este mes'),
+          lineas: lineas,
+          alTocar: () => abrir(CheckinSupervisorTiendaPanelPantalla(api: api)),
+        ),
+      );
     }
-    // «Vehículos» (app 0.9.18, 4 nov 2026), como la web: a quien ve el módulo; el número son los trabajos vencidos. El servidor
-    // solo lo enciende para la app que lo abre (`MiPanelAppController::APP_CON_VEHICULOS`).
     if (p.ve('vehiculos')) {
-      cuadros.add(_Cuadro(
-        icono: '🚚',
-        fondo: const Color(0xFFDBEAFE),
-        titulo: 'Vehículos',
-        numero: p.vehiculosVencidas,
-        debajo: p.vehiculosVencidas == 1 ? 'trabajo vencido' : 'trabajos vencidos',
-        alTocar: () => abrir(VehiculosPanelPantalla(api: api)),
-      ));
+      agregar(
+        'vehiculos',
+        'Vehículos',
+        'vehiculos flota camiones carros taller mantenimiento',
+        _Cuadro(
+          icono: '🚚',
+          fondo: const Color(0xFFDBEAFE),
+          titulo: 'Vehículos',
+          numero: p.vehiculosVencidas,
+          debajo: p.vehiculosVencidas == 1 ? 'trabajo vencido' : 'trabajos vencidos',
+          alTocar: () => abrir(VehiculosPanelPantalla(api: api)),
+        ),
+      );
     }
-    // «Revisión gratis» (app 0.9.22, 5 nov 2026), como la web. El servidor solo lo enciende para la app que lo abre
-    // (`MiPanelAppController::APP_CON_REVISION`).
     if (p.ve('revision_gratis')) {
-      cuadros.add(_Cuadro(
-        icono: '🔧',
-        fondo: const Color(0xFFDCFCE7),
-        titulo: 'Revisión gratis',
-        numero: p.revisionPorContactar,
-        debajo: 'por contactar',
-        alTocar: () => abrir(RevisionPanelPantalla(api: api)),
-      ));
+      agregar(
+        'revision_gratis',
+        'Revisión gratis',
+        'revision gratis taller clientes qr cambio aceite',
+        _Cuadro(
+          icono: '🔧',
+          fondo: const Color(0xFFDCFCE7),
+          titulo: 'Revisión gratis',
+          numero: p.revisionPorContactar,
+          debajo: 'por contactar',
+          alTocar: () => abrir(RevisionPanelPantalla(api: api)),
+        ),
+      );
     }
-    // «Códigos de barras» (app 0.9.32, 10 nov 2026), como la web: a quien ve su panel (`codigos_barras.ver`); el número son
-    // los que faltan por código entre los que tienen existencia (desde el 14 nov: el panel que abre llama «sin código» a
-    // los de todo el catálogo). El servidor solo lo enciende para la app que lo abre
-    // (`MiPanelAppController::APP_CON_CODIGOS_BARRAS`).
     if (p.ve('codigos_barras')) {
-      cuadros.add(_Cuadro(
-        icono: '🔖',
-        fondo: const Color(0xFFE2E8F0),
-        titulo: 'Códigos de barras',
-        numero: p.codigosBarrasSin,
-        debajo: 'sin código con existencia',
-        alTocar: () => abrir(CodigosBarrasPanelPantalla(api: api)),
-      ));
+      agregar(
+        'codigos_barras',
+        'Códigos de barras',
+        'codigos barras scanner etiquetas sku productos inventario',
+        _Cuadro(
+          icono: '🔖',
+          fondo: const Color(0xFFE2E8F0),
+          titulo: 'Códigos de barras',
+          numero: p.codigosBarrasSin,
+          debajo: 'sin código con existencia',
+          alTocar: () => abrir(CodigosBarrasPanelPantalla(api: api)),
+        ),
+      );
     }
+
+    if (items.isEmpty) {
+      return const SizedBox.shrink();
+    }
+
+    final porClave = {for (final it in items) it.clave: it};
+    final favsExistentes = [for (final k in favoritos) if (porClave.containsKey(k)) porClave[k]!];
+    final favSet = {for (final it in favsExistentes) it.clave};
+
+    final q = normalizarBusquedaMiPanel(busqueda);
+    final terminos = q.isEmpty ? const <String>[] : q.split(' ').where((t) => t.isNotEmpty).toList();
+    bool coincide(_ItemPanel it) => terminos.isEmpty || terminos.every((t) => it.busqueda.contains(t));
+
+    final favsVisibles = [for (final it in favsExistentes) if (coincide(it)) it];
+    final otrosVisibles = soloFavoritos
+        ? const <_ItemPanel>[]
+        : [for (final it in items) if (!favSet.contains(it.clave) && coincide(it)) it];
+
+    Widget grilla(List<_ItemPanel> lista) {
+      return LayoutBuilder(
+        builder: (context, caja) {
+          final anchoMitad = (caja.maxWidth - 10) / 2;
+          return Wrap(
+            spacing: 10,
+            runSpacing: 10,
+            children: [
+              for (final it in lista)
+                SizedBox(
+                  key: ValueKey('mipanel_card_${it.clave}'),
+                  width: it.anchoCompleto ? caja.maxWidth : anchoMitad,
+                  child: _EnvolturaFavorito(
+                    clave: it.clave,
+                    esFavorito: favSet.contains(it.clave),
+                    anchoCompleto: it.anchoCompleto,
+                    estrellaClara: it.estrellaClara,
+                    alAlternar: () => alAlternarFavorito(it.clave),
+                    child: it.widget,
+                  ),
+                ),
+            ],
+          );
+        },
+      );
+    }
+
+    final oscuro = Apariencia.instancia.nocturno;
+    final colorEncabezadoFav = oscuro ? const Color(0xFFFBBF24) : const Color(0xFF92400E);
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // «Meta de la tienda» como franja, para la gente de la tienda (0.9.32, 10 nov 2026); a los demás, el botón.
-        if (p.ve('meta_tienda') && p.metaTiendaFranja)
+        _BarraBuscadorPanel(
+          controller: buscadorCtrl,
+          busqueda: busqueda,
+          soloFavoritos: soloFavoritos,
+          totalOpciones: items.length,
+          totalFavoritos: favsExistentes.length,
+          alBuscar: alBuscar,
+          alCambiarSoloFavoritos: alCambiarSoloFavoritos,
+        ),
+        if (favsVisibles.isNotEmpty) ...[
           Padding(
-            padding: const EdgeInsets.only(bottom: 10),
-            child: FranjaMetaTiendaPanel(api: api, vez: p, alTocar: () => abrir(MetaTiendaPantalla(api: api))),
-          ),
-        if (p.tecnoSolo)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 10),
-            child: _FranjaTecno(
-              resumen: p.tecnoResumen,
-              alTocar: () => abrir(TecnoComisionesPantalla(api: api)),
+            padding: const EdgeInsets.fromLTRB(3, 2, 3, 8),
+            child: Row(
+              children: [
+                Text(
+                  '★ FAVORITOS',
+                  style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, letterSpacing: 0.5, color: colorEncabezadoFav),
+                ),
+                const Spacer(),
+                Text('Fijados arriba', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: pal.gris)),
+              ],
             ),
           ),
-        if (p.puedeMetas)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 10),
-            child: _Metas(alTocar: () => abrir(MetasPantalla(api: api))),
+          grilla(favsVisibles),
+          if (otrosVisibles.isNotEmpty) const SizedBox(height: 16),
+        ],
+        if (otrosVisibles.isNotEmpty) ...[
+          if (favsVisibles.isNotEmpty || terminos.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(3, 0, 3, 8),
+              child: Text(
+                favsVisibles.isNotEmpty
+                    ? 'TODAS LAS OPCIONES'
+                    : 'RESULTADOS (${otrosVisibles.length})',
+                style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, letterSpacing: 0.5, color: pal.gris),
+              ),
+            ),
+          grilla(otrosVisibles),
+        ],
+        if (favsVisibles.isEmpty && otrosVisibles.isEmpty)
+          Container(
+            margin: const EdgeInsets.only(top: 4),
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 24),
+            decoration: BoxDecoration(
+              color: pal.tarjeta,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: pal.borde),
+            ),
+            child: Column(
+              children: [
+                Icon(
+                  soloFavoritos && terminos.isEmpty ? Icons.star_border_rounded : Icons.search_off_rounded,
+                  size: 30,
+                  color: soloFavoritos && terminos.isEmpty ? const Color(0xFFF59E0B) : pal.gris,
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  soloFavoritos && terminos.isEmpty
+                      ? 'Aún no tienes favoritos'
+                      : 'No encontramos «${busqueda.trim()}»',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: pal.tinta),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  soloFavoritos && terminos.isEmpty
+                      ? 'Toca la estrella en cualquier tarjeta para fijarla arriba.'
+                      : 'Prueba con otro nombre o muestra todas las opciones.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 13, color: pal.gris),
+                ),
+                const SizedBox(height: 12),
+                OutlinedButton(
+                  onPressed: () {
+                    buscadorCtrl.clear();
+                    alBuscar('');
+                    alCambiarSoloFavoritos(false);
+                  },
+                  child: const Text('Ver todas las opciones'),
+                ),
+              ],
+            ),
           ),
-        LayoutBuilder(
-          builder: (context, caja) {
-            final ancho = (caja.maxWidth - 10) / 2;
-            return Wrap(
-              spacing: 10,
-              runSpacing: 10,
-              children: [for (final c in cuadros) SizedBox(width: ancho, child: c)],
-            );
-          },
+      ],
+    );
+  }
+}
+
+class _BarraBuscadorPanel extends StatelessWidget {
+  const _BarraBuscadorPanel({
+    required this.controller,
+    required this.busqueda,
+    required this.soloFavoritos,
+    required this.totalOpciones,
+    required this.totalFavoritos,
+    required this.alBuscar,
+    required this.alCambiarSoloFavoritos,
+  });
+
+  final TextEditingController controller;
+  final String busqueda;
+  final bool soloFavoritos;
+  final int totalOpciones;
+  final int totalFavoritos;
+  final ValueChanged<String> alBuscar;
+  final ValueChanged<bool> alCambiarSoloFavoritos;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            height: 44,
+            decoration: BoxDecoration(
+              color: pal.tarjeta,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: pal.borde),
+            ),
+            child: TextField(
+              key: const ValueKey('mipanel_buscador_input'),
+              controller: controller,
+              onChanged: alBuscar,
+              textInputAction: TextInputAction.search,
+              style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w500, color: pal.tinta),
+              decoration: InputDecoration(
+                isDense: true,
+                border: InputBorder.none,
+                contentPadding: const EdgeInsets.symmetric(vertical: 11),
+                prefixIcon: Icon(Icons.search_rounded, size: 20, color: pal.gris),
+                hintText: 'Buscar opción en Mi panel…',
+                hintStyle: TextStyle(fontSize: 14.5, color: pal.gris, fontWeight: FontWeight.w400),
+                suffixIcon: busqueda.isEmpty
+                    ? null
+                    : IconButton(
+                        key: const ValueKey('mipanel_buscador_limpiar'),
+                        icon: Icon(Icons.close_rounded, size: 19, color: pal.gris),
+                        tooltip: 'Limpiar búsqueda',
+                        onPressed: () {
+                          controller.clear();
+                          alBuscar('');
+                        },
+                      ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            children: [
+              _ChipFiltroPanel(
+                key: const ValueKey('mipanel_chip_todas'),
+                texto: 'Todas ($totalOpciones)',
+                activo: !soloFavoritos,
+                alTocar: () => alCambiarSoloFavoritos(false),
+              ),
+              _ChipFiltroPanel(
+                key: const ValueKey('mipanel_chip_favoritos'),
+                texto: '★ Favoritos ($totalFavoritos)',
+                activo: soloFavoritos,
+                esFavoritos: true,
+                alTocar: () => alCambiarSoloFavoritos(!soloFavoritos),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ChipFiltroPanel extends StatelessWidget {
+  const _ChipFiltroPanel({
+    super.key,
+    required this.texto,
+    required this.activo,
+    required this.alTocar,
+    this.esFavoritos = false,
+  });
+
+  final String texto;
+  final bool activo;
+  final bool esFavoritos;
+  final VoidCallback alTocar;
+
+  @override
+  Widget build(BuildContext context) {
+    final oscuro = Apariencia.instancia.nocturno;
+    final bgActivo = oscuro ? const Color(0xFFF8FAFC) : const Color(0xFF0F172A);
+    final fgActivo = oscuro ? const Color(0xFF0F172A) : Colors.white;
+    return Material(
+      color: activo ? bgActivo : pal.tarjeta,
+      shape: StadiumBorder(side: BorderSide(color: activo ? bgActivo : pal.borde)),
+      child: InkWell(
+        customBorder: const StadiumBorder(),
+        onTap: alTocar,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6.5),
+          child: Text(
+            texto,
+            style: TextStyle(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w700,
+              color: activo ? fgActivo : (esFavoritos && !oscuro ? const Color(0xFF92400E) : pal.tinta),
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
         ),
+      ),
+    );
+  }
+}
+
+class _EnvolturaFavorito extends StatelessWidget {
+  const _EnvolturaFavorito({
+    required this.clave,
+    required this.esFavorito,
+    required this.anchoCompleto,
+    required this.estrellaClara,
+    required this.alAlternar,
+    required this.child,
+  });
+
+  final String clave;
+  final bool esFavorito;
+  final bool anchoCompleto;
+  final bool estrellaClara;
+  final VoidCallback alAlternar;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final oscuro = Apariencia.instancia.nocturno;
+    final Color bg;
+    final Color border;
+    final Color iconColor;
+    if (esFavorito) {
+      if (oscuro && !estrellaClara) {
+        bg = const Color(0x38F59E0B);
+        border = const Color(0xFFF59E0B);
+        iconColor = const Color(0xFFFBBF24);
+      } else {
+        bg = const Color(0xFFFEF3C7);
+        border = const Color(0xFFF59E0B);
+        iconColor = const Color(0xFFD97706);
+      }
+    } else if (estrellaClara) {
+      bg = const Color(0x26FFFFFF);
+      border = const Color(0x47FFFFFF);
+      iconColor = const Color(0xE6FFFFFF);
+    } else if (oscuro) {
+      bg = const Color(0x1FFFFFFF);
+      border = pal.borde;
+      iconColor = pal.gris;
+    } else {
+      bg = const Color(0xFFF8FAFC);
+      border = pal.borde;
+      iconColor = pal.gris;
+    }
+
+    final boton = Semantics(
+      button: true,
+      label: esFavorito ? 'Quitar de favoritos' : 'Fijar en favoritos',
+      child: GestureDetector(
+        key: ValueKey('fav_star_$clave'),
+        behavior: HitTestBehavior.opaque,
+        onTap: alAlternar,
+        child: Padding(
+          padding: const EdgeInsets.all(4),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 160),
+            width: 28,
+            height: 28,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: bg,
+              shape: BoxShape.circle,
+              border: Border.all(color: border),
+            ),
+            child: Icon(
+              esFavorito ? Icons.star_rounded : Icons.star_border_rounded,
+              size: 16,
+              color: iconColor,
+            ),
+          ),
+        ),
+      ),
+    );
+
+    return Stack(
+      children: [
+        child,
+        if (anchoCompleto)
+          Positioned(top: 0, bottom: 0, right: 26, child: Center(child: boton))
+        else
+          Positioned(bottom: 4, right: 4, child: boton),
       ],
     );
   }
@@ -765,6 +1460,7 @@ class _FranjaTecno extends StatelessWidget {
                     ],
                   ),
                 ),
+                const SizedBox(width: 38),
                 const Text('›', style: TextStyle(fontSize: 26, color: Color(0xFFFACC15))),
               ],
             ),
@@ -814,6 +1510,7 @@ class _Metas extends StatelessWidget {
                     ],
                   ),
                 ),
+                const SizedBox(width: 38),
                 Text('›', style: TextStyle(fontSize: 26, color: Color(0xCCFFFFFF))),
               ],
             ),

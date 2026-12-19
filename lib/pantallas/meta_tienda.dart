@@ -266,11 +266,12 @@ class _BotonMetaTiendaPanelState extends State<BotonMetaTiendaPanel> {
 /// demás como un botón normal»), como la de «Metas y logros» pero en verde azulado: el %, lo que falta, los días que
 /// quedan y la barra del mes con la marca de dónde debería ir hoy. Los números llegan después de pintarse el panel.
 class FranjaMetaTiendaPanel extends StatefulWidget {
-  const FranjaMetaTiendaPanel({super.key, required this.api, required this.alTocar, this.vez});
+  const FranjaMetaTiendaPanel({super.key, required this.api, required this.alTocar, this.vez, this.espacioDerecha = 0});
 
   final Api api;
   final VoidCallback alTocar;
   final Object? vez;
+  final double espacioDerecha;
 
   @override
   State<FranjaMetaTiendaPanel> createState() => _FranjaMetaTiendaPanelState();
@@ -379,6 +380,7 @@ class _FranjaMetaTiendaPanelState extends State<FranjaMetaTiendaPanel> {
                   const SizedBox(width: 12),
                   if (pct != null)
                     Text('${metaPct(pct)} %', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: Colors.white, letterSpacing: -0.4, fontFeatures: _tabular)),
+                  if (widget.espacioDerecha > 0) SizedBox(width: widget.espacioDerecha),
                   const SizedBox(width: 6),
                   const Text('›', style: TextStyle(fontSize: 26, color: Color(0xCCFFFFFF))),
                 ],
