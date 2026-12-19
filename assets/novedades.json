@@ -1,7 +1,7 @@
 [
   {
-    "version": "0.9.98",
-    "build": 124,
+    "version": "0.9.99",
+    "build": 125,
     "fecha": "2026-12-19",
     "novedades": [
       {
@@ -13,7 +13,14 @@
         "emoji": "⭐",
         "titulo": "Buscador instantáneo y favoritos en Mi panel",
         "texto": "Encuentra cualquier módulo de Mi panel al instante y fija tus favoritos sincronizados con la web."
-      },
+      }
+    ]
+  },
+  {
+    "version": "0.9.98",
+    "build": 124,
+    "fecha": "2026-12-18",
+    "novedades": [
       {
         "emoji": "⚡",
         "titulo": "Portal exclusivo TECNOGHM en Mi panel",
