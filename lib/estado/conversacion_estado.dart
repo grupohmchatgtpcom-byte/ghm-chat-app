@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import '../api/almacen_local.dart';
 import '../api/api.dart';
 import '../api/ubicacion_en_vivo.dart';
+import '../modelos/auditoria_previa.dart';
 import '../modelos/conversacion.dart';
 import '../modelos/fichas.dart';
 import '../modelos/mensaje.dart';
@@ -1129,6 +1130,14 @@ class ConversacionEstado extends ChangeNotifier {
     } on ApiError catch (e) {
       return e.mensaje;
     }
+  }
+
+  /// Actualiza en memoria el estado de Auditoría previa de un mensaje tras enviarlo desde el menú.
+  void marcarAuditoriaPrevia(int mensajeId, AuditoriaPreviaMensaje estadoAuditoria) {
+    final i = mensajes.indexWhere((x) => x.id == mensajeId);
+    if (i < 0) return;
+    mensajes[i].auditoriaPrevia = estadoAuditoria;
+    _avisar();
   }
 
   /// Borrar para todos (solo quien administra el chat: `permisos.administrar`).

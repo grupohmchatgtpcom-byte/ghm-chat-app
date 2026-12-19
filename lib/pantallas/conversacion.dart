@@ -542,6 +542,9 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
       destinos: widget.chats.conversaciones,
       archivos: app.archivos,
       ancla: ancla,
+      api: app.api,
+      puedeAuditoriaPrevia: app.arranque?.puedeAuditoriaPrevia ?? false,
+      puedeVerAuditoriaPrevia: app.arranque?.puedeVerAuditoriaPrevia ?? false,
     );
     if (_estado.respondiendo != null && mounted) {
       _foco.requestFocus();

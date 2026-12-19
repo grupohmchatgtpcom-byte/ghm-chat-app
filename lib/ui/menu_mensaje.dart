@@ -3,13 +3,16 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../api/api.dart';
 import '../api/archivos.dart';
 import '../estado/conversacion_estado.dart';
 import '../modelos/conversacion.dart';
 import '../modelos/mensaje.dart';
 import '../modelos/ubicacion.dart';
+import '../pantallas/auditoria_previa.dart';
 import '../pantallas/info_mensaje.dart';
 import '../pantallas/reenviar.dart';
+import 'auditoria_previa_ui.dart';
 import 'compartir_contenido.dart';
 import 'panel_emojis.dart';
 import 'tema.dart';
@@ -30,6 +33,9 @@ Future<void> mostrarMenuMensaje(
   required List<Conversacion> destinos,
   Archivos? archivos,
   Rect? ancla,
+  Api? api,
+  bool puedeAuditoriaPrevia = false,
+  bool puedeVerAuditoriaPrevia = false,
 }) async {
   final m = mensaje;
   if (m.esProvisional || m.esSistema || m.esEliminado) return;
@@ -92,6 +98,25 @@ Future<void> mostrarMenuMensaje(
             // Una ubicación deja su dirección y el enlace del mapa (14 nov 2026), lo que sirve pegado en cualquier lado.
             await Clipboard.setData(ClipboardData(text: DatosUbicacion.deMensaje(m)?.textoParaCopiar ?? sinFormato(m.resumen)));
             avisar(null, 'Copiado');
+          }),
+        if (api != null && m.enAuditoriaPrevia && puedeVerAuditoriaPrevia)
+          _Opcion('🛡️', 'Ver auditoría previa', () {
+            cerrar();
+            navegador.push(MaterialPageRoute<void>(
+              builder: (_) => AuditoriaPreviaPantalla(
+                api: api,
+                auditoriaInicialId: m.auditoriaPrevia?.id,
+              ),
+            ));
+          }),
+        if (api != null && !m.enAuditoriaPrevia && puedeAuditoriaPrevia)
+          _Opcion('🛡️', 'Auditoría previa', () async {
+            cerrar();
+            final res = await mostrarModalEnviarAuditoriaPrevia(context, api: api, mensaje: m);
+            if (res != null) {
+              estado.marcarAuditoriaPrevia(m.id, res);
+              avisar(null, 'Enviado a Auditoría previa.');
+            }
           }),
         if (puedeBorrar)
           _Opcion('🗑️', 'Eliminar para todos', () async {

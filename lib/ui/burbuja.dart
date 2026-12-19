@@ -13,6 +13,7 @@ import '../modelos/util.dart';
 import '../pantallas/video.dart';
 import '../pantallas/visor_foto.dart';
 import 'apariencia.dart';
+import 'auditoria_previa_ui.dart';
 import 'avatar.dart';
 import 'abrir_archivo.dart';
 import 'burbuja_ubicacion.dart';
@@ -525,9 +526,7 @@ class _Contenido extends StatelessWidget {
     return _FichaCompartible(mensaje: m, child: tarjeta);
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final m = mensaje;
+  Widget _construirContenido(BuildContext context, Mensaje m) {
     // El tamaño y el color los manda la apariencia («Tamaño del texto del mensaje», modo nocturno).
     final base = TextStyle(fontSize: Apariencia.instancia.tamanoTexto - 0.5, color: pal.texto, height: 1.3);
     final adj = m.adjunto;
@@ -553,6 +552,28 @@ class _Contenido extends StatelessWidget {
         return _ficha(m);
     }
     return _TextoMensaje(texto: m.contenido, base: base, menciones: menciones, yo: yo, espacioHora: espacioHora, alTocarPedido: alTocarPedido);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final m = mensaje;
+    final cuerpo = _construirContenido(context, m);
+    final aud = m.auditoriaPrevia;
+    if (aud == null) return cuerpo;
+    final esFichaBloqueada = m.tipo == 'accion' && aud.enAuditoria;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        BannerAuditoriaPreviaBurbuja(auditoria: aud),
+        if (esFichaBloqueada)
+          AbsorbPointer(
+            child: Opacity(opacity: 0.72, child: cuerpo),
+          )
+        else
+          cuerpo,
+      ],
+    );
   }
 }
 

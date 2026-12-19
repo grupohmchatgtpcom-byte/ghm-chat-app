@@ -18,6 +18,8 @@ class Arranque {
     this.enviarArchivos = true,
     this.gestionarGrupos = false,
     this.gestionaAsistencia = false,
+    this.puedeAuditoriaPrevia = false,
+    this.puedeVerAuditoriaPrevia = false,
     required this.herramientasPropias,
     required this.tiempoReal,
     required this.horaServidor,
@@ -48,6 +50,8 @@ class Arranque {
       enviarArchivos: permisos.containsKey('enviar_archivos') ? aBool(permisos['enviar_archivos']) : true,
       gestionarGrupos: aBool(permisos['gestionar_grupos']),
       gestionaAsistencia: aBool(permisos['gestiona_asistencia']),
+      puedeAuditoriaPrevia: aBool(permisos['puede_auditoria_previa']),
+      puedeVerAuditoriaPrevia: aBool(permisos['puede_ver_auditoria_previa']),
       herramientasPropias: (j['herramientas_propias'] is List)
           ? (j['herramientas_propias'] as List).map(aTexto).where((s) => s.isNotEmpty).toList()
           : const <String>[],
@@ -85,6 +89,10 @@ class Arranque {
 
   /// «Revisar en Asistencias» en la ficha del aviso de retraso o ausencia (`PermisosDeGestion::puedeEntrar`).
   final bool gestionaAsistencia;
+
+  /// «Auditoría previa» de fichas y soportes del chat (19 dic 2026).
+  final bool puedeAuditoriaPrevia;
+  final bool puedeVerAuditoriaPrevia;
   final List<String> herramientasPropias;
 
   /// Canal y eventos de Ably; null si el servidor no tiene tiempo real.

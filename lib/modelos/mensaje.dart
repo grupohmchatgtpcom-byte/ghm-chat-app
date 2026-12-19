@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'auditoria_previa.dart';
 import 'ubicacion.dart';
 import 'util.dart';
 
@@ -321,12 +322,14 @@ class Mensaje {
     this.editadoEn = '',
     this.editable = false,
     this.editableHasta,
+    this.auditoriaPrevia,
   });
 
   factory Mensaje.fromJson(Map<String, dynamic> j) {
     final adj = j['adjunto'];
     final acc = j['accion'];
     final resp = j['responde_info'];
+    final aud = j['auditoria_previa'];
     return Mensaje(
       id: aInt(j['id']),
       usuarioId: aInt(j['usuario_id']),
@@ -349,6 +352,7 @@ class Mensaje {
       editadoEn: aTexto(j['editado_en']),
       editable: aBool(j['editable']),
       editableHasta: j['editable_hasta'] == null ? null : aInt(j['editable_hasta']),
+      auditoriaPrevia: aud is Map<String, dynamic> ? AuditoriaPreviaMensaje.fromJson(aud) : null,
     );
   }
 
@@ -417,6 +421,11 @@ class Mensaje {
   final String? clienteUuid;
   EstadoEnvio estado;
   String? error;
+
+  /// Estado de Auditoría previa del mensaje/ficha (si fue enviado a revisión de Presidencia).
+  AuditoriaPreviaMensaje? auditoriaPrevia;
+
+  bool get enAuditoriaPrevia => auditoriaPrevia?.enAuditoria ?? false;
 
   /// Una nota de voz: si es de otro, que no la he escuchado; si es mía, que nadie la ha escuchado todavía (el punto
   /// azul, como la web).
@@ -502,6 +511,7 @@ class Mensaje {
         'editado_en': editadoEn,
         'editable': editable,
         'editable_hasta': editableHasta,
+        if (auditoriaPrevia != null) 'auditoria_previa': auditoriaPrevia!.toJson(),
       };
   bool get esSistema => tipo == 'sistema' || (usuarioId == 0 && tipo != 'accion');
   bool get esEliminado => tipo == 'eliminado';
@@ -550,6 +560,7 @@ class Mensaje {
         editadoEn: editadoEn,
         editable: editable,
         editableHasta: editableHasta,
+        auditoriaPrevia: auditoriaPrevia,
       );
 
   /// El mismo mensaje, ya borrado: en la pantalla queda el aviso.

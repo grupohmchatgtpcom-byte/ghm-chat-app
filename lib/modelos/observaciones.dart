@@ -427,6 +427,8 @@ class DatosObservaciones {
     this.secciones = const [],
     this.seccionesCrear = const [],
     this.veTodasSecciones = false,
+    this.puedeVerAuditoriaPrevia = false,
+    this.auditoriaPreviaPendientes = 0,
   });
 
   factory DatosObservaciones.fromJson(Map<String, dynamic> j) {
@@ -434,6 +436,7 @@ class DatosObservaciones {
     final t = aMapa(j['totales']);
     final cf = aMapa(j['conteos_flujo']);
     final co = aMapa(j['conteos_observaciones']);
+    final aud = aMapa(j['auditoria_previa']);
     final alcanceRaw = aTexto(j['alcance']);
     final alcance = alcanceRaw == 'propias' || alcanceRaw == 'desarrollo' ? alcanceRaw : 'todas';
     final respsRaw = j['responsables'] is List ? j['responsables'] : j['desarrolladores'];
@@ -461,6 +464,8 @@ class DatosObservaciones {
       secciones: aListaDeMapas(j['secciones']).map(SeccionObs.fromJson).where((s) => s.id > 0).toList(),
       seccionesCrear: aListaDeMapas(j['secciones_crear']).map(SeccionObs.fromJson).where((s) => s.id > 0).toList(),
       veTodasSecciones: aBool(j['ve_todas_secciones']),
+      puedeVerAuditoriaPrevia: aBool(aud['puede_ver']),
+      auditoriaPreviaPendientes: aInt(aud['pendientes']),
     );
   }
 
@@ -494,6 +499,8 @@ class DatosObservaciones {
   final List<SeccionObs> secciones;
   final List<SeccionObs> seccionesCrear;
   final bool veTodasSecciones;
+  final bool puedeVerAuditoriaPrevia;
+  final int auditoriaPreviaPendientes;
 
   bool get propias => alcance == 'propias';
   bool get soloDesarrollo => alcance == 'desarrollo';

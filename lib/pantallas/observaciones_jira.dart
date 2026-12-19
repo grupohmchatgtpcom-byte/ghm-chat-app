@@ -18,6 +18,7 @@ import '../ui/camara.dart';
 import '../ui/ficha_comun.dart' show FotoDeRed, LineaDePasos, avisoCorto;
 import '../ui/selector_buscable.dart';
 import '../ui/tareas_comun.dart';
+import 'auditoria_previa.dart';
 import 'comentarios.dart';
 import 'observacion_nueva.dart';
 import 'visor_imagenes.dart';
@@ -278,7 +279,7 @@ class _ObservacionesJiraVistaState extends State<ObservacionesJiraVista> {
           ),
         ),
       ),
-      floatingActionButton: (_e.puedeEscribir || d.creaDirecto) && _e.tabJira != 'historial'
+      floatingActionButton: (_e.puedeEscribir || d.creaDirecto) && _e.tabJira != 'historial' && _e.tabJira != 'auditoria'
           ? FloatingActionButton.extended(
               key: const ValueKey('jr_btn_nueva'),
               onPressed: () => _crear(directa: d.creaDirecto),
@@ -288,7 +289,9 @@ class _ObservacionesJiraVistaState extends State<ObservacionesJiraVista> {
               label: const Text('Nueva observación', style: TextStyle(fontWeight: FontWeight.w800)),
             )
           : null,
-      body: RefreshIndicator(
+      body: _e.tabJira == 'auditoria'
+          ? AuditoriaPreviaVista(api: widget.api)
+          : RefreshIndicator(
         onRefresh: () async {
           _e.historial = null;
           await _e.cargar(silencio: true);
@@ -1129,6 +1132,8 @@ class _BarraTabsJira extends StatelessWidget {
       if (d.puedeAprobar) ('aprobacion', 'Aprobación', porAprobar + enRevAprob, (porAprobar + enRevAprob) > 0),
       if (d.puedeVerTablero) ('tablero', 'Tablero', enTablero, false),
       ('usuarios', d.propias ? 'Mis solicitudes' : 'Solicitudes', activas, false),
+      if (d.puedeVerAuditoriaPrevia)
+        ('auditoria', 'Auditoría previa', d.auditoriaPreviaPendientes, d.auditoriaPreviaPendientes > 0),
       ('historial', 'Historial', null, false),
     ];
 
